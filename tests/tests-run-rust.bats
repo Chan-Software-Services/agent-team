@@ -7,9 +7,11 @@
 
 load helpers/common
 
-# Every test runs cargo at 2 jobs but the one that unsets it.
+# Every test runs cargo at 2 jobs but the one that unsets it, with none of the Rust settings a
+# worker's session has.
 setup() {
   sandbox
+  unset CARGO_BUILD_JOBS NEXTEST_TEST_THREADS RUSTC_WRAPPER
   export TEAM_JOBS=2 RUST_FETCH_PAUSE=0
 }
 

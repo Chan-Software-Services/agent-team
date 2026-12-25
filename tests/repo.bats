@@ -22,9 +22,10 @@ setup() {
 # The lines of a LAYOUT.md's Layout section, from "## Layout" to the next heading, that break its
 # rule of one thing per line, in alphabetical lists, as "<line>: <reason>": a table row, a line
 # over 300 characters, or a bullet whose first name (in backticks, in any case) sorts before the
-# bullet above it in the same list: layout_breaks <file>
+# bullet above it in the same list, by their bytes, which macOS's awk compares only in the C
+# collation: layout_breaks <file>
 layout_breaks() {
-  awk '
+  LC_ALL='' LC_COLLATE=C awk '
     /^#/ { in_layout = ($0 == "## Layout"); next }
     !in_layout { next }
     /^\|/ { print NR ": a table row"; next }
@@ -4335,9 +4336,10 @@ changed_rebase() {
 }
 
 # The tools' lock and its jq module, which the library does not read, reach the files naming them
-# and those of the scripts that do, not every file.
-@test "tests/run bats --changed reaches the files naming tools.lock or tools.jq from each, not every file" {
-  local copy=$BATS_TEST_TMPDIR/copy path
+# and those of the files under bin/ that do, not every file: the module names the lock, so the lock
+# reaches the module's too.
+@test "tests/run bats --changed reaches the files naming tools.jq from it, and those naming tools.lock too from the lock, not every file" {
+  local copy=$BATS_TEST_TMPDIR/copy path named
   unset TEAM_HOME
   changed_checkout "$copy"
   echo '@test "the pins" { grep -q pin "$REPO_ROOT/bin/lib/tools.lock"; }' >"$copy/tests/names-lock.bats"
@@ -4347,10 +4349,12 @@ changed_rebase() {
   for path in bin/lib/tools.lock bin/lib/tools.jq; do
     cp --remove-destination "$REPO_ROOT/$path" "$copy/$path"
     echo >>"$copy/$path"
+    named=tests/names-module.bats
+    [[ $path != *.lock ]] || named=tests/names-lock.bats$'\n'$named
     run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
     assert_equal "$output" "tests/coordinator-manual.bats
 tests/crash.bats
-tests/names-$([[ $path == *.lock ]] && echo lock || echo module).bats
+$named
 tests/repo.bats"
     git -C "${copy:?}" checkout -q -- "$path"
   done
