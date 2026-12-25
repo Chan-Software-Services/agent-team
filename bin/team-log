@@ -157,21 +157,21 @@
 # a paused has no default and is refused without one ("a paused needs cause=, one of limit, machine,
 # shutdown, worker"). A park logged after the fact takes since=<UTC time>, when it began: no later
 # than now and no earlier than the task's latest event that moves it, one whose kind has an effect
-# in bin/lib/lifecycle.json (teamd's word, effect and item lines have none), or it is refused naming
-# both times and that event's kind; no other kind takes since. A waiting of no ticket (no session=
-# of a ticket builder) is refused when the relaunch of the task's stopped workers would go past it,
-# in the first of four cases that holds: while a stow of them is under way (stowing, its roles not
-# empty), a wait on anyone; on a stowed task that awaits resume, a wait on Daniel (any case); and,
-# the task's work unfinished, a wait on anyone after its latest launch of a role but ops when that
-# is followed by a stow (a paused cause=stow or a stow-failed, with no resumed, stowed or closed
-# after the last), or when it ran on this machine before this boot (no stowed since, and no resumed
-# from after the boot; not judged where the boot or the machine's name cannot be read). An ops
-# launch ends no stow here, since it relaunches none of the task's workers. It is refused as "T<n>'s
-# worker <is being stowed, since <ts> | has stopped (a stow at <ts> | this machine's restart at
-# <boot>)>, and a wait logged now would not keep it from being relaunched: log Daniel's word as held
-# message=<their message id>, ask Daniel a question with team ask, and log a wait on anyone else
-# after the task's stowed or its worker's next launch". A blocked, a held and a paused are not. A
-# resumed names what it ends, and
+# in bin/lib/lifecycle.json (teamd's word-*, effect-* and item-* lines have none), or it is refused
+# naming both times and that event's kind; no other kind takes since. A waiting of no ticket (no
+# session= of a ticket builder) is refused when the relaunch of the task's stopped workers would go
+# past it, in the first of four cases that holds: while a stow of them is under way (stowing, its
+# roles not empty), a wait on anyone; on a stowed task that awaits resume, a wait on Daniel (any
+# case); and, the task's work unfinished, a wait on anyone after its latest launch of a role but ops
+# when that is followed by a stow (a paused cause=stow or a stow-failed, with no resumed, stowed or
+# closed after the last), or when it ran on this machine before this boot (no stowed since, and no
+# resumed from after the boot; not judged where the boot or the machine's name cannot be read). An
+# ops launch ends no stow here, since it relaunches none of the task's workers. It is refused as
+# "T<n>'s worker <is being stowed, since <ts> | has stopped (a stow at <ts> | this machine's restart
+# at <boot>)>, and a wait logged now would not keep it from being relaunched: log Daniel's word as
+# held message=<their message id>, ask Daniel a question with team ask, and log a wait on anyone
+# else after the task's stowed or its worker's next launch". A blocked, a held and a paused are not.
+# A resumed names what it ends, and
 # is refused with none of id, all=true and brief
 # ("resumed needs id=<a standing park>, all=true or brief=<brief>; team-state T<n> lists the
 # standing parks"): id=<park> ends that park, Daniel's hold only with message, their word lifting

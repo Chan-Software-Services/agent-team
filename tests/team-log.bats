@@ -2192,7 +2192,11 @@ null'
 @test "since is refused when it is not a UTC time, later than now, or earlier than the task's latest step" {
   printf '%s\n' '{"ts":"2026-10-25T14:51:44Z","task":"T14","event":"launch","role":"builder","session":"s","worktree":"/w","toolkits":[]}' \
     '{"ts":"2026-10-25T15:00:00Z","task":"T14","event":"word-confirmed","word":"merge-approved/T14/1564000000000000020"}' \
-    '{"ts":"2026-10-25T15:30:00Z","task":"T15","event":"resumed"}' >"$TEAM_HOME/ledger.jsonl"
+    '{"ts":"2026-10-25T15:30:00Z","task":"T15","event":"resumed"}' \
+    '{"ts":"2026-10-25T14:51:44Z","task":"T16","event":"launch","role":"builder","session":"s","worktree":"/w","toolkits":[]}' \
+    '{"ts":"2026-10-25T15:30:00Z","task":"T16","event":"answered","id":"x"}' \
+    '{"ts":"2026-10-25T14:51:44Z","task":"T17","event":"launch","role":"builder","session":"s","worktree":"/w","toolkits":[]}' \
+    '{"ts":"2026-10-25T15:00:00Z","task":"T17","event":7}' >"$TEAM_HOME/ledger.jsonl"
   local before
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   local bad
@@ -2206,6 +2210,11 @@ null'
   assert_contains "$output" "since 2026-10-25T14:00:00Z is earlier than T14's latest launch, at 2026-10-25T14:51:44Z"
   run_bin -1 team-log T14 resumed all=true since=2026-10-25T15:00:00Z
   assert_contains "$output" "since is taken only by a park (waiting, blocked, paused, held), not resumed"
+  # Daniel's answer moves the task, so it bounds a park's since even when teamd logged it.
+  run_bin -1 team-log T16 blocked reason=x since=2026-10-25T15:00:00Z
+  assert_contains "$output" "since 2026-10-25T15:00:00Z is earlier than T16's latest answered, at 2026-10-25T15:30:00Z"
+  # A corrupt line, its event no string, fails the call.
+  run_bin -5 team-log T17 blocked reason=x since=2026-10-25T15:10:00Z
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
 

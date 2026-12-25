@@ -748,8 +748,9 @@ $WORKER_INSTRUCTIONS"
   grep -qF 'With an ask, leave it until `team answer` logs Daniel'"'"'s answer, unless the work goes on past the ask, which `team-worker` then relaunches with `--past-ask <id>` for each; an ask that names `tickets` holds only their builders.' "$skill"
   grep -qF 'With a wait, read its `reason` and decide: relaunch the worker'"'"'s own wait, and leave a wait on someone else and say it in the task'"'"'s thread; a wait with a `ticket` is about that ticket'"'"'s builder alone.' "$skill"
   grep -qF 'each held task with its `hold`.' <(grep -F '**Post.**' "$skill")
-  # A restart with no handoff: the park says when the machine stopped, logged before a relaunch.
-  grep -qF 'Before the first relaunch of such a task, by role or by `--fill`, log its park with when it began, as the `recover-worker` skill'"'"'s paragraph on one stop that ended several sessions gives it.' "$skill"
+  # A restart with no handoff: the park says when the machine stopped. It is logged for each stopped
+  # task, relaunched or not, before step 2 logs anything that would bound its since.
+  grep -qF 'Then, before you log anything else for a task, log the park of each one with a role of `unstowed.roles` that `claude agents --json` no longer lists, whether or not you relaunch it, with when it began, as the `recover-worker` skill'"'"'s paragraph on one stop that ended several sessions gives it.' <(sed -n '/^1\. \*\*Read/,/^2\. \*\*Catch up/p' "$skill")
   grep -qF 'When one stop the ledger did not see ended several sessions at once' "$plugin/skills/recover-worker/SKILL.md"
   # A crashed task: the roles of its latest launches nothing ended, with the crash brief.
   grep -qF 'For each task whose `crashed` is not null, for each role of `crashed.roles`' "$skill"
