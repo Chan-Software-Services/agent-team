@@ -50,12 +50,14 @@
 # reason, the task half closed); tasks/T<n>/ui/, the task's UI captures (team-ui) and the
 # attachments team-thread wait saves, and ~/.local/state/agent-team/prompts/T<n>/, the system
 # prompts team-worker generated for its sessions, removed, since they stay on this machine and are
-# never archived; /tmp/agent-team-T<n>/, the session tmp bin/lib/confine.py made for its confined
-# sessions, removed by that path and named on stderr when it is a directory of this user's, a
-# read-only tree in it included (the user is given write on the tree first, and on nothing a link
+# never archived; /tmp/agent-team-<uid>-T<n>/, the session tmp bin/lib/confine.py made for its
+# confined sessions, removed by that path and named on stderr when it is a directory of this user's,
+# a read-only tree in it included (the user is given write on the tree first, and on nothing a link
 # in it names), a link or anything else there left and named, a missing one nothing, and what a
-# removal leaves a warning of one line with rm's last error, the close going on (test seam:
-# TEAM_SYSTEM_ROOT stands for / in that path, as in the library's tool_dirs);
+# removal leaves a warning of one line with rm's last error, the close going on, and
+# /tmp/agent-team-T<n>/, the name without the user id that sessions started before the name held it
+# use, removed the same way when it is a directory of this user's and else left unnamed (test seam:
+# TEAM_SYSTEM_ROOT stands for / in both paths, as in the library's tool_dirs);
 # ~/.config/agent-team/confine/T<n>/, the session directories bin/lib/confine-session wrote for
 # its confined sessions (each one's roots and its shell program), removed and named the same way;
 # team memory collect T<n> with --file <project>:<task directory>/memory.md for each worktree whose
@@ -858,9 +860,15 @@ remove_session_tree() {
   fi
 }
 
-# The session tmp bin/lib/confine.py made for the task's confined sessions, then the session
-# directories bin/lib/confine-session wrote for them (each a session's roots and its shell program).
-remove_session_tree "${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task" "session tmp"
+# The session tmp bin/lib/confine.py made for the task's confined sessions; then the name without
+# the user id, which sessions started before the name held it use, where anything but a directory
+# of this user's is not the task's and goes unnamed; then the session directories
+# bin/lib/confine-session wrote for them (each a session's roots and its shell program).
+session_tmp=$(session_tmp_dir "$task")
+remove_session_tree "$session_tmp" "session tmp"
+old_session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task
+[[ -L $old_session_tmp || ! -d $old_session_tmp || ! -O $old_session_tmp ]] ||
+  remove_session_tree "$old_session_tmp" "session tmp"
 remove_session_tree "$HOME/.config/agent-team/confine/$task" "session directories"
 
 # Whether a file a worker wrote at <relative path> under <worktree> may be read: fail, naming it,

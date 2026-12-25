@@ -206,11 +206,15 @@ manual_task_numbers() {
   grep -qF "A walk's planner posts \`page.png\` and \`element.png\` of a capture" "$readme"
 }
 
-@test "every bin/team-* script is named in the manual" {
+@test "every bin/team-* script is named in the manual, or is one only Daniel runs, which its SOP names" {
   local script unnamed=() named
+  # A script only Daniel runs, and the SOP that names it, as LAYOUT.md's rule excepts.
+  local -A daniels=([team-op-approve]=sops/own-user.md)
   named=$(named_commands "$manual")
   while IFS= read -r script; do
-    grep -qx -- "$script" <<<"$named" || unnamed+=("$script")
+    grep -qx -- "$script" <<<"$named" && continue
+    [[ -n ${daniels[$script]-} ]] && grep -qF -- "$script" "$REPO_ROOT/${daniels[$script]}" && continue
+    unnamed+=("$script")
   done < <(cd "$REPO_ROOT/bin" && find . -maxdepth 1 -type f -name 'team-*' -printf '%P\n' | sort)
   assert_equal "${unnamed[*]}" ""
 }
