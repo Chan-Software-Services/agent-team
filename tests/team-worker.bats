@@ -4317,7 +4317,7 @@ serve_page() {
 # Chrome at /opt/google/chrome/chrome a team-worker that gives the session no browser fails it
 # and does not skip it.
 @test "a planner's own browser opens a page of this machine's in its write domain and reads its title" {
-  local axi server planner_bash name value page_port page_pid tries=0 title="A page of this machine's"
+  local axi server planner_bash name value page_port page_pid title="A page of this machine's"
   [[ $(uname -s) == Darwin ]] || (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 3)) ||
     no_real_browser "no Landlock write domain in its kernel"
   command -v node >/dev/null || no_real_browser "no node on PATH"
@@ -4356,14 +4356,10 @@ serve_page() {
 
   serve_page "$title" "$BATS_TEST_TMPDIR/page-port" 3>&- &
   page_pid=$!
-  until [[ -e $BATS_TEST_TMPDIR/page-port ]]; do
-    if ((++tries > 100)); then
-      kill "$page_pid"
-      echo "the page's server named no port within 10 seconds" >&2
-      return 1
-    fi
-    pause 0.1
-  done
+  if ! wait_for_condition 10 "the page's server to name its port ($BATS_TEST_TMPDIR/page-port)" test -e "$BATS_TEST_TMPDIR/page-port"; then
+    kill "$page_pid"
+    return 1
+  fi
   page_port=$(<"$BATS_TEST_TMPDIR/page-port")
 
   cd "$wt1"

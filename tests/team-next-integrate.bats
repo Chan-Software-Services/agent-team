@@ -325,7 +325,7 @@ already logged done role=builder session=c0000001"
 }
 
 @test "an integration finding the task's lock held past its wait is exit 75 with nothing changed, and a malformed wait exit 2" {
-  local h2 lock before pid tries=0
+  local h2 lock before pid
   integrate_ready
   h2=$(built 02 two.txt)
   sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
@@ -336,8 +336,7 @@ already logged done role=builder session=c0000001"
   flock "$lock" -c "touch '$BATS_TEST_TMPDIR/held'
     for _ in \$(seq 600); do [[ -e '$BATS_TEST_TMPDIR/release' ]] && break; sleep 0.1; done" 3>&- &
   pid=$!
-  until [[ -e $BATS_TEST_TMPDIR/held ]] || ((++tries > 300)); do sleep 0.1; done
-  [[ -e $BATS_TEST_TMPDIR/held ]] || { echo "the lock holder never touched $BATS_TEST_TMPDIR/held" >&2; return 1; }
+  wait_for_condition 30 "the lock holder to touch $BATS_TEST_TMPDIR/held" test -e "$BATS_TEST_TMPDIR/held"
   before=$(state)$'\n'$(refs)
   TEAM_NEXT_LOCK_SECONDS=0 run_bin -75 --separate-stderr team-next T7 --report "$id"
   touch "$BATS_TEST_TMPDIR/release"
@@ -349,7 +348,7 @@ already logged done role=builder session=c0000001"
 }
 
 @test "two integrations of one report wait on the lock while it is held, then take it in turn, the second reading the first's ticket-done" {
-  local h2 lock before holder first second tries=0
+  local h2 lock before holder first second
   integrate_ready
   h2=$(built 02 two.txt)
   sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
@@ -359,8 +358,7 @@ already logged done role=builder session=c0000001"
   touch "$BATS_TEST_TMPDIR/hold"
   flock "$lock" -c "touch '$BATS_TEST_TMPDIR/held'; while [[ -e '$BATS_TEST_TMPDIR/hold' ]]; do sleep 0.1; done" 3>&- &
   holder=$!
-  until [[ -e $BATS_TEST_TMPDIR/held ]] || ((++tries > 300)); do sleep 0.1; done
-  [[ -e $BATS_TEST_TMPDIR/held ]] || { echo "the lock holder never touched $BATS_TEST_TMPDIR/held" >&2; return 1; }
+  wait_for_condition 30 "the lock holder to touch $BATS_TEST_TMPDIR/held" test -e "$BATS_TEST_TMPDIR/held"
   before=$(state)$'\n'$(refs)
   "$REPO_ROOT/bin/team-next" T7 --report "$id" >"$BATS_TEST_TMPDIR/first" 2>&1 3>&- &
   first=$!
