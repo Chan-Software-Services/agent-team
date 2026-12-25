@@ -5,6 +5,7 @@
 
 load helpers/common
 load helpers/ops-request
+load helpers/signals
 
 setup() {
   sandbox
@@ -1203,6 +1204,46 @@ kit_role() {
   stub_reply claude "Something went wrong"
   run_bin -1 team-worker T7 builder "$wt1" -- go
   assert_contains "$output" "could not read the session id from: Something went wrong"
+  assert_equal "$(launches)" ""
+}
+
+@test "a launch whose append teamd warns of still prints its session's id on a stderr that is a pipe nobody reads any more, and an append that fails still ends the launch" {
+  local teamd fifo=$BATS_TEST_TMPDIR/stderr.fifo
+  # A teamd that says a line on stderr for an append and then makes it, as teamd says a lifecycle
+  # warning, or fails that append once the test has written $STUB_FIXTURES/append-fails.
+  teamd=$(
+    shared teamd-says-of-an-append <<'SH'
+#!/usr/bin/env bash
+if [[ "${1:-} ${2:-}" == "ledger append" ]]; then
+  echo "teamd: lifecycle: a word on this append" >&2
+  [[ ! -e $STUB_FIXTURES/append-fails ]] || exit 1
+fi
+exec "$TEAMD_UNDER" "$@"
+SH
+  )
+  export TEAMD_UNDER=$TEAM_TEAMD TEAM_TEAMD=$teamd
+  open_task T7
+  # On a stderr somebody reads, the line is said and the launch stands.
+  run_bin -0 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$stderr" "teamd: lifecycle: a word on this append"
+
+  # On one nobody reads, from the launcher's start, the copy of that line fails, and the launch
+  # stands all the same: the id is printed and the launch logged.
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_task T7
+  mkfifo "$fifo"
+  guard_sandbox
+  run -0 "$(unread_stderr)" "$fifo" - "$REPO_ROOT/bin/team-worker" T7 builder "$wt1" -- go
+  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(launches | jq -r .session)" 4f2a9c1e
+
+  # An append that fails ends the launch with teamd's line, as before.
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_task T7
+  : >"$STUB_FIXTURES/append-fails"
+  run_bin -1 team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" "team-worker: teamd: lifecycle: a word on this append"
   assert_equal "$(launches)" ""
 }
 
