@@ -63,7 +63,7 @@ Seen: 167 refusals from 2026-12-07 to 2026-12-21, 97 of them a relative target, 
 
 ## Never read the machine's load, in `/proc/loadavg` or by `uptime`: no task needs it
 
-Why: a rule refuses any call that reads `/proc/loadavg`, the whole call and with no reason, and the team's own locks and room check already hold heavy runs back.
+Why: a rule refuses the whole call that runs `cat /proc/loadavg` and gives no reason, and the team's own locks and room check already hold heavy runs back.
 Run the command you wanted, without the read.
 
 Seen: 10 refusals on 2026-12-23 over 8 tasks and 6 on 2026-12-24 (T968, T1004, T1016 and T1017 among them; ledger 2026-12-23T03:31:19Z to 2026-12-24T15:07:00Z).
