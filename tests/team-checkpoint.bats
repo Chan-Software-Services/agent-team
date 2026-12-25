@@ -1590,7 +1590,6 @@ exit 2, 0 temporary files"
   rm "$TEAM_HOME/tasks/T1"
   printf -v long '%0200d' 0
   touch "$dir/$long"{1..400}.png
-  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
   stub_command rsync
   stub_script rsync <<<$'printf \'\\nrsync: the first\\nrsync: the second\\n\' >&2; exit 23'
   trap '' PIPE

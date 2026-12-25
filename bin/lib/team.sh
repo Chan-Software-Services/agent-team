@@ -783,27 +783,27 @@ archive_left_out() {
     }
     [[ $seen != *p* ]] || file_rule 'Playwright output' is_playwright is_trace
     [[ $seen != *b* ]] || file_rule 'build output' is_build_output is_bundle
-    # names: the files whose bytes and names are looked at below, listed once: each that no rule
-    # above names and that is no image by its extension. A list that grows with the directory is
-    # read by mapfile, since read takes a pipe a byte at a time.
-    local -a names=() found=()
-    mapfile -d '' -t names < <(walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -printf '%P\0')
+    # archive_files: the files whose bytes and names are looked at below, listed once: each that no
+    # rule above names and that is no image by its extension. A list that grows with the directory
+    # is read by mapfile, since read takes a pipe a byte at a time.
+    local -a archive_files=() archive_found=()
+    mapfile -d '' -t archive_files < <(walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -printf '%P\0')
     # An image by its extension, or by its first bytes, which image_magic reads only in the files
     # that could start with an image's signature: those grep takes for binary (a NUL byte, as tiff's
     # and ico's signatures hold) or empty, and the text files a line of which starts as png's,
     # jpeg's, gif's (GIF8, whatever byte follows), webp's (RIFF) or bmp's (BM) signature does, or
     # that hold heif's ftyp, so other text is not read a third time for them. A file grep cannot
     # read is left to the mirror, which names it (grep -s).
-    local -A image=() candidate=() over=() secret=()
+    local -A image=() candidate=() archive_over=() secret=()
     local path type owner small=() signature=$'^(\x89PNG|\xff\xd8\xff|GIF8|RIFF|BM)|ftyp'
-    [[ $seen != *i* ]] || mapfile -d '' -t found < <(walk . -type f "${is_image[@]}" -printf '%P\0')
-    for path in "${found[@]}"; do image[$path]=1; done
-    found=()
-    ((${#names[@]} == 0)) || mapfile -d '' -t found < <(
-      printf '%s\0' "${names[@]}" |
+    [[ $seen != *i* ]] || mapfile -d '' -t archive_found < <(walk . -type f "${is_image[@]}" -printf '%P\0')
+    for path in "${archive_found[@]}"; do image[$path]=1; done
+    archive_found=()
+    ((${#archive_files[@]} == 0)) || mapfile -d '' -t archive_found < <(
+      printf '%s\0' "${archive_files[@]}" |
         xargs -0r sh -c 'grep -sILZ -e "" -- "$@"; grep -slZE -e "$0" -- "$@"' "$signature" || true
     )
-    for path in "${found[@]}"; do candidate[$path]=1; done
+    for path in "${archive_found[@]}"; do candidate[$path]=1; done
     # One subshell reads them all, and prints each path and then its type, empty for none.
     ((${#candidate[@]} == 0)) || while IFS= read -r -d '' path && IFS= read -r -d '' type; do
       [[ -z $type ]] || image[$path]=1
@@ -815,14 +815,14 @@ archive_left_out() {
       done
     )
     ((${#image[@]} == 0)) || printf 'image\t%s\0' "${!image[@]}" | sort -z
-    found=()
-    [[ $seen != *s* ]] || mapfile -d '' -t found < <(walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -size +1048576c -printf '%P\0' | sort -z)
-    for path in "${found[@]}"; do
-      over[$path]=1
+    archive_found=()
+    [[ $seen != *s* ]] || mapfile -d '' -t archive_found < <(walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -size +1048576c -printf '%P\0' | sort -z)
+    for path in "${archive_found[@]}"; do
+      archive_over[$path]=1
       [[ -n ${image[$path]:-} ]] || printf 'over 1 MiB\t%s\0' "$path"
     done
-    for path in "${names[@]}"; do
-      [[ -n ${image[$path]:-} || -n ${over[$path]:-} ]] || small+=("$path")
+    for path in "${archive_files[@]}"; do
+      [[ -n ${image[$path]:-} || -n ${archive_over[$path]:-} ]] || small+=("$path")
     done
     ((${#small[@]} == 0)) || while IFS= read -r path; do
       secret[$path]=1
@@ -830,25 +830,25 @@ archive_left_out() {
     done < <(printf '%s\0' "${small[@]}" | secret_paths | sort)
     # A file with an address refused_emails records counts, the owner being the team home's git
     # user.email, as the hook's is. One grep prints, for each address, its file's path, a NUL byte,
-    # the address and a line break, so found holds the first path, and then an address and the next
-    # one's path a line below it. An address is judged once, wherever it stands.
+    # the address and a line break, so archive_found holds the first path, and then an address and
+    # the next one's path a line below it. An address is judged once, wherever it stands.
     owner=$(git -C "$TEAM_HOME" config user.email 2>/dev/null) || owner=''
     local addr entry
-    local -A addr_kind=() refused=()
-    found=()
-    ((${#small[@]} == 0)) || mapfile -d '' -t found < <(
+    local -A archive_kinds=() archive_refused=()
+    archive_found=()
+    ((${#small[@]} == 0)) || mapfile -d '' -t archive_found < <(
       printf '%s\0' "${small[@]}" | xargs -0r grep -saoEZH -e "$DATA_EMAIL" -- || true
     )
-    path=${found[0]:-}
-    for entry in "${found[@]:1}"; do
+    path=${archive_found[0]:-}
+    for entry in "${archive_found[@]:1}"; do
       addr=${entry%%$'\n'*}
-      if [[ -z ${secret[$path]:-} && -z ${refused[$path]:-} ]]; then
-        [[ -n ${addr_kind[$addr]:-} ]] || addr_kind[$addr]=$(email_kind "$addr" "${owner,,}")
-        [[ ${addr_kind[$addr]} != provider ]] || refused[$path]=1
+      if [[ -z ${secret[$path]:-} && -z ${archive_refused[$path]:-} ]]; then
+        [[ -n ${archive_kinds[$addr]:-} ]] || archive_kinds[$addr]=$(email_kind "$addr" "${owner,,}")
+        [[ ${archive_kinds[$addr]} != provider ]] || archive_refused[$path]=1
       fi
       path=${entry#*$'\n'}
     done
-    ((${#refused[@]} == 0)) || printf 'email at a public provider\t%s\0' "${!refused[@]}" | sort -z
+    ((${#archive_refused[@]} == 0)) || printf 'email at a public provider\t%s\0' "${!archive_refused[@]}" | sort -z
   )
 }
 
@@ -875,7 +875,7 @@ rsync_rule() {
 # for a caller that runs it in a $(...) and splits its CPU time (times_ms):
 # archive_task_dir <dir> <project> <archive> [<times file>]
 archive_task_dir() {
-  local dir=$1 why path rules=() reason rc=0
+  local dir=$1 why path archive_rules=() reason rc=0
   if [[ ! -d $dir ]]; then
     echo "$dir is missing, so nothing was archived from $2"
     return 1
@@ -885,7 +885,7 @@ archive_task_dir() {
   fi
   while IFS=$'\t' read -r -d '' why path; do
     echo "left out of $3: $path ($why)"
-    rules+=("$path")
+    archive_rules+=("$path")
   done < <(archive_left_out "$dir")
   if [[ -n ${4:-} ]]; then
     # Bash counts a process's time once it has waited for it.
@@ -898,7 +898,7 @@ archive_task_dir() {
     reason=$({
       mkdir -p "$TEAM_HOME/$3" &&
         rsync -a --delete --delete-excluded --from0 --exclude-from=- -- "$dir/" "$TEAM_HOME/$3/" \
-          < <(for path in "${rules[@]}"; do rsync_rule "$path"; done 2>/dev/null)
+          < <(for path in "${archive_rules[@]}"; do rsync_rule "$path"; done 2>/dev/null)
     } 2>&1 >&3) || rc=$?
   } 3>&1
   ((rc)) || return 0
