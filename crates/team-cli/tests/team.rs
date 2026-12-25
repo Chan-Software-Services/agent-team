@@ -358,6 +358,7 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
     &["memory", "approve", "M1"],
     &["memory", "drop", "--reason", "gone", "M1"],
     &["queue", "amend", "--summary", "s", "Q1"],
+    &["queue", "ready", "Q1"],
     &["queue", "take", "T1", "Q1"],
     &["queue", "check"],
     &["queue", "review", "--done"],

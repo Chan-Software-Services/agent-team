@@ -1636,6 +1636,7 @@ mod tests {
                 &["team", "queue"],
                 &["team", "queue", "propose"],
                 &["team", "queue", "amend"],
+                &["team", "queue", "ready"],
                 &["team", "queue", "approve"],
                 &["team", "queue", "drop"],
                 &["team", "queue", "take"],
