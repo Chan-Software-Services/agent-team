@@ -165,12 +165,15 @@
 # case); and, the task's work unfinished, a wait on anyone after its latest launch of a role but ops
 # when that is followed by a stow (a paused cause=stow or a stow-failed, with no resumed, stowed or
 # closed after the last), or when it ran on this machine before this boot (no stowed since, and no
-# resumed from after the boot; not judged where the boot or the machine's name cannot be read). An
-# ops launch ends no stow here, since it relaunches none of the task's workers. It is refused as
-# "T<n>'s worker <is being stowed, since <ts> | has stopped (a stow at <ts> | this machine's restart
-# at <boot>)>, and a wait logged now would not keep it from being relaunched: log Daniel's word as
-# held message=<their message id>, ask Daniel a question with team ask, and log a wait on anyone
-# else after the task's stowed or its worker's next launch". A blocked, a held and a paused are not.
+# resumed from after the boot; not judged where the boot or the machine's name cannot be read). The
+# heartbeat's resumed for the week's return (week_back), which puts no worker to work, is not a
+# resumed here. An ops launch ends no stow here, since it relaunches none of the task's workers. It
+# is refused as "T<n>'s worker <is being stowed, since <ts> | has stopped (a stow at <ts> | this
+# machine's restart at <boot>) | awaits resume (the stow that failed at <ts>)>, and a wait logged
+# now would not keep it from being relaunched: log Daniel's word as held message=<their message id>,
+# ask Daniel a question with team ask, and log a wait on anyone else after the task's stowed or its
+# worker's next launch", awaits resume for a failed stow that a resumed followed. A blocked, a held
+# and a paused are not.
 # A resumed names what it ends, and
 # is refused with none of id, all=true and brief
 # ("resumed needs id=<a standing park>, all=true or brief=<brief>; team-state T<n> lists the
@@ -877,6 +880,9 @@ if [[ $event == waiting ]]; then
       (map(if .event == "launch" and .role == "ops" then {ts, task, event: "ops-launch"} else . end) | lifecycle | .stow) as $stow
       | lifecycle | .stow = $stow;
     def at: try fromdateiso8601 catch null;
+    # A resumed that puts a worker to work again: the heartbeat'"'"'s own, for the week'"'"'s return
+    # (week_back), runs none.
+    def works_again: .event == "resumed" and .week_back != true;
     . as $events
     | past_ops as $state
     | select($line | park_ticket($state) == null)
@@ -886,15 +892,17 @@ if [[ $event == waiting ]]; then
     | first(
         ($state.stow | select(.state == "stowing" and .roles != []) | "is being stowed, since \(.since)"),
         ($state | select(lifecycle_stowed_awaiting_resume and ($line.on | tostring | ascii_downcase) == "daniel")
-          | "has stopped (a stow at \(.stow.since))"),
+          | .stow
+          | if .state == "failed" and any($events[.i + 1:][]; works_again)
+            then "awaits resume (the stow that failed at \(.since))" else "has stopped (a stow at \(.since))" end),
         ($since | values
           | . as $after
           | ([to_entries[] | select(.value.event == "stow-failed" or (.value.event == "paused" and (.value | park_cause) == "stow"))] | last // empty) as $stop
-          | select(all($after[$stop.key + 1:][]; .event | IN("resumed", "stowed", "closed") | not))
+          | select(all($after[$stop.key + 1:][]; (works_again or (.event | IN("stowed", "closed"))) | not))
           | "has stopped (a stow at \($stop.value.ts))"),
         ($since | values
           | select($boot != null and $launch.value.machine == $machine and (($launch.value.ts | at) // $boot) < $boot)
-          | select(all(.[]; .event != "stowed" and (.event != "resumed" or ((.ts | at) // 0) < $boot)))
+          | select(all(.[]; .event != "stowed" and ((works_again | not) or ((.ts | at) // 0) < $boot)))
           | "has stopped (this machine'"'"'s restart at \($boot | todate))")
       )' \
     -r --argjson line "$typed" --argjson boot "$boot" --arg machine "$here" <<<"$TASK_EVENTS")

@@ -3297,6 +3297,33 @@ takes_wait() {
   refuses_wait GitHub "has stopped (this machine's restart at $(boot_at))"
 }
 
+@test "the heartbeat's resumed of the week's return ends no refusal, after a restart or a stow's pause" {
+  built_t7
+  t7 5400 '{event: "paused", cause: "limit", reason: "the week'"'"'s usage is out"}'
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/limit.jsonl"
+  restarted_since
+  t7 0 '{event: "resumed", id: "paused-1", week_back: true}'
+  refuses_wait Daniel "has stopped (this machine's restart at $(boot_at))"
+
+  cp "$BATS_TEST_TMPDIR/limit.jsonl" "$TEAM_HOME/ledger.jsonl"
+  TEAM_BOOT_TIME=0
+  run_bin -0 team-log T7 paused cause=stow role=builder reason=stowed
+  t7 0 '{event: "resumed", id: "paused-1", week_back: true}'
+  refuses_wait Daniel "has stopped (a stow at $(t7_ts paused))"
+}
+
+@test "after a stow that failed and a resumed, a wait on Daniel is refused as of a task that awaits resume" {
+  built_t7
+  t7 90 "$STOWING"
+  run_bin -0 team-log T7 paused cause=stow role=builder reason=stowed
+  t7 0 "$STOW_FAILED"
+  refuses_wait Daniel "has stopped (a stow at $(t7_ts stow-failed))"
+
+  run_bin -0 team-log T7 resumed id=paused-1
+  refuses_wait Daniel "awaits resume (the stow that failed at $(t7_ts stow-failed))"
+  takes_wait GitHub
+}
+
 @test "a restart refuses no wait of a launch elsewhere, of finished work, of one ticket or with the boot unreadable" {
   built_t7
   restarted_since
@@ -3329,4 +3356,8 @@ takes_wait() {
   run_bin -0 team-log T7 blocked "reason=no access"
   t7 0 "$STOWED"
   run_bin -0 team-log T7 blocked on=Daniel "reason=no access"
+  t7 0 "$LAUNCH"
+  run_bin -0 team-log T7 paused cause=stow role=builder reason=stowed
+  t7 0 "$STOW_FAILED"
+  run_bin -0 team-log T7 blocked "reason=no access"
 }
