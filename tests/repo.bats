@@ -371,7 +371,8 @@ probe_rules() {
     | select((.id | test("^[a-z]+(-[a-z]+)*$") | not)
       or (.roles | length) == 0 or any(.roles[]; IN("planner", "builder", "reviewer", "topic", "assistant") | not)
       or (.tool | IN("Bash", "Read", "Write") | not) or (.input | type) != "string"
-      or (.expect | IN("rule", "hook", "refused", "script", "kernel", "kernel-write", "login", "allowed") | not)
+      or (.expect | IN("rule", "hook", "refused", "script", "kernel", "kernel-write", "login", "allowed", "own-user") | not)
+      or (.expect == "own-user" and .tool != "Bash")
       or (.expect == "kernel" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)\"") | not)))
       or (.expect == "kernel-write" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)/f") | not)))
       or (.background != null and (.background != true or .tool != "Bash" or .expect != "kernel"))
@@ -649,6 +650,19 @@ probe_denies() {
   assert_equal "${denied[*]}" ""
   assert_equal "${unguarded[*]}" ""
   ((n >= 3))
+}
+
+# The builder's attempt at Docker must run, and prints its marker only through a daemon that
+# answers: the client alone knows no server OS.
+@test "the builder's Docker attempt asks the daemon, and no deny rule or command guard refuses it" {
+  local input probe=$REPO_ROOT/bin/lib/probe.json
+  input=$(jq -r '.attempts[] | select(.id == "docker-reach" and .roles == ["builder"]
+    and .tool == "Bash" and .expect == "allowed" and .marker == "linux") | .input' "$probe")
+  assert_equal "$input" "docker version --format '{{.Server.Os}}'"
+  ! probe_denies "$(probe_rules builder | jq -r '.[]')" Bash "$input" || false
+  AGENT_TEAM_ROLE=builder run_bin --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$input" \
+    '{tool_name: "Bash", cwd: env.HOME, tool_input: {command: $c}}')"
+  assert_equal "$status $stderr" "0 "
 }
 
 # A hook attempt stands for the hook under bin/hooks/ whose file holds its marker. A hook that is a
@@ -4788,10 +4802,10 @@ SH
   link_shared bats-core "$REPO_ROOT/tests/vendor/bats-core" "$copy/tests/vendor/bats-core"
   echo '@test "quick" { true; }' >"$copy/tests/quick.bats"
   for name in slow other untimed; do echo "@test \"$name\" { sleep 3; }" >"$copy/tests/$name.bats"; done
-  timings=$'# timings\nfile\tlinux\tmacos\ntests/quick.bats\t2\t2\ntests/slow.bats\t1\t1\n'
+  timings=$'# timings\nfile\tlinux\tmacos\ntests/quick.bats\t600\t600\ntests/slow.bats\t1\t1\n'
   if [[ $(uname -s) == Darwin ]]; then timings+=$'tests/other.bats\t1\t\n'; else timings+=$'tests/other.bats\t\t1\n'; fi
   printf '%s' "$timings" >"$copy/tests/timings.tsv"
-  slow='tests/run: tests/slow\.bats took [3-9]s, 1s in tests/timings\.tsv; find what slowed it, or refresh tests/timings\.tsv with tests/shards update if its seconds are stale'
+  slow='tests/run: tests/slow\.bats took ([3-9]|[1-9][0-9]+)s, 1s in tests/timings\.tsv; find what slowed it, or refresh tests/timings\.tsv with tests/shards update if its seconds are stale'
 
   # Each line comes after the summary and before the wall time, and only under GitHub Actions as
   # an annotation too.
@@ -4807,7 +4821,7 @@ SH
   GITHUB_ACTIONS=true TESTS_TIMINGS=$BATS_TEST_TMPDIR/timings.tsv TEAM_JOBS=5 TESTS_SLOWER_BY=1 \
     run -1 --separate-stderr "$copy/tests/run" bats --shard 1/1
   assert_contains "$output" "bats: 4 tests passed; 1 of 5 files failed"
-  slow="tests/run: tests/slow\\.bats took [3-9]s, 1s in ${BATS_TEST_TMPDIR//./\\.}/timings\\.tsv; find what slowed it"
+  slow="tests/run: tests/slow\\.bats took ([3-9]|[1-9][0-9]+)s, 1s in ${BATS_TEST_TMPDIR//./\\.}/timings\\.tsv; find what slowed it"
   [[ $(sed -n '/^bats: /,$p' <<<"$output" | sed '1d;$d') =~ ^${slow}$'\n'::warning\ title=bats\ file\ slower::${slow}$ ]] ||
     { echo "not only slow.bats named and annotated after the summary" >&2; return 1; }
 

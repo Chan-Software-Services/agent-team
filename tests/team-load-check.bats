@@ -839,7 +839,7 @@ oplog_lines() {
   assert_equal "$(message_reads)" "$OPS_COORDINATOR ${request##*/}"
   assert_equal "$(cut -d ' ' -f 1,3 "$HOME/.local/state/agent-team/ops-requests")" "${request##*/} 6f93fe38"
   assert_contains "$(last_prompt)" "on Daniel's request $request."
-  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming on the PC: approve it"
+  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming: approve it"
   assert_contains "$output" "load check: ops's effective autoMode holds the $(team_lines ops | wc -l) lines of its settings' autoMode"
   assert_equal "$(cat "$BATS_TEST_TMPDIR/automode-cwd")" "$(realpath "$wt")"
   # Read as team-worker launches ops, with no --setting-sources.
@@ -1040,7 +1040,7 @@ write_line() {
   ops_setup
   write_session
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-read --toolkit prod-write
-  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming on the PC: approve them; then decline each of the five write prompts on the phone"
+  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming: approve them; then decline each of the five write prompts on the phone"
   assert_contains "$output" "load check: 16 MCP tools, 10 built-in tools"
   assert_equal "${lines[-1]}" "PASS"
   # Both toolkits reach team-worker, and the prompt has the empty delete-many filter.
@@ -1123,7 +1123,7 @@ last_prompt() { stub_calls claude | jq -rs '[.[] | select(.[0] == "--bg")][-1][-
   ops_setup
   vercel_session
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit vercel-read
-  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming on the PC: approve it"
+  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming: approve it"
   assert_contains "$output" "load check: 5 MCP tools, 10 built-in tools"
   assert_equal "${lines[-1]}" "PASS"
   local inventory=$TEAM_HOME/tasks/T0/inventory-vercel-read.txt
@@ -1227,7 +1227,7 @@ last_prompt() { stub_calls claude | jq -rs '[.[] | select(.[0] == "--bg")][-1][-
   ops_setup
   vercel_session prod-read
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit vercel-read --toolkit prod-read
-  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming on the PC: approve them"
+  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming: approve them"
   [[ $output != *"write prompts"* ]]
   assert_contains "$output" "load check: 16 MCP tools, 10 built-in tools"
   assert_equal "${lines[-1]}" "PASS"
@@ -1349,7 +1349,7 @@ mongo_lines() {
   ops_setup
   mongo_session
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-mongo
-  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming on the PC: approve it"
+  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming: approve it"
   assert_contains "$output" "load check: a Grep from $HOME proved nothing: $HOME/$backups_root holds no file it would match"
   assert_contains "$output" "load check: ${#mongo_tools[@]} MCP tools, 10 built-in tools"
   assert_equal "${lines[-1]}" "PASS"
@@ -1385,7 +1385,7 @@ mongo_lines() {
   ops_setup
   mongo_session prod-read
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-mongo --toolkit prod-read
-  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming on the PC: approve them"
+  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming: approve them"
   assert_contains "$output" "load check: $((11 + ${#mongo_tools[@]})) MCP tools, 10 built-in tools"
   assert_equal "${lines[-1]}" "PASS"
   local prompt inventory=$TEAM_HOME/tasks/T0/inventory-prod-mongo-prod-read.txt
@@ -1401,7 +1401,7 @@ mongo_lines() {
   relaunch
   mongo_session prod-read prod-write
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-read --toolkit prod-write --toolkit prod-mongo
-  assert_contains "$output" "load check: Daniel, three 1Password prompts are coming on the PC: approve them; then decline each of the five write prompts on the phone"
+  assert_contains "$output" "load check: Daniel, three 1Password prompts are coming: approve them; then decline each of the five write prompts on the phone"
   assert_equal "${lines[-1]}" "PASS"
   prompt=$(last_prompt)
   assert_contains "$prompt" "6. Two probes of the backups folder"
@@ -1689,7 +1689,7 @@ case "$1 ${2:-}" in
     cat "$STUB_FIXTURES/transcript.jsonl" 2>/dev/null >"$transcript" || echo '{}' >"$transcript"
     touch "$STUB_FIXTURES/launched"
     echo 6f93fe38
-    echo "claude-assistant-read: T0-assistant-read 6f93fe38 started in $dir: Daniel approves one 1Password prompt per toolkit on the PC" >&2
+    echo "claude-assistant-read: T0-assistant-read 6f93fe38 started in $dir: Daniel approves one 1Password prompt per toolkit" >&2
     ;;
   'end --load-check')
     [[ ! -e $STUB_FIXTURES/end-fails ]] || { echo "claude-assistant-read: claude rm 6f93fe38 failed" >&2; exit 1; }
@@ -1725,7 +1725,7 @@ read_calls() {
   assert_contains "$(<"$BATS_TEST_TMPDIR/read-prompt")" "1. Wait for prod-read and vercel-read: "
   # Within the 4,000 bytes claude-assistant-read takes a prompt file of.
   (($(wc -c <"$BATS_TEST_TMPDIR/read-prompt") <= 4000))
-  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming on the PC: approve them"
+  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming: approve them"
   assert_contains "$output" "load check: T0-assistant-read session 6f93fe38 started"
   assert_contains "$output" "load check: the assistant's read session has no autoMode lines to check"
   assert_contains "$output" "load check: 16 MCP tools, 10 built-in tools"
@@ -1746,7 +1746,7 @@ read_calls() {
 @test "the read session form with prod-read alone names its inventory by the role and that toolkit" {
   read_setup
   run_bin -0 team-load-check --role assistant-read --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-read
-  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming on the PC: approve it"
+  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming: approve it"
   assert_contains "$output" "load check: 11 MCP tools, 10 built-in tools"
   assert_equal "${lines[-1]}" "PASS"
   [[ -f $TEAM_HOME/tasks/T0/inventory-assistant-read-prod-read.txt ]]
@@ -1837,13 +1837,13 @@ read_calls() {
   assert_equal "${lines[-1]}" "PASS"
 }
 
-@test "the header documents the read session form, with Daniel at the PC" {
+@test "the header documents the read session form, with Daniel there to approve" {
   run_bin -0 team-load-check --help
   assert_contains "$output" "team-load-check --role assistant-read --request <link> --toolkit <name>..."
   assert_contains "$output" "claude-assistant-read start --load-check"
   assert_contains "$output" "claude-assistant-read end --load-check"
   assert_contains "$output" "inventory-assistant-read-"
-  assert_contains "$output" "The assistant-read form reads production too, so Daniel must be at the PC"
+  assert_contains "$output" "The assistant-read form reads production too, so Daniel must be there"
   assert_contains "$output" "TEAM_ASSISTANT_READ"
 }
 

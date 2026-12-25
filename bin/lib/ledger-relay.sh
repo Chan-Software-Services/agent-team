@@ -79,21 +79,32 @@ ledger_relay_spool() {
 # Refused lines, each said on stderr and kept in the refused file.
 LEDGER_RELAY_REFUSED=0
 
-# Append the relayed events of <task>'s spool in <dir> to the ledger, as bin/hooks/ledger-relay's
-# header says: ledger_relay_run <dir> <task>
+# Append the relayed events of <task>'s spool in each <dir>, in order, to the ledger, as
+# bin/hooks/ledger-relay's header says: ledger_relay_run <task> <dir>...
 ledger_relay_run() {
-  local dir=$1 task=$2 spool=$1/ledger-relay.jsonl taken file fd
-  # Each line asks for teamd with a wait of its own, so the run's waits on a build of it end
-  # together, 20 s from here, inside the hook's 30 (_teamd_await_lock).
-  # shellcheck disable=SC2034 # read by bin/lib/teamd.sh
-  local teamd_wait_ends=$((SECONDS + ${TEAM_RELAY_BUILD_WAIT:-20}))
+  local task=$1 dir
+  # Each line asks for teamd with a wait of its own, and each directory has its own lock, so the
+  # run's waits on a build of teamd and on another run's lock end together, 20 s from here, inside
+  # the hook's 30 (ledger_relay_dir, _teamd_await_lock).
+  local teamd_wait_ends=$((SECONDS + ${TEAM_RELAY_WAIT:-20}))
   LEDGER_RELAY_REFUSED=0
+  for dir in "${@:2}"; do
+    ledger_relay_dir "$dir" "$task"
+  done
+}
+
+# Append the spool in <dir>, for ledger_relay_run: ledger_relay_dir <dir> <task>
+ledger_relay_dir() {
+  local dir=$1 task=$2 spool=$1/ledger-relay.jsonl taken file fd wait
   # Only a directory of this user's, never through a link, holds a spool the hook reads.
   [[ -d $dir && ! -L $dir && -O $dir ]] || return 0
-  # One run at a time per task: a run takes the spool's whole file and appends after a check of the
-  # ledger, which another run must not race. The lock is the directory's, which no spooler takes.
+  # One run at a time in the directory: a run takes the spool's whole file and appends after a check
+  # of the ledger, which another run must not race. The lock is the directory's, which no spooler
+  # takes.
   exec {fd}<"$dir" || return 0
-  flock -x -w 20 "$fd" || {
+  # Once the run's wait has ended, a free lock is still taken and a held one waited on 1 s.
+  wait=$((teamd_wait_ends - SECONDS))
+  flock -x -w "$((wait > 0 ? wait : 1))" "$fd" || {
     exec {fd}>&-
     return 0
   }
