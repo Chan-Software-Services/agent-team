@@ -279,7 +279,10 @@
 #            heavy_runs       the running heavy run while a team-heavy holds the lock, at the
 #                             larger of its estimate and its use (kind and estimate its
 #                             admission's, use the reading's when the reading saw it, named by
-#                             its holder line's label).
+#                             its holder line's label); a hold in another form at heavy_gib,
+#                             but team-stack's own ("team-stack <subcommand> (pid <pid>,
+#                             <project>) since <time>", around a network step), which is no
+#                             heavy run and reserves nothing.
 # costs    Each kind of work's estimate, one line each ("session:builder: 0.6 GiB, learned from 7
 #          samples, 0.4 GiB to 0.6 GiB"): a session by role (each role in roles/ but the
 #          coordinator's, the assistant's and its read session's, which no admission counts), a

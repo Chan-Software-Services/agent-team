@@ -669,6 +669,12 @@ def kind_estimate($costs; $s; $kind; $seed):
 def admission_kept($heavy; $now):
   (.at | fromdateiso8601) >= $now - 600 or (.pid != null and $heavy.held and .pid == $heavy.pid);
 
+# Whether a hold of the heavy-run lock (the input: {held, pid, label, task}) is team-stack's own,
+# around a network step, and so no heavy run: its holder line is in team-stack's form, "team-stack
+# <subcommand> (pid <pid>, <project>) since <time>", which is not team-heavy's, so the hold has no
+# pid and its label is the whole line.
+def stack_hold: .pid == null and ((.label // "") | test("^team-stack [a-z-]+ \\(pid [0-9]+, [^)]+\\) since "));
+
 # The session each session admission (the input: admitted.json's entries, as admission_kept keeps
 # them) came to, from the ledger's launch events $launches: [{i, session, launched}], i its index
 # in the input, launched its launch's time. An admission with an id takes the launch whose
@@ -732,7 +738,8 @@ def stopped_admissions($sessions; $read_at):
 #   heavy_runs: the running heavy run, while one holds the lock, but when the asker is a heavy run,
 #   which holds it itself, at the larger of its estimate and its use: its kind its admission's (the
 #   entry whose pid is its team-heavy's), else "heavy", its estimate heavy_gib's when its kind has
-#   none, its use the reading's when the reading saw that run, its name the holder's label.
+#   none, its use the reading's when the reading saw that run, its name the holder's label; none
+#   while the hold is team-stack's (stack_hold), which runs nothing heavy.
 # Each item that is an admission or stands for one (an admissions item, a stack or heavy run an
 # admission names) has admission, that admission's id, null for one with none; no other item does.
 # A session's kind estimate is kind_estimate's, so a role costs does not list is at session_gib.
@@ -780,7 +787,7 @@ def capacity_reservations($in):
       | if $idle then .bytes = (.use_bytes // 0) else . end
       | if $a == null then . else . + {admitted: $a.at, bytes: ([.bytes, $a.bytes] | max), admission: ($a.id // null)} end),
      (if $r.gate.running // false then item("gates"; "gate"; null; "gate"; $r.gate.memory; null) else empty end),
-     (if $heavy.held and (($in.asking // "") | startswith("heavy:") | not) then
+     (if $heavy.held and ($heavy | stack_hold | not) and (($in.asking // "") | startswith("heavy:") | not) then
         (first($in.admitted[] | select(.pid != null and .pid == $heavy.pid)) // null) as $a
         | item("heavy_runs"; $a.kind // "heavy"; $heavy.task; $heavy.label;
                (if $heavy.pid != null and $r.heavy.pid == $heavy.pid then $r.heavy.memory else null end);
