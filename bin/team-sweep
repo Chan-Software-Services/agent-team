@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Find what the coordinator must not leave unattended, from the ledger, the live session list, the
-# team's stow plan, the heartbeat's health view, the queue, the current items and the assistant's
-# hand-offs.
+# team's stow plan, the heartbeat's health view, the queue, the memory reviews due, the current
+# items and the assistant's hand-offs.
 #
 # Usage: team-sweep [--json | --wait]
 # Reads only ledger.jsonl (parsed once a look, which also gives the stow plan its tasks), the steps
@@ -13,14 +13,14 @@
 # tasks that plan says fit (below, at level-resume), team-timers health --json (the health view,
 # from the heartbeat's health record, the lease record and the fence file, asked for at most 10 s,
 # and only on a machine with a team name), team queue list --json --plan <its plan> while the ledger
-# holds a proposal (teamd's queue, the registry and team-capacity costs --json), team-current check
-# --json and team-current due --json --list coordinator while tasks/current.md exists,
-# team-assistant list --open --to coordinator --json while assistant/handoffs.jsonl exists, and,
-# through teamd session activity, the live sessions' transcripts: their modification times, and from
-# a session's quiet past the default limit only its times, tool names, tool call ids, commands and
-# background task marks (never GitHub, never a tool's output or a message's text). It reserves
-# nothing, and takes a new reading of the machine's load only through a dry-run admission, once the
-# newest is over 10 minutes old.
+# holds a proposal (teamd's queue, the registry and team-capacity costs --json), team memory due
+# --json while the team home has a memory/, team-current check --json and team-current due --json
+# --list coordinator while tasks/current.md exists, team-assistant list --open --to coordinator
+# --json while assistant/handoffs.jsonl exists, and, through teamd session activity, the live
+# sessions' transcripts: their modification times, and from a session's quiet past the default limit
+# only its times, tool names, tool call ids, commands and background task marks (never GitHub, never
+# a tool's output or a message's text). It reserves nothing, and takes a new reading of the
+# machine's load only through a dry-run admission, once the newest is over 10 minutes old.
 # A task is open when it has events and no closed; it is parked when its phase is held, blocked or
 # awaiting-merge, when it has an ask nothing settled (no answered or merge-preapproved with its id
 # and, unless it carries a script, no merge-approved whose url its text names; one that names
@@ -320,7 +320,14 @@
 #                  reset has passed with no queue review since it, or, with no quota reading, 7
 #                  days after the last review: the due line, then "run the queue-review skill"
 #                  (team queue review --help has its words)
-#   current-stale  after it, with task and session null: the current items whose task closed, and
+#   memory-due     after the queue's, with task null: one for each project whose memory review is
+#                  due, in team memory due's order, with session the project: "memory review due
+#                  for <project>: <d> due of <n> memories and <w> waiting rules, oldest check <l>
+#                  days late, <reason>: run the memory-review skill"
+#   memory         in their place, with task and session null: team memory due fails or prints no
+#                  team-memory-due/1 view: "memory: <its last line on stderr>: fix what team memory
+#                  names"
+#   current-stale  after them, with task and session null: the current items whose task closed, and
 #                  the until items on a task T<m> merged that closed with no merge (each by T<m>),
 #                  as team-current check --json names them: "current: <n> item(s) name a closed
 #                  task: <id> (T181, closed 2026-11-02), ...; next: team-current done <id> for each
@@ -624,12 +631,13 @@ own_registry() {
 # list cannot be read, and with the sweep's exit code when its jq fails.
 look() {
   local sessions plan activity plan_file health plan_pid health_pid activity_pid own_pid queue current
-  local due handoffs admit_pid queue_pid='' current_pid='' due_pid='' handoffs_pid='' found queued landing
-  local steps read='' tasks rc=0
+  local due handoffs memory admit_pid queue_pid='' memory_pid='' current_pid='' due_pid=''
+  local handoffs_pid='' found queued landing steps read='' tasks rc=0
   sessions=$(LIVE_SESSIONS='' && live_sessions && printf '%s' "$LIVE_SESSIONS") || return 1
   run_file plan_file plan
   printf '%s\n' "$sessions" >"$plan_file.sessions"
   echo null >"$plan_file.queue"
+  echo null >"$plan_file.memory"
   echo null >"$plan_file.current"
   echo null >"$plan_file.due"
   echo null >"$plan_file.handoffs"
@@ -637,6 +645,11 @@ look() {
   own_pid=$!
   TMPDIR=$run_tmp health_view >"$plan_file.health" &
   health_pid=$!
+  # A memory/ that is no directory is asked about too: team memory due says what is wrong with it.
+  if [[ -e $TEAM_HOME/memory ]]; then
+    TMPDIR=$run_tmp script_view team-memory-due/1 team memory due --json >"$plan_file.memory" &
+    memory_pid=$!
+  fi
   if [[ -f $TEAM_HOME/tasks/current.md ]]; then
     script_view team-current-check/1 team-current check --json >"$plan_file.current" &
     current_pid=$!
@@ -707,33 +720,37 @@ look() {
   # A failed read of the ledger still waits for the views, whose files are then removed.
   wait "$health_pid" || true
   [[ -z $queue_pid ]] || wait "$queue_pid" || true
+  [[ -z $memory_pid ]] || wait "$memory_pid" || true
   [[ -z $current_pid ]] || wait "$current_pid" || true
   [[ -z $due_pid ]] || wait "$due_pid" || true
   [[ -z $handoffs_pid ]] || wait "$handoffs_pid" || true
   if ((rc == 0)); then
     health=$(cat "$plan_file.health")
     queue=$(cat "$plan_file.queue")
+    memory=$(cat "$plan_file.memory")
     current=$(cat "$plan_file.current")
     due=$(cat "$plan_file.due")
     handoffs=$(cat "$plan_file.handoffs")
     [[ -n $health ]] || health='{"error": "team-timers health printed nothing"}'
     [[ -n $queue ]] || queue='{"error": "team queue list printed nothing"}'
+    [[ -n $memory ]] || memory='{"error": "team memory due printed nothing"}'
     [[ -n $current ]] || current='{"error": "team-current check printed nothing"}'
     [[ -n $due ]] || due='{"error": "team-current due printed nothing"}'
     [[ -n $handoffs ]] || handoffs='{"error": "team-assistant list printed nothing"}'
     printf '%s\n' "$plan" >"$plan_file"
     printf '%s\n' "$health" >"$plan_file.health"
     printf '%s\n' "$queue" >"$plan_file.queue"
+    printf '%s\n' "$memory" >"$plan_file.memory"
     printf '%s\n' "$current" >"$plan_file.current"
     printf '%s\n' "$due" >"$plan_file.due"
     printf '%s\n' "$handoffs" >"$plan_file.handoffs"
     found=$(ledger_jq '$sessions_f[0] as $sessions | $activity_f[0] as $activity
         | .read
         | sweep($sessions; $plan_f[0]; $activity; $health_f[0]; $self)
-          + sweep_views($queue_f[0]; $current_f[0]; $due_f[0]; $handoffs_f[0]; $at | if . == "" then now else fromdate end)' -c \
+          + sweep_views($queue_f[0]; $memory_f[0]; $current_f[0]; $due_f[0]; $handoffs_f[0]; $at | if . == "" then now else fromdate end)' -c \
       --slurpfile sessions_f "$plan_file.sessions" --slurpfile plan_f "$plan_file" --slurpfile activity_f "$plan_file.activity" \
       --slurpfile health_f "$plan_file.health" --arg self "${CLAUDE_CODE_SESSION_ID:-}" --slurpfile queue_f "$plan_file.queue" \
-      --slurpfile current_f "$plan_file.current" --slurpfile due_f "$plan_file.due" \
+      --slurpfile memory_f "$plan_file.memory" --slurpfile current_f "$plan_file.current" --slurpfile due_f "$plan_file.due" \
       --slurpfile handoffs_f "$plan_file.handoffs" --arg at "$SWEEP_NOW" "$plan_file.read") || rc=$?
   fi
   rm -f "$plan_file" "$plan_file".*
