@@ -755,8 +755,8 @@ launch_held='' launch_signals=0
 # raises, is ignored for that one write. Bash runs the trap of a signal that comes meanwhile
 # inside this one, so one command counts the signal and tells the first from the rest: only the
 # first's trap says the line and touches PIPE, and none puts PIPE back before that write. The
-# launcher never starts with PIPE ignored, since launch starts it before or after this trap runs,
-# never during it.
+# launcher never starts with PIPE ignored by this trap, since launch starts it before or after
+# this trap runs, never during it.
 # shellcheck disable=SC2329 # invoked by launch's traps
 hold_signal() {
   ((launch_signals++ == 0)) || return 0
