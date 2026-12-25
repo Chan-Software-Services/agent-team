@@ -17,12 +17,16 @@
 #               team-repo-create --setup-only adds nothing for, the fix names that ruleset (the
 #               lowest the login never bypasses) for Daniel to add "Restrict deletions" to, or,
 #               where the login bypasses every update ruleset, to take its bypass from the lowest,
-#               adding the rule too where none would then hold the login; for any other it is
-#               team-repo-create --setup-only on Daniel's word, which adds a ruleset that holds the
-#               worker login off each of the base and main that has no update rule yet; where the
-#               base is queued and so takes no update ruleset, sops/machine-setup.md's section is
-#               the base's fix and stands in place of that command. Base and main are given one fix
-#               where it is the same, else each by name.
+#               adding the rule too where none would then hold the login, unless that ruleset
+#               targets a branch other than the base and main (~DEFAULT_BRANCH read as the
+#               repository's default branch, its exclude list not read), which sessions push to
+#               under the bypass: there Daniel adds a ruleset on the branch alone. For any other
+#               open branch it is team-repo-create --setup-only on Daniel's word, which adds a
+#               ruleset that holds the worker login off each of the base and main that has no
+#               update rule yet, and so names a main the repository does not have too, whose
+#               ruleset that command adds as well; an open queued base, which takes no update
+#               ruleset and which that command skips, has sops/machine-setup.md's section as its
+#               fix. Base and main are given one fix where it is the same, else each by name.
 #               Passes naming each queued base the reviewer App's check holds, where the login can
 #               queue a pull request that check passed. Warns, where it would pass, on a token
 #               GitHub names no scopes for (no classic token), on each update ruleset of a base
@@ -99,17 +103,31 @@ worker_warn() {
 
 # The change to a ruleset that ends the FAIL of an open branch whose rules hold an update rule, for
 # which team-repo-create --setup-only adds no ruleset; nothing for a branch whose rules hold none.
-# It names the lowest update ruleset the worker login never bypasses, else the lowest one. On
-# failure, its reason is the first line of $err: worker_ruleset_change <repo> <rules> <login>
+# It names the lowest update ruleset the worker login never bypasses, else the lowest one, whose
+# bypass goes unless the ruleset targets a branch other than <base> and main (~DEFAULT_BRANCH read
+# as <default branch> where that is not empty, the exclude list not read; no conditions in its
+# answer count as these branches alone): sessions push to that one under the bypass, so <branch>
+# gets a ruleset of its own, with the exemption team-merge's plain merge needs. On failure, its
+# reason is the first line of $err:
+# worker_ruleset_change <repo> <rules> <login> <base> <branch> <default branch>
 worker_ruleset_change() {
-  local repo=$1 login=$3 rules lowest id deletion name add=''
+  local repo=$1 login=$3 base=$4 branch=$5 default=$6 rules lowest id deletion ruleset name others add=''
   rules=$(jq -cs 'add // []' <<<"$2" 2>"$err") || return 1
   lowest=$(jq -r 'map(select(.type == "update") | .ruleset_id) | min // empty' <<<"$rules" 2>"$err") || return 1
   [[ -n $lowest ]] || return 0
   id=$(worker_unbypassed_ruleset "$repo" "$rules" update 2>"$err") || return 1
-  name=$(with_worker_login bounded 30 gh api "repos/$repo/rulesets/${id:-$lowest}" --jq .name 2>"$err" </dev/null) || return 1
+  ruleset=$(with_worker_login bounded 30 gh api "repos/$repo/rulesets/${id:-$lowest}" 2>"$err" </dev/null) || return 1
+  name=$(jq -r .name <<<"$ruleset" 2>"$err") || return 1
   if [[ -n $id ]]; then
     echo "Daniel adds \"Restrict deletions\" to ruleset $id \"$name\""
+    return
+  fi
+  others=$(jq -r --arg base "refs/heads/$base" --arg default "${default:+refs/heads/$default}" '
+    [.conditions.ref_name.include // [] | .[]
+      | if . == "~DEFAULT_BRANCH" and $default != "" then $default else . end
+      | select(. != $base and . != "refs/heads/main")] | join(", ")' <<<"$ruleset" 2>"$err") || return 1
+  if [[ -n $others ]]; then
+    echo "Daniel adds a ruleset on $branch alone with Repository admin Exempt, which $login does not bypass, and the rules \"Restrict updates\", \"Restrict deletions\" and \"Block force pushes\", since ruleset $lowest \"$name\" also targets $others"
     return
   fi
   # The login bypasses every update rule, so a rule added beside its bypass would hold nothing.
@@ -125,13 +143,16 @@ worker_ruleset_change() {
 
 # The fix of the FAIL on a public organisation repository's open branches, one for all of them where
 # it is the same, else each naming its branch: for a branch whose rules hold an update rule, the
-# change to that ruleset (worker_ruleset_change); for any other, team-repo-create --setup-only; for
-# a queued base, and for that command's part when the base is queued, sops/machine-setup.md's
-# section. On the caller's doc and holds; on failure, its reason is the first line of $err:
-# worker_open_fix <repo> <project> <base> <login> <open branch>...
+# change to that ruleset (worker_ruleset_change); for any other, team-repo-create --setup-only,
+# which adds main's ruleset whether or not the base is queued; for a queued base, which that command
+# skips, sops/machine-setup.md's section. On the caller's doc and holds; on failure, its reason is
+# the first line of $err:
+# worker_open_fix <repo> <project> <base> <login> <default branch> <absent main> <open branch>...,
+# <default branch> the repository's, empty where its facts name none, and <absent main> main where
+# the repository has no such branch, else empty.
 worker_open_fix() {
-  local repo=$1 project=$2 base=$3 login=$4 branch rules base_rules change setup i
-  local open=("${@:5}") fixes=() unruled=()
+  local repo=$1 project=$2 base=$3 login=$4 default=$5 absent=$6 branch rules base_rules change setup i
+  local open=("${@:7}") fixes=() unruled=()
   base_rules=$(with_worker_login bounded 30 gh api "repos/$repo/rules/branches/$base" --paginate 2>"$err" </dev/null) || return 1
   for i in "${!open[@]}"; do
     branch=${open[i]} rules=$base_rules change=''
@@ -142,18 +163,18 @@ worker_open_fix() {
       fixes[i]=$doc
       continue
     fi
-    change=$(worker_ruleset_change "$repo" "$rules" "$login") || return 1
+    change=$(worker_ruleset_change "$repo" "$rules" "$login" "$base" "$branch" "$default") || return 1
     if [[ -n $change ]]; then
       fixes[i]="$change, $holds"
     else
       unruled+=("$branch")
     fi
   done
-  # The command is named for the open branches with no update rule alone: it adds nothing for one
-  # that has it, and a branch that is not open is held already.
-  printf -v setup '%s and ' "${unruled[@]}"
+  # The command is named for the open branches with no update rule, and for a main the repository
+  # does not have, whose ruleset it adds too: it adds nothing for a branch that has an update rule,
+  # and a branch that is not open is held already.
+  printf -v setup '%s and ' "${unruled[@]}" ${absent:+"$absent"}
   setup="on Daniel's word, team-repo-create --setup-only $project --word <message id> adds the rulesets that hold the worker login off ${setup% and }, as $doc says"
-  ! github_queued "$base_rules" || setup=$doc
   for i in "${!open[@]}"; do fixes[i]=${fixes[i]:-$setup}; done
   # The open branches are the base, main or both.
   if [[ ${fixes[0]} == "${fixes[-1]}" ]]; then
@@ -165,7 +186,7 @@ worker_open_fix() {
 
 worker_login_check() {
   local login problem helpers=() gh_helper reply headers body seen owner_login pushes scope scopes=() extra=() held
-  local records project repo base facts refusal fix names=() branches=() branch warn=() warn_fix='' gate=0 count noun
+  local records project repo base facts refusal fix names=() branches=() branch absent default warn=() warn_fix='' gate=0 count noun
   local queued=() merges unexempt id bypass shared name ruleset holds='as sops/machine-setup.md'\''s "What holds each base and main" says'
   local projects=() fix_new="a new token, as sops/machine-setup.md says" doc='sops/machine-setup.md, "The worker login"'
   local -A repo_of=() base_of=() facts_of=()
@@ -283,7 +304,7 @@ worker_login_check() {
   # And merges into none of its base branches: each project's base, and main when the repository
   # has one that is not the base, each of which a ruleset must hold the worker login off.
   for project in "${projects[@]}"; do
-    repo=${repo_of[$project]} base=${base_of[$project]} names=("${base_of[$project]}") branches=()
+    repo=${repo_of[$project]} base=${base_of[$project]} names=("${base_of[$project]}") branches=() absent=''
     [[ $base == main ]] || names+=(main)
     for branch in "${names[@]}"; do
       if ! refusal=$(worker_branch_refusal "$repo" "$branch" 2>"$err"); then
@@ -292,6 +313,7 @@ worker_login_check() {
         return
       fi
       [[ $refusal != open ]] || branches+=("$branch")
+      [[ $refusal != absent || $branch == "$base" ]] || absent=$branch
       [[ $refusal != 'queued ruleset '* ]] || queued+=("$branch on $repo")
       # team-merge merges into the base on the owner login.
       [[ $branch == "$base" && $refusal == 'ruleset '* ]] || continue
@@ -313,7 +335,8 @@ worker_login_check() {
     ((${#branches[@]})) || continue
     branch=$(printf '%s and ' "${branches[@]}" | sed 's/ and $//')
     if github_restricts "${facts_of[$project]}"; then
-      if ! fix=$(worker_open_fix "$repo" "$project" "$base" "$login" "${branches[@]}"); then
+      default=$(jq -r '.default_branch // empty' <<<"${facts_of[$project]}")
+      if ! fix=$(worker_open_fix "$repo" "$project" "$base" "$login" "$default" "$absent" "${branches[@]}"); then
         report "worker login" FAIL "the branches of $repo cannot be read from GitHub as the worker login: $(first_error)" \
           "run team-doctor again once GitHub answers"
         return
