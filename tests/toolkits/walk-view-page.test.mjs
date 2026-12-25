@@ -61,9 +61,11 @@ async function viewing(t, html, env) {
 const pressed = `<!doctype html><title>start</title><meta name=viewport content="width=device-width">
 <style>body{margin:0;height:100vh;background:#e6007a}</style><script>
 const seen = { presses: [] };
-const say = () => (document.title = JSON.stringify({ ...seen, width: innerWidth, height: innerHeight }));
+const say = () => (document.title = JSON.stringify({ ...seen, width: innerWidth, height: innerHeight, scale: devicePixelRatio, touch: matchMedia("(pointer: coarse)").matches }));
 addEventListener("click", (event) => { seen.presses.push([event.clientX, event.clientY]); say(); });
 addEventListener("resize", say);
+// Touch is switched after the size is, with no resize of its own.
+matchMedia("(pointer: coarse)").addEventListener("change", say);
 addEventListener("DOMContentLoaded", say);
 </script><body></body>`;
 
@@ -141,20 +143,25 @@ for (const [device, settings] of [["a laptop", laptop], ["a phone", phone]]) {
 
 const sizeChoice = (page) => page.getByRole("combobox", { name: "Size" });
 
-test("a press on a page scaled down to fit reaches the right place", async (t) => {
-  const view = await viewing(t, pressed);
-  const page = await open(t, link(view));
-  await fittedPicture(page);
-  await sizeChoice(page).selectOption({ label: "Desktop 1920x1080" });
-  const size = await sized(page, 1920, 1080);
-  const box = await picture(page).boundingBox();
-  const { width, height } = await room(page);
-  assert.ok(box.width <= width && box.height <= height && box.width < 1920, `the picture is ${box.width}x${box.height}`);
-  const [x, y] = await drawnAt(page, 1500, 900, size);
-  await page.mouse.click(x, y);
-  const [[atX, atY]] = (await said(page, (seen) => seen.presses.length, "press")).presses;
-  assert.ok(Math.abs(atX - 1500) <= 3 && Math.abs(atY - 900) <= 3, `the press arrived at ${atX},${atY}`);
-});
+for (const [device, settings] of [["a laptop", laptop], ["a phone", phone]]) {
+  test(`a press on a page scaled down to fit ${device} reaches the right place`, async (t) => {
+    const view = await viewing(t, pressed);
+    const page = await open(t, link(view), settings);
+    await fittedPicture(page);
+    await sizeChoice(page).selectOption({ label: "Desktop 1920x1080" });
+    const size = await sized(page, 1920, 1080);
+    const box = await picture(page).boundingBox();
+    const { width, height } = await room(page);
+    assert.ok(box.width <= width && box.height <= height && box.width < 1920, `the picture is ${box.width}x${box.height}`);
+    const [x, y] = await drawnAt(page, 1500, 900, size);
+    if (settings.hasTouch) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+    const [[atX, atY]] = (await said(page, (seen) => seen.presses.length, "press")).presses;
+    // A pixel of the view is several of the page's on a phone.
+    const off = 1920 / box.width + 2;
+    assert.ok(Math.abs(atX - 1500) <= off && Math.abs(atY - 900) <= off, `the press arrived at ${atX},${atY}`);
+  });
+}
 
 test("Fit this screen follows the window, resized or turned, and each preset gives its size", async (t) => {
   const view = await viewing(t, pressed);
@@ -163,10 +170,11 @@ test("Fit this screen follows the window, resized or turned, and each preset giv
   await page.setViewportSize({ width: 900, height: 700 });
   await fittedPicture(page);
   assert.equal((await room(page)).width, 900);
-  for (const [name, { width, height }] of Object.entries(presets).filter(([name]) => name !== "phone-small")) {
+  for (const [name, { width, height, scale, mobile }] of Object.entries(presets).filter(([name]) => name !== "phone-small")) {
     const label = `${name[0].toUpperCase()}${name.slice(1)} ${width}x${height}`;
     await sizeChoice(page).selectOption({ label });
     await sized(page, width, height);
+    await said(page, (seen) => seen.width === width && seen.scale === scale && seen.touch === mobile, `${label} at ${scale}, mobile ${mobile}`);
     // Never drawn larger than the page is.
     assert.ok((await picture(page).boundingBox()).width <= width);
   }
@@ -328,6 +336,8 @@ test("a second device takes the view over, and Use it here takes it back", async
   const second = await open(t, link(view), phone);
   await live(second);
   await says(first, "moved");
+  await first.keyboard.press("Tab");
+  assert.deepEqual(await focusedControl(first).then(({ name, ring }) => [name, ring]), ["Use it here", true]);
   await useItHere(first).click();
   await live(first);
   await says(second, "moved");
@@ -506,10 +516,19 @@ test("on a laptop there is no Keyboard button, keys go to the page pressed, and 
   await page.keyboard.press("Enter");
   await page.keyboard.type("two");
   await said(page, (seen) => seen.name === "Ann" && seen.area === "one\ntwo", "typed");
+  // What the browser does on a switch to another window and back, which is no arrival by keyboard.
+  await page.getByRole("textbox", { name: "Type in the page" }).evaluate((field) => {
+    field.dispatchEvent(new FocusEvent("blur"));
+    field.dispatchEvent(new FocusEvent("focus"));
+  });
+  assert.ok(await page.getByRole("status").isHidden(), "the way out was said again");
   // The page's own paste finds nothing to add: the words come once.
   await page.evaluate(() => navigator.clipboard.writeText(" pasted\r\nover two lines"));
   await page.keyboard.press("Control+v");
   await said(page, (seen) => seen.area === "one\ntwo pasted\nover two lines", "pasted");
+  await page.evaluate(() => navigator.clipboard.writeText(", again"));
+  await page.keyboard.press("Shift+Insert");
+  await said(page, (seen) => seen.area === "one\ntwo pasted\nover two lines, again", "pasted by Shift+Insert");
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Backspace");
   await said(page, (seen) => seen.area === "", "all taken");
@@ -601,6 +620,28 @@ test("on the try page the delay line shows a median and a largest, and each conn
   assert.deepEqual([...page.errors, ...second.errors], []);
 });
 
+test("the delay line's figures are of the last 50 presses", async (t) => {
+  const view = await startView(t, { try: true, env: { WALK_VIEW_STATE_DIR: tempDir("walk-view-tries") } });
+  const page = await open(t, link(view));
+  const figures = await page.evaluate(async () => {
+    const { delayLine } = await import("/delay.js");
+    let now = 0;
+    performance.now = () => now;
+    const line = {};
+    let said;
+    const delay = delayLine(line, (figures) => (said = figures));
+    delay.start();
+    // Ten slow presses, then fifty that took 11 to 60 ms.
+    for (let n = 1; n <= 60; n++) {
+      delay.pressed(n);
+      now += n <= 10 ? 5000 : n;
+      delay.drawn(n);
+    }
+    return { ...said, text: line.textContent };
+  });
+  assert.deepEqual(figures, { presses: 60, median: 36, slowest: 60, text: "Delay: 36 ms, slowest 60 ms" });
+});
+
 test("a walk's view has no delay line and keeps no figures", async (t) => {
   const state = join(tempDir("walk-view-walk"), "state");
   const view = await viewing(t, pressed, { WALK_VIEW_STATE_DIR: state });
@@ -621,7 +662,8 @@ const focusedControl = (page) =>
     const name = element.getAttribute("aria-label") || element.textContent.trim();
     const ringOn = element.id === "field" ? getComputedStyle(element.closest("main"), "::after") : getComputedStyle(element);
     const style = ringOn.borderStyle === "solid" && element.id === "field" ? "solid" : ringOn.outlineStyle;
-    return { name, ring: style !== "none" };
+    const { top, left, height } = element.getBoundingClientRect();
+    return { name, ring: style !== "none", top, left, height };
   });
 
 const controls = (touch) => [
@@ -650,12 +692,17 @@ test("every control has a name, is reached by Tab with a ring, and is at least 4
       }
     }
     const reached = [];
-    // Narrow screens put the address on a line of its own, below, and Tab goes there as it is read.
+    let last;
     for (let i = 0; i < controls(touch).length; i++) {
       await page.keyboard.press("Tab");
-      const { name, ring } = await focusedControl(page);
+      const next = await focusedControl(page);
+      const { name, ring, top, left } = next;
       assert.ok(ring, `no ring on ${name} at ${device.viewport.width}`);
       reached.push(name);
+      // In the order the toolbar is read: along its line, then on the next.
+      if (name === "Type in the page") continue;
+      if (last) assert.ok(top >= last.top + last.height || (Math.abs(top - last.top) < 2 && left > last.left), `Tab goes back from ${last.name} to ${name} at ${device.viewport.width}`);
+      last = next;
     }
     assert.deepEqual(reached.sort(), controls(touch).map(([, name]) => name).sort(), `at ${device.viewport.width}`);
     // Keys go to the page while the field has the focus, and the way out is said.

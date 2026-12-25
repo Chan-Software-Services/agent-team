@@ -213,26 +213,20 @@ select:disabled {
   display: none;
 }
 
-/* A narrow screen: the address takes a second line, under the buttons, with Keyboard at its end. */
+/* A narrow screen: the address ends the first line, and what follows it takes the second, so Tab
+   still goes as the toolbar is read. */
 @media (max-width: 640px) {
-  #go,
-  #keyboard {
-    order: 1;
-  }
-
   #go {
-    flex-basis: calc(100% - var(--control) - 6px);
+    flex-basis: 0;
+    min-width: 0;
   }
 
-  /* The longest size's name whole, on a 360 px phone too. */
   #size {
-    flex: 1 1 0;
+    flex: 1 1 calc(100% - var(--control) - 6px);
     min-width: 0;
-    padding: 0 4px;
   }
 
   #delay {
-    order: 2;
     flex-basis: 100%;
   }
 }

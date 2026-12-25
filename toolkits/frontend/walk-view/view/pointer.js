@@ -11,7 +11,9 @@ export const modifiersOf = (event) => (event.altKey && 1) | (event.ctrlKey && 2)
 // press, and `touching()` says whether the page's size has touch on.
 export function pointer(canvas, view, { input, pressed, touching }) {
   const at = (event) => view.at(event);
-  const held = (value, limit) => Math.min(Math.max(value, 0), limit - 1);
+  const clamped = (value, limit) => Math.min(Math.max(value, 0), limit - 1);
+  // A point held to the page's edge.
+  const onPage = ({ x, y, width, height }) => ({ x: clamped(x, width), y: clamped(y, height) });
 
   function mouse(event, what, extra) {
     const point = at(event);
@@ -71,7 +73,7 @@ export function pointer(canvas, view, { input, pressed, touching }) {
     const sent = [];
     for (const finger of fingers.values()) {
       const point = at(finger);
-      if (point) sent.push({ id: finger.id, x: held(point.x, point.width), y: held(point.y, point.height) });
+      if (point) sent.push({ id: finger.id, ...onPage(point) });
     }
     return sent;
   };
@@ -95,7 +97,7 @@ export function pointer(canvas, view, { input, pressed, touching }) {
     finger.dragged ||= Math.hypot(finger.clientX - finger.fromX, finger.clientY - finger.fromY) > tapSlop;
     const point = at(event);
     if (!finger.dragged || !point) return;
-    input({ type: "wheel", x: held(point.x, point.width), y: held(point.y, point.height), dx: byX / point.ratio, dy: byY / point.ratio });
+    input({ type: "wheel", ...onPage(point), dx: byX / point.ratio, dy: byY / point.ratio });
   });
   const lift = (event, cancelled) => {
     const finger = fingers.get(event.pointerId);

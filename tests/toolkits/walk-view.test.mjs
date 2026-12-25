@@ -645,6 +645,7 @@ chrome.stderr.on("data", function find(chunk) {
       const { id, method } = JSON.parse(data);
       const ms = id === undefined ? late.get(method) : held.get(id);
       held.delete(id);
+      if (ms === "never") return;
       if (ms) setTimeout(send, ms);
       else send();
     });
@@ -687,15 +688,15 @@ test("a picture drawn before a press is not named for it", async (t) => {
 
 test("at a scale of 1 a press does not wait for a still that is being taken", async (t) => {
   const site = await fixture(t, { "/": repainting });
-  const view = await startView(t, { page: site.url, env: { TEAM_CHROME: answeringLate({ "Page.captureScreenshot": 9000 }) } });
+  const view = await startView(t, { page: site.url, env: { TEAM_CHROME: answeringLate({ "Page.captureScreenshot": "never" }) } });
   const viewer = await watch(view, { width: 800, height: 600, scale: 1, touch: false });
   await viewer.picture((p) => p.kind === moving);
-  // The still has begun 350 ms after that picture, and is not answered for 9 s.
+  // The still has begun 350 ms after that picture, and is never answered.
   await sleep(1000);
-  const pressed = Date.now();
   viewer.send({ type: "mouse", n: 1, event: "down", x: 120, y: 150, button: "left", buttons: 1, clicks: 1 });
   await viewer.next("state", (s) => s.title === "120 150 1");
-  assert.ok(Date.now() - pressed < 5000, `the press took ${Date.now() - pressed} ms`);
+  // The press has arrived before the view gave the still up, which it says.
+  assert.doesNotMatch(view.output(), /no answer/);
 });
 
 // The first pictures of a new size may still show the old one's layout, which the view would stretch.
@@ -717,9 +718,10 @@ test("after a size change every picture has the shape of the size it names", asy
   assert.deepEqual(misshapen, []);
 });
 
-// A blinking caret would set off a blurry picture and a sharp one again and again.
+// A blinking caret would set off a blurry picture and a sharp one again and again. The page
+// replaces the style sheets it has adopted, as one of its own may.
 test("a page at rest with a field focused sends nothing more", async (t) => {
-  const site = await fixture(t, { "/": shell("<input autofocus><div id=host></div>", "<script>onload=()=>host.attachShadow({mode:'open'}).innerHTML='<input>'</script>") });
+  const site = await fixture(t, { "/": shell("<input autofocus><div id=host></div>", "<script>onload=()=>(document.adoptedStyleSheets=[],host).attachShadow({mode:'open'}).innerHTML='<input>'</script>") });
   const view = await startView(t, { page: site.url });
   const viewer = await watch(view, { width: 390, height: 700, scale: 3, touch: true });
   await viewer.picture((p) => p.kind === sharp);

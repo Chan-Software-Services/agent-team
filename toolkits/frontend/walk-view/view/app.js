@@ -172,7 +172,8 @@ canvas.addEventListener("mousedown", () => {
   keys.reset();
 });
 canvas.addEventListener("pointerdown", () => keys.reset());
-field.addEventListener("blur", () => delete stage.dataset.byPointer);
+// A switch to another window leaves the focus on the field, to come back to.
+field.addEventListener("blur", () => document.activeElement === field || delete stage.dataset.byPointer);
 field.addEventListener("focus", () => {
   if (!touchDevice && !("byPointer" in stage.dataset)) notice(element("leave").textContent);
 });

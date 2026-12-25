@@ -128,11 +128,15 @@ function shaped(jpeg, { width, height }) {
   return false;
 }
 
-// Run in each new document: the caret held steady, shadow trees' too, since they inherit it.
+// Run in each new document: the caret held steady, shadow trees' too, since they inherit it. A
+// page may replace the sheets it has adopted, so ours is put back.
 const steadyCaret = `{
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(":root { caret-animation: manual; }");
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  const steady = () =>
+    document.adoptedStyleSheets.includes(sheet) || (document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]);
+  steady();
+  setInterval(steady, 1000);
 }`;
 
 // Chromium started on about:blank, once it says where its DevTools protocol answers.

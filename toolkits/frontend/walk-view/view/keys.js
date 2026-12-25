@@ -34,11 +34,11 @@ export function keyboard(field, { input, leave }) {
   }
 
   const send = (event, message) => input({ type: "key", event, ...message });
-  const named = (key, keyCode) => {
-    const message = { key, code: key, keyCode };
+  const tap = (message) => {
     send("down", message);
     send("up", message);
   };
+  const named = (key, keyCode) => tap({ key, code: key, keyCode });
 
   function type(text) {
     for (let at = 0; at < text.length; ) {
@@ -97,19 +97,16 @@ export function keyboard(field, { input, leave }) {
     // Any other shortcut is the viewer's own browser's.
     if (shortcut && !pageShortcuts.includes(letter)) return;
     const message = { key, code, keyCode, location, modifiers };
-    if (shortcut && letter === "v") {
+    if ((shortcut && letter === "v") || (key === "Insert" && modifiers === 8)) {
       // The viewer's browser pastes into the field, and that is sent; so the page gets the key with
       // no key code, which keeps its browser from pasting what its own clipboard holds.
-      const bare = { ...message, keyCode: 0 };
-      send("down", bare);
-      send("up", bare);
+      tap({ ...message, keyCode: 0 });
       return;
     }
     event.preventDefault();
     if (shortcut) {
       // At once: a Mac reports no release of a letter held with Command.
-      send("down", message);
-      send("up", message);
+      tap(message);
       return;
     }
     send("down", { ...message, ...(key.length === 1 && !(modifiers & 5) && { text: key }) });
