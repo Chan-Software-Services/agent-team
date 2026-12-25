@@ -352,17 +352,17 @@ $outer"
         for project in $order $order; do
           if [[ $project == - ]]; then why "$wt"; else why "$wt" "$project"; fi
         done
-      ) | sort | uniq -c | sed "s/^ *//"
+      ) | LC_ALL=C sort | uniq -c | sed "s/^ *//"
     done'
   assert_equal "$stderr" ""
   assert_equal "$output" "$(for _ in 1 2 3 4 5 6; do
     echo "4 home/slots/home/1 home/projects/home/.git/worktrees/1"
     echo "2 no: home/slots/home/1 is no linked worktree of site's repository"
-    # A first answer empties why, and a kept one leaves the refusal it began with.
-    echo "2 why <>"
+    # A kept answer leaves in why the refusal it began with, and a first one empties it.
     echo "1 why <1 is no linked worktree of a registered project's repository or of the code checkout's>"
     echo "1 why <1 is no linked worktree of home's repository>"
     echo "2 why <1 is no linked worktree of site's repository>"
+    echo "2 why <>"
   done)"
 }
 
