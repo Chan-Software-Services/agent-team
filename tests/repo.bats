@@ -5207,8 +5207,9 @@ usage: tests/bare-negations [<file>...]"
 @test "tests/bounded-waits names each polling loop with no deadline at its own line, and leaves each bounded or unjudged one" {
   local planted=$BATS_TEST_TMPDIR/planted.bash expected='' line kind fix
   fix="loop that sleeps has no deadline, so a wait that never ends hangs until the test's time limit "
-  fix+='(none in a bats run by hand); bound it, as "until <cond> || ((++tries > <n>)); do sleep <s>; done", '
-  fix+='and fail after it naming what it waited for'
+  fix+='(none in a bats run by hand); wait with wait_for_condition (tests/helpers/common.bash), which bounds '
+  fix+='the wait and fails naming what it waited for, or, where the loop cannot call it, bound it, as '
+  fix+='"until <cond> || ((++tries > <n>)); do sleep <s>; done", and fail after it naming what it waited for'
   cat >"$planted" <<'PLANTED'
 one_line() { until [[ -e f ]]; do sleep 0.1; done; }
 multi_line() {
@@ -5263,6 +5264,7 @@ nested() {
   done
 }
 bounded() {
+  wait_for_condition 10 "f to appear" test -e f
   until [[ -e f ]] || ((++tries > 100)); do sleep 0.1; done
   while [[ ! -e f ]]; do
     ((tries++ < 100)) || return 1

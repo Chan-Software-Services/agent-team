@@ -28,6 +28,7 @@ setup() {
   UNITS=$HOME/.config/systemd/user
   STATE_DIR=$HOME/.local/state/agent-team/capacity
   mkdir -p "$UNITS"
+  week_reading 10
   stub_script claude <<'EOF'
 case $* in
   'agents --json') cat "$STUB_FIXTURES/agents.json" 2>/dev/null || echo '[]' ;;
@@ -113,6 +114,28 @@ waits() {
 goes() {
   run_bin -0 team-capacity admit --kind "$1" ${2:+--task "$2"} --dry-run
   assert_contains "$output" "room for $1 at full (90%): "
+}
+
+# week_holds <used> <said> [<reserve>]: with the week at <used>%, admit and its dry run refuse a
+# builder, saying <said>% and the <reserve> (95 unless given), and print no id.
+week_holds() {
+  local dry
+  week_reading "$1" 0 "$RESETS"
+  for dry in '' --dry-run; do
+    run_bin -75 --separate-stderr team-capacity admit --kind session:builder ${dry:+"$dry"}
+    assert_equal "$output|$stderr" \
+      "|no room for session:builder: the week is at $2%, at its ${3:-95}% reserve; it resets $RESET"
+  done
+}
+
+# week_unknown <why>: admit and its dry run each admit a builder, saying <why> in one stderr line.
+week_unknown() {
+  local dry
+  for dry in --dry-run ''; do
+    run_bin -0 --separate-stderr team-capacity admit --kind session:builder ${dry:+"$dry"}
+    assert_equal "$stderr" "team-capacity: $1, so its reserve is not held"
+    assert_contains "$output" "session:builder at full (90%): "
+  done
 }
 
 @test "a malformed command line is a usage error" {
@@ -1392,21 +1415,20 @@ sleeper_in() {
 # memory waits on the FIFO (an awk child), setting reading to the sample's pid and reader to that
 # awk's, both noted for teardown. The FIFO is $BATS_TEST_TMPDIR/meminfo.fifo.
 reading_waits_on_memory() {
-  local tries=0
   mkfifo "$BATS_TEST_TMPDIR/meminfo.fifo"
   export TEAM_MEMINFO=$BATS_TEST_TMPDIR/meminfo.fifo
   guard_sandbox
   "$REPO_ROOT/bin/team-capacity" sample >"$BATS_TEST_TMPDIR/sample.out" 2>&1 3>&- &
   reading=$!
   echo "$reading" >>"$BATS_TEST_TMPDIR/sleepers"
-  until reader=$(reading_child 'g?awk') && ! reading_child timeout >/dev/null; do
-    if ((++tries > 300)); then
-      echo "the reading never waited on its memory with its stack listing ended" >&2
-      return 1
-    fi
-    sleep 0.1
-  done
+  wait_for_condition 30 "the reading to wait on its memory with its stack listing ended" reading_on_memory || return 1
   echo "$reader" >>"$BATS_TEST_TMPDIR/sleepers"
+}
+
+# Whether the reading's read of the memory waits on the FIFO (an awk child, whose pid reader is
+# set to) with its stack listing ended and reaped (no timeout child).
+reading_on_memory() {
+  reader=$(reading_child 'g?awk') && ! reading_child timeout
 }
 
 # The pid of the reading's child that runs <name>, an extended regular expression matched against
@@ -1611,7 +1633,13 @@ old_cost() {
   echo '{"full_share": 1.5, "session_gib": 0, "slots": 3}' >"$file"
   for sub in sample status costs; do
     run_bin -1 --separate-stderr team-capacity "$sub"
-    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, gate_gib, min_cores, min_gib, load_per_core)"
+    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, gate_gib, min_cores, min_gib, load_per_core, quota_reserve)"
+  done
+  local bad
+  for bad in 0 101 '"95"'; do
+    echo "{\"quota_reserve\": $bad}" >"$file"
+    run_bin -1 --separate-stderr team-capacity status
+    assert_equal "$stderr" "team-capacity: $file: quota_reserve must be a number above 0 and at most 100, not $bad"
   done
   echo '[1]' >"$file"
   run_bin -1 --separate-stderr team-capacity status
@@ -1652,6 +1680,7 @@ old_cost() {
   proc 100 99 512 60 "$T7_WT"
   proc 500 1 600 100 "$HOME/.no-mistakes/worktrees/af267dfa548d/01RUN"
   sessions "a1b2c3d4 T7-builder 100"
+  rm "$HOME/.local/state/agent-team/quota-usage.json"
   run_bin -0 --separate-stderr team-capacity status
   assert_equal "$stderr" ""
   assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
@@ -1693,6 +1722,7 @@ old_cost() {
 @test "status with no reading it can take says so on stderr and goes on with the stored ones" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   printf 'MemTotal:       33554432 kB\n' >"$TEAM_MEMINFO"
+  rm "$HOME/.local/state/agent-team/quota-usage.json"
   run_bin -0 --separate-stderr team-capacity status
   assert_equal "$stderr" "team-capacity: took no reading of the machine's load: no MemTotal and MemAvailable in $TEAM_MEMINFO"
   assert_equal "$output" "$(printf '%s\n' "this machine: no reading of the machine's load yet" \
@@ -2051,16 +2081,13 @@ touch "$STUB_FIXTURES/listed"
 echo '[]'
 EOF
   # Admit reads its list, then waits on the lock the test holds.
-  local lock tries=0 slow
+  local lock slow
   exec {lock}>>"$HOME/.local/state/agent-team/capacity.lock"
   flock -x "$lock"
   guard_sandbox
   "$REPO_ROOT/bin/team-capacity" admit --kind session:planner --task T5 >"$BATS_TEST_TMPDIR/admit.out" 2>&1 3>&- {lock}>&- &
   slow=$!
-  until [[ -e $STUB_FIXTURES/listed ]]; do
-    ((++tries < 100))
-    sleep 0.1
-  done
+  wait_for_condition 10 "admit to read its session list ($STUB_FIXTURES/listed)" test -e "$STUB_FIXTURES/listed"
   # A real minute's wait is too slow for the suite, so this launch is 61 seconds old by the time
   # admit judges it and under a minute old at the list's read, three seconds back: as with a later
   # launch, that list cannot say this session has stopped.
@@ -2808,6 +2835,9 @@ $second"
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   busy_reading '.load = {five: 24, cpus: 12}'
   full_cores
+  # The week is held throughout: each refusal judged before it keeps its words.
+  week_resets_in_3_days
+  week_reading 99 0 "$RESETS"
   level none
   run_bin -75 --separate-stderr team-capacity admit --kind session:builder
   assert_equal "$stderr" "no room for session:builder: the team is at level none: nothing starts; room comes when Daniel raises the level"
@@ -2831,6 +2861,9 @@ $second"
   assert_equal "$output|$stderr" "|$full"
   run_bin -75 --separate-stderr team-capacity admit --kind session:builder --dry-run
   assert_equal "$output|$stderr" "|$full"
+  # With the cores eased, the week is what refuses.
+  load_file '0 6.00 0 1/200 4242'
+  week_holds 99 99
   [[ ! -e $STATE_DIR/admitted.json ]]
 }
 
@@ -2957,6 +2990,62 @@ over_reading() {
 plan_level() {
   jq -cn --arg ts "$(date -u -d "@$(($(date +%s) - $1 * 60))" +%FT%TZ)" --arg level "$2" \
     '{ts: $ts, mode: "manual", level: $level, by: "Daniel", machine: "home-pc"}' >>"$TEAM_HOME/level.jsonl"
+}
+
+@test "week: a session's launch is refused at the reserve, naming the use, the reserve and the reset, while stacks, heavy runs and the gate go" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+  week_resets_in_3_days
+  week_holds 96.4 96
+  week_holds 95 95
+  [[ ! -e $STATE_DIR/admitted.json ]]
+
+  week_reading 99 0 "$RESETS"
+  goes stack:conventioner T1
+  goes heavy:tests-run T1
+  goes gate
+
+  week_reading 94.9 0 "$RESETS"
+  run_bin -0 --separate-stderr team-capacity admit --kind session:builder
+  assert_equal "$stderr" ""
+  assert_contains "${lines[1]}" "admitted session:builder at full (90%): "
+
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"quota_reserve": 92.5}' >"$HOME/.config/agent-team/capacity.json"
+  week_holds 93 93 92.5
+  # A reserve of 100 turns the check off.
+  echo '{"quota_reserve": 100}' >"$HOME/.config/agent-team/capacity.json"
+  week_reading 100 0 "$RESETS"
+  run_bin -0 --separate-stderr team-capacity admit --kind session:builder --dry-run
+  assert_equal "$stderr" ""
+}
+
+@test "week: a launch is admitted, saying why, when the week's usage is not known" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+
+  week_reading 99 61
+  week_unknown "the week's usage was last read 61 min ago"
+  # Past those 60 minutes a newer reading of any kind says the week, a session's status line too.
+  week_resets_in_3_days
+  week_reading 10 61 "$RESETS"
+  week_resets=$RESETS hour_resets=$RESETS quota_reading 99
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder --dry-run
+  assert_equal "$stderr" "no room for session:builder: the week is at 99%, at its 95% reserve; it resets $RESET"
+  rm "$HOME/.local/state/agent-team/quota.json"
+  week_reading 99 30 "$(date -u -d '-1 minute' +%FT%TZ)"
+  week_unknown "the week has reset since its last reading"
+  rm "$HOME/.local/state/agent-team/quota-usage.json"
+  week_unknown "no reading of the week's usage"
+
+  local code=$BATS_TEST_TMPDIR/code
+  mkdir -p "$code"
+  copy_bin "$code/bin"
+  ln -s "$REPO_ROOT/roles" "$code/roles"
+  ln -f "$(shared capacity-week-fails <<<$'#!/usr/bin/env bash\necho "team-quota: cannot read the readings" >&2\nexit 1')" \
+    "$code/bin/team-quota"
+  week_reading 99
+  CODE_CHECKOUT=$code week_unknown "the week's usage could not be read (cannot read the readings)"
 }
 
 @test "plan: nothing under budget; over it, the finished sessions and idle stacks first, then tasks newest-opened first until the rest fits" {
@@ -3217,15 +3306,18 @@ Stowed, waiting to resume, oldest stow first:
   plan_task T6 08:00 builder:aaaa0061
   plan_event T6 10:30 waiting '{on: "Daniel", reason: "the merge"}'
   plan_event T6 11:00 paused "$refused"
+  plan_task T7 08:00 planner:aaaa0071
+  plan_event T7 11:30 paused '{cause: "limit", role: "builder", reason: "no room for session:builder: the week is at 96%, at its 95% reserve; it resets Thu 09:00"}'
   team_reading 8
   run_bin -0 team-capacity plan
   assert_equal "$output" "Within budget at full (90%): 0.0 GiB reserved of 20.0 GiB: nothing to stop or stow.
-Refused for room, waiting to launch, oldest refusal first:
+Refused for room or for the week, waiting to launch, oldest refusal first:
   T5 (reviewer): needs 0.5 GiB, fits, on hold, not launched: waiting on Daniel: on hold by Daniel (1500000000000000001)
-  T6 (reviewer): needs 0.5 GiB, fits"
+  T6 (reviewer): needs 0.5 GiB, fits
+  T7 (builder): needs 0.5 GiB, fits"
   run_bin -0 team-capacity plan --json
-  assert_equal "$(jq -c '.launch | map([.task, .hold])' <<<"$output")" \
-    '[["T5","waiting on Daniel: on hold by Daniel (1500000000000000001)"],["T6",null]]'
+  assert_equal "$(jq -c '.launch | map([.task, .cause, .hold])' <<<"$output")" \
+    '[["T5","room","waiting on Daniel: on hold by Daniel (1500000000000000001)"],["T6","room",null],["T7","limit",null]]'
 }
 
 @test "plan: while the cores are full a stowed task and a refused launch of new work do not fit, work in flight's does, and the first line says why" {
@@ -3252,7 +3344,7 @@ Refused for room, waiting to launch, oldest refusal first:
   assert_equal "$(jq -c '.cpu_load | [.full, .per_core]' <<<"$output")" '[true,2]'
   assert_equal "$(jq -c '[.resume, .launch] | add | map([.task, .fits])' <<<"$output")" \
     '[["T5",false],["T6",true],["T7",false],["T8",true],["T9",true]]'
-  assert_equal "$(jq -c '.launch[0] | keys' <<<"$output")" '["fits","hold","needs","refused","roles","task"]'
+  assert_equal "$(jq -c '.launch[0] | keys' <<<"$output")" '["cause","fits","hold","needs","refused","roles","task"]'
   run_bin -0 team-capacity plan
   assert_equal "${lines[0]}" "The ${CORES_FULL#the }."
   assert_equal "${lines[1]}" "Within budget at full (90%): 0.0 GiB reserved of 20.0 GiB: nothing to stop or stow."
@@ -3262,6 +3354,35 @@ Refused for room, waiting to launch, oldest refusal first:
   load_file '0 6.00 0 1/200 4242'
   run_bin -0 team-capacity plan --json
   assert_equal "$(jq -c '[.resume, .launch] | add | map(.fits) | unique' <<<"$output")" '[true]'
+  run_bin -0 team-capacity plan
+  assert_equal "${lines[0]}" "Within budget at full (90%): 0.0 GiB reserved of 20.0 GiB: nothing to stop or stow."
+}
+
+@test "plan: while the week is held no stowed task and no refused launch fits, and a line says why" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  plan_task T5 08:00 builder:aaaa0051
+  plan_event T5 09:00 stowed '{machine: "home-pc", worktrees: [], cause: "level", roles: ["builder"]}'
+  plan_task T6 08:00 builder:aaaa0061
+  plan_event T6 10:00 paused '{cause: "limit", role: "reviewer", reason: "no room"}'
+  team_reading 8
+  week_resets_in_3_days
+  week_reading 96.4 0 "$RESETS"
+  run_bin -0 team-capacity plan --json
+  assert_equal "$(jq -c '.week | [.used, .reserve, .held, .error]' <<<"$output")" '[96.4,95,true,null]'
+  assert_equal "$(jq -c '[.resume, .launch] | add | map([.task, .fits])' <<<"$output")" \
+    '[["T5",false],["T6",false]]'
+  run_bin -0 team-capacity plan
+  assert_equal "$output" "The week is at 96%, at its 95% reserve; it resets $RESET.
+Within budget at full (90%): 0.0 GiB reserved of 20.0 GiB: nothing to stop or stow.
+Stowed, waiting to resume, oldest stow first:
+  T5 (builder): needs 0.5 GiB, does not fit yet
+Refused for room or for the week, waiting to launch, oldest refusal first:
+  T6 (reviewer): needs 0.5 GiB, does not fit yet"
+
+  week_reading 94 0 "$RESETS"
+  run_bin -0 team-capacity plan --json
+  assert_equal "$(jq -c '[.week.held, ([.resume, .launch] | add | map(.fits) | unique)]' <<<"$output")" \
+    '[false,[true]]'
   run_bin -0 team-capacity plan
   assert_equal "${lines[0]}" "Within budget at full (90%): 0.0 GiB reserved of 20.0 GiB: nothing to stop or stow."
 }
