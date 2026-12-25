@@ -3953,6 +3953,37 @@ LINES
   assert_equal "$(launches | jq -rs 'map(.role) | join(" ")')" "reviewer builder"
 }
 
+@test "with the week at its reserve a launch exits 75 and is logged as the usage limit" {
+  open_task T7
+  : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  capacity_room $((16 * 1073741824))
+  week_resets_in_3_days
+  week_reading 96 0 "$RESETS"
+  mkdir -p "$TEAM_HOME/tasks/T7"
+  echo "the brief" >"$TEAM_HOME/tasks/T7/brief-review.md"
+  local says="no room for session:reviewer: the week is at 96%, at its 95% reserve; it resets $RESET"
+  run_bin -75 --separate-stderr team-worker T7 reviewer "$wt1" -- "Read your brief at $TEAM_HOME/tasks/T7/brief-review.md"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-worker: $says"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(launches)" ""
+  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg says "$says" '{task: "T7", event: "paused", cause: "limit", role: "reviewer", reason: $says, brief: "brief-review"}')"
+  run_bin -0 team-log --check
+
+  # A log that fails is a warning that names the same cause, and the exit stays 75.
+  TEAM_TEAMD=$(type -P false) run_bin -75 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$(tail -n 1 <<<"$stderr")" \
+    "team-worker: warning: could not log T7's usage limit refusal; log it with team-log T7 paused cause=limit role=builder reason=<the line above>"
+
+  # A week that is not known admits the launch, saying why it holds no reserve.
+  week_reading 96 61 "$RESETS"
+  run_bin -0 --separate-stderr team-worker T7 reviewer "$wt1" -- go
+  assert_equal "$(grep '^team-capacity: ' <<<"$stderr")" \
+    "team-capacity: the week's usage was last read 61 min ago, so its reserve is not held"
+  assert_equal "$(launches | jq -r .role)" reviewer
+}
+
 @test "the sweep names a launch refused for room only when the launch's own admission would take it" {
   open_task T7
   : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"

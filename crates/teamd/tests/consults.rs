@@ -74,6 +74,7 @@ struct Local {
     _root: TempDir,
     platform: Arc<FakePlatform>,
     home: PathBuf,
+    at: Timestamp,
 }
 
 impl Local {
@@ -92,7 +93,8 @@ impl Local {
         fs::write(config.join("machine"), "m1\n").expect("the machine");
         let state = platform.state_dir();
         fs::create_dir_all(&state).expect("the state directory");
-        let at = format!("{:.0}", Timestamp::now());
+        let now = Timestamp::now();
+        let at = format!("{now:.0}");
         for (name, record) in [
             (
                 "lease.json",
@@ -110,7 +112,12 @@ impl Local {
             _root: root,
             platform: Arc::new(platform),
             home,
+            at: now,
         }
+    }
+
+    fn clock(&self) -> FakeClock {
+        FakeClock::new(self.at)
     }
 
     fn writer(&self) -> Writer {
@@ -128,16 +135,7 @@ impl Local {
 }
 
 fn take(local: &Local, writer: &mut Writer, request: ConsultRecordRequest) -> ConsultRecordAnswer {
-    take_at(local, writer, request, Timestamp::now())
-}
-
-fn take_at(
-    local: &Local,
-    writer: &mut Writer,
-    request: ConsultRecordRequest,
-    now: Timestamp,
-) -> ConsultRecordAnswer {
-    let clock = FakeClock::new(now);
+    let clock = local.clock();
     match consults::changed(
         local.platform.as_ref(),
         writer,
@@ -156,7 +154,7 @@ fn list(
     writer: &mut Writer,
     query: ConsultListQuery,
 ) -> Result<ConsultListAnswer, String> {
-    let clock = FakeClock::new(Timestamp::now());
+    let clock = local.clock();
     match consults::changed(local.platform.as_ref(), writer, Change::List(query), &clock) {
         Ok(Changed::Listed(listing)) => Ok(listing.read(local.platform.as_ref())),
         Ok(Changed::Recorded(_) | Changed::Evidence(_) | Changed::Checked(_)) => {
@@ -348,9 +346,8 @@ fn the_same_consult_twice_writes_one_file_and_two_lines() {
     let local = Local::new(&[opened("T830")]);
     let mut writer = local.writer();
     let request = good(CHOOSE, CHOOSE_VERDICT, Some("T830"));
-    let now = Timestamp::now();
-    let first = take_at(&local, &mut writer, request.clone(), now);
-    let second = take_at(&local, &mut writer, request, now);
+    let first = take(&local, &mut writer, request.clone());
+    let second = take(&local, &mut writer, request);
     assert_eq!(first.reference, second.reference);
     assert_eq!(files(&local.home.join("tasks/T830/consults")).len(), 1);
     assert_eq!(consulted(&local).len(), 2);
@@ -361,11 +358,10 @@ fn a_file_of_other_bytes_under_the_name_is_refused_as_a_fault() {
     let local = Local::new(&[opened("T830")]);
     let mut writer = local.writer();
     let request = good(CHOOSE, CHOOSE_VERDICT, Some("T830"));
-    let now = Timestamp::now();
-    take_at(&local, &mut writer, request.clone(), now);
+    take(&local, &mut writer, request.clone());
     let filed = files(&local.home.join("tasks/T830/consults"));
     fs::write(&filed[0], "changed").expect("the change");
-    let clock = FakeClock::new(now);
+    let clock = local.clock();
     let error = consults::changed(
         local.platform.as_ref(),
         &mut writer,
@@ -496,7 +492,7 @@ fn the_evidence_lists_each_recorded_consult_with_its_task_and_each_citation() {
         good(CHOOSE, CHOOSE_VERDICT, Some("T830")),
     );
     assert_eq!(answer.outcome, "recorded", "{answer:?}");
-    let clock = FakeClock::new(Timestamp::now());
+    let clock = local.clock();
     let Changed::Evidence(evidence) = consults::changed(
         local.platform.as_ref(),
         &mut writer,
@@ -520,7 +516,7 @@ fn check(
     writer: &mut Writer,
     request: ConsultCheckRequest,
 ) -> Result<ConsultCheckAnswer, String> {
-    let clock = FakeClock::new(Timestamp::now());
+    let clock = local.clock();
     match consults::changed(
         local.platform.as_ref(),
         writer,

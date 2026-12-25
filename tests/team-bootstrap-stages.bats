@@ -95,6 +95,39 @@ agent_path_override:
   done
 }
 
+@test "tools: where the code names claude for the gate, no opencode wrapper is installed and the gate's config is Daniel's step" {
+  tools_at arch
+  gate_runs_on
+  local config=$HOME/.no-mistakes/config.yaml wrapper=$HOME/.no-mistakes/bin/opencode-gate
+  local done="tools: done: every tool is at its pin or above its minimum"
+  # The old config come back, on opencode, and no wrapper on the machine: the stage installs none
+  # and leaves the file, and the check stage lists the config as Daniel's.
+  rm "$wrapper"
+  printf '%s\n' 'agent: opencode' 'api_key: fake-gate-token-123' >"$config"
+  cp -p "$config" "$BATS_TEST_TMPDIR/before"
+  run_bin -0 team-bootstrap --stage tools --dry-run
+  assert_equal "$output" "$done"
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$output" "$done"
+  [[ ! -e $wrapper ]]
+  cmp "$BATS_TEST_TMPDIR/before" "$config"
+  run_bin -1 team-bootstrap --stage check
+  assert_contains "$(stage_lines check | grep '^Daniel')" "gate-agent: Daniel sets agent: claude in ~/.no-mistakes/config.yaml, with agent_args_override: {claude: ["
+  [[ $output != *fake-gate-token* ]]
+  # A missing config is team-secrets restore's alone, with no key for the tools stage to set after.
+  rm "$config"
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$output" "$done"
+  [[ ! -e $wrapper ]]
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: gate-agent: Daniel runs team-secrets restore in their own terminal (the secret no-mistakes-config) (~/.no-mistakes/config.yaml is not there)"
+  # A file of the code's that names an agent the doctor checks no setup of is no command to run.
+  gate_runs_on codex
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$output" "$done"
+  [[ ! -e $wrapper ]]
+}
+
 # The gate's daemon answers no-mistakes daemon restart: it logs the call, and refuses it as a
 # daemon running a pipeline does (exit 1) while $STUB_FIXTURES/restart-refused is there, and fails
 # it for another reason while $STUB_FIXTURES/restart-fails is.
