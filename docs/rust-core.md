@@ -1374,6 +1374,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/fence_rules.py` | `retires` | `none` | 8 | On Linux, where each of `teamd`'s verbs is to read the lease itself; macOS keeps it until its confinement is decided. The command classes `team guard fence` reads ([ADR 0022](adr/0022-only-a-guards-shell-reading-waits-for-step-8.md), which superseded ADR 0017) |
 | `bin/lib/gate-claude-settings.json` | `stays` | `none` | - | Config: the gate's Claude settings |
 | `bin/lib/gate-config.awk` | `team-cli` | `none` | 8 | |
+| `bin/lib/gate-models.json` | `stays` | `none` | - | Config: the agent and models the gate runs on |
 | `bin/lib/gate-rules.md` | `stays` | `none` | - | Text: the rules the gate's agents read |
 | `bin/lib/git-tmp-objects` | `team-cli` | `vcs` | 8 | A write-confined session's git read that makes objects, its new objects in a temporary object directory |
 | `bin/lib/github-api.sh` | `vcs-github` | `vcs` | 5d | |
