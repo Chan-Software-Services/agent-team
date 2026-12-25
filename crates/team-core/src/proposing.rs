@@ -250,7 +250,7 @@ pub fn amend(
     body: Option<&BodyHash>,
     projects: &Projects,
     at: &Ts,
-) -> Result<Value, Error> {
+) -> Result<Option<Value>, Error> {
     replay
         .queue
         .proposals()
@@ -261,12 +261,14 @@ pub fn amend(
         )));
     }
     let event = amended(replay, proposal, fields, body, projects, at)?;
-    if replay.queue.unchanged_by(proposal, fields, body) {
-        return Err(refused(format!(
-            "{proposal}: the amend leaves every field as it was, so nothing is logged"
-        )));
-    }
-    Ok(event)
+    Ok((!replay.queue.unchanged_by(proposal, fields, body)).then_some(event))
+}
+
+#[must_use]
+pub fn unchanged(proposal: &ProposalId) -> Error {
+    refused(format!(
+        "{proposal}: the amend leaves every field as it was, so nothing is logged"
+    ))
 }
 
 fn amended(
@@ -310,7 +312,9 @@ pub fn ready(
     proposal: &ProposalId,
     at: &Ts,
 ) -> Result<Changes, Error> {
-    if let Some(task) = replay.queue.opened_by(proposal) {
+    if replay.queue.proposals().state(proposal) == Some(ProposalState::Opened)
+        && let Some(task) = replay.queue.opened_by(proposal)
+    {
         return Err(refused(format!(
             "{proposal}: {task} opened it, so it is ready for no other task"
         )));

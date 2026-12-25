@@ -225,6 +225,7 @@ fn a_route_under_another_method_or_path_is_none() {
         (Method::Post, "/v1/queue"),
         (Method::Get, "/v1/queue/propose"),
         (Method::Get, "/v1/queue/amend"),
+        (Method::Get, "/v1/queue/ready"),
         (Method::Get, "/v1/queue/approve"),
         (Method::Get, "/v1/queue/drop"),
         (Method::Get, "/v1/queue/take"),

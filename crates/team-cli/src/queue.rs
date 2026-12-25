@@ -35,7 +35,7 @@ pub enum Command {
     },
     #[command(
         about = "Change a proposed or approved proposal's fields or its body",
-        after_long_help = "Sends the queue_amend verb to teamd, which logs proposal-amended with each field given, and a new body's hash, and prints \"amended <id>\".\nAn empty value, as --after=, clears an optional field; the project and the summary cannot be cleared.\nRefuses an opened, dropped or expired proposal, an after condition that propose would refuse, and an amend that leaves every field as it was, which logs nothing.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer.",
+        after_long_help = "Sends the queue_amend verb to teamd, which logs proposal-amended with each field given, and a new body's hash, and prints \"amended <id>\".\nAn empty value, as --after=, clears an optional field; the project and the summary cannot be cleared.\nRefuses an opened, dropped or expired proposal, an after condition that propose would refuse, and an amend that leaves every field as it was, which logs nothing; but when it gives the text of a body file that is missing, it puts the file back, says so and exits 0, still logging nothing.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer.",
         group(
             ArgGroup::new("change")
                 .required(true)

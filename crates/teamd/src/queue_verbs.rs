@@ -413,14 +413,27 @@ pub fn changed(
             projects,
         } => {
             let hash = body.as_deref().map(BodyHash::of);
-            let event = proposing::amend(
+            let Some(event) = proposing::amend(
                 writer.replay(),
                 &proposal,
                 &fields,
                 hash.as_ref(),
                 &projects,
                 &at,
-            )?;
+            )?
+            else {
+                return match body {
+                    Some(body) if bodies::restored(platform, writer.home(), &body)? => {
+                        Ok(Changed {
+                            lines: vec![format!(
+                                "{proposal}: its missing body file is back; every field is as it was, so nothing is logged"
+                            )],
+                            ..Changed::default()
+                        })
+                    }
+                    Some(_) | None => Err(proposing::unchanged(&proposal)),
+                };
+            };
             let line = format!("amended {proposal}");
             match body {
                 Some(body) => with_body(platform, writer, &body, event, line),

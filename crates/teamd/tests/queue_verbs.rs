@@ -134,6 +134,13 @@ impl Local {
         fs::write(directory.join(name), text).expect("the queue file");
     }
 
+    fn logged(&self, event: &Value) -> Writer {
+        let path = ledger_path(&self.home);
+        let ledger = fs::read_to_string(&path).expect("the ledger");
+        fs::write(&path, format!("{ledger}{event}\n")).expect("the event");
+        self.writer()
+    }
+
     fn change(&self, writer: &mut Writer, change: Change, clock: &FakeClock) -> Changed {
         queue_verbs::changed(self.platform.as_ref(), writer, change, clock).expect("changed")
     }
@@ -317,6 +324,18 @@ fn an_amend_that_leaves_every_field_as_it_was_is_refused_and_logs_nothing() {
     assert_eq!(one_changed.lines, ["amended a-slug"]);
 }
 
+fn take(local: &Local, writer: &mut Writer, task_id: &str, proposal: &str, clock: &FakeClock) {
+    local.change(
+        writer,
+        Change::Take {
+            task: task(task_id),
+            proposals: vec![id(proposal)],
+            part: false,
+        },
+        clock,
+    );
+}
+
 fn ready(proposal: &str) -> Change {
     Change::Ready {
         proposal: id(proposal),
@@ -404,14 +423,167 @@ fn ready_clears_every_wait_of_a_proposal_once_and_only_when_nothing_else_holds_i
         &clock,
     );
     let before = local.ledger();
-    for (proposal, holds) in [
-        ("a-slug", "taker takes it"),
-        ("built", "T8 opened it"),
-        ("never", "never"),
+    for (proposal, refusal) in [
+        (
+            "a-slug",
+            "a-slug: it would still not be ready, so nothing is logged: taker takes it",
+        ),
+        (
+            "built",
+            "built: T8 opened it, so it is ready for no other task",
+        ),
+        ("never", "proposal never was never proposed"),
     ] {
-        let refused = local.refusal(&mut writer, ready(proposal), &clock);
-        assert!(refused.contains(holds), "{refused}");
+        assert_eq!(local.refusal(&mut writer, ready(proposal), &clock), refusal);
     }
+    assert_eq!(local.ledger(), before);
+}
+
+#[test]
+fn ready_names_a_missing_body_two_citing_plans_a_drop_and_a_filed_memory_and_logs_nothing() {
+    let local = Local::new(&[opened("T7", "proj"), opened("T8", "proj")]);
+    let mut writer = local.writer();
+    let clock = clock();
+    for proposal in ["lost", "cited", "dropped"] {
+        propose(&local, &mut writer, proposal, &clock);
+    }
+    for proposal in ["lost", "cited"] {
+        approve(&local, &mut writer, proposal, &clock);
+        wait(&local, &mut writer, proposal, &clock);
+    }
+    local.change(
+        &mut writer,
+        Change::Drop {
+            proposal: id("dropped"),
+            reason: "no longer wanted".to_owned(),
+        },
+        &clock,
+    );
+    let lost = BodyHash::of(b"# lost\n");
+    fs::remove_file(local.home.join(STORE).join(format!("{lost}.md"))).expect("the body removed");
+    for citing in ["T7", "T8"] {
+        let directory = local.home.join("tasks").join(citing);
+        fs::create_dir_all(&directory).expect("the task's directory");
+        fs::write(directory.join("plan.md"), "From the queue: `cited`\n").expect("the plan");
+    }
+    local.logged(
+        &json!({"ts": "2026-12-01T10:00:00Z", "task": "team", "event": "proposal-proposed",
+            "proposal": "a-fact", "kind": "fact", "project": "proj", "summary": "a fact",
+            "priority": 3, "size": "S", "body": BodyHash::of(b"a fact\n"), "from": ["T7"]}),
+    );
+    let mut writer = local.logged(
+        &json!({"ts": "2026-12-01T10:00:00Z", "task": "team", "event": "proposal-approved",
+            "proposal": "a-fact", "by": "coordinator"}),
+    );
+    let before = local.ledger();
+    for (proposal, refusal) in [
+        (
+            "lost",
+            format!(
+                "lost: it would still not be ready, so nothing is logged: {STORE}/{lost}.md is missing"
+            ),
+        ),
+        (
+            "cited",
+            "cited: it would still not be ready, so nothing is logged: cited by T7's and T8's plans: link it to one with team queue take and give the other --part".to_owned(),
+        ),
+        ("dropped", "proposal dropped was dropped".to_owned()),
+        (
+            "a-fact",
+            "a-fact: no task opens it: it is filed, or it left the queue with the proposal that takes it".to_owned(),
+        ),
+    ] {
+        assert_eq!(
+            local.refusal(&mut writer, ready(proposal), &clock),
+            refusal
+        );
+    }
+    assert_eq!(local.ledger(), before);
+}
+
+#[test]
+fn an_amend_that_only_reorders_a_list_is_a_change() {
+    let local = Local::new(&[opened("T7", "proj")]);
+    let mut writer = local.writer();
+    let clock = clock();
+    for proposal in ["a-slug", "another"] {
+        propose(&local, &mut writer, proposal, &clock);
+    }
+    wait(&local, &mut writer, "a-slug", &clock);
+    let changed = local.change(
+        &mut writer,
+        Change::Amend {
+            proposal: id("a-slug"),
+            fields: Fields {
+                after: Some(vec!["another".to_owned(), "T7 merged".to_owned()]),
+                ..Fields::default()
+            },
+            body: None,
+            projects: projects(),
+        },
+        &clock,
+    );
+    assert_eq!(changed.lines, ["amended a-slug"]);
+    assert_eq!(
+        local.ledger().last().expect("a line")["after"],
+        json!(["another", "T7 merged"])
+    );
+}
+
+#[test]
+fn ready_refuses_a_proposal_dropped_after_a_task_opened_it_by_its_drop() {
+    let local = Local::new(&[opened("T8", "proj")]);
+    let mut writer = local.writer();
+    let clock = clock();
+    propose(&local, &mut writer, "b-slug", &clock);
+    approve(&local, &mut writer, "b-slug", &clock);
+    take(&local, &mut writer, "T8", "b-slug", &clock);
+    let mut writer = local.logged(&closed("T8"));
+    local.change(
+        &mut writer,
+        Change::Drop {
+            proposal: id("b-slug"),
+            reason: "its task closed unbuilt".to_owned(),
+        },
+        &clock,
+    );
+    let before = local.ledger();
+    assert_eq!(
+        local.refusal(&mut writer, ready("b-slug"), &clock),
+        "proposal b-slug was dropped"
+    );
+    assert_eq!(local.ledger(), before);
+}
+
+#[test]
+fn an_amend_with_the_text_the_ledger_names_puts_a_missing_body_file_back_and_logs_nothing() {
+    let local = Local::new(&[]);
+    let mut writer = local.writer();
+    let clock = clock();
+    propose(&local, &mut writer, "a-slug", &clock);
+    let file = local
+        .home
+        .join(STORE)
+        .join(format!("{}.md", BodyHash::of(b"# a-slug\n")));
+    fs::remove_file(&file).expect("the body removed");
+    let before = local.ledger();
+    let same_text = || Change::Amend {
+        proposal: id("a-slug"),
+        fields: Fields::default(),
+        body: Some(b"# a-slug\n".to_vec()),
+        projects: projects(),
+    };
+    let restored = local.change(&mut writer, same_text(), &clock);
+    assert_eq!(
+        restored.lines,
+        ["a-slug: its missing body file is back; every field is as it was, so nothing is logged"]
+    );
+    assert_eq!(fs::read(&file).expect("the body"), b"# a-slug\n");
+    assert_eq!(local.ledger(), before);
+    assert_eq!(
+        local.refusal(&mut writer, same_text(), &clock),
+        "a-slug: the amend leaves every field as it was, so nothing is logged"
+    );
     assert_eq!(local.ledger(), before);
 }
 
