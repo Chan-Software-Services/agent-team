@@ -23,8 +23,10 @@ setup() {
 # rule of one thing per line, in alphabetical lists, as "<line>: <reason>": a table row, a line
 # over 300 characters, or a bullet whose first name (in backticks, in any case) sorts before the
 # bullet above it in the same list: layout_breaks <file>
+# Names compare byte by byte, as C sorts them, on every machine: a macOS awk otherwise orders them
+# by the session's locale.
 layout_breaks() {
-  awk '
+  LC_ALL=C awk '
     /^#/ { in_layout = ($0 == "## Layout"); next }
     !in_layout { next }
     /^\|/ { print NR ": a table row"; next }
