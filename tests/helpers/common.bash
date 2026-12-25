@@ -887,13 +887,17 @@ worker_login_on() {
 # Call it after sandbox; worker_login_on then turns the login on in the copy.
 login_off_checkout() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced login_off_checkout; return; }
-  local shared=$BATS_RUN_TMPDIR/shared/login-off new
+  local shared=$BATS_RUN_TMPDIR/shared/login-off new file
   if [[ ! -d $shared ]]; then
     mkdir -p "$BATS_RUN_TMPDIR/shared"
     new=$(mktemp -d "$BATS_RUN_TMPDIR/shared/.new.XXXXXX")
     mkdir "$new/it"
+    # The loop drops a file deleted from the checkout but not from its index, since BSD tar, which
+    # macOS has, takes no --ignore-failed-read.
     git -C "${REPO_ROOT:?}" ls-files -z --cached --others --exclude-standard |
-      (cd "${REPO_ROOT:?}" && tar --null --verbatim-files-from --ignore-failed-read -T - -cf -) | tar -xf - -C "$new/it"
+      (cd "${REPO_ROOT:?}" && while IFS= read -r -d '' file; do
+        [[ ! -e $file && ! -L $file ]] || printf '%s\0' "$file"
+      done | tar --null -T - -cf -) | tar -xf - -C "$new/it"
     rm -f "$new/it/bin/lib/worker-login"
     git -C "${new:?}/it" init -q -b dev
     git -C "${new:?}/it" add -A

@@ -293,7 +293,20 @@ door_discord_run_checkout() {
   assert_equal "$(git -C "${CODE_CHECKOUT:?}" status --porcelain)" ""
 }
 
-@test "a test's copy of the checkout goes when the test ends, after the file's own teardown, unless the run keeps its directories" {
+@test "login_off_checkout copies a file named like an option, and leaves out one deleted from the checkout but not from its index" {
+  local fixture=$BATS_TEST_TMPDIR/fixture
+  git init -q -b dev "$fixture"
+  printf 'kept\n' >"$fixture/-C"
+  printf 'gone\n' >"$fixture/gone"
+  git -C "${fixture:?}" add -A
+  git -C "${fixture:?}" commit -q -m "test: two files"
+  rm "$fixture/gone"
+  # A shared copy of its own: the run's is of this checkout.
+  REPO_ROOT=$fixture BATS_RUN_TMPDIR=$BATS_TEST_TMPDIR/run login_off_checkout
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" ls-files)" "-C"
+}
+
+@test "a test's copy of the checkout goes when the test ends,after the file's own teardown, unless the run keeps its directories" {
   local fixture=$BATS_TEST_TMPDIR/copies.bats
   cat >"$fixture" <<FIXTURE
 load '$REPO_ROOT/tests/helpers/common'
