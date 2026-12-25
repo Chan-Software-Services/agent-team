@@ -87,21 +87,24 @@
 # brief-rereview-3), read from the brief's record beside it (brief-rereview-3.json); a brief with
 # no record, or a record naming none, logs no template, and one that cannot be read is a warning.
 # Then, after those refusals and the stop of the task's finished sessions below, the session must
-# fit the level's memory budget beside what the team's work reserves, and, when it is new work (the
-# task's first of its role but a reviewer, or a stowed task's), find the machine's cores not full:
+# fit the level's memory budget beside what the team's work reserves, find the week under its
+# reserve, and, when it is new work (the task's first of its role but a reviewer, or a stowed
+# task's), find the machine's cores not full:
 # `team-capacity admit --kind session:<role> --task <task>`, with --freed for each session it
 # stopped or saw end while it waited on it, whose use the stored reading still holds
-# (sops/resources.md). With no room, at level none above all, it exits 75 with the reason, launching
-# nothing else, and logs the refusal itself as the task's park, paused cause=room role=<role>
-# reason=<the admission's line>, with brief when the prompt named one, which the sweep's
-# level-launch finding names once the role fits (a log that fails is a warning, and the exit stays
-# 75); a failure of the admission itself stops the launch with its reason (exit 1). T0 and ops are
-# never asked. The launch logs the admission's id, admit's first line, as admission, which pairs the
-# admission with its session; until that launch event is logged, the exit handler releases the
-# admission (`team-capacity release <id>`) on every end of the launch, a failed step, die, TERM, HUP
-# or INT, so a launch that dies after its admission frees its room at once, and only a KILL leaves
-# it to end 10 minutes after it was made. A release that fails is a warning on stderr, and the
-# launch's exit status stays its own.
+# (sops/resources.md). With no room, at level none above all, or with the week's usage at its
+# reserve, it exits 75 with the reason, launching nothing else, and logs the refusal itself as the
+# task's park, paused cause=<cause> role=<role> reason=<the admission's line>, with brief when the
+# prompt named one, which the sweep's level-launch finding names once the role fits (a log that
+# fails is a warning, and the exit stays 75): cause limit, the usage limit's, for the week's
+# refusal, and room for any other. A failure of the admission itself stops the launch with its
+# reason (exit 1). What a successful admission says on stderr, as that the week is not known and so
+# holds no reserve, is passed on. T0 and ops are never asked. The launch logs the admission's id,
+# admit's first line, as admission, which pairs the admission with its session; until that launch
+# event is logged, the exit handler releases the admission (`team-capacity release <id>`) on every
+# end of the launch, a failed step, die, TERM, HUP or INT, so a launch that dies after its
+# admission frees its room at once, and only a KILL leaves it to end 10 minutes after it was made.
+# A release that fails is a warning on stderr, and the launch's exit status stays its own.
 # Once the session runs, `team-capacity place <id>` adopts it into its task's slice (on Linux;
 # nothing on macOS), but T0's, waiting up to TEAM_CAPACITY_PLACE_SECONDS (30) for the claude
 # daemon to list it with a running process and for a call that names a process gone to succeed;
@@ -202,19 +205,7 @@
 # <code>/bin/team mcp --task <task> --session <the session's name>, whose report tool,
 # mcp__team__report, its role's settings allow, and through which it reports to the coordinator over
 # teamd's socket, teamd taking each report as its sender's launch's (on T0, which is no task, the
-# tool is listed and every report refused); a topic session's holds none. A planner's, builder's or
-# reviewer's also holds "codegraph", CodeGraph's read-only server (the team's stand-in, team
-# codegraph-mcp, which runs CodeGraph per call, a sync and then an explore, as the npm package's
-# bundled launcher when PATH's codegraph is its npm-shim.js and the render finds that launcher to be
-# a file, else as the found program, and keeps no CodeGraph process between calls; always loaded,
-# telemetry off, a 120-second limit on each call), when its worktree holds .codegraph/codegraph.db,
-# PATH finds codegraph and the index step below did not fail, so codegraph_explore, which
-# worker.json allows, is in its tools. Before the render, in a worktree with a .codegraph/ directory
-# and with codegraph on PATH, the launch builds or syncs that index by the session's own
-# SessionStart step, bin/hooks/codegraph-sync --before-launch, so the worktree's first session has
-# the server too; the launch waits for it, at most 55 seconds, and a step that fails or leaves no
-# index to serve is said on stderr, "T<n>-<role> starts without CodeGraph's server: <its line>", and
-# gives none.
+# tool is listed and every report refused); a topic session's holds none.
 # Every topic, planner and reviewer session, T0's included, runs write-confined whatever its
 # project's confine key says: every shell command runs where the kernel refuses any write outside
 # the role's write set, which bin/lib/confine-writes names and this launch fixes, resolving the
@@ -353,31 +344,28 @@
 # the role, the toolkit's roles/<role>.md where it has one, after a blank line, in the order the
 # launch logs its toolkits and once each (a toolkit with no file for the role adds nothing, and one
 # whose file cannot be read refuses the launch, exit 1, before any session starts or anything is
-# logged), then each built-in server's duty for the role, roles/servers/<server>/<role>.md where it
-# exists, after a blank line, exactly when the launch's MCP config holds that server (so only a
-# session with CodeGraph's server is told to reach for it before grep), then a section headed with
-# the project, origin/<base> and its commit holding the root CLAUDE.md and the root AGENTS.md as
-# that ref has them in the worktree's repository, once the launch has fetched the base branch from
-# origin (git fetch of that one ref, no tags, no credential prompt, given 30 seconds), so a launch
-# right after a merge reads what the merge left. A fetch that fails does not refuse the launch: it
-# is said on stderr, "could not fetch origin/<base> in <worktree>'s repository (<reason>), so
-# T<n>-<role> gets <project>'s instructions as origin/<base> last stood here", the reason git's last
-# line that starts "fatal:" or "error:", else its last line, "no answer within 30 s" when the fetch
-# ran out of time, or "git fetch exited <n>" when git said nothing, and the launch reads the ref as
-# last fetched. An ops launch and a launch with no project fetch nothing. A root file that is a
-# symbolic link gives the text of the base's file it names, so a link to the other (Conventioner's
-# CLAUDE.md, a link to AGENTS.md) is the same file; a link that leaves the repository or names no
-# file of the base is named on stderr and not given.
-# The second is left out when it is the same file; an import line (one holding only @<path>,
-# outside a code fence) stays as text, and is named on stderr as not inlined unless it imports the
-# other file given (an @AGENTS.md line before the AGENTS.md that follows). A project whose base has
-# neither file launches with no section, and a launch with no project (the launch's project as the
-# toolkit rule above finds it) with neither the memory directory nor a section (<role>.md), each
-# said on stderr. An origin/<base> the worktree's repository still cannot read after that fetch
-# refuses the launch (exit 1), before any session is stopped or started. An ops session keeps its
-# command line: --restricted loads only managed settings and --settings, and its prompt is
-# roles/ops.md as it is, with no memory directory, so no production result reaches the team home's
-# memory: a toolkit's role file reaches only a planner, builder or reviewer.
+# logged), then a section headed with the project, origin/<base> and its commit holding the root
+# CLAUDE.md and the root AGENTS.md as that ref has them in the worktree's repository, once the
+# launch has fetched the base branch from origin (git fetch of that one ref, no tags, no credential
+# prompt, given 30 seconds), so a launch right after a merge reads what the merge left. A fetch that
+# fails does not refuse the launch: it is said on stderr, "could not fetch origin/<base> in
+# <worktree>'s repository (<reason>), so T<n>-<role> gets <project>'s instructions as origin/<base>
+# last stood here", the reason git's last line that starts "fatal:" or "error:", else its last line,
+# "no answer within 30 s" when the fetch ran out of time, or "git fetch exited <n>" when git said
+# nothing, and the launch reads the ref as last fetched. An ops launch and a launch with no project
+# fetch nothing. A root file that is a symbolic link gives the text of the base's file it names, so
+# a link to the other (Conventioner's CLAUDE.md, a link to AGENTS.md) is the same file; a link that
+# leaves the repository or names no file of the base is named on stderr and not given. The second is
+# left out when it is the same file; an import line (one holding only @<path>, outside a code fence)
+# stays as text, and is named on stderr as not inlined unless it imports the other file given (an
+# @AGENTS.md line before the AGENTS.md that follows). A project whose base has neither file launches
+# with no section, and a launch with no project (the launch's project as the toolkit rule above
+# finds it) with neither the memory directory nor a section (<role>.md), each said on stderr. An
+# origin/<base> the worktree's repository still cannot read after that fetch refuses the launch
+# (exit 1), before any session is stopped or started. An ops session keeps its command line:
+# --restricted loads only managed settings and --settings, and its prompt is roles/ops.md as it is,
+# with no memory directory, so no production result reaches the team home's memory: a toolkit's role
+# file reaches only a planner, builder or reviewer.
 # A planner, builder, reviewer or topic session runs on the worker login when bin/lib/worker-login
 # names one: its settings' env takes worker_login_env's variables, and the launch refuses (exit 1)
 # before the lease is checked when that login is not on this machine or the constant is malformed;
@@ -1044,19 +1032,25 @@ if [[ $task != T0 && $role != ops ]]; then
   admit_out=$(TEAM_HOME=$TEAM_HOME "$code/bin/team-capacity" admit --kind "session:$role" --task "$task" ${freed[@]+"${freed[@]}"} 2>"$admit_errors") || rc=$?
   admit_err=$(<"$admit_errors")
   if ((rc == 75)); then
-    room=$(grep . <<<"$admit_err" | tail -n 1) || room="no room for session:$role"
-    echo "team-worker: $room" >&2
-    # The refusal is the task's room park, logged here so the plan's launch list names its role
-    # (refused_launches); a log that fails is a warning, and the exit stays 75.
-    (ledger_append "$(jq -cn --arg task "$task" --arg role "$role" --arg reason "$room" --arg brief "$brief" \
-      '{ts: (now | todate), task: $task, event: "paused", cause: "room", role: $role, reason: $reason}
+    refused=$(grep . <<<"$admit_err" | tail -n 1) || refused="no room for session:$role"
+    echo "team-worker: $refused" >&2
+    # The refusal is the task's park, logged here so the plan's launch list names its role
+    # (refused_launches); a log that fails is a warning, and the exit stays 75. The week's refusal
+    # is the usage limit's park, any other one's the machine's.
+    cause=room refusal="room refusal"
+    [[ $refused != *": the week is at "* ]] || cause=limit refusal="usage limit refusal"
+    (ledger_append "$(jq -cn --arg task "$task" --arg role "$role" --arg cause "$cause" \
+      --arg reason "$refused" --arg brief "$brief" \
+      '{ts: (now | todate), task: $task, event: "paused", cause: $cause, role: $role, reason: $reason}
         + (if $brief == "" then {} else {brief: $brief} end)')") ||
-      echo "team-worker: warning: could not log $task's room refusal; log it with team-log $task paused cause=room role=$role reason=<the line above>" >&2
+      echo "team-worker: warning: could not log $task's $refusal; log it with team-log $task paused cause=$cause role=$role reason=<the line above>" >&2
     exit 75
   fi
   ((rc == 0)) || die "team-capacity admit failed for $task-$role (exit $rc): $(grep . <<<"$admit_err" | tail -n 1 || echo "no reason given")"
   admission=${admit_out%%$'\n'*}
   [[ $admission =~ ^[0-9a-f]{12}$ ]] || { admission=''; die "team-capacity admit gave no admission id for $task-$role: $(grep -m1 . <<<"$admit_out" || echo "it printed nothing")"; }
+  # An admission that succeeds can still say something: that the week is not known.
+  [[ -z $admit_err ]] || printf '%s\n' "$admit_err" >&2
 fi
 
 # The registry's projects as the autoMode lines state them (the header says how).
@@ -1242,27 +1236,14 @@ if [[ ${#mcp_files[@]} -gt 0 ]]; then
 else
   echo '{"mcpServers": {}}' >"$mcp"
 fi
-# The launch's built-in servers, the team's own and CodeGraph's, come from team render-config mcp
-# and replace a toolkit's server of the same name. CodeGraph's is given only in an indexed worktree,
-# so the index is built or synced first; a build that fails may leave a part-built codegraph.db,
-# which the render takes for an index, so the server is then dropped.
-unindexed=''
-case $role in
-  planner | builder | reviewer)
-    index_line=$("$code/bin/hooks/codegraph-sync" --before-launch "$worktree" </dev/null) || {
-      unindexed=1
-      echo "team-worker: $name starts without CodeGraph's server: ${index_line:-codegraph-sync failed}" >&2
-    } ;;
-esac
+# The launch's built-in servers come from team render-config mcp and replace a toolkit's server of
+# the same name.
 render_errors=$(team_mktemp)
 builtin=$("$code/bin/team" render-config mcp --role "$role" --task "$task" --session "$name" \
-  --worktree "$worktree" --launcher "$code/bin/team" 2>"$render_errors") ||
+  --launcher "$code/bin/team" 2>"$render_errors") ||
   die "could not render the launch's built-in MCP servers: $(tail -n 1 "$render_errors")"
-[[ -z $unindexed ]] || builtin=$(jq -c 'del(.mcpServers.codegraph)' <<<"$builtin") || exit 1
 jq --argjson builtin "$builtin" '.mcpServers += $builtin.mcpServers' "$mcp" >"$mcp.new" || exit 1
 mv "$mcp.new" "$mcp"
-# write_system_prompt gives each of them its duty for the role, where it has one.
-mapfile -t builtin_servers < <(jq -r '.mcpServers | keys[]' <<<"$builtin")
 
 # base_file <path>: the blob id of the regular file <path> of the base tree, or fail when it has
 # none there (no entry, a directory, a link, a submodule).
@@ -1300,16 +1281,14 @@ link_path() {
 # The system prompt of a planner, builder, reviewer or topic session, on stdout: its role's prompt,
 # then each launch toolkit's duty for the role, toolkits/<kit>/roles/<role>.md where it exists,
 # after a blank line, in the order the launch logs its toolkits and once each (one that exists but
-# cannot be read fails it), then each built-in server's duty for the role in the same way,
-# roles/servers/<server>/<role>.md for each server team render-config mcp gave the launch, then,
-# when its project's base has either, the root CLAUDE.md and AGENTS.md as origin/<base> holds them,
-# under a heading naming the project, the ref and its commit, the second left out when it is the
-# same file. A root file that is a symbolic link is given the text of the file it names in the base
-# tree, so a link to the other file is the same file, given once; a link that leaves the repository
-# or names no file of the base is not followed, and is named on stderr. An import line (one holding
-# only @<path>, outside a code fence) stays as text, and is named on stderr unless it imports the
-# other file given here; so is a root CLAUDE.md or AGENTS.md that is no file and no link (a
-# submodule, say), and a base with neither.
+# cannot be read fails it), then, when its project's base has either, the root CLAUDE.md and
+# AGENTS.md as origin/<base> holds them, under a heading naming the project, the ref and its commit,
+# the second left out when it is the same file. A root file that is a symbolic link is given the
+# text of the file it names in the base tree, so a link to the other file is the same file, given
+# once; a link that leaves the repository or names no file of the base is not followed, and is named
+# on stderr. An import line (one holding only @<path>, outside a code fence) stays as text, and is
+# named on stderr unless it imports the other file given here; so is a root CLAUDE.md or AGENTS.md
+# that is no file and no link (a submodule, say), and a base with neither.
 write_system_prompt() {
   cat -- "$code/roles/$role.md" || return
   local kit duty seen=' '
@@ -1317,13 +1296,6 @@ write_system_prompt() {
     [[ $seen != *" $kit "* ]] || continue
     seen+="$kit "
     duty=$code/toolkits/$kit/roles/$role.md
-    [[ -e $duty || -L $duty ]] || continue
-    printf '\n'
-    cat -- "$duty" || return
-  done
-  local server
-  for server in "${builtin_servers[@]}"; do
-    duty=$code/roles/servers/$server/$role.md
     [[ -e $duty || -L $duty ]] || continue
     printf '\n'
     cat -- "$duty" || return
@@ -1380,8 +1352,7 @@ write_system_prompt() {
 # An ops session gets no shell, no web and no other outbound tool, and its role's prompt as it is.
 # Every other role loads user settings only, so nothing of the worktree's .claude/ and none of its
 # instruction files reach it, and its system prompt is generated: the role's prompt, then its
-# toolkits' and its built-in servers' duties for the role, then its project's instructions from the
-# base branch.
+# toolkits' duties for the role, then its project's instructions from the base branch.
 restricted=() sources=() system_prompt=$code/roles/$role.md
 if [[ $role == ops ]]; then
   restricted=(--restricted --tools "Read,Glob,Grep,Edit,Write,ToolSearch,SendMessage,ListAgents,Skill")

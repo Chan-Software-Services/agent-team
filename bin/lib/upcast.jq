@@ -6,8 +6,8 @@
 # It renames the line's kind, then each field the table renames on that kind, then makes each door
 # reference, a string of digits or a whole number, the object {"door": "discord", "id": "<digits>"};
 # anything but an object with a string event it leaves as it is, and it writes no v.
-# ledger_jq in bin/lib/team.sh includes it, and ledger_events in bin/lib/ledger.jq applies it after
-# canonical_event, so the library's readers read version 2's names only.
+# ledger_jq in bin/lib/ledger-read.sh includes it, and ledger_events in bin/lib/ledger.jq applies it
+# after canonical_event, so the library's readers read version 2's names only.
 
 def wire_upcast:
   def door_reference: if (type == "string" or type == "number") and (tostring | test("\\A[0-9]+\\z")) then {"door": "discord", "id": tostring} else . end;

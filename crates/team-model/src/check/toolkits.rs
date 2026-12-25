@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::{Problem, Tree};
-use crate::codegraph::BuiltinServer;
+use crate::builtin_servers::BuiltinServer;
 use crate::rules::Rule;
 
 pub const DIRECTORY: &str = "toolkits";

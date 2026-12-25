@@ -30,11 +30,12 @@
 # trap (bin/lib/guard.sh), the library's one EXIT trap that runs it (bin/lib/temp-files.sh), the
 # permission settings, the role prompts and sops/denials.md, the standing ways a worker takes after
 # a refusal, which widen what a role may do,
-# the ledger contract and the lifecycle table (lifecycle.json) the ledger holds events to, and the
-# Rust append that applies them: bin/lib/teamd.sh, which picks the binary bash runs, bin/team,
-# which runs the team binary, the sources of every crate and the rule file of the authority
-# (crates/team-model/rules/authority.toml, whose rules state who may call which verb, which role
-# sends which report and when a word is valid),
+# the ledger contract, the loader that hands jq its rules (bin/lib/ledger-read.sh and its
+# bin/lib/ledger-slice.awk and bin/lib/ledger-lines.awk) and the lifecycle table (lifecycle.json)
+# the ledger holds events to, and the Rust append that applies them: bin/lib/teamd.sh, which picks
+# the binary bash runs, bin/team, which runs the team binary, the sources of every crate and the
+# rule file of the authority (crates/team-model/rules/authority.toml, whose rules state who may
+# call which verb, which role sends which report and when a word is valid),
 # data-check, hook-paths, which holds a merge from taking a script that running sessions' hooks
 # run, the outbound content scanner (bin/lib/content-scan, its checks bin/lib/content-scan.sh,
 # its secret patterns bin/lib/content-patterns.json), the records and code lists, the command
@@ -74,7 +75,7 @@ guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check
 guardrails@own bin/hooks/.*
 guardrails@own settings/[^/]*\.json
 guardrails@own (coordinator|assistant|assistant-read)\.settings\.json
-guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|ledger\.jq|role-settings\.jq|review-app|review-app-repos|worker-login|advisory-checks)
+guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|ledger\.jq|ledger-read\.sh|ledger-slice\.awk|ledger-lines\.awk|role-settings\.jq|review-app|review-app-repos|worker-login|advisory-checks)
 guardrails@own bin/team-(next|catch-up|review-check|land)
 guardrails@own bin/team
 guardrails@own roles/.*

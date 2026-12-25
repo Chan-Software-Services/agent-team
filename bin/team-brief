@@ -124,7 +124,10 @@
 # command. A {{> spec-sections}} line, in planner-feature, planner-interview and builder-fix, is the
 # sections a spec carries for team-tickets --check, from templates/briefs/spec-sections/sections.md,
 # the one place that lists them, but for its lines that start "   On agent-team, ", which only the
-# team's own project (own_project) gets. A {{> review-rules}} line, in the reviewer, rereview and
+# team's own project (own_project) gets. A {{> invented-examples}} line, in planner-feature,
+# planner-interview, planner-research and builder-fix, is the rule that an example in a plan is
+# invented, with the comparison that checks it, from templates/briefs/invented-examples/rule.md,
+# the one place that states it. A {{> review-rules}} line, in the reviewer, rereview and
 # verify templates where their checks are listed, is the project's standing review rules, the team
 # home's projects/<project>/review-rules.md: the coordinator's records, never code, read as written
 # before the placeholders, so they may use any, and put in as a paragraph of their own, but for its
@@ -601,6 +604,13 @@ if grep -qxF -- "$spec_sections_line" <<<"$text"; then
     spec_sections=$(grep -v '^   On agent-team, ' <<<"$spec_sections" || true)
   fi
   text=${text//"$spec_sections_line"/"$spec_sections"}
+fi
+
+# The rule on a plan's examples, in place of an {{> invented-examples}} line: the one sentence,
+# templates/briefs/invented-examples/rule.md, the planners' briefs and builder-fix's alike.
+examples_line='{{> invented-examples}}'
+if grep -qxF -- "$examples_line" <<<"$text"; then
+  text=${text//"$examples_line"/"$(<"$briefs/invented-examples/rule.md")"}
 fi
 
 # The agent-review a reviewer posts in place of a {{> review-status}} line: none, where the

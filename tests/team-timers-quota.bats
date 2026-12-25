@@ -284,8 +284,10 @@ EOF
 exec "$0.real" "$@"
 EOF
   run_bin -0 team-timers run
-  # The coordinator step reads the status first, and the capacity step again later in the run.
-  assert_equal "$(quota_calls | head -n 3)" "status --json
+  # The coordinator step reads the status first, twice (team-capacity plan's read of the week,
+  # then its own), and the level step again later in the run.
+  assert_equal "$(quota_calls | head -n 4)" "status --json
+status --json
 usage --if-due
 status --json"
   local call
@@ -355,8 +357,9 @@ EOF
   [[ -s $BATS_TEST_TMPDIR/usage.pid ]]
   if kill -0 "$(cat "$BATS_TEST_TMPDIR/usage.pid")" 2>/dev/null; then false; fi
   assert_equal "$(quota_log | grep -v -e ': kept for the digest$' -e ': closed (.*)$')" "quota: usage read timed out after 1 s"
-  # The first status read is the coordinator step's.
-  assert_equal "$(quota_calls | head -n 3)" "status --json
+  # The first two status reads are the coordinator step's, team-capacity plan's the first.
+  assert_equal "$(quota_calls | head -n 4)" "status --json
+status --json
 usage --if-due
 status --json"
   assert_equal "$(quota_texts)" "Claude usage: the week is at 72%, past 70%; it resets $(local_clock "$WEEK_RESETS")."

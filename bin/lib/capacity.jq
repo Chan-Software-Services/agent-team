@@ -13,12 +13,12 @@ include "stack";
 def capacity_defaults:
   {full_share: 0.9, minor_share: 0.3, reserve_gib: 4, reserve_cores: 1, auto_full_free: 0.5, auto_none_below: 0.15,
    rise_minutes: 15, session_gib: 0.5, heavy_gib: 5, test_gib: 1.5,
-   gate_gib: 2.2, min_cores: 1, min_gib: 2, load_per_core: 1.5};
+   gate_gib: 2.2, min_cores: 1, min_gib: 2, load_per_core: 1.5, quota_reserve: 95};
 def capacity_kinds:
   {full_share: "share", minor_share: "share", reserve_gib: "amount", reserve_cores: "amount", auto_full_free: "fraction",
    auto_none_below: "fraction", rise_minutes: "amount", session_gib: "positive", heavy_gib: "positive",
    test_gib: "positive", gate_gib: "positive", min_cores: "positive", min_gib: "positive",
-   load_per_core: "positive"};
+   load_per_core: "positive", quota_reserve: "percent"};
 
 # What is wrong with capacity.json's JSON values (read with jq -s), to follow its name, as
 # settings_problems says it.
@@ -44,8 +44,8 @@ def task_branch_task:
 # worktree}: one {task, project, worktree, half_open} per open worktree, and per registered
 # worktree on a task's branch, or a ticket branch of it, whose task has no closed event and no
 # open worktree of that project and ticket (null for a task's branch), as half open, by task
-# number, then project. The program reads the ledger as bin/lib/reading.sh does (READING_HELD):
-#   include "ledger"; include "capacity"; include "stack";
+# number, then project. The program reads the ledger as bin/lib/reading.sh does (READING_HELD),
+# through ledger_jq with this module and stack included:
 #   ledger_events as $events | ($events | by_task) as $tasks
 #   | held_worktrees($tasks; [open_worktrees($events | open_task_events | .[]; $home)]; $worktrees)
 def held_worktrees($tasks; $open; $worktrees):
@@ -919,16 +919,38 @@ def kind_noun:
 # the plan alike.
 def cpu_holds($cpu; $new): $new and $cpu.full;
 
+# The week's usage against capacity.json's quota_reserve, the one judge of it, for an admission and
+# the plan alike: $week is team-quota status's week (or null), $error why that status could not be
+# read ("" when it was). {used, reserve, resets_at, reset_text, held, error, says}: held when the
+# unrounded use is at or over the reserve, by a reading that is fresh and before its reset. error is
+# null, or why the week is not known, which holds nothing. A reserve of 100 turns the check off.
+def capacity_week($settings; $week; $error):
+  $settings.quota_reserve as $reserve
+  | (if $reserve == 100 then null
+     elif $error != "" then "the week's usage could not be read (\($error))"
+     elif $week == null then "no reading of the week's usage"
+     elif $week.reset then "the week has reset since its last reading"
+     elif $week.fresh | not then "the week's usage was last read \($week.age_minutes) min ago"
+     else null end) as $unknown
+  | ($reserve != 100 and $unknown == null and $week.used >= $reserve) as $held
+  | {used: $week.used, reserve: $reserve, resets_at: $week.resets_at, reset_text: $week.reset_text,
+     held: $held, error: $unknown,
+     says: (if $unknown != null then "\($unknown), so its reserve is not held"
+            elif $reserve == 100 then "the week has no reserve (quota_reserve is 100)"
+            elif $held then "the week is at \($week.used | floor)%, at its \($reserve)% reserve; it \($week.reset_text)"
+            else "the week is at \($week.used | floor)%, under its \($reserve)% reserve" end)};
+
 # The admission of <kind> at its estimate <bytes> against team-capacity status's object <status>
-# (its reserved and room), the load <cpu> (cpu_load's) and whether it is new work <new> (ledger.jq's
-# launch_is_new): {admitted, says}. Nothing is admitted at none; else what is reserved plus the
-# estimate must be at most the budget, and then new work waits while the cores are full. A refusal
-# starts "no room for <kind>", which team-open, team-stack and the ledger's park_cause read, and
-# says why and what makes room: the team's work shrinking (a finished session or idle stack
-# stopped, a task stowed) or the level rising, which at none is Daniel's to raise, or automatic
-# mode's; for the CPU, the running work easing. With the load unread the admission goes by memory,
-# its words ending with why.
-def capacity_admit($status; $kind; $bytes; $cpu; $new):
+# (its reserved and room), the load <cpu> (cpu_load's), whether it is new work <new> (ledger.jq's
+# launch_is_new) and the week <week> (capacity_week's, or null for a kind the week holds back none
+# of): {admitted, says}. Nothing is admitted at none; else what is reserved plus the estimate must
+# be at most the budget, then new work waits while the cores are full, and then nothing is admitted
+# while the week is held. A refusal starts "no room for <kind>", which team-open, team-stack and the
+# ledger's park_cause read, and says why and what makes room: the team's work shrinking (a finished
+# session or idle stack stopped, a task stowed) or the level rising, which at none is Daniel's to
+# raise, or automatic mode's; for the CPU, the running work easing; for the week, its reset, which
+# the words name. With the load unread the admission goes by memory, its words ending with why.
+def capacity_admit($status; $kind; $bytes; $cpu; $new; $week):
   $status.room as $room | $status.reserved.bytes as $reserved
   | "\($room.level) (\($room.share | percent))" as $at
   | if $room.level == "none" then
@@ -937,6 +959,7 @@ def capacity_admit($status; $kind; $bytes; $cpu; $new):
       {admitted: false, says: "no room for \($kind) at \($at): \($reserved | gib) of \($room.budget_bytes | gib) reserved, \($kind | kind_noun) needs \($bytes | gib); room comes when the team's work shrinks or the level rises"}
     elif cpu_holds($cpu; $new) then
       {admitted: false, says: "no room for \($kind): \($cpu.says); room comes when the running work eases"}
+    elif $week.held then {admitted: false, says: "no room for \($kind): \($week.says)"}
     else
       {admitted: true, says: ("admitted \($kind) at \($at): \($kind | kind_noun) needs \($bytes | gib), \($reserved | gib) of \($room.budget_bytes | gib) reserved before it"
                               + (if $cpu.error == null then "" else "; \($cpu.says)" end))} end;
@@ -1150,11 +1173,13 @@ def task_words: if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.
 # task stowed, waiting to resume (for the level or a handoff, or its stow failed), oldest stow
 # first, needs its roles' session estimates, fits whether needs fits beside what is reserved now
 # (never at none), and hold what keeps it from being relaunched (ledger.jq's stow_hold), or null;
-# and launch [{task, refused, roles, needs, fits, hold}] alike, each task whose launches were
-# refused for room (ledger.jq's refused_launches), oldest refusal first; neither lists a task with
-# a stow under way. While the cores are full (cpu_load, which the plan carries), fits is false too
-# on each resume entry and on each launch entry whose first role, the one level-launch names, is
-# new work (refused.new); each entry is weighed alone, so one held this way holds no other back.
+# and launch [{task, refused, roles, cause, needs, fits, hold}] alike, each task whose launches were
+# refused for room or for the week (ledger.jq's refused_launches, cause room or limit, the latest
+# refusal's), oldest refusal first; neither lists a task with a stow under way. While the cores are
+# full (cpu_load, which the plan carries), fits is false too on each resume entry and on each launch
+# entry whose first role, the one level-launch names, is new work (refused.new); each entry is
+# weighed alone, so one held this way holds no other back. While the week is held (week,
+# capacity_week's object, which the plan carries), every resume and launch entry's fits is false.
 # Each step list is [] when not confirmed.
 def capacity_plan($in):
   $in.settings as $s | $in.current as $current
@@ -1216,7 +1241,7 @@ def capacity_plan($in):
   | def needs_fits($new):
       . + {needs: ([.roles[] | kind_estimate($in.costs; $s; "session:\(.)"; null).bytes] | add // 0)}
       | . + {fits: ($current.level != "none" and $budget != null and $admitting + .needs <= $budget
-                    and (cpu_holds($in.cpu_load; $new) | not))};
+                    and (cpu_holds($in.cpu_load; $new) | not) and ($in.week.held | not))};
   (if $confirmed | not then {sessions: [], stacks: [], stow: []}
      else
        reduce $finished[] as $f ({rest: $items, sessions: []};
@@ -1236,22 +1261,26 @@ def capacity_plan($in):
   | {schema: "team-capacity-plan/1", mode: $current.mode, level: $current.level,
      share: ($current.level | level_share($s)), budget: $budget,
      reserved: $reserved, over: $over, confirmed: $confirmed, cpu_load: $in.cpu_load,
-     stop_sessions: $steps.sessions, stop_stacks: $steps.stacks, stow: $steps.stow,
+     week: $in.week, stop_sessions: $steps.sessions, stop_stacks: $steps.stacks, stow: $steps.stow,
      resume: [$in.tasks[] | select(.stowed != null and .stowing == null) | .stowed.hold as $hold
               | {task, stowed: .stowed.at, roles: .stowed.roles} | needs_fits(true) | .hold = $hold]
              | sort_by(.stowed, (.task[1:] | tonumber)),
      launch: [$in.tasks[] | select(.refused != null and .stowing == null) | .refused.hold as $hold
-              | .refused.new as $new | {task, refused: .refused.at, roles: .refused.roles} | needs_fits($new) | .hold = $hold]
+              | .refused.new as $new | {task, refused: .refused.at, roles: .refused.roles, cause: .refused.cause}
+              | needs_fits($new) | .hold = $hold]
              | sort_by(.refused, (.task[1:] | tonumber))};
 
 # The level as the plan's texts say it: "minor (30%)".
 def plan_at: "\(.level) (\(.share | percent))";
 
 # team-capacity plan's lines from its team-capacity-plan/1 object: while the cores are full, the
-# load's words as a sentence first; then the verdict, each step, the tasks stowed, waiting to
-# resume, and those refused for room, a held one's line ending with what holds it.
+# load's words as a sentence first, and while the week is held, its words next; then the verdict,
+# each step, the tasks stowed, waiting to resume, and those refused for room or for the week, a held
+# one's line ending with what holds it.
 def plan_text:
-  (select(.cpu_load.full) | .cpu_load.says | "\(.[:1] | ascii_upcase)\(.[1:])."),
+  def sentence: "\(.[:1] | ascii_upcase)\(.[1:]).";
+  (select(.cpu_load.full) | .cpu_load.says | sentence),
+  (select(.week.held) | .week.says | sentence),
   if .budget == null then "No reading of the machine's load, so no budget: nothing to plan."
   elif .over | not then "Within budget at \(plan_at): \(.reserved | gib) reserved of \(.budget | gib): nothing to stop or stow."
   elif .confirmed | not then
@@ -1265,7 +1294,7 @@ def plan_text:
   (select(.resume != []) | "Stowed, waiting to resume, oldest stow first:",
     (.resume[] | "  \(.task) (\(.roles | join(", "))): needs \(.needs | gib), \(if .fits then "fits" else "does not fit yet" end)\(
       if .hold != null then ", on hold, not relaunched: \(.hold)" else "" end)")),
-  (select((.launch // []) != []) | "Refused for room, waiting to launch, oldest refusal first:",
+  (select((.launch // []) != []) | "Refused for room or for the week, waiting to launch, oldest refusal first:",
     (.launch[] | "  \(.task) (\(.roles | join(", "))): needs \(.needs | gib), \(if .fits then "fits" else "does not fit yet" end)\(
       if .hold != null then ", on hold, not launched: \(.hold)" else "" end)"));
 
