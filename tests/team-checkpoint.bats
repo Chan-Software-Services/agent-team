@@ -414,6 +414,58 @@ tasks/T1/scratch-site/notes.md
 tasks/T1/scratch/spec.md"
 }
 
+# Log the event <jq object> of <task>, now: log_event <task> <jq object>
+log_event() {
+  jq -cn --arg t "$1" "{ts: (now | todate), task: \$t} + ($2)" >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# Four tasks of home with a worktree and a spec each: T1 open, T2 whose closed is its last event, T3
+# whose closed is followed by events, an opened among them, and T4, closed, which withdrew the
+# default merge word.
+open_and_closed_tasks() {
+  local n
+  for n in 1 2 3 4; do
+    run_bin -0 team-open home feature feat "work-$n" "Work $n"
+    echo "spec $n" >"$HOME/slots/home/$n/.scratch/task/spec.md"
+  done
+  log_event T4 '{event: "merge-default-withdrawn", scope: "home", message: "1564100000000000001", channel: "1562486564871995482"}'
+  for n in 2 3 4; do log_event "T$n" '{event: "closed", archive: [], returned: [], kept: []}'; done
+  jq -c 'select(.task == "T3" and .event == "opened")' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/opened"
+  cat "$BATS_TEST_TMPDIR/opened" >>"$TEAM_HOME/ledger.jsonl"
+  log_event T3 '{event: "launch", role: "builder", session: "33330000", toolkits: [], machine: "home-pc"}'
+}
+
+@test "the worktrees come from the lines of the open tasks alone, and no closed task's is checkpointed, whatever its closed is followed by" {
+  open_and_closed_tasks
+  # No jq is given the whole ledger.
+  fails_on_call jq "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$(grep -oE '^T[0-9]+ .*(archived|pushed wip/[^ ]*)' <<<"$output")" "T1 home: archived
+T1 home: pushed wip/home/T1"
+  assert_equal "$(cd "$TEAM_HOME/tasks" && ls -d T*/scratch)" "T1/scratch"
+  assert_equal "$(git -C "${team_origin:?}" for-each-ref --format='%(refname)' refs/heads/wip/)" "refs/heads/wip/home/T1"
+}
+
+@test "the checkpoint reads the ledger once" {
+  open_and_closed_tasks
+  count_ledger_reads
+  run_bin -0 team-checkpoint
+  assert_contains "$output" "T1 home: pushed wip/home/T1"
+  assert_equal "$(ledger_reads team-checkpoint)" 1
+}
+
+@test "a ledger the checkpoint cannot read is named on stderr, and no worktree is checkpointed" {
+  open_and_closed_tasks
+  # The records are committed first, since git cannot add a changed ledger it cannot read.
+  run_bin -0 team-checkpoint
+  echo "change" >"$HOME/slots/home/1/change.txt"
+  chmod a-r "$TEAM_HOME/ledger.jsonl"
+  [[ ! -r $TEAM_HOME/ledger.jsonl ]] || skip "this user reads any file"
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_contains "$stderr" "jq: error: Could not open file $TEAM_HOME/ledger.jsonl: Permission denied"
+  [[ $output != *"T1 home: "* ]]
+}
+
 @test "a missing worktree, one on another branch and one a git command holds are skipped with why; the rest are checkpointed" {
   local n
   for n in 1 2 3 4; do run_bin -0 team-open home feature feat "work-$n" "Work $n"; done

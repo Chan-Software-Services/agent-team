@@ -122,6 +122,12 @@ pub fn room(capacity: &Capacity, tasks: &[QueueTask], today: &str) -> Room {
         let says = plan.pointer("/cpu_load/says").and_then(Value::as_str);
         return no(says.unwrap_or("the machine's cores are full").to_owned());
     }
+    if plan.pointer("/week/held").and_then(Value::as_bool) == Some(true) {
+        let says = plan.pointer("/week/says").and_then(Value::as_str);
+        return no(says
+            .unwrap_or("the week's usage is at its reserve")
+            .to_owned());
+    }
     if let Some(task) = waiting_to(plan, "resume") {
         return no(format!("{task} waits to resume"));
     }

@@ -279,7 +279,8 @@ EOF
   guard_sandbox
   run -0 sh -c "$command"
   assert_contains "$output" "T3 no-worker: no live session among its 1 launch (latest T3-builder 4f2a9c1e)"
-  assert_equal "$(stub_calls sleep | grep -c .)" 7
+  # One sleep to the finding's first look, then three until it has stood three minutes.
+  assert_equal "$(stub_calls sleep | grep -c .)" 4
 }
 
 @test "coordinator.settings.json wires the hook on SessionStart, and no worker settings file mentions it" {
