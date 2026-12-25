@@ -3052,22 +3052,25 @@ def sweep($sessions; $plan; $activity; $health; $self):
 
 # The findings team-sweep adds after sweep's, from the views it reads beside the ledger: team queue
 # list --json's object ($queue), its findings (queue-ready, queue, queue-review-due) as team queue
-# made them, then team-current check --json's ($current), one current-stale finding naming each item
-# whose task closed, and each until item on a task T<m> merged that closed with no merge (its closed
-# entry's task being T<m>), counting items by id, so an item with both entries is one, then
-# team-current due --json's for the coordinator's list ($due), one current-due finding for each item
-# whose review date has come, then team-assistant list --open --to coordinator --json's list
-# ($handoffs), one assistant-handoff finding for each sent more than 30 minutes before $now
-# (seconds); each view null when there is nothing to read, and {error} when its script failed, which
-# is one finding of kind queue, current or assistant-handoff naming the error and "fix what <script>
-# names" (one current finding when both team-current views failed). Each finding has task and name
-# null, and session null but a current-due's, its item id, and an assistant-handoff's, its hand-off
-# id, so each item and hand-off is a finding of its own.
-def sweep_views($queue; $current; $due; $handoffs; $now):
+# made them, then team memory due --json's ($memory), its findings, one memory-due for each project
+# whose memory review is due, as team memory made them, then team-current check --json's ($current),
+# one current-stale finding naming each item whose task closed, and each until item on a task T<m>
+# merged that closed with no merge (its closed entry's task being T<m>), counting items by id, so an
+# item with both entries is one, then team-current due --json's for the coordinator's list ($due),
+# one current-due finding for each item whose review date has come, then team-assistant list --open
+# --to coordinator --json's list ($handoffs), one assistant-handoff finding for each sent more than
+# 30 minutes before $now (seconds); each view null when there is nothing to read, and {error} when
+# its script failed, which is one finding of kind queue, memory, current or assistant-handoff naming
+# the error and "fix what <script> names" (one current finding when both team-current views failed).
+# Each finding has task and name null, and session null but a memory-due's, its project, a
+# current-due's, its item id, and an assistant-handoff's, its hand-off id, so each project, item and
+# hand-off is a finding of its own.
+def sweep_views($queue; $memory; $current; $due; $handoffs; $now):
   def failed($kind; $script):
     "fix what \($script) names" as $next
     | {task: null, kind: $kind, session: null, name: null, next: $next, text: "\($kind): \(.error): \($next)"};
   ($queue | if . == null then [] elif .error != null then [failed("queue"; "team queue")] else .findings // [] end)
+  + ($memory | if . == null then [] elif .error != null then [failed("memory"; "team memory")] else .findings // [] end)
   + ($current
      | if . == null then []
        elif .error != null then [failed("current"; "team-current")]
