@@ -5,8 +5,9 @@
 # Before anything else, a working directory that no longer exists (a folder deleted under the
 # caller's shell) is left for HOME, saying so on stderr, since Claude Code, Node and others fail
 # without one. It then applies bin/lib/platform.sh (Bash 5 or later; on macOS, Homebrew's GNU tools
-# first on PATH), and after --help puts the tool directories of bin/lib/tools.lock on PATH
-# (team_tool_path), exported, so every script and every session it starts runs with that one PATH.
+# first on PATH), and after --help puts the tool directories of bin/lib/tools.lock, which
+# bin/lib/tool-dirs holds, on PATH (team_tool_path), exported, so every script and every session it
+# starts runs with that one PATH.
 # It sets TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under HOME) and
 # TEAM_HOME_FROM, answers --help with the calling script's header (then runs the script's help_more,
 # if it defined one before sourcing), and provides die, usage_error, team_project, daniel_zone,
@@ -14,17 +15,17 @@
 # ledger_append, teamd_run, ledger_push, records_push, task_events, task_event_array,
 # known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files,
 # script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir, times_ms,
-# machine_name, os_release, team_os, host_headless, claude_cache_dir, tool_dirs, team_tool_path,
-# fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal,
-# capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, plain_path,
-# worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch,
-# worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached,
-# docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry, pool_slot,
-# pool_slots, pool_trusted, pool_add_worktree, slot_changes, file_text, secret_targets,
-# secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot,
-# wip_origin, borrow_objects, only_records, records_list, records_pathspecs, origin_git,
-# origin_reason, commit_records, records_pushed, records_push_locked, fast_forward, follow_base,
-# render_template, own_project, own_projects, own_bar, advisory_checks, review_app,
+# machine_name, os_release_value, os_release, os_name, team_os, host_headless, claude_cache_dir,
+# tool_dir_list, tool_dirs, team_tool_path, fence_reason, offline_since, offline_hold,
+# lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs,
+# path_under, lease_reason, lease_gate, plain_path, worktree_git_dir, wt_run, wt_git, proof_wanted,
+# proof_check, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting,
+# same_path, bounded, detached, docker_bounded, docker_silence, trust_probe, pool_name, pool_status,
+# pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, file_text,
+# secret_targets, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message,
+# is_snapshot, wip_origin, borrow_objects, only_records, records_list, records_pathspecs,
+# origin_git, origin_reason, commit_records, records_pushed, records_push_locked, fast_forward,
+# follow_base, render_template, own_project, own_projects, own_bar, advisory_checks, review_app,
 # review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api,
 # default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin,
 # pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions,
@@ -37,7 +38,8 @@
 # pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL,
 # TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
-# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, TEAMD_OUT for teamd_run, FILE_TEXT
+# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, TEAMD_OUT for teamd_run,
+# OS_RELEASE_VALUE for os_release_value, OS_NAME for os_name, TOOL_DIRS for tool_dir_list, FILE_TEXT
 # for file_text, SECRET_TARGETS and SECRET_TARGETS_TEXT for secret_targets, which it sets empty and
 # never exports, and three it sets empty, for a run that keeps one answer for all its reads to set,
 # as only team-snapshot does, never exported: DEFAULT_EVENTS_FILE for default_events_json,
@@ -57,6 +59,12 @@
 # that sets team_guard (below) exits 2 for every exit of its but 0.
 # shellcheck shell=bash
 
+# This library's directory, which holds the ledger contract: code, never the team home's data. Here
+# it is as the caller named it, and below it is made absolute. Every script's start runs both, so
+# neither starts a process for an absolute path. Read by Bash 3.2 too.
+TEAM_LIB=${BASH_SOURCE[0]%/*}
+[[ $TEAM_LIB != "${BASH_SOURCE[0]}" ]] || TEAM_LIB=.
+
 # A guard hook decides or refuses: a PreToolUse hook of bin/hooks/ sets team_guard to its name
 # before sourcing, and bin/lib/guard.sh, sourced first, gives it its checks report and the EXIT
 # trap that ends any exit of its but 0 and 2, this library's own refusals and a failed command
@@ -64,7 +72,7 @@
 # even where its settings entry does not block on a failure. Read by Bash 3.2 too.
 if [[ -n ${team_guard:-} ]]; then
   # shellcheck source=bin/lib/guard.sh
-  source "$(dirname "${BASH_SOURCE[0]}")/guard.sh"
+  source "$TEAM_LIB/guard.sh"
 fi
 
 # PWD names a directory other than ".", or none, once the one the shell is in is deleted. Read by
@@ -74,8 +82,14 @@ if [[ -z ${PWD:-} || ! $PWD -ef . ]]; then
   cd "$HOME" || exit 1
 fi
 
+# An absolute path with no empty, . or .. part is what cd and pwd print for it, a link in it
+# included. Read by Bash 3.2 too.
+if [[ $TEAM_LIB != /* || $TEAM_LIB/ == *//* || $TEAM_LIB/ == */./* || $TEAM_LIB/ == */../* ]]; then
+  TEAM_LIB=$(cd "$TEAM_LIB/" && pwd)
+fi
+
 # shellcheck source=bin/lib/platform.sh
-source "$(dirname "${BASH_SOURCE[0]}")/platform.sh"
+source "$TEAM_LIB/platform.sh"
 
 # The team home, where the records live: TEAM_HOME when set; else the first line of
 # ~/.config/agent-team/home, a path relative to HOME unless it is absolute; never the code
@@ -102,8 +116,6 @@ elif [[ -z ${TEAM_HOME:-} ]]; then
   TEAM_HOME_FROM=none TEAM_HOME=''
   TEAM_HOME_PROBLEM="neither TEAM_HOME nor ~/.config/agent-team/home names the team home; $TEAM_HOME_FIX"
 fi
-# This library's directory, which holds the ledger contract: code, never the team home's data.
-TEAM_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # The GitHub logins, the worker login's and the owner's: where each lives and how a script runs gh
 # on it.
 # shellcheck source=bin/lib/github-login.sh
@@ -941,31 +953,56 @@ machine_name() {
   printf '%s\n' "$name"
 }
 
-# A value of the os-release file, unquoted: os_release <key>. TEAM_OS_RELEASE names the file to
-# read instead of /etc/os-release (the tests' seam).
-# Read with builtins, as it runs at every script's start (team_os); a file it cannot read fails
-# with 2, as sed did.
-os_release() {
-  local file=${TEAM_OS_RELEASE:-/etc/os-release} line value
+# A value of the os-release file, unquoted, into OS_RELEASE_VALUE: os_release_value <key>. It is
+# empty and 1 is returned for a key the file does not name, 2 for a file that cannot be read.
+# TEAM_OS_RELEASE names the file to read instead of /etc/os-release (the tests' seam).
+# Every script's start runs it (os_name), so it starts no process and no subshell.
+os_release_value() {
+  local file=${TEAM_OS_RELEASE:-/etc/os-release} line
+  OS_RELEASE_VALUE=''
   [[ -f $file && -r $file ]] || return 2
   while IFS= read -r line || [[ -n $line ]]; do
     [[ $line == "$1="* ]] || continue
-    value=${line#"$1="}
-    if [[ $value =~ ^\"(.*)\"$ ]]; then value=${BASH_REMATCH[1]}; fi
-    if [[ $value =~ ^\'(.*)\'$ ]]; then value=${BASH_REMATCH[1]}; fi
-    printf '%s\n' "$value"
+    OS_RELEASE_VALUE=${line#"$1="}
+    if [[ $OS_RELEASE_VALUE =~ ^\"(.*)\"$ ]]; then OS_RELEASE_VALUE=${BASH_REMATCH[1]}; fi
+    if [[ $OS_RELEASE_VALUE =~ ^\'(.*)\'$ ]]; then OS_RELEASE_VALUE=${BASH_REMATCH[1]}; fi
     return 0
   done <"$file"
+  return 1
 }
 
-# This machine's OS as the team names it: arch (Arch Linux, or a derivative whose ID_LIKE names
-# arch, like EndeavourOS) or macos; fails on any other.
-team_os() {
-  case ${TEAM_KERNEL:-$(uname -s)} in
-    Darwin) echo macos ;;
-    Linux) [[ $(os_release ID) == arch || " $(os_release ID_LIKE) " == *" arch "* ]] && echo arch ;;
-    *) return 1 ;;
+# Print a value of the os-release file, or nothing for a key it does not name: os_release <key>. A
+# file that cannot be read fails with 2.
+os_release() {
+  local rc=0
+  os_release_value "$1" || rc=$?
+  case $rc in
+    0) printf '%s\n' "$OS_RELEASE_VALUE" ;;
+    1) ;;
+    *) return "$rc" ;;
   esac
+}
+
+# This machine's OS as the team names it, into OS_NAME: arch (Arch Linux, or a derivative whose
+# ID_LIKE names arch, like EndeavourOS) or macos; empty, and it fails, on any other.
+os_name() {
+  OS_NAME=''
+  case ${TEAM_KERNEL:-$(uname -s)} in
+    Darwin) OS_NAME=macos ;;
+    Linux)
+      if os_release_value ID && [[ $OS_RELEASE_VALUE == arch ]]; then
+        OS_NAME=arch
+      elif os_release_value ID_LIKE && [[ " $OS_RELEASE_VALUE " == *" arch "* ]]; then
+        OS_NAME=arch
+      fi
+      ;;
+  esac
+  [[ -n $OS_NAME ]]
+}
+
+# Print it.
+team_os() {
+  os_name && echo "$OS_NAME"
 }
 
 # Whether this host has no graphical login: Linux whose systemd default target is
@@ -1002,18 +1039,42 @@ claude_cache_dir() {
 }
 
 # The directories the tools of bin/lib/tools.lock are installed into on this OS, in the lock's
-# order, one per line, whether or not they exist (tool_dirs in bin/lib/tools.jq): nvm's under
-# NVM_DIR, else ~/.nvm, and Homebrew's under the prefix bin/lib/platform.sh found. None without jq
-# (a fresh machine's preflight) or on an OS the team does not run on. Test seam: TEAM_SYSTEM_ROOT
-# stands for / in a system directory (treehouse's /usr/local/bin on Arch), so the test sandbox,
-# which sets it, never puts the machine's own system tools (its 1Password CLI) back on a PATH a
-# test trimmed.
+# order, whether or not they exist, into the array TOOL_DIRS. They are bin/lib/tool-dirs' lines for
+# it, "<os> <directory>" each, which bin/lib/tools.jq writes from the lock and tests/repo.bats holds
+# to it: ~ is HOME, @NVM_DIR@ is NVM_DIR, else ~/.nvm, and @HOMEBREW_PREFIX@ the prefix
+# bin/lib/platform.sh found, a directory under it left out when there is none. None without jq (a
+# fresh machine's preflight), on an OS the team does not run on, or, saying so on stderr, when that
+# file cannot be read. Test seam: TEAM_SYSTEM_ROOT stands for / in a system directory (treehouse's
+# /usr/local/bin on Arch), so the test sandbox, which sets it, never puts the machine's own system
+# tools (its 1Password CLI) back on a PATH a test trimmed.
+# Every script's start runs it, so it starts no process and no subshell.
+tool_dir_list() {
+  local file=$TEAM_LIB/tool-dirs os dir
+  TOOL_DIRS=()
+  command -v jq >/dev/null && os_name || return 0
+  if [[ ! -f $file || ! -r $file ]]; then
+    echo "${0##*/}: cannot read $file, so no tool directory is put on PATH" >&2
+    return 0
+  fi
+  while read -r os dir; do
+    [[ $os == "$OS_NAME" ]] || continue
+    case $dir in
+      '~'/*) dir=$HOME${dir#'~'} ;;
+      @NVM_DIR@/*) dir=${NVM_DIR:-$HOME/.nvm}${dir#@NVM_DIR@} ;;
+      @HOMEBREW_PREFIX@/*)
+        [[ -n $TEAM_BREW_PREFIX ]] || continue
+        dir=$TEAM_BREW_PREFIX${dir#@HOMEBREW_PREFIX@}
+        ;;
+      /*) dir=${TEAM_SYSTEM_ROOT:-}$dir ;;
+    esac
+    TOOL_DIRS+=("$dir")
+  done <"$file"
+}
+
+# Print them, one per line.
 tool_dirs() {
-  local os
-  command -v jq >/dev/null && os=$(team_os) || return 0
-  jq -L "$TEAM_LIB" -r --arg os "$os" --arg home "$HOME" --arg nvm "${NVM_DIR:-$HOME/.nvm}" \
-    --arg brew "$TEAM_BREW_PREFIX" --arg root "${TEAM_SYSTEM_ROOT:-}" \
-    'include "tools"; tool_dirs($os; $home; $nvm; $brew; $root)' "$TEAM_LIB/tools.lock"
+  tool_dir_list
+  ((${#TOOL_DIRS[@]} == 0)) || printf '%s\n' "${TOOL_DIRS[@]}"
 }
 
 # Put the tool directories that exist on PATH, exported, so every script, the sessions it starts
@@ -1025,14 +1086,15 @@ tool_dirs() {
 team_tool_path() {
   local dir front='' back=''
   team_path_without_first
-  while IFS= read -r dir; do
+  tool_dir_list
+  for dir in "${TOOL_DIRS[@]}"; do
     [[ -d $dir ]] || continue
     if [[ $dir == "$HOME"/* || (-n $TEAM_BREW_PREFIX && $dir == "$TEAM_BREW_PREFIX"/*) ]]; then
       front+=$dir:
     elif [[ :$PATH: != *:"$dir":* ]]; then
       back+=:$dir
     fi
-  done < <(tool_dirs)
+  done
   front=$TEAM_PLATFORM_FRONT$front
   [[ $PATH == "$front"* ]] || PATH=$front${PATH#"$TEAM_PLATFORM_FRONT"}
   PATH+=$back

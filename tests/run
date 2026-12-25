@@ -74,10 +74,10 @@
 # bin/lib/platform.sh, bin/lib/ledger.jq, bin/lib/ledger-contract.json, tests/helpers/common.bash,
 # tests/run, tests/shards, tests/fixtures/ or tests/vendor/, and each file under bin/ that team.sh
 # or platform.sh reads or runs in its code ($TEAM_LIB/<file>, a bin/ script, a jq include:
-# tools.jq, tools.lock, records, guarded, team and others), which every test runs through. The
-# library's and the harness's own files listed above are never followed as a caller or user of a
-# changed file, or most of bin/lib would reach the whole suite; a file the library reads or runs is,
-# like any other. A named base that is no commit is a usage error; a missing origin/dev is refused.
+# tool-dirs, records, guarded, team and others), which every test runs through. The library's and
+# the harness's own files listed above are never followed as a caller or user of a changed file, or
+# most of bin/lib would reach the whole suite; a file the library reads or runs is, like any other.
+# A named base that is no commit is a usage error; a missing origin/dev is refused.
 # With --clock-ahead <days> --touched <base>, bats runs the files a change touches with the wall
 # clock <days> days ahead (a whole number from 1 to 99999), as CI's future-clock job does, so a test
 # that will fail on a later date fails in the change that writes it: each tests/<name>.bats file the

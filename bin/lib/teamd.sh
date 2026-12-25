@@ -82,7 +82,13 @@
 # shellcheck shell=bash
 
 # The code checkout this file belongs to, and the copy of its bin/ this file is in, if it is in one.
-TEAM_CODE=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+# Sourced by the library, whose directory TEAM_LIB names, it starts no process for it, since every
+# script's start runs this.
+if [[ ${TEAM_LIB:-} == /*/bin/lib && ${BASH_SOURCE[0]} == "$TEAM_LIB/teamd.sh" ]]; then
+  TEAM_CODE=${TEAM_LIB%/bin/lib}
+else
+  TEAM_CODE=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+fi
 TEAM_SNAPSHOT=''
 if [[ -f $TEAM_CODE/snapshot-of ]]; then
   # shellcheck disable=SC2034 # read by team-merge

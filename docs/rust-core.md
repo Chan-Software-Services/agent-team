@@ -1425,6 +1425,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/time.jq` | `team-model` | `none` | 5b | |
 | `bin/lib/tmp-leftovers` | `team-core` | `platform` | 5c | Config |
 | `bin/lib/tmp.sh` | `team-core` | `platform` | 5c | Its dry run's last line, the names looked at and the CPU seconds by part, which step 5c keeps while [the proof](proofs/costliest-scripts.md) cites the dry runs |
+| `bin/lib/tool-dirs` | `team-cli` | `platform` | 8 | Config: the tool directories, written from the lock |
 | `bin/lib/tools.jq` | `team-cli` | `platform` | 8 | |
 | `bin/lib/tools.lock` | `team-cli` | `platform` | 8 | Config: the pinned tools |
 | `bin/lib/treehouse_state.py` | `team-cli` | `vcs` | 8 | With `team-pool-move` |

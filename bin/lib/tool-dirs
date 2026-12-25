@@ -1,0 +1,12 @@
+arch ~/.local/bin
+arch @NVM_DIR@/versions/node/v24.22.1/bin
+arch ~/.bun/bin
+arch /usr/local/bin
+arch ~/.no-mistakes/bin
+arch ~/.cargo/bin
+macos ~/.local/bin
+macos @NVM_DIR@/versions/node/v24.22.1/bin
+macos ~/.bun/bin
+macos ~/.no-mistakes/bin
+macos ~/.cargo/bin
+macos @HOMEBREW_PREFIX@/opt/python@3.12/libexec/bin
