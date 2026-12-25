@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+// The walk view: a headless Chromium on this host, shown live as pictures on a web page of its own
+// that sends back what the person looking at it does.
+//
+// Usage: walk-view serve --page <url>
+//   serve   runs the view in the foreground until it is ended (SIGTERM, SIGINT or SIGHUP) or its
+//           Chromium ends: it starts a headless Chromium on <url>, an http page on localhost or
+//           127.0.0.1, serves the view on 127.0.0.1:7979 and prints "walk-view: serving on <its
+//           address>". A document of any other origin is not loaded, and the browser keeps one tab
+//           and downloads nothing. The page it serves needs no key; to see the site, its WebSocket
+//           takes the key this start made, which is in state.json in the runtime directory and
+//           nowhere else (walk-view/server.mjs says what passes over it). It exits 0 when ended,
+//           1 when its Chromium ended or it could not start: a browser already on 127.0.0.1:9222,
+//           another program on either port, no Chrome, or a runtime directory open to others.
+// The browser is Chromium or Chrome (TEAM_CHROME when set, else bin/lib/chrome.sh's lookup), with
+// remote debugging on 127.0.0.1:9222, where ui-capture looks, and the Agent Chrome's profile,
+// ~/.local/share/agent-team/agent-chrome.
+// The runtime directory is $XDG_RUNTIME_DIR/agent-team-walk-view, mode 0700, refused when it is
+// open to others, is another user's or is a link.
+// A session whose AGENT_TEAM_ROLE is set to anything but coordinator is refused every command but
+// status and check, before anything is read, exit 1. Exit 2 is a malformed command line.
+//
+// Seams, from the environment:
+//   WALK_VIEW_RUNTIME_DIR   the runtime directory
+//   WALK_VIEW_PORT          the view's port (default 7979; 0 takes a free one)
+//   WALK_VIEW_BROWSER_PORT  the browser's remote debugging port (default 9222; 0 takes a free one)
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const usage = "usage: walk-view serve --page <url>";
+
+const fail = (reason, status = 1) => {
+  process.stderr.write(`walk-view: ${reason}\n`);
+  process.exit(status);
+};
+
+const args = process.argv.slice(2);
+const [command] = args;
+
+if (command === "--help" || command === "-h") {
+  // The header above, without the comment marks.
+  const header = [];
+  for (const line of readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1)) {
+    if (!line.startsWith("//")) break;
+    header.push(line.replace(/^\/\/ ?/, ""));
+  }
+  process.stdout.write(`${header.join("\n")}\n`);
+  process.exit(0);
+}
+
+const role = process.env.AGENT_TEAM_ROLE;
+if (role && role !== "coordinator" && command !== "status" && command !== "check") {
+  fail("only the coordinator and Daniel run the walk view");
+}
+
+if (command !== "serve" || args.length !== 3 || args[1] !== "--page") fail(usage, 2);
+
+try {
+  const { serve } = await import("../walk-view/server.mjs");
+  await serve({ page: args[2] });
+} catch (error) {
+  fail(error.message);
+}

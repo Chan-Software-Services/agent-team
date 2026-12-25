@@ -203,7 +203,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `README.md`, `SETUP.md`: what a stranger reads first, with the sentence Daniel types on a new machine, and the agent's entry point for "set up as host".
 - `roles/`: the role prompts each session's system prompt is appended with, one per role, the coordinator's, the assistant's and its read session's included; `team-worker` follows a planner's, builder's, reviewer's or topic's with its project's root `CLAUDE.md` and `AGENTS.md` at `origin/<base>`.
 - `rust-toolchain.toml`: the Rust toolchain every checkout builds with, its channel, profile and components, which rustup reads below the root and `team-doctor`'s `tool rust-toolchain` line checks.
-- `servers/`: the toolkits' and sessions' MCP servers, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, the link fetcher's page reader, and the packages of the effect toolkit's tests and of the frontend toolkit's host and fixture Vue app.
+- `servers/`: the toolkits' and sessions' MCP servers, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, the link fetcher's page reader, and the packages of the effect toolkit's tests and the frontend toolkit's host, walk view and Vue fixture.
   - `fetch-extract.mjs`: reads one page on stdin into one JSON object, its title, author, date and text, for `team fetch`, which runs it in a stage with no network.
   - `install`: puts them in the gitignored `servers/node_modules/`, as `team-bootstrap` does while `team-doctor`'s `servers` line fails.
   - `package.json` and `package-lock.json`: the packages and their pins, among them:
@@ -227,6 +227,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `vite-plugin-vue-devtools`: the plugin that brings the Vue inspector to the fixture Vue app, the one Conventioner runs.
     - `vue`: the Vue version of the fixture Vue app.
     - `vue-router`: that app's router, whose current route the `vue` adapter reads.
+    - `ws`: the walk view's WebSocket server.
   - `prod-mongo/`: the prod-mongo toolkit's server body: its start and tools, the backups root's rules, `childEnv` and `scrubbed`, a dump's counts, the throwaway MongoDB a drill or a rehearsal restores a dump into, the snapshots that say what changed, by ids, and the undo it prepares for Daniel.
 - `settings/`: worker settings: `worker.json` shared, one file per role layered on it; with the user settings, all a planner, builder, reviewer or topic session loads (`--setting-sources user`), none of its worktree's `.claude/`; `team-worker` fills in `@TEAM_CODE@`, `@TASK_DIR@` and `@WORKTREE@`.
   - `planner.json`, `reviewer.json`: each sets `promptCacheTtl` `"5m"` over `worker.json`'s `"1h"`, which the builder, ops and topic sessions keep, since a reviewer's or planner's cache is rarely read after five minutes (team home: `assistant/research/2026-12-16-prompt-cache-ttl-by-role.md`).
@@ -383,6 +384,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `frontend/`: for Daniel's own session and the coordinator's intake, a walk's planner by `team-ui --capture` alone, never a build worker: Chrome DevTools MCP on the Agent Chrome, `ui-capture`, a skill to fix the selection, and the prototyping host `proto` with its MCP bridge.
     - `proto/`: the prototyping host's modules, which `scripts/proto` drives: Daniel's one localhost window in Chromium, Firefox or WebKit, Playwright's pinned builds, at a preset, a device's or any free size, and the selection Daniel sends from it.
       - `page/`: the scripts the host runs in the page, with no build step: its kit, the framework adapters, the message signing and the stylesheet walk.
+    - `scripts/walk-view`: the walk view's command: a headless Chromium on a host with no screen, shown live on a web page that sends back what its viewer does.
+    - `walk-view/`: the walk view's modules: its server, with the key and the one viewer, its browser, which pages may open, the runtime directory and the view's own page.
   - `learning-media/`: for Daniel's own session alone, quizzes, interactive explainers and Manim videos made in rounds with Daniel: the `media` command, each medium's kind under `lib/kinds/`, and the rounds doc; pieces live in Daniel's private media home, never in this repository.
   - `prod-mongo/`: for the ops role only, backups of Conventioner's production database into `~/conventioner-backups`, their restore drills, rehearsals of a release's migrations on a dump and undos prepared for Daniel, on the read user's connection string from 1Password.
   - `prod-read/`: for the ops role and the assistant's read session (`claude-assistant-read`) only, read-only access to Conventioner's production database through the pinned MongoDB MCP server, on a read-only Atlas user whose connection string comes from 1Password at server start.

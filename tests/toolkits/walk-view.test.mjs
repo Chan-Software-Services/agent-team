@@ -1,0 +1,511 @@
+// The walk view's process (toolkits/frontend/scripts/walk-view serve): a headless Chrome of its own
+// on fixture pages served on 127.0.0.1, watched and driven over the view's WebSocket, as the view's
+// page does it. A fixture page says what it saw in its title, which the view's `state` carries.
+import assert from "node:assert/strict";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { serveFixture } from "./helpers/chrome.mjs";
+import { tempDir } from "./helpers/mcp.mjs";
+import { children } from "./helpers/process.mjs";
+import { connect, jpegSize, runView, startView, until, watch } from "./helpers/walk-view.mjs";
+
+const moving = 0;
+const sharp = 1;
+
+const shell = (body, head = "") =>
+  `<!doctype html><title>start</title><meta name=viewport content="width=device-width">
+<style>body{margin:0;font:16px sans-serif} button,input,a,iframe{display:block;margin:0;width:200px;height:40px}</style>${head}${body}`;
+
+async function fixture(t, pages) {
+  const site = await serveFixture(pages);
+  t.after(() => site.close());
+  return site;
+}
+
+test("with the right key a viewer gets ready, state and a picture with its number, size and last input", async (t) => {
+  const site = await fixture(t, { "/": shell("<h1>Stalls</h1>") });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view);
+  assert.equal(viewer.ready.viewer, 1);
+  const state = await viewer.next("state", (s) => s.title === "start" && !s.loading);
+  assert.equal(state.url, site.url);
+  assert.deepEqual(state.size, { width: 800, height: 600, scale: 1, mobile: false, touch: false });
+  const picture = await viewer.picture();
+  assert.ok(picture.number >= 1);
+  assert.deepEqual([picture.width, picture.height, picture.input], [800, 600, 0]);
+  assert.deepEqual(jpegSize(picture.jpeg), [800, 600]);
+  viewer.send({ type: "ping" });
+  await viewer.next("pong");
+});
+
+test("a page at rest sends one sharp still and then nothing, at the page's own scale", async (t) => {
+  const site = await fixture(t, { "/": shell("<h1>Stalls</h1>") });
+  const view = await startView(t, { page: site.url });
+  for (const scale of [1, 2, 3]) {
+    const viewer = await watch(view, { width: 390, height: 700, scale });
+    await viewer.picture((p) => p.kind === sharp);
+    const count = viewer.pictures.length;
+    await sleep(2000);
+    assert.equal(viewer.pictures.length, count, `scale ${scale}: a page at rest sent more`);
+    const stills = viewer.pictures.filter((p) => p.kind === sharp);
+    assert.equal(stills.length, 1, `scale ${scale}: ${stills.length} stills`);
+    assert.equal(viewer.pictures.at(-1), stills[0]);
+    assert.deepEqual(jpegSize(stills[0].jpeg), [390 * scale, 700 * scale]);
+    assert.deepEqual([stills[0].width, stills[0].height], [390, 700]);
+  }
+});
+
+// A square that never stops crossing the page.
+const busy = shell(
+  "<div id=box></div>",
+  "<style>#box{width:40px;height:40px;background:#000;animation:run 1s linear infinite alternate}@keyframes run{to{transform:translateX(300px)}}</style>",
+);
+
+test("a moving page sends moving pictures, and a viewer that acknowledges none gets at most 2", async (t) => {
+  const site = await fixture(t, { "/": busy });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view);
+  await until(() => viewer.pictures.filter((p) => p.kind === moving).length >= 10, 20_000, () => `${viewer.pictures.length} pictures`);
+  viewer.ackAll = false;
+  await sleep(1000);
+  const held = viewer.pictures.length;
+  await sleep(1500);
+  assert.equal(viewer.pictures.length, held);
+  // One that acknowledges nothing from its first picture.
+  const second = await connect(view);
+  second.ackAll = false;
+  second.hello();
+  await second.picture((p) => p.number === 2);
+  await sleep(1500);
+  assert.deepEqual(
+    second.pictures.map((p) => p.number),
+    [1, 2],
+  );
+  // Acknowledged, the view goes on.
+  second.send({ type: "ack", number: 2 });
+  await second.picture((p) => p.number === 4);
+});
+
+// A title that says what the page saw: its clicks, what its fields hold, how far it has scrolled.
+// A title is cut at 4096 characters, so a long run of one letter is said as its length.
+const form = shell(
+  `<button>Press</button><input><textarea rows=3></textarea><div style="height:3000px"></div>
+<script>
+const seen = { clicks: [], scroll: 0 };
+const [field, area] = [document.querySelector("input"), document.querySelector("textarea")];
+const said = (text) => text.replace(/b{2,}/g, (run) => "b*" + run.length);
+const say = () => (document.title = JSON.stringify({ ...seen, field: field.value, area: said(area.value) }));
+document.querySelector("button").onclick = (event) => { seen.clicks.push(event.isTrusted); say(); };
+oninput = say;
+onscroll = () => { seen.scroll = Math.round(scrollY); say(); };
+say();
+</script>`,
+);
+
+const titled = (viewer, matches) =>
+  viewer.next("state", (s) => s.title.startsWith("{") && matches(JSON.parse(s.title))).then((s) => JSON.parse(s.title));
+
+test("a press is a trusted click, and typed and inserted text arrives whole", async (t) => {
+  const site = await fixture(t, { "/": form });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view);
+  await titled(viewer, () => true);
+  let n = 0;
+  const input = (message) => viewer.send({ ...message, n: ++n });
+  const press = (x, y) => {
+    input({ type: "mouse", event: "down", x, y, button: "left", buttons: 1, clicks: 1 });
+    input({ type: "mouse", event: "up", x, y, button: "left", buttons: 0, clicks: 1 });
+  };
+  const type = (key, code, keyCode, extra = {}) => {
+    input({ type: "key", event: "down", key, code, keyCode, ...extra });
+    input({ type: "key", event: "up", key, code, keyCode });
+  };
+
+  press(100, 20);
+  assert.deepEqual((await titled(viewer, (seen) => seen.clicks.length)).clicks, [true]);
+  press(100, 60); // the input
+  type("H", "KeyH", 72, { text: "H", modifiers: 8 });
+  type("i", "KeyI", 73, { text: "i" });
+  type("x", "KeyX", 88, { text: "x" });
+  type("Backspace", "Backspace", 8);
+  input({ type: "text", text: " there, 你好 🎪" });
+  assert.equal((await titled(viewer, (seen) => seen.field.endsWith("🎪"))).field, "Hi there, 你好 🎪");
+  type("Tab", "Tab", 9);
+  type("a", "KeyA", 65, { text: "a" });
+  type("Enter", "Enter", 13);
+  input({ type: "text", text: "b".repeat(10_000) });
+  assert.equal((await titled(viewer, (seen) => seen.area.includes("b*"))).area, "a\nb*10000");
+  // A picture made after them says the last of them was taken.
+  await viewer.picture((p) => p.input === n);
+});
+
+test("a wheel and a finger's drag each scroll", async (t) => {
+  const site = await fixture(t, { "/": form });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view);
+  await titled(viewer, () => true);
+  viewer.send({ type: "wheel", n: 1, x: 400, y: 300, dx: 0, dy: 500 });
+  await titled(viewer, (seen) => seen.scroll === 500);
+
+  const touched = await watch(view, { width: 390, height: 700, touch: true });
+  const start = JSON.parse((await touched.next("state", (s) => s.size.touch)).title).scroll;
+  const finger = (event, y, n) => touched.send({ type: "touch", n, event, points: event === "end" ? [] : [{ id: 0, x: 200, y }] });
+  finger("start", 600, 1);
+  for (let step = 1; step <= 10; step++) {
+    finger("move", 600 - step * 30, step + 1);
+    await sleep(16);
+  }
+  finger("end", 300, 12);
+  await titled(touched, (seen) => seen.scroll > start + 100);
+});
+
+test("Back, Forward, Reload and go lead between the site's pages", async (t) => {
+  let loads = 0;
+  const site = await fixture(t, {
+    "/": shell("<a href=/next>Next</a>"),
+    get "/next"() {
+      return `<title>next ${++loads}</title>`;
+    },
+  });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view);
+  const at = (title) => viewer.next("state", (s) => s.title === title && !s.loading);
+  await at("start");
+  viewer.send({ type: "mouse", n: 1, event: "down", x: 100, y: 20, button: "left", buttons: 1, clicks: 1 });
+  viewer.send({ type: "mouse", n: 2, event: "up", x: 100, y: 20, button: "left", clicks: 1 });
+  assert.equal((await at("next 1")).url, `${site.url}next`);
+  viewer.send({ type: "back" });
+  await at("start");
+  viewer.send({ type: "forward" });
+  assert.match((await viewer.next("state", (s) => s.url === `${site.url}next` && s.title.startsWith("next") && !s.loading)).title, /^next/);
+  const before = loads;
+  viewer.send({ type: "reload" });
+  await at(`next ${before + 1}`);
+  viewer.send({ type: "go", url: "/" });
+  await at("start");
+});
+
+// With no viewport of its own, a mobile page is laid out 980 wide: the flag shows in the width.
+const measured = `<!doctype html><title>start</title><body>x<script>
+setInterval(() => (document.title = [innerWidth, devicePixelRatio, navigator.maxTouchPoints, matchMedia("(pointer: coarse)").matches].join(" ")), 50);
+</script>`;
+
+test("a size changes the page's width, scale, mobile and touch flags", async (t) => {
+  const site = await fixture(t, { "/": measured });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view);
+  const at = async (title, size) => assert.deepEqual((await viewer.next("state", (s) => s.title === title)).size, size);
+  await at("800 1 0 false", { width: 800, height: 600, scale: 1, mobile: false, touch: false });
+  // `mobile` follows `touch` when it is not said.
+  viewer.send({ type: "size", width: 390, height: 700, scale: 3, touch: true });
+  await at("980 3 5 true", { width: 390, height: 700, scale: 3, mobile: true, touch: true });
+  await viewer.picture((p) => p.kind === sharp && p.width === 390 && p.height === 700);
+  viewer.send({ type: "size", width: 1024, height: 700, scale: 2, mobile: false, touch: true });
+  await at("1024 2 5 true", { width: 1024, height: 700, scale: 2, mobile: false, touch: true });
+  // Out of range is held to the range.
+  viewer.send({ type: "size", width: 20, height: 100_000, scale: 9, touch: false });
+  await viewer.next("state", (s) => s.size.width === 120 && s.size.height === 7680 && s.size.scale === 4);
+});
+
+const sawNothing = (viewer, why) => {
+  assert.deepEqual(viewer.messages, [], why);
+  assert.equal(viewer.pictures.length, 0, why);
+};
+
+test("no key, a wrong key, no hello in 5 s and a ninth waiting connection are closed with nothing sent", async (t) => {
+  const site = await fixture(t, { "/": busy });
+  const view = await startView(t, { page: site.url });
+  const rightful = await watch(view);
+  await rightful.picture();
+
+  for (const [why, message] of [
+    ["no key", { type: "hello", width: 800, height: 600, scale: 1, touch: false }],
+    ["a wrong key", { type: "hello", key: "x".repeat(22), width: 800, height: 600, scale: 1, touch: false }],
+    ["no hello first", { type: "ping" }],
+  ]) {
+    const viewer = await connect(view);
+    viewer.send(message);
+    assert.equal(await viewer.closed, 4401, why);
+    sawNothing(viewer, why);
+  }
+
+  const since = Date.now();
+  const silent = await Promise.all(Array.from({ length: 8 }, () => connect(view)));
+  const ninth = await connect(view);
+  assert.equal(await ninth.closed, 1013);
+  sawNothing(ninth, "a ninth");
+  for (const viewer of silent) {
+    assert.equal(await viewer.closed, 4401);
+    sawNothing(viewer, "no hello");
+  }
+  assert.ok(Date.now() - since >= 4500, "closed before 5 s");
+  // Their places are free again, and the rightful viewer kept the view all along.
+  rightful.send({ type: "ping" });
+  await rightful.next("pong");
+  await watch(view);
+});
+
+test("a second right hello takes over, and an automatic retry with an older viewer's number does not", async (t) => {
+  const site = await fixture(t, { "/": shell("x") });
+  const view = await startView(t, { page: site.url });
+  const first = await watch(view);
+  const second = await watch(view);
+  await first.next("moved");
+  assert.equal(await first.closed, 4409);
+  assert.equal(second.ready.viewer, 2);
+
+  const retry = await connect(view);
+  retry.hello({ viewer: first.ready.viewer });
+  await retry.next("moved");
+  assert.equal(await retry.closed, 4409);
+  assert.deepEqual(retry.messages, [{ type: "moved" }]);
+  second.send({ type: "ping" });
+  await second.next("pong");
+
+  // The retry of the viewer who has the view, say over a lost network, has it again.
+  const again = await watch(view, { viewer: second.ready.viewer });
+  assert.equal(again.ready.viewer, 3);
+  assert.equal(await second.closed, 4409);
+});
+
+test("a foreign Origin, a funnelled request, a long, malformed or unknown message are each refused", async (t) => {
+  const site = await fixture(t, { "/": shell("x") });
+  const view = await startView(t, { page: site.url });
+  await assert.rejects(connect(view, { origin: "http://evil.example" }), /403/);
+  await assert.rejects(connect(view, { origin: "null" }), /403/);
+  await assert.rejects(connect(view, { origin: "" }), /403/); // none at all
+  await assert.rejects(connect(view, { headers: { "Tailscale-Funnel-Request": "?1" } }), /403/);
+  const funnelled = await fetch(view.url, { headers: { "Tailscale-Funnel-Request": "?1" } });
+  assert.equal(funnelled.status, 403);
+
+  for (const [why, message] of [
+    ["over 64 KiB", JSON.stringify({ type: "ping", padding: "x".repeat(64 * 1024) })],
+    ["not JSON", "{"],
+    ["not an object", "null"],
+    ["binary", Buffer.from('{"type":"ping"}')],
+    ["an unknown type", { type: "evaluate" }],
+    ["a second hello", { type: "hello", key: view.key, width: 800, height: 600, scale: 1, touch: false }],
+    ["a wrong field", { type: "mouse", n: 1, event: "down", x: "10", y: 10 }],
+  ]) {
+    const viewer = await watch(view);
+    viewer.send(message);
+    assert.equal(await viewer.closed, 1008, why);
+  }
+});
+
+test("every response carries the headers, and nothing the view prints or serves holds its key", async (t) => {
+  const site = await fixture(t, { "/": shell("x") });
+  const view = await startView(t, { page: site.url });
+  const socketAddress = `ws://127.0.0.1:${view.port}`;
+  const expected = {
+    "content-security-policy": `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ${socketAddress}; img-src blob:; frame-ancestors 'none'`,
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
+    "cache-control": "no-store",
+  };
+  const carries = (headers, what) => {
+    for (const [name, value] of Object.entries(expected)) assert.equal(headers[name], value, `${what}: ${name}`);
+  };
+  let served = "";
+  for (const [path, init, status] of [
+    ["", {}, 200],
+    ["index.html", { method: "HEAD" }, 200],
+    ["nothing", {}, 404],
+    ["..%2fserver.mjs", {}, 404],
+    ["", { method: "POST" }, 405],
+    ["", { headers: { "Tailscale-Funnel-Request": "?1" } }, 403],
+  ]) {
+    const response = await fetch(`${view.url}${path}`, init);
+    assert.equal(response.status, status, path);
+    carries(Object.fromEntries(response.headers), `${init.method ?? "GET"} /${path}`);
+    served += JSON.stringify([...response.headers]) + (await response.text());
+  }
+
+  const viewer = await connect(view);
+  carries(viewer.upgrade.headers, "the WebSocket");
+  viewer.hello();
+  await viewer.next("state", (s) => s.title === "start" && !s.loading);
+  await assert.rejects(connect(view, { origin: "http://evil.example" }), (refusal) => {
+    carries(refusal.headers, "a refused WebSocket");
+    return true;
+  });
+  served += JSON.stringify([viewer.upgrade.headers, viewer.messages]);
+  assert.ok(!(served + view.output()).includes(view.key), "the key was served or printed");
+});
+
+// Every process below `pid`, and whether any of `pids` still runs.
+const tree = (pid) => children(pid).flatMap((child) => [child, ...tree(child)]);
+const alive = (pid) => {
+  try {
+    process.kill(Number(pid), 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const allGone = (pids) => until(() => !pids.some(alive), 20_000, () => `still running: ${pids.filter(alive).join(" ")}`);
+
+test("state.json is mode 0600 in a directory of mode 0700, and ending the process removes it and Chromium", async (t) => {
+  const site = await fixture(t, { "/": shell("x") });
+  const view = await startView(t, { page: site.url });
+  assert.equal(statSync(view.dir).mode & 0o777, 0o700);
+  assert.equal(statSync(view.stateFile).mode & 0o777, 0o600);
+  const state = JSON.parse(readFileSync(view.stateFile, "utf8"));
+  assert.deepEqual([state.pid, state.port], [view.child.pid, view.port]);
+  assert.equal(state.key, view.key);
+  assert.match(state.key, /^[\w-]{22}$/);
+
+  const viewer = await watch(view);
+  const browser = tree(view.child.pid);
+  assert.ok(browser.length > 0);
+  view.child.kill("SIGTERM");
+  assert.equal((await viewer.next("bye")).why, "over");
+  assert.equal(await viewer.closed, 1001);
+  assert.deepEqual(await view.exited, { code: 0, signal: null });
+  assert.equal(existsSync(view.stateFile), false);
+  await allGone(browser);
+});
+
+test("a process that is killed outright leaves no Chromium either", async (t) => {
+  const site = await fixture(t, { "/": shell("x") });
+  const view = await startView(t, { page: site.url });
+  await watch(view);
+  const browser = tree(view.child.pid);
+  assert.ok(browser.length > 0);
+  view.child.kill("SIGKILL");
+  await view.exited;
+  await allGone(browser);
+});
+
+test("killing Chromium ends the process", async (t) => {
+  const site = await fixture(t, { "/": shell("x") });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view);
+  const [chromium, ...others] = children(view.child.pid);
+  assert.deepEqual(others, []);
+  process.kill(Number(chromium), "SIGKILL");
+  assert.equal((await viewer.next("bye")).why, "stopped");
+  assert.equal((await view.exited).code, 1);
+  assert.match(view.output(), /^walk-view: Chromium ended, so the walk view stops$/m);
+  assert.equal(existsSync(view.stateFile), false);
+});
+
+test("a runtime directory open to others, or a link, is refused", async (t) => {
+  const home = tempDir("walk-view-refused");
+  const open = join(home, "open");
+  mkdirSync(open);
+  chmodSync(open, 0o755);
+  const own = join(home, "own");
+  mkdirSync(own, { mode: 0o700 });
+  const link = join(home, "link");
+  symlinkSync(own, link);
+  for (const [dir, reason] of [
+    [open, /is open to others \(mode 0755\)/],
+    [link, /is a link or not a directory/],
+  ]) {
+    const run = await runView(t, ["serve", "--page", "http://127.0.0.1:1/"], { env: { WALK_VIEW_RUNTIME_DIR: dir } });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, reason);
+    assert.equal(existsSync(join(dir, "state.json")), false);
+  }
+});
+
+test("a port already taken is refused, and a browser already answering is named", async (t) => {
+  const listen = async (answer) => {
+    const server = createServer(answer);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise((resolve) => (server.close(resolve), server.closeAllConnections())));
+    return String(server.address().port);
+  };
+  const taken = await listen((request, response) => response.writeHead(404).end());
+  const browser = await listen((request, response) => response.end("{}"));
+  for (const [env, reason] of [
+    [{ WALK_VIEW_PORT: taken }, `walk-view: 127.0.0.1:${taken} is taken by another program; stop it first\n`],
+    [{ WALK_VIEW_BROWSER_PORT: taken }, `walk-view: 127.0.0.1:${taken} is taken by another program; stop it first\n`],
+    [{ WALK_VIEW_BROWSER_PORT: browser }, `walk-view: a browser already answers on 127.0.0.1:${browser}; stop it first\n`],
+  ]) {
+    const run = await runView(t, ["serve", "--page", "http://127.0.0.1:1/"], { env });
+    assert.deepEqual([run.status, run.stderr], [1, reason]);
+  }
+});
+
+test("a session with another role is refused before anything is read", async (t) => {
+  const env = { AGENT_TEAM_ROLE: "builder", WALK_VIEW_RUNTIME_DIR: join(tempDir("walk-view-role"), "runtime") };
+  const refusal = "walk-view: only the coordinator and Daniel run the walk view\n";
+  for (const args of [["serve", "--page", "http://127.0.0.1:1/"], ["serve"], ["start", "T1"], ["stop"], ["try"], ["anything"], []]) {
+    const run = await runView(t, args, { env });
+    assert.deepEqual([run.status, run.stderr, run.stdout], [1, refusal, ""], args.join(" "));
+  }
+  assert.equal(existsSync(env.WALK_VIEW_RUNTIME_DIR), false);
+  for (const args of [["status"], ["check"]]) assert.notEqual((await runView(t, args, { env })).stderr, refusal);
+  // The coordinator, and a shell of no role, are let in.
+  for (const role of ["coordinator", ""]) {
+    const run = await runView(t, ["serve"], { env: { AGENT_TEAM_ROLE: role } });
+    assert.deepEqual([run.status, run.stderr], [2, "walk-view: usage: walk-view serve --page <url>\n"]);
+  }
+});
+
+test("--help prints the header, the seams in it", async (t) => {
+  const run = await runView(t, ["--help"]);
+  assert.equal(run.status, 0);
+  assert.match(run.stdout, /^The walk view: a headless Chromium/);
+  for (const said of ["Usage: walk-view serve --page <url>", "WALK_VIEW_RUNTIME_DIR", "WALK_VIEW_PORT", "WALK_VIEW_BROWSER_PORT", "TEAM_CHROME", "7979", "9222"]) {
+    assert.ok(run.stdout.includes(said), said);
+  }
+});
+
+test("the page it is given is one on this host", async (t) => {
+  for (const page of ["https://127.0.0.1:1/", "http://example.com/", "file:///etc/passwd", "nowhere"]) {
+    const run = await runView(t, ["serve", "--page", page]);
+    assert.deepEqual([run.status, run.stderr], [1, `walk-view: --page must be an http URL on localhost or 127.0.0.1, not ${page}\n`]);
+  }
+});
+
+test("no document of another origin is loaded, and the browser keeps one tab", async (t) => {
+  const outside = [];
+  const other = createServer((request, response) => {
+    outside.push(request.url);
+    response.writeHead(200, { "content-type": "text/html" }).end("<title>outside</title>");
+  });
+  await new Promise((resolve) => other.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => (other.close(resolve), other.closeAllConnections())));
+  const foreign = `http://localhost:${other.address().port}/`;
+  const pages = {
+    "/": shell(`<a href="${foreign}link">away</a><a href="/redirect">on</a><a href="${foreign}tab" target=_blank>tab</a>
+<a href="/next" target=_blank>own tab</a><iframe src="${foreign}frame"></iframe>`),
+  };
+  const site = createServer((request, response) => {
+    if (request.url === "/redirect") return response.writeHead(302, { location: `${foreign}redirected` }).end();
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(pages[request.url] ?? "<title>next</title>");
+  });
+  await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => (site.close(resolve), site.closeAllConnections())));
+  const url = `http://127.0.0.1:${site.address().port}/`;
+  const view = await startView(t, { page: url });
+  const viewer = await watch(view);
+  await viewer.next("state", (s) => s.title === "start" && !s.loading);
+  const refused = async () => assert.equal((await viewer.next("notice")).text, "That page is not part of this walk.");
+  await refused(); // the frame
+
+  let n = 0;
+  const press = (y) => {
+    viewer.send({ type: "mouse", n: ++n, event: "down", x: 100, y, button: "left", buttons: 1, clicks: 1 });
+    viewer.send({ type: "mouse", n: ++n, event: "up", x: 100, y, button: "left", clicks: 1 });
+  };
+  press(20);
+  await refused();
+  press(60);
+  await refused();
+  viewer.send({ type: "go", url: `${foreign}typed` });
+  await refused();
+  press(100);
+  press(140);
+  await sleep(1000);
+  assert.deepEqual(outside, []);
+  // Still the one tab, still watched.
+  viewer.send({ type: "go", url: "/next" });
+  await viewer.next("state", (s) => s.title === "next" && s.url === `${url}next` && !s.loading);
+});
