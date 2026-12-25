@@ -1208,12 +1208,14 @@ EOF
   ln -f "$BATS_RUN_TMPDIR/shared/fails-on-call" "$BATS_TEST_TMPDIR/stubs/$1"
 }
 
-# count_ledger_reads: put on PATH, as fails_on_call does, a jq that logs to $STUB_CALLS/ledger-reads
-# the command of the script that started each run given the team home's ledger.jsonl as an argument,
-# then runs the machine's own jq. A ledger handed to jq on stdin is not seen. ledger_reads prints
-# how many of the runs logged since the named scripts made: ledger_reads <script>...
+# count_ledger_reads: put on PATH, as fails_on_call does, a jq and a stat that log to
+# $STUB_CALLS/ledger-reads the command of the script that started each run given the team home's
+# ledger.jsonl as an argument, then run the machine's own. ledger_read's filter hands the ledger to
+# no jq and takes its size with stat once a read, so that call stands for the read. A ledger handed
+# to jq on stdin is not seen otherwise. ledger_reads prints how many of the runs logged since the
+# named scripts made: ledger_reads <script>...
 count_ledger_reads() {
-  command -v jq >"$STUB_FIXTURES/jq.real"
+  local name
   export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
   : >"$STUB_CALLS/ledger-reads"
   shared_make counts-ledger-reads <<'EOF'
@@ -1224,10 +1226,13 @@ for arg in "${@-}"; do
     break
   fi
 done
-IFS= read -r real <"$STUB_FIXTURES/jq.real"
+IFS= read -r real <"$STUB_FIXTURES/${0##*/}.real"
 exec "$real" "$@"
 EOF
-  ln -f "$BATS_RUN_TMPDIR/shared/counts-ledger-reads" "$BATS_TEST_TMPDIR/stubs/jq"
+  for name in jq stat; do
+    command -v "$name" >"$STUB_FIXTURES/$name.real"
+    ln -f "$BATS_RUN_TMPDIR/shared/counts-ledger-reads" "$BATS_TEST_TMPDIR/stubs/$name"
+  done
 }
 
 ledger_reads() {
