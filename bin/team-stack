@@ -253,21 +253,22 @@
 # on the machine then fails every request it has in flight with net::ERR_NETWORK_CHANGED, so each
 # step that makes or removes one holds the lock for as long as it takes, and only what comes with it
 # besides (up --no-start's pull or build of a missing image, the first room check of an up that did
-# not have to wait for the admission lock, and its admission when that check finds room, and the log
-# saving of up's takedown of another task's stack or of the worktree's own unlabelled one); a heavy
-# run (team-heavy run, a gate's end-to-end phase) holds it for its whole run. While team-stack holds
-# it, its holder line is "team-stack <subcommand> (pid <pid>, <Compose project>, or networks for the
-# sweep's and the reaper's network removals) since <time>", which is not team-heavy's form, so
-# team-heavy stop never takes the pid for a run's. Under a heavy run (TEAM_HEAVY_HELD set) the run
-# holds it already, and team-stack takes nothing. up waits for it, before its admission, up to
+# not have to wait for the admission lock, and its admission when that check finds room, and the
+# rest of up's takedown of another task's stack or of the worktree's own unlabelled one: its log
+# saving, the release of its admission, and the removal of its anonymous volumes and its record); a
+# heavy run (team-heavy run, a gate's end-to-end phase) holds it for its whole run. While team-stack
+# holds it, its holder line is "team-stack <subcommand> (pid <pid>, <Compose project>, or networks
+# for the sweep's and the reaper's network removals) since <time>", which is not team-heavy's form,
+# so team-heavy stop never takes the pid for a run's. Under a heavy run (TEAM_HEAVY_HELD set) the
+# run holds it already, and team-stack takes nothing. up waits for it, before its admission, up to
 # wait_minutes, saying once on stderr that it waits, for whom and before what ("waiting up to <n>
 # minutes for the heavy-run lock, held by <holder line>, before <project>'s network is made: ..."),
 # then exits 75 ("... so team-stack up stops before <what>; run it again once the heavy run ends"),
-# holding no admission; with the lock it is admitted at once, the lock still held, unless its
-# admission has to wait (for room, or for the admission lock, another up's or reap --apply's), and
-# then it lets the lock go first, so no up waits for one of the two locks, or for room, while it
-# holds the other, but for up to 5 seconds for the heavy-run lock while only a reader's shared lock
-# holds it. While it asks, team-capacity counts its own hold as no heavy run.
+# holding no admission; with the lock a stack not running is admitted at once, the lock still held,
+# unless its admission has to wait (for room, or for the admission lock, another up's or reap
+# --apply's), and then it lets the lock go first, so no up waits for one of the two locks, or for
+# room, while it holds the other, but for up to 5 seconds for the heavy-run lock while only a
+# reader's shared lock holds it.
 # Its takedown of another task's stack, or of the worktree's own unlabelled one, waits for it the
 # same way, and so never leaves a network; up keeps the lock from that takedown on as it keeps one
 # it waited for, through the new stack's admission until its network is made, or, when the stack has
@@ -366,9 +367,9 @@ heavy_holder() {
 # <project>) since <time>", the project "networks" for the sweep's and the reaper's network
 # removals, which is not team-heavy's own form, so team-heavy stop never takes the pid for a run's.
 # Under a heavy run (TEAM_HEAVY_HELD), which holds it already, or with it held, it takes nothing. A
-# reader's shared lock (team-heavy status's, team-capacity's reading) refuses it for an instant, so
-# a refusal while a shared lock is still granted waits up to 5 seconds, as team-heavy does. Fails,
-# holding nothing, while a heavy run holds it past the wait:
+# reader's shared lock (team-heavy status's) refuses it for an instant, so a refusal while a shared
+# lock is still granted waits up to 5 seconds, as team-heavy does. Fails, holding nothing, while a
+# heavy run holds it past the wait:
 # net_lock <seconds>
 net_lock() {
   [[ -z ${TEAM_HEAVY_HELD:-} && -z $NET_FD ]] || return 0

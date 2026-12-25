@@ -346,7 +346,7 @@ compose up -d --wait | free"
 @test "down while only a reader's shared lock holds the heavy-run lock waits for it, and removes the network with compose down" {
   open_task T22
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --no-seed
-  # A reader (team-heavy status, team-capacity's reading) holds it shared for 2 seconds.
+  # A reader (team-heavy status) holds it shared for 2 seconds.
   bash -c 'exec 9<"$1" && flock -s 9 && exec sleep 2' reader "$HEAVY_LOCK" 3>&- &
   local reader=$! i
   for ((i = 0; i < 100; i++)); do

@@ -55,6 +55,12 @@
       "deliverable": "report",
       "proposal": false
     },
+    "memory-review": {
+      "start": "planning",
+      "plan": "none",
+      "deliverable": "report",
+      "proposal": false
+    },
     "topic": {
       "start": "planning",
       "plan": "none",

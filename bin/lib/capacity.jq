@@ -12,13 +12,13 @@ include "stack";
 # with its default and its kind (settings_problems in stack.jq).
 def capacity_defaults:
   {full_share: 0.9, minor_share: 0.3, reserve_gib: 4, reserve_cores: 1, auto_full_free: 0.5, auto_none_below: 0.15,
-   rise_minutes: 15, session_gib: 0.5, heavy_gib: 5, gate_gib: 2.2, min_cores: 1, min_gib: 2,
-   load_per_core: 1.5, quota_reserve: 95};
+   rise_minutes: 15, session_gib: 0.5, heavy_gib: 5, test_gib: 1.5,
+   gate_gib: 2.2, min_cores: 1, min_gib: 2, load_per_core: 1.5, quota_reserve: 95};
 def capacity_kinds:
   {full_share: "share", minor_share: "share", reserve_gib: "amount", reserve_cores: "amount", auto_full_free: "fraction",
    auto_none_below: "fraction", rise_minutes: "amount", session_gib: "positive", heavy_gib: "positive",
-   gate_gib: "positive", min_cores: "positive", min_gib: "positive", load_per_core: "positive",
-   quota_reserve: "percent"};
+   test_gib: "positive", gate_gib: "positive", min_cores: "positive", min_gib: "positive",
+   load_per_core: "positive", quota_reserve: "percent"};
 
 # What is wrong with capacity.json's JSON values (read with jq -s), to follow its name, as
 # settings_problems says it.
@@ -188,14 +188,12 @@ def session_scope($cgroups):
 def proc_cgroups($in): $in.procs | map({key: (.pid | tostring), value: (.cgroup // "")}) | from_entries;
 
 # The user manager's units a reading reads on Linux: the team's slice, each task's slice, each
-# live team session's scope (session_scope's), the running heavy run's scope, and the gate's daemon
-# units <gate_units>.
+# live team session's scope (session_scope's), and the gate's daemon units <gate_units>.
 def capacity_units($in):
   proc_cgroups($in) as $cgroups
   | ["agent-team.slice",
    (reading_tasks($in)[] | "agent-team-\(.).slice"),
    (team_sessions($in)[] | session_scope($cgroups)),
-   ($in.heavy // empty | "agent-team-heavy-\(.).scope"),
    $in.gate_units[]];
 
 # A reading of the machine's load with the team's use per task, from $in: machine_reading's input
@@ -203,8 +201,8 @@ def capacity_units($in):
 # team_sessions reads them), units ({"<unit>": {WorkingSet, Swap, CPUUsageNSec}, each a number or
 # null: its cgroup's working set and swap, bin/lib/working-set.awk's, and its CPU}, or null when the
 # user manager did not answer or off Linux), gate_units (the gate's daemon units), gate_root
-# (~/.no-mistakes), heavy (the pid of the team-heavy that holds the heavy-run lock, or null) and
-# prior (the newest stored reading, or null).
+# (~/.no-mistakes), runs (the run table's entries, as runs_list prints them) and prior (the newest
+# stored reading, or null).
 # The team's CPU (cpu.team) is its slice's: the rise of agent-team.slice's CPUUsageNSec since
 # prior's team_cpu_nsec (the whole counter when it fell), plus the team processes outside the slice
 # since the snapshot, over the seconds, plus the stacks'; the others' (cpu.others) then leaves out
@@ -213,16 +211,19 @@ def capacity_units($in):
 # descends from one that is, the nearest one deciding; on Linux one in a task's slice is counted by
 # the slice's working set plus swap and CPUUsageNSec instead. A session's use is its scope's on
 # Linux (session_scope's, when it has one), else its process tree's (the session and its
-# descendants, but a heavy run's team-heavy and what it runs, whose cost is heavy:<kind>'s). The
-# running heavy run's use is its scope's (agent-team-heavy-<pid>.scope) on Linux, else the tree of
-# its team-heavy. The gate runs a pipeline while a process works in one of its worktrees
-# (gate_root/worktrees/...); its use is its daemon unit's on Linux, else the tree of the processes
-# in gate_root. A unit's use is its working set plus its swap (its footprint, unit_footprint); one
-# whose working set is null counts as off Linux, by its processes' memory plus their swap
-# (proc_kib). Each task's and session's item carries swap (bytes: its unit's swap, a task's plus its
-# processes' outside the slice, else its processes' swap), memory including it. A gate stack is in
-# use (in_use) while a process works in its worktree, the gate run's (with no worktree label, while
-# the gate runs a pipeline); a team stack's in_use is null.
+# descendants, but each admitted run's team-heavy, by its entry's pid, and what it runs, whose cost
+# is the run's). The reading's runs are the table's entries, one each as {id, kind, task, exclusive,
+# state, pid, memory, session}: memory the entry's use, 0 unless it is admitted, and session the id
+# of the live team session whose process tree holds its pid, or null. A session's runs are the bytes
+# of those runs that are its own and not exclusive, its test runs, 0 with none. The gate runs a
+# pipeline while a process works in one of its worktrees (gate_root/worktrees/...); its use is its
+# daemon unit's on Linux, else the tree of the processes in gate_root. A unit's use is its working
+# set plus its swap (its footprint, unit_footprint); one whose working set is null counts as off
+# Linux, by its processes' memory plus their swap (proc_kib). Each task's and session's item carries
+# swap (bytes: its unit's swap, a task's plus its processes' outside the slice, else its processes'
+# swap), memory including it. A gate stack is in use (in_use) while a process works in its worktree,
+# the gate run's (with no worktree label, while the gate runs a pipeline); a team stack's in_use is
+# null.
 def capacity_reading($in):
   def gib_bytes: . * 1024;
   def under($path): . as $cwd | $cwd != "" and ($cwd == $path or ($cwd | startswith($path + "/")));
@@ -259,14 +260,22 @@ def capacity_reading($in):
             others: ([([$procs[] | select((.team or .in_team) | not) | .busy] | add // 0) / $seconds - $stacks_cpu, 0] | max
                      | hundredths)}
      else $base.cpu end) as $cpu
+  | ($in.runs | map(select(.state == "admitted") | {key: (.pid | tostring), value: true}) | from_entries) as $run_pids
+  | (team_sessions($in) | map({key: (.pid | tostring), value: .id}) | from_entries) as $holder
+  | [$in.runs[]
+     | {id, kind, task, exclusive, state, pid, memory: (if .state == "admitted" then .use else 0 end),
+        session: (first(limit(4096; .pid | tostring | recurse($parent[.] // empty)) | $holder[.] // empty) // null)}]
+    as $runs
   | [team_sessions($in)[]
-     | [limit(4096; .pid | tostring | recurse($kids[.] // [] | .[] | select(. != ($in.heavy // "" | tostring))))] as $tree
+     | .id as $id
+     | [limit(4096; .pid | tostring | recurse($kids[.] // [] | .[] | select($run_pids[.] | not)))] as $tree
      | ([$tree[] | $by_pid[.] | if . == null then 0 else proc_kib end] | add | gib_bytes) as $tree_memory
      | ([$tree[] | $by_pid[.] | if . == null then 0 else .swap // 0 end] | add | gib_bytes) as $tree_swap
      | ([$tree[] | $by_pid[.].seconds // 0] | add) as $tree_seconds
      | (first(session_scope($cgroups) | unit(.)) // {}) as $scope
      | {id, task, role, memory: (($scope | unit_footprint) // $tree_memory), swap: (if $scope.WorkingSet != null then $scope.Swap // 0 else $tree_swap end),
-        cpu_seconds: (if $scope.CPUUsageNSec != null then $scope.CPUUsageNSec / 1e9 else $tree_seconds end | hundredths)}]
+        cpu_seconds: (if $scope.CPUUsageNSec != null then $scope.CPUUsageNSec / 1e9 else $tree_seconds end | hundredths),
+        runs: ([$runs[] | select(.session == $id and (.exclusive | not)) | .memory] | add // 0)}]
     as $sessions
   | [$in.stacks.projects // [] | .[] | select((.class == "team" or .class == "gate") and .memory_bytes != null)
      | .worktree as $wt
@@ -299,10 +308,6 @@ def capacity_reading($in):
         sessions: [$sessions[] | select(.task == $task) | del(.task)],
         stacks: [$mine[] | {name, memory, cpu: (.cpu | hundredths)}]}]
     as $tasks
-  | (if $in.heavy == null then null
-     else unit("agent-team-heavy-\($in.heavy).scope") as $scope
-       | [limit(4096; $in.heavy | tostring | recurse($kids[.] // [] | .[]))] as $tree
-       | {pid: $in.heavy, memory: (($scope | unit_footprint) // ([$tree[] | $by_pid[.] | if . == null then 0 else proc_kib end] | add | gib_bytes))} end) as $heavy
   | (first($in.gate_units[] | unit(.) | select(.WorkingSet != null)) // {}) as $daemon
   | [$procs[] | select(.gate)] as $gate_procs
   | $base
@@ -312,7 +317,7 @@ def capacity_reading($in):
        sessions: ($in.sessions != null),
        tasks: $tasks,
        stacks: [$stacks[] | .cpu |= hundredths],
-       heavy: $heavy,
+       runs: $runs,
        gate: {running: any($procs[]; .cwd | under($in.gate_root + "/worktrees")),
               memory: (($daemon | unit_footprint) // ([$gate_procs[] | proc_kib] | add // 0 | gib_bytes)),
               cpu_seconds: (if $daemon.CPUUsageNSec != null then $daemon.CPUUsageNSec / 1e9
@@ -328,11 +333,12 @@ def capacity_reading($in):
 # the highest use the readings saw, a session's and the gate's in the footprint, the working set
 # plus the swap (measure: "footprint"; one kept with measure "working_set", from before swap was
 # counted, keeps its peak, which this reading's footprint raises, and one kept with no measure, from
-# before the working set, starts again at this reading's use). A session the session list no longer
-# has, a stack Docker no longer runs and a gate no longer running a pipeline end, each one cost line
-# {at, kind, peak_bytes, cpu_seconds, seconds, measure}, seconds from the first reading that saw it
-# to the last, measure "docker" for a stack (docker stats' use) and "footprint" for the rest; what a
-# reading could not read (the session list, Docker) ends nothing.
+# before the working set, starts again at this reading's use). A session's use for its peak is its
+# memory plus its runs, so its test runs are in its cost and a heavy run is not. A session the
+# session list no longer has, a stack Docker no longer runs and a gate no longer running a pipeline
+# end, each one cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure}, seconds from the
+# first reading that saw it to the last, measure "docker" for a stack (docker stats' use) and
+# "footprint" for the rest; what a reading could not read (the session list, Docker) ends nothing.
 def capacity_track($live; $r):
   ($live // {}) as $live
   | $r.at as $at | ($at | fromdateiso8601) as $now
@@ -343,7 +349,7 @@ def capacity_track($live; $r):
   ($live.sessions // {}) as $was_sessions
   | ([$r.tasks[] | .task as $task | .sessions[] | ($was_sessions[.id] // null) as $was
       | {key: .id, value: {kind: "session:\(.role)", task: $task, first: ($was.first // $at), last: $at,
-                           peak: ([($was // {} | peak_seen), .memory] | max), cpu_seconds: ([$was.cpu_seconds // 0, .cpu_seconds] | max),
+                           peak: ([($was // {} | peak_seen), .memory + (.runs // 0)] | max), cpu_seconds: ([$was.cpu_seconds // 0, .cpu_seconds] | max),
                            measure: "footprint"}}]
      | from_entries) as $sessions
   | ($was_sessions | with_entries(.key as $k | select($sessions | has($k) | not))) as $gone_sessions
@@ -400,8 +406,8 @@ def gib: "\(. / 1073741824 | one_decimal) GiB";
 # ("learned", "seed" or "none"), samples (how many it has), range ({min, max} of the last 20
 # peaks, or null), says}], the sessions by role, the stacks by project, the gate, then every
 # other kind the costs have. From 5 samples (cost_class "sample") it is the 90th percentile
-# (nearest rank) of the last 20 peaks plus 10%; else the seed: session_gib, heavy_gib or
-# gate_gib, and for a stack the sum of its services' mem_limits as last seen running; but when
+# (nearest rank) of the last 20 peaks plus 10%; else the seed: session_gib, heavy_gib, test_gib
+# or gate_gib, and for a stack the sum of its services' mem_limits as last seen running; but when
 # the kind's lines from before the working set (cost_class "before") are 5 or more and give,
 # the same way, less than the seed (or there is none), that ("before"), since their peaks count
 # page cache and so bound the work's working set from above.
@@ -414,6 +420,7 @@ def capacity_costs($in):
                           says: "the seed: \($key) \($s[$key]) GiB\(if $s.from[$key] == "default" then ", its default" else " in capacity.json" end)"};
       if $kind | startswith("session:") then setting("session_gib")
       elif $kind | startswith("heavy:") then setting("heavy_gib")
+      elif $kind | startswith("test:") then setting("test_gib")
       elif $kind == "gate" then setting("gate_gib")
       elif $kind | startswith("stack:") then
         ($in.limits[$kind[6:]] // null) as $limits
@@ -653,28 +660,45 @@ def capacity_budget($s; $level; $r; $c; $cpus):
 
 # A kind's estimate for an admission, from the estimates <costs> (capacity_costs' array), the
 # settings <s> and the caller's seed <seed> (bytes, or null): the costs' estimate of the kind when
-# it has one (learned, or a seed it saw); else <seed>; else for a heavy run heavy_gib and for a
-# session session_gib (a kind costs does not list); else 0. As {bytes, source}.
+# it has one (learned, or a seed it saw); else <seed>; else for a heavy run heavy_gib, for a test
+# run test_gib and for a session session_gib (a kind costs does not list); else 0. As {bytes,
+# source}.
 def kind_estimate($costs; $s; $kind; $seed):
   (first($costs[] | select(.kind == $kind and .estimate_bytes != null)) // null) as $c
   | if $c != null then {bytes: $c.estimate_bytes, source: $c.source}
     elif $seed != null then {bytes: $seed, source: "seed-bytes"}
     elif $kind | startswith("heavy:") then {bytes: ($s.heavy_gib * 1073741824 | round), source: "seed"}
+    elif $kind | startswith("test:") then {bytes: ($s.test_gib * 1073741824 | round), source: "seed"}
     elif $kind | startswith("session:") then {bytes: ($s.session_gib * 1073741824 | round), source: "seed"}
     else {bytes: 0, source: "none"} end;
 
-# Whether an admission (an entry of capacity/admitted.json, {id, at, kind, task, name, bytes, pid},
-# id absent on one made before admissions had ids) still reserves at the time <now> (seconds), with
-# the heavy-run lock <heavy> ({held, pid, label, task}):
-# one of the last 10 minutes, or a heavy run's while its team-heavy holds the lock.
-def admission_kept($heavy; $now):
-  (.at | fromdateiso8601) >= $now - 600 or (.pid != null and $heavy.held and .pid == $heavy.pid);
+# A waiter that has waited this many seconds since it asked, and would fit the room with no run
+# live, is passed by nobody.
+def waiter_starved_after: 120;
 
-# Whether a hold of the heavy-run lock (the input: {held, pid, label, task}) is team-stack's own,
-# around a network step, and so no heavy run: its holder line is in team-stack's form, "team-stack
-# <subcommand> (pid <pid>, <project>) since <time>", which is not team-heavy's, so the hold has no
-# pid and its label is the whole line.
-def stack_hold: .pid == null and ((.label // "") | test("^team-stack [a-z-]+ \\(pid [0-9]+, [^)]+\\) since "));
+# A pass younger than this many seconds answers a run that is not exclusive.
+def pass_fresh_for: 5;
+
+# How many runs may be live at once while the machine's memory is under pressure (warn).
+def runs_under_warn: 1;
+
+# Whether an admission (an entry of capacity/admitted.json, {id, at, kind, task, name, bytes}, id
+# absent on one made before admissions had ids) still reserves at the time <now> (seconds): one of
+# the last 10 minutes.
+def admission_kept($now):
+  (.at | fromdateiso8601) >= $now - 600;
+
+# What the team reserves for an admitted entry of the run table (the input, with its use and peak,
+# as runs_list prints it) at the time <now>, its estimate <est> bytes: the larger of its hold, what
+# it may still come to use, and its use. Its hold is <est> while the entry names no estimate_bytes;
+# with one, the larger of <est> and its peak, for a heavy run (exclusive) its whole time and for a
+# test run its first 10 minutes admitted, then its peak, so a long-lived command stops holding room
+# it never took.
+def run_reserve($est; $now):
+  (if .estimate_bytes == null then $est
+   elif .exclusive or ((try (.admitted | fromdateiso8601) catch null) // $now) >= $now - 600 then [$est, .peak] | max
+   else .peak end) as $hold
+  | [$hold, .use] | max;
 
 # The session each session admission (the input: admitted.json's entries, as admission_kept keeps
 # them) came to, from the ledger's launch events $launches: [{i, session, launched}], i its index
@@ -707,25 +731,29 @@ def stopped_admissions($sessions; $read_at):
   map(select((.launched | fromdateiso8601) <= $read_at - 60)
       | select(.session as $s | any($sessions[]; .id == $s or ((.sessionId // "") | startswith($s))) | not));
 
+# The spike allowance left of <gap>, a session's estimate less its use, beside the heavy_runs items
+# <runs>: a live run is that spike, so what the runs hold comes off it, down to 0.
+def spike_left($gap; $runs): [$gap - ([$runs[].bytes] | add // 0), 0] | max;
+
 # What the team's live work reserves, from $in: {reading (the newest, or null), costs
-# (capacity_costs' array), settings, heavy (the heavy-run lock now: {held, pid, label, task}),
+# (capacity_costs' array), settings, runs (the run table's entries now, as runs_list prints them),
 # admitted (capacity/admitted.json's entries, a session admission with session, its launch's
-# session, once team-capacity's release_stopped_admissions has paired it), now (seconds), asking
-# (the kind being admitted, or null), freed (the ids of sessions the asker stopped since the
-# reading, left out; [] or null for none)}, as [{part, kind, task, name, estimate_bytes, use_bytes,
-# bytes}], part one of reserved_parts:
+# session, once team-capacity's release_stopped_admissions has paired it), now (seconds), freed
+# (the ids of sessions the asker stopped since the reading, left out; [] or null for none)}, as
+# [{part, kind, task, name, estimate_bytes, use_bytes, bytes}], part one of reserved_parts:
 #   sessions_use: each live team session of the reading past its admission window, at its use;
 #   spike_allowance: one for the team while any session is past its window, the largest of those
-#   sessions' kind estimates less their use, at 0 at least, named by that session;
-#   admissions: each admission of the last 10 minutes but a heavy run's, a stopped session's
-#   already left out of admitted by release_stopped_admissions, at its estimate then (admitted:
-#   its time); one of a session kind together with a session the reading holds, which is then
-#   within its window, at the larger of that estimate and the session's use, so each session
-#   within 10 minutes of its admission is reserved at its use plus its gap: the session its
-#   admission's launch names (session) when the reading holds it; an admission whose launch is
-#   logged but whose session the reading does not hold yet at its estimate alone, standing for no
-#   other session; an admission with no launch logged with a session of that kind and task the
-#   reading holds that no admission's session names (of several, the newest admissions take the
+#   sessions' kind estimates less their use, less what the heavy_runs items hold, at 0 at least,
+#   named by that session: a spike is a run, so the live runs' share of it is reserved already;
+#   admissions: each admission of the last 10 minutes but a heavy run's (one left from before the
+#   run table), a stopped session's already left out of admitted by release_stopped_admissions, at
+#   its estimate then (admitted: its time); one of a session kind together with a session the
+#   reading holds, which is then within its window, at the larger of that estimate and the session's
+#   use, so each session within 10 minutes of its admission is reserved at its use plus its gap: the
+#   session its admission's launch names (session) when the reading holds it; an admission whose
+#   launch is logged but whose session the reading does not hold yet at its estimate alone, standing
+#   for no other session; an admission with no launch logged with a session of that kind and task
+#   the reading holds that no admission's session names (of several, the newest admissions take the
 #   ones using least, since a new session uses little yet), so an admission whose launch is not
 #   logged yet still reserves its session once;
 #   stacks: each running team or gate stack, at the larger of its kind's estimate (one with none:
@@ -736,17 +764,15 @@ def stopped_admissions($sessions; $read_at):
 #   instance) stays an admission until the reading holds it; an admission with no name pairs with
 #   no stack;
 #   gates: the gate while it runs a pipeline, at the larger of its estimate and its use;
-#   heavy_runs: the running heavy run, while one holds the lock, but when the asker is a heavy run,
-#   which holds it itself, at the larger of its estimate and its use: its kind its admission's (the
-#   entry whose pid is its team-heavy's), else "heavy", its estimate heavy_gib's when its kind has
-#   none, its use the reading's when the reading saw that run, its name the holder's label; none
-#   while the hold is team-stack's (stack_hold), which runs nothing heavy.
-# Each item that is an admission or stands for one (an admissions item, a stack or heavy run an
-# admission names) has admission, that admission's id, null for one with none; no other item does.
+#   heavy_runs: each admitted entry of the run table, at run_reserve's bytes: its kind its own,
+#   its estimate its estimate_bytes, else its kind's (kind_estimate's), its use what its sampler
+#   last wrote, its name its label.
+# Each item that is an admission or stands for one (an admissions item, a stack an admission
+# names) has admission, that admission's id, null for one with none; no other item does.
 # A session's kind estimate is kind_estimate's, so a role costs does not list is at session_gib.
 def capacity_reservations($in):
   ($in.costs | map({key: .kind, value: .estimate_bytes}) | from_entries) as $estimate
-  | $in.reading as $r | $in.heavy as $heavy
+  | $in.reading as $r
   | def item($part; $kind; $task; $name; $use; $fallback):
       ($estimate[$kind] // $fallback // 0) as $e
       | {part: $part, kind: $kind, task: $task, name: $name, estimate_bytes: $e, use_bytes: $use, bytes: ([$e, $use // 0] | max)};
@@ -759,7 +785,7 @@ def capacity_reservations($in):
    | {kind: "session:\(.role)", task: $task, name: .id, use: .memory,
       estimate: kind_estimate($in.costs; $in.settings; "session:\(.role)"; null).bytes}] as $live
   | ($live | map({key: .name, value: true}) | from_entries) as $held
-  | [$in.admitted[] | select(admission_kept($heavy; $in.now) and (.kind | startswith("heavy:") | not))] as $admitted
+  | [$in.admitted[] | select(admission_kept($in.now) and (.kind | startswith("heavy:") | not))] as $admitted
   | ([$admitted[] | select((.session // null) as $s | $s != null and ($held[$s] // false)) | {key: .session, value: .}]
      | from_entries) as $own
   | [$admitted[] | select((.session // null) as $s | $s == null or ($own[$s] // null) == null)] as $kept
@@ -774,6 +800,9 @@ def capacity_reservations($in):
      | . + {admission: (. as $s | [$stack_admissions[] | select(. as $a | $s | same_stack($a))] | max_by(.at))}] as $stacks
   | ([$sessions[] | select(.ranked) | "\(.kind) \(.task)"] | group_by(.) | map({key: .[0], value: length}) | from_entries) as $taken
   | [$sessions[] | select(.admission == null)] as $past
+  | [$in.runs[] | select(.state == "admitted")
+     | (.estimate_bytes // kind_estimate($in.costs; $in.settings; .kind; null).bytes) as $e
+     | {part: "heavy_runs", kind, task, name: .label, estimate_bytes: $e, use_bytes: .use, bytes: run_reserve($e; $in.now)}] as $runs
   | [($sessions[]
       | if .admission == null then
           {part: "sessions_use", kind, task, name, estimate_bytes: .estimate, use_bytes: .use, bytes: (.use // 0)}
@@ -783,18 +812,13 @@ def capacity_reservations($in):
         end),
      (if $past == [] then empty
       else $past | map(. + {gap: ([.estimate - (.use // 0), 0] | max)}) | max_by(.gap)
-        | {part: "spike_allowance", kind, task, name, estimate_bytes: .estimate, use_bytes: .use, bytes: .gap} end),
+        | {part: "spike_allowance", kind, task, name, estimate_bytes: .estimate, use_bytes: .use,
+           bytes: spike_left(.gap; $runs)} end),
      ($stacks[] | .admission as $a | .idle as $idle | item("stacks"; .kind; .task; .name; .memory; .limits)
       | if $idle then .bytes = (.use_bytes // 0) else . end
       | if $a == null then . else . + {admitted: $a.at, bytes: ([.bytes, $a.bytes] | max), admission: ($a.id // null)} end),
      (if $r.gate.running // false then item("gates"; "gate"; null; "gate"; $r.gate.memory; null) else empty end),
-     (if $heavy.held and ($heavy | stack_hold | not) and (($in.asking // "") | startswith("heavy:") | not) then
-        (first($in.admitted[] | select(.pid != null and .pid == $heavy.pid)) // null) as $a
-        | item("heavy_runs"; $a.kind // "heavy"; $heavy.task; $heavy.label;
-               (if $heavy.pid != null and $r.heavy.pid == $heavy.pid then $r.heavy.memory else null end);
-               ($a.bytes // ($in.settings.heavy_gib * 1073741824 | round)))
-        | if $a == null then . else . + {admission: ($a.id // null)} end
-      else empty end),
+     $runs[],
      ($kept | to_entries | map(.value + {k: .key})
       | (map(select((.session // null) == null)) | ranked(.at | fromdateiso8601 | -.))
         + map(select((.session // null) != null) | . + {rank: null})
@@ -886,11 +910,10 @@ def level_status_text:
   (if .last_change == null then "  last change: none recorded, so manual full"
    else .last_change | "  last change: \(.mode) \(.level) by \(.by) at \(.ts | fromdateiso8601 | strflocaltime("%Y-%m-%d %H:%M"))\(capacity_zone_mark) on \(.machine)" end);
 
-# What a kind of work is called in a refusal: "a reviewer", "a stack of conventioner", "a heavy
-# run of tests-run", "a gate run".
+# What a kind of work is called in a refusal: "a reviewer", "a stack of conventioner", "a gate run".
 def kind_noun:
   if startswith("session:") then "a \(.[8:])" elif startswith("stack:") then "a stack of \(.[6:])"
-  elif startswith("heavy:") then "a heavy run of \(.[6:])" elif . == "gate" then "a gate run" else . end;
+  elif . == "gate" then "a gate run" else . end;
 
 # Whether the load <cpu> (cpu_load's) holds an item back, being new work <new>, for an admission and
 # the plan alike.
@@ -947,11 +970,12 @@ def level_broken_text($path; $broken):
   "\($path) has lines that are not level records ({ts, mode, level, by, machine}): line \($broken | map(tostring) | join(", ")); fix or remove them, then run it again";
 
 # The total of the reservations <items> (capacity_reservations') as reserved_split counts it, the
-# spike allowance taken again over the sessions_use items left, so what is left once some items go
-# is counted as the readings would count it.
+# spike allowance taken again over the sessions_use and heavy_runs items left, so what is left once
+# some items go is counted as the readings would count it.
 def reserved_total:
   ([.[] | select(.part != "spike_allowance") | .bytes] | add // 0)
-  + ([.[] | select(.part == "sessions_use") | [.estimate_bytes - (.use_bytes // 0), 0] | max] | max // 0);
+  + spike_left([.[] | select(.part == "sessions_use") | .estimate_bytes - (.use_bytes // 0)] | max // 0;
+      [.[] | select(.part == "heavy_runs")]);
 
 # team-capacity costs --json's object (team-capacity-costs/1) from $in: {given (capacity.json's
 # values, as jq -s reads them), roles, registry ([{name, facts}], read_registry's), limits (each
@@ -963,19 +987,137 @@ def capacity_costs_object($in):
      costs: [$in.lines[] | select(test("\\S")) | try fromjson catch null | select(well_formed_cost)]})};
 
 # team-capacity status --json's object (team-capacity/1) from $in: {given, machine ("" for none),
-# level (level_current's), costs (capacity_costs' array), heavy ({held, pid, label, task}),
+# level (level_current's), costs (capacity_costs' array), runs (the run table's entries),
 # admitted (the admissions kept), readings (readings.jsonl's lines, an array of strings), now,
-# asking (the kind being admitted, or ""), freed (session ids)}.
+# freed (session ids)}.
 def capacity_status_object($in):
   ($in.readings | stored_readings | .readings[-1] // null) as $r
   | ($in.given | capacity_settings) as $s
-  | capacity_reservations({reading: $r, costs: $in.costs, settings: $s, heavy: $in.heavy,
-                           admitted: $in.admitted, now: $in.now, asking: ($in.asking | select(. != "") // null),
-                           freed: $in.freed}) as $items
+  | capacity_reservations({reading: $r, costs: $in.costs, settings: $s, runs: $in.runs,
+                           admitted: $in.admitted, now: $in.now, freed: $in.freed}) as $items
   | reserved_split($items) as $split
   | {schema: "team-capacity/1", machine: ($in.machine | select(. != "") // null), settings: $s,
      stale: ($r == null or ($r.at | fromdateiso8601) < $in.now - 900), reading: $r,
      reserved: ($split + {items: $items}), room: capacity_room($s; $in.level; $r; $split.bytes)};
+
+# The estimate a waiter's run is admitted at ($costs as kind_estimate takes it): its kind's, and
+# while that kind has fewer than 5 samples no more than its seed_kind's.
+def waiter_estimate($costs; $s):
+  (.kind as $kind | .seed_kind as $from
+   | kind_estimate($costs; $s; $kind; null).bytes as $own
+   | if $from != null and (([$costs[] | select(.kind == $kind) | .samples][0] // 0) < 5)
+     then [$own, kind_estimate($costs; $s; $from; null).bytes] | min
+     else $own end);
+
+# The answer the newest pass <pass> (capacity/runs/pass's object, or null) still gives the entry
+# <id> at <now>, or null when it gives none: {result, says}.
+def pass_answer($pass; $id; $now):
+  if $pass == null or (($pass.at | fromdateiso8601) as $at | $now - $at < 0 or $now - $at >= pass_fresh_for)
+     or ($pass.reasons | has($id) | not) then null
+  else {result: (if $pass.level_none then "none" else "wait" end), says: $pass.reasons[$id]} end;
+
+# The relief of a moment of critical memory pressure, from the run table's entries: {id, kind,
+# task, why, pressure}, the run to stop, or null with no admitted entry. <prior> is the last relief
+# still recent enough to compare with, or null: with <figure> below its pressure nobody is named
+# (id and why null). That a falling figure names nobody is a heuristic: it takes the stall to have
+# ended.
+def relief($prior; $figure):
+  [.[] | select(.state == "admitted")] as $live
+  | if $live == [] then null
+    elif $prior != null and $figure < $prior.pressure then {id: null, why: null, pressure: $figure}
+    else
+      ([$live[] | select(.estimate_bytes != null and .peak > .estimate_bytes)]
+       | max_by(.peak - .estimate_bytes)) as $over
+      | ($over // ($live | sort_by(.admitted, .since, .id) | last))
+      | {id, kind, task, pressure: $figure,
+         why: ("the machine is under critical memory pressure and "
+               + if $over == null then "it was the last admitted"
+                 else "this run is \(.peak - .estimate_bytes | gib) over its estimate of \(.estimate_bytes | gib)" end)}
+    end;
+
+# One pass over the run table, from $in: {status (team-capacity status --json's object, made with
+# the runs below), costs (capacity_costs' array), runs (the run table's entries, live ones only), id
+# (the asker, a waiting entry), avail (the machine's available memory now, bytes), pressure (the
+# machine's memory pressure now: "normal", "warn" or "critical"), now}. It gives {result, says,
+# admitted, pass}: result "admitted", "wait" or "none" (the level) for the asker, or "unjudged" with
+# no reading to take a share of; says the asker's line; admitted [{id, estimate_bytes}], every entry
+# this pass admits; and pass the pass file's object, or null.
+def capacity_pass($in):
+  $in.status as $status | $status.room as $room | $status.settings as $s | $status.reading as $r
+  | $in.id as $id
+  | [$in.runs[] | select(.state == "waiting")] as $waiting
+  | ($in.now | floor | todate) as $at
+  | [$in.runs[] | select(.state == "admitted") | .label] as $admitted_runs
+  | ($in.pressure == "warn") as $warn
+  | def done($result; $says; $admitted; $reasons):
+      {result: $result, says: $says, admitted: $admitted,
+       pass: {at: $at, level_none: ($result == "none"), reasons: $reasons}};
+    ([$waiting[] | select(.id == $id) | .kind][0]) as $asked
+  # Every waiting entry refused alike, each in says of its kind.
+  | def refused($result; says): done($result; ($asked | says); []; ($waiting | map({(.id): (.kind | says)}) | add // {}));
+    if $room.level == "none" then
+      refused("none"; "no room for \(.): the team is at level none: nothing starts; room comes when \(if $room.mode == "auto" then "the level rises" else "Daniel raises the level" end)")
+    elif $r == null or $room.share == null then
+      {result: "unjudged", says: "no reading of the machine's load, so no share to admit \($asked) by: team-capacity sample says why it takes none", admitted: [], pass: null}
+    elif $in.pressure == "critical" then
+      refused("wait"; "no room for \(.): the machine is under critical memory pressure, so no run starts; room comes when it eases")
+    elif $warn and ($admitted_runs | length) >= runs_under_warn then
+      refused("wait"; "no room for \(.): the machine is under memory pressure (warn), so runs go one at a time, and \($admitted_runs[0]) is running")
+    else
+      # What the team reserves, the items status --json lists: what is promised to what is not a
+      # run, and what each live run holds, never below its use.
+      ([$status.reserved.items[] | select(.part | IN("stacks", "gates", "admissions")) | [.bytes - (.use_bytes // 0), 0] | max] | add // 0) as $claims
+      | [$status.reserved.items[] | select(.part == "heavy_runs")] as $live
+      | ([$live[] | .bytes] | add // 0) as $holds
+      | ([$live[] | .bytes - .use_bytes] | add // 0) as $growth
+      | ([$r.memory.team + ($r.memory.team_swap // 0) - ([$r.runs[]? | .memory // 0] | add // 0), 0] | max) as $team
+      | ($s.reserve_gib * 1073741824) as $reserve
+      | ($room.share * $r.memory.total - $team - $claims) as $share_idle
+      | ([($in.avail + ([$in.runs[] | select(.state == "admitted") | .use] | add // 0) - $reserve - $claims), $share_idle] | min) as $idle
+      # growth is what the live runs, and the ones this walk has let in, may still grow by; holds
+      # what they hold in all. aside is the held exclusive waiter, part of both and not yet live.
+      | reduce ($waiting | sort_by([.asked == null, .asked, .id])[]) as $w
+          ({holds: $holds, growth: $growth, runs: ($live | length), aside: null, admitted: [], reasons: {},
+            exclusive: ([$in.runs[] | select(.state == "admitted" and .exclusive) | .label][0]), behind: null, fitting: 0};
+           ($w.id == $id or ($w.exclusive | not)) as $takes
+           | (if $w.asked == null then 0 else $in.now - ($w.asked | fromdateiso8601) end) as $waited
+           | ($w | waiter_estimate($in.costs; $s)) as $e
+           | ($in.avail - $reserve - $claims - .growth) as $free
+           | ($share_idle - .holds) as $shared
+           | ([$free, $shared] | min) as $fits
+           | if .behind != null then
+               .reasons[$w.id] = "no room for \($w.kind) yet: it waits behind \(.behind)"
+             elif $w.exclusive and .exclusive != null then
+               .reasons[$w.id] = "no room for \($w.kind) yet: heavy runs go one at a time, and \(.exclusive) is running or next"
+             elif $e <= $fits then
+               (if $w.exclusive then .exclusive = $w.label else . end)
+               # Under warn the walk ends here once no further run may start, whether this one is
+               # admitted now or held for its own asking.
+               | .fitting += 1
+               | (if $warn and ($admitted_runs | length) + .fitting >= runs_under_warn
+                  then .behind = "\($w.label) (\($w.kind))" else . end)
+               | .holds += $e | .growth += $e
+               | if $takes then
+                   .runs += 1 | .admitted += [{id: $w.id, estimate_bytes: $e,
+                                  says: "admitted \($w.kind): it needs \($e | gib), \([$fits, 0] | max | gib) free for runs before it"}]
+                 else
+                   .aside = {bytes: $e, name: "\($w.label) (\($w.kind))"}
+                   | .reasons[$w.id] = "\($w.kind) fits, and is admitted at its own asking" end
+             else
+               .reasons[$w.id] = "no room for \($w.kind): it needs \($e | gib), and \([$fits, 0] | max | gib) is free for runs now"
+                 + (if $shared < $free
+                    then ", bound by the level's share: \([$shared, 0] | max | gib) of \($room.level) (\($room.share | percent)) left"
+                    else ": \($in.avail | gib) available, \($s.reserve_gib) GiB kept free, \($claims | gib) promised to stacks, the gate and new sessions, \(.growth - (.aside.bytes // 0) | gib) held for \(.runs) live run(s)\(if .aside == null then "" else ", \(.aside.bytes | gib) set aside for \(.aside.name), which is next" end)" end)
+                 + "; room comes when a run ends or memory frees"
+               | if $waited >= waiter_starved_after and $e <= $idle then
+                   .behind = "\($w.label) (\($w.kind)), which has waited \($waited / 60 | floor) min for \($e | gib)"
+                 else . end
+             end)
+      | . as $walk
+      | ([$walk.admitted[] | select(.id == $id)][0]) as $got
+      | done(if $got != null then "admitted" else "wait" end; ($got.says // $walk.reasons[$id]);
+             [$walk.admitted[] | del(.says)]; $walk.reasons)
+    end;
 
 # team-level status --json's object (team-level/1) from the current mode and level <now>
 # (level_current's), team-capacity status --json's object <c>, its cpu_load among it, the stored
@@ -1004,7 +1146,7 @@ def task_words: if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.
 
 # The stow plan and the resume plan, team-capacity plan's object, from $in: {settings, current
 # (level_current's {mode, level, last_change}), readings (the stored readings, oldest first), costs
-# (capacity_costs' array), heavy, admitted, now (as capacity_reservations takes them), tasks
+# (capacity_costs' array), runs, admitted, now (as capacity_reservations takes them), tasks
 # (ledger.jq's plan_tasks: each open task's opened, finished sessions, stowing, stowed, refused and
 # walk), sessions (the session list, claude agents --json's), cpu_load (cpu_load's object, the load
 # now)}:
@@ -1065,8 +1207,8 @@ def capacity_plan($in):
           reading: (if $reading == null then null
                     else $reading | .tasks = [.tasks // [] | .[] | select(.task | IN($g[]) | not)]
                       | .stacks = [.stacks // [] | .[] | select((.task // "") | IN($g[]) | not)] end),
-          costs: $in.costs, settings: $s, heavy: $in.heavy,
-          admitted: [$in.admitted[] | select((.task // "") | IN($g[]) | not)], now: $in.now, asking: null});
+          costs: $in.costs, settings: $s, runs: $in.runs,
+          admitted: [$in.admitted[] | select((.task // "") | IN($g[]) | not)], now: $in.now});
   items($r) as $items
   | budget($r) as $budget
   | ($items | reserved_total) as $reserved
@@ -1094,8 +1236,8 @@ def capacity_plan($in):
   # Whether roles fit is weighed by what admission counts, every task's items included, so the plan
   # never names a launch team-capacity admit would refuse (a task just stowed comes back once the
   # next reading no longer holds its sessions and its admissions' 10 minutes are past).
-  | (capacity_reservations({reading: $r, costs: $in.costs, settings: $s, heavy: $in.heavy,
-                            admitted: $in.admitted, now: $in.now, asking: null}) | reserved_total) as $admitting
+  | (capacity_reservations({reading: $r, costs: $in.costs, settings: $s, runs: $in.runs,
+                            admitted: $in.admitted, now: $in.now}) | reserved_total) as $admitting
   | def needs_fits($new):
       . + {needs: ([.roles[] | kind_estimate($in.costs; $s; "session:\(.)"; null).bytes] | add // 0)}
       | . + {fits: ($current.level != "none" and $budget != null and $admitting + .needs <= $budget

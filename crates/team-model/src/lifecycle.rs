@@ -299,6 +299,13 @@ pub static TABLE: Table = Table {
             false,
         ),
         path_row(
+            "memory-review",
+            Phase::Planning,
+            PlanRule::None,
+            Deliverable::Report,
+            false,
+        ),
+        path_row(
             "topic",
             Phase::Planning,
             PlanRule::None,

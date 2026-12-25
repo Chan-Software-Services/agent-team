@@ -219,22 +219,33 @@
 # directory as its repository's record gives it, the session tmp /tmp/agent-team-<task>, the team
 # home among the directories no root may be in), a write-confined session's role, write set and
 # env, and the program bash, and the settings' env names that program as CLAUDE_CODE_SHELL and
-# CLAUDE_CODE_SHELL_PREFIX, so no shell runs before the domain and no later call asks the
-# environment or the worktree's own files for a root; a refusal of confine-session ends the launch
-# with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a missing Rust toolchain fails
-# instead of downloading into ~/.rustup, which is no root, and for a write-confined session
+# CLAUDE_CODE_SHELL_PREFIX, so no shell of the session's runs before the domain (the test route's
+# router, below, runs ahead of it and hands each line only to confine-shell) and no later call asks
+# the environment or the worktree's own files for a root; a refusal of confine-session ends the
+# launch with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a missing Rust toolchain
+# fails instead of downloading into ~/.rustup, which is no root, and for a write-confined session
 # CLAUDE_CODE_TMPDIR, the session tmp, where Claude Code writes each call's working directory
 # file, and CHROME_DEVTOOLS_AXI_MCP_PATH, the session directory's chrome-devtools-mcp.mjs, which
 # starts the server settings/worker.json names with the session tmp as its TMPDIR and a directory
 # in it for its browser's crash database. Once claude --bg has printed the session's id,
 # confine-session job records its job tmp, ~/.claude/jobs/<id>/tmp, as a root; when that fails the
 # launch stands, with a warning that its commands cannot remove or rename there. A builder with
-# "off" or no key has an env holding none of them and no directory written, and ops, which has no
-# shell, never has either. The roles' hooks are in exec form (a command with "args"), which Claude
-# Code runs without the prefix.
+# "off" or no key has an env holding none of them, but for the test route's below, and no directory
+# written, and ops, which has no shell, never has either. The roles' hooks are in exec form (a
+# command with "args"), which Claude Code runs without the prefix.
 # Every session's env, confined or not, also holds CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH, the
 # browser team-doctor's chrome line finds (bin/lib/chrome.sh), on Linux when it finds one and
 # /opt/google/chrome/chrome, the one place chrome-devtools-mcp looks, is no executable file.
+# A planner's, builder's or reviewer's session, T0's aside, of a project that lists test commands
+# (team project <name> test_commands) has the test route: every shell call passes
+# bin/lib/test-router, which runs a call that starts with one of them through team-heavy test. Its
+# env holds TEAM_TEST_COMMANDS, the list one command a line, and TEAM_TEST_PROJECT, the project.
+# A confined session's program does the routing (confine-session write --router), and an
+# unconfined builder's env holds also CLAUDE_CODE_SHELL and TEAM_TEST_SHELL, the bash this library
+# runs under, and CLAUDE_CODE_SHELL_PREFIX, the router. A router path holding a single quote, a
+# newline, " -" or "zsh", which a shell prefix may not, is warned of on stderr and the session
+# launches without the route. A topic session, an ops session, T0's sessions and a session of a
+# project with no list have none of these.
 # The merged settings and MCP config are generated into tasks/<task>/ (gitignored), as
 # settings.<role>.<project>.json and mcp.<role>.<project>.json for a planner, builder, reviewer or
 # topic session with a project (so a task's sessions on two projects' worktrees never share one),
@@ -1115,15 +1126,49 @@ if [[ $confine == writes ]]; then
   write_env=$(jq -cn --arg tmp "$session_tmp" --arg wrapper "$session_dir/chrome-devtools-mcp.mjs" \
     '{CLAUDE_CODE_TMPDIR: $tmp, CHROME_DEVTOOLS_AXI_MCP_PATH: $wrapper}')
 fi
+# A planner's, builder's or reviewer's session of a project that lists test commands, T0's aside,
+# has a shell whose every call passes the router (bin/lib/test-router), which makes a test run wait
+# for memory: a confined session through its program's one-argument form, an unconfined one through
+# the prefix itself (see the header).
+# project_shells says whether this launch is such a role's, for the stack's labels below too.
+project_shells=''
+[[ $task == T0 || -z $launch_project || ! $role =~ ^(planner|builder|reviewer)$ ]] || project_shells=1
+test_commands='' router=$code/bin/lib/test-router
+if [[ -n $project_shells ]]; then
+  test_commands=$(team_project "$launch_project" test_commands) || exit 1
+fi
+if [[ -n $test_commands ]]; then
+  unfit=''
+  case $router in
+    *\'*) unfit="a single quote" ;;
+    *$'\n'*) unfit="a newline" ;;
+    *' -'*) unfit='" -"' ;;
+    *zsh*) unfit='"zsh"' ;;
+  esac
+  if [[ -n $unfit ]]; then
+    echo "team-worker: warning: $router holds $unfit, which a shell prefix may not; launching without the test route" >&2
+    test_commands=''
+  fi
+fi
 if [[ $confine == writes || $confine == on ]]; then
+  [[ -z $test_commands ]] || session_args+=(--router "$router")
   shell_program=$("$code/bin/lib/confine-session" "${session_args[@]}") || exit 1
+fi
+route_env='{}'
+if [[ -n $test_commands ]]; then
+  route_env=$(jq -cn --arg commands "$test_commands" --arg project "$launch_project" \
+    '{TEAM_TEST_COMMANDS: $commands, TEAM_TEST_PROJECT: $project}')
+  if [[ -z $shell_program ]]; then
+    route_env=$(jq -c --arg bash "$BASH" --arg router "$router" \
+      '. + {CLAUDE_CODE_SHELL: $bash, CLAUDE_CODE_SHELL_PREFIX: $router, TEAM_TEST_SHELL: $bash}' <<<"$route_env")
+  fi
 fi
 
 # The labels of a team stack, in the env of a planner's, builder's or reviewer's shells when the
 # launch's project has a stack block and the task is not T0, so a compose call the session makes
 # by hand renders the labels team-stack up gave and recreates nothing (see the header).
 stack_env='{}'
-if [[ $task != T0 && -n $launch_project && $role =~ ^(planner|builder|reviewer)$ ]]; then
+if [[ -n $project_shells ]]; then
   project_json=$(team_project "$launch_project") || exit 1
   if jq -e '.stack | type == "object"' <<<"$project_json" >/dev/null; then
     stack_env=$(jq -cn --arg task "$task" --arg worktree "$record_root" \
@@ -1148,6 +1193,7 @@ fi
 settings=$taskdir/settings.$stem.json
 jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskdir" --arg worktree "$worktree" --arg role "$role" --arg session "$name" --argjson facts "$facts" \
   --arg memory "$memory" --arg shell_program "$shell_program" --argjson write_env "$write_env" --argjson stack_env "$stack_env" --argjson browser_env "$browser_env" \
+  --argjson route_env "$route_env" \
   --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" \
   --argjson login_env "$login_env" --arg login_line "$login_line" 'include "role-settings";
   layered(.[0]; .[1])
@@ -1158,6 +1204,7 @@ jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskd
   | .env += $write_env
   | .env += $stack_env
   | .env += $browser_env
+  | .env += $route_env
   | if $subagent_model != "" then .env += {CLAUDE_CODE_SUBAGENT_MODEL: $subagent_model} else . end
   | if $subagent_effort != "" then .env += {CLAUDE_CODE_SUBAGENT_EFFORT: $subagent_effort} else . end
   | '"$substitute"'
@@ -1359,6 +1406,11 @@ out=$(cd "$worktree" && claude --bg "${restricted[@]}" "${sources[@]}" \
   "${model_args[@]}" "${effort_args[@]}" "${compact_args[@]}" \
   --name "$name" \
   "$prompt")
+# The session runs from here on and its id is not printed yet, so nothing this script says on
+# stderr may end it before the id: its caller would never learn of the session. PIPE, which a write
+# to a stderr that is a pipe nobody reads any more raises, is ignored from here to the script's
+# end, and each warning below passes over a write that fails.
+trap '' PIPE
 [[ $out != *"send a prompt to start"* ]] || die "the session started without its prompt: $out"
 id=$(grep -oE '\b[0-9a-f]{8}\b' <<<"$out" | head -n 1) || die "could not read the session id from: $out"
 
@@ -1368,9 +1420,9 @@ id=$(grep -oE '\b[0-9a-f]{8}\b' <<<"$out" | head -n 1) || die "could not read th
 if [[ -n $shell_program ]]; then
   if ! job_out=$("$code/bin/lib/confine-session" job --dir "$session_dir" --session-id "$id" 2>&1); then
     job_out=$(grep . <<<"$job_out" | tail -n 1 | sed 's/^confine-session: //' || true)
-    echo "team-worker: warning: could not record $name's job tmp (${job_out:-confine-session job failed}), so its commands cannot remove or rename there" >&2
+    echo "team-worker: warning: could not record $name's job tmp (${job_out:-confine-session job failed}), so its commands cannot remove or rename there" >&2 || true
   elif [[ $job_out =~ confine-session:\ left\ (.+)\ out\ of\ the\ .*write\ set ]]; then
-    echo "team-worker: warning: could not add $name's job tmp to its write set (${BASH_REMATCH[1]} is missing), so its commands cannot write there" >&2
+    echo "team-worker: warning: could not add $name's job tmp to its write set (${BASH_REMATCH[1]} is missing), so its commands cannot write there" >&2 || true
   fi
 fi
 
@@ -1406,7 +1458,7 @@ fi
 # task's slice once it runs; a placement that fails leaves it unheld and is only a warning. T0's
 # session is no task's work, and lives only as long as the load check.
 if [[ $task != T0 ]] && ! place_out=$(TEAM_HOME=$TEAM_HOME "$code/bin/team-capacity" place "$id" 2>&1 >/dev/null); then
-  echo "team-worker: warning: $(grep -m1 . <<<"$place_out" | sed 's/^team-capacity: //' || echo "team-capacity place failed for $name $id"); the launch stands" >&2
+  echo "team-worker: warning: $(grep -m1 . <<<"$place_out" | sed 's/^team-capacity: //' || echo "team-capacity place failed for $name $id"); the launch stands" >&2 || true
 fi
 
 echo "$id"

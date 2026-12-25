@@ -14,7 +14,7 @@ use team_api::door::{
 };
 use team_api::wire::{
     API_VERSION, DoorJob, DoorJobKind, ErrorBody, ErrorClass, ErrorEnvelope, FrameFault,
-    InboxAnswer, LeaseStatus, StreamFrame, UnreadJob, http_status, socket_path,
+    InboxAnswer, LeaseStatus, MemoryDueQuery, StreamFrame, UnreadJob, http_status, socket_path,
 };
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, IdReason, LedgerReason, PlatformReason};
@@ -851,6 +851,44 @@ fn each_door_job_kind_has_the_specs_wire_name() {
         assert_eq!(
             serde_json::to_value(kind).expect("a name"),
             serde_json::Value::from(name)
+        );
+    }
+}
+
+#[test]
+fn a_memory_due_query_reads_back_as_it_was_sent() {
+    let named = MemoryDueQuery {
+        projects: vec!["agent-team".to_owned(), "a_b.c".to_owned()],
+        list: true,
+        limit: Some(5),
+    };
+    assert_eq!(
+        named.to_query(),
+        "?project=agent-team&project=a_b.c&list=true&limit=5"
+    );
+    let sent = named.to_query();
+    assert_eq!(MemoryDueQuery::parse(sent.strip_prefix('?')), Ok(named));
+    assert_eq!(MemoryDueQuery::default().to_query(), "");
+    assert_eq!(MemoryDueQuery::parse(None), Ok(MemoryDueQuery::default()));
+}
+
+#[test]
+fn a_memory_due_query_of_another_shape_is_refused_naming_it() {
+    for pair in [
+        "project=",
+        "project=a/b",
+        "project=a%20b",
+        "list=1",
+        "limit=-1",
+        "limit=",
+        "task=T1",
+        "list",
+    ] {
+        assert_eq!(
+            MemoryDueQuery::parse(Some(pair)),
+            Err(format!(
+                "memory due takes only project=, list=true and limit= with a plain value, not {pair}"
+            ))
         );
     }
 }
