@@ -16,6 +16,8 @@
 #               the claims check's doc and PR-body fixes beside it), ops, retro,
 #               architecture (the weekly architecture review's planner, whose report.md,
 #               report.html and report.png are the deliverable),
+#               memory-review (the memory review's planner; --set-file list= the output of
+#               team memory due <project> --list),
 #               resume (a worker relaunched after a stow, for a handoff, a shutdown or the level:
 #               --set role=, brief= its last brief, from= what it resumes after, snapshot= what
 #               became of the uncommitted changes the stow found),

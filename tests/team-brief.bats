@@ -387,7 +387,7 @@ EOF
 
 @test "every real template renders for each delivery with no placeholder left and no em dash" {
   assert_equal "$(templates | paste -sd ' ')" \
-    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer topic verify"
+    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket memory-review ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer topic verify"
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   # The interview brief's thread is a task fact, logged as team-thread --interview logs it.
@@ -2369,6 +2369,37 @@ only"
   assert_contains "$(<"$brief")" "Read \`$REPO_ROOT/sops/platform-gotchas.md\` before your first command."
   assert_equal "$(grep -c '{{' "$brief")" 0
   assert_equal "$(grep -n '^4\. Report' "$brief" | cut -d: -f2-)" '4. Report `done` with `report` `.work/task/report.md`.'
+}
+
+@test "the memory review's brief holds the due list as it is, and its changes file's rows are the ones team memory revise reads" {
+  open_task T61 home memory-review chore/T61-memory-review agent-team/.claude/worktrees/3 "Memory review 2026-12-25"
+  local brief=$TEAM_HOME/tasks/T61/brief.md list=$BATS_TEST_TMPDIR/list.txt shapes
+  run_bin -1 team-brief T61 memory-review
+  assert_equal "$output" "team-brief: unfilled placeholders: list"
+  [[ ! -e $brief ]]
+
+  printf '%s\n' "memory review of home: 1 memory and 1 rule due" "previous review: none" \
+    "standing text due: CLAUDE.md" >"$list"
+  printf 'memory\thome\tdrain-at-the-claim\t0123abcd\tnever checked & \\1 $HOME\n' >>"$list"
+  printf 'rule\thome-t1-memory-schema-binds\t.scratch/memory/rule.md\n' >>"$list"
+  run_bin -0 team-brief T61 memory-review --set-file "list=$list"
+  assert_equal "$output" "$brief"
+  assert_equal "$(head -n 1 "$brief")" "# T61 brief (planner): Memory review 2026-12-25"
+  assert_equal "$(sed -n '/^```text$/,/^```$/p' "$brief" | sed '1d;$d')" "$(<"$list")"
+  assert_equal "$(grep -c '{{' "$brief")" 0
+  run_bin -0 team-brief --help
+  assert_contains "$output" "memory-review (the memory review's planner; --set-file list= the"
+
+  # A few fields have fuller names in the brief; kinds, field counts and order are the command's.
+  shapes=$(grep -oE '`(keep|replace|retire|ask|file|ticket|drop)<TAB>[^`]+`' "$brief" | tr -d '`' |
+    sed 's/<name>/<memory>/; s/<proposal id>/<proposal>/; s/<topic name or index>/<topic, or index>/; s/<question in a phrase>/<question>/')
+  run_bin -0 team memory revise --help=full
+  assert_equal "$shapes" "$(grep -oE '^ *"[a-z]+<TAB>[^"]+"' <<<"$output" | tr -d ' "' | sed 's/,orindex/, or index/')"
+  assert_equal "$(wc -l <<<"$shapes")" 7
+
+  # One sentence a line, and Daniel is they.
+  run -1 grep -nE '[a-z`)]\. [A-Z]' "$REPO_ROOT/templates/briefs/memory-review.md"
+  run -1 grep -nwiE '—|he|him|his|she|her|hers' "$REPO_ROOT/templates/briefs/memory-review.md"
 }
 
 @test "the resume brief sends a worker relaunched after a handoff, a shutdown or a level stow to its last brief, the handoff note and the branch" {
