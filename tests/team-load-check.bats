@@ -2426,6 +2426,88 @@ ended_sessions() {
   done
 }
 
+# stderr_goes_unread: after launch_stalls, sets unread to the words of a command that runs the
+# command after them with a FIFO as stderr and PIPE at its default, and has the stalled launch
+# first end the FIFO's one reader and wait until it is gone, so the signal comes when nobody reads
+# the pipe any more. Under a runner that ignores PIPE the write would only fail, and the test pass
+# falsely. The reader is one sleep that is no child of the command.
+stderr_goes_unread() {
+  local fifo=$BATS_TEST_TMPDIR/stderr.fifo reader=$BATS_TEST_TMPDIR/stderr.reader wrapper stall
+  mkfifo "$fifo"
+  wrapper=$(
+    shared stderr-unread <<'SH'
+#!/usr/bin/env bash
+(sleep 60 <>"$1" >/dev/null 2>&1 & echo $! >"$2")
+fifo=$1
+shift 2
+exec env --default-signal=PIPE "$@" 2>"$fifo"
+SH
+  )
+  unread=("$wrapper" "$fifo" "$reader")
+  stall=$(<"$STUB_FIXTURES/stall")
+  {
+    printf 'reader=$(<%q) gone=0\n' "$reader"
+    # shellcheck disable=SC2016 # the stub's own variables
+    printf '%s\n' 'kill "$reader"' \
+      'until ! kill -0 "$reader" 2>/dev/null || ((++gone > 2000)); do sleep 0.01; done' "$stall"
+  } >"$STUB_FIXTURES/stall"
+}
+
+@test "a planner form signalled while its launch still runs, its stderr a pipe nobody reads any more, still stops and removes its session and records fail" {
+  inventory --- tdd
+  guard_sandbox
+  launch_stalls
+  stderr_goes_unread
+  signalled TERM "$BATS_TEST_TMPDIR/stalled" "${unread[@]}" "$REPO_ROOT/bin/team-load-check"
+  assert_equal "$status" 143
+  assert_equal "$(ended_sessions)" "$(printf '%s\n' '["stop","4f2a9c1e"]' '["rm","4f2a9c1e"]')"
+  assert_equal "$(drill_lines)" "$(drill_line load-check-planner fail "no toolkit")"
+  left_nothing
+}
+
+@test "a planner form signalled again while the first signal's trap writes its line, its stderr a pipe nobody reads any more, still stops and removes its session and records fail" {
+  inventory --- tdd
+  guard_sandbox
+  launch_stalls
+  stderr_goes_unread
+  # Bash runs a second signal's trap inside the first's. This file, which the load check's shell
+  # reads at its start (BASH_ENV), sends it a second TERM before each command the first's trap
+  # runs with PIPE ignored, so before the write of its line.
+  cat >"$BATS_TEST_TMPDIR/term-in-the-trap" <<'SH'
+term_in_the_trap() {
+  [[ ${FUNCNAME[1]:-} == hold_signal && ${FUNCNAME[2]:-} != hold_signal ]] || return 0
+  [[ $(trap -p PIPE) == "trap -- '' SIGPIPE" ]] || return 0
+  echo sent >>"$TERMS_SENT"
+  kill -TERM "$$"
+}
+[[ $0 != */bin/team-load-check ]] || {
+  set -T
+  trap term_in_the_trap DEBUG
+}
+SH
+  TERMS_SENT=$BATS_TEST_TMPDIR/terms-sent BASH_ENV=$BATS_TEST_TMPDIR/term-in-the-trap \
+    signalled TERM "$BATS_TEST_TMPDIR/stalled" "${unread[@]}" "$REPO_ROOT/bin/team-load-check"
+  # The trap was traced, so the second TERMs were sent.
+  [[ -s $BATS_TEST_TMPDIR/terms-sent ]]
+  assert_equal "$status" 143
+  assert_equal "$(ended_sessions)" "$(printf '%s\n' '["stop","4f2a9c1e"]' '["rm","4f2a9c1e"]')"
+  assert_equal "$(drill_lines)" "$(drill_line load-check-planner fail "no toolkit")"
+  left_nothing
+}
+
+@test "a planner form signalled while its launch still runs, and whose launch then fails, ends by the signal, having counted no session and recorded nothing" {
+  inventory --- tdd
+  guard_sandbox
+  launch_stalls
+  echo 'exit 3' >>"$STUB_FIXTURES/stall"
+  signalled TERM "$BATS_TEST_TMPDIR/stalled" "$REPO_ROOT/bin/team-load-check"
+  assert_equal "$status" 143
+  assert_contains "$(<"$BATS_TEST_TMPDIR/signalled.err")" "$(held TERM)"
+  assert_equal "$(ended_sessions)" ""
+  [[ ! -e $TEAM_HOME/drills.jsonl ]]
+  left_nothing
+}
+
 @test "an ops form signalled while its launch still runs ends its session once the launch returns, and records fail" {
   ops_setup
   write_session

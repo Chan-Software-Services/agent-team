@@ -420,7 +420,13 @@
 # removed". The launcher runs in a process group of its own, so a Ctrl-C does not reach it. The
 # load check then ends by that signal, as it does by one that comes after a launch and before the
 # run's own end and record: each session it launched is stopped and removed (the ops and the read
-# session ended, as at a run's end), and a form that is a drill records fail.
+# session ended, as at a run's end), and a form that is a drill records fail. When a launcher
+# fails while a signal is held, no session of its is counted: the load check ends by that signal
+# all the same, not with the launcher's exit status, and a form that is a drill records fail only
+# when an earlier launch of the run counted a session, as one of the probe form's can have. A
+# launcher that never returns holds the signal as long. The way out is to end the launcher itself,
+# after which the load check ends as after a launcher that failed; a KILL of the load check
+# records nothing and leaves the launcher, in its own process group, running.
 #
 # Exit 0 when every check passes, 75 when another run held the pool lock its worktree is made under
 # too long (run it again). The inventory is kept in the team home's tasks/T0/ for the
@@ -734,8 +740,8 @@ on_exit() {
 # background session, starts a session through. It runs <launcher> (team-worker, or the assistant's
 # or the read session's own launcher) with the team home, takes the line it prints as id, and
 # counts the session as this run's: its id joins ids, and record_pending is set, but in the context
-# form, which records nothing. A launcher that fails ends the load check with its exit status,
-# nothing counted.
+# form, which records nothing. A launcher that fails ends the load check, nothing counted: with
+# its exit status, or by the signal held meanwhile when there is one.
 # The launcher runs in a process group of its own, so an INT sent to the load check's group, as
 # Ctrl-C's is, does not reach it, and a TERM, INT or HUP that reaches the load check meanwhile is
 # held, which a line on stderr says, until the launcher has returned and its session is counted.
@@ -743,14 +749,21 @@ on_exit() {
 # it between a session's start and the count of it, when nothing would stop or remove that session
 # or record the run.
 launch_held='' launch_signals=0
-# hold_signal <signal>: the trap of a signal that comes while launch waits on its launcher; a line
-# it cannot say, on a terminal that is gone, never ends the load check there.
+# hold_signal <signal>: the trap of a signal that comes while launch waits on its launcher. The
+# line it says never ends the load check there, whatever stderr is: a write that fails, on a
+# terminal that is gone, is passed over, and PIPE, which a write to a pipe nobody reads any more
+# raises, is ignored for that one write. Bash runs the trap of a signal that comes meanwhile
+# inside this one, so one command counts the signal and tells the first from the rest: only the
+# first's trap says the line and touches PIPE, and none puts PIPE back before that write. The
+# launcher never starts with PIPE ignored, since launch starts it before or after this trap runs,
+# never during it.
 # shellcheck disable=SC2329 # invoked by launch's traps
 hold_signal() {
-  launch_signals=$((launch_signals + 1))
-  [[ -n $launch_held ]] ||
-    echo "load check: $1 is held until the launch returns, so that its session is stopped and removed" >&2 || true
-  launch_held=${launch_held:-$1}
+  ((launch_signals++ == 0)) || return 0
+  launch_held=$1
+  trap '' PIPE
+  echo "load check: $1 is held until the launch returns, so that its session is stopped and removed" >&2 || true
+  trap - PIPE
 }
 launch() {
   local out pid rc=0 status seen=-1 waits=0 sig
