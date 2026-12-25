@@ -125,14 +125,53 @@ item_id() {
   printf '%s' "${1#- }" | sha256sum | cut -c1-6
 }
 
-# Whether <date> is a real YYYY-MM-DD date: is_date <date>
-is_date() {
-  [[ $1 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ $(date -u -d "$1" +%F 2>/dev/null) == "$1" ]]
+# Set ids, by its index in the array lines, to the id of each item line, from one sha256sum over a
+# scratch file an item; fails, ids empty, when they cannot be made: read_ids
+read_ids() {
+  local i dir sums sum name
+  local -a names=()
+  ids=()
+  for i in "${!lines[@]}"; do
+    [[ ${lines[i]} != '- '* ]] || names+=("$i")
+  done
+  ((${#names[@]})) || return 0
+  dir=$(team_mktemp -d 2>/dev/null) || return 1
+  for i in "${names[@]}"; do
+    printf '%s' "${lines[i]#- }" 2>/dev/null >"$dir/$i" || return 1
+  done
+  sums=$(cd "$dir" && sha256sum -- "${names[@]}") || return 1
+  while read -r sum name; do ids[name]=${sum:0:6}; done <<<"$sums"
 }
 
-# The whole days from the date <from> to the date <to>: days_between <from> <to>
+# Whether <date> is a real YYYY-MM-DD date, from year 1 on, starting no process. It matches bytes,
+# since [0-9] takes other scripts' digits in some locales: is_date <date>
+is_date() {
+  local LC_ALL=C year month day last=31
+  [[ $1 =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})$ ]] || return 1
+  year=$((10#${BASH_REMATCH[1]})) month=$((10#${BASH_REMATCH[2]})) day=$((10#${BASH_REMATCH[3]}))
+  case $month in
+    4 | 6 | 9 | 11) last=30 ;;
+    2) if ((year % 4 == 0 && (year % 100 != 0 || year % 400 == 0))); then last=29; else last=28; fi ;;
+  esac
+  ((year >= 1 && month >= 1 && month <= 12 && day >= 1 && day <= last))
+}
+
+# Set <variable> to the number of the real date <date>, one more each day. A year is counted from
+# its March, so a leap day is its last: day_number <date> <variable>
+day_number() {
+  local year=$((10#${1:0:4})) month=$((10#${1:5:2})) day=$((10#${1:8:2}))
+  ((month > 2)) || year=$((year - 1)) month=$((month + 12))
+  printf -v "$2" %s $((365 * year + year / 4 - year / 100 + year / 400 + (153 * (month - 3) + 2) / 5 + day))
+}
+
+# The whole days from the date <from> to the date <to>, failing when either is no real date:
+# days_between <from> <to>
 days_between() {
-  echo $((($(date -u -d "$2" +%s) - $(date -u -d "$1" +%s)) / 86400))
+  local from to
+  is_date "$1" && is_date "$2" || return 1
+  day_number "$1" from
+  day_number "$2" to
+  echo $((to - from))
 }
 
 # The date <n> days after today: days_out <n>
@@ -284,8 +323,8 @@ parse_item() {
 }
 
 # Set <variable> to the line up to its where of the item line <line>, or to the line itself without
-# a where, starting no process, since the duplicate check asks it of each pair of lines: short_of
-# <line> <variable>
+# a where, starting no process, since the duplicate checks ask it of every line: short_of <line>
+# <variable>
 short_of() {
   local rest=$1 first
   [[ $rest == *' | '* ]] || {
@@ -306,13 +345,27 @@ measure() {
   ((length <= max_length)) || length=$(jq -rn --arg line "$1" '$line | length')
 }
 
+# Set first to the number of the first item line of the array lines that is <short> up to its
+# where, or to nothing: find_short <short>
+find_short() {
+  local i other
+  first=''
+  for i in "${!lines[@]}"; do
+    [[ ${lines[i]} == '- '* ]] || continue
+    short_of "${lines[i]}" other
+    if [[ $other == "$1" ]]; then
+      first=$((i + 1))
+      return
+    fi
+  done
+}
+
 # Why an item of <kind>, <task>, <text> and <where> may not be the line whose part up to its where
-# is <short>, one reason per line, nothing when it may; <lines> names the array of the file's
-# lines, for the duplicate, and <at> the line's own index in it (-1 for a new line): item_problems
-# <kind> <task> <text> <where> <short> <lines> <at>
+# is <short>, one reason per line, nothing when it may; <first> is the number of the line that
+# holds the same item already, or nothing: item_problems <kind> <task> <text> <where> <short>
+# <first>
 item_problems() {
-  local kind=$1 task=$2 text=$3 where=$4 short=$5 at=$7 i length other
-  local -n others=$6
+  local kind=$1 task=$2 text=$3 where=$4 short=$5 first=$6 length
   if [[ $kind == queued ]]; then
     echo "queued work is a proposal, which team queue propose makes, never a current item"
   elif [[ $kind =~ ^(ask|owe)$ ]]; then
@@ -333,14 +386,7 @@ item_problems() {
   fi
   measure "$short"
   ((length <= max_length)) || echo "the line is $length characters, over $max_length"
-  for ((i = 0; i < ${#others[@]} && (at < 0 || i < at); i++)); do
-    [[ ${others[i]} == '- '* ]] || continue
-    short_of "${others[i]}" other
-    if [[ $other == "$short" ]]; then
-      echo "the item is already in $rel, at line $((i + 1))"
-      break
-    fi
-  done
+  [[ -z $first ]] || echo "the item is already in $rel, at line $first"
 }
 
 # The reasons, one per line, on stdin, joined by "; " on one line, nothing when there are none:
@@ -380,11 +426,12 @@ find_line() {
 # The edits, each run by commit_records under the ledger's lock, so the change and its commit are
 # one step; each reads the file afresh there and keeps it in $scratch/before and $scratch/after.
 edit_add() {
-  local problems
+  local problems first
   read_lines
   keep before
+  find_short "$short"
   problems=$({
-    item_problems "$kind" "$task" "$text" "$where" "$short" lines -1
+    item_problems "$kind" "$task" "$text" "$where" "$short" "$first"
     end_problems "$end" "$added"
   } | joined)
   [[ -z $problems ]] || die "refusing the item: $problems"
@@ -934,6 +981,15 @@ case $command in
     # line's number (empty for an owe), id, item, task, merged_task, the count of its reasons, then
     # each reason.
     cells=()
+    # Each item's id, and the number of the first line that holds each item up to its where, found
+    # once for all lines. An id not found so (no scratch directory) is asked for alone.
+    read_ids || true
+    declare -A firsts=()
+    for i in "${!lines[@]}"; do
+      [[ ${lines[i]} == '- '* ]] || continue
+      short_of "${lines[i]}" short
+      [[ -n ${firsts[$short]:-} ]] || firsts[$short]=$((i + 1))
+    done
     for i in "${!lines[@]}"; do
       item=${lines[i]}
       reasons=() id='' merged_task=''
@@ -943,15 +999,17 @@ case $command in
         task=''
         reasons=("not an item line (- <kind> <task or -> <text> | <where> | <end> | added <UTC time>)")
       else
-        id=$(item_id "$item")
+        id=${ids[i]:-$(item_id "$item")}
         parse_item "$item"
+        first=${firsts[$short]:-}
+        ((first <= i)) || first=''
         if ((bars == 0)); then
           reasons=("the line has no ' | <where>'")
         elif ((bars > 3)); then
           reasons=("the line holds ' | ' more than 3 times")
         else
           mapfile -t reasons < <(
-            item_problems "$kind" "${task:-}" "${text:-}" "$where" "$short" lines "$i"
+            item_problems "$kind" "${task:-}" "${text:-}" "$where" "$short" "$first"
             if ((bars == 1)); then
               echo "the line is in the old form, with no end and no added time: team-current reconcile moves it over"
             else

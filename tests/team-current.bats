@@ -354,6 +354,154 @@ tasks/current.md:6: not an item line (- <kind> <task or -> <text> | <where> | <e
   assert_equal "$(ledger_reads team-current)" 1
 }
 
+# Put on PATH a logging sha256sum and date that run the machine's own.
+count_hashes_and_dates() {
+  local cmd
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  for cmd in sha256sum date; do
+    stub_script "$cmd" <<<"exec '$(command -v "$cmd")' \"\$@\""
+    stub_command "$cmd"
+  done
+}
+
+@test "check runs one sha256sum for every item's id, and date only to read the time" {
+  local i
+  echo "# Current items" >"$current"
+  for i in {1..10}; do
+    echo "- next - step $i | 1563000000000000045$TAIL" >>"$current"
+  done
+  count_hashes_and_dates
+  TEAM_CURRENT_NOW='' run_bin -0 team-current check --json
+  assert_equal "$(stub_calls sha256sum | wc -l)" 1
+  assert_equal "$(stub_calls date)" '["-u","+%FT%TZ"]'
+  # With no item it hashes nothing.
+  : >"$STUB_CALLS/sha256sum.log"
+  echo "# Current items" >"$current"
+  run_bin -0 team-current check --json
+  assert_equal "$(stub_calls sha256sum)" ""
+}
+
+@test "check takes a review date exactly when date does" {
+  local day expected='' n=1
+  local real=(0001-01-01 1900-02-28 2000-02-29 2026-{01,03,05,07,08,10,12}-31 2026-{04,06,09,11}-30
+    2027-02-28 2028-02-29 9999-12-31)
+  local unreal=(1900-02-29 2026-{02,04,06,09,11}-31 2027-02-29 2028-02-30 2100-02-29 2026-00-10
+    2026-13-10 2026-01-00 2026-01-32 2026-1-05 ²026-01-05)
+  echo "# Current items" >"$current"
+  for day in "${real[@]}" "${unreal[@]}"; do
+    n=$((n + 1))
+    echo "- next - step $n | 1563000000000000045 | review $day | added 9999-12-31T00:00:00Z" >>"$current"
+    if ((n <= ${#real[@]} + 1)); then
+      assert_equal "$(date -u -d "$day" +%F)" "$day"
+    else
+      [[ $(date -u -d "$day" +%F 2>/dev/null) != "$day" ]]
+      expected+="tasks/current.md:$n: the review date '$day' is not a YYYY-MM-DD date"$'\n'
+    fi
+  done
+  run_bin -1 team-current check
+  assert_equal "$output" "${expected%$'\n'}"
+}
+
+@test "check counts a review date's 7 days over the end of a month, of a year and of February" {
+  local from last over expected='' n=1
+  echo "# Current items" >"$current"
+  while read -r from last over; do
+    assert_equal "$(date -u -d "$from + 7 days" +%F) $(date -u -d "$from + 8 days" +%F)" "$last $over"
+    echo "- next - at most $from | 1563000000000000045 | review $last | added ${from}T23:59:59Z
+- next - over $from | 1563000000000000045 | review $over | added ${from}T23:59:59Z" >>"$current"
+    n=$((n + 2))
+    expected+="tasks/current.md:$n: the review date $over is more than 7 days after the item was added ($from)"$'\n'
+  done <<'DATES'
+2026-01-28 2026-02-04 2026-02-05
+2026-04-27 2026-05-04 2026-05-05
+2026-12-28 2027-01-04 2027-01-05
+2027-02-25 2027-03-04 2027-03-05
+2028-02-25 2028-03-03 2028-03-04
+2000-02-25 2000-03-03 2000-03-04
+2100-02-25 2100-03-04 2100-03-05
+2026-11-15 2026-11-22 2026-11-23
+DATES
+  run_bin -1 team-current check
+  assert_equal "$output" "${expected%$'\n'}"
+}
+
+@test "check names each later item with the same line up to its where at the first one's line, whatever its text" {
+  # Text that is Bash's own syntax stays text.
+  local same='- next - it'\''s "a[0]" ] $(touch ran) \ a step | 1563000000000000045'
+  printf '%s\n' "# Current items" "$same$TAIL" "Not an item." "$same | until file a.md | $ADDED" \
+    "- next - another step | 1563000000000000045$TAIL" "$same$TAIL" >"$current"
+  run_bin -1 team-current check
+  assert_equal "$output" "tasks/current.md:3: not an item line (- <kind> <task or -> <text> | <where> | <end> | added <UTC time>)
+tasks/current.md:4: the item is already in tasks/current.md, at line 2
+tasks/current.md:6: the item is already in tasks/current.md, at line 2"
+}
+
+@test "check gives an item the id list gives it, whatever its text" {
+  local line expected='' items=(
+    "- todo - it's a \"quoted\" step | 1563000000000000045$TAIL"
+    "- todo - a \\ back\\nslash | 1563000000000000045$TAIL"
+    "- todo - a trailing space | 1563000000000000045$TAIL "
+    "- todo - é, 日本 and 🙂 | 1563000000000000045$TAIL"
+    "- "
+  )
+  printf '%s\n' "# Current items" "${items[@]}" >"$current"
+  for line in "${items[@]}"; do expected+="$(id_of "$line") ${line#- }"$'\n'; done
+  run_bin -0 team-current list
+  assert_equal "$output" "${expected%$'\n'}"
+  run_bin -1 team-current check --json
+  assert_equal "$(jq -r '.problems[] | "\(.id) \(.item)"' <<<"$output")" "${expected%$'\n'}"
+}
+
+@test "check prints the same whole report over open, parked, closed, merged and broken ledger lines" {
+  opened_task T4
+  closed_task T5 2026-11-02T01:31:49Z
+  opened_task T6
+  opened_task T7
+  # T6 merged under the name its repository had before it moved, T7 is parked, T5 closed again, and
+  # three lines are no event.
+  {
+    jq -cn --arg from "$(jq -er '.moves[0].from' "$REPO_ROOT/bin/lib/repo-moves.json")" '
+      {ts: "2026-11-03T08:00:00Z", task: "T6", event: "merged", url: "https://github.com/\($from)/pull/6"},
+      {ts: "2026-11-03T09:00:00Z", task: "T6", event: "closed"},
+      {ts: "2026-11-04T09:00:00Z", task: "T7", event: "waiting", on: "the vendor", reason: "their reply"}'
+    printf '%s\n' '{"ts": "2026-11-04T10:00:00Z", "task": "T4", "event": "clo' "" '"closed"'
+    jq -cn '{ts: "2026-11-05T09:00:00Z", task: "T5", event: "closed"}'
+  } >>"$TEAM_HOME/ledger.jsonl"
+  local where="ledger 2026-11-01T07:08:11Z" i ids=() items
+  items=(
+    "- next T4 its plan | tasks/T4/plan.md$TAIL"
+    "- next T5 its follow-up | $where$TAIL"
+    "- watch - its merge | $where | until task T5 merged | $ADDED"
+    "- watch T5 its merge | $where | until task T5 merged | $ADDED"
+    "- next T6 its follow-up | $where$TAIL"
+    "- watch - T6's merge | $where | until task T6 merged | $ADDED"
+    "- watch T7 the vendor's reply | $where$TAIL"
+    "- watch T9 a task the ledger does not hold | $where | until task T9 merged | $ADDED"
+    "- next T5 its follow-up | $where | review 2026-02-29 | $ADDED"
+  )
+  printf '%s\n' "# Current items" "${items[@]}" >"$current"
+  for i in "${!items[@]}"; do ids+=("$(id_of "${items[i]}")"); done
+  run_bin -1 --separate-stderr team-current check
+  assert_equal "$stderr" ""
+  assert_equal "$output" "tasks/current.md:3: T5 closed at 2026-11-05T09:00:00Z; done it (team-current done ${ids[1]}) or add it again under an open task
+tasks/current.md:4: T5 closed at 2026-11-05T09:00:00Z with no merge, so 'task T5 merged' never holds; done it (team-current done ${ids[2]}), or add it again on what carried its change (pr <url> merged)
+tasks/current.md:5: T5 closed at 2026-11-05T09:00:00Z with no merge, so 'task T5 merged' never holds; done it (team-current done ${ids[3]}), or add it again on what carried its change (pr <url> merged)
+tasks/current.md:6: T6 closed at 2026-11-03T09:00:00Z; done it (team-current done ${ids[4]}) or add it again under an open task
+tasks/current.md:10: the item is already in tasks/current.md, at line 3; the review date '2026-02-29' is not a YYYY-MM-DD date
+tasks/current.md:10: T5 closed at 2026-11-05T09:00:00Z; done it (team-current done ${ids[8]}) or add it again under an open task"
+  # The JSON to the byte, as jq lays it out.
+  run_bin -1 --separate-stderr team-current check --json
+  assert_equal "$stderr" ""
+  assert_equal "$output" "$(printf '%s\n' "${items[@]#- }" | jq -Rn --args '
+    [inputs] as $items | def row($i): {line: ($i + 2), id: $ARGS.positional[$i], item: $items[$i]};
+    "2026-11-05T09:00:00Z" as $t5
+    | {schema: "team-current-check/1",
+       problems: [row(8) + {reasons: ["the item is already in tasks/current.md, at line 3", "the review date '\''2026-02-29'\'' is not a YYYY-MM-DD date"]}],
+       closed: [row(1) + {task: "T5", closed_at: $t5}, row(2) + {task: "T5", closed_at: $t5, unmet: true},
+         row(3) + {task: "T5", closed_at: $t5, unmet: true}, row(4) + {task: "T6", closed_at: "2026-11-03T09:00:00Z"},
+         row(8) + {task: "T5", closed_at: $t5}]}' "${ids[@]}")"
+}
+
 @test "check --json prints team-current-check/1, its problems and closed items, exiting as the text form does" {
   closed_task T181 2026-11-02T01:31:49Z
   opened_task T4
