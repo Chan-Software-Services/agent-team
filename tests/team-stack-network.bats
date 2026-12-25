@@ -302,6 +302,19 @@ compose up --no-start | team-stack up (pid <pid>, $PROJECT)"
   assert_equal "$(<"$HEAVY_LOCK")" "$QUEUED_LINE"
 }
 
+@test "an up that takes another task's stack down and has no network of its own to make lets the heavy-run lock go before the stack starts" {
+  (cd "$STACK_WORKTREE" && TEAM_OWNER=agent-team TEAM_TASK=T7 TEAM_KIND=dev TEAM_WORKTREE="$STACK_WORKTREE" TEAM_EXPIRES='' \
+    TH_DIR="$STACK_WORKTREE" scripts/compose.sh up -d --wait) >/dev/null
+  open_task T22
+  stack_external_network
+  run_bin -0 --separate-stderr team-stack up --worktree "$STACK_WORKTREE" --no-seed
+  # The first up is T7's own, above.
+  assert_equal "$(compose_locks | grep -E '^compose -p .* down|^compose up' | sed -E 's/\(pid [0-9]+/(pid <pid>/; s/ since .*//')" \
+    "compose up -d --wait | free
+compose -p $PROJECT down -v --remove-orphans | team-stack up (pid <pid>, $PROJECT)
+compose up -d --wait | free"
+}
+
 @test "down with the lock free takes it for compose down, which removes the network" {
   open_task T22
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --no-seed
