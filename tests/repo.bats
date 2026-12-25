@@ -23,8 +23,10 @@ setup() {
 # rule of one thing per line, in alphabetical lists, as "<line>: <reason>": a table row, a line
 # over 300 characters, or a bullet whose first name (in backticks, in any case) sorts before the
 # bullet above it in the same list: layout_breaks <file>
+# Names compare byte by byte, as C sorts them, on every machine: a macOS awk otherwise orders them
+# by the session's locale.
 layout_breaks() {
-  awk '
+  LC_ALL=C awk '
     /^#/ { in_layout = ($0 == "## Layout"); next }
     !in_layout { next }
     /^\|/ { print NR ": a table row"; next }
@@ -3476,6 +3478,17 @@ installs_comment_check() {
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  toolkits:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
   grep -qxF '      RUST_TOOLKIT_TESTS: require' <<<"$block"
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run toolkits' <<<"$block" | cut -d: -f1)))
+}
+
+# The browser scope's case skips without AGENT_TEAM_LIVE_SYSTEMD=1, so this step alone runs it.
+@test "CI's toolkits job runs the browser scope's case live, in the runner user's systemd manager" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block step
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  toolkits:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  step=$(awk '/^      - /{inside = 0} $0 == "      - name: Hold a worker\047s browsers to its systemd scope" {inside = 1} inside' <<<"$block")
+  grep -qxF '          AGENT_TEAM_LIVE_SYSTEMD: "1"' <<<"$step"
+  grep -qxF '          export XDG_RUNTIME_DIR=/run/user/$(id -u)' <<<"$step"
+  grep -qxF '          sudo loginctl enable-linger "$(id -un)"' <<<"$step"
+  grep -qxF '          node --test --test-timeout=300000 tests/toolkits/browser-scope.test.mjs' <<<"$step"
 }
 
 # Every job of ci.yml has a runner, and each is ubuntu-24.04, so no required check waits on a

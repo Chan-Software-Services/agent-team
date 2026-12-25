@@ -471,6 +471,22 @@ jobs:
         env:
           AGENT_TEAM_REAL_BROWSER: "1"
         run: tests/vendor/bats-core/bin/bats tests/team-worker.bats -f "a planner's own browser opens a page"
+      # A browser a worker starts stays in the worker's systemd scope, held with the runner's own
+      # Google Chrome and Playwright's browsers in the runner user's systemd manager, which this
+      # step starts for itself. AGENT_TEAM_LIVE_SYSTEMD runs the case, which skips without it, and
+      # with no manager answering it fails.
+      - name: Hold a worker's browsers to its systemd scope
+        timeout-minutes: 10
+        env:
+          AGENT_TEAM_LIVE_SYSTEMD: "1"
+        run: |
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          sudo loginctl enable-linger "$(id -un)"
+          for _ in $(seq 60); do
+            ! systemctl --user show -p Version >/dev/null 2>&1 || break
+            sleep 0.5
+          done
+          node --test --test-timeout=300000 tests/toolkits/browser-scope.test.mjs
 
   # The Cargo workspace, by tests/run rust's ten steps (fmt, clippy, nextest, doc tests, cargo-deny,
   # the policy's refusal of tests/fixtures/rust-deny, the crate rules, the comment checker, the
