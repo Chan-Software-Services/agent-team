@@ -1294,20 +1294,20 @@ plain_path() {
 # printing nothing, with WORKTREE_GIT_WHY set, "<path> is no linked worktree of <project>'s
 # repository", or "... of a registered project's repository or of the code checkout's" with no
 # <project>, which is a refusal's alone: after an answer it is not to be read.
-# A call reads every record, and keeps, for <project> or for none, each one whose <root> and git
-# directory it gives as plain_path has them. A later call for such a <root> itself reads that one
-# record again and answers from it while its line is the same; it starts no process when <path> is
-# plain too. Any other call, for a folder inside a worktree or after a record changed, reads them
-# all again, so an answer is the records' of that moment, but that the list of common git
-# directories is read once a process, and that a second repository which comes to record a kept
-# <root>, the first record unchanged, is seen by the next process. A script calls it once in its
-# top-level shell before its git in the worktree, so the calls in its command substitutions find
-# the records kept:
+# The first call reads every record, and keeps, for <project> or for none, each one whose <root>
+# and git directory it gives as plain_path has them. A later call for such a <root> itself reads
+# that one record again and answers from it while its line is the same; it starts no process when
+# <path> is plain too. Any other call, for a folder inside a worktree, for a record not kept or
+# after a kept one changed, reads them all again. So an answer is the records' of that moment, but
+# for two things the next process sees: a repository new to the list of common git directories,
+# read once, and a second record that comes to name a kept <root> while the first stands unchanged.
+# A script calls it once in its top-level shell before its git in the worktree, so the calls in its
+# command substitutions find the records kept:
 # worktree_git_dir <path> [<project>]
 # shellcheck disable=SC2034 # WORKTREE_ROOT, WORKTREE_GIT_DIR and WORKTREE_GIT_WHY are the caller's
 # to read
 # WORKTREE_GIT_KEPT[<project>, a line break, <root>]: the git directory, a line break and the line
-# its gitdir file held.
+# its gitdir file held; empty for a record that cannot be kept.
 declare -gA WORKTREE_GIT_KEPT=() WORKTREE_GIT_COMMONS=()
 worktree_git_dir() {
   local path=$1 project=${2:-} want kept name checkout common record line root best=0 i
