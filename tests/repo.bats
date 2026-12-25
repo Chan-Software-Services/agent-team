@@ -7,6 +7,27 @@ setup() {
   sandbox
 }
 
+# The always-loaded text among the paths on stdin, one per line: every file of roles/ and each
+# CLAUDE.md, in any directory.
+standing_text() {
+  grep -E '^roles/|(^|/)CLAUDE\.md$'
+}
+
+# Name each line of the files that holds a task id (but T0, the load check's task), a hand-off id or
+# a date, once for each of the three it holds, and fail when there is one; a placeholder such as
+# T<n> holds no digit, so it is none: stale_names <file>...
+stale_names() {
+  awk '
+    function name(what) {
+      print FILENAME " names " what " on line " FNR ", which goes stale there: " $0
+      found = 1
+    }
+    /(^|[^A-Za-z0-9_])T(0[0-9]+|[1-9][0-9]*)([^A-Za-z0-9_]|$)/ { name("a task") }
+    /(^|[^A-Za-z0-9_])H[0-9]+([^A-Za-z0-9_]|$)/ { name("a hand-off") }
+    /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ { name("a date") }
+    END { if (found) exit 1 }' "$@"
+}
+
 @test "no em dash in tracked Markdown or templates" {
   local files hits
   # The browser toolkit's Vercel rules are vendored byte for byte from upstream and held by their
@@ -61,6 +82,37 @@ layout_breaks() {
   assert_equal "$(over_cap "$BATS_TEST_TMPDIR/CLAUDE.md" 100 CLAUDE.md "LAYOUT.md, a header")" ""
   assert_equal "$(over_cap "$BATS_TEST_TMPDIR/CLAUDE.md" 99 roles/builder.md "the brief, a SOP, a skill")" \
     "roles/builder.md is 100 bytes, over its cap of 99: move material behind a pointer (the brief, a SOP, a skill), and never raise the cap without Daniel's word"
+}
+
+# Always-loaded text has nothing to find a line of it gone stale, so none names a task, a hand-off
+# or a date.
+@test "no file of roles/ and no CLAUDE.md names a task, a hand-off or a date, and one added is named with its line" {
+  local files copy=$BATS_TEST_TMPDIR/builder.md added what line
+  cd "${REPO_ROOT:?}"
+  files=$(git ls-files | standing_text)
+  grep -qxF CLAUDE.md <<<"$files"
+  grep -qxF roles/builder.md <<<"$files"
+  # A CLAUDE.md added in a subdirectory is read too, and a file whose name only ends so is not.
+  assert_equal "$({ git ls-files && printf '%s\n' docs/NOT-CLAUDE.md servers/CLAUDE.md; } | standing_text)" \
+    "$files"$'\n'servers/CLAUDE.md
+  mapfile -t files <<<"$files"
+  run -0 stale_names "${files[@]}"
+  assert_equal "$output" ""
+  added=$(($(wc -l <roles/builder.md) + 1))
+  while IFS='|' read -r what line; do
+    { cat roles/builder.md && printf '%s\n' "$line"; } >"$copy"
+    run -1 stale_names CLAUDE.md "$copy"
+    assert_equal "$output" "$copy names $what on line $added, which goes stale there: $line"
+  done <<'EOF'
+a task|Until T301 lands, ask first.
+a task|T0 is the load check's, and T12 is not.
+a hand-off|As H184 says, keep it short.
+a date|Since 2026-12-23 the trial is over.
+EOF
+  # T0 is the load check's task, and a placeholder names nothing.
+  { cat roles/builder.md && echo 'On T0, `team-next T<n>` reads H<n> of <YYYY-MM-DD>, not T<m>.'; } >"$copy"
+  run -0 stale_names "$copy"
+  assert_equal "$output" ""
 }
 
 @test "a table row, a line over 300 characters and a bullet out of order in the Layout section are named" {
