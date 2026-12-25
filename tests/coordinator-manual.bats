@@ -741,6 +741,13 @@ $WORKER_INSTRUCTIONS"
   grep -qF 'answer anything Daniel asked that has no answer, before anything else' "$skill"
   grep -qF '`team-brief T<n> resume --name resume-<role> --force --set role=<role> --set brief=<that brief> --set from=' "$skill"
   grep -qF '`team-worker T<n> <role> <worktree>' "$skill"
+  # What stands on a task, whatever its stow says, and what each keeps from a relaunch.
+  grep -qF '`hold` (`held: <reason>` of Daniel'"'"'s hold, else null), `asks` (every open ask, `{id, text, tickets}`, `tickets` null for one that holds the whole task), `waits` (every other `waiting`, `blocked` or `held` that stands, `{id, kind, on, reason, since, ticket}`)' "$skill"
+  grep -qF 'Relaunch a task'"'"'s roles on your own, by role or by `team-next --fill`, only when its `hold` is null and its `asks` and `waits` are empty.' "$skill"
+  grep -qF 'With a `hold`, never relaunch it: your post names the task with it.' "$skill"
+  grep -qF 'With an ask, leave it until `team answer` logs Daniel'"'"'s answer, unless the work goes on past the ask, which `team-worker` then relaunches with `--past-ask <id>` for each; an ask that names `tickets` holds only their builders.' "$skill"
+  grep -qF 'With a wait, read its `reason` and decide: relaunch the worker'"'"'s own wait, and leave a wait on someone else and say it in the task'"'"'s thread; a wait with a `ticket` is about that ticket'"'"'s builder alone.' "$skill"
+  grep -qF 'each held task with its `hold`.' <(grep -F '**Post.**' "$skill")
   # A crashed task: the roles of its latest launches nothing ended, with the crash brief.
   grep -qF 'For each task whose `crashed` is not null, for each role of `crashed.roles`' "$skill"
   grep -qF '`team-brief T<n> resume-crash --name resume-<role> --force --set role=<role> --set brief=<that brief> --set machine=<crashed.machine> --set checkpoint=<crashed.checkpoint> --set snapshot=' "$skill"
@@ -1129,6 +1136,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qF 'refused with 75, which logs that refusal itself (`paused cause=room role=<role>`, with its line)' "$skill"
   grep -qF 'It refuses a task on Daniel'"'"'s hold, one with an open ask unless `--past-ask <id>` names it, and a feature task'"'"'s build before its plan' "$skill"
   grep -qF '"Shut down" is not a level: follow the `handoff` skill'"'"'s same-machine case.' "$skill"
+  # A task Daniel parks is held by their word, and a wait is for anyone else.
+  grep -qF 'A task stowed on Daniel'"'"'s word until a later word of theirs is logged `held message=<their message id>`.' <(awk '$0 == "## Stowing tasks" { on = 1; next } /^## / { on = 0 } on' "$skill")
+  grep -qF 'and to keep a stowed task stowed for anyone but Daniel, log `waiting on=<who>` after its stow;' "$skill"
   grep -qF 'run the same `team-worker` command again, with the brief you wrote for it' "$skill"
   grep -qF '`team-sweep` finds `level-stow`, `level-resume` or `level-launch`: the `level` skill' "$manual"
   grep -qF 'launch it again on the sweep'"'"'s `level-launch` finding' "$manual"

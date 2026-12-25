@@ -1156,6 +1156,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5e | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
 | 5e | A post is scanned for secrets, the owner's details and each project's real-data markers before it leaves, by patterns and values that are data `team-guard` reads | Kept: T682, the bash scanner, which the Rust posting commands of steps 3 and 4 run until then |
 | 5e | The tier table's action classes have ids a playbook step cites | T764 ticket 04 |
+| 5e | A wait on a task whose workers a stow or a boot has stopped, or a stow under way is stopping, which their relaunch would go past, is refused, and the refusal names Daniel's hold | Kept, in `bin/team-log`, tested by `tests/team-log.bats` |
 | after 5c | A reviewer runs on another harness beside Claude Code, as the measurement this section names, built as a second Harness adapter once the launch is in the engine, never in the bash launchers | Paused: the queued OpenCode reviewer pilot, held for the launch |
 | after 5c | The LSP plugins' trial: its arms are rows of the launch's config | Paused: the queued LSP plugins trial |
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
@@ -1166,6 +1167,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 6 | A Discord id is a type of its own in the door, a `Snowflake`, and the door's job dispatch, id arithmetic and multipart framing are split apart, as Discord's specifics move into it (T767 Q34) | New |
 | 6 | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/team-digest`'s zone source, tested by each script's bats file |
 | 7 | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/team-handoff` and `bin/team-timers`' outage and back posts, tested by each script's bats file |
+| 7 | The resume's report lists, for each task and whatever its stow, Daniel's hold, the open asks and every other standing wait, and only a task with none is relaunched with no judgement | Kept, in `bin/team-resume`, tested by `tests/team-resume.bats` |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
 | 8 | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/lib/doctor.d/216-zone.sh`, tested by each script's bats file |
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
