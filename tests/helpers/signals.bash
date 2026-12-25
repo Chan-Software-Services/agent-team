@@ -20,6 +20,15 @@
 #     go on.
 #   leftovers
 #     every path under TMPDIR, one per line, so a test asserts there is none.
+#   unread_stderr
+#     the path of the run's one program (shared) that runs a command with a FIFO the test made as
+#     its stderr, for the tests of a stderr that is a pipe nobody reads any more:
+#       <program> <fifo> <reader> <command>...
+#     The FIFO's one reader is a sleep that is no child of the command. With <reader> a path, the
+#     sleep's pid is written there, for the test or a stub to end when it chooses; with -, the
+#     sleep is ended and gone before the command starts, so the command's every write to stderr
+#     raises PIPE. The command starts with PIPE at its default (env --default-signal): under a
+#     runner that ignores PIPE such a write would only fail, and a test of the signal pass falsely.
 
 signalled() {
   local sig=$1 started=$2 pid tries=0
@@ -60,4 +69,22 @@ stalled() {
 
 leftovers() {
   find "$TMPDIR" -mindepth 1
+}
+
+unread_stderr() {
+  shared unread-stderr <<'SH'
+#!/usr/bin/env bash
+fifo=$1 reader=$2
+shift 2
+pid=$( ("${PAUSE_SLEEP:-sleep}" 60 <>"$fifo" >/dev/null 2>&1 & echo $!))
+if [[ $reader != - ]]; then
+  echo "$pid" >"$reader"
+  exec env --default-signal=PIPE "$@" 2>"$fifo"
+fi
+exec 3>"$fifo"
+kill "$pid"
+gone=0
+until ! kill -0 "$pid" 2>/dev/null || ((++gone > 2000)); do "${PAUSE_SLEEP:-sleep}" 0.01; done
+exec env --default-signal=PIPE "$@" 2>&3 3>&-
+SH
 }

@@ -2427,23 +2427,13 @@ ended_sessions() {
 }
 
 # stderr_goes_unread: after launch_stalls, sets unread to the words of a command that runs the
-# command after them with a FIFO as stderr and PIPE at its default, and has the stalled launch
-# first end the FIFO's one reader and wait until it is gone, so the signal comes when nobody reads
-# the pipe any more. Under a runner that ignores PIPE the write would only fail, and the test pass
-# falsely. The reader is one sleep that is no child of the command.
+# command after them with a FIFO as stderr and PIPE at its default (unread_stderr), and has the
+# stalled launch first end the FIFO's one reader and wait until it is gone, so the signal comes
+# when nobody reads the pipe any more.
 stderr_goes_unread() {
-  local fifo=$BATS_TEST_TMPDIR/stderr.fifo reader=$BATS_TEST_TMPDIR/stderr.reader wrapper stall
+  local fifo=$BATS_TEST_TMPDIR/stderr.fifo reader=$BATS_TEST_TMPDIR/stderr.reader stall
   mkfifo "$fifo"
-  wrapper=$(
-    shared stderr-unread <<'SH'
-#!/usr/bin/env bash
-(sleep 60 <>"$1" >/dev/null 2>&1 & echo $! >"$2")
-fifo=$1
-shift 2
-exec env --default-signal=PIPE "$@" 2>"$fifo"
-SH
-  )
-  unread=("$wrapper" "$fifo" "$reader")
+  unread=("$(unread_stderr)" "$fifo" "$reader")
   stall=$(<"$STUB_FIXTURES/stall")
   {
     printf 'reader=$(<%q) gone=0\n' "$reader"
