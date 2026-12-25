@@ -225,6 +225,40 @@ activity_teamd() {
   export TEAM_TEAMD=$stub
 }
 
+# The run's text $output with each age in it, which a minute's turn changes, read as <age>.
+no_ages() {
+  sed -E 's/\b([0-9]+h)?[0-9]+m\b/<age>/g' <<<"$output"
+}
+
+# The findings of a look, "<task> <kind>" each, in KINDS, once the look has said the same, as text
+# and as JSON, in three ways: as it is; by the library that folds afresh at each kept fold and stops
+# at a difference (check_lifecycle_folds); and over the whole ledger, ledger_read's filter failing.
+# No kept fold is in what it says: same_looks <exit code>
+same_looks() {
+  local form said
+  [[ -n ${FOLDS_BIN:-} ]] || check_lifecycle_folds
+  [[ -z ${CODE_CHECKOUT:-} ]] || cp -R "$CODE_CHECKOUT/docs" "${FOLDS_BIN%/bin}/"
+  for form in text json; do
+    local look=(team-sweep)
+    [[ $form == text ]] || look+=(--json)
+    run_bin "-$1" --separate-stderr "${look[@]}"
+    assert_equal "$stderr" ""
+    [[ $output != *"kept fold"* ]]
+    said=$(no_ages)
+    [[ $form == text ]] || KINDS=$(jq -r '.[] | "\(.task // "-") \(.kind)"' <<<"$output")
+    run "-$1" --separate-stderr "$FOLDS_BIN/${look[0]}" "${look[@]:1}"
+    assert_equal "$(no_ages)" "$said"
+    # Every look here has an open task, so a kept fold was given back, and each was fresh.
+    assert_contains "$stderr" KEPT
+    assert_equal "$(grep -v KEPT <<<"$stderr")" ""
+    fails_on_call awk ledger-lines.awk
+    run_bin "-$1" --separate-stderr "${look[@]}"
+    rm "$BATS_TEST_TMPDIR/stubs/awk"
+    assert_equal "$(no_ages)" "$said"
+    assert_equal "$stderr" "team-sweep: ledger_read: the filter of the ledger's lines failed: reading all of it"
+  done
+}
+
 @test "nothing to find is exit 0 with nothing printed, and --json prints an empty list" {
   opened T3
   launch T3 builder 4f2a9c1e
@@ -1736,40 +1770,6 @@ state_ledger() {
   event T23 merged "{url: \"$url/23\", head: \"a1b2c3d\", project: \"proj\"}"
   sessions "$(session 05050505 T5-builder idle)" "$(session 44444444 T44-builder idle)" \
     "$(session 19191919 T19-builder idle blocked)" "$(session 20202020 T20-builder idle)"
-}
-
-# The run's text $output with each age in it, which a minute's turn changes, read as <age>.
-no_ages() {
-  sed -E 's/\b([0-9]+h)?[0-9]+m\b/<age>/g' <<<"$output"
-}
-
-# The findings of a look, "<task> <kind>" each, in KINDS, once the look has said the same, as text
-# and as JSON, in three ways: as it is; by the library that folds afresh at each kept fold and stops
-# at a difference (check_lifecycle_folds); and over the whole ledger, ledger_read's filter failing.
-# No kept fold is in what it says: same_looks <exit code>
-same_looks() {
-  local form said
-  [[ -n ${FOLDS_BIN:-} ]] || check_lifecycle_folds
-  [[ -z ${CODE_CHECKOUT:-} ]] || cp -R "$CODE_CHECKOUT/docs" "${FOLDS_BIN%/bin}/"
-  for form in text json; do
-    local look=(team-sweep)
-    [[ $form == text ]] || look+=(--json)
-    run_bin "-$1" --separate-stderr "${look[@]}"
-    assert_equal "$stderr" ""
-    [[ $output != *"kept fold"* ]]
-    said=$(no_ages)
-    [[ $form == text ]] || KINDS=$(jq -r '.[] | "\(.task // "-") \(.kind)"' <<<"$output")
-    run "-$1" --separate-stderr "$FOLDS_BIN/${look[0]}" "${look[@]:1}"
-    assert_equal "$(no_ages)" "$said"
-    # Every look here has an open task, so a kept fold was given back, and each was fresh.
-    assert_contains "$stderr" KEPT
-    assert_equal "$(grep -v KEPT <<<"$stderr")" ""
-    fails_on_call awk ledger-lines.awk
-    run_bin "-$1" --separate-stderr "${look[@]}"
-    rm "$BATS_TEST_TMPDIR/stubs/awk"
-    assert_equal "$(no_ages)" "$said"
-    assert_equal "$stderr" "team-sweep: ledger_read: the filter of the ledger's lines failed: reading all of it"
-  done
 }
 
 @test "each finding that reads a task's state or a closed task's events says the same from the filtered lines and a kept fold" {
