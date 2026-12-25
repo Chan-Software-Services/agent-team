@@ -1392,21 +1392,20 @@ sleeper_in() {
 # memory waits on the FIFO (an awk child), setting reading to the sample's pid and reader to that
 # awk's, both noted for teardown. The FIFO is $BATS_TEST_TMPDIR/meminfo.fifo.
 reading_waits_on_memory() {
-  local tries=0
   mkfifo "$BATS_TEST_TMPDIR/meminfo.fifo"
   export TEAM_MEMINFO=$BATS_TEST_TMPDIR/meminfo.fifo
   guard_sandbox
   "$REPO_ROOT/bin/team-capacity" sample >"$BATS_TEST_TMPDIR/sample.out" 2>&1 3>&- &
   reading=$!
   echo "$reading" >>"$BATS_TEST_TMPDIR/sleepers"
-  until reader=$(reading_child 'g?awk') && ! reading_child timeout >/dev/null; do
-    if ((++tries > 300)); then
-      echo "the reading never waited on its memory with its stack listing ended" >&2
-      return 1
-    fi
-    sleep 0.1
-  done
+  wait_for_condition 30 "the reading to wait on its memory with its stack listing ended" reading_on_memory || return 1
   echo "$reader" >>"$BATS_TEST_TMPDIR/sleepers"
+}
+
+# Whether the reading's read of the memory waits on the FIFO (an awk child, whose pid reader is
+# set to) with its stack listing ended and reaped (no timeout child).
+reading_on_memory() {
+  reader=$(reading_child 'g?awk') && ! reading_child timeout
 }
 
 # The pid of the reading's child that runs <name>, an extended regular expression matched against
@@ -2051,16 +2050,13 @@ touch "$STUB_FIXTURES/listed"
 echo '[]'
 EOF
   # Admit reads its list, then waits on the lock the test holds.
-  local lock tries=0 slow
+  local lock slow
   exec {lock}>>"$HOME/.local/state/agent-team/capacity.lock"
   flock -x "$lock"
   guard_sandbox
   "$REPO_ROOT/bin/team-capacity" admit --kind session:planner --task T5 >"$BATS_TEST_TMPDIR/admit.out" 2>&1 3>&- {lock}>&- &
   slow=$!
-  until [[ -e $STUB_FIXTURES/listed ]]; do
-    ((++tries < 100))
-    sleep 0.1
-  done
+  wait_for_condition 10 "admit to read its session list ($STUB_FIXTURES/listed)" test -e "$STUB_FIXTURES/listed"
   # A real minute's wait is too slow for the suite, so this launch is 61 seconds old by the time
   # admit judges it and under a minute old at the list's read, three seconds back: as with a later
   # launch, that list cannot say this session has stopped.
