@@ -19,10 +19,13 @@
 // when the page sends a second navigation 40 ms after the first or one every 15 ms; nor does a
 // browser closed whole, from a moment after every way out is shut; an image off localhost loads
 // while its window is open and fails once its way out is shut, which shows the request takes the
-// way out; and a way out stops listening when its context or its browser closes. Every engine the
+// way out; a WebSocket to localhost held from before the shut still answers and a new one, to
+// localhost and to 127.0.0.1, connects after it, which shows it goes around the way out; and a
+// way out stops listening when its context or its browser closes. Every engine the
 // machine has runs; under CI=true a missing one fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -176,6 +179,71 @@ const offLocalhostImage = (page, site, tag) =>
 
 // The tags of the image requests the second server took.
 const imagesTaken = (site) => site.requests.filter((each) => each.origin === new URL(site.other).origin && each.path === "/dot.svg").map((each) => each.query.tag);
+
+// A WebSocket server at one port on 127.0.0.1 and [::1], so the name `localhost` reaches it by
+// whichever address an engine takes for it. It answers each text frame with the frame's text
+// after "echo:", each frame under 126 bytes. Another listener may hold on [::1] the port the
+// first took, and then both take another, ten times at most.
+async function echoSockets(t) {
+  const held = new Set();
+  const onUpgrade = (request, socket) => {
+    held.add(socket);
+    socket.on("error", () => {});
+    const accept = createHash("sha1").update(`${request.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    let read = Buffer.alloc(0);
+    socket.on("data", (chunk) => {
+      read = Buffer.concat([read, chunk]);
+      // A client's frame: two bytes, the four of its mask, then its text.
+      while (read.length >= 6 && read.length >= 6 + (read[1] & 0x7f)) {
+        const length = read[1] & 0x7f;
+        if ((read[0] & 0x0f) !== 1 || length > 120) return socket.end(Buffer.from([0x88, 0]));
+        const mask = read.subarray(2, 6);
+        const answer = Buffer.concat([Buffer.from("echo:"), read.subarray(6, 6 + length).map((byte, i) => byte ^ mask[i % 4])]);
+        socket.write(Buffer.concat([Buffer.from([0x81, answer.length]), answer]));
+        read = read.subarray(6 + length);
+      }
+      return undefined;
+    });
+  };
+  const plain = (request, response) => {
+    response.writeHead(404);
+    response.end("not found");
+  };
+  for (let attempt = 1; ; attempt++) {
+    const pair = [createServer(plain), createServer(plain)];
+    const port = await listen(pair[0], 0, "127.0.0.1");
+    try {
+      await listen(pair[1], port, "::1");
+    } catch (error) {
+      pair[0].close();
+      if (error.code !== "EADDRINUSE" || attempt === 10) throw error;
+      continue;
+    }
+    for (const server of pair) server.on("upgrade", onUpgrade);
+    t.after(() => Promise.all(pair.map((server) => new Promise((resolve) => {
+      for (const socket of held) socket.destroy();
+      server.closeAllConnections();
+      server.close(resolve);
+    }))));
+    return port;
+  }
+}
+
+// What the page's WebSocket to `address` answers `text` with, on the socket the page already
+// holds to that address, else on a new one: "failed" when it does not connect, "closed" when it
+// has closed.
+const socketAnswer = (page, address, text) =>
+  page.evaluate(([to, said]) => new Promise((resolve) => {
+    const held = (window.sockets ??= {});
+    const socket = (held[to] ??= new WebSocket(to));
+    socket.onmessage = (event) => resolve(event.data);
+    socket.onerror = () => resolve("failed");
+    socket.onclose = () => resolve("closed");
+    if (socket.readyState === WebSocket.OPEN) socket.send(said);
+    else if (socket.readyState === WebSocket.CONNECTING) socket.onopen = () => socket.send(said);
+    else resolve("closed");
+  }), [address, text]);
 
 // A git checkout holding `settings` as its .proto.json, or none.
 function checkout(settings) {
@@ -536,6 +604,34 @@ describe("a context closed as its navigation off localhost is blocked", () => {
         assert.equal(await offLocalhostImage(later, site, "later"), "failed", "a window opened later has no way out");
         assert.equal(await local(later), 204, "localhost still answers the later window");
         assert.deepEqual(imagesTaken(site), ["open"]);
+        assert.deepEqual(blocked, []);
+      } finally {
+        await browser.close();
+      }
+    });
+
+    // A dev server's hot reload is a WebSocket to the window's own host. One through the way out
+    // would end at the shut and not connect after it.
+    test(`${engine}: a WebSocket to localhost goes around the way out: one held from before the shut still answers, and a new one connects`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t);
+      const port = await echoSockets(t);
+      if (!(await proto.engine(t, engine))) return;
+      const launched = await launchedAfresh(`socket-${engine}`);
+      const browser = await launched.launchedDriver(engine, { headless: true }).launch();
+      try {
+        const blocked = [];
+        const context = await launched.guardedContext(browser, { viewport: { width: 1440, height: 844 } }, (address) => blocked.push(address));
+        const page = await context.newPage();
+        await page.goto(`${site.url}page`);
+        const held = `ws://localhost:${port}/held`;
+        assert.equal(await socketAnswer(page, held, "open"), "echo:open", "a WebSocket to localhost answers while the way out is open");
+        launched.shutAllGuarded();
+        assert.equal(await offLocalhostImage(page, site, "shut"), "failed", "the window's way out is shut");
+        assert.equal(await socketAnswer(page, held, "kept"), "echo:kept", "the one held from before the shut still answers");
+        for (const name of ["localhost", "127.0.0.1"]) {
+          assert.equal(await socketAnswer(page, `ws://${name}:${port}/new`, name), `echo:${name}`, `a new WebSocket to ${name} connects and answers after the shut`);
+        }
         assert.deepEqual(blocked, []);
       } finally {
         await browser.close();
