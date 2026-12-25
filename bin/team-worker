@@ -233,6 +233,10 @@
 # "off" or no key has an env holding none of them, but for the test route's below, and no directory
 # written, and ops, which has no shell, never has either. The roles' hooks are in exec form (a
 # command with "args"), which Claude Code runs without the prefix.
+# Every session's env but an ops launch's holds DBUS_SESSION_BUS_ADDRESS "disabled:"
+# (settings/worker.json), so it reaches no D-Bus session bus: Chromium otherwise asks the user's
+# systemd over it to move each browser into a scope outside the team's slice. An ops launch starts
+# no browser and keeps the bus, which its 1Password read may use.
 # Every session's env, confined or not, also holds CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH, the
 # browser team-doctor's chrome line finds (bin/lib/chrome.sh), on Linux when it finds one and
 # /opt/google/chrome/chrome, the one place chrome-devtools-mcp looks, is no executable file.
@@ -1198,6 +1202,7 @@ jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskd
   --argjson login_env "$login_env" --arg login_line "$login_line" 'include "role-settings";
   layered(.[0]; .[1])
   | .worktree.bgIsolation = "none"
+  | if $role == "ops" then del(.env.DBUS_SESSION_BUS_ADDRESS) else . end
   | if $task == "T0" and $role != "ops" then .remoteControlAtStartup = false else . end
   | if $memory != "" then .autoMemoryDirectory = $memory else . end
   | if $shell_program != "" then .env += {CLAUDE_CODE_SHELL: $shell_program, CLAUDE_CODE_SHELL_PREFIX: $shell_program, RUSTUP_AUTO_INSTALL: "0"} else . end

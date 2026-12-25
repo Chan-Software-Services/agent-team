@@ -472,6 +472,17 @@ prompt_file() {
   assert_equal "$(jq -r .autoMemoryDirectory "$moved/tasks/T7/settings.builder.proj.json")" "~/records/memory/proj"
 }
 
+@test "a worker session is given no D-Bus session bus, so its browsers cannot leave its scope, and an ops launch keeps it" {
+  open_task T7
+  local role
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$(jq -r .env.DBUS_SESSION_BUS_ADDRESS "$TEAM_HOME/tasks/T7/settings.$role.proj.json")" disabled:
+  done
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_equal "$(jq '.env | has("DBUS_SESSION_BUS_ADDRESS")' "$TEAM_HOME/tasks/T7/settings.ops.json")" false
+}
+
 @test "the system prompt is generated in the machine's state directory: the role, then the base branch's CLAUDE.md and AGENTS.md under the project, the ref and its commit" {
   thread T7
   opened T7 proj feat/T7-one "$wt1"

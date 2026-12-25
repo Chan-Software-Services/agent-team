@@ -24,7 +24,7 @@ const skip =
 
 const probe = join(stubDir, "browser-scope.mjs");
 
-describe("a browser a worker starts", { skip }, () => {
+describe("a worker's session scope", { skip }, () => {
   const bus = `${process.env.XDG_RUNTIME_DIR}/bus`;
   // What the claude daemon hands a session, the user's session bus, and what the session's
   // settings then set over it.
@@ -52,7 +52,7 @@ describe("a browser a worker starts", { skip }, () => {
   }
 
   for (const channel of ["chromium-headless-shell", "chromium", "chrome"]) {
-    test(`stays in the session's scope: ${channel}`, () => {
+    test(`holds the browser a worker starts: ${channel}`, () => {
       assert.ok(existsSync(bus), `no D-Bus session bus at ${bus}`);
       // Without the session's environment first: the browser does move on this host.
       const control = launch(daemon, channel, "30000", "until-moved");
@@ -66,7 +66,7 @@ describe("a browser a worker starts", { skip }, () => {
   }
 
   // team-heavy starts its run's scope from inside the session's, with the session's environment.
-  test("leaves the session systemd's user manager: systemctl --user and systemd-run --user answer", () => {
+  test("still reaches systemd's user manager, by systemctl --user and systemd-run --user", () => {
     const { output } = inScope(session(), ["sh", "-c", "systemctl --user show -p Version && systemd-run --user --scope --collect --quiet -- echo scoped"]);
     assert.match(output, /^Version=.+\nscoped\n$/);
   });
