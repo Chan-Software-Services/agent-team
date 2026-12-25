@@ -2427,7 +2427,6 @@ SH
   echo '[{"ts":"2026-10-22T03:00:00Z","task":"T14","event":"merge-default-withdrawn","scope":"all","message":{"door":"discord","id":"1"}}]' \
     >"$BATS_TEST_TMPDIR/inherited-events"
   export DEFAULT_EVENTS_FILE=$BATS_TEST_TMPDIR/inherited-events BASE_RULES_DIR=$BATS_TEST_TMPDIR/inherited-rules
-  export MERGE_LOCKS_HELD='["T14"]'
-  run_bin -0 --separate-stderr team-merge T14
+  MERGE_LOCKS_HELD='["T14"]' run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
 }

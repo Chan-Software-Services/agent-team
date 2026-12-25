@@ -150,6 +150,16 @@ section() {
   awk -v heading="$1" 'index($0, heading) == 1 { on = 1; print; next } /^[^ ]/ { on = 0 } on' <<<"$output"
 }
 
+# What team-state, which keeps no answer for another run, says of each <task>, a line of JSON each:
+# team_states <task>...
+team_states() {
+  local task
+  for task; do
+    run_bin -0 --separate-stderr team-state "$task" --json || return
+    jq -c . <<<"$output"
+  done
+}
+
 # Make team inbox --json fail as one that cannot reach teamd does, for team-snapshot to show the
 # pending asks in place of what waits on Daniel; every other team command, team project among them,
 # goes to the test's own.
@@ -1075,16 +1085,6 @@ queued_pr() {
 # open_file_looks
 open_file_looks() {
   stub_calls find | jq -s '[.[] | select(any(.[]; test("^/proc/[0-9]+/fd$")))] | length'
-}
-
-# What team-state, which keeps no answer for another run, says of each <task>, a line of JSON each:
-# team_states <task>...
-team_states() {
-  local task
-  for task; do
-    run_bin -0 --separate-stderr team-state "$task" --json || return
-    jq -c . <<<"$output"
-  done
 }
 
 @test "a run reads the ledger once, each base's rules once and the processes' open files once, however many tasks are open" {
