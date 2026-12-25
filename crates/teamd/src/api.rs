@@ -538,6 +538,10 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| queue_verbs::amend(shared, request)).await?)
         }
+        Target::QueueReady => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::ready(shared, request)).await?)
+        }
         Target::QueueApprove => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| queue_verbs::approve(shared, request)).await?)

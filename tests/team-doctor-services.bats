@@ -889,6 +889,10 @@ fix_grep() {
   run_bin -0 team-doctor
   assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
   assert_contains "$(line_of gate-agent)" ", and its command-guard plugin refused a probe's denied shell call"
+  # An opencode that offers a tool the plugin's list has no row for: the plugin is proven and
+  # refuses that tool, so the line fails naming it and its fix is a row, not a guard to mend.
+  FAKE_OPENCODE_TOOLS="read later_tool" run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate and its command-guard plugin refused a probe's denied shell call, but opencode offers its agents 1 tool the gate's tool list, bin/lib/opencode-guard/tools.js, has no row for: later_tool; the plugin refuses a call of each until Daniel judges it and gives it a row there; fix: judge each tool named and give it a row in bin/lib/opencode-guard/tools.js, a guarded path whose PR Daniel merges, then run team-doctor again"
   # An opencode that runs no plugin, as one that fails to load it runs none: the denied call runs.
   FAKE_OPENCODE_PLUGINS=off run_bin -1 team-doctor
   assert_contains "$(line_of gate-agent)" "${fail}the probe's denied shell call (rm -rf '$TMPDIR/"
@@ -1349,6 +1353,21 @@ RECORDS_FIX="fix what it names in the team home (team-log --check and team proje
   run_bin team-doctor
   exec {held}<&-
   assert_equal "$(line_of 'heavy runs')" "PASS heavy runs: held by tests/run all in ~/agent-team (pid 1) since 2026-10-25 10:00:00 +0000"
+}
+
+@test "the heavy runs line warns on Linux while the machine gives no memory pressure signal, and says nothing of it on macOS" {
+  only_checks 195-heavy-runs.sh
+  local warn="WARN heavy runs: no memory pressure signal on this machine (/proc/pressure/memory), so no run is held or stopped for pressure: only the slice's limits hold; fix: boot with psi=1"
+  rm "$TEAM_CGROUP_ROOT/proc/pressure/memory"
+  run_bin team-doctor
+  assert_equal "$(line_of 'heavy runs')" "$warn"
+  # A file that is there and cannot be read is no signal either.
+  mkdir "$TEAM_CGROUP_ROOT/proc/pressure/memory"
+  run_bin team-doctor
+  assert_equal "$(line_of 'heavy runs')" "$warn"
+  on_macos
+  run_bin team-doctor
+  assert_equal "$(line_of 'heavy runs')" "PASS heavy runs: free (team-heavy queues full test suites and local checks)"
 }
 
 captures_pass="PASS captures: the team home's git ignores tasks/*/ui/, every capture belongs to an open task, and no slot held by no open task holds .scratch/shots/"

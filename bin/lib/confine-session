@@ -6,6 +6,7 @@
 #                              --team-home <path> --home <path> [--session-tmp <path>]
 #                              [--role <role> --chrome-mcp <path>
 #                               [--axi-session <name>] [--ui <path>] [--task-dir <path>]...]
+#                              [--router <path>]
 #        confine-session job --dir <directory> --session-id <8 hexadecimal characters>
 #
 # write makes <directory>, and each missing directory from <home>/.config/agent-team down to it,
@@ -24,7 +25,15 @@
 # each written to a temporary name there and renamed into place, so a second write replaces the
 # first's files, and prints the program's path. team-worker names that program as the session's
 # CLAUDE_CODE_SHELL and CLAUDE_CODE_SHELL_PREFIX: it enters the domain from the roots in the file
-# and only then runs a shell (bin/lib/confine-shell and bin/lib/confine.py's --help say how).
+# and only then runs a shell (bin/lib/confine-shell and bin/lib/confine.py's --help say how), with
+# --router's script ahead of that for a shell prefix's line.
+# write --router <path>, for a session whose test commands are routed (bin/lib/test-router, which
+# <path> is), writes bash with one more line before its exec, so that its one-argument form, a shell
+# prefix's, runs
+#   <path> <this checkout>/bin/lib/confine-shell --session <directory>/session.json -- "$1"
+# each path quoted as the exec line's: the router runs that confine-shell command, on its own or
+# under its wait, so the line meets the domain it would have met. Every other form runs
+# confine-shell as above, and without --router the program is those three lines.
 # <directory> is <home>/.config/agent-team/confine/<task>/<the launch's stem>: under
 # <home>/.config/agent-team, where confine.py lets no git directory or confine-roots line be and
 # no launch puts a root, so no confined command removes or renames an entry there, and on the
@@ -52,9 +61,11 @@
 # --chrome-mcp always, and each of the first two when a kept row names its placeholder.
 #
 # write refuses (exit 1, "confine-session: <reason>"):
-#   - a <directory> or a checkout path holding a single quote, a newline, " -" or "zsh"
-#     ("<path> holds <what>, which the session's shell path may not"): the program quotes both
-#     with single quotes, Claude Code splits a prefix at its last " -" and reads "zsh" first;
+#   - a <directory>, a checkout path or a --router holding a single quote, a newline, " -" or
+#     "zsh" ("<path> holds <what>, which the session's shell path may not"): the program quotes
+#     each with single quotes, Claude Code splits a prefix at its last " -" and reads "zsh" first;
+#   - a --router that is no executable file by an absolute path ("the router <path> is no
+#     executable file by an absolute path");
 #   - a <directory> that is not under <home>/.config/agent-team;
 #   - a directory from <home>/.config/agent-team down to <directory> that is a link, no directory
 #     or another user's;
@@ -257,7 +268,7 @@ write | job) ;;
 esac
 
 dir='' task='' worktree='' git_dir='' team_home='' home='' session_tmp='' session_id=''
-role='' has_role='' role_options='' axi_session='' ui='' chrome_mcp='' task_dirs=()
+role='' has_role='' role_options='' axi_session='' ui='' chrome_mcp='' task_dirs=() router=''
 while (($# > 0)); do
   (($# > 1)) || usage_error "$1 takes a value"
   case $command:$1 in
@@ -273,6 +284,7 @@ while (($# > 0)); do
   write:--ui) ui=$2 role_options=1 ;;
   write:--task-dir) task_dirs+=("$2") role_options=1 ;;
   write:--chrome-mcp) chrome_mcp=$2 role_options=1 ;;
+  write:--router) router=$2 ;;
   job:--session-id) session_id=$2 ;;
   *) usage_error "$command takes no $1" ;;
   esac
@@ -318,6 +330,11 @@ session_tmp=${session_tmp:-/tmp/agent-team-$task}
 
 shell_path "$dir"
 shell_path "$lib"
+if [[ -n $router ]]; then
+  shell_path "$router"
+  [[ $router == /* && -f $router && -x $router ]] ||
+    refuse "the router $router is no executable file by an absolute path"
+fi
 [[ -d $home ]] || refuse "the home directory $home is no directory"
 [[ -d $worktree ]] || refuse "the worktree $worktree is no directory"
 [[ -d $git_dir ]] || refuse "the git directory $git_dir is no directory"
@@ -426,6 +443,11 @@ if [[ -n $has_role ]]; then
 else
   rm -f -- "$dir/chrome-devtools-mcp.mjs"
 fi
+# A prefix passes the whole line as one argument, which the router runs under the same
+# confine-shell.
+route=()
+[[ -z $router ]] ||
+  route=("[ \"\$#\" -ne 1 ] || exec '$router' '$lib/confine-shell' --session '$dir/session.json' -- \"\$1\"")
 printf '%s\n' '#!/bin/sh' "# Written by confine-session for $task's ${dir##*/}: the session's shell, which enters its domain first." \
-  "exec '$lib/confine-shell' --session '$dir/session.json' \"\$@\"" | place bash 500
+  "${route[@]}" "exec '$lib/confine-shell' --session '$dir/session.json' \"\$@\"" | place bash 500
 echo "$dir/bash"

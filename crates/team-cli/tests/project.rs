@@ -221,6 +221,74 @@ fn an_unknown_key_is_read_by_a_project_and_refused_by_check_alone() {
 }
 
 #[test]
+fn test_commands_prints_a_string_a_line_and_nothing_without_the_key_or_with_an_empty_one() {
+    let listed = REGISTRY.replace(
+        "design_watch = true\n",
+        "design_watch = true\ntest_commands = [\"cargo nextest\", \"pytest\"]\n",
+    );
+    let fixture = Fixture::new(Some(&listed));
+    assert_eq!(said(&fixture.run(&["--check"])).0, Some(0));
+    assert_eq!(
+        said(&fixture.run(&["alpha", "test_commands"])),
+        (Some(0), "cargo nextest\npytest\n".into(), String::new())
+    );
+    assert_eq!(
+        said(&fixture.run(&["beta", "test_commands"])),
+        (Some(0), String::new(), String::new())
+    );
+    let (code, out, _) = said(&fixture.run(&["alpha"]));
+    assert_eq!(code, Some(0));
+    assert!(
+        out.contains("\"test_commands\": [\n    \"cargo nextest\",\n    \"pytest\"\n  ]"),
+        "{out}"
+    );
+    assert!(!said(&fixture.run(&["beta"])).1.contains("test_commands"));
+    let empty = REGISTRY.replace(
+        "design_watch = true\n",
+        "design_watch = true\ntest_commands = []\n",
+    );
+    std::fs::write(fixture.path("records/projects.toml"), empty).expect("registry");
+    assert_eq!(said(&fixture.run(&["--check"])).0, Some(0));
+    assert_eq!(
+        said(&fixture.run(&["alpha", "test_commands"])),
+        (Some(0), String::new(), String::new())
+    );
+}
+
+#[test]
+fn check_refuses_a_test_command_that_is_not_one_to_four_plain_words() {
+    let text = REGISTRY.replace(
+        "design_watch = true\n",
+        "design_watch = true\ntest_commands = [\"bats\", \"npm  test\"]\n",
+    );
+    let fixture = Fixture::new(Some(&text));
+    let file = fixture.path("records/projects.toml");
+    let file = file.display();
+    assert_eq!(
+        said(&fixture.run(&["--check"])),
+        (
+            Some(1),
+            String::new(),
+            format!(
+                "team project: {file}: alpha.test_commands: \"npm  test\" must be one to four words separated by single spaces, each of A-Z a-z 0-9 _ . / : = @ % + -\nteam project: {file}: 1 problem\n"
+            )
+        )
+    );
+}
+
+#[test]
+fn help_documents_the_test_commands_key() {
+    let fixture = Fixture::new(None);
+    let (code, out, _) = said(&fixture.run(&["--help=full"]));
+    assert_eq!(code, Some(0));
+    let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        words.contains("test_commands optional: the words that start the project's test commands, one string each (\"cargo nextest\", \"pytest\"); a worker's shell sends a call that starts with one through team-heavy test, which starts it once the machine has memory for it"),
+        "{out}"
+    );
+}
+
+#[test]
 fn a_project_or_key_that_is_not_there_is_refused_with_what_is() {
     let fixture = Fixture::new(Some(REGISTRY));
     assert_eq!(

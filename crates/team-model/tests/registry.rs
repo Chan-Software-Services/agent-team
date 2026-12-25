@@ -483,6 +483,80 @@ fn each_list_key_must_be_a_list_of_strings() {
 }
 
 #[test]
+fn test_commands_is_an_optional_list_read_as_written_and_empty_without_the_key() {
+    let registry = checked(&changed(
+        "local_checks = [\"make check\"]",
+        "test_commands = [\"cargo nextest\", \"pytest\"]",
+    ))
+    .expect("valid");
+    let alpha = registry.get("alpha").expect("alpha");
+    assert_eq!(alpha.test_commands, ["cargo nextest", "pytest"]);
+    let beta = registry.get("beta").expect("beta");
+    assert!(beta.test_commands.is_empty());
+    assert!(
+        beta.resolved(Path::new("/h"))
+            .get("test_commands")
+            .is_none()
+    );
+}
+
+fn with_test_commands(value: &str) -> String {
+    changed(
+        "local_checks = [\"make check\"]",
+        &format!("test_commands = {value}"),
+    )
+}
+
+#[test]
+fn test_commands_takes_at_most_32_strings_of_one_to_four_plain_words() {
+    for bad in ["\"bats\"", "3", "[1]", "[\"bats\", 2]"] {
+        refused_with(
+            &with_test_commands(bad),
+            &["alpha.test_commands: must be a list of strings"],
+        );
+    }
+    let many = |count: usize| format!("[{}]", vec!["\"bats\""; count].join(", "));
+    assert!(checked(&with_test_commands(&many(32))).is_ok());
+    refused_with(
+        &with_test_commands(&many(33)),
+        &["alpha.test_commands: must list at most 32 commands"],
+    );
+    for good in ["[]", "[\"uv run python3 -m\"]", "[\"AZaz09_./:=@%+-\"]"] {
+        assert!(checked(&with_test_commands(good)).is_ok(), "{good}");
+    }
+    for bad in [
+        "",
+        "a b c d e",
+        " bats",
+        "bats ",
+        "cargo  test",
+        "cargo\ttest",
+        "bats\n",
+        "a;b",
+        "a|b",
+        "a&b",
+        "$x",
+        "a*",
+        "a'b",
+        "a\"b",
+        "a\\b",
+        "(a)",
+        "a>b",
+        "a,b",
+        "~a",
+        "caf\u{e9}",
+    ] {
+        let written = toml::Value::String(bad.to_owned()).to_string();
+        refused_with(
+            &with_test_commands(&format!("[\"bats\", {written}]")),
+            &[&format!(
+                "alpha.test_commands: {bad:?} must be one to four words separated by single spaces, each of A-Z a-z 0-9 _ . / : = @ % + -"
+            )],
+        );
+    }
+}
+
+#[test]
 fn local_checks_and_changed_tests_hold_commands_of_one_line_each() {
     refused_with(
         &changed("local_checks = [\"make check\"]", "local_checks = \"make\""),
