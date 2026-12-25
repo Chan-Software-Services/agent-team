@@ -3106,7 +3106,7 @@ list_everything() {
 
 # A wait that the relaunch of a task's stopped workers would go past.
 
-# T7's lines as their writers log them, stamped <ago> seconds ago: t7 <ago> <jq object>...
+# Lines of T7, stamped <ago> seconds ago: t7 <ago> <jq object>...
 t7() {
   local ago=$1 line
   shift

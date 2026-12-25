@@ -474,7 +474,7 @@ fn as_before_reports(generated: &mut Value, origin: &Value) {
 }
 
 fn as_before_rounds(generated: &mut Value, origin: &Value) {
-    let waiting = "then each role of its latest stowed that still waits to resume, one nothing has launched or ended since";
+    let waiting = "then, while no launch but an ops one has followed its latest stowed, each role of that stowed that nothing has ended since";
     for (kind, now) in [
         (
             "stowed",

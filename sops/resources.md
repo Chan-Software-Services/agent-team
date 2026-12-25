@@ -454,7 +454,7 @@ It runs on the lease holder, once each task's live workers have answered the coo
 
 1. branches: each task's branches checked against origin's before any of its sessions stops; a diverged branch refuses its task, naming it, and its workers keep running; a ticket worktree's branch is never read on origin nor pushed, and step 5 checks it;
    then stowing: a `stowing` logged for each task left, `{machine, cause, roles}`, unless one stands already (`team-stow --begin`'s) or the task is stowed from this machine already (a second stow);
-   its `roles`, and the `stowed`'s, are the task's unfinished work, then each role of its latest `stowed` that still waits to resume, one that nothing has launched or ended since, so a second stow keeps the names of the workers that wait;
+   its `roles`, and the `stowed`'s, are the task's unfinished work, then, while no launch but an ops one has followed its latest `stowed`, each role of that `stowed` that nothing has ended since, so a second stow with no such launch before it keeps the names of the workers that wait;
 2. sessions: `claude stop` then `claude rm` for each `T<n>-<role>` session in any state but stopped (`claude agents --json --all`, which also lists one whose turn is done), a ticket builder's `T<n>-builder-NN` among them; an ops session is ended with `team-ops-end`, never carried; one that will not stop refuses its task;
 3. stacks: `team-stack stop --worktree <path>` for each worktree whose project has a stack block, its data kept (`team-stack down`, saving the logs, with `--down`); one that fails is said, and the task still stows;
 4. checkpoint: `team-checkpoint --force`, once per run, none when every task left was stowed already and no session was stopped;

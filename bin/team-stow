@@ -12,9 +12,10 @@
 # default, and the roles the stow records), which stands until the task's stowed or stow-failed (or
 # a launch): the plan never names a task with one to stow, resume or launch, and team-sweep names
 # one standing 30 minutes.
-# The roles a stow records are the task's unfinished work, then each role of its latest stowed
-# that still waits to resume, one that nothing has launched or ended since: a stow of a task that
-# is stowed already, from this machine or another, keeps the names of the workers that wait.
+# The roles a stow records are the task's unfinished work, then, while no launch but an ops one has
+# followed its latest stowed, each role of that stowed that nothing has ended since: a stow of a
+# task that is stowed already, from this machine or another, with no such launch since, keeps the
+# names of the workers that wait.
 # One line per step and task; each step is idempotent, so a run interrupted anywhere, run again,
 # finishes the stow. In order:
 #   lease       This machine holds the lease, confirmed against origin (team lease check), or

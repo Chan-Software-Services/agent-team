@@ -255,7 +255,7 @@ commit_in() {
   git -C "${1:?}" commit -q -m "feat: more"
 }
 
-# <task>'s <event> of its builder's session <session>, as team-log writes a done.
+# A done of <task>'s builder's session <session>, as team-log writes it: ended <task> <session>
 ended() {
   jq -cn --arg task "$1" --arg session "$2" '{ts: (now | todate), task: $task, event: "done", role: "builder",
     session: $session, report: "review-ready the work"}' >>"$TEAM_HOME/ledger.jsonl"

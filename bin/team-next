@@ -185,13 +185,13 @@
 # worktree, "ticket NN's builder <session> was launched before <machine>'s restart, and its process
 # <pid> runs: look at it (the recover-worker skill)", a built ticket's before it is asked as it is;
 # else it is not live. With a boot whose start cannot be read, no launch is from before it.
-# A running ticket's gone builder that is none of the three (it ended with no restart since) is
-# named and not relaunched, "ticket NN's builder <session> is gone: recover it (the recover-worker
-# skill)", nor is one of its whose ticket worktree is not on this machine, "ticket NN's builder
-# <session> is gone, and its worktree <path> is not on this machine: make it with team-open --task
-# T<n> --resume <project> --ticket NN, then run team-next T<n> --fill again". A room refusal of a
-# relaunch stops the fill as a launch's does, "no room for resume-build-NN: ...; ready and waiting
-# for room: <NN, the relaunches after it and the ready tickets>; ...".
+# A running ticket's gone builder that is none of the three is named and not relaunched, "ticket
+# NN's builder <session> is gone: recover it (the recover-worker skill)", nor is one of its whose
+# ticket worktree is not on this machine, "ticket NN's builder <session> is gone, and its worktree
+# <path> is not on this machine: make it with team-open --task T<n> --resume <project> --ticket NN,
+# then run team-next T<n> --fill again". A room refusal of a relaunch stops the fill as a launch's
+# does, "no room for resume-build-NN: ...; ready and waiting for room: <NN, the relaunches after it
+# and the ready tickets>; ...".
 # A DONE <NN> whose sender's launch has a ticket (ticket NN's builder in its ticket worktree,
 # T<n>-builder-NN; one of another ticket is refused) is integrated, under the lock
 # ~/.local/state/agent-team/integrate/T<n>.lock, an exclusive flock waiting TEAM_NEXT_LOCK_SECONDS

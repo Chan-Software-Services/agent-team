@@ -1420,7 +1420,7 @@ standing() {
   jq -c '.tasks[0] | {hold, asks, waits}' "$(reported)"
 }
 
-# A line of T1's stow as team-stow, its one writer, logs it: stow_line <stowing|stowed|stow-failed>
+# A line of T1's stow: stow_line <stowing|stowed|stow-failed>
 stow_line() {
   jq -cn --arg event "$1" '{ts: (now | todate), task: "T1", event: $event, machine: "home-pc", cause: "machine"}
     + {stowing: {roles: ["builder"]}, stowed: {roles: ["builder"], worktrees: []}, "stow-failed": {reason: "no answer"}}[$event]' \
@@ -1433,7 +1433,8 @@ launch_ticket_builder() {
     session: "5d5d5d5d", worktree: $wt, toolkits: [], machine: "home-pc"}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# One thing of each kind that stands on a task, held by Daniel's word, and two asks: each_kind
+# What stands on a task, of each kind: Daniel's hold, an ask that names two tickets, two waits
+# (one a ticket's) and a blocked: each_kind
 each_kind() {
   run_bin -0 team-log T1 held message=1563000000000000900 "reason=Daniel parked it"
   run_bin -0 team-log T1 asked id=a1 "text=Ship tickets 02 and 03?" 'tickets=["02","03"]'

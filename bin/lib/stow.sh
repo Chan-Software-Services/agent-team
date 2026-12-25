@@ -21,13 +21,14 @@
 #   stowed_here <task>           whether the task is stowed from this machine already.
 #   stow_begin <task> <cause>    logs the task's stowing, unless one stands, and says it.
 #   stow_record <task> <workers> <cause>
-#                                logs the task's stowed, unless it is stowed already with the same
-#                                worktrees, with a stowing of its own first when none stands.
+#                                logs the task's stowed, unless no stowing stands and it is stowed
+#                                already with the same worktrees, with a stowing of its own first
+#                                when none stands.
 #   stow_fail <task> <reason>    logs the task's stow-failed, and says it.
-# A stowing's and a stowed's roles are one rule's (STOW_ROLES): the task's unfinished work, then
-# each role of its latest stowed that still waits to resume, one that nothing has launched or ended
-# since. So a stow of a task that is stowed already, from this machine or another, keeps the names
-# of the workers that wait.
+# A stowing's and a stowed's roles are one rule's (STOW_ROLES): the task's unfinished work, then,
+# while no launch but an ops one has followed its latest stowed, each role of that stowed that
+# nothing has ended since. So a stow of a task that is stowed already, from this machine or another,
+# with no such launch since, keeps the names of the workers that wait.
 # A failure of one task is kept as STOW_REFUSED[<task>]=<reason>, a refusal of that task alone.
 # STOW_STOWING[<task>]=<since> holds each stowing standing that the run must end: stow_begin sets
 # it, and stow_record and stow_fail unset it once they log the stowed or the stow-failed.
@@ -300,7 +301,8 @@ stow_stowing() {
 }
 
 # Whether <task> is stowed from this machine already: its latest machine event is a stowed of
-# this machine, which stow_record then leaves as it is unless its worktrees have changed since:
+# this machine, which stow_record, with no stowing standing, then leaves as it is unless its
+# worktrees have changed since:
 # stowed_here <task>
 stowed_here() {
   task_events "$1" | jq -se --arg machine "$machine" 'map(select(.event | IN("stowed", "launch", "worktree-moved")))
