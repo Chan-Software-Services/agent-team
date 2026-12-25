@@ -5,19 +5,25 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use serde_json::{Number, Value};
+use team_model::check::doc::StepRow;
 use team_model::error::Error;
 use team_model::event::{Event, EventKind, ProposalKind, ProposalSize};
 use team_model::ids::{BodyHash, ProposalId, TaskId, Ts};
-use team_model::lifecycle::{Cause, LifecycleState, ParkOrigin, PathRow, Phase, Status, TABLE};
+use team_model::lifecycle::{
+    Cause, LifecycleState, ParkOrigin, PathRow, Phase, Status, StowState, TABLE,
+};
 use team_model::proposal::{Fact, Proposal, ProposalState, Proposals, Rank, Readiness, readiness};
 
 use crate::bodies::Store;
 use crate::proposing;
 use crate::replay::Replay;
 
+pub mod health;
 mod memory;
+pub mod steps;
 mod waits;
 
+use health::{Blocker, Hold, Target};
 pub use memory::{is_open, open_review, reviews, until};
 pub use waits::{Clock, Named};
 
@@ -56,6 +62,9 @@ struct Fields {
     opened: Option<TaskId>,
     proposed: Ts,
     body_set: Ts,
+    approved: Option<Ts>,
+    waits_set: Ts,
+    targets: Vec<(Target, Ts)>,
 }
 
 impl Fields {
@@ -104,7 +113,7 @@ struct TaskFacts {
     planned: bool,
     merged: Option<String>,
     merged_with_none_left: bool,
-    left: Vec<Vec<u64>>,
+    left: Vec<(String, Vec<u64>)>,
     closed: Vec<String>,
 }
 
@@ -129,6 +138,7 @@ pub struct Queue {
     named: HashSet<BodyHash>,
     tasks: HashMap<String, TaskFacts>,
     openings: Vec<String>,
+    last: HashMap<String, String>,
 }
 
 fn said(text: &str) -> Option<String> {
@@ -254,6 +264,7 @@ impl Queue {
     pub(crate) fn step(&mut self, task: &str, line: &Value, state: &LifecycleState) {
         let text = |key: &str| line.get(key).and_then(Value::as_str).unwrap_or_default();
         let kind = text("event");
+        self.last.insert(task.to_owned(), text("ts").to_owned());
         if kind == "done" && text("role") == "planner" {
             if let Some(facts) = self.tasks.get_mut(task) {
                 facts.planned = true;
@@ -275,14 +286,13 @@ impl Queue {
         match kind {
             "merged" => {
                 let left = line.get("phases_left").and_then(Value::as_array);
-                facts.merged = Some(ts);
+                facts.merged = Some(ts.clone());
                 facts.merged_with_none_left |= left.is_none_or(Vec::is_empty);
                 if let Some(left) = left
                     && state.prs.iter().all(|pr| pr.merged)
                 {
-                    facts
-                        .left
-                        .push(left.iter().filter_map(Value::as_u64).collect());
+                    let left = left.iter().filter_map(Value::as_u64).collect();
+                    facts.left.push((ts, left));
                 }
             }
             "closed" => facts.closed.push(ts),
@@ -353,8 +363,12 @@ impl Queue {
                     opened: None,
                     proposed: event.ts.clone(),
                     body_set: event.ts.clone(),
+                    approved: None,
+                    waits_set: event.ts.clone(),
+                    targets: Vec::new(),
                 },
             );
+            self.date_targets(&proposed.proposal, &event.ts);
         }
         if let EventKind::ProposalAmended(amended) = &event.kind
             && let Some(fields) = self.fields.get_mut(&amended.proposal)
@@ -376,16 +390,47 @@ impl Queue {
             if amended.body.is_some() {
                 fields.body_set = event.ts.clone();
             }
+            if amended.after.is_some() || amended.waits.is_some() {
+                fields.waits_set = event.ts.clone();
+            }
             if let Some(waits) = &amended.waits
                 && fields.waits.as_ref().map(|wait| &wait.text) != Some(waits)
             {
                 fields.waits = wait(waits);
             }
+            self.date_targets(&amended.proposal, &event.ts);
+        }
+        if let EventKind::ProposalApproved(approved) = &event.kind
+            && let Some(fields) = self.fields.get_mut(&approved.proposal)
+        {
+            fields.approved = Some(event.ts.clone());
         }
         if let EventKind::ProposalOpened(opened) = &event.kind
             && let Some(fields) = self.fields.get_mut(&opened.proposal)
         {
             fields.opened = Some(event.task.clone());
+        }
+    }
+
+    fn date_targets(&mut self, proposal: &ProposalId, ts: &Ts) {
+        if let Some(fields) = self.fields.get_mut(proposal) {
+            let targets = fields
+                .after
+                .iter()
+                .map(|condition| Condition::of(condition).target(condition))
+                .chain(
+                    fields
+                        .waits
+                        .iter()
+                        .flat_map(|wait| waits::targets(&wait.text)),
+                );
+            fields.targets = targets
+                .map(|target| {
+                    let known = fields.targets.iter().find(|(known, _)| *known == target);
+                    let since = known.map_or(ts, |(_, since)| since).clone();
+                    (target, since)
+                })
+                .collect();
         }
     }
 }
@@ -453,6 +498,17 @@ impl Condition {
         parsed.unwrap_or(Condition::Malformed)
     }
 
+    fn target(&self, text: &str) -> Target {
+        match self {
+            Condition::Merged(task) | Condition::Phase(task, _) | Condition::Closed(task) => {
+                Target::Task(task.clone())
+            }
+            Condition::Date(date) => Target::Date(date.clone()),
+            Condition::Left(id) => Target::Proposal(id.clone()),
+            Condition::Malformed => Target::Words(text.to_owned()),
+        }
+    }
+
     fn task(&self) -> Option<&str> {
         match self {
             Condition::Merged(task) | Condition::Phase(task, _) | Condition::Closed(task) => {
@@ -479,6 +535,7 @@ pub struct Outside {
     pub cites: Vec<(TaskId, ProposalId)>,
     pub listed: HashSet<ProposalId>,
     pub store: Store,
+    pub steps: Vec<StepRow>,
     pub now: SystemTime,
 }
 
@@ -516,6 +573,9 @@ pub struct Item {
     pub expires: Option<String>,
     pub findings: Option<Clock>,
     pub readiness: Readiness,
+    pub approved: Option<Ts>,
+    pub free_since: String,
+    pub holds: Vec<Hold>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -533,6 +593,8 @@ pub struct View {
     pub taken: Vec<Item>,
     pub left: BTreeMap<ProposalId, End>,
     pub problems: Vec<Problem>,
+    pub blockers: BTreeMap<String, Blocker>,
+    pub triage: bool,
 }
 
 #[must_use]
@@ -577,6 +639,7 @@ pub fn open_tasks(replay: &Replay) -> Vec<TaskId> {
 }
 
 pub const OFF_TEAM: [Cause; 4] = [Cause::Ask, Cause::Daniel, Cause::DanielHold, Cause::Outside];
+const ON_DANIEL: [Cause; 3] = [Cause::Ask, Cause::Daniel, Cause::DanielHold];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenTask {
@@ -587,6 +650,10 @@ pub struct OpenTask {
 }
 
 fn waits_off_team(state: &LifecycleState) -> bool {
+    parked(state, &OFF_TEAM)
+}
+
+fn parked(state: &LifecycleState, causes: &[Cause]) -> bool {
     let idle = state.running.iter().all(|running| running.stowed);
     state.parks.iter().any(|park| {
         let tickets = match &park.origin {
@@ -596,7 +663,7 @@ fn waits_off_team(state: &LifecycleState) -> bool {
         !park.passed
             && park.ticket.is_none()
             && (!tickets || idle)
-            && OFF_TEAM.iter().any(|cause| park.cause.is(*cause))
+            && causes.iter().any(|cause| park.cause.is(*cause))
     })
 }
 
@@ -655,6 +722,7 @@ pub fn view(replay: &Replay, outside: &Outside) -> View {
         .map(|standing| fold.item(standing))
         .collect();
     let problems = fold.problems(&items);
+    let blockers = fold.blockers(&items);
     let mut of = |wanted: Readiness| -> Vec<Item> {
         items
             .extract_if(.., |item| item.readiness == wanted)
@@ -672,6 +740,8 @@ pub fn view(replay: &Replay, outside: &Outside) -> View {
             .map(|(id, end)| ((*id).clone(), end.clone()))
             .collect(),
         problems,
+        blockers,
+        triage: fold.triage(),
     };
     view.ready.sort_by_key(Item::rank);
     view.waiting.sort_by_key(Item::rank);
@@ -754,8 +824,9 @@ fn met(replay: &Replay, today: &str, condition: &Condition) -> bool {
         Condition::Merged(task) => whole(replay, task),
         Condition::Phase(task, phase) => {
             whole(replay, task)
-                || facts(replay, task)
-                    .is_some_and(|(facts, _)| facts.left.iter().any(|left| !left.contains(phase)))
+                || facts(replay, task).is_some_and(|(facts, _)| {
+                    facts.left.iter().any(|(_, left)| !left.contains(phase))
+                })
         }
         Condition::Closed(task) => {
             facts(replay, task).is_some_and(|(facts, _)| !facts.closed.is_empty())
@@ -842,6 +913,96 @@ impl<'fold> Fold<'fold> {
             .lifecycles
             .get(task)
             .is_none_or(builds_by_merging)
+    }
+
+    fn met_at(&self, condition: &Condition) -> Option<String> {
+        let landed = |task: &String| self.facts(task).and_then(|(facts, _)| facts.merged.clone());
+        match condition {
+            Condition::Merged(task) => landed(task),
+            Condition::Phase(task, phase) => self
+                .facts(task)
+                .and_then(|(facts, _)| {
+                    facts
+                        .left
+                        .iter()
+                        .find(|(_, left)| !left.contains(phase))
+                        .map(|(ts, _)| ts.clone())
+                })
+                .or_else(|| landed(task)),
+            Condition::Closed(task) => self
+                .facts(task)
+                .and_then(|(facts, _)| facts.closed.first().cloned()),
+            Condition::Date(date) => Some(format!("{date}T00:00:00Z")),
+            Condition::Left(id) => self.left.get(id).map(|end| end.ts.clone()),
+            Condition::Malformed => None,
+        }
+    }
+
+    fn free_since(&self, fields: &Fields, conditions: &[(&String, Condition)]) -> String {
+        [&fields.waits_set]
+            .into_iter()
+            .chain(&fields.approved)
+            .map(Ts::to_string)
+            .chain(
+                conditions
+                    .iter()
+                    .filter_map(|(_, condition)| self.met_at(condition)),
+            )
+            .max()
+            .unwrap_or_default()
+    }
+
+    fn blockers(&self, items: &[Item]) -> BTreeMap<String, Blocker> {
+        let openers = items
+            .iter()
+            .filter_map(|item| item.opened.as_ref().map(TaskId::as_str));
+        let waited = items
+            .iter()
+            .flat_map(|item| &item.holds)
+            .filter_map(|hold| match &hold.target {
+                Target::Task(task) => Some(task.as_str()),
+                Target::Step(_)
+                | Target::Proposal(_)
+                | Target::Date(_)
+                | Target::Daniel
+                | Target::Words(_) => None,
+            });
+        openers
+            .chain(waited)
+            .filter_map(|task| {
+                let state = self.replay.lifecycles.get(task)?;
+                let blocker = Blocker {
+                    open: self.open.iter().any(|open| open.as_str() == task),
+                    last: self
+                        .replay
+                        .queue
+                        .last
+                        .get(task)
+                        .cloned()
+                        .unwrap_or_default(),
+                    stowed: state.stow.as_ref().is_some_and(|stow| match stow.state {
+                        StowState::Stowing | StowState::Stowed => true,
+                        StowState::Failed => false,
+                    }),
+                    parked: parked(state, &ON_DANIEL),
+                    pr: state
+                        .prs
+                        .last()
+                        .and_then(|pr| pr.url.as_str())
+                        .map(str::to_owned),
+                };
+                Some((task.to_owned(), blocker))
+            })
+            .collect()
+    }
+
+    fn triage(&self) -> bool {
+        self.open.iter().any(|task| {
+            self.replay
+                .lifecycles
+                .get(task.as_str())
+                .is_some_and(|state| state.path.as_str() == Some("architecture"))
+        })
     }
 
     fn unbuilt(&self, task: &str) -> Option<&str> {
@@ -954,6 +1115,17 @@ impl<'fold> Fold<'fold> {
             .filter(|_| unopened)
             .map(|wait| self.named(&proposal.id, &wait.text))
             .unwrap_or_default();
+        let unmet: Vec<(&String, &Condition)> = conditions
+            .iter()
+            .zip(&after)
+            .filter(|(_, after)| !after.met)
+            .map(|((text, condition), _)| (*text, condition))
+            .collect();
+        let holds = if unopened {
+            self.holds(&proposal.id, fields, &unmet)
+        } else {
+            Vec::new()
+        };
         let expires = (unopened && proposal.state == ProposalState::Proposed)
             .then(|| waits::expires(&fields.proposed))
             .flatten();
@@ -986,6 +1158,9 @@ impl<'fold> Fold<'fold> {
             expires,
             findings,
             readiness: readiness(proposal.state, &facts).unwrap_or(Readiness::Unranked),
+            approved: fields.approved.clone(),
+            free_since: self.free_since(fields, &conditions),
+            holds,
         }
     }
 
