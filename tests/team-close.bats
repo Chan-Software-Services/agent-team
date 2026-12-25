@@ -1084,6 +1084,20 @@ redirect_live() {
   assert_equal "$(events closed | jq -c '[.returned, .kept]')" "$(jq -cn --arg wt "$slot" '[[$wt], []]')"
 }
 
+@test "a memory-review task with a report and no PR closes, as a retro does" {
+  run_bin -0 team-open home memory-review research memory-review-2026-12-24 "Memory review 2026-12-24"
+  local slot=${home_slots[0]}
+  echo "report" >"$slot/.scratch/task/report.md"
+
+  run_bin -0 team-close T1
+  assert_equal "$(cat "$TEAM_HOME/tasks/T1/scratch/report.md")" "report"
+  [[ ! -e $slot ]]
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(events pr)" ""
+  assert_equal "$(events closed | jq -c '[.returned, .kept]')" "$(jq -cn --arg wt "$slot" '[[$wt], []]')"
+  check_passes_unchained
+}
+
 # Push a commit to <project>'s origin main from a second clone.
 advance_origin() {
   local other=$BATS_TEST_TMPDIR/other-$1

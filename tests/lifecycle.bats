@@ -160,9 +160,9 @@ builder_launch() {
   assert_equal "$(fold_read phase)" in-review
 }
 
-@test "a small or bug task builds from its open, a research, retro or architecture task plans, and a path the table lacks plans" {
+@test "a small or bug task builds from its open, a research, retro, architecture or memory-review task plans, and a path the table lacks plans" {
   local path want
-  for path in small:building bug:building research:planning retro:planning architecture:planning feature:planning optimize:planning other:planning; do
+  for path in small:building bug:building research:planning retro:planning architecture:planning memory-review:planning feature:planning optimize:planning other:planning; do
     events=()
     opened "${path%%:*}"
     want=${path#*:}
@@ -171,7 +171,7 @@ builder_launch() {
   done
   # Each path but the last is a row of the table's paths, the last planning by the table's default.
   assert_equal "$(jq -r '.paths | to_entries | map("\(.key):\(.value.start)") | join(" ")' "$REPO_ROOT/bin/lib/lifecycle.json")" \
-    "feature:planning bug:building small:building research:planning retro:planning architecture:planning topic:planning optimize:planning"
+    "feature:planning bug:building small:building research:planning retro:planning architecture:planning memory-review:planning topic:planning optimize:planning"
 }
 
 @test "a builder's report of review-ready or merged puts the task in review, and no other done does" {
@@ -818,7 +818,7 @@ refusal() {
   local path
   # Only the feature and optimize paths wait, whatever phase the table starts the others in.
   assert_equal "$(jq -r '.paths | to_entries | map(select(.value.plan != "none") | .key) | join(" ")' "$REPO_ROOT/bin/lib/lifecycle.json")" "feature optimize"
-  for path in bug small research retro architecture topic; do
+  for path in bug small research retro architecture memory-review topic; do
     events=()
     opened "$path"
     assert_equal "$path: $(refusal builder)$(refusal reviewer)" "$path: "

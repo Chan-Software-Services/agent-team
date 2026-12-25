@@ -726,7 +726,7 @@ fn a_rewrite_with_no_pr_logged_moves_no_phase_while_a_review_puts_a_building_tas
 }
 
 #[test]
-fn a_small_or_bug_task_builds_from_its_open_a_research_retro_or_architecture_task_plans_and_a_path_the_table_lacks_plans()
+fn a_small_or_bug_task_builds_from_its_open_a_research_retro_architecture_or_memory_review_task_plans_and_a_path_the_table_lacks_plans()
  {
     for (path, want) in [
         ("small", "building"),
@@ -734,6 +734,7 @@ fn a_small_or_bug_task_builds_from_its_open_a_research_retro_or_architecture_tas
         ("research", "planning"),
         ("retro", "planning"),
         ("architecture", "planning"),
+        ("memory-review", "planning"),
         ("feature", "planning"),
         ("other", "planning"),
     ] {
@@ -1924,6 +1925,7 @@ fn the_paths_table_has_a_row_per_path_with_its_four_columns_in_the_listing_order
             "research planning none report true",
             "retro planning none report false",
             "architecture planning none report false",
+            "memory-review planning none report false",
             "topic planning none answer false",
             "optimize planning daniel pr-with-proof false",
         ]
@@ -1969,8 +1971,16 @@ fn a_path_waits_for_a_plan_when_its_plan_column_is_any_or_daniel() {
 }
 
 #[test]
-fn a_bug_small_research_retro_architecture_or_topic_task_takes_a_builder_whatever_its_phase() {
-    for path in ["bug", "small", "research", "retro", "architecture", "topic"] {
+fn a_task_of_a_path_with_no_plan_approval_takes_a_builder_whatever_its_phase() {
+    for path in [
+        "bug",
+        "small",
+        "research",
+        "retro",
+        "architecture",
+        "memory-review",
+        "topic",
+    ] {
         let mut ledger = Ledger::new();
         ledger.opened(path);
         assert!(ledger.refusal("builder", &[]).is_empty(), "{path}");
