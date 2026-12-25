@@ -2972,6 +2972,57 @@ relaunch_t4() {
   assert_equal "$output" ""
 }
 
+@test "level-launch: a launch refused for the week is named once the plan says it fits, until it launches" {
+  level_task T5 03:00 builder:5b5b5b5b
+  ledger_line '{ts: "2026-10-22T04:30:00Z", task: "T5", event: "pr", url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
+  ledger_line '{ts: "2026-10-22T04:40:00Z", task: "T5", event: "paused", cause: "limit", role: "reviewer",
+    reason: "no room for session:reviewer: the week is at 96%, at its 95% reserve; it resets Thu 09:00"}'
+  level_record minor
+  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c . <<<"$output")" '[{"task":null,"kind":"level-launch","session":null,"name":null,"next":"launch its reviewer","text":"level: T5 is under the week'"'"'s reserve again: launch its reviewer, refused for the week at 2026-10-22T04:40:00Z"}]'
+  ledger_line '{ts: "2026-10-22T05:00:00Z", task: "T5", event: "launch", role: "reviewer", session: "5e5e5e5e",
+    worktree: "/w/5", toolkits: []}'
+  sessions "$(session 5e5e5e5e T5-reviewer busy working)"
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+}
+
+@test "with the week at its reserve nothing is named to launch, resume or open, and the refused launch is named below it" {
+  # The real team-capacity, on a reading with memory free. Only the kinds that name a launch are
+  # compared: the week's own reset also makes a queue review due.
+  local launching='map(select(.kind | IN("level-resume", "level-launch", "queue-ready")) | [.kind, .text])'
+  mkdir -p "$TEAM_HOME/tasks"
+  level_record minor
+  capacity_reading 0 8
+  # A proposal ready to open, with nothing waiting beside it.
+  queued_ready top 1 "the fix that matters most"
+  week_resets_in_3_days
+  week_reading 96 0 "$RESETS"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c "$launching" <<<"$output")" "[]"
+  # T3 stowed for the level, and T5's reviewer refused for the week.
+  level_task T3 03:00
+  ledger_line '{ts: "2026-10-22T04:00:00Z", task: "T3", event: "stowed", machine: "home-pc", worktrees: [],
+    roles: ["planner"], cause: "level"}'
+  ledger_line '{ts: "2026-10-22T04:00:00Z", task: "T3", event: "paused", reason: "stowed"}'
+  level_task T5 03:00 builder:5b5b5b5b
+  ledger_line '{ts: "2026-10-22T04:30:00Z", task: "T5", event: "pr", url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
+  ledger_line '{ts: "2026-10-22T04:40:00Z", task: "T5", event: "paused", cause: "limit", role: "reviewer",
+    reason: "no room for session:reviewer: the week is at 96%, at its 95% reserve; it resets Thu 09:00"}'
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c "$launching" <<<"$output")" "[]"
+  local named='[["level-resume","level: T3 fits again: relaunch its planner"],["level-launch","level: T5 is under the week'"'"'s reserve again: launch its reviewer, refused for the week at 2026-10-22T04:40:00Z"]]'
+  week_reading 90 0 "$RESETS"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c "$launching" <<<"$output")" "$named"
+  # A new week: the reading's reset has passed, so its 96% holds nothing.
+  week_reading 96 0 "$(date -u -d '-1 minute' +%FT%TZ)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c "$launching" <<<"$output")" "$named"
+  no_github
+}
+
 # refused_t5 [<T5 event>...] -- [<T5 event>...]: the ledger afresh, T5's builder launched and its
 # PR opened, then its reviewer's launch refused for room at 04:40, with each T5 event
 # (<kind>:<jq object of more fields>) logged before the refusal, or after it when it follows the --.

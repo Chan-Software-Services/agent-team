@@ -186,6 +186,34 @@ says() {
   assert_equal "$(says)" "$room"
 }
 
+@test "while the plan says the week is held, the room says so, after the CPU and before any task that waits" {
+  local held="the week is at 96%, at its 95% reserve; it resets Thu 09:00"
+  local room="room for one more task at full (90%): 11.7 GiB of 16.9 GiB free, a builder needs 1.7 GiB"
+  local week
+  week=$(jq -cn --arg says "$held" '{used: 96, reserve: 95, resets_at: "2026-12-31T09:00:00Z",
+    reset_text: "resets Thu 09:00", held: true, error: null, says: $says}')
+  ready a 1 S "the first"
+  plan ".week = $week"
+  run_bin -0 team queue list --json
+  assert_equal "$(jq -c .room <<<"$output")" "$(jq -cn --arg says "no room: $held" '{fits: false, says: $says}')"
+  assert_equal "$(jq -c .findings <<<"$output")" "[]"
+  run_bin -0 team queue list
+  assert_equal "${lines[0]}" "no room: $held"
+  plan ".week = $week"' | .resume = [{task: "T171", stowed: "2026-11-13T01:00:00Z", roles: ["builder"], needs: 1, fits: false, hold: null}]'
+  assert_equal "$(says)" "no room: $held"
+  # Full cores are named first.
+  plan ".week = $week"' | .cpu_load = {full: true, says: "the cores are full"}'
+  assert_equal "$(says)" "no room: the cores are full"
+  # A week not held, one not known, and a plan with no week, are read as before.
+  plan ".week = $week | .week.used = 90 | .week.held = false"
+  assert_equal "$(says)" "$room"
+  plan '.week = {used: null, reserve: 95, resets_at: null, reset_text: null, held: false,
+    error: "no reading", says: "the week is not known (no reading), so no reserve is held"}'
+  assert_equal "$(says)" "$room"
+  plan
+  assert_equal "$(says)" "$room"
+}
+
 @test "a task opened with no worker holds the room only while the team itself is about to launch it" {
   room="room for one more task at full (90%): 11.7 GiB of 16.9 GiB free, a builder needs 1.7 GiB"
   list_event T40 opened "${TODAY}T17:26:00Z" '{project: "proj"}'

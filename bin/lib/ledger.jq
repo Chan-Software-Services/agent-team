@@ -448,14 +448,14 @@ def park_cause: .cause // legacy_cause;
 def park_role:
   .role // (if park_cause == "room" then first(.reason | strings | capture("session:(?<r>[a-z]+)") | .r) // null else null end);
 
-# A park event's ticket in the state $state (lifecycle_start's fields tickets and
-# ticket_worktrees): the ticket of the launch its session names, a builder's in a ticket worktree,
-# else for team-worker's room refusal of a brief brief-build-NN, or of team-next --fill's relaunch
-# brief brief-resume-build-NN (-<k> after it for a later one), while ticket NN's worktree is open
-# (the refused launch was that ticket's, into its worktree) NN, else null.
+# A park event's ticket in the state $state (lifecycle_start's fields tickets and ticket_worktrees):
+# the ticket of the launch its session names, a builder's in a ticket worktree, else for
+# team-worker's refusal, for room or for the week, of a brief brief-build-NN, or of team-next
+# --fill's relaunch brief brief-resume-build-NN (-<k> after it for a later one), while ticket NN's
+# worktree is open (the refused launch was that ticket's, into its worktree) NN, else null.
 def park_ticket($state):
   (if (.session | type) == "string" then $state.tickets[.session] else null end)
-  // (if park_cause == "room" then first(.brief | strings | capture("^brief-(resume-)?build-(?<n>[0-9]{2})(-[0-9]+)?$") | .n
+  // (if park_cause | IN("room", "limit") then first(.brief | strings | capture("^brief-(resume-)?build-(?<n>[0-9]{2})(-[0-9]+)?$") | .n
         | select(IN($state.ticket_worktrees[]; .))) // null
       else null end);
 
@@ -1096,18 +1096,20 @@ def lifecycle_stow_hold:
   | lifecycle_hold_since(.stow.i // -1; [.running[] | select(IN(.role; $roles[])) | {role, builds}]);
 def stow_hold: lifecycle | lifecycle_stow_hold;
 
-# The launches of the task refused for room and not launched or resumed since: the fold's standing
-# parks whose cause (park_cause) is room and whose role (park_role) is known, as {at (the latest
-# refusal's time), roles (each role once, in the order refused), hold (hold_since the latest
-# refusal, its work the refused launches: Daniel's hold or an ask no launch passed wherever it was
-# logged, an ask that names tickets only while those are their builders', while a wait or block
-# before it did not stop the launch tried then)}; null with none, or while the task is
-# stowed_awaiting_resume, whose resume relaunches its roles.
+# The launches of the task refused for room or for the week and not launched or resumed since: the
+# fold's standing parks whose role (park_role) is known and whose cause (park_cause) is room, or is
+# limit with no session (one with a session is a session's own usage limit), as {at (the latest
+# refusal's time), roles (each role once, in the order refused), cause (the latest refusal's: room
+# or limit), hold (hold_since the latest refusal, its work the refused launches: Daniel's hold or an
+# ask no launch passed wherever it was logged, an ask that names tickets only while those are their
+# builders', while a wait or block before it did not stop the launch tried then)}; null with none,
+# or while the task is stowed_awaiting_resume, whose resume relaunches its roles.
 def lifecycle_refused_launches:
   if lifecycle_stowed_awaiting_resume then null
-  else [.parks[] | select(.cause == "room" and .role != null)] as $refused
+  else [.parks[] | select(.role != null and (.cause == "room" or (.cause == "limit" and .session == null)))] as $refused
     | if $refused == [] then null
       else {at: $refused[-1].ts, roles: (reduce $refused[].role as $r ([]; if index([$r]) then . else . + [$r] end)),
+            cause: $refused[-1].cause,
             hold: lifecycle_hold_since($refused[-1].i; [$refused[] | {role, builds}])}
       end
   end;
@@ -2575,7 +2577,7 @@ def waiting_on:
 # ticket-done), and silent while idle with no event since its launch naming its session or its
 # ticket. ticket-gone is a running ticket launch (running_ticket_launches) whose session is not
 # live, with no stowed after it and no park of its ticket standing (park_ticket's: one naming its
-# session, or a room refusal of its brief), in place of no-worker; ticket-worktree-left an open
+# session, or a launch refusal of its brief), in place of no-worker; ticket-worktree-left an open
 # ticket worktree whose ticket has a ticket-done since the worktree's latest worktree-added,
 # worktree-moved or rehomed of that ticket and is not built (built_tickets: its worktree is kept
 # until it is on the task branch), with no stowed after that ticket-done and no park of its ticket
@@ -2874,10 +2876,11 @@ def retro_due_finding:
 # session null: level-stow while its stow list is not empty, naming the tasks newest first ("level:
 # over budget at minor (30%): stow T174, then T171"); level-resume for the first task stowed,
 # waiting to resume, whose roles fit again and that nothing holds (its hold null) ("level: T171 fits
-# again: relaunch its builder"); level-launch for the first task whose launches refused for room fit
-# again and that nothing holds, naming its first role alone ("level:
-# T5 has room again: launch its reviewer, refused for room at <time>"); one level finding naming
-# the error when team-capacity failed.
+# again: relaunch its builder"); level-launch for the first task whose launches refused for room or
+# for the week fit again and that nothing holds, naming its first role alone ("level: T5 has room
+# again: launch its reviewer, refused for room at <time>", or, its cause limit, "level: T5 is under
+# the week's reserve again: launch its reviewer, refused for the week at <time>"); one level finding
+# naming the error when team-capacity failed.
 def level_findings:
   def roles: if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end;
   if .error then
@@ -2892,7 +2895,8 @@ def level_findings:
         text: "level: \(.task) fits again: \($next)"}),
     (first(.launch // [] | .[] | select(.fits and .hold == null)) | "launch its \(.roles[0])" as $next
      | {task: null, kind: "level-launch", session: null, name: null, next: $next,
-        text: "level: \(.task) has room again: \($next), refused for room at \(.refused)"})
+        text: (if .cause == "limit" then "level: \(.task) is under the week's reserve again: \($next), refused for the week at \(.refused)"
+               else "level: \(.task) has room again: \($next), refused for room at \(.refused)" end)})
   end;
 
 # team-sweep's health findings, from team-timers health --json's view (or {error} when it could
