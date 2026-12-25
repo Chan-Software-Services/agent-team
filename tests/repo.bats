@@ -3464,6 +3464,17 @@ installs_comment_check() {
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run toolkits' <<<"$block" | cut -d: -f1)))
 }
 
+# The browser scope's case skips without AGENT_TEAM_LIVE_SYSTEMD=1, so this step alone runs it.
+@test "CI's toolkits job runs the browser scope's case live, in the runner user's systemd manager" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block step
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  toolkits:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  step=$(awk '/^      - /{inside = 0} $0 == "      - name: Hold a worker\047s browsers to its systemd scope" {inside = 1} inside' <<<"$block")
+  grep -qxF '          AGENT_TEAM_LIVE_SYSTEMD: "1"' <<<"$step"
+  grep -qxF '          export XDG_RUNTIME_DIR=/run/user/$(id -u)' <<<"$step"
+  grep -qxF '          sudo loginctl enable-linger "$(id -un)"' <<<"$step"
+  grep -qxF '          node --test --test-timeout=300000 tests/toolkits/browser-scope.test.mjs' <<<"$step"
+}
+
 # Every job of ci.yml has a runner, and each is ubuntu-24.04, so no required check waits on a
 # macOS runner.
 @test "every CI job runs on Linux" {
