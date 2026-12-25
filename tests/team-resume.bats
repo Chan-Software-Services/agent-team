@@ -1653,7 +1653,9 @@ held_under_way() {
   on_machine laptop run_bin -0 team-stow T1
   assert_contains "$output" "stowed: T1 roles builder;"
 
-  on_machine laptop run_bin -0 --separate-stderr team-resume
+  # The first run's coordinator is still live, so this run reports and then refuses a second one.
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_contains "$stderr" "a coordinator is already live"
 
   assert_equal "$(jq -c '.tasks[0] | [.stowed.machine, .stowed.roles, .hold]' "$(reported)")" \
     '["laptop",["builder"],"held: Daniel parked it"]'
