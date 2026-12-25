@@ -649,11 +649,13 @@ notes() {
   done
   # T21 and T22 closed, T22 by an escaped kind; T23's closing is torn; T24 is open, launched once;
   # T25 has a note alone; the ledger does not know T26.
-  echo '{"ts":"2026-01-02T00:00:00Z","task":"T21","event":"closed"}' >>"$TEAM_HOME/ledger.jsonl"
-  echo '{"ts":"2026-01-02T00:00:00Z","task":"T22","event":"clos\u0065d"}' >>"$TEAM_HOME/ledger.jsonl"
-  echo '{"ts":"2026-01-02T00:00:00Z","task":"T23","event":"closed","reason":"to' >>"$TEAM_HOME/ledger.jsonl"
   opened_task T24
-  echo '{"ts":"2026-01-02T00:00:00Z","task":"T24","event":"launch","role":"builder","session":"aaaa0001"}' >>"$TEAM_HOME/ledger.jsonl"
+  cat >>"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
+{"ts":"2026-01-02T00:00:00Z","task":"T21","event":"closed"}
+{"ts":"2026-01-02T00:00:00Z","task":"T22","event":"clos\u0065d"}
+{"ts":"2026-01-02T00:00:00Z","task":"T23","event":"closed","reason":"to
+{"ts":"2026-01-02T00:00:00Z","task":"T24","event":"launch","role":"builder","session":"aaaa0001"}
+LEDGER
   notes T25 1
   for task in T21 T22 T23 T24 T25 T26; do stale_dir "$TMP_ROOT/agent-team-$task"; done
   log_ledger_lines
