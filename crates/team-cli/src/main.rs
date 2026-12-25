@@ -988,6 +988,19 @@ impl Command {
                 }
             }
         }
+        if let Group::Memory(memory::Command::Due {
+            list: true,
+            projects,
+            ..
+        }) = &self.group
+            && projects.len() != 1
+        {
+            return Err(usage_of(
+                "memory due",
+                clap::error::ErrorKind::WrongNumberOfValues,
+                "--list takes exactly one project",
+            ));
+        }
         Ok(self)
     }
 }
@@ -1001,7 +1014,10 @@ fn answer_usage(kind: clap::error::ErrorKind, message: &str) -> clap::Error {
 fn usage_of(command: &str, kind: clap::error::ErrorKind, message: &str) -> clap::Error {
     let mut team = cli();
     team.build();
-    match team.find_subcommand_mut(command) {
+    let found = command
+        .split(' ')
+        .try_fold(&mut team, |parent, word| parent.find_subcommand_mut(word));
+    match found {
         Some(found) => found.error(kind, message),
         None => team.error(kind, message),
     }
@@ -1666,7 +1682,10 @@ mod tests {
                 &["team", "memory", "approve"],
                 &["team", "memory", "drop"],
                 &["team", "memory", "regroup"],
+                &["team", "memory", "revise"],
                 &["team", "memory", "check"],
+                &["team", "memory", "due"],
+                &["team", "memory", "mark"],
                 &["team", "memory", "ticket"],
                 &["team", "fetch"],
                 &["team", "project"],
@@ -2340,6 +2359,10 @@ mod tests {
             "team memory regroup agent-team --map m.tsv --print-map",
             "team memory regroup agent-team --print-map --dry-run",
             "team memory ticket a-slug",
+            "team memory revise",
+            "team memory revise T7",
+            "team memory revise T7 --dry-run",
+            "team memory revise seven --file rows.tsv",
             "team memory collect T7 --file agent-team",
             "team memory collect T7 --file :m.md",
         ] {

@@ -61,12 +61,7 @@ stop_background() {
 # running <pid> <text>: wait until the background process <pid> runs the command whose line holds
 # <text>, since until then it is still the test's own shell.
 running() {
-  local tries=0
-  until [[ $(ps -o args= -p "$1") == *"$2"* ]]; do
-    tries=$((tries + 1))
-    ((tries < 100)) || { echo "running: process $1 never ran '$2'" >&2; return 1; }
-    sleep 0.1
-  done
+  wait_for_condition 10 "process $1 to run '$2'" runs_command "$1" "$2"
 }
 
 # job <id> [<minutes since its last change>]: a job directory whose state.json was updated
@@ -1237,12 +1232,7 @@ Rust build output holds $(mb "$after") in 1 worktree, over its $(mb "$cap") cap,
     exec sleep 300
   ) >/dev/null 2>&1 3>&- &
   started
-  local tries=0
-  until [[ -e $BATS_TEST_TMPDIR/locked ]]; do
-    tries=$((tries + 1))
-    ((tries < 100)) || { echo "the lock was never taken" >&2; false; }
-    sleep 0.1
-  done
+  wait_for_condition 10 "the build to take its lock ($BATS_TEST_TMPDIR/locked)" test -e "$BATS_TEST_TMPDIR/locked"
   # A shell whose working directory is in 1/release.
   (cd "$(rust_path 1 release)" && exec sleep 301) >/dev/null 2>&1 3>&- &
   started

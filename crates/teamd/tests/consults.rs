@@ -74,6 +74,7 @@ struct Local {
     _root: TempDir,
     platform: Arc<FakePlatform>,
     home: PathBuf,
+    at: Timestamp,
 }
 
 impl Local {
@@ -92,7 +93,8 @@ impl Local {
         fs::write(config.join("machine"), "m1\n").expect("the machine");
         let state = platform.state_dir();
         fs::create_dir_all(&state).expect("the state directory");
-        let at = format!("{:.0}", Timestamp::now());
+        let now = Timestamp::now();
+        let at = format!("{now:.0}");
         for (name, record) in [
             (
                 "lease.json",
@@ -110,7 +112,12 @@ impl Local {
             _root: root,
             platform: Arc::new(platform),
             home,
+            at: now,
         }
+    }
+
+    fn clock(&self) -> FakeClock {
+        FakeClock::new(self.at)
     }
 
     fn writer(&self) -> Writer {
@@ -128,7 +135,7 @@ impl Local {
 }
 
 fn take(local: &Local, writer: &mut Writer, request: ConsultRecordRequest) -> ConsultRecordAnswer {
-    let clock = FakeClock::new(Timestamp::now());
+    let clock = local.clock();
     match consults::changed(
         local.platform.as_ref(),
         writer,
@@ -147,7 +154,7 @@ fn list(
     writer: &mut Writer,
     query: ConsultListQuery,
 ) -> Result<ConsultListAnswer, String> {
-    let clock = FakeClock::new(Timestamp::now());
+    let clock = local.clock();
     match consults::changed(local.platform.as_ref(), writer, Change::List(query), &clock) {
         Ok(Changed::Listed(listing)) => Ok(listing.read(local.platform.as_ref())),
         Ok(Changed::Recorded(_) | Changed::Evidence(_) | Changed::Checked(_)) => {
@@ -354,7 +361,7 @@ fn a_file_of_other_bytes_under_the_name_is_refused_as_a_fault() {
     take(&local, &mut writer, request.clone());
     let filed = files(&local.home.join("tasks/T830/consults"));
     fs::write(&filed[0], "changed").expect("the change");
-    let clock = FakeClock::new(Timestamp::now());
+    let clock = local.clock();
     let error = consults::changed(
         local.platform.as_ref(),
         &mut writer,
@@ -485,7 +492,7 @@ fn the_evidence_lists_each_recorded_consult_with_its_task_and_each_citation() {
         good(CHOOSE, CHOOSE_VERDICT, Some("T830")),
     );
     assert_eq!(answer.outcome, "recorded", "{answer:?}");
-    let clock = FakeClock::new(Timestamp::now());
+    let clock = local.clock();
     let Changed::Evidence(evidence) = consults::changed(
         local.platform.as_ref(),
         &mut writer,
@@ -509,7 +516,7 @@ fn check(
     writer: &mut Writer,
     request: ConsultCheckRequest,
 ) -> Result<ConsultCheckAnswer, String> {
-    let clock = FakeClock::new(Timestamp::now());
+    let clock = local.clock();
     match consults::changed(
         local.platform.as_ref(),
         writer,

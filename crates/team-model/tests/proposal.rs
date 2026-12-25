@@ -376,8 +376,10 @@ fn an_amend_of_the_kind_turns_the_proposal_into_that_kind() -> Result<(), String
         Some(Ok(ProposalState::Proposed))
     );
     assert_eq!(
-        proposals.get(&slug).map(|proposal| proposal.kind),
-        Some(ProposalKind::Rule)
+        proposals
+            .get(&slug)
+            .map(|proposal| (proposal.kind, proposal.ticketed)),
+        Some((ProposalKind::Rule, false))
     );
     let ticketed = event(
         "team",
@@ -389,8 +391,10 @@ fn an_amend_of_the_kind_turns_the_proposal_into_that_kind() -> Result<(), String
         Some(Ok(ProposalState::Proposed))
     );
     assert_eq!(
-        proposals.get(&slug).map(|proposal| proposal.kind),
-        Some(ProposalKind::Work)
+        proposals
+            .get(&slug)
+            .map(|proposal| (proposal.kind, proposal.ticketed)),
+        Some((ProposalKind::Work, true))
     );
     Ok(())
 }

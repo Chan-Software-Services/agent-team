@@ -175,15 +175,11 @@ $e 200"
   bash -c 'exec 9>>"$1" && flock -n 9 && : >"$2/held" &&
     for _ in {1..600}; do [[ -e $2/release ]] && break; sleep 0.05; done' _ "$lock" "$out" >/dev/null 2>&1 3>&- &
   holder=$!
-  local tries=0
-  until [[ -e $out/held ]] || ((++tries > 600)); do kill -0 "$holder"; sleep 0.05; done
-  [[ -e $out/held ]] || { echo "the lock holder never wrote $out/held" >&2; return 1; }
+  wait_for_condition --alive "$holder" 30 "the lock holder to write $out/held" test -e "$out/held"
   "$reader" gh_read "$out" body "$ep" >"$out/report" 2>&1 3>&- &
   waiter=$!
   # The waiter has read the entry's fetched and blocks on the lock.
-  tries=0
-  until pgrep -P "$waiter" -x flock >/dev/null || ((++tries > 600)); do kill -0 "$waiter"; sleep 0.05; done
-  pgrep -P "$waiter" -x flock >/dev/null || { echo "the reader never blocked on the entry's lock" >&2; return 1; }
+  wait_for_condition --alive "$waiter" 30 "the reader to block on the entry's lock" pgrep -P "$waiter" -x flock
   # What the other's write leaves when it stops after its first step: no ETag, fetched 0.
   jq -cn --arg e "$ep" '{endpoint: $e, etag: null, fetched: 0, status: 200}' >"$state/cache/$(key "$ep").json"
   : >"$out/release"

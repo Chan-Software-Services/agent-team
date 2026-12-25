@@ -130,7 +130,7 @@ TOML
 models.toml: \"builder team=x\": unknown qualifier 'team'; one of project, path
 models.toml: \"builder path=small project=agent-team\": the qualifiers go project= first, then path=, each at most once
 models.toml: \"builder project=nowhere\": project 'nowhere' is not in the registry; known: conventioner, agent-team, no-mistakes
-models.toml: \"builder path=huge\": unknown path 'huge'; one of feature, bug, small, research, retro, architecture, topic, optimize
+models.toml: \"builder path=huge\": unknown path 'huge'; one of feature, bug, small, research, retro, architecture, memory-review, topic, optimize
 models.toml: \"planner\": unknown field 'modle'; one of model, effort, subagent_model, subagent_effort
 models.toml: \"reviewer\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default
 models.toml: \"reviewer\": effort: 'hgh' is not one of low, medium, high, xhigh, max, default
@@ -349,7 +349,7 @@ case_23() {
   reader -2 --separate-stderr resolve --category builder --role builder
   assert_contains "$stderr" "give --category or --role, not both"
   reader -2 --separate-stderr resolve --role builder --path huge
-  assert_contains "$stderr" "--path 'huge' is not one of feature, bug, small, research, retro, architecture, topic, optimize"
+  assert_contains "$stderr" "--path 'huge' is not one of feature, bug, small, research, retro, architecture, memory-review, topic, optimize"
   reader -2 --separate-stderr resolve
   assert_contains "$stderr" "give --category or --role, not both"
 }

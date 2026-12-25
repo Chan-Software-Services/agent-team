@@ -283,8 +283,21 @@ fn the_table_transcribes_origin_devs_lifecycle_json_but_who_logs_a_workers_park_
             now.contains("daniel, only with message, Daniel's word"),
             "{now}"
         );
-        about[at] = Value::from(now.replace("only with message", "only with discord_message"));
+        let week = "or a launch refused for room or for the week, of brief-build-NN or a \
+                    relaunch's brief-resume-build-NN, while ticket NN's worktree is open)";
+        assert!(now.contains(week), "{now}");
+        about[at] = Value::from(
+            now.replace(
+                week,
+                "or a room refusal of brief-build-NN or a relaunch's brief-resume-build-NN while \
+                 ticket NN's worktree is open)",
+            )
+            .replace("only with message", "only with discord_message"),
+        );
     }
+    let limit = &mut object["causes"]["limit"]["launch"];
+    assert_eq!(limit, "role");
+    *limit = json!("any");
     let kept: Vec<(String, Value)> = std::mem::take(object).into_iter().collect();
     for (key, value) in kept {
         if key == "paths" {
@@ -574,7 +587,7 @@ fn the_tables_causes_name_park_kinds_and_team_time_classes_and_the_contract_type
             "stow paused role id true wait:off",
             "coordinator-hold paused role id true wait:off",
             "offline paused role id true wait:external",
-            "limit paused any id true wait:limit",
+            "limit paused role id true wait:limit",
             "machine paused any id true wait:machine",
             "shutdown paused any id true wait:off"
         ]
@@ -713,7 +726,7 @@ fn a_rewrite_with_no_pr_logged_moves_no_phase_while_a_review_puts_a_building_tas
 }
 
 #[test]
-fn a_small_or_bug_task_builds_from_its_open_a_research_retro_or_architecture_task_plans_and_a_path_the_table_lacks_plans()
+fn a_small_or_bug_task_builds_from_its_open_a_research_retro_architecture_or_memory_review_task_plans_and_a_path_the_table_lacks_plans()
  {
     for (path, want) in [
         ("small", "building"),
@@ -721,6 +734,7 @@ fn a_small_or_bug_task_builds_from_its_open_a_research_retro_or_architecture_tas
         ("research", "planning"),
         ("retro", "planning"),
         ("architecture", "planning"),
+        ("memory-review", "planning"),
         ("feature", "planning"),
         ("other", "planning"),
     ] {
@@ -1911,6 +1925,7 @@ fn the_paths_table_has_a_row_per_path_with_its_four_columns_in_the_listing_order
             "research planning none report true",
             "retro planning none report false",
             "architecture planning none report false",
+            "memory-review planning none report false",
             "topic planning none answer false",
             "optimize planning daniel pr-with-proof false",
         ]
@@ -1956,8 +1971,16 @@ fn a_path_waits_for_a_plan_when_its_plan_column_is_any_or_daniel() {
 }
 
 #[test]
-fn a_bug_small_research_retro_architecture_or_topic_task_takes_a_builder_whatever_its_phase() {
-    for path in ["bug", "small", "research", "retro", "architecture", "topic"] {
+fn a_task_of_a_path_with_no_plan_approval_takes_a_builder_whatever_its_phase() {
+    for path in [
+        "bug",
+        "small",
+        "research",
+        "retro",
+        "architecture",
+        "memory-review",
+        "topic",
+    ] {
         let mut ledger = Ledger::new();
         ledger.opened(path);
         assert!(ledger.refusal("builder", &[]).is_empty(), "{path}");
@@ -2390,6 +2413,65 @@ fn t287_a_ticket_builders_park_ends_only_at_a_launch_of_its_ticket() {
         "launch",
         json!({"role": "builder", "session": "b6", "worktree": "/w/1", "toolkits": [], "brief": "brief-build-06"}),
     );
+    assert_eq!(ledger.json()["parks"], json!([]));
+}
+
+#[test]
+fn a_launch_refused_for_the_week_ends_only_at_a_launch_of_its_role_or_ticket() {
+    let week = "the week is at 96%, at its 95% reserve; it resets Thu 09:00";
+    let refusal = |role: &str| json!({"reason": format!("no room for session:{role}: {week}"), "cause": "limit", "role": role});
+    let mut ledger = Ledger::new();
+    ledger.opened("feature");
+    ledger.on("plan-approved", json!({"by": "Daniel"}));
+    ledger.on("paused", refusal("builder"));
+    ledger.on("paused", refusal("reviewer"));
+    ledger.on(
+        "paused",
+        json!({"reason": "the week's usage ran out", "cause": "limit"}),
+    );
+    ledger.builder_launch("b1");
+    assert_eq!(
+        ledger.parks(&["id", "cause", "role"]),
+        parse(r#"[["paused-2","limit","reviewer"]]"#)
+    );
+    ledger.on(
+        "paused",
+        json!({"reason": "the week's usage ran out", "cause": "limit"}),
+    );
+    ledger.on(
+        "launch",
+        json!({"role": "planner", "session": "p1", "worktree": "/w/1", "toolkits": []}),
+    );
+    assert_eq!(
+        ledger.parks(&["id", "cause", "role"]),
+        parse(r#"[["paused-2","limit","reviewer"]]"#)
+    );
+
+    let mut ledger = Ledger::new();
+    ledger.opened("feature");
+    ledger.on("plan-approved", json!({"by": "Daniel", "parallel": "2"}));
+    for ticket in ["02", "03"] {
+        ledger.on(
+            "worktree-added",
+            json!({"project": "proj", "branch": format!("feat/T1-tooling--{ticket}"),
+                "worktree": format!("/w/{}", &ticket[1..]), "ticket": ticket}),
+        );
+    }
+    let mut refused = refusal("builder");
+    refused["brief"] = json!("brief-build-02");
+    ledger.on("paused", refused);
+    assert_eq!(
+        ledger.parks(&["id", "ticket", "builds"]),
+        parse(r#"[["paused-1","02","02"]]"#)
+    );
+    for (session, ticket) in [("b3", "03"), ("b2", "02")] {
+        assert_eq!(ledger.park_ids(), strings(&["paused-1"]));
+        ledger.on(
+            "launch",
+            json!({"role": "builder", "session": session, "worktree": format!("/w/{}", &ticket[1..]),
+                "toolkits": [], "brief": format!("brief-build-{ticket}"), "ticket": ticket}),
+        );
+    }
     assert_eq!(ledger.json()["parks"], json!([]));
 }
 

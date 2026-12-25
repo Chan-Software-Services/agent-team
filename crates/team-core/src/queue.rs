@@ -15,8 +15,10 @@ use crate::bodies::Store;
 use crate::proposing;
 use crate::replay::Replay;
 
+mod memory;
 mod waits;
 
+pub use memory::{is_open, open_review, reviews, until};
 pub use waits::{Clock, Named};
 
 pub const FILE: &str = "tasks/queue.md";
@@ -99,6 +101,7 @@ struct TaskFacts {
     projects: BTreeSet<String>,
     opened_at: Option<String>,
     launched: bool,
+    planned: bool,
     merged: Option<String>,
     merged_with_none_left: bool,
     left: Vec<Vec<u64>>,
@@ -125,6 +128,7 @@ pub struct Queue {
     fields: HashMap<ProposalId, Fields>,
     named: HashSet<BodyHash>,
     tasks: HashMap<String, TaskFacts>,
+    openings: Vec<String>,
 }
 
 fn said(text: &str) -> Option<String> {
@@ -250,6 +254,16 @@ impl Queue {
     pub(crate) fn step(&mut self, task: &str, line: &Value, state: &LifecycleState) {
         let text = |key: &str| line.get(key).and_then(Value::as_str).unwrap_or_default();
         let kind = text("event");
+        if kind == "done" && text("role") == "planner" {
+            if let Some(facts) = self.tasks.get_mut(task) {
+                facts.planned = true;
+            }
+            return;
+        }
+        if kind == "opened" {
+            self.openings.retain(|opened| opened != task);
+            self.openings.push(task.to_owned());
+        }
         if !matches!(
             kind,
             "opened" | "worktree-added" | "merged" | "closed" | "launch"
@@ -277,6 +291,7 @@ impl Queue {
                 if kind == "opened" {
                     facts.opened_at = Some(ts);
                     facts.launched = false;
+                    facts.planned = false;
                 }
                 if kind == "opened" && facts.opened.is_none() {
                     facts.opened = said(text("project"));
@@ -734,6 +749,22 @@ pub fn unbuilt<'replay>(replay: &'replay Replay, task: &str) -> Option<&'replay 
         .flatten()
 }
 
+fn met(replay: &Replay, today: &str, condition: &Condition) -> bool {
+    match condition {
+        Condition::Merged(task) => whole(replay, task),
+        Condition::Phase(task, phase) => {
+            whole(replay, task)
+                || facts(replay, task)
+                    .is_some_and(|(facts, _)| facts.left.iter().any(|left| !left.contains(phase)))
+        }
+        Condition::Closed(task) => {
+            facts(replay, task).is_some_and(|(facts, _)| !facts.closed.is_empty())
+        }
+        Condition::Date(date) => today >= date.as_str(),
+        Condition::Left(_) | Condition::Malformed => false,
+    }
+}
+
 impl<'fold> Fold<'fold> {
     fn new(replay: &'fold Replay, outside: &'fold Outside) -> Fold<'fold> {
         let mut fold = Fold {
@@ -842,19 +873,12 @@ impl<'fold> Fold<'fold> {
 
     fn met(&self, condition: &Condition) -> bool {
         match condition {
-            Condition::Merged(task) => self.whole(task),
-            Condition::Phase(task, phase) => {
-                self.whole(task)
-                    || self.facts(task).is_some_and(|(facts, _)| {
-                        facts.left.iter().any(|left| !left.contains(phase))
-                    })
-            }
-            Condition::Closed(task) => self
-                .facts(task)
-                .is_some_and(|(facts, _)| !facts.closed.is_empty()),
-            Condition::Date(date) => self.today >= *date,
             Condition::Left(id) => self.left.contains_key(id),
-            Condition::Malformed => false,
+            Condition::Merged(_)
+            | Condition::Phase(..)
+            | Condition::Closed(_)
+            | Condition::Date(_)
+            | Condition::Malformed => met(self.replay, &self.today, condition),
         }
     }
 
