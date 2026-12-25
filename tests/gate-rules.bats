@@ -99,7 +99,7 @@ gate_rules_drift() {
   assert_contains "$rules" 'An import runs the file'"'"'s top level, so a loop that imports each changed module leaves such a script out.'
 }
 
-@test "the rules send an agent to the repository's AGENTS.md before it judges or changes anything, since an opencode gate loads none" {
+@test "the rules send an agent to the repository's AGENTS.md before it judges or changes anything, since an opencode gate loads none at the worktree's top" {
   local rules
   rules=$(<"$REPO_ROOT/bin/lib/gate-rules.md")
   assert_contains "$rules" '- Before you judge or change the repository, read the `AGENTS.md` at its top when there is one: it holds the project'"'"'s own rules, and it may not be in your prompt.'
