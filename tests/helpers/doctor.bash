@@ -702,10 +702,15 @@ rewrite_origin_dev() {
 
 # The output's lines that did not pass, but for the team home push line's WARN while the worker
 # login is off, which doctor_machine's machine has (tests/team-doctor-home-push.bats holds that
-# line): for a test asserting what else a whole doctor run reports. Nothing when all else passed.
+# line), and on a Mac the confine line's WARN that the machine has no Landlock, since confine.py
+# asks the running kernel, whatever the stubbed uname says (tests/team-doctor-confine.bats holds
+# that line): for a test asserting what else a whole doctor run reports. Nothing when all else
+# passed.
 unpassed() {
+  local skip=(-e '^PASS ' -e '^WARN team home push: the worker login is off, ')
+  [[ $OSTYPE != darwin* ]] || skip+=(-e '^WARN confine: this machine has no Landlock (ABI 0), ')
   # shellcheck disable=SC2154 # bats' run sets output
-  grep -v -e '^PASS ' -e '^WARN team home push: the worker login is off, ' <<<"$output" || true
+  grep -v "${skip[@]}" <<<"$output" || true
 }
 
 # The line of check <name> in the output.
