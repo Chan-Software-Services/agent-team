@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # primary and sha are helpers/team-next.bash's
 # team-next T7 --fill: a phase's ready tickets launched up to its cap, the task branch brought to
-# its base before a merged part's next phase, the task's builder model held, and each stowed or
-# crashed ticket builder relaunched. The sandbox is helpers/team-next's.
+# its base before a merged part's next phase, the task's builder model held, and each ticket
+# builder relaunched that was stowed or crashed, or that a restart of this machine ended. The
+# sandbox is helpers/team-next's.
 
 load helpers/common
 load helpers/github-api
@@ -864,6 +865,187 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   git -C "${primary:?}" worktree remove --force "$HOME/slots/proj/2"
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$output" "ticket 02's builder c0000001 is gone, and its worktree $HOME/slots/proj/2 is not on this machine: make it with team-open --task T7 --resume proj --ticket 02, then run team-next T7 --fill again
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  assert_equal "$(bg_calls | wc -l)" 2
+}
+
+# Restart: after this machine restarted with no handoff, --fill relaunches each running ticket's
+# builder launched before this boot's start (TEAM_BOOT_TIME) that does not run now.
+
+# booted_at <epoch seconds>: this machine's present boot began then.
+booted_at() {
+  export TEAM_BOOT_TIME=$1
+}
+
+# restarted: this machine's present boot began a minute from now, after every launch so far.
+restarted() {
+  booted_at $(($(date +%s) + 60))
+}
+
+# restart_line <NN> <session>: the line --fill prints before it relaunches such a builder.
+restart_line() {
+  echo "ticket $1's builder $2 was launched before home-pc restarted at $(date -u -d "@$TEAM_BOOT_TIME" +%FT%TZ) and does not run: it resumes in $HOME/slots/proj/${1#0}"
+}
+
+# listed <session> <the list's other fields of it, a jq object>...: the session list holds these
+# sessions alone, each as claude lists a background one, with those fields.
+listed() {
+  local list='[]'
+  while (($#)); do
+    list=$(jq -c --arg s "$1" --argjson more "$2" \
+      '. + [{id: $s, sessionId: "\($s)-0000", kind: "background", status: "idle", state: "blocked"} + $more]' <<<"$list")
+    shift 2
+  done
+  echo "$list" >"$STUB_FIXTURES/agents"
+}
+
+# restart_record <NN>: what the record of ticket NN's resume brief holds after a restart.
+restart_record() {
+  jq -cnS --arg b "$(tilde "$TEAM_HOME/tasks/T7/brief-build-$1.md")" \
+    '{template: "resume", values: {role: "builder", brief: $b, from: "a restart of this machine with no handoff",
+      snapshot: "left in your worktree as the last session had them"}}'
+}
+
+@test "after a restart of this machine with no handoff, --fill relaunches each ticket builder launched before it, on a resume brief that says so" {
+  local n
+  relaunch_ready
+  restarted
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "$(restart_line 02 c0000001)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-02.md
+launched T7-builder-02 c0000003
+$(restart_line 03 c0000002)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
+launched T7-builder-03 c0000004
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  for n in 02 03; do
+    assert_equal "$(record "resume-build-$n" | jq -cS .)" "$(restart_record "$n")"
+  done
+  assert_equal "$(fill_launches | tail -n 2)" \
+    '{"session":"c0000003","ticket":"02","worktree":"slots/proj/2","branch":"feat/T7-toil--02","brief":"brief-resume-build-02","toolkits":["browser"]}
+{"session":"c0000004","ticket":"03","worktree":"slots/proj/3","branch":"feat/T7-toil--03","brief":"brief-resume-build-03","toolkits":["browser"]}'
+  grep -qF 'resuming the task after a restart of this machine with no handoff.' "$TEAM_HOME/tasks/T7/brief-resume-build-02.md"
+  grep -qF 'Worktree: `~/slots/proj/3`, branch `feat/T7-toil--03`: the one you left' "$TEAM_HOME/tasks/T7/brief-resume-build-03.md"
+  check_passes_unchained
+}
+
+@test "after a restart, --fill leaves alone a builder whose session started since, and relaunches one listed from before it with no running process" {
+  local dead before after
+  relaunch_ready
+  restarted
+  before=$(((TEAM_BOOT_TIME - 3600) * 1000)) after=$(((TEAM_BOOT_TIME + 1) * 1000))
+  # A pid no process has: a child of this test's that has ended.
+  true &
+  dead=$!
+  wait "$dead"
+  # 02's session came back since the boot; 03's is listed as it was, its process gone.
+  listed c0000001 "{\"startedAt\": $after, \"pid\": $dead}" c0000002 "{\"startedAt\": $before, \"pid\": $dead}"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "$(restart_line 03 c0000002)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
+launched T7-builder-03 c0000003
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  # Restarted again: one listed from before it with no pid, and one with no start and no pid.
+  restarted
+  listed c0000001 "{\"startedAt\": $before}" c0000003 '{}'
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "$(restart_line 02 c0000001)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-02.md
+launched T7-builder-02 c0000004
+$(restart_line 03 c0000003)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03-2.md
+launched T7-builder-03 c0000005
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  # And again: one with no start whose pid no process has, beside one that started at the boot.
+  restarted
+  listed c0000004 "{\"pid\": $dead}" c0000005 "{\"startedAt\": $((TEAM_BOOT_TIME * 1000))}"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "$(restart_line 02 c0000004)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-02-2.md
+launched T7-builder-02 c0000006
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  assert_equal "$(bg_calls | wc -l)" 6
+}
+
+@test "after a restart, --fill never relaunches a builder from before it whose process runs, and names it with its pid" {
+  local runs
+  relaunch_ready
+  restarted
+  # A process of this test's own, ended before any check can fail the test.
+  "$PAUSE_SLEEP" 300 >/dev/null 2>&1 3>&- &
+  runs=$!
+  # Listed from before the boot, or with no start, each with a process that runs.
+  listed c0000001 "{\"startedAt\": $(((TEAM_BOOT_TIME - 3600) * 1000)), \"pid\": $runs}" c0000002 "{\"pid\": $runs}"
+  run_bin --separate-stderr team-next T7 --fill
+  kill "$runs"
+  assert_equal "$status" 0
+  assert_equal "$output" "ticket 02's builder c0000001 was launched before home-pc's restart, and its process $runs runs: look at it (the recover-worker skill)
+ticket 03's builder c0000002 was launched before home-pc's restart, and its process $runs runs: look at it (the recover-worker skill)
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  assert_equal "$(bg_calls | wc -l)" 2
+}
+
+# launched_at <ts>: each ticket builder's launch so far was logged at <ts>.
+launched_at() {
+  jq -c --arg ts "$1" 'if .event == "launch" and .ticket != null then .ts = $ts else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/ledger.next"
+  mv "$TEAM_HOME/ledger.next" "$TEAM_HOME/ledger.jsonl"
+}
+
+@test "after a restart, a second --fill relaunches none of the builders the first one brought back, and names one of them that is gone since" {
+  relaunch_ready
+  # The first launches were an hour before the boot, and the relaunches come after it.
+  launched_at 2026-11-01T10:00:00Z
+  booted_at "$(date -u -d 2026-11-01T11:00:00Z +%s)"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder-02 c0000003
+launched T7-builder-03 c0000004"
+  live c0000003 1000 c0000004 1000
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  # A fill that stopped after its first relaunch: the rerun relaunches the rest alone.
+  launched_at 2026-11-01T10:00:00Z
+  booted_at $(($(jq -r 'select(.event == "launch" and .session == "c0000003") | .ts | fromdateiso8601' "$TEAM_HOME/ledger.jsonl") + 1))
+  jq -c 'if .event == "launch" and .session == "c0000003" then .ts = (.ts | fromdateiso8601 + 2 | todate) else . end' \
+    "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/ledger.next"
+  mv "$TEAM_HOME/ledger.next" "$TEAM_HOME/ledger.jsonl"
+  live c0000003 1000
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "$(restart_line 03 c0000004)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03-2.md
+launched T7-builder-03 c0000005
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  # One launched since the boot whose session is gone ended with no restart since: it is named.
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "ticket 03's builder c0000005 is gone: recover it (the recover-worker skill)
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  assert_equal "$(bg_calls | wc -l)" 5
+}
+
+@test "after a restart, a resume report written since the launch changes neither the from nor the snapshot of a relaunched builder's brief" {
+  relaunch_ready
+  restarted
+  # An earlier resume's report, newer than the launches, names 02's worktree with a snapshot.
+  jq -cn --arg at "$(date -u -d "@$TEAM_BOOT_TIME" +%FT%TZ)" '{machine: "home-pc", epoch: 3, stolen_from: null, written_at: $at,
+    tasks: [{task: "T7", here: true, stowed: null, crashed: null, unstowed: {roles: ["builder"]},
+      worktrees: [{project: "proj", ticket: "02", snapshot: {ref: "wip/proj/T7--02", commit: "abc", parent: "def", at: "2026-11-01T09:35:00Z", applied: true, reason: null}}],
+      failures: []}]}' >"$TEAM_HOME/tasks/resume-2026-11-01-100000.json"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(sed -n 1p <<<"$output")" "$(restart_line 02 c0000001)"
+  assert_equal "$(record resume-build-02 | jq -cS .)" "$(restart_record 02)"
+  assert_equal "$(record resume-build-03 | jq -cS .)" "$(restart_record 03)"
+}
+
+@test "with a boot whose start cannot be read, --fill names each ticket builder as gone and relaunches none" {
+  relaunch_ready
+  booted_at unreadable
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "ticket 02's builder c0000001 is gone: recover it (the recover-worker skill)
+ticket 03's builder c0000002 is gone: recover it (the recover-worker skill)
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  # A listed session is live then, as before, whenever it started.
+  listed c0000002 '{"startedAt": 1000}'
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "ticket 02's builder c0000001 is gone: recover it (the recover-worker skill)
 full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$(bg_calls | wc -l)" 2
 }

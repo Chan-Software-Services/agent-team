@@ -1089,6 +1089,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qF 'ticket builder of a parallel phase' "$skills/resume/SKILL.md"
   grep -qF '`team-next T<n> --fill`' "$skills/resume/SKILL.md"
   grep -qF 'never by role' "$skills/resume/SKILL.md"
+  # After a restart of this machine with no handoff, --fill relaunches the ticket builders launched
+  # before it, and names only one that ended with no restart since or whose process still runs.
+  grep -qF 'it relaunches each that was stowed or crashed, or launched before this machine'"'"'s last restart, in its own ticket worktree' "$skills/resume/SKILL.md"
+  grep -qF 'and names only one that ended with no restart since, or whose process still runs, which is recovered as the `recover-worker` skill says' "$skills/resume/SKILL.md"
   # STOW reaches each live builder, the ticket builders among them.
   grep -qF 'each ticket builder `T<n>-builder-NN` among them' "$skills/level/SKILL.md"
   grep -qF 'each ticket builder `T<n>-builder-NN` among them' "$skills/handoff/SKILL.md"
@@ -1096,6 +1100,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   # A ticket builder is recovered in its own ticket worktree, on its ticket's brief.
   grep -qF 'in its own ticket worktree, on its ticket'"'"'s brief' "$skills/recover-worker/SKILL.md"
   grep -qF '`ticket-gone`' "$skills/recover-worker/SKILL.md"
+  grep -qF 'which relaunches itself one whose launch was on another machine (a crash) or on this one before its last restart, and names only one that ended with no restart since, or whose process still runs: take rung 3 at once for one that ended' "$skills/recover-worker/SKILL.md"
+  grep -qF 'One it names as launched before the restart with its process running is never relaunched' "$skills/recover-worker/SKILL.md"
   grep -qF 'session=<its 8-character session id>' "$skills/recover-worker/SKILL.md"
 }
 

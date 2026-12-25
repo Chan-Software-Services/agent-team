@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Take a worker's report, which teamd has recorded, to the task's next step: log its pending
 # review, then hand the work on; or start a phase's ready tickets' builders, up to its cap, after
-# relaunching its stowed or crashed ticket builders (--fill).
+# relaunching its ticket builders that were stowed or crashed, or that a restart of this machine
+# ended (--fill).
 #
 # Usage: team-next T<n> --report <id> [--sent-back <list>] [--next <NN>] [--checks <file>]
 #                  [--since <file>] [--template rereview|verify]
@@ -16,8 +17,9 @@
 #   --next       with a builder's ticket-done report or --fill, the ticket to launch next (first)
 #                instead of the lowest-numbered ready one; a ticket with a Waits for: line is
 #                launched only so
-#   --fill       relaunch each running ticket's stowed or crashed builder, then launch the ready
-#                tickets of the phase being built up to its cap, with no report
+#   --fill       relaunch each running ticket's builder that was stowed or crashed, or that a
+#                restart of this machine ended, then launch the ready tickets of the phase being
+#                built up to its cap, with no report
 #   --checks     with a review launch, the first review's checks file (the reviewer's checks);
 #                required when the task has no review yet in the PR's project, or none since that
 #                project's latest merged part (a later phase's first review), refused once it has
@@ -119,11 +121,12 @@
 # takes them, it asks the lowest-numbered one's builder, "send to T<n>-builder-NN (<id>): T<n> your
 # ticket NN is not on the task branch: merge <branch> at <tip8> into your branch, run your checks
 # again on the merged head and report ticket-done NN again with that head last in its commits",
-# first relaunching it, as a running ticket's (below), when it was stowed or crashed (one only
-# missing from the session list is asked as it is, since a message wakes a settled session), or,
-# with its worktree not on this machine or no builder launched on it, names the step instead; and
-# launches no ticket in that project until each built one is integrated, "... so no ticket of phase
-# <p> is launched in <project> until each is: NN is asked now, the rest in turn".
+# first relaunching it, as a running ticket's (below), when it was stowed or crashed, or a restart
+# of this machine ended it (one only missing from the session list with no restart since is asked as
+# it is, since a message wakes a settled session), or, with its worktree not on this machine or no
+# builder launched on it, names the step instead; and launches no ticket in that project until each
+# built one is integrated, "... so no ticket of phase <p> is launched in <project> until each is: NN
+# is asked now, the rest in turn".
 # Running are the phase's tickets team-tickets calls running, whatever their sessions' state. With
 # cap 1, the lowest-numbered ready ticket is launched in the task's worktree (T<n>-builder), when
 # none runs. That launch is refused while the task branch of its project takes none of the phase's
@@ -158,25 +161,37 @@
 # for the next fill, and any other failure exits with its code.
 # Before it launches a ready ticket, --fill relaunches each running ticket of that phase, and each
 # built one it asks, whose builder, its latest launch in its ticket worktree, has no live session
-# (claude agents --json) and was stowed (the task's latest stowed follows that launch) or crashed
-# (it ran on another machine than this one, or on none named, and no stowed or stow-failed follows
-# it): "ticket NN's builder <session> was stowed at <ts>: it resumes in <worktree>" (or "... crashed
-# on <machine>: ..."), then team-brief T<n> resume (or resume-crash) --ticket NN --name
-# resume-build-NN (resume-build-NN-2, -3 and so on once a launch read it), with role=builder, brief=
-# the path of ticket NN's brief-build-NN, from= ("the stow for the level at <ts>", else "the handoff
-# from <machine> at <ts>") or machine= and checkpoint=, and snapshot=, as the resume skill gives
-# them, from the newest resume report (tasks/resume-*.json) written since that launch, its entry of
-# the ticket's worktree (with no such report, "none: your worktree stayed in place, as you left it",
-# or not known for a worktree moved here since, and the checkpoint an unknown time), then
-# team-worker as a builder there with that launch's toolkits, "brief <path>", "launched
-# T<n>-builder-NN <id>". A running ticket counted as running before and still does, and a built one
-# counts as none, so the cap holds. A running ticket's gone builder that is neither is named and not
-# relaunched, "ticket NN's builder <session> is gone: recover it (the recover-worker skill)", nor is
-# one of its whose ticket worktree is not on this machine, "ticket NN's builder <session> is gone,
-# and its worktree <path> is not on this machine: make it with team-open --task T<n> --resume
-# <project> --ticket NN, then run team-next T<n> --fill again". A room refusal of a relaunch stops
-# the fill as a launch's does, "no room for resume-build-NN: ...; ready and waiting for room: <NN,
-# the relaunches after it and the ready tickets>; ...".
+# (claude agents --json) and was stowed (the task's latest stowed follows that launch), crashed (it
+# ran on another machine than this one, or on none named, and no stowed or stow-failed follows it)
+# or ended by a restart of this machine (it ran on this one, its launch is from before this boot's
+# start, boot_time in bin/lib/team.sh, and no stowed follows it): "ticket NN's builder <session> was
+# stowed at <ts>: it resumes in <worktree>" (or "... crashed on <machine>: ...", or "... was
+# launched before <machine> restarted at <this boot's start> and does not run: ..."), then
+# team-brief T<n> resume (or resume-crash) --ticket NN --name resume-build-NN (resume-build-NN-2, -3
+# and so on once a launch read it), with role=builder, brief= the path of ticket NN's
+# brief-build-NN, from= ("the stow for the level at <ts>", else "the handoff from <machine> at
+# <ts>") or machine= and checkpoint=, and snapshot=, as the resume skill gives them, from the newest
+# resume report (tasks/resume-*.json) written since that launch, its entry of the ticket's worktree
+# (with no such report, "none: your worktree stayed in place, as you left it", or not known for a
+# worktree moved here since, and the checkpoint an unknown time), a restart's being from="a restart
+# of this machine with no handoff" and snapshot="left in your worktree as the last session had them"
+# whatever a report says, then team-worker as a builder there with that launch's toolkits, "brief
+# <path>", "launched T<n>-builder-NN <id>". A running ticket counted as running before and still
+# does, and a built one counts as none, so the cap holds.
+# A session the list lacks is not live, and one it holds is, but for a launch on this machine from
+# before this boot's start, which cannot run from that launch: its listed session is live only with
+# a startedAt, a number, at or after that start (it came back); else, with a pid that names a
+# running process, the builder is named and never relaunched, since two builders would write one
+# worktree, "ticket NN's builder <session> was launched before <machine>'s restart, and its process
+# <pid> runs: look at it (the recover-worker skill)", a built ticket's before it is asked as it is;
+# else it is not live. With a boot whose start cannot be read, no launch is from before it.
+# A running ticket's gone builder that is none of the three (it ended with no restart since) is
+# named and not relaunched, "ticket NN's builder <session> is gone: recover it (the recover-worker
+# skill)", nor is one of its whose ticket worktree is not on this machine, "ticket NN's builder
+# <session> is gone, and its worktree <path> is not on this machine: make it with team-open --task
+# T<n> --resume <project> --ticket NN, then run team-next T<n> --fill again". A room refusal of a
+# relaunch stops the fill as a launch's does, "no room for resume-build-NN: ...; ready and waiting
+# for room: <NN, the relaunches after it and the ready tickets>; ...".
 # A DONE <NN> whose sender's launch has a ticket (ticket NN's builder in its ticket worktree,
 # T<n>-builder-NN; one of another ticket is refused) is integrated, under the lock
 # ~/.local/state/agent-team/integrate/T<n>.lock, an exclusive flock waiting TEAM_NEXT_LOCK_SECONDS
@@ -1703,40 +1718,61 @@ launch_ticket() {
 # line: each running ticket of the phase being built ($running, team-tickets' running) whose
 # latest launch in its ticket worktree (running_ticket_launches) has no live session, with kind
 # resume (the task's latest stowed follows that launch), crash (it ran on another machine than
-# this one, or on none named, and no stowed or stow-failed follows it) or gone (neither), its
-# open ticket worktree here, and the resume brief's sets: from (resume) or machine and
-# checkpoint (crash), and snapshot, read from the newest resume report ($report, team-resume's,
-# or null) written since that launch, its entry of the ticket's worktree; with none, a worktree
-# not moved here since the launch stayed in place, and one moved has its snapshot unknown.
+# this one, or on none named, and no stowed or stow-failed follows it), restart (it ran on this
+# machine and its ts is before this boot's start, $boot in epoch seconds, null when it cannot be
+# read, which makes no launch one) or gone (none of them), its open ticket worktree here, and the
+# resume brief's sets: from (resume, restart) or machine and checkpoint (crash), and snapshot,
+# read from the newest resume report ($report, team-resume's, or null) written since that launch,
+# its entry of the ticket's worktree; with none, a worktree not moved here since the launch stayed
+# in place, and one moved has its snapshot unknown. A restart's from and snapshot are fixed,
+# whatever a report says: the restart checkpointed nothing, and the work is as the last session
+# left it.
+# A session the list lacks is not live. One it holds is, but for a launch on this machine from
+# before this boot's start, which cannot run from that launch: its session is live only with a
+# startedAt, a number, at or after that start in milliseconds (it came back); else, with a pid
+# among $pids, the list's pids that name a running process, it is of kind runs, with that pid and
+# never relaunched, since two builders would write one worktree; else it is not live.
 relaunch_prog='$sessions_f[0] as $sessions | . as $events
   | latest_stowed as $stowed
   | ($report | if . != null and any(.tasks[]?; .task == $task) then . else null end) as $report
   | built_tickets($home) as $built
   | (ticket_launches[] | select(.ticket | IN($built[]))),
     (running_ticket_launches[] | select(.ticket | IN($built[]) | not))
-  | select(.ticket | IN($running[]))
-  | select(live_session(.session; $sessions) == null) | . as $l
+  | select(.ticket | IN($running[])) | . as $l
+  | live_session($l.session; $sessions) as $listed
+  | ($boot != null and $l.machine == $machine
+     and (($l.ts | try fromdateiso8601 catch null) as $at | $at != null and $at < $boot)) as $before_boot
+  | (if $listed == null then "gone"
+     elif ($before_boot | not) or (($listed.startedAt | type) == "number" and $listed.startedAt >= $boot * 1000) then "live"
+     elif ($listed.pid as $pid | ($pid | type) == "number" and any($pids[]; . == $pid)) then "runs"
+     else "gone" end) as $liveness
+  | select($liveness != "live")
   | ([open_worktrees($events[]; $home) | select(.ticket == $l.ticket)] | last) as $w
   | ($events[$l.i + 1:]) as $since
   | "wip/\($l.project)/\($task)--\($l.ticket)" as $wip
   | (if $report != null and $report.written_at >= $l.ts then $report.tasks[] | select(.task == $task) else null end) as $rt
   | ($rt | if . == null then null else [.worktrees[]? | select(.project == $l.project and .ticket == $l.ticket)] | last end) as $entry
-  | (if $stowed > $l.i then "resume"
+  | (if $liveness == "runs" then "runs"
+     elif $stowed > $l.i then "resume"
      elif $l.machine != $machine and (any($since[]; .event | IN("stowed", "stow-failed")) | not) then "crash"
+     elif $before_boot then "restart"
      else "gone" end) as $kind
   | ($l.ticket | IN($built[])) as $is_built
   # A built ticket builder missing from the session list may only be settled, which a message wakes.
   | select($kind != "gone" or ($is_built | not))
   | {kind: $kind, ticket: $l.ticket, session: $l.session, project: $l.project, worktree: $w.worktree,
-     built: $is_built, toolkits: [$l.toolkits[]?],
+     built: $is_built, toolkits: [$l.toolkits[]?], pid: $listed.pid,
      machine: ($l.machine // $rt.crashed.machine // "the machine it last ran on"),
      stowed_at: (if $stowed >= 0 then $events[$stowed].ts else null end),
-     from: (if $stowed < 0 then null
+     boot: ($boot | if . != null then todate else null end),
+     from: (if $kind == "restart" then "a restart of this machine with no handoff"
+       elif $stowed < 0 then null
        else $events[$stowed] | if .cause == "level" then "the stow for the level at \(.ts)" else "the handoff from \(.machine) at \(.ts)" end end),
      checkpoint: ($entry.snapshot.at // $rt.crashed.checkpoint
        // if $rt != null then "an unknown time: no checkpoint of the task was found"
           else "an unknown time: no resume report since its last launch names it" end),
-     snapshot: (if $entry != null then
+     snapshot: (if $kind == "restart" then "left in your worktree as the last session had them"
+       elif $entry != null then
          ($entry.snapshot) as $s
          | if $s == null or $s.parent == null then "there were none"
            elif $s.applied == true then "applied as uncommitted changes in your worktree"
@@ -1747,14 +1783,15 @@ relaunch_prog='$sessions_f[0] as $sessions | . as $events
 
 # relaunch <tickets, one a line: the built ones to ask, and the phase's running ones> <the ready
 # tickets after them, ", NN" each>: relaunches each one's gone builder (relaunch_prog) that was
-# stowed or crashed in its ticket worktree on team-brief T<n> resume or resume-crash --ticket NN
-# --name resume-build-NN (the lowest -k from 2 after it whose brief no launch read), as
-# T<n>-builder-NN with its launch's toolkits, those carry_toolkits keeps, and names each running
-# one's other gone builder; a built ticket's missing worktree is named by built_lines; a room
-# refusal (exit 75) stops the fill.
+# stowed or crashed, or that this machine's restart ended, in its ticket worktree on team-brief
+# T<n> resume or resume-crash --ticket NN --name resume-build-NN (the lowest -k from 2 after it
+# whose brief no launch read), as T<n>-builder-NN with its launch's toolkits, those carry_toolkits
+# keeps, and names each running one's other gone builder, and one from before the restart whose
+# process runs; a built ticket's missing worktree is named by built_lines; a room refusal (exit
+# 75) stops the fill.
 relaunch() {
   local running_json plan report=null file entry kind n session project worktree name k toolkits=() brief force
-  local is_built
+  local is_built boot pids
   local -a entries=() sets=()
   local rc out said rest i j
   running_json=$(jq -Rn '[inputs | select(. != "")]' <<<"$1")
@@ -1764,7 +1801,9 @@ relaunch() {
   file=$(find "$TEAM_HOME/tasks" -maxdepth 1 -name 'resume-*.json' -printf '%f\n' 2>/dev/null | LC_ALL=C sort | tail -n 1)
   [[ -z $file ]] || report=$(jq -c . "$TEAM_HOME/tasks/$file" 2>/dev/null) || report=null
   machine=$(machine_name) || exit 1
-  plan=$(ledger_jq "$relaunch_prog" -c --arg task "$task" --arg machine "$machine" \
+  boot=$(boot_time) || boot=null
+  pids=$(running_pids "$LIVE_SESSIONS")
+  plan=$(ledger_jq "$relaunch_prog" -c --arg task "$task" --arg machine "$machine" --argjson boot "$boot" --argjson pids "$pids" \
     --argjson running "$running_json" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --argjson report "$report" <<<"$(task_event_array "$task")") || exit
   [[ -z $plan ]] || mapfile -t entries <<<"$plan"
   for ((i = 0; i < ${#entries[@]}; i++)); do
@@ -1773,6 +1812,10 @@ relaunch() {
       is_built=.built <<<"$entry"
     if [[ $kind == gone ]]; then
       echo "ticket $n's builder $session is gone: recover it (the recover-worker skill)"
+      continue
+    fi
+    if [[ $kind == runs ]]; then
+      echo "ticket $n's builder $session was launched before $machine's restart, and its process $(jq -r .pid <<<"$entry") runs: look at it (the recover-worker skill)"
       continue
     fi
     if [[ -z $worktree || ! -d $worktree ]]; then
@@ -1787,13 +1830,18 @@ relaunch() {
     done
     brief_force "$name"
     sets=(--set role=builder --set "brief=$(tilde "$TEAM_HOME/tasks/$task/brief-build-$n.md")" --set "snapshot=$(jq -r .snapshot <<<"$entry")")
-    if [[ $kind == resume ]]; then
-      echo "ticket $n's builder $session was stowed at $(jq -r .stowed_at <<<"$entry"): it resumes in $worktree"
-      sets+=(--set "from=$(jq -r .from <<<"$entry")")
-    else
+    if [[ $kind == crash ]]; then
       echo "ticket $n's builder $session crashed on $(jq -r .machine <<<"$entry"): it resumes in $worktree"
       sets+=(--set "machine=$(jq -r .machine <<<"$entry")" --set "checkpoint=$(jq -r .checkpoint <<<"$entry")")
       kind=resume-crash
+    else
+      if [[ $kind == resume ]]; then
+        echo "ticket $n's builder $session was stowed at $(jq -r .stowed_at <<<"$entry"): it resumes in $worktree"
+      else
+        echo "ticket $n's builder $session was launched before $machine restarted at $(jq -r .boot <<<"$entry") and does not run: it resumes in $worktree"
+      fi
+      sets+=(--set "from=$(jq -r .from <<<"$entry")")
+      kind=resume
     fi
     brief=$(sibling team-brief "$task" "$kind" --ticket "$n" --project "$project" --name "$name" "${sets[@]}" "${force[@]}") || exit
     echo "brief $brief"
@@ -1803,7 +1851,7 @@ relaunch() {
     if ((rc == 75)); then
       rest=$n
       for ((j = i + 1; j < ${#entries[@]}; j++)); do
-        [[ $(jq -r .kind <<<"${entries[j]}") == gone ]] || rest+=", $(jq -r .ticket <<<"${entries[j]}")"
+        [[ $(jq -r .kind <<<"${entries[j]}") == @(gone|runs) ]] || rest+=", $(jq -r .ticket <<<"${entries[j]}")"
       done
       echo "${0##*/}: no room for $name: the launch said $said; ready and waiting for room: $rest$2; run team-next $task --fill once there is room" >&2
       exit 75
@@ -2049,9 +2097,9 @@ fill() {
   done <<<"$running_tsv"
 
   local i j rest note
-  # A gone builder first, stowed or crashed, relaunched in its own ticket worktree: that of each
-  # free project's first built ticket, which is asked next, and each running ticket's, which counts
-  # as running already.
+  # A gone builder first, stowed, crashed or ended by a restart, relaunched in its own ticket
+  # worktree: that of each free project's first built ticket, which is asked next, and each running
+  # ticket's, which counts as running already.
   for project in "${free[@]}"; do first_built+=("${built[$project]%% *}"); done
   rest=''
   for ((j = 0; j < ${#todo[@]}; j++)); do rest+=", ${todo[j]}"; done
