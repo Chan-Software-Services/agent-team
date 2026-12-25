@@ -1419,3 +1419,19 @@ ready_tasks() {
   log_events '{"task":"T4","event":"review","head":"eeeeeee","verdict":"pass"}'
   assert_equal "$(ready_tasks)" "T4 T6 T8 T12 "
 }
+
+@test "inbox-rules folds each open task's events once, however many of its rules read the state" {
+  local task
+  for task in T3 T4 T5; do
+    opened "$task" "$task" >>"$TEAM_HOME/ledger.jsonl"
+    log_events "{\"task\":\"$task\",\"event\":\"plan-approved\",\"by\":\"coordinator\",\"plan\":{}}" \
+      "{\"task\":\"$task\",\"event\":\"pr\",\"url\":\"https://github.com/owner/proj/pull/${task#T}\",\"head\":\"abc1234def\"}" \
+      "{\"task\":\"$task\",\"event\":\"review\",\"head\":\"abc1234def\",\"verdict\":\"pass\"}" \
+      "{\"task\":\"$task\",\"event\":\"asked\",\"id\":\"keep\",\"text\":\"Keep it?\"}"
+  done
+  log_events '{"task":"T4","event":"denied"}' '{"task":"T5","event":"walk-message"}'
+  count_lifecycle_folds
+  run -0 --separate-stderr "$FOLDS_BIN/lib/inbox-rules"
+  assert_equal "$(jq -c 'map(.rule) | group_by(.) | map([.[0], length])' <<<"$output")" '[["ask",3],["merge-ready",3]]'
+  assert_equal "$(lifecycle_folds)" 3
+}

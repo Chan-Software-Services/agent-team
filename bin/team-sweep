@@ -669,7 +669,7 @@ look() {
     # that is not needed is not taken.
     read=$(ledger_jq --include architecture '$sessions_f[0] as $sessions | $activity_f[0] as $activity
         | $own_f[0] as $own | $landing_f[0] as $landing
-        | ledger_events
+        | ledger_events | with_folds
         | default_may_hold as $needed
         | sweep_read($sessions; $activity; (if $needed then $own else {projects: [], app: null} end); $landing;
             [queued_logged($queued)]; [architecture_status(architecture_steps($steps)) | architecture_due_finding]) as $read

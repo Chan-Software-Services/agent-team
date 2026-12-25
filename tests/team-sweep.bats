@@ -1662,6 +1662,27 @@ rules_drop() {
   assert_equal "$(lifecycle_folds)" "$plan"
 }
 
+@test "a look folds each open task's events once, and once more for a task with a denied or a walk-message" {
+  local task
+  for task in T3 T4 T5; do
+    opened "$task"
+    launch "$task" reviewer 11111111
+    approved_pr "$task"
+  done
+  sessions "$(session 11111111 T3-reviewer idle)"
+  count_lifecycle_folds
+  run -1 --separate-stderr "$FOLDS_BIN/team-sweep"
+  assert_equal "$(grep -c merge-due <<<"$output")" 3
+  assert_equal "$(lifecycle_folds)" 3
+  # The findings that judge what a worker reported read the events without these two kinds.
+  event T4 denied '{role: "reviewer", session: "11111111"}'
+  run -1 --separate-stderr "$FOLDS_BIN/team-sweep"
+  assert_equal "$(lifecycle_folds)" 4
+  event T5 walk-message
+  run -1 --separate-stderr "$FOLDS_BIN/team-sweep"
+  assert_equal "$(lifecycle_folds)" 5
+}
+
 # queued_during_lock_read <url>: a team-merge logs T3's queued of <url> while a look reads the merge
 # locks: the realpath that merge_lock_held takes of T3's lock appends it.
 queued_during_lock_read() {

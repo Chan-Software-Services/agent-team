@@ -775,8 +775,21 @@ def lifecycle_step($e):
       end
   end;
 
-# The task's state: its events, in ledger order, folded from lifecycle_start.
-def lifecycle: reduce .[] as $e (lifecycle_start; lifecycle_step($e));
+# The task's state worked out afresh: its events, in ledger order, folded from lifecycle_start.
+def lifecycle_fold: reduce .[] as $e (lifecycle_start; lifecycle_step($e));
+
+# The task's state: the fold kept on its first event (with_fold), {of, state}, while the array has
+# the "of" events that fold was made of, else a fold afresh. So a caller cuts an array from a
+# task's events by leaving events out, and never changes, adds or reorders one and keeps the count,
+# without dropping the "kept fold" key, which no event of the ledger contract has.
+def lifecycle:
+  (.[0]["kept fold"]? // null) as $kept
+  | if $kept != null and $kept.of == length then $kept.state else lifecycle_fold end;
+
+# A task's events with their state kept on the first, for a program that asks for it more than
+# once. The events are then for the program alone: the kept fold is never printed.
+def with_fold:
+  if . == [] then . else {of: length, state: lifecycle} as $kept | .[0]["kept fold"] = $kept end;
 
 # Why a launch of $role in the task $task (the state is the input) is refused, one string each,
 # none when it may go; $past the ask ids the launch names (team-worker --past-ask), $hint whether
@@ -2363,7 +2376,8 @@ def merge_due_finding($withdrawals; $sessions; $own; $landing):
 # The queued events among $lines, lines of the ledger as one text, one {task, url, since} each:
 # team-sweep takes the lines before it reads the merge locks, for queue_wait_findings.
 def queued_logged($lines):
-  $lines | split("\n")[] | fromjson? | objects | select(.event == "queued") | canonical_event
+  repo_ends as $ends
+  | $lines | split("\n")[] | fromjson? | objects | select(.event == "queued") | canonical_event($ends)
   | {task, url: (.url | strings | rtrimstr("/")), since: .ts};
 
 # team-sweep's queue-wait findings, over a task's events, one for each of its PRs that stands in
@@ -2586,6 +2600,7 @@ def waiting_on:
 def task_findings($sessions; $activity):
   .[0].task as $task
   | map(select(.event | IN("denied", "walk-message") | not))
+  | with_fold
   | . as $events
   | length as $count
   | ([lifecycle.parks[] | select(.passed | not) | .ticket | strings] | unique) as $parked_tickets
@@ -2733,6 +2748,13 @@ def is_open: . != null and (task_status | IN("open", "legacy"));
 # folds a task's lifecycle once for each of its events, a time that grows with the square of an
 # open task's events.
 def open_task_events: (by_task | map_values(is_open)) as $open | map(select($open[.task]));
+
+# Ledger events as one array, with each open task's state kept on its first event (with_fold), for a
+# program whose defs each ask for the state of the same tasks: a fold costs more than any of them.
+def with_folds:
+  (by_task | map_values(select(is_open) | with_fold | .[0])) as $firsts
+  | [.[].task] as $names
+  | reduce ($firsts | keys_unsorted[]) as $task (.; .[$names | index($task)] = $firsts[$task]);
 
 # The live sessions named like team workers (T<n>-<role>, or T<n>-<role>-NN for ticket NN's, a
 # builder in a ticket worktree), from the session list and every task's events by id: {task, role,

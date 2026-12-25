@@ -1240,20 +1240,48 @@ ledger_reads() {
   grep -cE -- "/($*)( |\$)" "$STUB_CALLS/ledger-reads" || true
 }
 
-# count_lifecycle_folds: make FOLDS_BIN, a copy of bin/ (copy_bin) whose lifecycle def in
-# bin/lib/ledger.jq says FOLD on stderr at each fold, so a script run from it shows a repeat
-# inside one jq run, which a count of reads cannot see. lifecycle_folds prints how many folds the
-# last run's $stderr names. A script's folds in a child whose stderr it keeps are not there.
-count_lifecycle_folds() {
+# folds_bin <sed script>: make FOLDS_BIN, a copy of bin/ (copy_bin) whose bin/lib/ledger.jq is
+# <sed script>'s edit of this checkout's, and fail when the edit changes nothing.
+folds_bin() {
   FOLDS_BIN=$BATS_TEST_TMPDIR/folds/bin
   mkdir -p "${FOLDS_BIN%/bin}"
   copy_bin "$FOLDS_BIN"
   # copy_bin links its files, so this one is written anew and never edited in place.
-  sed 's/^def lifecycle: /def lifecycle: debug("FOLD") | /' "$REPO_ROOT/bin/lib/ledger.jq" \
+  sed "$1" "$REPO_ROOT/bin/lib/ledger.jq" >"$FOLDS_BIN/lib/ledger.jq.new"
+  mv -f "$FOLDS_BIN/lib/ledger.jq.new" "$FOLDS_BIN/lib/ledger.jq"
+  ! cmp -s "$REPO_ROOT/bin/lib/ledger.jq" "$FOLDS_BIN/lib/ledger.jq" ||
+    { echo "folds_bin: bin/lib/ledger.jq has no line that $1 edits" >&2; return 1; }
+}
+
+# count_lifecycle_folds: make FOLDS_BIN (folds_bin) a copy whose lifecycle_fold def says FOLD on
+# stderr at each fold, and not where a kept fold is given back, so a script run from it shows a
+# repeat inside one jq run, which a count of reads cannot see. lifecycle_folds prints how many folds
+# the last run's $stderr names. A script's folds in a child whose stderr it keeps are not there.
+count_lifecycle_folds() {
+  folds_bin 's/^def lifecycle_fold: /def lifecycle_fold: debug("FOLD") | /'
+}
+
+# check_lifecycle_folds: make FOLDS_BIN (folds_bin) a copy that folds afresh wherever it gives a
+# kept fold back, says KEPT on stderr when the two are the same, and else ends jq with "a kept fold
+# is stale".
+check_lifecycle_folds() {
+  # shellcheck disable=SC2016 # jq's variables.
+  local fresh='(map(del(.["kept fold"])) | lifecycle_fold) as $fresh | if $kept.state == $fresh'
+  # shellcheck disable=SC2016 # jq's variables.
+  fresh+=' then $kept.state | debug("KEPT") else error("a kept fold is stale") end'
+  folds_bin 's/ then \$kept\.state else lifecycle_fold end;/ then '"$fresh"' else lifecycle_fold end;/'
+}
+
+lifecycle_folds() {
+  FOLDS_BIN=$BATS_TEST_TMPDIR/folds/bin
+  mkdir -p "${FOLDS_BIN%/bin}"
+  copy_bin "$FOLDS_BIN"
+  # copy_bin links its files, so this one is written anew and never edited in place.
+  sed 's/^def lifecycle_fold: /def lifecycle_fold: debug("FOLD") | /' "$REPO_ROOT/bin/lib/ledger.jq" \
     >"$FOLDS_BIN/lib/ledger.jq.new"
   mv -f "$FOLDS_BIN/lib/ledger.jq.new" "$FOLDS_BIN/lib/ledger.jq"
-  grep -q '^def lifecycle: debug("FOLD") | ' "$FOLDS_BIN/lib/ledger.jq" ||
-    { echo "count_lifecycle_folds: bin/lib/ledger.jq has no lifecycle def to mark" >&2; return 1; }
+  grep -q '^def lifecycle_fold: debug("FOLD") | ' "$FOLDS_BIN/lib/ledger.jq" ||
+    { echo "count_lifecycle_folds: bin/lib/ledger.jq has no lifecycle_fold def to mark" >&2; return 1; }
 }
 
 lifecycle_folds() {

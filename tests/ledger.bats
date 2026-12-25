@@ -1504,6 +1504,65 @@ $TEAM_HOME/ledger.jsonl: 1 of 2 lines break the ledger contract"
   assert_equal "$output" '[["T4","open","T4","2026-01-08T00:00:00Z",false],["T14","open","T14","2026-01-09T00:00:00Z",false,[],null]]'
 }
 
+# <program>'s answer over $tasks, an array of each task's events in the fold's fixture, by the
+# library FOLD_LIB when a test set one, else this checkout's: fold_cases <program>
+fold_cases() {
+  jq -L "${FOLD_LIB:-$REPO_ROOT/bin/lib}" -nRrc --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
+    --arg home "$HOME" 'include "ledger"; include "upcast"; $contract[0] as $contract
+      | [ledger_events | group_by(.task)[]] as $tasks | '"$1" "$REPO_ROOT/tests/fixtures/fold/ledger.jsonl"
+}
+
+@test "lifecycle over a cut of a task's events is what a fresh fold gives, whether or not they kept their fold" {
+  # A cut is the array with one event left out, the first included, or a prefix of it.
+  run -0 fold_cases '
+    def cuts: . as $all | (range(length) as $i | del(.[$i])), (range(length + 1) as $n | $all[:$n]);
+    [$tasks[]
+     | [., with_fold, (with_folds | select(any(.[]; has("kept fold"))))] as $ways
+     | $ways[] | cuts
+     | {same: (lifecycle == (map(del(.["kept fold"])) | lifecycle_fold)), folded: any(.[]; has("kept fold"))}]
+    | [length > 500, any(.[]; .folded), all(.[]; .same)]'
+  assert_equal "$output" "[true,true,true]"
+}
+
+@test "with_folds keeps each open task's state on its first event alone, and changes nothing else" {
+  run -0 fold_cases '
+    ($tasks | add) as $events
+    | ($events | with_folds) as $kept
+    | [$kept | by_task[] | is_open == (.[0] | has("kept fold")) and all(.[1:][]; has("kept fold") | not)] as $places
+    | [($places | length > 5 and all), any($tasks[]; is_open), any($tasks[]; is_open | not),
+       ($kept | map(del(.["kept fold"]))) == $events, ([] | with_folds, with_fold)]'
+  assert_equal "$output" "[true,true,true,true,[],[]]"
+}
+
+@test "a caller that changes an event of a task and keeps the count is stopped by the library that checks each kept fold" {
+  local FOLD_LIB FOLDS_BIN
+  check_lifecycle_folds
+  FOLD_LIB=$FOLDS_BIN/lib
+  run -0 --separate-stderr fold_cases '[$tasks[] | with_fold | lifecycle == lifecycle_fold] | all'
+  assert_equal "$output" true
+  assert_contains "$stderr" KEPT
+  run -5 --separate-stderr fold_cases '$tasks[] | with_fold | map(.event |= if . == "opened" then "note" else . end) | phase'
+  assert_contains "$stderr" "a kept fold is stale"
+  # So is one that puts another event in the place of one it leaves out.
+  run -5 --separate-stderr fold_cases '$tasks[] | select(length > 5) | with_fold | .[:-1] + [{task: .[0].task, event: "closed"}] | phase'
+  assert_contains "$stderr" "a kept fold is stale"
+}
+
+@test "queued_logged works out the moved repositories once for all its lines, and names a queued PR by its repository's new name" {
+  local FOLDS_BIN from to lines
+  from=$(jq -er '.moves[0].from' "$REPO_ROOT/bin/lib/repo-moves.json")
+  to=$(jq -nr -L "$REPO_ROOT/bin/lib" --arg from "$from" 'include "ledger"; $from | canonical_repo')
+  [[ $to != "$from" ]]
+  lines=$(jq -nc --arg from "$from" '{ts: "2026-01-01T00:00:00Z", task: "T\(range(3) + 1)", event: "queued", url: "https://github.com/\($from)/pull/5/"}')
+  folds_bin 's/^def repo_ends:$/def repo_ends: debug("ENDS") |/'
+  run -0 --separate-stderr jq -L "$FOLDS_BIN/lib" -nr --arg lines "$lines" --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
+    --arg home "$HOME" 'include "ledger"; include "upcast"; queued_logged($lines) | "\(.task) \(.url)"'
+  assert_equal "$output" "T1 https://github.com/$to/pull/5
+T2 https://github.com/$to/pull/5
+T3 https://github.com/$to/pull/5"
+  assert_equal "$(grep -c ENDS <<<"$stderr")" 1
+}
+
 # The ruling clause over <events> (a JSON array) with <cap> (a number or null), as the merge line
 # and team-close's stderr line print it: rulings_clause_of <events> <cap>
 rulings_clause_of() {
