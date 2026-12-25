@@ -1038,6 +1038,7 @@ fn a_closed_task_of_a_merging_path_with_no_whole_merge_is_unbuilt_and_any_other_
         ("T5", "retro"),
         ("T6", "architecture"),
         ("T7", "topic"),
+        ("T8", "memory-review"),
     ] {
         ledger.task_of(task, path);
         ledger.closed(task, "2026-01-02T00:00:00Z");
@@ -1046,7 +1047,7 @@ fn a_closed_task_of_a_merging_path_with_no_whole_merge_is_unbuilt_and_any_other_
     for merging in ["T1", "T2", "T3"] {
         assert_eq!(unbuilt(merging), Some("2026-01-02T00:00:00Z"), "{merging}");
     }
-    for other in ["T4", "T5", "T6", "T7"] {
+    for other in ["T4", "T5", "T6", "T7", "T8"] {
         assert_eq!(unbuilt(other), None, "{other}");
     }
 }
