@@ -1646,6 +1646,19 @@ held_under_way() {
   held_under_way
 }
 
+@test "after a stow on home-pc and one from laptop, the report names the role that waits and the hold logged between them" {
+  hand_off
+  on_machine laptop run_bin -0 team-resume
+  on_machine laptop run_bin -0 team-log T1 held message=1563000000000000900 "reason=Daniel parked it"
+  on_machine laptop run_bin -0 team-stow T1
+  assert_contains "$output" "stowed: T1 roles builder;"
+
+  on_machine laptop run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(jq -c '.tasks[0] | [.stowed.machine, .stowed.roles, .hold]' "$(reported)")" \
+    '["laptop",["builder"],"held: Daniel parked it"]'
+}
+
 @test "Daniel's hold logged after a failed stow stands through the next stow" {
   captured
   stow_line stowing
