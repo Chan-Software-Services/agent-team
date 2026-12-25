@@ -19,6 +19,7 @@ Such a session reads it when a write is refused, by the kernel or by `command-gu
 - A worktree your task opens after your launch is outside your set until you are relaunched.
 - The file tools are held by the scratch hook, not by the kernel.
 - A broker that would write for you outside your confinement runs outside it, so the kernel cannot hold it: `command-guard`'s broker row refuses `systemd-run`, a `systemctl` start, a D-Bus call naming systemd, a Docker run, create or compose run mounting a host path, a `docker volume create` binding one or naming a device, and a `docker cp` to the host, and a topic session's settings deny `docker`, `team-stack` and `systemctl` too.
+  In a team account on Linux (`sops/own-user.md`), Docker acts as that account, not as root, and is still outside a session's confinement.
 - Your scripts' ledger events go through a relay: the hook appends the walk notes once their writer, kind and task hold; every other ledger write is refused.
 - On Landlock ABI 2 the kernel holds only your removes and renames, and on an older kernel, or on macOS with the switch off, nothing but the text guard holds you, so write nowhere else.
 
