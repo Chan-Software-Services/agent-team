@@ -1050,6 +1050,61 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$(bg_calls | wc -l)" 2
 }
 
+# ask_built <session> <NN>: the line with which --fill asks a built ticket's builder.
+ask_built() {
+  local tip
+  tip=$(git -C "${wt:?}" rev-parse refs/heads/feat/T7-toil)
+  echo "send to T7-builder-$2 ($1): T7 your ticket $2 is not on the task branch: merge feat/T7-toil at ${tip:0:8} into your branch, run your checks again on the merged head and report ticket-done $2 again with that head last in its commits"
+}
+
+@test "after a restart, --fill relaunches a built ticket's builder before it asks it" {
+  relaunch_ready
+  event ticket-done '{ticket: "02", commits: ["0123456"]}'
+  restarted
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "$(restart_line 02 c0000001)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-02.md
+launched T7-builder-02 c0000003
+$(restart_line 03 c0000002)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
+launched T7-builder-03 c0000004
+$(ask_built c0000003 02)
+ticket 02 is built and not on feat/T7-toil, so no ticket of phase 1 is launched in proj until it is"
+  check_passes_unchained
+}
+
+@test "after a restart, --fill names a built ticket's builder whose process runs and asks it as it is" {
+  local runs
+  relaunch_ready
+  event ticket-done '{ticket: "02", commits: ["0123456"]}'
+  restarted
+  "$PAUSE_SLEEP" 300 >/dev/null 2>&1 3>&- &
+  runs=$!
+  listed c0000001 "{\"pid\": $runs}" c0000002 "{\"startedAt\": $((TEAM_BOOT_TIME * 1000))}"
+  run_bin --separate-stderr team-next T7 --fill
+  kill "$runs"
+  assert_equal "$status" 0
+  assert_equal "$output" "ticket 02's builder c0000001 was launched before home-pc's restart, and its process $runs runs: look at it (the recover-worker skill)
+$(ask_built c0000001 02)
+ticket 02 is built and not on feat/T7-toil, so no ticket of phase 1 is launched in proj until it is"
+  assert_equal "$(bg_calls | wc -l)" 2
+}
+
+@test "a relaunch refused for room after a restart leaves a later builder whose process runs out of those that wait" {
+  local runs
+  relaunch_ready
+  restarted
+  "$PAUSE_SLEEP" 300 >/dev/null 2>&1 3>&- &
+  runs=$!
+  listed c0000002 "{\"pid\": $runs}"
+  # The two first launches' reservations still stand: no room for one more builder of 0.5 GiB.
+  capacity_room $((1280 * 1048576))
+  run_bin --separate-stderr team-next T7 --fill
+  kill "$runs"
+  assert_equal "$status" 75
+  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: no room for resume-build-02: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting for room: 02, 04; run team-next T7 --fill once there is room"
+}
+
 @test "T287: a relaunch refused for room stops --fill with exit 75 and its line, and a rerun relaunches the rest" {
   relaunch_ready
   stowed_here level
