@@ -1317,12 +1317,13 @@ files_read() {
   lock=$HOME/.local/state/agent-team/merge/T14.lock
   mkdir -p "${lock%/*}" "$BATS_TEST_TMPDIR/no-proc"
   echo 4242 >"$lock"
+  lock=$(realpath "$lock")
   export TEAM_PROC=$BATS_TEST_TMPDIR/no-proc
   stub_command lsof
-  stub_script lsof <<<'echo 4242'
+  stub_script lsof <<<"printf '%s\\n' p4242 f9 'n$lock'"
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .pr.queued.waited_on <<<"$output")" true
-  assert_equal "$(stub_calls lsof)" "[\"-t\",\"--\",\"$(realpath "$lock")\"]"
+  assert_equal "$(stub_calls lsof)" "[\"-F\",\"n\",\"--\",\"$lock\"]"
   stub_script lsof <<<'exit 1'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .pr.queued.waited_on <<<"$output")" false

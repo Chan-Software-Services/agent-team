@@ -2281,3 +2281,140 @@ merge_proof_pr() {
   sed -i 's/"path":"optimize"/"path":"bug"/' "$TEAM_HOME/ledger.jsonl"
   refused "no audit of docs/proofs/scan.md@"
 }
+
+# The library's <code> run in a fresh Bash that sources bin/lib/team.sh as every script does, with
+# the test's stubs first on PATH and the lock directory in merge_dir: lock_library <-exit> <code>
+lock_library() {
+  merge_dir=$HOME/.local/state/agent-team/merge
+  TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs run "$1" --separate-stderr bash -c 'set -euo pipefail; source "$1/bin/lib/team.sh"; eval "$2"' library "$REPO_ROOT" "$2"
+}
+
+# The looks the last lock_library took at the processes' open files, one line each: open_file_looks
+open_file_looks() {
+  stub_calls find | jq -c 'select(any(.[]; test("^/proc/[0-9]+/fd$")))'
+}
+
+# A find that logs each call and runs the machine's own: logging_find
+logging_find() {
+  local real
+  real=$(command -v find)
+  stub_command find
+  stub_script find <<<"exec \"$real\" \"\$@\""
+}
+
+@test "every held merge lock is found by one look at the processes, however many lock files are left" {
+  [[ -d /proc/self/fd ]] || skip "the machine has no /proc: the lsof cases hold it"
+  local one two
+  one=$(hold_merge_lock T3)
+  two=$(hold_merge_lock T20)
+  echo 4242 >"$HOME/.local/state/agent-team/merge/T14.lock"
+  logging_find
+  lock_library -0 merge_locks_held
+  release_merge_lock "$one"
+  release_merge_lock "$two"
+  assert_equal "$output" '["T20","T3"]'
+  assert_equal "$stderr" ""
+  assert_equal "$(open_file_looks | wc -l)" 1
+}
+
+# held_says '<task>...': each <task> with whether merge_lock_held says it is held, one line, after
+# <code> run in the same shell: held_says '<task>...' [<code>]
+held_says() {
+  lock_library -0 "${2:-}
+    for task in $1; do if merge_lock_held \"\$task\"; then printf '%s held ' \"\$task\"; else printf '%s free ' \"\$task\"; fi; done"
+}
+
+@test "a run that keeps one look in MERGE_LOCKS_HELD is answered from it, with no look more, and one with no lock held keeps it too" {
+  local pid answers looks
+  pid=$(hold_merge_lock T3)
+  logging_find
+  held_says "T3 T14 T1" 'MERGE_LOCKS_HELD='"'"'["T14"]'"'"
+  answers=$output
+  held_says "T3" 'MERGE_LOCKS_HELD="[]"'
+  answers+=$output
+  looks=$(open_file_looks | wc -l)
+  # The list itself is always a fresh look.
+  lock_library -0 'MERGE_LOCKS_HELD="[]"; merge_locks_held'
+  release_merge_lock "$pid"
+  assert_equal "$answers" "T3 free T14 held T1 free T3 free "
+  assert_equal "$looks" 0
+  assert_equal "$output" '["T3"]'
+}
+
+@test "a MERGE_LOCKS_HELD a run inherits is never read, nor handed on" {
+  local pid one all
+  pid=$(hold_merge_lock T3)
+  echo 4242 >"$HOME/.local/state/agent-team/merge/T14.lock"
+  export MERGE_LOCKS_HELD='["T14"]'
+  held_says "T3 T14"
+  one=$output
+  lock_library -0 merge_locks_held
+  all=$output
+  # Set by the run itself, it stays in the run.
+  lock_library -0 'MERGE_LOCKS_HELD="[]"; bash -c '"'"'echo "${MERGE_LOCKS_HELD-unset}"'"'"
+  release_merge_lock "$pid"
+  assert_equal "$one$all$output" 'T3 held T14 free ["T3"]unset'
+}
+
+@test "a lock file nobody holds, one that is not there, no lock directory and a directory reached through a link" {
+  local pid none free other linked
+  merge_dir=$HOME/.local/state/agent-team/merge
+  logging_find
+  held_says "T3"
+  none=$output
+  lock_library -0 merge_locks_held
+  none+=$output
+  mkdir -p "$merge_dir"
+  echo 4242 >"$merge_dir/T14.lock"
+  held_says "T14 T3"
+  free=$output
+  lock_library -0 merge_locks_held
+  free+=$output
+  # Taken between two calls of one run, the second sees it.
+  lock_library -0 'merge_lock_held T14 || printf "free "; exec 9>>"$HOME/.local/state/agent-team/merge/T14.lock"
+    merge_lock_held T14 && printf "held "'
+  free+=$output
+  # Held, but of no task's name; and a directory of a task's name.
+  pid=$(hold_file_lock "$merge_dir/T0.lock" -x)
+  mkdir "$merge_dir/T7.lock"
+  lock_library -0 merge_locks_held
+  release_merge_lock "$pid"
+  other=$output
+  # The lock directory is a link: a process's open file is named by its real path.
+  mv "$merge_dir" "$BATS_TEST_TMPDIR/real merge"
+  ln -s "$BATS_TEST_TMPDIR/real merge" "$merge_dir"
+  pid=$(hold_merge_lock T3)
+  held_says "T3 T14"
+  linked=$output
+  lock_library -0 merge_locks_held
+  release_merge_lock "$pid"
+  linked+=$output
+  assert_equal "$none" "T3 free []"
+  assert_equal "$free" "T14 free T3 free []free held "
+  assert_equal "$other" "[]"
+  assert_equal "$linked" 'T3 held T14 free ["T3"]'
+}
+
+@test "on a machine with no /proc, one lsof is asked of every lock file, and names the held though it exits 1 for the one that is not" {
+  local real
+  merge_dir=$HOME/.local/state/agent-team/merge
+  mkdir -p "$merge_dir" "$BATS_TEST_TMPDIR/no-proc"
+  touch "$merge_dir"/T{3,14,20}.lock
+  real=$(realpath "$merge_dir")
+  export TEAM_PROC=$BATS_TEST_TMPDIR/no-proc
+  stub_command lsof
+  # As lsof -F n prints two processes, one with T3's lock open twice, and T20's not open.
+  stub_script lsof <<SH
+printf '%s\\n' p4242 f9 "n$real/T3.lock" f10 "n$real/T3.lock" p4243 f9 "n$real/T14.lock"
+exit 1
+SH
+  lock_library -0 merge_locks_held
+  assert_equal "$output$stderr" '["T14","T3"]'
+  assert_equal "$(stub_calls lsof)" "[\"-F\",\"n\",\"--\",\"$real/T14.lock\",\"$real/T20.lock\",\"$real/T3.lock\"]"
+  held_says "T3 T20"
+  assert_equal "$output" "T3 held T20 free "
+  # One that cannot be run holds nothing.
+  stub_script lsof <<<'exit 127'
+  lock_library -0 merge_locks_held
+  assert_equal "$output$stderr" "[]"
+}

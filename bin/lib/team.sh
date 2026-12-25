@@ -31,12 +31,13 @@
 # discord_token, discord_api, discord_link, daniel_message, assistant_place, interview_thread_task,
 # topic_place, answer_message, github, base_rules, base_merge, host_merge, breaker_trips,
 # clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock,
-# fetch_locked, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part,
-# guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json,
+# fetch_locked, merge_locks_open, merge_lock_held, merge_locks_held, pr_task, review_refusal,
+# pr_part, guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json,
 # pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL,
 # TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
-# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
+# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, TEAMD_OUT for teamd_run, and
+# MERGE_LOCKS_HELD, empty, for merge_lock_held.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins'
 # functions and arrays, and bin/lib/temp-files.sh, whose header lists its own: team_mktemp,
 # team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
@@ -3616,37 +3617,63 @@ fetch_locked() (
   run "$@" {fetch_fd}>&-
 )
 
+# Those of the merge lock files <lock>... that a process has open, one path a line in the order
+# given, by one look at the processes however many files there are: on Linux at each process's open
+# files (/proc/<pid>/fd, its own user's), elsewhere by one lsof, and none when lsof cannot be run.
+# Test seam: TEAM_PROC, the /proc to read, one with no self/fd being a machine that has none:
+# merge_locks_open <lock>...
+merge_locks_open() {
+  local proc=${TEAM_PROC:-/proc} real locks_real=() locks_found=()
+  local -A locks_opened=()
+  # A process's open file is named by its real path. With -m, a file that is gone has its line too,
+  # so each line stands for the argument in its place.
+  mapfile -t locks_real < <(realpath -m -- "$@")
+  # No listing's exit code is read, and what it printed stands: find fails on another user's
+  # processes, and lsof when only some of the files are open.
+  if [[ -d $proc/self/fd ]]; then
+    mapfile -t locks_found < <(find "$proc"/[0-9]*/fd -maxdepth 1 -type l -printf '%l\n' 2>/dev/null |
+      grep -xF -f <(printf '%s\n' "${locks_real[@]}"))
+  else
+    # With -F n, an open file is a line of n and its name, after its process's and descriptor's.
+    mapfile -t locks_found < <(lsof -F n -- "${locks_real[@]}" 2>/dev/null | sed -n 's/^n//p')
+  fi
+  for real in "${locks_found[@]}"; do locks_opened[$real]=1; done
+  for real in "${locks_real[@]}"; do
+    [[ -z ${locks_opened[$real]:-} ]] || printf '%s\n' "$1"
+    shift
+  done
+}
+
 # Whether a process holds a task's merge lock, ~/.local/state/agent-team/merge/T<n>.lock, which
 # team-merge keeps for as long as it lands the task's PR through the merge queue (for a PR a queued
 # stands for, from its start when no other run holds it then), and team-land under it. Read without
 # taking it, since a reader that took it, for an instant, would have a team-merge started in that
 # instant say another one is landing the PR: the lock counts as held while a process has the file
-# open, since only team-merge opens it, to lock it and to write or read the holder's pid, so on
-# Linux it reads each process's open files (/proc/<pid>/fd, its own user's) and elsewhere lsof's.
-# Not held with no such file, and when lsof cannot be run. Test seam: TEAM_PROC, the /proc to
-# read, one with no self/fd being a machine that has none: merge_lock_held T<n>
+# open (merge_locks_open), since only team-merge opens it, to lock it and to write or read the
+# holder's pid. Not held with no such file. Each call looks afresh, so it sees a lock taken just
+# before, but in a run that set MERGE_LOCKS_HELD to what merge_locks_held printed, which is then
+# the answer ([] too) for the rest of that run; one the environment holds is never read:
+# merge_lock_held T<n>
+export -n MERGE_LOCKS_HELD=''
 merge_lock_held() {
-  local lock=$HOME/.local/state/agent-team/merge/$1.lock proc=${TEAM_PROC:-/proc} real
-  [[ -f $lock ]] || return 1
-  real=$(realpath -- "$lock") || return 1
-  if [[ -d $proc/self/fd ]]; then
-    # Counted, never cut short: find fails on another user's processes, and the count stands all the
-    # same.
-    (($(find "$proc"/[0-9]*/fd -maxdepth 1 -type l -printf '%l\n' 2>/dev/null | grep -cxF -- "$real" || true) > 0))
-  else
-    [[ -n $(lsof -t -- "$real" 2>/dev/null) ]]
+  if [[ -n $MERGE_LOCKS_HELD ]]; then
+    [[ $MERGE_LOCKS_HELD == *"\"$1\""* ]]
+    return
   fi
+  local lock=$HOME/.local/state/agent-team/merge/$1.lock
+  [[ -f $lock && -n $(merge_locks_open "$lock") ]]
 }
 
 # The tasks whose merge lock a process holds (merge_lock_held), as one JSON array of their ids,
-# [] with none: merge_locks_held
+# [] with none, always by a fresh look: merge_locks_held
 merge_locks_held() {
-  local locks_file locks_task locks_tasks=()
-  for locks_file in "$HOME"/.local/state/agent-team/merge/T*.lock; do
-    locks_task=${locks_file##*/} locks_task=${locks_task%.lock}
-    if [[ $locks_task =~ ^T[1-9][0-9]*$ ]] && merge_lock_held "$locks_task"; then locks_tasks+=("$locks_task"); fi
+  local lock locks_files=() locks_tasks=()
+  for lock in "$HOME"/.local/state/agent-team/merge/T*.lock; do
+    if [[ ${lock##*/} =~ ^T[1-9][0-9]*\.lock$ && -f $lock ]]; then locks_files+=("$lock"); fi
   done
-  jq -cn '$ARGS.positional' --args "${locks_tasks[@]}"
+  if ((${#locks_files[@]})); then mapfile -t locks_tasks < <(merge_locks_open "${locks_files[@]}"); fi
+  locks_tasks=("${locks_tasks[@]##*/}")
+  jq -cn '$ARGS.positional' --args "${locks_tasks[@]%.lock}"
 }
 
 # A task's state, as team-state --json prints it but compact, from its events (one JSON array in
