@@ -1136,8 +1136,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qF '**Run.** `team-stow <tasks>`' "$skill"
   grep -qF 'stow the tasks it names as "Stowing tasks" says, without `--stop-runs`' "$skill"
   grep -qF '`team-brief T<n> resume --name resume-<role> --force --set role=<role> --set brief=<that brief>' "$skill"
-  grep -qF 'and `team-worker` has logged its `paused cause=room` itself: leave it for the next `level-resume`' "$skill"
-  grep -qF 'refused with 75, which logs that refusal itself (`paused cause=room role=<role>`, with its line)' "$skill"
+  grep -qF 'and `team-worker` has logged its `paused` itself (`cause=room`, or `cause=limit` for the week): leave it for the next `level-resume`' "$skill"
+  grep -qF 'refused with 75, which logs that refusal itself (`paused cause=room role=<role>`, or `cause=limit` for the week, with its line)' "$skill"
+  grep -qF 'needs no act either: `level-resume` and `level-launch` name it once the week is no longer held and it would be admitted, and only Daniel'"'"'s word raises `quota_reserve`' "$skill"
   grep -qF 'It refuses a task on Daniel'"'"'s hold, one with an open ask unless `--past-ask <id>` names it, and a feature task'"'"'s build before its plan' "$skill"
   grep -qF '"Shut down" is not a level: follow the `handoff` skill'"'"'s same-machine case.' "$skill"
   # A task Daniel parks is held by their word, and a wait is for anyone else.

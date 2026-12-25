@@ -84,7 +84,7 @@ builder_launch() {
       "daniel waiting any id true wait:daniel" "outside waiting any id true wait:external" "task blocked any id true wait:task" \
       "worker blocked,paused role id true wait:other" "denial blocked any id true wait:denial" "room paused role id true wait:machine" \
       "stow paused role id true wait:off" "coordinator-hold paused role id true wait:off" "offline paused role id true wait:external" \
-      "limit paused any id true wait:limit" "machine paused any id true wait:machine" "shutdown paused any id true wait:off")"
+      "limit paused role id true wait:limit" "machine paused any id true wait:machine" "shutdown paused any id true wait:off")"
 }
 
 @test "a feature task plans, builds on its plan, is in review on its PR and awaits merge once every open PR's head passed" {
@@ -160,9 +160,9 @@ builder_launch() {
   assert_equal "$(fold_read phase)" in-review
 }
 
-@test "a small or bug task builds from its open, a research, retro or architecture task plans, and a path the table lacks plans" {
+@test "a small or bug task builds from its open, a research, retro, architecture or memory-review task plans, and a path the table lacks plans" {
   local path want
-  for path in small:building bug:building research:planning retro:planning architecture:planning feature:planning optimize:planning other:planning; do
+  for path in small:building bug:building research:planning retro:planning architecture:planning memory-review:planning feature:planning optimize:planning other:planning; do
     events=()
     opened "${path%%:*}"
     want=${path#*:}
@@ -171,7 +171,7 @@ builder_launch() {
   done
   # Each path but the last is a row of the table's paths, the last planning by the table's default.
   assert_equal "$(jq -r '.paths | to_entries | map("\(.key):\(.value.start)") | join(" ")' "$REPO_ROOT/bin/lib/lifecycle.json")" \
-    "feature:planning bug:building small:building research:planning retro:planning architecture:planning topic:planning optimize:planning"
+    "feature:planning bug:building small:building research:planning retro:planning architecture:planning memory-review:planning topic:planning optimize:planning"
 }
 
 @test "a builder's report of review-ready or merged puts the task in review, and no other done does" {
@@ -295,13 +295,54 @@ builder_launch() {
   # The refusal is a standing park of cause room, its role read once from its reason.
   assert_equal "$(fold_read 'lifecycle.parks | map([.id, .cause, .role])')" '[["paused-1","room","builder"]]'
   assert_equal "$(fold_read '[parked, refused_launches]')" \
-    '[true,{"at":"2026-11-01T00:03:00Z","roles":["builder"],"hold":null}]'
+    '[true,{"at":"2026-11-01T00:03:00Z","roles":["builder"],"cause":"room","hold":null}]'
   on resumed
   assert_equal "$(fold_read '[parked, refused_launches]')" '[false,null]'
   # A room refusal whose words name no role parks the task, and refused_launches, which relaunches
   # roles, has none to name.
   on paused '{reason: "no room at full (90%): 17.9 GiB of 17.2"}'
   assert_equal "$(fold_read '[parked, refused_launches, (lifecycle.parks | map([.cause, .role]))]')" '[true,null,[["room",null]]]'
+}
+
+@test "a launch refused for the week is a park of cause limit that ends at its role's launch, and refused_launches names it" {
+  opened feature
+  on plan-approved '{by: "Daniel"}'
+  on launch '{role: "planner", session: "p1", worktree: "/w/1", toolkits: []}'
+  local week="the week is at 96%, at its 95% reserve; it resets Thu 09:00"
+  on paused "{reason: \"no room for session:builder: $week\", cause: \"limit\", role: \"builder\"}"
+  assert_equal "$(fold_read '[parked, refused_launches]')" \
+    '[true,{"at":"2026-11-01T00:03:00Z","roles":["builder"],"cause":"limit","hold":null}]'
+  on paused "{reason: \"no room for session:reviewer: $week\", cause: \"limit\", role: \"reviewer\"}"
+  # A stop park names no role, and a usage limit's names its session: neither is a refused launch.
+  on paused "{reason: \"the week's usage ran out at 2026-11-01T00:00:00Z; it resets Thu 09:00\", cause: \"limit\"}"
+  on paused '{reason: "the usage limit", cause: "limit", role: "ops", session: "o1"}'
+  assert_equal "$(fold_read 'refused_launches | [.at, .roles, .cause]')" \
+    '["2026-11-01T00:04:00Z",["builder","reviewer"],"limit"]'
+  # The builder's launch ends its own refusal and the park with no role, not the reviewer's.
+  builder_launch b1
+  assert_equal "$(fold_read 'lifecycle.parks | map([.id, .role])')" '[["paused-2","reviewer"],["paused-4","ops"]]'
+  assert_equal "$(fold_read 'refused_launches | [.roles, .cause]')" '[["reviewer"],"limit"]'
+  # A stop park ends at any role's launch, a planner's too, which ends no refusal of another role.
+  on paused '{reason: "the usage of the week ran out", cause: "limit"}'
+  assert_equal "$(fold_read 'lifecycle.parks | map(.role)')" '["reviewer","ops",null]'
+  on launch '{role: "planner", session: "p2", worktree: "/w/1", toolkits: []}'
+  assert_equal "$(fold_read 'lifecycle.parks | map([.id, .role])')" '[["paused-2","reviewer"],["paused-4","ops"]]'
+  # The cause is the latest refusal's.
+  on paused '{reason: "no room for session:builder", cause: "room", role: "builder"}'
+  assert_equal "$(fold_read 'refused_launches | [.roles, .cause]')" '[["reviewer","builder"],"room"]'
+
+  # A ticket builder's refusal for the week ends only at its own ticket's launch.
+  events=()
+  opened feature
+  on plan-approved '{by: "Daniel", parallel: "2"}'
+  on worktree-added '{project: "proj", branch: "feat/T1-tooling--02", worktree: "/w/2", ticket: "02"}'
+  on worktree-added '{project: "proj", branch: "feat/T1-tooling--03", worktree: "/w/3", ticket: "03"}'
+  on paused "{reason: \"no room for session:builder: $week\", cause: \"limit\", role: \"builder\", brief: \"brief-build-02\"}"
+  assert_equal "$(fold_read 'lifecycle.parks | map([.id, .ticket, .builds])')" '[["paused-1","02","02"]]'
+  on launch '{role: "builder", session: "b3", worktree: "/w/3", toolkits: [], brief: "brief-build-03", ticket: "03"}'
+  assert_equal "$(fold_read '[(lifecycle.parks | map(.id)), refused_launches.roles]')" '[["paused-1"],["builder"]]'
+  on launch '{role: "builder", session: "b2", worktree: "/w/2", toolkits: [], brief: "brief-build-02", ticket: "02"}'
+  assert_equal "$(fold_read '[lifecycle.parks, refused_launches]')" '[[],null]'
 }
 
 @test "T278's A5 and D6: a PAUSED stowed with detail hands the stowed builder on, and launch_states calls it handed-on" {
@@ -663,7 +704,7 @@ LEDGER
   assert_equal "$output" "[]"
   # The rows as the spec gives them, so the generated test reads what the table says.
   assert_equal "$(fold_read 'lifecycle_table.causes | to_entries | map("\(.key) \(.value.launch) \(.value.resume) \(.value.all)") | join("; ")')" \
-    "daniel-hold never daniel false; ask never never false; daniel any id true; outside any id true; task any id true; worker role id true; denial any id true; room role id true; stow role id true; coordinator-hold role id true; offline role id true; limit any id true; machine any id true; shutdown any id true"
+    "daniel-hold never daniel false; ask never never false; daniel any id true; outside any id true; task any id true; worker role id true; denial any id true; room role id true; stow role id true; coordinator-hold role id true; offline role id true; limit role id true; machine any id true; shutdown any id true"
 }
 
 @test "a typed park of role cause that names no role is ended by any launch" {
@@ -777,7 +818,7 @@ refusal() {
   local path
   # Only the feature and optimize paths wait, whatever phase the table starts the others in.
   assert_equal "$(jq -r '.paths | to_entries | map(select(.value.plan != "none") | .key) | join(" ")' "$REPO_ROOT/bin/lib/lifecycle.json")" "feature optimize"
-  for path in bug small research retro architecture topic; do
+  for path in bug small research retro architecture memory-review topic; do
     events=()
     opened "$path"
     assert_equal "$path: $(refusal builder)$(refusal reviewer)" "$path: "

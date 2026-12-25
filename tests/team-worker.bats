@@ -5,6 +5,7 @@
 
 load helpers/common
 load helpers/ops-request
+load helpers/signals
 
 setup() {
   sandbox
@@ -1206,6 +1207,46 @@ kit_role() {
   assert_equal "$(launches)" ""
 }
 
+@test "a launch whose append teamd warns of still prints its session's id on a stderr that is a pipe nobody reads any more, and an append that fails still ends the launch" {
+  local teamd fifo=$BATS_TEST_TMPDIR/stderr.fifo
+  # A teamd that says a line on stderr for an append and then makes it, as teamd says a lifecycle
+  # warning, or fails that append once the test has written $STUB_FIXTURES/append-fails.
+  teamd=$(
+    shared teamd-says-of-an-append <<'SH'
+#!/usr/bin/env bash
+if [[ "${1:-} ${2:-}" == "ledger append" ]]; then
+  echo "teamd: lifecycle: a word on this append" >&2
+  [[ ! -e $STUB_FIXTURES/append-fails ]] || exit 1
+fi
+exec "$TEAMD_UNDER" "$@"
+SH
+  )
+  export TEAMD_UNDER=$TEAM_TEAMD TEAM_TEAMD=$teamd
+  open_task T7
+  # On a stderr somebody reads, the line is said and the launch stands.
+  run_bin -0 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$stderr" "teamd: lifecycle: a word on this append"
+
+  # On one nobody reads, from the launcher's start, the copy of that line fails, and the launch
+  # stands all the same: the id is printed and the launch logged.
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_task T7
+  mkfifo "$fifo"
+  guard_sandbox
+  run -0 "$(unread_stderr)" "$fifo" - "$REPO_ROOT/bin/team-worker" T7 builder "$wt1" -- go
+  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(launches | jq -r .session)" 4f2a9c1e
+
+  # An append that fails ends the launch with teamd's line, as before.
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_task T7
+  : >"$STUB_FIXTURES/append-fails"
+  run_bin -1 team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" "team-worker: teamd: lifecycle: a word on this append"
+  assert_equal "$(launches)" ""
+}
+
 @test "on Linux a launch places its new session in its task's slice, and one it cannot place is a warning while the launch stands" {
   stub_command uname
   stub_reply uname Linux
@@ -1432,6 +1473,16 @@ logged_choices() {
   assert_equal "$(logged_choices | tail -n 3)" \
     $'["builder","sonnet","config","high","config"]\n["builder.fix","sonnet","config","max","config"]\n["builder","opus","config","high","config"]'
   assert_equal "$(bg_choices | tail -n 3)" $'["sonnet","high"]\n["sonnet","max"]\n["opus","high"]'
+  check_passes_unchained
+}
+
+@test "a memory review's planner takes the planner line, with no key of its own" {
+  models '"default" = { model = "opus", effort = "high" }' '"planner" = { model = "sonnet", effort = "medium" }'
+  thread T7
+  opened T7 proj research/T7-memory-review-2026-12-24 "$wt1" '{"path": "memory-review"}'
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  assert_equal "$(bg_choices)" '["sonnet","medium"]'
+  assert_equal "$(logged_choices)" '["planner","sonnet","config","medium","config"]'
   check_passes_unchained
 }
 
@@ -3902,6 +3953,37 @@ LINES
   echo '0 6.00 0 1/200 4242' >"$TEAM_LOADAVG"
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(launches | jq -rs 'map(.role) | join(" ")')" "reviewer builder"
+}
+
+@test "with the week at its reserve a launch exits 75 and is logged as the usage limit" {
+  open_task T7
+  : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  capacity_room $((16 * 1073741824))
+  week_resets_in_3_days
+  week_reading 96 0 "$RESETS"
+  mkdir -p "$TEAM_HOME/tasks/T7"
+  echo "the brief" >"$TEAM_HOME/tasks/T7/brief-review.md"
+  local says="no room for session:reviewer: the week is at 96%, at its 95% reserve; it resets $RESET"
+  run_bin -75 --separate-stderr team-worker T7 reviewer "$wt1" -- "Read your brief at $TEAM_HOME/tasks/T7/brief-review.md"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-worker: $says"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(launches)" ""
+  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg says "$says" '{task: "T7", event: "paused", cause: "limit", role: "reviewer", reason: $says, brief: "brief-review"}')"
+  run_bin -0 team-log --check
+
+  # A log that fails is a warning that names the same cause, and the exit stays 75.
+  TEAM_TEAMD=$(type -P false) run_bin -75 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$(tail -n 1 <<<"$stderr")" \
+    "team-worker: warning: could not log T7's usage limit refusal; log it with team-log T7 paused cause=limit role=builder reason=<the line above>"
+
+  # A week that is not known admits the launch, saying why it holds no reserve.
+  week_reading 96 61 "$RESETS"
+  run_bin -0 --separate-stderr team-worker T7 reviewer "$wt1" -- go
+  assert_equal "$(grep '^team-capacity: ' <<<"$stderr")" \
+    "team-capacity: the week's usage was last read 61 min ago, so its reserve is not held"
+  assert_equal "$(launches | jq -r .role)" reviewer
 }
 
 @test "the sweep names a launch refused for room only when the launch's own admission would take it" {

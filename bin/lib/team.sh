@@ -334,9 +334,11 @@ ledger_append() {
 
 # Run teamd (teamd_path, built first when it is missing or stale) with <args>, TEAM_HOME in its
 # environment and the caller's stdin, its stdout in TEAMD_OUT, its trailing newline stripped, and
-# what it says on stderr when it succeeds (an append's lifecycle warnings) on stderr. On any
-# failure, of the build or of teamd, whatever its exit, it dies with the last line of its stderr,
-# or, when teamd said nothing there (a signal killed it), "teamd exited <n> and said nothing".
+# what it says on stderr when it succeeds (an append's lifecycle warnings) on stderr. A copy of
+# those words that fails, as on a stderr that is a pipe nobody reads any more, is passed over:
+# teamd succeeded, so the caller goes on. On any failure, of the build or of teamd, whatever its
+# exit, it dies with the last line of its stderr, or, when teamd said nothing there (a signal
+# killed it), "teamd exited <n> and said nothing".
 # With -w <seconds>, a missing or stale teamd is refused, never built (teamd_path). Its locals are
 # prefixed, as ledger_append's are, for a caller's exit action:
 # teamd_run [-w <seconds>] <args>...
@@ -351,7 +353,7 @@ teamd_run() {
     run_said=$(tail -n 1 "$run_err")
     die "${run_said:-teamd exited $run_exit and said nothing}"
   fi
-  cat "$run_err" >&2
+  cat "$run_err" >&2 || true
   team_tmp_rm "$run_err"
 }
 
