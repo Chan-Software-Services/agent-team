@@ -2495,6 +2495,22 @@ SH
   left_nothing
 }
 
+@test "a planner form signalled while its launch still runs, its stderr a pipe nobody reads any more and its launcher warning before the id, still stops and removes its session and records fail" {
+  inventory --- tdd
+  guard_sandbox
+  launch_stalls
+  stderr_goes_unread
+  # With the session's job tmp gone, team-worker warns on stderr that it is left out of the
+  # session's write set, once the session is made and before it prints the id.
+  # shellcheck disable=SC2016 # the stub's own HOME
+  echo 'rmdir "$HOME/.claude/jobs/4f2a9c1e/tmp"' >>"$STUB_FIXTURES/stall"
+  signalled TERM "$BATS_TEST_TMPDIR/stalled" "${unread[@]}" "$REPO_ROOT/bin/team-load-check"
+  assert_equal "$status" 143
+  assert_equal "$(ended_sessions)" "$(printf '%s\n' '["stop","4f2a9c1e"]' '["rm","4f2a9c1e"]')"
+  assert_equal "$(drill_lines)" "$(drill_line load-check-planner fail "no toolkit")"
+  left_nothing
+}
+
 @test "a planner form signalled while its launch still runs, and whose launch then fails, ends by the signal, having counted no session and recorded nothing" {
   inventory --- tdd
   guard_sandbox

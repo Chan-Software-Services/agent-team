@@ -1350,6 +1350,11 @@ out=$(cd "$worktree" && claude --bg "${restricted[@]}" "${sources[@]}" \
   "${model_args[@]}" "${effort_args[@]}" "${compact_args[@]}" \
   --name "$name" \
   "$prompt")
+# The session runs from here on and its id is not printed yet, so nothing this script says on
+# stderr may end it before the id: its caller would never learn of the session. PIPE, which a write
+# to a stderr that is a pipe nobody reads any more raises, is ignored from here to the script's
+# end, and each warning below passes over a write that fails.
+trap '' PIPE
 [[ $out != *"send a prompt to start"* ]] || die "the session started without its prompt: $out"
 id=$(grep -oE '\b[0-9a-f]{8}\b' <<<"$out" | head -n 1) || die "could not read the session id from: $out"
 
@@ -1359,9 +1364,9 @@ id=$(grep -oE '\b[0-9a-f]{8}\b' <<<"$out" | head -n 1) || die "could not read th
 if [[ -n $shell_program ]]; then
   if ! job_out=$("$code/bin/lib/confine-session" job --dir "$session_dir" --session-id "$id" 2>&1); then
     job_out=$(grep . <<<"$job_out" | tail -n 1 | sed 's/^confine-session: //' || true)
-    echo "team-worker: warning: could not record $name's job tmp (${job_out:-confine-session job failed}), so its commands cannot remove or rename there" >&2
+    echo "team-worker: warning: could not record $name's job tmp (${job_out:-confine-session job failed}), so its commands cannot remove or rename there" >&2 || true
   elif [[ $job_out =~ confine-session:\ left\ (.+)\ out\ of\ the\ .*write\ set ]]; then
-    echo "team-worker: warning: could not add $name's job tmp to its write set (${BASH_REMATCH[1]} is missing), so its commands cannot write there" >&2
+    echo "team-worker: warning: could not add $name's job tmp to its write set (${BASH_REMATCH[1]} is missing), so its commands cannot write there" >&2 || true
   fi
 fi
 
@@ -1397,7 +1402,7 @@ fi
 # task's slice once it runs; a placement that fails leaves it unheld and is only a warning. T0's
 # session is no task's work, and lives only as long as the load check.
 if [[ $task != T0 ]] && ! place_out=$(TEAM_HOME=$TEAM_HOME "$code/bin/team-capacity" place "$id" 2>&1 >/dev/null); then
-  echo "team-worker: warning: $(grep -m1 . <<<"$place_out" | sed 's/^team-capacity: //' || echo "team-capacity place failed for $name $id"); the launch stands" >&2
+  echo "team-worker: warning: $(grep -m1 . <<<"$place_out" | sed 's/^team-capacity: //' || echo "team-capacity place failed for $name $id"); the launch stands" >&2 || true
 fi
 
 echo "$id"
