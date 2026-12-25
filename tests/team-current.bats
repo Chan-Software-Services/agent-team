@@ -383,15 +383,15 @@ count_hashes_and_dates() {
 
 @test "check takes a review date exactly when date does" {
   local day expected='' n=1
-  local good=(0001-01-01 1900-02-28 2000-02-29 2026-{01,03,05,07,08,10,12}-31 2026-{04,06,09,11}-30
+  local real=(0001-01-01 1900-02-28 2000-02-29 2026-{01,03,05,07,08,10,12}-31 2026-{04,06,09,11}-30
     2027-02-28 2028-02-29 9999-12-31)
-  local bad=(1900-02-29 2026-{02,04,06,09,11}-31 2027-02-29 2028-02-30 2100-02-29 2026-00-10
+  local unreal=(1900-02-29 2026-{02,04,06,09,11}-31 2027-02-29 2028-02-30 2100-02-29 2026-00-10
     2026-13-10 2026-01-00 2026-01-32 2026-1-05 ²026-01-05)
   echo "# Current items" >"$current"
-  for day in "${good[@]}" "${bad[@]}"; do
+  for day in "${real[@]}" "${unreal[@]}"; do
     n=$((n + 1))
     echo "- next - step $n | 1563000000000000045 | review $day | added 9999-12-31T00:00:00Z" >>"$current"
-    if ((n <= ${#good[@]} + 1)); then
+    if ((n <= ${#real[@]} + 1)); then
       assert_equal "$(date -u -d "$day" +%F)" "$day"
     else
       [[ $(date -u -d "$day" +%F 2>/dev/null) != "$day" ]]
@@ -450,6 +450,56 @@ tasks/current.md:6: the item is already in tasks/current.md, at line 2"
   assert_equal "$output" "${expected%$'\n'}"
   run_bin -1 team-current check --json
   assert_equal "$(jq -r '.problems[] | "\(.id) \(.item)"' <<<"$output")" "${expected%$'\n'}"
+}
+
+@test "check prints the same whole report over open, parked, closed, merged and broken ledger lines" {
+  opened_task T4
+  closed_task T5 2026-11-02T01:31:49Z
+  opened_task T6
+  opened_task T7
+  # T6 merged under the name its repository had before it moved, T7 is parked, T5 closed again, and
+  # three lines are no event.
+  {
+    jq -cn --arg from "$(jq -er '.moves[0].from' "$REPO_ROOT/bin/lib/repo-moves.json")" '
+      {ts: "2026-11-03T08:00:00Z", task: "T6", event: "merged", url: "https://github.com/\($from)/pull/6"},
+      {ts: "2026-11-03T09:00:00Z", task: "T6", event: "closed"},
+      {ts: "2026-11-04T09:00:00Z", task: "T7", event: "waiting", on: "the vendor", reason: "their reply"}'
+    printf '%s\n' '{"ts": "2026-11-04T10:00:00Z", "task": "T4", "event": "clo' "" '"closed"'
+    jq -cn '{ts: "2026-11-05T09:00:00Z", task: "T5", event: "closed"}'
+  } >>"$TEAM_HOME/ledger.jsonl"
+  local where="ledger 2026-11-01T07:08:11Z" i ids=() items
+  items=(
+    "- next T4 its plan | tasks/T4/plan.md$TAIL"
+    "- next T5 its follow-up | $where$TAIL"
+    "- watch - its merge | $where | until task T5 merged | $ADDED"
+    "- watch T5 its merge | $where | until task T5 merged | $ADDED"
+    "- next T6 its follow-up | $where$TAIL"
+    "- watch - T6's merge | $where | until task T6 merged | $ADDED"
+    "- watch T7 the vendor's reply | $where$TAIL"
+    "- watch T9 a task the ledger does not hold | $where | until task T9 merged | $ADDED"
+    "- next T5 its follow-up | $where | review 2026-02-29 | $ADDED"
+  )
+  printf '%s\n' "# Current items" "${items[@]}" >"$current"
+  for i in "${!items[@]}"; do ids+=("$(id_of "${items[i]}")"); done
+  run_bin -1 --separate-stderr team-current check
+  assert_equal "$stderr" ""
+  assert_equal "$output" "tasks/current.md:3: T5 closed at 2026-11-05T09:00:00Z; done it (team-current done ${ids[1]}) or add it again under an open task
+tasks/current.md:4: T5 closed at 2026-11-05T09:00:00Z with no merge, so 'task T5 merged' never holds; done it (team-current done ${ids[2]}), or add it again on what carried its change (pr <url> merged)
+tasks/current.md:5: T5 closed at 2026-11-05T09:00:00Z with no merge, so 'task T5 merged' never holds; done it (team-current done ${ids[3]}), or add it again on what carried its change (pr <url> merged)
+tasks/current.md:6: T6 closed at 2026-11-03T09:00:00Z; done it (team-current done ${ids[4]}) or add it again under an open task
+tasks/current.md:10: the item is already in tasks/current.md, at line 3; the review date '2026-02-29' is not a YYYY-MM-DD date
+tasks/current.md:10: T5 closed at 2026-11-05T09:00:00Z; done it (team-current done ${ids[8]}) or add it again under an open task"
+  # The JSON to the byte, as jq lays it out.
+  run_bin -1 --separate-stderr team-current check --json
+  assert_equal "$stderr" ""
+  assert_equal "$output" "$(printf '%s\n' "${items[@]#- }" | jq -Rn --args '
+    [inputs] as $items | def row($i): {line: ($i + 2), id: $ARGS.positional[$i], item: $items[$i]};
+    "2026-11-05T09:00:00Z" as $t5
+    | {schema: "team-current-check/1",
+       problems: [row(8) + {reasons: ["the item is already in tasks/current.md, at line 3", "the review date '\''2026-02-29'\'' is not a YYYY-MM-DD date"]}],
+       closed: [row(1) + {task: "T5", closed_at: $t5}, row(2) + {task: "T5", closed_at: $t5, unmet: true},
+         row(3) + {task: "T5", closed_at: $t5, unmet: true}, row(4) + {task: "T6", closed_at: "2026-11-03T09:00:00Z"},
+         row(8) + {task: "T5", closed_at: $t5}]}' "${ids[@]}")"
 }
 
 @test "check --json prints team-current-check/1, its problems and closed items, exiting as the text form does" {
