@@ -764,7 +764,7 @@ At each start on a machine that holds the lease or where no lease is known yet, 
 - **Operations**: the models and their prices; the plan's usage windows, or a spend budget; the price of a usage record.
 - **Adapters**: `provider-anthropic` now, the subscription's five-hour and weekly windows, read through Claude Code's own usage request and status line; a spend budget on an API key later, if Daniel names one.
 - **The fake**: windows a test sets.
-- **The contract tests**: a window past its limit refuses a launch; a reading that cannot be had is unavailable, never a pass; a week at its limit is logged as a park of each task with unfinished work, ended once the week is back.
+- **The contract tests**: a window at its reserve refuses a session's launch; a reading that is too old or cannot be had is unavailable, and the launch is admitted and says so; a week at its limit is logged as a park of each task with unfinished work, ended once the week is back.
 - **The capabilities report**: whether windows exist or only spend, and how fresh a reading is.
 - **Known gaps**: the usage request is Claude Code's private interface and may change in any release.
 
@@ -1035,7 +1035,7 @@ Each sub-step ports against an oracle, and some of it is new:
 
 - 5a: the oracle was `tests/team-project.bats` and `tests/team-models.bats`, each run against both readers until its callers moved and its script went, and the cases of the doc's bats file as `team check`'s tests; new were the unknown-key rule, the two reports only a builder sends, the client's answered error and the toolkits' names.
 - 5b: the oracle is the jq fold on the real ledger (`tests/fold-check`), until each fold is deleted; new are attention items for `team-sweep`'s problems, a health problem for a replay break after the baseline, a ticket file's hash at approval, the refusal of an event kind the enum does not name and the read through a `teamd` one-shot while `teamd` is down.
-- 5c and 5d: the oracle is the bats cases of each script they replace, pinned at a commit and re-pointed at the `team` command before the script is deleted; new are the requirement rows whose notes say "New" or name a ticket of T764, and admission refusing a launch on quota, each a ticket of its own after its sub-step's parity.
+- 5c and 5d: the oracle is the bats cases of each script they replace, pinned at a commit and re-pointed at the `team` command before the script is deleted; new are the requirement rows whose notes say "New" or name a ticket of T764, each a ticket of its own after its sub-step's parity.
 - 5e: the oracle is T662's inventory, each row an engine check with a test; new are judgment sessions.
 
 "Prerequisite queued" and the stacked build, proposed below the requirement rows, come after 5d, not in it.
@@ -1127,6 +1127,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | New work (a new task, the first launch of a role in a task but a reviewer's, a stowed task's resume) waits while the machine's 5-minute load average per core is at or above load_per_core (1.5), on Linux and macOS alike; work in flight, stacks and heavy runs never do; a load that cannot be read admits by memory and says so; and cores full for 60 minutes are an alert | Kept: T979 |
 | 5c | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/team-quota`, `bin/team-capacity`, `bin/team-level`, `bin/lib/capacity.jq`, `bin/team-stack`, `bin/team-janitor` and `bin/lib/nightly-suite`'s window and night key, tested by each script's bats file |
 | 5c | While the week's usage is out, each open task with unfinished work holds a paused of cause limit, logged by the heartbeat and ended once the week is back; the account's own usage reading is trusted over a session's status line | Kept: T981 |
+| 5c | No worker session is launched while the week's usage is at or over quota_reserve (95%) before its reset, the load check and ops apart, and stacks and heavy runs are not held; the refusal is a paused of cause limit with its role, named again once the launch would be admitted | Kept: T981 |
 | 5c, 5d | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 5d | Several merges land at once, each from its own snapshot of the code's scripts, and the code checkout follows the base as each that merged its project ends | Kept: T729, changed: T933 |
 | 5d | A PR the merge queue merges although the checks of its own trial commit failed is said so, naming the failed jobs and their links, in the landing's result and again as the merge run ends, and the coordinator opens a fix task at once | Kept: T749's `merged-over-failure` in `bin/team-land` and `bin/team-merge` |
@@ -1373,6 +1374,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/fence_rules.py` | `retires` | `none` | 8 | On Linux, where each of `teamd`'s verbs is to read the lease itself; macOS keeps it until its confinement is decided. The command classes `team guard fence` reads ([ADR 0022](adr/0022-only-a-guards-shell-reading-waits-for-step-8.md), which superseded ADR 0017) |
 | `bin/lib/gate-claude-settings.json` | `stays` | `none` | - | Config: the gate's Claude settings |
 | `bin/lib/gate-config.awk` | `team-cli` | `none` | 8 | |
+| `bin/lib/gate-models.json` | `stays` | `none` | - | Config: the agent and models the gate runs on |
 | `bin/lib/gate-rules.md` | `stays` | `none` | - | Text: the rules the gate's agents read |
 | `bin/lib/git-tmp-objects` | `team-cli` | `vcs` | 8 | A write-confined session's git read that makes objects, its new objects in a temporary object directory |
 | `bin/lib/github-api.sh` | `vcs-github` | `vcs` | 5d | |
