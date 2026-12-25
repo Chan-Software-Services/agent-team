@@ -288,8 +288,8 @@ UNPROVEN="its owner or working directory cannot be read, so it is not proven you
   cp "$(command -v sleep)" "$BATS_TEST_TMPDIR/bin/sleep"
   chmod 111 "$BATS_TEST_TMPDIR/bin/sleep"
   started "$WT" "$BATS_TEST_TMPDIR/bin/sleep"
-  local tries=0
-  while readlink "/proc/$STARTED/cwd" >/dev/null 2>&1 && ((tries++ < 100)); do sleep 0.05; done
+  wait_for_condition 5 "the working directory of process $STARTED to be the kernel's alone to read" \
+    ! readlink "/proc/$STARTED/cwd"
   refuses "a kill of PID $STARTED, $NOT_YOURS: $UNPROVEN" "$LITERAL_WAY" "kill $STARTED"
 }
 

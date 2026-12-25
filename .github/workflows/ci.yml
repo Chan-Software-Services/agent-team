@@ -46,7 +46,8 @@
 # toolkits job runs the toolkits' servers over stdio against a throwaway MongoDB in Docker, and the
 # rust toolkit's post-edit hook and eval cases on the pinned toolchain's cargo, with the pinned
 # sccache for its case that two checkouts share a dependency's compile, and then
-# tests/code-follow-cargo.bats, which builds the workspace with it. The rust job checks
+# tests/code-follow-cargo.bats, which builds the workspace with it, and the case of
+# tests/team-worker.bats that opens a page in a real browser. The rust job checks
 # the Cargo workspace (tests/run rust) only when a change reaches a Rust path, on a pull request and
 # a trial commit, skipping it otherwise, and whole by hand; on every event it also holds the
 # comment lines of bin/ and tests/ to the width; then the lease's Quint spec with
@@ -462,6 +463,14 @@ jobs:
         env:
           AGENT_TEAM_REAL_CARGO: "1"
         run: tests/vendor/bats-core/bin/bats tests/code-follow-cargo.bats
+      # A launched planner's own browser, in the write domain of the runner's kernel. The case needs
+      # chrome-devtools-axi and chrome-devtools-mcp, which only this job installs (servers/install),
+      # so the bats shards skip it; AGENT_TEAM_REAL_BROWSER makes it fail here where it would skip.
+      - name: Open a page in a planner's write domain with the real browser
+        timeout-minutes: 10
+        env:
+          AGENT_TEAM_REAL_BROWSER: "1"
+        run: tests/vendor/bats-core/bin/bats tests/team-worker.bats -f "a planner's own browser opens a page"
 
   # The Cargo workspace, by tests/run rust's ten steps (fmt, clippy, nextest, doc tests, cargo-deny,
   # the policy's refusal of tests/fixtures/rust-deny, the crate rules, the comment checker, the

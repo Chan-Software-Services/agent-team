@@ -26,11 +26,12 @@ One word starts one handoff: never act on it again after a compaction or a resta
 
 ## The same-machine case: "shut down"
 
-On Daniel's "shut down" (the PC goes down for a while and the team comes back on it), follow the steps below with three changes:
+On Daniel's "shut down" (this machine goes down for a while and the team comes back on it), follow the steps below with three changes:
 
 - Step 1 asks nothing about `team-resume --wait`, since no other machine takes the team: run `team-handoff --check` alone.
 - Step 5 runs `team-handoff --here`, with the thread as in a move: the stacks are stopped, their data kept for the restart, instead of taken down.
 - Step 6's final post, in `#coordinator` as in a move, is still what it printed from `Released at`, whose first line now tells Daniel to run `team-resume` here after the restart; `team-handoff --here` has posted that line in `#assistant` already.
+  That holds on a headless host too, whose heartbeat starts `team-resume` by itself only while it is enabled and this machine holds the lease: this handoff has disabled the heartbeat and released the lease, so after the restart no session starts until Daniel types `team-resume` there, in their SSH session (`~/agent-team/sops/portability.md`, "The heartbeat").
 
 Step 4 sends `ASSISTANT STOW` too, and waits for the assistant's answer as in a move, since `team-handoff --here` stops the assistant as well and the restart's `team-resume` starts it again from its stow note.
 

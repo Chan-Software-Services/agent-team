@@ -817,7 +817,8 @@ help_breaks() {
 # loads a module before the ones it includes, unless the program loaded them first, and so frees
 # the definitions only another module calls, which the calls then read after they are freed
 # (jqlang/jq#3620, fixed after 1.8.2); a program's includes load last first, so a dependency
-# listed after its module loads before it: jq_include_breaks <root>
+# listed after its module loads before it. A ledger_jq line's --include <module> is read as that
+# include, with the ledger and upcast ledger_jq loads after them: jq_include_breaks <root>
 jq_include_breaks() {
   local root=$1 file m d e hit path line text rest changed=1
   local -A deps=()
@@ -845,7 +846,8 @@ jq_include_breaks() {
         [[ $rest == *"include \"$d\""* ]] || echo "$path:$line: $m needs $d"
       done
     done
-  done < <(cd "$root" && grep -rn --exclude='*.jq' --exclude-dir=node_modules 'include "' bin tests toolkits 2>/dev/null | sort)
+  done < <(cd "$root" && grep -rn --exclude='*.jq' --exclude-dir=node_modules -e 'include "' -e 'ledger_jq --include ' bin tests toolkits 2>/dev/null |
+    sed -E '/ledger_jq --include /{ s/--include ([a-z_]+)/include "\1"/g; s/$/ include "ledger"; include "upcast"/; }' | sort)
 }
 
 @test "every jq program that includes a module of bin/lib includes the modules it includes after it, for jq 1.8.2" {
@@ -863,6 +865,8 @@ jq -n -L lib 'include "a"; include "b"; include "c"; a'
 jq -n -L lib 'include "c"; include "b"; include "a"; a'
 jq -n -L lib 'include "b"; b'
 jq -n -L lib 'include "c"; c'
+ledger_jq --include b --include c 'b'
+ledger_jq --include a --include c 'a'
 EOF
   mkdir -p "$root/tests/helpers" "$root/toolkits/x/scripts" "$root/toolkits/x/node_modules/y"
   printf '%s\n' "jq -n -L \"\$lib\" 'include \"b\"; b'" >"$root/tests/helpers/x.bash"
@@ -872,6 +876,7 @@ EOF
 bin/tool:2: a needs c
 bin/tool:2: b needs c
 bin/tool:3: b needs c
+bin/tool:6: a needs b
 tests/helpers/x.bash:1: b needs c
 toolkits/x/scripts/run:1: a needs b"
 }
@@ -5202,8 +5207,9 @@ usage: tests/bare-negations [<file>...]"
 @test "tests/bounded-waits names each polling loop with no deadline at its own line, and leaves each bounded or unjudged one" {
   local planted=$BATS_TEST_TMPDIR/planted.bash expected='' line kind fix
   fix="loop that sleeps has no deadline, so a wait that never ends hangs until the test's time limit "
-  fix+='(none in a bats run by hand); bound it, as "until <cond> || ((++tries > <n>)); do sleep <s>; done", '
-  fix+='and fail after it naming what it waited for'
+  fix+='(none in a bats run by hand); wait with wait_for_condition (tests/helpers/common.bash), which bounds '
+  fix+='the wait and fails naming what it waited for, or, where the loop cannot call it, bound it, as '
+  fix+='"until <cond> || ((++tries > <n>)); do sleep <s>; done", and fail after it naming what it waited for'
   cat >"$planted" <<'PLANTED'
 one_line() { until [[ -e f ]]; do sleep 0.1; done; }
 multi_line() {
@@ -5258,6 +5264,7 @@ nested() {
   done
 }
 bounded() {
+  wait_for_condition 10 "f to appear" test -e f
   until [[ -e f ]] || ((++tries > 100)); do sleep 0.1; done
   while [[ ! -e f ]]; do
     ((tries++ < 100)) || return 1

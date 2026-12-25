@@ -1392,21 +1392,20 @@ sleeper_in() {
 # memory waits on the FIFO (an awk child), setting reading to the sample's pid and reader to that
 # awk's, both noted for teardown. The FIFO is $BATS_TEST_TMPDIR/meminfo.fifo.
 reading_waits_on_memory() {
-  local tries=0
   mkfifo "$BATS_TEST_TMPDIR/meminfo.fifo"
   export TEAM_MEMINFO=$BATS_TEST_TMPDIR/meminfo.fifo
   guard_sandbox
   "$REPO_ROOT/bin/team-capacity" sample >"$BATS_TEST_TMPDIR/sample.out" 2>&1 3>&- &
   reading=$!
   echo "$reading" >>"$BATS_TEST_TMPDIR/sleepers"
-  until reader=$(reading_child 'g?awk') && ! reading_child timeout >/dev/null; do
-    if ((++tries > 300)); then
-      echo "the reading never waited on its memory with its stack listing ended" >&2
-      return 1
-    fi
-    sleep 0.1
-  done
+  wait_for_condition 30 "the reading to wait on its memory with its stack listing ended" reading_on_memory || return 1
   echo "$reader" >>"$BATS_TEST_TMPDIR/sleepers"
+}
+
+# Whether the reading's read of the memory waits on the FIFO (an awk child, whose pid reader is
+# set to) with its stack listing ended and reaped (no timeout child).
+reading_on_memory() {
+  reader=$(reading_child 'g?awk') && ! reading_child timeout
 }
 
 # The pid of the reading's child that runs <name>, an extended regular expression matched against
@@ -2051,16 +2050,13 @@ touch "$STUB_FIXTURES/listed"
 echo '[]'
 EOF
   # Admit reads its list, then waits on the lock the test holds.
-  local lock tries=0 slow
+  local lock slow
   exec {lock}>>"$HOME/.local/state/agent-team/capacity.lock"
   flock -x "$lock"
   guard_sandbox
   "$REPO_ROOT/bin/team-capacity" admit --kind session:planner --task T5 >"$BATS_TEST_TMPDIR/admit.out" 2>&1 3>&- {lock}>&- &
   slow=$!
-  until [[ -e $STUB_FIXTURES/listed ]]; do
-    ((++tries < 100))
-    sleep 0.1
-  done
+  wait_for_condition 10 "admit to read its session list ($STUB_FIXTURES/listed)" test -e "$STUB_FIXTURES/listed"
   # A real minute's wait is too slow for the suite, so this launch is 61 seconds old by the time
   # admit judges it and under a minute old at the list's read, three seconds back: as with a later
   # launch, that list cannot say this session has stopped.
@@ -3377,6 +3373,48 @@ plan_walk() {
   assert_equal "$stderr" "team-capacity: $STUB_FIXTURES/agents.json holds no session list (a JSON array, as claude agents --json prints)"
   run_bin -2 team-capacity plan --sessions
   assert_contains "$output" "--sessions takes the file of a session list"
+}
+
+@test "plan: made from the lines of the open tasks alone, a closed one that withdrew the default word adding nothing" {
+  plan_machine
+  # Closed T5 was stowed, and closed T6, opened last, withdrew the word: each has a session live.
+  plan_task T5 12:30 builder:aaaa0051
+  plan_event T5 12:40 stowed '{machine: "home-pc", worktrees: [], roles: ["builder"], cause: "level"}'
+  plan_task T6 13:00 builder:aaaa0061
+  plan_event T6 13:10 merge-default-withdrawn '{scope: "conventioner", message: "1564100000000000001", channel: "1562486564871995482"}'
+  plan_event T5 13:20 closed '{archive: [], returned: [], kept: []}'
+  plan_event T6 13:20 closed '{archive: [], returned: [], kept: []}'
+  live aaaa0051 T5-builder idle
+  live aaaa0061 T6-builder idle
+  plan_level 60 minor
+  # No jq is given the whole ledger.
+  fails_on_call jq "$TEAM_HOME/ledger.jsonl"
+  assert_equal "$(plan_verdict)" '[true,true,9.6,14.5]'
+  assert_equal "$(plan_steps)" "[\"stop\",\"T1\",\"reviewer\",\"aaaa0012\",1]
+[\"stop\",\"T4\",\"planner\",\"aaaa0041\",0.5]
+[\"stop\",\"T3\",\"conventioner-3\",\"$HOME/wt/T3\",3]
+[\"stow\",\"T3\",4]"
+}
+
+@test "plan: reads the ledger once, and not at all with --tasks" {
+  local sessions=$BATS_TEST_TMPDIR/sessions.json tasks=$BATS_TEST_TMPDIR/tasks.json
+  plan_machine
+  echo '[]' >"$sessions"
+  echo '[]' >"$tasks"
+  count_ledger_reads
+  run_bin -0 team-capacity plan --sessions "$sessions" --tasks "$tasks"
+  assert_equal "$(ledger_reads team-capacity)" 0
+  run_bin -0 team-capacity plan
+  assert_equal "$(ledger_reads team-capacity)" 1
+}
+
+@test "plan: a ledger that cannot be read is named" {
+  plan_machine
+  chmod a-r "$TEAM_HOME/ledger.jsonl"
+  [[ ! -r $TEAM_HOME/ledger.jsonl ]] || skip "this user reads any file"
+  run_bin -1 --separate-stderr team-capacity plan
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-capacity: could not read $TEAM_HOME/ledger.jsonl"
 }
 
 @test "plan: --tasks gives the plan that reading the ledger gives, also with the ledger gone" {
