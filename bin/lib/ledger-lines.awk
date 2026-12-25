@@ -6,7 +6,7 @@
 #
 # On stdin, first what jq told of the tasks, a line "closed <task>" for each that closed and
 # "worded <task>" for each that logged an event of the default merge word, then an empty line, then
-# the ledger's lines. modes open and sweep pass on the lines of each task that has not closed, or is
+# the ledger's lines. Modes open and sweep pass on the lines of each task that has not closed, or is
 # worded, and every line that holds one of <kinds>, in quotes, the kind that closes a task among
 # them; mode worded those of the worded tasks, with no need of <kinds>.
 #
