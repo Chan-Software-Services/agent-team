@@ -200,7 +200,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
   - `adr/`: the team's architecture decisions, one file each, `NNNN-kebab-title.md` for 0001 to 0030 and `YYYY-MM-DD-kebab-title.md` after, and `README.md`, their bar, format, names and index of the numbered ones, which `tests/adr.bats` holds them to.
-  - `proofs/`: the proof of each optimize task, one file each from `templates/proof.md`: the least its scripts can cost under a stated model, what they cost, and the gap.
+  - `proofs/`: the proof of each optimize task, one file each from `templates/proof.md`: the least its scripts can cost under a stated model, what they cost, and the gap; a proof with a `## Machine check` has its formal source, tie scripts and planted false versions in `proofs/<slug>/`.
   - `rust-core.md`: the Rust core's design: principles, the glossary's link to `CONTEXT.md`, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each script, event kind and config file, the decisions index.
 - `LAYOUT.md`: this file, where the layout's lines and the team home's table live, which `CLAUDE.md` points to.
 - `LICENSE`: the Apache License 2.0; vendored bats-core, git filter-repo and the browser toolkit's rule lists keep their own.
@@ -264,7 +264,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render.
   - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
   - `briefs/invented-examples/rule.md`: the rule that an example in a plan is invented, never copied from the records, and its check, which `team-brief` puts in for the `{{> invented-examples}}` line of `planner-feature`, `planner-interview`, `planner-research` and `builder-fix`.
-  - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound and proof duties; a path with no file leaves the line out.
+  - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound, proof and machine-check duties; a path with no file leaves the line out.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
   - `briefs/spec-sections/sections.md`: the spec sections `team-tickets --check` requires, listed once, which `team-brief` puts in for the `{{> spec-sections}}` line of `planner-feature`, `planner-interview` and `builder-fix`, but for the team's own project's lines, left out for any other.
   - `briefs/topic.md`: a topic session's brief, its task's facts, its interview thread and what Daniel asked for (`{{about}}`), opening the thread with its understanding of the topic.
