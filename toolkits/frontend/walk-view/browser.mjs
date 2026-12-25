@@ -37,8 +37,9 @@
 // the browser has drawn it, so it names the inputs given to the browser before it was drawn, not
 // those answered before it came; a still names those answered before it was asked for. Restarted,
 // the screencast may first send a frame still drawn at the still's scale, the page zoomed in, and
-// put it right some milliseconds later: so the frames of its first settleMs are held, and only the
-// last of them is a picture. Just after a resize a frame may still show the old layout while the
+// put it right some milliseconds later, both arriving long after the restart on a loaded host: so
+// its frames are held until settleMs after the first of them arrives, and only the last is a
+// picture. Just after a resize a frame may still show the old layout while the
 // new size is asked for: one that has not the size's shape is no picture, and a still follows. A
 // blinking caret would make a page with a field focused take stills for ever, so each document's
 // caret is held steady. A still that fails, as of a browser that does not answer in time, is tried
@@ -59,8 +60,10 @@ const moving = 0;
 const sharp = 1;
 
 const stillAfterMs = 350;
-// How long the screencast's frames are held after a still has restarted it.
+// How long the screencast's frames are held once the first has come after a still restarted it,
+// and how long after the restart they are let go when none has.
 const settleMs = 200;
+const noFrameMs = 2000;
 // How long after a still that failed the next is tried.
 const stillAgainMs = 2000;
 const launchMs = 60_000;
@@ -298,8 +301,12 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
       }
       // In seconds since 1970, and said to be optional.
       const input = inputBy(metadata.timestamp === undefined ? Date.now() : metadata.timestamp * 1000);
-      if (held) held.last = { jpeg, input };
-      else picture(moving, jpeg, input);
+      if (!held) return picture(moving, jpeg, input);
+      held.last = { jpeg, input };
+      if (held.restarted && !held.settling) {
+        held.settling = true;
+        settleIn(settleMs);
+      }
     },
     "Fetch.requestPaused": ({ requestId, request }, session) => {
       const allowed = pages.allows(request.url);
@@ -336,7 +343,8 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
   let watching = false;
   let generation = 0;
   let stillTimer;
-  // The screencast's frames from a still until it has settled again: { last: { jpeg, input } }.
+  // The screencast's frames from a still until it has settled again: { last: { jpeg, input },
+  // restarted, settling }.
   let held = null;
   let settleTimer;
   let lastMoving = null;
@@ -380,6 +388,11 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
     if (watching && last) picture(moving, last.jpeg, last.input);
   }
 
+  function settleIn(ms) {
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(settle, ms);
+  }
+
   function stillIn(ms) {
     clearTimeout(stillTimer);
     stillTimer = setTimeout(takeStill, ms);
@@ -411,9 +424,9 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
         throw error;
       } finally {
         // The frames are let go however the steps before ended.
+        held.restarted = true;
         await startCast().finally(() => {
-          clearTimeout(settleTimer);
-          settleTimer = setTimeout(settle, settleMs);
+          if (held && !held.settling) settleIn(noFrameMs);
         });
       }
     });

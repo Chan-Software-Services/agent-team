@@ -609,7 +609,9 @@ test("a press made while a still is taken lands where it was made, at a scale ab
 
 // A Chrome that answers late: the real one, behind a relay of its DevTools protocol that holds back
 // the answers `late` names, by an input's type or a command's method, for that many milliseconds.
-function answeringLate(late) {
+// With `zoomedFirst`, the screencast's first frame after a still has a byte more than the page at
+// rest, as a frame drawn at the still's scale differs from it, and the right one follows it.
+function answeringLate(late, { zoomedFirst = false } = {}) {
   const file = join(tempDir("walk-view-late"), "chrome.mjs");
   const ws = new URL("../../servers/node_modules/ws/wrapper.mjs", import.meta.url);
   writeFileSync(
@@ -633,8 +635,12 @@ chrome.stderr.on("data", function find(chunk) {
     const opened = new Promise((done) => far.once("open", done));
     const late = new Map(Object.entries(${JSON.stringify(late)}));
     const held = new Map();
+    let captured = false;
+    let restarted = false;
     near.on("message", async (data) => {
       const { id, method, params } = JSON.parse(data);
+      captured ||= method === "Page.captureScreenshot";
+      if (captured && method === "Page.startScreencast") restarted = ${zoomedFirst};
       const ms = late.get(params?.type ?? method);
       if (ms) held.set(id, ms);
       await opened;
@@ -642,11 +648,16 @@ chrome.stderr.on("data", function find(chunk) {
     });
     far.on("message", (data) => {
       const send = () => near.send(String(data));
-      const { id, method } = JSON.parse(data);
+      const { id, method, params, sessionId } = JSON.parse(data);
       const ms = id === undefined ? late.get(method) : held.get(id);
       held.delete(id);
       if (ms === "never") return;
-      if (ms) setTimeout(send, ms);
+      if (restarted && method === "Page.screencastFrame") {
+        restarted = false;
+        const zoomed = Buffer.concat([Buffer.from(params.data, "base64"), Buffer.alloc(1)]).toString("base64");
+        setTimeout(() => near.send(JSON.stringify({ method, params: { ...params, data: zoomed }, sessionId })), ms ?? 0);
+        setTimeout(send, (ms ?? 0) + 20);
+      } else if (ms) setTimeout(send, ms);
       else send();
     });
   });
@@ -718,6 +729,20 @@ test("after a size change every picture has the shape of the size it names", asy
   assert.deepEqual(misshapen, []);
 });
 
+// Restarted after a still, the screencast may first send a frame at the still's scale and put it
+// right at once, and a loaded host delivers both long after the restart.
+test("a zoomed frame that comes late after a still is not shown", async (t) => {
+  const site = await fixture(t, { "/": shell("<h1>Still</h1>") });
+  const view = await startView(t, { page: site.url, env: { TEAM_CHROME: answeringLate({ "Page.screencastFrame": 600 }, { zoomedFirst: true }) } });
+  const viewer = await watch(view, { width: 390, height: 700, scale: 2, touch: false });
+  await viewer.picture((p) => p.kind === sharp);
+  await sleep(3000);
+  assert.deepEqual(
+    viewer.pictures.map((p) => p.kind),
+    [moving, sharp],
+  );
+});
+
 // A blinking caret would set off a blurry picture and a sharp one again and again. The page
 // replaces the style sheets it has adopted, as one of its own may.
 test("a page at rest with a field focused sends nothing more", async (t) => {
@@ -729,10 +754,18 @@ test("a page at rest with a field focused sends nothing more", async (t) => {
   for (const [n, y] of [[1, 20], [3, 60]]) {
     viewer.send({ type: "touch", n, event: "start", points: [{ id: 0, x: 100, y }] });
     viewer.send({ type: "touch", n: n + 1, event: "end" });
-    await sleep(2000);
-    const rested = viewer.pictures.length;
-    await sleep(3000);
-    assert.equal(viewer.pictures.length, rested, `pictures kept coming with the field at ${y} focused`);
+    // The tap's still, however long the browser takes over it, and any picture that trails it;
+    // then nothing for longer than a caret takes to blink and a still to follow.
+    await viewer.picture((p) => p.kind === sharp && p.input >= n);
+    await until(
+      async () => {
+        const seen = viewer.pictures.length;
+        await sleep(4000);
+        return viewer.pictures.length === seen;
+      },
+      30_000,
+      () => `pictures kept coming with the field at ${y} focused`,
+    );
   }
 });
 
