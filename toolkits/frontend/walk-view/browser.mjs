@@ -30,11 +30,19 @@
 // Moving pictures are the screencast's, which may come at the page's CSS size whatever its scale.
 // Once no new one has come for stillAfterMs, one sharp still is taken at the page's own scale, with
 // the screencast stopped around it: at a scale over 1 a capture taken with it running sets off a
-// picture at full size and one at CSS size, each unlike the last, and the two would take stills
-// for ever. Restarted, the screencast may first send a frame still drawn at the still's scale, the
-// page zoomed in, and put it right some milliseconds later: so the frames of its first settleMs are
-// held, and only the last of them is a picture. A still that fails, as of a browser that does not
-// answer in time, is tried again, so the view does not stay on a moving picture.
+// picture at full size and one at CSS size, each unlike the last, and the two would take stills for
+// ever. While a still at a scale over 1 is taken the browser takes input at that scale too, so a
+// press would land short of its place: at such a scale no input is given it then, and no still is
+// begun before it has taken the input it was given. A frame reaches this process some time after
+// the browser has drawn it, so it names the inputs given to the browser before it was drawn, not
+// those answered before it came; a still names those answered before it was asked for. Restarted,
+// the screencast may first send a frame still drawn at the still's scale, the page zoomed in, and
+// put it right some milliseconds later: so the frames of its first settleMs are held, and only the
+// last of them is a picture. Just after a resize a frame may still show the old layout while the
+// new size is asked for: one that has not the size's shape is no picture, and a still follows. A
+// blinking caret would make a page with a field focused take stills for ever, so each document's
+// caret is held steady. A still that fails, as of a browser that does not answer in time, is tried
+// again, so the view does not stay on a moving picture.
 //
 // Chromium also gets --remote-debugging-pipe, over which nothing is sent: it quits when that pipe
 // closes, so it ends with this process however that ends.
@@ -109,6 +117,23 @@ function stopPreloading(profile) {
   writeFileSync(`${file}.walk-view`, JSON.stringify(preferences), { mode: 0o600 });
   renameSync(`${file}.walk-view`, file);
 }
+
+// Whether a JPEG is `width` by `height` in shape, to a pixel's rounding.
+function shaped(jpeg, { width, height }) {
+  for (let at = 2; at + 9 < jpeg.length; at += 2 + jpeg.readUInt16BE(at + 2)) {
+    // The start of a frame, which says the image's height and width.
+    if (jpeg[at + 1] < 0xc0 || jpeg[at + 1] > 0xc3) continue;
+    return Math.abs(jpeg.readUInt16BE(at + 7) * height - jpeg.readUInt16BE(at + 5) * width) <= 2 * Math.max(width, height);
+  }
+  return false;
+}
+
+// Run in each new document: the caret held steady, shadow trees' too, since they inherit it.
+const steadyCaret = `{
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(":root { caret-animation: manual; }");
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+}`;
 
 // Chromium started on about:blank, once it says where its DevTools protocol answers.
 async function launch(binary, port, profile) {
@@ -259,12 +284,18 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
       loading = false;
       onState();
     },
-    "Page.screencastFrame": ({ data, sessionId }) => {
+    "Page.screencastFrame": ({ data, sessionId, metadata }) => {
       onTab("Page.screencastFrameAck", { sessionId }).catch(() => {});
       if (!watching) return;
       const jpeg = Buffer.from(data, "base64");
-      if (held) held.last = { jpeg, input: lastInput };
-      else picture(moving, jpeg, lastInput);
+      if (!shaped(jpeg, size)) {
+        if (!held) stillIn(stillAfterMs);
+        return;
+      }
+      // In seconds since 1970, and said to be optional.
+      const input = inputBy(metadata.timestamp === undefined ? Date.now() : metadata.timestamp * 1000);
+      if (held) held.last = { jpeg, input };
+      else picture(moving, jpeg, input);
     },
     "Fetch.requestPaused": ({ requestId, request }, session) => {
       const allowed = pages.allows(request.url);
@@ -350,6 +381,10 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
     stillTimer = setTimeout(takeStill, ms);
   }
 
+  // A still being captured, and the input the browser is taking: neither begins during the other.
+  let capture = null;
+  let sending = null;
+
   function takeStill() {
     const taken = generation;
     inTurn(async () => {
@@ -358,8 +393,14 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
       held = { last: null };
       try {
         await onTab("Page.stopScreencast");
+        let captured;
+        if (size.scale > 1) capture = new Promise((done) => (captured = done));
+        await sending;
         const input = lastInput;
-        const { data } = await onTab("Page.captureScreenshot", { format: "jpeg", quality: 85 }, inputMs);
+        const { data } = await onTab("Page.captureScreenshot", { format: "jpeg", quality: 85 }, inputMs).finally(() => {
+          capture = null;
+          captured?.();
+        });
         if (taken === generation) picture(sharp, Buffer.from(data, "base64"), input);
       } catch (error) {
         if (!closing && taken === generation) stillIn(stillAgainMs);
@@ -382,7 +423,8 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
     if (fresh) {
       viewing++;
       queue.length = 0;
-      lastInput = 0;
+      lastInput = drawnInput = 0;
+      given = [];
     }
     resized = inTurn(async () => {
       if (mine !== generation) return;
@@ -406,6 +448,15 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
   const queue = [];
   let taking = false;
   let lastInput = 0;
+  // The inputs given that no frame has been drawn after, { n, at }, and the last one that has.
+  let given = [];
+  let drawnInput = 0;
+
+  // The last input given to the browser before `drawn`, frames being drawn in the order they come.
+  function inputBy(drawn) {
+    while (given.length && given[0].at <= drawn) drawnInput = given.shift().n;
+    return drawnInput;
+  }
 
   function enqueue(input) {
     const waiting = queue.at(-1);
@@ -425,11 +476,15 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
     taking = true;
     while (queue.length) {
       await resized;
+      await capture;
       const next = queue.shift();
       if (!next) break;
       const mine = viewing;
-      await onTab(next.method, next.params, inputMs).catch(() => {});
-      if (mine === viewing) lastInput = Math.max(lastInput, next.n);
+      given.push({ n: next.n, at: Date.now() });
+      sending = onTab(next.method, next.params, inputMs).catch(() => {});
+      await sending;
+      if (mine !== viewing) continue;
+      lastInput = Math.max(lastInput, next.n);
     }
     taking = false;
   }
@@ -463,6 +518,7 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
   });
   await tabFound;
   await onTab("Page.enable");
+  await onTab("Page.addScriptToEvaluateOnNewDocument", { source: steadyCaret });
   await guard(tab.session);
 
   return {

@@ -7,7 +7,7 @@ import { createServer, get } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { serveFixture } from "./helpers/chrome.mjs";
+import { chromePath, serveFixture } from "./helpers/chrome.mjs";
 import { tempDir } from "./helpers/mcp.mjs";
 import { children } from "./helpers/process.mjs";
 import { connect, jpegSize, runView, startView, until, watch } from "./helpers/walk-view.mjs";
@@ -65,7 +65,8 @@ test("a page at rest sends one sharp still and then nothing, at the page's own s
     await viewer.picture((p) => p.kind === sharp);
     const count = viewer.pictures.length;
     await sleep(2000);
-    assert.equal(viewer.pictures.length, count, `scale ${scale}: a page at rest sent more`);
+    const after = viewer.pictures.slice(count).map((p) => `kind ${p.kind}, ${p.jpeg.length} B after ${viewer.pictures[count - 1].jpeg.length} B, input ${p.input}`);
+    assert.deepEqual(after, [], `scale ${scale}: a page at rest sent more`);
     const stills = viewer.pictures.filter((p) => p.kind === sharp);
     assert.equal(stills.length, 1, `scale ${scale}: ${stills.length} stills`);
     assert.equal(viewer.pictures.at(-1), stills[0]);
@@ -573,6 +574,164 @@ test("a service worker another origin left in the profile serves no document", a
   assert.ok(!viewer.messages.some((m) => m.title === "outside"), "a document of another origin was shown");
 });
 
+// Each press changes the page's colour, so a still follows it, and the title says where it landed.
+const repainting = shell(
+  "",
+  `<style>body{height:100vh}</style><script>
+let count = 0;
+onmousedown = (event) => {
+  document.body.style.background = "hsl(" + count * 47 + " 90% 50%)";
+  document.title = [Math.round(event.clientX), Math.round(event.clientY), ++count].join(" ");
+};
+</script>`,
+);
+
+test("a press made while a still is taken lands where it was made, at a scale above 1", async (t) => {
+  const site = await fixture(t, { "/": repainting });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view, { width: 390, height: 700, scale: 3, touch: true });
+  await viewer.picture((p) => p.kind === sharp);
+  const landed = [];
+  // The still begins 350 ms after the last new picture: presses are made across that moment.
+  for (let count = 1; count <= 25; count++) {
+    await sleep(320 + count * 8);
+    viewer.send({ type: "mouse", n: 2 * count - 1, event: "down", x: 120, y: 150, button: "left", buttons: 1, clicks: 1 });
+    viewer.send({ type: "mouse", n: 2 * count, event: "up", x: 120, y: 150, button: "left", buttons: 0, clicks: 1 });
+    landed.push((await viewer.next("state", (s) => s.title.endsWith(` ${count}`))).title);
+  }
+  assert.deepEqual(
+    landed,
+    landed.map((_, i) => `120 150 ${i + 1}`),
+  );
+});
+
+// A Chrome that answers late: the real one, behind a relay of its DevTools protocol that holds back
+// the answers `late` names, by an input's type or a command's method, for that many milliseconds.
+function answeringLate(late) {
+  const file = join(tempDir("walk-view-late"), "chrome.mjs");
+  const ws = new URL("../../servers/node_modules/ws/wrapper.mjs", import.meta.url);
+  writeFileSync(
+    file,
+    `#!${process.execPath}
+import { spawn } from "node:child_process";
+import WebSocket, { WebSocketServer } from ${JSON.stringify(ws.href)};
+const chrome = spawn(${JSON.stringify(chromePath())}, process.argv.slice(2), { stdio: ["ignore", "ignore", "pipe", 3, 4] });
+chrome.once("exit", () => process.exit(0));
+process.on("SIGTERM", () => chrome.kill("SIGTERM"));
+let log = "";
+chrome.stderr.on("data", function find(chunk) {
+  const found = /DevTools listening on (ws:\\/\\/\\S+)/.exec((log += chunk));
+  if (!found) return;
+  chrome.stderr.off("data", find).resume();
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 }, () =>
+    process.stderr.write("DevTools listening on ws://127.0.0.1:" + server.address().port + "/\\n"),
+  );
+  server.on("connection", (near) => {
+    const far = new WebSocket(found[1], { maxPayload: 0, perMessageDeflate: false });
+    const opened = new Promise((done) => far.once("open", done));
+    const late = new Map(Object.entries(${JSON.stringify(late)}));
+    const held = new Map();
+    near.on("message", async (data) => {
+      const { id, method, params } = JSON.parse(data);
+      const ms = late.get(params?.type ?? method);
+      if (ms) held.set(id, ms);
+      await opened;
+      far.send(String(data));
+    });
+    far.on("message", (data) => {
+      const send = () => near.send(String(data));
+      const { id, method } = JSON.parse(data);
+      const ms = id === undefined ? late.get(method) : held.get(id);
+      held.delete(id);
+      if (ms) setTimeout(send, ms);
+      else send();
+    });
+  });
+});
+`,
+    { mode: 0o755 },
+  );
+  return file;
+}
+
+test("a press's picture that comes before the browser's answer is named for the press", async (t) => {
+  const site = await fixture(t, { "/": repainting });
+  const view = await startView(t, { page: site.url, env: { TEAM_CHROME: answeringLate({ mousePressed: 1000 }) } });
+  const viewer = await watch(view, { width: 800, height: 600, scale: 1, touch: false });
+  await viewer.picture((p) => p.kind === sharp);
+  await sleep(500);
+  viewer.send({ type: "mouse", n: 1, event: "down", x: 120, y: 150, button: "left", buttons: 1, clicks: 1 });
+  viewer.send({ type: "mouse", n: 2, event: "up", x: 120, y: 150, button: "left", buttons: 0, clicks: 1 });
+  // A moving one: the sharp still comes long after on a slow browser.
+  await viewer.picture((p) => p.kind === moving && p.input >= 1);
+});
+
+// A frame reaches the process some time after the browser has drawn it.
+test("a picture drawn before a press is not named for it", async (t) => {
+  const site = await fixture(t, { "/": busy });
+  const view = await startView(t, { page: site.url, env: { TEAM_CHROME: answeringLate({ "Page.screencastFrame": 1500 }) } });
+  const viewer = await watch(view, { width: 800, height: 600, scale: 1, touch: false });
+  await viewer.picture((p) => p.kind === moving);
+  for (let press = 0; press < 3; press++) {
+    await sleep(1000 + press * 300);
+    const pressed = Date.now();
+    viewer.send({ type: "mouse", n: 2 * press + 1, event: "down", x: 120, y: 150, button: "left", buttons: 1, clicks: 1 });
+    viewer.send({ type: "mouse", n: 2 * press + 2, event: "up", x: 120, y: 150, button: "left", buttons: 0, clicks: 1 });
+    // A moving one: a sharp still is taken when it is asked for, and comes at once.
+    await viewer.picture((p) => p.kind === moving && p.input >= 2 * press + 1);
+    assert.ok(Date.now() - pressed >= 1400, `a picture named press ${press + 1} ${Date.now() - pressed} ms after it`);
+  }
+});
+
+test("at a scale of 1 a press does not wait for a still that is being taken", async (t) => {
+  const site = await fixture(t, { "/": repainting });
+  const view = await startView(t, { page: site.url, env: { TEAM_CHROME: answeringLate({ "Page.captureScreenshot": 9000 }) } });
+  const viewer = await watch(view, { width: 800, height: 600, scale: 1, touch: false });
+  await viewer.picture((p) => p.kind === moving);
+  // The still has begun 350 ms after that picture, and is not answered for 9 s.
+  await sleep(1000);
+  const pressed = Date.now();
+  viewer.send({ type: "mouse", n: 1, event: "down", x: 120, y: 150, button: "left", buttons: 1, clicks: 1 });
+  await viewer.next("state", (s) => s.title === "120 150 1");
+  assert.ok(Date.now() - pressed < 5000, `the press took ${Date.now() - pressed} ms`);
+});
+
+// The first pictures of a new size may still show the old one's layout, which the view would stretch.
+test("after a size change every picture has the shape of the size it names", async (t) => {
+  const site = await fixture(t, { "/": busy });
+  const view = await startView(t, { page: site.url });
+  const tablet = { width: 768, height: 940, scale: 2, touch: true };
+  const desktop = { width: 1920, height: 1080, scale: 1, touch: false };
+  const viewer = await watch(view, tablet);
+  for (const size of [desktop, tablet, desktop, tablet, desktop, tablet]) {
+    viewer.send({ type: "size", ...size });
+    await viewer.picture((p) => p.width === size.width && p.kind === moving);
+    await sleep(1000);
+  }
+  const misshapen = viewer.pictures
+    .map((p) => ({ said: [p.width, p.height], jpeg: jpegSize(p.jpeg) }))
+    .filter(({ said: [width, height], jpeg }) => Math.abs(jpeg[0] / jpeg[1] - width / height) > 0.02)
+    .map(({ said, jpeg }) => `${jpeg.join("x")} said to be ${said.join("x")}`);
+  assert.deepEqual(misshapen, []);
+});
+
+// A blinking caret would set off a blurry picture and a sharp one again and again.
+test("a page at rest with a field focused sends nothing more", async (t) => {
+  const site = await fixture(t, { "/": shell("<input autofocus><div id=host></div>", "<script>onload=()=>host.attachShadow({mode:'open'}).innerHTML='<input>'</script>") });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view, { width: 390, height: 700, scale: 3, touch: true });
+  await viewer.picture((p) => p.kind === sharp);
+  // The field in the page, then the one in a shadow tree of its own.
+  for (const [n, y] of [[1, 20], [3, 60]]) {
+    viewer.send({ type: "touch", n, event: "start", points: [{ id: 0, x: 100, y }] });
+    viewer.send({ type: "touch", n: n + 1, event: "end" });
+    await sleep(2000);
+    const rested = viewer.pictures.length;
+    await sleep(3000);
+    assert.equal(viewer.pictures.length, rested, `pictures kept coming with the field at ${y} focused`);
+  }
+});
+
 test("downloads are denied", async (t) => {
   const site = await fixture(t, { "/": shell("<a href=/file download=walk.txt>save</a>"), "/file": "saved" });
   const home = tempDir("walk-view-download");
@@ -644,6 +803,16 @@ test("no document of another origin is loaded, and the browser keeps one tab", a
   press(140);
   await sleep(1000);
   assert.deepEqual(outside, []);
+  // A press can open its tab well after that on a loaded host, and the close takes a moment more.
+  let since = Date.now();
+  await until(
+    async () => {
+      if ((await tabs()).length > 1) since = Date.now();
+      return Date.now() - since > 3000;
+    },
+    20_000,
+    () => "a second tab stayed open",
+  );
   assert.deepEqual(await tabs(), [url]);
   // Still watched.
   viewer.send({ type: "go", url: "/next" });
