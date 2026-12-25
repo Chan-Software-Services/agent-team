@@ -1842,10 +1842,13 @@ other_spelling() {
 # $BATS_TEST_TMPDIR/origin/agent-team.git), fetching only dev and lease as SETUP.md clones it,
 # with its files committed on dev and pushed, and name this machine <name> (default home-pc);
 # prints the origin's path.
+# preferences.md is among the files, as teamd writes it with no preference: a teamd that starts
+# on the holder writes it, so without it a test would see the file appear whenever one started.
 make_team_home() {
   local origin
   origin=$BATS_TEST_TMPDIR/origin/agent-team.git
   git init -q --bare -b dev "$origin"
+  printf '%s\n' '`teamd` writes this file from the ledger, and a hand edit is overwritten.' >"${TEAM_HOME:?}/preferences.md"
   git -C "${TEAM_HOME:?}" init -q -b dev
   git -C "${TEAM_HOME:?}" remote add origin "$origin"
   git -C "${TEAM_HOME:?}" remote set-branches origin dev lease
