@@ -78,12 +78,7 @@ stop() {
 # running <pid> <text>: wait until the background process <pid> runs the command whose line holds
 # <text>, since until then it is still the test's own shell, with the test's environment.
 running() {
-  local tries=0
-  until [[ $(ps -o args= -p "$1") == *"$2"* ]]; do
-    tries=$((tries + 1))
-    ((tries < 100)) || { echo "running: process $1 never ran '$2'" >&2; return 1; }
-    sleep 0.1
-  done
+  wait_for_condition 10 "process $1 to run '$2'" runs_command "$1" "$2"
 }
 
 # stale_dir <path> [<minutes>]: a directory holding a file, last modified <minutes> ago (125).

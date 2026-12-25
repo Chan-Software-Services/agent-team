@@ -1097,7 +1097,7 @@ free"
   # Room for one 64 MiB stack, not two.
   capacity_room $((100 * MIB))
   stack_settings '{"wait_minutes": 0}'
-  local dir=$BATS_TEST_TMPDIR a b tries=0
+  local dir=$BATS_TEST_TMPDIR a b
   # b starts while a is inside its up --no-start, holding the admission lock, so b's admission
   # always comes second. Both run as under a heavy run (TEAM_HEAVY_HELD), so neither takes the
   # heavy-run lock for its network: with wait_minutes 0, b would else stop at the lock a holds for
@@ -1111,8 +1111,7 @@ SH
   chmod +x "$first/scripts/compose.sh"
   TEAM_HEAVY_HELD=1 "$REPO_ROOT/bin/team-stack" up --worktree "$first" --no-seed >"$dir/a.out" 2>"$dir/a.err" &
   a=$!
-  until [[ -e $dir/in-up ]] || ! kill -0 "$a" 2>/dev/null || ((++tries > 300)); do sleep 0.1; done
-  [[ -e $dir/in-up ]] || { echo "the first team-stack up never reached its up --no-start ($dir/in-up)" >&2; return 1; }
+  wait_for_condition --alive "$a" 30 "the first team-stack up to reach its up --no-start ($dir/in-up)" test -e "$dir/in-up"
   TEAM_HEAVY_HELD=1 "$REPO_ROOT/bin/team-stack" up --worktree "$STACK_WORKTREE" --no-seed >"$dir/b.out" 2>"$dir/b.err" &
   b=$!
   local status_a=0 status_b=0
