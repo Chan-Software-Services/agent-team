@@ -84,7 +84,7 @@
 #           heavy run queued behind it starts only after its network is made), runs <wrapper> up
 #           --no-start (its networks, volumes and containers made, none started, and a missing
 #           image pulled or built first, which the lock covers too), lets the lock go, then runs up
-#           -d --wait; a running stack, and a stopped one whose network is there, take no lock.
+#           -d --wait; a stack, running or stopped, whose network is there takes no heavy-run lock.
 #           An admission that has to wait, for room or for another up's admission lock, lets the
 #           heavy-run lock go first and takes it again at once when admitted (a heavy run that
 #           took it in between sends it back to the wait, its admission released).
@@ -252,21 +252,22 @@
 # stack's Docker network adds or deletes the host's address on the network's bridge, and a browser
 # on the machine then fails every request it has in flight with net::ERR_NETWORK_CHANGED, so each
 # step that makes or removes one holds the lock for as long as it takes, and only what comes with it
-# besides (up --no-start's pull or build of a missing image, the admission of an up that has to wait
-# neither for room nor for the admission lock, and the log saving of up's takedown of another task's
-# stack); a heavy run (team-heavy run, a gate's end-to-end phase) holds it for its whole run. While
-# team-stack holds it, its holder line is "team-stack <subcommand> (pid <pid>, <Compose project>, or
-# networks for the sweep's and the reaper's network removals) since <time>", which is not
-# team-heavy's form, so team-heavy stop never takes the pid for a run's. Under a heavy run
-# (TEAM_HEAVY_HELD set) the run holds it already, and team-stack takes nothing. up waits for it,
-# before its admission, up to wait_minutes, saying once on stderr that it waits, for whom and before
-# what ("waiting up to <n> minutes for the heavy-run lock, held by <holder line>, before <project>'s
-# network is made: ..."), then exits 75 ("... so team-stack up stops before <what>; run it again
-# once the heavy run ends"), holding no admission; with the lock it is admitted at once, the lock
-# still held, unless its admission has to wait (for room, or for the admission lock, another up's or
-# reap --apply's), and then it lets the lock go first, so no up waits for one of the two locks, or
-# for room, while it holds the other, but for up to 5 seconds for the heavy-run lock while only a
-# reader's shared lock holds it. While it asks, team-capacity counts its own hold as no heavy run.
+# besides (up --no-start's pull or build of a missing image, the first room check of an up that did
+# not have to wait for the admission lock, and its admission when that check finds room, and the log
+# saving of up's takedown of another task's stack or of the worktree's own unlabelled one); a heavy
+# run (team-heavy run, a gate's end-to-end phase) holds it for its whole run. While team-stack holds
+# it, its holder line is "team-stack <subcommand> (pid <pid>, <Compose project>, or networks for the
+# sweep's and the reaper's network removals) since <time>", which is not team-heavy's form, so
+# team-heavy stop never takes the pid for a run's. Under a heavy run (TEAM_HEAVY_HELD set) the run
+# holds it already, and team-stack takes nothing. up waits for it, before its admission, up to
+# wait_minutes, saying once on stderr that it waits, for whom and before what ("waiting up to <n>
+# minutes for the heavy-run lock, held by <holder line>, before <project>'s network is made: ..."),
+# then exits 75 ("... so team-stack up stops before <what>; run it again once the heavy run ends"),
+# holding no admission; with the lock it is admitted at once, the lock still held, unless its
+# admission has to wait (for room, or for the admission lock, another up's or reap --apply's), and
+# then it lets the lock go first, so no up waits for one of the two locks, or for room, while it
+# holds the other, but for up to 5 seconds for the heavy-run lock while only a reader's shared lock
+# holds it. While it asks, team-capacity counts its own hold as no heavy run.
 # Its takedown of another task's stack, or of the worktree's own unlabelled one, waits for it the
 # same way, and so never leaves a network; up keeps the lock from that takedown on as it keeps one
 # it waited for, through the new stack's admission until its network is made, or, when the stack has
