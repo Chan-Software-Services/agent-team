@@ -26,14 +26,20 @@
 # in the scripts' order, and one that ends other than 0 or 1 is named as "shellcheck: <script>
 # ended <status>".
 # Every part but rust alone and a --list (a shard's, --changed's or --clock-ahead's) runs under the
-# machine's heavy-run lock (team-heavy run, whose cost sample is heavy:tests-run), so a suite waits
-# for another suite or a gate's end-to-end run instead of overlapping it; under a heavy run already
-# (TEAM_HEAVY_HELD set, as a local check team-checks runs), it runs at once. Shellcheck alone takes
-# it only for more than 2 scripts, and leaves its cost sample as heavy:tests-run-shellcheck, apart
-# from a suite's: each run fans out the team's count of checks, so the fan-outs of several workers'
-# runs together would pass the team's share of cores, where no systemd slice holds them (macOS),
-# and one or two scripts are never more than two checks, which the lock's wait, up to hours behind
-# a suite, would cost more than. A wait for the lock that runs out exits 75 (team-heavy's header).
+# machine's heavy-run lock (team-heavy run), so a suite waits for another suite or a gate's
+# end-to-end run instead of overlapping it; under a heavy run already (TEAM_HEAVY_HELD set, as a
+# local check team-checks runs), it runs at once. Its cost kind is tests-run for all four parts, and
+# tests-run-shellcheck, tests-run-bats or tests-run-toolkits for one part alone, each of which gives
+# --seed-kind tests-run, whose estimate bounds it until it has 5 samples of its own.
+# Shellcheck alone takes the lock only for more than 2 scripts: each run fans out the team's count
+# of checks, so the fan-outs of several workers' runs together would pass the team's share of cores,
+# where no systemd slice holds them (macOS), and one or two scripts are never more than two checks,
+# which the lock's wait, up to hours behind a suite, would cost more than.
+# Rust alone, with or without --changed, and a shellcheck of one or two scripts are test runs
+# (team-heavy test, kinds agent-team:tests-run-rust and agent-team:shellcheck): they take no lock
+# and share the machine, but wait for memory; under a run already (TEAM_RUN_ENTRY set) they run at
+# once. When team-heavy exits 75 (a wait for the lock or for room ran out, or it stopped the run to
+# free memory), tests/run ends with that exit and team-heavy's line.
 #
 # Usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n>
 #          [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base>
@@ -135,13 +141,11 @@
 # cargo-nextest, cargo-deny and comment-check missing from PATH, and team-doctor, and fails. It sets
 # CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS to TEAM_JOBS, else team-capacity jobs when a team home
 # is found, else neither (cargo's default, the CPU count: CI, a fresh clone), and RUSTC_WRAPPER to
-# sccache when it is unset and sccache is on PATH. Alone, it takes no heavy-run lock: the whole run
-# took about 30 seconds on home-pc when measured on 2026-12-02 (six crates then), far under the bar;
-# once it passes 5 minutes or 4 GiB of peak memory on home-pc, the task that sees it puts it under
-# team-heavy. With --changed, it runs only when a Rust path changed since <base> (the paths bats
-# --changed starts from), printing those paths first, and otherwise prints "rust: no Rust path
-# changed, nothing to check" and passes; --list prints them, one per line, and runs nothing. The
-# Rust paths, each group with why it is one:
+# sccache when it is unset and sccache is on PATH. With --changed, it runs only when a Rust path
+# changed since <base> (the paths bats --changed starts from), printing those paths first and
+# waiting for no memory when none did: it then prints "rust: no Rust path changed, nothing to check"
+# and passes; --list prints the paths, one per line, and runs nothing. The Rust paths, each group
+# with why it is one:
 # - Cargo.toml, Cargo.lock, clippy.toml, deny.toml, rust-toolchain.toml, .config/nextest.toml,
 #   comment-check.toml, comment-check-baseline.json and bin/lib/tools.lock (which pins
 #   comment-check): the settings of the check's tools;
@@ -260,18 +264,27 @@ if [[ -n ${TESTS_FILE_MINUTES+set} && ! $TESTS_FILE_MINUTES =~ ^[1-9][0-9]*$ ]];
 fi
 test_seconds=${TESTS_TEST_SECONDS:-600} file_minutes=${TESTS_FILE_MINUTES:-40}
 
-# Every part but rust alone and a --list runs under the machine's heavy-run lock (bin/team-heavy);
-# the shell-script check alone only once it knows it has more than 2 scripts (shellcheck_lock,
-# below). <kind> names the cost sample the run leaves, from which, once the kind has 5,
-# team-capacity learns the estimate it admits a run of that kind on: under_heavy_lock <kind>
+# Each of the two runs tests/run again under bin/team-heavy (see the header), by exec, so
+# team-heavy's status and lines are tests/run's own. A heavy run: every part but rust alone and a
+# --list, here; the shell-script check alone, once it knows its scripts (shellcheck_admission,
+# below). A test run: that check of few scripts, there, and the Rust check.
 run_args=("$@")
+run_label="tests/run ${run_args[*]:-all} in ${root/#"$HOME"/\~}"
 under_heavy_lock() {
   [[ -z ${TEAM_HEAVY_HELD:-} ]] || return 0
+  local kind=(--kind tests-run)
+  [[ $what == all ]] || kind=(--kind "tests-run-$what" --seed-kind tests-run)
   team_tmp_clean
-  exec "$root/bin/team-heavy" run --label "tests/run ${run_args[*]:-all} in ${root/#"$HOME"/\~}" --kind "$1" -- "$0" "${run_args[@]}"
+  exec "$root/bin/team-heavy" run --label "$run_label" "${kind[@]}" -- "$0" "${run_args[@]}"
+}
+# <kind>
+under_test_run() {
+  [[ -z ${TEAM_RUN_ENTRY:-} ]] || return 0
+  team_tmp_clean
+  exec "$root/bin/team-heavy" test --label "$run_label" --kind "$1" -- "$0" "${run_args[@]}"
 }
 if [[ $what != shellcheck && $what != rust && -z $list ]]; then
-  under_heavy_lock tests-run
+  under_heavy_lock
 fi
 
 # Every shell file (bin/lib/shell-files.sh's shape: *.sh, *.bash, *.bats or a sh or bash shebang)
@@ -580,11 +593,14 @@ parallelism() {
 # the lock's wait, behind another suite or a gate's end-to-end run, may be hours.
 shellcheck_alone_max=2
 
-# Runs tests/run again under the heavy-run lock (see the header) when <count> scripts are to be
-# checked, more than shellcheck_alone_max.
-shellcheck_lock() {
-  (($1 > shellcheck_alone_max)) || return 0
-  under_heavy_lock tests-run-shellcheck
+# Runs tests/run again (see the header) to check <count> scripts: under the heavy-run lock when they
+# are more than shellcheck_alone_max, else, for the check alone, as a test run.
+shellcheck_admission() {
+  if (($1 > shellcheck_alone_max)); then
+    under_heavy_lock
+  elif [[ $what == shellcheck ]]; then
+    under_test_run agent-team:shellcheck
+  fi
 }
 
 # Checks each script named, relative to the root, with a shellcheck -x of its own, parallelism's
@@ -896,13 +912,13 @@ if [[ -n $changed && $what == shellcheck && -z $selected ]]; then
   echo "shellcheck: no shell script changed since $base, so none is checked"
 elif [[ -n $changed && $what == shellcheck ]]; then
   mapfile -t scripts <<<"$selected"
-  shellcheck_lock "${#scripts[@]}"
+  shellcheck_admission "${#scripts[@]}"
   echo "shellcheck $(shellcheck --version | sed -n 's/^version: //p') --changed $base: ${#scripts[@]} of $(shell_scripts | wc -l) scripts"
   printf '  %s\n' "${scripts[@]}"
   run_shellcheck "${scripts[@]}" || fail=1
 elif [[ $what == all || $what == shellcheck ]]; then
   mapfile -t scripts < <(shell_scripts)
-  shellcheck_lock "${#scripts[@]}"
+  shellcheck_admission "${#scripts[@]}"
   echo "shellcheck $(shellcheck --version | sed -n 's/^version: //p'): ${#scripts[@]} scripts"
   run_shellcheck "${scripts[@]}" || fail=1
 fi
@@ -920,6 +936,7 @@ fi
 if [[ -n $changed && $what == rust && -z $selected ]]; then
   echo "rust: no Rust path changed, nothing to check"
 elif [[ $what == all || $what == rust ]]; then
+  [[ $what == all ]] || under_test_run agent-team:tests-run-rust
   if [[ -n $changed ]]; then
     mapfile -t names <<<"$selected"
     echo "rust --changed $base: ${#names[@]} Rust path$( ((${#names[@]} == 1)) || echo s) changed"

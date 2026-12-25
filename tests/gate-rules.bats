@@ -1,12 +1,12 @@
 #!/usr/bin/env bats
 # bin/lib/gate-rules.md: the rules every agent of the gate reads, its CPU load cap, its scratch
 # under the worktree's .scratch/gate/, its kill by the agent's own pid, its names without a
-# task's and when a script that changes data is only read; the SessionStart hook of
-# bin/lib/gate-claude-settings.json that loads them on a Claude Code gate, run here as Claude Code
-# runs a hook's command; and that file's deny rules, the Bash ones on the email migration, the
-# owner's details file and the log of withheld posts judged by the suite's model of how Claude Code
-# matches a rule (denied_in), the Read and Edit ones on those two files looked up by name, and the
-# list held to settings/worker.json's.
+# task's, when a script that changes data is only read and its read of the repository's
+# AGENTS.md; the SessionStart hook of bin/lib/gate-claude-settings.json that loads them on a
+# Claude Code gate, run here as Claude Code runs a hook's command; and that file's deny rules,
+# the Bash ones on the email migration, the owner's details file and the log of withheld posts
+# judged by the suite's model of how Claude Code matches a rule (denied_in), the Read and Edit
+# ones on those two files looked up by name, and the list held to settings/worker.json's.
 # tests/opencode-gate.bats holds the instructions that load the rules on an opencode gate.
 
 load helpers/common
@@ -97,6 +97,12 @@ gate_rules_drift() {
   assert_contains "$rules" 'Read, and never run or import, a script whose run changes data (a migration, a seeder, a reset) when the run'"'"'s intent says it is not run, or when running it here would reach the project'"'"'s production'
   assert_contains "$rules" 'a run against your worktree'"'"'s own local stack is fine unless the intent rules it out.'
   assert_contains "$rules" 'An import runs the file'"'"'s top level, so a loop that imports each changed module leaves such a script out.'
+}
+
+@test "the rules send an agent to the repository's AGENTS.md before it judges or changes anything, since an opencode gate loads none at the worktree's top" {
+  local rules
+  rules=$(<"$REPO_ROOT/bin/lib/gate-rules.md")
+  assert_contains "$rules" '- Before you judge or change the repository, read the `AGENTS.md` at its top when there is one: it holds the project'"'"'s own rules, and it may not be in your prompt.'
 }
 
 @test "a Claude Code gate's agents read the rules at each session start, its compactions and resumes included" {

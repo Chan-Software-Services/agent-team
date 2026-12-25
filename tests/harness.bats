@@ -26,6 +26,19 @@ setup() {
   assert_contains "$output" "ok 1 probe"
 }
 
+@test "the sandbox drops the waits the session running the suite has set for its own heavy and test runs" {
+  local probe=$BATS_TEST_TMPDIR/probe.bats
+  printf '%s\n' \
+    "load '$REPO_ROOT/tests/helpers/common'" \
+    'setup() { sandbox; }' \
+    '@test "probe" {' \
+    '  assert_equal "${TEAM_TEST_WAIT_MINUTES-unset} ${TEAM_HEAVY_ASK_SECONDS-unset} ${TEAM_HEAVY_RECHECK_SECONDS-unset}" "unset unset unset"' \
+    '}' >"$probe"
+  TEAM_TEST_WAIT_MINUTES=1 TEAM_HEAVY_ASK_SECONDS=1 TEAM_HEAVY_RECHECK_SECONDS=1 \
+    run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$probe"
+  assert_contains "$output" "ok 1 probe"
+}
+
 @test "the sandbox guard stops a test whose HOME or TEAM_HOME escapes its directory" {
   run -0 guard_sandbox
   HOME=/tmp/elsewhere run -1 guard_sandbox

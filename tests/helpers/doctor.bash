@@ -285,6 +285,9 @@ EOF
   # sets (veth_addr_gen_mode), and a browser is installed.
   answer "docker info --format {{.ServerVersion}} {{.SecurityOptions}}" "28.3.3"
   veth_addr_gen_mode 1
+  # The kernel counts memory pressure (PSI), as the heavy runs line needs on Linux.
+  mkdir -p "$TEAM_CGROUP_ROOT/proc/pressure"
+  echo 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0' >"$TEAM_CGROUP_ROOT/proc/pressure/memory"
   export TEAM_CHROME=$BATS_TEST_TMPDIR/chrome
   touch "$TEAM_CHROME"
   chmod +x "$TEAM_CHROME"

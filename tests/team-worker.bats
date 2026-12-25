@@ -6,6 +6,7 @@
 load helpers/common
 load helpers/ops-request
 load helpers/approver
+load helpers/signals
 
 setup() {
   sandbox
@@ -1207,6 +1208,46 @@ kit_role() {
   assert_equal "$(launches)" ""
 }
 
+@test "a launch whose append teamd warns of still prints its session's id on a stderr that is a pipe nobody reads any more, and an append that fails still ends the launch" {
+  local teamd fifo=$BATS_TEST_TMPDIR/stderr.fifo
+  # A teamd that says a line on stderr for an append and then makes it, as teamd says a lifecycle
+  # warning, or fails that append once the test has written $STUB_FIXTURES/append-fails.
+  teamd=$(
+    shared teamd-says-of-an-append <<'SH'
+#!/usr/bin/env bash
+if [[ "${1:-} ${2:-}" == "ledger append" ]]; then
+  echo "teamd: lifecycle: a word on this append" >&2
+  [[ ! -e $STUB_FIXTURES/append-fails ]] || exit 1
+fi
+exec "$TEAMD_UNDER" "$@"
+SH
+  )
+  export TEAMD_UNDER=$TEAM_TEAMD TEAM_TEAMD=$teamd
+  open_task T7
+  # On a stderr somebody reads, the line is said and the launch stands.
+  run_bin -0 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$stderr" "teamd: lifecycle: a word on this append"
+
+  # On one nobody reads, from the launcher's start, the copy of that line fails, and the launch
+  # stands all the same: the id is printed and the launch logged.
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_task T7
+  mkfifo "$fifo"
+  guard_sandbox
+  run -0 "$(unread_stderr)" "$fifo" - "$REPO_ROOT/bin/team-worker" T7 builder "$wt1" -- go
+  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(launches | jq -r .session)" 4f2a9c1e
+
+  # An append that fails ends the launch with teamd's line, as before.
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_task T7
+  : >"$STUB_FIXTURES/append-fails"
+  run_bin -1 team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" "team-worker: teamd: lifecycle: a word on this append"
+  assert_equal "$(launches)" ""
+}
+
 @test "on Linux a launch places its new session in its task's slice, and one it cannot place is a warning while the launch stands" {
   stub_command uname
   stub_reply uname Linux
@@ -1433,6 +1474,16 @@ logged_choices() {
   assert_equal "$(logged_choices | tail -n 3)" \
     $'["builder","sonnet","config","high","config"]\n["builder.fix","sonnet","config","max","config"]\n["builder","opus","config","high","config"]'
   assert_equal "$(bg_choices | tail -n 3)" $'["sonnet","high"]\n["sonnet","max"]\n["opus","high"]'
+  check_passes_unchained
+}
+
+@test "a memory review's planner takes the planner line, with no key of its own" {
+  models '"default" = { model = "opus", effort = "high" }' '"planner" = { model = "sonnet", effort = "medium" }'
+  thread T7
+  opened T7 proj research/T7-memory-review-2026-12-24 "$wt1" '{"path": "memory-review"}'
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  assert_equal "$(bg_choices)" '["sonnet","medium"]'
+  assert_equal "$(logged_choices)" '["planner","sonnet","config","medium","config"]'
   check_passes_unchained
 }
 
@@ -2059,6 +2110,98 @@ EOF
   assert_equal "$(jq -c '[.env.CLAUDE_CODE_TMPDIR, .env.CHROME_DEVTOOLS_AXI_MCP_PATH]' "$(generated settings builder)")" \
     "$(jq -cn --arg server "$REPO_ROOT/servers/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js" '[null, $server]')"
   [[ ! -e $HOME/.config/agent-team/confine ]]
+}
+
+# What a launch's settings <file> give the test route: the shell the router runs, the list and
+# the project.
+test_route() {
+  jq -c '[.env.TEAM_TEST_SHELL, .env.TEAM_TEST_COMMANDS, .env.TEAM_TEST_PROJECT]' "$1"
+}
+
+NO_ROUTE='[null,null,null]'
+LISTED='test_commands = ["cargo test", "bats"]'
+
+# The list of LISTED as the settings give it, one command a line.
+listed_lines() {
+  printf 'cargo test\nbats'
+}
+
+# The line <task>'s session program holds for its one-argument form, the router's, or nothing:
+# router_line <task> <stem>
+router_line() {
+  grep -F test-router "$(session_directory "$1" "$2")/bash" || true
+}
+
+@test "an unconfined builder of a project with test commands runs every shell line past the router, and none without the key" {
+  registry --first "$LISTED" proj other
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  local bash
+  bash=$(command -v bash)
+  assert_equal "$(jq -c '[.env.CLAUDE_CODE_SHELL, .env.CLAUDE_CODE_SHELL_PREFIX]' "$(generated settings builder)")" \
+    "$(jq -cn --arg bash "$bash" --arg router "${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/test-router" '[$bash, $router]')"
+  assert_equal "$(test_route "$(generated settings builder)")" \
+    "$(jq -cn --arg bash "$bash" --arg commands "$(listed_lines)" '[$bash, $commands, "proj"]')"
+  [[ ! -e $HOME/.config/agent-team/confine ]]
+  local key
+  for key in '' 'test_commands = []'; do
+    registry ${key:+--first "$key"} proj other
+    run_bin -0 team-worker T7 builder "$wt1" -- go
+    assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+    assert_equal "$(test_route "$(generated settings builder)")" "$NO_ROUTE"
+  done
+}
+
+@test "a confined session of a project with test commands gets the list, and its program sends a prefixed line to the router" {
+  registry --first 'confine = "on"'$'\n'"$LISTED" proj other
+  open_task T7
+  local role dir
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    dir=$(session_directory T7 "$role.proj")
+    assert_equal "$(confinement "$(generated settings "$role")")" "$(confined_as T7 "$role.proj")"
+    assert_equal "$(test_route "$(generated settings "$role")")" \
+      "$(jq -cn --arg commands "$(listed_lines)" '[null, $commands, "proj"]')"
+    assert_equal "$(router_line T7 "$role.proj")" \
+      "[ \"\$#\" -ne 1 ] || exec '${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/test-router' '${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/confine-shell' --session '$dir/session.json' -- \"\$1\""
+  done
+}
+
+@test "a topic, ops and T0 session get no test route, whatever their project lists" {
+  registry --first "$LISTED" proj other
+  open_task T7
+  ops_stub
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_equal "$(confinement "$(generated settings ops)")" "$UNCONFINED"
+  assert_equal "$(test_route "$(generated settings ops)")" "$NO_ROUTE"
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  assert_equal "$(test_route "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" "$NO_ROUTE"
+  assert_equal "$(router_line T0 builder.proj)" ""
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_topic T7
+  run_bin -0 team-worker T7 topic "$wt1" -- go
+  assert_equal "$(test_route "$(generated settings topic)")" "$NO_ROUTE"
+  assert_equal "$(router_line T7 topic.proj)" ""
+}
+
+@test "a router path a shell prefix may not hold warns and launches without the test route" {
+  fake_checkout
+  echo "You build." >"$code/roles/builder.md"
+  echo '{}' >"$code/settings/builder.json"
+  registry --first "$LISTED" proj other
+  open_task T7
+  local what checkout=$code moved
+  for what in zsh ' -x' "it's"; do
+    moved=$BATS_TEST_TMPDIR/$what
+    mv "$checkout" "$moved"
+    checkout=$moved
+    run --separate-stderr "$checkout/bin/team-worker" T7 builder "$wt1" -- go
+    assert_equal "$status" 0
+    assert_contains "$stderr" "team-worker: warning: $checkout/bin/lib/test-router holds "
+    assert_contains "$stderr" ", which a shell prefix may not; launching without the test route"
+    assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+    assert_equal "$(test_route "$(generated settings builder)")" "$NO_ROUTE"
+  done
 }
 
 # pairs <kind> <path>...: the write entries, as a session file lists them.

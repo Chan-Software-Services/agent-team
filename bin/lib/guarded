@@ -42,8 +42,9 @@
 # guard's readers
 # (command_rules.py, command_text.py, outbound.py, kill_rules.py, delete_rules.py), the session
 # records guard's table (session_records.py), the lease fence's (fence_rules.py), the kernel
-# layer's wrapper, its roots, its shell and prefix and the writer of a session's directory
-# (confine.py, confine-roots, confine-shell, confine-session), its write sets (confine-writes),
+# layer's wrapper, its roots, its shell and prefix, the router that runs ahead of the prefix and
+# the writer of a session's directory (confine.py, confine-roots, confine-shell, test-router,
+# confine-session), its write sets (confine-writes),
 # the ledger relay's spool (ledger-relay.sh) and the command guard's broker rows
 # (broker_rules.py), the Discord channels file, which names where Daniel's words count
 # (discord-channels), the rule of the team's own OS account (own-user) and the doctor's line
@@ -73,7 +74,7 @@ secrets .*\.(pem|key|p12|pfx)
 secrets (.*/)?[^/]*(secret|credential)[^/]*
 guardrails@own bin/team-(merge|checks|heavy|review-status|run-approved|worker|log|op-approve)
 guardrails@own bin/claude-(coordinator|assistant|assistant-read)
-guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check|hook-paths|content-scan|content-scan\.sh|content-patterns\.json|records|code|command_rules\.py|command_text\.py|outbound\.py|kill_rules\.py|delete_rules\.py|session_records\.py|fence_rules\.py|gate-claude-settings\.json|gate-rules\.md|opencode-gate|opencode-guard/.*|confine\.py|confine-roots|confine-writes|broker_rules\.py|ledger-relay\.sh|confine-shell|confine-session|discord-channels)
+guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check|hook-paths|content-scan|content-scan\.sh|content-patterns\.json|records|code|command_rules\.py|command_text\.py|outbound\.py|kill_rules\.py|delete_rules\.py|session_records\.py|fence_rules\.py|gate-claude-settings\.json|gate-rules\.md|opencode-gate|opencode-guard/.*|confine\.py|confine-roots|confine-writes|broker_rules\.py|ledger-relay\.sh|confine-shell|test-router|confine-session|discord-channels)
 guardrails@own bin/hooks/.*
 guardrails@own settings/[^/]*\.json
 guardrails@own (coordinator|assistant|assistant-read)\.settings\.json

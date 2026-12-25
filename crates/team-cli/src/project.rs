@@ -15,7 +15,8 @@ const USAGE: &str = "usage: team project <name> [<key>] | --list | --find <key> 
 
 pub const HELP: &str = "Forms:\n\
 team project <name>          the project as JSON, every path with a fixed root absolute\n\
-team project <name> <key>    one value; a dotted key such as pool.provider works; strings print bare, lists, tables and booleans as JSON\n\
+team project <name> <key>    one value; a dotted key such as pool.provider works; strings print bare, lists, tables and booleans as JSON; test_commands\n\
+\x20                             prints one string a line\n\
 team project --list          the project names, one per line, in file order\n\
 team project --find <key> <value>\n\
 \x20                            the projects whose key (dotted, as above) is the value, or holds it when a list, one per line; a boolean is true or false, repo compares in any case and across a move of bin/lib/repo-moves.json either way, and path, pool.slots, pool.lease and pool.return as the same file, however spelled (a symlink, or another case on a case-insensitive filesystem); a key no project has is refused\n\
@@ -35,6 +36,9 @@ Per project:\n\
 \x20 local_checks     optional: shell commands, run from the root of a checkout of the PR's exact\n\
 \x20                  head, that must all pass before team-merge merges it (default none);\n\
 \x20                  team-checks runs them, for team-merge and for the workers alike\n\
+\x20 test_commands    optional: the words that start the project's test commands, one string each\n\
+\x20                  (\"cargo nextest\", \"pytest\"); a worker's shell sends a call that starts with one\n\
+\x20                  through team-heavy test, which starts it once the machine has memory for it\n\
 \x20 changed_tests    optional: how a builder runs the tests its change reaches, one line of text\n\
 \x20                  team-brief puts in each builder brief, its presence saying CI (or the\n\
 \x20                  local_checks a reviewer and team-merge run) runs the whole suite (default\n\
@@ -143,6 +147,17 @@ fn form(words: &[String]) -> Option<Form<'_>> {
     }
 }
 
+fn printed(value: Value) -> String {
+    match value {
+        Value::String(text) => format!("{text}\n"),
+        other @ (Value::Null
+        | Value::Bool(_)
+        | Value::Number(_)
+        | Value::Array(_)
+        | Value::Object(_)) => format!("{}\n", python_json(&other, true)),
+    }
+}
+
 fn moves() -> Result<RepoMoves, Error> {
     let path = crate::ask::lib().join("repo-moves.json");
     let read = match std::fs::read_to_string(&path) {
@@ -224,24 +239,21 @@ fn read(
                     known: registry.names().into_iter().map(str::to_owned).collect(),
                 }));
             };
-            let value = match key {
-                None => project.resolved(&home),
-                Some(key) => project.lookup(&home, key).map_err(|missing| {
+            match key {
+                None => printed(project.resolved(&home)),
+                Some("test_commands") => project
+                    .test_commands
+                    .iter()
+                    .map(|command| format!("{command}\n"))
+                    .collect(),
+                Some(key) => printed(project.lookup(&home, key).map_err(|missing| {
                     Error::from(ConfigReason::ProjectKeyMissing {
                         name: (*name).to_owned(),
                         key: (*key).to_owned(),
                         at: missing.at,
                         has: missing.has,
                     })
-                })?,
-            };
-            match value {
-                Value::String(text) => format!("{text}\n"),
-                other @ (Value::Null
-                | Value::Bool(_)
-                | Value::Number(_)
-                | Value::Array(_)
-                | Value::Object(_)) => format!("{}\n", python_json(&other, true)),
+                })?),
             }
         }
     };

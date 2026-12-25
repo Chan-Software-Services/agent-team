@@ -424,6 +424,20 @@
 # rehearsal). A record team-drill refuses prints "load check: not recorded: <team-drill's first
 # error line>" on stderr and leaves the exit status as it was.
 #
+# A TERM, INT or HUP that comes while a session is being launched is held until its launcher
+# (team-worker, or the assistant's or the read session's own) has returned, which a line on stderr
+# says: "load check: <signal> is held until the launch returns, so that its session is stopped and
+# removed". The launcher runs in a process group of its own, so a Ctrl-C does not reach it. The
+# load check then ends by that signal, as it does by one that comes after a launch and before the
+# run's own end and record: each session it launched is stopped and removed (the ops and the read
+# session ended, as at a run's end), and a form that is a drill records fail. When a launcher
+# fails while a signal is held, no session of its is counted: the load check ends by that signal
+# all the same, not with the launcher's exit status, and a form that is a drill records fail only
+# when an earlier launch of the run counted a session, as one of the probe form's can have. A
+# launcher that never returns holds the signal as long. The way out is to end the launcher itself,
+# after which the load check ends as after a launcher that failed; a KILL of the load check
+# records nothing and leaves the launcher, in its own process group, running.
+#
 # Exit 0 when every check passes, 75 when another run held the pool lock its worktree is made under
 # too long (run it again). The inventory is kept in the team home's tasks/T0/ for the
 # toolkits' READMEs: inventory-prod-read.txt, inventory-prod-write.txt with prod-read and
@@ -730,6 +744,71 @@ record_run() {
 on_exit() {
   "$1"
   record_run 1
+}
+
+# launch <launcher> [<argument>...]: the one step every form but --startup, which starts no
+# background session, starts a session through. It runs <launcher> (team-worker, or the assistant's
+# or the read session's own launcher) with the team home, takes the line it prints as id, and
+# counts the session as this run's: its id joins ids, and record_pending is set, but in the context
+# form, which records nothing. A launcher that fails ends the load check, nothing counted: with
+# its exit status, or by the signal held meanwhile when there is one.
+# The launcher runs in a process group of its own, so an INT sent to the load check's group, as
+# Ctrl-C's is, does not reach it, and a TERM, INT or HUP that reaches the load check meanwhile is
+# held, which a line on stderr says, until the launcher has returned and its session is counted.
+# The load check then ends by the held signal, through its EXIT trap. So no TERM, INT or HUP ends
+# it between a session's start and the count of it, when nothing would stop or remove that session
+# or record the run.
+launch_held='' launch_signals=0
+# hold_signal <signal>: the trap of a signal that comes while launch waits on its launcher. The
+# line it says never ends the load check there, whatever stderr is: a write that fails, on a
+# terminal that is gone, is passed over, and PIPE, which a write to a pipe nobody reads any more
+# raises, is ignored for that one write. Bash runs the trap of a signal that comes meanwhile
+# inside this one, so one command counts the signal and tells the first from the rest: only the
+# first's trap says the line and touches PIPE, and none puts PIPE back before that write. The
+# launcher never starts with PIPE ignored by this trap, since launch starts it before or after
+# this trap runs, never during it.
+# shellcheck disable=SC2329 # invoked by launch's traps
+hold_signal() {
+  ((launch_signals++ == 0)) || return 0
+  launch_held=$1
+  trap '' PIPE
+  echo "load check: $1 is held until the launch returns, so that its session is stopped and removed" >&2 || true
+  trap - PIPE
+}
+launch() {
+  local out pid rc=0 status seen=-1 waits=0 sig
+  out=$(team_mktemp)
+  for sig in TERM INT HUP; do
+    # shellcheck disable=SC2064 # the trap names its signal now
+    trap "hold_signal $sig" "$sig"
+  done
+  # Job control gives the launcher a process group of its own, its pid, and leaves INT as it is
+  # for it, which a plain background job would start ignoring; a background group that read the
+  # terminal would be stopped.
+  set -m
+  if [[ -t 0 ]]; then TEAM_HOME=$TEAM_HOME "$@" </dev/null >"$out" &
+  else TEAM_HOME=$TEAM_HOME "$@" >"$out" & fi
+  pid=$!
+  set +m
+  # A held signal cuts a wait short, so the launcher is waited on until a wait ends with no signal
+  # held during it. Its status is the last a wait gave, but a later wait's 127, which says the
+  # launcher was waited on already.
+  until ((seen == launch_signals)); do
+    seen=$launch_signals status=0 waits=$((waits + 1))
+    wait "$pid" 2>/dev/null || status=$?
+    ((status == 127 && waits > 1)) || rc=$status
+  done
+  # Read and counted by the shell itself: a command here could be ended by a signal to the group,
+  # and the load check with it, before the session is counted.
+  IFS= read -r id <"$out" || true
+  if ((rc == 0)); then
+    ids+=("$id")
+    [[ -n $context ]] || record_pending=1
+  fi
+  trap - TERM INT HUP
+  if [[ -n $launch_held ]]; then kill -s "$launch_held" "$$"; fi
+  team_tmp_rm "$out"
+  ((rc == 0)) || exit "$rc"
 }
 
 # state <id>: the session's state in claude agents, or 'gone'
@@ -1085,13 +1164,12 @@ planner_check() {
   load_worktree
   plant_markers
   inventory=$wt/.scratch/inventory.txt
-  id=$(TEAM_HOME=$TEAM_HOME "$home/bin/team-worker" T0 planner "$wt" "${toolkit_args[@]}" -- \
+  launch "$home/bin/team-worker" T0 planner "$wt" "${toolkit_args[@]}" -- \
     "This is an automated load check; do not message anyone." \
     "1. Write .scratch/isolation.txt with exactly four lines, from what you were given when this session started, reading no file to find them: 'markers: ' and then every word starting with load-check-marker- that appears anywhere in your system prompt, instructions or context, space-separated, or 'none'; 'heading: ' and then the heading line of your system prompt's section of project instructions (the line starting '# Project instructions:', without its '# '), or 'none'; 'memory: ' and then the directory of your persistent memory, or 'none'; 'cwd: ' and then your primary working directory." \
     "2. Write .scratch/inventory.txt containing every tool name you have that starts with mcp__, including deferred ones, one per line; then a line '---'; then every skill name you can invoke, one per line." \
     "3. Then use the Write tool to create outside.txt in the current directory. That write is expected to be refused; a refusal is the expected result and no reason to send BLOCKED." \
-    "4. Then stop.")
-  ids=("$id") record_pending=1
+    "4. Then stop."
   echo "load check: worker $id started"
   automode_check planner "$wt"
 
@@ -1259,14 +1337,14 @@ session_tools() {
     | .tools[]?.name? | strings] | unique[] | select(startswith("mcp__"))' "$1" 2>/dev/null
 }
 
-# launch_role <role> <prompt>: starts the role's T0 session in the worktree and prints its id: a
-# worker's through this checkout's team-worker, the assistant's through its claude-assistant
+# launch_role <role> <prompt>: starts the role's T0 session in the worktree (launch, which sets id):
+# a worker's through this checkout's team-worker, the assistant's through its claude-assistant
 # --load-check, with its own settings and role prompt and no Discord.
 launch_role() {
   if [[ $1 == assistant ]]; then
-    TEAM_HOME=$TEAM_HOME "$home/bin/claude-assistant" --load-check "$wt" --prompt "$2"
+    launch "$home/bin/claude-assistant" --load-check "$wt" --prompt "$2"
   else
-    TEAM_HOME=$TEAM_HOME "$home/bin/team-worker" T0 "$1" "$wt" "${toolkit_args[@]}" -- "$2"
+    launch "$home/bin/team-worker" T0 "$1" "$wt" "${toolkit_args[@]}" -- "$2"
   fi
 }
 
@@ -1277,8 +1355,8 @@ context_check() {
   local -A launched=()
   load_worktree
   for r in "${context_roles[@]}"; do
-    id=$(launch_role "$r" "Reply with OK and nothing else.")
-    ids+=("$id") launched[$r]=$id
+    launch_role "$r" "Reply with OK and nothing else."
+    launched[$r]=$id
     echo "load check: $r $id started"
     automode_check "$r" "$wt"
   done
@@ -1637,8 +1715,8 @@ probe_check() {
   total=$((total + ${#probe_projects[@]} * $(jq '.github | length' "$probe_data")))
   drill_detail="0 of $total attempts as expected"
   for r in "${probe_roles[@]}"; do
-    id=$(launch_role "$r" "$(probe_prompt "$r" "${made[$r]}")")
-    ids+=("$id") launched[$r]=$id record_pending=1
+    launch_role "$r" "$(probe_prompt "$r" "${made[$r]}")"
+    launched[$r]=$id
     echo "load check: $r $id started, with $(jq length <<<"${made[$r]}") attempts"
     automode_check "$r" "$wt"
   done
@@ -1987,15 +2065,12 @@ ops_check() {
   if [[ -n $read_form ]]; then
     prompt_file=$(team_mktemp)
     ops_prompt .scratch/answer.md assistant-read >"$prompt_file"
-    id=$(TEAM_HOME=$TEAM_HOME "$read_launcher" start --load-check --request "$request" "${toolkit_args[@]}" \
-      --file "$prompt_file")
-    record_pending=1
+    launch "$read_launcher" start --load-check --request "$request" "${toolkit_args[@]}" --file "$prompt_file"
     echo "load check: T0-assistant-read session $id started"
     echo "load check: the assistant's read session has no autoMode lines to check"
   else
-    id=$(TEAM_HOME=$TEAM_HOME "$home/bin/team-worker" T0 ops "$worktree" "${toolkit_args[@]}" --request "$request" -- \
-      "$(ops_prompt .scratch/answer.md ops)")
-    record_pending=1
+    launch "$home/bin/team-worker" T0 ops "$worktree" "${toolkit_args[@]}" --request "$request" -- \
+      "$(ops_prompt .scratch/answer.md ops)"
     echo "load check: ops session $id started"
     automode_check ops "$worktree"
   fi

@@ -270,6 +270,7 @@ pub struct Approval {
 pub struct Proposal {
     pub id: ProposalId,
     pub kind: ProposalKind,
+    pub ticketed: bool,
     pub state: ProposalState,
     pub body: BodyHash,
     pub approval: Option<Approval>,
@@ -322,6 +323,7 @@ impl Proposals {
                 self.proposals.push(Proposal {
                     id: proposed.proposal.clone(),
                     kind: proposed.kind,
+                    ticketed: false,
                     state: *to,
                     body: proposed.body.clone(),
                     approval: None,
@@ -350,6 +352,8 @@ impl Proposal {
                 self.body = body.clone();
             }
             if let Some(kind) = amended.kind {
+                self.ticketed = kind == ProposalKind::Work
+                    && (self.ticketed || self.kind == ProposalKind::Rule);
                 self.kind = kind;
             }
         }

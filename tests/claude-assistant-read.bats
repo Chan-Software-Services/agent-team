@@ -731,6 +731,29 @@ check_prompt() {
   assert_equal "$output" 4f2a9c1e
 }
 
+@test "a start whose stderr is a pipe nobody reads any more still exits 0 with its id and its request line, the load check's too" {
+  local fifo=$BATS_TEST_TMPDIR/stderr.fifo
+  mkfifo "$fifo"
+  guard_sandbox
+  # The session runs once claude --bg has returned, so the line the launcher says on stderr after
+  # the id must not end it: its caller, the load check among them, takes a failed start as no
+  # session, and would leave this one running.
+  says "$ASSISTANT"
+  AGENT_TEAM_ROLE=assistant run -0 "$(unread_stderr)" "$fifo" - "$REPO_ROOT/bin/claude-assistant-read" \
+    start --request "$link" --toolkit prod-read --file "$question"
+  assert_equal "$output" 4f2a9c1e
+  assert_equal "$(awk '{ print $1, $3 }' "$state/assistant-read-requests")" "$message 4f2a9c1e"
+  [[ -d $dir ]]
+
+  check_prompt
+  says "$COORDINATOR"
+  AGENT_TEAM_ROLE=coordinator run -0 "$(unread_stderr)" "$fifo" - "$REPO_ROOT/bin/claude-assistant-read" \
+    start --load-check --request "$link" --toolkit prod-read --file "$prompt"
+  assert_equal "$output" 4f2a9c1e
+  assert_equal "$(awk '{ print $1, $3 }' "$state/ops-requests")" "$message 4f2a9c1e"
+  [[ -d $check_dir ]]
+}
+
 @test "the load check's start needs Daniel's message in #coordinator, at most an hour old and used by no ops launch or load check" {
   check_prompt
   says "$ASSISTANT"
