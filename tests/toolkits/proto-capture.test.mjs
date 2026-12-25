@@ -151,12 +151,12 @@ async function fixture(t) {
   return { ...site, requests, reports, mark: () => reports.length, since: (mark) => reports.slice(mark) };
 }
 
-// What the second server took, from the fixture's request numbered `from` on, one
-// "<path> by <user agent> at <time>" a request, or "" for none.
-function sentOffLocalhost(site, from = 0) {
+// What the second server took, from the fixture's request numbered `from` on and before the one
+// numbered `to`, one "<path> by <user agent> at <time>" a request, or "" for none.
+function sentOffLocalhost(site, from = 0, to = Infinity) {
   const origin = new URL(site.other).origin;
   return site.requests
-    .slice(from)
+    .slice(from, to)
     .filter((each) => each.origin === origin)
     .map((each) => `${each.path} by ${each.agent} at ${new Date(each.at).toISOString()}`)
     .join(", ");
@@ -471,7 +471,9 @@ describe("a context closed as its navigation off localhost is blocked", () => {
   for (const engine of engines) {
     // The host's stop and a signal close a browser whole, with no closeGuarded for its contexts.
     // Each round counts what the second server is sent once the ways out are shut: before that
-    // both windows are open, and what leaves then is no close's.
+    // both windows are open, and what leaves then is no close's. One CI run had WebKit send four
+    // such navigations on with its windows open, each at about its window's first block, and none
+    // since, unexplained; a round that sees one says so in a diagnostic line and does not fail.
     test(`${engine}: a browser closed whole after shutAllGuarded sends nothing off localhost`, async (t) => {
       const proto = protoSession(t);
       const site = await fixture(t);
@@ -479,6 +481,7 @@ describe("a context closed as its navigation off localhost is blocked", () => {
       for (let round = 0; round < 10; round++) {
         const launched = await launchedAfresh(`whole-${engine}-${round}`);
         const browser = await launched.launchedDriver(engine, { headless: true }).launch();
+        const opened = site.requests.length;
         let shut;
         try {
           const blocked = [];
@@ -500,6 +503,8 @@ describe("a context closed as its navigation off localhost is blocked", () => {
           await browser.close();
         }
         await sleep(100);
+        const early = sentOffLocalhost(site, opened, shut);
+        if (early) t.diagnostic(`round ${round}: sent off localhost with both windows open, before the ways out were shut: ${early}`);
         assert.equal(sentOffLocalhost(site, shut), "", `round ${round}: nothing was sent off localhost once the ways out were shut`);
       }
     });
