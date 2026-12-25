@@ -284,6 +284,24 @@ stack_anonymous() {
 compose up --no-start | team-stack up (pid <pid>, $PROJECT)"
 }
 
+@test "a heavy run queued behind an up that takes another task's stack down first does not start before the new stack's network is made" {
+  (cd "$STACK_WORKTREE" && TEAM_OWNER=agent-team TEAM_TASK=T7 TEAM_KIND=dev TEAM_WORKTREE="$STACK_WORKTREE" TEAM_EXPIRES='' \
+    TH_DIR="$STACK_WORKTREE" scripts/compose.sh up -d --wait) >/dev/null
+  open_task T22
+  printf '{"wait_minutes": 1}\n' >"$HOME/.config/agent-team/stack.json"
+  hold_heavy
+  queue_heavy
+  # The queued run holds the lock from when it gets it until this test ends, so an up that let
+  # the lock go after its takedown would wait for it and exit 75, T7's stack gone and none made.
+  up_past_heavy
+  assert_equal "$output" "team-stack: $PROJECT is up for T22, not seeded: --no-seed"
+  wait_for_condition 60 "the queued heavy run to take the lock" test -e "$BATS_TEST_TMPDIR/queued.calls"
+  assert_equal "$(grep -E '^compose -p .* down|--no-start' "$BATS_TEST_TMPDIR/queued.calls" | sed -E 's/\(pid [0-9]+/(pid <pid>/; s/ since .*//')" \
+    "compose -p $PROJECT down -v --remove-orphans | team-stack up (pid <pid>, $PROJECT)
+compose up --no-start | team-stack up (pid <pid>, $PROJECT)"
+  assert_equal "$(<"$HEAVY_LOCK")" "$QUEUED_LINE"
+}
+
 @test "down with the lock free takes it for compose down, which removes the network" {
   open_task T22
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --no-seed
