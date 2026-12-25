@@ -88,10 +88,10 @@
 // A browser closed whole closes its contexts with no closeGuarded, so a process that does that,
 // as the host's stop does, calls shutAllGuarded first.
 // What the guard does not hold: a page its user closes, or a browser its user quits
-// (closeBrowser), either torn down with its way out still open. And an open WebKit window was once
-// seen to send a main-frame navigation off localhost past the route, with nothing shut or closed:
-// four of them reached their server in one CI run (51678479518), and it is not explained. The way
-// out is open while a window is, so it does not hold that either.
+// (closeBrowser), either torn down with its way out still open. And open WebKit windows have been
+// seen to send main-frame navigations off localhost past the route, with nothing shut or closed:
+// they reached their server in CI (runs 51678479518 and 51763927993), and it is not explained. The
+// way out is open while a window is, so it does not hold that either.
 // Chromium runs Playwright's "chromium" channel, the full browser headed or headless, so one
 // executable serves both and its availability is that file's.
 import { existsSync } from "node:fs";

@@ -540,9 +540,9 @@ describe("a context closed as its navigation off localhost is blocked", () => {
     // The host's stop and a signal close a browser whole, with no closeGuarded for its contexts.
     // Each round counts what the second server is sent from a moment (50 ms) after the ways out
     // are shut, just before the browser is closed: until then both windows are open, and what
-    // leaves then is no close's. One CI run had WebKit send four such navigations on with its
-    // windows open, each at about its window's first block, and none since, unexplained; a round
-    // that sees one says so in a diagnostic line and does not fail.
+    // leaves then is no close's. CI has seen WebKit send such navigations on with its windows open
+    // (runs 51678479518 and 51763927993), unexplained; a round that sees one says so in a
+    // diagnostic line and does not fail.
     test(`${engine}: a browser closed whole after shutAllGuarded sends nothing off localhost`, async (t) => {
       const proto = protoSession(t);
       const site = await fixture(t);
