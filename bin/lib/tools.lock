@@ -139,7 +139,7 @@
       "name": "no-mistakes",
       "version_cmd": "no-mistakes --version",
       "version_pattern": "no-mistakes version v([0-9]+\\.[0-9]+\\.[0-9]+[^ ]*)",
-      "note": "The doctor's gate-agent line reads the daemon's log line daemon environment ready (its path= value) in ~/.no-mistakes/logs/daemon.log, and its gate daemon line and the tools stage's restart read no-mistakes daemon status's line daemon running (pid <n>), so a pin move rechecks both against the new build.",
+      "note": "The pin follows the fork's dev, by a reviewed pull request here that names a commit, never a branch by name. The doctor's gate-agent line reads the daemon's log line daemon environment ready (its path= value) in ~/.no-mistakes/logs/daemon.log, and its gate daemon line and the tools stage's restart read no-mistakes daemon status's line daemon running (pid <n>), so a pin move rechecks both against the new build. A machine takes a new pin by team-bootstrap --stage tools, which restarts the gate's daemon while it runs: on Daniel's yes, with no gate at work.",
       "from": "fork",
       "release": {
         "repo": "kunchenguid/no-mistakes",
@@ -152,8 +152,8 @@
       },
       "fork": {
         "repo": "Chan-Software-Services/no-mistakes",
-        "commit": "2b1eec302c25d475b3634cd8277e6ac0b2d398e5",
-        "version": "1.84.0-257-g2b1eec3"
+        "commit": "e556ff1affe9fd36cd597d9337e8bfee077d4101",
+        "version": "1.84.0-298-ge556ff1"
       },
       "dir": {
         "arch": "~/.no-mistakes/bin",

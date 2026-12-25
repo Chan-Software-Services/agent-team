@@ -65,7 +65,7 @@ manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
 # Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills"
 # alone.
-manual_bytes=29751
+manual_bytes=29743
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -1144,6 +1144,31 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qF 'leave that task and the ones after it to the sweep'"'"'s `level-resume` findings' "$resume"
   grep -qF 'are the `handoff` skill'"'"'s, the restart its same-machine case' "$stow"
   if grep -n 'handoff-<date>' "$stow"; then return 1; fi
+}
+
+@test "the manual and the handoff and resume skills hold on a headless holder: its heartbeat starts team-resume and claude-coordinator, never past --stop nor after a handoff" {
+  local handoff=$plugin/skills/handoff/SKILL.md resume=$plugin/skills/resume/SKILL.md
+  local line heartbeat same timers=$REPO_ROOT/bin/team-timers
+  # The manual: who starts team-resume and claude-coordinator, the stop that holds both starts
+  # back, and the SOP section it points to, which says the same.
+  line=$(grep -F -- '- `team-resume` takes the team over' "$manual")
+  assert_contains "$line" 'typed by Daniel (`--steal` for a dead holder) or started after a reboot by a headless holder'"'"'s heartbeat, which starts `claude-coordinator` too for a coordinator that ended, unless `claude-coordinator --stop` keeps it stopped (`sops/portability.md`, "The heartbeat");'
+  heartbeat=$(awk '$0 == "## The heartbeat" { on = 1; next } /^## / { on = 0 } on' "$REPO_ROOT/sops/portability.md")
+  assert_contains "$heartbeat" 'On a headless holder it also starts what is missing, `team-resume` after a reboot and `claude-coordinator` for a coordinator that ended, by the rules `team-timers --help` gives; `claude-coordinator --stop` keeps it stopped.'
+  # The scripts: the heartbeat's two starts, each handed the stop, and the stop itself.
+  grep -qF 'heartbeat_start team-resume --unless-stopped' "$timers"
+  grep -qF 'heartbeat_start claude-coordinator --unless-stopped' "$timers"
+  grep -qF '#   --stop            stops the coordinator on purpose.' "$REPO_ROOT/bin/claude-coordinator"
+  # The handoff skill's shutdown opens on "this machine", and says who types team-resume after it
+  # on a headless host: team-handoff disables the heartbeat and releases the lease, --here or not.
+  same=$(awk '$0 == "## The same-machine case: \"shut down\"" { on = 1; next } /^## / { on = 0 } on' "$handoff")
+  assert_contains "$same" 'On Daniel'"'"'s "shut down" (this machine goes down for a while and the team comes back on it)'
+  assert_contains "$same" 'That holds on a headless host too, whose heartbeat starts `team-resume` by itself only while it is enabled and this machine holds the lease: this handoff has disabled the heartbeat and released the lease, so after the restart no session starts until Daniel types `team-resume` there, in their SSH session (`~/agent-team/sops/portability.md`, "The heartbeat").'
+  grep -qF '#   6. heartbeat   team-timers disable.' "$REPO_ROOT/bin/team-handoff"
+  grep -qF '#   7. release     team lease release' "$REPO_ROOT/bin/team-handoff"
+  # The resume skill: a team-resume the heartbeat started turns no disabled heartbeat on.
+  grep -qF 'enabled the heartbeat (left off when the heartbeat started this run and was disabled since)' "$resume"
+  grep -qF 'with --unless-stopped, enable --keep-disabled' "$REPO_ROOT/bin/team-resume"
 }
 
 @test "the manual and the stow, retro and architecture-review skills leave every records commit to the checkpoint, team-checkpoint --force when one must be durable now" {
