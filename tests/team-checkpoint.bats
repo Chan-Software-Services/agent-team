@@ -1215,7 +1215,7 @@ bare_repo() {
   echo "ref: refs/heads/dev" >"$1/HEAD"
 }
 
-@test "the archive's list starts no process for a folder, and three finds for a directory of plain text" {
+@test "the archive's list starts no process for a folder, and two finds for a directory of plain text" {
   local dir=$BATS_TEST_TMPDIR/task n
   for n in {1..20}; do
     mkdir -p "$dir/work/part$n"
@@ -1225,7 +1225,7 @@ bare_repo() {
   left_out "$dir"
   assert_equal "$output" ""
   assert_equal "$(stub_calls test | wc -l)" 0
-  assert_equal "$(stub_calls find | wc -l)" 3
+  assert_equal "$(stub_calls find | wc -l)" 2
 }
 
 @test "the archive's list names each shape of repository, the outermost once, and nothing that only looks like one" {
@@ -1352,6 +1352,257 @@ T1 home: left out of tasks/T1/scratch: playwright-report (Playwright output)
 T1 home: left out of tasks/T1/scratch: test-results (Playwright output)
 T1 home: left out of tasks/T1/scratch: dist (build output)"
   assert_equal "$(git -C "${team_origin:?}" ls-tree -r --name-only dev tasks/T1/scratch)" "tasks/T1/scratch/notes.md"
+}
+
+# The calls of grep that look for an address, of those logs_calls logged: address_looks
+address_looks() {
+  stub_calls grep | grep -cF '{2,24}' || true
+}
+
+@test "the archive's list starts no process a file to know an image by its first bytes" {
+  local dir=$BATS_TEST_TMPDIR/task n cmd
+  mkdir "$BATS_TEST_TMPDIR/empty" "$dir"
+  for n in {1..5}; do
+    printf '\x89PNG\r\n\x1a\n rest' >"$dir/cover$n.bin"
+    echo "BM25 ranking notes" >"$dir/rank$n.md"
+    : >"$dir/empty$n.md"
+    printf 'notes\nBM25 ranking and an ftyp box\n' >"$dir/kept$n.md"
+  done
+  logs_calls head od tr
+  # What the library's start and left_out itself call.
+  left_out "$BATS_TEST_TMPDIR/empty"
+  local -A before=()
+  for cmd in head od tr; do before[$cmd]=$(stub_calls "$cmd" | wc -l); done
+  left_out "$dir"
+  assert_equal "$output" "$(printf 'image|cover%s.bin\n' {1..5}; printf 'image|rank%s.md\n' {1..5})"
+  for cmd in head od tr; do
+    assert_equal "$cmd $(stub_calls "$cmd" | wc -l)" "$cmd $((2 * before[$cmd]))"
+  done
+}
+
+@test "image_magic knows each signature by its bytes alone, from a file or a pipe, and reads no more than 16" {
+  # <type> <signature in hex>, a type of - being none. Each is asked for as it stands, and cut one
+  # byte short, which leaves it none.
+  local signatures="png 89504e47
+jpeg ffd8ff
+gif 4749463837
+webp 524946460a00ff8057454250
+bmp 424d
+tiff 49492a00
+tiff 4d4d002a
+ico 00000100
+heif 0000001866747970" cases='' type hex n
+  while read -r type hex; do
+    [[ $type != gif ]] || cases+="- ${hex%????}"$'\n'
+    cases+="$type $hex"$'\n'"$type ${hex}00ff80"$'\n'"$type ${hex}0000000000000000000000000000000000000000"$'\n'
+    [[ $type == gif ]] || cases+="- ${hex%??}"$'\n'
+  done <<<"$signatures"
+  # Another byte where a signature has a zero, and a zero where it has another.
+  cases+="- 49492a01
+- 4d4d012a
+- 01000100
+- 00010100
+- 00000101
+- 00504e47
+- 890050470d0a1a0a
+- 00d8ff
+- 4700463837
+- 4200
+- 4d4d0000
+- 0000001800747970
+- 52494646000000000057454250
+- 20424d
+- 0a424d
+- 74657874
+"
+  # Every byte is two digits wherever it stands: heif's are its fifth to its eighth.
+  for n in {0..255}; do
+    printf -v hex '%02x' "$n"
+    cases+="heif ${hex}${hex}${hex}${hex}66747970"$'\n'
+  done
+  run -0 bash -c 'set -euo pipefail
+    cases=$2 dir=$3
+    source "$1/bin/lib/team.sh"
+    while read -r want hex; do
+      printf "%b" "$(sed "s/../\\\\x&/g" <<<"$hex")" >"$dir/bytes"
+      got=$(image_magic <"$dir/bytes") piped=$(cat "$dir/bytes" | image_magic)
+      [[ "${got:--} ${piped:--}" == "$want $want" ]] || echo "$hex: want $want, got ${got:--}, from a pipe ${piped:--}"
+    done <<<"$cases"
+    [[ -z $(image_magic </dev/null) && -z $(: | image_magic) ]] || echo "an empty input has a type"
+    printf "0123456789abcdefREST" >"$dir/bytes"
+    echo "after a file: $({ image_magic; cat; } <"$dir/bytes")"
+    echo "after a pipe: $(cat "$dir/bytes" | { image_magic; cat; })"' \
+    magic "$REPO_ROOT" "${cases%$'\n'}" "$BATS_TEST_TMPDIR"
+  assert_equal "$output" "after a file: REST
+after a pipe: REST"
+}
+
+@test "the archive's list finds every file's addresses by one grep, and judges one that stands in many places once" {
+  # No address at a real provider is written out (ci.yml's data job and gitleaks read this file).
+  local dir=$BATS_TEST_TMPDIR/task provider=gmail.com n
+  git -C "${TEAM_HOME:?}" config user.email "Team.Owner@$provider"
+  mkdir -p "$dir/sub"
+  for n in {1..5}; do echo "ann.applicant@$provider, ann.applicant@$provider and bo@example.com" >"$dir/mail$n.md"; done
+  # Beside bytes that are no text, and after another address.
+  printf '\0\0\0\x18\0\x7f\0\0zq.vb@%s\0\0\x01\x02' "$provider" >"$dir/sub/aac.bin"
+  printf 'bo@example.com\nx ann.applicant@%s' "$provider" >"$dir/sub/last.md"
+  echo "asked team.owner@$provider, then team.owner@$provider" >"$dir/owner.md"
+  echo "bo@example.com, git@github.com and logo@2x.png" >"$dir/fixture.md"
+  echo "ann.applicant@$provider" >"$dir/server.pem"
+  logs_calls grep
+  run -0 bash -c 'set -euo pipefail
+    dir=$2 log=$3
+    source "$1/bin/lib/team.sh"
+    eval "judged_$(declare -f email_kind)"
+    email_kind() { echo "${1%@*}" >>"$log"; judged_email_kind "$@"; }
+    archive_left_out "$dir" | tr "\n\t\0" "~|\n"' once "$REPO_ROOT" "$dir" "$BATS_TEST_TMPDIR/judged"
+  assert_equal "$output" "may hold a secret|server.pem
+$(printf 'email at a public provider|mail%s.md\n' {1..5})
+email at a public provider|sub/aac.bin
+email at a public provider|sub/last.md"
+  assert_equal "$(address_looks)" 1
+  assert_equal "$(sort "$BATS_TEST_TMPDIR/judged")" "ann.applicant
+bo
+git
+logo
+team.owner
+zq.vb"
+}
+
+@test "a file the archive's list cannot read, or that goes before it is read, is not said, and the others are still named" {
+  local dir=$BATS_TEST_TMPDIR/task provider=gmail.com name
+  mkdir "$dir"
+  for name in a closed gone z; do echo "ann.applicant@$provider" >"$dir/$name.md"; done
+  chmod 000 "$dir/closed.md"
+  logs_calls grep
+  # gone.md is there for the walk, and goes just before the look for addresses.
+  sed -i "1i [[ \$* != *'{2,24}'* ]] || rm -f '$dir/gone.md'" "$STUB_FIXTURES/grep.sh"
+  left_out "$dir"
+  assert_equal "$output" "email at a public provider|a.md
+email at a public provider|z.md"
+  [[ ! -e $dir/gone.md ]]
+}
+
+@test "the archive's list judges a name with a line break, a colon, a dash and a space by its bytes, size, name and addresses" {
+  local dir=$BATS_TEST_TMPDIR/task provider=gmail.com odd=$'- a: b\nc'
+  mkdir -p "$dir/$odd"
+  printf '\x89PNG\r\n\x1a\n rest' >"$dir/$odd image"
+  echo "BM25 ranking notes" >"$dir/$odd/$odd text"
+  head -c 1048577 /dev/zero | tr '\0' x >"$dir/$odd big"
+  echo "ann.applicant@$provider" >"$dir/$odd mail"
+  echo "ann.applicant@$provider" >"$dir/$odd/$odd mail"
+  echo "bo@example.com" >"$dir/$odd kept"
+  echo "x" >"$dir/- a: b.pem"
+  # secret_paths prints a path a line, so one with a line break is named in its parts.
+  echo "x" >"$dir/$odd.pem"
+  left_out "$dir"
+  assert_equal "$output" "image|- a: b~c image
+image|- a: b~c/- a: b~c text
+over 1 MiB|- a: b~c big
+may hold a secret|- a: b
+may hold a secret|- a: b.pem
+may hold a secret|c.pem
+email at a public provider|- a: b~c mail
+email at a public provider|- a: b~c/- a: b~c mail"
+}
+
+@test "the archive's list counts a crowded folder's files whatever order they are listed in" {
+  local dir=$BATS_TEST_TMPDIR/task n
+  mkdir -p "$dir/turns" "$dir/many/subs" "$dir/deep/a/b"
+  # Files and folders made, so listed, in turns: 90 files of its own and 45 in as many folders.
+  for n in {101..145}; do
+    touch "$dir/turns/f$n-1"
+    mkdir "$dir/turns/s$n"
+    touch "$dir/turns/s$n/one" "$dir/turns/f$n-2"
+  done
+  # 30 folders of 10, and 201 files under two folders that hold none themselves.
+  for n in {101..130}; do
+    mkdir "$dir/many/subs/s$n"
+    touch "$dir/many/subs/s$n/"{1..10}
+  done
+  touch "$dir/deep/a/b/"{1..201}
+  touch "$dir/turns/g"{1..65}
+  left_out "$dir"
+  assert_equal "$output" "over 200 files|deep/a/b
+$(printf 'over 200 files|many/subs/s%s\n' {101..110})"
+
+  # The 201st file of turns costs it one folder.
+  touch "$dir/turns/g66"
+  left_out "$dir"
+  assert_equal "$output" "over 200 files|deep/a/b
+$(printf 'over 200 files|many/subs/s%s\n' {101..110})
+over 200 files|turns/s101"
+}
+
+# mirror <dir>: mirror <dir> into tasks/T1/scratch by archive_task_dir, as a script does, and set
+# output to its lines, stderr's too, its exit status and how many temporary files it made.
+mirror() {
+  run -0 bash -c 'set -euo pipefail
+    dir=$2 calls=$3
+    source "$1/bin/lib/team.sh"
+    [[ -e $calls ]] || : >"$calls"
+    before=$(wc -l <"$calls")
+    rc=0
+    archive_task_dir "$dir" home tasks/T1/scratch 2>&1 || rc=$?
+    echo "exit $rc, $(($(wc -l <"$calls") - before)) temporary files"' \
+    mirror "$REPO_ROOT" "$1" "$STUB_CALLS/mktemp.log"
+}
+
+@test "a mirror makes no temporary file, and leaves out what a rule with a wildcard or a backslash names, that path alone" {
+  local dir=$BATS_TEST_TMPDIR/task archive=${TEAM_HOME:?}/tasks/T1/scratch
+  mkdir -p "$dir"
+  logs_calls mktemp
+  echo "notes" >"$dir/notes.md"
+  mirror "$dir"
+  assert_equal "$output" "exit 0, 0 temporary files"
+  assert_equal "$(ls "$archive")" "notes.md"
+
+  touch "$dir/a*b.png" "$dir/"'c[d]\e.png' "$dir/f\\g.png" "$dir/"$'- h\ni.png'
+  echo "x" | tee "$dir/aXb.png.md" "$dir/cd.md" >"$dir/f.md"
+  mirror "$dir"
+  assert_equal "$output" "left out of tasks/T1/scratch: - h
+i.png (image)
+left out of tasks/T1/scratch: a*b.png (image)
+left out of tasks/T1/scratch: c[d]\\e.png (image)
+left out of tasks/T1/scratch: f\\g.png (image)
+exit 0, 0 temporary files"
+  assert_equal "$(ls "$archive")" "aXb.png.md
+cd.md
+f.md
+notes.md"
+}
+
+@test "a mirror that fails says the first line of why, once, and exits 2 with no temporary file" {
+  local dir=$BATS_TEST_TMPDIR/task why long
+  mkdir -p "$dir"
+  echo "notes" >"$dir/notes.md"
+  logs_calls mktemp
+  mkdir -p "${TEAM_HOME:?}/tasks"
+  echo "a file" >"$TEAM_HOME/tasks/T1"
+  why=$(mkdir -p "$TEAM_HOME/tasks/T1/scratch" 2>&1) || true
+  assert_contains "$why" "mkdir: "
+  mirror "$dir"
+  assert_equal "$output" "cannot mirror $dir into tasks/T1/scratch: $why
+exit 2, 0 temporary files"
+
+  # One that ends before it has read its rules, which are more than a pipe holds.
+  rm "$TEAM_HOME/tasks/T1"
+  printf -v long '%0200d' 0
+  touch "$dir/$long"{1..400}.png
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command rsync
+  stub_script rsync <<<$'printf \'\\nrsync: the first\\nrsync: the second\\n\' >&2; exit 23'
+  trap '' PIPE
+  mirror "$dir"
+  trap - PIPE
+  assert_equal "$(tail -n 2 <<<"$output")" "cannot mirror $dir into tasks/T1/scratch: rsync: the first
+exit 2, 0 temporary files"
+  assert_equal "$(grep -vc '^left out of ' <<<"$output")" 2
+
+  stub_script rsync <<<'exit 23'
+  mirror "$dir"
+  assert_equal "$(tail -n 2 <<<"$output")" "cannot mirror $dir into tasks/T1/scratch: no reason given
+exit 2, 0 temporary files"
 }
 
 # Of the calls of git that logs_calls logged, how many read refs of the origin's wip/: wip_reads
