@@ -893,6 +893,10 @@ fix_grep() {
   run_bin -0 team-doctor
   assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
   assert_contains "$(line_of gate-agent)" ", and its command-guard plugin refused a probe's denied shell call"
+  # An opencode that offers a tool the plugin's list has no row for: the plugin is proven and
+  # refuses that tool, so the line fails naming it and its fix is a row, not a guard to mend.
+  FAKE_OPENCODE_TOOLS="read later_tool" run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate and its command-guard plugin refused a probe's denied shell call, but opencode offers its agents 1 tool the gate's tool list, bin/lib/opencode-guard/tools.js, has no row for: later_tool; the plugin refuses a call of each until Daniel judges it and gives it a row there; fix: judge each tool named and give it a row in bin/lib/opencode-guard/tools.js, a guarded path whose PR Daniel merges, then run team-doctor again"
   # An opencode that runs no plugin, as one that fails to load it runs none: the denied call runs.
   FAKE_OPENCODE_PLUGINS=off run_bin -1 team-doctor
   assert_contains "$(line_of gate-agent)" "${fail}the probe's denied shell call (rm -rf '$TMPDIR/"
