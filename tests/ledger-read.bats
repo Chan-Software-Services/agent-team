@@ -289,6 +289,9 @@ $REPO_ROOT/bin/team-time"
   whole '' "$program" -n >"$file.out" 2>"$file.whole" || true
   assert_contains "$(<"$file.whole")" lines
   cmp "$file.err" "$file.whole"
+  # With --as, jq's error names that path for the last file's.
+  run -5 --separate-stderr read_with "$REPO_ROOT" --as "/a & b/ledger" '.a | duration | error' "$file"
+  assert_equal "$stderr" "jq: error (at /a & b/ledger:1): 0m"
   # A program that is wrong itself fails as it does on the whole library, after ledger_jq's line.
   run -3 --separate-stderr read_with "$REPO_ROOT" 'no_such_definition' -n
   assert_contains "$stderr" "no_such_definition/0 is not defined"
@@ -399,6 +402,83 @@ LEDGER
   done
 }
 
+# Each old name upcast.jq of the library <dir> gives a kind the modes sweep and ends keep that is
+# not one of those kinds itself, a line each in order: kept_kinds <dir>
+kept_kinds() {
+  # shellcheck disable=SC2016 # Expanded by the inner shell, and jq's variables.
+  jq -L "$1" -nr --rawfile upcast "$1/upcast.jq" --arg kinds "$(bash -c 'source "$1/bin/lib/team.sh"
+      echo "${LEDGER_SWEEP_KINDS[*]} ${LEDGER_END_KINDS[*]}"' _ "$REPO_ROOT")" 'include "upcast";
+    ($kinds | split(" ")) as $kinds | if ($kinds | length) != 7 then error("the modes keep \($kinds)") else . end
+    | [$upcast | scan("\"([a-z][a-z0-9-]*)\"")[] | select(({event: .} | wire_upcast | .event) | IN($kinds[]))]
+    | unique - $kinds | .[]'
+}
+
+# breaking_ledger, then T15's and T16's lines: each kind the modes sweep and ends keep of a closed
+# task, and beside them kinds they drop, T15's of a closed task and T16's of an open one.
+closed_kinds_ledger() {
+  breaking_ledger
+  cat >>"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
+{"ts":"2026-12-01T00:00:40Z","task":"T15","event":"opened","project":"p","path":"retro"}
+{"ts":"2026-12-01T00:00:41Z","task":"T15","event":"launch","role":"planner","session":"aaaa0001"}
+{"ts":"2026-12-01T00:00:42Z","task":"T15","event":"retro-schedule","every_hours":48}
+{"ts":"2026-12-01T00:00:43Z","task":"T15","event":"architecture-schedule","every_hours":168}
+{"ts":"2026-12-01T00:00:44Z","task":"T15","event":"note","text":"dropped"}
+{"ts":"2026-12-01T00:00:45Z","task":"T15","event":"merged","pr":5}
+{"ts":"2026-12-01T00:00:46Z","task":"T15","event":"note","text":"kept for its \u00e9"}
+{"ts":"2026-12-01T00:00:47Z","task":"T15","event":"closed"}
+{"ts":"2026-12-01T00:00:48Z","task":"T15","event":"cleaned"}
+{"ts":"2026-12-01T00:00:50Z","task":"T16","event":"opened","project":"p"}
+{"ts":"2026-12-01T00:00:51Z","task":"T16","event":"merged","pr":6}
+{"ts":"2026-12-01T00:00:52Z","task":"T16","event":"note","text":"open"}
+LEDGER
+}
+
+@test "sweep keeps every line of a task that is open or worded, and of a closed one those of five kinds, and ends the closings and merges" {
+  closed_kinds_ledger
+  # Gone are T11's and T15's cleaned and T15's plain note and merge; T8, closed, is worded, and T16
+  # is open though it merged. T2's title is the word closed, and a word of a line keeps it.
+  run -0 --separate-stderr kept_seconds sweep
+  assert_equal "$output$stderr" "00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 18 not json 19 20 21 23 24 25 26 27 28 29 30 40 41 42 43 46 47 50 51 52"
+  run -0 --separate-stderr kept_seconds ends
+  assert_equal "$output$stderr" "01 02 03 06 08 10 17 18 19 21 24 25 27 29 45 46 47 51"
+}
+
+@test "sweep and ends give the whole ledger's answers to what their callers ask of closed tasks" {
+  local row mode program
+  closed_kinds_ledger
+  local rows=(
+    'sweep|open_ledger_events'
+    'sweep|ledger_events | default_events'
+    'sweep|ledger_events | by_task | map_values(task_status)'
+    'sweep|ledger_events | team_sessions(by_task; [{name: "T\(range(20))-builder", id: "aaaa0001", status: "busy"}])'
+    'sweep|ledger_events | retro_status'
+    'ends|ledger_events | by_task | map_values(select(is_open | not) | {at: (map(select(.event == "closed") | .ts) | last), merged: any(.[]; .event == "merged")})'
+  )
+  for row in "${rows[@]}"; do
+    mode=${row%%|*} program=${row#*|}
+    run -0 whole '' "$program" -nRc "$TEAM_HOME/ledger.jsonl"
+    local answer=$output
+    [[ $answer == *T15* ]] || [[ $program == *open_ledger_events* || $program == *default_events* ]]
+    run -0 --separate-stderr filtered "$mode" "$program" -nRc
+    assert_equal "$row: $output$stderr" "$row: $answer"
+  done
+}
+
+@test "no old name of the wire is a kind the modes sweep and ends keep, so a rename of one is caught" {
+  # The filter reads the ledger's words before the wire's renames, so a kind that gets an old name
+  # needs that name in the modes' lists too.
+  run -0 kept_kinds "$lib"
+  assert_equal "$output" ""
+  copy=$BATS_TEST_TMPDIR/copy
+  mkdir "$copy"
+  copy_bin "$copy/bin"
+  rm "$copy/bin/lib/upcast.jq"
+  sed 's/{"thread":"conversation"/{"retro-plan":"retro-schedule","landed":"merged","thread":"conversation"/' \
+    "$lib/upcast.jq" >"$copy/bin/lib/upcast.jq"
+  run -0 kept_kinds "$copy/bin/lib"
+  assert_equal "$output" $'landed\nretro-plan'
+}
+
 # The kinds the filter looks for, of the checkout's team.sh, a line each in order: filter_kinds
 filter_kinds() {
   # shellcheck disable=SC2016 # Expanded by the inner shell.
@@ -464,7 +544,7 @@ table_kinds() {
 
   for step in 'awk ledger-lines.awk' 'grep -aF' 'jq $marks' 'stat %s'; do
     fails_on_call "${step% *}" "${step#* }"
-    if [[ $step == awk* || $step == jq* ]]; then reads_all open worded; else reads_all open worded launches T11; fi
+    if [[ $step == awk* || $step == jq* ]]; then reads_all open sweep worded; else reads_all open sweep worded launches ends T11; fi
     [[ -s $STUB_CALLS/${step% *}.failed ]]
     rm "$BATS_TEST_TMPDIR/stubs/${step% *}"
   done
@@ -477,10 +557,10 @@ IFS= read -r real <"$STUB_FIXTURES/head.real"
 "$real" -c $(($2 / 2)) "$3"
 exit 1
 STUB
-  reads_all open worded launches T11
+  reads_all open sweep worded launches ends T11
   rm "$BATS_TEST_TMPDIR/stubs/head"
 
-  TMPDIR=$BATS_TEST_TMPDIR/none reads_all open worded launches T11
+  TMPDIR=$BATS_TEST_TMPDIR/none reads_all open sweep worded launches ends T11
 }
 
 @test "a filter that finds no line gives the program none, and says nothing" {

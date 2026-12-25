@@ -1683,16 +1683,195 @@ rules_drop() {
   assert_equal "$(lifecycle_folds)" 5
 }
 
+# Every finding that reads a task's state or a closed task's events, but the retro's and the
+# architecture review's: T5 is closed and T44 unknown, each with a live session, and T23 merged and
+# not closed. T3 has a denied and T19 a walk-message.
+state_ledger() {
+  local url=https://github.com/owner/proj/pull t
+  opened T5
+  launch T5 builder 05050505
+  event T5 note '{text: "the last word"}'
+  ledger_line --arg ts "$(minutes_ago 20)" '{ts: $ts, task: "T5", event: "closed", archive: [], returned: [], kept: []}'
+  # T3 awaits its merge, T10's is queued, T11's trial commit unmarked, and the queue dropped T12's
+  # and T13's.
+  for t in T3 T10 T11 T12 T13; do
+    opened "$t"
+    launch "$t" reviewer 11111111
+    approved "$t"
+    ledger_line --arg t "$t" --arg url "$url/${t#T}" '{ts: "2026-10-22T02:20:00Z", $t, $url, head: "a1b2c3d4e5", project: "proj"}
+      | del(.t) + {task: $t}
+      | . + {event: "pr"},
+        . + {event: "review", verdict: "pass", findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}, guarded: []},
+        . + {event: "ci", outcome: "passed"},
+        (select($t != "T3") | . + {event: "queued", ts: "2026-10-22T03:00:00Z"}),
+        (select($t == "T11") | . + {event: "trial-unmarked", ts: "2026-10-22T03:10:00Z", trial: "5e5e5e5e5e", reason: "no mark", since: "2026-10-22T03:05:00Z", checks: "passed"}),
+        (select($t | IN("T12", "T13")) | . + {event: "dequeued", ts: "2026-10-22T03:30:00Z", reason: "failed checks",
+          failed: [{name: "test", class: (if $t == "T12" then "pr" else "rules" end), kind: "missing", link: "", step: ""}]})'
+  done
+  event T3 denied '{role: "reviewer", session: "11111111"}'
+  level_task T14 03:00 builder:14141414
+  ledger_line --arg ts "$(minutes_ago 40)" '{ts: $ts, task: "T14", event: "stowing", machine: "home-pc", cause: "level", roles: ["builder"]}'
+  opened T15
+  walk_at T15 "$(ago 5)"
+  opened T16
+  launch T16 reviewer 16161616
+  event T16 pr "{url: \"$url/16\", head: \"a1b2c3d\"}"
+  ledger_line --arg ts "$(minutes_ago 130)" '{ts: $ts, task: "T16", event: "review", verdict: "pass", head: "a1b2c3d4e5"}'
+  opened T17
+  launch T17 builder 17171717
+  event T17 waiting '{on: "T5", reason: "its fix lands first"}'
+  opened T18
+  opened T19
+  launch T19 builder 19191919
+  walk_note_at T19 "$(ago 1)"
+  opened T20
+  launch T20 builder 20202020
+  parallel_phase T21 02 03
+  ticket_launch T21 02 21212121
+  ticket_launch T21 03 31313131
+  event T21 ticket-done '{ticket: "03", commits: ["abc1234"], head: "abc1234"}'
+  opened T23
+  launch T23 builder 23232323
+  event T23 pr "{url: \"$url/23\", head: \"a1b2c3d\"}"
+  event T23 merged "{url: \"$url/23\", head: \"a1b2c3d\", project: \"proj\"}"
+  sessions "$(session 05050505 T5-builder idle)" "$(session 44444444 T44-builder idle)" \
+    "$(session 19191919 T19-builder idle blocked)" "$(session 20202020 T20-builder idle)"
+}
+
+# The run's text $output with each age in it, which a minute's turn changes, read as <age>.
+no_ages() {
+  sed -E 's/\b([0-9]+h)?[0-9]+m\b/<age>/g' <<<"$output"
+}
+
+# The findings of a look, "<task> <kind>" each, in KINDS, once the look has said the same, as text
+# and as JSON, in three ways: as it is; by the library that folds afresh at each kept fold and stops
+# at a difference (check_lifecycle_folds); and over the whole ledger, ledger_read's filter failing.
+# No kept fold is in what it says: same_looks <exit code>
+same_looks() {
+  local form said
+  [[ -n ${FOLDS_BIN:-} ]] || check_lifecycle_folds
+  [[ -z ${CODE_CHECKOUT:-} ]] || cp -R "$CODE_CHECKOUT/docs" "${FOLDS_BIN%/bin}/"
+  for form in text json; do
+    local look=(team-sweep)
+    [[ $form == text ]] || look+=(--json)
+    run_bin "-$1" --separate-stderr "${look[@]}"
+    assert_equal "$stderr" ""
+    [[ $output != *"kept fold"* ]]
+    said=$(no_ages)
+    [[ $form == text ]] || KINDS=$(jq -r '.[] | "\(.task // "-") \(.kind)"' <<<"$output")
+    run "-$1" --separate-stderr "$FOLDS_BIN/${look[0]}" "${look[@]:1}"
+    assert_equal "$(no_ages)" "$said"
+    # Every look here has an open task, so a kept fold was given back, and each was fresh.
+    assert_contains "$stderr" KEPT
+    assert_equal "$(grep -v KEPT <<<"$stderr")" ""
+    fails_on_call awk ledger-lines.awk
+    run_bin "-$1" --separate-stderr "${look[@]}"
+    rm "$BATS_TEST_TMPDIR/stubs/awk"
+    assert_equal "$(no_ages)" "$said"
+    assert_equal "$stderr" "team-sweep: ledger_read: the filter of the ledger's lines failed: reading all of it"
+  done
+}
+
+@test "each finding that reads a task's state or a closed task's events says the same from the filtered lines and a kept fold" {
+  local KINDS FOLDS_BIN closed='{archive: [], returned: [], kept: []}'
+  state_ledger
+  same_looks 1
+  assert_equal "$KINDS" "T3 merge-due
+T5 stray
+T10 queue-wait
+T11 queue-wait
+T11 trial-unmarked
+T12 trial-failed
+T13 trial-rules
+T14 stowing
+T14 no-worker
+T15 no-worker
+T15 walk-stale
+T16 ci-due
+T17 park-over
+T18 no-worker
+T19 waiting-input
+T20 silent
+T21 ticket-gone
+T21 ticket-worktree-left
+T23 no-worker
+T44 stray"
+
+  # The default word of another task, closed since, holds T3's merge back: a withdrawal, then,
+  # given back, a trip of the breaker.
+  opened T90
+  said T90 merge-default-withdrawn proj 1564100000000000001
+  event T90 closed "$closed"
+  same_looks 1
+  [[ $KINDS != *merge-due* && $KINDS == *"T10 queue-wait"* ]]
+  opened T91
+  said T91 merge-default-restored proj 1564100000000000002
+  event T91 closed "$closed"
+  same_looks 1
+  assert_contains "$KINDS" "T3 merge-due"
+  opened T92
+  event T92 merge-breaker-tripped '{scope: "proj", url: "https://github.com/owner/proj/pull/92",
+    merge: "1111111111111111111111111111111111111111", merged_at: "2026-10-22T01:00:00Z",
+    revert: "abcdef0123456789abcdef0123456789abcdef01", reverted_at: "2026-10-22T01:30:00Z"}'
+  event T92 closed "$closed"
+  same_looks 1
+  [[ $KINDS != *merge-due* && $KINDS == *"T10 queue-wait"* ]]
+}
+
+@test "a retro and an architecture review due, running and just closed, and a landed step, are the same from the filtered lines" {
+  local KINDS FOLDS_BIN CODE_CHECKOUT closed='{archive: [], returned: [], kept: []}'
+  steps_checkout
+  opened T3
+  launch T3 builder 33333333
+  # The schedules' own tasks are closed too.
+  opened T26
+  schedule "$(ago 100)" 48
+  event T26 closed "$closed"
+  architecture_schedule "$(ago 100)" 48
+  event T713 closed "$closed"
+  sessions "$(session 33333333 T3-builder busy working)"
+  same_looks 1
+  assert_equal "$KINDS" $'- retro-due\n- architecture-due'
+  # Running: neither is due.
+  retro "$(ago 30)" T30
+  launch T30 planner 30303030
+  architecture_review "$(ago 30)" T31
+  launch T31 planner 31313131
+  sessions "$(session 33333333 T3-builder busy working)" "$(session 30303030 T30-planner busy working)" \
+    "$(session 31313131 T31-planner busy working)"
+  same_looks 0
+  assert_equal "$KINDS" ""
+  # Just closed, their sessions ended: the times run again from them.
+  event T30 closed "$closed"
+  event T31 closed "$closed"
+  sessions "$(session 33333333 T3-builder busy working)"
+  same_looks 0
+  assert_equal "$KINDS" ""
+  # A step landed since the review.
+  opened T4
+  ledger_line --arg ts "$(ago 2)" '{ts: $ts, task: "T4", event: "closed", archive: [], returned: [], kept: []}'
+  same_looks 1
+  assert_equal "$KINDS" "- architecture-due"
+  # One closed with no launch never ran, so the earlier one stands.
+  retro "$(ago 1)" T32
+  event T32 closed "$closed"
+  same_looks 1
+  assert_equal "$KINDS" "- architecture-due"
+}
+
 # queued_during_lock_read <url>: a team-merge logs T3's queued of <url> while a look reads the merge
 # locks: the realpath that merge_lock_held takes of T3's lock appends it.
 queued_during_lock_read() {
+  # The one on PATH, for macOS's own, which command -p gives, has no -m.
+  local real
+  real=$(command -v realpath)
   export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
   stub_command realpath
   stub_script realpath <<SH
 if [[ \$* == */merge/T3.lock ]]; then
   echo '{"ts":"2026-10-22T03:00:00Z","task":"T3","event":"queued","url":"$1","head":"a1b2c3d4e5","project":"proj"}' >>"$TEAM_HOME/ledger.jsonl"
 fi
-exec "$(command -pv realpath)" "\$@"
+exec "$real" "\$@"
 SH
 }
 

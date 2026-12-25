@@ -1551,7 +1551,7 @@ fold_cases() {
 @test "queued_logged works out the moved repositories once for all its lines, and names a queued PR by its repository's new name" {
   local FOLDS_BIN from to lines
   from=$(jq -er '.moves[0].from' "$REPO_ROOT/bin/lib/repo-moves.json")
-  to=$(jq -nr -L "$REPO_ROOT/bin/lib" --arg from "$from" 'include "ledger"; $from | canonical_repo')
+  to=$(jq -nr -L "$REPO_ROOT/bin/lib" --arg from "$from" 'include "ledger"; include "upcast"; $from | canonical_repo')
   [[ $to != "$from" ]]
   lines=$(jq -nc --arg from "$from" '{ts: "2026-01-01T00:00:00Z", task: "T\(range(3) + 1)", event: "queued", url: "https://github.com/\($from)/pull/5/"}')
   folds_bin 's/^def repo_ends:$/def repo_ends: debug("ENDS") |/'

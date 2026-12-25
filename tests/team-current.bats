@@ -580,6 +580,26 @@ tasks/current.md:4: T5 closed at 2026-11-14T08:00:00Z with no merge, so 'task T5
   assert_equal "$output" ""
 }
 
+@test "check says the same of a closed, a merged, an unmerged and an unknown task when the filter of the ledger's lines fails" {
+  closed_task T5 2026-11-14T08:00:00Z
+  opened_task T6
+  jq -cn '{ts: "2026-11-14T07:00:00Z", task: "T6", event: "merged", url: "https://github.com/owner/proj/pull/6"},
+    {ts: "2026-11-14T09:00:00Z", task: "T6", event: "closed"}' >>"$TEAM_HOME/ledger.jsonl"
+  local where="ledger 2026-11-01T07:08:11Z" said
+  local own="- next T6 its follow-up | $where$TAIL" unmet="- watch - T5's merge | $where | until task T5 merged | $ADDED"
+  printf '%s\n' "# Current items" "$own" "$unmet" "- watch - T6's merge | $where | until task T6 merged | $ADDED" \
+    "- watch - an unknown task | $where | until task T77 merged | $ADDED" >"$current"
+  run_bin -1 --separate-stderr team-current check
+  assert_equal "$stderr" ""
+  said=$output
+  assert_equal "$said" "tasks/current.md:2: T6 closed at 2026-11-14T09:00:00Z; done it (team-current done $(id_of "$own")) or add it again under an open task
+tasks/current.md:3: T5 closed at 2026-11-14T08:00:00Z with no merge, so 'task T5 merged' never holds; done it (team-current done $(id_of "$unmet")), or add it again on what carried its change (pr <url> merged)"
+  fails_on_call grep '"merged"'
+  run_bin -1 --separate-stderr team-current check
+  assert_equal "$output" "$said"
+  assert_equal "$stderr" "team-current: ledger_read: the filter of the ledger's lines failed: reading all of it"
+}
+
 @test "check names each open owe of the list's whose task closed, or whose 'task T<m> merged' never holds, as it names an item" {
   closed_task T5 2026-11-14T08:00:00Z
   opened_task T4

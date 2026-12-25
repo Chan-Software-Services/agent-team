@@ -575,6 +575,12 @@ commit_change() {
   die "$rel: not committed, so the change is undone"
 }
 
+# Run <program> with the jq options given over the ledger's closings and merges, or over no event
+# when no row of check's names a task: read_ends <program> [<option>...]
+read_ends() {
+  if [[ -n $names_task ]]; then ledger_read ends "$@"; else ledger_jq "$@" /dev/null; fi
+}
+
 # The scratch directory the edits keep the file in, removed on exit: make_scratch
 make_scratch() {
   scratch=$(team_mktemp -d)
@@ -980,7 +986,7 @@ case $command in
     # merged, then one per open owe that names a task or ends so, each as these lines of cells: the
     # line's number (empty for an owe), id, item, task, merged_task, the count of its reasons, then
     # each reason.
-    cells=()
+    cells=() names_task=''
     # Each item's id, and the number of the first line that holds each item up to its where, found
     # once for all lines. An id not found so (no scratch directory) is asked for alone.
     read_ids || true
@@ -1021,6 +1027,7 @@ case $command in
       [[ ${task:-} =~ ^T[1-9][0-9]*$ ]] || task=''
       [[ -z $id || ! ${end:-} =~ ^until\ task\ (T[1-9][0-9]*)\ merged$ ]] || merged_task=${BASH_REMATCH[1]}
       ((${#reasons[@]})) || [[ -n $task || -n $merged_task ]] || continue
+      [[ -z $task$merged_task ]] || names_task=1
       cells+=("$((i + 1))" "$id" "${item#- }" "$task" "$merged_task" "${#reasons[@]}" ${reasons[@]+"${reasons[@]}"})
     done
     # The open owes' rows, which have no line and no reasons: teamd holds them well formed.
@@ -1031,16 +1038,16 @@ case $command in
       [[ ! $end =~ ^until\ task\ (T[1-9][0-9]*)\ merged$ ]] || merged_task=${BASH_REMATCH[1]}
       [[ $task != - ]] || task=''
       [[ -n $task || -n $merged_task ]] || continue
+      names_task=1
       cells+=('' "${item%% *}" "${item#* }" "$task" "$merged_task" 0)
     done
     # The rows, with each closed task's last closed from the ledger (none when there is no ledger),
     # read for the rows' tasks alone: an item's own task closed, and an until task T<m> merged whose
     # T<m> closed with no merged (unmet), one entry when they are the same task and it closed
-    # unmerged, the unmet one. The cells and the ledger grow with the records, so jq reads both as
-    # files.
-    ledger=$TEAM_HOME/ledger.jsonl
-    [[ -e $ledger ]] || ledger=/dev/null
-    report=$(ledger_jq '
+    # unmerged, the unmet one. Closings and merges alone are read, so a task that is open, or that
+    # the ledger does not hold, has no closing and no entry. The cells grow with the records, so jq
+    # reads them as a file.
+    report=$(read_ends '
       [$cells | split("\n")[:-1]
        | while(. != []; .[6 + (.[5] | tonumber):])
        | {line: (if .[0] == "" then null else .[0] | tonumber end),
@@ -1056,7 +1063,7 @@ case $command in
                   | (select(.task != "" and (.task != .merged_task or (unmerged(.task) | not))) | {line, id, item, task, closed_at: closed_at(.task)}),
                     (select(.merged_task != "" and unmerged(.merged_task))
                      | {line, id, item, task: .merged_task, closed_at: closed_at(.merged_task), unmet: true})]}' \
-      -nR --rawfile cells <(((${#cells[@]} == 0)) || printf '%s\n' "${cells[@]}") "$ledger") || die "cannot check $rel against the ledger"
+      -nR --rawfile cells <(((${#cells[@]} == 0)) || printf '%s\n' "${cells[@]}")) || die "cannot check $rel against the ledger"
     if [[ -n $json ]]; then
       printf '%s\n' "$report"
     else

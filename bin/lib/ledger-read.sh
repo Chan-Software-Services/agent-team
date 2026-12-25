@@ -7,12 +7,18 @@
 # bin/lib/ledger-slice.awk picks them.
 #
 # jq also parses every line it is given, and most of the ledger is closed tasks' events, so
-# ledger_read drops lines as text first. Only a read of one task's events, of every open task's
-# events, of the default merge word's, its standing withdrawals among them (default_withdrawals),
-# which look up the projects of the tasks that logged its events alone, or of which tasks are closed
-# and each launch (team-janitor's tmp and disk steps) may use it. A read that needs a closed task's
-# other lines may not, and passes the ledger to ledger_jq itself: the sweep, team-merge's snapshot,
-# the thread archive, the digest, the retro and team-current check.
+# ledger_read drops lines as text first. Only these reads may use it, each by the mode that keeps
+# its lines:
+#   - of one task's events;
+#   - of every open task's events, as bin/lib/inbox-rules reads them;
+#   - of the default merge word's, its standing withdrawals among them (default_withdrawals), which
+#     look up the projects of the tasks that logged its events alone;
+#   - of which tasks are closed and each launch (team-janitor's tmp and disk steps);
+#   - the sweep's, of every open task's events and of a closed task's openings, launches, closings
+#     and review schedules;
+#   - of which tasks closed and which merged (team-current check).
+# A read that needs a closed task's other lines may not, and passes the ledger to ledger_jq itself:
+# team-merge's snapshot, the thread archive, the digest and the retro.
 # team-time gives the ledger to jq programs of its own.
 # shellcheck shell=bash
 
@@ -29,7 +35,10 @@ _byte_count() {
 # Run jq with the ledger contract as $contract, this machine's home directory as $home, and the
 # definitions of ledger.jq and of upcast.jq, the wire's renames it includes (wire_upcast, which
 # takes a raw line to version 2's names), and of each module of bin/lib an --include names:
-# ledger_jq [--include <module>]... <filter> [jq options and files...]
+# ledger_jq [--as <path>] [--include <module>]... <filter> [jq options and files...]
+#
+# With --as, an error of jq's in the cut-down text that names the last argument's file names <path>
+# in its place: a caller that passes a part of a file has the error name the file.
 #
 # A module that includes ledger.jq itself, as architecture.jq does, is cut down with it;
 # architecture.jq, the one a script includes so, shares no name and arity with it. Any other is
@@ -39,9 +48,10 @@ _byte_count() {
 # definition may have been left out; but when an argument is a pipe, which the first run may have
 # read, that exit 3 is ledger_jq's, with jq's error and the line.
 ledger_jq() {
-  local plain='' whole='' module text program jq_err out status=0 arg REPLY
+  local as='' plain='' whole='' module text program jq_err out status=0 arg REPLY
   local -a cut=("$TEAM_LIB/ledger.jq")
   local library='"ledger"'
+  [[ ${1:-} != --as ]] || { as=$2; shift 2; }
   while [[ ${1:-} == --include ]]; do
     module=$TEAM_LIB/$2.jq text=''
     # One that cannot be read is left to jq, whose error names it.
@@ -77,6 +87,7 @@ ledger_jq() {
   ) || status=$?
   exec {out}>&-
   jq_err=${jq_err%x}
+  [[ -z $as ]] || jq_err=${jq_err//"${!#}"/"$as"}
   if ((status != 3)); then
     printf '%s' "$jq_err" >&2
     return "$status"
@@ -103,6 +114,14 @@ LEDGER_LAUNCH_KIND=launch
 LEDGER_DEFAULT_KINDS=(merge-default-withdrawn merge-default-restored merge-delegated
   merge-delegation-withdrawn merge-breaker-tripped)
 
+# The kinds of a closed task's events that the sweep's findings read: a task's status and opening,
+# its launches, and the schedules of the retro and the architecture review. A finding that reads
+# another kind of a closed task adds it here.
+LEDGER_SWEEP_KINDS=("$LEDGER_CLOSE_KIND" "$LEDGER_LAUNCH_KIND" opened retro-schedule
+  architecture-schedule)
+# The kinds that end a task: its closing, and the merge that tells how it closed.
+LEDGER_END_KINDS=("$LEDGER_CLOSE_KIND" merged)
+
 # The ledger's lines that <mode>, as ledger_read takes it, needs, or 1 when a step failed:
 # _ledger_lines <mode> <ledger>
 #
@@ -111,14 +130,20 @@ LEDGER_DEFAULT_KINDS=(merge-default-withdrawn merge-default-restored merge-deleg
 # that failed in the middle of a pipe whatever its caller sets.
 _ledger_lines() (
   set -o pipefail
-  local mode=$1 ledger=$2 size tells words
+  local mode=$1 ledger=$2 size tells words kinds=("$LEDGER_CLOSE_KIND")
   size=$(stat -Lc %s "$ledger") || exit 1
-  if [[ $mode != open && $mode != worded ]]; then
-    words=("\"$mode\"")
-    [[ $mode != launches ]] || words=("\"$LEDGER_CLOSE_KIND\"" "\"$LEDGER_LAUNCH_KIND\"")
-    head -c "$size" "$ledger" | _ledger_grep "${words[@]}" || exit 1
-    exit 0
-  fi
+  case $mode in
+    open | worded) ;;
+    sweep) kinds=("${LEDGER_SWEEP_KINDS[@]}") ;;
+    *)
+      words=("$mode")
+      [[ $mode != launches ]] || words=("$LEDGER_CLOSE_KIND" "$LEDGER_LAUNCH_KIND")
+      [[ $mode != ends ]] || words=("${LEDGER_END_KINDS[@]}")
+      words=("${words[@]/#/\"}")
+      head -c "$size" "$ledger" | _ledger_grep "${words[@]/%/\"}" || exit 1
+      exit 0
+      ;;
+  esac
 
   # jq tells which tasks closed and which are worded, so a torn line closes nothing.
   words=("${LEDGER_DEFAULT_KINDS[@]/#/\"}")
@@ -132,7 +157,7 @@ _ledger_lines() (
       | select((.task | type) == "string" and (.task | test("\\AT[0-9]+\\z")))
       | "\($marks[.event]) \(.task)"') || exit 1
   { printf '%s\n' ${tells:+"$tells"} '' && head -c "$size" "$ledger"; } |
-    LC_ALL=C awk -v mode="$mode" -v close_kind="$LEDGER_CLOSE_KIND" -f "$TEAM_LIB/ledger-lines.awk" || exit 1
+    LC_ALL=C awk -v mode="$mode" -v kinds="${kinds[*]}" -f "$TEAM_LIB/ledger-lines.awk" || exit 1
 )
 
 # The lines of stdin that hold one of the texts, or a \u escape, which may spell it; none is no
@@ -145,16 +170,21 @@ _ledger_grep() {
 
 # Run <program> as ledger_jq does, over the ledger's lines that hold its answer, which it is given
 # last, as a file; /dev/null when there is no ledger:
-# ledger_read open|worded|launches|T<n> <program> [jq options...]
+# ledger_read open|sweep|worded|launches|ends|T<n> [--include <module>]... <program> [jq options...]
 #   open      the lines of each task that is not closed, or that logged an event of the default
 #             merge word: the open tasks' events (open_ledger_events)
+#   sweep     open's lines, and of each other task the lines that hold one of the kinds the sweep's
+#             findings read of a closed task: closed, launch, opened, retro-schedule and
+#             architecture-schedule
 #   worded    the lines of each task that logged such an event: default_events
 #   launches  the lines that hold a launch or a closing: each launch, and whether a task the program
 #             has a line of is closed; a task with no such line is not closed as far as this read
 #             tells, whether or not the ledger knows it
+#   ends      the lines that hold a closing or a merge: when a task closed, and whether it merged
 #   T<n>      the lines that name the task
-# Other lines come too, so the program selects its own. When a step of the filter fails, it says so
-# in one line on stderr and the program reads the ledger itself.
+# Other lines come too, so the program selects its own. An error of jq's names the ledger, by the
+# number the line has among the lines kept. When a step of the filter fails, it says so in one line
+# on stderr and the program reads the ledger itself.
 ledger_read() {
   local mode=$1 ledger=$TEAM_HOME/ledger.jsonl kept='' status=0
   shift
@@ -165,7 +195,7 @@ ledger_read() {
     return
   fi
   if kept=$(team_mktemp 2>/dev/null) && _ledger_lines "$mode" "$ledger" 2>/dev/null >"$kept"; then
-    ledger_jq "$@" "$kept" || status=$?
+    ledger_jq --as "$ledger" "$@" "$kept" || status=$?
   else
     echo "${0##*/}: ledger_read: the filter of the ledger's lines failed: reading all of it" >&2
     ledger_jq "$@" "$ledger" || status=$?

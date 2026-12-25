@@ -664,10 +664,13 @@ look() {
     printf '%s\n' "$activity" >"$plan_file.activity"
     printf '%s\n' "$landing" >"$plan_file.landing"
     printf '%s' "$steps" >"$plan_file.steps"
+    # A file too, since ledger_read may read its arguments twice.
+    printf '%s\n' "$queued" >"$plan_file.queued"
     # The look's one read of the ledger: the sweep's part of the findings, with the
     # architecture-due finding (architecture.jq), and the tasks the stow plan reads. A registry
-    # that is not needed is not taken.
-    read=$(ledger_jq --include architecture '$sessions_f[0] as $sessions | $activity_f[0] as $activity
+    # that is not needed is not taken. It reads the lines ledger_read's mode sweep keeps, so a
+    # finding that needs another kind of a closed task's events names it there.
+    read=$(ledger_read sweep --include architecture '$sessions_f[0] as $sessions | $activity_f[0] as $activity
         | $own_f[0] as $own | $landing_f[0] as $landing
         | ledger_events | with_folds
         | default_may_hold as $needed
@@ -676,7 +679,7 @@ look() {
         | {needed: $needed, tasks: plan_tasks($sessions), read: $read}' -nRc \
       --slurpfile sessions_f "$plan_file.sessions" --slurpfile activity_f "$plan_file.activity" \
       --slurpfile own_f "$plan_file.own" --slurpfile landing_f "$plan_file.landing" --rawfile steps "$plan_file.steps" \
-      --rawfile queued <(printf '%s\n' "$queued") "$ledger") || rc=$?
+      --rawfile queued "$plan_file.queued") || rc=$?
   fi
   if ((rc == 0)); then
     printf '%s\n' "$read" >"$plan_file.read"

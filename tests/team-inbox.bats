@@ -1435,3 +1435,44 @@ ready_tasks() {
   assert_equal "$(jq -c 'map(.rule) | group_by(.) | map([.[0], length])' <<<"$output")" '[["ask",3],["merge-ready",3]]'
   assert_equal "$(lifecycle_folds)" 3
 }
+
+@test "inbox-rules gives the same items by a kept fold, a fresh one and the whole ledger, and hands team-tickets the events as read" {
+  local FOLDS_BIN said task
+  waiting_ledger
+  opened T14 "Fourteen" >>"$TEAM_HOME/ledger.jsonl"
+  log_events '{"task":"T14","event":"walk","state":"on"}' '{"task":"T14","event":"walk-message"}' \
+    '{"task":"T3","event":"denied","role":"builder"}' '{"task":"T3","event":"note","text":"the last"}'
+  opened T12 "Twelve" | jq -c '.path = "topic"' >>"$TEAM_HOME/ledger.jsonl"
+  log_events '{"task":"T12","event":"interview-conversation","conversation":"1212"}' \
+    '{"task":"T12","event":"launch","role":"topic","session":"abcd1234","name":"T12-topic"}' \
+    '{"task":"T11","event":"merge-default-withdrawn","scope":"proj","message":"1564100000000000001"}'
+  # The library that folds afresh wherever it gives a kept fold back, its team-tickets a stub that
+  # keeps the events it is handed.
+  check_lifecycle_folds
+  rm "$FOLDS_BIN/team-tickets"
+  shared_make stub "$REPO_ROOT/tests/helpers/stub"
+  ln "$BATS_RUN_TMPDIR/shared/stub" "$FOLDS_BIN/team-tickets"
+  stub_script team-tickets <<'STUB'
+[[ "$2 $3" == "--json --events" ]]
+print_file "$4" >"$STUB_CALLS/events.$1"
+echo '[]'
+STUB
+  run -0 --separate-stderr "$REPO_ROOT/bin/lib/inbox-rules"
+  assert_equal "$stderr" ""
+  said=$output
+  assert_equal "$(jq -r 'map("\(.task) \(.rule)") | sort | join(", ")' <<<"$said")" \
+    "T11 withdrawal, T12 topic, T14 walk, T3 ask, T3 ask, T4 merge-ready, T5 ask, T9 interview"
+  [[ $said != *"kept fold"* ]]
+  run -0 --separate-stderr "$FOLDS_BIN/lib/inbox-rules"
+  assert_equal "$output" "$said"
+  assert_contains "$stderr" KEPT
+  assert_equal "$(grep -v KEPT <<<"$stderr")" ""
+  for task in T3 T12 T14; do
+    assert_equal "$(jq -c . "$STUB_CALLS/events.$task")" \
+      "$(bash -c 'source "$1/bin/lib/team.sh"; task_event_array "$2"' _ "$REPO_ROOT" "$task")"
+  done
+  fails_on_call awk ledger-lines.awk
+  run -0 --separate-stderr "$REPO_ROOT/bin/lib/inbox-rules"
+  assert_equal "$output" "$said"
+  assert_equal "$stderr" "inbox-rules: ledger_read: the filter of the ledger's lines failed: reading all of it"
+}
