@@ -231,7 +231,7 @@ fn check_names_each_problem_in_the_files_order_with_the_keys_before_the_values()
             "\"builder team=x\": unknown qualifier 'team'; one of project, path".to_owned(),
             "\"builder path=small project=alpha\": the qualifiers go project= first, then path=, each at most once".to_owned(),
             "\"builder project=nowhere\": project 'nowhere' is not in the registry; known: alpha, beta".to_owned(),
-            "\"builder path=huge\": unknown path 'huge'; one of feature, bug, small, research, retro, architecture, topic, optimize".to_owned(),
+            "\"builder path=huge\": unknown path 'huge'; one of feature, bug, small, research, retro, architecture, memory-review, topic, optimize".to_owned(),
             "\"planner\": unknown field 'modle'; one of model, effort, subagent_model, subagent_effort".to_owned(),
             "\"ops\": must be an inline table, such as { model = \"opus\", effort = \"high\" }".to_owned(),
             format!("\"ops.load-check\": subagent_model: 'claude-' is not {}", models::MODEL_FORM),

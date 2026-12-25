@@ -10,14 +10,14 @@
 # It sets TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under HOME) and
 # TEAM_HOME_FROM, answers --help with the calling script's header (then runs the script's help_more,
 # if it defined one before sourcing), and provides die, usage_error, team_project, daniel_zone,
-# daniel_zone_strict, daniel_clock, ledger_jq, rust_core_steps, json_vars, email_kind,
-# refused_emails, ledger_append, teamd_run, ledger_push, records_push, task_events,
-# task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir,
-# plan_files, script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir,
-# times_ms, machine_name, os_release, team_os, host_headless, claude_cache_dir, tool_dirs,
-# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal,
-# assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason,
-# lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch,
+# daniel_zone_strict, daniel_clock, rust_core_steps, json_vars, email_kind, refused_emails,
+# ledger_append, teamd_run, ledger_push, records_push, task_events, task_event_array,
+# known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files,
+# script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir, times_ms,
+# machine_name, os_release, team_os, host_headless, claude_cache_dir, tool_dirs, team_tool_path,
+# fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal,
+# capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate,
+# worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch,
 # worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached,
 # docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry, pool_slot,
 # pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out,
@@ -42,7 +42,8 @@
 # team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
 # and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path,
 # teamd_build, teamd_stale, teamd_current, teamd_sources_changed, teamd_prebuild and teamd_move, and
-# TEAM_CODE, the code checkout, and TEAM_SNAPSHOT;
+# TEAM_CODE, the code checkout, and TEAM_SNAPSHOT; and bin/lib/ledger-read.sh, whose header lists
+# its own: ledger_jq and ledger_read;
 # and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided,
 # guard_at, guard_failed and guard_outcome;
 # and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its
@@ -108,6 +109,9 @@ source "$TEAM_LIB/temp-files.sh"
 # The teamd the scripts run, built from this checkout when it is missing or stale.
 # shellcheck source=bin/lib/teamd.sh
 source "$TEAM_LIB/teamd.sh"
+# The jq a script reads the ledger with.
+# shellcheck source=bin/lib/ledger-read.sh
+source "$TEAM_LIB/ledger-read.sh"
 # The extensions of an image, an extended regular expression's alternatives matched in any case:
 # the records hook refuses them (data-check) and a task's archive leaves them out
 # (archive_left_out), so a screenshot never reaches the team home's history.
@@ -146,21 +150,6 @@ usage_error() {
 # Print the calling script's header: the comment block under its shebang.
 team_help() {
   sed -n '2,/^[^#]/{/^#/!q;s/^# \{0,1\}//;p}' "$0"
-}
-
-# Run jq with the ledger contract as $contract, this machine's home directory as $home, and the
-# definitions of ledger.jq and of upcast.jq, the wire's renames it includes (wire_upcast, which
-# takes a raw line to version 2's names), and of each module of bin/lib an --include names before
-# them (one that includes ledger.jq itself, as architecture.jq does, whose definitions the
-# ledger's cannot include): ledger_jq [--include <module>]... <filter> [jq options and files...]
-ledger_jq() {
-  local includes=''
-  while [[ ${1:-} == --include ]]; do
-    includes+="include \"$2\"; "
-    shift 2
-  done
-  jq -L "$TEAM_LIB" --slurpfile contract "$TEAM_LIB/ledger-contract.json" --arg home "$HOME" \
-    "${includes}include \"ledger\"; include \"upcast\"; \$contract[0] as \$contract | $1" "${@:2}"
 }
 
 # The rows of the steps table of docs/rust-core.md in this code checkout (the directory above
@@ -344,9 +333,11 @@ ledger_append() {
 
 # Run teamd (teamd_path, built first when it is missing or stale) with <args>, TEAM_HOME in its
 # environment and the caller's stdin, its stdout in TEAMD_OUT, its trailing newline stripped, and
-# what it says on stderr when it succeeds (an append's lifecycle warnings) on stderr. On any
-# failure, of the build or of teamd, whatever its exit, it dies with the last line of its stderr,
-# or, when teamd said nothing there (a signal killed it), "teamd exited <n> and said nothing".
+# what it says on stderr when it succeeds (an append's lifecycle warnings) on stderr. A copy of
+# those words that fails, as on a stderr that is a pipe nobody reads any more, is passed over:
+# teamd succeeded, so the caller goes on. On any failure, of the build or of teamd, whatever its
+# exit, it dies with the last line of its stderr, or, when teamd said nothing there (a signal
+# killed it), "teamd exited <n> and said nothing".
 # With -w <seconds>, a missing or stale teamd is refused, never built (teamd_path). Its locals are
 # prefixed, as ledger_append's are, for a caller's exit action:
 # teamd_run [-w <seconds>] <args>...
@@ -361,7 +352,7 @@ teamd_run() {
     run_said=$(tail -n 1 "$run_err")
     die "${run_said:-teamd exited $run_exit and said nothing}"
   fi
-  cat "$run_err" >&2
+  cat "$run_err" >&2 || true
   team_tmp_rm "$run_err"
 }
 
@@ -415,23 +406,16 @@ records_push() {
 }
 
 # All of a task's events, in ledger order, one compact object per line, each url canonical and
-# in the wire's version 2 names (canonical_event in bin/lib/ledger.jq, then wire_upcast in
-# bin/lib/upcast.jq; lines that are not JSON objects are skipped): task_events T<n>
+# in the wire's version 2 names (read_event in bin/lib/ledger.jq; lines that are not JSON objects
+# are skipped): task_events T<n>
 task_events() {
-  [[ ! -e $TEAM_HOME/ledger.jsonl ]] ||
-    ledger_jq 'fromjson? | select(type == "object" and .task == $task) | canonical_event | wire_upcast' -cR --arg task "$1" \
-      "$TEAM_HOME/ledger.jsonl"
+  ledger_read "$1" 'repo_ends as $ends | inputs | fromjson? | select(type == "object" and .task == $task) | read_event($ends)' -cnR --arg task "$1"
 }
 
 # A task's events as one compact JSON array in ledger order, each url canonical and in version 2's
 # names, as task_events reads them, [] when it has none, in one jq run: task_event_array T<n>
 task_event_array() {
-  if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
-    ledger_jq '[inputs | fromjson? | select(type == "object" and .task == $task) | canonical_event | wire_upcast]' -cnR --arg task "$1" \
-      "$TEAM_HOME/ledger.jsonl"
-  else
-    echo '[]'
-  fi
+  ledger_read "$1" 'repo_ends as $ends | [inputs | fromjson? | select(type == "object" and .task == $task) | read_event($ends)]' -cnR --arg task "$1"
 }
 
 # A task's events as one JSON array in ledger order, refusing a task the ledger has no events for:
@@ -2911,15 +2895,9 @@ review_app_api() {
 # The ledger's merge-default-withdrawn, merge-default-restored, merge-delegated,
 # merge-delegation-withdrawn and merge-breaker-tripped events, every task's, as one JSON array
 # (default_events in bin/lib/ledger.jq: each giving back with the thread of the task it was logged
-# under), merge_authority's $withdrawals; the whole ledger is read only once a line names one of
-# the kinds: default_events_json
+# under), merge_authority's $withdrawals: default_events_json
 default_events_json() {
-  local ledger=$TEAM_HOME/ledger.jsonl
-  if [[ ! -e $ledger ]] || ! grep -qE 'merge-(default-|delegat|breaker-)' "$ledger"; then
-    echo '[]'
-    return
-  fi
-  ledger_jq 'ledger_events | default_events' -nRc "$ledger"
+  ledger_read worded 'ledger_events | default_events' -nRc
 }
 
 # The project, its repo and the number of a pull request URL, one per line, refusing any URL but

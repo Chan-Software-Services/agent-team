@@ -632,3 +632,23 @@ fn an_answer_by_number_is_matched_on_its_key_its_message_and_its_item() {
     asked["event"] = json!("asked");
     assert!(!items::answered_by_number(&asked, "11", 3));
 }
+
+#[test]
+fn a_task_holds_an_answer_to_an_ask_until_the_word_it_came_by_is_voided() {
+    let task = team_model::ids::TaskId::new("T7").expect("a task");
+    let answered =
+        json!({"event": "answered", "task": "T7", "id": "memory", "answer": "ok", "message": "11"});
+    let elsewhere =
+        json!({"event": "answered", "task": "T7", "id": "plan", "answer": "ok", "message": "12"});
+    let asked = json!({"event": "asked", "task": "T7", "id": "memory", "question": "?"});
+    let voided = json!({"event": "word-voided", "task": "T7", "word": "answered/T7/11"});
+    let again = json!({"event": "answered", "task": "T7", "id": "memory", "answer": "ok", "message": {"id": 13}});
+    let holds = |events: &[&serde_json::Value]| {
+        let events: Vec<serde_json::Value> = events.iter().map(|event| (*event).clone()).collect();
+        items::holds_answer(&events, &task, "memory")
+    };
+    assert!(!holds(&[&asked, &elsewhere]));
+    assert!(holds(&[&asked, &answered]));
+    assert!(!holds(&[&asked, &answered, &voided]));
+    assert!(holds(&[&asked, &answered, &voided, &again]));
+}

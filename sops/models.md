@@ -17,7 +17,7 @@ This SOP says what the file holds, how a launch reads it, what each launch logs,
   ```
   The last three lines are examples; the file ships as `tests/fixtures/models.toml`, its header comment and the one `default` line, Opus at `high`, today's choice for every session.
 - A key is a category, then optionally ` project=<registry name>` and then ` path=<path>`, in that order, with single spaces between.
-  A path is `team-open`'s: `feature`, `bug`, `small`, `research`, `retro`, `architecture`, `topic` or `optimize`.
+  A path is `team-open`'s: `feature`, `bug`, `small`, `research`, `retro`, `architecture`, `memory-review`, `topic` or `optimize`.
   A project is a name `team project --list` gives.
 - The key must be quoted: a bare dotted key (`reviewer.rereview = ...`) is TOML's nested table, which `team models --check` refuses as "quote the key".
 - A value's fields are each optional, and a line names at least one:
@@ -101,8 +101,9 @@ Each category falls back through its parent, the part before its last dot, to `d
 
 ## What is left out, and where those models are set
 
-- The gate's agent: Daniel's `~/.no-mistakes/config.yaml` sets it, every step on `claude-haiku-5-5` (`agent_config.claude.model`) and its reviewer and fixer on `claude-opus-5-5` (`review_agents`).
-  Its Claude starts with `--setting-sources project,local --strict-mcp-config --settings bin/lib/gate-claude-settings.json` (the doctor's `gate-agent` line checks those flags), so it reads neither the user settings nor `models.toml`; a change of it is a change of that file, never a line here.
+- The gate's agent: `bin/lib/gate-models.json` names what the gate runs on, its agent, the model of every step and the model of its reviewer and fixer, and Daniel's `~/.no-mistakes/config.yaml` sets them (`agent`, `agent_config.<agent>.model` and `review_agents`).
+  The doctor's `gate-agent` line compares the two: a config on another agent fails, and a model that differs from the file's warns.
+  Its Claude starts with `--setting-sources project,local --strict-mcp-config --settings bin/lib/gate-claude-settings.json` (the same line checks those flags), so it reads neither the user settings nor `models.toml`; a change of what the gate runs on is a change of `bin/lib/gate-models.json` and of Daniel's config, never a line here.
 - The toolkits' evals: each case's `model`, in its `prompt.md` frontmatter, or in its `case.yaml` for a `spec-review` case, under `toolkits/<name>/evals/`.
 - The `spec-review` toolkit's three reader agents: each is pinned to `model: opus` in its frontmatter under `toolkits/spec-review/agents/`, since each one's reading is a judgment.
   That field wins over a line's `subagent_model`, as above, while an Agent call's own `model`, such as the one the `spec-review` skill's `--model` passes, wins over it; a change of the pin is a change of those files, never a line here.

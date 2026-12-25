@@ -156,15 +156,14 @@ moved_head() {
 # team-merge T14 in a process group of its own, in the background, its stderr in
 # $BATS_TEST_TMPDIR/bg.err; sets bg to its pid once bin/check runs: in_background
 in_background() {
-  local tries=0
   check_does ': >"$gh_dir/started"' 'for ((i = 0; i < 1200; i++)); do [[ ! -e $gh_dir/go ]] || break; sleep 0.05; done'
   guard_sandbox || return 1
   set -m
   "${CODE_CHECKOUT:-$REPO_ROOT}/bin/team-merge" T14 >"$BATS_TEST_TMPDIR/bg.out" 2>"$BATS_TEST_TMPDIR/bg.err" 3>&- &
   bg=$!
   set +m
-  until [[ -e $gh_dir/started ]] || ((++tries > 600)); do sleep 0.05; done
-  [[ -e $gh_dir/started ]] || { cat "$BATS_TEST_TMPDIR/bg.err" >&2 && return 1; }
+  wait_for_condition 30 "team-merge to run bin/check ($gh_dir/started)" test -e "$gh_dir/started" ||
+    { cat "$BATS_TEST_TMPDIR/bg.err" >&2 && return 1; }
 }
 
 @test "a second run does not run a passed check again, and ticks a box whose tick failed" {

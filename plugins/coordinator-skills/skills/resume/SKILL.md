@@ -5,7 +5,7 @@ description: Bring the team back after team-resume started you on the machine ta
 
 # Resume
 
-`team-resume` has taken the lease here, enabled the heartbeat, made each open task's worktrees on this machine and written the report your first prompt names; the workers are yours to bring back.
+`team-resume` has taken the lease here, enabled the heartbeat (left off when the heartbeat started this run and was disabled since), made each open task's worktrees on this machine and written the report your first prompt names; the workers are yours to bring back.
 Never resume while GitHub is unreachable: say so to Daniel and wait.
 
 1. **Read.** Read the report and run `team-snapshot`.
@@ -17,11 +17,11 @@ Never resume while GitHub is unreachable: say so to Daniel and wait.
    Log and answer anything Daniel asked that has no answer, before anything else.
 3. **Relaunch.** First run `team-level`: the level recorded before the handoff or the shutdown still holds.
    At none, relaunch nothing and log no `resumed`: post in `#coordinator` that the team waits at none until Daniel raises the level, then go on with step 5; once the level allows, the sweep's `level-resume` findings name each stowed task to relaunch.
-   Otherwise relaunch as below while each launch is admitted: a `team-worker` that exits 75 has no room, in the level's budget or on full cores, and logs its own `paused cause=room`, so leave that task and the ones after it to the sweep's `level-resume` findings, as the `level` skill says.
+   Otherwise relaunch as below while each launch is admitted: a `team-worker` that exits 75 has no room, in the level's budget, on full cores or under the week's reserve, and logs its own `paused` (`cause=room`, or `cause=limit` for the week), so leave that task and the ones after it to the sweep's `level-resume` findings, as the `level` skill says.
    When its line names full cores, leave only the stowed tasks so, and still launch the roles of `unstowed` and `crashed` tasks: they are work in flight, which full cores do not hold; one whose later stow failed (`stow-failed`) waits as a stowed one does.
    When its line names the level's budget instead, stop there, but keep each `unstowed` or `crashed` task you have not tried: no `level-resume` names one, so add a `next` item to `tasks/current.md` for it, and relaunch it as below once a launch is admitted.
    `team-worker` refuses a task on Daniel's hold, one with an open ask unless `--past-ask <id>` names it, and a feature task's build before its plan, starting nothing: leave a held task stowed, and an asked one until `team answer` logs Daniel's answer, unless the work goes on past the ask.
-   A crashed task left waiting is no stowed one, so no `level-resume` names it: one whose launch exited 75 is named by `level-launch` once it fits; for one left at none, add a `next` item to `tasks/current.md`, and relaunch it as below once `team-level` shows room.
+   A crashed task left waiting is no stowed one, so no `level-resume` names it: one whose launch exited 75 is named by `level-launch` once it fits (one refused for the week as "level: T5 is under the week's reserve again: launch its reviewer, refused for the week at <time>"); for one left at none, add a `next` item to `tasks/current.md`, and relaunch it as below once `team-level` shows room.
 
    For each task whose `crashed` and `unstowed` are null, for each role of `stowed.roles` (never of `stowed.sessions`, which may hold a finished worker's session):
    - its last brief: the newest `tasks/T<n>/brief*.md` whose first line is `# T<n> brief (<role>)`, other than a `brief-resume-*.md`;
