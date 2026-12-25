@@ -265,9 +265,8 @@ impl<'view> Graph<'view> {
                 .filter(|_| next.iter().any(|id| circle.contains(id)))
             {
                 roots.insert(Target::Proposal((*first).clone()));
-            } else {
-                roots.extend(circle.iter().flat_map(|id| graph.ends_at(id)));
             }
+            roots.extend(circle.iter().flat_map(|id| graph.ends_at(id)));
             graph
                 .roots
                 .extend(circle.into_iter().map(|id| (id, roots.clone())));

@@ -373,6 +373,7 @@ impl Queue {
         if let EventKind::ProposalAmended(amended) = &event.kind
             && let Some(fields) = self.fields.get_mut(&amended.proposal)
         {
+            let waited = (fields.after.clone(), fields.waits.clone());
             set(&mut fields.project, amended.project.as_ref());
             set(&mut fields.summary, amended.summary.as_ref());
             set(&mut fields.priority, amended.priority.as_ref());
@@ -390,13 +391,13 @@ impl Queue {
             if amended.body.is_some() {
                 fields.body_set = event.ts.clone();
             }
-            if amended.after.is_some() || amended.waits.is_some() {
-                fields.waits_set = event.ts.clone();
-            }
             if let Some(waits) = &amended.waits
                 && fields.waits.as_ref().map(|wait| &wait.text) != Some(waits)
             {
                 fields.waits = wait(waits);
+            }
+            if waited != (fields.after.clone(), fields.waits.clone()) {
+                fields.waits_set = event.ts.clone();
             }
             self.date_targets(&amended.proposal, &event.ts);
         }
@@ -819,11 +820,17 @@ pub fn unbuilt<'replay>(replay: &'replay Replay, task: &str) -> Option<&'replay 
         .flatten()
 }
 
+fn landed(replay: &Replay, task: &str) -> bool {
+    whole(replay, task)
+        || facts(replay, task)
+            .is_some_and(|(facts, state)| !facts.closed.is_empty() && !builds_by_merging(state))
+}
+
 fn met(replay: &Replay, today: &str, condition: &Condition) -> bool {
     match condition {
-        Condition::Merged(task) => whole(replay, task),
+        Condition::Merged(task) => landed(replay, task),
         Condition::Phase(task, phase) => {
-            whole(replay, task)
+            landed(replay, task)
                 || facts(replay, task).is_some_and(|(facts, _)| {
                     facts.left.iter().any(|(_, left)| !left.contains(phase))
                 })
@@ -916,7 +923,10 @@ impl<'fold> Fold<'fold> {
     }
 
     fn met_at(&self, condition: &Condition) -> Option<String> {
-        let landed = |task: &String| self.facts(task).and_then(|(facts, _)| facts.merged.clone());
+        let landed = |task: &String| {
+            let (facts, _) = self.facts(task)?;
+            facts.merged.as_ref().or(facts.closed.first()).cloned()
+        };
         match condition {
             Condition::Merged(task) => landed(task),
             Condition::Phase(task, phase) => self

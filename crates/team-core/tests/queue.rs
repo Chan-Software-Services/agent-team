@@ -331,6 +331,8 @@ fn each_after_condition_is_met_and_unmet() {
     ledger.merged("T1", START, &json!([]));
     ledger.merged("T2", START, &json!([2, 3]));
     ledger.closed("T4", START);
+    ledger.task_of("T6", "research");
+    ledger.closed("T6", START);
     ledger.ready("a-merged", 2, "S", &["T1 merged"]);
     ledger.ready("b-unmerged", 2, "S", &["T3 merged"]);
     ledger.ready("c-part-merged", 2, "S", &["T2 merged"]);
@@ -349,6 +351,7 @@ fn each_after_condition_is_met_and_unmet() {
         "S",
         &["T1 merged", "T4 closed", "2026-11-12", "gone"],
     );
+    ledger.ready("n-merges-none", 2, "S", &["T6 merged"]);
     let view = ledger.view();
     assert_eq!(
         names(&view.ready),
@@ -359,7 +362,8 @@ fn each_after_condition_is_met_and_unmet() {
             "g-closed",
             "i-today",
             "k-left",
-            "m-all"
+            "m-all",
+            "n-merges-none"
         ]
     );
     let waiting: Vec<(&str, String)> = view
@@ -1126,7 +1130,7 @@ fn an_after_on_a_task_closed_with_no_whole_merge_or_on_a_dropped_proposal_can_ne
             ("T1 phase 2 merged".to_owned(), false, true),
             ("T1 closed".to_owned(), true, false),
             ("T2 merged".to_owned(), true, false),
-            ("T3 merged".to_owned(), false, false),
+            ("T3 merged".to_owned(), true, false),
             ("T4 merged".to_owned(), false, false),
             ("gone-one".to_owned(), false, true),
             ("lapsed-one".to_owned(), false, true),
@@ -1401,6 +1405,12 @@ fn a_circle_of_waits_is_one_root() {
     ledger.queued("ring-b", &json!({"after": ["ring-a"]}));
     ledger.queued("outside", &json!({"after": ["ring-b"]}));
     assert_eq!(ledger.roots(), [format!("ring-a: 3 since {START}")]);
+    ledger.opened(&["T5"]);
+    ledger.amend("ring-a", START, &json!({"after": ["ring-b", "T5 merged"]}));
+    assert_eq!(
+        ledger.roots(),
+        ["T5", "ring-a"].map(|root| format!("{root}: 3 since {START}"))
+    );
 }
 
 #[test]
@@ -1584,6 +1594,8 @@ fn a_blocker_is_unowned_48_hours_after_it_could_start() {
     let mut ledger = Ledger::new();
     ledger.queued("root", &json!({}));
     ledger.propose("behind", &json!({"after": ["root"]}));
+    let amended = json!({"after": [], "waits": "", "priority": 1});
+    ledger.amend("root", "2026-01-10T00:00:00Z", &amended);
     ledger.outside.now = at("2026-01-11T00:00:00Z");
     assert_eq!(
         ledger.text_of("blocker-unowned:root"),
