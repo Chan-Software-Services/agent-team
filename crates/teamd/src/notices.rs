@@ -18,7 +18,7 @@ use team_core::items::notices::{
 };
 use team_model::effect::{EffectKey, EffectKind, EffectName, EffectState};
 use team_model::error::{Error, ItemReason};
-use team_model::ids::{DoorRef, TaskId};
+use team_model::ids::{DoorRef, TaskId, Ts};
 use team_model::item::{NoticeEnd, NoticePost, NoticeSource, notice_source};
 use team_model::lease::{LocalLease, RECORD, Time};
 use team_model::word::WordState;
@@ -40,6 +40,7 @@ pub const LEFT_LOCK: &str = "notices.lock";
 pub const RESOLVED: &str = "-# Resolved at";
 pub const DOOR_SOURCE: &str = "door";
 pub const WORD_SOURCE: &str = "word";
+const DEFERRED_STANDS: Duration = Duration::from_secs(10 * 60);
 const LEFT_LOCK_WAIT: Duration = Duration::from_secs(10);
 const SCAN_LIMIT: Duration = Duration::from_secs(30);
 const SCANNER: &str = "bin/lib/content-scan";
@@ -576,6 +577,7 @@ pub async fn own(shared: Arc<Shared>, interrupted: Vec<Claim>) {
 }
 
 fn owed(shared: &Shared, interrupted: &[Claim]) -> (Vec<Wanted>, Vec<Wanted>) {
+    let now = Time::parse(&posts::now()).unwrap_or(Time::from_seconds(i64::MAX));
     let snapshot = shared.snapshot.borrow();
     (
         door_wanted(
@@ -584,7 +586,12 @@ fn owed(shared: &Shared, interrupted: &[Claim]) -> (Vec<Wanted>, Vec<Wanted>) {
             &snapshot.over,
             interrupted,
         ),
-        word_wanted(snapshot.words.all()),
+        word_wanted(
+            &snapshot.notices,
+            snapshot.words.all(),
+            &shared.identity.started_at,
+            now,
+        ),
     )
 }
 
@@ -728,10 +735,22 @@ fn claim_of(detail: &Value) -> Option<Claim> {
 }
 
 #[must_use]
-pub fn word_wanted(words: &[team_core::words::Word]) -> Vec<Wanted> {
+pub fn word_wanted(
+    standing: &notices::Notices,
+    words: &[team_core::words::Word],
+    started: &str,
+    now: Time,
+) -> Vec<Wanted> {
+    let posted_already = |word: &team_core::words::Word| {
+        standing
+            .standing()
+            .iter()
+            .any(|notice| notice.source == WORD_SOURCE && notice.key == word.id.as_str())
+    };
     words
         .iter()
         .filter(|word| word.state == WordState::Deferred)
+        .filter(|word| posted_already(word) || has_stood(&word.since, started, now))
         .map(|word| {
             let message = word.id.as_str().rsplit('/').next().unwrap_or_default();
             Wanted {
@@ -746,6 +765,16 @@ pub fn word_wanted(words: &[team_core::words::Word]) -> Vec<Wanted> {
             }
         })
         .collect()
+}
+
+fn has_stood(since: &Ts, started: &str, now: Time) -> bool {
+    let readable = |text: &str| Time::parse(text).filter(|time| !time.ahead_of(now));
+    let Some(since) = readable(since.as_str()) else {
+        return true;
+    };
+    let from = readable(started).map_or(since, |started| started.max(since));
+    u64::try_from(now.seconds().saturating_sub(from.seconds()))
+        .is_ok_and(|stood| stood >= DEFERRED_STANDS.as_secs())
 }
 
 struct Left {

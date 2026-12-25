@@ -6153,14 +6153,16 @@ fn the_holders_start_reads_each_word_in_force_again_voiding_an_edited_or_deleted
         wait_for_word_lines(&home, 4)[3..],
         [json!({"task": "T1", "event": "word-confirmed", "word": plan})]
     );
-    let post = door_job(&door, &mut jobs);
-    assert_eq!(post.kind(), team_api::wire::DoorJobKind::Post);
-    door.door_result(
-        &post.id,
-        &door_answer(&json!({"messages": [{"door": "discord", "id": "601"}]})),
-    )
-    .expect("the deferred word's notice is posted");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    let opened: Vec<Value> = lines_of(&home, "item-opened")
+        .into_iter()
+        .filter(|line| line["source"] == "word")
+        .collect();
+    assert_eq!(
+        opened,
+        Vec::<Value>::new(),
+        "no notice of a word the next read cleared"
+    );
 }
 
 #[test]
