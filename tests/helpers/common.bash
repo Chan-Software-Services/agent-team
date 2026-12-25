@@ -1273,18 +1273,6 @@ check_lifecycle_folds() {
 }
 
 lifecycle_folds() {
-  FOLDS_BIN=$BATS_TEST_TMPDIR/folds/bin
-  mkdir -p "${FOLDS_BIN%/bin}"
-  copy_bin "$FOLDS_BIN"
-  # copy_bin links its files, so this one is written anew and never edited in place.
-  sed 's/^def lifecycle_fold: /def lifecycle_fold: debug("FOLD") | /' "$REPO_ROOT/bin/lib/ledger.jq" \
-    >"$FOLDS_BIN/lib/ledger.jq.new"
-  mv -f "$FOLDS_BIN/lib/ledger.jq.new" "$FOLDS_BIN/lib/ledger.jq"
-  grep -q '^def lifecycle_fold: debug("FOLD") | ' "$FOLDS_BIN/lib/ledger.jq" ||
-    { echo "count_lifecycle_folds: bin/lib/ledger.jq has no lifecycle_fold def to mark" >&2; return 1; }
-}
-
-lifecycle_folds() {
   grep -c '"FOLD"' <<<"$stderr" || true
 }
 
