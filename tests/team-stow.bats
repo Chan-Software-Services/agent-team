@@ -347,6 +347,29 @@ stowed home-pc ["builder"]'
   assert_equal "$(stowed_roles T2)" '["builder"]'
 }
 
+@test "a task stowed here whose builder a review then brought back is stowed again, naming the builder, and once" {
+  ended T1 a1a1a1a1
+  launch T1 reviewer d4d4d4d4 "$wt1"
+  run_bin -0 team-stow T1
+  jq -cn --arg head "$head1" '{ts: (now | todate), task: "T1", event: "review", verdict: "findings", head: $head,
+    sent_back: [1]}' >>"$TEAM_HOME/ledger.jsonl"
+
+  run_bin -0 --separate-stderr team-stow --begin --cause handoff T1
+  assert_equal "$stderr" ""
+  assert_contains "$output" "stowing: T1 since "
+  run_bin -0 --separate-stderr team-stow --cause handoff T1
+  assert_equal "$stderr" ""
+  assert_contains "$output" "stowed: T1 roles builder;"
+  assert_equal "$(stow_lines T1)" 'stowing home-pc ["reviewer"]
+stowed home-pc ["reviewer"]
+stowing home-pc ["builder"]
+stowed home-pc ["builder"]'
+
+  run_bin -0 --separate-stderr team-stow --cause handoff T1
+  assert_contains "$output" "stowed: T1 already stowed from home-pc"
+  assert_equal "$(stow_lines T1 | wc -l)" 4
+}
+
 @test "a second stow refused after its stowing leaves a stow-failed that keeps the role, which the plan lists to resume" {
   run_bin -0 team-stow T1
   become_machine laptop
@@ -361,7 +384,7 @@ stow-failed laptop'
   assert_equal "$(jq -c '[.resume[] | [.task, .roles]]' <<<"$output")" '[["T1",["builder"]]]'
 }
 
-@test "--down downs the stacks,--all stows every open task, and an ops session is ended, never carried" {
+@test "--down downs the stacks, --all stows every open task, and an ops session is ended, never carried" {
   local uuid=6f93fe38-4a6e-4b35-8f39-776a26bc624b transcript
   transcript=$HOME/.claude/projects/-slots-home-3/$uuid.jsonl
   mkdir -p "$(dirname "$transcript")"

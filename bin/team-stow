@@ -16,6 +16,9 @@
 # followed its latest stowed, each role of that stowed that nothing has ended since: a stow of a
 # task that is stowed already, from this machine or another, with no such launch since, keeps the
 # names of the workers that wait.
+# A task is stowed from a machine already when it has no unfinished work (a builder a review brought
+# back since its stowed, with no launch, is some) and its latest machine event (stowed, launch,
+# worktree-moved) is a stowed from that machine.
 # One line per step and task; each step is idempotent, so a run interrupted anywhere, run again,
 # finishes the stow. In order:
 #   lease       This machine holds the lease, confirmed against origin (team lease check), or
@@ -63,9 +66,8 @@
 #               ticket worktree, roles those of the stow, above, sessions the roles of the sessions
 #               this run stopped (builder for T<n>-builder-NN), and those an earlier run of this
 #               lease stopped without stowing the task), with cause level (the
-#               default) or handoff. None when the task's latest machine event (stowed, launch,
-#               worktree-moved) is already a stowed from this machine with the same worktrees and
-#               no stowing of it stands. For a task stowed from this machine whose worktrees have
+#               default) or handoff. None when the task is stowed from this machine already, above,
+#               with the same worktrees and no stowing of it stands. For one whose worktrees have
 #               changed since (a branch's head), a stowing is logged here first.
 #   stow-failed One per task refused after its stowing stood ("stow-failed: T<n>: <reason>"),
 #               reason the refusal. A run that stops on a step (exit 1 or 75: a checkpoint that
