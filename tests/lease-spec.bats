@@ -153,14 +153,10 @@ stalled_runs() {
 
 # Each process in children has ended, or does within 5 seconds.
 assert_runs_ended() {
-  local pid tries
+  local pid
   [[ -s $BATS_TEST_TMPDIR/children ]]
   for pid in $(<"$BATS_TEST_TMPDIR/children"); do
-    tries=0
-    while kill -0 "$pid" 2>/dev/null; do
-      ((++tries <= 100)) || { echo "the run's process $pid outlived tests/lease-spec" >&2; return 1; }
-      sleep 0.05
-    done
+    wait_for_condition 5 "the run's process $pid to end with tests/lease-spec" ! kill -0 "$pid" || return 1
   done
 }
 

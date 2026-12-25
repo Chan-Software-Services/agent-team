@@ -276,9 +276,11 @@ pub enum Verb {
     FindingsList,
     MemoryCollect,
     MemoryList,
+    MemoryDue,
     MemoryApprove,
     MemoryDrop,
     MemoryRegroup,
+    MemoryRevise,
     MemoryTicket,
     ConsultRecord,
     ConsultList,
@@ -341,9 +343,11 @@ impl Verb {
         Verb::FindingsList,
         Verb::MemoryCollect,
         Verb::MemoryList,
+        Verb::MemoryDue,
         Verb::MemoryApprove,
         Verb::MemoryDrop,
         Verb::MemoryRegroup,
+        Verb::MemoryRevise,
         Verb::MemoryTicket,
         Verb::ConsultRecord,
         Verb::ConsultList,
@@ -407,9 +411,11 @@ impl Verb {
             Verb::FindingsList => "findings_list",
             Verb::MemoryCollect => "memory_collect",
             Verb::MemoryList => "memory_list",
+            Verb::MemoryDue => "memory_due",
             Verb::MemoryApprove => "memory_approve",
             Verb::MemoryDrop => "memory_drop",
             Verb::MemoryRegroup => "memory_regroup",
+            Verb::MemoryRevise => "memory_revise",
             Verb::MemoryTicket => "memory_ticket",
             Verb::ConsultRecord => "consult_record",
             Verb::ConsultList => "consult_list",
@@ -456,6 +462,7 @@ impl Verb {
             | Verb::MemoryApprove
             | Verb::MemoryDrop
             | Verb::MemoryRegroup
+            | Verb::MemoryRevise
             | Verb::MemoryTicket => Some("keeps no memory"),
             Verb::ZoneSet => Some("keeps no zone"),
             Verb::DayList
@@ -480,6 +487,7 @@ impl Verb {
             | Verb::Queue
             | Verb::FindingsList
             | Verb::MemoryList
+            | Verb::MemoryDue
             | Verb::ConsultRecord
             | Verb::ConsultList
             | Verb::ConsultCheck
@@ -542,9 +550,11 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::FindingsList,
     Verb::MemoryCollect,
     Verb::MemoryList,
+    Verb::MemoryDue,
     Verb::MemoryApprove,
     Verb::MemoryDrop,
     Verb::MemoryRegroup,
+    Verb::MemoryRevise,
     Verb::MemoryTicket,
     Verb::ConsultRecord,
     Verb::ConsultList,

@@ -1,4 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use super::{Problem, Tree, at_rule};
 use crate::rules::Rule;
@@ -10,6 +13,14 @@ pub const NO_RETIRED_NAME: &str = "doc.no-retired-name";
 pub const DECISIONS_INDEX: &str = "doc.decisions-index";
 pub const PORT_TEMPLATE: &str = "doc.port-template";
 pub const STEPS: &str = "doc.steps";
+pub const NO_ATTRIBUTION: &str = "doc.no-attribution";
+
+static ATTRIBUTION: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"\b(?:T[0-9]+(?:'s add| built| adds| added| makes)|[Ss]tep [0-9]+[a-z]?(?:'s add| built| added))\b",
+    )
+    .ok()
+});
 
 type Found = (usize, String);
 
@@ -835,6 +846,34 @@ pub fn step_problems(doc_path: &str, doc: &str) -> Vec<Problem> {
 }
 
 #[must_use]
+pub fn attribution_problems(doc_path: &str, doc: &str) -> Vec<Problem> {
+    let Some(pattern) = ATTRIBUTION.as_ref() else {
+        return vec![problem(
+            doc_path,
+            NO_ATTRIBUTION,
+            0,
+            "the rule's pattern is no regular expression".to_owned(),
+        )];
+    };
+    after_markers(doc, "decisions")
+        .into_iter()
+        .flat_map(|(number, line)| {
+            pattern.find_iter(line).map(move |found| {
+                problem(
+                    doc_path,
+                    NO_ATTRIBUTION,
+                    number,
+                    format!(
+                        "{} names the task or the done step that added a thing",
+                        found.as_str()
+                    ),
+                )
+            })
+        })
+        .collect()
+}
+
+#[must_use]
 pub fn problems(rules: &[Rule], tree: &dyn Tree) -> Vec<Problem> {
     let mut found = Vec::new();
     let doc = tree.text(DOC);
@@ -850,6 +889,7 @@ pub fn problems(rules: &[Rule], tree: &dyn Tree) -> Vec<Problem> {
             DECISIONS_INDEX => of_doc(&|text| decision_problems(tree, DOC, text)),
             PORT_TEMPLATE => of_doc(&|text| port_problems(DOC, text)),
             STEPS => of_doc(&|text| step_problems(DOC, text)),
+            NO_ATTRIBUTION => of_doc(&|text| attribution_problems(DOC, text)),
             _ => {}
         }
     }

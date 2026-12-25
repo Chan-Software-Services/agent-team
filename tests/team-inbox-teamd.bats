@@ -141,6 +141,26 @@ $EVERY_WITHDRAWAL"
     '["T4","2026-10-01T11:00:00Z",{"tasks":0,"tickets":0,"prs":0}]'
 }
 
+@test "inbox-rules answers from the lines of the open tasks and of a closed one that withdrew the default word" {
+  {
+    opened T3 "Three"
+    opened T11 "Eleven"
+    opened T21 "Twenty-one"
+  } >>"$TEAM_HOME/ledger.jsonl"
+  log_events '{"task":"T11","event":"asked","id":"gone","text":"Still there?"}' \
+    '{"task":"T21","event":"asked","id":"late","text":"Too late?"}' \
+    '{"task":"T21","event":"merge-default-withdrawn","scope":"proj","message":"1564100000000000001","channel":"1562486564871995482"}' \
+    '{"task":"T11","event":"closed","archive":[],"returned":[],"kept":[]}' \
+    '{"task":"T21","event":"closed","archive":[],"returned":[],"kept":[]}' \
+    '{"task":"T3","event":"asked","id":"plan","text":"Approve the plan?"}'
+  # No jq is given the whole ledger.
+  fails_on_call jq "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr lib/inbox-rules
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c '.[] | [.rule, .key, .text]' <<<"$output")" '["ask","ask T3 plan 2026-10-01T11:00:00Z","T3 plan: Approve the plan?"]
+["withdrawal","withdrawal T21 2026-10-01T11:00:00Z","Default merge word withdrawn for project proj since message 1564100000000000001 in"]'
+}
+
 @test "inbox-rules and the team-tickets it runs for seven tasks read the ledger once between them" {
   every_rule
   count_ledger_reads
@@ -194,6 +214,15 @@ $EVERY_WITHDRAWAL"
   mkdir "$TEAM_HOME/ledger.jsonl"
   run_bin -1 --separate-stderr lib/inbox-rules
   assert_equal "$output" ""
+}
+
+@test "a ledger inbox-rules may not read is named on stderr, with exit 1 and nothing on stdout" {
+  every_rule
+  chmod a-r "$TEAM_HOME/ledger.jsonl"
+  [[ ! -r $TEAM_HOME/ledger.jsonl ]] || skip "this user reads any file"
+  run_bin -1 --separate-stderr lib/inbox-rules
+  assert_equal "$output" ""
+  assert_contains "$stderr" "jq: error: Could not open file $TEAM_HOME/ledger.jsonl: Permission denied"
 }
 
 @test "with no guild kept inbox-rules links each ask to its thread and names a withdrawal's message and channel, calling Discord for nothing" {

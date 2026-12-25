@@ -132,6 +132,11 @@ session_id() {
   jq -r --arg name "$1" '.[] | select(.name == $name) | .id' "$HOME/sessions.json"
 }
 
+# Whether home-pc has no session named coordinator.
+coordinator_removed() {
+  [[ -z $(session_id coordinator) ]]
+}
+
 # Each claude --bg call laptop made (one naming a file under its HOME), as JSON arguments.
 laptop_launches() {
   stub_calls claude | jq -c --arg home "$laptop/home/" 'select(.[0] == "--bg" and any(.[]; startswith($home)))'
@@ -299,8 +304,7 @@ nothing to launch: 02 running in session $old; 03 blocked on 02"
   [[ ${lines[-3]} == "Released at "*" from home-pc for a restart here. After the restart, run \`team-resume\` here." ]]
   assert_equal "${lines[-2]}" "teamd is stopped: the next boot, or \`team-resume\`, starts it on the current binary."
   TEAM_HANDOFF_RETIRE_SECONDS=0 run_bin -0 team-handoff --retire
-  local tries=0
-  until [[ -z $(session_id coordinator) ]] || ((tries++ > 100)); do sleep 0.1; done
+  wait_for_condition 11 "the retired coordinator's session to be removed" coordinator_removed
   assert_equal "$(home_pc_sessions)" ""
   assert_equal "$(jq -r '[.[] | select(.Config.Labels["com.docker.compose.project"] == "stackfix-1") | .State.Running] | unique | .[]' \
     "$DOCKER_STATE/containers.json")" false
@@ -353,8 +357,7 @@ nothing to launch: 02 running in session $old; 03 blocked on 02"
   run_bin -0 team-handoff
   # The coordinator retires, as its handoff skill ends, so the same machine can start one again.
   TEAM_HANDOFF_RETIRE_SECONDS=0 run_bin -0 team-handoff --retire
-  local tries=0
-  until [[ -z $(session_id coordinator) ]] || ((tries++ > 100)); do sleep 0.1; done
+  wait_for_condition 11 "the retired coordinator's session to be removed" coordinator_removed
   assert_equal "$(home_pc_sessions)" ""
 
   # The freeze holds: the lease is released and the team home is clean. Daniel's check of it, with

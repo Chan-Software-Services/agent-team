@@ -385,10 +385,15 @@ out=$(cd "$dir" && claude --bg --restricted --tools "Read,Glob,Grep,Edit,Write,T
   --permission-mode auto \
   --name "$stem" \
   "$prompt" {lock_fd}>&-) || die "claude --bg failed, so no read started"
+# The session runs from here on, so the line this script says on stderr after the id may not end
+# it: its caller takes a start that failed as no session. PIPE, which a write to a stderr that is
+# a pipe nobody reads any more raises, is ignored from here to the script's end, and that line
+# passes over a write that fails.
+trap '' PIPE
 [[ $out != *"send a prompt to start"* ]] || die "the session started without its prompt: $out"
 id=$(grep -oE '\b[0-9a-f]{8}\b' <<<"$out" | head -n 1) || die "could not read the session id from: $out"
 launched=1
 
 printf '%s %s %s\n' "$message" "$(date -u +%FT%TZ)" "$id" >>"$requests"
 echo "$id"
-echo "claude-assistant-read: $stem $id started in $dir: Daniel approves one 1Password prompt per toolkit on the PC" >&2
+echo "claude-assistant-read: $stem $id started in $dir: Daniel approves one 1Password prompt per toolkit on the PC" >&2 || true
