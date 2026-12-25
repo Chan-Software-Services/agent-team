@@ -159,13 +159,14 @@ fn a_project_resolves_its_rooted_paths_and_the_defaults_a_project_without_a_key_
             "uptime": [],
             "visibility": "public",
             "confine": "off",
-            "design_watch": false
+            "design_watch": false,
+            "test_commands": DEFAULT_TEST_COMMANDS
         })
     );
     let keys: Vec<String> = beta.as_object().expect("a table").keys().cloned().collect();
     assert_eq!(
         keys.join(" "),
-        "repo path base delivery merge_method required_checks task_dir docs toolkits pool local_checks changed_tests branch_ci uptime visibility confine design_watch",
+        "repo path base delivery merge_method required_checks task_dir docs toolkits pool local_checks changed_tests branch_ci uptime visibility confine design_watch test_commands",
         "the written keys keep the file's order, the defaults follow"
     );
     let alpha = registry.get("alpha").expect("alpha").resolved(home);
@@ -472,22 +473,63 @@ fn each_list_key_must_be_a_list_of_strings() {
     );
 }
 
+const DEFAULT_TEST_COMMANDS: [&str; 22] = [
+    "cargo test",
+    "cargo nextest",
+    "cargo build",
+    "cargo check",
+    "cargo clippy",
+    "bats",
+    "shellcheck",
+    "pytest",
+    "go test",
+    "npm test",
+    "npm run test",
+    "node --test",
+    "vitest",
+    "jest",
+    "tsc",
+    "make test",
+    "npx vitest",
+    "npx jest",
+    "npx tsc",
+    "python -m pytest",
+    "python3 -m pytest",
+    "uv run pytest",
+];
+
 #[test]
-fn test_commands_is_an_optional_list_read_as_written_and_empty_without_the_key() {
-    let registry = checked(&changed(
-        "local_checks = [\"make check\"]",
-        "test_commands = [\"cargo nextest\", \"pytest\"]",
-    ))
-    .expect("valid");
-    let alpha = registry.get("alpha").expect("alpha");
-    assert_eq!(alpha.test_commands, ["cargo nextest", "pytest"]);
+fn a_project_without_test_commands_has_the_default_list_and_a_written_key_replaces_it() {
+    let registry = checked(BASE).expect("valid");
     let beta = registry.get("beta").expect("beta");
-    assert!(beta.test_commands.is_empty());
-    assert!(
-        beta.resolved(Path::new("/h"))
-            .get("test_commands")
-            .is_none()
+    assert_eq!(beta.test_commands, DEFAULT_TEST_COMMANDS);
+    assert_eq!(
+        beta.resolved(Path::new("/h"))["test_commands"],
+        json!(DEFAULT_TEST_COMMANDS)
     );
+    for (written, listed) in [
+        (
+            "[\"cargo nextest\", \"pytest\"]",
+            &["cargo nextest", "pytest"][..],
+        ),
+        ("[]", &[]),
+    ] {
+        let registry = checked(&with_test_commands(written)).expect("valid");
+        let alpha = registry.get("alpha").expect("alpha");
+        assert_eq!(alpha.test_commands, listed);
+        assert_eq!(
+            alpha.resolved(Path::new("/h"))["test_commands"],
+            json!(listed)
+        );
+    }
+}
+
+#[test]
+fn every_command_of_the_default_list_passes_the_keys_own_check() {
+    let registry = checked(BASE).expect("valid");
+    let default = &registry.get("beta").expect("beta").test_commands;
+    assert!(!default.is_empty());
+    assert!(checked(&with_test_commands(&format!("{default:?}"))).is_ok());
 }
 
 fn with_test_commands(value: &str) -> String {

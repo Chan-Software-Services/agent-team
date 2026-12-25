@@ -109,6 +109,12 @@ TOML
   done
 }
 
+# unrouted: each project of the registry lists no test command, so a launch gives its shell no test
+# route.
+unrouted() {
+  sed -i '/^\[[a-z]*\]$/a test_commands = []' "$TEAM_HOME/projects.toml"
+}
+
 launches() {
   jq -c 'select(.event == "launch") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
@@ -847,6 +853,8 @@ code_worktree() {
 @test "role settings are layered on the worker settings, permission and hook lists concatenated" {
   fake_checkout
   open_task T7
+  # The route's variables are its own test's.
+  unrouted
   run_fake T7 planner "$wt1" -- go
   assert_equal "$status" "0"
   # A planner is write-confined, so its env adds its session directory's two programs, the
@@ -1776,6 +1784,7 @@ logged_choices() {
   [[ ! -s $STUB_CALLS/claude.log ]]
   assert_equal "$(launches)" ""
   registry proj other
+  unrouted
   printf 'confnie = "on"\n' >>"$TEAM_HOME/projects.toml"
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
@@ -2081,14 +2090,17 @@ EOF
   if [[ $stderr == *"job tmp"* ]]; then return 1; fi
 }
 
-@test "a builder of a project with confine off or no confine key renders no shell, prefix or rustup switch, and writes no session directory" {
+@test "a builder of a project with no test command and confine off or no confine key renders no shell, prefix or rustup switch, and writes no session directory" {
   open_task T7
+  unrouted
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
   registry --first 'confine = "off"' proj other
+  unrouted
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
   registry --first 'confine = "on"' other proj
+  unrouted
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
   # Claude Code's temp directory is its own, and axi starts the shared settings' server.
@@ -2117,24 +2129,30 @@ router_line() {
   grep -F test-router "$(session_directory "$1" "$2")/bash" || true
 }
 
-@test "an unconfined builder of a project with test commands runs every shell line past the router, and none without the key" {
-  registry --first "$LISTED" proj other
-  open_task T7
-  run_bin -0 team-worker T7 builder "$wt1" -- go
+# launches_routed <commands>: a builder of T7 is launched with the router as its shell's prefix and
+# <commands> as the test commands of proj.
+launches_routed() {
   local bash
   bash=$(command -v bash)
+  run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(jq -c '[.env.CLAUDE_CODE_SHELL, .env.CLAUDE_CODE_SHELL_PREFIX]' "$(generated settings builder)")" \
     "$(jq -cn --arg bash "$bash" --arg router "${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/test-router" '[$bash, $router]')"
   assert_equal "$(test_route "$(generated settings builder)")" \
-    "$(jq -cn --arg bash "$bash" --arg commands "$(listed_lines)" '[$bash, $commands, "proj"]')"
+    "$(jq -cn --arg bash "$bash" --arg commands "$1" '[$bash, $commands, "proj"]')"
+}
+
+@test "an unconfined builder runs every shell line past the router, with its project's test commands or the default without the key, and not with an empty list" {
+  open_task T7
+  registry --first "$LISTED" proj other
+  launches_routed "$(listed_lines)"
+  registry proj other
+  # The list in force without the key, which team-cli's tests spell out.
+  launches_routed "$("$REPO_ROOT/bin/team" project proj test_commands)"
   [[ ! -e $HOME/.config/agent-team/confine ]]
-  local key
-  for key in '' 'test_commands = []'; do
-    registry ${key:+--first "$key"} proj other
-    run_bin -0 team-worker T7 builder "$wt1" -- go
-    assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
-    assert_equal "$(test_route "$(generated settings builder)")" "$NO_ROUTE"
-  done
+  registry --first 'test_commands = []' proj other
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+  assert_equal "$(test_route "$(generated settings builder)")" "$NO_ROUTE"
 }
 
 @test "a confined session of a project with test commands gets the list, and its program sends a prefixed line to the router" {
@@ -4901,9 +4919,10 @@ log_services = ["web"]
 TOML
 }
 
-# stack_labels <settings file>: the TEAM_ variables of the file's env, as one JSON object.
+# stack_labels <settings file>: the TEAM_ variables of the file's env but the test route's, as one
+# JSON object.
 stack_labels() {
-  jq -c '.env | with_entries(select(.key | startswith("TEAM_")))' "$1"
+  jq -c '.env | with_entries(select(.key | startswith("TEAM_") and (startswith("TEAM_TEST_") | not)))' "$1"
 }
 
 @test "a planner's, builder's, ticket builder's and reviewer's shells carry the labels team-stack up gives the task's stack, on a project with a stack block" {

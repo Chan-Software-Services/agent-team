@@ -220,8 +220,33 @@ fn an_unknown_key_is_read_by_a_project_and_refused_by_check_alone() {
     );
 }
 
+const DEFAULT_TEST_COMMANDS: [&str; 22] = [
+    "cargo test",
+    "cargo nextest",
+    "cargo build",
+    "cargo check",
+    "cargo clippy",
+    "bats",
+    "shellcheck",
+    "pytest",
+    "go test",
+    "npm test",
+    "npm run test",
+    "node --test",
+    "vitest",
+    "jest",
+    "tsc",
+    "make test",
+    "npx vitest",
+    "npx jest",
+    "npx tsc",
+    "python -m pytest",
+    "python3 -m pytest",
+    "uv run pytest",
+];
+
 #[test]
-fn test_commands_prints_a_string_a_line_and_nothing_without_the_key_or_with_an_empty_one() {
+fn test_commands_prints_the_list_in_force_a_string_a_line_and_nothing_for_an_empty_one() {
     let listed = REGISTRY.replace(
         "design_watch = true\n",
         "design_watch = true\ntest_commands = [\"cargo nextest\", \"pytest\"]\n",
@@ -232,9 +257,13 @@ fn test_commands_prints_a_string_a_line_and_nothing_without_the_key_or_with_an_e
         said(&fixture.run(&["alpha", "test_commands"])),
         (Some(0), "cargo nextest\npytest\n".into(), String::new())
     );
+    let default: String = DEFAULT_TEST_COMMANDS
+        .iter()
+        .map(|command| format!("{command}\n"))
+        .collect();
     assert_eq!(
         said(&fixture.run(&["beta", "test_commands"])),
-        (Some(0), String::new(), String::new())
+        (Some(0), default, String::new())
     );
     let (code, out, _) = said(&fixture.run(&["alpha"]));
     assert_eq!(code, Some(0));
@@ -242,7 +271,15 @@ fn test_commands_prints_a_string_a_line_and_nothing_without_the_key_or_with_an_e
         out.contains("\"test_commands\": [\n    \"cargo nextest\",\n    \"pytest\"\n  ]"),
         "{out}"
     );
-    assert!(!said(&fixture.run(&["beta"])).1.contains("test_commands"));
+    let (code, out, _) = said(&fixture.run(&["beta"]));
+    assert_eq!(code, Some(0));
+    let json = DEFAULT_TEST_COMMANDS
+        .map(|command| format!("\n    \"{command}\""))
+        .join(",");
+    assert!(
+        out.contains(&format!("\"test_commands\": [{json}\n  ]")),
+        "{out}"
+    );
     let empty = REGISTRY.replace(
         "design_watch = true\n",
         "design_watch = true\ntest_commands = []\n",
@@ -284,6 +321,19 @@ fn help_documents_the_test_commands_key() {
     let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         words.contains("test_commands optional: the words that start the project's test commands, one string each (\"cargo nextest\", \"pytest\"); a worker's shell sends a call that starts with one through team-heavy test, which starts it once the machine has memory for it"),
+        "{out}"
+    );
+    let default = DEFAULT_TEST_COMMANDS
+        .map(|command| format!("\"{command}\""))
+        .join(", ");
+    assert!(
+        words.contains(&format!(
+            "Without the key the team's default list is in force: {default}."
+        )),
+        "{out}"
+    );
+    assert!(
+        words.contains("A key replaces the default, so it names every command the project wants routed; an empty list leaves the project unrouted, its spikes admitted by nothing"),
         "{out}"
     );
 }

@@ -38,7 +38,14 @@ Per project:\n\
 \x20                  team-checks runs them, for team-merge and for the workers alike\n\
 \x20 test_commands    optional: the words that start the project's test commands, one string each\n\
 \x20                  (\"cargo nextest\", \"pytest\"); a worker's shell sends a call that starts with one\n\
-\x20                  through team-heavy test, which starts it once the machine has memory for it\n\
+\x20                  through team-heavy test, which starts it once the machine has memory for it.\n\
+\x20                  Without the key the team's default list is in force: \"cargo test\",\n\
+\x20                  \"cargo nextest\", \"cargo build\", \"cargo check\", \"cargo clippy\", \"bats\",\n\
+\x20                  \"shellcheck\", \"pytest\", \"go test\", \"npm test\", \"npm run test\", \"node --test\",\n\
+\x20                  \"vitest\", \"jest\", \"tsc\", \"make test\", \"npx vitest\", \"npx jest\", \"npx tsc\",\n\
+\x20                  \"python -m pytest\", \"python3 -m pytest\", \"uv run pytest\". A key replaces the\n\
+\x20                  default, so it names every command the project wants routed; an empty list\n\
+\x20                  leaves the project unrouted, its spikes admitted by nothing\n\
 \x20 changed_tests    optional: how a builder runs the tests its change reaches, one line of text\n\
 \x20                  team-brief puts in each builder brief, its presence saying CI (or the\n\
 \x20                  local_checks a reviewer and team-merge run) runs the whole suite (default\n\

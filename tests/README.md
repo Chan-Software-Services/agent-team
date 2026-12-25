@@ -40,7 +40,7 @@ A run of `tests/run` is a heavy run or a test run (`sops/resources.md`, "Admissi
 A heavy run holds the machine's heavy-run lock (`bin/team-heavy`, which `team-checks` takes for the local checks too), so two suites on one machine queue instead of overlapping: the whole of `tests/run`, `bats` in each form, `toolkits`, and `shellcheck` alone of more than 2 scripts.
 A test run takes no lock and shares the machine: `rust` alone and `shellcheck` alone of one or two scripts.
 A `--list` is neither and asks for no memory.
-A single test file run by itself (`tests/vendor/bats-core/bin/bats tests/<name>.bats`, `node --test tests/toolkits/<name>.test.mjs`) is no run of `tests/run`: in a worker's shell of a project whose `test_commands` routes it, it runs as a test run, and elsewhere unadmitted.
+A single test file run by itself (`tests/vendor/bats-core/bin/bats tests/<name>.bats`, `node --test tests/toolkits/<name>.test.mjs`) is no run of `tests/run`: in a worker's shell of a project whose list of test commands in force (`team project <name> test_commands`) names it, it runs as a test run, and elsewhere unadmitted.
 The sandbox clears `TEAM_HEAVY_HELD`, `TEAM_RUN_ENTRY`, `AGENT_TEAM_TASK` and `TEAM_JOBS` so the tests take their own.
 
 ## What runs where

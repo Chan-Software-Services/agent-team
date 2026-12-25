@@ -292,8 +292,8 @@ Who asks:
 
 The router routes only a call that starts with one of its project's test commands, a leading `cd <dir>` and `NAME=value` words aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
 It reads the call's words, by the rule `bin/lib/test-router`'s header states, and refuses nothing, so every other call runs as it did.
-The coordinator turns it on for a project with the key `test_commands` of its entry in the project registry (`team project --help=full`), each command 1 to 4 words, a longer one listed before a shorter one it starts with, since the first that matches names the kind.
-A list names every command the project wants routed, an empty list turns the route off, and a project without the key has none.
+A project's test commands are the team's default list (`team project --help=full` names it), or the key `test_commands` of its entry in the project registry, each command 1 to 4 words, a longer one listed before a shorter one it starts with, since the first that matches names the kind.
+A key replaces the default, so it names every command the project wants routed, and an empty list leaves the project unrouted.
 `team-worker` gives the route to a builder's, planner's and reviewer's session at its launch, so a session keeps what it was launched with.
 
 An admission that fails for another reason (a malformed `capacity.json`, no reading to size the budget by) fails the caller with its reason, but for a test run ("A test run's wait" below).
