@@ -1,11 +1,11 @@
 // A stand-in for OpenCode 2, enough of it for bin/lib/opencode-probe.mjs and the wrapper's version
 // check: `--version` prints `opencode v2.5.1`; `run --standalone --format json ... <message>` reads
-// OPENCODE_CONFIG's model and providers.<id>.settings.baseURL, asks that provider's
-// /chat/completions (no stream) offering the shell tool, and each tool FAKE_OPENCODE_TOOLS names
-// beside it (names apart by spaces, none by default), and for each shell call the reply makes,
-// loads each plugin directory OPENCODE_CONFIG_CONTENT's plugins name (through opencode-host.mjs,
-// as OpenCode 2 does, with the session's directory and its git worktree) and runs its
-// execute.before handlers, then runs the command with bash unless one threw, printing the call's
+// OPENCODE_CONFIG's model and providers.<id>.settings.baseURL, loads once each plugin directory
+// OPENCODE_CONFIG_CONTENT's plugins name (through opencode-host.mjs, as OpenCode 2 does, with the
+// session's directory and its git worktree), asks that provider's /chat/completions (no stream)
+// offering the shell tool, and each tool FAKE_OPENCODE_TOOLS names beside it (names apart by
+// spaces, none by default), and for each shell call the reply makes, runs the plugins'
+// execute.before handlers, then the command with bash unless one threw, printing the call's
 // tool_use event as OpenCode 2's run prints it, until a reply makes no call.
 // FAKE_OPENCODE_PLUGINS=off runs no plugin, as an opencode that fails to load them does.
 // Usage: node fake-opencode.mjs --version
