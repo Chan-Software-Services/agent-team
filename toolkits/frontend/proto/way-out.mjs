@@ -1,7 +1,8 @@
 // The way out of a guarded context: a proxy on the loopback that the context's requests off
-// localhost go through, and that can be shut. The localhost guard's route (launched.mjs) answers a
-// navigation off localhost while a window is open, but an engine can send one on, or start one
-// unrouted, as its page is torn down; a context whose way out is shut first has nowhere to send it.
+// localhost go through, and that can be shut. The localhost guard's route (launched.mjs) is what
+// answers a navigation off localhost while a window is open (its header says where that was seen
+// not to hold), but an engine can send one on, or start one unrouted, as its page is torn down; a
+// context whose way out is shut first has nowhere to send it.
 //
 //   const way = await openWayOut();
 //   way.proxy     "http://127.0.0.1:<port>", for a context's `proxy.server`; it listens on 127.0.0.1
@@ -13,10 +14,18 @@
 //
 // While it is open it relays what it is sent and filters nothing: a request given by its whole
 // address (`GET http://host/path`), over http alone, sent on in origin form on a connection of its
-// own that is closed after the answer, and a CONNECT tunnel, which carries https and WebSockets.
-// For https it sees only the host, never whether a request is a page's own navigation, so the
-// route does that work and this only shuts. It answers 400 to what is no proxy request, 431 to a
-// head not complete in 64 KiB, and 502 when the server does not take the connection.
+// own, and a CONNECT tunnel, which carries https and WebSockets. For https it sees only the host,
+// never whether a request is a page's own navigation, so the route does that work and this only
+// shuts. It answers 400 to what is no proxy request, 431 to a head not complete in 64 KiB, and 502
+// when the server does not take the connection.
+//
+// A client's connection carries one request. A whole-address request asks its server to close
+// after the answer (`Connection: close`), and whether or not the server does, only the request's
+// own bytes are sent on: its head and its body, counted by its Content-Length or read as chunks.
+// The first byte past them would be a second request's, which may name another host: it is not
+// sent on, and the connection is ended there, the first answer with it if that is still coming.
+// A request that asks for an upgrade is the one whose later bytes go on, once its server has
+// answered 101.
 //
 // Its listener is not unref'ed: one left open keeps its process alive, so a leak shows.
 import { connect, createServer } from "node:net";
@@ -29,7 +38,8 @@ const hopHeaders = new Set(["proxy-connection", "proxy-authorization", "connecti
 const refusals = { 400: "Bad Request", 431: "Request Header Fields Too Large", 502: "Bad Gateway" };
 
 // Where a request head asks to go: { host, port } and, for a request that is no tunnel, the head
-// to send on. Undefined when it is no proxy request.
+// to send on, whether it asks for an upgrade, and its body's length (undefined for a chunked one).
+// Undefined when it is no proxy request, or its body's length cannot be told.
 function parseHead(head) {
   const [requestLine, ...headers] = head.split("\r\n");
   const [method, target, version, ...more] = requestLine.split(" ");
@@ -46,9 +56,68 @@ function parseHead(head) {
   }
   if (url.protocol !== "http:" || !/^http:\/\//i.test(target)) return undefined;
   const kept = headers.filter((line) => !hopHeaders.has(line.slice(0, line.indexOf(":")).trim().toLowerCase()));
-  const upgrade = kept.some((line) => /^upgrade\s*:/i.test(line));
+  const values = (name) => kept.filter((line) => new RegExp(`^${name}\\s*:`, "i").test(line)).map((line) => line.slice(line.indexOf(":") + 1).trim());
+  const upgrade = values("upgrade").length > 0;
+  // One header says how long the body is, or none for no body: two could disagree.
+  const [lengths, codings] = [values("content-length"), values("transfer-encoding")];
+  if (lengths.length + codings.length > 1) return undefined;
+  const [length = "0"] = lengths;
+  const [coding] = codings;
+  if (coding === undefined ? !/^\d+$/.test(length) : !/(^|,)\s*chunked$/i.test(coding)) return undefined;
   const sent = [`${method} ${url.pathname}${url.search} ${version}`, ...kept, `Connection: ${upgrade ? "Upgrade" : "close"}`];
-  return { tunnel: false, host: url.hostname.replace(/^\[|\]$/g, ""), port: Number(url.port || 80), head: `${sent.join("\r\n")}\r\n\r\n` };
+  return {
+    tunnel: false,
+    host: url.hostname.replace(/^\[|\]$/g, ""),
+    port: Number(url.port || 80),
+    head: `${sent.join("\r\n")}\r\n\r\n`,
+    upgrade,
+    length: coding === undefined ? Number(length) : undefined,
+  };
+}
+
+// Counts a request's body as it comes: a function that says how many of a chunk's first bytes are
+// the body's. A body of a known length is that many bytes. A chunked one (length undefined) is
+// read by its framing (RFC 9112, 7.1): each chunk's size line, its data and the line end after
+// them, then the trailer lines to the empty one; it ends at a size line that is no hexadecimal
+// number, and at a line past the head's limit.
+function bodyCounter(length) {
+  if (length !== undefined) {
+    return (bytes) => {
+      const own = Math.min(length, bytes.length);
+      length -= own;
+      return own;
+    };
+  }
+  let data = 0; // What is left of a chunk's data and its line end.
+  let line = "";
+  let reading = "size"; // Then "trailers", then "done".
+  return (bytes) => {
+    let at = 0;
+    while (at < bytes.length && reading !== "done") {
+      if (data) {
+        const own = Math.min(data, bytes.length - at);
+        data -= own;
+        at += own;
+        continue;
+      }
+      const byte = bytes[at++];
+      if (byte !== 10) {
+        line += String.fromCharCode(byte);
+        if (line.length > headLimit) reading = "done";
+        continue;
+      }
+      const text = line.trim();
+      line = "";
+      if (reading === "trailers") {
+        if (!text) reading = "done";
+        continue;
+      }
+      const size = /^[0-9a-f]+/i.test(text) ? parseInt(text, 16) : NaN;
+      if (size > 0) data = size + 2;
+      else reading = size === 0 ? "trailers" : "done";
+    }
+    return at;
+  };
 }
 
 export async function openWayOut() {
@@ -69,16 +138,49 @@ export async function openWayOut() {
     socket.end(`HTTP/1.1 ${status} ${refusals[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   };
 
+  // A whole-address request's bytes after its head, `rest` and what the client sends later: the
+  // request's own go on to its server, and the first byte past them ends the client's connection.
+  const sendOwn = (socket, upstream, to, rest) => {
+    let own = bodyCounter(to.length);
+    if (to.upgrade) {
+      // The server's 101 makes the connection a stream of the upgraded protocol's, all of it sent on.
+      let answer = "";
+      const onAnswer = (chunk) => {
+        answer += chunk.toString("latin1");
+        if (answer.length < 13) return;
+        upstream.off("data", onAnswer);
+        if (/^HTTP\/1\.[01] 101\D/.test(answer)) own = (bytes) => bytes.length;
+      };
+      upstream.on("data", onAnswer);
+    }
+    const onData = (chunk) => {
+      const count = own(chunk);
+      if (count && !upstream.write(chunk.subarray(0, count))) {
+        socket.pause();
+        upstream.once("drain", () => socket.resume());
+      }
+      if (count < chunk.length) socket.destroy();
+    };
+    onData(rest);
+    socket.on("data", onData);
+    socket.on("end", () => upstream.end());
+    socket.resume();
+  };
+
   const relay = (socket, to, rest) => {
     let connected = false;
     const upstream = connect({ host: to.host, port: to.port, allowHalfOpen: true });
     hold(upstream);
     upstream.on("connect", () => {
       connected = true;
-      if (to.tunnel) socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      else upstream.write(to.head, "latin1");
-      if (rest.length) upstream.write(rest);
-      socket.pipe(upstream);
+      if (to.tunnel) {
+        socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+        if (rest.length) upstream.write(rest);
+        socket.pipe(upstream);
+      } else {
+        upstream.write(to.head, "latin1");
+        sendOwn(socket, upstream, to, rest);
+      }
       upstream.pipe(socket);
     });
     upstream.on("close", () => (connected ? socket.destroy() : refuse(socket, 502)));
