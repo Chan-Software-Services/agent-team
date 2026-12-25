@@ -31,23 +31,20 @@
 #     runner that ignores PIPE such a write would only fail, and a test of the signal pass falsely.
 
 signalled() {
-  local sig=$1 started=$2 pid tries=0
+  local sig=$1 started=$2 pid
   shift 2
   [[ -p $BATS_TEST_TMPDIR/signalled.fifo ]] || mkfifo "$BATS_TEST_TMPDIR/signalled.fifo"
   set -m
   env --default-signal="$sig" "$@" <"${SIGNAL_INPUT:-/dev/null}" >"$BATS_TEST_TMPDIR/signalled.out" 2>"$BATS_TEST_TMPDIR/signalled.err" 3>&- &
   pid=$!
   set +m
-  until [[ -e $started ]]; do
-    if ((++tries > 400)); then
-      signalled_release
-      status=0 && wait "$pid" || status=$?
-      echo "signalled: $* never reached the stalled call ($started); it exited $status, its stderr:" >&2
-      cat "$BATS_TEST_TMPDIR/signalled.err" >&2
-      return 1
-    fi
-    sleep 0.05
-  done
+  if ! wait_for_condition 20 "$* to reach the stalled call ($started)" test -e "$started"; then
+    signalled_release
+    status=0 && wait "$pid" || status=$?
+    echo "signalled: it exited $status, its stderr:" >&2
+    cat "$BATS_TEST_TMPDIR/signalled.err" >&2
+    return 1
+  fi
   if [[ $sig == INT ]]; then kill -INT -- "-${pid:?}"; else kill "-$sig" "${pid:?}"; fi
   signalled_release
   # shellcheck disable=SC2034 # status is read by the tests, as bats' run sets it

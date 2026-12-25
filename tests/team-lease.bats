@@ -708,11 +708,7 @@ stop aaaaaaaa"
   flock -x "$state/lease.lock" sleep 2 &
   local holder=$!
   # Once the holder has the lock, however long a busy machine takes to start it, up to 10 s.
-  local tries=0
-  until [[ -f $state/lease.lock ]] && ! flock -n "$state/lease.lock" true; do
-    ((++tries < 200)) || { echo "the holder never took the lock in 10 s" >&2; return 1; }
-    sleep 0.05
-  done
+  wait_for_condition 10 "the holder to take the lock" lock_held "$state/lease.lock"
   start=$(date +%s%N)
   team_lease -0 take
   wait "$holder"
