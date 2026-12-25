@@ -338,6 +338,72 @@ cleared the job tmp of T9's builder aaaa0004 (2 MB; failed and idle 26 h)"
   kept ffff00031
 }
 
+# log_ledger_lines: from here on, each jq that runs a program over the ledger's events logs how many
+# lines it is given, the lines of its last argument, to $STUB_CALLS/ledger-lines.
+log_ledger_lines() {
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  command -v jq >"$STUB_FIXTURES/jq.real"
+  stub_command jq
+  stub_script jq <<'STUB'
+IFS= read -r real <"$STUB_FIXTURES/jq.real"
+[[ "$*" != *'| ledger_events | '* ]] || wc -l <"${!#}" >>"$STUB_CALLS/ledger-lines"
+exec "$real" "$@"
+STUB
+}
+
+@test "team-janitor disk parses only the ledger's launches and closings, and takes a session's task from its last launch" {
+  local id
+  launch T41 builder bcbc0001
+  launch T42 planner bcbc0002
+  launch T43 reviewer bcbc0003
+  # Launched for two tasks: one session last for the open T42, the other last for the closed T41.
+  launch T41 builder bcbc0004
+  launch T42 builder bcbc0004
+  launch T42 builder bcbc0005
+  launch T41 reviewer bcbc0005
+  for id in T41 T42 T43; do
+    jq -cn --arg task "$id" 'range(40) | {ts: "2026-01-02T12:00:00Z", task: $task, event: "note", text: "note \(.)"}' \
+      >>"$TEAM_HOME/ledger.jsonl"
+  done
+  closed T41
+  # A torn closing line closes nothing.
+  echo '{"ts":"2026-01-03T00:00:00Z","task":"T43","event":"closed","reason":"to' >>"$TEAM_HOME/ledger.jsonl"
+  for id in 1 2 3 4 5; do
+    job "bcbc000$id"
+    listed "bcbc000$id" working
+  done
+  log_ledger_lines
+
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$output" "cleared the job tmp of T41's builder bcbc0001 (2 MB; T41 is closed)
+cleared the job tmp of T41's reviewer bcbc0005 (2 MB; T41 is closed)"
+  assert_equal "$stderr" ""
+  for id in 1 5; do cleared "bcbc000$id"; done
+  for id in 2 3 4; do kept "bcbc000$id"; done
+  # The seven launches and the two closing lines, of 135 lines.
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 135
+  assert_equal "$(<"$STUB_CALLS/ledger-lines")" 9
+}
+
+@test "team-janitor disk reads the whole ledger when the filter of its lines fails, says so, and clears what it does today" {
+  launch T51 builder bdbd0001
+  closed T51
+  launch T52 builder bdbd0002
+  job bdbd0001
+  job bdbd0002
+  listed bdbd0001 working
+  listed bdbd0002 working
+  log_ledger_lines
+  fails_on_call stat %s
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$output" "cleared the job tmp of T51's builder bdbd0001 (2 MB; T51 is closed)"
+  assert_equal "$stderr" "team-janitor: ledger_read: the filter of the ledger's lines failed: reading all of it"
+  cleared bdbd0001
+  kept bdbd0002
+  [[ -s $STUB_CALLS/stat.failed ]]
+  assert_equal "$(<"$STUB_CALLS/ledger-lines")" 7
+}
+
 @test "a session list or ledger that cannot be read clears nothing and exits 1 saying why" {
   launch T9 builder abab0001
   job abab0001

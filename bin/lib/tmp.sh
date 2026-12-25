@@ -8,7 +8,8 @@
 # run's exit code, and tmp_cpu and tmp_cpu_say, a dry run's CPU split, which disk.sh uses too.
 # The names it may remove are the lines of bin/lib/tmp-leftovers, read from this checkout, a
 # task's session tmp and scratch once the ledger says the task is not open, and a gate session's
-# tmp a day old; inside a session tmp under /tmp, only the list's. A run's list of its temporary
+# tmp a day old; inside a session tmp under /tmp, only the list's. Of the ledger it parses the lines
+# that hold a launch or a closing alone (ledger_read launches). A run's list of its temporary
 # paths (team-temp.<pid>.<random>, a line of the list) goes alone, as a regular file whose pid is
 # no live process of this user's, never the paths it names.
 # After the sweep, a run reads the /tmp root's file system and judges the notice of the tmp source
@@ -34,8 +35,9 @@ TMP_PATHS=() TMP_ALIASES=() TMP_WHYS=() TMP_PARENTS=()
 TMP_SESSIONS=() TMP_GONE=()
 # The roots, each as resolved and as named, the only paths the process text keeps lines of.
 TMP_ROOTS=()
-# The ledger's tasks, each "open" or "closed", read at the first stale entry named for a task:
-# TMP_LEDGER is empty until then, then "read", or "none" when it could not be read.
+# The tasks the ledger has a launch or a closing of, each "open" or "closed", read at the first
+# stale entry named for a task: TMP_LEDGER is empty until then, then "read", or "none" when it could
+# not be read.
 declare -gA TMP_TASKS=()
 TMP_LEDGER=''
 # Set when the run ends with exit 1.
@@ -117,16 +119,19 @@ tmp_named() {
   return 1
 }
 
-# Whether the ledger knows <task> and it is not open; the ledger is read once, at the first call,
-# and when it cannot be read no task is, which the run says once: tmp_task_closed <task>
+# Whether the ledger has a closing of <task>; its launches and closings are read once, at the first
+# call, and when it cannot be read no task is closed, which the run says once:
+# tmp_task_closed <task>
 tmp_task_closed() {
   local tmp_file=$TEAM_HOME/ledger.jsonl tmp_states tmp_id tmp_state
   if [[ -z $TMP_LEDGER ]]; then
     TMP_LEDGER=none
     tmp_cpu rest
-    if [[ -r $tmp_file ]] && tmp_states=$(ledger_jq 'ledger_events | by_task | to_entries[]
-        | "\(.key) \(if .value | is_open then "open" else "closed" end)"' -nRr "$tmp_file" 2>/dev/null); then
+    if [[ -r $tmp_file ]] && tmp_states=$(ledger_read launches 'ledger_events | by_task | to_entries[]
+        | "\(.key) \(if .value | is_open then "open" else "closed" end)"' -nRr 2>"$TMP_WORK/ledger.err"); then
       TMP_LEDGER='read'
+      # A filter that failed, which changes no answer.
+      cat "$TMP_WORK/ledger.err" >&2
       while read -r tmp_id tmp_state; do
         [[ -z $tmp_id ]] || TMP_TASKS[$tmp_id]=$tmp_state
       done <<<"$tmp_states"

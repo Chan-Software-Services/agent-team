@@ -8,8 +8,9 @@
 #
 # jq also parses every line it is given, and most of the ledger is closed tasks' events, so
 # ledger_read drops lines as text first. Only a read of one task's events, of every open task's
-# events, or of the default merge word's may use it. A read that needs a closed task's lines may
-# not, and passes the ledger to ledger_jq itself:
+# events, of the default merge word's, or of which tasks are closed and each launch (team-janitor's
+# tmp and disk steps) may use it. A read that needs a closed task's other lines may not, and passes
+# the ledger to ledger_jq itself:
 #   the standing withdrawals of the default word (default_withdrawals), which count the projects of
 #     every task;
 #   the sweep, team-merge's snapshot, the thread archive, the digest, the retro and team-current
@@ -95,10 +96,12 @@ ledger_jq() {
   "${jq[@]}" "$whole" "$@"
 }
 
-# The words ledger_read's filter looks for: the kind that closes a task (the lifecycle table's
-# "close" effect) and the default merge word's kinds (default_kinds in ledger.jq). A kind the wire
-# renames to one of them goes here too; tests/ledger-read.bats holds the list to the tables.
+# The words ledger_read's filter looks for: the kind that closes a task and the kind of a launch
+# (the lifecycle table's "close" and "launch" effects), and the default merge word's kinds
+# (default_kinds in ledger.jq). A kind the wire renames to one of them goes here too;
+# tests/ledger-read.bats holds the list to the tables.
 LEDGER_CLOSE_KIND=closed
+LEDGER_LAUNCH_KIND=launch
 LEDGER_DEFAULT_KINDS=(merge-default-withdrawn merge-default-restored merge-delegated
   merge-delegation-withdrawn merge-breaker-tripped)
 
@@ -113,7 +116,9 @@ _ledger_lines() (
   local mode=$1 ledger=$2 size tells words
   size=$(stat -Lc %s "$ledger") || exit 1
   if [[ $mode != open && $mode != worded ]]; then
-    head -c "$size" "$ledger" | _ledger_grep "\"$mode\"" || exit 1
+    words=("\"$mode\"")
+    [[ $mode != launches ]] || words=("\"$LEDGER_CLOSE_KIND\"" "\"$LEDGER_LAUNCH_KIND\"")
+    head -c "$size" "$ledger" | _ledger_grep "${words[@]}" || exit 1
     exit 0
   fi
 
@@ -142,11 +147,14 @@ _ledger_grep() {
 
 # Run <program> as ledger_jq does, over the ledger's lines that hold its answer, which it is given
 # last, as a file; /dev/null when there is no ledger:
-# ledger_read open|worded|T<n> <program> [jq options...]
-#   open    the lines of each task that is not closed, or that logged an event of the default merge
-#           word: the open tasks' events (open_ledger_events)
-#   worded  the lines of each task that logged such an event: default_events
-#   T<n>    the lines that name the task
+# ledger_read open|worded|launches|T<n> <program> [jq options...]
+#   open      the lines of each task that is not closed, or that logged an event of the default
+#             merge word: the open tasks' events (open_ledger_events)
+#   worded    the lines of each task that logged such an event: default_events
+#   launches  the lines that hold a launch or a closing: each launch, and whether a task the program
+#             has a line of is closed; a task with no such line is not closed as far as this read
+#             tells, whether or not the ledger knows it
+#   T<n>      the lines that name the task
 # Other lines come too, so the program selects its own. When a step of the filter fails, it says so
 # in one line on stderr and the program reads the ledger itself.
 ledger_read() {

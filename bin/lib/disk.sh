@@ -12,7 +12,8 @@
 # The job part empties the tmp of each planner, builder or reviewer session (a launch of the
 # ledger names its job) that nothing will wake again or that has been quiet for a day: its task is
 # closed, Claude Code no longer lists it, it is stopped, or it is done or failed and unchanged for
-# 24 hours; never one with a process. The tmp directory itself is kept.
+# 24 hours; never one with a process. The tmp directory itself is kept. Of the ledger it parses the
+# lines that hold a launch or a closing alone (ledger_read launches).
 # The Go part holds Go's build cache (TEAM_GO_CACHE, else go env GOCACHE, else Go's default) to
 # its cap: once it passes 10 GiB, a run removes its least recently used entries (<hash>-a and
 # <hash>-d under its two-hex directories) down to 8 GiB, never one used in the last 2 hours, and
@@ -141,14 +142,14 @@ disk_clear_job_tmp() {
 
 # The team's sessions by job id, from the ledger's launches of a planner, builder or reviewer:
 # DISK_TASKS[<id>] its task, DISK_ROLES[<id>] its role, DISK_CLOSED[<id>] 1 when its task is not
-# open. Fails, saying why on stderr, when the ledger cannot be read.
+# open. Fails, saying why in stderr's last line, when the ledger cannot be read.
 declare -gA DISK_TASKS=() DISK_ROLES=() DISK_CLOSED=()
 disk_read_ledger() {
   local disk_file=$TEAM_HOME/ledger.jsonl disk_lines disk_id disk_task disk_role disk_open
-  if [[ ! -r $disk_file ]] || ! disk_lines=$(ledger_jq 'ledger_events | (by_task | map_values(is_open)) as $open
+  if [[ ! -r $disk_file ]] || ! disk_lines=$(ledger_read launches 'ledger_events | (by_task | map_values(is_open)) as $open
       | .[] | select(.event == "launch" and (.role | IN("planner", "builder", "reviewer"))
         and ((.session // "") | type == "string" and test("^[0-9a-f]{8}$")))
-      | "\(.session) \(.task) \(.role) \(if $open[.task] then "open" else "closed" end)"' -nRr "$disk_file" 2>/dev/null); then
+      | "\(.session) \(.task) \(.role) \(if $open[.task] then "open" else "closed" end)"' -nRr); then
     echo "could not read the ledger, $disk_file" >&2
     return 1
   fi
@@ -267,6 +268,8 @@ disk_jobs() {
     DISK_FAILED=1
     return 0
   fi
+  # A filter that failed, which changes no answer.
+  cat "$TMP_WORK/ledger.err" >&2
   tmp_cpu ledger
   if ! disk_read_sessions 2>"$TMP_WORK/sessions.err"; then
     echo "${0##*/}: $(tmp_last_line "$TMP_WORK/sessions.err"), so no job tmp was cleared" >&2
