@@ -944,7 +944,7 @@ if deriving proofs; then
     def span: if test("[[:cntrl:]`]") then "`\(tojson | gsub("`"; "\\u0060"))`" else "`\(.)`" end;
     def item:
       "- \(.file | span)" + (
-        if .kind == "touches" then " covers \(.covers | span), which this change touches: say in `review.md` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change"
+        if .kind == "touches" then " covers \(.covers | span), which this change touches: say in `review.md` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change; a proof with a `## Machine check` is checked again at the new code, or loses that section and its directory in the same PR, and a recorded blob that differs from the one at the head is **blocking**"
         elif .kind == "edited" then ", which this change edits, so it needs a fresh audit before the merge (`team proof packet`)"
         elif .kind == "deleted" then ", which this change deletes: say in `review.md` why the bound no longer needs stating, else it is **blocking**"
         else ": cannot be read at `\(.at)`: read its diff by hand" end);
