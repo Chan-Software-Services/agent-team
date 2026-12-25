@@ -17,7 +17,7 @@
 // launched.mjs's guardedContext, closeGuarded and shutAllGuarded directly, not through the CLI and
 // the host: a guarded context closed at once, in each engine, sends nothing off localhost, also
 // when the page sends a second navigation 40 ms after the first or one every 15 ms; nor does a
-// browser closed whole once every way out is shut; an image off localhost loads while its window
+// browser closed whole, from when every way out is shut; an image off localhost loads while its window
 // is open and fails once its way out is shut, which shows the request takes the way out; and a way
 // out stops listening when its context or its browser closes. Every engine the machine has runs;
 // under CI=true a missing one fails, elsewhere it skips with its reason.
@@ -87,7 +87,7 @@ async function fixture(t) {
   const handler = (request, response) => {
     const url = new URL(request.url, `http://${request.headers.host}`);
     const query = Object.fromEntries(url.searchParams);
-    requests.push({ origin: url.origin, path: url.pathname, query, cookie: request.headers.cookie ?? "", agent: request.headers["user-agent"] ?? "", connection: request.headers.connection ?? "", at: Date.now() });
+    requests.push({ origin: url.origin, path: url.pathname, query, cookie: request.headers.cookie ?? "", agent: request.headers["user-agent"] ?? "", at: Date.now() });
     const html = (body) => {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(`<!doctype html><meta name="viewport" content="width=device-width">${body}`);
@@ -151,10 +151,12 @@ async function fixture(t) {
   return { ...site, requests, reports, mark: () => reports.length, since: (mark) => reports.slice(mark) };
 }
 
-// What the second server took, one "<path> by <user agent> at <time>" a request, or "" for none.
-function sentOffLocalhost(site) {
+// What the second server took, from the fixture's request numbered `from` on, one
+// "<path> by <user agent> at <time>" a request, or "" for none.
+function sentOffLocalhost(site, from = 0) {
   const origin = new URL(site.other).origin;
   return site.requests
+    .slice(from)
     .filter((each) => each.origin === origin)
     .map((each) => `${each.path} by ${each.agent} at ${new Date(each.at).toISOString()}`)
     .join(", ");
@@ -466,79 +468,42 @@ describe("a context closed as its navigation off localhost is blocked", () => {
   closesAtOnce("closeGuarded sends nothing off localhost with a second navigation 40 ms after the first", "&again=40");
   closesAtOnce("closeGuarded sends nothing off localhost with a navigation every 15 ms", "&every=15");
 
-  // DIAG (temporary): when, and by which connection, a request left as a browser closed whole.
-  const plainContext = async (browser, options, onBlocked) => {
-    const context = await browser.newContext(options);
-    await context.route((address) => !["localhost", "127.0.0.1"].includes(address.hostname), (route) => {
-      const request = route.request();
-      let mainFrame = false;
-      try {
-        mainFrame = request.isNavigationRequest() && request.frame().parentFrame() === null;
-      } catch {
-        // A service worker's request has no frame.
-      }
-      if (!mainFrame) return route.continue();
-      onBlocked(request.url());
-      return route.fulfill({ status: 204 });
-    });
-    return context;
-  };
-  const closedWhole = (title, { only = engines, rounds = 10, plain = false, each = false } = {}) => {
-    for (const engine of only) {
-      test(`${engine}: ${title}`, async (t) => {
-        const proto = protoSession(t);
-        const site = await fixture(t);
-        if (!(await proto.engine(t, engine))) return;
-        const from = Date.now();
-        const say = (text) => console.log(`DIAG ${engine} [${title}] +${Date.now() - from}: ${text}`);
-        for (let round = 0; round < rounds; round++) {
-          const launched = await launchedAfresh(`whole-${engine}-${round}-${plain}-${each}`);
-          const browser = await launched.launchedDriver(engine, { headless: true }).launch();
-          const windows = [];
-          try {
-            const blocked = [];
-            for (const width of [390, 1440]) {
-              const made = { width, blocks: 0 };
-              blocked.push(new Promise((resolve) => (made.onBlocked = () => {
-                if (!made.blocks++) say(`round ${round} width ${width} first block`);
-                resolve();
-              })));
-              made.context = await (plain ? plainContext : launched.guardedContext)(browser, { viewport: { width, height: 844 } }, made.onBlocked);
-              made.page = await made.context.newPage();
-              windows.push(made);
-              made.page.goto(`${site.url}page?away=${width < 600 ? "narrow" : "wide"}&slow=1500&every=15`).catch(() => {});
-            }
-            let late;
-            const all = await Promise.race([
-              Promise.all(blocked).then(() => "all blocked"),
-              new Promise((resolve) => (late = setTimeout(() => resolve("NOT all blocked in 20 s"), 20_000))),
-            ]);
-            clearTimeout(late);
-            say(`round ${round} ${all}: ${windows.map((made) => `${made.width} has ${made.blocks} blocks at ${made.page.url()}`).join("; ")}`);
-            if (!plain) launched.shutAllGuarded();
-            say(`round ${round} shut`);
-            if (each) {
-              await Promise.all(windows.map((made) => made.context.close()));
-              say(`round ${round} each context closed`);
-            }
-          } finally {
-            await browser.close();
-            say(`round ${round} browser closed`);
-          }
-        }
-        await sleep(500);
-        const origin = new URL(site.other).origin;
-        say(`sent: ${JSON.stringify(site.requests.filter((sent) => sent.origin === origin).map((sent) => `${sent.path} +${sent.at - from} connection ${sent.connection}`))}`);
-        if (!plain) assert.equal(sentOffLocalhost(site), "", "nothing was sent off localhost");
-      });
-    }
-  };
-  // The host's stop and a signal close a browser whole, with no closeGuarded for its contexts.
-  closedWhole("a browser closed whole after shutAllGuarded sends nothing off localhost");
-  closedWhole("DIAG a browser closed whole with no way out", { only: ["firefox", "webkit"], rounds: 6, plain: true });
-  closedWhole("DIAG a browser closed whole after shutAllGuarded and each context closed", { each: true });
-
   for (const engine of engines) {
+    // The host's stop and a signal close a browser whole, with no closeGuarded for its contexts.
+    // Each round counts what the second server is sent once the ways out are shut: before that
+    // both windows are open, and what leaves then is no close's.
+    test(`${engine}: a browser closed whole after shutAllGuarded sends nothing off localhost`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t);
+      if (!(await proto.engine(t, engine))) return;
+      for (let round = 0; round < 10; round++) {
+        const launched = await launchedAfresh(`whole-${engine}-${round}`);
+        const browser = await launched.launchedDriver(engine, { headless: true }).launch();
+        let shut;
+        try {
+          const blocked = [];
+          for (const width of [390, 1440]) {
+            let onBlocked;
+            blocked.push(new Promise((resolve) => (onBlocked = resolve)));
+            const context = await launched.guardedContext(browser, { viewport: { width, height: 844 } }, onBlocked);
+            const page = await context.newPage();
+            page.goto(`${site.url}page?away=${width < 600 ? "narrow" : "wide"}&slow=1500&every=15`).catch(() => {});
+          }
+          await Promise.all(blocked);
+          launched.shutAllGuarded();
+          // What a way out had passed on before the shut, the second server has read after a
+          // moment and the turns of the event loop that take a connection and read it.
+          await sleep(50);
+          for (let turn = 0; turn < 3; turn++) await new Promise((resolve) => setImmediate(resolve));
+          shut = site.requests.length;
+        } finally {
+          await browser.close();
+        }
+        await sleep(100);
+        assert.equal(sentOffLocalhost(site, shut), "", `round ${round}: nothing was sent off localhost once the ways out were shut`);
+      }
+    });
+
     test(`${engine}: shutAllGuarded shuts every way out, open or opened later, and leaves localhost alone`, async (t) => {
       const proto = protoSession(t);
       const site = await fixture(t);
