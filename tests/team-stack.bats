@@ -1229,7 +1229,7 @@ stack_reservations() {
   assert_equal "$(record 'has("admission")')" false
 }
 
-@test "an up killed with TERM while its up -d --wait runs releases its admission" {
+@test "an up killed with TERM while the wrapper's up runs releases its admission and holds neither lock after" {
   open_task T22
   # The wrapper's up says it started, with its pid, and waits.
   mv "$STACK_WORKTREE/scripts/compose.sh" "$STACK_WORKTREE/scripts/compose-real.sh"
@@ -1249,6 +1249,10 @@ SH
   assert_equal "$(admissions)" "[\"stack:shop\",\"T22\",$((64 * MIB))]"
   kill -TERM "$up"
   wait "$up" || status=$?
+  # It held the heavy-run lock and the admission lock, and the wrapper's up, still running, holds
+  # neither.
+  flock -n -x "$HOME/.local/state/agent-team/heavy.lock" true
+  flock -n -x "$HOME/.local/state/agent-team/stacks.lock" true
   kill "$(cat "$BATS_TEST_TMPDIR/upping")" 2>/dev/null || true
   ((status != 0))
   assert_equal "$(admissions)" ""

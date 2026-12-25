@@ -2455,6 +2455,28 @@ team-capacity: no reading of the machine's load, so no budget to admit session:p
   assert_equal "$(reserved_items | grep -c heavy || true)" 0
 }
 
+@test "a hold of the heavy-run lock whose holder line is team-stack's reserves no heavy run, for a session and for a stack asking, and any other hold still does" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+  # team-stack holds the lock around a network step, with its own line: no heavy run runs.
+  hold_heavy "team-stack up (pid 4343, other-9) since 2026-11-01 10:00:00 +0000"
+  assert_equal "$(reserved_items | grep -c heavy_runs || true)" 0
+  run_bin -0 team-capacity admit --kind session:reviewer --task T9 --dry-run
+  assert_equal "$output" "room for session:reviewer at full (90%): a reviewer needs 0.5 GiB, 6.2 GiB of 20.0 GiB reserved"
+  run_bin -0 team-capacity admit --kind stack:other --task T9 --name other-9 --seed-bytes "$GIB" --dry-run
+  assert_equal "$output" "room for stack:other at full (90%): a stack of other needs 1.0 GiB, 6.2 GiB of 20.0 GiB reserved"
+  exec {HEAVY_FD}<&-
+  # A team-heavy's hold reserves its run, whatever its label: its line is team-heavy's form.
+  hold_heavy "team-stack up (pid 4242, T7) since 2026-11-01 10:00:00 +0000"
+  assert_equal "$(reserved_items | grep heavy_runs)" '["heavy_runs","heavy","T7",5]'
+  run_bin -0 team-capacity admit --kind stack:other --task T9 --name other-9 --seed-bytes "$GIB" --dry-run
+  assert_equal "$output" "room for stack:other at full (90%): a stack of other needs 1.0 GiB, 11.2 GiB of 20.0 GiB reserved"
+  exec {HEAVY_FD}<&-
+  # So does a hold whose line cannot be read: it may be a heavy run's.
+  hold_heavy ""
+  assert_equal "$(reserved_items | grep heavy_runs)" '["heavy_runs","heavy",null,5]'
+}
+
 @test "two admits racing for the last room admit one, and the others exit 75" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   capacity_room "$GIB"
