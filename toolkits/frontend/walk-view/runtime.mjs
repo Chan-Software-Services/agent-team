@@ -18,7 +18,7 @@ export function runtimeDir(env = process.env) {
 }
 
 export function checkRuntimeDir(dir) {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (!lstatSync(dir, { throwIfNoEntry: false })) mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stat = lstatSync(dir);
   if (!stat.isDirectory()) throw new Error(`the runtime directory ${dir} is a link or not a directory`);
   if (stat.uid !== process.getuid()) throw new Error(`the runtime directory ${dir} is owned by another user (uid ${stat.uid})`);

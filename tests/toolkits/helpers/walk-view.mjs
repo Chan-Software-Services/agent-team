@@ -20,6 +20,8 @@
 //   viewer.ackAll                            true unless set false: each picture is acknowledged
 //   await watch(view, extra)                 connect, hello, and the viewer once `ready` has come
 //   jpegSize(buffer)                         [width, height] of a JPEG
+//   await until(get, ms, failure)            `get()`'s first truthy answer; fails with failure()
+//   viewEnv(env)                             the environment a command under test gets
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

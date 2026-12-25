@@ -8,8 +8,9 @@
 // what comes from the internet, and a WebSocket whose Origin's host is not its Host are refused
 // 403.
 //
-// The view sends JSON text messages with a `type`, one over 64 KiB, malformed or of an unknown type
-// closing the connection with 1008:
+// The view sends JSON text messages with a `type`. One over 64 KiB, malformed or of an unknown type
+// closes the connection with 1008 (over 1 MiB, ws's own 1009); before the hello, anything but a
+// right one and no longer than 64 KiB closes it with 4401:
 //   hello   key, width, height, scale, touch, mobile? (else touch), viewer? (on an automatic retry,
 //           the number it had); first, within 5 s, else 4401. At most 8 connections wait for
 //           theirs, a ninth closed with 1013
@@ -69,7 +70,8 @@ async function webSocketServer() {
   }
 }
 
-const count = (value) => Number.isSafeInteger(value) && value >= 0;
+// What fits the four bytes of a picture's header.
+const count = (value) => Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
 const number = Number.isFinite;
 const flag = (value) => typeof value === "boolean";
 const words = (longest) => (value) => typeof value === "string" && value.length <= longest;
@@ -166,6 +168,9 @@ function headers(request) {
   };
 }
 
+// The request's path as it is written: one like "//" is no URL to parse.
+const pathOf = (request) => request.url.split("?", 1)[0];
+
 const funnelled = (request) => request.headers["tailscale-funnel-request"] !== undefined;
 
 const sameOrigin = ({ headers: { origin, host } }) => URL.canParse(origin ?? "") && new URL(origin).host === host;
@@ -209,7 +214,7 @@ export async function serve({ page }) {
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => end("over", 0));
 
   const server = createServer((request, response) => {
-    const file = files.get(new URL(request.url, "http://x").pathname);
+    const file = files.get(pathOf(request));
     let status = 200;
     if (funnelled(request)) status = 403;
     else if (request.method !== "GET" && request.method !== "HEAD") status = 405;
@@ -223,7 +228,7 @@ export async function serve({ page }) {
     socket.on("error", () => {});
     let status = 0;
     if (funnelled(request) || !sameOrigin(request)) status = 403;
-    else if (new URL(request.url, "http://x").pathname !== "/socket") status = 404;
+    else if (pathOf(request) !== "/socket") status = 404;
     else if (!key || ending) status = 503;
     if (status) {
       const lines = Object.entries({ ...headers(request), Connection: "close", "Content-Length": 0 });

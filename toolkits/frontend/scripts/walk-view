@@ -17,8 +17,8 @@
 // ~/.local/share/agent-team/agent-chrome.
 // The runtime directory is $XDG_RUNTIME_DIR/agent-team-walk-view, mode 0700, refused when it is
 // open to others, is another user's or is a link.
-// A session whose AGENT_TEAM_ROLE is set to anything but coordinator is refused every command but
-// status and check, before anything is read, exit 1. Exit 2 is a malformed command line.
+// A session whose AGENT_TEAM_ROLE is set to anything but coordinator is refused before anything is
+// read, exit 1, whatever it asks but --help, status and check. Exit 2 is a malformed command line.
 //
 // Seams, from the environment:
 //   WALK_VIEW_RUNTIME_DIR   the runtime directory

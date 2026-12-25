@@ -7,10 +7,12 @@
 //                                        onNotice, onGone });
 //       port     its remote debugging port on 127.0.0.1, where ui-capture looks
 //       pages    pages.mjs's rule: no document it does not allow is loaded, frames and redirects
-//                included, and `go` and `back` lead nowhere it does not allow
+//                included, and `go` and `back` lead nowhere it does not allow; so that none slips
+//                by, no service worker answers a load, the page's own included, and preloading is
+//                turned off in the profile
 //       onPicture({ kind, width, height, input, jpeg })   a moving (0) or sharp (1) picture, the
 //                page's CSS size, and the number of the last input the browser had taken
-//       onState()     what state() answers has changed
+//       onState()     state() may answer something new
 //       onNotice(text)    words for the person watching
 //       onGone()      the browser, or its tab, ended without close()
 //   browser.open(url)                  loads it
@@ -19,7 +21,8 @@
 //   browser.resize(size)               { width, height, scale, mobile, touch }
 //   browser.unwatch()                  no pictures until the next watch
 //   browser.mouse(m), wheel(m), touch(m), key(m), text(m)   the view's input messages, taken in
-//                                      the order given; one outside the page is dropped
+//                                      the order given; one outside the page is dropped, but for a
+//                                      button's release, held to the page's edge, and a touch's end
 //   browser.go(url), back(), forward(), reload()
 //   browser.state()                    { url, title, loading, size }
 //   await browser.close()              ends Chromium
@@ -28,23 +31,30 @@
 // Once no new one has come for stillAfterMs, one sharp still is taken at the page's own scale, with
 // the screencast stopped around it: at a scale over 1 a capture taken with it running sets off a
 // picture at full size and one at CSS size, each unlike the last, and the two would take stills
-// for ever.
+// for ever. Restarted, the screencast may first send a frame still drawn at the still's scale, the
+// page zoomed in, and put it right some milliseconds later: so the frames of its first settleMs are
+// held, and only the last of them is a picture. A still that fails, as of a browser that does not
+// answer in time, is tried again, so the view does not stay on a moving picture.
 //
 // Chromium also gets --remote-debugging-pipe, over which nothing is sent: it quits when that pipe
 // closes, so it ends with this process however that ends.
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-const code = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const checkout = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-export const moving = 0;
-export const sharp = 1;
+const moving = 0;
+const sharp = 1;
 
 const stillAfterMs = 350;
+// How long the screencast's frames are held after a still has restarted it.
+const settleMs = 200;
+// How long after a still that failed the next is tried.
+const stillAgainMs = 2000;
 const launchMs = 60_000;
 const answerMs = 30_000;
 // A page that answers nothing (a question of its own is open) must not hold every later input.
@@ -55,7 +65,7 @@ const titleEveryMs = 500;
 export function chromeBinary() {
   const { stdout } = spawnSync(
     "bash",
-    ["-c", 'source "$0/bin/lib/chrome.sh"; path=$(chrome_path); [[ -z $path ]] || chrome_binary "$path"', code],
+    ["-c", 'source "$0/bin/lib/chrome.sh"; path=$(chrome_path); [[ -z $path ]] || chrome_binary "$path"', checkout],
     { encoding: "utf8" },
   );
   const binary = stdout?.trim();
@@ -83,9 +93,26 @@ export async function checkPortFree(port) {
   );
 }
 
+// Turns preloading off in the profile, where it stays. A page's speculation rules would otherwise
+// fetch a document of another origin and show it on a click, past the guard on documents, which
+// sees neither; no switch of Chromium's or of the DevTools protocol's stops that.
+function stopPreloading(profile) {
+  const file = join(profile, "Default", "Preferences");
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  let preferences = {};
+  try {
+    preferences = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw new Error(`could not read the browser's ${file}: ${error.message}`);
+  }
+  preferences.net = { ...preferences.net, network_prediction_options: 2 };
+  writeFileSync(`${file}.walk-view`, JSON.stringify(preferences), { mode: 0o600 });
+  renameSync(`${file}.walk-view`, file);
+}
+
 // Chromium started on about:blank, once it says where its DevTools protocol answers.
 async function launch(binary, port, profile) {
-  mkdirSync(profile, { recursive: true });
+  stopPreloading(profile);
   const child = spawn(
     binary,
     [
@@ -200,7 +227,7 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
           // A second tab hides the first from the pictures and from ui-capture, and would load
           // whatever it likes; it is closed while it still waits to load anything.
           send("Target.closeTarget", { targetId: targetInfo.targetId })
-            .then(() => page("Page.bringToFront"))
+            .then(() => onTab("Page.bringToFront"))
             .catch(() => {});
         }
       } else {
@@ -233,8 +260,11 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
       onState();
     },
     "Page.screencastFrame": ({ data, sessionId }) => {
-      page("Page.screencastFrameAck", { sessionId }).catch(() => {});
-      if (watching) picture(moving, Buffer.from(data, "base64"), lastInput);
+      onTab("Page.screencastFrameAck", { sessionId }).catch(() => {});
+      if (!watching) return;
+      const jpeg = Buffer.from(data, "base64");
+      if (held) held.last = { jpeg, input: lastInput };
+      else picture(moving, jpeg, lastInput);
     },
     "Fetch.requestPaused": ({ requestId, request }, session) => {
       const allowed = pages.allows(request.url);
@@ -246,12 +276,17 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
     },
   };
   const send = await connect(address, (method, params, session) => events[method]?.(params, session), gone);
-  const page = (method, params, ms) => send(method, params, tab.session, ms);
+  const onTab = (method, params, ms) => send(method, params, tab.session, ms);
 
   // The documents of one target, and of each frame of another process below it.
   const childFrames = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }, { exclude: true }] };
   async function guard(session) {
     await send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] }, session);
+    // A service worker answers a page load without a request to pause, one another origin left in
+    // the profile included.
+    // It takes effect only with the Network domain on, whose own events and buffers are not wanted.
+    await send("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 }, session);
+    await send("Network.setBypassServiceWorker", { bypass: true }, session);
     await send("Target.setAutoAttach", childFrames, session);
   }
 
@@ -266,6 +301,9 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
   let watching = false;
   let generation = 0;
   let stillTimer;
+  // The screencast's frames from a still until it has settled again: { last: { jpeg, input } }.
+  let held = null;
+  let settleTimer;
   let lastMoving = null;
   let shown = null;
   let cast = Promise.resolve();
@@ -279,8 +317,7 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
     if (kind === moving) {
       if (lastMoving?.equals(jpeg)) return;
       lastMoving = jpeg;
-      clearTimeout(stillTimer);
-      stillTimer = setTimeout(takeStill, stillAfterMs);
+      stillIn(stillAfterMs);
     } else if (shown?.equals(jpeg)) {
       return;
     }
@@ -289,7 +326,7 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
   }
 
   const startCast = () =>
-    page("Page.startScreencast", {
+    onTab("Page.startScreencast", {
       format: "jpeg",
       quality: 60,
       maxWidth: Math.round(size.width * size.scale),
@@ -297,20 +334,42 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
     });
   const stopCast = () => {
     clearTimeout(stillTimer);
-    return page("Page.stopScreencast");
+    clearTimeout(settleTimer);
+    held = null;
+    return onTab("Page.stopScreencast");
   };
+
+  function settle() {
+    const { last } = held;
+    held = null;
+    if (watching && last) picture(moving, last.jpeg, last.input);
+  }
+
+  function stillIn(ms) {
+    clearTimeout(stillTimer);
+    stillTimer = setTimeout(takeStill, ms);
+  }
 
   function takeStill() {
     const taken = generation;
     inTurn(async () => {
       if (taken !== generation) return;
-      await page("Page.stopScreencast");
+      clearTimeout(settleTimer);
+      held = { last: null };
       try {
+        await onTab("Page.stopScreencast");
         const input = lastInput;
-        const { data } = await page("Page.captureScreenshot", { format: "jpeg", quality: 85 }, inputMs);
+        const { data } = await onTab("Page.captureScreenshot", { format: "jpeg", quality: 85 }, inputMs);
         if (taken === generation) picture(sharp, Buffer.from(data, "base64"), input);
+      } catch (error) {
+        if (!closing && taken === generation) stillIn(stillAgainMs);
+        throw error;
       } finally {
-        await startCast();
+        // The frames are let go however the steps before ended.
+        await startCast().finally(() => {
+          clearTimeout(settleTimer);
+          settleTimer = setTimeout(settle, settleMs);
+        });
       }
     });
   }
@@ -329,8 +388,8 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
       if (mine !== generation) return;
       await stopCast();
       const { width, height, scale, mobile, touch } = wanted;
-      await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile });
-      await page("Emulation.setTouchEmulationEnabled", touch ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+      await onTab("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile });
+      await onTab("Emulation.setTouchEmulationEnabled", touch ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
       if (mine !== generation) return;
       sized = true;
       onState();
@@ -369,7 +428,7 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
       const next = queue.shift();
       if (!next) break;
       const mine = viewing;
-      await page(next.method, next.params, inputMs).catch(() => {});
+      await onTab(next.method, next.params, inputMs).catch(() => {});
       if (mine === viewing) lastInput = Math.max(lastInput, next.n);
     }
     taking = false;
@@ -387,12 +446,12 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
   const touchTypes = { start: "touchStart", move: "touchMove", end: "touchEnd", cancel: "touchCancel" };
 
   async function historyStep(by) {
-    const { currentIndex, entries } = await page("Page.getNavigationHistory");
+    const { currentIndex, entries } = await onTab("Page.getNavigationHistory");
     const entry = entries[currentIndex + by];
-    if (entry && pages.allows(entry.url)) await page("Page.navigateToHistoryEntry", { entryId: entry.id });
+    if (entry && pages.allows(entry.url)) await onTab("Page.navigateToHistoryEntry", { entryId: entry.id });
   }
 
-  const navigate = (to) => page("Page.navigate", { url: to }).catch(() => {});
+  const navigate = (to) => onTab("Page.navigate", { url: to }).catch(() => {});
 
   await send("Browser.setDownloadBehavior", { behavior: "deny" });
   await send("Target.setDiscoverTargets", { discover: true });
@@ -403,7 +462,7 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
     filter: [{ type: "page" }, { exclude: true }],
   });
   await tabFound;
-  await page("Page.enable");
+  await onTab("Page.enable");
   await guard(tab.session);
 
   return {
@@ -463,11 +522,12 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
     },
     back: () => historyStep(-1).catch(() => {}),
     forward: () => historyStep(1).catch(() => {}),
-    reload: () => page("Page.reload").catch(() => {}),
+    reload: () => onTab("Page.reload").catch(() => {}),
     state: () => ({ url, title, loading, size: sized ? size : null }),
     async close() {
       closing = true;
       clearTimeout(stillTimer);
+      clearTimeout(settleTimer);
       clearInterval(titlePoll);
       child.kill("SIGTERM");
       await Promise.race([exited, sleep(5000, undefined, { ref: false }).then(() => child.kill("SIGKILL"))]);

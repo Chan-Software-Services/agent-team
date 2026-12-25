@@ -2,8 +2,8 @@
 // on fixture pages served on 127.0.0.1, watched and driven over the view's WebSocket, as the view's
 // page does it. A fixture page says what it saw in its title, which the view's `state` carries.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
-import { createServer } from "node:http";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer, get } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -18,6 +18,22 @@ const sharp = 1;
 const shell = (body, head = "") =>
   `<!doctype html><title>start</title><meta name=viewport content="width=device-width">
 <style>body{margin:0;font:16px sans-serif} button,input,a,iframe{display:block;margin:0;width:200px;height:40px}</style>${head}${body}`;
+
+// A server of the test's own on a free port of 127.0.0.1, closed with the test; answers its port.
+async function listen(t, answer) {
+  const server = createServer(answer);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => (server.close(resolve), server.closeAllConnections())));
+  return server.address().port;
+}
+
+async function freePort() {
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
 
 async function fixture(t, pages) {
   const site = await serveFixture(pages);
@@ -56,6 +72,23 @@ test("a page at rest sends one sharp still and then nothing, at the page's own s
     assert.deepEqual(jpegSize(stills[0].jpeg), [390 * scale, 700 * scale]);
     assert.deepEqual([stills[0].width, stills[0].height], [390, 700]);
   }
+});
+
+test("a browser that stalls over a still leaves the view neither frozen nor blurred", async (t) => {
+  const site = await fixture(t, { "/": shell("<h1>Stalls</h1>") });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view);
+  await viewer.picture((p) => p.kind === moving);
+  const [browser] = children(view.child.pid);
+  process.kill(browser, "SIGSTOP");
+  const count = viewer.pictures.length;
+  try {
+    // Longer than the view waits for an answer from the browser.
+    await sleep(32_000);
+  } finally {
+    process.kill(browser, "SIGCONT");
+  }
+  await viewer.picture((p) => p.kind === sharp && viewer.pictures.indexOf(p) >= count);
 });
 
 // A square that never stops crossing the page.
@@ -296,6 +329,19 @@ test("a foreign Origin, a funnelled request, a long, malformed or unknown messag
   }
 });
 
+test("a path that is no URL, and an input number past a picture's four bytes, end nothing", async (t) => {
+  const site = await fixture(t, { "/": shell("x") });
+  const view = await startView(t, { page: site.url });
+  const status = await new Promise((resolve, reject) => get({ port: view.port, path: "//" }, (response) => resolve(response.resume().statusCode)).on("error", reject));
+  assert.equal(status, 404);
+  await assert.rejects(connect({ ...view, url: `${view.url}/` }, { origin: view.url.slice(0, -1) }), /404/);
+  const viewer = await watch(view);
+  viewer.send({ type: "text", n: 2 ** 32, text: "" });
+  assert.equal(await viewer.closed, 1008);
+  const next = await watch(view);
+  await next.picture();
+});
+
 test("every response carries the headers, and nothing the view prints or serves holds its key", async (t) => {
   const site = await fixture(t, { "/": shell("x") });
   const view = await startView(t, { page: site.url });
@@ -393,7 +439,7 @@ test("killing Chromium ends the process", async (t) => {
   assert.equal(existsSync(view.stateFile), false);
 });
 
-test("a runtime directory open to others, or a link, is refused", async (t) => {
+test("a runtime directory open to others, a link or a file is refused", async (t) => {
   const home = tempDir("walk-view-refused");
   const open = join(home, "open");
   mkdirSync(open);
@@ -402,9 +448,12 @@ test("a runtime directory open to others, or a link, is refused", async (t) => {
   mkdirSync(own, { mode: 0o700 });
   const link = join(home, "link");
   symlinkSync(own, link);
+  const file = join(home, "file");
+  writeFileSync(file, "", { mode: 0o600 });
   for (const [dir, reason] of [
     [open, /is open to others \(mode 0755\)/],
     [link, /is a link or not a directory/],
+    [file, /^walk-view: the runtime directory .* is a link or not a directory$/m],
   ]) {
     const run = await runView(t, ["serve", "--page", "http://127.0.0.1:1/"], { env: { WALK_VIEW_RUNTIME_DIR: dir } });
     assert.equal(run.status, 1);
@@ -414,14 +463,8 @@ test("a runtime directory open to others, or a link, is refused", async (t) => {
 });
 
 test("a port already taken is refused, and a browser already answering is named", async (t) => {
-  const listen = async (answer) => {
-    const server = createServer(answer);
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    t.after(() => new Promise((resolve) => (server.close(resolve), server.closeAllConnections())));
-    return String(server.address().port);
-  };
-  const taken = await listen((request, response) => response.writeHead(404).end());
-  const browser = await listen((request, response) => response.end("{}"));
+  const taken = String(await listen(t, (request, response) => response.writeHead(404).end()));
+  const browser = String(await listen(t, (request, response) => response.end("{}")));
   for (const [env, reason] of [
     [{ WALK_VIEW_PORT: taken }, `walk-view: 127.0.0.1:${taken} is taken by another program; stop it first\n`],
     [{ WALK_VIEW_BROWSER_PORT: taken }, `walk-view: 127.0.0.1:${taken} is taken by another program; stop it first\n`],
@@ -464,29 +507,125 @@ test("the page it is given is one on this host", async (t) => {
   }
 });
 
+// Another origin on this host, keeping the path of every request it gets.
+async function foreignOrigin(t) {
+  const asked = [];
+  const port = await listen(t, (request, response) => {
+    asked.push(request.url);
+    if (request.url === "/worker.js") {
+      // A service worker that answers every page load itself, asking the network nothing.
+      return response.writeHead(200, { "content-type": "text/javascript" }).end(
+        `oninstall = () => skipWaiting();
+onfetch = (event) => event.respondWith(new Response("<title>outside</title>", { headers: { "content-type": "text/html" } }));`,
+      );
+    }
+    const register = `<title>outside</title><script>navigator.serviceWorker.register("/worker.js").then(() => navigator.serviceWorker.ready).then(() => (document.title = "registered"));</script>`;
+    response.writeHead(200, { "content-type": "text/html" }).end(request.url === "/register" ? register : "<title>outside</title>");
+  });
+  return { url: `http://localhost:${port}/`, asked };
+}
+
+const press = (viewer, y) => {
+  viewer.send({ type: "mouse", n: 1, event: "down", x: 100, y, button: "left", buttons: 1, clicks: 1 });
+  viewer.send({ type: "mouse", n: 2, event: "up", x: 100, y, button: "left", clicks: 1 });
+};
+
+test("a page's preloads of another origin fetch nothing, and its links to them stay refused", async (t) => {
+  const foreign = await foreignOrigin(t);
+  const links = ["prerendered", "prefetched", "linked"];
+  const rules = (kind, path) => ({ [kind]: [{ source: "list", urls: [`${foreign.url}${path}`], eagerness: "immediate" }] });
+  const site = await fixture(t, {
+    "/": shell(`${links.map((path) => `<a href="${foreign.url}${path}">${path}</a>`).join("")}
+<script type=speculationrules>${JSON.stringify({ ...rules("prerender", "prerendered"), ...rules("prefetch", "prefetched") })}</script>
+<link rel=prefetch href="${foreign.url}linked">`),
+  });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view);
+  await viewer.next("state", (s) => s.title === "start" && !s.loading);
+  await sleep(1500);
+  // A <link rel=prefetch> is a fetch like an image's, which may be made; no document comes of it.
+  assert.deepEqual(foreign.asked.filter((path) => path !== "/linked"), []);
+  for (const [i] of links.entries()) {
+    press(viewer, 20 + 40 * i);
+    assert.equal((await viewer.next("notice")).text, "That page is not part of this walk.", links[i]);
+  }
+  viewer.send({ type: "ping" });
+  await viewer.next("pong");
+  assert.ok(!viewer.messages.some((m) => m.title === "outside"), "a document of another origin was shown");
+});
+
+test("a service worker another origin left in the profile serves no document", async (t) => {
+  const foreign = await foreignOrigin(t);
+  const home = tempDir("walk-view-worker");
+  // A view of that origin, on the same profile, registers it.
+  const first = await startView(t, { page: `${foreign.url}register`, env: { HOME: home } });
+  await (await watch(first)).next("state", (s) => s.title === "registered");
+  first.child.kill("SIGTERM");
+  await first.exited;
+
+  const site = await fixture(t, { "/": shell(`<a href="${foreign.url}link">away</a><iframe src="${foreign.url}frame"></iframe>`) });
+  const view = await startView(t, { page: site.url, env: { HOME: home } });
+  const viewer = await watch(view);
+  const refused = async (what) => assert.equal((await viewer.next("notice")).text, "That page is not part of this walk.", what);
+  await refused("the frame");
+  press(viewer, 20);
+  await refused("the link");
+  assert.ok(!viewer.messages.some((m) => m.title === "outside"), "a document of another origin was shown");
+});
+
+test("downloads are denied", async (t) => {
+  const site = await fixture(t, { "/": shell("<a href=/file download=walk.txt>save</a>"), "/file": "saved" });
+  const home = tempDir("walk-view-download");
+  const view = await startView(t, { page: site.url, env: { HOME: home } });
+  const viewer = await watch(view);
+  await viewer.next("state", (s) => s.title === "start" && !s.loading);
+  press(viewer, 20);
+  await sleep(2000);
+  assert.equal(existsSync(join(home, "Downloads", "walk.txt")), false);
+});
+
+test("of the pictures that wait for an acknowledgement, the newest is sent", async (t) => {
+  const site = await fixture(t, {
+    "/": shell(`<button onclick="document.body.style.background = 'black'">dark</button>`),
+  });
+  const view = await startView(t, { page: site.url });
+  const viewer = await connect(view);
+  viewer.ackAll = false;
+  viewer.hello();
+  // The page at rest: a moving picture and its still are on their way.
+  await viewer.picture((p) => p.number === 2);
+  press(viewer, 20);
+  await sleep(1500);
+  assert.equal(viewer.pictures.length, 2);
+  viewer.send({ type: "ack", number: 2 });
+  const waited = await viewer.picture((p) => p.number === 3);
+  assert.equal(waited.kind, sharp);
+  assert.equal(waited.input, 2);
+  await sleep(1000);
+  assert.equal(viewer.pictures.length, 3);
+});
+
 test("no document of another origin is loaded, and the browser keeps one tab", async (t) => {
   const outside = [];
-  const other = createServer((request, response) => {
+  const other = await listen(t, (request, response) => {
     outside.push(request.url);
     response.writeHead(200, { "content-type": "text/html" }).end("<title>outside</title>");
   });
-  await new Promise((resolve) => other.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => (other.close(resolve), other.closeAllConnections())));
-  const foreign = `http://localhost:${other.address().port}/`;
+  const foreign = `http://localhost:${other}/`;
   const pages = {
     "/": shell(`<a href="${foreign}link">away</a><a href="/redirect">on</a><a href="${foreign}tab" target=_blank>tab</a>
 <a href="/next" target=_blank>own tab</a><iframe src="${foreign}frame"></iframe>`),
   };
-  const site = createServer((request, response) => {
+  const port = await listen(t, (request, response) => {
     if (request.url === "/redirect") return response.writeHead(302, { location: `${foreign}redirected` }).end();
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(pages[request.url] ?? "<title>next</title>");
   });
-  await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => (site.close(resolve), site.closeAllConnections())));
-  const url = `http://127.0.0.1:${site.address().port}/`;
-  const view = await startView(t, { page: url });
+  const url = `http://127.0.0.1:${port}/`;
+  const browserPort = await freePort();
+  const view = await startView(t, { page: url, env: { WALK_VIEW_BROWSER_PORT: String(browserPort) } });
   const viewer = await watch(view);
   await viewer.next("state", (s) => s.title === "start" && !s.loading);
+  const tabs = async () => (await (await fetch(`http://127.0.0.1:${browserPort}/json/list`)).json()).filter((target) => target.type === "page").map((target) => target.url);
   const refused = async () => assert.equal((await viewer.next("notice")).text, "That page is not part of this walk.");
   await refused(); // the frame
 
@@ -505,7 +644,8 @@ test("no document of another origin is loaded, and the browser keeps one tab", a
   press(140);
   await sleep(1000);
   assert.deepEqual(outside, []);
-  // Still the one tab, still watched.
+  assert.deepEqual(await tabs(), [url]);
+  // Still watched.
   viewer.send({ type: "go", url: "/next" });
   await viewer.next("state", (s) => s.title === "next" && s.url === `${url}next` && !s.loading);
 });
