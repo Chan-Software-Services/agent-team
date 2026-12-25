@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
-# Run the machine's heavy commands one at a time: a full tests/run, a project's local checks in
-# team-checks, a gate's end-to-end run, so they queue instead of overlapping and timing out; each
-# in a process group (and on Linux a systemd scope) of its own, so its cost is measured and the
-# whole of it can be stopped.
+# Run the machine's measured commands: the heavy ones one at a time (a full tests/run, a project's
+# local checks in team-checks, a gate's end-to-end run), so they queue instead of overlapping and
+# timing out, and test runs beside each other as free memory allows; each in a process group (and on
+# Linux a systemd scope) of its own, so its cost is measured and the whole of it can be stopped.
 #
-# Usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command>
+# Usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] [--seed-kind <kind>]
+#                       -- <command> [<argument>...]
+#        team-heavy test [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command>
 #          [<argument>...]
 #        team-heavy status
 #        team-heavy stop [--task T<n>]
+#        team-heavy runs [--json]
 #
-# run     Takes an exclusive flock on ~/.local/state/agent-team/heavy.lock, writes the holder's
-#         line into that file, "<label> (pid <pid>, T<n>) since <YYYY-MM-DD HH:MM:SS +zzzz>"
-#         (Daniel's zone), the task being AGENT_TEAM_TASK's (which every worker's settings set;
-#         without it the line has only the pid), and runs the command with TEAM_HEAVY_HELD set and
-#         the lock's descriptor closed, so nothing the command leaves running keeps the lock: it
+# run     Takes an exclusive flock on ~/.local/state/agent-team/heavy.lock, writes the holder's line
+#         into that file, "<label> (pid <pid>, T<n>) since <YYYY-MM-DD HH:MM:SS +zzzz>" (Daniel's
+#         zone), the task being AGENT_TEAM_TASK's (which every worker's settings set; without it the
+#         line has only the pid), and runs the command with TEAM_HEAVY_HELD and TEAM_RUN_ENTRY set
+#         and the lock's descriptor closed, so nothing the command leaves running keeps the lock: it
 #         goes when team-heavy ends, and team-heavy exits with the command's status. The label
 #         defaults to the command's words and the directory it runs in (~ for the home directory).
 #         Conventioner's scripts/e2e-lock.sh takes the same file with its own form, "<who> since
@@ -21,27 +24,36 @@
 #         "team-stack <subcommand> (pid <pid>, <project>) since <time>", which status reads as
 #         holders too and stop never stops (sops/docker.md, "Network changes and the heavy-run
 #         lock").
-#         A shared flock on the file, which status and team-capacity's reading take for an
+#         A shared flock on the file, which status takes for an
 #         instant to see whether a run holds it, as a starting run does when it is refused, is no
 #         holder: a run refused while one is held waits up to 5 seconds for it to go, saying
 #         nothing, whatever its --wait.
+#         With a team home, the run has an entry in the run table (bin/lib/runs.sh, a directory of
+#         ~/.local/state/agent-team/capacity/runs/) while its team-heavy lives: made queued before
+#         the wait for the lock, waiting once it holds the lock, admitted by the pass below, and
+#         removed at every end of the run; the entry of a team-heavy that was killed goes at the
+#         next reading of the table. --seed-kind <kind> is written to the entry as seed_kind,
+#         "heavy:<kind>": a kind that bounds this run from above, whose estimate the run has, when
+#         it is the lower one, until its own kind has 5 samples. A run whose entry cannot be made or
+#         written fails (exit 1). TEAM_RUN_ENTRY is the entry's id, or "-" for a run with no entry.
 #         While another run holds the lock, it says once on stderr that it waits and for whom,
 #         waits up to --wait minutes (default 180, or TEAM_HEAVY_WAIT_MINUTES, a number of 0 or
 #         more; 0 does not wait),
 #         then exits 75 naming the holder.
 #         Once it holds the lock, with a team home (none on CI or a fresh clone, where it asks
-#         nothing), the run must fit the level's memory budget: team-capacity admit --kind
-#         heavy:<kind> (--task the task, when there is one). With no room it lets the lock go, says
-#         once on stderr that it waits and why, and asks again every 30 seconds
-#         (TEAM_HEAVY_RECHECK_SECONDS), taking the lock again first, within the same --wait, then
-#         exits 75 with the reason and what makes room ("no room for heavy:<kind>: the team is at
-#         level none: nothing starts; room comes when Daniel raises the level" at none). An
-#         admission that fails otherwise fails the run with its reason (exit 1). The admission's
-#         id is admit's first line, and team-heavy releases it (team-capacity release <id>) at
-#         every end of the run, success, failure and a stop included, so admitted.json keeps no
-#         finished run; a release that fails is one line on stderr, "team-heavy: warning: could
-#         not release admission <id>: <reason>; it ends 10 minutes after it was made", and the
-#         exit status stays the run's.
+#         nothing), the run asks for memory: team-capacity admit --entry <its id>, the one pass
+#         over the run table that admits every run, test runs included. Not now, level none
+#         included, leaves its entry waiting, asked at the first such answer, so a pass counts it as
+#         a waiter between its askings; it lets the lock go, says once on stderr "team-heavy:
+#         waiting up to <n> minutes for memory: <reason>; if this call moves to the background it
+#         goes on waiting there: do not start it again", and every 5 seconds
+#         (TEAM_HEAVY_RECHECK_SECONDS) takes the lock and asks again, queued while another holds
+#         it, within the same --wait, then exits 75 with the reason and what makes room; admitted
+#         after that wait, it says "team-heavy: started after waiting <n> s for memory". An asking
+#         that fails otherwise (team-capacity admit's exit 1) fails the run with its reason (exit
+#         1). Each asking has what the run's wait has left, and 30 seconds at least
+#         (TEAM_HEAVY_ASK_SECONDS), to be answered: one cut for that is not now. So the lock only
+#         keeps the runs of run one at a time, and the pass alone gives them memory.
 #         The command runs in a process group of its own, its stdin /dev/null when team-heavy's is
 #         a terminal (a background group reading one would stop). On Linux it also runs in a
 #         transient scope, agent-team-heavy-<team-heavy's pid>.scope, in the task's slice
@@ -51,57 +63,121 @@
 #         At its end it appends one cost line {at, kind: "heavy:<kind>", peak_bytes, cpu_seconds,
 #         seconds, measure: "footprint"} to ~/.local/state/agent-team/capacity/costs.jsonl,
 #         which team-capacity costs learns from: the kind is --kind (tests/run gives tests-run,
-#         team-checks checks:<project>), else the label's first word, its file name when it is a
+#         or tests-run-<part> for one part, team-checks checks:<project>), else the label's first
+#         word, its file name when it is a
 #         path (a script's kind is the same from every checkout, and no path goes in costs.jsonl);
-#         the peak is the highest of its memory's samples, taken every 10 seconds from the first
-#         look that reads any (every tenth of a second until then). In a scope each sample is the
-#         scope's footprint (its cgroup's memory.current less its reclaimable page cache, plus its
-#         memory.swap.current, bin/lib/working-set.awk), one more read inside it as the command
-#         ends, and the CPU its CPUUsageNSec, read there too; elsewhere each sample is the resident
-#         memory of its process tree (its process group and every descendant of the command, one in
-#         a group of its own included, as under GNU timeout), and the CPU the time its processes
-#         took. A run that was stopped, or whose memory no look read, leaves no sample, said on
-#         stderr, and a sample that cannot be written is a line on stderr: neither changes the exit
-#         status. An INT, TERM or HUP to team-heavy (a Ctrl-C in its terminal, or stop) ends the
+#         the peak is the highest of its memory's samples, taken every 2 seconds from the first look
+#         that reads any (every tenth of a second until then), each written to the entry's use file
+#         beside the highest so far. In a scope each sample is the scope's footprint (its cgroup's
+#         memory.current less its reclaimable page cache, plus its memory.swap.current,
+#         bin/lib/working-set.awk), one more read inside it as the command ends, and the CPU its
+#         CPUUsageNSec, read there too; elsewhere each sample is the resident memory of its process
+#         tree (its process group and every descendant of the command, one in a group of its own
+#         included, as under GNU timeout), and the CPU the time its processes took. A run that was
+#         stopped (one stopped for memory pressure apart, below), or whose memory no look read,
+#         leaves no sample, said on stderr, and a sample that cannot be written is a line on stderr:
+#         neither changes the exit status.
+#         An INT, TERM or HUP to team-heavy (a Ctrl-C in its terminal, or stop) ends the
 #         command's whole tree, as stop says, and team-heavy then exits with the command's status;
 #         one that lands as the run is about to start its command starts none, and exits 143.
-#         Under a run already (TEAM_HEAVY_HELD set), the command runs at once, inside its parent's
-#         group and scope, with no sample of its own: a nested heavy command, tests/run as a local
-#         check in team-checks say, would otherwise wait for itself.
+#         A team-heavy that was killed leaves no command running: its sampler, in a process group
+#         of its own and holding the entry's lock, finds at its next sample that team-heavy is
+#         gone, stops the tree as stop does, and ends.
+#         Memory pressure, the machine's own signal (memory_pressure in bin/lib/reading.sh), holds
+#         runs at the pass, one at a time under warn and none under critical (team-capacity
+#         admit), and under critical stops one. Each run with an entry reads it at every sample
+#         and, under critical, when capacity/runs/relief is missing or 10 seconds old or more,
+#         asks team-capacity relieve to name a run, one per 10 seconds at most, each in
+#         capacity/runs/relief.log. A run that finds itself named stops itself, as stop would, and
+#         exits 75 with "team-heavy: stopped this run to free memory: <why>; run it again, and it
+#         waits for room", writing its cost line only when its peak is above its estimate. No
+#         process signals another run's.
+#         Under a run already, the command is part of that run, in its sample, its admission and
+#         its cost line, with none of its own and no entry. Under TEAM_HEAVY_HELD it runs at once,
+#         inside its parent's group and scope: a nested heavy command, tests/run as a local check in
+#         team-checks say, would otherwise wait for itself. Under TEAM_RUN_ENTRY alone, a heavy
+#         command inside a test run, it takes the heavy-run lock for the command's time, so it
+#         still queues behind other heavy runs, sets TEAM_HEAVY_HELD for it, and runs it in a
+#         process group of its own.
+# test    Runs a command that shares the machine with other test runs. It takes no heavy-run lock:
+#         it makes its entry, waiting from the start, and once admitted runs the command as run does
+#         (its group and scope, its samples, the stops, the relief and the watch for a killed
+#         team-heavy), with TEAM_RUN_ENTRY set and never TEAM_HEAVY_HELD; its cost kind is
+#         test:<kind>. Under a run already (TEAM_RUN_ENTRY set) the command runs at once.
+#         It waits up to --wait minutes (default 30, or TEAM_TEST_WAIT_MINUTES, a number of 0 or
+#         more), reading its entry every second. When no pass over the run table has named it for
+#         TEAM_HEAVY_RECHECK_SECONDS (a whole number of 1 or more, default 5) it asks team-capacity
+#         admit --entry <id>, under timeout of the seconds its wait has left and
+#         TEAM_HEAVY_ASK_SECONDS at least (a whole number of 1 or more, default 30); an asking cut
+#         so counts as not now.
+#         It says once on stderr "team-heavy: waiting up to <n> minutes for memory: <reason>; if
+#         this call moves to the background it goes on waiting there: do not start it again", and
+#         once admitted after that "team-heavy: started after waiting <n> s for memory".
+#         It exits 75, its entry removed, with "team-heavy: no room after <n> minutes: <reason>;
+#         report paused with this line" at the wait's end, and at once at level none (admit's exit
+#         69) with "team-heavy: <reason>; report paused with this line".
+#         Any other failure of an asking, or an entry it cannot make, is "team-heavy: warning:
+#         could not ask for memory (<reason>); running without admission": the command runs, its
+#         entry admitted with its kind's estimate (team-capacity costs, read for
+#         TEAM_HEAVY_ASK_SECONDS at most, else test_gib's default),
+#         or with no entry when none could be made.
+#         With no team home it runs the command at once, with no entry and nothing asked.
+#         A TERM ends it with exit 143, waiting (no command starts) or running, however its command
+#         ended, but for the TERM it sends itself for memory pressure (75, see run).
 # status  "held by <the holder's line>" ("held by another run" before it wrote one) or "free",
 #         exit 0 either way; it waits for nothing, and the shared flock it takes for an instant
 #         to read the lock is no holder to a run (see run).
-# stop    Ends the running command's whole tree (never a Docker container it started, which rootful
+# runs    One line per entry of the run table, oldest first, or "no run":
+#         "<running|waiting|queued> <kind> (pid <pid>, T<n>) since <YYYY-MM-DD HH:MM:SS +zzzz>:
+#         <memory or wait>" (Daniel's zone; no ", T<n>" with no task): queued waits for the
+#         heavy-run lock, waiting for memory. A running one ends in its memory in use, "0.3 GiB",
+#         or "0.3 GiB of 0.5 GiB" with an estimate; another in "waited <n> s", counted from its
+#         first wait for memory (a queued run not yet asked: from its making). With --json,
+#         {schema: "team-heavy-runs/1", runs: [<each entry, with use and peak in bytes>]}. It
+#         removes dead entries first, as every reading of the table does.
+# stop    Ends running commands' whole trees (never a Docker container one started, which rootful
 #         Docker keeps outside its scope and group: a team stack goes with its task's stack, by
 #         team-stack, and any other container stays, listed in team-janitor's report as not the
-#         team's), only while a team-heavy run holds the lock and, with --task, its holder line
-#         names that task: it sends team-heavy TERM, which stops the run's scope on Linux (systemd
+#         team's). It sends a run's team-heavy TERM, which stops the run's scope on Linux (systemd
 #         stops it, KILLing what is left after 10 seconds) and sends its process group TERM, then
-#         KILL after 10 seconds (TEAM_HEAVY_KILL_SECONDS), and waits for that team-heavy to end
-#         (never for the lock, which a run queued on it takes next). Says "stopped <the holder's
-#         line>", or "nothing to stop" and why when the lock is free, held in another form, or held
-#         for another task. Exit 0 either way, 1 when the run could not be stopped.
+#         KILL after 10 seconds (TEAM_HEAVY_KILL_SECONDS), and waits for that team-heavy to end.
+#         With no --task it stops only the team-heavy run that holds the lock (never waiting for
+#         the lock, which a run queued on it takes next), and says "stopped <the holder's line>",
+#         or "nothing to stop" when the lock is free, with why when it is held in another form.
+#         With --task it stops every live run of that task in the run table, heavy or test, waiting
+#         or running, a waiting one starting no command, and says "stopped <n> run(s) of T<n>:
+#         <label>; <label>" or "nothing to stop for T<n>". A run with no entry is not in the table.
+#         Exit 0 either way, 1 when a run could not be stopped.
 #
-# Exit 0 done (run: the command's status), 1 the stop failed or the admission did, 2 usage error,
-# 75 try again later (the wait for the lock or for room ran out).
-# Test seam: TEAM_CGROUP_ROOT stands for / where a scope's cgroup is read (under
-# <root>/sys/fs/cgroup), as team-capacity's does.
+# Exit 0 done (run and test: the command's status), 1 the stop failed or a heavy run's asking for
+# memory did, 2 usage error, 75 try again later (the wait for the lock or for room ran out, a
+# test run at level none, or a run that stopped itself to free memory), 143 a test run that got a
+# TERM.
+# Test seams: TEAM_CGROUP_ROOT stands for / where a scope's cgroup is read (under
+# <root>/sys/fs/cgroup) and where the memory pressure is (there and <root>/proc), and
+# TEAM_PRESSURE names a file that stands for the pressure signal, both as team-capacity's do.
 set -euo pipefail
 # The lock is the machine's, not the team home's, and tests/run takes it on CI or a fresh clone.
 # shellcheck disable=SC2034 # read by bin/lib/team.sh
 team_home_report=1
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
+# shellcheck source=lib/runs.sh
+source "$TEAM_LIB/runs.sh"
+# shellcheck source=lib/reading.sh
+source "$TEAM_LIB/reading.sh"
 
-USAGE="usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command> [<argument>...] | team-heavy status | team-heavy stop [--task T<n>]"
+USAGE="usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] [--seed-kind <kind>] -- <command> [<argument>...] | team-heavy test [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command> [<argument>...] | team-heavy status | team-heavy stop [--task T<n>] | team-heavy runs [--json]"
 LOCK=$HOME/.local/state/agent-team/heavy.lock
+# The lock the run table is read and changed under, team-capacity's admission lock.
+TABLE_LOCK=$HOME/.local/state/agent-team/capacity.lock
 COSTS=$HOME/.local/state/agent-team/capacity/costs.jsonl
 KILL_SECONDS=${TEAM_HEAVY_KILL_SECONDS:-10}
-RECHECK_SECONDS=${TEAM_HEAVY_RECHECK_SECONDS:-30}
-SAMPLE_SECONDS=10
+RECHECK_SECONDS=${TEAM_HEAVY_RECHECK_SECONDS:-5}
+ASK_SECONDS=${TEAM_HEAVY_ASK_SECONDS:-30}
+SAMPLE_SECONDS=2
 READER_SECONDS=5
-# A holder line of team-heavy's own form: its label, pid and task (team-capacity's
-# HEAVY_HOLDER_FORM is the same, which tests/team-capacity.bats holds).
-HOLDER_FORM='^(.*) \(pid ([0-9]+)(, (T[0-9]+))?\) since '
+# A holder line of team-heavy's own form: its label, pid and task.
+HOLDER_FORM='^(.*) \(pid ([0-9]+)(, T[0-9]+)?\) since '
 
 # The holder's line, or "another run" while the file is empty.
 holder() {
@@ -122,9 +198,9 @@ held() {
 }
 
 # Take the lock on descriptor <fd> without waiting for a run: succeed with it, or fail while a run
-# holds it. A reader's shared lock (held's, team-capacity's reading, and a starting run's own
-# probe) also refuses the exclusive one, for an instant, so a refusal while a shared lock is
-# still granted waits up to READER_SECONDS for the readers to go.
+# holds it. A reader's shared lock (held's, and a starting run's own probe) also refuses the
+# exclusive one, for an instant, so a refusal while a shared lock is still granted waits up to
+# READER_SECONDS for the readers to go.
 take_lock() {
   local probe rc=0
   flock -n -x "$1" && return 0
@@ -132,7 +208,7 @@ take_lock() {
   flock -n -s "$probe" || rc=1
   exec {probe}<&-
   ((rc == 0)) || return 1
-  flock -w "$READER_SECONDS" -x "$1"
+  flock -w "$READER_SECONDS" -x "$1" {RUNS_FD}>&-
 }
 
 cmd_status() {
@@ -146,18 +222,25 @@ alive() {
   [[ -n $stat && $stat != Z* ]]
 }
 
-cmd_stop() {
-  local task='' line pid i
-  while (($#)); do
-    case $1 in
-      --task)
-        [[ ${2:-} =~ ^T[0-9]+$ ]] || usage_error "--task takes a task, T<n>; $USAGE"
-        task=$2
-        shift 2
-        ;;
-      *) usage_error "$USAGE" ;;
-    esac
+# Succeed while process <pid> runs a team-heavy, so not once its number has gone to a process
+# that is no team-heavy.
+runs_team_heavy() {
+  [[ $(ps -o args= -p "$1" 2>/dev/null) == *team-heavy* ]]
+}
+
+# Wait for the team-heavy <pid> of <run>, sent TERM, to end, for as long as its stop can take.
+await_end() {
+  local i
+  for ((i = 0; i < (KILL_SECONDS + 30) * 10; i++)); do
+    alive "$1" || return 0
+    sleep 0.1
   done
+  die "$2 still runs $((KILL_SECONDS + 30)) seconds after its stop"
+}
+
+# Stop the run that holds the heavy-run lock.
+stop_holder() {
+  local line pid
   if ! held; then
     echo "nothing to stop"
     return
@@ -168,22 +251,56 @@ cmd_stop() {
     return
   fi
   pid=${BASH_REMATCH[2]}
-  if [[ -n $task && ${BASH_REMATCH[4]} != "$task" ]]; then
-    echo "nothing to stop for $task: the heavy run is $line"
-    return
-  fi
-  if [[ $(ps -o args= -p "$pid" 2>/dev/null) != *team-heavy* ]]; then
+  if ! runs_team_heavy "$pid"; then
     echo "nothing to stop: the heavy-run lock is held by $line, whose pid runs no team-heavy"
     return
   fi
   kill -TERM "$pid" 2>/dev/null || die "cannot signal the heavy run $line"
   # Wait for the holder to end, never for the lock, which a queued run may take first.
-  for ((i = 0; i < (KILL_SECONDS + 30) * 10; i++)); do
-    alive "$pid" || break
-    sleep 0.1
-  done
-  ! alive "$pid" || die "the heavy run $line still runs $((KILL_SECONDS + 30)) seconds after its stop"
+  await_end "$pid" "the heavy run $line"
   echo "stopped $line"
+}
+
+# Stop every live run of task <task> in the run table. All are signalled before any is waited for,
+# so none of them starts its command in the room another leaves.
+stop_task() {
+  local task=$1 list pid label i joined
+  local -a pids=() labels=()
+  mkdir -p "${TABLE_LOCK%/*}"
+  list=$(table runs_list) || die "could not read the run table, ${RUNS_DIR/#"$HOME"/\~}"
+  while IFS=$'\t' read -r pid label; do
+    runs_team_heavy "$pid" || continue
+    if ! kill -TERM "$pid" 2>/dev/null; then
+      ! alive "$pid" || die "cannot signal the run $label (pid $pid) of $task"
+      continue
+    fi
+    pids+=("$pid")
+    labels+=("$label")
+  done < <(jq -r --arg task "$task" '.[] | select(.task == $task) | "\(.pid)\t\(.label | gsub("\\s+"; " "))"' <<<"$list")
+  if ((${#pids[@]} == 0)); then
+    echo "nothing to stop for $task"
+    return
+  fi
+  for i in "${!pids[@]}"; do
+    await_end "${pids[i]}" "the run ${labels[i]} (pid ${pids[i]}) of $task"
+  done
+  printf -v joined '%s; ' "${labels[@]}"
+  echo "stopped ${#pids[@]} run(s) of $task: ${joined%; }"
+}
+
+cmd_stop() {
+  local task=''
+  while (($#)); do
+    case $1 in
+      --task)
+        [[ ${2:-} =~ ^T[0-9]+$ ]] || usage_error "--task takes a task, T<n>; $USAGE"
+        task=$2
+        shift 2
+        ;;
+      *) usage_error "$USAGE" ;;
+    esac
+  done
+  if [[ -n $task ]]; then stop_task "$task"; else stop_holder; fi
 }
 
 # The CPU seconds, user and system, that the shell's waited-for children and their descendants
@@ -231,20 +348,44 @@ scope_use() {
 }
 
 # Sample the memory of process group <pgid>, as <measure> <argument>... prints it in bytes, into
-# <file> (the highest) while the group lives, every SAMPLE_SECONDS once a look has read any and
-# every tenth of a second until then, since on macOS a process just forked can read as none and a
-# scope's cgroup is there only once systemd-run has made it; TERM ends it with its sleep, once a
-# look in flight has kept its sample:
-# sample_peak <pgid> <file> <measure> [<argument>...]
+# <file> (the highest) while the group lives, and with an entry each sample and the highest into
+# its use: every SAMPLE_SECONDS once a look has read any and every tenth of a second until then,
+# since on macOS a process just forked can read as none and a scope's cgroup is there only once
+# systemd-run has made it; TERM ends it with its sleep, once a look in flight has kept its sample.
+# It is started under job control, so in a group of its own, which what kills team-heavy's group
+# leaves to stop the run: reparented at a sample, its team-heavy gone, it stops the tree and ends.
+# With no measure it only keeps that watch.
+# With an entry it also reads the memory pressure at each sample, and once the relief names this
+# run it writes why to relieved, beside <file>, and sends its team-heavy a TERM.
+# sample_peak <pgid> <file> [<measure> [<argument>...]]
 sample_peak() {
-  local pgid=$1 file=$2 peak=0 now nap='' ended=''
+  local pgid=$1 file=$2 peak=0 now nap='' ended='' named='' me=$BASHPID parent
   shift 2
+  # Its sleep stays in its group.
+  set +m
   trap 'ended=1; [[ -z $nap ]] || kill "$nap" 2>/dev/null' TERM
-  while [[ -z $ended ]] && kill -0 -- "-$pgid" 2>/dev/null; do
-    now=$("$@")
+  while [[ -z $ended ]]; do
+    # Asked ahead of the group: one that empties once team-heavy is gone still leaves its scope to
+    # stop. A ps that fails reads as a team-heavy still there.
+    parent=$(ps -o ppid= -p "$me" 2>/dev/null) || parent=$$
+    if ((parent != $$)); then
+      trap '' INT TERM HUP
+      kill_tree "$pgid"
+      return
+    fi
+    kill -0 -- "-$pgid" 2>/dev/null || break
+    now=0
+    (($# == 0)) || now=$("$@")
     if ((now > peak)); then peak=$now && echo "$peak" >"$file"; fi
+    [[ -z $RUNS_ID ]] || runs_use "$RUNS_ID" "$now" "$peak"
     [[ -z $ended ]] || break
-    if ((peak > 0)); then sleep "$SAMPLE_SECONDS" & else sleep 0.1 & fi
+    # Asked again whether it has ended: a TERM to this sampler waits for the look in flight, and
+    # its team-heavy is then past the command.
+    if [[ -n $RUNS_ID && -z $named ]] && relieved "${file%/*}" && [[ -z $ended ]]; then
+      named=1
+      kill -TERM $$
+    fi
+    if ((peak > 0 || $# == 0)); then sleep "$SAMPLE_SECONDS" & else sleep 0.1 & fi
     nap=$!
     [[ -z $ended ]] || kill "$nap" 2>/dev/null || true
     wait "$nap" || true
@@ -252,28 +393,69 @@ sample_peak() {
   done
 }
 
-# Whether the run of <kind> for <task> ("" for none) fits the level's budget, asking team-capacity
-# admit while this run holds the lock on <fd>, with no team home always; the reason it does not in
-# ROOM_WHY; the id of the admission it gets in ADMISSION, admit's first line, which the exit
-# handler releases. An admission that fails otherwise fails the run.
-room_for() {
-  local kind=$1 task=$2 fd=$3 rc=0 err out
-  local -a args=(admit --kind "heavy:$kind")
-  ROOM_WHY=''
-  [[ -z $TEAM_HOME_PROBLEM && -n $TEAM_HOME && -d $TEAM_HOME ]] || return 0
-  [[ -z $task ]] || args+=(--task "$task")
-  [[ -n $ADMIT_ERRORS ]] || ADMIT_ERRORS=$(team_mktemp)
-  out=$(TEAM_HOME=$TEAM_HOME "$(dirname "${BASH_SOURCE[0]}")/team-capacity" "${args[@]}" 2>"$ADMIT_ERRORS" {fd}>&-) || rc=$?
-  err=$(<"$ADMIT_ERRORS")
-  if ((rc == 0)); then
-    [[ ${out%%$'\n'*} =~ ^[0-9a-f]{12}$ ]] ||
-      die "team-capacity admit gave no admission id for heavy:$kind: $(grep -m1 . <<<"$out" || echo "it printed nothing")"
-    ADMISSION=${out%%$'\n'*}
-    return 0
+# Whether the relief names this run, with its why then written to <directory>/relieved and its
+# scope's CPU, which a stopped command leaves unread, to <directory>/scope. Only under critical
+# memory pressure, by the relief of the last RELIEF_SECONDS, which team-capacity is asked for when
+# there is none. The file is read with no lock, so that many samplers make one relief.
+# relieved <directory>
+relieved() {
+  local pressure relief why
+  read -r pressure _ < <(memory_pressure)
+  [[ $pressure == critical ]] || return 1
+  relief=$(relief_within "$RELIEF_SECONDS")
+  if [[ -z $relief ]]; then
+    (TEAM_HOME=$TEAM_HOME without_locks timeout -k 10 "$ASK_SECONDS" "$(dirname "${BASH_SOURCE[0]}")/team-capacity" relieve >/dev/null 2>&1) || true
+    relief=$(relief_within "$RELIEF_SECONDS")
   fi
-  ((rc == 75)) || die "team-capacity admit failed for heavy:$kind (exit $rc): $(grep . <<<"$err" | tail -n 1 || echo "no reason given")"
-  ROOM_WHY=$(grep . <<<"$err" | tail -n 1)
-  return 1
+  why=$(jq -er --arg id "$RUNS_ID" 'select(.id == $id) | .why' <<<"${relief:-null}") || return 1
+  echo "$why" >"$1/relieved"
+  [[ -z $unit ]] || systemctl --user show -p CPUUsageNSec "$unit" >"$1/scope" 2>/dev/null || true
+}
+
+# Say that the run stopped itself for memory pressure, with the why its sampler wrote to <file>.
+say_relieved() {
+  echo "${0##*/}: stopped this run to free memory: $(cat "$1"); run it again, and it waits for room" >&2
+}
+
+# Whether there is a team home, with none of which a run asks no admission and has no entry.
+has_team_home() {
+  [[ -z $TEAM_HOME_PROBLEM && -n $TEAM_HOME && -d $TEAM_HOME ]]
+}
+
+# Close this run's locks, in a subshell ahead of a command that may wait: a process that still
+# holds one, the subshell of a $(...) among them, keeps its lock held after a KILL of team-heavy.
+close_locks() {
+  [[ -z $RUNS_FD ]] || exec {RUNS_FD}>&-
+  [[ -z $LOCK_FD ]] || exec {LOCK_FD}>&-
+  # So a second call, table's inside such a subshell, closes nothing.
+  RUNS_FD='' LOCK_FD=''
+}
+
+# without_locks <command> [<argument>...]: become the command with this run's locks closed.
+without_locks() {
+  close_locks
+  exec "$@"
+}
+
+# table <bin/lib/runs.sh function> [<argument>...]: call it with capacity.lock held, which is
+# never held across a wait for anything else: team-capacity admit takes it.
+table() {
+  local lock rc=0
+  exec {lock}>>"$TABLE_LOCK" || return 1
+  (without_locks flock -w 120 -x "$lock") || {
+    echo "${0##*/}: another admission still holds ${TABLE_LOCK/#"$HOME"/\~} after 2 minutes" >&2
+    return 1
+  }
+  "$@" || rc=$?
+  exec {lock}>&-
+  return "$rc"
+}
+
+# entry <bin/lib/runs.sh function> [<argument>...]: call it on this run's entry, with none
+# nothing.
+entry() {
+  [[ -n $RUNS_ID ]] || return 0
+  table "$1" "$RUNS_ID" "${@:2}" || die "could not write this run's entry in the run table"
 }
 
 # Append the cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure: "footprint"}; a
@@ -281,7 +463,7 @@ room_for() {
 write_cost() {
   local kind=$1 peak=$2 cpu=$3 seconds=$4 err
   if ! err=$({ mkdir -p "${COSTS%/*}" &&
-    jq -cn --arg at "$(date -u +%FT%TZ)" --arg kind "heavy:$kind" --argjson peak "$peak" --argjson cpu "$cpu" \
+    jq -cn --arg at "$(date -u +%FT%TZ)" --arg kind "$kind" --argjson peak "$peak" --argjson cpu "$cpu" \
       --argjson seconds "$seconds" '{at: $at, kind: $kind, peak_bytes: $peak, cpu_seconds: ($cpu * 100 | round / 100),
         seconds: $seconds, measure: "footprint"}' >>"$COSTS"; } 2>&1); then
     echo "${0##*/}: could not write the cost sample to ${COSTS/#"$HOME"\//\~/}: ${err:-unknown error}" >&2
@@ -291,57 +473,62 @@ write_cost() {
 # The run's state, for the signal handler: the command's pid (its process group's id), $! as it was
 # ahead of the command's start, its scope and whether a stop was asked.
 child='' prior_bg='' unit='' stopping=0
+# The descriptor of the heavy-run lock, empty until it is opened.
+LOCK_FD=''
 
-# The run's state: its admission's id, for the exit handler, and the file of admit's stderr, each
-# empty until it is made.
-ADMISSION='' ADMIT_ERRORS=''
-
-# The exit action, on every end of a run, success included: the admission released (a heavy run's
-# reserves only while its lock is held, so this keeps admitted.json from holding finished runs; a
-# release that fails is one line on stderr, the exit status the run's).
+# The exit action, on every end of a run, success included: the run's entry removed (one that
+# cannot be goes at the next reading of the table).
 run_exit() {
-  local out
-  if [[ -n $ADMISSION ]] &&
-    ! out=$(TEAM_HOME=$TEAM_HOME "$(dirname "${BASH_SOURCE[0]}")/team-capacity" release "$ADMISSION" 2>&1 >/dev/null); then
-    echo "${0##*/}: warning: could not release admission $ADMISSION: $(grep . <<<"$out" | tail -n 1 || echo "team-capacity release failed"); it ends 10 minutes after it was made" >&2
-  fi
+  # A subshell, so a table that stays locked leaves the run's exit status.
+  [[ -z $RUNS_ID ]] || (close_locks && table runs_remove "$RUNS_ID") 2>/dev/null || true
 }
 
 # Stop the command's whole tree: its scope, then its process group. A signal can land after the
 # command's start and before child holds it, where $! is the command's already and no longer
 # prior_bg's.
 stop_tree() {
-  # A further signal is ignored, here and by end_group's sleep: one to team-heavy's whole group
+  # A further signal is ignored, here and by kill_tree's sleep: one to team-heavy's whole group
   # would otherwise end that sleep, and team-heavy with it, before the command.
   trap '' INT TERM HUP
   stopping=1
   [[ -n $child || ${!-} == "$prior_bg" ]] || child=$!
   [[ -n $child ]] || end_unstarted
-  [[ -z $unit ]] || systemctl --user stop "$unit" >/dev/null 2>&1 || true
-  kill -TERM -- "-$child" 2>/dev/null || true
   # Here, since a signal that lands before the wait leaves nothing to cut the wait short.
-  end_group
+  kill_tree "$child"
 }
 
-# End a run that was stopped before it started its command.
+# End a run that was stopped before it started its command: with 75 when it stopped itself for
+# memory pressure, as the sampler of a scope that was then refused may have it do.
 end_unstarted() {
+  if [[ -s $tmp/relieved ]]; then
+    say_relieved "$tmp/relieved"
+    exit 75
+  fi
   echo "${0##*/}: the run was stopped before its command started, so it leaves no cost sample" >&2
   exit 143
 }
 
-# The stopped run's process group: KILLed once KILL_SECONDS have passed with any of it left.
-end_group() {
+# kill_tree <pgid>: stop the run's scope, then TERM its process group, KILLed once KILL_SECONDS
+# have passed with any of it left.
+kill_tree() {
   local i
+  [[ -z $unit ]] || systemctl --user stop "$unit" >/dev/null 2>&1 || true
+  kill -TERM -- "-$1" 2>/dev/null || true
   for ((i = 0; i < KILL_SECONDS * 10; i++)); do
-    group_alive "$child" || return 0
+    group_alive "$1" || return 0
     sleep 0.1
   done
-  kill -KILL -- "-$child" 2>/dev/null || true
+  kill -KILL -- "-$1" 2>/dev/null || true
 }
 
-cmd_run() {
-  local wait=${TEAM_HEAVY_WAIT_MINUTES:-180} label='' kind='' fd rc=0 task='' slice=agent-team.slice why=''
-  local started start peak cpu status sampler='' deadline left said_lock='' said_room='' wait_seconds
+# The command line of a run or a test run, as read_command read it.
+WAIT='' WAIT_SECONDS=0 LABEL='' KIND='' SEED_KIND='' TASK='' SLICE=agent-team.slice
+declare -a COMMAND
+
+# read_command <default wait in minutes> <the variable that gave it> <argument>...
+read_command() {
+  local wait=$1 wait_name=$2
+  shift 2
   while (($#)); do
     case $1 in
       --wait)
@@ -351,12 +538,17 @@ cmd_run() {
         ;;
       --label)
         [[ -n ${2:-} ]] || usage_error "--label takes a text; $USAGE"
-        label=$2
+        LABEL=$2
         shift 2
         ;;
       --kind)
         [[ ${2:-} =~ ^[^[:space:]]+$ ]] || usage_error "--kind takes one word; $USAGE"
-        kind=$2
+        KIND=$2
+        shift 2
+        ;;
+      --seed-kind)
+        [[ ${2:-} =~ ^[^[:space:]]+$ ]] || usage_error "--seed-kind takes one word; $USAGE"
+        SEED_KIND=$2
         shift 2
         ;;
       --) shift && break ;;
@@ -364,66 +556,250 @@ cmd_run() {
     esac
   done
   (($#)) || usage_error "$USAGE"
-  [[ $wait =~ ^[0-9]+(\.[0-9]+)?$ ]] || usage_error "TEAM_HEAVY_WAIT_MINUTES must be a number of minutes, not '$wait'"
+  [[ $wait =~ ^[0-9]+(\.[0-9]+)?$ ]] || usage_error "$wait_name must be a number of minutes, not '$wait'"
+  WAIT=$wait
   # The wait in whole seconds, rounded up.
-  wait_seconds=$(awk -v m="$wait" 'BEGIN { s = m * 60; printf "%d\n", (s == int(s)) ? s : int(s) + 1 }')
+  WAIT_SECONDS=$(awk -v m="$wait" 'BEGIN { s = m * 60; printf "%d\n", (s == int(s)) ? s : int(s) + 1 }')
   [[ $KILL_SECONDS =~ ^[0-9]+$ ]] || usage_error "TEAM_HEAVY_KILL_SECONDS must be a whole number of seconds, not '$KILL_SECONDS'"
   [[ $RECHECK_SECONDS =~ ^[1-9][0-9]*$ ]] ||
     usage_error "TEAM_HEAVY_RECHECK_SECONDS must be a whole number of seconds of 1 or more, not '$RECHECK_SECONDS'"
-  if [[ -n ${TEAM_HEAVY_HELD:-} ]]; then
-    "$@" || rc=$?
-    exit "$rc"
-  fi
-  [[ -n $label ]] || label="$* in ${PWD/#"$HOME"/\~}"
+  [[ $ASK_SECONDS =~ ^[1-9][0-9]*$ ]] ||
+    usage_error "TEAM_HEAVY_ASK_SECONDS must be a whole number of seconds of 1 or more, not '$ASK_SECONDS'"
+  COMMAND=("$@")
+  [[ -n $LABEL ]] || LABEL="$* in ${PWD/#"$HOME"/\~}"
   # The label's first word, its file name when it is a path, so no path goes in a kind.
-  if [[ -z $kind ]]; then kind=${label%%[[:space:]]*} && kind=${kind##*/}; fi
-  if [[ ${AGENT_TEAM_TASK:-} =~ ^T[0-9]+$ ]]; then task=$AGENT_TEAM_TASK slice=agent-team-$AGENT_TEAM_TASK.slice; fi
+  if [[ -z $KIND ]]; then KIND=${LABEL%%[[:space:]]*} && KIND=${KIND##*/}; fi
+  if [[ ${AGENT_TEAM_TASK:-} =~ ^T[0-9]+$ ]]; then TASK=$AGENT_TEAM_TASK SLICE=agent-team-$AGENT_TEAM_TASK.slice; fi
+}
+
+# Run the command at once, as part of the run this one is under, and end with its status.
+run_nested() {
+  local rc=0
+  "${COMMAND[@]}" || rc=$?
+  exit "$rc"
+}
+
+# Ask team-capacity to admit this run's entry, within what its wait has left to <deadline>, and
+# end with its status, the last line of what it said in WHY. An asking cut for time is 75, not now.
+ask_entry() {
+  local rc=0 left asked
+  # What the wait has left, and a floor that gives every asking time to be answered.
+  left=$(($1 - EPOCHSECONDS))
+  ((left > ASK_SECONDS)) || left=$ASK_SECONDS
+  asked=$EPOCHSECONDS
+  WHY=$(TEAM_HOME=$TEAM_HOME without_locks timeout -k 10 "$left" "$(dirname "${BASH_SOURCE[0]}")/team-capacity" admit --entry "$RUNS_ID" 2>&1 >/dev/null) || rc=$?
+  WHY=$(grep . <<<"$WHY" | tail -n 1) || WHY="team-capacity admit: exit $rc"
+  # 137 is one that outlived the TERM, and before its time is up a KILL from elsewhere, which is a
+  # failure.
+  if ((rc == 124 || (rc == 137 && EPOCHSECONDS - asked >= left))); then
+    WHY="team-capacity admit gave no answer in $left s"
+    rc=75
+  fi
+  return "$rc"
+}
+
+# Whether the run, which holds the heavy-run lock, is admitted now, asked within what its wait has
+# left to <deadline>; the reason it is not in WHY. A run with no entry asks nothing and is. An
+# asking that fails fails the run.
+admitted_now() {
+  local rc=0
+  [[ -n $RUNS_ID ]] || return 0
+  ask_entry "$1" || rc=$?
+  case $rc in
+    0) return 0 ;;
+    # Not now: no room, or level none.
+    69 | 75) return 1 ;;
+    *) die "team-capacity admit failed for heavy:$KIND (exit $rc): $WHY" ;;
+  esac
+}
+
+cmd_run() {
+  local deadline left said_lock='' waited_since='' inside
+  read_command "${TEAM_HEAVY_WAIT_MINUTES:-180}" TEAM_HEAVY_WAIT_MINUTES "$@"
+  [[ -z ${TEAM_HEAVY_HELD:-} ]] || run_nested
+  # Inside a test run, the run takes the lock and no more: that run's entry and sample count it.
+  inside=${TEAM_RUN_ENTRY:-}
   mkdir -p "${LOCK%/*}"
   team_exit_trap run_exit
+  if [[ -z $inside ]] && has_team_home; then
+    table runs_make "heavy:$KIND" true "$TASK" "${AGENT_TEAM_ROLE:-}" "$LABEL" $$ ||
+      die "could not make this run's entry in the run table, ${RUNS_DIR/#"$HOME"/\~}"
+    # shellcheck disable=SC2016 # jq's variable
+    [[ -z $SEED_KIND ]] || entry runs_edit '.seed_kind = $seed' --arg seed "heavy:$SEED_KIND"
+  else
+    # No entry: a descriptor to close all the same.
+    exec {RUNS_FD}</dev/null
+  fi
   # Read-write, so opening it never empties the holder's line a waiting run reads.
-  exec {fd}<>"$LOCK"
-  deadline=$((EPOCHSECONDS + wait_seconds))
-  # Take the lock, then ask for room; with none, let the lock go and ask again within the wait.
+  exec {LOCK_FD}<>"$LOCK"
+  deadline=$((EPOCHSECONDS + WAIT_SECONDS))
+  # Take the lock, then ask for memory; not admitted, let the lock go and ask again within the wait.
   while :; do
-    if ! take_lock "$fd"; then
-      ((wait_seconds > 0)) || { echo "${0##*/}: the heavy-run lock is held by $(holder)" >&2 && exit 75; }
+    if ! take_lock "$LOCK_FD"; then
+      ((WAIT_SECONDS > 0)) || { echo "${0##*/}: the heavy-run lock is held by $(holder)" >&2 && exit 75; }
       if [[ -z $said_lock ]]; then
-        echo "${0##*/}: waiting up to $wait minutes for the heavy-run lock, held by $(holder)" >&2
+        echo "${0##*/}: waiting up to $WAIT minutes for the heavy-run lock, held by $(holder)" >&2
         said_lock=1
       fi
       left=$((deadline - EPOCHSECONDS))
       ((left > 0)) || left=0
-      flock -w "$left" -x "$fd" || {
-        echo "${0##*/}: the heavy-run lock is still held after $wait minutes, by $(holder)" >&2
+      entry runs_state queued
+      flock -w "$left" -x "$LOCK_FD" {RUNS_FD}>&- || {
+        echo "${0##*/}: the heavy-run lock is still held after $WAIT minutes, by $(holder)" >&2
         exit 75
       }
     fi
+    entry runs_state waiting
     # The time is Daniel's zone (date under TZ: printf's %(...)T keeps the zone this shell started
     # in).
-    printf '%s (pid %d%s) since %s\n' "$label" $$ "${task:+, $task}" "$(TZ=$(daniel_zone) date '+%F %T %z')" >"$LOCK"
-    room_for "$kind" "$task" "$fd" && break
-    flock -u "$fd"
+    printf '%s (pid %d%s) since %s\n' "$LABEL" $$ "${TASK:+, $TASK}" "$(TZ=$(daniel_zone) date '+%F %T %z')" >"$LOCK"
+    admitted_now "$deadline" && break
+    entry runs_asked
+    flock -u "$LOCK_FD"
     left=$((deadline - EPOCHSECONDS))
     if ((left <= 0)); then
-      if [[ -z $said_room ]]; then
-        echo "${0##*/}: $ROOM_WHY" >&2
+      if [[ -z $waited_since ]]; then
+        echo "${0##*/}: $WHY" >&2
       else
-        echo "${0##*/}: still no room after $wait minutes: $ROOM_WHY" >&2
+        echo "${0##*/}: still no room after $WAIT minutes: $WHY" >&2
       fi
       exit 75
     fi
-    if [[ -z $said_room ]]; then
-      echo "${0##*/}: waiting up to $wait minutes for room in the team's budget: $ROOM_WHY" >&2
-      said_room=1
+    if [[ -z $waited_since ]]; then
+      say_waiting "$WHY"
+      waited_since=$EPOCHSECONDS
     fi
-    sleep $((left < RECHECK_SECONDS ? left : RECHECK_SECONDS))
+    sleep $((left < RECHECK_SECONDS ? left : RECHECK_SECONDS)) {RUNS_FD}>&-
   done
+  [[ -z $waited_since ]] || say_started "$waited_since"
+  export TEAM_HEAVY_HELD=1
+  [[ -z $inside ]] || execute ''
+  execute "heavy:$KIND"
+}
+
+cmd_test() {
+  local errors why
+  read_command "${TEAM_TEST_WAIT_MINUTES:-30}" TEAM_TEST_WAIT_MINUTES "$@"
+  [[ -z $SEED_KIND ]] || usage_error "$USAGE"
+  [[ -z ${TEAM_RUN_ENTRY:-} ]] || run_nested
+  team_exit_trap run_exit
+  # No heavy-run lock: a descriptor to close all the same.
+  exec {LOCK_FD}</dev/null
+  # No entry until one is made: a descriptor to close all the same.
+  exec {RUNS_FD}</dev/null
+  if has_team_home; then
+    errors=$(team_mktemp)
+    if { mkdir -p "${TABLE_LOCK%/*}" &&
+      table runs_make "test:$KIND" false "$TASK" "${AGENT_TEAM_ROLE:-}" "$LABEL" $$ waiting; } 2>"$errors"; then
+      wait_for_admission
+    else
+      why=$(grep . "$errors" | tail -n 1) || why=''
+      warn_unasked "no entry could be made in the run table, ${RUNS_DIR/#"$HOME"/\~}${why:+: $why}"
+    fi
+  fi
+  execute "test:$KIND"
+}
+
+# Say that a test run goes on without admission, asking for memory having failed for <reason>.
+warn_unasked() {
+  echo "${0##*/}: warning: could not ask for memory ($1); running without admission" >&2
+}
+
+# Say that this run waits for memory, for <reason>, and that a session whose call moves to the
+# background must not start it again.
+say_waiting() {
+  echo "${0##*/}: waiting up to $WAIT minutes for memory: $1; if this call moves to the background it goes on waiting there: do not start it again" >&2
+}
+
+# Say that this run, waiting for memory since <epoch seconds>, starts.
+say_started() {
+  echo "${0##*/}: started after waiting $((EPOCHSECONDS - $1)) s for memory" >&2
+}
+
+# Why capacity/runs/pass, what team-capacity's last pass over the run table said, leaves this run
+# waiting; fails when that pass is RECHECK_SECONDS old, does not name the run or was at level none.
+# A pass that names it has walked this run lately, so asking again would say nothing new.
+walked_reason() {
+  jq -er --arg id "$RUNS_ID" --argjson fresh "$RECHECK_SECONDS" \
+    'select(now - (.at | fromdate) < $fresh and (.level_none | not)) | .reasons[$id] // empty' "$RUNS_DIR/pass" 2>/dev/null
+}
+
+# Go on without admission, asking for memory having failed for <reason>: the entry admitted all the
+# same, so a pass counts what the run takes, with its kind's estimate, or a test run's default while
+# none can be read. An entry that cannot be written is let go of, for the next reading of the table
+# to remove, so that none stays waiting while its command runs.
+admit_unasked() {
+  local bytes
+  warn_unasked "$1"
+  bytes=$(TEAM_HOME=$TEAM_HOME without_locks timeout -k 10 "$ASK_SECONDS" "$(dirname "${BASH_SOURCE[0]}")/team-capacity" costs --json 2>/dev/null |
+    jq -er --arg kind "test:$KIND" '.costs[] | select(.kind == $kind) | .estimate_bytes // empty') ||
+    bytes=$(jq -n -L "$TEAM_LIB" 'include "capacity"; include "stack"; capacity_defaults.test_gib * 1073741824 | round')
+  # shellcheck disable=SC2016 # jq's variables
+  table runs_edit "$RUNS_ID" '.state = "admitted" | .estimate_bytes = $bytes | .admitted = $now' \
+    --argjson bytes "$bytes" --arg now "$(runs_now)" || drop_entry
+}
+
+# Let this run's entry go: with its lock free, the next reading of the table removes it.
+drop_entry() {
+  exec {RUNS_FD}>&-
+  exec {RUNS_FD}</dev/null
+  RUNS_ID=''
+}
+
+# Wait until this run's entry is admitted, which a pass over the run table does for every waiter at
+# once: ask team-capacity for one when none has walked this run lately.
+wait_for_admission() {
+  local since=$EPOCHSECONDS said='' why rc
+  local deadline=$((since + WAIT_SECONDS))
+  while [[ $(jq -r .state "$RUNS_DIR/$RUNS_ID/entry.json") != admitted ]]; do
+    if ! why=$(walked_reason); then
+      rc=0
+      ask_entry "$deadline" || rc=$?
+      why=$WHY
+      case $rc in
+        0) continue ;;
+        # Not now.
+        75) ;;
+        # Level none, where asking again changes nothing.
+        69)
+          echo "${0##*/}: $why; report paused with this line" >&2
+          exit 75
+          ;;
+        *)
+          admit_unasked "$why"
+          return
+          ;;
+      esac
+    fi
+    if ((EPOCHSECONDS >= deadline)); then
+      echo "${0##*/}: no room after $WAIT minutes: $why; report paused with this line" >&2
+      exit 75
+    fi
+    if [[ -z $said ]]; then
+      say_waiting "$why"
+      said=1
+    fi
+    sleep 1 {RUNS_FD}>&-
+  done
+  [[ -z $said ]] || say_started "$since"
+}
+
+# execute <cost kind>: run the command in a process group of its own, on Linux in its scope, sample
+# its memory, append its cost line and end with its status. With no kind, for a run inside a test
+# run, only the process group, which a stop or a KILL of team-heavy ends: the command stays in the
+# test run's scope, whose sample counts it.
+execute() {
+  local kind=$1 rc=0 why='' started start peak cpu status sampler='' tmp
+  local -a measure=()
+  local termed=0
+  export TEAM_RUN_ENTRY=${TEAM_RUN_ENTRY:-${RUNS_ID:--}}
 
   tmp=$(team_mktemp -d)
   prior_bg=${!-}
-  trap stop_tree INT TERM HUP
+  trap stop_tree INT HUP
+  trap 'termed=1; stop_tree' TERM
   started=$tmp/started
-  if [[ $(uname -s) == Linux ]]; then
+  if [[ -n $kind && $(uname -s) == Linux ]]; then
     if ! command -v systemd-run >/dev/null; then
       why="systemd-run is not installed, so this run has no scope: it runs in a process group of its own"
     elif [[ -z $(systemctl --user show -P Version 2>/dev/null) ]]; then
@@ -443,16 +819,16 @@ cmd_run() {
     # and its working set, the last sample, before it ends; outside it, the scope's working set is
     # sampled while it runs.
     # shellcheck disable=SC2016 # expanded by the scope's bash
-    TEAM_HEAVY_HELD=1 systemd-run --user --scope --collect --quiet "--unit=$unit" --slice "$slice" -p TimeoutStopSec=10 \
-      "--description=team-heavy: $label" -- bash -c ': >"$0"; "${@:5}"; rc=$?
+    systemd-run --user --scope --collect --quiet "--unit=$unit" --slice "$SLICE" -p TimeoutStopSec=10 \
+      "--description=team-heavy: $LABEL" -- bash -c ': >"$0"; "${@:5}"; rc=$?
         { systemctl --user show -p CPUUsageNSec "$1"
           printf "scope\t%s\n" "$(systemctl --user show -P ControlGroup "$1")" | awk -F "\t" -v root="$4" -f "$3"
         } >"$2" 2>/dev/null; exit "$rc"' \
-      "$started" "$unit" "$tmp/scope" "$TEAM_LIB/working-set.awk" "${TEAM_CGROUP_ROOT:-}" "$@" {fd}>&- &
+      "$started" "$unit" "$tmp/scope" "$TEAM_LIB/working-set.awk" "${TEAM_CGROUP_ROOT:-}" "${COMMAND[@]}" {RUNS_FD}>&- {LOCK_FD}>&- &
     child=$!
-    set +m
-    sample_peak "$child" "$tmp/peak" scope_use "$unit" {fd}>&- &
+    sample_peak "$child" "$tmp/peak" scope_use "$unit" </dev/null {LOCK_FD}>&- &
     sampler=$!
+    set +m
     wait "$child" || rc=$?
     if [[ ! -e $started ]]; then
       why="systemd-run could not start this run's scope (exit $rc), so it runs in a process group of its own"
@@ -470,11 +846,12 @@ cmd_run() {
     prior_bg=${!-} child=''
     ((!stopping)) || end_unstarted
     [[ -z $why ]] || echo "${0##*/}: $why" >&2
-    TEAM_HEAVY_HELD=1 "$@" {fd}>&- &
+    "${COMMAND[@]}" {RUNS_FD}>&- {LOCK_FD}>&- &
     child=$!
-    set +m
-    sample_peak "$child" "$tmp/peak" tree_use "$child" {fd}>&- &
+    [[ -z $kind ]] || measure=(tree_use "$child")
+    sample_peak "$child" "$tmp/peak" "${measure[@]}" </dev/null {LOCK_FD}>&- &
     sampler=$!
+    set +m
     wait "$child" || rc=$?
   fi
   # A signal cuts the wait short: the command's status is the next wait's.
@@ -488,36 +865,77 @@ cmd_run() {
     wait "$sampler" 2>/dev/null || true
   fi
 
-  if ((stopping)); then
-    echo "${0##*/}: the run was stopped, so it leaves no cost sample" >&2
-  elif [[ -n $unit ]]; then
-    # The highest of the samples and the last, the scope's working set plus its swap as the command
-    # ended.
-    peak=$({ cat "$tmp/peak" 2>/dev/null; awk -F '\t' '$1 == "scope" && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { printf "%.0f\n", $2 + $3 }' "$tmp/scope" 2>/dev/null; } |
+  [[ -n $kind ]] || exit "$rc"
+  # A test run that got a TERM ends with 143, however its command ended.
+  [[ $kind != test:* ]] || ((!termed)) || rc=143
+  # What it measured: the highest of the samples, with a scope's last too, and the CPU.
+  peak='' cpu=0
+  if [[ -n $unit ]]; then
+    # The last is the scope's working set plus its swap as the command ended.
+    # A run stopped, or one whose scope's shell was killed, read no scope, which is not a failure.
+    peak=$({ cat "$tmp/peak" 2>/dev/null; awk -F '\t' '$1 == "scope" && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { printf "%.0f\n", $2 + $3 }' "$tmp/scope" 2>/dev/null || true; } |
       sort -n | tail -n 1)
     cpu=$(sed -n 's/^CPUUsageNSec=\([0-9][0-9]*\)$/\1/p' "$tmp/scope" 2>/dev/null || true)
-    if [[ -n $peak ]] && ((peak > 0)); then
-      write_cost "$kind" "$peak" "$(awk -v n="${cpu:-0}" 'BEGIN { printf "%.2f\n", n / 1e9 }')" $((EPOCHSECONDS - start))
-    else
-      echo "${0##*/}: the run's scope was never read, so it leaves no cost sample" >&2
-    fi
+    cpu=$(awk -v n="${cpu:-0}" 'BEGIN { printf "%.2f\n", n / 1e9 }')
   elif [[ -s $tmp/peak ]]; then
+    peak=$(cat "$tmp/peak")
     times >"$tmp/cpu1"
-    write_cost "$kind" "$(cat "$tmp/peak")" \
-      "$(awk -v a="$(cpu_of "$tmp/cpu0")" -v b="$(cpu_of "$tmp/cpu1")" 'BEGIN { printf "%.2f\n", b - a }')" $((EPOCHSECONDS - start))
+    cpu=$(awk -v a="$(cpu_of "$tmp/cpu0")" -v b="$(cpu_of "$tmp/cpu1")" 'BEGIN { printf "%.2f\n", b - a }')
+  fi
+  if ((termed)) && [[ -s $tmp/relieved ]]; then
+    say_relieved "$tmp/relieved"
+    rc=75
+    # Cut short, so its peak says something only when it is above what was estimated.
+    if [[ -n $peak ]] && jq -e --argjson peak "$peak" '.estimate_bytes != null and $peak > .estimate_bytes' \
+      "$RUNS_DIR/$RUNS_ID/entry.json" >/dev/null; then
+      write_cost "$kind" "$peak" "$cpu" $((EPOCHSECONDS - start))
+    fi
+  elif ((stopping)); then
+    echo "${0##*/}: the run was stopped, so it leaves no cost sample" >&2
+  elif [[ -n $peak ]] && ((peak > 0)); then
+    write_cost "$kind" "$peak" "$cpu" $((EPOCHSECONDS - start))
+  elif [[ -n $unit ]]; then
+    echo "${0##*/}: the run's scope was never read, so it leaves no cost sample" >&2
   else
     echo "${0##*/}: the run ended before its memory was sampled, so it leaves no cost sample" >&2
   fi
   exit "$rc"
 }
 
+cmd_runs() {
+  local list since head tail
+  (($# == 0)) || [[ $# == 1 && $1 == --json ]] || usage_error "$USAGE"
+  mkdir -p "${TABLE_LOCK%/*}"
+  list=$(table runs_list) || die "could not read the run table, ${RUNS_DIR/#"$HOME"/\~}"
+  if (($#)); then
+    jq -c '{schema: "team-heavy-runs/1", runs: .}' <<<"$list"
+    return
+  fi
+  [[ $list != '[]' ]] || { echo "no run" && return; }
+  while IFS=$'\t' read -r since head tail; do
+    echo "$head since $(TZ=$(daniel_zone) date -d "$since" '+%F %T %z'): $tail"
+  done < <(jq -r -L "$TEAM_LIB" 'include "stack";
+    def gib: "\(. / 1073741824 | one_decimal) GiB";
+    .[]
+    | [.since,
+       "\({queued: "queued", waiting: "waiting", admitted: "running"}[.state]) \(.kind) (pid \(.pid)\(if .task then ", \(.task)" else "" end))",
+       if .state == "admitted" then (.use | gib) + (if .estimate_bytes then " of \(.estimate_bytes | gib)" else "" end)
+       else
+         (.asked // if .state == "queued" then .since else null end) as $from
+         | "waited \(if $from then [now - ($from | fromdate), 0] | max | floor else 0 end) s"
+       end]
+    | @tsv' <<<"$list")
+}
+
 (($#)) || usage_error "$USAGE"
 case $1 in
   run) cmd_run "${@:2}" ;;
+  test) cmd_test "${@:2}" ;;
   status)
     (($# == 1)) || usage_error "$USAGE"
     cmd_status
     ;;
   stop) cmd_stop "${@:2}" ;;
+  runs) cmd_runs "${@:2}" ;;
   *) usage_error "unknown subcommand '$1'; $USAGE" ;;
 esac

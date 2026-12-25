@@ -1359,6 +1359,21 @@ RECORDS_FIX="fix what it names in the team home (team-log --check and team proje
   assert_equal "$(line_of 'heavy runs')" "PASS heavy runs: held by tests/run all in ~/agent-team (pid 1) since 2026-10-25 10:00:00 +0000"
 }
 
+@test "the heavy runs line warns on Linux while the machine gives no memory pressure signal, and says nothing of it on macOS" {
+  only_checks 195-heavy-runs.sh
+  local warn="WARN heavy runs: no memory pressure signal on this machine (/proc/pressure/memory), so no run is held or stopped for pressure: only the slice's limits hold; fix: boot with psi=1"
+  rm "$TEAM_CGROUP_ROOT/proc/pressure/memory"
+  run_bin team-doctor
+  assert_equal "$(line_of 'heavy runs')" "$warn"
+  # A file that is there and cannot be read is no signal either.
+  mkdir "$TEAM_CGROUP_ROOT/proc/pressure/memory"
+  run_bin team-doctor
+  assert_equal "$(line_of 'heavy runs')" "$warn"
+  on_macos
+  run_bin team-doctor
+  assert_equal "$(line_of 'heavy runs')" "PASS heavy runs: free (team-heavy queues full test suites and local checks)"
+}
+
 captures_pass="PASS captures: the team home's git ignores tasks/*/ui/, every capture belongs to an open task, and no slot held by no open task holds .scratch/shots/"
 
 @test "the captures line warns while the team home's git does not ignore tasks/*/ui/, or a capture is left by a task that is not open or in an archive" {
