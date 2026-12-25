@@ -1410,7 +1410,7 @@ SCRIPT
   [[ $(tail -n 1 "$STATE_DIR/costs.jsonl" | jq -r .at) == $(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -r .at) ]]
 }
 
-@test "sample: a session's peak holds the test run one of its readings saw, so its cost line does" {
+@test "sample: a session's peak and average hold the test run a reading saw and no heavy run, so its cost line does" {
   sample_machine
   as_macos
   sessions "a1b2c3d4 T7-builder 100"
@@ -1424,17 +1424,51 @@ SCRIPT
   run_entry 00000000000a test:bats 104 240
   run_bin -0 team-capacity sample
 
+  # The third sees a heavy run of its own instead, 1000 MiB.
   age_by 60
   exec {RUN_FD}>&-
   : >"$TEAM_READING_PROCS"
   proc 100 99 512 60 "$T7_WT"
+  proc 106 100 40 1 "$T7_WT"
+  proc 107 106 960 10 "$T7_WT"
+  run_entry 00000000000b heavy:tests-run 106 1000
   run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '.sessions.a1b2c3d4 | [.peak / $mib, .sum / $mib, .n]' "$STATE_DIR/live.json")" '[752,1776,3]'
+
+  age_by 60
+  exec {RUN_FD}>&-
+  : >"$TEAM_READING_PROCS"
+  sessions
+  run_bin -0 team-capacity sample
+  # The average of 512, 752 and 512 MiB.
+  assert_equal "$(jq -c --argjson mib "$MIB" '[.kind, .peak_bytes / $mib, .mean_bytes / $mib]' "$STATE_DIR/costs.jsonl")" \
+    '["session:builder",752,592]'
+}
+
+@test "sample: a session kept without its sum starts its average at the next reading, and one then gone has none" {
+  sample_machine
+  as_macos
+  sessions "a1b2c3d4 T7-builder 100"
+  proc 100 99 512 60 "$T7_WT"
+  # What a reading kept of a session before its average was: a peak and no sum.
+  mkdir -p "$STATE_DIR"
+  jq -cn --argjson gib "$GIB" '{kind: "session:builder", task: "T7", first: (now | floor | todate),
+    last: (now | floor | todate), peak: (3 * $gib), cpu_seconds: 1, measure: "footprint"} as $kept
+    | {sessions: {a1b2c3d4: $kept, e5f6a7b8: $kept}, stacks: {}, gate: null, limits: {}}' >"$STATE_DIR/live.json"
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c '[.kind, has("mean_bytes")]' "$STATE_DIR/costs.jsonl")" '["session:builder",false]'
+  assert_equal "$(jq -c --argjson mib "$MIB" '.sessions.a1b2c3d4 | [.sum / $mib, .n]' "$STATE_DIR/live.json")" '[512,1]'
 
   age_by 60
   : >"$TEAM_READING_PROCS"
   sessions
   run_bin -0 team-capacity sample
-  assert_equal "$(jq -c --argjson mib "$MIB" '[.kind, .peak_bytes / $mib]' "$STATE_DIR/costs.jsonl")" '["session:builder",752]'
+  assert_equal "$(tail -n 1 "$STATE_DIR/costs.jsonl" | jq -c --argjson mib "$MIB" '[.peak_bytes / $mib, .mean_bytes / $mib]')" \
+    '[3072,512]'
+  # The line with no average is no sample, and fails nothing.
+  run_bin -0 team-capacity costs
+  assert_equal "$(grep '^session:builder:' <<<"$output")" \
+    "session:builder: 0.5 GiB, the seed: session_gib 0.5 GiB, its default (1 session of 5)"
 }
 
 # sleeper_in <directory>: start a real sleep working in <directory>, noted for teardown, and set
@@ -1585,6 +1619,18 @@ working_set_cost() {
   measured_cost working_set "$@"
 }
 
+# mean_cost <kind> <average MiB>...: one session's cost line of <kind> per average, its peak 3000
+# MiB above it.
+mean_cost() {
+  local mean
+  mkdir -p "$STATE_DIR"
+  for mean in "${@:2}"; do
+    jq -cn --arg kind "$1" --argjson mean "$((mean * MIB))" --argjson peak "$(((mean + 3000) * MIB))" \
+      '{at: "2026-11-01T10:00:00Z", kind: $kind, peak_bytes: $peak, mean_bytes: $mean, cpu_seconds: 1, seconds: 60,
+        measure: "footprint"}' >>"$STATE_DIR/costs.jsonl"
+  done
+}
+
 # measured_cost <measure> <kind> <peak MiB>...: one cost line of <kind> per peak, of <measure>.
 measured_cost() {
   local peak
@@ -1596,33 +1642,37 @@ measured_cost() {
   done
 }
 
-@test "costs: the seed until 5 samples, then the 90th percentile of the last 20 peaks plus 10%" {
+@test "costs: the seed until 5 samples, then the 90th percentile of the last 20 plus 10%, a session's its average" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  cost session:builder 400 500 600 700
-  # Lines from before the working set, their peaks counting page cache, or of another measure,
-  # never count.
+  mean_cost session:builder 400 500 600 700
+  # A session's line with no average is never a sample: not one with a peak alone, from before the
+  # working set or since. A line of another measure never counts either.
+  cost session:builder 4000
   local peak
   for peak in 4000 4000 4000 4000 4000; do
     jq -cn --argjson peak "$((peak * MIB))" '{at: "2026-11-01T09:00:00Z", kind: "session:builder", peak_bytes: $peak,
       cpu_seconds: 1, seconds: 60}' >>"$STATE_DIR/costs.jsonl"
   done
-  jq -cn '{at: "2026-11-01T09:00:00Z", kind: "session:builder", peak_bytes: 1, cpu_seconds: 1, seconds: 60, measure: "rss"}' \
+  jq -cn '{at: "2026-11-01T09:00:00Z", kind: "gate", peak_bytes: 1, cpu_seconds: 1, seconds: 60, measure: "rss"}' \
     >>"$STATE_DIR/costs.jsonl"
-  cost session:reviewer 100 200 300 400 500
+  mean_cost session:planner 300 350 400 450 450 450 600
+  mean_cost session:reviewer 100 200 300 400 500
   # 25 samples: five large ones, then 1 to 20 hundred MiB, of which the last 20 count.
   cost heavy:tests-run 9000 9000 9000 9000 9000 100 200 300 400 500 600 700 800 900 1000 1100 1200 1300 1400 1500 1600 1700 1800 1900 2000
   echo '{"at": "broken' >>"$STATE_DIR/costs.jsonl"
   run_bin -0 team-capacity costs --json
   assert_equal "$(jq -c '.schema' <<<"$output")" '"team-capacity-costs/1"'
   assert_equal "$(jq -c '.costs | map([.kind, .source, .samples])' <<<"$output")" \
-    '[["session:builder","seed",4],["session:ops","seed",0],["session:planner","seed",0],["session:reviewer","learned",5],["session:topic","seed",0],["stack:conventioner","none",0],["gate","seed",0],["heavy:tests-run","learned",25]]'
+    '[["session:builder","seed",4],["session:ops","seed",0],["session:planner","learned",7],["session:reviewer","learned",5],["session:topic","seed",0],["stack:conventioner","none",0],["gate","seed",0],["heavy:tests-run","learned",25]]'
   assert_equal "$(jq -c --argjson mib "$MIB" '.costs | map(select(.kind | IN("session:builder", "session:reviewer", "heavy:tests-run", "gate"))
       | [.estimate_bytes, .range])' <<<"$output")" \
     "$(jq -cn --argjson mib "$MIB" '[[536870912, {min: (400 * $mib), max: (700 * $mib)}], [(500 * $mib * 1.1 | round), {min: (100 * $mib), max: (500 * $mib)}],
       [2362232013, null], [(1800 * $mib * 1.1 | round), {min: (100 * $mib), max: (2000 * $mib)}]]')"
   run_bin -0 team-capacity costs
-  assert_equal "$(sed -n 1p <<<"$output")" "session:builder: 0.5 GiB, the seed: session_gib 0.5 GiB, its default (4 samples of 5)"
-  assert_equal "$(sed -n 4p <<<"$output")" "session:reviewer: 0.5 GiB, learned from 5 samples, 0.1 GiB to 0.5 GiB"
+  assert_equal "$(sed -n 1p <<<"$output")" "session:builder: 0.5 GiB, the seed: session_gib 0.5 GiB, its default (4 sessions of 5)"
+  assert_equal "$(sed -n 3p <<<"$output")" \
+    "session:planner: 0.6 GiB, learned from 7 sessions' average use, 0.3 GiB to 0.6 GiB"
+  assert_equal "$(sed -n 4p <<<"$output")" "session:reviewer: 0.5 GiB, learned from 5 sessions' average use, 0.1 GiB to 0.5 GiB"
   assert_equal "$(sed -n 5p <<<"$output")" "session:topic: 0.5 GiB, the seed: session_gib 0.5 GiB, its default"
   assert_equal "$(sed -n 6p <<<"$output")" "stack:conventioner: no estimate, no seed: no stack of it seen running yet"
   assert_equal "$(sed -n 7p <<<"$output")" "gate: 2.2 GiB, the seed: gate_gib 2.2 GiB, its default"
@@ -1631,13 +1681,13 @@ measured_cost() {
 
 @test "costs: lines of the measure written before swap counted still count as samples beside footprint lines" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  working_set_cost session:builder 400 500 600
-  cost session:builder 700 800
+  working_set_cost heavy:tests-run 400 500 600
+  cost heavy:tests-run 700 800
   # A line of neither measure never counts.
-  jq -cn '{at: "2026-11-01T09:00:00Z", kind: "session:builder", peak_bytes: 1, cpu_seconds: 1, seconds: 60, measure: "rss"}' \
+  jq -cn '{at: "2026-11-01T09:00:00Z", kind: "heavy:tests-run", peak_bytes: 1, cpu_seconds: 1, seconds: 60, measure: "rss"}' \
     >>"$STATE_DIR/costs.jsonl"
   run_bin -0 team-capacity costs --json
-  assert_equal "$(jq -c '.costs[] | select(.kind == "session:builder") | [.estimate_bytes, .source, .samples, .range]' <<<"$output")" \
+  assert_equal "$(jq -c '.costs[] | select(.kind == "heavy:tests-run") | [.estimate_bytes, .source, .samples, .range]' <<<"$output")" \
     "[$((800 * MIB * 11 / 10)),\"learned\",5,{\"min\":$((400 * MIB)),\"max\":$((800 * MIB))}]"
 }
 
@@ -1707,9 +1757,9 @@ old_cost() {
   # seed.
   old_cost heavy:tests-run 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000
   cost heavy:tests-run 800 900
-  # Old builders above the 0.5 GiB seed leave the seed; 4 old planners are too few to bound it.
+  # A session is held at its seed whatever its lines from before give: they hold no average.
   old_cost session:builder 4000 4000 4000 4000 4000
-  old_cost session:planner 100 100 100 100
+  old_cost session:planner 100 100 100 100 100
   run_bin -0 team-capacity costs --json
   assert_equal "$(jq -c '.costs | map(select(.kind | IN("heavy:tests-run", "session:builder", "session:planner")) | [.kind, .estimate_bytes, .source, .samples])' <<<"$output")" \
     "[[\"session:builder\",536870912,\"seed\",0],[\"session:planner\",536870912,\"seed\",0],[\"heavy:tests-run\",$((2000 * MIB * 11 / 10)),\"before\",2]]"

@@ -210,11 +210,13 @@
 #          stats use, else "footprint", the working set plus the swap)} to costs.jsonl beside it: a
 #          session (session:<role>) the session list no longer has, its peak the highest its memory
 #          plus its runs was in a reading, so it holds the test runs it starts and never a heavy
-#          run, and its CPU the last; a stack of a registered project (stack:<project>) Docker no
-#          longer runs, its peak the highest memory the readings saw; the gate (gate) once no
-#          pipeline runs, its peak the highest memory seen while one ran, its CPU the daemon's since
-#          the first reading that saw it run. seconds runs from the first reading that saw it to the
-#          last. A session list or Docker that did not answer ends nothing.
+#          run, its CPU the last, and also mean_bytes, the average of that use over the readings
+#          that saw it (none when it was last seen before the average was kept); a stack of a
+#          registered project (stack:<project>) Docker no longer runs, its peak the highest memory
+#          the readings saw; the gate (gate) once no pipeline runs, its peak the highest memory seen
+#          while one ran, its CPU the daemon's since the first reading that saw it run. seconds runs
+#          from the first reading that saw it to the last. A session list or Docker that did not
+#          answer ends nothing.
 # load     The 5-minute load average over the machine's cores, and whether the cores are full: at
 #          load_per_core or more per core, judged unrounded. It reads the settings and the load now,
 #          with the cores full the stored readings too, takes no reading and no lock, and exits 0
@@ -294,23 +296,23 @@
 #                             that estimate while it names none; else the larger of the estimate
 #                             and its peak, for a heavy run its whole time and for a test run its
 #                             first 10 minutes admitted, then its peak.
-# costs    Each kind of work's estimate, one line each ("session:builder: 0.6 GiB, learned from 7
-#          samples, 0.4 GiB to 0.6 GiB"): a session by role (each role in roles/ but the
-#          coordinator's, the assistant's and its read session's, which no admission counts), a
+# costs    Each kind of work's estimate, one line each ("session:builder: 0.5 GiB, learned from 7
+#          sessions' average use, 0.3 GiB to 0.6 GiB"): a session by role (each role in roles/ but
+#          the coordinator's, the assistant's and its read session's, which no admission counts), a
 #          stack by registered project with a stack block, the gate, then every other kind
-#          costs.jsonl has (heavy:<kind>, which team-heavy writes). Its samples are the
-#          lines in their kind's measure: a stack's "docker" (or none, a line from before, since
-#          docker stats never counted page cache), every other kind's "footprint" or "working_set"
-#          (a line from before swap was counted). From 5
-#          samples the estimate is the 90th percentile (nearest rank) of the peaks of the last 20,
-#          plus 10%; before that the seed: session_gib, heavy_gib, test_gib (a test: kind, one test
-#          run's) or gate_gib, and for a stack the
-#          sum of its services' mem_limits as the readings last saw it running (none before); but
-#          when 5 or more of the kind's lines have no measure (but a stack's: from before the
-#          working set, their peaks counting page cache, so an upper bound) and give, the same
-#          way, less than the seed, that. With --json {schema: "team-capacity-costs/1", costs:
-#          [{kind, estimate_bytes (null with no seed), source ("learned", "seed", "before" or
-#          "none"), samples, range ({min, max} of the last 20 samples' peaks, or null), says}]}.
+#          costs.jsonl has (heavy:<kind>, which team-heavy writes). A session kind's samples are
+#          the mean_bytes of its lines that have one. Any other kind's are the peaks of its lines
+#          in its measure: a stack's "docker" (or none, a line from before, since docker stats
+#          never counted page cache), else "footprint" or "working_set" (a line from before swap
+#          was counted). From 5 samples the estimate is the 90th percentile (nearest rank) of the
+#          last 20, plus 10%; before that the seed: session_gib, heavy_gib, test_gib (a test: kind,
+#          one test run's) or gate_gib, and for a stack the sum of its services' mem_limits as the
+#          readings last saw it running (none before); but when 5 or more lines of a kind that is
+#          no session's have no measure (but a stack's: from before the working set, their peaks
+#          counting page cache, so an upper bound) and give, the same way, less than the seed,
+#          that. With --json {schema: "team-capacity-costs/1", costs: [{kind, estimate_bytes (null
+#          with no seed), source ("learned", "seed", "before" or "none"), samples, range ({min,
+#          max} of the last 20 samples, or null), says}]}.
 # admit    Admits one item of work of <kind>, session:<role> (team-worker), stack:<project>
 #          (team-stack up, which names the stack with --name) or gate; a heavy: or test: kind is a
 #          usage error that names --entry. It admits the item, for the task --task names, when it

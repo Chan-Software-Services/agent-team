@@ -326,17 +326,19 @@ def capacity_reading($in):
 # What the readings keep of what they saw running (capacity/live.json) and the cost lines of what
 # ended, from the kept state <live> (null with none) and the new reading <r> (capacity_reading's),
 # as {live, costs}. Kept: each live session by id ({kind: "session:<role>", task, first, last,
-# peak, cpu_seconds, measure}), each running stack of a registered project by name ({kind:
+# peak, sum, n, cpu_seconds, measure}), each running stack of a registered project by name ({kind:
 # "stack:<project>", first, last, peak, cpu_seconds, its CPU summed over the readings that saw it 15
 # minutes apart at most}), the gate while it runs a pipeline ({first, last, peak, cpu_first,
 # cpu_seconds, measure}) and each project's stack limits as last seen running (limits). A peak is
 # the highest use the readings saw, a session's and the gate's in the footprint, the working set
 # plus the swap (measure: "footprint"; one kept with measure "working_set", from before swap was
 # counted, keeps its peak, which this reading's footprint raises, and one kept with no measure, from
-# before the working set, starts again at this reading's use). A session's use for its peak is its
-# memory plus its runs, so its test runs are in its cost and a heavy run is not. A session the
-# session list no longer has, a stack Docker no longer runs and a gate no longer running a pipeline
-# end, each one cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure}, seconds from the
+# before the working set, starts again at this reading's use). A session's use, for its peak and
+# its average, is its memory plus its runs, so its test runs are in its cost and a heavy run is not;
+# sum adds up the use each reading saw and n counts those readings, both from this reading for one
+# kept without them. A session the session list no longer has, a stack Docker no longer runs and a
+# gate no longer running a pipeline end, each one cost line {at, kind, peak_bytes, cpu_seconds,
+# seconds, measure}, and mean_bytes, sum / n rounded, for a session that has them; seconds from the
 # first reading that saw it to the last, measure "docker" for a stack (docker stats' use) and
 # "footprint" for the rest; what a reading could not read (the session list, Docker) ends nothing.
 def capacity_track($live; $r):
@@ -344,13 +346,15 @@ def capacity_track($live; $r):
   | $r.at as $at | ($at | fromdateiso8601) as $now
   | def span: (.last | fromdateiso8601) - (.first | fromdateiso8601);
     def cost($kind): {at: $at, kind: $kind, peak_bytes: .peak, cpu_seconds: (.cpu_seconds | hundredths), seconds: span,
-                      measure: (if $kind | startswith("stack:") then "docker" else "footprint" end)};
+                      measure: (if $kind | startswith("stack:") then "docker" else "footprint" end)}
+                     + (if .n == null then {} else {mean_bytes: (.sum / .n | round)} end);
     def peak_seen: if .measure == "working_set" or .measure == "footprint" then .peak else 0 end;
   ($live.sessions // {}) as $was_sessions
   | ([$r.tasks[] | .task as $task | .sessions[] | ($was_sessions[.id] // null) as $was
+      | (.memory + (.runs // 0)) as $use
       | {key: .id, value: {kind: "session:\(.role)", task: $task, first: ($was.first // $at), last: $at,
-                           peak: ([($was // {} | peak_seen), .memory + (.runs // 0)] | max), cpu_seconds: ([$was.cpu_seconds // 0, .cpu_seconds] | max),
-                           measure: "footprint"}}]
+                           peak: ([($was // {} | peak_seen), $use] | max), sum: (($was.sum // 0) + $use), n: (($was.n // 0) + 1),
+                           cpu_seconds: ([$was.cpu_seconds // 0, .cpu_seconds] | max), measure: "footprint"}}]
      | from_entries) as $sessions
   | ($was_sessions | with_entries(.key as $k | select($sessions | has($k) | not))) as $gone_sessions
   | ($live.stacks // {}) as $was_stacks
@@ -379,15 +383,18 @@ def capacity_track($live; $r):
                   [$was_gate | .cpu_seconds = ([.cpu_seconds - .cpu_first, 0] | max) | cost("gate")]
                 else [] end))};
 
-# What a cost line's peak is to the estimates: "sample" when it is in its kind's measure (a
-# stack's "docker", docker stats' use, which never counted page cache, so a stack's line from
-# before, with no measure, is one too; every other kind's "footprint", its working set plus its
-# swap, or "working_set", from before swap was counted, which understates a footprint only by the
-# swap it missed, which the next 20 peaks correct), "before" for another kind's line with no
-# measure, from before the working set, whose peak counts page cache and so only bounds the same
-# work's working set from above, else null (the line is never read).
+# What a cost line is to the estimates: for a session's, "sample" when it has its average use
+# (mean_bytes), else null (the line is never read, so no old peak bounds a role). For any other kind
+# it is what its peak is: "sample" when it is in its kind's measure (a stack's "docker", docker
+# stats' use, which never counted page cache, so a stack's line from before, with no measure, is one
+# too; every other kind's "footprint", its working set plus its swap, or "working_set", from before
+# swap was counted, which understates a footprint only by the swap it missed, which the next 20
+# peaks correct), "before" for another kind's line with no measure, from before the working set,
+# whose peak counts page cache and so only bounds the same work's working set from above, else null
+# (the line is never read).
 def cost_class:
-  if .kind | startswith("stack:") then (if .measure == null or .measure == "docker" then "sample" else null end)
+  if .kind | startswith("session:") then (if .mean_bytes | type == "number" then "sample" else null end)
+  elif .kind | startswith("stack:") then (if .measure == null or .measure == "docker" then "sample" else null end)
   elif .measure == "footprint" or .measure == "working_set" then "sample"
   elif .measure == null then "before"
   else null end;
@@ -400,17 +407,18 @@ def well_formed_cost:
 # <bytes> as GiB with one decimal place.
 def gib: "\(. / 1073741824 | one_decimal) GiB";
 
-# The estimate of each kind of work, from $in: {settings (capacity_settings), costs (the cost
-# lines, oldest first), roles (the worker roles), stack_projects (the registered projects with a
-# stack block), limits (live.json's limits)}: [{kind, estimate_bytes (null with no seed), source
+# The estimate of each kind of work, from $in: {settings (capacity_settings), costs (the cost lines,
+# oldest first), roles (the worker roles), stack_projects (the registered projects with a stack
+# block), limits (live.json's limits)}: [{kind, estimate_bytes (null with no seed), source
 # ("learned", "seed" or "none"), samples (how many it has), range ({min, max} of the last 20
-# peaks, or null), says}], the sessions by role, the stacks by project, the gate, then every
-# other kind the costs have. From 5 samples (cost_class "sample") it is the 90th percentile
-# (nearest rank) of the last 20 peaks plus 10%; else the seed: session_gib, heavy_gib, test_gib
-# or gate_gib, and for a stack the sum of its services' mem_limits as last seen running; but when
-# the kind's lines from before the working set (cost_class "before") are 5 or more and give,
-# the same way, less than the seed (or there is none), that ("before"), since their peaks count
-# page cache and so bound the work's working set from above.
+# samples, or null), says}], the sessions by role, the stacks by project, the gate, then every other
+# kind the costs have. A sample (cost_class "sample") is a session line's average use (mean_bytes)
+# and any other line's peak. From 5 samples it is the 90th percentile (nearest rank) of the last 20
+# plus 10%; else the seed: session_gib, heavy_gib, test_gib or gate_gib, and for a stack the sum of
+# its services' mem_limits as last seen running; but when the kind's lines from before the working
+# set (cost_class "before") are 5 or more and give, the same way, less than the seed (or there is
+# none), that ("before"), since their peaks count page cache and so bound the work's working set
+# from above.
 def capacity_costs($in):
   $in.settings as $s
   | (["session:" + $in.roles[]] + ["stack:" + $in.stack_projects[]] + ["gate"]) as $known
@@ -430,18 +438,22 @@ def capacity_costs($in):
     def learned: .[-20:] | {bytes: (sort | .[(length * 0.9 | ceil) - 1] * 1.1 | round), min: min, max: max};
     def samples_text($n): if $n > 20 then "the last 20 of \($n)" else "\($n)" end;
   [$kinds[] as $kind
-   | [$in.costs[] | select(.kind == $kind) | {class: cost_class, peak: .peak_bytes}] as $lines
-   | [$lines[] | select(.class == "sample") | .peak] as $all
-   | [$lines[] | select(.class == "before") | .peak] as $before
+   | ($kind | startswith("session:")) as $session
+   | [$in.costs[] | select(.kind == $kind)
+      | {class: cost_class, bytes: (if $session then .mean_bytes else .peak_bytes end)}] as $lines
+   | [$lines[] | select(.class == "sample") | .bytes] as $all
+   | [$lines[] | select(.class == "before") | .bytes] as $before
    | $all[-20:] as $last
    | ($all | length) as $n
    | (if $last == [] then null else {min: ($last | min), max: ($last | max)} end) as $range
    | if $n >= 5 then
        ($all | learned) as $l
        | {kind: $kind, estimate_bytes: $l.bytes, source: "learned", samples: $n, range: $range,
-          says: "learned from \(samples_text($n)) samples, \($l.min | gib) to \($l.max | gib)"}
+          says: ("learned from \(samples_text($n)) \(if $session then "sessions' average use" else "samples" end),"
+                 + " \($l.min | gib) to \($l.max | gib)")}
      else seed($kind) as $seed
-       | (if $n == 0 then "" else " (\($n) sample\(if $n == 1 then "" else "s" end) of 5)" end) as $count
+       | (if $session then "session" else "sample" end) as $one
+       | (if $n == 0 then "" else " (\($n) \($one)\(if $n == 1 then "" else "s" end) of 5)" end) as $count
        | (if ($before | length) >= 5 then $before | learned else null end) as $b
        | if $b != null and ($seed.bytes == null or $b.bytes < $seed.bytes) then
            {kind: $kind, estimate_bytes: $b.bytes, source: "before", samples: $n, range: $range,
