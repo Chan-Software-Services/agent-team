@@ -1071,6 +1071,7 @@ LINES
 }
 
 @test "team-log cannot write act_key, on a word's kind or any other" {
+  plan_registry
   opened_task T14
   local five=https://github.com/owner/proj/pull/5
   run_bin -0 team-log T14 pr url=$five head=$HEAD_A

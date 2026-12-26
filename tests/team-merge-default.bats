@@ -5,6 +5,7 @@
 # refused with the gate's reason.
 
 load helpers/common
+load helpers/inbox
 load helpers/merge
 load helpers/proof
 
