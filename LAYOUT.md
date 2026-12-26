@@ -220,7 +220,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `look/`: its modules, one per subcommand and what they share:
     - `allowed.mjs`: the elements and attributes a prototype's markup may have, which `markup.mjs` refuses by and `page.js` draws by.
     - `build.mjs`: `look page`: the recipes, the app's files read at the named commit, and `page.json`.
-    - `common.mjs`: refusals, JSON, hashes and whole-file writes.
+    - `common.mjs`: refusals, JSON, hashes, whole-file writes and the pinned packages.
     - `compare.mjs`: `look compare`: the pairs, `compare.json` and `compare.md`, the picked side drawn again from what `pick.json` hashes.
     - `markup.mjs`: reads `page.html` into the page's data, and names what it refuses.
     - `page.js`: the script of the drawn page, the only one its headers let run.

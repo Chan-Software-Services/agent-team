@@ -2,7 +2,8 @@
 // the pick is one directory's page, list and pictures, and pick.json holds the hashes of what the
 // pictures are made from.
 import {
-  cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync,
+  cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
+  statSync, writeFileSync,
 } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 
@@ -10,7 +11,7 @@ import {
   LARGEST, asJson, isObject, kb, read, readIf, readJson, refuse, say, sha256, writeWhole,
 } from "./common.mjs";
 import { take } from "./shoot.mjs";
-import { fromText, isPng, pictureOf, readShots, textOf } from "./shots.mjs";
+import { fromText, isDrawn, isPng, pictureOf, readShots, textOf, titleOf } from "./shots.mjs";
 
 export const PICK = ".scratch/task/pick";
 const LIST = join(PICK, "pick.json");
@@ -24,16 +25,15 @@ export async function pick({ dir, options }) {
   if (!NAME.test(part)) refuse(`${dir}: a part's name is letters, digits, - and _, not ${part}`);
   const entries = chosen(dir, options);
   const problems = entries.flatMap((entry) => {
-    const { option, view, taken } = entry;
-    const picture = taken === undefined ? readIf(join(dir, pictureOf(entry))) : readText(dir, entry);
-    return picture && isPng(picture) ? [] : [`no picture of ${option} ${view}: run look shoot`];
+    const picture = isDrawn(entry) ? readIf(join(dir, pictureOf(entry))) : readText(dir, entry);
+    return picture && isPng(picture) ? [] : [`no picture of ${titleOf(entry)}: run look shoot`];
   });
   if (problems.length) refuse(...problems);
   const page = readIf(join(dir, "page.json"));
   if (!page && entries.some(isDrawn)) refuse(`no page ${join(dir, "page.json")}: run look page`);
   for (const entry of entries.filter(isDrawn)) {
     if (statSync(join(dir, pictureOf(entry))).mtimeMs < statSync(join(dir, "page.json")).mtimeMs) {
-      say(`${entry.option} ${entry.view} was taken before page.json was last built: `
+      say(`${titleOf(entry)} was taken before page.json was last built: `
         + "run look shoot and look at it again");
     }
   }
@@ -66,7 +66,7 @@ export async function takeOver({ from, as, options }) {
     const files = new Map([["pick.md", `${as}.md`],
       ...(part.notes ?? []).map((note) => [note, `${as}-${note}`])]);
     for (const [theirNote, note] of files) {
-      const words = readIf(join(from, theirNote));
+      const words = readNote(join(from, theirNote));
       if (words) notes.set(note, words);
       else files.delete(theirNote);
     }
@@ -105,11 +105,16 @@ export function verifiedPick() {
   });
 }
 
-const isDrawn = ({ taken }) => taken === undefined;
-
 function readText(dir, entry) {
   const text = readIf(join(dir, textOf(entry)));
   return text && fromText(text);
+}
+
+// A note of another pick, or nothing. A link there could name any file of this machine.
+function readNote(path) {
+  const found = lstatSync(path, { throwIfNoEntry: false });
+  if (!found) return undefined;
+  return found.isFile() ? readFileSync(path) : refuse(`${path} is no ordinary file`);
 }
 
 function readPick(from = PICK) {
@@ -117,7 +122,8 @@ function readPick(from = PICK) {
   if (!existsSync(path)) return null;
   const { parts } = readJson(path, "pick");
   const isPart = (part) => isObject(part) && Array.isArray(part.options) && isObject(part.files)
-    && (part.notes ?? []).every((note) => NOTE.test(note));
+    && (part.notes === undefined || (Array.isArray(part.notes)
+      && part.notes.every((note) => typeof note === "string" && NOTE.test(note))));
   if (!isObject(parts) || !Object.entries(parts).every(([name, part]) =>
     NAME.test(name) && isPart(part))) refuse(`${path} is no pick`);
   return Object.entries(parts);
@@ -147,10 +153,10 @@ function chosen(dir, options, check = () => {}) {
 
 // Puts the parts in the pick: each is made whole beside the others, then takes its place, and
 // pick.json, which names them, is written last.
-async function keep(news, pictured, notes = new Map()) {
+async function keep(picked, addPictures, notes = new Map()) {
   const parts = new Map(readPick() ?? []);
   const problems = [];
-  const made = news.map(({ name, dir, entries, page, notes: ofPart }) => {
+  const made = picked.map(({ name, dir, entries, page, notes: ofPart }) => {
     const options = [...new Set(entries.map(({ option }) => option))];
     const from = whereFrom(dir);
     const old = parts.get(name);
@@ -194,7 +200,7 @@ async function keep(news, pictured, notes = new Map()) {
           writeFileSync(join(part.staged, "shots", basename(file, ".b64")), fromText(data));
         }
       }
-      await pictured(part.staged);
+      await addPictures(part.staged);
     }
     for (const { name, from, options, page, files, old, notes: ofPart, staged } of made) {
       const left = (old?.options ?? []).filter((option) => !options.includes(option));

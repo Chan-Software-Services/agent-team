@@ -1,7 +1,7 @@
 // The browser of the pictures: it draws a page's picture and says what is wrong with it, and it
 // puts the team's words around a picture on a page of the team's own.
 import { pinned, refuse } from "./common.mjs";
-import { TALLEST, sizeOf } from "./shots.mjs";
+import { TALLEST, sizeOf, titleOf } from "./shots.mjs";
 
 const PHONE = 640;
 const PATIENCE = 20_000;
@@ -69,9 +69,10 @@ export function studio() {
     isFlat: async (picture) => (await ready()).table.evaluate(isFlat, asUrl(picture)),
 
     // The picture under a strip with its option, view and caption; `width` scales it.
-    async labelled(picture, { option, view, caption, scale }, width = sizeOf(picture).width) {
+    async labelled(picture, entry, width = sizeOf(picture).width) {
       return laidOut((await ready()).table, [{
-        picture: asUrl(picture), width, strip: { name: `${option} ${view}`, caption }, scale,
+        picture: asUrl(picture), width, scale: entry.scale,
+        strip: { name: titleOf(entry), caption: entry.caption },
       }]);
     },
 
@@ -101,7 +102,6 @@ async function laidOut(table, columns) {
 
 // The functions below run in the browser.
 
-/* eslint-env browser */
 async function settled() {
   await document.fonts.ready;
   await Promise.all([...document.images].map((image) => image.decode().catch(() => {})));

@@ -8,7 +8,7 @@ import { asJson, isObject, read, readJson, refuse, say, sha256, writeWhole } fro
 import { PICK, clearComparison, verifiedPick } from "./pick.mjs";
 import { studio } from "./pictures.mjs";
 import { serve } from "./server.mjs";
-import { isPng, nameOf, sizeOf } from "./shots.mjs";
+import { isPng, nameOf, sizeOf, titleOf } from "./shots.mjs";
 
 export async function compare({ head, options, built, differences: list }) {
   const pick = verifiedPick();
@@ -32,8 +32,6 @@ export async function compare({ head, options, built, differences: list }) {
   say(`wrote ${join(PICK, "compare.json")} and compare.md: ${differences.length} `
     + `difference${differences.length === 1 ? "" : "s"}`);
 }
-
-const title = ({ option, view }) => `${option} ${view}`;
 
 // The entries of the options, each with the name of its part.
 function named(pick, options) {
@@ -62,7 +60,7 @@ function builtPictures(entries, built, options) {
   }
   for (const entry of entries) {
     if (!pictures.has(nameOf(entry)) && !problems.length) {
-      problems.push(`no built picture of ${title(entry)}: --built ${nameOf(entry)}=<png>`);
+      problems.push(`no built picture of ${titleOf(entry)}: --built ${nameOf(entry)}=<png>`);
     }
   }
   if (problems.length) refuse(...problems);
@@ -72,7 +70,7 @@ function builtPictures(entries, built, options) {
 function readDifferences(path, entries) {
   const list = readJson(path, "list of differences");
   if (!Array.isArray(list)) refuse(`${path} is no list of differences`);
-  const compared = new Set(entries.map(title));
+  const compared = new Set(entries.map(titleOf));
   const seen = new Set();
   const problems = [];
   const differences = list.map((entry, at) => {
@@ -85,7 +83,7 @@ function readDifferences(path, entries) {
     if (reason !== null && typeof reason !== "string") wrong("has a reason that is no text");
     for (const key of Object.keys(others)) wrong(`has ${key}, which no difference has`);
     if (missing.length) return null;
-    if (!compared.has(title(entry))) wrong(`is of ${title(entry)}, which is not compared`);
+    if (!compared.has(titleOf(entry))) wrong(`is of ${titleOf(entry)}, which is not compared`);
     const key = JSON.stringify([option, view, words]);
     if (seen.has(key)) wrong("is there twice");
     seen.add(key);
@@ -115,7 +113,7 @@ async function paired(pick, entries, pictures) {
       const picture = pictures.get(nameOf(entry));
       const [{ width }, { width: builtWidth }] = [sizeOf(picked), sizeOf(picture)];
       if (width !== builtWidth) {
-        say(`${title(entry)}: the built picture is ${builtWidth} pixels wide and is shown at `
+        say(`${titleOf(entry)}: the built picture is ${builtWidth} pixels wide and is shown at `
           + `${width}, as the pick is`);
       }
       const image = await camera.beside([
@@ -136,18 +134,18 @@ async function paired(pick, entries, pictures) {
 async function pickedPicture(entry, camera, server) {
   if (entry.kept) return entry.picture;
   const { picture, problems } = await camera.draw(server.address(entry.part), entry);
-  for (const words of problems) say(`${title(entry)}, as picked: ${words}`);
+  for (const words of problems) say(`${titleOf(entry)}, as picked: ${words}`);
   return camera.labelled(picture, entry);
 }
 
 function threadText(head, entries, differences) {
   const line = (text) => text.replace(/\s+/g, " ").trim();
   const sentence = (text) => line(text).replace(/([^.!?])$/, "$1.");
-  const listed = differences.map((difference) => `- ${title(difference)}: `
+  const listed = differences.map((difference) => `- ${titleOf(difference)}: `
     + `${sentence(difference.words)} `
     + (difference.reason === null ? "No reason was given." : `Reason: ${sentence(difference.reason)}`));
   return [
-    `Your pick beside the built screen at ${head.slice(0, 8)}: ${entries.map(title).join(", ")}.`,
+    `Your pick beside the built screen at ${head.slice(0, 8)}: ${entries.map(titleOf).join(", ")}.`,
     "",
     ...(listed.length ? ["What differs:", ...listed] : ["There is no difference you would notice."]),
     "",

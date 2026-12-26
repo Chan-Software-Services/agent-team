@@ -8,9 +8,11 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 export const TALLEST = 16_000;
 
 export const nameOf = ({ option, view }) => `${option}-${view}`;
+export const titleOf = ({ option, view }) => `${option} ${view}`;
 export const pictureOf = (entry) => join("shots", `${nameOf(entry)}.png`);
 // A picture of the real app cannot be drawn again, so its text copy goes where images do not.
 export const textOf = (entry) => `${nameOf(entry)}.png.b64`;
+export const isDrawn = ({ taken }) => taken === undefined;
 
 const whole = (least, most) => (value) =>
   Number.isInteger(value) && value >= least && value <= most;
@@ -31,6 +33,7 @@ const KEYS = {
 };
 const OF_A_PAGE = ["width", "height"];
 const ONLY_A_PAGE = [...OF_A_PAGE, "query", "full"];
+const DEFAULTS = { scale: 2, full: false, query: "", caption: "" };
 
 // The wanted entries of <dir>/shots.json, each with its defaults and with `written`, the entry as
 // the file has it. One with `taken` gets `picture`, its PNG's bytes, and `kept` when they are the
@@ -46,8 +49,8 @@ export function readShots(dir, isWanted = () => true) {
   const seen = new Set();
   const rounds = new Map();
   for (const entry of entries) {
-    const { option, view, round } = entry;
-    if (seen.has(nameOf(entry))) problems.push(`${option} ${view} is in ${path} twice`);
+    const { option, round } = entry;
+    if (seen.has(nameOf(entry))) problems.push(`${titleOf(entry)} is in ${path} twice`);
     seen.add(nameOf(entry));
     if ((rounds.get(option) ?? round) !== round) {
       problems.push(`${option} is in round ${rounds.get(option)} and in round ${round}: `
@@ -57,14 +60,13 @@ export function readShots(dir, isWanted = () => true) {
   }
   if (problems.length) refuse(...problems);
   return entries.filter(isWanted).map((entry) => ({
-    scale: 2, full: false, query: "", caption: "", ...entry, written: entry,
-    ...(entry.taken !== undefined && pictureBytes(dir, entry)),
+    ...DEFAULTS, ...entry, written: entry, ...(!isDrawn(entry) && pictureBytes(dir, entry)),
   }));
 }
 
 function wrong(entry) {
   if (!isObject(entry)) return ["it is no entry"];
-  const isTaken = entry.taken !== undefined;
+  const isTaken = !isDrawn(entry);
   const needed = ["round", "option", "view", ...(isTaken ? [] : OF_A_PAGE)];
   const problems = needed.filter((key) => entry[key] === undefined).map((key) => `no ${key}`);
   for (const [key, value] of Object.entries(entry)) {
@@ -74,7 +76,7 @@ function wrong(entry) {
       problems.push(`its ${key} is not ${KEYS[key][1]}: ${JSON.stringify(value)}`);
     }
   }
-  const { width, height, scale = 2 } = entry;
+  const { width, height, scale } = { ...DEFAULTS, ...entry };
   if (!problems.length && !isTaken && Math.max(width, height) * scale > TALLEST) {
     problems.push(`it is over ${TALLEST} pixels a side at scale ${scale}`);
   }

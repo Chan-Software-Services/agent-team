@@ -52,7 +52,16 @@ export async function page({ dir, worktree, at, recipes }) {
   }
 }
 
-const KEYS = { sheets: "list", public: "path", scoped: "list", images: "names" };
+const arePaths = (value) => Array.isArray(value)
+  && value.every((path) => typeof path === "string" && path !== "");
+const PATHS = [arePaths, "a list of paths"];
+const KEYS = {
+  sheets: PATHS,
+  public: [(value) => arePaths([value]), "a path"],
+  scoped: PATHS,
+  images: [(value) => isObject(value) && arePaths(Object.values(value)),
+    "an object of names to paths"],
+};
 
 // The recipes as one, each adding to those before it.
 function joined(files) {
@@ -61,16 +70,11 @@ function joined(files) {
     const recipe = readJson(file, "recipe");
     if (!isObject(recipe)) refuse(`${file} is no recipe: a recipe is a JSON object`);
     for (const [key, value] of Object.entries(recipe)) {
-      const paths = KEYS[key] === "list" ? value
-        : KEYS[key] === "path" ? [value]
-          : KEYS[key] === "names" && isObject(value) ? Object.values(value)
-            : null;
-      if (!(key in KEYS)) refuse(`${file} has ${key}: a recipe has ${Object.keys(KEYS).join(", ")}`);
-      if (!Array.isArray(paths) || paths.some((path) => typeof path !== "string" || !path)) {
-        refuse(`${file}'s ${key} is not ${{
-          list: "a list of paths", path: "a path", names: "an object of names to paths",
-        }[KEYS[key]]}`);
+      if (!Object.hasOwn(KEYS, key)) {
+        refuse(`${file} has ${key}: a recipe has ${Object.keys(KEYS).join(", ")}`);
       }
+      const [isRight, words] = KEYS[key];
+      if (!isRight(value)) refuse(`${file}'s ${key} is not ${words}`);
     }
     all.sheets.push(...(recipe.sheets ?? []).map(posix.normalize));
     all.scoped.push(...(recipe.scoped ?? []).map(posix.normalize));
@@ -111,7 +115,8 @@ function appAt(worktree, at) {
 
 // The prototype directory's own files, which only its proto.css can name.
 function directory(dir) {
-  const inside = (path) => (path.startsWith("../") ? undefined : readIf(join(dir, path)));
+  const inside = (path) => 
+    (posix.normalize(path).startsWith("../") ? undefined : readIf(join(dir, path)));
   return {
     has: (path) => inside(path) !== undefined,
     read: (path, by) => inside(path) ?? refuse(`no file ${path} in ${dir}, which ${by} names`),

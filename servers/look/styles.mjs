@@ -1,5 +1,6 @@
 // The app's sheets as one plain sheet that loads nothing: Tailwind's own compiler follows the
 // imports and makes the classes the page uses, and each file a rule still names is put inside it.
+import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
@@ -54,8 +55,13 @@ export async function compileSheets({ sheets, publics, sources, words, urls, war
   const { compile } = await pinned("tailwindcss");
   const own = dirname(createRequire(import.meta.url).resolve("tailwindcss/package.json"));
 
-  // The sheet with each import as the compiler takes it and each address said from the root of
-  // its source, since the compiler puts an imported sheet's rules into the one importing it.
+  // The files the sheets name. A sheet holds a file's place here as an address of the run's own
+  // name, which no sheet can write for itself.
+  const files = [];
+  const place = `look-${randomBytes(16).toString("hex")}:`;
+
+  // The sheet with each import as the compiler takes it and each file's place for its address,
+  // since the compiler puts an imported sheet's rules into the one importing it.
   const settled = ({ source, path, css }) => css.replace(PARTS, (whole, ...rest) => {
     const { called, named, url } = rest.at(-1);
     const imported = called ?? named;
@@ -75,7 +81,7 @@ export async function compileSheets({ sheets, publics, sources, words, urls, war
     const from = file.startsWith("/")
       ? shared(decodeURI(file), path)
       : { source, path: posix.join(posix.dirname(path), decodeURI(file)) };
-    return `url(${quoted(`look-${from.source}:${from.path}|${path}${end ?? ""}`)})`;
+    return `url("${place}${files.push({ ...from, by: path, end: end ?? "" }) - 1}")`;
   });
 
   const shared = (file, by) => {
@@ -126,14 +132,14 @@ export async function compileSheets({ sheets, publics, sources, words, urls, war
     if (/@import\b/i.test(withoutText(built))) refuse(`${path} has an import that cannot be read`);
     return built;
   }).join("\n");
-  return css.replace(/url\("look-(app|dir):((?:\\[\s\S]|[^"\\])*)"\)/g, (_, source, text) => {
-    const [, path, by, end] = unquoted(`"${text}"`).match(/^([^|]*)\|([^#]*)(#.*)?$/s);
-    return `url("${urls.of(source, path, by)}${end ?? ""}")`;
+  return css.replace(new RegExp(`url\\("${place}(\\d+)"\\)`, "g"), (_, at) => {
+    const { source, path, by, end } = files[at];
+    return `url(${quoted(urls.of(source, path, by) + end)})`;
   });
 }
 
-const withoutText = (css) => css.replace(PARTS, (whole) => (whole[0] === "@" ? whole
-  : whole[0] === "\\" ? whole : ""));
+const withoutText = (css) =>
+  css.replace(PARTS, (whole) => (/^[@\\]/.test(whole) ? whole : ""));
 
 // The class names the sheet has a rule for.
 export function classesIn(css) {

@@ -4,6 +4,8 @@ import { pinned, refuse } from "./common.mjs";
 
 const ELEMENT = 1;
 const TEXT = 3;
+// The elements whose content the parser gives as text, or not at all, whatever tags are in it.
+const CLOSED = ["script", "style", "title", "textarea", "xmp", "template"];
 const IMAGE = /^look:image:(.*)$/s;
 
 // The list's own spelling of a name, since markup is read without regard to case and SVG has some.
@@ -86,15 +88,18 @@ const refused = (line, element, attribute, node) => {
 
 // A reader of lines: the nth call for a name gives the line of its nth tag in the source.
 function lines(source) {
-  const text = source.replace(/<!--[\s\S]*?(-->|$)/g, (comment) => comment.replace(/[^\n]/g, " "));
   const places = new Map();
-  for (const tag of text.matchAll(/<([a-z][^\s/>]*)(?:"[^"]*"|'[^']*'|[^'">])*/gi)) {
+  const tags = /<!--[\s\S]*?(?:-->|$)|<([a-z][^\s/>]*)(?:"[^"]*"|'[^']*'|[^'">])*/gi;
+  for (let tag; (tag = tags.exec(source)); ) {
+    if (!tag[1]) continue;
     const name = tag[1].toLowerCase();
     places.set(name, [...(places.get(name) ?? []), tag.index]);
+    const end = CLOSED.includes(name) ? source.toLowerCase().indexOf(`</${name}`, tags.lastIndex) : -1;
+    if (end !== -1) tags.lastIndex = end;
   }
   return (name) => {
     const index = places.get(name.toLowerCase())?.shift() ?? 0;
-    return text.slice(0, index).split("\n").length;
+    return source.slice(0, index).split("\n").length;
   };
 }
 

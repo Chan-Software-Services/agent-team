@@ -8,7 +8,8 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
-  cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync,
+  cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -26,7 +27,7 @@ const PROTO = ".scratch/task/proto";
 const PICK = ".scratch/task/pick";
 
 const { chromium } = createRequire(join(repoRoot, "servers/package.json"))("playwright-core");
-const browserless = !process.env.CI && !existsSync(chromium.executablePath())
+const browserless = process.env.CI !== "true" && !existsSync(chromium.executablePath())
   && "no headless Chromium: toolkits/frontend/scripts/proto install";
 const drawn = { skip: browserless };
 
@@ -149,6 +150,25 @@ test("a plain sheet keeps its layer, its font and its image in the drawn page", 
   });
 });
 
+test("an address in the CSS brings in no file from outside the prototype's directory", () => {
+  const root = worktree();
+  put(root, { "outside.png": REAL, [`${PROTO}/own.png`]: REAL });
+  const up = "x/../../../../outside.png";
+  done(page(root, `<p class="a">x</p>`, { css: `
+    .a { background: url("look-dir:${up}|proto.css"); }
+    .b { background: url("look-dir:0"); }
+    .c { background: url("look-app:x"); }
+    .d { background: url("own.png"); }` }));
+  const { css } = json(root, PROTO, "page.json");
+  // The recipe's own files and the directory's one image.
+  assert.equal(css.split(REAL.toString("base64")).length - 1, 1);
+  assert.match(css, /look-dir:x/);
+  for (const address of [up, "../../../outside.png", "%2e%2e/%2e%2e/%2e%2e/outside.png"]) {
+    refused(page(root, "<p>x</p>", { css: `.a { background: url("${address}"); }` }),
+      /no file \.\.\/.*outside\.png in /);
+  }
+});
+
 test("a Tailwind sheet gives the page's classes with the project's tokens", drawn, async (t) => {
   const root = worktree();
   const out = done(page(root, `
@@ -185,6 +205,7 @@ test("look page refuses, by name, what it cannot read or a page cannot load", ()
   refused(recipe({ sheets: ["styles/lost.css"] }), /no file styles\/gone\.png .*styles\/lost\.css/);
   refused(recipe({ scoped: ["components/Nested.vue"] }), /components\/Nested\.vue .*lang="scss"/);
   refused(recipe({ sheet: [] }), /recipe\.json has sheet:/);
+  refused(recipe({ toString: [] }), /recipe\.json has toString:/);
   refused(page(root, `<img src="look:image:cat" alt="">`), /page\.html:1: no recipe .*cat/);
   refused(page(root, "<p>x</p>", { at: "no-such-branch" }), /no commit no-such-branch/);
   assert.equal(existsSync(join(root, PROTO, "page.json")), false);
@@ -201,7 +222,9 @@ test("look page names each element and attribute outside the list, with its line
   <iframe srcdoc="x"></iframe>
 </div>
 <svg viewBox="0 0 9 9"><use href="#x"/><p>no</p></svg>
-<link rel="stylesheet" href="a.css">`);
+<link rel="stylesheet" href="a.css">
+<textarea><i></textarea>
+<i onclick="x">a</i>`);
   assert.equal(result.status, 1);
   assert.deepEqual(result.stderr.trim().split("\n").map((line) => line.replace("look: ", "")), [
     "page.html:2: a <p> cannot have onClick",
@@ -211,6 +234,7 @@ test("look page names each element and attribute outside the list, with its line
     "page.html:8: a <use> cannot be in a page",
     "page.html:8: a <p> cannot be in a page",
     "page.html:9: a <link> cannot be in a page",
+    "page.html:11: a <i> cannot have onclick",
   ]);
 });
 
@@ -513,6 +537,10 @@ test("look shoot puts the strip on a taken picture and keeps it as text", drawn,
   assert.match(done(look(root, "shoot")), /A-desktop\.png, from A-desktop\.png\.b64/);
   assert.deepEqual(readFileSync(file), first);
 
+  // It opens no window of the page, which here is one that cannot be drawn.
+  put(join(root, PROTO), { "page.json": { css: "", root: {}, body: [["script", {}, []]] } });
+  assert.match(done(look(root, "shoot")), /A-desktop\.png/);
+
   writeFileSync(join(root, PROTO, "../real.png"), "GIF89a and more words than a header has room for");
   refused(look(root, "shoot"), /real\.png is no PNG/);
 });
@@ -588,7 +616,9 @@ test("a look shoot killed part way leaves no broken picture", drawn, async (t) =
   const root = prototype(views.map((view) => shot("A", view, { width: 900, height: 900 })));
   const run = owned(t, spawn(process.execPath, [LOOK, "shoot"], { cwd: root, stdio: "ignore" }));
   const shots = join(root, PROTO, "shots");
+  const late = Date.now() + 60_000;
   while (!existsSync(shots) || !readdirSync(shots).length) {
+    assert.ok(Date.now() < late, "it wrote no picture in a minute");
     assert.equal(run.exitCode, null, "it ended before the test could kill it");
     await new Promise((later) => setTimeout(later, 5));
   }
@@ -731,6 +761,20 @@ test("look pick --from takes over another pick from an archive with no image", d
   assert.deepEqual(pictures(root, join(PICK, "T7-proto")), ["C-desktop.png"]);
   refused(look(root, "pick", "--from", from, "--as", "T8", "C"), /option C is in the part T7-proto/);
   refused(look(root, "pick", "--from", from, "--as", "T8", "E"), /no option E in/);
+
+  // A note is a file of the pick itself, never a link to one elsewhere.
+  writeFileSync(join(topic, "private.txt"), "not of this pick");
+  rmSync(join(from, "pick.md"));
+  symlinkSync(join(topic, "private.txt"), join(from, "pick.md"));
+  refused(look(root, "pick", "--from", from, "--as", "T7", "C"), /pick\.md is no ordinary file/);
+  rmSync(join(from, "pick.md"));
+  const theirs = json(from, "pick.json");
+  for (const notes of ["x.md", [["x.md"]], ["../x.md"]]) {
+    const parts = { proto: { ...theirs.parts.proto, notes } };
+    put(from, { "pick.json": { ...theirs, parts } });
+    refused(look(root, "pick", "--from", from, "--as", "T7", "C"), /pick\.json/);
+  }
+  put(from, { "pick.json": theirs });
 
   // An option goes only with what it is made from: the page here, and never the taken one's text.
   const page = readFileSync(join(from, "proto/page.json"));
