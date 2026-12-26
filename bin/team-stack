@@ -80,11 +80,14 @@
 #           A stack whose network is to be made (a new stack, one of another task taken down first,
 #           or one whose network Docker lacks) makes it with the heavy-run lock held, as "The
 #           heavy-run lock" below says: it waits for the lock before its admission, holding no
-#           admission lock, takes it again at once when admitted (a heavy run that took it in
-#           between sends it back to the wait, its admission released), runs <wrapper> up --no-start
-#           (its networks, volumes and containers made, none started, and a missing image pulled or
-#           built first, which the lock covers too), lets the lock go, then runs up -d --wait; a
-#           running stack, and a stopped one whose network is there, take no lock.
+#           admission lock, is admitted with the lock still held when that takes no wait (so a
+#           heavy run queued behind it starts only after its network is made), runs <wrapper> up
+#           --no-start (its networks, volumes and containers made, none started, and a missing
+#           image pulled or built first, which the lock covers too), lets the lock go, then runs up
+#           -d --wait; a stack, running or stopped, whose network is there takes no heavy-run lock.
+#           An admission that has to wait, for room or for another up's admission lock, lets the
+#           heavy-run lock go first and takes it again at once when admitted (a heavy run that
+#           took it in between sends it back to the wait, its admission released).
 #           A stack not running is first admitted, under an exclusive flock on
 #           ~/.local/state/agent-team/stacks.lock held until its up -d --wait returns (a running
 #           one is not checked). There is room when both hold, in this order: free space (df -Pk)
@@ -249,22 +252,32 @@
 # stack's Docker network adds or deletes the host's address on the network's bridge, and a browser
 # on the machine then fails every request it has in flight with net::ERR_NETWORK_CHANGED, so each
 # step that makes or removes one holds the lock for as long as it takes, and only what comes with it
-# besides (up --no-start's pull or build of a missing image, and the log saving of up's takedown of
-# another task's stack); a heavy run (team-heavy run, a gate's end-to-end phase) holds it for its
-# whole run. While team-stack holds it, its holder line is "team-stack <subcommand> (pid <pid>,
-# <Compose project>, or networks for the sweep's and the reaper's network removals) since <time>",
-# which is not team-heavy's form, so team-heavy stop never takes the pid for a run's. Under a heavy
-# run (TEAM_HEAVY_HELD set) the run holds it already, and team-stack takes nothing. up waits for it,
-# before its admission, up to wait_minutes, saying once on stderr that it waits, for whom and before
-# what ("waiting up to <n> minutes for the heavy-run lock, held by <holder line>, before <project>'s
-# network is made: ..."), then exits 75 ("... so team-stack up stops before <what>; run it again
-# once the heavy run ends"), holding no admission; its takedown of another task's stack waits for it
-# the same way, and so never leaves a network. Every other takedown, and the sweep's and the
-# reaper's network removals, take it only when it is free (or within 5 seconds, while only a
-# reader's shared lock holds it, as team-heavy waits): while a heavy run holds it, such a takedown
-# removes the stack's containers and named volumes now and leaves its networks, saying on stderr
-# "<project>'s network <names> is left for team-stack sweep to remove once the heavy-run lock is
-# free: it is held by <holder line>, ...", and adds each to
+# besides (up --no-start's pull or build of a missing image, the first room check of an up that did
+# not have to wait for the admission lock, and its admission when that check finds room, and the
+# rest of up's takedown of another task's stack or of the worktree's own unlabelled one: its log
+# saving, the release of its admission, and the removal of its anonymous volumes and its record); a
+# heavy run (team-heavy run, a gate's end-to-end phase) holds it for its whole run. While team-stack
+# holds it, its holder line is "team-stack <subcommand> (pid <pid>, <Compose project>, or networks
+# for the sweep's and the reaper's network removals) since <time>", which is not team-heavy's form,
+# so team-heavy stop never takes the pid for a run's. Under a heavy run (TEAM_HEAVY_HELD set) the
+# run holds it already, and team-stack takes nothing. up waits for it, before its admission, up to
+# wait_minutes, saying once on stderr that it waits, for whom and before what ("waiting up to <n>
+# minutes for the heavy-run lock, held by <holder line>, before <project>'s network is made: ..."),
+# then exits 75 ("... so team-stack up stops before <what>; run it again once the heavy run ends"),
+# holding no admission; with the lock a stack not running is admitted at once, the lock still held,
+# unless its admission has to wait (for room, or for the admission lock, another up's or reap
+# --apply's), and then it lets the lock go first, so no up waits for one of the two locks, or for
+# room, while it holds the other, but for up to 5 seconds for the heavy-run lock while only a
+# reader's shared lock holds it.
+# Its takedown of another task's stack, or of the worktree's own unlabelled one, waits for it the
+# same way, and so never leaves a network; up keeps the lock from that takedown on as it keeps one
+# it waited for, through the new stack's admission until its network is made, or, when the stack has
+# no network of its own to make, lets it go before the admission. Every other takedown, and the
+# sweep's and the reaper's network removals, take it only when it is free (or within 5 seconds,
+# while only a reader's shared lock holds it, as team-heavy waits): while a heavy run holds it, such
+# a takedown removes the stack's containers and named volumes now and leaves its networks, saying on
+# stderr "<project>'s network <names> is left for team-stack sweep to remove once the heavy-run lock
+# is free: it is held by <holder line>, ...", and adds each to
 # ~/.local/state/agent-team/stacks/networks-left.json, a JSON array of {project, name, at} written
 # under records.lock, which the sweep removes from.
 #
@@ -420,11 +433,16 @@ team_exit_trap on_exit
 DOCKER_ERR=$WORK/stderr
 
 # Run a read-only docker call, its output in DOCKER_OUT; a failure dies naming the call and
-# Docker's reason: docker_read <name> <docker arguments...>
+# Docker's reason. The call needs neither lock and gets none, so one that does not answer holds
+# none once a team-stack that was killed has ended: docker_read <name> <docker arguments...>
 docker_read() {
   local name=$1
   shift
-  DOCKER_OUT=$(docker "$@" 2>"$DOCKER_ERR") ||
+  DOCKER_OUT=$(
+    if [[ -n $NET_FD ]]; then exec {NET_FD}>&-; fi
+    if [[ -n $LOCK_FD ]]; then exec {LOCK_FD}>&-; fi
+    exec docker "$@" 2>"$DOCKER_ERR"
+  ) ||
     die "docker $name failed: $(grep -m1 . "$DOCKER_ERR" || echo "no reason given")"
 }
 
@@ -1107,7 +1125,12 @@ room_check() {
   limits=$(jq '[.services[]?.mem_limit // 0 | tonumber] | add // 0 | floor' "$WORK/config.json") ||
     die "could not read the mem_limits of $STACK_NAME"
   ((limits == 0)) || args+=(--seed-bytes "$limits")
-  TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-capacity" "${args[@]}" >"$WORK/capacity.out" 2>"$WORK/capacity.err" {LOCK_FD}>&- || rc=$?
+  # Neither lock goes to team-capacity, as neither goes to docker info above (docker_read), so an
+  # up that is killed while one of the two does not answer holds none after.
+  (
+    if [[ -n $NET_FD ]]; then exec {NET_FD}>&-; fi
+    TEAM_HOME=$TEAM_HOME exec "$(dirname "$TEAM_LIB")/team-capacity" "${args[@]}" {LOCK_FD}>&-
+  ) >"$WORK/capacity.out" 2>"$WORK/capacity.err" || rc=$?
   case $rc in
     0)
       ADMISSION=$(head -n 1 "$WORK/capacity.out")
@@ -1145,18 +1168,24 @@ log_wait() {
 # Admit the stack STACK_NAME, or wait for room up to wait_minutes from the first refusal (so a
 # slow first check never uses the wait up), re-checking every TEAM_STACK_RECHECK_SECONDS (30);
 # exit 75 with every failing check when the wait runs out.
+# An up that holds the heavy-run lock keeps it while it is admitted at once, and lets it go
+# (net_unlock) before it waits for the admission lock or for room.
 # Returns with the admission lock held on LOCK_FD, which the caller closes after its up.
 admit() {
   local start minutes seconds deadline now waited=''
   local -a refused=()
   mkdir -p "$STATE"
   exec {LOCK_FD}>>"$STATE/stacks.lock"
-  flock -x "$LOCK_FD"
+  if ! flock -n -x "$LOCK_FD"; then
+    net_unlock
+    flock -x "$LOCK_FD"
+  fi
   start=$(date +%s)
   minutes=$(setting wait_minutes)
   seconds=$(jq -n --argjson m "$minutes" '$m * 60 | ceil')
   deadline=''
   until room_check; do
+    net_unlock
     now=$(date +%s)
     deadline=${deadline:-$((now + seconds))}
     if ((now >= deadline)); then
@@ -1213,19 +1242,19 @@ cmd_up() {
     if stack_unlabelled; then
       # Started outside team-stack, so taken down and started again as the task's, its data lost.
       echo "${0##*/}: $(unlabelled_words); taking it down as $(jq -r .task "$WORK/stack.json")'s" >&2
+      # Its network goes with it, so a heavy run is waited for, and the lock is kept for the new
+      # stack's network, so a heavy run queued behind this up does not start between the two.
       net_wait "$STACK_NAME is taken down"
       teardown "$WT/$TASK_DIR/stack-logs" "$TASK-"
-      net_unlock
     elif [[ $(jq -c .tasks "$WORK/stack.json") == "[\"$TASK\"]" ]]; then
       read_back_labels
       fresh=''
     else
       old=$(jq -r '.labels.task | if . == "" then "untasked" else . end' "$WORK/stack.json")
       echo "${0##*/}: $STACK_NAME is $old's: taking it down first" >&2
-      # Its network goes with it, so a heavy run is waited for, and the lock let go after.
+      # Its network goes with it, so a heavy run is waited for and the lock kept, as above.
       net_wait "$old's $STACK_NAME is taken down"
       teardown "$WT/$TASK_DIR/stack-logs" "$old-"
-      net_unlock
     fi
   fi
   if [[ -n $fresh ]]; then
@@ -1235,8 +1264,15 @@ cmd_up() {
   fi
   # A running stack of the task is admitted without a check; a stopped one is counted as new.
   # One whose network is to be made waits for the heavy run before its admission, so no other up
-  # waits on the admission lock behind that wait, and then takes the heavy-run lock at once; a run
-  # that took it in between sends it back to the wait, its admission and the admission lock let go.
+  # waits on the admission lock behind that wait, and is admitted with the heavy-run lock still
+  # held, so a heavy run queued for the lock starts only once the network is made. Only an
+  # admission that has to wait, for room or for the admission lock (another up's or reap
+  # --apply's), lets the heavy-run lock go first (admit does): it then waits as any up does and
+  # takes the heavy-run lock at once (net_lock, which takes nothing while the lock is still
+  # held), and a run that took it in between sends it back to the wait, its admission and the
+  # admission lock let go. So no up waits for either lock, or for room, while it holds the
+  # other, but for up to 5 seconds for the heavy-run lock while only a reader's shared lock
+  # holds it.
   local was_running='' make_network=''
   if jq -e .running "$WORK/stack.json" >/dev/null; then was_running=1; fi
   if network_missing; then
@@ -1244,7 +1280,6 @@ cmd_up() {
     while :; do
       net_wait "$STACK_NAME's network is made"
       [[ -z $was_running ]] || break
-      net_unlock
       admit
       net_lock 0 && break
       exec {LOCK_FD}>&-
@@ -1253,6 +1288,9 @@ cmd_up() {
       ADMISSION=''
     done
   elif [[ -z $was_running ]]; then
+    # No network to make: the lock an up kept from its takedown is let go before its admission,
+    # so it is not held through the stack's start.
+    net_unlock
     admit
   fi
   # A new stack's record is written new, its seed owed (or skipped) until a seed runs, so an up
@@ -1261,8 +1299,9 @@ cmd_up() {
     record_update "$STACK_NAME" '{schema: "team-stack/1", seed: {state: $state, at: (now | floor | todate), commit: null}}' \
       --arg state "$([[ -n $seed ]] && echo pending || echo skipped)"
   fi
-  # Its network made, with the heavy-run lock held only while up --no-start makes it (and the
-  # volumes and containers, starting none), so a heavy run's browser never sees it come.
+  # Its network made, with the heavy-run lock held until up --no-start has made it (and the
+  # volumes and containers, starting none) and let go before the stack starts, so a heavy run's
+  # browser never sees it come.
   if [[ -n $make_network ]]; then
     wrapper up --no-start >&2 || die "${WRAPPER#"$WT/"} up --no-start failed for $STACK_NAME (exit $?)"
     net_unlock
