@@ -33,11 +33,13 @@ updates:
         #   which tests/repo.bats ("every session's chrome-devtools-axi runs the
         #   chrome-devtools-mcp that servers/ pins") holds equal and Dependabot never edits.
         # - @foldkit/devtools-mcp, to the Foldkit app the team builds, and @foldkit/vite-plugin and
-        #   foldkit, moved together with it; tests/toolkits/effect-devtools.test.mjs ("runs the
-        #   @foldkit/devtools-mcp servers/ pins, released with foldkit 0.170.0, beside foldkit 0.171.1")
-        #   holds each at its exact version, not to the app.
-        # - vite, to the Foldkit app the team builds, and mongodb, to the version the pinned MongoDB
-        #   MCP server installs, as LAYOUT.md's Layout says; no test holds these.
+        #   foldkit, which it runs beside and which may be newer than it and the app;
+        #   tests/toolkits/effect-devtools.test.mjs ("runs the @foldkit/devtools-mcp servers/ pins,
+        #   released with foldkit 0.170.0, beside foldkit 0.171.1") holds each at its exact version,
+        #   not to the app.
+        # - vite, to the Foldkit app the team builds, which it may run ahead of, and mongodb, to the
+        #   version the pinned MongoDB MCP server installs, as LAYOUT.md's Layout says; no test
+        #   holds these.
         exclude-patterns:
           - "chrome-devtools-mcp"
           - "chrome-devtools-axi"
