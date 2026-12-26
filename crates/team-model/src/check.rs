@@ -1,5 +1,8 @@
 use std::collections::BTreeSet;
 use std::fmt;
+use std::ops::Range;
+
+use pulldown_cmark::{Event, Options, Parser, Tag};
 
 use crate::rules::{self, Home, Row, Rule};
 
@@ -139,129 +142,72 @@ pub struct Citation {
     pub after: String,
 }
 
-fn list_marker(line: &str) -> usize {
-    let rest = line.trim_start();
-    let indent = line.len() - rest.len();
-    if thematic_break(rest) {
-        return indent;
-    }
-    let numbered = rest.trim_start_matches(|digit: char| digit.is_ascii_digit());
-    let after = if numbered.len() < rest.len() {
-        numbered.strip_prefix(['.', ')'])
-    } else {
-        rest.strip_prefix(['-', '*', '+'])
-    };
-    let Some(after) = after.filter(|after| after.starts_with(' ')) else {
-        return indent;
-    };
-    let spaces = after.len() - after.trim_start_matches(' ').len();
-    line.len() - after.len() + if spaces > 4 { 1 } else { spaces }
-}
-
-fn thematic_break(text: &str) -> bool {
-    let mut marks = text.chars().filter(|next| !next.is_whitespace());
-    marks.next().is_some_and(|first| {
-        matches!(first, '-' | '*' | '_')
-            && marks.clone().count() >= 2
-            && marks.all(|next| next == first)
+fn begins_its_line(text: &str, at: usize) -> bool {
+    text.get(..at).is_some_and(|before| {
+        before
+            .rsplit('\n')
+            .next()
+            .is_some_and(|indent| indent.trim().is_empty())
     })
 }
 
-fn fence_of(line: &str) -> Option<(char, usize)> {
-    let trimmed = line.trim_start();
-    if line.len() - trimmed.len() > 3 {
-        return None;
-    }
-    let mark = trimmed
-        .chars()
-        .next()
-        .filter(|mark| matches!(mark, '`' | '~'))?;
-    let info = trimmed.trim_start_matches(mark);
-    let run = trimmed.len() - info.len();
-    (run >= 3 && !(mark == '`' && info.contains('`'))).then_some((mark, run))
+struct Reading {
+    code: Vec<Range<usize>>,
+    after_marker: BTreeSet<usize>,
 }
 
-struct Fence {
-    mark: char,
-    run: usize,
-    column: usize,
-}
-
-impl Fence {
-    fn opened(line: &str, column: usize) -> Option<Self> {
-        line.get(column..)
-            .and_then(fence_of)
-            .map(|(mark, run)| Self { mark, run, column })
-    }
-
-    fn closed_by(&self, line: &str) -> bool {
-        line.get(self.column..).is_some_and(|inside| {
-            fence_of(inside).is_some_and(|(mark, run)| mark == self.mark && run >= self.run)
-                && inside
-                    .trim_start()
-                    .trim_start_matches(self.mark)
-                    .trim()
-                    .is_empty()
-        })
-    }
-}
-
-fn without_code_spans(line: &str) -> String {
-    let mut kept = String::new();
-    let mut rest = line;
-    while let Some((before, opened)) = rest.split_once('`') {
-        kept.push_str(before);
-        let body = opened.trim_start_matches('`');
-        let run = opened.len() - body.len() + 1;
-        match body.split_once("`".repeat(run).as_str()) {
-            Some((inside, after)) => {
-                kept.push_str(&" ".repeat(run + inside.len() + run));
-                rest = after;
-            }
-            None => {
-                kept.push('`');
-                kept.push_str(opened);
-                rest = "";
-            }
+fn reading_of(text: &str) -> Reading {
+    let mut code = Vec::new();
+    let mut after_marker = BTreeSet::new();
+    let mut item = None;
+    for (event, range) in Parser::new_ext(text, Options::ENABLE_TABLES).into_offset_iter() {
+        if let Some(marker) = item.take()
+            && begins_its_line(text, marker)
+        {
+            after_marker.insert(range.start);
+        }
+        if matches!(event, Event::Start(Tag::Item)) {
+            item = Some(range.start);
+        }
+        if matches!(event, Event::Code(_) | Event::Start(Tag::CodeBlock(_))) {
+            code.push(range);
         }
     }
-    kept.push_str(rest);
+    Reading { code, after_marker }
+}
+
+fn blanked(text: &str, code: &[Range<usize>]) -> String {
+    let mut ahead = code.iter().peekable();
+    let mut kept = String::with_capacity(text.len());
+    for (at, next) in text.char_indices() {
+        while ahead.next_if(|range| range.end <= at).is_some() {}
+        let in_code = ahead.peek().is_some_and(|range| range.contains(&at));
+        if in_code && !matches!(next, '\n' | '\r') {
+            kept.extend(std::iter::repeat_n(' ', next.len_utf8()));
+        } else {
+            kept.push(next);
+        }
+    }
     kept
 }
 
 #[must_use]
 pub fn citations(text: &str) -> Vec<Citation> {
+    let reading = reading_of(text);
+    let outside_code = blanked(text, &reading.code);
     let mut found = Vec::new();
-    let mut item_columns: Vec<usize> = Vec::new();
-    let mut fence: Option<Fence> = None;
-    for (index, line) in text.lines().enumerate() {
-        let indent = line.len() - line.trim_start().len();
-        let blank = line.trim().is_empty();
-        if let Some(open) = &fence
-            && (blank || indent >= open.column)
-        {
-            if open.closed_by(line) {
-                fence = None;
-            }
-            continue;
-        }
-        if !blank {
-            item_columns.retain(|column| *column <= indent);
-        }
-        let start = list_marker(line);
-        if start > indent {
-            item_columns.push(start);
-        }
-        fence = Fence::opened(line, item_columns.last().copied().unwrap_or(0));
-        if fence.is_some() {
-            continue;
-        }
-        let plain = without_code_spans(line);
-        let mut rest = plain.as_str();
+    let mut line_start = 0;
+    let lines = text
+        .split_inclusive('\n')
+        .zip(outside_code.split_inclusive('\n'));
+    for (index, (line, shown)) in lines.enumerate() {
+        let mut rest = shown;
         while let Some((before, cited)) = rest.split_once("[R:")
             && let Some((id, after)) = cited.split_once(']')
         {
-            let starts_line = plain.len() - rest.len() + before.len() == start;
+            let column = shown.len() - rest.len() + before.len();
+            let starts_line = begins_its_line(line, column)
+                || reading.after_marker.contains(&(line_start + column));
             found.push(Citation {
                 id: id.to_owned(),
                 line: index + 1,
@@ -273,6 +219,7 @@ pub fn citations(text: &str) -> Vec<Citation> {
             });
             rest = after;
         }
+        line_start += line.len();
     }
     found
 }

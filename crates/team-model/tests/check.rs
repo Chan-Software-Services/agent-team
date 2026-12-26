@@ -304,6 +304,64 @@ fn a_fence_after_a_wide_list_marker_or_a_thematic_break_is_read_at_its_own_colum
 }
 
 #[test]
+fn code_that_commonmark_reads_over_lines_or_inside_blocks_is_left_alone() {
+    for text in [
+        "A span `over\n[R:registry.nope]` two lines.\n",
+        "text\n\n    [R:registry.nope]\n",
+        "> ```\n> [R:registry.nope]\n> ```\n",
+        "- a\n  - b\n\n    ```\n    [R:registry.nope]\n    ```\n",
+    ] {
+        assert_eq!(cited(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn a_citation_outside_code_is_read_in_any_block() {
+    for (text, line) in [
+        ("An unclosed ` then [R:registry.nope]\n", 1),
+        ("> [R:registry.nope]\n", 1),
+        ("| a |\n| - |\n| [R:registry.nope] |\n", 3),
+        (
+            "| a | b |\n| - | - |\n| ` | x |\n| [R:registry.nope] | ` |\n",
+            4,
+        ),
+        ("# [R:registry.nope]\n", 1),
+        ("<p>[R:registry.nope]</p>\n", 1),
+    ] {
+        assert_eq!(
+            cited(text),
+            [format!(
+                "docs/a.md:{line}: registry.nope: a citation names no rule of the registry"
+            )],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_citation_begins_its_line_after_the_indent_and_its_list_marker_alone() {
+    for (text, starts_line) in [
+        ("[R:a.b] x\n", true),
+        ("  [R:a.b] x\n", true),
+        ("-   [R:a.b] x\n", true),
+        ("- item\n\n  10) [R:a.b] x\n", true),
+        ("- [R:a.b] x\r\n", true),
+        ("- item\n  [R:a.b] x\n", true),
+        ("- - [R:a.b] x\n", false),
+        ("> [R:a.b] x\n", false),
+        ("> - [R:a.b] x\n", false),
+        ("`é` [R:a.b] x\n", false),
+        ("- `é` [R:a.b] x\n", false),
+        ("# [R:a.b] x\n", false),
+    ] {
+        let found = citations(text);
+        assert_eq!(found.len(), 1, "{text}");
+        assert_eq!(found[0].starts_line, starts_line, "{text}");
+        assert_eq!(found[0].after, if starts_line { "x" } else { "" }, "{text}");
+    }
+}
+
+#[test]
 fn only_markdown_files_are_read_for_citations() {
     let tree = whole().file("src/notes.txt", "[R:registry.nope]\n");
     assert_eq!(problems(&rules(), &[], &tree).len(), 1);
