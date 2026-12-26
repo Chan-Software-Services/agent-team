@@ -28,19 +28,20 @@
 // hookSpecificOutput with hookEventName "PostToolUse" and additionalContext):
 //   - with findings in the edited file: `rust: <n> finding(s) in <path from the session's
 //     directory> (cargo clippy)`, then their rendered text, cut at a line's end so the whole
-//     context stays within 4,000 characters, with a line `rust: cut <n> more characters; tests/run
-//     rust gives the rest`;
+//     context stays within 4,000 characters, with a line `rust: cut <n> more characters; cargo
+//     clippy -p <package> shows them`;
 //   - with findings in other files: `rust: <n> finding(s) in other files of <package>; cargo clippy
 //     -p <package> shows them`, after the file's own when there are both;
 //   - on the deadline, after killing the process group: `rust: cargo clippy on <package> did not
-//     finish in <s> s; run tests/run rust before delivering`;
+//     finish in <s> s; run cargo clippy --locked -p <package> --all-targets -- -D warnings before
+//     delivering`;
 //   - when cargo gives no finding and fails (no toolchain, a broken manifest, a dependency not
 //     fetched, or only messages with no primary span): `rust: cargo clippy failed (exit <code>):
 //     <line>`, the line being its stderr's first line starting with "error", else its first
 //     non-empty one, cut at 300 characters; `signal <name>` in place of the exit for a signal, and
 //     `could not start` with the reason when cargo did not start.
 // A clean package prints nothing. It never blocks the edit: it always exits 0, never 2.
-// The findings are a subset of tests/run rust, the rust-core skill's check, never a replacement.
+// The findings are a subset of clippy's in the rust-core skill's check, never a replacement.
 //
 // Environment:
 //   CLAUDE_PROJECT_DIR            the session's directory, which Claude Code sets for a hook
@@ -169,7 +170,7 @@ function report(shown, name, { own, others }) {
   const body = own.join("\n\n");
   const after = tail === "" ? "" : `\nrust: ${tail}`;
   if (head.length + 1 + body.length + after.length <= cap) return `${head}\n${body}${after}`;
-  const cutLine = (n) => `rust: cut ${n} more characters; tests/run rust gives the rest`;
+  const cutLine = (n) => `rust: cut ${n} more characters; cargo clippy -p ${name} shows them`;
   // The longest start of the body, ending at a line's end, that leaves room for the cut line; the
   // cut line's length is taken at the body's whole length, the most it can be.
   const room = cap - head.length - 1 - 1 - cutLine(body.length).length - after.length;
@@ -235,7 +236,7 @@ function main() {
     } catch {
       // The group is gone already.
     }
-    finish(`rust: cargo clippy on ${name} did not finish in ${deadlineMs / 1000} s; run tests/run rust before delivering`);
+    finish(`rust: cargo clippy on ${name} did not finish in ${deadlineMs / 1000} s; run cargo clippy --locked -p ${name} --all-targets -- -D warnings before delivering`);
   }, deadlineMs);
 
   const judge = (code, signal) => {

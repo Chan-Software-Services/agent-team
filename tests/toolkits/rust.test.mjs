@@ -357,9 +357,24 @@ describe("the rust-core skill", () => {
     ].sort());
   });
 
-  test("ends on tests/run rust, with a Rust check line in the PR body and the reviewer's run on the head", () => {
+  // The end check is the change's share of `tests/run rust`: the scripts that run's steps are named
+  // one by one, so a script step added there is missing here.
+  test("ends on the checks the change reaches and leaves the rest to CI, with a Rust check line and the reviewer's run", () => {
     const text = section("## 7. The check");
-    assert.match(text, /`tests\/run rust`/);
+    for (const command of ["cargo fmt --all --check", "cargo clippy --locked -p <crate> --all-targets -- -D warnings",
+      "cargo nextest run --locked -p <crate> --test <file> <name>", "comment-check check --base origin/dev",
+      "cargo-deny --locked --config deny.toml check"]) {
+      assert.ok(text.includes(`\`${command}\``), `"The check" does not name ${command}`);
+    }
+    const whole = readFileSync(join(repoRoot, "tests", "run"), "utf8").split("\nrun_rust() {\n")[1]?.split("\n}\n")[0] ?? "";
+    const scripts = [...whole.matchAll(/"\$root\/(tests\/[a-z-]+)"/g)].map(([, script]) => script);
+    assert.ok(scripts.length > 0, "tests/run's rust run names no script step");
+    for (const script of scripts) assert.ok(text.includes(`\`${script}\``), `"The check" does not name ${script}`);
+    // The scripts a teamd test runs use the `team` binary, which the whole run builds and names for them.
+    assert.match(text, /a `teamd` test takes `TEAM_CLI=\$PWD\/target\/debug\/team` after `cargo build --locked -p team-cli`/);
+    assert.match(text, /[Ee]ach crate you changed and each that uses an interface you altered/);
+    assert.match(text, /CI's `rust` job runs the rest/);
+    assert.match(text, /a whole `tests\/run rust` is not yours to run before a report/);
     assert.match(text, /"Rust check" line in the PR body/);
     assert.match(text, /head under review/);
     assert.match(text, /sections 3 and 6/);
@@ -584,7 +599,7 @@ function stubs(scripts) {
 }
 
 const sessionCommand = hooks.hooks.SessionStart[0].hooks[0].command;
-const banner = (jobs, sccache) => `rust: toolchain 1.100.0; cargo jobs ${jobs}; sccache ${sccache}; end on tests/run rust (skill rust-core)`;
+const banner = (jobs, sccache) => `rust: toolchain 1.100.0; cargo jobs ${jobs}; sccache ${sccache}; end on the checks your change reaches, CI runs the rest (skill rust-core)`;
 
 // A copy of the toolkit in a checkout of its own, whose bin/team-capacity is the script given, or
 // none; the hook reads team-capacity from the checkout it lies in.
@@ -958,7 +973,7 @@ describe("the rust toolkit's post-edit hook, on stub cargo binaries", () => {
     const all = text.split("\n");
     assert.equal(all[0], "rust: 80 findings in crates/demo/src/lib.rs (cargo clippy)");
     assert.equal(all.at(-1), "rust: 1 finding in other files of demo; cargo clippy -p demo shows them");
-    const cut = all.at(-2).match(/^rust: cut (\d+) more characters; tests\/run rust gives the rest$/);
+    const cut = all.at(-2).match(/^rust: cut (\d+) more characters; cargo clippy -p demo shows them$/);
     assert.ok(cut, all.at(-2));
     const shown = all.slice(1, -2).join("\n");
     const whole = Array.from({ length: 80 }, (_, i) => finding(i + 1).trimEnd()).join("\n\n");
@@ -972,7 +987,7 @@ describe("the rust toolkit's post-edit hook, on stub cargo binaries", () => {
     const run = runStubbed(ws, { cwd: ws.cwd, file: join(ws.demo, "src", "lib.rs"), env: { RUST_DIAGNOSTICS_DEADLINE_MS: "500" } });
     const text = context(run);
     assert.ok(run.ms < 500 + 2500, `the hook took ${run.ms} ms on a 500 ms deadline`);
-    assert.equal(text, "rust: cargo clippy on demo did not finish in 0.5 s; run tests/run rust before delivering");
+    assert.equal(text, "rust: cargo clippy on demo did not finish in 0.5 s; run cargo clippy --locked -p demo --all-targets -- -D warnings before delivering");
     const group = Number(readFileSync(join(ws.bin, "group"), "utf8"));
     assert.ok(group > 1);
     assert.ok(goneWithin(group, 2000), `process group ${group} is still alive 2 s after the hook ended`);
@@ -984,7 +999,7 @@ describe("the rust toolkit's post-edit hook, on stub cargo binaries", () => {
     const text = context(run);
     assert.ok(run.ms >= 20_000, `the hook gave up after ${run.ms} ms`);
     assert.ok(run.ms < 23_000, `the hook took ${run.ms} ms`);
-    assert.equal(text, "rust: cargo clippy on demo did not finish in 20 s; run tests/run rust before delivering");
+    assert.equal(text, "rust: cargo clippy on demo did not finish in 20 s; run cargo clippy --locked -p demo --all-targets -- -D warnings before delivering");
   });
 
   // cargo's stderr starts with its progress lines; the line worth giving is its first error.

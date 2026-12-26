@@ -1583,10 +1583,10 @@ toolkit_role() {
   line=$(toolkit_role rust planner)
   grep -qF 'On a project with Rust code' <<<"$line"
   grep -qF 'before you spec Rust code' <<<"$line"
-  grep -qF "toolchain's version and the check command" <<<"$line"
+  grep -qF "toolchain's version and the check commands" <<<"$line"
   line=$(toolkit_role rust builder)
   grep -qF 'before you write Rust code' <<<"$line"
-  grep -qF 'run its check before you report `ticket-done` or `pr`' <<<"$line"
+  grep -qF 'run its checks before you report `ticket-done` or `pr`' <<<"$line"
   grep -qF '"Rust check" line in the PR body' <<<"$line"
   line=$(toolkit_role rust reviewer)
   grep -qF 'on the head under review' <<<"$line"
