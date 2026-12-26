@@ -42,6 +42,12 @@ const REPLACE_ROUNDS: usize = 200;
 const CHILD_PATIENCE: Duration = Duration::from_secs(60);
 const SHORT_WAIT: Duration = Duration::from_millis(150);
 const STOP_WITHIN: Duration = Duration::from_secs(3);
+const LONG_CHILD_SECONDS: u64 = 20;
+const LONG_STARTERS: usize = 4;
+const LONG_CHILDREN: usize = 60;
+const SHORT_RUNNERS: usize = 8;
+const SHORT_ROUNDS: usize = 5;
+const SHORT_AT_ONCE: usize = 5;
 const PAST_A_WHOLE_SECOND: Duration = Duration::from_millis(1100);
 const TEAM_HOME_FIX: &str = "name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home";
 
@@ -205,6 +211,11 @@ macro_rules! contract_suite {
         #[test]
         fn a_finished_child_gives_its_captured_output_and_status() {
             $crate::contract::a_finished_child_gives_its_captured_output_and_status::<$subject>();
+        }
+
+        #[test]
+        fn children_started_at_once_each_finish_when_they_end() {
+            $crate::contract::children_started_at_once_each_finish_when_they_end::<$subject>();
         }
 
         #[test]
@@ -1393,6 +1404,78 @@ pub fn a_finished_child_gives_its_captured_output_and_status<S: Subject>() {
             Reason::Platform(PlatformReason::SpawnFailed { .. })
         ),
         "{refused}"
+    );
+}
+
+fn long_children<P: Platform>(subject: &P) -> Vec<crate::Child> {
+    let long = shell(&format!("exec sleep {LONG_CHILD_SECONDS}"), &[]);
+    (0..LONG_CHILDREN)
+        .map(|_| subject.spawn(&long).expect("a long child spawns"))
+        .collect()
+}
+
+fn timed<T>(run: impl FnOnce() -> Result<T, Error>) -> (T, Duration) {
+    let started = Instant::now();
+    let value = run().expect("a short child's run");
+    (value, started.elapsed())
+}
+
+fn slowest_short_run<P: Platform>(subject: &P, short: &ProcessSpec) -> Duration {
+    let mut slowest = Duration::ZERO;
+    for _ in 0..SHORT_ROUNDS {
+        let started: Vec<_> = (0..SHORT_AT_ONCE)
+            .map(|_| timed(|| subject.spawn(short)))
+            .collect();
+        for (child, to_start) in started {
+            let (finished, to_finish) = timed(|| subject.finish(child, Some(CHILD_PATIENCE)));
+            assert_eq!(finished.stdout, "out\n");
+            slowest = slowest.max(to_start).max(to_finish);
+        }
+    }
+    slowest
+}
+
+pub fn children_started_at_once_each_finish_when_they_end<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let by_path = captured("echo out", &[]);
+    let by_name = ProcessSpec {
+        program: PathBuf::from("sh"),
+        environment: vec![("PATH".into(), "/usr/bin:/bin".into())],
+        ..by_path.clone()
+    };
+    let (slowest, long) = thread::scope(|scope| {
+        let starters: Vec<_> = (0..LONG_STARTERS)
+            .map(|_| scope.spawn(|| long_children(&subject)))
+            .collect();
+        let runners: Vec<_> = [&by_path, &by_name]
+            .into_iter()
+            .cycle()
+            .take(SHORT_RUNNERS)
+            .map(|short| scope.spawn(|| slowest_short_run(&subject, short)))
+            .collect();
+        let slowest: Vec<Duration> = runners
+            .into_iter()
+            .map(|runner| runner.join().expect("the short runs"))
+            .collect();
+        let long: Vec<crate::Child> = starters
+            .into_iter()
+            .flat_map(|starter| starter.join().expect("the long children"))
+            .collect();
+        (slowest, long)
+    });
+    Command::new("kill")
+        .arg("-KILL")
+        .args(long.iter().map(|child| child.id().to_string()))
+        .stderr(process::Stdio::null())
+        .status()
+        .expect("kill runs");
+    for child in long {
+        subject.reap(child).expect("the child is reaped");
+    }
+    assert!(
+        slowest.iter().all(|took| *took < AFTER_TERMINATE),
+        "a short child's start or finish waited on a long child: the slowest of each thread, by path and by name in turn, took {slowest:?}"
     );
 }
 
