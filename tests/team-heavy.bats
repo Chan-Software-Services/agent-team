@@ -2,6 +2,7 @@
 # team-heavy: the machine's heavy commands take one flock in turn, in the sandbox's HOME, each in a
 # process group (and on Linux a scope) of its own, measured and stoppable; and tests/run,
 # team-checks' local checks and the doctor use it.
+# shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 
 load helpers/common
 
@@ -9,6 +10,7 @@ setup() {
   sandbox
   COSTS=$HOME/.local/state/agent-team/capacity/costs.jsonl
   ADMITTED=$HOME/.local/state/agent-team/capacity/admitted.json
+  RUNS=$HOME/.local/state/agent-team/capacity/runs
   # A reading of the machine with room for a heavy run, so team-capacity admit takes none.
   capacity_room $((16 * 1073741824))
 }
@@ -44,7 +46,71 @@ wait_for() {
   return 1
 }
 
-COSTS='' ADMITTED=''
+# available <KiB>: the memory the sandbox's machine of 32 GiB has available, of which a test run's
+# admission keeps 4 GiB free.
+available() {
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: %s kB\n' "$1" >"$TEAM_MEMINFO"
+}
+
+# Wait until <file> holds <text>, up to 20 seconds.
+wait_line() {
+  local i
+  for ((i = 0; i < 200; i++)); do
+    ! grep -qF -- "$2" "$1" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  echo "wait_line: $1 never held '$2': $(cat "$1" 2>/dev/null)" >&2
+  return 1
+}
+
+# The entries of the run table, whose directory also holds the pass's own file.
+entry_ids() {
+  ls -A --ignore=pass "$RUNS"
+}
+
+# Wait until the heavy-run lock reads free, up to 20 seconds.
+wait_free() {
+  local i
+  for ((i = 0; i < 200; i++)); do
+    [[ $("$REPO_ROOT/bin/team-heavy" status) != free ]] || return 0
+    sleep 0.1
+  done
+  echo "wait_free: never free: $("$REPO_ROOT/bin/team-heavy" status)" >&2
+  return 1
+}
+
+# settings <json>: the machine's capacity.json.
+settings() {
+  mkdir -p "$HOME/.config/agent-team"
+  echo "$1" >"$HOME/.config/agent-team/capacity.json"
+}
+
+# Make the waiting run labelled <label> one that first asked for memory 5 minutes ago.
+waited_long() {
+  local dir
+  for dir in "$RUNS"/*/; do
+    [[ -f ${dir}entry.json && $(jq -r .label "${dir}entry.json") == "$1" ]] || continue
+    # shellcheck disable=SC2016 # expanded by the locked bash
+    flock -w 20 "$HOME/.local/state/agent-team/capacity.lock" bash -c '
+      jq --arg at "$(date -u -d "5 minutes ago" +%FT%TZ)" ".asked = \$at" "$0" >"$0.new" && mv "$0.new" "$0"' "${dir}entry.json"
+    return
+  done
+  echo "waited_long: no run labelled $1" >&2
+  return 1
+}
+
+# A copy of this checkout, CODE_CHECKOUT, which run_bin then runs from, whose team-capacity is a
+# stub running the Bash read from stdin.
+stub_capacity() {
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  copy_bin "$CODE_CHECKOUT/bin"
+  shared_make stub "$REPO_ROOT/tests/helpers/stub"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-capacity"
+  stub_script team-capacity
+}
+
+COSTS='' ADMITTED='' RUNS='' CODE_CHECKOUT=''
 
 # Start a run labelled <label> in the background that holds the lock until $BATS_TEST_TMPDIR/release
 # exists, and return once it holds it.
@@ -90,7 +156,7 @@ hold() {
   [[ ! -e $BATS_TEST_TMPDIR/ran ]]
 }
 
-@test "a reader's shared lock, as status and team-capacity's reading take for an instant, is no holder: a run that cannot wait waits it out, saying nothing, and runs" {
+@test "a reader's shared lock, as status takes for an instant, is no holder: a run that cannot wait waits it out, saying nothing, and runs" {
   local lock=$HOME/.local/state/agent-team/heavy.lock
   mkdir -p "${lock%/*}"
   # A reader that holds its shared lock for 2 seconds, far longer than a status read's instant, so
@@ -162,6 +228,53 @@ SH
   assert_contains "$(cat "$BATS_TEST_TMPDIR/bats")" "held=1 held by first"
 }
 
+# fake_suite as a git checkout tagged base, with a shellcheck stub that logs TEAM_HEAVY_HELD and the
+# lock's status to $BATS_TEST_TMPDIR/shellcheck; prints the root.
+shellcheck_suite() {
+  local root
+  root=$(fake_suite)
+  # shell_scripts looks in all four of these.
+  mkdir "$root/servers" "$root/toolkits"
+  git -C "${root:?}" init -q
+  git -C "${root:?}" add -A
+  git -C "${root:?}" commit -qm base
+  git -C "${root:?}" tag base
+  stub_command shellcheck
+  cat >"$STUB_FIXTURES/shellcheck.sh" <<SH
+if [[ \$1 == --version ]]; then echo 'version: 9.9.9'; exit 0; fi
+echo "held=\${TEAM_HEAVY_HELD:-unset} \$("$root/bin/team-heavy" status)" >>"$BATS_TEST_TMPDIR/shellcheck"
+sleep 1
+SH
+  echo "$root"
+}
+
+@test "tests/run shellcheck of two scripts runs as a test run, and of three under the heavy-run lock" {
+  as_macos
+  local root checks=$BATS_TEST_TMPDIR/shellcheck name
+  root=$(shellcheck_suite)
+  for name in one two; do echo '#!/usr/bin/env bash' >"$root/tests/zz-$name.sh"; done
+  run -0 "$root/tests/run" shellcheck --changed base
+  assert_equal "$(sort -u "$checks")" "held=unset free"
+  assert_equal "$(jq -r .kind "$COSTS")" test:agent-team:shellcheck
+  # At level none nothing starts: the run ends with team-heavy's line and its status.
+  rm "$checks"
+  capacity_room $((16 * 1073741824)) none
+  run -75 --separate-stderr "$root/tests/run" shellcheck --changed base
+  assert_equal "$stderr" "team-heavy: no room for test:agent-team:shellcheck: the team is at level none: nothing starts; room comes when Daniel raises the level; report paused with this line"
+  [[ ! -e $checks ]]
+  # Inside a test run it asks nothing and writes no cost line.
+  TEAM_RUN_ENTRY=- run -0 "$root/tests/run" shellcheck --changed base
+  assert_equal "$(wc -l <"$checks")" 2
+  assert_equal "$(wc -l <"$COSTS")" 1
+  # Three wait for the lock, as a heavy run, level none holding them too.
+  rm "$checks"
+  echo '#!/usr/bin/env bash' >"$root/tests/zz-three.sh"
+  capacity_room $((16 * 1073741824)) full
+  run -0 "$root/tests/run" shellcheck --changed base
+  assert_regex "$(sort -u "$checks")" "^held=1 held by tests/run shellcheck --changed base in $root "
+  assert_equal "$(tail -n 1 "$COSTS" | jq -r .kind)" heavy:tests-run-shellcheck
+}
+
 # fake_suite with a second file, two.bats, whose bats stub logs to $BATS_TEST_TMPDIR/at-once how
 # many of the two files ran at once: each waits up to 2 seconds for the other to start.
 two_file_suite() {
@@ -214,40 +327,6 @@ most_at_once() {
     assert_equal "$stderr" "run: TEAM_JOBS is the count of scripts, bats files or cargo jobs to run at once, a whole number above 0, not '$jobs'"
   done
   [[ ! -e $BATS_TEST_TMPDIR/at-once ]]
-}
-
-# The user manager on Linux, as the systemctl stub: it answers, every scope's cgroup holds a
-# working set of <bytes> beside 3 GiB of page cache, and its CPUUsageNSec is <nsec>; with <end
-# bytes>, the first look at its cgroup reads <bytes>, which makes $BATS_TEST_TMPDIR/looked, and
-# every later one <end bytes>, the first taking <seconds> more after it makes looked. A stop of a
-# unit is logged and stops nothing (the run's process group is what a stop ends here):
-# fake_scopes <bytes> <nsec> [<end bytes> [<seconds>]]
-fake_scopes() {
-  local name bytes cache=3221225472 dir
-  stub_command uname
-  stub_reply uname Linux
-  for name in first end; do
-    bytes=$1
-    [[ $name == first || -z ${3:-} ]] || bytes=$3
-    dir=$TEAM_CGROUP_ROOT/sys/fs/cgroup/heavy-$name.scope
-    mkdir -p "$dir"
-    echo $((bytes + cache)) >"$dir/memory.current"
-    printf 'anon %d\nfile %d\nshmem 0\n' "$bytes" "$cache" >"$dir/memory.stat"
-    # With SCOPE_SWAP set, each scope's cgroup also holds that much swap.
-    [[ -z ${SCOPE_SWAP:-} ]] || echo "$SCOPE_SWAP" >"$dir/memory.swap.current"
-  done
-  stub_script systemctl <<SH
-case \$2 in
-  show)
-    if [[ \$3 == -P && \$4 == Version ]]; then echo 262
-    elif [[ \$3 == -P && \$4 == ControlGroup ]]; then
-      if [[ -e $BATS_TEST_TMPDIR/looked ]]; then echo /heavy-end.scope
-      else touch $BATS_TEST_TMPDIR/looked; sleep ${4:-0}; echo /heavy-first.scope; fi
-    else printf 'CPUUsageNSec=%s\\n' $2; fi ;;
-  stop) ;;
-  *) echo "systemctl stub: unplanned call: \$*" >&2; exit 127 ;;
-esac
-SH
 }
 
 # The cost lines team-heavy wrote, as [kind, peak_bytes, cpu_seconds] one per line.
@@ -459,22 +538,22 @@ gone() {
   stoppable T7
   cmd=$(cat "$BATS_TEST_TMPDIR/cmd") child=$(cat "$BATS_TEST_TMPDIR/child")
   run_bin -0 team-heavy stop --task T8
-  [[ $output =~ ^nothing\ to\ stop\ for\ T8:\ the\ heavy\ run\ is\ suite\ of\ T7\ \(pid\ [0-9]+,\ T7\)\ since\  ]]
+  assert_equal "$output" "nothing to stop for T8"
   kill -0 "$cmd" "$child"
 
   run_bin -0 team-heavy stop --task T7
-  [[ $output =~ ^stopped\ suite\ of\ T7\ \(pid\ [0-9]+,\ T7\)\ since\  ]]
+  assert_equal "$output" "stopped 1 run(s) of T7: suite of T7"
   gone "$cmd" "$child"
   wait_for "$BATS_TEST_TMPDIR/run.rc"
   [[ $(cat "$BATS_TEST_TMPDIR/run.rc") != 0 ]]
   assert_contains "$(cat "$BATS_TEST_TMPDIR/run.err")" "team-heavy: the run was stopped, so it leaves no cost sample"
-  # Stopped, its admission is released.
-  assert_equal "$(jq -c . "$ADMITTED")" '[]'
+  # Stopped, its entry is removed.
+  assert_equal "$(entry_ids)" ""
   [[ ! -e $COSTS ]]
   run_bin -0 team-heavy status
   assert_equal "$output" free
   run_bin -0 team-heavy stop --task T7
-  assert_equal "$output" "nothing to stop"
+  assert_equal "$output" "nothing to stop for T7"
 }
 
 @test "stop returns once its run ends, even when a queued run takes the lock first" {
@@ -496,7 +575,7 @@ gone() {
     assert_contains "$(cat "$BATS_TEST_TMPDIR/queued.err")" "waiting up to 5 minutes for the heavy-run lock"
     SECONDS=0
     run_bin -0 team-heavy stop --task T7
-    [[ $output =~ ^stopped\ suite\ of\ T7\  ]]
+    assert_equal "$output" "stopped 1 run(s) of T7: suite of T7"
     ((SECONDS < 10)) || { echo "round $round: stop took $SECONDS s" && return 1; }
     wait_for "$BATS_TEST_TMPDIR/queued.held"
     run_bin -0 team-heavy status
@@ -576,6 +655,14 @@ command_gone() {
   assert_equal "$status" 143
 }
 
+@test "a run whose scope was never read, its scope's shell killed, ends with its command's status and no cost sample" {
+  fake_scopes 1 1
+  rm -r "${TEAM_CGROUP_ROOT:?}/sys/fs/cgroup"/heavy-*.scope
+  # shellcheck disable=SC2016 # expanded by the command's shell
+  run_bin -137 --separate-stderr team-heavy run -- bash -c 'kill -KILL "$PPID"'
+  assert_contains "$stderr" "the run's scope was never read, so it leaves no cost sample"
+}
+
 @test "a TERM that lands as team-heavy is about to wait still KILLs a command that ignores it" {
   TEAM_HEAVY_KILL_SECONDS=1 term_at 'wait "$child"' 1 "$BATS_TEST_TMPDIR/pids" ignore
   command_gone
@@ -636,79 +723,987 @@ SH
   run_bin -2 team-heavy run --kind '' -- true
 }
 
-@test "a finished tests/run leaves a heavy:tests-run cost, which team-capacity costs learns from its fifth" {
+@test "a finished tests/run bats leaves a heavy:tests-run-bats cost, which team-capacity costs learns from its fifth" {
   as_macos
   export FAKE_BATS_SECONDS=1
   root=$(fake_suite)
   run -0 "$root/tests/run" bats
-  assert_equal "$(jq -r .kind "$COSTS")" heavy:tests-run
+  assert_equal "$(jq -r .kind "$COSTS")" heavy:tests-run-bats
   run_bin -0 team-capacity costs
-  assert_contains "$output" "heavy:tests-run: 5.0 GiB, the seed: heavy_gib 5 GiB, its default (1 sample of 5)"
+  assert_contains "$output" "heavy:tests-run-bats: 5.0 GiB, the seed: heavy_gib 5 GiB, its default (1 sample of 5)"
   for _ in 1 2 3 4; do run -0 "$root/tests/run" bats; done
   run_bin -0 team-capacity costs
-  [[ $(grep '^heavy:tests-run' <<<"$output") =~ ^heavy:tests-run:\ [0-9.]+\ GiB,\ learned\ from\ 5\ samples, ]]
+  [[ $(grep '^heavy:tests-run-bats' <<<"$output") =~ ^heavy:tests-run-bats:\ [0-9.]+\ GiB,\ learned\ from\ 5\ samples, ]]
 }
 
-@test "a run is admitted to the level's budget once it holds the lock, its admission kept with its id, pid and task while it runs" {
-  AGENT_TEAM_TASK=T7 run_bin -0 --separate-stderr team-heavy run --kind tests-run -- \
-    jq -c 'map([.kind, .task, (.pid | type), (.id | test("^[0-9a-f]{12}$"))])' "$ADMITTED"
-  assert_equal "$output" '[["heavy:tests-run","T7","number",true]]'
-  # Ended, it is released.
-  assert_equal "$(jq -c . "$ADMITTED")" '[]'
+# A heavy run's admission: its run table entry, the pass over the table and the heavy-run lock.
+
+@test "a heavy run's first asking with room is admitted at once, its entry carrying that admission's estimate, and admitted.json holds none of it" {
+  export TEAM_HEAVY_RECHECK_SECONDS=600
+  # A wait of nothing still has time for its one asking.
+  AGENT_TEAM_TASK=T7 run_bin -0 --separate-stderr team-heavy run --wait 0 --kind tests-run -- \
+    "$REPO_ROOT/bin/team-heavy" runs --json
+  assert_equal "$(jq -c '.runs | map([.kind, .seed_kind, .task, .state, .asked, .estimate_bytes > 0])' <<<"$output")" \
+    '[["heavy:tests-run",null,"T7","admitted",null,true]]'
+  [[ $stderr != *"for memory"* ]]
+  [[ ! -e $ADMITTED ]]
+  # So has a run at the default wait, admitted long before its next asking.
+  run -0 --separate-stderr timeout 60 "$REPO_ROOT/bin/team-heavy" run -- echo at-once
+  assert_equal "$output" at-once
+  [[ $stderr != *"for memory"* ]]
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
   # Under a run already, and with no team home, it asks nothing.
-  rm "$ADMITTED"
-  TEAM_HEAVY_HELD=1 run_bin -0 team-heavy run -- echo nested
   capacity_room $((16 * 1073741824)) none
+  TEAM_HEAVY_HELD=1 run_bin -0 team-heavy run -- echo nested
   env -u TEAM_HOME "$REPO_ROOT/bin/team-heavy" run --wait 0 -- echo homeless >"$BATS_TEST_TMPDIR/out"
   assert_equal "$(cat "$BATS_TEST_TMPDIR/out")" homeless
-  [[ ! -e $ADMITTED ]]
 }
 
-@test "with no room a run lets the lock go, says once why it waits, and runs when room comes" {
+@test "run --seed-kind writes its kind to the entry, as a heavy run's, and takes one word" {
+  run_bin -0 --separate-stderr team-heavy run --kind tests-run-shellcheck --seed-kind tests-run -- \
+    "$REPO_ROOT/bin/team-heavy" runs --json
+  assert_equal "$(jq -c '.runs | map([.kind, .seed_kind])' <<<"$output")" '[["heavy:tests-run-shellcheck","heavy:tests-run"]]'
+  run_bin -2 team-heavy run --seed-kind 'two words' -- true
+  assert_contains "$output" "--seed-kind takes one word"
+  run_bin -2 team-heavy test --seed-kind tests-run -- true
+}
+
+@test "with no room a run lets the lock go, its entry waiting from its first asking, says once why it waits, and runs when room comes" {
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  local asked fd
   capacity_room $((16 * 1073741824)) none
-  # Once a check has held the lock and let it go (the first refusal, however long it took), and the
-  # lock reads free while the run waits, the level goes back to full.
-  (for want in held free; do
-    for _ in $(seq 300); do
-      "$REPO_ROOT/bin/team-heavy" status >"$BATS_TEST_TMPDIR/meanwhile" || true
-      [[ $(cat "$BATS_TEST_TMPDIR/meanwhile") == "$want"* ]] && break
-      sleep 0.05
-    done
-  done
-    capacity_room $((16 * 1073741824)) full) &
-  started
-  TEAM_HEAVY_RECHECK_SECONDS=1 run_bin -0 --separate-stderr team-heavy run --wait 1 --kind tests-run -- jq -c 'map(.kind)' "$ADMITTED"
-  assert_equal "$output" '["heavy:tests-run"]'
-  assert_equal "$(grep -c 'room' <<<"$stderr")" 1
-  assert_equal "${stderr%%$'\n'*}" "team-heavy: waiting up to 1 minutes for room in the team's budget: no room for heavy:tests-run: the team is at level none: nothing starts; room comes when Daniel raises the level"
-  assert_equal "$(cat "$BATS_TEST_TMPDIR/meanwhile")" free
-  assert_equal "$(jq -c . "$ADMITTED")" '[]'
+  start_heavy suite --wait 1 --kind tests-run
+  wait_line "$BATS_TEST_TMPDIR/suite.err" 'waiting up to'
+  wait_free
+  wait_runs '.runs[0] | .state == "waiting" and .asked != null'
+  asked=$(runs '.runs[0].asked')
+  # Queued while another holds the lock, its first asking's time kept, then and at its next asking.
+  exec {fd}<>"$HOME/.local/state/agent-team/heavy.lock"
+  flock -w 20 -x "$fd"
+  wait_runs '.runs[0].state == "queued"'
+  assert_equal "$(runs '.runs[0].asked')" "$asked"
+  sleep 1.1
+  exec {fd}>&-
+  wait_runs '.runs[0].state == "waiting"'
+  assert_equal "$(runs '.runs[0].asked')" "$asked"
+  [[ ! -e $BATS_TEST_TMPDIR/suite.held ]]
+  capacity_room $((16 * 1073741824)) full
+  wait_for "$BATS_TEST_TMPDIR/suite.held"
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/suite.rc")" 0
+  assert_equal "$(grep -c 'no room' "$BATS_TEST_TMPDIR/suite.err")" 1
+  assert_equal "$(head -n 1 "$BATS_TEST_TMPDIR/suite.err")" \
+    "team-heavy: waiting up to 1 minutes for memory: no room for heavy:tests-run: the team is at level none: nothing starts; room comes when Daniel raises the level; if this call moves to the background it goes on waiting there: do not start it again"
+  assert_equal "$(grep -cE '^team-heavy: started after waiting [0-9]+ s for memory$' "$BATS_TEST_TMPDIR/suite.err")" 1
 }
 
-@test "a run's admission is released at its end, when its command fails too, and its temporary directory goes" {
+@test "a run's entry is removed at its end, when its command fails too, and its temporary directory goes" {
   local tmp=$BATS_TEST_TMPDIR/heavy-tmp
   mkdir "$tmp"
   TMPDIR=$tmp run_bin -0 team-heavy run --kind tests-run -- true
-  assert_equal "$(jq -c . "$ADMITTED")" '[]'
-  TMPDIR=$tmp run_bin -3 team-heavy run --kind tests-run -- bash -c 'jq -e "length == 1" "$0" >/dev/null && exit 3' "$ADMITTED"
-  assert_equal "$(jq -c . "$ADMITTED")" '[]'
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+  TMPDIR=$tmp run_bin -3 team-heavy run --kind tests-run -- \
+    bash -c '"$0/bin/team-heavy" runs --json | jq -e ".runs | length == 1" >/dev/null && exit 3' "$REPO_ROOT"
+  # Only the last pass's file is left in the table.
+  assert_equal "$(entry_ids)" ""
   assert_equal "$(ls -A "$tmp")" ""
+  [[ ! -e $ADMITTED ]]
 }
 
 @test "a run whose wait for room runs out exits 75 with the reason and runs nothing" {
-  mkdir -p "$HOME/.config/agent-team"
-  echo '{"heavy_gib": 20}' >"$HOME/.config/agent-team/capacity.json"
+  settings '{"heavy_gib": 30}'
+  local why='no room for heavy:tests-run: it needs 30\.0 GiB, and [0-9.]+ GiB is free for runs now: [^'$'\n'']*'
   run_bin -75 --separate-stderr team-heavy run --wait 0 --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
-  assert_equal "$stderr" "team-heavy: no room for heavy:tests-run at full (90%): 0.0 GiB of 16.0 GiB reserved, a heavy run of tests-run needs 20.0 GiB; room comes when the team's work shrinks or the level rises"
-  TEAM_HEAVY_RECHECK_SECONDS=1 run_bin -75 --separate-stderr team-heavy run --wait 0.04 --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
-  assert_equal "$stderr" "team-heavy: waiting up to 0.04 minutes for room in the team's budget: no room for heavy:tests-run at full (90%): 0.0 GiB of 16.0 GiB reserved, a heavy run of tests-run needs 20.0 GiB; room comes when the team's work shrinks or the level rises
-team-heavy: still no room after 0.04 minutes: no room for heavy:tests-run at full (90%): 0.0 GiB of 16.0 GiB reserved, a heavy run of tests-run needs 20.0 GiB; room comes when the team's work shrinks or the level rises"
+  assert_regex "$stderr" "^team-heavy: $why\$"
+  # The wait outlasts the first admission, seconds on a loaded machine: one that does not says no
+  # "waiting" line, only the refusal.
+  TEAM_HEAVY_RECHECK_SECONDS=1 run_bin -75 --separate-stderr team-heavy run --wait 0.25 --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
+  local moved='; if this call moves to the background it goes on waiting there: do not start it again'
+  assert_regex "$stderr" "^team-heavy: waiting up to 0\.25 minutes for memory: $why$moved"$'\n'"team-heavy: still no room after 0\.25 minutes: $why\$"
+  # A wait of 2 seconds ends the same way, and leaves no entry.
+  run_bin -75 --separate-stderr team-heavy run --wait 0.03 --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
+  assert_regex "$stderr" "$why\$"
   [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
   run_bin -0 team-heavy status
   assert_equal "$output" free
   # An admission that fails otherwise fails the run.
-  echo '{"heavy_gib": 0}' >"$HOME/.config/agent-team/capacity.json"
+  settings '{"heavy_gib": 0}'
   run_bin -1 --separate-stderr team-heavy run --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
   assert_equal "$stderr" "team-heavy: team-capacity admit failed for heavy:tests-run (exit 1): team-capacity: $HOME/.config/agent-team/capacity.json: heavy_gib must be a number above 0, not 0"
   [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+}
+
+@test "a heavy run that waits for memory is held in a pass a test run asks, so the test run gets the room left, and is admitted at its next asking" {
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  settings '{"heavy_gib": 2, "test_gib": 1.5}'
+  # The heavy run's team-capacity, which makes each of its askings wait while ask-later is missing
+  # once stop-asking is there.
+  stub_capacity <<EOF
+if [[ \$2 == --entry && -e $BATS_TEST_TMPDIR/stop-asking && \$(jq -r .exclusive "$RUNS/\$3/entry.json") == true ]]; then
+  touch "$BATS_TEST_TMPDIR/stopped"
+  for ((i = 0; i < 600; i++)); do [[ ! -e $BATS_TEST_TMPDIR/ask-later ]] || break; sleep 0.1; done
+fi
+exec "$REPO_ROOT/bin/team-capacity" "\$@"
+EOF
+  # Nothing free for runs, so the heavy run waits.
+  available $((4 * 1048576))
+  start_heavy suite
+  wait_line "$BATS_TEST_TMPDIR/suite.err" 'waiting up to'
+  touch "$BATS_TEST_TMPDIR/stop-asking"
+  wait_for "$BATS_TEST_TMPDIR/stopped"
+  # A second apart, so the heavy run has waited longer than the test run.
+  sleep 1.1
+  available $((7 * 1048576))
+  start_test small
+  wait_line "$BATS_TEST_TMPDIR/small.err" 'no room for test:small: it needs 1.5 GiB, and 1.0 GiB is free for runs now'
+  [[ ! -e $BATS_TEST_TMPDIR/suite.held && ! -e $BATS_TEST_TMPDIR/small.held ]]
+  touch "$BATS_TEST_TMPDIR/ask-later"
+  wait_for "$BATS_TEST_TMPDIR/suite.held"
+  [[ ! -e $BATS_TEST_TMPDIR/small.held ]]
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/suite.rc" "$BATS_TEST_TMPDIR/small.rc")" "0"$'\n'"0"
+}
+
+@test "a heavy run's first asking does not pass a test run that has waited over 120 seconds and fits the idle room, and starts after it" {
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  settings '{"heavy_gib": 0.25, "test_gib": 1.5}'
+  # 2 GiB free for runs: room for one test run, and for the heavy run beside it.
+  available $((6 * 1048576))
+  start_test first
+  wait_for "$BATS_TEST_TMPDIR/first.held"
+  start_test second
+  wait_line "$BATS_TEST_TMPDIR/second.err" 'waiting up to'
+  waited_long second
+  start_heavy suite
+  wait_line "$BATS_TEST_TMPDIR/suite.err" 'no room for heavy:suite yet: it waits behind second (test:second), which has waited'
+  [[ ! -e $BATS_TEST_TMPDIR/second.held && ! -e $BATS_TEST_TMPDIR/suite.held ]]
+  touch "$BATS_TEST_TMPDIR/first.release"
+  wait_for "$BATS_TEST_TMPDIR/suite.held"
+  # Admitted before the heavy run was.
+  assert_equal "$(runs '.runs | map(select(.label == "second"))[0].state')" '"admitted"'
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/second.rc" "$BATS_TEST_TMPDIR/suite.rc")" "0"$'\n'"0"
+}
+
+@test "a heavy run waiting for the lock is queued and takes no room" {
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  settings '{"heavy_gib": 1.5, "test_gib": 1.5}'
+  # Room for one of the two.
+  available $((6 * 1048576))
+  mkdir -p "$HOME/.local/state/agent-team"
+  # The lock is held by a process of its own, so no run started here inherits its descriptor.
+  flock -w 20 -x "$HOME/.local/state/agent-team/heavy.lock" bash -c '
+    touch "$0/locked"
+    for _ in {1..600}; do [[ -e $0/unlock ]] && exit 0; sleep 0.1; done' "$BATS_TEST_TMPDIR" 3>&- &
+  started
+  wait_for "$BATS_TEST_TMPDIR/locked"
+  start_heavy suite
+  wait_runs '.runs[0].state == "queued"'
+  start_test small
+  wait_for "$BATS_TEST_TMPDIR/small.held"
+  [[ $(cat "$BATS_TEST_TMPDIR/small.err") != *"for memory"* ]]
+  assert_equal "$(runs '.runs | map(select(.label == "suite"))[0] | [.state, .asked, .estimate_bytes]')" '["queued",null,null]'
+  touch "$BATS_TEST_TMPDIR/unlock"
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/small.rc" "$BATS_TEST_TMPDIR/suite.rc")" "0"$'\n'"0"
+}
+
+@test "a heavy run of two minutes' wait that fits the idle room stops a test run behind it, which starts once the heavy run has" {
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  settings '{"heavy_gib": 1.5, "test_gib": 1}'
+  # 2 GiB free for runs: with a test run live, 1 GiB, which the heavy run does not fit.
+  available $((6 * 1048576))
+  start_test first
+  wait_for "$BATS_TEST_TMPDIR/first.held"
+  start_heavy suite
+  wait_line "$BATS_TEST_TMPDIR/suite.err" 'waiting up to'
+  waited_long suite
+  start_test second
+  wait_line "$BATS_TEST_TMPDIR/second.err" 'no room for test:second yet: it waits behind suite (heavy:suite), which has waited'
+  [[ ! -e $BATS_TEST_TMPDIR/second.held && ! -e $BATS_TEST_TMPDIR/suite.held ]]
+  touch "$BATS_TEST_TMPDIR/first.release"
+  wait_for "$BATS_TEST_TMPDIR/suite.held"
+  [[ ! -e $BATS_TEST_TMPDIR/second.held ]]
+  touch "$BATS_TEST_TMPDIR/suite.release"
+  wait_for "$BATS_TEST_TMPDIR/second.held"
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/suite.rc" "$BATS_TEST_TMPDIR/second.rc")" "0"$'\n'"0"
+}
+
+# The run table (bin/lib/runs.sh).
+
+# What `team-heavy runs --json` lists, through <jq filter>.
+runs() {
+  "$REPO_ROOT/bin/team-heavy" runs --json | jq -c "$1"
+}
+
+# Wait until <jq filter> holds of what `team-heavy runs --json` lists, up to 20 seconds.
+wait_runs() {
+  local i
+  for ((i = 0; i < 200; i++)); do
+    ! runs "$1" | grep -qx true || return 0
+    sleep 0.1
+  done
+  echo "wait_runs: never $1: $(runs .)" >&2
+  return 1
+}
+
+@test "a running heavy run is listed with its use, its times in Daniel's zone" {
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+  run_bin -0 team-heavy runs --json
+  assert_equal "$output" '{"schema":"team-heavy-runs/1","runs":[]}'
+  AGENT_TEAM_ROLE=builder stoppable T7
+  wait_runs '.runs[0].use > 0'
+
+  assert_equal "$(runs '.runs[] | [.kind, .seed_kind, .exclusive, .task, .role, .label, .state, .estimate_bytes > 0, .asked]')" \
+    '["heavy:suite",null,true,"T7","builder","suite of T7","admitted",true,null]'
+  assert_equal "$(runs '.runs[0].pid')" "$(ps -o ppid= -p "$(cat "$BATS_TEST_TMPDIR/cmd")" | tr -d ' ')"
+  assert_equal "$(runs '.runs[0] | .peak >= .use and all(.since, .admitted; test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$"))')" true
+  local id
+  id=$(runs '.runs[0].id' | tr -d '"')
+  [[ $id =~ ^[0-9a-f]{12}$ ]]
+  [[ -f $RUNS/$id/lock && -f $RUNS/$id/entry.json ]]
+  [[ $(cat "$RUNS/$id/use") =~ ^[0-9]+\ [0-9]+$ ]]
+  DANIEL_ZONE=Asia/Kolkata run_bin -0 team-heavy runs
+  [[ $output =~ ^running\ heavy:suite\ \(pid\ [0-9]+,\ T7\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0530:\ [0-9]+\.[0-9]\ GiB\ of\ 5\.0\ GiB$ ]] ||
+    { echo "$output" && return 1; }
+
+  run_bin -0 team-heavy stop
+  wait_for "$BATS_TEST_TMPDIR/run.rc"
+}
+
+# Succeed once no process <pid>... is left, waiting up to 10 seconds.
+wait_gone() {
+  local i
+  for ((i = 0; i < 100; i++)); do
+    ! gone "$@" || return 0
+    sleep 0.1
+  done
+  echo "wait_gone: $* still run" >&2
+  return 1
+}
+
+@test "a run whose team-heavy got a KILL leaves no process of its command, and no entry, with a team home or none" {
+  fake_scopes 1 1
+  local home cmd child heavy
+  for home in "$TEAM_HOME" ''; do
+    [[ -n $home ]] || unset TEAM_HOME
+    rm -f "$BATS_TEST_TMPDIR"/{cmd,child,looked,run.rc}
+    TEAM_HEAVY_KILL_SECONDS=1 stoppable T7 ignore
+    cmd=$(cat "$BATS_TEST_TMPDIR/cmd") child=$(cat "$BATS_TEST_TMPDIR/child")
+    # team-heavy is the parent of the scope's shell, the command's parent; the table, read for the
+    # PID, lists nothing with no team home.
+    heavy=$(ps -o ppid= -p "$(ps -o ppid= -p "$cmd" | tr -d ' ')" | tr -d ' ')
+    [[ -z $home ]] || assert_equal "$(runs '.runs[0].pid')" "$heavy"
+    kill -KILL "$heavy"
+    wait_gone "$cmd" "$child"
+    wait_runs '.runs == []'
+    assert_equal "$(entry_ids)" ""
+  done
+  assert_equal "$(stub_calls systemctl | jq -c 'select(.[1] == "stop")' | wc -l | tr -d ' ')" 2
+}
+
+# Succeed once a process below <pid> has <text> in its arguments, waiting up to 20 seconds.
+wait_below() {
+  local i pid up
+  for ((i = 0; i < 200; i++)); do
+    for pid in $(own_pids); do
+      [[ $(ps -o args= -p "$pid") == *"$2"* ]] || continue
+      up=$(ps -o ppid= -p "$pid" | tr -d ' ')
+      while ((up > 1)); do
+        ((up != $1)) || return 0
+        up=$(ps -o ppid= -p "$up" | tr -d ' ')
+      done
+    done
+    sleep 0.1
+  done
+  echo "wait_below: nothing below $1 ran $2" >&2
+  return 1
+}
+
+# Succeed when the heavy-run lock and the lock file <path> are free, or are within 5 seconds.
+locks_free() {
+  flock -w 5 -x "$HOME/.local/state/agent-team/heavy.lock" true && flock -w 5 -x "$1" true
+}
+
+@test "a run killed while it waits on capacity.lock frees its own locks at once" {
+  local pid entry table
+  capacity_room $((16 * 1073741824)) none
+  TEAM_HEAVY_RECHECK_SECONDS=3 "$REPO_ROOT/bin/team-heavy" run -- true >/dev/null 2>&1 3>&- &
+  pid=$!
+  started
+  wait_runs '.runs[0].state == "waiting"'
+  entry=$RUNS/$(runs '.runs[0].id' | tr -d '"')/lock
+  # Its next asking blocks on the table.
+  wait_below "$pid" "sleep 3"
+  exec {table}>>"$HOME/.local/state/agent-team/capacity.lock"
+  flock "$table"
+  wait_below "$pid" "flock -w 120"
+  kill -KILL "$pid"
+  locks_free "$entry"
+  exec {table}>&-
+}
+
+@test "a run killed while it removes its entry frees its own locks at once" {
+  local pid entry table
+  "$REPO_ROOT/bin/team-heavy" run -- bash -c '
+    for _ in {1..600}; do [[ -e $0/release ]] && break; sleep 0.1; done' "$BATS_TEST_TMPDIR" >/dev/null 2>&1 3>&- &
+  pid=$!
+  started
+  wait_runs '.runs[0].state == "admitted"'
+  entry=$RUNS/$(runs '.runs[0].id' | tr -d '"')/lock
+  exec {table}>>"$HOME/.local/state/agent-team/capacity.lock"
+  flock "$table"
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_below "$pid" "flock -w 120"
+  kill -KILL "$pid"
+  locks_free "$entry"
+  exec {table}>&-
+}
+
+@test "a run killed while team-capacity admit reads the machine frees its own locks at once" {
+  local pid entry
+  # No stored reading, so admit takes one, which needs a registry and waits on a meminfo nothing
+  # has written yet.
+  cp "$TESTS_DIR/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  rm "$HOME/.local/state/agent-team/capacity/readings.jsonl" "$TEAM_MEMINFO"
+  mkfifo "$TEAM_MEMINFO"
+  "$REPO_ROOT/bin/team-heavy" run -- true >/dev/null 2>&1 3>&- &
+  pid=$!
+  wait_below "$pid" 'MemAvailable:'
+  entry=$(echo "$RUNS"/*/lock)
+  kill -KILL "$pid"
+  locks_free "$entry"
+  # Let the orphaned reading end.
+  timeout 10 bash -c 'echo "MemTotal: 1 kB" >"$1"' _ "$TEAM_MEMINFO"
+}
+
+@test "a run whose team-heavy got a KILL has its scope stopped though its command's group emptied" {
+  local cmd shell heavy i
+  fake_scopes 1 1
+  TEAM_HEAVY_KILL_SECONDS=1 stoppable T7
+  cmd=$(cat "$BATS_TEST_TMPDIR/cmd")
+  shell=$(ps -o ppid= -p "$cmd" | tr -d ' ')
+  heavy=$(ps -o ppid= -p "$shell" | tr -d ' ')
+  # What a scope holds outside that group, such as a timeout's command, lives on.
+  kill -KILL -- "$heavy" "-$shell"
+  for ((i = 0; i < 100; i++)); do
+    ! stub_calls systemctl | jq -e 'select(.[1] == "stop")' >/dev/null || break
+    sleep 0.1
+  done
+  ((i < 100)) || {
+    echo "the scope was never stopped" >&2
+    false
+  }
+}
+
+@test "a run whose table stays locked for 2 minutes cannot make its entry, so it fails with exit 1" {
+  # The wait for capacity.lock running out, as flock -w 120 ends after 2 minutes.
+  fails_on_call flock 120
+  run_bin -1 --separate-stderr team-heavy run -- true
+  assert_contains "$stderr" "another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
+  assert_contains "$stderr" "could not make this run's entry in the run table"
+}
+
+@test "a run removes its own entry at every end: success, a failed command and a TERM" {
+  run_bin -0 team-heavy run -- true
+  assert_equal "$(entry_ids)" ""
+  run_bin -3 team-heavy run -- bash -c 'exit 3'
+  assert_equal "$(entry_ids)" ""
+  stoppable T7
+  kill -TERM "$(runs '.runs[0].pid')"
+  wait_for "$BATS_TEST_TMPDIR/run.rc"
+  wait_background
+  assert_equal "$(entry_ids)" ""
+}
+
+@test "a run queued for the lock is listed so, and killed there it leaves no entry" {
+  local pid
+  hold first
+  # The table keeps times to the second and lists one second's entries by id, so for one run to
+  # be the older the second starts a second after the first.
+  sleep 1
+  "$REPO_ROOT/bin/team-heavy" run --label second -- true >/dev/null 2>&1 3>&- &
+  pid=$!
+  started
+  wait_runs '[.runs[] | [.label, .state]] == [["first", "admitted"], ["second", "queued"]]'
+  run_bin -0 team-heavy runs
+  [[ ${lines[1]} =~ ^queued\ heavy:second\ \(pid\ $pid\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0000:\ waited\ [0-9]+\ s$ ]] ||
+    { echo "$output" && return 1; }
+  kill -KILL "$pid"
+  wait_runs '[.runs[].label] == ["first"]'
+}
+
+@test "a run waiting for room is listed so from the first time it asked, then as running" {
+  capacity_room $((16 * 1073741824)) none
+  TEAM_HEAVY_RECHECK_SECONDS=1 "$REPO_ROOT/bin/team-heavy" run --kind tests-run -- bash -c '
+    for _ in {1..600}; do [[ -e $0/release ]] && break; sleep 0.1; done' "$BATS_TEST_TMPDIR" >/dev/null 2>&1 3>&- &
+  started
+  wait_runs '.runs[0] | .state == "waiting" and .asked != null and .admitted == null'
+  local asked
+  asked=$(runs '.runs[0].asked')
+  run_bin -0 team-heavy runs
+  [[ $output =~ ^waiting\ heavy:tests-run\ \(pid\ [0-9]+\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0000:\ waited\ [0-9]+\ s$ ]] ||
+    { echo "$output" && return 1; }
+  capacity_room $((16 * 1073741824)) full
+  wait_runs '.runs[0].state == "admitted"'
+  assert_equal "$(runs '.runs[0].asked')" "$asked"
+}
+
+@test "a run's command has its entry's id in TEAM_RUN_ENTRY, its lock not held, and - with no team home" {
+  run_bin -0 --separate-stderr team-heavy run -- bash -c 'echo "$TEAM_RUN_ENTRY"
+    "$0" runs --json | jq -r ".runs[].id"
+    find /proc/$$/fd -lname "*/capacity/runs/*" 2>/dev/null || true' "$REPO_ROOT/bin/team-heavy"
+  [[ ${lines[0]} =~ ^[0-9a-f]{12}$ ]]
+  assert_equal "$output" "${lines[0]}"$'\n'"${lines[0]}"
+  env -u TEAM_HOME "$REPO_ROOT/bin/team-heavy" run -- bash -c 'echo "$TEAM_RUN_ENTRY"; "$0" runs' \
+    "$REPO_ROOT/bin/team-heavy" >"$BATS_TEST_TMPDIR/out"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/out")" $'-\nno run'
+}
+
+@test "a run whose entry cannot be made fails, and runs nothing" {
+  mkdir -p "${RUNS%/*}"
+  touch "$RUNS"
+  run_bin -1 --separate-stderr team-heavy run -- touch "$BATS_TEST_TMPDIR/ran"
+  assert_contains "$stderr" "team-heavy: could not make this run's entry in the run table, ~/.local/state/agent-team/capacity/runs"
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+}
+
+@test "a listing removes a directory with no lock, and skips a held entry.json that is no entry until its lock is free" {
+  local bare=$RUNS/000000000000 held=$RUNS/111111111111 fd
+  mkdir -p "$bare" "$held"
+  echo '{}' >"$bare/entry.json"
+  echo '{"kind": 7' >"$held/entry.json"
+  exec {fd}>"$held/lock"
+  flock -n "$fd"
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+  [[ ! -e $bare && -d $held ]]
+
+  # A held entry, with the estimate a later run records.
+  jq -nc '{id: "111111111111", kind: "heavy:suite", seed_kind: null, exclusive: true, task: "T7", role: null,
+    label: "l", pid: 42, since: "2026-12-22T14:05:10Z", asked: null, state: "admitted",
+    estimate_bytes: 536870912, admitted: "2026-12-22T14:05:10Z"}' >"$held/entry.json"
+  echo "322122547 400000000" >"$held/use"
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "running heavy:suite (pid 42, T7) since 2026-12-22 14:05:10 +0000: 0.3 GiB of 0.5 GiB"
+  assert_equal "$(runs '.runs[0] | [.use, .peak]')" '[322122547,400000000]'
+  # A use file that is no use reads as none.
+  echo junk >"$held/use"
+  assert_equal "$(runs '.runs[0] | [.use, .peak]')" '[0,0]'
+
+  exec {fd}>&-
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+  [[ ! -e $held ]]
+  run_bin -2 team-heavy runs --all
+  run_bin -2 team-heavy runs --json more
+}
+
+# cleaned_by <path>: run <path>'s making (the function make_table) before each of team-heavy runs
+# and team-capacity status --stored --json, which clean the run table as they read it, and print
+# the commands that left <path> in place, each followed by a semicolon.
+cleaned_by() {
+  local listing words kept=''
+  for listing in "team-heavy runs" "team-capacity status --stored --json"; do
+    make_table
+    read -ra words <<<"$listing"
+    run_bin -0 "${words[@]}"
+    [[ ! -e $1 ]] || kept+="$listing;"
+  done
+  echo "$kept"
+}
+
+@test "a listing removes no directory whose name is not an id's, with no lock or a free one" {
+  make_table() {
+    mkdir -p "$RUNS/keep" "$RUNS/free" "$RUNS/000000000000"
+    touch "$RUNS/keep/file" "$RUNS/free/lock"
+  }
+  local kept
+  kept=$(cleaned_by "$RUNS/keep/file")
+  assert_equal "$kept" "team-heavy runs;team-capacity status --stored --json;"
+  [[ -f $RUNS/free/lock && ! -e $RUNS/000000000000 ]]
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+}
+
+@test "a listing removes nothing from a run table that is a link, an id's name included" {
+  local own=$BATS_TEST_TMPDIR/own kept
+  make_table() {
+    mkdir -p "$own/keep" "$own/222222222222" "${RUNS%/*}"
+    touch "$own/keep/file" "$own/222222222222/file"
+    ln -sfn "$own" "$RUNS"
+  }
+  kept=$(cleaned_by "$own/keep/file")
+  assert_equal "$kept" "team-heavy runs;team-capacity status --stored --json;"
+  kept=$(cleaned_by "$own/222222222222/file")
+  assert_equal "$kept" "team-heavy runs;team-capacity status --stored --json;"
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+}
+
+# start_test <label> [<option>...]: start a test run in the background whose command adds <label>
+# to $BATS_TEST_TMPDIR/order, makes $BATS_TEST_TMPDIR/<label>.held, and ends once
+# $BATS_TEST_TMPDIR/<label>.release or $BATS_TEST_TMPDIR/release exists; the run's output goes to
+# <label>.out and <label>.err there, and its exit status, once it ends, to <label>.rc.
+start_test() {
+  start_form test "$@"
+}
+
+# As start_test, a heavy run.
+start_heavy() {
+  start_form run "$@"
+}
+
+# start_form <test or run> <label> [<option>...]
+start_form() {
+  local form=$1 label=$2
+  shift 2
+  (
+    rc=0
+    "${CODE_CHECKOUT:-$REPO_ROOT}/bin/team-heavy" "$form" --label "$label" "$@" -- bash -c '
+      echo "$1" >>"$0/order"
+      touch "$0/$1.held"
+      for _ in {1..600}; do [[ -e $0/release || -e $0/$1.release ]] && exit 0; sleep 0.1; done
+      echo "$1: never released" >&2
+      exit 1' "$BATS_TEST_TMPDIR" "$label" >"$BATS_TEST_TMPDIR/$label.out" 2>"$BATS_TEST_TMPDIR/$label.err" 3>&- || rc=$?
+    echo "$rc" >"$BATS_TEST_TMPDIR/$label.rc"
+  ) 3>&- &
+  started
+}
+
+@test "two test runs hold their commands at once when memory allows, taking no heavy-run lock, each with an entry and a cost line of its kind" {
+  fake_scopes 3221225472 12500000000
+  start_test first
+  wait_for "$BATS_TEST_TMPDIR/first.held"
+  start_test second --kind bats
+  wait_for "$BATS_TEST_TMPDIR/second.held"
+  run_bin -0 team-heavy status
+  assert_equal "$output" free
+  assert_equal "$(runs '[.runs[] | [.label, .kind, .exclusive, .state, .asked == .since, .estimate_bytes > 0]] | sort')" \
+    '[["first","test:first",false,"admitted",true,true],["second","test:bats",false,"admitted",true,true]]'
+  # Admitted at its first asking, neither says it waits.
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/first.err" "$BATS_TEST_TMPDIR/second.err")" ""
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/first.rc" "$BATS_TEST_TMPDIR/second.rc")" "0"$'\n'"0"
+  assert_equal "$(jq -sc 'map(.kind) | sort' "$COSTS")" '["test:bats","test:first"]'
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+}
+
+@test "with room for one, a second test run starts only once the first has ended, saying that it waits and then that it started" {
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  fake_scopes 1048576
+  # 2 GiB free for runs, and a run of a new kind is estimated at 1.5 GiB.
+  available $((6 * 1048576))
+  start_test first
+  wait_for "$BATS_TEST_TMPDIR/first.held"
+  start_test second
+  wait_line "$BATS_TEST_TMPDIR/second.err" 'waiting up to'
+  [[ ! -e $BATS_TEST_TMPDIR/second.held ]]
+  run_bin -0 team-heavy runs
+  assert_regex "$output" 'waiting test:second \(pid [0-9]+\) since '
+  touch "$BATS_TEST_TMPDIR/first.release"
+  wait_for "$BATS_TEST_TMPDIR/second.held"
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/order")" "first"$'\n'"second"
+  assert_regex "$(cat "$BATS_TEST_TMPDIR/second.err")" \
+    '^team-heavy: waiting up to 30 minutes for memory: no room for test:second: it needs 1\.5 GiB, .*; if this call moves to the background it goes on waiting there: do not start it again'$'\n''team-heavy: started after waiting [0-9]+ s for memory$'
+}
+
+@test "a test run with no room at the end of its wait exits 75, telling its agent to report paused, and leaves no entry" {
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  # 1 GiB free for runs, under a new kind's 1.5 GiB.
+  available $((5 * 1048576))
+  run_bin -75 team-heavy test --wait 0.05 --label suite -- touch "$BATS_TEST_TMPDIR/ran"
+  assert_regex "$output" $'\n''team-heavy: no room after 0\.05 minutes: no room for test:suite: it needs 1\.5 GiB, .*; report paused with this line$'
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+  run_bin -0 team-heavy runs
+  [[ $output == "no run" ]]
+  # With no --wait, TEAM_TEST_WAIT_MINUTES is the wait.
+  TEAM_TEST_WAIT_MINUTES=0 run_bin -75 team-heavy test --label suite -- touch "$BATS_TEST_TMPDIR/ran"
+  assert_regex "$output" '^team-heavy: no room after 0 minutes: no room for test:suite: '
+  TEAM_TEST_WAIT_MINUTES=soon run_bin -2 team-heavy test --label suite -- touch "$BATS_TEST_TMPDIR/ran"
+  assert_contains "$output" "TEAM_TEST_WAIT_MINUTES must be a number of minutes, not 'soon'"
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+}
+
+@test "a test run at level none exits 75 at once, telling its agent to report paused, and leaves no entry" {
+  capacity_room $((8 * 1073741824)) none
+  run_bin -75 team-heavy test --label suite -- touch "$BATS_TEST_TMPDIR/ran"
+  assert_equal "$output" 'team-heavy: no room for test:suite: the team is at level none: nothing starts; room comes when Daniel raises the level; report paused with this line'
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+  run_bin -0 team-heavy runs
+  [[ $output == "no run" ]]
+}
+
+@test "a test run that cannot ask for memory warns and runs without admission, its entry admitted with its kind's estimate" {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{' >"$HOME/.config/agent-team/capacity.json"
+  start_test first --wait 0.1
+  wait_for "$BATS_TEST_TMPDIR/first.held"
+  start_test second --wait 0.1
+  wait_for "$BATS_TEST_TMPDIR/second.held"
+  # Admitted while its command runs, so a pass counts what it takes: with no estimate to read,
+  # the default 1.5 GiB of a test run.
+  assert_equal "$(runs '[.runs[] | [.label, .state, .estimate_bytes, .admitted != null]] | sort')" \
+    '[["first","admitted",1610612736,true],["second","admitted",1610612736,true]]'
+  assert_regex "$(cat "$BATS_TEST_TMPDIR/first.err")" \
+    '^team-heavy: warning: could not ask for memory \(team-capacity: .*capacity\.json is not JSON: .*\); running without admission'
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/first.rc" "$BATS_TEST_TMPDIR/second.rc")" "0"$'\n'"0"
+}
+
+@test "a test run that cannot read the machine's memory runs without admission, at the estimate its kind has learned" {
+  mkdir -p "${COSTS%/*}"
+  for _ in 1 2 3 4 5; do
+    jq -cn '{at: "2026-01-01T00:00:00Z", kind: "test:suite", peak_bytes: 1073741824, cpu_seconds: 1, seconds: 1, measure: "footprint"}'
+  done >"$COSTS"
+  echo 'no reading here' >"$TEAM_MEMINFO"
+  start_test first --kind suite
+  wait_for "$BATS_TEST_TMPDIR/first.held"
+  # Five samples of 1 GiB: their 90th percentile and a tenth more.
+  assert_equal "$(runs '[.runs[] | [.label, .state, .estimate_bytes]]')" '[["first","admitted",1181116006]]'
+  assert_regex "$(cat "$BATS_TEST_TMPDIR/first.err")" \
+    '^team-heavy: warning: could not ask for memory \(team-capacity: .*\); running without admission'
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/first.rc")" 0
+}
+
+@test "a test run whose entry cannot be made warns and runs with none, - its TEAM_RUN_ENTRY" {
+  mkdir -p "${RUNS%/*}"
+  touch "$RUNS"
+  # shellcheck disable=SC2016 # expanded by the command
+  run_bin -0 --separate-stderr team-heavy test --label suite -- bash -c 'echo "entry=$TEAM_RUN_ENTRY held=${TEAM_HEAVY_HELD:-}"'
+  assert_equal "$output" 'entry=- held='
+  assert_regex "$stderr" \
+    '^team-heavy: warning: could not ask for memory \(no entry could be made in the run table, ~/\.local/state/agent-team/capacity/runs: .*\); running without admission'
+}
+
+@test "with no team home a test run runs at once, with no entry and nothing asked" {
+  rm -rf "${TEAM_HOME:?}"
+  # With a scope, so it has nothing of its own to say.
+  fake_scopes 1048576
+  # shellcheck disable=SC2016 # expanded by the command
+  run_bin -0 --separate-stderr team-heavy test --label suite -- bash -c 'echo "entry=$TEAM_RUN_ENTRY"'
+  assert_equal "$output" 'entry=-'
+  assert_equal "$stderr" ''
+  [[ ! -e $RUNS ]]
+}
+
+@test "an asking that does not answer in its time is cut, and counts as not now" {
+  stub_capacity <<'SH'
+exec sleep 60
+SH
+  export TEAM_HEAVY_ASK_SECONDS=1
+  run_bin -75 team-heavy test --wait 0.02 --label suite -- touch "$BATS_TEST_TMPDIR/ran"
+  assert_regex "$output" '^team-heavy: no room after 0\.02 minutes: team-capacity admit gave no answer in [0-9]+ s; report paused with this line$'
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+}
+
+@test "an asking killed from outside, as by the machine's out-of-memory killer, warns and runs without admission" {
+  stub_capacity <<<'kill -KILL $$'
+  run_bin -0 --separate-stderr team-heavy test --wait 0 --label suite -- touch "$BATS_TEST_TMPDIR/ran"
+  assert_regex "$stderr" '^team-heavy: warning: could not ask for memory \(team-capacity admit: exit 137\); running without admission'
+  [[ -e $BATS_TEST_TMPDIR/ran ]]
+}
+
+@test "a test run that cannot ask for memory does not wait on a reading of the learned costs that hangs" {
+  # admit fails; costs outlasts the test's wait for the command.
+  stub_capacity <<<'[[ $1 == costs ]] || exit 1; exec sleep 45'
+  export TEAM_HEAVY_ASK_SECONDS=1
+  start_test first --wait 0
+  wait_for "$BATS_TEST_TMPDIR/first.held"
+  assert_equal "$(runs '[.runs[] | [.state, .estimate_bytes]]')" '[["admitted",1610612736]]'
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/first.rc")" 0
+}
+
+@test "a test run that cannot wait still has time for one asking, and runs when there is room" {
+  run_bin -0 --separate-stderr team-heavy test --wait 0 --label suite -- touch "$BATS_TEST_TMPDIR/ran"
+  # Neither waiting, started after waiting nor running without admission.
+  [[ $stderr != *'for memory'* ]]
+  [[ -e $BATS_TEST_TMPDIR/ran ]]
+}
+
+@test "a run under a test run takes the heavy-run lock for its command's time, with no entry, sample or admission of its own" {
+  fake_scopes 3221225472 12500000000
+  # shellcheck disable=SC2016 # expanded by the command
+  run_bin -3 --separate-stderr team-heavy test --label suite -- "$REPO_ROOT/bin/team-heavy" run --label e2e -- \
+    bash -c 'echo "held=$TEAM_HEAVY_HELD entry=$TEAM_RUN_ENTRY"; "$0" status; "$0" runs; exit 3' "$REPO_ROOT/bin/team-heavy"
+  assert_regex "${lines[0]}" '^held=1 entry=[0-9a-f]{12}$'
+  assert_regex "${lines[1]}" '^held by e2e \(pid [0-9]+\) since '
+  # The test run's entry alone.
+  assert_regex "${lines[2]}" '^running test:suite \(pid [0-9]+\) since '
+  assert_equal "${#lines[@]}" 3
+  assert_equal "$stderr" ''
+  assert_equal "$(jq -sc 'map(.kind)' "$COSTS")" '["test:suite"]'
+  [[ ! -e $ADMITTED ]]
+  run_bin -0 team-heavy status
+  assert_equal "$output" free
+}
+
+@test "a run under a test run waits for the heavy-run lock another holds" {
+  hold first
+  TEAM_RUN_ENTRY=- run_bin -75 team-heavy run --wait 0 -- touch "$BATS_TEST_TMPDIR/ran"
+  assert_regex "$output" '^team-heavy: the heavy-run lock is held by first \(pid [0-9]+\) since '
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+  # Under a run that holds it, at once.
+  TEAM_HEAVY_HELD=1 TEAM_RUN_ENTRY=- run_bin -0 team-heavy run --wait 0 -- echo nested
+  assert_equal "$output" nested
+  TEAM_RUN_ENTRY=- "$REPO_ROOT/bin/team-heavy" run --label second -- touch "$BATS_TEST_TMPDIR/ran" 2>"$BATS_TEST_TMPDIR/second.err" 3>&- &
+  started
+  wait_line "$BATS_TEST_TMPDIR/second.err" 'waiting up to'
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  [[ -e $BATS_TEST_TMPDIR/ran ]]
+}
+
+@test "a test run under a run, of either form, runs its command at once with no entry of its own" {
+  # No room for any run that asks.
+  available 1048576
+  TEAM_RUN_ENTRY=- run_bin -3 --separate-stderr team-heavy test --wait 0 -- bash -c 'echo nested; exit 3'
+  assert_equal "$output" nested
+  assert_equal "$stderr" ''
+  [[ ! -e $RUNS ]]
+
+  available $((16 * 1048576))
+  # shellcheck disable=SC2016 # expanded by the command
+  run_bin -0 --separate-stderr team-heavy test --label outer -- "$REPO_ROOT/bin/team-heavy" test --wait 0 -- \
+    bash -c 'echo "$TEAM_RUN_ENTRY"; "$0" runs' "$REPO_ROOT/bin/team-heavy"
+  assert_regex "${lines[0]}" '^[0-9a-f]{12}$'
+  assert_regex "${lines[1]}" '^running test:outer \(pid [0-9]+\) since '
+  assert_equal "${#lines[@]}" 2
+}
+
+@test "a run under a test run ends its command's whole tree on a TERM to it, and once it is killed" {
+  local signal heavy rc
+  for signal in TERM KILL; do
+    rm -f "$BATS_TEST_TMPDIR/pids"
+    # shellcheck disable=SC2016 # expanded by the command
+    TEAM_RUN_ENTRY=- env --default-signal=TERM "$REPO_ROOT/bin/team-heavy" run -- bash -c '
+      sleep 30 & echo "$$ $!" >"$0/pids.part" && mv "$0/pids.part" "$0/pids"
+      for ((i = 0; i < 200; i++)); do [[ ! -e $0/release ]] || break; sleep 0.1; done
+      kill -KILL $!' "$BATS_TEST_TMPDIR" >/dev/null 2>&1 3>&- &
+    heavy=$!
+    started
+    wait_for "$BATS_TEST_TMPDIR/pids"
+    kill "-$signal" "$heavy"
+    command_gone
+    rc=0
+    wait "$heavy" || rc=$?
+    assert_equal "$rc" "$([[ $signal == TERM ]] && echo 143 || echo 137)"
+    run_bin -0 team-heavy status
+    assert_equal "$output" free
+  done
+}
+
+@test "a TERM ends a test run, or a heavy run waiting for memory, with exit 143, no command left to start, and it leaves no entry" {
+  local heavy rc when form
+  for when in running waiting suite asking; do
+    rm -f "$BATS_TEST_TMPDIR"/{ran,test.err}
+    form='test'
+    case $when in
+      waiting) available 1048576 ;;
+      # A heavy run, its memory still short.
+      suite) form='run' ;;
+      asking)
+        # An asking that outlasts wait_gone, so the TERM cannot wait for its end.
+        # shellcheck disable=SC2016 # expanded by the stub
+        stub_capacity <<<'touch "$BATS_TEST_TMPDIR/asking"
+          for ((i = 0; i < 450; i++)); do [[ ! -e $BATS_TEST_TMPDIR/release ]] || exit 75; sleep 0.1; done'
+        ;;
+    esac
+    # A command that ends well on a TERM.
+    # shellcheck disable=SC2016 # expanded by the command
+    env --default-signal=TERM "${CODE_CHECKOUT:-$REPO_ROOT}/bin/team-heavy" "$form" -- bash -c '
+      trap "exit 0" TERM
+      touch "$0/ran"
+      for ((i = 0; i < 200; i++)); do [[ ! -e $0/release ]] || break; sleep 0.1; done' \
+      "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/test.err" 3>&- &
+    heavy=$!
+    started
+    case $when in
+      running) wait_for "$BATS_TEST_TMPDIR/ran" ;;
+      waiting | suite) wait_line "$BATS_TEST_TMPDIR/test.err" 'for memory' ;;
+      asking) wait_for "$BATS_TEST_TMPDIR/asking" ;;
+    esac
+    kill -TERM "$heavy"
+    wait_gone "$heavy"
+    rc=0
+    wait "$heavy" || rc=$?
+    assert_equal "$rc" 143
+    [[ $when == running || ! -e $BATS_TEST_TMPDIR/ran ]]
+    assert_equal "$(runs .runs)" '[]'
+  done
+  # Ends the asking the last TERM left behind.
+  touch "$BATS_TEST_TMPDIR/release"
+}
+
+@test "a waiting test run killed with a KILL is gone from team-heavy runs" {
+  local heavy
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  available 1048576
+  "$REPO_ROOT/bin/team-heavy" test --label suite -- touch "$BATS_TEST_TMPDIR/ran" >/dev/null 2>"$BATS_TEST_TMPDIR/test.err" 3>&- &
+  heavy=$!
+  started
+  wait_line "$BATS_TEST_TMPDIR/test.err" "waiting up to"
+  run_bin -0 team-heavy runs
+  assert_regex "$output" '^waiting test:suite '
+  kill -KILL "$heavy"
+  wait "$heavy" || true
+  wait_runs '.runs == []'
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+}
+
+@test "three waiting test runs ask about once a recheck between them, not once each" {
+  local label pids=() asked since calls=$BATS_TEST_TMPDIR/askings
+  export TEAM_HEAVY_RECHECK_SECONDS=3
+  # A pass that walks every entry and admits none.
+  stub_capacity <<'STUB'
+echo asked >>"$BATS_TEST_TMPDIR/askings"
+runs=$HOME/.local/state/agent-team/capacity/runs
+jq -s '{at: (now | floor | todate), level_none: false, reasons: (map({(.id): "no room"}) | add)}' \
+  "$runs"/*/entry.json >"$runs/pass.$$"
+mv "$runs/pass.$$" "$runs/pass"
+echo "no room" >&2
+exit 75
+STUB
+  for label in first second third; do
+    "$CODE_CHECKOUT/bin/team-heavy" test --wait 1 --label "$label" -- true >/dev/null 2>"$BATS_TEST_TMPDIR/$label.err" 3>&- &
+    pids+=("$!")
+    started
+    wait_line "$BATS_TEST_TMPDIR/$label.err" "waiting up to"
+  done
+  asked=$(wc -l <"$calls") since=$SECONDS
+  sleep 9
+  asked=$(($(wc -l <"$calls") - asked))
+  # One a recheck of 3 seconds, whose pass is stale after 2 at the earliest; asking each, three a
+  # second.
+  ((asked >= 1 && asked <= (SECONDS - since) / 2 + 2)) || { echo "$asked askings in $((SECONDS - since)) s" && return 1; }
+  kill -TERM "${pids[@]}"
+  wait_background
+}
+
+@test "stop --task ends every run of its task, a running test run, a waiting one and a queued heavy run, and no other" {
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  local label
+  hold holder
+  AGENT_TEAM_TASK=T7 start_test running
+  wait_for "$BATS_TEST_TMPDIR/running.held"
+  available 1048576
+  AGENT_TEAM_TASK=T7 start_test waiting --wait 1
+  AGENT_TEAM_TASK=T8 start_test other --wait 1
+  (
+    rc=0
+    AGENT_TEAM_TASK=T7 "$REPO_ROOT/bin/team-heavy" run --wait 1 --label queued -- touch "$BATS_TEST_TMPDIR/queued.held" \
+      >/dev/null 2>"$BATS_TEST_TMPDIR/queued.err" 3>&- || rc=$?
+    echo "$rc" >"$BATS_TEST_TMPDIR/queued.rc"
+  ) 3>&- &
+  started
+  wait_line "$BATS_TEST_TMPDIR/waiting.err" 'for memory'
+  wait_line "$BATS_TEST_TMPDIR/other.err" 'for memory'
+  wait_line "$BATS_TEST_TMPDIR/queued.err" 'for the heavy-run lock'
+
+  run_bin -0 team-heavy stop --task T7
+  assert_contains "$output" "stopped 3 run(s) of T7: "
+  for label in running waiting queued; do
+    assert_contains "$output" "$label"
+    wait_for "$BATS_TEST_TMPDIR/$label.rc"
+    assert_equal "$(cat "$BATS_TEST_TMPDIR/$label.rc")" 143
+  done
+  [[ ! -e $BATS_TEST_TMPDIR/waiting.held && ! -e $BATS_TEST_TMPDIR/queued.held ]]
+  assert_equal "$(runs '[.runs[].label] | sort')" '["holder","other"]'
+  run_bin -0 team-heavy stop --task T8
+  assert_equal "$output" "stopped 1 run(s) of T8: other"
+  assert_equal "$(runs '[.runs[].label]')" '["holder"]'
+}
+
+# pressure <word>: the sandbox's memory pressure signal.
+pressure() {
+  echo "$1" >"$TEAM_PRESSURE"
+}
+
+STOPPED='team-heavy: stopped this run to free memory: the machine is under critical memory pressure and'
+
+@test "under critical memory pressure the run furthest over its estimate stops itself with 75, why and a cost line, and the other keeps running" {
+  # A test run whose asking failed is admitted at the default 1.5 GiB, and named all the same: the
+  # first holds 3 GiB, the second 1 GiB.
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{' >"$HOME/.config/agent-team/capacity.json"
+  fake_scopes 3221225472 12500000000 1073741824
+  start_test first
+  wait_runs '.runs[0].use == 3221225472'
+  start_test second
+  wait_for "$BATS_TEST_TMPDIR/second.held"
+  pressure critical
+  wait_line "$BATS_TEST_TMPDIR/first.rc" 75
+  pressure normal
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/first.err")" \
+    "$STOPPED this run is 1.5 GiB over its estimate of 1.5 GiB; run it again, and it waits for room"
+  assert_equal "$(runs '[.runs[] | [.label, .state]]')" '[["second","admitted"]]'
+  [[ ! -e $BATS_TEST_TMPDIR/second.rc ]]
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/second.rc")" 0
+  # The stopped run's CPU is the scope's too, read before the stop.
+  assert_equal "$(jq -sc 'map([.kind, .peak_bytes, .cpu_seconds])' "$COSTS")" \
+    '[["test:first",3221225472,12.5],["test:second",1073741824,12.5]]'
+}
+
+@test "a heavy run under its estimate that stops itself for critical memory pressure ends with 75 and leaves no cost line" {
+  fake_scopes 1073741824 12500000000
+  start_heavy first
+  wait_runs '.runs[0].use == 1073741824'
+  pressure critical
+  wait_line "$BATS_TEST_TMPDIR/first.rc" 75
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/first.err")" \
+    "$STOPPED it was the last admitted; run it again, and it waits for room"
+  [[ ! -e $COSTS ]]
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+  run_bin -0 team-heavy status
+  assert_equal "$output" free
+}
+
+@test "two live runs under critical memory pressure ask team-capacity for one relief in 10 seconds" {
+  # The stub admits nobody, so each test run goes on unasked, and its relief names nobody.
+  stub_capacity
+  stub_script team-capacity <<SH
+case \$1 in
+  relieve)
+    printf '{"at":"%s","id":null,"why":null,"pressure":4}\n' "\$(date -u +%FT%TZ)" >"$RUNS/relief"
+    echo relieve >>"$BATS_TEST_TMPDIR/relieves" ;;
+  *) exit 1 ;;
+esac
+SH
+  fake_scopes 1073741824 12500000000
+  start_test first
+  wait_for "$BATS_TEST_TMPDIR/first.held"
+  pressure critical
+  wait_for "$BATS_TEST_TMPDIR/relieves"
+  start_test second
+  wait_for "$BATS_TEST_TMPDIR/second.held"
+  # Two samples of each, 2 seconds apart, inside the relief's 10 seconds.
+  sleep 5
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/relieves")" relieve
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/first.rc" "$BATS_TEST_TMPDIR/second.rc")" "0"$'\n'"0"
 }

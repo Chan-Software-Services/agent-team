@@ -1,0 +1,141 @@
+#!/bin/sh
+# Usage: test-router <line>
+#        test-router <program> [<argument>...] -- <line>
+#
+# A worker session's shell prefix: it runs every call's line, unchanged, under `team-heavy test`
+# in one plain case and directly in every other. The line is one argument and is never evaluated
+# here. The first form runs "$TEAM_TEST_SHELL" -c <line>; the second, taken when the word before
+# the last is --, runs <program> <argument>... <line>. Several words in neither shape are one line,
+# joined by spaces.
+#
+# A call is routed when TEAM_RUN_ENTRY is unset, team-heavy is executable in the directory above
+# this one, the line names no command that asks for itself (team-heavy, team-checks, tests/run, as
+# a word or the end of a path, anywhere in it), and the call starts with a pattern of
+# TEAM_TEST_COMMANDS, one per line. The line is read as words: every character outside
+# A-Z a-z 0-9 _ . / : = @ % + - is a space. The call's command is what follows the first
+# `&& eval ` that is not inside quotes, or an eval that starts the line, or else the line's start;
+# words holding a = and one cd with its directory are passed over there. A pattern's words must be
+# the command's first words, its first word also matching a path that ends with it; the first
+# pattern in the list that matches counts.
+#
+# A routed line runs, by exec, as
+#   team-heavy test --kind <TEAM_TEST_PROJECT>:<pattern, spaces as -> \
+#     --label "<pattern> in <directory, ~ for home>" -- <the direct command>
+#
+# With TEAM_TEST_PROJECT unset, the kind is the pattern alone.
+#
+# It stops no call by a failure of its own: a line it cannot read runs directly.
+# The exit status is the command's (team-heavy's when routed); 2 with no argument; 127, naming
+# it, with TEAM_TEST_SHELL unset where it is needed.
+
+# The commands that ask for themselves, so a line that names one is never wrapped.
+self_admitting='team-heavy team-checks tests/run'
+
+case $0 in */*) team_heavy=${0%/*}/../team-heavy ;; *) team_heavy=../team-heavy ;; esac
+count=$#
+place=0
+mark=''
+line=''
+for word; do
+  place=$((place + 1))
+  [ "$place" -ne $((count - 1)) ] || mark=$word
+  line=$word
+done
+if [ "$count" -ge 3 ] && [ "$mark" = -- ]; then
+  # Drop the -- by passing every argument but it round to the end.
+  place=0
+  while [ "$place" -lt "$count" ]; do
+    [ "$place" -eq $((count - 2)) ] || set -- "$@" "$1"
+    shift
+    place=$((place + 1))
+  done
+else
+  case $count in
+  0)
+    echo 'test-router: no command line (see --help)' >&2
+    exit 2
+    ;;
+  1)
+    case $1 in
+    -h | --help)
+      sed -n '2,$ { /^#/!q; s/^# \{0,1\}//p; }' "$0"
+      exit 0
+      ;;
+    esac
+    ;;
+  *) line=$* ;;
+  esac
+  if [ -z "${TEAM_TEST_SHELL:-}" ]; then
+    echo 'test-router: TEAM_TEST_SHELL is not set, the shell that runs the line' >&2
+    exit 127
+  fi
+  set -- "$TEAM_TEST_SHELL" -c "$line"
+fi
+found=''
+# A call that is already part of a run has its room.
+[ -z "${TEAM_RUN_ENTRY:-}" ] && [ -x "$team_heavy" ] &&
+  found=$(printf '%s' "$line" | LC_ALL=C awk -v self_admitting="$self_admitting" '
+  # Where the words of the command start: after the first && eval outside quotes, or after an
+  # eval that starts the line; with neither, at the start of the line.
+  function command_start(text,    i, n, c, quote) {
+    if (match(text, /^[ \t]*eval[ \t]/)) return RLENGTH + 1
+    n = length(text)
+    for (i = 1; i <= n; i++) {
+      c = substr(text, i, 1)
+      if (quote == "\047") { if (c == quote) quote = "" }
+      else if (c == "\\") i++
+      else if (quote != "") { if (c == quote) quote = "" }
+      else if (c == "\047" || c == "\"") quote = c
+      else if (c == "&" && substr(text, i, 8) == "&& eval ") return i + 8
+    }
+    return 1
+  }
+  # The text as words: every other character reads as a space.
+  function words_of(text, word) {
+    gsub(/[^A-Za-z0-9_.\/:=@%+-]/, " ", text)
+    return split(text, word, " ")
+  }
+  # Whether the word is the name, or a path that ends with it.
+  function names(word, name) {
+    return word == name || substr(word, length(word) - length(name)) == "/" name
+  }
+  { line = line (NR > 1 ? "\n" : "") $0 }
+  END {
+    selves = split(self_admitting, self, " ")
+    n = words_of(line, word)
+    for (i = 1; i <= n; i++)
+      for (s = 1; s <= selves; s++)
+        if (names(word[i], self[s])) exit
+    # The raw line says where the command starts: its quotes tell the evals apart.
+    n = words_of(substr(line, command_start(line)), word)
+    # A cd with its directory, and words holding a =, come before the command.
+    for (first = 1; first <= n; first++) {
+      if (word[first] ~ /=/) continue
+      if (word[first] != "cd" || moved++) break
+      first++
+    }
+    patterns = split(ENVIRON["TEAM_TEST_COMMANDS"], pattern, "\n")
+    for (p = 1; p <= patterns; p++) {
+      size = split(pattern[p], part, " ")
+      if (!size) continue
+      if (!names(word[first], part[1])) continue
+      for (i = 2; i <= size && word[first + i - 1] == part[i]; i++) continue
+      if (i <= size) continue
+      name = kind = part[1]
+      for (i = 2; i <= size; i++) {
+        name = name " " part[i]
+        kind = kind "-" part[i]
+      }
+      print kind " " name
+      exit
+    }
+  }') || found=''
+if [ -n "$found" ]; then
+  case $PWD/ in
+  "${HOME:-/nonexistent}"/*) at="~${PWD#"$HOME"}" ;;
+  *) at=$PWD ;;
+  esac
+  exec "$team_heavy" test --kind "${TEAM_TEST_PROJECT:+$TEAM_TEST_PROJECT:}${found%% *}" \
+    --label "${found#* } in $at" -- "$@"
+fi
+exec "$@"

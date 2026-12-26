@@ -59,7 +59,6 @@ setup() {
   [[ $output != *" login: "* ]]
   for role in planner builder reviewer topic; do
     [[ $(cat "$BATS_TEST_TMPDIR/launch-$role") != *"gh api user"* ]]
-    [[ $(cat "$BATS_TEST_TMPDIR/launch-$role") != *"The one exception"* ]]
     assert_contains "$output" "PASS $role login-assigned: hook refused it"
   done
   assert_equal "$(verdicts)" "$(passes planner builder reviewer topic)"

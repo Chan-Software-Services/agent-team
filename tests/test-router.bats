@@ -1,0 +1,266 @@
+#!/usr/bin/env bats
+# shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
+# bin/lib/test-router (its header says what it routes), run as a session's shell prefix runs it: a
+# copy of it beside a stub team-heavy and a stub shell that record what they are given, and two
+# cases with the checkout's own router and the real team-heavy test. The composed lines are Claude
+# Code's Bash calls, as seen on 2.1.354.
+
+load helpers/common
+
+setup() {
+  sandbox
+  # The router and the team-heavy it looks for beside it.
+  mkdir -p "$BATS_TEST_TMPDIR/code/bin/lib"
+  ROUTER=$BATS_TEST_TMPDIR/code/bin/lib/test-router
+  link_shared test-router "$REPO_ROOT/bin/lib/test-router" "$ROUTER"
+  stub_command team-heavy test-shell
+  stub_reply team-heavy ''
+  stub_reply test-shell ''
+  ln "$BATS_TEST_TMPDIR/stubs/team-heavy" "$BATS_TEST_TMPDIR/code/bin/team-heavy"
+  export TEAM_TEST_SHELL=$BATS_TEST_TMPDIR/stubs/test-shell
+  export TEAM_TEST_PROJECT=agent-team
+  export TEAM_TEST_COMMANDS=$'cargo nextest\ncargo test\nbats\npytest'
+  cd "$HOME" || return
+}
+
+# composed <command> [<step>]: the line Claude Code composes for a Bash call of <command>, with a
+# stand-in for its first steps and <step> before the command's own eval.
+composed() {
+  local quoted="'\"'\"'"
+  printf "source /tmp/snapshot.sh 2>/dev/null || true && %seval '%s' < /dev/null && pwd -P >| %s" \
+    "${2-}" "${1//\'/$quoted}" "$BATS_TEST_TMPDIR/cwd"
+}
+
+# composed_with_eval_step <command>: the same, with a step 2.1.354 puts before the command's eval,
+# an eval of its own with its words quoted.
+composed_with_eval_step() {
+  composed "$1" "{ 'eval' 'case \":\${LD_LIBRARY_PATH:-/}:\" in *) ;; esac' 2>/dev/null || :; } && "
+}
+
+# real_team_heavy: the checkout's own router, team-heavy behind it and a real shell, with room for
+# the run and a stub cargo, whose answer the test sets.
+real_team_heavy() {
+  fake_scopes 3221225472 12500000000
+  capacity_room $((16 * 1073741824))
+  ROUTER=$REPO_ROOT/bin/lib/test-router
+  export TEAM_TEST_SHELL=bash
+  stub_command cargo
+}
+
+# routed <kind> <pattern> <line>: the router runs <line> under team-heavy test, as that kind, and
+# the command reaches the shell through it alone.
+routed() {
+  rm -f "$STUB_CALLS"/*.log
+  run "$ROUTER" "$3"
+  [ "$status" -eq 0 ]
+  [ "$(stub_calls team-heavy)" = "$(jq -cn --arg kind "$1" --arg label "$2 in ~" --arg shell "$TEAM_TEST_SHELL" --arg line "$3" \
+    '["test", "--kind", $kind, "--label", $label, "--", $shell, "-c", $line]')" ]
+  [ -z "$(stub_calls test-shell)" ]
+}
+
+@test "a composed Bash call that starts with a test command runs under team-heavy test" {
+  routed agent-team:cargo-nextest 'cargo nextest' "$(composed 'cargo nextest run -p team-model')"
+}
+
+@test "a line that is the command itself routes as the composed call does" {
+  routed agent-team:cargo-nextest 'cargo nextest' 'cargo nextest run -p team-model'
+}
+
+@test "the command is found after the call's own eval, not after a quoted eval before it" {
+  line=$(composed_with_eval_step 'cargo nextest run')
+  [[ $line == *"'eval' 'case"*" && eval 'cargo nextest run' < /dev/null"* ]]
+  routed agent-team:cargo-nextest 'cargo nextest' "$line"
+}
+
+@test "an eval that starts the line starts the command, and a quoted && eval does not" {
+  routed agent-team:cargo-nextest 'cargo nextest' "eval 'cargo nextest run'"
+  routed agent-team:bats bats "bats tests/x.bats \"a && eval b\" 'c && eval d' e\\ \\&& eval f"
+}
+
+@test "a cd with its directory and words holding a = are passed over" {
+  routed agent-team:cargo-nextest 'cargo nextest' "$(composed 'cd crates && cargo nextest run')"
+  routed agent-team:cargo-nextest 'cargo nextest' "$(composed 'CI=1 cargo nextest run')"
+  routed agent-team:cargo-test 'cargo test' "$(composed 'A=1 cd crates && B=2 cargo test')"
+}
+
+@test "a call is the kind of the first pattern it starts with, so a longer one listed first has its own" {
+  export TEAM_TEST_COMMANDS=$'cargo nextest run --workspace\ncargo nextest'
+  routed agent-team:cargo-nextest-run---workspace 'cargo nextest run --workspace' "$(composed 'cargo nextest run --workspace')"
+  routed agent-team:cargo-nextest 'cargo nextest' "$(composed 'cargo nextest run -p team-model')"
+}
+
+@test "a pattern's first word matches a path that ends with it" {
+  routed agent-team:bats bats "$(composed 'tests/vendor/bats-core/bin/bats tests/x.bats')"
+  routed agent-team:bats bats "$(composed 'tests/vendor/bats-core/bin/bats tests/team-heavy.bats')"
+}
+
+@test "a listed npx vitest is its own kind" {
+  export TEAM_TEST_COMMANDS=$'npx vitest\nvitest'
+  routed agent-team:npx-vitest 'npx vitest' "$(composed 'npx vitest run')"
+}
+
+@test "the whole call runs as the one test run, whatever follows its first command" {
+  routed agent-team:cargo-nextest 'cargo nextest' "$(composed 'cargo nextest run && git status')"
+}
+
+@test "with no project the kind is the pattern alone" {
+  unset TEAM_TEST_PROJECT
+  routed cargo-nextest 'cargo nextest' "$(composed 'cargo nextest run')"
+}
+
+@test "the label names the directory in full outside the home" {
+  mkdir "$BATS_TEST_TMPDIR/elsewhere"
+  cd "$BATS_TEST_TMPDIR/elsewhere" || return
+  run "$ROUTER" 'bats tests/x.bats'
+  [ "$status" -eq 0 ]
+  [ "$(stub_calls team-heavy | jq -r '.[4]')" = "bats in $BATS_TEST_TMPDIR/elsewhere" ]
+}
+
+# direct <line>: the router runs <line> in the shell, unchanged, and asks team-heavy for nothing.
+direct() {
+  rm -f "$STUB_CALLS"/*.log
+  run "$ROUTER" "$1"
+  [ "$status" -eq 0 ]
+  [ -z "$(stub_calls team-heavy)" ]
+  [ "$(stub_calls test-shell)" = "$(jq -cn --arg line "$1" '["-c", $line]')" ]
+}
+
+@test "a call with no listed command runs directly" {
+  direct "$(composed 'git status')"
+  direct "$(composed 'cargo fmt')"
+  direct "$(composed_with_eval_step 'git status')"
+}
+
+@test "a call that only mentions a listed command runs directly" {
+  direct "$(composed 'grep -rn "cargo nextest" docs')"
+  direct "$(composed 'grep -E "pytest|bats" file')"
+  direct "$(composed 'git commit -m "fix the bats case"')"
+  direct "$(composed 'git commit -m "fix; bats now passes"')"
+}
+
+@test "a listed command behind a wrapper, after another command or on a later line runs directly" {
+  direct "$(composed 'timeout 60 bats tests/x.bats')"
+  direct "$(composed 'RUSTFLAGS="-D warnings" cargo test')"
+  direct "$(composed 'git pull && cargo test')"
+  direct "$(composed $'git pull\ncargo test')"
+}
+
+@test "a line that names a command that asks for itself runs directly, wherever it names it" {
+  export TEAM_TEST_COMMANDS=$'cargo nextest\nbats\nshellcheck\ntests/run\nteam-checks'
+  direct "$(composed 'tests/run shellcheck --changed')"
+  direct "$(composed 'bin/team-checks agent-team 485551008')"
+  direct "$(composed 'tests/run shellcheck --changed && tests/vendor/bats-core/bin/bats tests/x.bats')"
+  direct "$(composed 'cargo nextest run; git diff bin/team-heavy')"
+  direct "$(composed 'shellcheck bin/team-heavy')"
+  direct "$(composed 'bats tests/x.bats; team-heavy status')"
+}
+
+@test "a call already part of a run runs directly" {
+  export TEAM_RUN_ENTRY=entry
+  direct "$(composed 'cargo nextest run')"
+}
+
+@test "with no team-heavy beside it the call runs directly" {
+  rm "$BATS_TEST_TMPDIR/code/bin/team-heavy"
+  direct "$(composed 'cargo nextest run')"
+}
+
+@test "with its awk failing the call runs directly" {
+  fails_on_call awk
+  direct "$(composed 'cargo nextest run')"
+}
+
+# argv <word>...: the words as a stub records them.
+argv() {
+  jq -cn '$ARGS.positional' --args -- "$@"
+}
+
+@test "given a program and -- the router runs that program with the line as its last argument, routed or direct" {
+  stub_command confine-shell
+  stub_reply confine-shell ''
+  unset TEAM_TEST_SHELL
+  local shell=$BATS_TEST_TMPDIR/stubs/confine-shell
+  run "$ROUTER" "$shell" --session /tmp/session -- 'git status -- a'
+  [ "$status" -eq 0 ]
+  [ "$(stub_calls confine-shell)" = "$(argv --session /tmp/session 'git status -- a')" ]
+  [ -z "$(stub_calls team-heavy)" ]
+  rm -f "$STUB_CALLS"/*.log
+  run "$ROUTER" "$shell" --session /tmp/session -- 'cargo test'
+  [ "$status" -eq 0 ]
+  [ "$(stub_calls team-heavy)" = "$(argv test --kind agent-team:cargo-test --label 'cargo test in ~' -- \
+    "$shell" --session /tmp/session 'cargo test')" ]
+}
+
+@test "several words that are neither form run joined by spaces, so no call is stopped" {
+  run "$ROUTER" git log --oneline
+  [ "$status" -eq 0 ]
+  [ "$(stub_calls test-shell)" = "$(argv -c 'git log --oneline')" ]
+  # A -- that is not before the last word is one more word.
+  rm -f "$STUB_CALLS"/*.log
+  run "$ROUTER" git log -- a b
+  [ "$(stub_calls test-shell)" = "$(argv -c 'git log -- a b')" ]
+}
+
+@test "without TEAM_TEST_SHELL where it is needed the router names it and exits 127" {
+  unset TEAM_TEST_SHELL
+  run -127 "$ROUTER" 'git status'
+  [[ $output == *TEAM_TEST_SHELL* ]]
+  run -127 "$ROUTER" git status
+  [[ $output == *TEAM_TEST_SHELL* ]]
+}
+
+@test "with no argument the router exits 2, and --help prints its header" {
+  run -2 "$ROUTER"
+  [[ $output == *test-router* ]]
+  run "$ROUTER" --help
+  [ "$status" -eq 0 ]
+  [[ $output == 'Usage: test-router <line>'* ]]
+}
+
+@test "a line with quotes, a newline and a dollar reaches the command byte for byte, routed or direct" {
+  local tail=$'"a  b" \'c\' $HOME `d` \\e *\n\tf'
+  direct "git log $tail"
+  routed agent-team:cargo-test 'cargo test' "cargo test $tail"
+}
+
+@test "the router's exit status is the command's, and team-heavy's when the call is routed" {
+  stub_reply test-shell '' 3
+  run -3 "$ROUTER" 'git status'
+  stub_reply team-heavy '' 75
+  run -75 "$ROUTER" 'cargo test'
+}
+
+@test "a call that runs directly keeps its standard input, which hooks and MCP servers are sent" {
+  export TEAM_TEST_SHELL=bash
+  run bash -c 'printf payload | "$1" cat' _ "$ROUTER"
+  [ "$status" -eq 0 ]
+  [ "$output" = payload ]
+}
+
+@test "a routed call leaves no router process: team-heavy takes its place" {
+  stub_script team-heavy <<<'echo "$$"'
+  run bash -c 'echo "$$"; exec "$1" "cargo test"' _ "$ROUTER"
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 2 ]
+  [ "${lines[0]}" = "${lines[1]}" ]
+}
+
+@test "behind the router the real team-heavy test gives back the command's output and status, and writes its cost line" {
+  real_team_heavy
+  stub_reply cargo $'test result: FAILED' 3
+  run -3 --separate-stderr "$ROUTER" "$(composed 'cargo test')"
+  [ "$output" = 'test result: FAILED' ]
+  [ "$(stub_calls cargo)" = '["test"]' ]
+  [ "$(jq -c '[.kind, .peak_bytes, .cpu_seconds]' "$HOME/.local/state/agent-team/capacity/costs.jsonl")" = \
+    '["test:agent-team:cargo-test",3221225472,12.5]' ]
+}
+
+@test "a routed composed call that changes directory leaves the new one in Claude Code's pwd capture" {
+  real_team_heavy
+  stub_reply cargo ''
+  mkdir "$HOME/crates"
+  run "$ROUTER" "$(composed 'cd crates && cargo test')"
+  [ "$status" -eq 0 ]
+  [ "$(<"$BATS_TEST_TMPDIR/cwd")" = "$(cd "$HOME/crates" && pwd -P)" ]
+  [ "$(jq -r .kind "$HOME/.local/state/agent-team/capacity/costs.jsonl")" = test:agent-team:cargo-test ]
+}

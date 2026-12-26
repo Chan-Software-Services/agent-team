@@ -173,8 +173,12 @@ Moving the team from one machine to another.
 **Headless host**:
 A Linux host that starts no graphical login, reached over SSH, such as the VPS; its user lingers, and its heartbeat starts a missing coordinator.
 
+**Team account**:
+The OS account the team runs in on a host, apart from any person's: no administrator, and with no way into another home.
+To the scripts it is a machine of its own, with its own name.
+
 **Principal**:
-Who calls the API: Daniel through a door, Daniel's user at the command line, a session, a door, or `teamd` itself.
+Who calls the API: Daniel through a door, the user at the command line, a session, a door, or `teamd` itself.
 
 ### The core
 

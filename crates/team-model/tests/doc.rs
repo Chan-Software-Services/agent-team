@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use team_model::check::doc::{
-    decision_problems, port_problems, problems as doc_problems, retired_name_problems,
-    step_problems, step_rows,
+    attribution_problems, decision_problems, port_problems, problems as doc_problems,
+    retired_name_problems, step_problems, step_rows,
 };
 use team_model::check::{Problem, Tree};
 use team_model::rules::{self, Rule};
@@ -126,6 +126,12 @@ fn the_real_docs_steps_rise_each_needs_earlier_steps_only_and_each_is_done_by_a_
 }
 
 #[test]
+fn the_real_doc_names_no_task_or_done_step_that_added_a_thing_outside_its_decisions_index() {
+    let found = attribution_problems("docs/rust-core.md", &real_doc());
+    assert_eq!(line_and_reason(&found), Vec::<String>::new());
+}
+
+#[test]
 fn the_real_docs_steps_are_read_with_the_task_each_is_done_by() {
     let rows = step_rows(&real_doc()).expect("the real doc's steps table reads");
     let pairs: Vec<(&str, &str)> = rows
@@ -158,7 +164,7 @@ fn a_steps_table_without_a_done_by_column_gives_the_reason() {
 }
 
 #[test]
-fn the_real_tree_holds_the_four_rules_and_the_registry_names_them() {
+fn the_real_tree_holds_the_docs_rules_and_the_registry_names_them() {
     let rules: &[Rule] = rules::all().expect("the registry parses");
     let ids: Vec<&str> = rules
         .iter()
@@ -172,6 +178,7 @@ fn the_real_tree_holds_the_four_rules_and_the_registry_names_them() {
             "doc.decisions-index",
             "doc.port-template",
             "doc.steps",
+            "doc.no-attribution",
             "doc.generated-columns",
             "doc.port-map-paths",
             "doc.bin-has-row",
@@ -594,6 +601,57 @@ fn a_done_by_cell_that_is_neither_a_dash_nor_a_task_id_is_named() {
 }
 
 #[test]
+fn a_line_naming_the_task_or_the_done_step_that_added_a_thing_is_named_outside_the_decisions_index()
+{
+    let doc = text(&[
+        "# Doc",
+        "",
+        "- **The contract tests**: every operation.",
+        "  T1's add: a path's state names a file.",
+        "  T734 built the notices, and T919 adds a stop.",
+        "T12 added a read (`pr`); T737 makes it depend on another.",
+        "Step 2 built paths; step 3 built the service lifecycle.",
+        "Step 5a's add: a file that is malformed is a refusal.",
+        "The effect kinds, which step 4 added, are in the contract.",
+        "",
+        "| Path | Note |",
+        "| - | - |",
+        "| `bin/x` | T7 built its read |",
+        "",
+        "Step 5c adds a flag, which step 8 deletes, and step 6 builds the door.",
+        "Finding a program is built in both adapters (T737), by T782.",
+        "T1's address, T1's additions and what T12 builtin holds are other words.",
+        "A step built it, the step it built, and XT1 built nothing.",
+        "Step 12ab built and step built are no step's number.",
+        "",
+        "<!-- data: decisions -->",
+        "",
+        "| Id | Says | Supersedes | Lands in |",
+        "| - | - | - | - |",
+        "| T1 | T1 built the thing, and step 2 added it | - | superseded |",
+        "",
+        "<!-- /data: decisions -->",
+        "Step 3's add: after the index.",
+    ]);
+    assert_eq!(
+        line_and_reason(&attribution_problems("doc.md", &doc)),
+        expected(&[
+            "4: T1's add names the task or the done step that added a thing",
+            "5: T734 built names the task or the done step that added a thing",
+            "5: T919 adds names the task or the done step that added a thing",
+            "6: T12 added names the task or the done step that added a thing",
+            "6: T737 makes names the task or the done step that added a thing",
+            "7: Step 2 built names the task or the done step that added a thing",
+            "7: step 3 built names the task or the done step that added a thing",
+            "8: Step 5a's add names the task or the done step that added a thing",
+            "9: step 4 added names the task or the done step that added a thing",
+            "13: T7 built names the task or the done step that added a thing",
+            "28: Step 3's add names the task or the done step that added a thing",
+        ])
+    );
+}
+
+#[test]
 fn a_marker_with_no_partner_a_marker_name_used_again_a_missing_table_and_a_missing_column_are_named()
  {
     let doc = text(&[
@@ -729,6 +787,10 @@ fn a_clean_doc_prints_nothing_under_every_check() {
         line_and_reason(&step_problems("doc.md", &doc)),
         Vec::<String>::new()
     );
+    assert_eq!(
+        line_and_reason(&attribution_problems("doc.md", &doc)),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -746,6 +808,7 @@ fn a_tree_without_the_doc_names_each_doc_rule_at_the_rule_and_a_registry_without
             ("crates/team-model/rules/doc.toml", "doc.decisions-index"),
             ("crates/team-model/rules/doc.toml", "doc.port-template"),
             ("crates/team-model/rules/doc.toml", "doc.steps"),
+            ("crates/team-model/rules/doc.toml", "doc.no-attribution"),
         ]
     );
     assert!(found.iter().all(|problem| {

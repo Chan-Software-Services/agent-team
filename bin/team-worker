@@ -87,21 +87,24 @@
 # brief-rereview-3), read from the brief's record beside it (brief-rereview-3.json); a brief with
 # no record, or a record naming none, logs no template, and one that cannot be read is a warning.
 # Then, after those refusals and the stop of the task's finished sessions below, the session must
-# fit the level's memory budget beside what the team's work reserves, and, when it is new work (the
-# task's first of its role but a reviewer, or a stowed task's), find the machine's cores not full:
+# fit the level's memory budget beside what the team's work reserves, find the week under its
+# reserve, and, when it is new work (the task's first of its role but a reviewer, or a stowed
+# task's), find the machine's cores not full:
 # `team-capacity admit --kind session:<role> --task <task>`, with --freed for each session it
 # stopped or saw end while it waited on it, whose use the stored reading still holds
-# (sops/resources.md). With no room, at level none above all, it exits 75 with the reason, launching
-# nothing else, and logs the refusal itself as the task's park, paused cause=room role=<role>
-# reason=<the admission's line>, with brief when the prompt named one, which the sweep's
-# level-launch finding names once the role fits (a log that fails is a warning, and the exit stays
-# 75); a failure of the admission itself stops the launch with its reason (exit 1). T0 and ops are
-# never asked. The launch logs the admission's id, admit's first line, as admission, which pairs the
-# admission with its session; until that launch event is logged, the exit handler releases the
-# admission (`team-capacity release <id>`) on every end of the launch, a failed step, die, TERM, HUP
-# or INT, so a launch that dies after its admission frees its room at once, and only a KILL leaves
-# it to end 10 minutes after it was made. A release that fails is a warning on stderr, and the
-# launch's exit status stays its own.
+# (sops/resources.md). With no room, at level none above all, or with the week's usage at its
+# reserve, it exits 75 with the reason, launching nothing else, and logs the refusal itself as the
+# task's park, paused cause=<cause> role=<role> reason=<the admission's line>, with brief when the
+# prompt named one, which the sweep's level-launch finding names once the role fits (a log that
+# fails is a warning, and the exit stays 75): cause limit, the usage limit's, for the week's
+# refusal, and room for any other. A failure of the admission itself stops the launch with its
+# reason (exit 1). What a successful admission says on stderr, as that the week is not known and so
+# holds no reserve, is passed on. T0 and ops are never asked. The launch logs the admission's id,
+# admit's first line, as admission, which pairs the admission with its session; until that launch
+# event is logged, the exit handler releases the admission (`team-capacity release <id>`) on every
+# end of the launch, a failed step, die, TERM, HUP or INT, so a launch that dies after its
+# admission frees its room at once, and only a KILL leaves it to end 10 minutes after it was made.
+# A release that fails is a warning on stderr, and the launch's exit status stays its own.
 # Once the session runs, `team-capacity place <id>` adopts it into its task's slice (on Linux;
 # nothing on macOS), but T0's, waiting up to TEAM_CAPACITY_PLACE_SECONDS (30) for the claude
 # daemon to list it with a running process and for a call that names a process gone to succeed;
@@ -213,25 +216,41 @@
 # the session's roots; the key is the builders' switch. Both are fixed at this launch:
 # bin/lib/confine-session writes the session's directory, ~/.config/agent-team/confine/<task>/<the
 # stem below>/, holding session.json, the roots (the worktree's real path, its common git
-# directory as its repository's record gives it, the session tmp /tmp/agent-team-<task>, the team
-# home among the directories no root may be in), a write-confined session's role, write set and
+# directory as its repository's record gives it, the session tmp /tmp/agent-team-<uid>-<task>, the
+# team home among the directories no root may be in), a write-confined session's role, write set and
 # env, and the program bash, and the settings' env names that program as CLAUDE_CODE_SHELL and
-# CLAUDE_CODE_SHELL_PREFIX, so no shell runs before the domain and no later call asks the
-# environment or the worktree's own files for a root; a refusal of confine-session ends the launch
-# with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a missing Rust toolchain fails
-# instead of downloading into ~/.rustup, which is no root, and for a write-confined session
+# CLAUDE_CODE_SHELL_PREFIX, so no shell of the session's runs before the domain (the test route's
+# router, below, runs ahead of it and hands each line only to confine-shell) and no later call asks
+# the environment or the worktree's own files for a root; a refusal of confine-session ends the
+# launch with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a missing Rust toolchain
+# fails instead of downloading into ~/.rustup, which is no root, and for a write-confined session
 # CLAUDE_CODE_TMPDIR, the session tmp, where Claude Code writes each call's working directory
 # file, and CHROME_DEVTOOLS_AXI_MCP_PATH, the session directory's chrome-devtools-mcp.mjs, which
 # starts the server settings/worker.json names with the session tmp as its TMPDIR and a directory
 # in it for its browser's crash database. Once claude --bg has printed the session's id,
 # confine-session job records its job tmp, ~/.claude/jobs/<id>/tmp, as a root; when that fails the
 # launch stands, with a warning that its commands cannot remove or rename there. A builder with
-# "off" or no key has an env holding none of them and no directory written, and ops, which has no
-# shell, never has either. The roles' hooks are in exec form (a command with "args"), which Claude
-# Code runs without the prefix.
+# "off" or no key has an env holding none of them, but for the test route's below, and no directory
+# written, and ops, which has no shell, never has either. The roles' hooks are in exec form (a
+# command with "args"), which Claude Code runs without the prefix.
+# Every session's env but an ops launch's holds DBUS_SESSION_BUS_ADDRESS "disabled:"
+# (settings/worker.json), so a program that finds the D-Bus session bus by that variable reaches
+# none: Chromium otherwise asks the user's systemd over it to move each browser into a scope
+# outside the team's slice. An ops launch starts no browser and keeps the bus, which its 1Password
+# read may use.
 # Every session's env, confined or not, also holds CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH, the
 # browser team-doctor's chrome line finds (bin/lib/chrome.sh), on Linux when it finds one and
 # /opt/google/chrome/chrome, the one place chrome-devtools-mcp looks, is no executable file.
+# A planner's, builder's or reviewer's session, T0's aside, of a project that lists test commands
+# (team project <name> test_commands) has the test route: every shell call passes
+# bin/lib/test-router, which runs a call that starts with one of them through team-heavy test. Its
+# env holds TEAM_TEST_COMMANDS, the list one command a line, and TEAM_TEST_PROJECT, the project.
+# A confined session's program does the routing (confine-session write --router), and an
+# unconfined builder's env holds also CLAUDE_CODE_SHELL and TEAM_TEST_SHELL, the bash this library
+# runs under, and CLAUDE_CODE_SHELL_PREFIX, the router. A router path holding a single quote, a
+# newline, " -" or "zsh", which a shell prefix may not, is warned of on stderr and the session
+# launches without the route. A topic session, an ops session, T0's sessions and a session of a
+# project with no list have none of these.
 # The merged settings and MCP config are generated into tasks/<task>/ (gitignored), as
 # settings.<role>.<project>.json and mcp.<role>.<project>.json for a planner, builder, reviewer or
 # topic session with a project (so a task's sessions on two projects' worktrees never share one),
@@ -316,7 +335,10 @@
 # names it, as its message or at the end of its request (a launch logged before message was), and by
 # a line of ~/.local/state/agent-team/ops-requests, to which T0's ops launch, which logs nothing,
 # appends "<message id> <UTC time> <session>" once its session starts; so a relaunch needs a new
-# message. The launch logs request (the link) and message (its id).
+# message. The launch logs request (the link) and message (its id). Where its toolkits would read
+# 1Password through team-op-approve (a headless host, or one with its place) and nothing answers
+# there, an ops launch is refused the same way (exit 1, nothing started or logged, the message
+# unused), with the commands Daniel runs in their own account (bin/lib/op-ask --listening).
 # Nothing in the worktree configures or instructs a planner, builder, reviewer or topic session:
 # each launches with --setting-sources user, so no project or local settings (the worktree's
 # .claude/ settings, hooks, rules, skills, commands and agents) and no CLAUDE.md or AGENTS.md of the
@@ -804,6 +826,7 @@ if [[ $role == ops ]]; then
   ops_task=$task
   [[ $task != T0 ]] || ops_task=''
   reason=$(daniel_message "$request_message" ops "$ops_task" "$place" 2>&1 >/dev/null) || die "$reason"
+  if why=$(op_approver_refusal); then die "$why"; fi
 fi
 
 # A planner, builder, reviewer or topic session takes its project's instructions from origin/<base>
@@ -1018,19 +1041,25 @@ if [[ $task != T0 && $role != ops ]]; then
   admit_out=$(TEAM_HOME=$TEAM_HOME "$code/bin/team-capacity" admit --kind "session:$role" --task "$task" ${freed[@]+"${freed[@]}"} 2>"$admit_errors") || rc=$?
   admit_err=$(<"$admit_errors")
   if ((rc == 75)); then
-    room=$(grep . <<<"$admit_err" | tail -n 1) || room="no room for session:$role"
-    echo "team-worker: $room" >&2
-    # The refusal is the task's room park, logged here so the plan's launch list names its role
-    # (refused_launches); a log that fails is a warning, and the exit stays 75.
-    (ledger_append "$(jq -cn --arg task "$task" --arg role "$role" --arg reason "$room" --arg brief "$brief" \
-      '{ts: (now | todate), task: $task, event: "paused", cause: "room", role: $role, reason: $reason}
+    refused=$(grep . <<<"$admit_err" | tail -n 1) || refused="no room for session:$role"
+    echo "team-worker: $refused" >&2
+    # The refusal is the task's park, logged here so the plan's launch list names its role
+    # (refused_launches); a log that fails is a warning, and the exit stays 75. The week's refusal
+    # is the usage limit's park, any other one's the machine's.
+    cause=room refusal="room refusal"
+    [[ $refused != *": the week is at "* ]] || cause=limit refusal="usage limit refusal"
+    (ledger_append "$(jq -cn --arg task "$task" --arg role "$role" --arg cause "$cause" \
+      --arg reason "$refused" --arg brief "$brief" \
+      '{ts: (now | todate), task: $task, event: "paused", cause: $cause, role: $role, reason: $reason}
         + (if $brief == "" then {} else {brief: $brief} end)')") ||
-      echo "team-worker: warning: could not log $task's room refusal; log it with team-log $task paused cause=room role=$role reason=<the line above>" >&2
+      echo "team-worker: warning: could not log $task's $refusal; log it with team-log $task paused cause=$cause role=$role reason=<the line above>" >&2
     exit 75
   fi
   ((rc == 0)) || die "team-capacity admit failed for $task-$role (exit $rc): $(grep . <<<"$admit_err" | tail -n 1 || echo "no reason given")"
   admission=${admit_out%%$'\n'*}
   [[ $admission =~ ^[0-9a-f]{12}$ ]] || { admission=''; die "team-capacity admit gave no admission id for $task-$role: $(grep -m1 . <<<"$admit_out" || echo "it printed nothing")"; }
+  # An admission that succeeds can still say something: that the week is not known.
+  [[ -z $admit_err ]] || printf '%s\n' "$admit_err" >&2
 fi
 
 # The registry's projects as the autoMode lines state them (the header says how).
@@ -1084,7 +1113,7 @@ elif [[ $role == builder ]]; then
   fi
 fi
 shell_program='' session_dir=$HOME/.config/agent-team/confine/$task/$stem
-session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task write_env='{}'
+session_tmp=$(session_tmp_dir "$task") write_env='{}'
 session_args=(write --dir "$session_dir" --task "$task" --worktree "$worktree" --git-dir "$common_dir"
   --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$session_tmp")
 if [[ $confine == writes ]]; then
@@ -1106,15 +1135,49 @@ if [[ $confine == writes ]]; then
   write_env=$(jq -cn --arg tmp "$session_tmp" --arg wrapper "$session_dir/chrome-devtools-mcp.mjs" \
     '{CLAUDE_CODE_TMPDIR: $tmp, CHROME_DEVTOOLS_AXI_MCP_PATH: $wrapper}')
 fi
+# A planner's, builder's or reviewer's session of a project that lists test commands, T0's aside,
+# has a shell whose every call passes the router (bin/lib/test-router), which makes a test run wait
+# for memory: a confined session through its program's one-argument form, an unconfined one through
+# the prefix itself (see the header).
+# project_shells says whether this launch is such a role's, for the stack's labels below too.
+project_shells=''
+[[ $task == T0 || -z $launch_project || ! $role =~ ^(planner|builder|reviewer)$ ]] || project_shells=1
+test_commands='' router=$code/bin/lib/test-router
+if [[ -n $project_shells ]]; then
+  test_commands=$(team_project "$launch_project" test_commands) || exit 1
+fi
+if [[ -n $test_commands ]]; then
+  unfit=''
+  case $router in
+    *\'*) unfit="a single quote" ;;
+    *$'\n'*) unfit="a newline" ;;
+    *' -'*) unfit='" -"' ;;
+    *zsh*) unfit='"zsh"' ;;
+  esac
+  if [[ -n $unfit ]]; then
+    echo "team-worker: warning: $router holds $unfit, which a shell prefix may not; launching without the test route" >&2
+    test_commands=''
+  fi
+fi
 if [[ $confine == writes || $confine == on ]]; then
+  [[ -z $test_commands ]] || session_args+=(--router "$router")
   shell_program=$("$code/bin/lib/confine-session" "${session_args[@]}") || exit 1
+fi
+route_env='{}'
+if [[ -n $test_commands ]]; then
+  route_env=$(jq -cn --arg commands "$test_commands" --arg project "$launch_project" \
+    '{TEAM_TEST_COMMANDS: $commands, TEAM_TEST_PROJECT: $project}')
+  if [[ -z $shell_program ]]; then
+    route_env=$(jq -c --arg bash "$BASH" --arg router "$router" \
+      '. + {CLAUDE_CODE_SHELL: $bash, CLAUDE_CODE_SHELL_PREFIX: $router, TEAM_TEST_SHELL: $bash}' <<<"$route_env")
+  fi
 fi
 
 # The labels of a team stack, in the env of a planner's, builder's or reviewer's shells when the
 # launch's project has a stack block and the task is not T0, so a compose call the session makes
 # by hand renders the labels team-stack up gave and recreates nothing (see the header).
 stack_env='{}'
-if [[ $task != T0 && -n $launch_project && $role =~ ^(planner|builder|reviewer)$ ]]; then
+if [[ -n $project_shells ]]; then
   project_json=$(team_project "$launch_project") || exit 1
   if jq -e '.stack | type == "object"' <<<"$project_json" >/dev/null; then
     stack_env=$(jq -cn --arg task "$task" --arg worktree "$record_root" \
@@ -1139,16 +1202,19 @@ fi
 settings=$taskdir/settings.$stem.json
 jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskdir" --arg worktree "$worktree" --arg role "$role" --arg session "$name" --argjson facts "$facts" \
   --arg memory "$memory" --arg shell_program "$shell_program" --argjson write_env "$write_env" --argjson stack_env "$stack_env" --argjson browser_env "$browser_env" \
+  --argjson route_env "$route_env" \
   --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" \
   --argjson login_env "$login_env" --arg login_line "$login_line" 'include "role-settings";
   layered(.[0]; .[1])
   | .worktree.bgIsolation = "none"
+  | if $role == "ops" then del(.env.DBUS_SESSION_BUS_ADDRESS) else . end
   | if $task == "T0" and $role != "ops" then .remoteControlAtStartup = false else . end
   | if $memory != "" then .autoMemoryDirectory = $memory else . end
   | if $shell_program != "" then .env += {CLAUDE_CODE_SHELL: $shell_program, CLAUDE_CODE_SHELL_PREFIX: $shell_program, RUSTUP_AUTO_INSTALL: "0"} else . end
   | .env += $write_env
   | .env += $stack_env
   | .env += $browser_env
+  | .env += $route_env
   | if $subagent_model != "" then .env += {CLAUDE_CODE_SUBAGENT_MODEL: $subagent_model} else . end
   | if $subagent_effort != "" then .env += {CLAUDE_CODE_SUBAGENT_EFFORT: $subagent_effort} else . end
   | '"$substitute"'
@@ -1350,6 +1416,11 @@ out=$(cd "$worktree" && claude --bg "${restricted[@]}" "${sources[@]}" \
   "${model_args[@]}" "${effort_args[@]}" "${compact_args[@]}" \
   --name "$name" \
   "$prompt")
+# The session runs from here on and its id is not printed yet, so nothing this script says on
+# stderr may end it before the id: its caller would never learn of the session. PIPE, which a write
+# to a stderr that is a pipe nobody reads any more raises, is ignored from here to the script's
+# end, and each warning below passes over a write that fails.
+trap '' PIPE
 [[ $out != *"send a prompt to start"* ]] || die "the session started without its prompt: $out"
 id=$(grep -oE '\b[0-9a-f]{8}\b' <<<"$out" | head -n 1) || die "could not read the session id from: $out"
 
@@ -1359,9 +1430,9 @@ id=$(grep -oE '\b[0-9a-f]{8}\b' <<<"$out" | head -n 1) || die "could not read th
 if [[ -n $shell_program ]]; then
   if ! job_out=$("$code/bin/lib/confine-session" job --dir "$session_dir" --session-id "$id" 2>&1); then
     job_out=$(grep . <<<"$job_out" | tail -n 1 | sed 's/^confine-session: //' || true)
-    echo "team-worker: warning: could not record $name's job tmp (${job_out:-confine-session job failed}), so its commands cannot remove or rename there" >&2
+    echo "team-worker: warning: could not record $name's job tmp (${job_out:-confine-session job failed}), so its commands cannot remove or rename there" >&2 || true
   elif [[ $job_out =~ confine-session:\ left\ (.+)\ out\ of\ the\ .*write\ set ]]; then
-    echo "team-worker: warning: could not add $name's job tmp to its write set (${BASH_REMATCH[1]} is missing), so its commands cannot write there" >&2
+    echo "team-worker: warning: could not add $name's job tmp to its write set (${BASH_REMATCH[1]} is missing), so its commands cannot write there" >&2 || true
   fi
 fi
 
@@ -1397,7 +1468,7 @@ fi
 # task's slice once it runs; a placement that fails leaves it unheld and is only a warning. T0's
 # session is no task's work, and lives only as long as the load check.
 if [[ $task != T0 ]] && ! place_out=$(TEAM_HOME=$TEAM_HOME "$code/bin/team-capacity" place "$id" 2>&1 >/dev/null); then
-  echo "team-worker: warning: $(grep -m1 . <<<"$place_out" | sed 's/^team-capacity: //' || echo "team-capacity place failed for $name $id"); the launch stands" >&2
+  echo "team-worker: warning: $(grep -m1 . <<<"$place_out" | sed 's/^team-capacity: //' || echo "team-capacity place failed for $name $id"); the launch stands" >&2 || true
 fi
 
 echo "$id"

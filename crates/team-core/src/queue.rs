@@ -12,10 +12,13 @@ use team_model::lifecycle::{Cause, LifecycleState, ParkOrigin, PathRow, Phase, S
 use team_model::proposal::{Fact, Proposal, ProposalState, Proposals, Rank, Readiness, readiness};
 
 use crate::bodies::Store;
+use crate::proposing;
 use crate::replay::Replay;
 
+mod memory;
 mod waits;
 
+pub use memory::{is_open, open_review, reviews, until};
 pub use waits::{Clock, Named};
 
 pub const FILE: &str = "tasks/queue.md";
@@ -55,6 +58,42 @@ struct Fields {
     body_set: Ts,
 }
 
+impl Fields {
+    fn unchanged_by(&self, given: &proposing::Fields) -> bool {
+        fn kept<T: PartialEq>(given: Option<&T>, held: &T) -> bool {
+            given.is_none_or(|given| given == held)
+        }
+        let same = |given: Option<&String>, held: Option<&String>| {
+            given.is_none_or(|given| said(given).as_ref() == held)
+        };
+        let proposing::Fields {
+            kind: _,
+            project,
+            summary,
+            priority,
+            size,
+            path,
+            after,
+            waits,
+            from,
+            guarded,
+            alone,
+            takes,
+        } = given;
+        kept(project.as_ref(), &self.project)
+            && kept(summary.as_ref(), &self.summary)
+            && priority.is_none_or(|priority| self.priority.as_u64() == Some(priority))
+            && kept(size.as_ref(), &self.size)
+            && same(path.as_ref(), self.path.as_ref())
+            && kept(after.as_ref(), &self.after)
+            && same(waits.as_ref(), self.waits.as_ref().map(|wait| &wait.text))
+            && kept(from.as_ref(), &self.from)
+            && same(guarded.as_ref(), self.guarded.as_ref())
+            && kept(alone.as_ref(), &self.alone)
+            && kept(takes.as_ref(), &self.takes)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct TaskFacts {
     opened: Option<String>,
@@ -62,6 +101,7 @@ struct TaskFacts {
     projects: BTreeSet<String>,
     opened_at: Option<String>,
     launched: bool,
+    planned: bool,
     merged: Option<String>,
     merged_with_none_left: bool,
     left: Vec<Vec<u64>>,
@@ -88,6 +128,7 @@ pub struct Queue {
     fields: HashMap<ProposalId, Fields>,
     named: HashSet<BodyHash>,
     tasks: HashMap<String, TaskFacts>,
+    openings: Vec<String>,
 }
 
 fn said(text: &str) -> Option<String> {
@@ -186,6 +227,22 @@ impl Queue {
             .unwrap_or_default()
     }
 
+    pub(crate) fn unchanged_by(
+        &self,
+        id: &ProposalId,
+        given: &proposing::Fields,
+        body: Option<&BodyHash>,
+    ) -> bool {
+        self.proposals
+            .get(id)
+            .zip(self.fields.get(id))
+            .is_some_and(|(proposal, fields)| {
+                given.kind.is_none_or(|kind| kind == proposal.kind)
+                    && body.is_none_or(|body| *body == proposal.body)
+                    && fields.unchanged_by(given)
+            })
+    }
+
     pub(crate) fn name(&mut self, line: &Value) {
         if let Some(body) = line.get("body").and_then(Value::as_str)
             && let Ok(hash) = BodyHash::new(body)
@@ -197,6 +254,16 @@ impl Queue {
     pub(crate) fn step(&mut self, task: &str, line: &Value, state: &LifecycleState) {
         let text = |key: &str| line.get(key).and_then(Value::as_str).unwrap_or_default();
         let kind = text("event");
+        if kind == "done" && text("role") == "planner" {
+            if let Some(facts) = self.tasks.get_mut(task) {
+                facts.planned = true;
+            }
+            return;
+        }
+        if kind == "opened" {
+            self.openings.retain(|opened| opened != task);
+            self.openings.push(task.to_owned());
+        }
         if !matches!(
             kind,
             "opened" | "worktree-added" | "merged" | "closed" | "launch"
@@ -224,6 +291,7 @@ impl Queue {
                 if kind == "opened" {
                     facts.opened_at = Some(ts);
                     facts.launched = false;
+                    facts.planned = false;
                 }
                 if kind == "opened" && facts.opened.is_none() {
                     facts.opened = said(text("project"));
@@ -611,6 +679,30 @@ pub fn view(replay: &Replay, outside: &Outside) -> View {
     view
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cleared {
+    pub now: Item,
+    pub without_waits: Item,
+}
+
+#[must_use]
+pub fn cleared(replay: &Replay, outside: &Outside, proposal: &ProposalId) -> Option<Cleared> {
+    let fold = Fold::new(replay, outside);
+    let standing = fold.queued.get(proposal)?;
+    let fields = Fields {
+        after: Vec::new(),
+        waits: None,
+        ..standing.fields.clone()
+    };
+    Some(Cleared {
+        now: fold.item(standing),
+        without_waits: fold.item(&Standing {
+            proposal: standing.proposal,
+            fields: &fields,
+        }),
+    })
+}
+
 fn by_opener(one: &Item, other: &Item) -> Ordering {
     let number = |item: &Item| item.opened.as_ref().map(number);
     number(one)
@@ -655,6 +747,22 @@ pub fn unbuilt<'replay>(replay: &'replay Replay, task: &str) -> Option<&'replay 
     (builds_by_merging(state) && !whole(replay, task))
         .then(|| facts.closed.last().map(String::as_str))
         .flatten()
+}
+
+fn met(replay: &Replay, today: &str, condition: &Condition) -> bool {
+    match condition {
+        Condition::Merged(task) => whole(replay, task),
+        Condition::Phase(task, phase) => {
+            whole(replay, task)
+                || facts(replay, task)
+                    .is_some_and(|(facts, _)| facts.left.iter().any(|left| !left.contains(phase)))
+        }
+        Condition::Closed(task) => {
+            facts(replay, task).is_some_and(|(facts, _)| !facts.closed.is_empty())
+        }
+        Condition::Date(date) => today >= date.as_str(),
+        Condition::Left(_) | Condition::Malformed => false,
+    }
 }
 
 impl<'fold> Fold<'fold> {
@@ -765,19 +873,12 @@ impl<'fold> Fold<'fold> {
 
     fn met(&self, condition: &Condition) -> bool {
         match condition {
-            Condition::Merged(task) => self.whole(task),
-            Condition::Phase(task, phase) => {
-                self.whole(task)
-                    || self.facts(task).is_some_and(|(facts, _)| {
-                        facts.left.iter().any(|left| !left.contains(phase))
-                    })
-            }
-            Condition::Closed(task) => self
-                .facts(task)
-                .is_some_and(|(facts, _)| !facts.closed.is_empty()),
-            Condition::Date(date) => self.today >= *date,
             Condition::Left(id) => self.left.contains_key(id),
-            Condition::Malformed => false,
+            Condition::Merged(_)
+            | Condition::Phase(..)
+            | Condition::Closed(_)
+            | Condition::Date(_)
+            | Condition::Malformed => met(self.replay, &self.today, condition),
         }
     }
 

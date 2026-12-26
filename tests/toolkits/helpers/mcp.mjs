@@ -35,6 +35,7 @@ export const stubDir = dirname(fileURLToPath(import.meta.url));
 const tempRoot = mkdtempSync(join(tmpdir(), "toolkit-test-"));
 process.on("exit", () => rmSync(tempRoot, { recursive: true, force: true }));
 export const tempDir = (prefix) => mkdtempSync(join(tempRoot, `${prefix}-`));
+const emptySystemRoot = tempDir("system");
 
 // The toolkit's server entry from its MCP config, as Claude Code would read it.
 export function serverConfig(toolkit, { server = toolkit, worktree } = {}) {
@@ -104,8 +105,9 @@ function spyDir() {
 }
 
 // Start the server with a small, explicit environment: HOME, PATH (the spies, then testPath()
-// unless `path` replaces it), OP_STUB_DIR, the entry's own `env`, AGENT_TEAM_ROLE (`role`, an ops
-// launch's unless the test names another, or null for none), plus `env`.
+// unless `path` replaces it), OP_STUB_DIR, an empty TEAM_SYSTEM_ROOT, so that no server asks the
+// machine's own team-op-approve, the entry's own `env`, AGENT_TEAM_ROLE (`role`, an ops launch's
+// unless the test names another, or null for none), plus `env`.
 export function startToolkitServer(toolkit, options) {
   return startServer(serverConfig(toolkit), options);
 }
@@ -118,6 +120,7 @@ export function startServer({ command, args: configArgs = [], env: configEnv = {
       HOME: home,
       PATH: `${spies.dir}:${path}`,
       OP_STUB_DIR: opDir,
+      TEAM_SYSTEM_ROOT: emptySystemRoot,
       ...configEnv,
       ...(role === null ? {} : { AGENT_TEAM_ROLE: role }),
       ...env,

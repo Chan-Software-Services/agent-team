@@ -200,7 +200,7 @@ The first three are on the MacBook before the drills (`sops/drills.md`, "The sec
 5. The release ends the wait of step 1 (with no `--wait` running, Daniel runs `team-resume` at the other machine, which refuses a fresh lease held elsewhere with nothing changed).
    After the release it pulls the team home and then the code checkout, applies the config, takes the lease, enables the heartbeat, re-homes each open worktree with `team-open --task T<n> --resume <project>` (from origin's branch and the task's archive, with `wip/<project>/T<n>` applied as uncommitted changes to a worktree its `stowed` marks `uncommitted`), then each ticket worktree with `--ticket NN` from `wip/<project>/T<n>--NN` and its own archive, writes `tasks/resume-<date>-<time>.json` (one report per run, never overwritten; each worktree it could not re-home is also a `rehome-failed` in the ledger, which `team-state` shows until the worktree is made), starts the coordinator, then the assistant with `claude-assistant`, which reads its stow note first.
    An assistant that does not start is said with its reason, the coordinator left running, and `team-resume` exits 1: Daniel starts it with `claude-assistant` once the reason is fixed.
-   The machine's load never refuses a re-homing: every open task is re-homed whatever the level, and what is admitted is each relaunch (`team-worker`, `sops/resources.md`), by the level's budget and, for a stowed task, by the cores not being full, so a role with no room waits for the sweep's `level-resume` finding.
+   The machine's load never refuses a re-homing: every open task is re-homed whatever the level, and what is admitted is each relaunch (`team-worker`, `sops/resources.md`), by the level's budget, by the week being under its reserve and, for a stowed task, by the cores not being full, so a role with no room waits for the sweep's `level-resume` finding.
 6. The coordinator's `resume` skill reads the report, catches up on Discord messages sent while no coordinator listened, relaunches each stowed role with a `resume` brief (which says what became of the uncommitted changes), and each ticket builder of a parallel phase with `team-next T<n> --fill`, logs `resumed all=true`, and posts what resumed and what did not, and whether the assistant started.
 7. Daniel pins the coordinator and the assistant in `claude agents`.
 
@@ -230,6 +230,15 @@ Taking the holder down for a while (an update, a restart, a night off) is a hand
 - Its doctor's `salvage records` line names what its team home holds that origin's branch lacks, the commits and the uncommitted records (the ledger lines of its last minutes, with their count), and the commands that commit them as `wip: salvage records from <machine>` and push the head to the team home's origin as `salvage/records/<machine>-<epoch>`, the epoch of the lease that machine last held.
   Daniel runs them before that team home is brought level with origin, since the reset that levels it throws those lines away; the line passes once the salvage branch holds the head and nothing is uncommitted.
 
+## Two set-ups on one machine
+
+A machine can hold an old set-up in Daniel's account and another in a team account, as while it moves to one (`sops/own-user.md`).
+
+- The scripts take them as two machines: each has a name of its own, such as `home-pc` and `home-pc-team`, and its own checkouts, lease record and heartbeat.
+- The team moves between them as between any two machines, by a handoff.
+- A steal between them starts by stopping the other account, since a steal stops none of its sessions or stacks by itself, both share the machine's ports, and its network cannot be turned off for one account.
+- `sops/own-user.md`, "The trial", gives the commands that stop the account and start it again, and the way back to the old set-up.
+
 ## A repository that moves owner
 
 GitHub redirects a moved repository's old URL, but only until someone makes a repository at the old name, so each machine follows a move.
@@ -258,7 +267,7 @@ Daniel's rented VPS, a headless host (`sops/machine-setup.md`, "A headless host"
 
 - The home PC and the MacBook are its clients: Daniel reaches the team from them by Discord, Remote Control and SSH.
 - Each stays a host that can take the team as the second machine, so the lease and fencing stay, for failover and maintenance.
-- Logins are made over SSH: GitHub's and Claude Code's by a URL opened on another machine, and the secrets by `op signin`, then `team-secrets restore`, in Daniel's SSH session.
+- Logins are made over SSH: GitHub's and Claude Code's by a URL opened on another machine, and the secrets by `op signin`, then `team-secrets restore`, in Daniel's SSH session; a team account takes Daniel's approver in place of `op signin` (`sops/own-user.md`, "1Password on a headless host").
 - Supervision is the heartbeat's coordinator step ("The heartbeat"), not a coordinator service under systemd, since agent view does not restart sessions after a reboot.
 - Trust is accepted once per root over SSH (`team-bootstrap --stage trust`); the doctor's check is the same.
 - Sizing: worktrees are made on demand, and each worker's treehouse slot has its own `node_modules` and Docker stack, so the resource level and the machine's RAM and disk bound the worktrees (`sops/resources.md`), a treehouse pool's `max_trees` being its own cap.

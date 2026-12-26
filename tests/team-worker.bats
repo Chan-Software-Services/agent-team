@@ -5,6 +5,8 @@
 
 load helpers/common
 load helpers/ops-request
+load helpers/approver
+load helpers/signals
 
 setup() {
   sandbox
@@ -471,6 +473,17 @@ prompt_file() {
   assert_equal "$(jq -r .autoMemoryDirectory "$moved/tasks/T7/settings.builder.proj.json")" "~/records/memory/proj"
 }
 
+@test "a worker session is given no D-Bus session bus, so its browsers cannot leave its scope, and an ops launch keeps it" {
+  open_task T7
+  local role
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$(jq -r .env.DBUS_SESSION_BUS_ADDRESS "$TEAM_HOME/tasks/T7/settings.$role.proj.json")" disabled:
+  done
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_equal "$(jq '.env | has("DBUS_SESSION_BUS_ADDRESS")' "$TEAM_HOME/tasks/T7/settings.ops.json")" false
+}
+
 @test "the system prompt is generated in the machine's state directory: the role, then the base branch's CLAUDE.md and AGENTS.md under the project, the ref and its commit" {
   thread T7
   opened T7 proj feat/T7-one "$wt1"
@@ -851,7 +864,7 @@ code_worktree() {
   # A planner is write-confined, so its env adds its session directory's two programs, the
   # session tmp and no rustup install to the files' own.
   assert_equal "$(jq -cS . "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" "$(jq -cnS --arg code "$code" --arg memory "$TEAM_HOME/memory/proj" \
-    --arg dir "$HOME/.config/agent-team/confine/T7/planner.proj" --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7" '{
+    --arg dir "$HOME/.config/agent-team/confine/T7/planner.proj" --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7" '{
     autoMemoryDirectory: $memory, worktree: {bgIsolation: "none"},
     disableClaudeAiConnectors: true, env: {A: "worker", B: "planner", CLAUDE_CODE_SHELL: "\($dir)/bash",
       CLAUDE_CODE_SHELL_PREFIX: "\($dir)/bash", RUSTUP_AUTO_INSTALL: "0", CLAUDE_CODE_TMPDIR: $tmp,
@@ -1206,6 +1219,46 @@ kit_role() {
   assert_equal "$(launches)" ""
 }
 
+@test "a launch whose append teamd warns of still prints its session's id on a stderr that is a pipe nobody reads any more, and an append that fails still ends the launch" {
+  local teamd fifo=$BATS_TEST_TMPDIR/stderr.fifo
+  # A teamd that says a line on stderr for an append and then makes it, as teamd says a lifecycle
+  # warning, or fails that append once the test has written $STUB_FIXTURES/append-fails.
+  teamd=$(
+    shared teamd-says-of-an-append <<'SH'
+#!/usr/bin/env bash
+if [[ "${1:-} ${2:-}" == "ledger append" ]]; then
+  echo "teamd: lifecycle: a word on this append" >&2
+  [[ ! -e $STUB_FIXTURES/append-fails ]] || exit 1
+fi
+exec "$TEAMD_UNDER" "$@"
+SH
+  )
+  export TEAMD_UNDER=$TEAM_TEAMD TEAM_TEAMD=$teamd
+  open_task T7
+  # On a stderr somebody reads, the line is said and the launch stands.
+  run_bin -0 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$stderr" "teamd: lifecycle: a word on this append"
+
+  # On one nobody reads, from the launcher's start, the copy of that line fails, and the launch
+  # stands all the same: the id is printed and the launch logged.
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_task T7
+  mkfifo "$fifo"
+  guard_sandbox
+  run -0 "$(unread_stderr)" "$fifo" - "$REPO_ROOT/bin/team-worker" T7 builder "$wt1" -- go
+  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(launches | jq -r .session)" 4f2a9c1e
+
+  # An append that fails ends the launch with teamd's line, as before.
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_task T7
+  : >"$STUB_FIXTURES/append-fails"
+  run_bin -1 team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" "team-worker: teamd: lifecycle: a word on this append"
+  assert_equal "$(launches)" ""
+}
+
 @test "on Linux a launch places its new session in its task's slice, and one it cannot place is a warning while the launch stands" {
   stub_command uname
   stub_reply uname Linux
@@ -1432,6 +1485,16 @@ logged_choices() {
   assert_equal "$(logged_choices | tail -n 3)" \
     $'["builder","sonnet","config","high","config"]\n["builder.fix","sonnet","config","max","config"]\n["builder","opus","config","high","config"]'
   assert_equal "$(bg_choices | tail -n 3)" $'["sonnet","high"]\n["sonnet","max"]\n["opus","high"]'
+  check_passes_unchained
+}
+
+@test "a memory review's planner takes the planner line, with no key of its own" {
+  models '"default" = { model = "opus", effort = "high" }' '"planner" = { model = "sonnet", effort = "medium" }'
+  thread T7
+  opened T7 proj research/T7-memory-review-2026-12-24 "$wt1" '{"path": "memory-review"}'
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  assert_equal "$(bg_choices)" '["sonnet","medium"]'
+  assert_equal "$(logged_choices)" '["planner","sonnet","config","medium","config"]'
   check_passes_unchained
 }
 
@@ -1936,7 +1999,7 @@ session_written() {
     '[.version, .task, .home, .worktree, .git_dir, .session_tmp, .job_tmp, (.kept | index($team) != null), (.kept | length)]' "$dir/session.json")" \
     "$(jq -cn --arg task "$1" --arg home "$HOME" --arg wt "$(realpath "$3")" \
       --arg git "$(realpath "$(git -C "${3:?}" rev-parse --path-format=absolute --git-common-dir)")" \
-      --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-$1" \
+      --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-$1" \
       --arg id "$4" '[1, $task, $home, $wt, $git, $tmp, "\($home)/.claude/jobs/\($id)/tmp", true, 3]')"
 }
 
@@ -1965,6 +2028,20 @@ session_written() {
   assert_equal "$(ls "$HOME/.config/agent-team/confine/T7")" "builder.proj
 planner.proj
 reviewer.proj"
+}
+
+@test "a launch's shell starts where another set-up holds the same task's session tmp, since the name holds the user id" {
+  (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 2)) || skip "this machine's Landlock ABI has no file rules"
+  registry --first 'confine = "on"' proj other
+  open_task T7
+  # Another user's entry under the name without a user id: a link stands for it, which the shell
+  # refuses by the same check.
+  mkdir -p "$TEAM_SYSTEM_ROOT/tmp" "$BATS_TEST_TMPDIR/theirs"
+  ln -s "$BATS_TEST_TMPDIR/theirs" "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  run "$(session_directory T7 builder.proj)/bash" "touch $wt1/ran"
+  assert_equal "$status $output" "0 "
+  [[ -f $wt1/ran && -d $TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 && -z $(ls -A "$BATS_TEST_TMPDIR/theirs") ]]
 }
 
 @test "a relaunch writes the session directory anew" {
@@ -2046,6 +2123,98 @@ EOF
   [[ ! -e $HOME/.config/agent-team/confine ]]
 }
 
+# What a launch's settings <file> give the test route: the shell the router runs, the list and
+# the project.
+test_route() {
+  jq -c '[.env.TEAM_TEST_SHELL, .env.TEAM_TEST_COMMANDS, .env.TEAM_TEST_PROJECT]' "$1"
+}
+
+NO_ROUTE='[null,null,null]'
+LISTED='test_commands = ["cargo test", "bats"]'
+
+# The list of LISTED as the settings give it, one command a line.
+listed_lines() {
+  printf 'cargo test\nbats'
+}
+
+# The line <task>'s session program holds for its one-argument form, the router's, or nothing:
+# router_line <task> <stem>
+router_line() {
+  grep -F test-router "$(session_directory "$1" "$2")/bash" || true
+}
+
+@test "an unconfined builder of a project with test commands runs every shell line past the router, and none without the key" {
+  registry --first "$LISTED" proj other
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  local bash
+  bash=$(command -v bash)
+  assert_equal "$(jq -c '[.env.CLAUDE_CODE_SHELL, .env.CLAUDE_CODE_SHELL_PREFIX]' "$(generated settings builder)")" \
+    "$(jq -cn --arg bash "$bash" --arg router "${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/test-router" '[$bash, $router]')"
+  assert_equal "$(test_route "$(generated settings builder)")" \
+    "$(jq -cn --arg bash "$bash" --arg commands "$(listed_lines)" '[$bash, $commands, "proj"]')"
+  [[ ! -e $HOME/.config/agent-team/confine ]]
+  local key
+  for key in '' 'test_commands = []'; do
+    registry ${key:+--first "$key"} proj other
+    run_bin -0 team-worker T7 builder "$wt1" -- go
+    assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+    assert_equal "$(test_route "$(generated settings builder)")" "$NO_ROUTE"
+  done
+}
+
+@test "a confined session of a project with test commands gets the list, and its program sends a prefixed line to the router" {
+  registry --first 'confine = "on"'$'\n'"$LISTED" proj other
+  open_task T7
+  local role dir
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    dir=$(session_directory T7 "$role.proj")
+    assert_equal "$(confinement "$(generated settings "$role")")" "$(confined_as T7 "$role.proj")"
+    assert_equal "$(test_route "$(generated settings "$role")")" \
+      "$(jq -cn --arg commands "$(listed_lines)" '[null, $commands, "proj"]')"
+    assert_equal "$(router_line T7 "$role.proj")" \
+      "[ \"\$#\" -ne 1 ] || exec '${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/test-router' '${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/confine-shell' --session '$dir/session.json' -- \"\$1\""
+  done
+}
+
+@test "a topic, ops and T0 session get no test route, whatever their project lists" {
+  registry --first "$LISTED" proj other
+  open_task T7
+  ops_stub
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_equal "$(confinement "$(generated settings ops)")" "$UNCONFINED"
+  assert_equal "$(test_route "$(generated settings ops)")" "$NO_ROUTE"
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  assert_equal "$(test_route "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" "$NO_ROUTE"
+  assert_equal "$(router_line T0 builder.proj)" ""
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_topic T7
+  run_bin -0 team-worker T7 topic "$wt1" -- go
+  assert_equal "$(test_route "$(generated settings topic)")" "$NO_ROUTE"
+  assert_equal "$(router_line T7 topic.proj)" ""
+}
+
+@test "a router path a shell prefix may not hold warns and launches without the test route" {
+  fake_checkout
+  echo "You build." >"$code/roles/builder.md"
+  echo '{}' >"$code/settings/builder.json"
+  registry --first "$LISTED" proj other
+  open_task T7
+  local what checkout=$code moved
+  for what in zsh ' -x' "it's"; do
+    moved=$BATS_TEST_TMPDIR/$what
+    mv "$checkout" "$moved"
+    checkout=$moved
+    run --separate-stderr "$checkout/bin/team-worker" T7 builder "$wt1" -- go
+    assert_equal "$status" 0
+    assert_contains "$stderr" "team-worker: warning: $checkout/bin/lib/test-router holds "
+    assert_contains "$stderr" ", which a shell prefix may not; launching without the test route"
+    assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+    assert_equal "$(test_route "$(generated settings builder)")" "$NO_ROUTE"
+  done
+}
+
 # pairs <kind> <path>...: the write entries, as a session file lists them.
 pairs() {
   jq -cn '$ARGS.positional as $words | [range(0; $words | length; 2) | {kind: $words[.], path: $words[. + 1]}]' --args "$@"
@@ -2055,7 +2224,7 @@ pairs() {
 # resolves for it, with the other task directories given, and its job tmp:
 # role_writes <role> <session> [<task dir>...]
 role_writes() {
-  local wt tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7 state=$HOME/.local/state/agent-team entries dir
+  local wt tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 state=$HOME/.local/state/agent-team entries dir
   wt=$(realpath "$wt1")
   entries=(dir "$wt/.scratch" dir "$tmp" file /dev/null tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$2")
   if [[ $1 == planner ]]; then
@@ -2075,7 +2244,7 @@ role_writes() {
 # <writes> and the role's env, the session tmp as Claude Code's temp directory, and axi's server
 # the session directory's wrapper of the shared settings' one: write_confined <role> <stem> <writes>
 write_confined() {
-  local dir settings=$TEAM_HOME/tasks/T7/settings.$2.json tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7 env='{}'
+  local dir settings=$TEAM_HOME/tasks/T7/settings.$2.json tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 env='{}'
   dir=$(session_directory T7 "$2")
   assert_equal "$(confinement "$settings")" "$(confined_as T7 "$2")"
   session_written T7 "$2" "$wt1" 4f2a9c1e
@@ -2105,7 +2274,7 @@ write_confined() {
   # The places the launch made for the set: the task directory, the session tmp and its caches,
   # axi's session directory and the task's ui/, each mode 700.
   local made
-  for made in "$wt1/.scratch" "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7" "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7/cache" \
+  for made in "$wt1/.scratch" "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7" "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7/cache" \
     "$HOME/.chrome-devtools-axi/sessions/T7-planner" "$TEAM_HOME/tasks/T7/ui"; do
     assert_equal "$(stat -c '%F %a' "$made")" "directory 700"
   done
@@ -2180,7 +2349,7 @@ t0_writes() {
 
 @test "T0, the load check, is always confined but for ops, whatever its project says or with none" {
   ops_stub
-  local role tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T0
+  local role tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T0
   for role in topic planner builder reviewer; do
     run_bin -0 team-worker T0 "$role" "$wt1" -- go
     assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.$role.proj.json")" "$(confined_as T0 "$role.proj")"
@@ -2984,6 +3153,40 @@ assert_prod_write_gated() {
     done < <(jq -r '.permissions.allow[]?' "$1")
   done < <(prod_write_names)
   jq -e '.permissions.ask | index("mcp__*prod-write*") != null' "$1" >/dev/null
+}
+
+@test "an ops launch whose toolkits would ask team-op-approve is refused where nothing answers, naming what Daniel runs, before a session or their message is used" {
+  open_task T7
+  ops_stub
+  local request place=$TEAM_SYSTEM_ROOT/run/agent-team-op
+  request=$(ops_request "$OPS_COORDINATOR")
+  local -a launch=(T7 ops "$wt1" --toolkit prod-read --request "$request" -- go)
+  local run_it="Daniel runs, in their own account and outside tmux, eval \$(op signin) and then ~/.local/bin/team-op-approve"
+
+  # A desktop host asks only where the place is, since the servers then use it.
+  mkdir -p "$place"
+  ops_refused "nothing answers at $place/approve.sock (No such file or directory): $run_it" "${launch[@]}"
+
+  # A headless host asks with the place or without it.
+  rmdir "$place"
+  stub_command uname
+  stub_reply uname Linux
+  stub_reply systemctl multi-user.target
+  ops_refused "nothing answers at $place/approve.sock (there is no directory $place): $run_it" "${launch[@]}"
+}
+
+@test "an ops launch on a headless host starts where something answers at the place, on the message it was refused on" {
+  [[ $(uname -s) == Linux ]] || skip "a socket under a test's directory is over macOS's path limit"
+  open_task T7
+  ops_stub
+  local request
+  request=$(ops_request "$OPS_COORDINATOR")
+  stub_reply systemctl multi-user.target
+  run_bin -1 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  listen_at_the_approvers_place
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  assert_equal "$(launches | jq -r .session)" 5b3c0d2f
+  end_approvers_listener
 }
 
 @test "an ops launch is restricted to the allowlisted tools and logs Daniel's request, its link and its message" {
@@ -3904,6 +4107,37 @@ LINES
   assert_equal "$(launches | jq -rs 'map(.role) | join(" ")')" "reviewer builder"
 }
 
+@test "with the week at its reserve a launch exits 75 and is logged as the usage limit" {
+  open_task T7
+  : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  capacity_room $((16 * 1073741824))
+  week_resets_in_3_days
+  week_reading 96 0 "$RESETS"
+  mkdir -p "$TEAM_HOME/tasks/T7"
+  echo "the brief" >"$TEAM_HOME/tasks/T7/brief-review.md"
+  local says="no room for session:reviewer: the week is at 96%, at its 95% reserve; it resets $RESET"
+  run_bin -75 --separate-stderr team-worker T7 reviewer "$wt1" -- "Read your brief at $TEAM_HOME/tasks/T7/brief-review.md"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-worker: $says"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(launches)" ""
+  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg says "$says" '{task: "T7", event: "paused", cause: "limit", role: "reviewer", reason: $says, brief: "brief-review"}')"
+  run_bin -0 team-log --check
+
+  # A log that fails is a warning that names the same cause, and the exit stays 75.
+  TEAM_TEAMD=$(type -P false) run_bin -75 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$(tail -n 1 <<<"$stderr")" \
+    "team-worker: warning: could not log T7's usage limit refusal; log it with team-log T7 paused cause=limit role=builder reason=<the line above>"
+
+  # A week that is not known admits the launch, saying why it holds no reserve.
+  week_reading 96 61 "$RESETS"
+  run_bin -0 --separate-stderr team-worker T7 reviewer "$wt1" -- go
+  assert_equal "$(grep '^team-capacity: ' <<<"$stderr")" \
+    "team-capacity: the week's usage was last read 61 min ago, so its reserve is not held"
+  assert_equal "$(launches | jq -r .role)" reviewer
+}
+
 @test "the sweep names a launch refused for room only when the launch's own admission would take it" {
   open_task T7
   : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
@@ -4254,6 +4488,122 @@ worker_browsers() {
 @test "on a machine with no browser a worker's axi is given none" {
   open_task T7
   assert_equal "$(worker_browsers)" $'unset\nunset\nunset'
+}
+
+# no_real_browser <what the machine lacks>: ends a test that opens a page in a real browser on a
+# machine that cannot: a skip saying <what the machine lacks>, and under AGENT_TEAM_REAL_BROWSER=1,
+# which CI's toolkits job sets once it has installed the browser's tools, a failure saying it, so
+# a job that lost one of them does not pass by skipping.
+no_real_browser() {
+  if [[ ${AGENT_TEAM_REAL_BROWSER:-} == 1 ]]; then
+    echo "AGENT_TEAM_REAL_BROWSER=1, and this machine has $1" >&2
+    return 1
+  fi
+  skip "$1"
+}
+
+# real_axi: the installed chrome-devtools-axi: the one on PATH, as a worker's session finds it,
+# else the one servers/install put in the checkout the tests run from; nothing when neither is.
+real_axi() {
+  command -v chrome-devtools-axi && return
+  local installed=$RUN_CHECKOUT/servers/node_modules/.bin/chrome-devtools-axi
+  [[ ! -x $installed ]] || echo "$installed"
+}
+
+# real_chrome_server <axi>: the installed chrome-devtools-mcp package's directory: the one
+# servers/install put in the checkout the tests run from, else the one beside <axi>'s own package,
+# where `npm install -g` puts both; nothing when neither is.
+real_chrome_server() {
+  local package modules
+  modules=$(realpath "$1")
+  modules=${modules%/chrome-devtools-axi/*}
+  for package in "$RUN_CHECKOUT/servers/node_modules/chrome-devtools-mcp" "$modules/chrome-devtools-mcp"; do
+    [[ -f $package/build/src/bin/chrome-devtools-mcp.js ]] || continue
+    echo "$package"
+    return
+  done
+}
+
+# free_port: a TCP port of this machine's own address that nothing listens on now.
+free_port() {
+  node -e 'const s = require("node:net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });'
+}
+
+# serve_page <title> <port file>: serves one page with <title> on this machine's own address, at a
+# port of the system's choosing that it writes to <port file>, until it is killed. It becomes the
+# server, so a caller that starts it in the background has the server's own process id.
+serve_page() {
+  exec node -e '
+    const [title, portFile] = process.argv.slice(1);
+    const server = require("node:http").createServer((request, response) => {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end(`<!doctype html><title>${title}</title><h1>${title}</h1>`);
+    });
+    server.listen(0, "127.0.0.1", () => {
+      require("node:fs").writeFileSync(`${portFile}.new`, String(server.address().port));
+      require("node:fs").renameSync(`${portFile}.new`, portFile);
+    });
+  ' "$1" "$2"
+}
+
+# The one test here with a real browser: every other gives team-worker a stub or none. It reads
+# what the machine has by itself and never from team-worker's settings, so on Linux with no
+# Chrome at /opt/google/chrome/chrome a team-worker that gives the session no browser fails it
+# and does not skip it.
+@test "a planner's own browser opens a page of this machine's in its write domain and reads its title" {
+  local axi server planner_bash name value page_port page_pid title="A page of this machine's"
+  [[ $(uname -s) == Darwin ]] || (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 3)) ||
+    no_real_browser "no Landlock write domain in its kernel"
+  command -v node >/dev/null || no_real_browser "no node on PATH"
+  unset TEAM_CHROME
+  # shellcheck source=bin/lib/chrome.sh
+  source "$REPO_ROOT/bin/lib/chrome.sh"
+  [[ -n $(chrome_path) ]] || no_real_browser "no browser"
+  axi=$(real_axi)
+  [[ -n $axi ]] || no_real_browser "no chrome-devtools-axi"
+  server=$(real_chrome_server "$axi")
+  [[ -n $server ]] || no_real_browser "no chrome-devtools-mcp"
+  # The server where the settings name it, in the test's own copy of the code.
+  mkdir -p "$REPO_ROOT/servers/node_modules"
+  ln -s "$server" "$REPO_ROOT/servers/node_modules/chrome-devtools-mcp"
+  # On a Mac the write domain is Seatbelt's, entered once its switch is on.
+  if [[ $(uname -s) == Darwin ]]; then
+    mkdir -p "$HOME/.config/agent-team/confine"
+    touch "$HOME/.config/agent-team/confine/seatbelt-on"
+  fi
+
+  open_task T7
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  planner_bash=$(session_directory T7 planner.proj)/bash
+
+  # The browser's CHROME_DEVTOOLS_* variables are the launched session's own: what its settings
+  # give it and none of the session the tests run in. The bridge's port is the test's, since the
+  # one axi takes from the session's name may be another session's on this machine, and so is its
+  # wait for the browser, which a loaded machine's first start can take past axi's 30 seconds.
+  unset "${!CHROME_DEVTOOLS_@}"
+  while IFS=$'\t' read -r name value; do
+    export "$name=$value"
+  done < <(jq -r '.env | to_entries[] | select(.key | startswith("CHROME_DEVTOOLS_")) | [.key, .value] | @tsv' \
+    "$(generated settings planner)")
+  CHROME_DEVTOOLS_AXI_PORT=$(free_port)
+  export CHROME_DEVTOOLS_AXI_PORT CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS=110000
+
+  serve_page "$title" "$BATS_TEST_TMPDIR/page-port" 3>&- &
+  page_pid=$!
+  if ! wait_for_condition 10 "the page's server to name its port ($BATS_TEST_TMPDIR/page-port)" test -e "$BATS_TEST_TMPDIR/page-port"; then
+    kill "$page_pid"
+    return 1
+  fi
+  page_port=$(<"$BATS_TEST_TMPDIR/page-port")
+
+  cd "$wt1"
+  run "$planner_bash" "'$axi' open 'http://127.0.0.1:$page_port/' 2>&1"
+  # What the test started ends before an assertion can end the test: the bridge and its browser
+  # by the session's own name, and the page's server.
+  "$planner_bash" "'$axi' stop" >/dev/null 2>&1 || true
+  kill "$page_pid"
+  assert_contains "$output" "title: $title"
+  assert_equal "$status" 0
 }
 
 @test "a builder in ticket NN's worktree is T<n>-builder-NN, logs ticket and the ticket branch, and has files of its own" {

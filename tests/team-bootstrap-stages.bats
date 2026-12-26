@@ -3,8 +3,8 @@
 # helpers/doctor.bash's
 #
 # team-bootstrap: a fresh machine set up stage by stage, on the machine tests/helpers/bootstrap.bash
-# builds. This file: the tools stage's gate config and Rust tools, and the teamd, projects, config
-# and heartbeat stages.
+# builds. This file: the tools stage's gate config, Rust tools and rootless Docker, and the teamd,
+# projects, config and heartbeat stages.
 
 load helpers/common
 load helpers/doctor
@@ -93,6 +93,39 @@ agent_path_override:
     assert_contains "$(stage_lines check | grep '^Daniel')" "gate-agent: Daniel"
     assert_contains "$(stage_lines check | grep '^Daniel')" "no-mistakes daemon restart (never --force) once no gate runs"
   done
+}
+
+@test "tools: where the code names claude for the gate, no opencode wrapper is installed and the gate's config is Daniel's step" {
+  tools_at arch
+  gate_runs_on
+  local config=$HOME/.no-mistakes/config.yaml wrapper=$HOME/.no-mistakes/bin/opencode-gate
+  local done="tools: done: every tool is at its pin or above its minimum"
+  # The old config come back, on opencode, and no wrapper on the machine: the stage installs none
+  # and leaves the file, and the check stage lists the config as Daniel's.
+  rm "$wrapper"
+  printf '%s\n' 'agent: opencode' 'api_key: fake-gate-token-123' >"$config"
+  cp -p "$config" "$BATS_TEST_TMPDIR/before"
+  run_bin -0 team-bootstrap --stage tools --dry-run
+  assert_equal "$output" "$done"
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$output" "$done"
+  [[ ! -e $wrapper ]]
+  cmp "$BATS_TEST_TMPDIR/before" "$config"
+  run_bin -1 team-bootstrap --stage check
+  assert_contains "$(stage_lines check | grep '^Daniel')" "gate-agent: Daniel sets agent: claude in ~/.no-mistakes/config.yaml, with agent_args_override: {claude: ["
+  [[ $output != *fake-gate-token* ]]
+  # A missing config is team-secrets restore's alone, with no key for the tools stage to set after.
+  rm "$config"
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$output" "$done"
+  [[ ! -e $wrapper ]]
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: gate-agent: Daniel runs team-secrets restore in their own terminal (the secret no-mistakes-config) (~/.no-mistakes/config.yaml is not there)"
+  # A file of the code's that names an agent the doctor checks no setup of is no command to run.
+  gate_runs_on codex
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$output" "$done"
+  [[ ! -e $wrapper ]]
 }
 
 # The gate's daemon answers no-mistakes daemon restart: it logs the call, and refuses it as a
@@ -385,6 +418,36 @@ $channel-x86_64-unknown-linux-gnu (active)"
   PATH=$HOME/.cargo/bin:$PATH run_bin -0 team-bootstrap --stage tools
   assert_equal "$output" "tools: done: every tool is at its pin or above its minimum"
   assert_equal "$(cat "$STUB_CALLS/rustup-init.log")" "rustup default $channel"
+}
+
+@test "tools: a Linux account that is no administrator gets rootless Docker from its helper, and an administrator or a Mac never does" {
+  local helper=$CODE_CHECKOUT/bin/lib/rootless-docker shown
+  shown=$helper
+  [[ $helper != "$HOME"/* ]] || shown="~${helper#"$HOME"}"
+  stand_in_rootless_docker
+  tools_at arch
+  printf 'exit 1\n' >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}_{{.SecurityOptions}}.sh"
+  # An administrator's daemon is theirs to start.
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$output" "tools: done: every tool is at its pin or above its minimum"
+  not_an_administrator
+  run_bin -0 team-bootstrap --stage tools --dry-run
+  assert_equal "$(tail -n1 <<<"$output")" "tools: would run: $shown install"
+  [ ! -e "$STUB_CALLS/rootless-docker.log" ]
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$(tail -n1 <<<"$output")" "tools: running: $shown install"
+  assert_equal "$(cat "$STUB_CALLS/rootless-docker.log")" "install"
+  # The check stage lists it as no step of Daniel's.
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep -c '^Daniel [0-9]*: docker:')" 0
+  assert_contains "$(stage_lines check)" "; fix: $shown install"
+  # A Mac's account that is no administrator has Docker Desktop, daemon answering or not.
+  on_macos
+  tools_at macos
+  account_groups team staff
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$output" "tools: done: every tool is at its pin or above its minimum"
+  assert_equal "$(cat "$STUB_CALLS/rootless-docker.log")" "install"
 }
 
 @test "check lists each failing secret with its reason, so a wrong mode is never called missing" {

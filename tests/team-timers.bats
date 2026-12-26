@@ -1520,6 +1520,65 @@ finished: stopped T9-builder 44444444: its work is handed on"
   # own, logged none: the stops are the finished step's, whatever the level.
 }
 
+@test "the finished step reads the lines of the open tasks alone, and stops no closed task's session, whatever its closed is followed by" {
+  local wt1=$HOME/slots/proj/1
+  # T3 is open, and each closed task has a reviewer whose work is handed on: T4's closed is its last
+  # event, T5's is followed by events, an opened among them, and T6 withdrew the default merge word.
+  log_events <<LINES
+T3 {event: "opened", project: "proj"}
+launch T3 reviewer 33330000 $wt1
+T3 {event: "done", role: "reviewer", session: "33330000"}
+T4 {event: "opened", project: "proj"}
+launch T4 reviewer 44440000 $wt1
+T4 {event: "done", role: "reviewer", session: "44440000"}
+T4 {event: "closed"}
+T5 {event: "opened", project: "proj"}
+T5 {event: "closed"}
+T5 {event: "opened", project: "proj"}
+launch T5 reviewer 55550000 $wt1
+T5 {event: "done", role: "reviewer", session: "55550000"}
+T6 {event: "opened", project: "proj"}
+launch T6 reviewer 66660000 $wt1
+T6 {event: "done", role: "reviewer", session: "66660000"}
+T6 {event: "merge-default-withdrawn", scope: "proj", message: "1564100000000000001", channel: "1562486564871995482"}
+T6 {event: "closed"}
+LINES
+  cat >"$STUB_FIXTURES/agents.json" <<'JSON'
+[{"id": "33330000", "name": "T3-reviewer", "status": "idle"},
+ {"id": "44440000", "name": "T4-reviewer", "status": "idle"},
+ {"id": "55550000", "name": "T5-reviewer", "status": "idle"},
+ {"id": "66660000", "name": "T6-reviewer", "status": "idle"},
+ {"id": "c0ffee00", "name": "coordinator", "status": "idle"}, {"id": "a5515700", "name": "assistant", "status": "idle"}]
+JSON
+  finished_stub
+  # With no count of the stat that stands for a filtered read, the reads left are those of a jq
+  # given the whole ledger: the ledger step's alone.
+  count_ledger_reads
+  rm "$BATS_TEST_TMPDIR/stubs/stat"
+  run_bin -0 team-timers run
+  assert_equal "$(grep ' finished: ' <<<"$output" | cut -d ' ' -f 2-)" "finished: stopped T3-reviewer 33330000: its work is handed on"
+  assert_equal "$(stops)" 33330000
+  assert_equal "$(ledger_reads team-timers)" 1
+}
+
+@test "a run reads the ledger once for the ledger step and once for the finished step" {
+  finished_workers
+  count_ledger_reads
+  run_bin -0 team-timers run
+  assert_equal "$(stops)" $'11111111\n33333333\n44444444'
+  assert_equal "$(ledger_reads team-timers)" 2
+}
+
+@test "a ledger the finished step cannot read is one warning line that names it and why, and no session is stopped" {
+  finished_workers
+  chmod a-r "$TEAM_HOME/ledger.jsonl"
+  [[ ! -r $TEAM_HOME/ledger.jsonl ]] || skip "this user reads any file"
+  run_bin -1 team-timers run
+  assert_equal "$(grep ' finished: ' <<<"$output" | cut -d ' ' -f 2-)" \
+    "finished: warning: cannot read $TEAM_HOME/ledger.jsonl (jq: error: Could not open file $TEAM_HOME/ledger.jsonl: Permission denied), so no finished session was stopped"
+  assert_equal "$(stops)" ""
+}
+
 @test "the finished step stops a builder a later builder launch of its worktree superseded, though Claude Code calls it blocked, and leaves one at a prompt" {
   local wt1=$HOME/slots/proj/1 wt2=$HOME/slots/proj/2
   # T9's first builder delivered its pr, and a later builder of its worktree has taken it; idle,

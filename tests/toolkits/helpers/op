@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# A stand-in for the 1Password CLI in the toolkit tests: `op read --no-newline <ref>` and
-# `op signout`, driven by files in $OP_STUB_DIR, never by variables (a variable would put the
+# A stand-in for the 1Password CLI in the toolkit tests: `op read --no-newline <ref>`, `op signout`
+# and `op whoami`, driven by files in $OP_STUB_DIR, never by variables (a variable would put the
 # value in the launcher's starting environment, which is what the tests look for):
 #   value    what `op read` prints, with no newline
 #   values/<reference with each / and : replaced by _>
 #            what `op read <reference>` prints in place of value, when present, so each
 #            reference can have its own (op://vault/item/field reads values/op___vault_item_field)
-#   mode     ok (the default), fail (op read fails like a declined prompt), signout-fail
+#   mode     ok (the default), fail (op read fails like a declined prompt), signout-fail,
+#            signed-out (op whoami fails)
+#   delay    the seconds `op read` waits before it answers, when present
+#   fail-refs
+#            references, one a line, that `op read` fails like a declined prompt, when present
 #   calls    appended: one line per call, its arguments and where its stdin points
-# It runs no command from PATH, so the tests' spies on cat, head and hostname see only what the
-# server itself runs.
+# It runs no command from PATH, but sleep for a delay and grep for fail-refs, so the tests' spies
+# on cat, head and hostname see only what the server itself runs.
 set -euo pipefail
 
 dir=${OP_STUB_DIR:?OP_STUB_DIR is not set}
@@ -25,14 +29,21 @@ echo "$* stdin=$stdin" >>"$dir/calls"
 case $1 in
   read)
     [[ $# == 3 && $2 == --no-newline ]] || { echo "[ERROR] op stub: unexpected arguments: $*" >&2; exit 2; }
-    if [[ $mode == fail ]]; then
+    if [[ $mode == fail ]] || { [[ -f $dir/fail-refs ]] && grep -qxF -- "$3" "$dir/fail-refs"; }; then
       echo "[ERROR] 2026/10/22 12:00:00 could not read secret '$3': error initializing client: authorization prompt dismissed, please try again" >&2
       exit 1
     fi
+    if [[ -f $dir/delay ]]; then sleep "$(<"$dir/delay")"; fi
     file=$dir/values/${3//[\/:]/_}
     [[ -f $file ]] || file=$dir/value
     IFS= read -r -d '' value <"$file" || true
     printf '%s' "$value"
+    ;;
+  whoami)
+    if [[ $mode == signed-out ]]; then
+      echo "[ERROR] 2026/10/22 12:00:00 account is not signed in" >&2
+      exit 1
+    fi
     ;;
   signout)
     if [[ $mode == signout-fail ]]; then
