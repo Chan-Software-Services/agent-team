@@ -821,6 +821,8 @@ Until step 6 `teamd` composes the text of its posts, an ask's ping among them, a
 The mention is the door's already: a post job with `mention_owner`, which an ask's ping and an ask of the team's set, is posted with the door's owners' mentions and a space before its text, before the text is cut, each Discord user id in `allowFrom` of the channel plugin's `access.json` as `<@id>` in that order.
 With no owner on record the door refuses the post and sends nothing, so an ask's question is posted and its ping fails, and `teamd` reads no file of the channel plugin.
 The field is left off the wire when false, so every other post is as it was, and a door that does not know it posts the ping without the mention.
+A read of a word's source whose place is the named channel `assistant` covers the open threads under it that the message may stand in.
+One whose place is another named channel, or a conversation's id, covers that place alone, so a word given in another task's thread is not found for this one.
 The time a word is bound by is the door's too: a read of a word's source names the message that bounds it, `since`, and the door's `found` answer gives that message's time beside the read one's, both taken from the message ids to the second.
 `teamd` judges the bound only after the read, two messages of one second told apart by their ids, and keeps no Discord epoch.
 A bound by a time (`team word read --since <time>`, an ask whose question names no message, a PR's head or a plan's ask) sends no `since`, and neither does a read with no bound.

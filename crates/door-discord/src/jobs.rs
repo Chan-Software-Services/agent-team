@@ -185,7 +185,14 @@ impl Door {
             Ok(owners) => owners,
             Err(reason) => return unreachable(reason),
         };
+        let reading = Reading {
+            token: &token,
+            owners: &owners,
+            since: since.as_deref(),
+            deadline,
+        };
         let mut misses = Vec::new();
+        let mut assistant = None;
         for place in &job.places {
             let channel = match self.place_id(place) {
                 Ok(channel) => channel,
@@ -194,25 +201,27 @@ impl Door {
                     continue;
                 }
             };
-            let path = format!("channels/{channel}/messages/{message}");
-            match self
-                .api
-                .call(&token, &Method::GET, &path, &Body::Empty, deadline)
-            {
-                Ok(found) => {
-                    let reading = Reading {
-                        token: &token,
-                        owners: &owners,
-                        since: since.as_deref(),
-                        deadline,
-                    };
-                    return Ok(self
-                        .found(&found, &message, place, &channel, &reading)
-                        .unwrap_or_else(|failure| SourceAnswer::Unreachable {
-                            reason: failure.reason,
-                        }));
+            match self.look(&message, place, &channel, &reading) {
+                Ok(Some(answer)) => return Ok(answer),
+                Ok(None) if *place == DoorPlace::Channel(DoorChannel::Assistant) => {
+                    assistant = Some(channel);
                 }
-                Err(failure) if failure.class == DoorFailureClass::NotFound => {}
+                Ok(None) => {}
+                Err(failure) => misses.push(failure.reason),
+            }
+        }
+        if let Some(channel) = assistant {
+            match self.threads_that_may_hold(&message, &channel, &reading) {
+                Ok(threads) => {
+                    for thread in threads {
+                        let place = DoorPlace::Conversation(discord_ref(&thread)?);
+                        match self.look(&message, &place, &thread, &reading) {
+                            Ok(Some(answer)) => return Ok(answer),
+                            Ok(None) => {}
+                            Err(failure) => misses.push(failure.reason),
+                        }
+                    }
+                }
                 Err(failure) => misses.push(failure.reason),
             }
         }
@@ -223,6 +232,86 @@ impl Door {
                 reason: misses.join("; "),
             }
         })
+    }
+
+    fn look(
+        &self,
+        message: &str,
+        place: &DoorPlace,
+        channel: &str,
+        reading: &Reading<'_>,
+    ) -> Result<Option<SourceAnswer>, DoorFailure> {
+        let path = format!("channels/{channel}/messages/{message}");
+        match self.api.call(
+            reading.token,
+            &Method::GET,
+            &path,
+            &Body::Empty,
+            reading.deadline,
+        ) {
+            Ok(found) => Ok(Some(
+                self.found(&found, message, place, channel, reading)
+                    .unwrap_or_else(|failure| SourceAnswer::Unreachable {
+                        reason: failure.reason,
+                    }),
+            )),
+            Err(failure) if failure.class == DoorFailureClass::NotFound => Ok(None),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    fn threads_that_may_hold(
+        &self,
+        message: &str,
+        channel: &str,
+        reading: &Reading<'_>,
+    ) -> Result<Vec<String>, DoorFailure> {
+        let Ok(sent) = message.parse::<u64>() else {
+            return Ok(Vec::new());
+        };
+        let get = |path: &str| {
+            self.api.call(
+                reading.token,
+                &Method::GET,
+                path,
+                &Body::Empty,
+                reading.deadline,
+            )
+        };
+        let unlisted = |what: &str| {
+            DoorFailure::new(
+                DoorFailureClass::Unavailable,
+                format!(
+                    "Discord's answer names no {what}, so the threads under {channel} are not known"
+                ),
+            )
+        };
+        let read = get(&format!("channels/{channel}"))?;
+        let guild = read
+            .get("guild_id")
+            .and_then(Value::as_str)
+            .filter(|guild| snowflake(guild))
+            .ok_or_else(|| unlisted("guild"))?;
+        let active = get(&format!("guilds/{guild}/threads/active"))?;
+        let threads = active
+            .get("threads")
+            .and_then(Value::as_array)
+            .ok_or_else(|| unlisted("threads"))?;
+        let number = |thread: &Value, field: &str| {
+            thread
+                .get(field)
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse::<u64>().ok())
+        };
+        Ok(threads
+            .iter()
+            .filter(|thread| thread.get("parent_id").and_then(Value::as_str) == Some(channel))
+            .filter(|thread| number(thread, "id").is_some_and(|id| id < sent))
+            .filter(|thread| number(thread, "last_message_id").is_none_or(|last| sent <= last))
+            .filter_map(|thread| thread.get("id").and_then(Value::as_str))
+            .filter(|thread| snowflake(thread))
+            .map(str::to_owned)
+            .collect())
     }
 
     fn found(
