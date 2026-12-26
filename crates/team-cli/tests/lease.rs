@@ -242,7 +242,7 @@ fn status_with_github_unreachable_prints_the_last_known_lease_marked_and_exits_7
     assert_eq!(
         text(&output.stdout),
         format!(
-            "UNCONFIRMED: GitHub is unreachable; this is the last known lease\n{}",
+            "UNCONFIRMED: the lease could not be read from GitHub; this is the last known lease\n{}",
             LINES.replace("confirmed: true", "confirmed: false")
         )
     );

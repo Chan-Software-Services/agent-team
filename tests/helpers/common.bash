@@ -1061,6 +1061,7 @@ records_answer() {
     403)
       printf '%s\n' 'remote: Write access to repository not granted.' \
         "fatal: unable to access '$url/': The requested URL returned error: 403" ;;
+    500) echo "fatal: unable to access '$url/': The requested URL returned error: 500" ;;
     unreachable) echo "fatal: unable to access '$url/': Could not resolve host: github.com" ;;
     *) echo "records_answer: no answer is called $1" >&2; return 1 ;;
   esac >"$STUB_FIXTURES/git.records-answer"
