@@ -260,7 +260,11 @@ fn put(
     }
 }
 
-pub fn read_answer(message: &str, listed: &BTreeSet<u32>) -> Result<Reading, Unread> {
+pub fn read_answer(
+    message: &str,
+    listed: &BTreeSet<u32>,
+    settled: &BTreeSet<u32>,
+) -> Result<Reading, Unread> {
     let forms = joined(clauses(message)?)?;
     let [first, others @ ..] = forms.as_slice() else {
         return Err(unread("", Unreadable::NoForm));
@@ -285,16 +289,15 @@ pub fn read_answer(message: &str, listed: &BTreeSet<u32>) -> Result<Reading, Unr
     }
     let mut filled: BTreeMap<u32, Verdict> = BTreeMap::new();
     for form in &forms {
-        match form.scope {
-            Scope::Every(_) | Scope::Rest => {
-                for &number in listed
-                    .iter()
-                    .filter(|number| !verdicts.contains_key(number))
-                {
-                    put(&mut filled, number, form.verdict, &form.text)?;
-                }
-            }
-            Scope::Named(_) => {}
+        let takes_settled = match form.scope {
+            Scope::Every(_) => true,
+            Scope::Rest => false,
+            Scope::Named(_) => continue,
+        };
+        for &number in listed.iter().filter(|number| {
+            !verdicts.contains_key(number) && (takes_settled || !settled.contains(number))
+        }) {
+            put(&mut filled, number, form.verdict, &form.text)?;
         }
     }
     verdicts.extend(filled);

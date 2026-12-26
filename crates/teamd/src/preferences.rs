@@ -400,13 +400,21 @@ fn settled(
     if replay.keys.contains_key(act.as_str()) {
         return Ok(reading(&replay.preferences, task, id, None));
     }
-    let numbers = replay
+    let listed: BTreeSet<u32> = replay
         .preferences
         .entries()
         .filter(|entry| entry.ask == id.as_str())
         .map(|entry| entry.id.number())
         .collect();
-    let read = read_answer(content, &numbers).map_err(|unread| refused(unread.to_string()))?;
+    let open: BTreeSet<u32> = replay
+        .preferences
+        .listed_by(id.as_str())
+        .into_iter()
+        .map(|entry| entry.id.number())
+        .collect();
+    let settled = &listed - &open;
+    let read =
+        read_answer(content, &listed, &settled).map_err(|unread| refused(unread.to_string()))?;
     if read.bare {
         alone(platform, writer, task, id, written)?;
     }

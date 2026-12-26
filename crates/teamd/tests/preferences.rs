@@ -983,6 +983,40 @@ fn a_tasks_ask_is_settled_and_logged_answered_and_team_answer_is_refused() {
     assert_eq!(states(&home), pairs(&[("P1", "proposed"), ("P1", "set")]));
 }
 
+#[test]
+fn the_rest_after_a_first_answer_fills_only_the_entries_still_open() {
+    let home = Home::new(&[opened_task(), task_asked("preferences-1")]);
+    let token = home.door_token();
+    let served = home.serve();
+    served
+        .client
+        .preference_propose(&propose("preferences-1", THREE))
+        .expect("the proposals");
+    let mut door = home.door(&token);
+    settled(&home, &mut door, "T1/preferences-1", REPLY, "1 no");
+
+    let text = settled(
+        &home,
+        &mut door,
+        "T1/preferences-1",
+        REPLY + 1,
+        "the rest yes",
+    );
+
+    assert_eq!(
+        text,
+        [
+            "1. out: [proj] Name a constant for what its number means.",
+            "2. in: [all] Write a plain dash.",
+            "3. in: [proj, other] Run one test file at a time.",
+        ]
+    );
+    assert_eq!(
+        states(&home)[3..],
+        pairs(&[("P1", "dropped"), ("P2", "set"), ("P3", "set")])
+    );
+}
+
 fn rewritten(home: &Home, expected: &str) {
     let started = Instant::now();
     while home.record() != expected {

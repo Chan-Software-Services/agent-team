@@ -7,7 +7,8 @@ use team_model::preference::{self, Content, Listed, PreferenceId, Proposal, Unre
 
 fn answered(message: &str) -> Result<(Vec<u32>, Vec<u32>), Unreadable> {
     let listed: BTreeSet<u32> = (1..=5).collect();
-    let reading = preference::read_answer(message, &listed).map_err(|unread| unread.why)?;
+    let reading =
+        preference::read_answer(message, &listed, &BTreeSet::new()).map_err(|unread| unread.why)?;
     let of = |wanted: Verdict| {
         reading
             .verdicts
@@ -117,7 +118,8 @@ fn an_answer_that_could_be_read_two_ways_or_not_at_all_is_refused_whole() {
     ];
     let listed: BTreeSet<u32> = (1..=5).collect();
     for (message, clause, why) in cases {
-        let unread = preference::read_answer(message, &listed).expect_err(message);
+        let unread =
+            preference::read_answer(message, &listed, &BTreeSet::new()).expect_err(message);
         assert_eq!(
             (unread.clause.as_str(), &unread.why),
             (*clause, why),
@@ -127,10 +129,40 @@ fn an_answer_that_could_be_read_two_ways_or_not_at_all_is_refused_whole() {
 }
 
 #[test]
+fn a_rest_clause_passes_over_a_settled_entry_and_a_clause_for_every_entry_does_not() {
+    let listed: BTreeSet<u32> = (1..=3).collect();
+    let settled = BTreeSet::from([1]);
+    let cases: &[(&str, &[(u32, Verdict)])] = &[
+        ("the rest yes", &[(2, Verdict::In), (3, Verdict::In)]),
+        ("others no", &[(2, Verdict::Out), (3, Verdict::Out)]),
+        (
+            "1 yes, the rest no",
+            &[(1, Verdict::In), (2, Verdict::Out), (3, Verdict::Out)],
+        ),
+        (
+            "none",
+            &[(1, Verdict::Out), (2, Verdict::Out), (3, Verdict::Out)],
+        ),
+        (
+            "all but 3",
+            &[(1, Verdict::In), (2, Verdict::In), (3, Verdict::Out)],
+        ),
+    ];
+    for (message, verdicts) in cases {
+        let reading = preference::read_answer(message, &listed, &settled).expect(message);
+        assert_eq!(
+            reading.verdicts.into_iter().collect::<Vec<_>>(),
+            verdicts.to_vec(),
+            "{message}"
+        );
+    }
+}
+
+#[test]
 fn a_yes_or_a_no_and_nothing_more_is_marked_bare() {
     let listed: BTreeSet<u32> = (1..=2).collect();
     let bare = |message: &str| {
-        preference::read_answer(message, &listed)
+        preference::read_answer(message, &listed, &BTreeSet::new())
             .expect(message)
             .bare
     };
