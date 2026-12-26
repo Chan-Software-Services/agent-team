@@ -391,7 +391,8 @@ no hand-off for QUESTION: answer it from the plan and spec and log your answer w
   assert_equal "$(logged_from $((count + 1)) | grep -v '"event":"launch"')" "{\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer}}
 {\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":29}
 {\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer},\"relay\":{\"door\":\"discord\",\"id\":\"1564000000000000007\"}}"
-  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré|1187'; then
+  # With the space before it, since four digits alone can stand in a hex key.
+  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré| 1187'; then
     echo "the ledger holds the ops answer's text" >&2
     return 1
   fi
@@ -401,7 +402,7 @@ no hand-off for QUESTION: answer it from the plan and spec and log your answer w
   run_bin -0 team-next T7 --report "$id"
   assert_equal "$output" "already logged done role=ops session=d0000001 report_chars=${#answer}
 no hand-off for DONE"
-  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré|1187'; then
+  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré| 1187'; then
     echo "the ledger holds the ops answer's text" >&2
     return 1
   fi

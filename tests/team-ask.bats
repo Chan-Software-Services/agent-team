@@ -202,7 +202,8 @@ asked"
 \"<@757> T7 has a question for you in <#2222>: $line\""
   assert_equal "$(logged)" "{\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":71,\"message\":{\"door\":\"discord\",\"id\":\"1561000000000001001\"}}
 {\"task\":\"T7\",\"event\":\"asked\",\"id\":\"write-1\",\"text\":\"$line\",\"message\":{\"door\":\"discord\",\"id\":\"1561000000000001001\"}}"
-  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré|1187'; then
+  # The id as the question writes it, since four digits alone can stand in an effect's hex key.
+  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré|_id: 1187'; then
     echo "the ledger holds the ops question's text" >&2
     return 1
   fi

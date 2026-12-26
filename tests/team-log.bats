@@ -1157,15 +1157,16 @@ sha() {
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev, .act_key)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"Daniel\",\"ask\":\"plan\",\"message\":{\"door\":\"discord\",\"id\":\"$message\"},\"plan\":$plan,\"scope\":[\"bin/team-log\",\"tests/\"]}"
   run_bin -0 team-log --check
-  # The worktree the task moved to is the one read.
+  # The worktree the task moved to is the one read, its scope within the one Daniel approved.
   mkdir -p "$BATS_TEST_TMPDIR/wt2/.scratch/task"
   echo "# the moved spec" >"$BATS_TEST_TMPDIR/wt2/.scratch/task/spec.md"
+  echo "tests/" >"$BATS_TEST_TMPDIR/wt2/.scratch/task/scope.txt"
   jq -cn --arg wt "$BATS_TEST_TMPDIR/wt2" '{ts: (now | todate), task: "T14", event: "worktree-moved", project: "proj",
     branch: "feat/T14-x", from: "/w/old", worktree: $wt, machine: "home-pc"}' >>"$TEAM_HOME/ledger.jsonl"
   plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[.plan | keys_unsorted, .scope]')" \
-    '[["tasks/T14/plan.md",".scratch/task/spec.md"],null]'
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[(.plan | keys_unsorted), .scope]')" \
+    '[["tasks/T14/plan.md",".scratch/task/spec.md",".scratch/task/scope.txt"],["tests/"]]'
 }
 
 # T14 (plan_task) with a scope of <path>s, approved by Daniel when an approver is named first:

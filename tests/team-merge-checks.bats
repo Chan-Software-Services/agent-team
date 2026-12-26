@@ -402,8 +402,10 @@ unlisted() {
 @test "a check's directory that cannot be removed is named, the check logged and the PR merged" {
   with_checks "bin/check one"
   fails_on_call rm no-path-yet
-  # The check keeps git from removing its checkout, and has rm fail on it from here.
-  check_does 'echo "$PWD" >"$STUB_FIXTURES/rm.fail-on"' 'rm .git'
+  # The check keeps git from removing its checkout, and has rm fail on it from here. It runs with
+  # the cleaned environment, so the file's path is written into it, and unlink stands in for rm,
+  # whose stand-in finds its files by that environment.
+  check_does "echo \"\$PWD\" >'$STUB_FIXTURES/rm.fail-on'" 'unlink .git'
   run_bin -0 --separate-stderr team-merge T14
   local checkout
   checkout=$(ran | cut -d' ' -f1)

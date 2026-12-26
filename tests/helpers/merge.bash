@@ -72,8 +72,8 @@ second_pr() {
 }
 
 # PR #5 as GitHub shows it: open, mergeable, on dev, every check green on the head, two
-# commits with clean messages and two changed files under src/; edit the files under $GH_DIR to
-# break one fact.
+# commits with clean messages and two changed files under src/, and once merging_the_code ran, the
+# reviewer App's check on the head (app_posts); edit the files under $GH_DIR to break one fact.
 green_pr() {
   jq -n --arg head "$head" '{number: 5, state: "OPEN", isDraft: false, mergeable: "MERGEABLE",
     baseRefName: "dev", headRefName: "feat/T14-tooling", headRefOid: $head,
@@ -92,6 +92,8 @@ green_pr() {
     {sha: "1111111111111111111111111111111111111111", commit: {message: "feat: one\n\nBody."}},
     {sha: $head, commit: {message: "test: two"}}]' >"$gh_dir/commits.json"
   files src/tooling.py src/tooling_test.py
+  # merging_the_code sets code; no PR of the team's own project merges without the App's check.
+  [[ -z ${code:-} ]] || app_posts
 }
 
 # The primary checkout the circuit breaker reads on the team's own project, unless the case made
@@ -359,13 +361,13 @@ proj_worktrees() {
 }
 
 # proj is the code: a bare origin whose dev is proj's base, named https://github.com/owner/proj.git
-# (git's url.insteadOf leads there), and its primary checkout at $HOME/agent-team, a clone of it,
-# is the code checkout team-merge runs from. PR #5's head is a real commit on origin's
-# feat/T14-tooling, and gh pr merge merges it on origin with a merge commit that GitHub then names
-# as PR #5's. cargo is the logging stub, building target/release/teamd in the directory it runs
-# in, or failing as a build that does not compile once $STUB_FIXTURES/cargo-fails exists, and
-# fencing the machine as it builds once $STUB_FIXTURES/fence-at-build exists. The OS is Linux and
-# systemctl the sandbox's fake systemd (fake_service_managers), for teamd service ensure.
+# (git's url.insteadOf leads there), and its primary checkout at $HOME/agent-team, a clone of it, is
+# the code checkout team-merge runs from, with the reviewer App on. PR #5's head is a real commit on
+# origin's feat/T14-tooling, and gh pr merge merges it on origin with a merge commit that GitHub
+# then names as PR #5's. cargo is the logging stub, building target/release/teamd in the directory
+# it runs in, or failing as a build that does not compile once $STUB_FIXTURES/cargo-fails exists,
+# and fencing the machine as it builds once $STUB_FIXTURES/fence-at-build exists. The OS is Linux
+# and systemctl the sandbox's fake systemd (fake_service_managers), for teamd service ensure.
 merging_the_code() {
   local pr_clone=$BATS_TEST_TMPDIR/pr start=$BATS_TEST_TMPDIR/start
   export PROJ_ORIGIN=$BATS_TEST_TMPDIR/origin/proj.git
@@ -380,7 +382,7 @@ merging_the_code() {
   sed -i 's|^path = "projects/proj"$|path = "agent-team"|' "$TEAM_HOME/projects.toml"
   git clone -q https://github.com/owner/proj.git "$HOME/agent-team"
   code_checkout "$HOME/agent-team"
-  # shellcheck disable=SC2034 # the tests read code
+  review_app_on
   code=$CODE_CHECKOUT
   git clone -q "$PROJ_ORIGIN" "$pr_clone"
   git -C "${pr_clone:?}" checkout -q -b feat/T14-tooling
@@ -610,13 +612,18 @@ old_merge_word() {
 
 # The reviewer App on, App 123456 (team-reviewer): a copy of bin/ holding bin/lib/review-app and
 # the stub team-review-check (review_app_on), run in place of this checkout's (CODE_CHECKOUT), with
-# the App's successful agent-review check run 4242 on the head, no commit status of that name, and
-# dev's protection pinning agent-review to the App, enforced for everyone: app_on
+# the App's check on the head (app_posts): app_on
 app_on() {
   export CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
   copy_bin "$CODE_CHECKOUT/bin"
   review_app_on
+  app_posts
+}
+
+# The App's successful agent-review check run 4242 on the head, no commit status of that name, and
+# dev's protection pinning agent-review to the App, enforced for everyone: app_posts
+app_posts() {
   app_runs "$(app_run 4242 success)"
   echo '{"state": "pending", "statuses": []}' >"$gh_dir/status.json"
   pinned 123456 everyone

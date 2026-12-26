@@ -340,8 +340,8 @@ discord_has() {
 }
 
 @test "the team's own project by path is refused" {
-  review_app_off
   merging_the_code
+  review_app_off
   approved_plan Daniel
   refused "$OWN_REASON" "$(refusal_foot)"
   assert_equal "$(grep -c '^  ' <<<"$stderr")" 2
