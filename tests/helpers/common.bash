@@ -895,12 +895,12 @@ login_off_checkout() {
     mkdir -p "$BATS_RUN_TMPDIR/shared"
     new=$(mktemp -d "$BATS_RUN_TMPDIR/shared/.new.XXXXXX")
     mkdir "$new/it"
-    # GNU cp, which a Mac has too where it has no GNU tar; a file deleted but still indexed is left
-    # out.
+    # Either tar, macOS's BSD one too: --null takes each name as it stands, and a tracked file
+    # deleted from the working tree is left out here.
     git -C "${REPO_ROOT:?}" ls-files -z --cached --others --exclude-standard |
       (cd "${REPO_ROOT:?}" && while IFS= read -r -d '' file; do
         [[ ! -e $file && ! -L $file ]] || printf '%s\0' "$file"
-      done | xargs -0 cp -a --parents -t "$new/it" --)
+      done | tar --null -T - -cf -) | tar -xf - -C "$new/it"
     rm -f "$new/it/bin/lib/worker-login"
     git -C "${new:?}/it" init -q -b dev
     git -C "${new:?}/it" add -A
