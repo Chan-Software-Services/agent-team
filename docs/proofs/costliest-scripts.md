@@ -711,7 +711,7 @@ Its lines, by `journalctl --user -g 'read [0-9]+ of [0-9]+ transcripts' -o cat`,
 ```
 2026-12-23, the day before, 00:00Z to 24:00Z      185 exports, read 11 to 846, median 337, 95th in 100 435, mean 279.4 of 707.4
 2026-12-24 14:35Z to 2026-12-25 14:35Z, the day after  270 exports, read 0 to 596, median 5, 95th in 100 13, mean 7.9 of 1477.1
-2026-12-26 05:55Z to 11:26Z, back on the VPS       64 exports, read 1 to 14, median 5, 95th in 100 11, mean 5.8 of 1932.5
+2026-12-26 05:55Z to 11:26Z, back on the VPS       64 exports, read 1 to 14, median 5.5, 95th in 100 11, mean 5.8 of 1932.5
 ```
 
 The day before holds the head's own run that read all 846.
