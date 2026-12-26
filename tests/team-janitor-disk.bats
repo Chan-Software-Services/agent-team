@@ -1084,6 +1084,29 @@ rust_cap() {
   export TEAM_RUST_TARGET_CAP_KB=$1
 }
 
+# rust_readlink_killed <link>: builds of worktrees 1 and 2 over their cap, a test run working in
+# worktree 1, and a readlink that is killed once it is given a /proc/<pid>/<link>.
+rust_readlink_killed() {
+  local real
+  rust_registry
+  rust_dir 1 release 400 $((5 * 1440))
+  rust_dir 2 release 400 $((4 * 1440))
+  rust_cap $(($(rust_kb) * 3 / 4))
+  # A test run at the worktree's root: no session lists it and it names no path under target/.
+  (cd "$RUSTY/.claude/worktrees/1" && exec sleep 304) >/dev/null 2>&1 3>&- &
+  started
+  running "$!" 'sleep 304'
+  real=$(command -v readlink)
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command readlink
+  stub_script readlink <<EOF
+for arg in "\$@"; do
+  [[ \$arg != /proc/*/$1 ]] || kill -KILL \$\$
+done
+exec '$real' "\$@"
+EOF
+}
+
 # The UTC minute profile directory <path> was last built, as the trim line names it.
 built_at() {
   date -u -d "@$(find "$1" -maxdepth 3 -printf '%T@\n' | sort -n | tail -n 1 | cut -d . -f 1)" +%FT%H:%MZ
@@ -1287,6 +1310,28 @@ Rust build output holds $(mb "$after") in 1 worktree, over its $(mb "$cap") cap,
   [[ -f $(rust_path 1 release)/.cargo-lock ]]
   [[ ! -e $(rust_path 2 release) ]]
   [[ -f $(rust_path 3 release)/.cargo-lock ]]
+}
+
+@test "over its cap, team-janitor disk trims no Rust build output when the readlink of the working directories is killed, and says so" {
+  [[ $(uname -s) == Linux ]] || skip "Linux reads them with readlink; macOS with lsof"
+  rust_readlink_killed cwd
+  local before
+  before=$(rust_kb)
+  run_bin -1 --separate-stderr team-janitor disk
+  assert_contains "$stderr" "team-janitor: could not read this user's processes, so no Rust build output was trimmed: the processes' working directories could not be read"
+  assert_equal "$(rust_kb)" "$before"
+  assert_equal "$(jq .ok "$RECORD")" false
+}
+
+@test "over its cap, team-janitor disk trims no Rust build output when the readlink of the open files is killed, and says so" {
+  [[ $(uname -s) == Linux ]] || skip "Linux reads them with readlink; macOS with lsof"
+  rust_readlink_killed 'fd/*'
+  local before
+  before=$(rust_kb)
+  run_bin -1 --separate-stderr team-janitor disk
+  assert_contains "$stderr" "team-janitor: could not read this user's processes, so no Rust build output was trimmed: the processes' open files could not be read"
+  assert_equal "$(rust_kb)" "$before"
+  assert_equal "$(jq .ok "$RECORD")" false
 }
 
 @test "on macOS, over its cap, team-janitor disk keeps the Rust builds of a worktree lsof gives as a working directory" {
