@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Try the walk view</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    font: 16px/1.4 system-ui, sans-serif;
+    background: light-dark(#f4f5f7, #15171b);
+    color: light-dark(#1a1c20, #eceef2);
+  }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { margin: 0; font-size: 20px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  #count { margin: 0; font-variant-numeric: tabular-nums; }
+  #tile {
+    width: 100%;
+    height: 96px;
+    border: 0;
+    border-radius: 12px;
+    font: inherit;
+    font-weight: 600;
+    color: #fff;
+    background: #2f6fde;
+  }
+  label { display: block; margin: 16px 0 4px; }
+  input {
+    width: 100%;
+    height: 44px;
+    padding: 0 12px;
+    border: 1px solid light-dark(#8a909b, #6b717c);
+    border-radius: 8px;
+    font: inherit;
+    background: light-dark(#fff, #20232a);
+    color: inherit;
+  }
+  #table, #sky {
+    position: relative;
+    margin-top: 16px;
+    border: 1px dashed light-dark(#8a909b, #6b717c);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  #table { height: 160px; }
+  #card {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    width: 120px;
+    height: 72px;
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    background: #f2b84b;
+    color: #1a1c20;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  #sky { height: 64px; container-type: inline-size; }
+  #buoy {
+    position: absolute;
+    left: 12px;
+    top: 15px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #d9484f;
+  }
+  h2 { margin: 24px 0 8px; font-size: 16px; }
+  ol { margin: 0; padding: 0; list-style: none; }
+  li { padding: 12px 0; border-bottom: 1px solid light-dark(#d5d8de, #343842); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Try the walk view</h1>
+    <p id="count">Presses: 0</p>
+  </header>
+  <button id="tile" type="button">Press for another colour</button>
+  <label for="name">Name the lighthouse</label>
+  <input id="name" type="text" autocomplete="off">
+  <div id="table"><div id="card">Drag me</div></div>
+  <div id="sky" role="img" aria-label="A buoy that drifts, then rests"><div id="buoy"></div></div>
+  <h2>The keeper's log</h2>
+  <ol id="log"></ol>
+</main>
+<script>
+  // Every press changes the picture, so each one's delay can be measured.
+  let presses = 0;
+  addEventListener("pointerdown", () => (document.getElementById("count").textContent = `Presses: ${++presses}`), true);
+
+  const colours = ["#2f6fde", "#0f8a5f", "#8a3ffc", "#c2410c"];
+  const tile = document.getElementById("tile");
+  let colour = 0;
+  tile.addEventListener("pointerdown", () => (tile.style.background = colours[++colour % colours.length]));
+
+  const card = document.getElementById("card");
+  const table = document.getElementById("table");
+  const within = (value, most) => Math.min(Math.max(value, 0), most);
+  let from = null;
+  card.addEventListener("pointerdown", (event) => {
+    card.setPointerCapture(event.pointerId);
+    from = { x: event.clientX - card.offsetLeft, y: event.clientY - card.offsetTop };
+  });
+  card.addEventListener("pointermove", (event) => {
+    if (!from) return;
+    card.style.left = `${within(event.clientX - from.x, table.clientWidth - card.offsetWidth)}px`;
+    card.style.top = `${within(event.clientY - from.y, table.clientHeight - card.offsetHeight)}px`;
+  });
+  for (const type of ["pointerup", "pointercancel"]) card.addEventListener(type, () => (from = null));
+
+  // Two seconds under way and two at rest, so a sharp picture is seen too. Moved from this script:
+  // a CSS animation draws on while a press is still being taken, and the delay figure would take
+  // such a picture for one that shows the press.
+  const sky = document.getElementById("sky");
+  const buoy = document.getElementById("buoy");
+  const eased = (x) => x * x * (3 - 2 * x);
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    requestAnimationFrame(function drift(now) {
+      const at = (now / 2000) % 4;
+      const along = at < 1 ? eased(at) : at < 2 ? 1 : at < 3 ? 1 - eased(at - 2) : 0;
+      buoy.style.transform = `translateX(${along * (sky.clientWidth - 58)}px)`;
+      requestAnimationFrame(drift);
+    });
+  }
+
+  const sights = ["a gull on the north rail", "fog until noon", "the lamp trimmed", "a herring boat going west", "rain in the barrel", "the stairs swept"];
+  document.getElementById("log").append(
+    ...Array.from({ length: 80 }, (_, i) => Object.assign(document.createElement("li"), { textContent: `Day ${i + 1}: ${sights[i % sights.length]}` })),
+  );
+</script>
+</body>
+</html>

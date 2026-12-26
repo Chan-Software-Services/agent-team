@@ -28,11 +28,13 @@ setup() {
 
 teardown() {
   if [[ -n ${HEAVY_PID:-} ]]; then kill "$HEAVY_PID" 2>/dev/null || true; fi
+  if [[ -n ${QUEUED_PID:-} ]]; then kill "$QUEUED_PID" 2>/dev/null || true; fi
 }
 
 PROJECT=stackfix-shop-1
 NETWORK=${PROJECT}_default
 HEAVY_LINE='tests/run (pid 4242, T9) since 2026-11-23 09:00:00 +0000'
+QUEUED_LINE='tests/run (pid 4343, T10) since 2026-11-23 09:05:00 +0000'
 
 # The ledger opens <task> in the fixture project with the fixture's worktree.
 open_task() {
@@ -62,6 +64,29 @@ end_heavy() {
   kill "$HEAVY_PID"
   wait "$HEAVY_PID" 2>/dev/null || true
   HEAVY_PID=''
+}
+
+# Whether the lock's holder line is a team-stack up's: an up took the lock, and holds it or held it.
+up_took_lock() {
+  [[ $(<"$HEAVY_LOCK") == "team-stack up (pid "* ]]
+}
+
+# A second heavy run queues for the lock behind a waiting up. It asks for the lock, and waits for
+# it as team-heavy run does, only once the up has taken it: flock wakes its waiters in no set
+# order, so one asking sooner could start before the up and show nothing. With the lock it writes
+# its holder line QUEUED_LINE, then the compose calls made by then into queued.calls, and holds
+# the lock. QUEUED_PID is the one process that holds it; teardown ends it.
+queue_heavy() {
+  (
+    exec 9>>"$HEAVY_LOCK"
+    wait_for_condition 60 "an up to take the heavy-run lock" up_took_lock || exit 1
+    flock -x 9
+    printf '%s\n' "$QUEUED_LINE" >"$HEAVY_LOCK"
+    compose_locks >"$BATS_TEST_TMPDIR/queued.part"
+    mv "$BATS_TEST_TMPDIR/queued.part" "$BATS_TEST_TMPDIR/queued.calls"
+    exec sleep 600
+  ) 3>&- &
+  QUEUED_PID=$!
 }
 
 # The task's stack up, the heavy run ended only once up says it waits for it, however slow the
@@ -153,6 +178,35 @@ stack_anonymous() {
   assert_equal "$(jq -c '.[]' "$HOME/.local/state/agent-team/capacity/admitted.json" 2>/dev/null || true)" ""
 }
 
+@test "a heavy run queued on the lock behind a waiting stack does not start before that stack's network is made" {
+  open_task T22
+  printf '{"wait_minutes": 1}\n' >"$HOME/.config/agent-team/stack.json"
+  hold_heavy
+  queue_heavy
+  # The queued run holds the lock from when it gets it until this test ends, so an up that gave
+  # its turn away would wait for it and exit 75.
+  up_past_heavy
+  assert_equal "$output" "team-stack: $PROJECT is up for T22, not seeded: --no-seed"
+  wait_for_condition 60 "the queued heavy run to take the lock" test -e "$BATS_TEST_TMPDIR/queued.calls"
+  [[ $(sed -n 2p "$BATS_TEST_TMPDIR/queued.calls") == "compose up --no-start | team-stack up (pid "* ]]
+  assert_equal "$(<"$HEAVY_LOCK")" "$QUEUED_LINE"
+}
+
+@test "a stack with room for itself but for no heavy run beside it keeps its turn too: its own hold of the lock counts as no heavy run" {
+  open_task T22
+  printf '{"wait_minutes": 1}\n' >"$HOME/.config/agent-team/stack.json"
+  # Room for the stack's 0.1 GiB, and not for a heavy run's 5 GiB: an admission that counted the
+  # up's own hold as a heavy run would refuse it, and the queued run would take its turn.
+  capacity_room $((2 * 1073741824))
+  hold_heavy
+  queue_heavy
+  up_past_heavy
+  assert_equal "$output" "team-stack: $PROJECT is up for T22, not seeded: --no-seed"
+  wait_for_condition 60 "the queued heavy run to take the lock" test -e "$BATS_TEST_TMPDIR/queued.calls"
+  [[ $(sed -n 2p "$BATS_TEST_TMPDIR/queued.calls") == "compose up --no-start | team-stack up (pid "* ]]
+  assert_equal "$(<"$HEAVY_LOCK")" "$QUEUED_LINE"
+}
+
 @test "an up waiting for the heavy run before its network is made holds no admission lock, so an up of a stopped stack with its network goes on" {
   open_task T22
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --no-seed
@@ -228,6 +282,37 @@ stack_anonymous() {
   assert_equal "$(compose_locks | grep -E '^compose -p .* down|--no-start' | sed -E 's/\(pid [0-9]+/(pid <pid>/; s/ since .*//')" \
     "compose -p $PROJECT down -v --remove-orphans | team-stack up (pid <pid>, $PROJECT)
 compose up --no-start | team-stack up (pid <pid>, $PROJECT)"
+}
+
+@test "a heavy run queued behind an up that takes another task's stack down first does not start before the new stack's network is made" {
+  (cd "$STACK_WORKTREE" && TEAM_OWNER=agent-team TEAM_TASK=T7 TEAM_KIND=dev TEAM_WORKTREE="$STACK_WORKTREE" TEAM_EXPIRES='' \
+    TH_DIR="$STACK_WORKTREE" scripts/compose.sh up -d --wait) >/dev/null
+  open_task T22
+  printf '{"wait_minutes": 1}\n' >"$HOME/.config/agent-team/stack.json"
+  hold_heavy
+  queue_heavy
+  # The queued run holds the lock from when it gets it until this test ends, so an up that let
+  # the lock go after its takedown would wait for it and exit 75, T7's stack gone and none made.
+  up_past_heavy
+  assert_equal "$output" "team-stack: $PROJECT is up for T22, not seeded: --no-seed"
+  wait_for_condition 60 "the queued heavy run to take the lock" test -e "$BATS_TEST_TMPDIR/queued.calls"
+  assert_equal "$(grep -E '^compose -p .* down|--no-start' "$BATS_TEST_TMPDIR/queued.calls" | sed -E 's/\(pid [0-9]+/(pid <pid>/; s/ since .*//')" \
+    "compose -p $PROJECT down -v --remove-orphans | team-stack up (pid <pid>, $PROJECT)
+compose up --no-start | team-stack up (pid <pid>, $PROJECT)"
+  assert_equal "$(<"$HEAVY_LOCK")" "$QUEUED_LINE"
+}
+
+@test "an up that takes another task's stack down and has no network of its own to make lets the heavy-run lock go before the stack starts" {
+  (cd "$STACK_WORKTREE" && TEAM_OWNER=agent-team TEAM_TASK=T7 TEAM_KIND=dev TEAM_WORKTREE="$STACK_WORKTREE" TEAM_EXPIRES='' \
+    TH_DIR="$STACK_WORKTREE" scripts/compose.sh up -d --wait) >/dev/null
+  open_task T22
+  stack_external_network
+  run_bin -0 --separate-stderr team-stack up --worktree "$STACK_WORKTREE" --no-seed
+  # The first up is T7's own, above.
+  assert_equal "$(compose_locks | grep -E '^compose -p .* down|^compose up' | sed -E 's/\(pid [0-9]+/(pid <pid>/; s/ since .*//')" \
+    "compose up -d --wait | free
+compose -p $PROJECT down -v --remove-orphans | team-stack up (pid <pid>, $PROJECT)
+compose up -d --wait | free"
 }
 
 @test "down with the lock free takes it for compose down, which removes the network" {
