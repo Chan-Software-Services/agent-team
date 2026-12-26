@@ -22,7 +22,7 @@ You apply its file with one command, and Daniel decides only the memories of the
    When the standing text was due and the report's "Standing text" lacks a file the list named, send the planner back for it too.
    When the dry run passes, run `changes.tsv` without `--dry-run`.
    Stopped part way, it finishes when run again.
-   Post in the thread, at once and before anything else, each `unguarded:` line the passing dry run printed (a run finished after a stop does not print it again), with the report's line for that file, and each memory of Daniel's word the file retired at its own end, with the words relied on, as the report's "For Daniel" lists them.
+   Post in the thread, at once and before anything else, each `unguarded:` line the passing dry run printed (a run finished after a stop does not print it again for a row already applied), with the report's line for that file, and each memory of Daniel's word the file retired at its own end, with the words relied on, as the report's "For Daniel" lists them.
    A file the report's "Not checked" names as one that could not be read at all is yours: say so in the thread, and mend its permissions or its encoding by hand, changing no word of it.
    Then dry-run each question's two files the same way, `.../daniel/Q<k>/changes.tsv` and `.../daniel/Q<k>-no/changes.tsv`: a row that only waits for Daniel's answer passes, and a refused line goes back to the planner before the ask.
 4. **Ask.** When the report has questions for Daniel, write them to a file (`mktemp`): a first line asking them to decide by number, then the report's "For Daniel" questions as it has them.
