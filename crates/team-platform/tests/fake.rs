@@ -350,6 +350,41 @@ fn the_fake_fails_each_service_notice_once_told_to() {
 }
 
 #[test]
+fn the_fake_fails_a_signal_and_a_wait_once_told_to_and_records_both() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let program = PathBuf::from("/usr/bin/true");
+    fake.script_exit(&program, 0);
+    let mut child = fake.spawn(&ProcessSpec::new(&program)).expect("a process");
+    fake.fail_signals();
+    fake.fail_waits();
+    let pid = child.id();
+
+    let signalled = fake
+        .signal(&child, Signal::Terminate)
+        .expect_err("a failed signal");
+    assert_eq!(signalled.class, Class::Unavailable);
+    let waited = fake
+        .wait(&mut child, Duration::ZERO)
+        .expect_err("a failed wait");
+    assert_eq!(waited.class, Class::Unavailable);
+
+    let operations = fake.operations();
+    for wanted in [
+        Operation::Signal {
+            pid,
+            signal: Signal::Terminate,
+        },
+        Operation::Wait {
+            pid,
+            timeout: Duration::ZERO,
+        },
+    ] {
+        assert!(operations.contains(&wanted), "{wanted:?} in {operations:?}");
+    }
+}
+
+#[test]
 fn the_fake_reports_the_capabilities_a_test_sets() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let fake = FakePlatform::new(root.path()).expect("the fake");

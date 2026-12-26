@@ -136,6 +136,7 @@ fi
 EOF
   export TEAM_OS_RELEASE=$BATS_TEST_TMPDIR/os-release
   printf '%s\n' 'NAME="Arch Linux"' 'PRETTY_NAME="Arch Linux"' 'ID=arch' >"$TEAM_OS_RELEASE"
+  clean_account
 
   # Version stubs go first on PATH; anything else they are asked goes to what PATH had before.
   export TOOL_STUBS=$BATS_TEST_TMPDIR/tools
@@ -282,7 +283,7 @@ EOF
   touch "$TEAM_1PASSWORD_APP"
   # The Docker daemon answers, a new veth gets no IPv6 link-local address, as home-pc's sysctl.d
   # sets (veth_addr_gen_mode), and a browser is installed.
-  answer "docker info --format {{.ServerVersion}}" "28.3.3"
+  answer "docker info --format {{.ServerVersion}} {{.SecurityOptions}}" "28.3.3"
   veth_addr_gen_mode 1
   # The kernel counts memory pressure (PSI), as the heavy runs line needs on Linux.
   mkdir -p "$TEAM_CGROUP_ROOT/proc/pressure"
@@ -700,12 +701,44 @@ rewrite_origin_dev() {
   git -C "${origin:?}" update-ref refs/heads/dev "$commit"
 }
 
+# The team's account on this machine, clean as the own user line asks: its groups, and an account
+# list holding root and itself (getent's on Linux, dscl's on a Mac). Anything else asked of id,
+# getent or dscl is answered by the machine's own.
+clean_account() {
+  stub_command id getent dscl
+  stub_script id <<'EOF'
+case $* in
+  -nG | '-nG '*) echo "team users" ;;
+  *) exec /usr/bin/id "$@" ;;
+esac
+EOF
+  stub_script getent <<'EOF'
+if [[ $* == passwd ]]; then
+  printf 'root:x:0:0::/root:/bin/bash\n%s:x:%s:100::%s:/bin/bash\n' "$(/usr/bin/id -un)" "$(/usr/bin/id -u)" "$HOME"
+else
+  exec /usr/bin/getent "$@"
+fi
+EOF
+  stub_script dscl <<'EOF'
+case $* in
+  '. -list /Users UniqueID') printf 'root 0\n%s %s\n' "$(/usr/bin/id -un)" "$(/usr/bin/id -u)" ;;
+  '. -list /Users NFSHomeDirectory') printf 'root /var/root\n%s %s\n' "$(/usr/bin/id -un)" "$HOME" ;;
+  *) exec /usr/bin/dscl "$@" ;;
+esac
+EOF
+}
+
 # The output's lines that did not pass, but for the team home push line's WARN while the worker
 # login is off, which doctor_machine's machine has (tests/team-doctor-home-push.bats holds that
-# line): for a test asserting what else a whole doctor run reports. Nothing when all else passed.
+# line), and on a Mac the confine line's WARN that the machine has no Landlock, since confine.py
+# asks the running kernel, whatever the stubbed uname says (tests/team-doctor-confine.bats holds
+# that line): for a test asserting what else a whole doctor run reports. Nothing when all else
+# passed.
 unpassed() {
+  local skip=(-e '^PASS ' -e '^WARN team home push: the worker login is off, ')
+  [[ $OSTYPE != darwin* ]] || skip+=(-e '^WARN confine: this machine has no Landlock (ABI 0), ')
   # shellcheck disable=SC2154 # bats' run sets output
-  grep -v -e '^PASS ' -e '^WARN team home push: the worker login is off, ' <<<"$output" || true
+  grep -v "${skip[@]}" <<<"$output" || true
 }
 
 # The line of check <name> in the output.

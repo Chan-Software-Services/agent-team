@@ -5,7 +5,8 @@ use clap::{ArgGroup, Args, Subcommand};
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
     AppendRequest, PushDue, QueueAmendRequest, QueueApproveRequest, QueueChangeAnswer,
-    QueueDropRequest, QueueFields, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
+    QueueDropRequest, QueueFields, QueueProposeRequest, QueueReadyRequest, QueueSetRequest,
+    QueueTakeRequest,
 };
 use team_model::error::ItemReason;
 use team_model::event::{ProposalSize, proposal_paths};
@@ -34,7 +35,7 @@ pub enum Command {
     },
     #[command(
         about = "Change a proposed or approved proposal's fields or its body",
-        after_long_help = "Sends the queue_amend verb to teamd, which logs proposal-amended with each field given, and a new body's hash, and prints \"amended <id>\".\nAn empty value, as --after=, clears an optional field; the project and the summary cannot be cleared.\nRefuses an opened, dropped or expired proposal, and an after condition that propose would refuse.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer.",
+        after_long_help = "Sends the queue_amend verb to teamd, which logs proposal-amended with each field given, and a new body's hash, and prints \"amended <id>\".\nAn empty value, as --after=, clears an optional field; the project and the summary cannot be cleared.\nRefuses an opened, dropped or expired proposal, an after condition that propose would refuse, and an amend that leaves every field as it was, which logs nothing; but when it gives the text of a body file that is missing, it puts the file back, says so and exits 0, still logging nothing.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer.",
         group(
             ArgGroup::new("change")
                 .required(true)
@@ -57,6 +58,14 @@ pub enum Command {
         body: Option<PathBuf>,
         #[command(flatten)]
         fields: Fields,
+    },
+    #[command(
+        about = "Clear every wait of a proposal, so a task may open it",
+        after_long_help = "Sends the queue_ready verb to teamd, which logs proposal-amended with the proposal's after and waits emptied, and prints \"<id> is ready: its waits are cleared\".\nLogs nothing and prints \"<id> is ready already: it waits on nothing\" for a proposal that is ready as it stands.\nRefuses a proposal that would still not be ready with no wait, naming what holds it: its approval, a problem of its own, a proposal that takes it, or the task that opened it; it then logs nothing and its waits stay as they were.\nExits 0 when the proposal is ready, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Ready {
+        #[arg(value_name = "ID", value_parser = proposal, help = "The proposal's id")]
+        id: ProposalId,
     },
     #[command(
         about = "Approve a proposal, on a message of Daniel's or by the coordinator",
@@ -361,6 +370,9 @@ pub fn run(
             proposal: id.to_string(),
             fields: queue_fields(fields, project, summary),
             body: body.as_deref().map(read_file).transpose()?,
+        })?,
+        Command::Ready { id } => client(platform)?.queue_ready(&QueueReadyRequest {
+            proposal: id.to_string(),
         })?,
         Command::Approve {
             id,

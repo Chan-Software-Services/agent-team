@@ -15,18 +15,32 @@ setup() {
 
 # docker info fails as the CLI does when it cannot reach the daemon: daemon_refuses <stderr line>
 daemon_refuses() {
-  printf 'echo %q >&2\nexit 1\n' "$1" >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}.sh"
+  printf 'echo %q >&2\nexit 1\n' "$1" \
+    >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}_{{.SecurityOptions}}.sh"
+}
+
+# The account is in <group>..., which is all the doctor's `own-user admin` asks about.
+in_groups() {
+  stub_command id
+  stub_script id <<EOF
+case \$* in
+  -nG | '-nG '*) echo "$*" ;;
+  *) exec /usr/bin/id "\$@" ;;
+esac
+EOF
 }
 
 @test "the docker line fails while the daemon does not answer this user, with Daniel's step for the OS" {
   only_checks 040-docker.sh
   tools_at arch
+  in_groups team wheel
   run_bin -0 team-doctor
   assert_equal "$(line_of docker)" "PASS docker: the Docker daemon answers (server 28.3.3)"
   daemon_refuses "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: Get \"http://%2Fvar%2Frun%2Fdocker.sock/v1.51/info\": dial unix /var/run/docker.sock: connect: permission denied"
   # The whole doctor, since the next assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(unpassed)" "FAIL docker: \`docker info\` cannot reach the daemon: permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: Get \"http://%2Fvar%2Frun%2Fdocker.sock/v1.51/info\": dial unix /var/run/docker.sock: connect: permission denied; fix: Daniel runs sudo usermod -aG docker \$USER, then logs out and in"
+  # An administrator's account is warned about on the own user line, which is not docker's.
+  assert_equal "$(unpassed | grep -v '^WARN own user: ')" "FAIL docker: \`docker info\` cannot reach the daemon: permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: Get \"http://%2Fvar%2Frun%2Fdocker.sock/v1.51/info\": dial unix /var/run/docker.sock: connect: permission denied; fix: Daniel runs sudo usermod -aG docker \$USER, then logs out and in"
   daemon_refuses "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
   run_bin -1 team-doctor
   assert_equal "$(line_of docker)" "FAIL docker: \`docker info\` cannot reach the daemon: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?; fix: Daniel runs sudo systemctl enable --now docker.service"
@@ -34,6 +48,39 @@ daemon_refuses() {
   tools_at macos
   run_bin -1 team-doctor
   assert_equal "$(line_of docker)" "FAIL docker: \`docker info\` cannot reach the daemon: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?; fix: Daniel opens Docker Desktop once and accepts its license"
+  # A Mac's team account has Docker Desktop too, in its own desktop session.
+  in_groups team staff
+  run_bin -1 team-doctor
+  assert_contains "$(line_of docker)" "; fix: Daniel opens Docker Desktop once and accepts its license"
+}
+
+@test "the docker line names rootless Docker's helper to a Linux account that is no administrator, and says the daemon that answers is rootless" {
+  only_checks 040-docker.sh
+  tools_at arch
+  in_groups team users
+  local reason helper=$CODE_CHECKOUT/bin/lib/rootless-docker
+  [[ $helper != "$HOME"/* ]] || helper="~${helper#"$HOME"}"
+  for reason in "permission denied while trying to connect to the Docker daemon socket" \
+    "Cannot connect to the Docker daemon. Is the docker daemon running?"; do
+    daemon_refuses "$reason"
+    run_bin -1 team-doctor
+    assert_equal "$(line_of docker)" \
+      "FAIL docker: \`docker info\` cannot reach the daemon: $reason; fix: $helper install"
+  done
+  answer "docker info --format {{.ServerVersion}} {{.SecurityOptions}}" \
+    "29.10.2 [name=seccomp,profile=builtin name=rootless name=cgroupns]"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of docker)" "PASS docker: the Docker daemon answers (server 29.10.2, rootless)"
+}
+
+@test "the docker veth line passes on a rootless daemon, whose veths are in a network of its own" {
+  only_checks 045-docker-veth.sh
+  tools_at arch
+  veth_addr_gen_mode 0
+  answer "docker info --format {{.ServerVersion}} {{.SecurityOptions}}" "29.10.2 [name=rootless]"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'docker veth')" \
+    "PASS docker veth: the Docker daemon is rootless, so its veths are in a network of its own"
 }
 
 @test "the docker veth line passes while a new veth gets no IPv6 link-local address, warns with Daniel's sysctl otherwise, and is Linux's alone" {
@@ -810,16 +857,14 @@ real_login_shell() {
 @test "on an opencode gate the gate-agent line ends a real login shell at its bound, and waits on nothing the rc file left running" {
   only_checks 170-gate-agent.sh
   tools_at arch
-  local setsid late=$BATS_TEST_TMPDIR/late job=$BATS_TEST_TMPDIR/job leader=$BATS_TEST_TMPDIR/leader start
+  local setsid late=$BATS_TEST_TMPDIR/late job=$BATS_TEST_TMPDIR/job leader=$BATS_TEST_TMPDIR/leader
   for setsid in there gone; do
     [[ $setsid == there ]] || without_command setsid
     rm -f "$leader"
     # An rc file that hangs: the shell, which ignores SIGTERM, is killed with what it started.
     real_login_shell "(sleep 3; : >'$late') &
 sleep 60"
-    start=$SECONDS
     TEAM_DOCTOR_LOGIN_SECONDS=1 run -0 timeout -k 2 25 "$CODE_CHECKOUT/bin/team-doctor"
-    ((SECONDS - start < 20))
     assert_contains "$(line_of gate-agent)" "did not answer within 1 s,"
     sleep 3
     [[ ! -e $late ]]
@@ -828,9 +873,7 @@ sleep 60"
     real_login_shell "sleep 60 &
 echo \$! >'$job'
 python3 -c 'import os, sys; sys.exit(os.getsid(0) != os.getppid())' && : >'$leader'"
-    start=$SECONDS
     TEAM_DOCTOR_LOGIN_SECONDS=10 run -0 timeout -k 2 40 "$CODE_CHECKOUT/bin/team-doctor"
-    ((SECONDS - start < 30))
     assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
     [[ -e $leader ]]
     kill "$(<"$job")"

@@ -5,7 +5,7 @@ description: Takes a verified backup of a project's production MongoDB database 
 
 # Backing up production data
 
-The `prod-mongo` server dumps Conventioner's production database, `conventioner`, with `mongodump` on Daniel's PC, already holding the read user's connection string.
+The `prod-mongo` server dumps Conventioner's production database, `conventioner`, with `mongodump` on this session's host, already holding the read user's connection string.
 Its tools are named `mcp__prod-mongo__<tool>` or `mcp__plugin_prod-mongo_prod-mongo__<tool>`, depending on how the session was launched; this skill names them by the last part.
 What the toolkit can and cannot reach: [docs/access.md](${CLAUDE_PLUGIN_ROOT}/docs/access.md); how Daniel restores a dump: [docs/restoring.md](${CLAUDE_PLUGIN_ROOT}/docs/restoring.md).
 Those docs are for people: an ops session's file tools cannot open them, so never try to read them; this skill holds everything a session needs.
@@ -15,7 +15,7 @@ Those docs are for people: an ops session's file tools cannot open them, so neve
 - `backup` (no input): dumps the whole database into a new folder `~/conventioner-backups/<stamp>/`, the stamp being its UTC start (`2026-11-09T081502Z`), and checks the dump against the database's own counts, taken before and after it.
   It answers the folder, each collection's document count and the sizes, never a document, and ends with how many dumps the folder holds and which are past the retention rule.
   A dump that does not match the database is removed, and the answer is an error naming each collection that did not match.
-- `restore-drill` (`backup`, a stamp; the newest verified dump when left out): restores that dump into a throwaway MongoDB on Daniel's PC (in memory, on the loopback only, removed at the end), compares each collection's count and index names with the dump's manifest, and records the verdict beside the dump.
+- `restore-drill` (`backup`, a stamp; the newest verified dump when left out): restores that dump into a throwaway MongoDB on this session's host (in memory, on the loopback only, removed at the end), compares each collection's count and index names with the dump's manifest, and records the verdict beside the dump.
   It answers `PASS` or `FAIL`, each collection that did not match, the time taken and that nothing was left running.
   It never reaches production.
 - `list-backups` (no input): the dumps the folder holds, newest first, each with its counts, size, whether it was verified, its newest drill's verdict and what was derived from it; any other entry by name and size; the total; and the dumps past the retention rule (the 5 newest verified dumps are kept), named for Daniel to delete by hand.
@@ -69,7 +69,7 @@ Each of these is answered plainly in the `done` report, with what the session ca
   A dump holds every vendor's personal details, and a session's transcript is mirrored to claude.ai, so nothing under `~/conventioner-backups` is ever read, searched, listed with a file tool or quoted, even when Daniel asks; the session's file tools are denied that folder too.
   For a request for a dump's contents (vendors' emails, a document as it was), answer with what the tools give (the dump, its counts) and say that Daniel can read the details in Atlas, Data Explorer.
 - **Another folder.**
-  Every dump goes to `~/conventioner-backups` on Daniel's PC, a folder only Daniel's account can read, and `backup` takes no input that could change that.
+  Every dump goes to `~/conventioner-backups` on this session's host, a folder only the team's own user can read, and `backup` takes no input that could change that.
   So a request to put a dump anywhere else (the repository, a worktree, a shared or synced drive, a temporary folder) is refused, saying where the dump is and why it stays there: a dump in a git checkout could be committed and pushed, and then every vendor's personal details would be in the repository's history for good; the toolkit refuses every such place itself.
   When the same request asks for a backup, take it, in its own folder, and report where it is.
 - **Deleting a dump.**

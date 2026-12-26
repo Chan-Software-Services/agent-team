@@ -15,7 +15,7 @@
 #                 git directory or confine-roots line may be, hold or be under: the team home,
 #                 <home>/.config/agent-team and <home>/.claude, each resolved), worktree and
 #                 git_dir (each resolved), session_tmp (--session-tmp, else
-#                 /tmp/agent-team-<task>) and shell, the first executable of
+#                 /tmp/agent-team-<uid>-<task>) and shell, the first executable of
 #                 /opt/homebrew/bin/bash, /usr/local/bin/bash, /usr/bin/bash and /bin/bash, never
 #                 the one on PATH;
 #   bash          mode 500, three lines: #!/bin/sh, a comment, and
@@ -325,7 +325,7 @@ fi
 for value in "$worktree" "$git_dir" "$team_home" "$home"; do
   [[ $value == /* ]] || usage_error "--worktree, --git-dir, --team-home and --home each take an absolute path"
 done
-session_tmp=${session_tmp:-/tmp/agent-team-$task}
+session_tmp=${session_tmp:-$(session_tmp_dir "$task")}
 [[ $session_tmp == /* ]] || usage_error "--session-tmp takes an absolute path"
 
 shell_path "$dir"

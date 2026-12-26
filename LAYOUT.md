@@ -2,7 +2,7 @@
 
 "Layout" has a line for each path of the code repository that needs saying, and "The team home" one row for each path `bin/lib/records` lists.
 A new path that no line here covers gets its line in its PR, and `bin/lib/code` or `bin/lib/records` lists it.
-A new `bin/team-*` script is named in `roles/coordinator.md` too.
+A new `bin/team-*` script is named in `roles/coordinator.md` too, but for one only Daniel runs, which its SOP names.
 
 ## Layout
 
@@ -75,10 +75,12 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `ledger-slice.awk`: picks those definitions for `ledger_jq`, by the lines of `ledger.jq` and of a module that includes it.
     - `lifecycle.json`: the task lifecycle's table, generated from `team-model`'s by `teamd generate lifecycle` and held to it by a drift test: its statuses, phases, paths, what each kind may follow and does, the park causes and what ends each, and its cutovers, which `ledger.jq` imports.
     - `nightly-suite`: the Mac's nightly bats suite: `run` runs it from a clone of the checkout's commit under `team-heavy`, `status` shows the latest night, and the heartbeat's `step` starts the run and lists a bad night for the coordinator.
+    - `op-ask`: the team account's end of `team-op-approve`, for a toolkit's server, a production session's launch and `team-secrets restore`: its header lists what it answers.
     - `opencode-gate`: the gate's opencode wrapper, which `team-bootstrap` installs in `~/.no-mistakes/bin` and Daniel's no-mistakes config names on an opencode gate; it starts only OpenCode 2, loads `opencode-guard/`, names `gate-rules.md` as an instruction and reads no config of the worktree.
     - `opencode-guard/`: the OpenCode 2 plugin directory, its `server.js` running `command-guard` before each shell call of an OpenCode gate's agents and refusing every tool its list, `tools.js`, neither allows nor judges, one with no row there included, its refusals ending with its checks line.
     - `opencode-probe.mjs`: `team-doctor`'s `gate-agent` probe that the installed wrapper's opencode refuses a denied shell call through `opencode-guard/` and offers no tool that `opencode-guard/tools.js` has no row for, on a fake model on the loopback in a throwaway HOME, so no model is called.
     - `outbound.py`: whether a Bash command's `curl` or `wget` sends a request body or a file to a literal host outside the team's own local ones, directly or through a proxy, decided on each command of `command_text.py`'s walk, for `command_rules.py`'s upload row.
+    - `own-user`: the rule of the team's own OS account, for `team-doctor`'s `own user` line and the load check's probe: `check` reads that the account is no administrator or root's equal, cannot write a Docker socket another account owns and cannot enter another's home.
     - `post-checks`: a worker's post's place and address rules, which `teamd`'s post verb runs on a planner's or a topic session's post to its own interview conversation before the content scan: the text in the task directory, each image there or in a cleared capture, no real address in their text.
     - `prices.json`: each model's list prices per million tokens with the date read and the source, the weights `team-tokens` gives each reply.
     - `probe.json`: the refusal probe's data: each attempt `team-load-check --probe` has a worker role or the assistant make, the layer that should refuse it or a read's marker, each deny rule in a family, their PreToolUse hooks with an attempt or why none, and its GitHub calls as the worker login.
@@ -92,6 +94,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `review-app-repos`: the repositories beside the team's own whose `agent-review` the reviewer App posts, one `<owner>/<name>` line each, a committed constant read only while `review-app` names the App.
     - `review_facts.py`: the facts of a diff a review brief lists for its reviewer, the tests it drops, the direct dependencies it adds or changes and the proofs it touches, edits or deletes, which `team-brief` derives as `dropped_tests`, `dependencies` and `proofs`.
     - `role-settings.jq`: how a role's settings are rendered from a checkout's `settings/`, its merge over the shared worker settings and its placeholders, for `team-worker` and `team-load-check --startup`.
+    - `rootless-docker`: `install` gives the team's account a rootless Docker of its own on Linux, with no `sudo`, from Docker's archive at the version and hashes it pins, or says what Daniel runs first; `team-bootstrap` runs it.
     - `runs.sh`: the run table, an entry per heavy or test run, live while its lock is held, sourced by `team-heavy` and `team-capacity`.
     - `session-purge.sh`: the deletion of what a background session left on this machine, its transcript and `<uuid>/` directory, its own MCP logs, its `session-env/` and `file-history/` directories, by its full uuid, which `team-ops-end` and the read session's end share.
     - `session_records.py`: `bin/hooks/session-records-guard`'s table of every session-record place of Claude Code, keyed by a session or job id or refused whole, and its rule for one path of a Read, Grep or Glob and for each path a Bash call's commands spell.
@@ -100,7 +103,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `stall-limits.json`: the stall limits in seconds, `default`, `gate`, `ci_wait`, `ci_run` and `interview`, which `ledger.jq` imports as `stall_limits` and `team-sweep` reads for its floor without compiling `ledger.jq`.
     - `stow.sh`: `team-stow`'s steps, which `team-handoff` takes through `team-stow`: each task's branches checked and pushed, its `stowing` logged, its sessions stopped, its ops session ended, its `stowed` logged, or its `stow-failed` when a later step refuses it or the run stops.
     - `teamd.sh`: builds the binaries bash runs, for `team.sh`, `bin/team` and the tests: `teamd_path`, built when stale, `teamd_prebuild` and `teamd_move` for a follow of the code checkout, `teamd_build` for it and `team-bootstrap`, `teamd_stale` for `team-doctor`.
-    - `temp-files.sh`: the temporary files and directories a script makes with `team_mktemp`, its `mktemp`, removed by the one EXIT trap however the script ends, a signal included, after the script's own exit action (`team_exit_trap`); sourced by `team.sh`, and alone by `confine-session`.
+    - `temp-files.sh`: `team_mktemp`'s temporary files and directories, removed by the one EXIT trap however the script ends, a signal included, after its own exit action (`team_exit_trap`), and a task's session tmp path (`session_tmp_dir`); sourced by `team.sh`, and alone by `confine-session`.
     - `test-router`: a worker session's shell prefix: it runs each call's line, under `team-heavy test` where the call starts with one of its project's test commands, by the rule its header states.
     - `threads.sh`: the archive of the team's Discord threads, sourced by `team-thread`, `team-close` and `team-assistant`: the rule (archived once `team inbox --json` names nothing of it and its last message is a day old) and its one-thread pass through `team conversation archive`.
     - `ticket_graph.py`: draws a task's ticket list, as `team-tickets --json` prints it, as the self-contained HTML page of its dependency graph that `team-tickets --html` writes.
@@ -115,6 +118,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `worker-login`: the worker login's GitHub account, one `login=<name>` line, a committed constant; with no such file the worker login is off and every session runs on the machine's own GitHub login.
     - `workers.jq`: `team-time`'s worker lifetimes, from each launch to its done, pr or ticket-done, review, replacement, stow or close, with their averages by role, path, project, model and toolkits, the longest, the running, and the classes and breakdown of their time rows.
     - `working-set.awk`: a cgroup's working set (`memory.current` less the reclaimable page cache) and its swap, the one measure of memory use `team-capacity`, `team-heavy` and `team-level` read a cgroup by.
+  - `bin/team-op-approve`: one Python file of the standard library, which Daniel copies to their own account on a headless host and runs there: it listens at `/run/agent-team-op/approve.sock` and reads from 1Password each value they answer `yes` to, for the team account.
 - `Cargo.lock`: the Cargo workspace's lock file, committed, which `tests/run rust`'s clippy, test and `cargo-deny` steps take with `--locked`.
 - `Cargo.toml`: the Cargo workspace at the root, virtual (`members = ["crates/*"]`, resolver 3), its shared package keys, the lints every crate takes (`[workspace.lints]`) and the release profile, whose `overflow-checks` makes an overflow a panic.
 - `CLAUDE.md`: the rules every session of this repository starts with, which `tests/repo.bats` holds to a byte cap.
@@ -200,7 +204,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
   - `adr/`: the team's architecture decisions, one file each, `NNNN-kebab-title.md` for 0001 to 0030 and `YYYY-MM-DD-kebab-title.md` after, and `README.md`, their bar, format, names and index of the numbered ones, which `tests/adr.bats` holds them to.
-  - `proofs/`: the proof of each optimize task, one file each from `templates/proof.md`: the least its scripts can cost under a stated model, what they cost, and the gap.
+  - `proofs/`: the proof of each optimize task, one file each from `templates/proof.md`: the least its scripts can cost under a stated model, what they cost, and the gap; a proof with a `## Machine check` has its formal source, tie scripts and planted false versions in `proofs/<slug>/`.
   - `rust-core.md`: the Rust core's design: principles, the glossary's link to `CONTEXT.md`, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each script, event kind and config file, the decisions index.
 - `LAYOUT.md`: this file, where the layout's lines and the team home's table live, which `CLAUDE.md` points to.
 - `LICENSE`: the Apache License 2.0; vendored bats-core, git filter-repo and the browser toolkit's rule lists keep their own.
@@ -253,6 +257,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `merging.md`: merging on the per-head word and the default word, the approved plan: their events, order and checks, the plan approval, the short list, the withdrawals, the standing word, the circuit breaker, what never merges, the coordinator's steps and the retired words.
   - `model-trials.md`: trialling a cheaper model on one role of one project, or a setup change that claims to save tokens: a `models.toml` arm, a task's builder model, the effort check, the paired reviews, a toolkit's arm, the measures, their sources, the PR-size baseline and the note to Daniel.
   - `models.md`: how each session's model and effort are chosen: `models.toml`, its lines, categories and precedence, the overrides, what each launch logs and where, what is left out and where those models are set, how a line is changed, and how the Rust core keeps the same config.
+  - `own-user.md`: the team account, an OS account of the team's own on each host: how it is made, the way for 1Password on a headless host, the move to it and the way back, retiring an old set-up, and what it does not hold.
   - `platform-gotchas.md`: general rules about the tools the team runs on, which every brief but the ops one points at in the code checkout, never the team home; the retro proposes keeping it short, and each change Daniel approves lands through a PR on this repository.
   - `portability.md`: moving the team between machines.
   - `records-rewrite.md`: the cutover that rewrites the records repository's history with `team-records-rewrite`, each step Daniel's or the coordinator's.
@@ -264,7 +269,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render.
   - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
   - `briefs/invented-examples/rule.md`: the rule that an example in a plan is invented, never copied from the records, and its check, which `team-brief` puts in for the `{{> invented-examples}}` line of `planner-feature`, `planner-interview`, `planner-research` and `builder-fix`.
-  - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound and proof duties; a path with no file leaves the line out.
+  - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound, proof and machine-check duties; a path with no file leaves the line out.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
   - `briefs/spec-sections/sections.md`: the spec sections `team-tickets --check` requires, listed once, which `team-brief` puts in for the `{{> spec-sections}}` line of `planner-feature`, `planner-interview` and `builder-fix`, but for the team's own project's lines, left out for any other.
   - `briefs/topic.md`: a topic session's brief, its task's facts, its interview thread and what Daniel asked for (`{{about}}`), opening the thread with its understanding of the topic.
@@ -279,7 +284,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/bootstrap-drill.bats`: runs `tests/bootstrap-drill` on a stub `team-bootstrap`.
   - `tests/bound-kills`: names each process search in the tests whose pids a kill may reach and that is not bound by both its owner and the test's own temporary directory.
   - `tests/bounded-waits`: names each `while` or `until` loop in the tests' source that polls with `sleep` or `pause` and has no deadline, so a wait that never ends hangs until the test's time limit.
-  - `tests/ci-apt-update`: run as root by CI's `rust` job and the comment checker's release before an install, refreshes apt's lists from the files naming Ubuntu's archive alone: a source answering 403 fails neither step, an unfetchable archive does; `--sources <dir>` only writes that copy.
+  - `tests/ci-apt-update`: run as root by CI before an install (`rust`, the comment checker, Rootless Docker), refreshes apt's lists from the files naming Ubuntu's archive alone: a source answering 403 fails neither step, an unfetchable archive does; `--sources <dir>` only writes that copy.
   - `tests/ci-apt-update.bats`: runs `tests/ci-apt-update` on a stub `apt-get`, and where `apt-get` exists on the real one against a source that answers 403 and an archive nothing answers for.
   - `tests/ci-gitleaks`: run by CI's `data` job, bats shards and future-clock job, installs `tools.lock`'s gitleaks into a directory, checking the archive's SHA-256, and puts it on the later steps' `PATH`.
   - `tests/ci-gitleaks.bats`: runs `tests/ci-gitleaks` on a stub `curl`: a matching archive installs; a mismatching one, a failed download or a lock with no archive fails and installs nothing.
@@ -321,6 +326,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/guard-injection.bats`: runs each injection file's cases through each role's PreToolUse hooks (a gate agent's through `opencode-guard/` too) in the state each names, and a scanner's through its posting script, checking each checks line and report, the faults and the corpus itself.
   - `tests/guard-paths`: rewrites each unguarded path variable a test hands git or `rm -r` to `${var:?}`, and with `--check` names each one left.
   - `tests/helpers/`: the helpers, among them:
+    - `approver.bash`: `team-op-approve`'s place under `TEAM_SYSTEM_ROOT`, with a listener at its socket or the real approver behind it, for the tests of what asks it.
     - `clockshift.c`: the clock shim `tests/run bats --clock-ahead` builds and loads with `LD_PRELOAD`, moving each process's wall clock ahead by `CLOCKSHIFT_SECONDS`; its header says what it does not move.
     - `confine-seams.py`: runs `bin/lib/confine.py`, which has no test seam, on another ABI, a domain that cannot be entered, or a Mac with a stand-in `sandbox-exec`.
     - `discord-stub`: the sandbox's Discord for `door-discord`, a Python HTTP server on the loopback answering Discord's routes from a fixture directory and recording each call, which `discord_stub` starts.
@@ -349,6 +355,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/playwright-deps`: run as root by CI's `toolkits` job alone, installs the system libraries Playwright's pinned browsers need, fetching the apt packages the job's cache lacks first, under a time limit and with other mirrors to fall back on, every apt run reading Ubuntu's archive alone.
   - `tests/playwright-deps.bats`: runs `tests/playwright-deps` on a stub `node` and a stub `apt-get`, with apt's directories in the test's own.
   - `tests/README.md`: the reference for writing a test, a test helper or a CI job: how `tests/run` runs, CI's jobs, the toolkit tests and the sandbox's seams, which `CLAUDE.md` points to.
+  - `tests/rootless-docker-drill`: checks the account's own rootless daemon for real, limits, files, ports and Compose, before and after a restart; run by hand as the account, or by the Rootless Docker workflow.
+  - `tests/rootless-docker.bats`: runs `bin/lib/rootless-docker` on stub machine tools and an archive it builds: each refusal, the install, a stop part-way, a wrong hash, another version and two runs at once.
   - `tests/rust-reads`: a step of `tests/run rust`: finds each file outside `crates/` that a crate names by a literal path, as far as its header says it can see, and fails naming each that `tests/run`'s Rust paths do not match.
   - `tests/rust-reads.bats`: runs `tests/rust-reads` on copies of its fixture tree, on the checkout's own, and on a copy of the checkout whose list lacks, in turn, each path it was written for.
   - `tests/rust-tree-exceptions`: the direct machine calls and outside names left in `team-core`, the direct file calls left in `teamd`, and the impls of three ports left in crates' tests, a count a file and kind, which `tests/rust-tree-rules` holds the tree to and review holds to going down.
@@ -377,7 +385,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/test-executables`: names each line a change adds to the tests' source that makes an executable (a `chmod +x`, an `install`, a `cp` of a program, a stub written), but a move, which macOS assesses on its first run.
   - `tests/tests-run-clock.bats`: `tests/run bats --clock-ahead` on a checkout of its own: a date 30 days ahead fails a year ahead, a `wall-clock` test is not run, the files a change, a fixture or the clock run's own code touches, and the refusals.
   - `tests/tests-run-rust.bats`: `tests/run rust` on stub Rust tools: its steps, their stop, the missing tool, the jobs and wrapper it sets, `--changed` and `--list`.
-  - `tests/timings.tsv`: each bats file's seconds on Linux in one CI run, and on macOS as the last CI run with macOS bats jobs had them, which `tests/shards` weighs it by on a local run, and on CI only when `shard-plan` cannot read the merge queue's latest successful run.
+  - `tests/timings.tsv`: each bats file's seconds on Linux in one CI run, and on macOS as the last CI run with macOS bats jobs had them, which `tests/shards` weighs it by on a local run, and on CI only when `shard-plan` cannot read the merge queue's latest successful run that landed.
   - `tests/toolkits/`: the toolkits' Node tests.
   - `tests/vendor/`: bats-core, vendored, with the two patches its `VENDOR.md` describes.
   - `tests/wait-for-condition.bats`: `wait_for_condition` (`tests/helpers/common.bash`), the tests' shared bounded wait: its asks and pauses counted, its message when a wait runs out, `!`, `--alive` and its usage errors.
