@@ -32,8 +32,9 @@ const KEYS = {
 const OF_A_PAGE = ["width", "height"];
 const ONLY_A_PAGE = [...OF_A_PAGE, "query", "full"];
 
-// The entries of <dir>/shots.json, each as `written` there and with its defaults; one with `taken` gets `picture`, its PNG's bytes, and `kept`
-// when they are the text copy's, whose strip is on it already.
+// The wanted entries of <dir>/shots.json, each with its defaults and with `written`, the entry as
+// the file has it. One with `taken` gets `picture`, its PNG's bytes, and `kept` when they are the
+// text copy's, whose strip is on it already.
 export function readShots(dir, isWanted = () => true) {
   const path = join(dir, "shots.json");
   const entries = readJson(path, "list of pictures");

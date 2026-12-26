@@ -741,3 +741,112 @@ test("look pick --from takes over another pick from an archive with no image", d
   refused(look(root, "pick", "--from", from, "--as", "T8", "A"),
     /proto\/page\.json is not the one pick\.json names/);
 });
+
+const HEAD = "a1b2c3d4".repeat(5);
+
+test("look compare sets each built picture beside the pick, drawn again from its page", drawn, () => {
+  const root = shotPrototype();
+  done(look(root, "pick", "A", "B2", "C"));
+  // The pictures in the pick are nobody's word: another image there is not what Daniel picked.
+  const green = png(60, 60, (x) => (x < 30 ? [0, 160, 0] : [0, 90, 0]));
+  put(join(root, PICK, "proto/shots"), { "B2-phone.png": green, "C-desktop.png": green });
+  const built = png(60, 40, (x, y) => (y < 20 ? [200, 0, 0] : SAND));
+  put(root, {
+    "phone.png": built, "desktop.png": built, "real.png": REAL,
+    "differences.json": [
+      { option: "B2", view: "phone", words: "The top is red", reason: "The theme has no blue" },
+      { option: "C", view: "desktop", words: "The bar is shorter", reason: null },
+    ],
+  });
+  const run = () => done(look(root, "compare", "--head", HEAD, "--option", "B2", "--option", "C",
+    "--built", "B2-phone=phone.png", "--built", "B2-desktop=desktop.png",
+    "--built", "C-desktop=real.png", "--differences", "differences.json"));
+  run();
+
+  const compared = json(root, PICK, "compare.json");
+  assert.deepEqual(Object.keys(compared), ["head", "options", "pairs", "differences"]);
+  assert.equal(compared.head, HEAD);
+  assert.deepEqual(compared.options, ["B2", "C"]);
+  assert.deepEqual(compared.differences, json(root, "differences.json"));
+  assert.deepEqual(compared.pairs.map(({ option, view }) => `${option}-${view}`),
+    ["B2-phone", "B2-desktop", "C-desktop"]);
+  for (const { option, view, file, sha256: hash } of compared.pairs) {
+    assert.equal(sha256(readFileSync(join(root, PICK, file))), hash);
+    assert.equal(file, `pair-${option}-${view}-${hash.slice(0, 8)}.png`);
+  }
+
+  // Along a row under both strips: the pick on the left, the built one on the right, no third.
+  const colours = (pair, fromBottom) => {
+    const image = pixels(join(root, PICK, compared.pairs[pair].file));
+    const row = Array.from({ length: image.width }, (_, x) =>
+      image.at(x, image.height - fromBottom).join());
+    return row.filter((color, x) => color !== row[x - 1] && color !== "255,255,255");
+  };
+  assert.deepEqual(colours(0, 12 + 30), [BLUE.join(), "200,0,0"]);
+  assert.deepEqual(colours(0, 12 + 5), [SAND.join(), SAND.join()]);
+  assert.deepEqual(colours(2, 12 + 30), [BLUE, SAND, BLUE, SAND].map(String));
+
+  const text = readFileSync(join(root, PICK, "compare.md"), "utf8");
+  assert.match(text, /a1b2c3d4/);
+  assert.match(text, /B2 phone: The top is red\. Reason: The theme has no blue/);
+  assert.match(text, /C desktop: The bar is shorter\. No reason was given/);
+
+  // Another run leaves only its own pairs, and a new pick leaves no comparison of the old one.
+  done(look(root, "compare", "--head", HEAD, "--option", "C", "--built", "C-desktop=real.png"));
+  const pairs = () => listed(root, PICK).filter((name) => name.startsWith("pair-"));
+  assert.deepEqual(pairs(), [compared.pairs[2].file]);
+  assert.deepEqual(json(root, PICK, "compare.json").differences, []);
+  assert.match(readFileSync(join(root, PICK, "compare.md"), "utf8"), /no difference/i);
+  done(look(root, "pick", "A"));
+  assert.deepEqual(listed(root, PICK), ["pick.json", "proto"]);
+});
+
+test("look compare refuses a pair that is missing or a pick that has changed", drawn, () => {
+  const root = shotPrototype();
+  done(look(root, "pick", "B2", "C"));
+  put(root, { "built.png": REAL, "no.png": "no picture" });
+  const built = (...names) => names.flatMap((name) => ["--built", `${name}=built.png`]);
+  const compare = (options, ...args) => look(root, "compare", "--head", HEAD,
+    ...options.flatMap((option) => ["--option", option]), ...args);
+  const B2 = built("B2-phone", "B2-desktop");
+
+  refused(compare(["B2"], ...built("B2-phone")), /no built picture of B2 desktop/);
+  refused(compare(["A"], ...built("A-phone")), /option A is not picked: B2, C/);
+  refused(compare(["B2"], ...B2, ...built("C-desktop")), /C-desktop is no picture of B2/);
+  refused(compare(["B2"], ...B2, ...built("B2-phone")), /B2-phone is given twice/);
+  refused(compare(["C"], "--built", "C-desktop=no.png"), /no\.png is no PNG/);
+  refused(compare(["C"], "--built", "C-desktop=gone.png"), /gone\.png/);
+  const good = { option: "B2", view: "phone", words: "The top is red", reason: null };
+  for (const [difference, words] of [
+    [{ ...good, option: undefined }, /difference 1 .* no option/],
+    [{ ...good, view: "" }, /difference 1 .* no view/],
+    [{ ...good, words: " " }, /difference 1 .* no words/],
+    [{ ...good, reason: 3 }, /difference 1 .* reason/],
+    [{ ...good, option: "C", view: "desktop" }, /difference 1 .* C desktop, .*not compared/],
+  ]) {
+    put(root, { "differences.json": [difference] });
+    refused(compare(["B2"], ...B2, "--differences", "differences.json"), words);
+  }
+  refused(look(root, "compare", "--head", "a1b2c3d4", "--option", "B2", ...B2), /40/, 2);
+  refused(look(root, "compare", "--head", HEAD, ...B2), /--option/, 2);
+  refused(compare(["B2"], "--built", "B2-phone"), /--built/, 2);
+
+  for (const file of ["page.json", "shots.json", "C-desktop.png.b64"]) {
+    const path = join(root, PICK, "proto", file);
+    const was = readFileSync(path);
+    writeFileSync(path, Buffer.concat([was, Buffer.from("\n")]));
+    refused(compare(["B2"], ...B2), new RegExp(`${file} is not the one pick\\.json names`));
+    writeFileSync(path, was);
+  }
+  assert.deepEqual(listed(root, PICK), ["pick.json", "proto"]);
+});
+
+test("look --help tells every subcommand, with its options and exits", () => {
+  const help = done(look(tempDir("look"), "--help"));
+  for (const words of ["page --worktree", "shoot", "pick", "--from", "--as", "--drop", "compare",
+    "--head", "--built", "--differences", "--recipe", "--round", "--dir"]) {
+    assert.ok(help.includes(words), words);
+  }
+  assert.doesNotMatch(help, /^import/m);
+  refused(look(tempDir("look"), "draw"), /no subcommand draw: page, shoot, pick, compare/, 2);
+});

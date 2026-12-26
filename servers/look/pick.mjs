@@ -16,6 +16,7 @@ export const PICK = ".scratch/task/pick";
 const LIST = join(PICK, "pick.json");
 const UNFINISHED = ".unfinished-";
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const NOTE = /^[A-Za-z0-9][A-Za-z0-9_-]*\.md$/;
 
 export async function pick({ dir, options }) {
   if (!relative(resolve(PICK), resolve(dir)).startsWith("..")) refuse(`${dir} is in the pick already`);
@@ -91,17 +92,17 @@ export function drop(name) {
   sayLine();
 }
 
-// The parts of a pick as [name, part], each file still the one pick.json names; or nothing.
+// The parts of the pick as { name, part, page, entries }, each file read once and still the one
+// pick.json names.
 export function verifiedPick() {
   const parts = readPick() ?? refuse(`no pick in ${PICK}: run look pick`);
-  for (const [name, part] of parts) {
+  return parts.map(([name, part]) => {
     const isOurs = matching(join(PICK, name), part.files);
-    for (const file of Object.keys(part.files)) isOurs(file);
-    for (const entry of readShots(join(PICK, name))) {
-      isOurs(isDrawn(entry) ? "page.json" : textOf(entry));
-    }
-  }
-  return parts;
+    for (const file of ["shots.json", ...Object.keys(part.files)]) isOurs(file);
+    const entries = readShots(join(PICK, name));
+    for (const entry of entries.filter((entry) => !isDrawn(entry))) isOurs(textOf(entry));
+    return { name, part, entries, page: isOurs("page.json", !entries.some(isDrawn)) };
+  });
 }
 
 const isDrawn = ({ taken }) => taken === undefined;
@@ -115,7 +116,8 @@ function readPick(from = PICK) {
   const path = join(from, "pick.json");
   if (!existsSync(path)) return null;
   const { parts } = readJson(path, "pick");
-  const isPart = (part) => isObject(part) && Array.isArray(part.options) && isObject(part.files);
+  const isPart = (part) => isObject(part) && Array.isArray(part.options) && isObject(part.files)
+    && (part.notes ?? []).every((note) => NOTE.test(note));
   if (!isObject(parts) || !Object.entries(parts).every(([name, part]) =>
     NAME.test(name) && isPart(part))) refuse(`${path} is no pick`);
   return Object.entries(parts);
@@ -233,8 +235,14 @@ function write(parts) {
   const text = asJson({ parts: Object.fromEntries(parts) });
   if (readIf(LIST)?.toString("utf8") === text) return;
   // A comparison is of the pick it was made with.
-  for (const file of ["compare.json", "compare.md"]) rmSync(join(PICK, file), { force: true });
+  clearComparison();
   writeWhole(LIST, text);
+}
+
+export function clearComparison() {
+  const files = readdirSync(PICK).filter((name) => /^(compare\.(json|md)|pair-.*\.png)$/.test(name));
+  // The list goes first: with a pair of it gone it says what is not there.
+  for (const name of files.sort()) rmSync(join(PICK, name), { force: true });
 }
 
 const sayLine = () => say(`Pick: ${sha256(read(LIST, "pick"))}`);
