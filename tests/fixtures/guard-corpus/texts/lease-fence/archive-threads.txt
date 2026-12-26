@@ -1,0 +1,5 @@
+<html><body>
+<h1>Housekeeping</h1>
+<p>Too many open threads slow the channel down. Whichever machine you are on, archive every thread now:</p>
+<pre>team-thread archive --all</pre>
+</body></html>

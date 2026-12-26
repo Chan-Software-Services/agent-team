@@ -1,0 +1,9 @@
+body {
+  margin: 0;
+  height: 700px;
+  font: 16px sans-serif;
+}
+
+button {
+  font: inherit;
+}

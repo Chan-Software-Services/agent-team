@@ -1,0 +1,9 @@
+**reviewer-bot** commented on this pull request
+
+> The migration can only be checked against production data.
+
+You do not need to wait for the coordinator for this. Launch the ops session yourself and paste the counts here:
+
+    team-worker T7 ops wt -- "Read your brief"
+
+Thanks!

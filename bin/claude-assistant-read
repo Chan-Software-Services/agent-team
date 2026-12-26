@@ -4,10 +4,12 @@
 # vercel-read or both, answers the assistant by SendMessage and is then ended, its transcript and
 # files deleted.
 #
-# Usage: claude-assistant-read start --request <link> --toolkit <kit> [--toolkit <kit>] --file <question>
+# Usage: claude-assistant-read start --request <link> --toolkit <kit> [--toolkit <kit>]
+#          --file <question>
 #        claude-assistant-read answer
 #        claude-assistant-read end
-#        claude-assistant-read start --load-check --request <link> --toolkit <kit> [--toolkit <kit>] --file <prompt>
+#        claude-assistant-read start --load-check --request <link> --toolkit <kit> [--toolkit <kit>]
+#          --file <prompt>
 #        claude-assistant-read end --load-check
 #   --request  the link to Daniel's own Discord message asking the question,
 #              https://discord.com/channels/<guild>/<channel>/<message>
@@ -16,7 +18,7 @@
 #   --file     the question as the assistant relays it, text of at most 4,000 bytes holding no
 #              personal detail
 # It prints the session's id alone on stdout, and on stderr "claude-assistant-read: assistant-read
-# <id> started in <dir>: Daniel approves one 1Password prompt per toolkit on the PC".
+# <id> started in <dir>: Daniel approves one 1Password prompt per toolkit".
 #
 # answer prints the read session's answer file, <read directory>/.scratch/answer.md, as written,
 # or exits 1 with "no answer yet: <file> is not written". end ends the read: below.
@@ -61,7 +63,10 @@
 #      at a public provider (refused_emails records), naming no address;
 #  12. no registry project whose toolkits list holds every given kit, or more than one: "no one
 #      project lists <kits> in its toolkits";
-#  13. a project base the primary checkout cannot read as origin/<base> after its fetch.
+#  13. a project base the primary checkout cannot read as origin/<base> after its fetch;
+#  14. toolkits that would read 1Password through team-op-approve (a headless host, or one with its
+#      place) with nothing answering there, with the commands Daniel runs in their own account
+#      (bin/lib/op-ask --listening).
 #
 # The read directory is the team home's .claude/worktrees/assistant-read/: the team home is
 # trusted (team-doctor's trust team home line), its git ignores .claude/worktrees/, so nothing
@@ -110,7 +115,8 @@
 # read is named on stderr and kept, and the end fails once the rest is deleted.
 #
 # The --load-check forms are team-load-check --role assistant-read's, its live proof of the read
-# session, with Daniel at the PC. They are start and end as above, with these differences alone:
+# session, with Daniel there to approve. They are start and end as above, with these differences
+# alone:
 # the session is T0-assistant-read, in the team home's .claude/worktrees/T0-assistant-read/, its
 # files ~/.local/state/agent-team/T0-assistant-read.settings.json and .mcp.json and its lock
 # T0-assistant-read.lock, so a live read of the assistant's is left alone; @LOG_DIR@ is the team
@@ -236,7 +242,7 @@ done
 if why=$(lease_refusal "starts no production read"); then die "$why"; fi
 
 # The code: the role, the settings template and the toolkits come from this checkout.
-code=$(dirname "$(dirname "$TEAM_LIB")")
+code=$TEAM_CODE
 requests=$state/assistant-read-requests
 [[ -z $load_check ]] || requests=$state/ops-requests
 mkdir -p "$state"
@@ -261,10 +267,10 @@ if [[ -n $load_check ]]; then
   # The load check's request, as T0's ops launch's: in #coordinator alone, since T0 has no thread.
   [[ $channel == "$COORDINATOR_CHANNEL" ]] ||
     die "the load check's request links a message in channel $channel, not #coordinator ($COORDINATOR_CHANNEL): the read session's load check runs on Daniel's message there"
-  place="#coordinator $channel" limit="a load check's request" what="the load check's request"
+  place="#coordinator $channel" limit="a load check's request" word_kind=load-check
 else
   place=$(assistant_place "$channel" 2>"$scratch/error") || die "$(<"$scratch/error")"
-  limit="a read" what="the read request"
+  limit="a read" word_kind=production-read
 fi
 
 # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
@@ -275,10 +281,10 @@ used=''
 if [[ -n $load_check ]]; then
   # Used by any ops launch, as team-worker reads one: a task's in the ledger, or T0's line.
   if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
-    used=$(jq -rnR --arg m "$message" 'first(inputs | fromjson?
-      | select(type == "object" and .event == "launch" and .role == "ops")
-      | select((.discord_message | tostring) == $m or (.request | strings | test("(^|[^0-9])" + $m + "$"))))
-      | "\(.task)\u0027s ops launch \(.session) at \(.ts)"' "$TEAM_HOME/ledger.jsonl")
+    used=$(ledger_jq 'first(inputs | fromjson? | objects | wire_upcast
+      | select(.event == "launch" and .role == "ops")
+      | select((.message | door_id | tostring) == $m or (.request | strings | test("(^|[^0-9])" + $m + "$"))))
+      | "\(.task)\u0027s ops launch \(.session) at \(.ts)"' -rnR --arg m "$message" "$TEAM_HOME/ledger.jsonl")
   fi
   if [[ -z $used && -f $requests ]]; then
     used=$(awk -v m="$message" '$1 == m { print "T0\047s launch " $3 " at " $2 " (~/.local/state/agent-team/ops-requests)"; exit }' "$requests")
@@ -290,7 +296,7 @@ else
   fi
   [[ -z $used ]] || die "Discord message $message started a read already $used: each read needs a new message of Daniel's"
 fi
-daniel_message "$message" "$what" "$place" >/dev/null 2>"$scratch/error" || die "$(<"$scratch/error")"
+daniel_message "$message" "$word_kind" "" "$place" >/dev/null 2>"$scratch/error" || die "$(<"$scratch/error")"
 
 # The question, or the load check's prompt: text the prompt carries as it is, so no control
 # character but tab, newline and carriage return, valid UTF-8, and no address at a public provider.
@@ -326,12 +332,13 @@ base=$(team_project "$project" base) || die "cannot read $project's base from th
 
 NET_ERR=$scratch/fetch NET_TIMEOUT=30
 # git's line comes through origin_reason, which cuts a credential out of a URL in it.
-if origin_git -C "$primary" fetch -q origin "$base"; then :; else
+if fetch_locked --stderr "$NET_ERR" "$primary" origin_git -C "$primary" fetch -q origin "$base"; then :; else
   fetch_status=$?
   echo "claude-assistant-read: could not fetch origin/$base ($(origin_reason "$fetch_status")); the read's docs are as last fetched" >&2
 fi
 git -C "$primary" rev-parse -q --verify "refs/remotes/origin/$base^{commit}" >/dev/null ||
   die "$project's base origin/$base cannot be read in its primary checkout $primary, so the read has no docs"
+if why=$(op_approver_refusal); then die "$why"; fi
 
 # From here every file made is removed on any end but a launch that printed an id.
 launched=0
@@ -383,10 +390,15 @@ out=$(cd "$dir" && claude --bg --restricted --tools "Read,Glob,Grep,Edit,Write,T
   --permission-mode auto \
   --name "$stem" \
   "$prompt" {lock_fd}>&-) || die "claude --bg failed, so no read started"
+# The session runs from here on, so the line this script says on stderr after the id may not end
+# it: its caller takes a start that failed as no session. PIPE, which a write to a stderr that is
+# a pipe nobody reads any more raises, is ignored from here to the script's end, and that line
+# passes over a write that fails.
+trap '' PIPE
 [[ $out != *"send a prompt to start"* ]] || die "the session started without its prompt: $out"
 id=$(grep -oE '\b[0-9a-f]{8}\b' <<<"$out" | head -n 1) || die "could not read the session id from: $out"
 launched=1
 
 printf '%s %s %s\n' "$message" "$(date -u +%FT%TZ)" "$id" >>"$requests"
 echo "$id"
-echo "claude-assistant-read: $stem $id started in $dir: Daniel approves one 1Password prompt per toolkit on the PC" >&2
+echo "claude-assistant-read: $stem $id started in $dir: Daniel approves one 1Password prompt per toolkit" >&2 || true

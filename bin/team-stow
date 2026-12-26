@@ -9,20 +9,28 @@
 #        team-stow (T<n>... | --all) --stop-runs
 # --all is every open task; a named task that is not open is refused, and the others still stow.
 # A stow under way is a stowing in the ledger ({machine, cause, roles}: the run's cause, level by
-# default, and the task's unfinished roles then), which stands until the task's stowed or
-# stow-failed (or a launch): the plan never names a task with one to stow, resume or launch, and
-# team-sweep names one standing 30 minutes.
+# default, and the roles the stow records), which stands until the task's stowed or stow-failed (or
+# a launch): the plan never names a task with one to stow, resume or launch, and team-sweep names
+# one standing 30 minutes.
+# The roles a stow records are the task's unfinished work, then, while no launch but an ops one has
+# followed its latest stowed, each role of that stowed that nothing has ended since: a stow of a
+# task that is stowed already, from this machine or another, with no such launch since, keeps the
+# names of the workers that wait.
+# A task is stowed from a machine already when it has no unfinished work (a builder a review brought
+# back since its stowed, with no launch, is some) and its latest machine event (stowed, launch,
+# worktree-moved) is a stowed from that machine.
 # One line per step and task; each step is idempotent, so a run interrupted anywhere, run again,
 # finishes the stow. In order:
-#   lease       This machine holds the lease, confirmed against origin (team-lease check), or
-#               exit 1 (75 when GitHub is unreachable) with nothing changed.
+#   lease       This machine holds the lease, confirmed against origin (team lease check), or
+#               exit 1 (75 when the lease is unconfirmed: GitHub unreachable, no teamd serving)
+#               with nothing changed.
 #   branches    Each task's branches checked against origin's, as step 4 does, before any of its
 #               sessions stops: a branch that has diverged from origin's, or is neither here nor
 #               there, refuses its task, naming it. A ticket worktree's branch is never read on
 #               origin nor pushed: the second branches step checks it.
 #   stowing     "stowing: T<n> already since <ts>" for a task whose stowing stands (--begin's);
 #               else a stowing logged ("stowing: T<n> since <ts>"), but none for a task stowed
-#               from this machine already (a run again), before any of its sessions stops.
+#               from this machine already (a second stow), before any of its sessions stops.
 #   sessions    claude stop, then claude rm, for each session named T<n>-<role> of a task in any
 #               state but stopped (claude agents --json --all, which also lists one whose turn is
 #               done and whose process the daemon settled, since a message still wakes it), a
@@ -39,8 +47,9 @@
 #               committed and pushed. None when every task left was stowed already and no
 #               session was stopped, so a run again changes nothing.
 #               One that fails stops the run, exit 1, with each of its failure lines on stderr
-#               as "team-stow: checkpoint: <line>"; one that answers 75 (GitHub unreachable, or
-#               another checkpoint still running) stops it with that line, exit 75.
+#               as "team-stow: checkpoint: <line>"; one that answers 75, as the lease is
+#               unconfirmed (GitHub unreachable, no teamd serving) or another checkpoint is still
+#               running, stops it with that line, exit 75.
 #   branches    Each task's branches pushed to their project's origin when strictly ahead of
 #               origin's (a plain push), checked again first; one that cannot be pushed refuses
 #               its task. Each ticket worktree, whose branch the stow neither pushes nor
@@ -54,12 +63,12 @@
 #               branch is skipped).
 #   stowed      One stowed per task (this machine, each worktree's {project, branch, head} with
 #               uncommitted: true for one whose changes the checkpoint kept and ticket NN for a
-#               ticket worktree, roles its unfinished work, sessions the roles of the sessions
+#               ticket worktree, roles those of the stow, above, sessions the roles of the sessions
 #               this run stopped (builder for T<n>-builder-NN), and those an earlier run of this
 #               lease stopped without stowing the task), with cause level (the
-#               default) or handoff. None when the task's latest machine event (stowed, launch,
-#               worktree-moved) is already a stowed from this machine with the same worktrees and
-#               no stowing of it stands.
+#               default) or handoff. None when the task is stowed from this machine already, above,
+#               with the same worktrees and no stowing of it stands. For one whose worktrees have
+#               changed since (a branch's head), a stowing is logged here first.
 #   stow-failed One per task refused after its stowing stood ("stow-failed: T<n>: <reason>"),
 #               reason the refusal. A run that stops on a step (exit 1 or 75: a checkpoint that
 #               failed, an origin it cannot read) logs, from its exit trap, one per task whose
@@ -71,18 +80,20 @@
 # none), and the step lines go to stderr.
 # --begin does only the stowing step, for each open task named (or every one), with no lock or
 # lease needed: a stowing with the cause given when none stands, "stowing: T<n> since <ts>", else
-# "stowing: T<n> already since <ts>"; a task not open is refused on stderr, exit 1, and the
-# others are still logged. The level and handoff skills run it before they send STOW, so a
+# "stowing: T<n> already since <ts>"; for a task stowed from this machine already it logs none,
+# "stowing: T<n> is stowed from <machine> already"; a task not open is refused on stderr, exit 1,
+# and the others are still logged. The level and handoff skills run it before they send STOW, so a
 # compaction or restart before the run does not plan the same stow again.
 # --stop-runs does only this, for each task, with no lease needed, so a worker blocked in a
 # foreground test or gate returns and reads the STOW already sent: team-heavy stop --task T<n>
-# (the machine's heavy run, when it is the task's), then, in each of the task's worktrees whose
-# project delivers through no-mistakes, no-mistakes axi abort when no-mistakes axi shows an
-# active run on its branch; one line each says what it stopped.
+# (every live run of the task, heavy or test, waiting or running), then, in each of the task's
+# worktrees whose project delivers through no-mistakes, no-mistakes axi abort when no-mistakes
+# axi shows an active run on its branch; one line each says what it stopped.
 # In ~/.local/state/agent-team/: stow.lock, one team-stow at a time; stow.json, the sessions a run
 # stopped for each task it has not stowed yet, kept for its stowed while the lease's epoch holds.
 # Exit 0 done, 1 a task refused or a stack would not stop (the others still stowed), or a step
-# failed, 2 usage error, 75 GitHub unreachable or another team-stow running.
+# failed, 2 usage error, 75 the lease is unconfirmed (GitHub unreachable, no teamd serving) or
+# another team-stow running.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
 # bin/lib/team.sh, beside command-guard's assistant-acts row); its --help still answers.
 set -euo pipefail
@@ -156,13 +167,13 @@ team_exit_trap on_exit
 
 # The first line of a sibling's stderr, without its "<script>: " prefix.
 first_error() {
-  grep -m1 . "$err" | sed -E 's/^team-[a-z-]+: //' || true
+  grep -m1 . "$err" | sed -E 's/^(team-[a-z-]+|team project): //' || true
 }
 
 # Each line of stdin as "<prefix>: <line>", without a leading "team-<script>: ": prefixed <prefix>
 prefixed() {
   local line
-  while IFS= read -r line; do printf '%s: %s\n' "$1" "${line#team-[a-z]*: }"; done
+  while IFS= read -r line; do line=${line#team project: }; printf '%s: %s\n' "$1" "${line#team-[a-z]*: }"; done
 }
 
 # A sibling command of this checkout, with TEAM_HOME passed and the lock closed for it.
@@ -187,6 +198,10 @@ if [[ -n $begin ]]; then
       failed=1
       continue
     fi
+    if [[ -z $(stow_stowing "$task") ]] && stowed_here "$task"; then
+      echo "stowing: $task is stowed from $machine already"
+      continue
+    fi
     stow_begin "$task" "$cause"
     # It stands for the run that follows, never for this one's exit trap to end.
     unset 'STOW_STOWING[$task]'
@@ -194,7 +209,7 @@ if [[ -n $begin ]]; then
   exit "$failed"
 fi
 
-# --stop-runs: each task's heavy run and active gate runs, nothing else, with no lock or lease.
+# --stop-runs: each task's live runs and active gate runs, nothing else, with no lock or lease.
 if [[ -n $stop_runs ]]; then
   [[ -z $all ]] || { stow_open; mapfile -t tasks < <(printf '%s\n' "${STOW_OPEN[@]}" | jq -r '.task // empty'); }
   failed=0
@@ -233,14 +248,14 @@ if [[ -n $json ]]; then exec {json_fd}>&1 1>&2; fi
 
 # The lease: held here, confirmed against origin.
 rc=0
-team team-lease check >/dev/null 2>"$err" || rc=$?
+team team lease check >/dev/null 2>"$err" || rc=$?
 if ((rc == 75)); then
-  echo "team-stow: GitHub unreachable; no stow while offline ($(first_error))" >&2
+  echo "team-stow: $(lease_reason check "$(<"$err")"); no stow while the lease is unconfirmed" >&2
   exit 75
 elif ((rc)); then
   die "$(first_error); nothing was stowed"
 fi
-lease=$(team team-lease status --json 2>/dev/null | jq -c 'objects') || lease=''
+lease=$(team team lease status --json 2>/dev/null | jq -c 'objects') || lease=''
 [[ -n $lease ]] || lease='{}'
 echo "lease: $machine holds the lease, $(jq -r '"epoch \(.epoch)"' <<<"$lease")"
 
@@ -283,13 +298,6 @@ keep_unrefused() {
     [[ -n ${STOW_REFUSED[$(jq -r .task <<<"$entry")]:-} ]] || kept+=("$entry")
   done
   STOW_OPEN=("${kept[@]}")
-}
-
-# Whether <task> is stowed from this machine already: its latest machine event is a stowed of
-# this machine, which stow_record then leaves as it is unless its worktrees have moved since.
-stowed_here() {
-  task_events "$1" | jq -se --arg machine "$machine" 'map(select(.event | IN("stowed", "launch", "worktree-moved")))
-    | last | .event == "stowed" and .machine == $machine' >/dev/null
 }
 
 # 1. The branches, before any session stops: a task whose branch refuses it keeps its workers.

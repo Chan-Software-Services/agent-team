@@ -3,12 +3,17 @@
 # has it: the worker login's constant, read from a copy of bin/ (worker_login_on, worker_login_off),
 # the login's file judged by its type, size and mode alone, the environment a session on it gets,
 # and gh run on the worker login and on the owner login, shown by a stub gh that logs the three
-# login variables beside each call.
+# login variables beside each call; the records login: its file judged the same way, and what its
+# credential helper, run under sh as git runs it, answers for each state of that file; and whether
+# what git says is a refused login.
 
 load helpers/common
 
 setup() {
   sandbox
+  # The login variables are the test's to set, never the caller's shell's: a test that shows one
+  # unset in the stub's environment holds in any shell.
+  unset GITHUB_TOKEN GH_TOKEN GH_CONFIG_DIR
   # The stub gh logs, beside each call, the login variables it ran with, "unset" for one it
   # did not have, and exits GH_EXIT (default 0).
   stub_script gh <<'EOF'
@@ -27,6 +32,21 @@ library() {
 
 worker_dir() {
   printf '%s\n' "$HOME/.config/agent-team/gh-worker"
+}
+
+# The records login's helper asked as git asks one, <operation> after its words under sh, with a
+# request for the records repository on stdin and <sh's words> before it: records_helper <operation>
+# [<sh's words>...]
+records_helper() {
+  local operation=$1 values=()
+  shift
+  library records_git_helpers
+  mapfile -t values <<<"$output"
+  assert_equal "${#values[@]}" 2
+  assert_equal "${values[0]}" ""
+  assert_equal "${values[1]:0:1}" !
+  run --separate-stderr "$@" "$(command -v sh)" -c "${values[1]#!} $operation" \
+    <<<$'protocol=https\nhost=github.com\npath=Chan-Software-Services/agent-team-records.git\n'
 }
 
 @test "with no bin/lib/worker-login the worker login is off: no login, no environment, gh as the caller has it" {
@@ -126,6 +146,119 @@ worker_dir() {
   assert_equal "$status" 1
 }
 
+@test "the records login's file is judged in order: missing, not a file, empty, off mode 600, in the worker login's words" {
+  worker_login_off
+  local file=$HOME/.config/agent-team/records-token shown=\~/.config/agent-team/records-token
+  library records_login_file
+  assert_equal "$output" "$file"
+  library records_login_problem
+  assert_equal "$status" 0
+  assert_equal "$output" "$shown is missing"
+  mkdir -p "${file%/*}"
+  # A pipe is no file, and the judging opens none: reading it would never end.
+  mkfifo "$file"
+  library records_login_problem
+  assert_equal "$output" "$shown is not a file"
+  rm -f "$file"
+  mkdir "$file"
+  library records_login_problem
+  assert_equal "$output" "$shown is not a file"
+  rmdir "$file"
+  ln -s "$HOME/nowhere" "$file"
+  library records_login_problem
+  assert_equal "$output" "$shown is not a file"
+  rm -f "$file"
+  install -m 600 /dev/null "$file"
+  library records_login_problem
+  assert_equal "$output" "$shown is empty"
+  echo fixture >"$file"
+  chmod 640 "$file"
+  library records_login_problem
+  assert_equal "$output" "$shown is mode 640, not 600"
+  chmod 600 "$file"
+  library records_login_problem
+  assert_equal "$status" 1
+  assert_equal "$output" ""
+  assert_equal "$stderr" ""
+}
+
+@test "the records login's helper gives the token for get alone, and store and erase leave its file as it is" {
+  local file=$HOME/.config/agent-team/records-token operation
+  worker_login_off
+  records_login_on
+  records_helper get
+  assert_equal "$status" 0
+  assert_equal "$output" "$(printf '%s\n' username=x-access-token "password=$(records_token)")"
+  assert_equal "$stderr" ""
+  for operation in store erase; do
+    records_helper "$operation"
+    [[ $status == 0 && -z $output && -z $stderr ]] ||
+      { printf '%s: exit %s, stdout %s, stderr %s\n' "$operation" "$status" "$output" "$stderr" >&2; return 1; }
+  done
+  assert_equal "$(cat "$file")" "$(records_token)"
+  assert_equal "$(stat -c %a "$file")" 600
+}
+
+@test "the records login's helper ends git's asking and names the file when it is missing, empty or holds anything but one fine-grained token" {
+  local file=$HOME/.config/agent-team/records-token token case
+  token=$(records_token)
+  worker_login_off
+  records_login_on
+  # Missing, empty, no more than a fine-grained token's start, other kinds of login, then the
+  # token with a carriage return, on two lines, and with a blank before it.
+  for case in missing '' "${token%%fixture*}" "gh""o_fixture" "gh""p_fixture" fixture \
+    "$token"$'\r' "$token"$'\n'"$token" "$token"$'\n'more " $token"; do
+    if [[ $case == missing ]]; then rm "$file"; else printf '%s\n' "$case" >"$file"; fi
+    records_helper get
+    # shellcheck disable=SC2088 # ~ is part of the line as the helper prints it
+    [[ $output == quit=1 && $stderr == "error: records login: ~/.config/agent-team/records-token holds no fine-grained token" ]] ||
+      { printf 'case %q: stdout %s, stderr %s\n' "$case" "$output" "$stderr" >&2; return 1; }
+  done
+}
+
+@test "the records login's helper runs one program, cat on the file's name, so the token is in no process's arguments" {
+  local bin=$BATS_TEST_TMPDIR/only-cat cat
+  worker_login_off
+  records_login_on
+  cat=$(command -v cat)
+  mkdir "$bin"
+  printf '#!%s\nprintf "%%s\\n" "$@" >>%q\nexec %q "$@"\n' "$BASH" "$BATS_TEST_TMPDIR/cat.args" "$cat" >"$bin/cat"
+  chmod +x "$bin/cat"
+  # With no other program on PATH, any the helper ran would leave its answer wrong.
+  records_helper get env PATH="$bin"
+  assert_equal "$output" "$(printf '%s\n' username=x-access-token "password=$(records_token)")"
+  assert_equal "$stderr" ""
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/cat.args")" "$HOME/.config/agent-team/records-token"
+}
+
+@test "login_refused_by reads git's own words for a refused login as one, and any other failure, or no words, as none" {
+  local said=$BATS_TEST_TMPDIR/git.err line url=https://github.com/Chan-Software-Services/agent-team-records.git/
+  worker_login_off
+  # What git prints when GitHub refuses a login, over HTTPS and over SSH.
+  for line in "fatal: Authentication failed for '$url'" \
+    "fatal: could not read Username for 'https://github.com': terminal prompts disabled" \
+    "fatal: could not read Password for 'https://github.com': terminal prompts disabled" \
+    "fatal: credential helper 'fixture' told us to quit" \
+    "remote: Invalid username or password." \
+    "github.com: Permission denied (publickey)." \
+    "fatal: unable to access '$url': The requested URL returned error: 403" \
+    "fatal: unable to access '$url': The requested URL returned error: 401" \
+    "remote: Repository not found."; do
+    printf '%s\n' 'a line before it' "$line" >"$said"
+    library "login_refused_by $said"
+    [[ $status == 0 && -z $output && -z $stderr ]] ||
+      { printf '%s: exit %s, stdout %s, stderr %s\n' "$line" "$status" "$output" "$stderr" >&2; return 1; }
+  done
+  for line in "fatal: unable to access '$url': Could not resolve host: github.com" \
+    "fatal: unable to access '$url': The requested URL returned error: 503" \
+    "fatal: 'origin' does not appear to be a git repository" ''; do
+    printf '%s\n' "$line" >"$said"
+    library "login_refused_by $said"
+    [[ $status == 1 && -z $output && -z $stderr ]] ||
+      { printf '%s: exit %s, stdout %s, stderr %s\n' "$line" "$status" "$output" "$stderr" >&2; return 1; }
+  done
+}
+
 @test "a session on the worker login gets its gh directory and both token variables empty" {
   worker_login_on
   library worker_login_env
@@ -203,8 +336,22 @@ worker_dir() {
   assert_equal "$(cat "$STUB_CALLS/gh.env")" 'GH_CONFIG_DIR=<unset> GH_TOKEN=<unset> GITHUB_TOKEN=<unset>'
 }
 
-@test "the login variables are the owner login's names, and the token's scopes are repo and workflow" {
+@test "the login variables are the owner login's names, and the token's scopes are repo, workflow and read:org" {
   worker_login_off
   library 'printf "%s\n" "${LOGIN_VARIABLES[@]}"; echo -; owner_login_env; echo -; printf "%s\n" "${WORKER_TOKEN_SCOPES[@]}"'
-  assert_equal "$output" "$(printf '%s\n' GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN - GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN - repo workflow)"
+  assert_equal "$output" "$(printf '%s\n' GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN - GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN - repo workflow read:org)"
+}
+
+@test "borrow_objects removes the directory it made when a step after git init fails, so the next call makes it again" {
+  local borrowed=$BATS_TEST_TMPDIR/borrowed.git
+  worker_login_off
+  git init -q "${TEAM_HOME:?}"
+  # A failed core.alternateRefsCommand, the first step after the directory is made.
+  fails_on_call git core.alternateRefsCommand
+  library "borrow_objects $borrowed; echo \"status \$?\"; [[ -d $borrowed ]] && echo left || echo removed"
+  assert_equal "$output" "$(printf '%s\n' 'status 1' removed)"
+  assert_equal "$(wc -l <"$STUB_CALLS/git.failed")" 1
+  rm "$BATS_TEST_TMPDIR/stubs/git"
+  library "borrow_objects $borrowed; echo \"status \$?\"; git --git-dir=$borrowed config core.alternateRefsCommand"
+  assert_equal "$output" "$(printf '%s\n' 'status 0' true)"
 }

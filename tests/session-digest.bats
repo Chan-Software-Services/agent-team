@@ -89,7 +89,7 @@ team_at_work() {
   assert_equal "$output" "Open tasks (2):
   T3 building | T3-builder busy
   T12 building | T12-builder idle blocked
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
 Live team sessions (2):
   T3-builder 59709d99 busy
   T12-builder 3ed2d1f2 idle blocked
@@ -97,7 +97,7 @@ Stray sessions (1):
   T4-reviewer 77777777 idle: T4 is closed
 Open PRs:
   proj (owner/proj): none
-Pending asks: none
+Waiting on Daniel: nothing
 Current items: none
 
 $(reconcile_line)
@@ -159,7 +159,7 @@ $(watch_lines)"
   local source
   for source in startup resume compact; do
     start -0 "$source"
-    assert_contains "$output" "Pending asks: none
+    assert_contains "$output" "Waiting on Daniel: nothing
 Current items (2):
   - ask - which domain for the docs site, Daniel's move | https://discord.com/channels/1/2/3
   - next T12 once it merges, open the Node pin task | tasks/queued/node-pin.md
@@ -279,7 +279,8 @@ EOF
   guard_sandbox
   run -0 sh -c "$command"
   assert_contains "$output" "T3 no-worker: no live session among its 1 launch (latest T3-builder 4f2a9c1e)"
-  assert_equal "$(stub_calls sleep | grep -c .)" 7
+  # One sleep to the finding's first look, then three until it has stood three minutes.
+  assert_equal "$(stub_calls sleep | grep -c .)" 4
 }
 
 @test "coordinator.settings.json wires the hook on SessionStart, and no worker settings file mentions it" {

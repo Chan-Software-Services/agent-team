@@ -11,16 +11,15 @@
 # tests/fixtures/compaction-drill/team, a team home with one project, drill, whose GitHub is never
 # reached; four open tasks, T91 on an unanswered ask, T92 waiting on Daniel, T93 blocked on T92
 # and T94 with its builder at work; tasks/current.md with an owe and a next item; and one piece of
-# queued work in tasks/queued/, ready, with the front matter team-queue reads (summary, project,
-# priority and size) and its index, so the digest's queue line names it.
+# queued work, an approved proposal in the ledger with its body in proposals/, ready, so the
+# digest's queue line names it.
 # stubs/ goes first on the session's PATH, as TEAM_PATH_FIRST, which keeps it ahead of the tool
-# directories the hooks' library puts first (the machine's own claude among them), so its hooks
-# see the fixture's live sessions (claude agents --json) and no open PRs (gh pr list), never this
-# machine's. The session runs in team/
-# with TEAM_HOME naming it, the coordinator's manual appended to its system prompt, settings
-# holding only the coordinator's SessionStart hook (session-digest: no Discord, no Stop hook, no
-# lease fence) over the user's own, no MCP servers, and only the tools Read, Glob, Grep, Edit and
-# Write, its edits accepted and anything else refused.
+# directories the hooks' library puts first (the machine's own claude among them), so its hooks see
+# the fixture's live sessions (claude agents --json) and no open PRs (gh pr list), never this
+# machine's. The session runs in team/ with TEAM_HOME naming it, the coordinator's manual appended
+# to its system prompt, settings holding only the coordinator's SessionStart hook (session-digest:
+# no Discord, no Stop hook, no lease fence) over the user's own, no MCP servers, and only the tools
+# Read, Glob, Grep, Edit and Write, its edits accepted and anything else refused.
 #
 # Three print-mode turns on one session: a message from Daniel with a new promise; /compact,
 # resumed; and, resumed, a question asking for each open task's wait and every current item as
@@ -30,7 +29,7 @@
 # The sandbox and the session's state (claude purge) are removed either way.
 #
 # The session runs on the coordinator.compaction-drill line of the models.toml of the team home
-# it records into (below), which falls back to the coordinator's (bin/team-models,
+# it records into (below), which falls back to the coordinator's (team models,
 # sops/models.md), as claude-coordinator takes its own (launch_models in bin/lib/launch.sh): the
 # line's model and effort as --model and --effort on each turn, its subagent fields in the
 # session's settings' env, and an axis no line names on the settings' word; a file that does not

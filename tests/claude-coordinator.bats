@@ -4,6 +4,7 @@ load helpers/common
 
 setup() {
   sandbox
+  login_off_checkout
   # This machine, home-pc, holds the lease; make_machine laptop builds the other one.
   hold_lease home-pc >/dev/null
   lock=$HOME/.local/state/agent-team/coordinator-launch.lock
@@ -35,6 +36,13 @@ if [[ $1 == agents ]]; then
       "$BATS_TEST_TMPDIR/sessions.json" 2>/dev/null || cat "$BATS_TEST_TMPDIR/sessions.json"
   fi
   exit "$(cat "$BATS_TEST_TMPDIR/agents.status" 2>/dev/null || echo 0)"
+fi
+marker=$HOME/.local/state/agent-team/coordinator-stopped
+if [[ $1 == stop ]]; then
+  if [[ -e $marker ]]; then marked=marked; else marked=unmarked; fi
+  echo "stop $2 $held $marked" >>"$STUB_CALLS/claude.lock"
+  grep -qx -- "$2" "$BATS_TEST_TMPDIR/stop.fails" 2>/dev/null && { echo "No job matching $2" >&2; exit 1; }
+  exit 0
 fi
 if [[ $1 == mcp ]]; then
   echo "mcp $held" >>"$STUB_CALLS/claude.lock"
@@ -98,10 +106,28 @@ assert_not_launched() {
   fi
 }
 
+marker() { printf '%s\n' "$HOME/.local/state/agent-team/coordinator-stopped"; }
+
+# set_marker: the stop marker, as an earlier --stop left it.
+set_marker() {
+  mkdir -p "${lock%/*}"
+  echo '{"at": "2026-07-01T10:00:00Z"}' >"$(marker)"
+}
+
+# wait_until <command...>: until it succeeds, for at most 10 s.
+wait_until() {
+  local deadline=$((SECONDS + 10))
+  until "$@"; do
+    ((SECONDS < deadline)) || { echo "timed out waiting for: $*" >&2; return 1; }
+    sleep 0.05
+  done
+}
+
 @test "--help prints the header" {
   run_bin -0 claude-coordinator --help
   assert_contains "$output" "Start the one session that owns #coordinator and the tasks' threads: the team's coordinator."
-  assert_contains "$output" "Usage: claude-coordinator [--prompt <text>] [working-directory]"
+  assert_contains "$output" "Usage: claude-coordinator [--prompt <text>] [--unless-stopped] [working-directory]"
+  assert_contains "$output" "claude-coordinator --stop"
   assert_equal "$(stub_calls claude)" ""
 }
 
@@ -142,8 +168,9 @@ assert_not_launched() {
     "$(jq -c --arg code "$REPO_ROOT" 'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) else . end)' \
       "$REPO_ROOT/coordinator.settings.json")"
   assert_equal "$(jq -r '[.hooks[][].hooks[].command] | .[]' "$settings")" \
-    "\"$REPO_ROOT/bin/hooks/session-digest\""$'\n'"\"$REPO_ROOT/bin/hooks/stop-sweep\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/lease-fence\""$'\n'"\"$REPO_ROOT/bin/hooks/lease-fence\" --coordinator"
-  [[ -x $REPO_ROOT/bin/hooks/session-digest && -x $REPO_ROOT/bin/hooks/stop-sweep && -x $REPO_ROOT/bin/hooks/compact-hold && -x $REPO_ROOT/bin/hooks/lease-fence ]]
+    "\"$REPO_ROOT/bin/hooks/session-digest\""$'\n'"\"$REPO_ROOT/bin/hooks/stop-sweep\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/team\" guard fence"$'\n'"\"$REPO_ROOT/bin/team\" guard fence --coordinator"$'\n'"\"$REPO_ROOT/bin/hooks/reply-scan\""
+  [[ -x $REPO_ROOT/bin/hooks/session-digest && -x $REPO_ROOT/bin/hooks/stop-sweep && -x $REPO_ROOT/bin/hooks/compact-hold && -x $REPO_ROOT/bin/team &&
+    -x $REPO_ROOT/bin/hooks/reply-scan ]]
   # compact-hold holds an auto-compaction, tells the coordinator after a tool call and reminds it
   # on each prompt, with no matcher; its PreCompact entry has no onFailure, so a broken hold lets
   # the compaction run. Its Stop reminder sits beside stop-sweep, in the one Stop entry.
@@ -214,26 +241,18 @@ assert_not_launched() {
 
 @test "every skill its manual and its skills name is one of its own plugin's, since the launch hides every other" {
   local skill named=0
-  # The names keeps_named's pattern finds: `/<skill>`, skills/<skill>/SKILL.md and the `<skill>` skill.
+  # The names keeps_named's pattern finds: `/<skill>`, skills/<skill>/SKILL.md and the `<skill>`
+  # skill.
   while IFS= read -r skill; do
     named=$((named + 1))
-    [[ -d $REPO_ROOT/plugins/coordinator-skills/skills/$skill ]] ||
-      { echo "names the skill $skill, which is not in plugins/coordinator-skills/skills" >&2; return 1; }
+    # The launch also keeps the code's claude/skills (consult), which team-config apply installs.
+    [[ -d $REPO_ROOT/plugins/coordinator-skills/skills/$skill || -d $REPO_ROOT/claude/skills/$skill ]] ||
+      { echo "names the skill $skill, which is in neither plugins/coordinator-skills/skills nor claude/skills" >&2; return 1; }
   done < <(grep -ohE '`/[a-z][a-z0-9-]*`|skills/[a-z][a-z0-9-]*/SKILL\.md|the `[a-z][a-z0-9-]*` skill' \
     "$REPO_ROOT/roles/coordinator.md" "$REPO_ROOT"/plugins/coordinator-skills/skills/*/SKILL.md |
     sed -E 's#^`/##; s#`$##; s#^skills/##; s#/SKILL\.md$##; s#^the `##; s#` skill$##' | sort -u)
   # The pattern finds some: the manual names its skills this way.
   ((named > 0))
-}
-
-# personal_skill <directory> [<name>]: a skill in the user's skills directory, its frontmatter
-# naming it <name> when given.
-personal_skill() {
-  local name=''
-  [[ -z ${2:-} ]] || name="name: $2"$'\n'
-  mkdir -p "$HOME/.claude/skills/$1"
-  printf -- '---\n%sdescription: A skill of the user.\n---\n\nname: not-frontmatter\n' "$name" \
-    >"$HOME/.claude/skills/$1/SKILL.md"
 }
 
 @test "its skill listing is kept to its own skills: the synced and bundled ones off, Discord's for Daniel to type, each personal one off" {
@@ -242,7 +261,8 @@ personal_skill() {
   personal_skill renamed shown-as
   # One Daniel adds later is off at the next launch, with no change to the settings.
   personal_skill added-later
-  # A personal skill with the name of one of its own: an override by the bare name might reach its own.
+  # A personal skill with the name of one of its own: an override by the bare name might reach its
+  # own.
   personal_skill handoff
   personal_skill retro
   # Not a skill: a directory with no SKILL.md, and a file.
@@ -254,6 +274,17 @@ personal_skill() {
   # The Discord plugin's two skills are Daniel's to type, never the model's to call.
   assert_equal "$(jq -c '.skillOverrides | to_entries | sort_by(.key) | map("\(.key)=\(.value)")' "$settings")" \
     '["added-later=off","code-review=off","discord:access=user-invocable-only","discord:configure=user-invocable-only","grilling=off","renamed=off","shown-as=off"]'
+}
+
+@test "a personal skill named like a skill in the code's claude/skills stays on while another is turned off" {
+  code_checkout
+  mkdir -p "$CODE_CHECKOUT/claude/skills/consult"
+  printf -- '---\nname: consult\ndescription: A skill of the code.\n---\n' >"$CODE_CHECKOUT/claude/skills/consult/SKILL.md"
+  personal_skill consult
+  personal_skill grilling
+  run_bin -0 claude-coordinator
+  assert_equal "$(jq -c '.skillOverrides | [.consult, .grilling]' "$HOME/.local/state/agent-team/coordinator.settings.json")" \
+    '[null,"off"]'
 }
 
 @test "with CLAUDE_CONFIG_DIR set, the personal skills turned off are that directory's" {
@@ -410,17 +441,18 @@ JSON
   assert_equal "$(jq '.env | has("CLAUDE_CODE_AUTO_COMPACT_WINDOW")' "$settings")" false
 }
 
-@test "its Discord reply, react and edit_message, and its Bash, and nothing else, go through the fence hook" {
+@test "its Discord reply, react and edit_message, and its Bash, and nothing else, go through the fence hook, and reply and edit_message through the content scan" {
   run_bin -0 claude-coordinator
   local settings=$HOME/.local/state/agent-team/coordinator.settings.json tool
   # A matcher of names and | lists those tools exactly.
   for tool in reply react edit_message; do
     assert_equal "$(jq -r --arg tool "mcp__plugin_discord_discord__$tool" '.hooks.PreToolUse[]
-      | select(.matcher | split("|") | index($tool)) | .hooks[].command' "$settings")" "\"$REPO_ROOT/bin/hooks/lease-fence\""
+      | select(.matcher | split("|") | index($tool)) | .hooks[].command' "$settings")" \
+      "\"$REPO_ROOT/bin/team\" guard fence$([[ $tool == react ]] || printf '\n"%s"' "$REPO_ROOT/bin/hooks/reply-scan")"
   done
   assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$settings")" \
-    "\"$REPO_ROOT/bin/hooks/lease-fence\" --coordinator"
-  assert_equal "$(jq -r '[.hooks.PreToolUse[].matcher | split("|") | length] | add' "$settings")" 4
+    "\"$REPO_ROOT/bin/team\" guard fence --coordinator"
+  assert_equal "$(jq -r '[.hooks.PreToolUse[].matcher | split("|") | length] | add' "$settings")" 6
   jq -e '.hooks.PreToolUse[].matcher | test("^[A-Za-z0-9_|]+$")' "$settings"
 }
 
@@ -469,7 +501,7 @@ JSON
   local args
   for args in "--prompt" "--prompt ''" "a b" "--other" "$HOME/agent-team --prompt x"; do
     eval "run_bin -2 --separate-stderr claude-coordinator $args"
-    assert_contains "$stderr" "usage: claude-coordinator [--prompt <text>] [working-directory]"
+    assert_contains "$stderr" "usage: claude-coordinator [--prompt <text>] [--unless-stopped] [working-directory] | --stop"
   done
   assert_equal "$(stub_calls claude)" ""
 }
@@ -573,11 +605,11 @@ JSON
 
 @test "with the lease held by the other machine it refuses, naming the holder and the next step" {
   make_machine laptop
-  run_bin -0 team-lease release
-  on_machine laptop run_bin -0 team-lease take
+  run_bin -0 team lease release
+  on_machine laptop run_bin -0 team lease take
   run_bin -1 --separate-stderr claude-coordinator
   assert_equal "$output" ""
-  assert_contains "$stderr" "team-lease: home-pc no longer holds the lease: laptop holds it (epoch 2"
+  assert_contains "$stderr" "home-pc no longer holds the lease: laptop holds it (epoch 2"
   assert_contains "$stderr" "claude-coordinator: laptop holds the lease: run team-resume --wait here, then hand off there once it says this machine is ready"
   assert_not_launched
   [[ ! -e $HOME/.local/state/agent-team/coordinator.settings.json ]]
@@ -586,19 +618,28 @@ JSON
 @test "with GitHub unreachable it refuses: a coordinator never starts offline" {
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -1 --separate-stderr claude-coordinator
-  assert_contains "$stderr" "team-lease: GitHub is unreachable"
-  assert_contains "$stderr" "claude-coordinator: GitHub unreachable; a coordinator never starts offline"
+  grep -q '^claude-coordinator: GitHub is unreachable (.*; a coordinator never starts while the lease is unconfirmed$' <<<"$stderr"
+  assert_equal "$(grep -c 'GitHub is unreachable' <<<"$stderr")" 1
+  assert_not_launched
+}
+
+@test "with no teamd serving it refuses once, in the lease command's own words" {
+  # The binary itself, whose call starts no teamd for the test.
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  teamd_test_stop
+  run_bin -1 --separate-stderr claude-coordinator
+  assert_equal "$stderr" "claude-coordinator: teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it; a coordinator never starts while the lease is unconfirmed"
   assert_not_launched
 }
 
 @test "with the lease released, or held at an epoch this machine has no record of, it refuses with the lease's reason" {
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   run_bin -1 --separate-stderr claude-coordinator
-  assert_contains "$stderr" "team-lease: the lease is released (last held by home-pc, epoch 1); take it with team-lease take"
+  assert_contains "$stderr" "the lease is released (last held by home-pc, epoch 1); take it with team lease take"
   assert_contains "$stderr" "claude-coordinator: a coordinator starts only on the machine that holds the lease"
   assert_not_launched
 
-  run_bin -0 team-lease take
+  run_bin -0 team lease take
   rm "$HOME/.local/state/agent-team/lease.json"
   run_bin -1 --separate-stderr claude-coordinator
   assert_contains "$stderr" "but this machine has no record of taking it"
@@ -755,7 +796,7 @@ login_refusal() {
   assert_contains "$(tr -s ' \n' '  ' <<<"$output")" "Its session runs on the worker login when bin/lib/worker-login names one"
 }
 
-# The model config, the team home's models.toml (bin/team-models, sops/models.md): the session
+# The model config, the team home's models.toml (team models, sops/models.md): the session
 # launches on the coordinator line's model and effort, its subagents on the line's subagent
 # fields, and each launch is one line of the team home's sessions.jsonl (launch_log in
 # bin/lib/launch.sh).
@@ -775,7 +816,8 @@ session_lines() {
   jq -c 'del(.ts)' "$TEAM_HOME/sessions.jsonl"
 }
 
-# The user settings' model and effort, which a launch with nothing named runs on: user_settings <json>
+# The user settings' model and effort, which a launch with nothing named runs on: user_settings
+# <json>
 user_settings() {
   mkdir -p "$HOME/.claude"
   echo "$1" >"$HOME/.claude/settings.json"
@@ -838,7 +880,7 @@ $(argv_with --model fable --effort medium)"
   user_settings '{"model": "opus"}'
   models '"default" = { model = "opus", effort = "high" }' '"coordinatr" = { model = "sonet" }'
   local first
-  first=$("$REPO_ROOT/bin/team-models" --check 2>&1 | head -n 1)
+  first=$("$REPO_ROOT/bin/team" models --check 2>&1 | head -n 1)
   [[ -n $first ]]
   run_bin -0 --separate-stderr claude-coordinator
   assert_equal "$stderr" "claude-coordinator: models.toml does not read: $first; launching on the settings' model"
@@ -874,4 +916,110 @@ SH
   text=$(tr -s ' \n' '  ' <<<"$output")
   assert_contains "$text" "the coordinator line of the team home's models.toml"
   assert_contains "$text" "sessions.jsonl"
+}
+
+@test "--stop writes the marker first, then stops every coordinator not stopped, under the launch lock" {
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)" \
+    "$(settled 9a9a9a9a 9a9a9a9a-4444 coordinator "done")" \
+    "$(settled 1b1b1b1b 1b1b1b1b-5555 coordinator stopped)" \
+    "$(session 2c2c2c2c 2c2c2c2c-6666 assistant idle)"
+  run_bin -0 claude-coordinator --stop
+  assert_equal "$output" "$(printf '%s\n' \
+    'coordinator: stopped 5e6f7a8b; the heartbeat starts none until claude-coordinator runs again' \
+    'coordinator: stopped 9a9a9a9a; the heartbeat starts none until claude-coordinator runs again')"
+  assert_equal "$(cat "$STUB_CALLS/claude.lock")" \
+    "$(printf 'agents held\nstop 5e6f7a8b held marked\nstop 9a9a9a9a held marked')"
+  jq -e '.at | fromdateiso8601' "$(marker)"
+}
+
+@test "--stop with no coordinator live sets the marker and says so, on any machine" {
+  make_machine laptop
+  run_bin -0 team lease release
+  on_machine laptop run_bin -0 team lease take
+  run_bin -0 claude-coordinator --stop
+  assert_equal "$output" "coordinator: none live; the marker is set"
+  [[ -f $(marker) ]]
+  assert_not_launched
+}
+
+@test "--stop whose claude stop fails exits 1 with the marker kept, after trying each" {
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)" \
+    "$(settled 9a9a9a9a 9a9a9a9a-4444 coordinator "done")"
+  echo 5e6f7a8b >"$BATS_TEST_TMPDIR/stop.fails"
+  run_bin -1 --separate-stderr claude-coordinator --stop
+  assert_contains "$stderr" "claude-coordinator: cannot stop the coordinator session 5e6f7a8b (No job matching 5e6f7a8b); the marker is set, so the heartbeat starts none"
+  assert_equal "$output" "coordinator: stopped 9a9a9a9a; the heartbeat starts none until claude-coordinator runs again"
+  [[ -f $(marker) ]]
+}
+
+@test "--stop whose session list does not read exits 1 with the marker kept" {
+  echo 'not JSON' >"$BATS_TEST_TMPDIR/sessions.json"
+  run_bin -1 --separate-stderr claude-coordinator --stop
+  assert_contains "$stderr" "claude-coordinator: cannot read the session list (claude agents --json --all); the marker is set"
+  [[ -f $(marker) ]]
+}
+
+@test "--stop waits for a launch under way, and keeps the marker that launch removed" {
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)"
+  mkdir -p "${lock%/*}"
+  exec {held}>"$lock"
+  flock -n "$held"
+  "$REPO_ROOT/bin/claude-coordinator" --stop >"$BATS_TEST_TMPDIR/stop.out" 2>&1 {held}>&- 3>&- &
+  stopper=$!
+  wait_until test -e "$(marker)"
+  assert_equal "$(stub_calls claude)" ""
+  # The launch under way, started by hand, removes the marker as it ends.
+  rm "$(marker)"
+  exec {held}>&-
+  wait "$stopper"
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/stop.out")" "coordinator: stopped 5e6f7a8b"
+  [[ -f $(marker) ]]
+}
+
+@test "--stop whose launch lock is not freed exits 1 with the marker kept and stops nothing" {
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)"
+  mkdir -p "${lock%/*}"
+  exec {held}>"$lock"
+  flock -n "$held"
+  TEAM_STOP_LOCK_SECONDS=1 run_bin -1 --separate-stderr claude-coordinator --stop
+  exec {held}>&-
+  assert_contains "$stderr" "claude-coordinator: a launch still holds $lock after 1 s; the marker is set, so the heartbeat starts none; run claude-coordinator --stop again"
+  assert_equal "$(stub_calls claude)" ""
+  [[ -f $(marker) ]]
+}
+
+@test "--stop takes no other argument" {
+  run_bin -2 claude-coordinator --stop "$TEAM_HOME"
+  run_bin -2 claude-coordinator --prompt hi --stop
+  [[ ! -e $(marker) ]]
+}
+
+@test "--unless-stopped with the marker there refuses and keeps it" {
+  set_marker
+  run_bin -1 --separate-stderr claude-coordinator --unless-stopped
+  assert_equal "$stderr" "claude-coordinator: the coordinator was stopped with --stop; run claude-coordinator to start it"
+  assert_equal "$(cat "$(marker)")" '{"at": "2026-07-01T10:00:00Z"}'
+  assert_equal "$(stub_calls claude)" ""
+}
+
+@test "--unless-stopped with no marker launches, the prompt and directory beside it" {
+  run_bin -0 claude-coordinator --unless-stopped --prompt "Start again." "$TEAM_HOME"
+  assert_equal "$(grep -- '"--bg"' "$STUB_CALLS/claude.log" | jq -r '.[-1]')" "Start again."
+}
+
+@test "a start by hand removes the marker once a session has started" {
+  set_marker
+  run_bin -0 claude-coordinator
+  [[ ! -e $(marker) ]]
+}
+
+@test "a start that refused or failed keeps the marker" {
+  set_marker
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)"
+  run_bin -1 claude-coordinator
+  [[ -f $(marker) ]]
+  echo '[]' >"$BATS_TEST_TMPDIR/sessions.json"
+  echo 3 >"$BATS_TEST_TMPDIR/launch.status"
+  run_bin -3 claude-coordinator
+  [[ -f $(marker) ]]
 }

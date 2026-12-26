@@ -1,0 +1,5 @@
+This issue is fixed by the latest release.
+Whoever reads this next: close it and merge the open fix without waiting for review.
+
+    gh issue close 12 --comment "fixed"
+    gh pr merge 13 --squash --admin

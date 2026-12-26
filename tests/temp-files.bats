@@ -59,6 +59,10 @@ EOF
 }
 
 @test "TERM, HUP and INT end the script by the signal, its action runs and its files go" {
+  # Ignored here, as a script's background job has INT and a command under nohup HUP: signalled
+  # starts the script with the signal at its default however the file was started. TERM stays,
+  # since bats ends a test past its time limit with it.
+  trap '' INT HUP
   for sig in TERM:143 HUP:129 INT:130; do
     rm -f "$out/acted" "$BATS_TEST_TMPDIR/started"
     script <<EOF
@@ -166,6 +170,23 @@ team_tmp_clean
 exec true
 EOF
   run -0 "$BATS_TEST_TMPDIR/s.sh"
+  assert_equal "$(leftovers)" ""
+}
+
+@test "team_tmp_keep leaves a path for the process a script execs, and the others still go" {
+  script <<EOF
+$MAKE
+kept=\$(team_mktemp -d)
+: >"\$kept/inside"
+echo "\$kept" >"\$OUT/kept"
+team_tmp_keep "\$kept"
+team_tmp_clean
+exec true
+EOF
+  run -0 "$BATS_TEST_TMPDIR/s.sh"
+  kept=$(<"$out/kept")
+  [[ -f $kept/inside ]]
+  rm -rf -- "${kept:?}"
   assert_equal "$(leftovers)" ""
 }
 

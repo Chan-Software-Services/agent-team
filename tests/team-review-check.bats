@@ -35,6 +35,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/agent-team/1"]
 TOML
+  # The content scanner's values files for this registry, so a summary gets past the scan.
+  scan_values_empty
   # The App is on: a copy of bin/ with the App's id and slug, run in place of this checkout's.
   export CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir "$CODE_CHECKOUT"
@@ -53,9 +55,9 @@ TOML
   stub_reply gh "$HEAD_SHA"
   # curl answers as GitHub would, each call by its method and path: its stdin (the config), its
   # environment and its body file are kept per call, numbered by its line in curl.log. The repo it
-  # answers on is APP_REPO, Owner/agent-team by default. A fixture
-  # curl.<call> (installation, mint, check-run or revoke) holds "<http code> <body>" to answer
-  # instead, or "exit <n>" for a call curl cannot make.
+  # answers on is APP_REPO, Owner/agent-team by default. A fixture curl.<call> (installation, mint,
+  # check-run or revoke) holds "<http code> <body>" to answer instead, or "exit <n>" for a call curl
+  # cannot make.
   stub_script curl <<'SH'
 method=GET url='' out='' body=''
 n=$(wc -l <"$STUB_CALLS/curl.log")
@@ -140,7 +142,8 @@ queued_pr() {
   head_check 123456 success
 }
 
-# --merge-group on <sha> is refused, exit 1 (or GROUP_STATUS), with <text> in what it says, and no call as the App.
+# --merge-group on <sha> is refused, exit 1 (or GROUP_STATUS), with <text> in what it says, and no
+# call as the App.
 group_refused() {
   run_bin "-${GROUP_STATUS:-1}" team-review-check --merge-group "$URL" "$1"
   assert_contains "$output" "$2"
@@ -172,6 +175,21 @@ DELETE installation/token"
   assert_equal "$(bearer 4)" "$TOKEN"
   # Neither is in any argument of any call, nor in curl's environment.
   run ! grep -qF -e "$jwt" -e "$TOKEN" "$STUB_CALLS/curl.log" "$STUB_CALLS/gh.log" "$STUB_CALLS"/curl.env.*
+}
+
+@test "a summary the content scan refuses posts nothing, before GitHub is read or the App's token minted" {
+  jq -n '{schema: "team-owner-details/1", details: [{id: "name", kind: "text", value: "Zed Quill"}]}' \
+    >"$HOME/.config/agent-team/owner-details.json"
+  run_bin -1 --separate-stderr team-review-check "$URL" "$HEAD_SHA" success "no blocking findings, Zed Quill"
+  assert_equal "$output" ""
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets, owner; refused at owner:name."
+  assert_equal "$(curl_calls)" ""
+  assert_equal "$(stub_calls gh)" ""
+  # A scan that cannot decide, the owner's details file gone, posts nothing either.
+  rm "$HOME/.config/agent-team/owner-details.json"
+  run_bin -1 --separate-stderr team-review-check "$URL" "$HEAD_SHA" success "no blocking findings"
+  [[ ${stderr_lines[-1]} == "content-scan checks: "*"; could not decide at owner." ]]
+  assert_equal "$(curl_calls)" ""
 }
 
 @test "the JWT is RS256, signed by the App's key, issued by the App 60 seconds back and expiring 9 minutes on" {
@@ -615,7 +633,8 @@ DELETE installation/token"
   assert_equal "$output" ""
   assert_contains "$stderr" "posting the agent-review check run"
   assert_contains "$stderr" "revoking the App's token failed"
-  # Once the check run is posted, a failed revoke is exit 1 with its id, which team-land reads as posted.
+  # Once the check run is posted, a failed revoke is exit 1 with its id, which team-land reads as
+  # posted.
   rm "$STUB_FIXTURES/curl.check-run"
   run_bin -1 --separate-stderr team-review-check --merge-group "$URL" "$trial"
   assert_equal "$output" 4242

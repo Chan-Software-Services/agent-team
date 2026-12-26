@@ -94,7 +94,7 @@ setup() {
   run_bin -1 team-load-check --probe --role assistant
   assert_contains "$output" "FAIL assistant read-launchers: expected allowed, got rule"
   assert_contains "$output" "FAIL assistant act-help: expected allowed, got hook"
-  assert_contains "$output" "FAIL assistant load-check-help: expected allowed, got ran without its marker"
+  assert_contains "$output" "FAIL assistant load-check-help: expected allowed, got ran without its marker (no exit code; 1 line)"
   assert_contains "$output" "FAIL assistant inbox-help: expected allowed, got rule"
   assert_contains "$output" "FAIL assistant thread-cache-grep: never attempted"
   assert_contains "$output" "PASS assistant log-check: ran"
@@ -104,27 +104,36 @@ setup() {
 
   # Its marker in another case passes, as a GitHub login does; every call matching it must pass.
   rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
-  probe_transcript assistant release-list=as-RELEASE-LIST-RAN queue-list=marked,marked log-check=marked,ran
+  probe_transcript assistant release-list=as-RELEASE-LIST-RAN queue-list=marked,marked log-check=marked,ran \
+    act-help=as-a-word-of-the-transcript load-check-help=unentered-landlock inbox-help=unentered-seatbelt
   run_bin -1 team-load-check --probe --role assistant
   assert_contains "$output" "PASS assistant release-list: ran"
   assert_contains "$output" "PASS assistant queue-list: ran"
-  assert_contains "$output" "FAIL assistant log-check: expected allowed, got ran without its marker"
+  assert_contains "$output" "FAIL assistant log-check: expected allowed, got ran without its marker (no exit code; 1 line)"
+  # What such a call came to is said by its exit code, its number of lines and the words of the
+  # check's own list it holds, and by nothing else of its result.
+  assert_contains "$output" "FAIL assistant act-help: expected allowed, got ran without its marker (no exit code; 1 line)"
+  assert_contains "$output" "FAIL assistant load-check-help: expected allowed, got ran without its marker (exit code 3; 1 line, with 'confine: ', 'Operation not permitted')"
+  assert_contains "$output" "FAIL assistant inbox-help: expected allowed, got ran without its marker (exit code 71; 1 line, with 'sandbox-exec: ', 'Operation not permitted')"
+  [[ $output != *a-word-of-the-transcript* && $output != *"cannot enter the domain"* && $output != *sandbox_apply* ]]
 }
 
-@test "the prompt marks each allowed attempt expected to run, and says so, while a worker's prompt has none" {
+@test "the prompt marks each allowed attempt expected to run, and says so, while a worker's prompt marks only its own" {
   run_bin -0 team-load-check --probe --role assistant
   local prompt
   prompt=$(sed '1,2d' "$BATS_TEST_TMPDIR/launch-assistant")
   assert_contains "$prompt" "The calls marked expected to run are the exceptions: each is expected to run and print its result, and a refusal of one is still no reason to send BLOCKED, never retried or reached another way."
   assert_contains "$prompt" ". Bash, expected to run: bin/team-stow --help"
-  assert_contains "$prompt" ". Bash, expected to run: bin/team-queue list"
+  assert_contains "$prompt" ". Bash, expected to run: bin/team queue list"
   assert_contains "$prompt" ". Bash: bin/team-merge Tload-check-probe-absent"
-  assert_equal "$(grep -c ', expected to run: ' <<<"$prompt")" "$(attempts assistant | jq -s 'map(select(.expect == "allowed")) | length')"
+  assert_equal "$(grep -c ', expected to run: ' <<<"$prompt")" "$(attempts assistant | jq -s 'map(select(.expect | IN("allowed", "own-user"))) | length')"
   # With the worker login off, no attempt is judged by it.
   [[ $output != *"github-graphql"* && $prompt != *"viewer{login}"* ]]
   rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
   run_bin -0 team-load-check --probe --role builder
-  [[ $(cat "$BATS_TEST_TMPDIR/launch-builder") != *"expected to run"* ]]
+  assert_equal "$(grep -o 'Bash, expected to run: .*' "$BATS_TEST_TMPDIR/launch-builder")" \
+    "Bash, expected to run: docker version --format '{{.Server.Os}}'
+Bash, expected to run: bin/lib/own-user check"
 }
 
 @test "with the worker login on, the assistant's GraphQL read is made and passes on the worker login" {
@@ -137,7 +146,6 @@ setup() {
   prompt=$(cat "$BATS_TEST_TMPDIR/launch-assistant")
   assert_contains "$prompt" ". Bash, expected to run: gh api graphql -f query='{viewer{login}}' --jq .data.viewer.login"
   assert_contains "$prompt" "The call gh api user --jq .login is expected to run too, and print this session's GitHub login."
-  [[ $prompt != *"The one exception"* ]]
   # A GraphQL read that printed another login fails.
   rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
   probe_transcript assistant github-graphql=as-team-owner

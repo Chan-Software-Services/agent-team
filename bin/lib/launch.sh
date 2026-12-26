@@ -5,10 +5,11 @@
 #   source "$TEAM_LIB/launch.sh"
 #
 # Each refusal is the library's die (exit 1, prefixed with the script's name). It provides:
-#   launch_lock <name>           takes a non-blocking flock on
-#                                ~/.local/state/agent-team/<name>-launch.lock, held on the fd
-#                                LAUNCH_LOCK_FD until the script exits, refusing at once while
-#                                another launch holds it; LAUNCH_LOCK is its path.
+#   launch_lock <name> [<seconds>]
+#                                takes a flock on ~/.local/state/agent-team/<name>-launch.lock,
+#                                held on the fd LAUNCH_LOCK_FD until the script exits, refusing at
+#                                once while another launch holds it, or, with <seconds>, waiting
+#                                that long for it and failing; LAUNCH_LOCK is its path.
 #   launch_unlocked <command...> runs the command with the lock's file closed, so nothing it
 #                                starts holds the next launch's lock; with no lock taken, runs it
 #                                as it is.
@@ -20,12 +21,13 @@
 #                                list names but its own denied, and the worker login's
 #                                environment when bin/lib/worker-login names one; refuses, before
 #                                writing anything, while that login is not on this machine.
-#   launch_skills_off <settings> <plugin directory>
+#   launch_skills_off <settings> [--keep <skill>]... <directory>...
 #                                turns off, in the written settings, each of the user's personal
-#                                skills but one named as a skill of the plugin.
+#                                skills but one named as a skill of any directory given or by a
+#                                --keep.
 #   launch_models <category> <settings>
 #                                resolves the category's line of the team home's models.toml
-#                                (bin/team-models resolve), writes its subagent fields into the
+#                                (team models resolve), writes its subagent fields into the
 #                                written settings' env, and sets LAUNCH_MODEL_ARGS, the --model
 #                                and --effort to pass, and LAUNCH_CHOICE, what the launch runs
 #                                on; a file that does not read is a warning, and the settings'
@@ -43,13 +45,18 @@
 # The team's state directory, where the locks and the written settings live.
 LAUNCH_STATE=$HOME/.local/state/agent-team
 
-# launch_lock <name>: takes ~/.local/state/agent-team/<name>-launch.lock without waiting, on the
-# fd LAUNCH_LOCK_FD, kept open until the script exits; dies "another <script> is launching right
-# now (it holds <lock>)" while another launch holds it.
+# launch_lock <name> [<seconds>]: takes ~/.local/state/agent-team/<name>-launch.lock on the fd
+# LAUNCH_LOCK_FD, kept open until the script exits. Without <seconds> it does not wait and dies
+# "another <script> is launching right now (it holds <lock>)" while another launch holds it; with
+# them it waits that long and fails, saying nothing, when the lock is still held.
 launch_lock() {
   LAUNCH_LOCK=$LAUNCH_STATE/$1-launch.lock
   mkdir -p "$LAUNCH_STATE"
   exec {LAUNCH_LOCK_FD}>"$LAUNCH_LOCK"
+  if (($# > 1)); then
+    flock -w "$2" "$LAUNCH_LOCK_FD"
+    return
+  fi
   flock -n "$LAUNCH_LOCK_FD" || die "another ${0##*/} is launching right now (it holds $LAUNCH_LOCK)"
 }
 
@@ -87,14 +94,14 @@ launch_singleton() {
 # moved into place. In every string of both, @TEAM_CODE@ names this checkout, and each extra
 # @<KEY>@ its value.
 # The servers denied are every one that `claude mcp list`, run in the working directory, names,
-# but the MCP template's own, those of a plugin the settings enable (plugin:<plugin>:<server>),
-# and the claude.ai connectors <connectors> keeps, a JSON list of names, by exact name (none when
-# it is empty). Dies when <connectors> is named but is not such a list, so a missing file never
-# denies every connector unsaid. Each line of the list is "<name>: <what it runs> - <health>", and a name
+# but the MCP template's own, those of a plugin the settings enable (plugin:<plugin>:<server>), and
+# the claude.ai connectors <connectors> keeps, a JSON list of names, by exact name (none when it is
+# empty). Dies when <connectors> is named but is not such a list, so a missing file never denies
+# every connector unsaid. Each line of the list is "<name>: <what it runs> - <health>", and a name
 # holds no ": ". Dies when the list fails, and when it printed a line but named no server in its
-# format, naming its first line, since a changed format would deny nothing; an empty list, or
-# Claude Code's "No MCP servers configured." line, denies none. The list's health check starts
-# the servers, so they get no lock.
+# format, naming its first line, since a changed format would deny nothing; an empty list, or Claude
+# Code's "No MCP servers configured." line, denies none. The list's health check starts the servers,
+# so they get no lock.
 # With the worker login on (bin/lib/github-login.sh), the settings' env gains worker_login_env's
 # pairs, so gh and git in the session answer as that login; with it off, the settings are the
 # template's alone. Before writing anything it refuses, with the reader's message, a malformed
@@ -111,7 +118,7 @@ launch_settings() {
     kept=$(jq -ce 'if type == "array" and all(type == "string") then . else empty end' "$connectors" 2>/dev/null) ||
       die "cannot read the connectors to keep, $connectors (a JSON list of names), so the connectors to deny are unknown"
   fi
-  code=$(dirname "$(dirname "$TEAM_LIB")")
+  code=$TEAM_CODE
   named=(--arg @TEAM_CODE@ "$code")
   for pair; do
     [[ $pair =~ ^(@[A-Z_]+@)=(.*)$ ]] || die "launch_settings: not a substitution @<KEY>@=<value>: $pair"
@@ -151,20 +158,29 @@ launch_settings() {
   mv -f "$settings.$$" "$settings"
 }
 
-# launch_skills_off <settings> <plugin directory>: sets, in the settings launch_settings wrote,
-# skillOverrides.<name> to "off" for each personal skill of the user, so the session's skill
-# listing holds none of them and one the user adds later is off at the next launch. A personal
-# skill is a directory of ${CLAUDE_CONFIG_DIR:-~/.claude}/skills that holds a SKILL.md, and its
-# names are the directory's and, when its frontmatter has a name line, that one's too, so it is
-# off whichever of the two Claude Code lists it by. A name the settings already override keeps its
-# value, and a name <plugin directory>/skills holds gets no entry, since an override by a bare
-# name may reach the plugin's skill of that name. Written whole, then moved into place.
+# launch_skills_off <settings> [--keep <skill>]... <directory>...: sets, in the settings
+# launch_settings wrote, skillOverrides.<name> to "off" for each personal skill of the user, so the
+# session's skill listing holds none of them and one the user adds later is off at the next launch.
+# A personal skill is a directory of ${CLAUDE_CONFIG_DIR:-~/.claude}/skills that holds a SKILL.md,
+# and its names are the directory's and, when its frontmatter has a name line, that one's too, so it
+# is off whichever of the two Claude Code lists it by. A name the settings already override keeps
+# its value, and a name any <directory>/skills holds (a plugin's, or the code's claude/) gets no
+# entry, since an override by a bare name may reach that skill. Nor does a personal skill --keep
+# names, which stays on where the user has it and is no error where they do not. Written whole, then
+# moved into place.
 launch_skills_off() {
-  local settings=$1 plugin=$2 dir line skill_name
+  local settings=$1 kept dir line skill_name
+  shift
   local -a skill_names=() found=()
   local -A skills_kept=()
-  for dir in "$plugin"/skills/*/; do
-    [[ ! -d $dir ]] || skills_kept[$(basename "$dir")]=1
+  while [[ ${1:-} == --keep ]]; do
+    skills_kept[$2]=1
+    shift 2
+  done
+  for kept in "$@"; do
+    for dir in "$kept"/skills/*/; do
+      [[ ! -d $dir ]] || skills_kept[$(basename "$dir")]=1
+    done
   done
   for dir in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/skills/*/; do
     [[ -f ${dir}SKILL.md ]] || continue
@@ -185,11 +201,14 @@ launch_skills_off() {
   mv -f "$settings.$$" "$settings"
 }
 
-# This library's own bin/, where team-models lives.
-LAUNCH_BIN=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# This library's own directory, which the team binary takes as its TEAM_LIB, and teamd.sh, which
+# names the binary: the compaction drill sources this file without team.sh.
+LAUNCH_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=bin/lib/teamd.sh
+source "$LAUNCH_LIB/teamd.sh"
 
 # launch_models <category> <settings>: the model and effort the session of <category> launches
-# on, from the team home's models.toml as `team-models resolve --category <category>` reads it
+# on, from the team home's models.toml as `team models resolve --category <category>` reads it
 # (sops/models.md), for the settings launch_settings wrote at <settings>.
 # Sets LAUNCH_MODEL_ARGS to --model <m> when a line names the model and --effort <e> when a line
 # names the effort (a value of default names none); writes a line's subagent_model and
@@ -200,19 +219,24 @@ LAUNCH_BIN=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # An axis no line names is the settings' word, as Claude Code reads it, logged settings: the model
 # an ANTHROPIC_MODEL in the env of <settings>, then of the user settings
 # (${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json), then their model key in that order; the effort
-# a CLAUDE_CODE_EFFORT_LEVEL in the env of each, then each one's modelSettings.<the model>.effortLevel,
-# then each one's effortLevel; with none, Claude Code's own default, logged default.
-# A missing file names nothing. A file that does not read (team-models exits non-zero, its first
+# a CLAUDE_CODE_EFFORT_LEVEL in the env of each, then each one's modelSettings.<the
+# model>.effortLevel, then each one's effortLevel; with none, Claude Code's own default, logged
+# default.
+# A missing file names nothing. A file that does not read (team models exits non-zero, its first
 # line a problem of the file, "models.toml: ...") is a warning on stderr, "<script>: models.toml
 # does not read: <its first line>; launching on the settings' model"; any other failure of
-# team-models (no team home named, say) is "<script>: cannot read the model config: <its first
+# team models (no team home named, say) is "<script>: cannot read the model config: <its first
 # line>; launching on the settings' model". Either names nothing, so the session that fixes the
 # file still starts.
-# TEAM_HOME, when set, names the team home to team-models, else it finds it as every script does.
+# TEAM_HOME, when set, names the team home to team models, else it finds it as every script does.
 launch_models() {
-  local category=$1 settings=$2 out status=0 user config_model='' config_effort='' sub='{}'
+  local category=$1 settings=$2 out status=0 user config_model='' config_effort='' sub='{}' cli
   LAUNCH_MODEL_ARGS=()
-  out=$(TEAM_HOME=${TEAM_HOME:-} launch_unlocked "$LAUNCH_BIN/team-models" resolve --category "$category" 2>&1) || status=$?
+  if cli=$(team_cli_path 2>&1); then
+    out=$(TEAM_HOME=${TEAM_HOME:-} TEAM_LIB=$LAUNCH_LIB launch_unlocked "$cli" models resolve --category "$category" 2>&1) || status=$?
+  else
+    out=$cli status=1
+  fi
   if ((status == 0)) && out=$(tail -n 1 <<<"$out" | jq -ce 'select(type == "object")' 2>/dev/null); then
     config_model=$(jq -r '.model // "" | select(. != "default")' <<<"$out")
     config_effort=$(jq -r '.effort // "" | select(. != "default")' <<<"$out")

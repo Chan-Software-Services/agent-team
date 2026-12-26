@@ -15,8 +15,10 @@
 //                               outDir not absolute, agent-chrome or an unknown engine, a bad size,
 //                               a URL off localhost (guards.mjs), a bad selector or fullPage, two
 //                               sizes that would write one file
-//   prepareOutDir(dir)          the directory made (its parents too), or throws when it exists and
-//                               is not an empty directory, so no capture overwrites another
+//   prepareOutDir(dir, writer)  the directory made (its parents too), or throws when it exists and
+//                               is not an empty directory, so no capture overwrites another;
+//                               `writer` ("a capture") names in that line who writes into it
+//   checkOutDir(dir, writer)    throws as prepareOutDir does, making nothing
 //   await runCapture(plan, { url, storageState, drivers, track })
 //                               the rows taken, engine by engine (`drivers`, the host's, by name):
 //                               an unavailable engine's rows are "unavailable: <reason>"; else one
@@ -25,7 +27,7 @@
 //                               stop can close it, and closed after them. Each row is a fresh
 //                               context at its target (launched.mjs's contextOptions) with
 //                               `storageState` (the window's, localhost's alone, or none) and the
-//                               localhost guard (guardContext), its page loaded at `url` (30 s),
+//                               localhost guard (guardedContext), its page loaded at `url` (30 s),
 //                               then document.fonts.ready (30 s), then a screenshot with animations
 //                               off and the caret hidden: the viewport, the full page with
 //                               fullPage, or the first element matching the selector once it is
@@ -39,13 +41,18 @@
 // A navigation off localhost fails its row when the guard blocks it before the row is taken; one
 // a page starts later (WebKit runs a location change set while the page parses from a timer,
 // about 200 ms on) is blocked all the same, the page staying on localhost, and the row keeps the
-// localhost page it took.
+// localhost page it took. The row's context is closed by closeGuarded, which shuts its way out
+// first, so a navigation an engine sends on or starts as the page closes reaches no server. The
+// host's stop, which closes the browser of a capture under way whole, shuts every guarded
+// context's way out first (launched.mjs's header).
 // The overlay is never in a capture's pages: its contexts get no init script and no binding.
 import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { launchedEngines, presets, resolveTarget, sizeText, targetText } from "./catalogue.mjs";
 import { checkLocalUrl, isLocalUrl } from "./guards.mjs";
-import { contextOptions, firstLine, guardContext } from "./launched.mjs";
+import { firstLine } from "./first-line.mjs";
+import { closeGuarded, contextOptions, guardedContext } from "./launched.mjs";
+import { within } from "./within.mjs";
 
 const agentChromeRefusal = "the Agent Chrome is Daniel's window; a capture uses launched engines";
 const loadTimeoutMs = 30_000;
@@ -96,7 +103,12 @@ export function planCapture(body, project) {
   return { outDir: body.outDir, url, rows, selector: body.selector, fullPage: body.fullPage === true };
 }
 
-export function prepareOutDir(dir) {
+export function prepareOutDir(dir, writer = "a capture") {
+  checkOutDir(dir, writer);
+  mkdirSync(dir, { recursive: true });
+}
+
+export function checkOutDir(dir, writer) {
   let entries = null;
   try {
     if (!statSync(dir).isDirectory()) throw new Error(`${dir} exists and is not a directory`);
@@ -106,29 +118,21 @@ export function prepareOutDir(dir) {
     else if (error.code) throw new Error(`${dir} cannot be read: ${error.code}`);
     else throw error;
   }
-  if (entries?.length) throw new Error(`${dir} exists and is not empty; a capture writes into a new or empty directory`);
-  mkdirSync(dir, { recursive: true });
+  if (entries?.length) throw new Error(`${dir} exists and is not empty; ${writer} writes into a new or empty directory`);
 }
 
-const within = (promise, ms, reason) => {
-  let timer;
-  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(reason)), ms)));
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
-};
-
 async function captureRow(browser, { target, file }, { url, storageState, selector, fullPage }) {
-  const context = await browser.newContext(contextOptions(target, storageState));
   let blocked = null;
   const blockedLine = () => `Blocked ${blocked}: off localhost`;
   // A blocked navigation fails the row at once: Chromium's load waits on it until it times out.
   let onBlocked;
   const blocking = new Promise((_, reject) => (onBlocked = reject));
   blocking.catch(() => {});
+  const context = await guardedContext(browser, contextOptions(target, storageState), (address) => {
+    blocked ??= address;
+    onBlocked(new Error(blockedLine()));
+  });
   try {
-    await guardContext(context, (address) => {
-      blocked ??= address;
-      onBlocked(new Error(blockedLine()));
-    });
     const page = await context.newPage();
     try {
       await Promise.race([page.goto(url, { waitUntil: "load", timeout: loadTimeoutMs }), blocking]);
@@ -157,7 +161,7 @@ async function captureRow(browser, { target, file }, { url, storageState, select
     if (blocked) throw new Error(blockedLine());
     writeFileSync(file, png);
   } finally {
-    await context.close().catch(() => {});
+    await closeGuarded(context).catch(() => {});
   }
 }
 

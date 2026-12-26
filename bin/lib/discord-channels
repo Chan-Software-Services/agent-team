@@ -1,0 +1,20 @@
+# The Discord channels of the team, one <name>=<id> line each, the one place they are named:
+# bin/lib/team.sh reads its COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL and
+# ASSISTANT_CHANNEL from it, and door-discord its places, each with the same override,
+# TEAM_<NAME>_CHANNEL (TEAM_COORDINATOR_CHANNEL's empty value is no override; any other's empty
+# value is a channel none set, which the scripts that need it refuse).
+#   coordinator  #coordinator, under which every task's thread opens, and where Daniel's merge
+#                words, plan approvals and answers count.
+#   interview    Daniel's channel of interview threads, kept out of the plugin's access.json
+#                groups, so the plugin delivers none of its messages to the coordinator.
+#   topic        The channel each topic task's thread opens under: the interview channel's, so
+#                topics sit beside the interviews, and moving them to a channel of their own is
+#                this one line.
+#   assistant    #assistant, the channel the assistant session hears, with the threads it opens
+#                under it, kept out of the coordinator's access.json groups.
+# Lines that are blank or start with # are skipped. Guarded (bin/lib/guarded): it names where
+# Daniel's words count.
+coordinator=1562486564871995482
+interview=1565336720998928556
+topic=1565336720998928556
+assistant=1570965039278596199

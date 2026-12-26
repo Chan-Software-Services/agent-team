@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # primary and sha are helpers/team-next.bash's
 # team-next T7 --fill: a phase's ready tickets launched up to its cap, the task branch brought to
-# its base before a merged part's next phase, the task's builder model held, and each stowed or
-# crashed ticket builder relaunched. The sandbox is helpers/team-next's.
+# its base before a merged part's next phase, the task's builder model held, and each ticket
+# builder relaunched that was stowed or crashed, or that a restart of this machine ended. The
+# sandbox is helpers/team-next's.
 
 load helpers/common
 load helpers/github-api
@@ -10,6 +11,10 @@ load helpers/team-next
 
 setup() {
   team_next_sandbox
+}
+
+teardown() {
+  teamd_test_stop
 }
 
 # --fill: a phase's ready tickets launched up to its cap, each in a ticket worktree of its own
@@ -50,10 +55,22 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$output" "full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$(bg_calls | wc -l)" 2
   # One done frees its slot for the next ready ticket.
-  event ticket-done '{ticket: "03", commits: ["0123456"]}'
+  event ticket-done '{ticket: "03", commits: ["0123456"], head: "0123456"}'
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder-04 c0000003"
-  run_bin -0 team-log --check
+  check_passes_unchained
+}
+
+@test "--fill launches a ticket without the toolkit this checkout no longer has, says so once and carries the other" {
+  fill_ready 2
+  ticket 02-second "Blocked by: 01" "Touches: two.txt"
+  launched b0000002 brief '["retired-kit", "browser"]'
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "worktree $HOME/slots/proj/2 for ticket 02
+brief $TEAM_HOME/tasks/T7/brief-build-02.md
+T7's earlier launch had the toolkit retired-kit, which this checkout no longer has, so the new one goes without it
+launched T7-builder-02 c0000001"
+  assert_equal "$(fill_launches | tail -n 1 | jq -c '{ticket, toolkits}')" '{"ticket":"02","toolkits":["browser"]}'
 }
 
 @test "--fill launches nothing beside a running ticket with no Touches: line, and such a ticket only when none runs" {
@@ -72,7 +89,7 @@ full: 1 of phase 1's cap 3 build (02), and 02 builds alone (no Touches: line); r
   assert_equal "$(bg_calls | wc -l)" 1
 
   # Once 02 is done, a ready ticket with no Touches: line waits while another runs.
-  event ticket-done '{ticket: "02", commits: ["0123456"]}'
+  event ticket-done '{ticket: "02", commits: ["0123456"], head: "0123456"}'
   ticket 03-third "Blocked by: None"
   ticket 05-fifth "Blocked by: None" "Touches: five.txt"
   launched b0000004 brief-build-04
@@ -116,7 +133,7 @@ launched T7-builder-02 c0000002"
   assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder-02 c0000001
 launched T7-builder-04 c0000002"
   # With a slot free and only the held ticket left, nothing is launched, and the line says why.
-  event ticket-done '{ticket: "04", commits: ["0123456"]}'
+  event ticket-done '{ticket: "04", commits: ["0123456"], head: "0123456"}'
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$(tail -n 1 <<<"$output")" "nothing to launch: 02 running in session c0000001; 03 held by the unanswered ask prune"
   assert_equal "$(bg_calls | wc -l)" 2
@@ -192,10 +209,149 @@ full: 1 of phase 1's cap 1 build (02); ready and waiting for a slot: 05"
   assert_equal "$output" "full: 1 of phase 1's cap 1 build (02); ready and waiting for a slot: 05"
 
   # Every ticket done: the phase's deliverer comes from the last DONE, never from the fill.
-  for n in 02 03 04 05; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"]}')"; done
+  for n in 02 03 04 05; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"], head: "0123456"}')"; done
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$output" "phase 1's tickets are all done: its deliverer comes from the last ticket's DONE"
   assert_equal "$(bg_calls | wc -l)" 1
+}
+
+# At cap 1 the launch goes into the task worktree, which holds an earlier phase's branch until that
+# phase's PR merged: its deliverer's, who holds the PR's fix rounds.
+
+# two_phases: T7 at cap 1 with ticket 01 of phase 1 done and ticket 02 of phase 2 ready, and phase
+# 1's deliverer, b0000005, launched in the task worktree.
+two_phases() {
+  fill_ready
+  rm "$wt"/.scratch/task/tickets/0[34]-*.md
+  ticket 02-second "Blocked by: 01" "Phase: 2"
+  launched b0000005 brief-deliver-p1 '["browser"]'
+}
+
+@test "cap 1's --fill starts no later phase in the task worktree before the earlier one merges, so a fix round on its PR goes to its deliverer" {
+  two_phases
+  local held="phase 2 waits: phase 1 has not merged in proj, and holds the branch until it does; the task worktree $wt is on that branch, so no ticket of phase 2 is launched there: once it has merged, run team-next T7 --fill again"
+  # The deliverer works, its PR not up yet: a builder launched now would hold the PR once it is.
+  refused "$held" T7 --fill
+  # The PR is up.
+  reviewing "$sha"
+  refused "$held" T7 --fill
+  refused "$held" T7 --fill --next 02
+  # Its findings go to the deliverer.
+  pr_on_github "$sha"
+  echo "# review" >"$wt/.scratch/task/review.md"
+  live b0000005 120000
+  sends_verdict r0000002 pass "$url" findings='{"correctness":1}'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 --report "$id"
+  local line
+  line=$(fix_line 3 .scratch/task/review.md)
+  assert_equal "$(tail -n 1 <<<"$output")" "${line/b0000001/b0000005}"
+  assert_equal "$(bg_calls | wc -l)" 0
+  # Merged, with phase 2 left: the fill starts it.
+  event merged "$(jq -cn --arg url "$url" --arg h "$sha" '{pr: 9, url: $url, merge: "m1", head: $h, by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+}
+
+@test "cap 1's --fill starts no later phase beside an open PR of an earlier one, but adds a ticket to the open PR's own phase" {
+  two_phases
+  # Phase 2 was built beside phase 1, whose PR merged once 02 was done, so its merge left only
+  # phase 3; phase 2's PR is up.
+  ticket 03-third "Blocked by: 02" "Phase: 3"
+  event ticket-done '{ticket: "02", commits: ["0123456"]}'
+  event merged '{pr: 8, url: "https://github.com/owner/proj/pull/8", merge: "m1", head: "0123456", by: "team-merge", project: "proj", phases_left: [3]}'
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  # origin's main holds the branch and has moved past it, and the held branch stays where it is.
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #8 from owner/feat/T7-toil" feat/T7-toil
+  git -C "${primary:?}" push -q origin main
+  local tip
+  tip=$(task_tip)
+  refused "phase 3 waits: $url, an earlier PR of proj, is open and holds the branch until it merges; the task worktree $wt is on that branch, so no ticket of phase 3 is launched there: once it has merged, run team-next T7 --fill again" \
+    T7 --fill
+  assert_equal "$(task_tip)" "$tip"
+  # A ticket added to phase 2, whose PR it is, builds on that branch.
+  ticket 04-fourth "Blocked by: None" "Phase: 2"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+  assert_equal "$(fill_launches | jq -r 'select(.session == "c0000001") | .brief')" "brief-build-04"
+}
+
+@test "cap 1's --fill waits for an earlier phase only in the repository whose task worktree holds it" {
+  two_phases
+  second_repo
+  echo ".scratch/" >>"$(git -C "${wt_other:?}" rev-parse --git-common-dir)/info/exclude"
+  mkdir -p "$wt_other/.scratch/task/tickets"
+  other_ticket 05-fifth "Blocked by: None" "Phase: 2"
+  other_ticket 06-sixth "Blocked by: None"
+  event ticket-done '{ticket: "06", commits: ["0123456"]}'
+  event merged '{pr: 5, url: "https://github.com/owner/other/pull/5", merge: "m1", head: "0123456", by: "team-merge", project: "other", phases_left: []}'
+  # proj's phase 1 has not merged and its PR is open, while other's phase 1 merged.
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  run_bin -0 --separate-stderr team-next T7 --fill --next 05
+  assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder c0000001"
+}
+
+@test "cap 1's --fill counts a project's phase merged though its merge left it for another project's ticket" {
+  two_phases
+  second_repo
+  echo ".scratch/" >>"$(git -C "${wt_other:?}" rev-parse --git-common-dir)/info/exclude"
+  mkdir -p "$wt_other/.scratch/task/tickets"
+  other_ticket 05-fifth "Blocked by: None"
+  # proj's PR merged while other's ticket of phase 1 was still to build.
+  event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
+    project: "proj", phases_left: [1, 2]}')"
+  event ticket-done '{ticket: "05", commits: ["0123456"]}'
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder c0000001"
+}
+
+@test "cap 1's --fill checks the task worktree of the ticket it would launch, past a project whose built ticket keeps its tickets back" {
+  two_phases
+  second_repo
+  echo ".scratch/" >>"$(git -C "${wt_other:?}" rev-parse --git-common-dir)/info/exclude"
+  mkdir -p "$wt_other/.scratch/task/tickets"
+  # proj's phase 1 merged and 03 is built, off its free branch, so 02 is not launched before it.
+  ticket 03-third "Blocked by: 01" "Phase: 2"
+  event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  event worktree-added "$(jq -cn --arg wt "$HOME/slots/proj/3" \
+    '{project: "proj", worktree: $wt, branch: "feat/T7-toil--03", ticket: "03"}')"
+  event ticket-done '{ticket: "03", commits: ["0123456"]}'
+  # other's phase 1 has not merged, and 07 is the next ticket a builder would go into its worktree
+  # for.
+  other_ticket 06-sixth "Blocked by: None"
+  event ticket-done '{ticket: "06", commits: ["0123456"]}'
+  other_ticket 07-seventh "Blocked by: None" "Phase: 2"
+  local launches
+  launches=$(bg_calls)
+  run_bin -1 team-next T7 --fill
+  assert_contains "$output" "ticket 03's worktree $HOME/slots/proj/3 is not on this machine: run team-open --task T7 --resume proj --ticket 03, then team-next T7 --fill again
+ticket 03 is built and not on feat/T7-toil, so no ticket of phase 2 is launched in proj until it is"
+  assert_contains "$output" "team-next: phase 2 waits: phase 1 has not merged in other, and holds the branch until it does; the task worktree $wt_other is on that branch"
+  assert_equal "$(bg_calls)" "$launches"
+
+  # With 03's worktree on this machine, its builder stowed and proj's base moved, proj's branch is
+  # brought to it, and the builder relaunched and asked, before the same refusal.
+  local tw=$HOME/slots/proj/3 old tip
+  git -C "${primary:?}" worktree add -q -b feat/T7-toil--03 "$tw" feat/T7-toil
+  event launch "$(jq -cn --arg wt "$tw" '{role: "builder", session: "d0000003", worktree: $wt, ticket: "03",
+    toolkits: ["browser"], project: "proj", branch: "feat/T7-toil--03", machine: "home-pc", brief: "brief-build-03"}')"
+  event ticket-done '{ticket: "03", commits: ["0123456"]}'
+  event stowed '{machine: "home-pc", worktrees: [], roles: ["builder"], sessions: ["builder"], cause: "level"}'
+  old=$(task_tip)
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #9 from owner/feat/T7-toil" feat/T7-toil
+  git -C "${primary:?}" push -q origin main
+  tip=$(git -C "${primary:?}" rev-parse HEAD)
+  run_bin -1 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "brought phase 2's task branch to origin/main: feat/T7-toil ${old:0:8}..${tip:0:8} in $wt
+ticket 03's builder d0000003 was stowed at 2026-11-01T10:00:00Z: it resumes in $tw
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
+launched T7-builder-03 c0000001
+send to T7-builder-03 (c0000001): T7 your ticket 03 is not on the task branch: merge feat/T7-toil at ${tip:0:8} into your branch, run your checks again on the merged head and report ticket-done 03 again with that head last in its commits
+ticket 03 is built and not on feat/T7-toil, so no ticket of phase 2 is launched in proj until it is"
+  assert_contains "$stderr" "team-next: phase 2 waits: phase 1 has not merged in other"
+  assert_equal "$(bg_calls | jq -r '.[index("--name") + 1]')" "T7-builder-03"
+  assert_equal "$(git -C "${wt_other:?}" rev-parse HEAD)" "$head_other"
 }
 
 @test "--fill reads each phase's cap from parallel, the last for a later phase, and builds the earliest phase with a ticket not done" {
@@ -207,13 +363,13 @@ full: 1 of phase 1's cap 1 build (02); ready and waiting for a slot: 05"
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder-02 c0000001
 launched T7-builder-03 c0000002"
-  for n in 02 03; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"]}')"; done
+  for n in 02 03; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"], head: "0123456"}')"; done
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder-04 c0000003
 launched T7-builder-05 c0000004"
   # Phase 3's tickets blocked or waiting: nothing ready, each named.
-  event ticket-done '{ticket: "04", commits: ["0123456"]}'
-  event ticket-done '{ticket: "05", commits: ["0123456"]}'
+  event ticket-done '{ticket: "04", commits: ["0123456"], head: "0123456"}'
+  event ticket-done '{ticket: "05", commits: ["0123456"], head: "0123456"}'
   ticket 06-sixth "Blocked by: None" "Phase: 3" "Waits for: PR 9" "Touches: six.txt"
   ticket 07-seventh "Blocked by: 06" "Phase: 3" "Touches: seven.txt"
   run_bin -0 --separate-stderr team-next T7 --fill
@@ -244,7 +400,8 @@ phase_merged() {
   event merged "$(jq -cn --arg m "$merge_tip" '{pr: 9, merge: $m, head: "h0", by: "team-merge", project: "proj", phases_left: [2]}')"
 }
 
-# base_moves <file>: another commit on origin's main of proj, pushed from the clone phase_merged made.
+# base_moves <file>: another commit on origin's main of proj, pushed from the clone phase_merged
+# made.
 base_moves() {
   echo "$1" >"$BATS_TEST_TMPDIR/other/$1"
   git -C "${BATS_TEST_TMPDIR:?}/other" add "$1"
@@ -298,7 +455,7 @@ launched T7-builder-03 c0000002"
   git -C "${BATS_TEST_TMPDIR:?}/other" add again.txt
   git -C "${BATS_TEST_TMPDIR:?}/other" commit -q -m "feat: a third change"
   git -C "${BATS_TEST_TMPDIR:?}/other" push -q origin main
-  event ticket-done '{ticket: "03", commits: ["0123456"]}'
+  event ticket-done '{ticket: "03", commits: ["0123456"], head: "0123456"}'
   run_bin -0 --separate-stderr team-next T7 --fill
   [[ $output != *brought* ]]
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder-04 c0000003"
@@ -306,14 +463,14 @@ launched T7-builder-03 c0000002"
 
   # Nor once every launched ticket of the phase is done and none runs.
   base_moves again2.txt
-  event ticket-done '{ticket: "02", commits: ["0123456"]}'
-  event ticket-done '{ticket: "04", commits: ["0123456"]}'
+  event ticket-done '{ticket: "02", commits: ["0123456"], head: "0123456"}'
+  event ticket-done '{ticket: "04", commits: ["0123456"], head: "0123456"}'
   ticket 05-fifth "Blocked by: None" "Phase: 2" "Touches: five.txt"
   run_bin -0 --separate-stderr team-next T7 --fill
   [[ $output != *brought* ]]
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder-05 c0000004"
   assert_equal "$(task_tip)" "$base_tip"
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "cap 1's --fill brings the task branch to origin's base before a merged part's next phase, and launches its first ticket in the task worktree" {
@@ -401,7 +558,7 @@ full: 1 of phase 2's cap 1 build (02); ready and waiting for a slot: 03, 04"
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_contains "$output" "brought phase 2's task branch to origin/main: feat/T7-toil"
   [[ $output != *"in $wt_other"* ]]
-  event ticket-done '{ticket: "03", commits: ["0123456"]}'
+  event ticket-done '{ticket: "03", commits: ["0123456"], head: "0123456"}'
   run_bin -0 --separate-stderr team-next T7 --fill --next 05
   assert_equal "$(head -n 1 <<<"$output")" \
     "brought phase 2's task branch to origin/main: feat/T7-toil ${old_other:0:8}..${other_tip:0:8} in $wt_other"
@@ -415,7 +572,7 @@ full: 1 of phase 2's cap 1 build (02); ready and waiting for a slot: 03, 04"
   # proj's phase 1 merged with phases 2 and 3 left; phase 2 was all other's, done and merged.
   event merged "$(jq -cn --arg m "$merge_tip" '{pr: 9, merge: $m, head: "h0", by: "team-merge", project: "proj", phases_left: [2, 3]}')"
   other_ticket 05-fifth "Blocked by: None" "Phase: 2"
-  event ticket-done '{ticket: "05", commits: ["0123456"]}'
+  event ticket-done '{ticket: "05", commits: ["0123456"], head: "0123456"}'
   event merged '{pr: 5, merge: "m2", head: "h2", by: "team-merge", project: "other", phases_left: [3]}'
   ticket 02-second "Blocked by: 01" "Phase: 3" "Touches: two.txt"
   ticket 03-third "Blocked by: None" "Phase: 3" "Touches: three.txt"
@@ -432,7 +589,7 @@ full: 1 of phase 2's cap 1 build (02); ready and waiting for a slot: 03, 04"
   phase_merged 2
   # Phase 2's tickets all done in proj, its PR not merged yet, and phase 3 ready.
   event merged "$(jq -cn --arg m "$merge_tip" '{pr: 9, merge: $m, head: "h0", by: "team-merge", project: "proj", phases_left: [2, 3]}')"
-  for n in 02 03 04; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"]}')"; done
+  for n in 02 03 04; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"], head: "0123456"}')"; done
   ticket 05-fifth "Blocked by: None" "Phase: 3" "Touches: five.txt"
   local old
   old=$(task_tip)
@@ -455,13 +612,13 @@ full: 1 of phase 2's cap 1 build (02); ready and waiting for a slot: 03, 04"
   assert_equal "$(task_tip)" "$old"
 }
 
-@test "--fill takes the message forms' task checks, needs plan-approved and takes only --next" {
-  run_bin -2 team-next T7 --fill -- "T7 DONE 01 $sha done"
-  assert_contains "$output" "--fill takes no message"
-  run_bin -2 team-next T7 --fill --from b0000001
-  assert_contains "$output" "--fill takes only --next"
+@test "--fill takes the report form's task checks, needs plan-approved and takes only --next" {
+  run_bin -2 team-next T7 --fill --report 20261101T100000Z-0000a1
+  assert_contains "$output" "--fill takes only --next, not --report"
+  run_bin -2 team-next T7 --fill --sent-back 1
+  assert_contains "$output" "--fill takes only --next, not --sent-back"
   run_bin -2 team-next T7 --next 02
-  assert_contains "$output" "missing '--' before the worker's message"
+  assert_contains "$output" "missing --report <id>"
   run_bin -2 team-next T7 --fill --fill
   assert_contains "$output" "--fill is given twice"
   grep -v '"plan-approved"' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/ledger"
@@ -474,12 +631,14 @@ full: 1 of phase 2's cap 1 build (02); ready and waiting for a slot: 03, 04"
   grep -v '"event":"launch"' "$planning" >"$TEAM_HOME/ledger.jsonl"
   refused "T7 is a feature task with no approved plan (no plan-approved), so it takes no builder yet" T7 --fill
   cp "$planning" "$TEAM_HOME/ledger.jsonl"
-  # Caps team-log would refuse, written by hand, refuse the fill and leave other messages as they are.
+  # Caps team-log would refuse, written by hand, refuse the fill and leave other reports as they
+  # are.
   event plan-approved '{by: "coordinator", parallel: "5"}'
   refused "T7's latest plan-approved has parallel '5', which is not a cap from 1 to 3 per phase joined by commas; log the approval again as step 3 of the manual logs it, with parallel=<caps>" \
     T7 --fill
-  run_bin -0 team-next T7 -- "T7 QUESTION which file?"
-  assert_equal "$(tail -n 1 <<<"$output")" "no hand-off for QUESTION"
+  sends builder question "text=which file?"
+  run_bin -0 team-next T7 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   event plan-approved '{by: "coordinator"}'
   event held '{reason: "offline"}'
   refused "T7 is on Daniel's hold since 2026-11-01T10:00:00Z (held-1): offline; only Daniel's word lifts it" T7 --fill
@@ -553,7 +712,27 @@ brief $TEAM_HOME/tasks/T7/brief-resume-build-02-2.md
 launched T7-builder-02 c0000005
 full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$(jq -r .values.from "$TEAM_HOME/tasks/T7/brief-resume-build-02-2.json")" "the handoff from home-pc at 2026-11-01T10:00:00Z"
-  run_bin -0 team-log --check
+  check_passes_unchained
+}
+
+@test "--fill relaunches a stowed ticket builder without the toolkit this checkout no longer has, says so once and carries the other" {
+  relaunch_ready
+  # Ticket 02's builder was launched while the checkout still had the toolkit.
+  jq -c 'if .event == "launch" and .ticket == "02" then .toolkits = ["retired-kit", "browser"] else . end' \
+    "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/ledger.next"
+  mv "$TEAM_HOME/ledger.next" "$TEAM_HOME/ledger.jsonl"
+  stowed_here level
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "ticket 02's builder c0000001 was stowed at 2026-11-01T10:00:00Z: it resumes in $HOME/slots/proj/2
+brief $TEAM_HOME/tasks/T7/brief-resume-build-02.md
+T7's earlier launch had the toolkit retired-kit, which this checkout no longer has, so the new one goes without it
+launched T7-builder-02 c0000003
+ticket 03's builder c0000002 was stowed at 2026-11-01T10:00:00Z: it resumes in $HOME/slots/proj/3
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
+launched T7-builder-03 c0000004
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  assert_equal "$(fill_launches | tail -n 2 | jq -c '{ticket, toolkits}')" '{"ticket":"02","toolkits":["browser"]}
+{"ticket":"03","toolkits":["browser"]}'
 }
 
 # builder_model <model>: T7's opened event names <model> as its builder model, as team-open
@@ -582,13 +761,15 @@ logged_models() {
   local head
   head=$(git -C "${wt:?}" rev-parse HEAD)
   builder_model sonnet
-  run_bin -0 team-next T7 -- "T7 DONE 01 ${head:0:8} done"
+  sends builder ticket-done ticket=01 commits="[\"${head:0:8}\"]" "line=done"
+  run_bin -0 team-next T7 --report "$id"
   # The round after a findings review, its builder stowed.
   reviewing "$head"
   review_logged findings "$head" '[3]' '{"blocking": 1}'
   event 'done' '{role: "reviewer", session: "r0000002"}'
   echo "# review" >"$wt/.scratch/task/review.md"
-  run_bin -0 team-next T7 -- "T7 PAUSED stowed"
+  sends builder paused "why=stowed"
+  run_bin -0 team-next T7 --report "$id"
   assert_equal "$(launch_models)" $'["T7-builder","sonnet"]\n["T7-builder","sonnet"]'
   assert_equal "$(logged_models | jq -c 'select(.[0] != "brief-review")')" \
     $'["brief-build-02","sonnet","task"]\n["brief-round-1","sonnet","task"]'
@@ -603,7 +784,8 @@ logged_models() {
   mv "$TEAM_HOME/ledger.next" "$TEAM_HOME/ledger.jsonl"
   local head
   head=$(git -C "${wt:?}" rev-parse HEAD)
-  run_bin -0 team-next T7 -- "T7 DONE 01 ${head:0:8} done"
+  sends builder ticket-done ticket=01 commits="[\"${head:0:8}\"]" "line=done"
+  run_bin -0 team-next T7 --report "$id"
   assert_equal "$(launch_models)" '["T7-builder","fable"]'
   assert_equal "$(logged_models)" '["brief-build-02","fable","task"]'
   run_bin -0 team-log --check
@@ -618,7 +800,7 @@ logged_models() {
     $'["T7-builder-02","sonnet"]\n["T7-builder-03","sonnet"]\n["T7-builder-02","sonnet"]\n["T7-builder-03","sonnet"]'
   assert_equal "$(logged_models)" \
     $'["brief-build-02","sonnet","task"]\n["brief-build-03","sonnet","task"]\n["brief-resume-build-02","sonnet","task"]\n["brief-resume-build-03","sonnet","task"]'
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "T287: --fill relaunches a crashed ticket builder on resume-crash, with the resume report's checkpoint and snapshot" {
@@ -663,7 +845,7 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$(sed -n 2p <<<"$output")" "brief $TEAM_HOME/tasks/T7/brief-resume-build-02-2.md"
   assert_equal "$(jq -c '.values | [.machine, .checkpoint, .snapshot]' "$TEAM_HOME/tasks/T7/brief-resume-build-02-2.json")" \
     '["laptop","an unknown time: no resume report since its last launch names it","none: your worktree stayed in place, as you left it"]'
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "T287: --fill names a gone ticket builder that was neither stowed nor crashed, or whose worktree is not here, and relaunches none" {
@@ -687,6 +869,242 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$(bg_calls | wc -l)" 2
 }
 
+# Restart: after this machine restarted with no handoff, --fill relaunches each running ticket's
+# builder launched before this boot's start (TEAM_BOOT_TIME) that does not run now.
+
+# booted_at <epoch seconds>: this machine's present boot began then.
+booted_at() {
+  export TEAM_BOOT_TIME=$1
+}
+
+# restarted: this machine's present boot began a minute from now, after every launch so far.
+restarted() {
+  booted_at $(($(date +%s) + 60))
+}
+
+# restart_line <NN> <session>: the line --fill prints before it relaunches such a builder.
+restart_line() {
+  echo "ticket $1's builder $2 was launched before home-pc restarted at $(date -u -d "@$TEAM_BOOT_TIME" +%FT%TZ) and does not run: it resumes in $HOME/slots/proj/${1#0}"
+}
+
+# listed <session> <the list's other fields of it, a jq object>...: the session list holds these
+# sessions alone, each as claude lists a background one, with those fields.
+listed() {
+  local list='[]'
+  while (($#)); do
+    list=$(jq -c --arg s "$1" --argjson more "$2" \
+      '. + [{id: $s, sessionId: "\($s)-0000", kind: "background", status: "idle", state: "blocked"} + $more]' <<<"$list")
+    shift 2
+  done
+  echo "$list" >"$STUB_FIXTURES/agents"
+}
+
+# restart_record <NN>: what the record of ticket NN's resume brief holds after a restart.
+restart_record() {
+  jq -cnS --arg b "$(tilde "$TEAM_HOME/tasks/T7/brief-build-$1.md")" \
+    '{template: "resume", values: {role: "builder", brief: $b, from: "a restart of this machine with no handoff",
+      snapshot: "left in your worktree as the last session had them"}}'
+}
+
+@test "after a restart of this machine with no handoff, --fill relaunches each ticket builder launched before it, on a resume brief that says so" {
+  local n
+  relaunch_ready
+  restarted
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "$(restart_line 02 c0000001)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-02.md
+launched T7-builder-02 c0000003
+$(restart_line 03 c0000002)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
+launched T7-builder-03 c0000004
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  for n in 02 03; do
+    assert_equal "$(record "resume-build-$n" | jq -cS .)" "$(restart_record "$n")"
+  done
+  assert_equal "$(fill_launches | tail -n 2)" \
+    '{"session":"c0000003","ticket":"02","worktree":"slots/proj/2","branch":"feat/T7-toil--02","brief":"brief-resume-build-02","toolkits":["browser"]}
+{"session":"c0000004","ticket":"03","worktree":"slots/proj/3","branch":"feat/T7-toil--03","brief":"brief-resume-build-03","toolkits":["browser"]}'
+  grep -qF 'resuming the task after a restart of this machine with no handoff.' "$TEAM_HOME/tasks/T7/brief-resume-build-02.md"
+  grep -qF 'Worktree: `~/slots/proj/3`, branch `feat/T7-toil--03`: the one you left' "$TEAM_HOME/tasks/T7/brief-resume-build-03.md"
+  check_passes_unchained
+}
+
+@test "after a restart, --fill leaves alone a builder whose session started since, and relaunches one listed from before it with no running process" {
+  local dead before after
+  relaunch_ready
+  restarted
+  before=$(((TEAM_BOOT_TIME - 3600) * 1000)) after=$(((TEAM_BOOT_TIME + 1) * 1000))
+  # A pid no process has: a child of this test's that has ended.
+  true &
+  dead=$!
+  wait "$dead"
+  # 02's session came back since the boot; 03's is listed as it was, its process gone.
+  listed c0000001 "{\"startedAt\": $after, \"pid\": $dead}" c0000002 "{\"startedAt\": $before, \"pid\": $dead}"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "$(restart_line 03 c0000002)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
+launched T7-builder-03 c0000003
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  # Restarted again: one listed from before it with no pid, and one with no start and no pid.
+  restarted
+  listed c0000001 "{\"startedAt\": $before}" c0000003 '{}'
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "$(restart_line 02 c0000001)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-02.md
+launched T7-builder-02 c0000004
+$(restart_line 03 c0000003)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03-2.md
+launched T7-builder-03 c0000005
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  # And again: one with no start whose pid no process has, beside one that started at the boot.
+  restarted
+  listed c0000004 "{\"pid\": $dead}" c0000005 "{\"startedAt\": $((TEAM_BOOT_TIME * 1000))}"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "$(restart_line 02 c0000004)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-02-2.md
+launched T7-builder-02 c0000006
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  assert_equal "$(bg_calls | wc -l)" 6
+}
+
+@test "after a restart, --fill never relaunches a builder from before it whose process runs, and names it with its pid" {
+  local runs
+  relaunch_ready
+  restarted
+  # A process of this test's own, ended before any check can fail the test.
+  "$PAUSE_SLEEP" 300 >/dev/null 2>&1 3>&- &
+  runs=$!
+  # Listed from before the boot, or with no start, each with a process that runs.
+  listed c0000001 "{\"startedAt\": $(((TEAM_BOOT_TIME - 3600) * 1000)), \"pid\": $runs}" c0000002 "{\"pid\": $runs}"
+  run_bin --separate-stderr team-next T7 --fill
+  kill "$runs"
+  assert_equal "$status" 0
+  assert_equal "$output" "ticket 02's builder c0000001 was launched before home-pc's restart, and its process $runs runs: look at it (the recover-worker skill)
+ticket 03's builder c0000002 was launched before home-pc's restart, and its process $runs runs: look at it (the recover-worker skill)
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  assert_equal "$(bg_calls | wc -l)" 2
+}
+
+# launched_at <ts>: each ticket builder's launch so far was logged at <ts>.
+launched_at() {
+  jq -c --arg ts "$1" 'if .event == "launch" and .ticket != null then .ts = $ts else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/ledger.next"
+  mv "$TEAM_HOME/ledger.next" "$TEAM_HOME/ledger.jsonl"
+}
+
+@test "after a restart, a second --fill relaunches none of the builders the first one brought back, and names one of them that is gone since" {
+  relaunch_ready
+  # The first launches were an hour before the boot, and the relaunches come after it.
+  launched_at 2026-11-01T10:00:00Z
+  booted_at "$(date -u -d 2026-11-01T11:00:00Z +%s)"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder-02 c0000003
+launched T7-builder-03 c0000004"
+  live c0000003 1000 c0000004 1000
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  # A fill that stopped after its first relaunch: the rerun relaunches the rest alone.
+  launched_at 2026-11-01T10:00:00Z
+  booted_at $(($(jq -r 'select(.event == "launch" and .session == "c0000003") | .ts | fromdateiso8601' "$TEAM_HOME/ledger.jsonl") + 1))
+  jq -c 'if .event == "launch" and .session == "c0000003" then .ts = (.ts | fromdateiso8601 + 2 | todate) else . end' \
+    "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/ledger.next"
+  mv "$TEAM_HOME/ledger.next" "$TEAM_HOME/ledger.jsonl"
+  live c0000003 1000
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "$(restart_line 03 c0000004)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03-2.md
+launched T7-builder-03 c0000005
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  # One launched since the boot whose session is gone ended with no restart since: it is named.
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "ticket 03's builder c0000005 is gone: recover it (the recover-worker skill)
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  assert_equal "$(bg_calls | wc -l)" 5
+}
+
+@test "after a restart, a resume report written since the launch changes neither the from nor the snapshot of a relaunched builder's brief" {
+  relaunch_ready
+  restarted
+  # An earlier resume's report, newer than the launches, names 02's worktree with a snapshot.
+  jq -cn --arg at "$(date -u -d "@$TEAM_BOOT_TIME" +%FT%TZ)" '{machine: "home-pc", epoch: 3, stolen_from: null, written_at: $at,
+    tasks: [{task: "T7", here: true, stowed: null, crashed: null, unstowed: {roles: ["builder"]},
+      worktrees: [{project: "proj", ticket: "02", snapshot: {ref: "wip/proj/T7--02", commit: "abc", parent: "def", at: "2026-11-01T09:35:00Z", applied: true, reason: null}}],
+      failures: []}]}' >"$TEAM_HOME/tasks/resume-2026-11-01-100000.json"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(sed -n 1p <<<"$output")" "$(restart_line 02 c0000001)"
+  assert_equal "$(record resume-build-02 | jq -cS .)" "$(restart_record 02)"
+  assert_equal "$(record resume-build-03 | jq -cS .)" "$(restart_record 03)"
+}
+
+@test "with a boot whose start cannot be read, --fill names each ticket builder as gone and relaunches none" {
+  relaunch_ready
+  booted_at unreadable
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "ticket 02's builder c0000001 is gone: recover it (the recover-worker skill)
+ticket 03's builder c0000002 is gone: recover it (the recover-worker skill)
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  # A listed session is live then, as before, whenever it started.
+  listed c0000002 '{"startedAt": 1000}'
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "ticket 02's builder c0000001 is gone: recover it (the recover-worker skill)
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  assert_equal "$(bg_calls | wc -l)" 2
+}
+
+# ask_built <session> <NN>: the line with which --fill asks a built ticket's builder.
+ask_built() {
+  local tip
+  tip=$(git -C "${wt:?}" rev-parse refs/heads/feat/T7-toil)
+  echo "send to T7-builder-$2 ($1): T7 your ticket $2 is not on the task branch: merge feat/T7-toil at ${tip:0:8} into your branch, run your checks again on the merged head and report ticket-done $2 again with that head last in its commits"
+}
+
+@test "after a restart, --fill relaunches a built ticket's builder before it asks it" {
+  relaunch_ready
+  event ticket-done '{ticket: "02", commits: ["0123456"]}'
+  restarted
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "$(restart_line 02 c0000001)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-02.md
+launched T7-builder-02 c0000003
+$(restart_line 03 c0000002)
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
+launched T7-builder-03 c0000004
+$(ask_built c0000003 02)
+ticket 02 is built and not on feat/T7-toil, so no ticket of phase 1 is launched in proj until it is"
+  check_passes_unchained
+}
+
+@test "after a restart, --fill names a built ticket's builder whose process runs and asks it as it is" {
+  local runs
+  relaunch_ready
+  event ticket-done '{ticket: "02", commits: ["0123456"]}'
+  restarted
+  "$PAUSE_SLEEP" 300 >/dev/null 2>&1 3>&- &
+  runs=$!
+  listed c0000001 "{\"pid\": $runs}" c0000002 "{\"startedAt\": $((TEAM_BOOT_TIME * 1000))}"
+  run_bin --separate-stderr team-next T7 --fill
+  kill "$runs"
+  assert_equal "$status" 0
+  assert_equal "$output" "ticket 02's builder c0000001 was launched before home-pc's restart, and its process $runs runs: look at it (the recover-worker skill)
+$(ask_built c0000001 02)
+ticket 02 is built and not on feat/T7-toil, so no ticket of phase 1 is launched in proj until it is"
+  assert_equal "$(bg_calls | wc -l)" 2
+}
+
+@test "a relaunch refused for room after a restart leaves a later builder whose process runs out of those that wait" {
+  local runs
+  relaunch_ready
+  restarted
+  "$PAUSE_SLEEP" 300 >/dev/null 2>&1 3>&- &
+  runs=$!
+  listed c0000002 "{\"pid\": $runs}"
+  # The two first launches' reservations still stand: no room for one more builder of 0.5 GiB.
+  capacity_room $((1280 * 1048576))
+  run_bin --separate-stderr team-next T7 --fill
+  kill "$runs"
+  assert_equal "$status" 75
+  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: no room for resume-build-02: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting for room: 02, 04; run team-next T7 --fill once there is room"
+}
+
 @test "T287: a relaunch refused for room stops --fill with exit 75 and its line, and a rerun relaunches the rest" {
   relaunch_ready
   stowed_here level
@@ -703,4 +1121,76 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
 brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
 launched T7-builder-03 c0000004
 full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+}
+
+@test "a task worktree builder's DONE at cap 1 launches no ticket into another project's task worktree while its earlier phase has not merged, and a --fill once it has merged launches it" {
+  local launches sha
+  fill_ready
+  rm "$wt"/.scratch/task/tickets/0[34]-*.md
+  second_repo
+  echo ".scratch/" >>"$(git -C "${wt_other:?}" rev-parse --git-common-dir)/info/exclude"
+  mkdir -p "$wt_other/.scratch/task/tickets"
+  # proj's phase 1 merged and its builder of 02 is in the task worktree; other's phase 1 is done,
+  # its PR not merged, and 07, its phase 2 ticket, is ready.
+  ticket 02-second "Blocked by: 01" "Phase: 2"
+  event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  launched c0000009 brief-build-02
+  other_ticket 06-sixth "Blocked by: None"
+  event ticket-done '{ticket: "06", commits: ["0123456"]}'
+  other_ticket 07-seventh "Blocked by: None" "Phase: 2"
+  sha=$(git -C "${wt:?}" rev-parse HEAD)
+  launches=$(bg_calls)
+  sends c0000009 ticket-done ticket=02 commits="[\"${sha:0:8}\"]" "line=two"
+  run_bin -1 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "already logged ticket-done ticket=02 commits=[\"${sha:0:8}\"] note=two"
+  assert_contains "$stderr" "phase 2 waits: phase 1 has not merged in other, and holds the branch until it does; the task worktree $wt_other is on that branch"
+  assert_equal "$(bg_calls)" "$launches"
+  # Its phase 1 merged, the fill launches 07, since the report is logged and 02 is done.
+  event merged '{pr: 4, merge: "m2", head: "h2", by: "team-merge", project: "other", phases_left: [2]}'
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_contains "$output" "launched T7-builder c0000001"
+  assert_equal "$(bg_calls | wc -l)" 1
+}
+
+@test "a task worktree builder's DONE at cap 1 brings another project's task branch to its base before launching that project's first ticket of the phase" {
+  local sha old_other
+  fill_ready
+  rm "$wt"/.scratch/task/tickets/0[34]-*.md
+  ticket 02-second "Blocked by: 01" "Phase: 2"
+  event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  # other's phase 1 merged and its base moved since, so its task branch is behind origin's main.
+  other_phase_ready
+  launched c0000009 brief-build-02
+  old_other=$(git -C "${wt_other:?}" rev-parse HEAD)
+  other_ticket 07-seventh "Blocked by: None" "Phase: 2"
+  sha=$(git -C "${wt:?}" rev-parse HEAD)
+  sends c0000009 ticket-done ticket=02 commits="[\"${sha:0:8}\"]" "line=two"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "brought phase 2's task branch to origin/main: feat/T7-toil ${old_other:0:8}..${other_tip:0:8} in $wt_other"
+  assert_contains "$output" "launched T7-builder c0000001"
+  # The move comes before the launch, and the launch is 07's.
+  (($(grep -n "^brought phase 2's task branch" <<<"$output" | head -n 1 | cut -d: -f1) < $(grep -n "^launched T7-builder" <<<"$output" | head -n 1 | cut -d: -f1)))
+  assert_equal "$(fill_launches | tail -n 1 | jq -r .brief)" brief-build-07
+  assert_equal "$(git -C "${wt_other:?}" rev-parse HEAD)" "$other_tip"
+  assert_equal "$(bg_calls | wc -l)" 1
+}
+
+@test "a task worktree builder's DONE at cap 1 reads its own ticket as done, so an open PR of the repo does not hold the launch it was refused for" {
+  local sha
+  fill_ready
+  rm "$wt"/.scratch/task/tickets/04-*.md
+  # 02 and 03 are phase 2's; phase 1 merged, 02's builder is in the task worktree and a PR is open.
+  ticket 02-second "Blocked by: 01" "Phase: 2"
+  ticket 03-third "Blocked by: 01" "Phase: 2"
+  event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  launched c0000009 brief-build-02
+  event pr "$(jq -cn --arg url "$url" --arg h "$(git -C "${wt:?}" rev-parse HEAD)" '{url: $url, head: $h}')"
+  sha=$(git -C "${wt:?}" rev-parse HEAD)
+  sends c0000009 ticket-done ticket=02 commits="[\"${sha:0:8}\"]" "line=two"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "launched T7-builder c0000001"
+  assert_equal "$(fill_launches | tail -n 1 | jq -r .brief)" brief-build-03
 }

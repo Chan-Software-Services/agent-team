@@ -18,14 +18,33 @@
 #   stow_stop                    stops and removes STOW_LIVE's other sessions.
 #   stow_stowing <task>          the time of the task's stowing standing (a stow under way), or
 #                                nothing with none.
+#   stowed_here <task> [<worktrees>]
+#                                whether the task is stowed from this machine already, with those
+#                                worktrees when given, and has no unfinished work.
 #   stow_begin <task> <cause>    logs the task's stowing, unless one stands, and says it.
-#   stow_record <task> <workers> [<cause>]
-#                                logs the task's stowed, unless it is stowed already.
+#   stow_record <task> <workers> <cause>
+#                                logs the task's stowed, unless no stowing stands and it is stowed
+#                                already with the same worktrees (stowed_here), with a stowing of
+#                                its own first when none stands.
 #   stow_fail <task> <reason>    logs the task's stow-failed, and says it.
+# A stowing's and a stowed's roles are one rule's (STOW_ROLES): the task's unfinished work, then,
+# while no launch but an ops one has followed its latest stowed, each role of that stowed that
+# nothing has ended since. So a stow of a task that is stowed already, from this machine or another,
+# with no such launch since, keeps the names of the workers that wait.
 # A failure of one task is kept as STOW_REFUSED[<task>]=<reason>, a refusal of that task alone.
 # STOW_STOWING[<task>]=<since> holds each stowing standing that the run must end: stow_begin sets
 # it, and stow_record and stow_fail unset it once they log the stowed or the stow-failed.
 # shellcheck shell=bash disable=SC2154 # machine and err are the caller's
+
+# The roles a stow records, as the jq definition stow_roles over a task's events: its unfinished
+# work (unfinished_roles), then the role of each launch of the fold's running that a stow stopped
+# (stowed) and whose role the latest stowed names, each role once. The fold drops a launch from
+# running once an event ends it, and every stopped one at the next launch but an ops one.
+STOW_ROLES='def stow_roles:
+  latest_stowed as $at
+  | (if $at < 0 then [] else .[$at].roles // [] end) as $recorded
+  | reduce (unfinished_roles[], (lifecycle.running[] | select(.stowed and IN(.role; $recorded[])) | .role)) as $role
+      ([]; if index([$role]) then . else . + [$role] end);'
 
 # A team worker's session name.
 STOW_WORKER='^T[0-9]+-[a-z][a-z0-9-]*$'
@@ -47,20 +66,20 @@ stow_say() {
   ((STOW_QUIET)) || printf '%s\n' "$*"
 }
 
-# The task branches of STOW_OPEN, every one checked before any is pushed, with nothing printed
-# but a refusal when <quiet> is 1: each task's stowed worktrees in STOW_WORKTREES, its notes in
+# The task branches of STOW_OPEN, every one checked before any is pushed, with nothing printed but a
+# refusal when <quiet> is 1: each task's stowed worktrees in STOW_WORKTREES, its notes in
 # STOW_NOTES, the branches to push in STOW_PUSHES ("<label>\t<repo>\t<branch>\t<head>"); a branch
-# that is neither here nor on origin, or has diverged from origin's, refuses its task
-# (STOW_REFUSED, and "<task>: <reason>" in STOW_PROBLEMS). An origin that cannot be read refuses
-# the run (die). A ticket worktree's branch is neither pushed here nor read on origin (its builder
-# pushes it only for CI's run, on a project with branch_ci): unless <quiet>,
-# once the checkpoint has run, its wip/<project>/T<n>--NN on the team home's origin must hold its
-# head, or its snapshot (stow_wip_holds), with the worktree on its ticket branch, or its task is
-# refused as stow_ticket says. stow_branches [quiet]
+# that is neither here nor on origin, or has diverged from origin's, refuses its task (STOW_REFUSED,
+# and "<task>: <reason>" in STOW_PROBLEMS). An origin that cannot be read refuses the run (die). A
+# ticket worktree's branch is neither pushed here nor read on origin (its builder pushes it only for
+# CI's run, on a project with branch_ci): unless <quiet>, once the checkpoint has run, its
+# wip/<project>/T<n>--NN on the team home's origin must hold its head, or its snapshot
+# (stow_wip_holds), with the worktree on its ticket branch, or its task is refused as stow_ticket
+# says. stow_branches [quiet]
 stow_branches() {
   STOW_QUIET=${1:-0}
   local entry task list note project branch wt ticket label repo mine rc remote origin_head head
-  local uncommitted left problem
+  local uncommitted left problem run
   STOW_WORKTREES=() STOW_NOTES=() STOW_PROBLEMS=() STOW_PUSHES=()
   for entry in "${STOW_OPEN[@]}"; do
     task=$(jq -r .task <<<"$entry")
@@ -71,15 +90,20 @@ stow_branches() {
         continue
       fi
       label="$task $project"
-      repo=$wt
-      git -C "$wt" rev-parse --git-dir >/dev/null 2>&1 || repo=$(team_project "$project" path)
-      mine=$(git -C "$repo" rev-parse -q --verify "refs/heads/$branch^{commit}") || mine=''
+      # The worktree's git runs with its git directory taken from the repository's record (wt_run);
+      # with the worktree gone, the project's checkout stands in.
+      repo=$wt run=(wt_run "$wt")
+      if [[ ! -d $wt ]] || ! worktree_git_dir "$wt"; then
+        repo=$(team_project "$project" path)
+        run=()
+      fi
+      mine=$("${run[@]}" git -C "$repo" rev-parse -q --verify "refs/heads/$branch^{commit}") || mine=''
       rc=0
-      remote=$(origin_git -C "$repo" ls-remote origin "refs/heads/$branch") || rc=$?
+      remote=$("${run[@]}" origin_git -C "$repo" ls-remote origin "refs/heads/$branch") || rc=$?
       ((rc == 0)) || die "$label: cannot read $branch on origin: $(origin_reason "$rc"); nothing was stowed"
       origin_head=${remote%%[[:space:]]*}
-      if [[ -n $origin_head ]] && ! git -C "$repo" cat-file -e "$origin_head^{commit}" 2>/dev/null; then
-        origin_git -C "$repo" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
+      if [[ -n $origin_head ]] && ! "${run[@]}" git -C "$repo" cat-file -e "$origin_head^{commit}" 2>/dev/null; then
+        "${run[@]}" fetch_locked --stderr "$NET_ERR" "$repo" origin_git -C "$repo" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
         ((rc == 0)) || die "$label: cannot fetch $branch from origin: $(origin_reason "$rc"); nothing was stowed"
       fi
       head=$origin_head problem=''
@@ -89,13 +113,13 @@ stow_branches() {
         stow_say "branches: $label: $branch is not here; origin has it at ${origin_head:0:7}"
       elif [[ $mine == "$origin_head" ]]; then
         stow_say "branches: $label: $branch is on origin at ${mine:0:7}"
-      elif [[ -z $origin_head ]] || git -C "$repo" merge-base --is-ancestor "$origin_head" "$mine"; then
+      elif [[ -z $origin_head ]] || "${run[@]}" git -C "$repo" merge-base --is-ancestor "$origin_head" "$mine"; then
         head=$mine
         STOW_PUSHES+=("$label"$'\t'"$repo"$'\t'"$branch"$'\t'"$mine")
-      elif git -C "$repo" merge-base --is-ancestor "$mine" "$origin_head"; then
+      elif "${run[@]}" git -C "$repo" merge-base --is-ancestor "$mine" "$origin_head"; then
         stow_say "branches: $label: origin's $branch is ahead of this machine's, at ${origin_head:0:7}"
       else
-        problem="$branch ($project) has diverged from origin: $(git -C "$repo" rev-list --count "$origin_head..$mine") commits here and $(git -C "$repo" rev-list --count "$mine..$origin_head") there"
+        problem="$branch ($project) has diverged from origin: $("${run[@]}" git -C "$repo" rev-list --count "$origin_head..$mine") commits here and $("${run[@]}" git -C "$repo" rev-list --count "$mine..$origin_head") there"
       fi
       if [[ -n $problem ]]; then
         STOW_PROBLEMS+=("$task: $problem")
@@ -135,19 +159,22 @@ stow_kept_in_wip() {
 # Whether the ref <wip> on the team home's origin holds the worktree <wt> as it is now, by the
 # checkpoint's snapshot rule: its HEAD, with nothing uncommitted (but the files left out as
 # secrets), REPLY head; or a snapshot of <task> whose parent is its HEAD and whose tree is its
-# tree, REPLY snapshot; REPLY the ref's commit either way: stow_wip_holds <task> <wip> <wt>
+# tree, REPLY snapshot; REPLY the ref's commit either way. Its git in the worktree takes the git
+# directory from the repository's record (wt_git), and a worktree no record names holds nothing:
+# stow_wip_holds <task> <wip> <wt>
 stow_wip_holds() {
-  local task=$1 wip=$2 wt=$3 url remote ref head tree
+  local task=$1 wip=$2 wt=$3 url borrow remote ref head tree
   REPLY=''
-  url=$(wip_origin) || return 1
-  remote=$(origin_git -C "$wt" ls-remote "$url" "refs/heads/$wip") || return 1
+  worktree_git_dir "$wt" || return 1
+  url=$(wip_origin) && borrow=$(team_mktemp -d)/borrow.git && borrow_objects "$borrow" "$wt" || return 1
+  remote=$(origin_git --git-dir="$borrow" ls-remote "$url" "refs/heads/$wip") || return 1
   ref=${remote%%[[:space:]]*}
-  [[ -n $ref ]] && git -C "$wt" cat-file -e "$ref^{commit}" 2>/dev/null || return 1
-  head=$(git -C "$wt" rev-parse HEAD) && tree=$(worktree_tree "$wt") || return 1
-  if [[ $ref == "$head" && $tree == "$(git -C "$wt" rev-parse "$head^{tree}")" ]]; then
+  [[ -n $ref ]] && wt_git "$wt" cat-file -e "$ref^{commit}" 2>/dev/null || return 1
+  head=$(wt_git "$wt" rev-parse HEAD) && tree=$(worktree_tree "$wt") || return 1
+  if [[ $ref == "$head" && $tree == "$(wt_git "$wt" rev-parse "$head^{tree}")" ]]; then
     REPLY='head'
-  elif is_snapshot "$wt" "$ref" "$task" && [[ $(git -C "$wt" rev-parse "$ref^1") == "$head" ]] &&
-    [[ $(git -C "$wt" rev-parse "$ref^{tree}") == "$tree" ]]; then
+  elif wt_run "$wt" is_snapshot "$wt" "$ref" "$task" && [[ $(wt_git "$wt" rev-parse "$ref^1") == "$head" ]] &&
+    [[ $(wt_git "$wt" rev-parse "$ref^{tree}") == "$tree" ]]; then
     REPLY=snapshot
   else
     return 1
@@ -165,8 +192,8 @@ stow_wip_holds() {
 stow_ticket() {
   local task=$1 project=$2 branch=$3 wt=$4 ticket=$5 label="$1 $2--$5" wip="wip/$2/$1--$5" mine kind ref
   local left problem
-  if [[ -d $wt && $(git -C "$wt" symbolic-ref -q HEAD 2>/dev/null) == "refs/heads/$branch" ]] &&
-    mine=$(git -C "$wt" rev-parse -q --verify "refs/heads/$branch^{commit}") && stow_wip_holds "$task" "$wip" "$wt"; then
+  if [[ -d $wt ]] && worktree_git_dir "$wt" && [[ $(wt_git "$wt" symbolic-ref -q HEAD 2>/dev/null) == "refs/heads/$branch" ]] &&
+    mine=$(wt_git "$wt" rev-parse -q --verify "refs/heads/$branch^{commit}") && stow_wip_holds "$task" "$wip" "$wt"; then
     kind=${REPLY%% *} ref=${REPLY#* }
   else
     problem="$branch ($project, ticket $ticket) is not kept: $wip on the team home's origin does not hold the head and uncommitted changes of $wt on $branch, and a ticket branch is kept only by the checkpoint"
@@ -188,15 +215,17 @@ stow_ticket() {
     '. + [{project: $p, branch: $b, head: $h} + (if $u then {uncommitted: true} else {} end) + {ticket: $t}]' <<<"$list")
 }
 
-# Push each of STOW_PUSHES, saying each; one that fails refuses its task (STOW_REFUSED), and the
+# Push each of STOW_PUSHES, saying each, from a linked worktree with its git directory taken from
+# the repository's record (wt_run); one that fails refuses its task (STOW_REFUSED), and the
 # others are still pushed.
 stow_push() {
-  local push label repo branch mine rc
+  local push label repo branch mine rc run
   for push in "${STOW_PUSHES[@]}"; do
     IFS=$'\t' read -r label repo branch mine <<<"$push"
     [[ -z ${STOW_REFUSED[${label%% *}]:-} ]] || continue
-    rc=0
-    origin_git -C "$repo" push -q origin "refs/heads/$branch:refs/heads/$branch" || rc=$?
+    rc=0 run=()
+    ! worktree_git_dir "$repo" || run=(wt_run "$repo")
+    "${run[@]}" origin_git -C "$repo" push -q origin "refs/heads/$branch:refs/heads/$branch" || rc=$?
     if ((rc)); then
       STOW_REFUSED[${label%% *}]="cannot push $branch: $(origin_reason "$rc")"
       continue
@@ -273,7 +302,18 @@ stow_stowing() {
   task_events "$1" | ledger_jq 'lifecycle | lifecycle_stowing | .since // empty' -sr
 }
 
-# Log a stowing of <task> from this machine (cause <cause>, roles its unfinished roles) unless one
+# Whether <task> is stowed from this machine already: it has no unfinished work (unfinished_roles),
+# which a round handed to its builder since the stow gives it with no launch, and its latest machine
+# event is a stowed of this machine, with the worktrees <worktrees> when they are given:
+# stowed_here <task> [<worktrees>]
+stowed_here() {
+  task_events "$1" | ledger_jq 'unfinished_roles == []
+      and (map(select(.event | IN("stowed", "launch", "worktree-moved"))) | last
+        | .event == "stowed" and .machine == $machine and ($worktrees == null or .worktrees == $worktrees))' \
+    -se --arg machine "$machine" --argjson worktrees "${2:-null}" >/dev/null
+}
+
+# Log a stowing of <task> from this machine (cause <cause>, roles STOW_ROLES') unless one
 # stands, saying "stowing: T<n> since <ts>", or "stowing: T<n> already since <ts>" with one
 # standing; either way it is STOW_STOWING's, for the run to end: stow_begin <task> <cause>
 stow_begin() {
@@ -282,8 +322,9 @@ stow_begin() {
   if [[ -n $since ]]; then
     echo "stowing: $task already since $since"
   else
-    event=$(task_events "$task" | ledger_jq '{ts: (now | todate), task: $task, event: "stowing", machine: $machine,
-        cause: $cause, roles: unfinished_roles}' -sc --arg task "$task" --arg machine "$machine" --arg cause "$cause")
+    event=$(task_events "$task" | ledger_jq "$STOW_ROLES"'{ts: (now | todate), task: $task, event: "stowing",
+        machine: $machine, cause: $cause, roles: stow_roles}' \
+      -sc --arg task "$task" --arg machine "$machine" --arg cause "$cause")
     ledger_append "$event"
     since=$(jq -r .ts <<<"$event")
     echo "stowing: $task since $since"
@@ -306,28 +347,30 @@ stow_fail() {
   unset 'STOW_STOWING[$task]'
 }
 
-# Log one stowed for <task> from this machine (stow_branches' worktrees and notes for it, its
-# unfinished roles, and as sessions the roles of <workers>, a JSON array of the session names
-# stopped), with cause <cause> when given, and say it; none when the task's latest machine event
-# (stowed, launch, worktree-moved) is already a stowed from this machine with the same
-# worktrees and no stowing of it stands (STOW_STOWING): stow_record <task> <workers> [<cause>]
+# Log one stowed for <task> from this machine (stow_branches' worktrees and notes for it, roles
+# STOW_ROLES', and as sessions the roles of <workers>, a JSON array of the session names stopped),
+# with cause <cause>, and say it. With no stowing of it standing (STOW_STOWING), none when the
+# task is stowed from this machine already with the same worktrees (stowed_here); else one is
+# logged first (stow_begin), which a stowed needs:
+# stow_record <task> <workers> <cause>
 stow_record() {
-  local task=$1 workers=$2 cause=${3:-} event
-  event=$(task_events "$task" | ledger_jq '{ts: (now | todate), task: $task, event: "stowed", machine: $machine,
-      worktrees: $worktrees, roles: unfinished_roles,
+  local task=$1 workers=$2 cause=$3 event
+  if [[ -z ${STOW_STOWING[$task]:-} ]]; then
+    if stowed_here "$task" "${STOW_WORKTREES[$task]}"; then
+      echo "stowed: $task already stowed from $machine"
+      return 0
+    fi
+    stow_begin "$task" "$cause"
+  fi
+  event=$(task_events "$task" | ledger_jq "$STOW_ROLES"'{ts: (now | todate), task: $task, event: "stowed",
+      machine: $machine, worktrees: $worktrees, roles: stow_roles,
       sessions: [$workers[] | select(startswith("\($task)-")) | ltrimstr("\($task)-") | sub("-[0-9]{2}$"; "")
         | select(. != "ops")] | unique}
      + if $note == "" then {} else {note: $note} end
-     + if $cause == "" then {} else {cause: $cause} end' \
+     + {cause: $cause}' \
     -sc --arg task "$task" --arg machine "$machine" --argjson worktrees "${STOW_WORKTREES[$task]}" \
     --argjson workers "$workers" --arg note "${STOW_NOTES[$task]:-}" --arg cause "$cause")
-  if [[ -z ${STOW_STOWING[$task]:-} ]] && task_events "$task" | jq -se --argjson new "$event" \
-    'map(select(.event | IN("stowed", "launch", "worktree-moved"))) | last
-      | .event == "stowed" and .machine == $new.machine and .worktrees == $new.worktrees' >/dev/null; then
-    echo "stowed: $task already stowed from $machine"
-  else
-    ledger_append "$event"
-    unset 'STOW_STOWING[$task]'
-    echo "stowed: $task $(jq -r '"roles \(.roles | join(", ") | if . == "" then "none" else . end); " + ([.worktrees[] | "\(.project) \(.branch) at \(.head[:7])" + (if .ticket then " (ticket \(.ticket))" else "" end) + if .uncommitted then " with uncommitted changes" else "" end] | join(", ") | if . == "" then "no worktree" else . end) + if .cause then "; cause \(.cause)" else "" end' <<<"$event")"
-  fi
+  ledger_append "$event"
+  unset 'STOW_STOWING[$task]'
+  echo "stowed: $task $(jq -r '"roles \(.roles | join(", ") | if . == "" then "none" else . end); " + ([.worktrees[] | "\(.project) \(.branch) at \(.head[:7])" + (if .ticket then " (ticket \(.ticket))" else "" end) + if .uncommitted then " with uncommitted changes" else "" end] | join(", ") | if . == "" then "no worktree" else . end) + "; cause \(.cause)"' <<<"$event")"
 }

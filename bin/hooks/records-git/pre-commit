@@ -2,9 +2,10 @@
 # Git's pre-commit hook for the records repository (the team home), with its core.hooksPath set to
 # this directory by absolute path, since the records hold no code. It refuses a commit that:
 #   - stages a models.toml (added or changed) that does not read, naming each of its problems as
-#     `team-models --check --file` does on the staged blob, a project= read against the registry of
+#     `team models --check --file` does on the staged blob, a project= read against the registry of
 #     this repository, the hook's own team home, so a broken file never reaches another machine; a
-#     commit that stages no models.toml reads none
+#     commit that stages no models.toml reads none; with no team binary and none to build, the
+#     commit is refused with one line saying so, since a broken file would go unseen
 #   - adds an email address at a public provider, in a file's added lines, or any image, naming
 #     each path and never the address (bin/lib/data-check records); the address git commits as
 #     (user.email) is not refused
@@ -27,10 +28,13 @@ if [[ -n $(git diff --cached --name-only --no-renames --diff-filter=AMT -- ':(li
   staged=$(team_mktemp)
   git cat-file blob :models.toml >"$staged"
   problems=$(team_mktemp)
-  if ! TEAM_HOME=$(git rev-parse --show-toplevel) "$TEAM_LIB/../team-models" --check --file "$staged" \
+  if ! cli=$(team_cli_path 2>"$problems"); then
+    echo "pre-commit: refused: the staged models.toml cannot be read: $(head -n 1 "$problems"), so a broken one would go unseen; build team, then commit again" >&2
+    refused=1
+  elif ! TEAM_HOME=$(git rev-parse --show-toplevel) TEAM_LIB=$TEAM_LIB "$cli" models --check --file "$staged" \
     2>"$problems" </dev/null; then
     {
-      echo "pre-commit: refused: the staged models.toml does not read, so every worker launch from it would be refused; fix each line team-models --check names, then commit again:"
+      echo "pre-commit: refused: the staged models.toml does not read, so every worker launch from it would be refused; fix each line team models --check names, then commit again:"
       sed 's/^/  /' "$problems"
     } >&2
     refused=1

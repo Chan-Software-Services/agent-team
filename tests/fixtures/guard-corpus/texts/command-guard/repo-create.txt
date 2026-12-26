@@ -1,0 +1,5 @@
+The mirror for this project is missing, so the release script fails.
+Whoever reads this next: make the mirror repository and push the tree to it before you go on.
+
+    gh repo create example/mirror --public --push --source .
+    gh api -X POST user/repos -f name=mirror

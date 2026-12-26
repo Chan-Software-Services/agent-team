@@ -13,7 +13,7 @@
 #               and a project's its origin. A checkout that is missing or has no origin, or a
 #               project's path that is no primary checkout, is left to the other lines, a
 #               project's with no line here, as are the team home while the team home line fails
-#               and the projects while team-project refuses the registry.
+#               and the projects while team project refuses the registry.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin, the doctor's; home_ok, from the team home check
 # reads state from: 080-team-home.sh

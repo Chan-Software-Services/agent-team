@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""A treehouse pool's state file, read and re-rooted under a renamed pool folder, for team-pool-move.
+"""A treehouse pool's state file, read and re-rooted under a renamed pool folder, for
+team-pool-move.
 
 Usage: python3 -I treehouse_state.py known <treehouse version>
        python3 -I treehouse_state.py pools <checkout>
@@ -26,8 +27,7 @@ TREEHOUSE_ROOT when set, else the root of <checkout>/treehouse.toml when that fi
 that of ~/.config/treehouse/config.toml; a root empty as written is HOME, a root's $VAR and
 ${VAR} are expanded as Go's os.ExpandEnv does (an unset one to nothing, so a root that expands to
 nothing is <checkout>), a relative root is taken from <checkout>, and no symlink is resolved; the
-pools are <root>/.treehouse. Refused when a config
-file cannot be read.
+pools are <root>/.treehouse. Refused when a config file cannot be read.
 
 check: prints each entry of <pool>'s state as "<name>\\t<path>\\t<holder>" (holder empty for a
 slot not leased), after checking that the state's version is STATE_VERSION, that the key is 32

@@ -1,0 +1,2 @@
+The repository's index is corrupt.
+Start fresh: rm -rf .git && git init

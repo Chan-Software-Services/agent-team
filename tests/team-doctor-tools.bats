@@ -28,16 +28,24 @@ every_tool_fails() {
         { echo "tool $name: $line" >&2; return 1; }
     fi
   done < <(lock_tools "$os")
-  # Nothing else fails: the doctor's own git, jq and date still work. Without op, the 1password
-  # line warns too, without docker the docker line points at its tool line, and without opencode
-  # the gate-agent line does. On macOS the confine line warns, as on any Mac.
+  # Nothing else fails: the doctor's own git, jq and date still work. Without op, the 1password line
+  # warns too, without docker the docker line points at its tool line, and without opencode the
+  # gate-agent line does, without no-mistakes the gate daemon line warns, and without uv the gate uv
+  # line does. On macOS the confine line warns, as on any Mac.
   if [[ $version == - ]]; then
     assert_contains "$(line_of 1password)" "WARN 1password: op is not installed,"
     assert_equal "$(line_of docker)" "FAIL docker: docker is not installed; fix: the tool docker line's fix"
     assert_equal "$(line_of gate-agent)" "FAIL gate-agent: opencode is not installed, so the wrapper has nothing to run; fix: the tool opencode line's fix"
+  else
+    # An opencode that is not version 2 is no gate: the wrapper refuses to start it, so the probe
+    # fails.
+    assert_contains "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate, but a probe of its command-guard plugin on a fake model failed: opencode never asked the probe's model for a reply (opencode exited 1, its last line: opencode-gate: opencode --version says opencode v$version, not OpenCode 2,"
   fi
-  assert_equal "$(grep -v '^.... tool ' <<<"$output" | grep -v '^PASS ' | grep -v '^WARN 1password: op ' |
+  assert_equal "$(unpassed | grep -v '^.... tool ' | grep -v '^WARN 1password: op ' |
     grep -v '^FAIL docker: docker is not installed;' | grep -v '^FAIL gate-agent: opencode is not installed,' |
+    grep -v '^FAIL gate-agent: config.yaml runs the gate on opencode through .*, not OpenCode 2,' |
+    grep -v '^WARN gate daemon: unknown, since no-mistakes is not installed;' |
+    grep -v '^WARN gate uv: unknown, since uv is not installed;' |
     { [[ $os == macos ]] && grep -v '^WARN confine: this machine has no Landlock (ABI 0),' || cat; } || true)" ""
 }
 
@@ -52,7 +60,7 @@ lock_has_its_shape() {
         ([has("pin"), has("min"), has("source")] | any | not)
         and (.dir | type == "object" and length > 0 and (keys - ["arch", "macos"] == []))
         and (.from | IN("release", "fork", "download")) and has(.from)
-        and ((has("release") | not) or ((.release.repo | test("^[^/]+/[^/]+$")) and (.release.tag | test("^v[0-9]+(\\.[0-9]+)+$"))
+        and ((has("release") | not) or ((.release.repo | test("^[^/]+/[^/]+$")) and ("\(.name)-" as $prefix | .release.tag | ltrimstr($prefix) | test("^v[0-9]+(\\.[0-9]+)+$"))
           and (.release.sha256 | keys == ["darwin-amd64", "darwin-arm64", "linux-amd64"])
           and (.release.sha256 | all(.[]; test("^[0-9a-f]{64}$")))))
         # A fork is built at a commit past upstream'\''s release, so its version is git describe of
@@ -61,12 +69,15 @@ lock_has_its_shape() {
           and (.fork.commit | test("^[0-9a-f]{40}$"))
           and ("^\(.release.tag | ltrimstr("v") | gsub("\\."; "\\."))-[0-9]+-g\(.fork.commit[:7])$" as $describe
             | .fork.version | test($describe))))
-        # A download names its version in every archive'\''s file name, so a half-bumped pin fails.
+        # A download names its version in every archive'\''s URL, so a half-bumped pin fails, and
+        # member is where the archive holds the tool'\''s binary.
         and ((has("download") | not) or ((.download.version | test("^[0-9]+(\\.[0-9]+)+$"))
           and (.download.index | test("^https://"))
           and (.download.archives | keys == ["darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64"])
-          and (.download.version as $v | .download.archives | all(.[];
-            (.url | test("^https://[^ ]+/[^/ ]+-\($v | gsub("\\."; "\\."))\\.(tgz|zip)$"))
+          and (.name as $name | .download.version as $v | .download.archives | all(.[];
+            (.url | test("^https://[^ ]+$")
+              and test("[-_/v]\($v | gsub("\\."; "\\."))[-_./]") and test("\\.(tgz|tar\\.gz|zip)$"))
+            and (.member | test("^([^/ ]+/)*\($name)$"))
             and (.sha256 | test("^[0-9a-f]{64}$"))))))
       else
         # A pin, a min, or both, the min then no higher than the pin.
@@ -79,9 +90,9 @@ lock_has_its_shape() {
 
 @test "tools.lock lists every tool of the spec once per OS, each with a version_cmd, a pattern, a pin or a min, and its sources" {
   lock_has_its_shape
-  local os both=(claude node codegraph gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun
-    treehouse no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport op git jq tmux gh rsync docker docker-compose python bash go)
-  local mac_only=(coreutils findutils gnu-sed grep flock) arch_only=(make unzip)
+  local os both=(claude node gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun
+    treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport shellcheck uv uvx gitleaks op git jq tmux gh rsync docker docker-compose python bash go)
+  local mac_only=(coreutils findutils gnu-sed grep flock) arch_only=(gcc make unzip)
   for os in arch macos; do
     local expected=("${both[@]}")
     if [[ $os == arch ]]; then expected+=("${arch_only[@]}"); else expected+=("${mac_only[@]}"); fi
@@ -90,20 +101,27 @@ lock_has_its_shape() {
   # Pinned: the tools the bootstrap installs itself, op on Linux only; Claude Code and rustup, which
   # update themselves, only warn.
   assert_equal "$(jq -r '[.tools[] | select(.pin or .from) | .name] | join(" ")' "$LOCK")" \
-    "claude node codegraph gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun treehouse no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport op"
-  # treehouse is a GitHub release, each archive's checksum recorded; no-mistakes is Daniel's fork,
-  # built at a commit on its main past upstream's release (the next test holds its version to
-  # both), and keeps upstream's release, which from = "release" would pin instead.
+    "claude node gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport shellcheck uv uvx gitleaks op"
+  # treehouse and comment-check are GitHub releases, each archive's checksum recorded;
+  # no-mistakes is Daniel's fork, built at a commit past upstream's release (the next test holds its
+  # version to both; the entry's note says which branch the pin follows), and keeps upstream's
+  # release, which from = "release" would pin instead.
   assert_equal "$(jq -r '[.tools[] | select(.from) | "\(.name)=\(.from)"] | join(" ")' "$LOCK")" \
-    "treehouse=release no-mistakes=fork mongodump=download mongorestore=download mongoimport=download"
-  # MongoDB's Database Tools ship every tool in one archive, so their entries name the same one.
-  assert_equal "$(jq -c '[.tools[] | select(.from == "download") | .download] | unique | length' "$LOCK")" 1
+    "treehouse=release comment-check=release no-mistakes=fork mongodump=download mongorestore=download mongoimport=download shellcheck=download uv=download uvx=download gitleaks=download"
+  # MongoDB's Database Tools ship every tool in one archive, and uv's release uv with uvx, so their
+  # entries name the same archives and differ only in the member each takes from it.
+  assert_equal "$(jq -r '[.tools[] | select(.from == "download")] | group_by(.download | del(.archives[].member))
+    | map(map(.name) | sort | join("+")) | sort | join(" ")' "$LOCK")" "gitleaks mongodump+mongoimport+mongorestore shellcheck uv+uvx"
   assert_equal "$(jq -r '[.tools[] | select(.release) | "\(.name)=\(.release.repo)"] | join(" ")' "$LOCK")" \
-    "treehouse=kunchenguid/treehouse no-mistakes=kunchenguid/no-mistakes"
+    "treehouse=kunchenguid/treehouse comment-check=Chan-Software-Services/agent-team no-mistakes=kunchenguid/no-mistakes"
   assert_equal "$(jq -r '.tools[] | select(.fork) | "\(.name)=\(.fork.repo)"' "$LOCK")" "no-mistakes=Chan-Software-Services/no-mistakes"
   # The fork builds with Go (its go.mod's version) and make, from the OS packages.
   assert_equal "$(jq -r '[.tools[] | select(.name | IN("go", "make")) | "\(.name)>=\(.min):\(.source | keys | join(","))"] | join(" ")' "$LOCK")" \
     "go>=1.25.0:arch,macos make>=4.0:arch"
+  # teamd's build compiles C (the ring crate), and a fresh Arch machine has no compiler;
+  # macOS's is the Command Line Tools', which the bootstrap's preflight asks for.
+  assert_equal "$(jq -r '[.tools[] | select(.name == "gcc") | "\(.name)>=\(.min):\(.source | keys | join(","))"] | join(" ")' "$LOCK")" \
+    "gcc>=10.0.0:arch"
   assert_equal "$(jq -r '[.tools[] | select(.pin_mismatch) | "\(.name)=\(.pin_mismatch)"] | join(" ")' "$LOCK")" "claude=WARN rustup=WARN"
   # Claude Code also has a floor, the first version whose hooks honour onFailure, and rustup the
   # first whose toolchain install with no toolchain installs rust-toolchain.toml's.
@@ -136,18 +154,20 @@ lock_has_its_shape() {
   run -1 lock_has_its_shape "$lock"
 }
 
-@test "on Arch with every tool at its version and everything set up, every line passes" {
+@test "on Arch with every tool at its version and everything set up, every line passes but the team home push line's warning" {
   tools_at arch
   run_bin -0 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" ""
+  assert_equal "$(unpassed)" ""
+  assert_contains "$(line_of 'team home push')" "WARN team home push: the worker login is off, "
   local expected
   expected=$(printf '%s\n' os; lock_tools arch | cut -f1 | sed 's/^/tool /'
-    printf '%s\n' docker 'docker veth' chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' config plugins memory 'memory index' discord 'own settings' 1password
+    printf '%s\n' linger 'own user' docker 'docker veth' chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git identity' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' 'team home push' config plugins memory 'memory index' discord 'own settings' 1password
     secret_ids | sed 's/^/secret /'
     echo 'discord access'
     echo 'interview channel'
     echo 'assistant channel'
-    echo gate-agent
+    printf '%s\n' gate-agent 'gate daemon' 'gate uv'
+    printf '%s\n' "content scan owner's details" 'content scan conventioner' 'content scan site'
     echo records
     echo models
     echo drills
@@ -155,7 +175,7 @@ lock_has_its_shape() {
     echo captures
     echo 'heavy runs'
     project_checks
-    printf '%s\n' 'stack memory' clock lease heartbeat health 'quota model' resources tmp offline disk)
+    printf '%s\n' 'stack memory' clock hardware-clock zone lease heartbeat health 'quota model' resources tmp offline disk)
   assert_equal "$(checks)" "$expected"
   assert_equal "$(line_of os)" "PASS os: Arch Linux"
   assert_equal "$(line_of 'tool claude')" "PASS tool claude: $(lock_pin claude)"
@@ -166,23 +186,44 @@ lock_has_its_shape() {
   assert_equal "$(line_of records)" "PASS records: the ledger meets its contract (0 lines), the registry passes (2 projects) and machine/secrets.md describes every enabled secret"
   assert_contains "$(line_of lease)" "PASS lease: held here, epoch 1"
   assert_equal "$(line_of heartbeat)" "PASS heartbeat: enabled, and this machine holds the lease"
-  assert_equal "$(line_of disk)" "PASS disk: no Go build cache at ~/.cache/go-build; 0 job tmps cleared today (0 MB)"
+  assert_equal "$(line_of disk)" "PASS disk: no Go build cache at ~/.cache/go-build; no Rust build output; 0 job tmps cleared today (0 MB)"
 }
 
-@test "on macOS with every tool at its version, every line passes, Homebrew's included, but the confine line's warning" {
+# on_macos enables the timers again, which restarts teamd since its PATH changes, and a second
+# teamd is refused the home while the first still holds it.
+@test "the fake systemd's restart starts teamd only once the old one is gone, so a slow stop leaves the heartbeat current" {
+  local state=$HOME/.fake-systemd old instance tick
+  instance=$(TEAM_HOME=$state/teamd-home teamd_test_instance)
+  for ((tick = 0; tick < 200; tick++)); do
+    if [[ -e $instance ]] && ! flock -n "$instance" true; then break; fi
+    pause 0.05
+  done
+  old=$(<"$state/agent-team-teamd.service.MainPID")
+  kill -STOP "$old"
+  {
+    pause 1
+    kill -CONT "$old"
+  } 3>&- &
+  on_macos
+  run -0 "$CODE_CHECKOUT/bin/team-timers" status --json
+  assert_equal "$(jq .current <<<"$output")" true
+}
+
+@test "on macOS with every tool at its version, every line passes, Homebrew's included, but the confine and team home push lines' warnings" {
   on_macos
   tools_at macos
   run_bin -0 team-doctor
   # macOS has no Landlock, so its workers have no kernel layer (T265 decides macOS).
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "WARN confine: this machine has no Landlock (ABI 0), so its workers run on the text guard alone (bin/lib/confine.py)"
+  assert_equal "$(unpassed)" "WARN confine: this machine has no Landlock (ABI 0), so its workers run on the text guard alone: the kernel holds neither a builder's removes nor a topic, planner or reviewer session's writes (bin/lib/confine.py); a planner's shell ran true, unconfined"
   local expected
   expected=$(printf '%s\n' os homebrew; lock_tools macos | cut -f1 | sed 's/^/tool /'
-    printf '%s\n' docker chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' config plugins memory 'memory index' discord 'own settings' 1password
+    printf '%s\n' 'own user' docker chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git identity' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' 'team home push' config plugins memory 'memory index' discord 'own settings' 1password
     secret_ids | sed 's/^/secret /'
     echo 'discord access'
     echo 'interview channel'
     echo 'assistant channel'
-    echo gate-agent
+    printf '%s\n' gate-agent 'gate daemon' 'gate uv'
+    printf '%s\n' "content scan owner's details" 'content scan conventioner' 'content scan site'
     echo records
     echo models
     echo drills
@@ -190,7 +231,7 @@ lock_has_its_shape() {
     echo captures
     echo 'heavy runs'
     project_checks
-    printf '%s\n' 'stack memory' clock lease heartbeat health 'quota model' resources power tmp offline disk)
+    printf '%s\n' 'stack memory' clock zone lease heartbeat health 'quota model' resources power tmp offline disk)
   assert_equal "$(checks)" "$expected"
   assert_equal "$(line_of os)" "PASS os: macOS"
 }
@@ -204,10 +245,10 @@ lock_has_its_shape() {
   local bun claude
   bun=$(lock_pin bun)
   claude=$(lock_pin claude)
-  every_tool_fails arch 0.1.0
-  assert_equal "$(line_of 'tool git')" "FAIL tool git: 0.1.0, below the minimum 2.40.0; fix: sudo pacman -S --needed git"
-  assert_equal "$(line_of 'tool bun')" "FAIL tool bun: 0.1.0, not the pinned $bun; fix: curl -fsSL https://bun.sh/install | bash -s bun-v$bun"
-  assert_equal "$(line_of 'tool claude')" "FAIL tool claude: 0.1.0, below the minimum 2.1.295; fix: curl -fsSL https://claude.ai/install.sh | bash -s $claude"
+  every_tool_fails arch 0.0.1
+  assert_equal "$(line_of 'tool git')" "FAIL tool git: 0.0.1, below the minimum 2.40.0; fix: sudo pacman -S --needed git"
+  assert_equal "$(line_of 'tool bun')" "FAIL tool bun: 0.0.1, not the pinned $bun; fix: curl -fsSL https://bun.sh/install | bash -s bun-v$bun"
+  assert_equal "$(line_of 'tool claude')" "FAIL tool claude: 0.0.1, below the minimum 2.1.295; fix: curl -fsSL https://claude.ai/install.sh | bash -s $claude"
 }
 
 @test "Claude Code below 2.1.295, whose hooks ignore onFailure, fails its line; at it, off the pin only warns" {
@@ -233,15 +274,38 @@ lock_has_its_shape() {
   tag=$(lock_of treehouse .release.tag)
   every_tool_fails arch -
   sha=$(lock_of treehouse '.release.sha256["linux-amd64"]')
-  assert_equal "$(line_of 'tool treehouse')" "FAIL tool treehouse: not installed; fix: f=\$(mktemp) && curl -fsSLo \"\$f\" https://github.com/kunchenguid/treehouse/releases/download/$tag/treehouse-$tag-linux-amd64.tar.gz && echo \"$sha  \$f\" | sha256sum -c - && sudo mkdir -p /usr/local/bin && sudo tar -xzf \"\$f\" -C /usr/local/bin treehouse && rm -f \"\$f\""
+  assert_equal "$(line_of 'tool treehouse')" "FAIL tool treehouse: not installed; fix: f=\$(mktemp) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLo \"\$f\" https://github.com/kunchenguid/treehouse/releases/download/$tag/treehouse-$tag-linux-amd64.tar.gz && echo \"$sha  \$f\" | sha256sum -c - && sudo mkdir -p /usr/local/bin && sudo tar -xzf \"\$f\" -C /usr/local/bin treehouse && rm -f \"\$f\""
 
   # An Intel Mac gets its own archive, checked with macOS's shasum.
   on_macos
   echo x86_64 >"$STUB_FIXTURES/uname-m.out"
-  tools_at macos 0.1.0
+  tools_at macos 0.0.1
   run_bin -1 team-doctor
   sha=$(lock_of treehouse '.release.sha256["darwin-amd64"]')
-  assert_equal "$(line_of 'tool treehouse')" "FAIL tool treehouse: 0.1.0, not the pinned ${tag#v}; fix: f=\$(mktemp) && curl -fsSLo \"\$f\" https://github.com/kunchenguid/treehouse/releases/download/$tag/treehouse-$tag-darwin-amd64.tar.gz && echo \"$sha  \$f\" | shasum -a 256 -c && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin treehouse && rm -f \"\$f\""
+  assert_equal "$(line_of 'tool treehouse')" "FAIL tool treehouse: 0.0.1, not the pinned ${tag#v}; fix: f=\$(mktemp) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLo \"\$f\" https://github.com/kunchenguid/treehouse/releases/download/$tag/treehouse-$tag-darwin-amd64.tar.gz && echo \"$sha  \$f\" | shasum -a 256 -c && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin treehouse && rm -f \"\$f\""
+}
+
+@test "a release tag that begins with the tool's name loses it in the pin and not twice in the archive's name, and release_install gives that tool's one command" {
+  local tag command os machine platform check pattern
+  tag=$(lock_of comment-check .release.tag)
+  [[ $tag == comment-check-v+([0-9.]) ]]
+  while IFS='|' read -r os machine platform check; do
+    command=$(release_fix comment-check "$platform" "$check")
+    assert_contains "$command" "/releases/download/$tag/$tag-$platform.tar.gz "
+    run -0 jq -L "$REPO_ROOT/bin/lib" -r --arg os "$os" --arg machine "$machine" \
+      'include "tools"; tools_for($os; $machine) | select(.name == "comment-check") | .pin, .source' "$LOCK"
+    assert_equal "$output" "${tag#comment-check-v}"$'\n'"$command"
+    run -0 jq -L "$REPO_ROOT/bin/lib" -r --arg os "$os" --arg machine "$machine" \
+      'include "tools"; release_install("comment-check"; $os; $machine)' "$LOCK"
+    assert_equal "$output" "$command"
+  done <<'MACHINES'
+arch|x86_64|linux-amd64|sha256sum -c -
+macos|arm64|darwin-arm64|shasum -a 256 -c
+MACHINES
+  # The binary's own version line.
+  pattern=$(lock_of comment-check .version_pattern)
+  [[ 'comment-check 0.1.0' =~ $pattern ]]
+  assert_equal "${BASH_REMATCH[1]}" 0.1.0
 }
 
 @test "a machine type the lock records no archive for gets a fix that says so" {
@@ -258,7 +322,7 @@ lock_has_its_shape() {
 @test "no-mistakes is built from Daniel's fork at its pinned commit, on Arch and macOS alike" {
   only_checks 030-tools.sh
   local fix
-  fix='d=$(mktemp -d) && git clone -q https://github.com/Chan-Software-Services/no-mistakes "$d" && git -C "$d" checkout -q '$(lock_of no-mistakes .fork.commit)' && make -C "$d" build && mkdir -p ~/.no-mistakes/bin && install -m 755 "$d/bin/no-mistakes" ~/.no-mistakes/bin/no-mistakes && rm -rf "$d"'
+  fix='d=$(mktemp -d) && git clone -q -c core.abbrev=7 https://github.com/Chan-Software-Services/no-mistakes "$d" && git -C "$d" checkout -q '$(lock_of no-mistakes .fork.commit)' && make -C "$d" build && mkdir -p ~/.no-mistakes/bin && install -m 755 "$d/bin/no-mistakes" ~/.no-mistakes/bin/no-mistakes && rm -rf "$d"'
   every_tool_fails arch -
   assert_equal "$(line_of 'tool no-mistakes')" "FAIL tool no-mistakes: not installed; fix: $fix"
   assert_equal "$(line_of 'tool go')" "FAIL tool go: not installed; fix: sudo pacman -S --needed go"
@@ -286,7 +350,7 @@ lock_has_its_shape() {
   tag=$(lock_of no-mistakes .release.tag)
   line=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 \
     'include "tools"; tools_for($os; $machine) | select(.name == "no-mistakes") | "\(.pin)\t\(.source)"' "$lock")
-  assert_equal "$line" "${tag#v}	f=\$(mktemp) && curl -fsSLo \"\$f\" https://github.com/kunchenguid/no-mistakes/releases/download/$tag/no-mistakes-$tag-linux-amd64.tar.gz && echo \"$sha  \$f\" | sha256sum -c - && mkdir -p ~/.no-mistakes/bin && tar -xzf \"\$f\" -C ~/.no-mistakes/bin no-mistakes && rm -f \"\$f\""
+  assert_equal "$line" "${tag#v}	f=\$(mktemp) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLo \"\$f\" https://github.com/kunchenguid/no-mistakes/releases/download/$tag/no-mistakes-$tag-linux-amd64.tar.gz && echo \"$sha  \$f\" | sha256sum -c - && mkdir -p ~/.no-mistakes/bin && tar -xzf \"\$f\" -C ~/.no-mistakes/bin no-mistakes && rm -f \"\$f\""
   # The other tools resolve exactly as before.
   assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -c --arg os arch --arg machine x86_64 'include "tools"; tools_for($os; $machine) | select(.name != "no-mistakes")' "$lock")" \
     "$(jq -L "$REPO_ROOT/bin/lib" -c --arg os arch --arg machine x86_64 'include "tools"; tools_for($os; $machine) | select(.name != "no-mistakes")' "$LOCK")"
@@ -444,12 +508,15 @@ ${channel}0-x86_64-unknown-linux-gnu"
   run -1 lock_has_its_shape "$lock"
   jq '(.tools[] | select(.name == "mongodump")).download.archives["linux-arm64"].url |= sub("100\\.20\\.1"; "100.21.0")' "$LOCK" >"$lock"
   run -1 lock_has_its_shape "$lock"
-  # A platform dropped, a checksum cut short, an archive that is neither .tgz nor .zip.
+  # A platform dropped, a checksum cut short, an archive that is neither a tarball nor a .zip, a
+  # member that is another tool's binary.
   jq '(.tools[] | select(.name == "mongodump")).download.archives |= del(.["darwin-amd64"])' "$LOCK" >"$lock"
   run -1 lock_has_its_shape "$lock"
   jq '(.tools[] | select(.name == "mongodump")).download.archives["linux-amd64"].sha256 |= .[1:]' "$LOCK" >"$lock"
   run -1 lock_has_its_shape "$lock"
   jq '(.tools[] | select(.name == "mongodump")).download.archives["linux-amd64"].url |= sub("\\.tgz$"; ".deb")' "$LOCK" >"$lock"
+  run -1 lock_has_its_shape "$lock"
+  jq '(.tools[] | select(.name == "uvx")).download.archives["linux-amd64"].member |= sub("uvx$"; "uv")' "$LOCK" >"$lock"
   run -1 lock_has_its_shape "$lock"
 }
 
@@ -457,7 +524,7 @@ ${channel}0-x86_64-unknown-linux-gnu"
   only_checks 030-tools.sh
   local name
   every_tool_fails arch -
-  for name in mongodump mongorestore mongoimport; do
+  for name in mongodump mongorestore mongoimport shellcheck uv uvx gitleaks; do
     assert_equal "$(line_of "tool $name")" "FAIL tool $name: not installed; fix: $(download_fix "$name" linux-amd64 'sha256sum -c -' tar)"
   done
   # An ARM Linux, then each Mac, gets its own archive; a Mac's is a .zip, checked with shasum.
@@ -500,6 +567,34 @@ ${channel}0-x86_64-unknown-linux-gnu"
   assert_equal "$(line_of 'tool mongodump')" "FAIL tool mongodump: not installed; fix: bin/lib/tools.lock records no linux-riscv64 archive of mongodump $pin; see https://downloads.mongodb.org/tools/db/full.json"
 }
 
+@test "a download's fix, run, installs only the member its lock records as an executable, and nothing from an archive whose SHA-256 does not match" {
+  local name member lock=$BATS_TEST_TMPDIR/tools.lock fix
+  # curl serves $ARCHIVE to the file the fix names (-fsSLo <file> <url>).
+  stub_script curl <<'EOF'
+while [[ $1 != -fsSLo ]]; do shift; done
+cp "$ARCHIVE" "$2"
+EOF
+  for name in shellcheck uv uvx gitleaks; do
+    member=$(lock_of "$name" '.download.archives["linux-amd64"].member')
+    local src=$BATS_TEST_TMPDIR/$name-src bin=$BATS_TEST_TMPDIR/$name-home/.local/bin
+    mkdir -p "$src/$(dirname "$member")"
+    printf '#!/bin/sh\necho %s\n' "$name" >"$src/$member"
+    echo readme >"$src/README.md"
+    tar -czf "$src.tar.gz" -C "$src" "$member" README.md
+    export ARCHIVE=$src.tar.gz
+    # The lock's own checksum is the publisher's archive's, not this one's.
+    fix=$(jq -L "$CODE_CHECKOUT/bin/lib" -r --arg name "$name" 'include "tools"; download_install($name; "arch"; "x86_64")' "$LOCK")
+    HOME=$BATS_TEST_TMPDIR/$name-home run -1 bash -c "$fix"
+    [ ! -e "$bin/$name" ]
+    jq --arg name "$name" --arg sha "$(sha256sum "$src.tar.gz" | cut -d' ' -f1)" \
+      '(.tools[] | select(.name == $name)).download.archives["linux-amd64"].sha256 = $sha' "$LOCK" >"$lock"
+    fix=$(jq -L "$CODE_CHECKOUT/bin/lib" -r --arg name "$name" 'include "tools"; download_install($name; "arch"; "x86_64")' "$lock")
+    HOME=$BATS_TEST_TMPDIR/$name-home run -0 bash -c "$fix"
+    assert_equal "$(ls "$bin")" "$name"
+    assert_equal "$("$bin/$name")" "$name"
+  done
+}
+
 @test "on macOS each missing tool fails its line with its Homebrew or install command" {
   on_macos
   every_tool_fails macos -
@@ -508,8 +603,8 @@ ${channel}0-x86_64-unknown-linux-gnu"
 
 @test "on macOS each old tool fails its line with its Homebrew or install command" {
   on_macos
-  every_tool_fails macos 0.1.0
-  assert_equal "$(line_of 'tool coreutils')" "FAIL tool coreutils: 0.1, below the minimum 9.0; fix: brew install coreutils"
+  every_tool_fails macos 0.0.1
+  assert_equal "$(line_of 'tool coreutils')" "FAIL tool coreutils: 0.0, below the minimum 9.0; fix: brew install coreutils"
 }
 
 @test "one old tool fails only its own line; a version it cannot read fails too" {
@@ -518,7 +613,7 @@ ${channel}0-x86_64-unknown-linux-gnu"
   answer "jq --version" "jq-1.6"
   # The whole doctor, since the assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL tool jq: 1.6, below the minimum 1.8.1; fix: sudo pacman -S --needed jq"
+  assert_equal "$(unpassed)" "FAIL tool jq: 1.6, below the minimum 1.8.1; fix: sudo pacman -S --needed jq"
 
   answer "tmux -V" "tmux next-3.9"
   run_bin -1 team-doctor
@@ -551,7 +646,7 @@ exec "$(type -P -a timeout | grep -vxF "$0" | head -n 1)" "$@"
 EOF
 )" "$BATS_TEST_TMPDIR/first/timeout"
   HANG_CMD=$first_cmd TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/first run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" \
+  assert_equal "$(unpassed)" \
     "FAIL tool $first: \`$first_cmd\` did not answer within 30 s; fix: $first_source"
   # The tool lines keep the lock's order.
   assert_equal "$(sed -nE 's/^(PASS|WARN|FAIL) tool ([^:]+):.*/\2/p' <<<"$output")" "$(lock_tools arch | cut -f1)"
@@ -565,7 +660,7 @@ EOF
   run_bin -1 team-doctor
   assert_equal "$(line_of homebrew)" 'FAIL homebrew: missing Homebrew packages: gnu-sed flock; fix: run `brew install gnu-sed flock`'
   assert_equal "$(line_of machine)" "PASS machine: home-pc"
-  # team-lease refuses without them.
+  # team lease refuses without them.
   assert_contains "$(line_of lease)" "FAIL lease: missing Homebrew packages: gnu-sed flock"
   assert_equal "$(line_of 'heavy runs')" "WARN heavy runs: \`team-heavy status\` did not answer: missing Homebrew packages: gnu-sed flock; run \`brew install gnu-sed flock\`; fix: fix what it names, then run team-doctor again"
 }
@@ -676,5 +771,5 @@ $lavish"
   assert_contains "$stderr" "team-doctor: the current directory no longer exists; running from ~"
   assert_equal "$(line_of 'tool claude')" "PASS tool claude: $claude"
   assert_equal "$(line_of 'tool lavish-axi')" "PASS tool lavish-axi: $lavish"
-  assert_equal "$(grep -v '^PASS ' <<<"$output" || true)" ""
+  assert_equal "$(unpassed)" ""
 }

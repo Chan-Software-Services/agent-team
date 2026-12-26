@@ -22,7 +22,7 @@ queued() {
 merged_on_head() {
   jq -cn --arg m "$merge" --arg h "$head" --arg url "$url" '{task: "T14", event: "merged", pr: 5, merge: $m, head: $h,
     by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)",
-    project: "proj", branch: "feat/T14-tooling", discord_message: "1562661774950400000", discord_channel: "1563",
+    project: "proj", branch: "feat/T14-tooling", message: {door: "discord", id: "1562661774950400000"}, channel: {door: "discord", id: "1563"},
     url: $url, approval: "head"}'
 }
 
@@ -52,15 +52,37 @@ no_land_call() {
   assert_equal "$status" 0
 }
 
-@test "a merge through the queue does what follows a merge: the default word's posts, sent once it merged" {
+@test "a PR the queue merged although its own trial commit's checks failed is logged merged as for any other, and said at once and again as the run ends, with the failed jobs and a fix task at once" {
+  with_queue
+  land merged "merged-over-failure: the checks of its own trial commit 5e5e5e5 failed: test" \
+    '[{"name": "test", "class": "pr", "kind": "failed", "link": "https://github.com/owner/proj/actions/runs/1/job/2", "step": "Run tests"}]'
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(queue_events)" "$(queued; merged_on_head)"
+  assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg m "$merge" --arg h "$head" --arg url "$url" '{task: "T14",
+    pr: $url, merge: $m, head: $h, by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)"}')"
+  said="team-merge: PR #5 is merged as ${merge:0:7}, but a red check reached dev: merged-over-failure: the checks of its own trial commit 5e5e5e5 failed: test
+  test failed (Run tests): https://github.com/owner/proj/actions/runs/1/job/2
+  open a fix task for it at once: the merge is logged as for any other"
+  assert_equal "$(grep -c 'a red check reached' <<<"$stderr")" 2
+  assert_equal "$(tail -n 3 <<<"$stderr")" "$said"
+  assert_contains "$stderr" "$said"
+}
+
+@test "a PR the queue merged over a green group says nothing of a red check" {
+  with_queue
+  run_bin -0 --separate-stderr team-merge T14
+  if [[ $stderr == *"red check"* ]]; then return 1; fi
+}
+
+@test "a merge through the queue does what follows a merge: the default word's post, sent once it merged" {
   default_word
   with_queue
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(queue_events | jq -r '.event + " " + (.approval // "")')" "$(printf '%s\n' "queued " "merged default")"
-  assert_equal "$(jq -r .content "$discord/posts")" "$(merge_post "$COORDINATOR_PLAN" "\`git revert -m 1 $merge\`"; merge_post "$COORDINATOR_PLAN" "\`git revert -m 1 $merge\`")"
-  assert_equal "$(jq -r .channel "$discord/posts" | head -n 1)" 1563
-  # Both posts came after the merged event, never at the queued one.
-  assert_equal "$(jq -r .merged "$discord/posts" | sort -u)" 1
+  assert_equal "$(posted | jq -r .content)" "$(merge_post "$COORDINATOR_PLAN" "\`git revert -m 1 $merge\`")"
+  assert_equal "$(posted | jq -r .channel)" 1563
+  # The post came after the merged event, never at the queued one.
+  assert_equal "$(posted_after_merged)" after
 }
 
 @test "a PR the queue dropped for a failure of its own is logged dequeued with its failures, and goes back to the builder" {
@@ -100,23 +122,10 @@ no_land_call() {
   assert_contains "$stderr" "  test failed on the trial merge as infrastructure (Set up job)"
   assert_contains "$stderr" "  run team-merge T14 again once what dropped it is fixed"
   [[ $stderr != *builder-merge-base* && $stderr != *"runners are"* ]]
-  # A queued check beside a stuck or never-started one, with no check timeout, is no runner
-  # backlog alone: the general step.
-  local other
-  for other in stuck never-started; do
-    merge_again
-    queue_rule
-    land dequeued "failed_checks" \
-      '[{"name": "e2e", "class": "infrastructure", "kind": "queued", "link": null, "step": null},
-        {"name": "lint", "class": "infrastructure", "kind": "'"$other"'", "link": null, "step": null}]'
-    run_bin -1 --separate-stderr team-merge T14
-    assert_contains "$stderr" "  run team-merge T14 again once what dropped it is fixed"
-    [[ $stderr != *"runners are"* ]]
-  done
 }
 
 @test "a PR the queue dropped while its checks waited on runners, or on its check timeout, says the runners are behind: tell Daniel and run team-merge again once they are back" {
-  local backlog="  the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T14 again once they say the runners are back"
+  local backlog="  the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T14 again once they say the runners are back"
   with_queue
   # A required roll-up not listed while its shards waited for runners is infrastructure too: no
   # team-doctor, merge_group trigger or ruleset step, and nothing to fix.
@@ -124,7 +133,8 @@ no_land_call() {
     '[{"name": "e2e shard 1/2", "class": "infrastructure", "kind": "queued", "link": "https://github.com/owner/proj/actions/runs/1/job/3", "step": null},
       {"name": "e2e", "class": "infrastructure", "kind": "missing", "link": null, "step": null}]'
   run_bin -1 --separate-stderr team-merge T14
-  assert_contains "$stderr" "  e2e shard 1/2 failed on the trial merge as infrastructure: https://github.com/owner/proj/actions/runs/1/job/3"
+  assert_contains "$stderr" "  e2e shard 1/2 had not finished on the trial merge when the wait ended (queued), as infrastructure: https://github.com/owner/proj/actions/runs/1/job/3"
+  [[ $stderr != *"e2e shard 1/2 failed"* ]]
   assert_contains "$stderr" "  e2e was not reported on the trial merge while a workflow run there was still open, as infrastructure
 "
   assert_contains "$stderr" "$backlog"
@@ -157,16 +167,28 @@ no_land_call() {
   land dequeued "checks_timed_out" '[{"name": "lint", "class": "infrastructure", "kind": "setup", "link": "", "step": "Set up job"}]'
   run_bin -1 --separate-stderr team-merge T14
   assert_contains "$stderr" "$backlog"
-  # A failure of the PR's own beside the timeout is still the builder's round, and a rules failure
-  # the rules step.
+  # A queued job beside a stuck one, or one that never started, is the runners' too: any job not
+  # completed means the trial run was still going.
+  local other
+  for other in stuck never-started; do
+    merge_again
+    queue_rule
+    land dequeued "failed_checks" \
+      '[{"name": "e2e", "class": "infrastructure", "kind": "queued", "link": null, "step": null},
+        {"name": "lint", "class": "infrastructure", "kind": "'"$other"'", "link": null, "step": null}]'
+    run_bin -1 --separate-stderr team-merge T14
+    assert_contains "$stderr" "$backlog"
+    [[ $stderr != *"once what dropped it is fixed"* ]]
+  done
+  # A failure of the PR's own beside the timeout and nothing unfinished is still the builder's
+  # round, and a rules failure the rules step.
   merge_again
   queue_rule
   land dequeued "checks_timed_out" \
-    '[{"name": "test", "class": "pr", "kind": "failed", "link": "https://github.com/owner/proj/actions/runs/1/job/2", "step": "Run tests"},
-      {"name": "e2e", "class": "infrastructure", "kind": "queued", "link": null, "step": null}]'
+    '[{"name": "test", "class": "pr", "kind": "failed", "link": "https://github.com/owner/proj/actions/runs/1/job/2", "step": "Run tests"}]'
   run_bin -1 --separate-stderr team-merge T14
   assert_contains "$stderr" "  the trial merge failed what the head ${head:0:7} passed: render team-brief T14 builder-merge-base for the builder, then a rereview"
-  [[ $stderr != *"runners are"* ]]
+  [[ $stderr != *"gave up waiting"* ]]
   merge_again
   queue_rule
   land dequeued "checks_timed_out; Analyze (python) never reported on the trial commit, which dev's rules require" \
@@ -175,6 +197,29 @@ no_land_call() {
   run_bin -1 --separate-stderr team-merge T14
   assert_contains "$stderr" "  the base's rules require a check no workflow makes on a trial commit"
   [[ $stderr != *"runners are"* ]]
+  TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
+  assert_equal "$status" 0
+}
+
+@test "a PR the queue dropped while its trial jobs were still running is run again, whatever reason GitHub gave and even beside a completed failure of its own, never sent to the builder" {
+  local backlog="  the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T14 again once they say the runners are back"
+  local reason
+  with_queue
+  # The shape Conventioner's queue dropped: a completed failure, jobs still queued, a roll-up
+  # not yet listed. GitHub gave that drop, after its check timeout, the reason failed_checks.
+  for reason in failed_checks checks_timed_out; do
+    merge_again
+    queue_rule
+    land dequeued "$reason" \
+      '[{"name": "knowledge-graph", "class": "pr", "kind": "failed", "link": "https://github.com/owner/proj/actions/runs/1/job/2", "step": "No comment above the baseline"},
+        {"name": "e2e shard 1/2", "class": "infrastructure", "kind": "queued", "link": "https://github.com/owner/proj/actions/runs/1/job/3", "step": null},
+        {"name": "e2e", "class": "infrastructure", "kind": "missing", "link": null, "step": null}]'
+    run_bin -1 --separate-stderr team-merge T14
+    assert_contains "$stderr" "  knowledge-graph failed on the trial merge (No comment above the baseline): https://github.com/owner/proj/actions/runs/1/job/2"
+    assert_contains "$stderr" "  e2e shard 1/2 had not finished on the trial merge when the wait ended (queued), as infrastructure: https://github.com/owner/proj/actions/runs/1/job/3"
+    assert_contains "$stderr" "$backlog"
+    [[ $stderr != *builder-merge-base* && $stderr != *"once what dropped it is fixed"* ]]
+  done
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
 }
@@ -323,13 +368,14 @@ dropped_again() {
 
 @test "a wait that ends with the PR in no queue is logged dequeued, never said to be still in the queue: the offline hold before the enqueue" {
   with_queue
-  land waiting "GitHub is unreachable (since 13:05); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  land waiting "GitHub is unreachable (since 13:05); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   run_bin -75 --separate-stderr team-merge T14
   assert_equal "$(queue_events | tail -n 1)" "$(jq -cn --arg h "$head" --arg url "$url" '{task: "T14", event: "dequeued", url: $url, head: $h,
-    reason: "GitHub is unreachable (since 13:05); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait.; PR #5 is in no merge queue"}')"
+    reason: "GitHub is unreachable (since 13:05); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait.; PR #5 is in no merge queue"}')"
   [[ $stderr != *"still in the queue"* ]]
   assert_contains "$stderr" "team-merge: PR #5 is in no merge queue: run team-merge T14 again with run_in_background to enqueue it"
-  # A PR the queue merged meanwhile is not dropped: its queued stands, for the next run to log merged.
+  # A PR the queue merged meanwhile is not dropped: its queued stands, for the next run to log
+  # merged.
   merge_again
   queue_rule
   jq -c 'select(.event | IN("queued", "dequeued") | not)' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
@@ -441,7 +487,8 @@ dropped_again() {
   assert_equal "$(dequeues)" "pr=PR_kwDOtest5"
   assert_equal "$(queue_events | jq -r .event | paste -sd' ')" "queued dequeued"
   no_land_call
-  # In no queue, nothing proves the merge yet: today's line, exit 75 with --holds and 1 without, and nothing enqueued.
+  # In no queue, nothing proves the merge yet: today's line, exit 75 with --holds and 1 without, and
+  # nothing enqueued.
   in_queue no
   run_bin -75 --separate-stderr team-merge T14 --holds "$head"
   assert_contains "$stderr" "  GitHub has not worked out yet whether PR #5 conflicts with its base; try again in a minute"
@@ -643,7 +690,8 @@ fi
 SH
   land merged
   run_bin -0 --separate-stderr team-merge T14
-  # The queued is logged before team-land runs, so the PR it enqueues never reads as out of the queue.
+  # The queued is logged before team-land runs, so the PR it enqueues never reads as out of the
+  # queue.
   assert_equal "$(queue_events | jq -r .event | paste -sd' ')" "queued dequeued queued merged"
   assert_equal "$(wc -l <"$gh_dir/land.calls")" 1
 }
@@ -662,6 +710,52 @@ SH
   rc=0
   flock -n "$(lock)" true || rc=$?
   kill "$left"
+  assert_equal "$rc" 0
+}
+
+@test "a team-merge that takes the lock as it starts, for a queued PR, gives it to neither its local checks nor git's fetch, so what they leave behind never holds it" {
+  with_local_checks
+  with_queue
+  was_queued
+  in_queue
+  # The local check and each git fetch leave a process behind, which would hold the lock had it
+  # been given its descriptor.
+  cat >"$gh_dir/check.extra" <<'SH'
+sleep 300 3>&- &
+echo $! >>"$GH_DIR/left-behind"
+SH
+  leave_behind_on_fetch
+  run_bin -0 --separate-stderr team-merge T14
+  local -a left
+  mapfile -t left <"$gh_dir/left-behind"
+  rm "$BATS_TEST_TMPDIR/stubs/git"
+  # The fetch's and the check's.
+  ((${#left[@]} >= 2))
+  kill -0 "${left[@]}"
+  rc=0
+  flock -n "$(lock)" true || rc=$?
+  kill "${left[@]}"
+  assert_equal "$rc" 0
+}
+
+@test "the --holds run a team-land starts under the lock gives it to no git fetch, so what that leaves behind never holds it" {
+  # Daniel's word named another head, so each run fetches the branch to check the head against it.
+  moved_head base
+  with_queue
+  # team-land holds the merge again before it lands, as the real one does.
+  land merged
+  sed -i '1i "$CODE_CHECKOUT/bin/team-merge" T14 --pr "$1" --holds "$2" || exit' "$gh_dir/land.sh"
+  leave_behind_on_fetch
+  run_bin -0 --separate-stderr team-merge T14
+  local -a left
+  mapfile -t left <"$gh_dir/left-behind"
+  rm "$BATS_TEST_TMPDIR/stubs/git"
+  # The run's fetch and the --holds run's.
+  ((${#left[@]} >= 2))
+  kill -0 "${left[@]}"
+  rc=0
+  flock -n "$(lock)" true || rc=$?
+  kill "${left[@]}"
   assert_equal "$rc" 0
 }
 
@@ -783,6 +877,160 @@ SH
   touch "$gh_dir/go"
   wait "$first"
   assert_equal "$(queue_events)" "$(queued; merged_on_head)"
+}
+
+# T14's queue-wait findings the coordinator's Stop hook keeps its turn open with, run as Claude
+# Code runs it at a turn's end, one a line; nothing with none. Fails when the sweep itself did.
+hook_queue_waits() {
+  local out
+  out=$("${CODE_CHECKOUT:?}/bin/hooks/stop-sweep" <<<'{"stop_hook_active": false}') || return
+  if [[ $out == *"team-sweep failed"* ]]; then
+    echo "$out" >&2
+    return 1
+  fi
+  jq -r '.reason // empty' <<<"$out" | sed -n '/^T14 queue-wait: /p'
+}
+
+# The Bash for a stub to run, which holds it at step <step> the first time it gets there, until
+# release <step> or for 1200 sleeps of 0.05 s: pause_at <step>
+pause_at() {
+  printf '%s\n' "if [[ ! -e \$GH_DIR/at-$1 ]]; then : >\"\$GH_DIR/at-$1\"" \
+    "  for _ in {1..1200}; do [[ -e \$GH_DIR/go-$1 ]] && break; sleep 0.05; done" 'fi'
+}
+
+# Wait until a stub is held at <step> (pause_at): reached <step>
+reached() {
+  for _ in {1..600}; do
+    [[ -e $gh_dir/at-$1 ]] && return 0
+    sleep 0.05
+  done
+  echo "nothing reached the step $1" >&2
+  return 1
+}
+
+release() {
+  : >"$gh_dir/go-$1"
+}
+
+# Start team-merge T14 in the background, as the coordinator's run_in_background does, its pid in
+# $merging: start_merge
+start_merge() {
+  "$CODE_CHECKOUT/bin/team-merge" T14 >"$BATS_TEST_TMPDIR/merge.out" 2>"$BATS_TEST_TMPDIR/merge.err" 3>&- &
+  merging=$!
+}
+
+# Hold the sweep's next reading of a merge lock at the step scan: a find (an lsof where there is
+# no /proc) on PATH that waits there before the real one reads. The lock of a task merged long
+# ago, which nobody holds, is there for it to read, as a machine's lock directory keeps them.
+pause_the_lock_reading() {
+  local cmd real
+  mkdir -p "$HOME/.local/state/agent-team/merge"
+  echo 4242 >"$HOME/.local/state/agent-team/merge/T3.lock"
+  # shellcheck disable=SC2031 # each test's own, read by the scripts it runs
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  for cmd in find lsof; do
+    real=$(command -v "$cmd") || continue
+    {
+      printf '%s\n' '#!/usr/bin/env bash' 'if [[ " $* " == *"-printf %l"* || $0 == */lsof ]]; then'
+      pause_at scan
+      printf '%s\n' 'fi' "exec $(printf %q "$real") \"\$@\""
+    } >"$BATS_TEST_TMPDIR/stubs/$cmd"
+    chmod +x "$BATS_TEST_TMPDIR/stubs/$cmd"
+  done
+}
+
+@test "the Stop hook's sweep finds no queue-wait at any step of a team-merge run again on a queued PR, and finds it with none" {
+  stub_reply claude '[]'
+  with_local_checks
+  with_queue
+  was_queued
+  in_queue
+  # No team-merge waits on it.
+  assert_contains "$(hook_queue_waits)" "T14 queue-wait: PR $url is in the merge queue"
+  # One run again, at its GitHub reads, at its local checks, and in team-land.
+  pause_at reads >"$gh_dir/entry.sh"
+  pause_at checks >"$gh_dir/check.extra"
+  land waiting "the deadline came with the PR in the queue"
+  pause_at land | sed -i '1r /dev/stdin' "$gh_dir/land.sh"
+  start_merge
+  local step
+  for step in reads checks land; do
+    reached "$step"
+    assert_equal "$step: $(hook_queue_waits)" "$step: "
+    release "$step"
+  done
+  # It ends with the PR still in the queue, so nothing waits on it again.
+  local rc=0
+  wait "$merging" || rc=$?
+  assert_equal "$rc" 75
+  assert_contains "$(hook_queue_waits)" "T14 queue-wait: PR $url is in the merge queue"
+}
+
+@test "the Stop hook's sweep finds no queue-wait for a team-merge that takes the lock and logs its queued while the sweep reads the locks" {
+  stub_reply claude '[]'
+  with_queue
+  land merged
+  pause_at land | sed -i '1r /dev/stdin' "$gh_dir/land.sh"
+  pause_the_lock_reading
+  hook_queue_waits >"$BATS_TEST_TMPDIR/hook.out" 3>&- &
+  local hook=$!
+  reached scan
+  # The task has no lock file yet: the team-merge the coordinator just started makes it.
+  start_merge
+  reached land
+  assert_equal "$(queue_events)" "$(queued)"
+  release scan
+  wait "$hook"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/hook.out")" ""
+  release land
+  wait "$merging"
+  assert_equal "$(hook_queue_waits)" ""
+}
+
+@test "the Stop hook's sweep finds no queue-wait for a team-merge that logs its merge and lets the lock go while the sweep reads the locks" {
+  stub_reply claude '[]'
+  with_queue
+  land merged
+  pause_at land | sed -i '1r /dev/stdin' "$gh_dir/land.sh"
+  start_merge
+  reached land
+  pause_the_lock_reading
+  hook_queue_waits >"$BATS_TEST_TMPDIR/hook.out" 3>&- &
+  local hook=$!
+  reached scan
+  release land
+  wait "$merging"
+  release scan
+  wait "$hook"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/hook.out")" ""
+}
+
+@test "the Stop hook's sweep finds no queue-wait for a team-merge run again on a queued PR that found the lock held at its start, once its holder ends" {
+  stub_reply claude '[]'
+  with_local_checks
+  with_queue
+  was_queued
+  in_queue
+  pause_at reads >"$gh_dir/entry.sh"
+  pause_at checks >"$gh_dir/check.extra"
+  land waiting "the deadline came with the PR in the queue"
+  # Another run holds the lock as this one starts, and ends, the PR still queued, while this one
+  # reads GitHub.
+  mkdir -p "$(dirname "$(lock)")"
+  flock -o "$(lock)" bash -c "$(pause_at holder)" 3>&- &
+  local holder=$!
+  reached holder
+  start_merge
+  reached reads
+  release holder
+  wait "$holder"
+  release reads
+  reached checks
+  assert_equal "$(hook_queue_waits)" ""
+  release checks
+  local rc=0
+  wait "$merging" || rc=$?
+  assert_equal "$rc" 75
 }
 
 @test "a refusal on a base with a queue logs nothing, takes no lock and runs no team-land, and a method other than merge is refused" {

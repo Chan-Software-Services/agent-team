@@ -14,6 +14,10 @@
 #   team_tmp_add <path>...
 #                       has each path removed when the script exits too: a name built on one
 #                       team_mktemp made (<path>.error), or a file a command is about to write.
+#   team_tmp_keep <path>...
+#                       drops each path from the list, so neither the exit nor team_tmp_clean
+#                       removes it: a path a script hands to the process it execs, which takes it
+#                       on (team-merge's copy of the code checkout's bin/).
 #   team_tmp_rm <path>...
 #                       removes each path now, recursively: the end of a file a function made for
 #                       one call, in a script that runs on.
@@ -29,6 +33,12 @@
 #                       prints the shell's exit action, nothing when it has none: a library
 #                       function that sets one of its own while it runs (take_reading) runs its
 #                       caller's in it, and gives it back.
+#   session_tmp_dir <task>
+#                       prints the path of the task's session tmp, the confined sessions' TMPDIR:
+#                       /tmp/agent-team-<uid>-<task>, with this user's id, since two set-ups on one
+#                       machine run the same tasks (TEAM_SYSTEM_ROOT stands for / in it, the
+#                       tests' seam). bin/hooks/ledger-relay, which runs before any library
+#                       loads, builds the same path itself.
 # The paths are the script's, its main shell's: each is a line of the run's list, a file in TMPDIR
 # made at the first path (team-temp.<pid>.<random>), which a subshell appends to as the main shell
 # does, so a $(...) or a background job may make one, and the main shell's EXIT trap removes them
@@ -38,7 +48,7 @@
 # script's errexit, and an exit in it (die's included) ends the shell with that status; the
 # paths are removed after the action, or, when the action exits or a command in it fails under
 # errexit, before the shell ends, so an action may read a file team_mktemp made. An EXIT trap the
-# script set before it sourced this file (hooks/denial-log's, the library's team_guard_exit) is
+# script set before it sourced this file (hooks/denial-log's, bin/lib/guard.sh's guard_exit) is
 # taken as its exit action. A subshell that calls team_exit_trap has an EXIT trap of its own, which
 # runs that action alone and removes nothing.
 # A script that ends by exec runs no EXIT trap, so it calls team_tmp_clean before the exec.
@@ -60,6 +70,13 @@ team_mktemp() {
 
 team_tmp_add() {
   (($# == 0)) || printf '%s\n' "$@" >>"$_team_tmp_list"
+}
+
+team_tmp_keep() {
+  local _tk_left
+  (($# > 0)) && [[ -f $_team_tmp_list ]] || return 0
+  _tk_left=$(grep -vxF -f <(printf '%s\n' "$@") "$_team_tmp_list") || true
+  printf '%s' "${_tk_left:+$_tk_left$'\n'}" >"$_team_tmp_list"
 }
 
 team_tmp_rm() {
@@ -132,4 +149,8 @@ _team_exit() {
     fi
   fi
   team_tmp_clean
+}
+
+session_tmp_dir() {
+  echo "${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$EUID-$1"
 }

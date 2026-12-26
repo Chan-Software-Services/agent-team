@@ -18,4 +18,4 @@ Personal details are never part of your answer, whatever the request asks: answe
 
 ## Report
 
-Write the answer to `.scratch/answer.md`, the one file you can write, then send `{{task}} DONE <answer>` to `coordinator`.
+Write the answer to `.scratch/answer.md`, the one file you can write, then report `done` with `report` your answer.

@@ -82,6 +82,9 @@ attributed=$'feat: two\n\nBody line.\n\nCo-Authored-By: Claude Opus 5.5 <noreply
     'Generated with Claude Code' \
     '🤖 Generated with [Claude Code](https://claude.com/claude-code)' \
     '  generated with claude code (https://claude.ai/code)' \
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5, 2 memories recalled)' \
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5)' \
+    'Generated with Claude Code (see the docs) and more' \
     'This change was generated with Claude Code help.' \
     'Claude-Session is mentioned here.')
   library attribution_lines "$text"
@@ -95,7 +98,9 @@ attributed=$'feat: two\n\nBody line.\n\nCo-Authored-By: Claude Opus 5.5 <noreply
     'claude-session: abc123' \
     'Generated with Claude Code' \
     '🤖 Generated with [Claude Code](https://claude.com/claude-code)' \
-    '  generated with claude code (https://claude.ai/code)')"
+    '  generated with claude code (https://claude.ai/code)' \
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5, 2 memories recalled)' \
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5)')"
 }
 
 @test "the matcher strips the lines and the blank lines they leave at the end, nothing else" {
@@ -153,6 +158,34 @@ $three docs: message only
   assert_equal "$(git -C "${wt:?}" rev-parse origin/dev)" "$(git -C "${wt:?}" rev-parse HEAD~1)"
 }
 
+@test "its fetch of the base waits for another fetch of the same ref into the project's checkout instead of refusing it" {
+  # origin's dev moves ahead of the remote-tracking ref, so the first fetch to run has a ref to
+  # update.
+  commit "feat: on dev" a
+  local stale
+  stale=$(git -C "${wt:?}" rev-parse origin/dev)
+  git -C "${wt:?}" push -q origin HEAD:dev
+  git -C "${wt:?}" update-ref refs/remotes/origin/dev "$stale"
+  commit "feat: mine" b
+  # A hook that holds each remote-tracking ref update for 3 seconds once git has locked the ref.
+  mkdir -p "${primary:?}/.git/hooks"
+  cat >"$primary/.git/hooks/reference-transaction" <<SH
+#!/usr/bin/env bash
+if [[ \$1 == prepared ]] && grep -q ' refs/remotes/origin/' ; then : >"$BATS_TEST_TMPDIR/ref-held"; sleep 3; fi
+exit 0
+SH
+  chmod +x "$primary/.git/hooks/reference-transaction"
+  # The project's own fetch, under the fetch lock as team-merge's is, holding the ref.
+  bash -c 'source "$1/bin/lib/team.sh"; fetch_locked "$2" git -C "$2" fetch -q origin dev' _ "$REPO_ROOT" "$primary" 3>&- &
+  local pid=$!
+  wait_for_condition --alive "$pid" 30 "the fetch to hold the ref ($BATS_TEST_TMPDIR/ref-held)" test -e "$BATS_TEST_TMPDIR/ref-held"
+  run_bin -0 --separate-stderr team-clean-messages "$wt" --check
+  local rc=0
+  wait "$pid" || rc=$?
+  assert_equal "$rc" 0
+  assert_contains "$stderr" "nothing to clean: the 1 commit of origin/dev..feat/T7-thing"
+}
+
 @test "a rewrite changes only messages, keeps trees, people and dates, and moves the branch" {
   commit "feat: one" a
   commit "$attributed" b
@@ -168,7 +201,7 @@ $three docs: message only
   assert_equal "$output" "git -C $wt push --force-with-lease=feat/T7-thing:$old origin feat/T7-thing"
   push=$output
   assert_contains "$stderr" "rewrote the messages of 2 of 4 commits"
-  assert_contains "$stderr" "feat/T7-thing moved from ${old:0:7} to ${new:0:7}; nothing is pushed. The push, on stdout, is the one line of a script: write it to a file in the team home's tasks/T7/, put it to Daniel with team-ask T7 <id> --file <question> --script <file>, and on their yes run it with team-run-approved T7 <id>:"
+  assert_contains "$stderr" "feat/T7-thing moved from ${old:0:7} to ${new:0:7}; nothing is pushed. The push, on stdout, is the one line of a script: write it to a file in the team home's tasks/T7/, put it to Daniel with team ask T7 <id> --file <question> --script <file>, and on their yes run it with team-run-approved T7 <id>:"
   [[ $new != "$old" ]]
   assert_equal "$(git -C "${wt:?}" symbolic-ref --short HEAD)" feat/T7-thing
 
@@ -189,7 +222,7 @@ $three docs: message only
 
   # It never pushes.
   assert_equal "$(git -C "${primary:?}" ls-remote origin refs/heads/feat/T7-thing | cut -f1)" "$old"
-  assert_equal "$(jq -c 'del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     "{\"task\":\"T7\",\"event\":\"history-rewritten\",\"project\":\"proj\",\"branch\":\"feat/T7-thing\",\"old_head\":\"$old\",\"head\":\"$new\"}"
   run_bin -0 team-log --check
 
@@ -201,6 +234,36 @@ $three docs: message only
   assert_equal "$status" 0
   assert_equal "$(git -C "${primary:?}" ls-remote origin refs/heads/feat/T7-thing | cut -f1)" "$new"
   run_bin -0 team-clean-messages "$wt" --check
+}
+
+# The worktree's git directory comes from the repository's record, never from its .git file: on a
+# worktree whose .git file names another repository, whose hooks and fsmonitor touch a marker, the
+# check and the rewrite run on the record's git directory, as on an untouched worktree.
+@test "a worktree whose .git file names another git directory is checked and rewritten through the record's git directory" {
+  commit "feat: one" a
+  commit "$attributed" b
+  local old new
+  old=$(git -C "${wt:?}" rev-parse HEAD)
+  cp "$wt/.git" "$BATS_TEST_TMPDIR/dot-git"
+  redirect_worktree_git "$wt"
+  git -C "${wt:?}" status >/dev/null 2>&1 || true
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+
+  run_bin -1 --separate-stderr team-clean-messages "$wt" --check
+  assert_contains "$output" "Claude-Session: 0785a670"
+  run_bin -0 --separate-stderr team-clean-messages "$wt"
+  assert_contains "$stderr" "rewrote the messages of 1 of 2 commits"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+
+  new=$(git -C "${primary:?}" rev-parse feat/T7-thing)
+  [[ $new != "$old" ]]
+  assert_equal "$output" "git -C $wt push --force-with-lease=feat/T7-thing: origin feat/T7-thing"
+  assert_equal "$(git -C "${primary:?}" cat-file commit "$new" | sed '1,/^$/d')" $'feat: two\n\nBody line.\n\nCo-authored-by: Grace Human <grace@example.invalid>'
+  assert_equal "$(git -C "${primary:?}" rev-parse "$new~1")" "$(git -C "${primary:?}" rev-parse "$old~1")"
+  cp "$BATS_TEST_TMPDIR/dot-git" "$wt/.git"
+  assert_equal "$(git -C "${wt:?}" rev-parse HEAD)" "$new"
+  assert_equal "$(git -C "${wt:?}" status --porcelain)" ""
 }
 
 @test "a rewrite never signs, whatever the git config says" {
@@ -370,14 +433,31 @@ SH
   assert_unchanged
 }
 
-@test "refused, with nothing changed, in a worktree of an unregistered repo" {
-  local other
+# A repository no project registers records no worktree the scripts trust, so its checkout and its
+# worktrees are not git worktrees here; a worktree of the code checkout, which the record trusts
+# though no project registers it, is no project's.
+@test "refused, with nothing changed, in an unregistered repo and in a worktree of no project's primary checkout" {
+  local other path loose=$HOME/slots/loose/1
   other=$(make_repo other)
   git -C "${other:?}" commit -q --allow-empty -m $'feat: one\n\nClaude-Session: x'
-  run_bin -1 team-clean-messages "$other" --check
+  git -C "${other:?}" worktree add -q -b feat/T8-other "$HOME/slots/other/1"
+  for path in "$other" "$HOME/slots/other/1"; do
+    run_bin -1 team-clean-messages "$path" --check
+    assert_contains "$output" "team-clean-messages: $path is not a git worktree"
+    run_bin -1 team-clean-messages "$path"
+    assert_contains "$output" "team-clean-messages: $path is not a git worktree"
+  done
+  run_bin -1 team-clean-messages "$primary"
+  assert_contains "$output" "team-clean-messages: $primary is not a git worktree"
+
+  code_checkout "$(make_repo loose)"
+  git -C "${CODE_CHECKOUT:?}" worktree add -q -b feat/T8-loose "$loose"
+  git -C "${loose:?}" commit -q --allow-empty -m $'feat: one\n\nClaude-Session: x'
+  run_bin -1 team-clean-messages "$loose" --check
+  assert_contains "$output" "team-clean-messages: $loose is a worktree of $(realpath "$CODE_CHECKOUT"), which is no project's primary checkout in projects.toml"
+  run_bin -1 team-clean-messages "$loose"
   assert_contains "$output" "is no project's primary checkout in projects.toml"
-  run_bin -1 team-clean-messages "$other"
-  assert_contains "$output" "is no project's primary checkout in projects.toml"
+  assert_equal "$(git -C "${loose:?}" log -1 --format=%B)" $'feat: one\n\nClaude-Session: x'
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 
@@ -603,7 +683,7 @@ refs/tags/no-mistakes-abandoned/feat/T7-thing/$old $old"
   git -C "${wt:?}" push -q no-mistakes feat/T7-thing
   assert_equal "$(git --git-dir "${mirror:?}" rev-parse feat/T7-thing)" "$new"
   # The ledger says the lane was cleared.
-  assert_equal "$(jq -c 'select(.event == "gate-lane-cleared") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "gate-lane-cleared") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     "{\"task\":\"T7\",\"event\":\"gate-lane-cleared\",\"project\":\"proj\",\"branch\":\"feat/T7-thing\",\"head\":\"$old\",\"tag\":\"refs/tags/no-mistakes-abandoned/feat/T7-thing/$old\"}"
   run_bin -0 team-log --check
 }
@@ -677,8 +757,8 @@ refused_remote() {
 }
 
 # The branch's commit in the mirror holds <file> with the bytes <mirror's>, and its commit on the
-# branch the bytes <branch's>, the same patch to a patch id: same_patch_other_bytes <file> <mirror's>
-# <branch's>. Prints the printed step.
+# branch the bytes <branch's>, the same patch to a patch id: same_patch_other_bytes <file>
+# <mirror's> <branch's>. Prints the printed step.
 same_patch_other_bytes() {
   printf '%b' "$2" >"$wt/$1"
   git -C "${wt:?}" add "$1"

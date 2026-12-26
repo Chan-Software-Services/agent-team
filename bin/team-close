@@ -2,125 +2,161 @@
 # Close a task: once its worktrees have landed and no worker is busy, stop its sessions, archive
 # its task directories, remove its sessions, return its worktrees and append closed.
 #
-# Usage: team-close T<n> [--keep-worktree] [--stop-busy] [--worktree <path>]...
+# Usage: team-close T<n> [--keep-worktree] [--stop-busy] [--drop <reason>] [--worktree <path>]...
 #        team-close T<n> --ticket <NN>
 # Checks first, changing nothing: the task has events and no closed; each of its open worktrees
-# (opened and added, minus returned) has landed after git fetch --prune origin; no live session of its
-# launch events, nor the task's ops session (named T<n>-ops in claude agents --json --all), is
-# busy. Landed means no changes to tracked files and no untracked files (ignored
-# files are fine), and the head on a remote-tracking branch of origin (not wip/* or salvage/*,
-# which a project whose origin is the team home's fetches, holding work that has not landed) or
-# the head of a merged PR of the branch in the project's repo (gh); a worktree with no commits of
-# its own has landed. A ticket worktree (team-open --ticket) is open too: its head lands held by a
-# remote-tracking branch of origin (the pushed task branch it was integrated into, or its own
-# ticket branch, which its builder may push for CI's run and which is deleted there only once the
-# task branch holds it, as below) or by the head of a merged PR of the task branch.
-# Any failure is exit 1 with every reason. --keep-worktree keeps unlanded worktrees instead of
-# refusing, and --stop-busy stops busy sessions instead of refusing (an ops session through
-# team-ops-end, like an idle one).
+# (opened and added, minus returned) has landed after git fetch --prune origin; no live session of
+# its launch events, nor the task's ops session (named T<n>-ops in claude agents --json --all), is
+# busy. Landed means no changes to tracked files and no untracked files (ignored files are fine),
+# and the head on a remote-tracking branch of origin (not wip/* or salvage/*, which a project whose
+# origin is the team home's fetches, holding work that has not landed) or the head of a merged PR of
+# the branch in the project's repo (gh); a worktree with no commits of its own has landed. Git runs
+# in a worktree with the git directory the repository's record of its worktrees names (wt_git in
+# bin/lib/team.sh), never one the worktree's .git file names, and a worktree whose .git file names
+# another git directory has not landed, its reason "its .git file names <x>, not its git directory
+# <dir>; restore it by hand ..." (worktree_git_refusal), so nothing of it is taken down, archived or
+# returned. A ticket worktree (team-open --ticket) is open too: its head lands held by a
+# remote-tracking branch of origin (the pushed task branch it was integrated into, or its own ticket
+# branch, which its builder may push for CI's run and which is deleted there only once the task
+# branch holds it, as below) or by the head of a merged PR of the task branch.
+# Every PR the task logged (the url of a pr or merged event) has merged: a merged line names it, or
+# gh pr view says MERGED, or says CLOSED and a PR of its repository first logged after it merged;
+# a refusal names the PR's URL and state (open, closed), or says GitHub cannot tell. And every phase
+# is built and merged, one refusal a number, unless the PR is the task's whole scope
+# (whole_by_its_pr in bin/lib/ledger.jq) or the task's path delivers a report or an answer and the
+# task launched no builder (its tickets are follow-ups; so a research task whose builder wrote only
+# its report, beside follow-up tickets, needs --drop, and one closed after its plan's approval and
+# before its first builder is not held): none is left that the latest merged line's phases_left
+# names (dropped once a PR logged after that line merged) or that holds a ticket team-tickets does
+# not list as done, and a task with tickets has some PR merged; tickets that cannot be read
+# (team-tickets fails, or a worktree of the task is not on this machine) are a reason too. Any
+# failure is exit 1 with every reason. --keep-worktree keeps unlanded worktrees instead of refusing,
+# --stop-busy stops busy sessions instead of refusing (an ops session through team-ops-end, like an
+# idle one), and --drop <reason>, for work that is dropped (the reason not blank and not starting
+# with -), passes over the PR and phase reasons alone. They are looked for all the same, GitHub
+# asked as without it, for the word before the reason in closed's note:
+# "unchecked: <reason>" when there are some and every one is a "cannot tell", since the work may
+# well be delivered, else "dropped: <reason>".
 # Then, in order: team-ops-end T<n> when the task's ops session is listed, which stops and removes
 # it and deletes its transcript, MCP logs, session directory, file checkpoints and answer file,
 # naming each on stderr (when it fails the close stops with its reason, the task half closed, and
 # a second close runs it again while the session is still listed); claude stop <id> for each
 # other live session of the task's launch events (by id, never another task's, never an ops
 # session's), then, when any was stopped, the landed check again for each worktree to return
-# (one that no longer has landed is kept with --keep-worktree,
-# else exit 1 with the task half closed); team-stack down --worktree <path> for each worktree to return whose project has a
+# (one that no longer has landed is kept with --keep-worktree, else exit 1 with the task half
+# closed); team-stack down --worktree <path> for each worktree to return whose project has a
 # stack block, so nothing of it is left running (its logs, saved in the task directory, stay out
 # of the archive; a kept worktree keeps its stack; a failed teardown stops the close with the
-# reason, the task half closed); tasks/T<n>/ui/, the
-# task's UI captures (team-ui, and the images team-thread wait saves), and
-# ~/.local/state/agent-team/prompts/T<n>/, the system prompts team-worker generated for its
-# sessions, removed, since they stay on this machine and are never archived;
-# /tmp/agent-team-T<n>/, the session tmp bin/lib/confine.py made for its confined sessions,
-# removed by that path and named on stderr when it is a directory of this user's, a link or
-# anything else there left and named, a missing one nothing (test seam: TEAM_SYSTEM_ROOT stands
-# for / in that path, as in the library's tool_dirs);
+# reason, the task half closed); tasks/T<n>/ui/, the task's UI captures (team-ui) and the
+# attachments team-thread wait saves, and ~/.local/state/agent-team/prompts/T<n>/, the system
+# prompts team-worker generated for its sessions, removed, since they stay on this machine and are
+# never archived; /tmp/agent-team-<uid>-T<n>/, the session tmp bin/lib/confine.py made for its
+# confined sessions, removed by that path and named on stderr when it is a directory of this user's,
+# a read-only tree in it included (the user is given write on the tree first, and on nothing a link
+# in it names), a link or anything else there left and named, a missing one nothing, and what a
+# removal leaves a warning of one line with rm's last error, the close going on, and
+# /tmp/agent-team-T<n>/, the name without the user id that sessions started before the name held it
+# use, removed the same way when it is a directory of this user's and else left unnamed (test seam:
+# TEAM_SYSTEM_ROOT stands for / in both paths, as in the library's tool_dirs);
 # ~/.config/agent-team/confine/T<n>/, the session directories bin/lib/confine-session wrote for
 # its confined sessions (each one's roots and its shell program), removed and named the same way;
+# team memory collect T<n> with --file <project>:<task directory>/memory.md for each worktree whose
+# path holds no link (one that does is left out and named), which proposes each memory the task's
+# sessions wrote there or in a ticket's archive (a memory.md there that is a link named and never
+# read), its lines on stderr after "team-close: ", a failure stopping the close with its reason, the
+# task half closed, and a second close proposing none twice;
+# team queue propose <project>-t<n>-item-<slug> --from T<n> for each <task directory>/queue-items/
+# <slug>.md of a worktree, and each queue-items/<slug>.md of the archive of a ticket worktree
+# returned before (tasks/T<n>/scratch--03/), its front matter's summary, project, priority and
+# size the fields and the rest the body, one that is malformed, refused or has a link in its path
+# left out and named;
 # each worktree's task directory mirrored to tasks/T<n>/scratch/ (the opened project) or
-# tasks/T<n>/scratch-<project>/ (an added one), a ticket worktree's to its task worktree's with
-# --NN after it (scratch--03), less what archive_left_out (bin/lib/team.sh)
-# leaves out, each named on stderr, a missing or empty one reported on stderr, a mirror that
-# fails stopping the close with rsync's reason, the task half closed; claude rm <id>
-# for each of the task's other sessions (an ops session is team-ops-end's alone, so a launched one
-# no longer listed is left), and then, whether it succeeded or failed, the tmp of each of their job
-# directories it left, ~/.claude/jobs/<id>/tmp, emptied by bin/lib/disk.sh's disk_clear_job_tmp,
-# the directory kept, "team-close: cleared the job tmp of <id> (<size>), which claude rm left" on
-# stderr, a clearing that fails one line there, failing nothing; each landed worktree returned through its pool (git: git
-# worktree remove, never --force; treehouse: its task directory emptied, then the project's
-# return command run from the primary checkout with the path, and, for a project with a stack
+# tasks/T<n>/scratch-<project>/ (an added one), a ticket worktree's to its task worktree's with --NN
+# after it (scratch--03), less what archive_left_out (bin/lib/team.sh) leaves out, each named on
+# stderr, a missing or empty one reported on stderr, a mirror that fails stopping the close with
+# rsync's reason, the task half closed; claude rm <id> for each of the task's other sessions (an ops
+# session is team-ops-end's alone, so a launched one no longer listed is left), and then, whether it
+# succeeded or failed, the tmp of each of their job directories it left, ~/.claude/jobs/<id>/tmp,
+# emptied by bin/lib/disk.sh's disk_clear_job_tmp, the directory kept, "team-close: cleared the job
+# tmp of <id> (<size>), which claude rm left" on stderr, a clearing that fails one line there,
+# failing nothing; each landed worktree returned through its pool (git: git worktree remove, never
+# --force; treehouse: its task directory emptied, then the project's return command run from the
+# primary checkout with the path, and, for a project with a stack
 # block, whose stack team-stack down took down already, with TEAM_STACK_DOWN=1 in its environment,
 # so a return command that tears the stack down itself, as Conventioner's th-return.sh does, can
 # skip it and never remove a network team-stack left for its sweep while a heavy run holds the
-# machine (sops/docker.md)), each first losing .scratch/shots/,
-# the screenshots a project's workers keep outside the task directory (one that cannot be removed
-# is reported on stderr and team-doctor's captures line names it; a kept worktree keeps its own),
-# and neither that folder nor a treehouse task directory is removed through a link on the way to it,
-# which may point at another worktree's, only reported on stderr,
-# each return appending worktree-returned (with ticket for a ticket worktree, whose ticket branch
-# is then deleted when the task branch's local tip holds its tip, "deleted <branch> at <sha8>,
-# which <task branch> holds", else kept, "kept <branch> at <sha8>: the task branch does not hold
-# it", on stderr, one that cannot be deleted reported with the command that deletes it; and
-# origin's ticket branch, when the project's origin lists one (git ls-remote from the primary
-# checkout), its builder having pushed it for CI's run, is deleted there (git push origin --delete,
-# only while origin still has it at the tip read) when the task branch's local tip holds its tip,
-# "deleted origin's <branch> at <sha8>, which <task branch> holds", else kept, "kept origin's
-# <branch> at <sha8>: the task branch does not hold it; delete it by hand: git -C <primary> push
-# origin --delete <branch>", and kept the same way, saying so, when its tip is no commit of the
+# machine (sops/docker.md)), each first losing .scratch/shots/, the screenshots a project's workers
+# keep outside the task directory (one that cannot be removed is reported on stderr and
+# team-doctor's captures line names it; a kept worktree keeps its own), and neither that folder nor
+# a treehouse task directory is removed through a link on the way to it, which may point at another
+# worktree's, only reported on stderr, each return appending worktree-returned (with ticket for a
+# ticket worktree, whose ticket branch is then deleted when the task branch's local tip holds its
+# tip, "deleted <branch> at <sha8>, which <task branch> holds", else kept, "kept <branch> at <sha8>:
+# the task branch does not hold it", on stderr, one that cannot be deleted reported with the command
+# that deletes it; and origin's ticket branch, when the project's origin lists one (git ls-remote
+# from the primary checkout), its builder having pushed it for CI's run, is deleted there (git push
+# origin --delete, only while origin still has it at the tip read) when the task branch's local tip
+# holds its tip, "deleted origin's <branch> at <sha8>, which <task branch> holds", else kept, "kept
+# origin's <branch> at <sha8>: the task branch does not hold it; delete it by hand: git -C <primary>
+# push origin --delete <branch>", and kept the same way, saying so, when its tip is no commit of the
 # primary checkout, which is never fetched to decide; an origin that cannot be read, or a delete
-# that fails, is one line on stderr with that command, failing nothing); then each other
-# <task branch>--NN the origin of a project of the task lists (a ticket worktree returned before
-# its branch could be deleted there) deleted or kept by the same rule, held by the task branch's
-# local tip or by origin's task branch; the task's
-# wip/<project>/T<n> and every wip/<project>/T<n>--NN of a ticket worktree (team-checkpoint's
-# snapshots) deleted on the team home's origin, as origin lists them, and their copies under
-# refs/remotes/team-home/ (team-open --resume's) in the project's primary checkout, one that
-# cannot be deleted, or an origin that cannot be read, reported on stderr with the command that
-# deletes it, failing nothing; and
-# closed with archive, returned and kept, and threads, the task's Discord thread and interview
-# thread (the thread and interview-thread events' ids, left out when it has none), which
-# team-thread archive reads. Prints {task, stopped, removed, archive, returned, kept},
-# removed naming the ops session team-ops-end ended first.
+# that fails, is one line on stderr with that command, failing nothing); then each other <task
+# branch>--NN the origin of a project of the task lists (a ticket worktree returned before its
+# branch could be deleted there) deleted or kept by the same rule, held by the task branch's local
+# tip or by origin's task branch; the task's wip/<project>/T<n> and every wip/<project>/T<n>--NN of
+# a ticket worktree (team-checkpoint's snapshots) deleted on the team home's origin, as origin lists
+# them, and their copies under refs/remotes/team-home/ (team-open --resume's) in the project's
+# primary checkout, one that cannot be deleted, or an origin that cannot be read, reported on stderr
+# with the command that deletes it, failing nothing; and closed with archive, returned and kept, and
+# conversations, the task's Discord thread and interview thread (the conversation and
+# interview-conversation events' ids, left out when it has none), which team-thread archive reads.
+# Prints {task, stopped, removed, archive, returned, kept, rulings}, removed naming the ops session
+# team-ops-end ended first, and rulings the task's rulings_view (bin/lib/ledger.jq) over all its
+# events: {listed: [<each ruling not trivial, oldest first>], trivial: <n>}, {listed: [], trivial:
+# 0} with none, a legacy task's the same. When the task holds any ruling, one stderr line comes
+# before the object, "team-close: name T<n>'s rulings in the outcome post: <rulings_clause(null)>",
+# every listed ruling and the trivial count, which the coordinator writes into the outcome post, the
+# task's whole record; --ticket prints neither.
 # Then the ledger, its closed and worktree-returned lines with it, is committed and pushed to the
 # team home's origin at once (ledger_push in bin/lib/team.sh, which says on stderr when it is not
 # on origin yet, the task staying closed).
-# Then team-inbox takes the task's asks, PRs, interview and walk out of the team home's waiting.md;
-# when that fails, a line on stderr says so, and the task stays closed.
 # Last, each of the task's threads is archived when bin/lib/threads.sh's rule allows it now
-# (thread_settle: waiting.json, as new as the ledger, names nothing of it, and its last message is
+# (thread_settle: teamd's inbox, kept from the ledger, names nothing of it, and its last message is
 # a day old), "team-close: archived T7's thread <id>" ("T7's interview thread <id>") on stderr,
-# nothing said for one Discord has archived already; one kept is "team-close: keeps T7's thread
-# <id> in view: <why>", the why saying the heartbeat's team-thread archive archives it once the
-# rule allows, as for no token, a thread Discord cannot read, a waiting.json older than the ledger
-# (the inbox refresh failed) or an archive Discord refused, and a fenced machine keeps each,
-# archiving none. None of it fails the close.
-# A legacy task (events but no opened) has no worktrees in the ledger: its sessions are stopped
-# and removed and closed carries the note legacy. --worktree names a slot it still holds; the
-# path must be a trusted slot of a project in projects.toml, appear in one of the task's launch
-# events (a path recorded under another machine's home counting as the same path under this
-# HOME, as for every recorded worktree) and be on a branch naming the task, else exit 1. The first named slot archives to
-# scratch/, others to scratch-<project>/, one slot per project.
-# A failure after the checks leaves the task half closed: fix the cause and run team-close again.
+# nothing said for one Discord has archived already; one kept is "team-close: keeps T7's thread <id>
+# in view: <why>", the why saying the heartbeat's team-thread archive archives it once the rule
+# allows, as for no token, a thread Discord cannot read, an inbox teamd cannot answer or whose rules
+# last failed, or an archive Discord refused, and a fenced machine keeps each, archiving none. None
+# of it fails the close.
+# A legacy task (events but no opened) has no worktrees in the ledger: its sessions are stopped and
+# removed and closed carries the note legacy (with --drop, legacy; dropped: <reason>, or unchecked:
+# as above). --worktree names a slot it still holds; the path must be a trusted slot of a project in
+# projects.toml, appear in one of the task's launch events (a path recorded under another machine's
+# home counting as the same path under this HOME, as for every recorded worktree) and be on a branch
+# naming the task, else exit 1. The first named slot archives to scratch/, others to
+# scratch-<project>/, one slot per project.
+# A failure after the checks leaves the task half closed: fix the cause and run team-close again,
+# with the same --drop when it had one, as the message says.
 # --ticket <NN> (two digits, alone) returns ticket NN's open worktree of an open task, as
 # team-next does once the ticket is integrated, and touches nothing else of the task: refused,
-# exit 1, for a legacy task or one with no open worktree of NN, and for a ticket worktree with
-# changes to tracked files or untracked files git does not ignore, naming them. Its sessions are
-# the launches since the worktree was given to the ticket (worktree-added, -moved or rehomed of
-# NN) recorded in that worktree, an ops session's never; a busy live one is waited on, the list
-# read again each second, up to TEAM_CLOSE_IDLE_SECONDS (default 20, a whole number), then exit
-# 75, "<name> <id> is still busy; run this again once it is idle", nothing changed. Then, as the
-# close does: claude stop for each live one (then the changes check again), the worktree's stack
-# taken down, its task directory mirrored to tasks/T<n>/scratch--NN (scratch-<project>--NN for an
-# added project), claude rm for each of its sessions and the job tmp it left cleared, as the close
-# does, the slot returned through its pool
-# with worktree-returned and the ticket branch's rule above, then the ticket's wip/<project>/T<n>--NN
-# deleted on the team home's origin and in the primary checkout, by the rule above (an origin
-# that cannot be reached is one line, and no failure). Prints {task, ticket, stopped,
-# removed, archive (null when nothing was archived), returned, branch, branch_deleted,
+# exit 1, for a legacy task or one with no open worktree of NN, for a ticket worktree whose .git
+# file names another git directory ("<label> cannot be returned: its .git file ...", as above),
+# and for a ticket worktree with changes to tracked files or untracked files git does not ignore,
+# naming them. Its sessions are the launches since the worktree was given to the ticket
+# (worktree-added, -moved or rehomed of NN) recorded in that worktree, an ops session's never; a
+# busy live one is waited on, the list read again each second, up to TEAM_CLOSE_IDLE_SECONDS
+# (default 20, a whole number), then exit 75, "<name> <id> is still busy; run this again once it is
+# idle", nothing changed. Then, as the close does: claude stop for each live one (then the changes
+# check again), the worktree's stack taken down, its task directory mirrored to
+# tasks/T<n>/scratch--NN (scratch-<project>--NN for an added project), claude rm for each of its
+# sessions and the job tmp it left cleared, as the close does, the slot returned through its pool
+# with worktree-returned and the ticket branch's rule above, then the ticket's
+# wip/<project>/T<n>--NN deleted on the team home's origin and in the primary checkout, by the rule
+# above (an origin that cannot be reached is one line, and no failure). Prints {task, ticket,
+# stopped, removed, archive (null when nothing was archived), returned, branch, branch_deleted,
 # origin_branch}, origin_branch being what became of origin's ticket branch: deleted, kept, none
-# (origin had none) or unread (origin could not be read, or the delete failed). A failure
-# after the checks leaves it half returned: fix the cause and run it again.
+# (origin had none) or unread (origin could not be read, or the delete failed). A failure after the
+# checks leaves it half returned: fix the cause and run it again.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers.
 set -euo pipefail
@@ -133,9 +169,9 @@ source "$TEAM_LIB/tmp.sh"
 source "$TEAM_LIB/disk.sh"
 why=$(worker_refusal "" "closes no task") && die "$why"
 
-usage="usage: team-close T<n> [--keep-worktree] [--stop-busy] [--worktree <path>]..., or team-close T<n> --ticket <NN>"
+usage="usage: team-close T<n> [--keep-worktree] [--stop-busy] [--drop <reason>] [--worktree <path>]..., or team-close T<n> --ticket <NN>"
 
-task='' keep='' stop_busy='' named=() ticket=''
+task='' keep='' stop_busy='' drop='' named=() ticket=''
 while (($#)); do
   case $1 in
     --keep-worktree) keep=1 ;;
@@ -145,6 +181,11 @@ while (($#)); do
       shift
       ;;
     --stop-busy) stop_busy=1 ;;
+    --drop)
+      [[ $# -ge 2 && $2 != -* && $2 =~ [^[:space:]] && -z $drop ]] || usage_error "$usage"
+      drop=$2
+      shift
+      ;;
     --worktree)
       [[ $# -ge 2 && -n $2 ]] || usage_error "$usage"
       named+=("$2")
@@ -161,7 +202,7 @@ done
 [[ -n $task ]] || usage_error "$usage"
 [[ $task =~ ^T[1-9][0-9]*$ ]] || usage_error "task must look like T<n>, got '$task'"
 if [[ -n $ticket ]]; then
-  [[ -z $keep$stop_busy && ${#named[@]} -eq 0 ]] || usage_error "$usage"
+  [[ -z $keep$stop_busy$drop && ${#named[@]} -eq 0 ]] || usage_error "$usage"
   idle_seconds=${TEAM_CLOSE_IDLE_SECONDS:-20}
   [[ $idle_seconds =~ ^[0-9]+$ ]] ||
     usage_error "TEAM_CLOSE_IDLE_SECONDS must be a whole number of seconds, got '$idle_seconds'"
@@ -196,7 +237,7 @@ else
       if same_path "$wt" "$slot"; then found=1; fi
     done
     [[ -n $found ]] || die "$path appears in none of $task's launch events"
-    branch=$(git -C "$slot" symbolic-ref -q --short HEAD 2>/dev/null) ||
+    branch=$(wt_git "$slot" symbolic-ref -q --short HEAD 2>/dev/null) ||
       die "$path is not on a branch, so it cannot be $task's"
     [[ $branch =~ (^|[^[:alnum:]])$task($|[^[:digit:]]) ]] || die "$path is on $branch, which does not name $task"
     for wt in "${worktrees[@]}"; do
@@ -239,7 +280,7 @@ declare -A origin_settled=()
 held_by_pr() {
   local oid
   while IFS= read -r oid; do
-    git -C "$1" merge-base --is-ancestor "$2" "$oid" 2>/dev/null && return 0
+    wt_git "$1" merge-base --is-ancestor "$2" "$oid" 2>/dev/null && return 0
   done < <(jq -r '.[].headRefOid // empty' "$3")
   return 1
 }
@@ -248,24 +289,29 @@ held_by_pr() {
 # for a ticket worktree, is the task branch, whose merged PR may hold its head, since a ticket
 # branch has no PR of its own (its builder pushes it only for CI's run).
 unlanded() {
-  local wt=$1 project=$2 branch=$3 base=${4:-} head ahead repo found=()
-  git -C "$wt" rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
+  local wt=$1 project=$2 branch=$3 base=${4:-} head ahead repo refusal found=()
+  # Its git runs with the git directory the repository's record names (wt_git), never one its .git
+  # file names, and a .git file that names another is one of the reasons.
+  worktree_git_dir "$wt" "$project" || {
     echo "it is not a git worktree"
     return
   }
+  refusal=$(worktree_git_refusal "$wt" "$project")
+  [[ -z $refusal ]] || found+=("its .git file ${refusal#"$WORKTREE_ROOT/.git "}")
   # --prune: a branch deleted on origin must not count through a stale remote-tracking ref.
-  git -C "$wt" fetch -q --prune origin 2>/dev/null || {
+  wt_run "$wt" fetch_locked "$wt" git -C "$wt" fetch -q --prune origin 2>/dev/null || {
     echo "cannot fetch origin"
     return
   }
-  mapfile -t found < <(worktree_changes "$wt")
-  head=$(git -C "$wt" rev-parse HEAD)
+  mapfile -t -O "${#found[@]}" found < <(worktree_changes "$wt")
+  head=$(wt_git "$wt" rev-parse HEAD)
   # A snapshot's wip/* or a salvage/* on origin (a project whose origin is the team home's) holds
   # work that never landed, so neither counts.
-  ahead=$(git -C "$wt" rev-list --count "$head" --not --exclude='origin/wip/*' --exclude='origin/salvage/*' --remotes=origin)
+  ahead=$(wt_git "$wt" rev-list --count "$head" --not --exclude='origin/wip/*' --exclude='origin/salvage/*' --remotes=origin)
   if ((ahead > 0)); then
     # Not on origin: a squash or rebase merge leaves the head only as a merged PR's head.
-    # The registry's repo at the end of its moves (bin/lib/repo-moves.json), where GitHub has it now.
+    # The registry's repo at the end of its moves (bin/lib/repo-moves.json), where GitHub has it
+    # now.
     if ! repo=$(team_project "$project" repo) || ! repo=$(canonical_repo "$repo"); then
       echo "cannot read $project's repo from projects.toml"
       return
@@ -349,7 +395,7 @@ return_worktree() {
       (cd "$primary" && env ${stack_down[@]+"${stack_down[@]}"} "$return_cmd" "$path") </dev/null >&2 ||
         die "$return_cmd failed for $path"
       # A treehouse return of a slot it finds dirty asks, and with no terminal leaves it leased.
-      ! git -C "$path" symbolic-ref -q HEAD >/dev/null || die "$return_cmd did not return $path: it is still on a branch"
+      ! wt_git "$path" symbolic-ref -q HEAD >/dev/null 2>&1 || die "$return_cmd did not return $path: it is still on a branch"
       ;;
     *) die "team-close does not return worktrees to a $(jq -r .pool.provider <<<"$facts") pool" ;;
   esac
@@ -553,7 +599,11 @@ if [[ -n $ticket ]]; then
   [[ -n $wt ]] || die "$task has no open worktree of ticket $ticket"
   project=$(field project "$wt") path=$(field worktree "$wt")
   printf -v label "%s's ticket %s worktree %s" "$task" "$ticket" "$path"
-  git -C "$path" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$label is not a git worktree"
+  worktree_git_dir "$path" "$project" || die "$label is not a git worktree"
+  # Its git runs with the git directory the repository's record names, and a .git file that names
+  # another refuses it before anything is stopped, archived or returned.
+  refusal=$(worktree_git_refusal "$path" "$project")
+  [[ -z $refusal ]] || die "$label cannot be returned: its .git file ${refusal#"$WORKTREE_ROOT/.git "}"
   # A ticket worktree's work lands by its committed head alone, so what is not committed is refused.
   # Its changes, one line, or nothing when it is clean: changes_of
   changes_of() { worktree_changes "$path" | paste -sd ';' | sed 's/;/; /g'; }
@@ -575,8 +625,8 @@ if [[ -n $ticket ]]; then
   deadline=$((SECONDS + idle_seconds))
   while :; do
     live_sessions
-    live=$(ledger_jq '[.[] as $s | live_session($s; $sessions) | select(. != null)
-      | {session: $s, name, busy: (.status == "busy")}]' -c --argjson sessions "$LIVE_SESSIONS" \
+    live=$(ledger_jq '$sessions_f[0] as $sessions | [.[] as $s | live_session($s; $sessions) | select(. != null)
+      | {session: $s, name, busy: (.status == "busy")}]' -c --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") \
       < <(jq -cn '$ARGS.positional' --args "${ticket_sessions[@]}"))
     busy=$(jq -r 'map(select(.busy)) | first | values | "\(.name // "session") \(.session)"' <<<"$live")
     [[ -n $busy ]] || break
@@ -622,8 +672,80 @@ if [[ -n $ticket ]]; then
   exit 0
 fi
 
+# Puts in undelivered every PR the task logged that is not merged, with its URL and state, and every
+# phase of it not built and merged, or why either cannot be told, each of those starting "cannot
+# tell". GitHub is asked only about a PR no merged line names, latest first, so a closed one a later
+# PR of its repository replaced is none.
+undelivered_problems() {
+  local prs left left_at url at repo merged state phase wt why='' tickets='[]' unknown='' any_merged=''
+  local -a found=()
+  local -A merged_repos=()
+  prs=$(ledger_jq 'map(if (.url | type) == "string" then .url |= rtrimstr("/") else . end) as $events
+    | [$events | to_entries[] | select((.value.event == "pr" or .value.event == "merged") and (.value.url | type) == "string")]
+    | group_by(.value.url)
+    | map({url: .[0].value.url, at: (map(.key) | min), number: (.[0].value.url | split("/") | last),
+        head: ([.[].value | select(.event == "pr") | .head] | last)}) as $prs
+    | $prs | sort_by(-.at)[] | . as $pr
+    | [.url, .at, (.url | sub("/pull/[0-9]+$"; "") | ascii_downcase),
+       (if pr_merged($events; $prs) then "merged" else "unnamed" end)] | @tsv' \
+    -r <<<"$events")
+  # The latest merged line's place (-1 with none) and the phases it left.
+  read -r left_at left < <(jq -r '([to_entries[] | select(.value.event == "merged")] | last) as $m
+    | "\($m.key // -1) \($m.value.phases_left // [] | tojson)"' <<<"$events")
+  ((left_at < 0)) || any_merged=1
+  while IFS=$'\t' read -r url at repo merged; do
+    [[ -n $url ]] || continue
+    if [[ $merged != merged ]]; then
+      state=''
+      if github "$scratch" pr-state pr view "$url" --json state; then
+        state=$(jq -r '.state // empty' "$scratch/pr-state")
+        why='gh pr view gave no state'
+      else
+        why=$(< "$scratch/error")
+      fi
+      case $state in
+        MERGED) merged=merged ;;
+        OPEN) found=("PR $url is not merged (open)" "${found[@]}") ;;
+        CLOSED) [[ -n ${merged_repos[$repo]:-} ]] || found=("PR $url is not merged (closed)" "${found[@]}") ;;
+        *)
+          found=("cannot tell whether PR $url merged: $why" "${found[@]}")
+          unknown=1
+          ;;
+      esac
+    fi
+    [[ $merged == merged ]] || continue
+    merged_repos[$repo]=1 any_merged=1
+    # A PR logged after that merged line has merged since: what it left is no longer what is left.
+    ((at <= left_at)) || left='[]'
+  done <<<"$prs"
+  undelivered+=("${found[@]}")
+  # A report or answer task that launched no builder has no phase: its tickets are follow-ups.
+  if ! ledger_jq 'whole_by_its_pr or ((map(select(.event == "opened")) | last | .path // ""
+      | lifecycle_table.paths[.].deliverable // "" | IN("report", "answer"))
+      and (any(.[]; .event == "launch" and .role == "builder") | not))' -e <<<"$events" >/dev/null; then
+    if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json >"$scratch/tickets" 2>"$scratch/tickets-error"; then
+      tickets=$(< "$scratch/tickets")
+    else
+      # Its "skipping" line, for a worktree that is gone, comes first and is not why it failed.
+      why=$(grep -m 1 -v -e '^team-tickets: skipping .*: not on this machine$' -e '^$' "$scratch/tickets-error") ||
+        why='team-tickets failed'
+      undelivered+=("cannot tell which phases of $task are built: $why")
+    fi
+    # team-tickets skips a worktree that is gone, with whatever tickets it held.
+    for wt in "${worktrees[@]}"; do
+      [[ -n $(field ticket "$wt") || -d $(field worktree "$wt") ]] ||
+        undelivered+=("cannot tell which phases of $task are built: $(field worktree "$wt") is not on this machine")
+    done
+    # With no PR merged at all, not even a ticket that is done is in the base.
+    while IFS= read -r phase; do
+      undelivered+=("phase $phase of $task is not built and merged")
+    done < <(jq -r --argjson left "${left:-[]}" --arg none "$([[ -n $any_merged$unknown ]] || echo 1)" \
+      '[$left[], (.[] | select($none != "" or .state != "done") | .phase)] | unique[]' <<<"$tickets")
+  fi
+}
+
 # The read-only checks: every reason the task cannot close, collected before anything changes.
-problems=() returning=() kept=() unlanded_count=0 busy_count=0
+problems=() returning=() kept=() unlanded_count=0 busy_count=0 undelivered=()
 sort_landed "" "${worktrees[@]}"
 
 live_sessions
@@ -633,12 +755,12 @@ ops_listed=$(claude agents --json --all | jq -ce --arg name "$task-ops" 'select(
   die "cannot read the session list (claude agents --json --all)"
 # Each session of the task's launch events, ops marking an ops session's (its launch's role, its
 # name or its listing), which the close never stops or removes itself.
-sessions=$(ledger_jq 'reduce (.[] | select(.event == "launch" and (.session | type) == "string" and .session != "")) as $l
+sessions=$(ledger_jq '$sessions_f[0] as $sessions | $ops_f[0] as $ops | reduce (.[] | select(.event == "launch" and (.session | type) == "string" and .session != "")) as $l
     ([]; if any(.[]; .session == $l.session) then . else . + [{session: $l.session, role: $l.role}] end)
   | map(live_session(.session; $sessions) as $live
     | {session, id: $live.id, name: $live.name, live: ($live != null), busy: ($live.status == "busy"),
       ops: (.role == "ops" or $live.name == $name or live_session(.session; $ops) != null)})' \
-  -c --argjson sessions "$LIVE_SESSIONS" --argjson ops "$ops_listed" --arg name "$task-ops" <<<"$events")
+  -c --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --slurpfile ops_f <(printf '%s\n' "$ops_listed") --arg name "$task-ops" <<<"$events")
 if [[ -z $stop_busy ]]; then
   while IFS= read -r line; do
     problems+=("$line is busy")
@@ -648,22 +770,35 @@ if [[ -z $stop_busy ]]; then
       ($ops[] | select(.status == "busy" and (IN($busy[].id; .id) | not)) | "\(.name) \(.id)")' <<<"$sessions")
 fi
 
+# --drop passes these over, but they are looked for all the same, for the word closed's note gives
+# its reason: unchecked when there are some and none is known, since the work may well be delivered.
+undelivered_problems
+drop_word=dropped
+((${#undelivered[@]} == 0)) || drop_word=unchecked
+for problem in "${undelivered[@]}"; do
+  [[ $problem == 'cannot tell '* ]] || drop_word=dropped
+done
+[[ -n $drop ]] || problems+=("${undelivered[@]}")
+
 if ((${#problems[@]})); then
   {
     echo "team-close: $task cannot close, so nothing changed:"
     printf '  %s\n' "${problems[@]}"
     ((unlanded_count == 0)) || echo "  (--keep-worktree closes the task and keeps unlanded worktrees as they are)"
     ((busy_count == 0)) || echo "  (--stop-busy stops busy sessions)"
+    [[ -n $drop ]] || ((${#undelivered[@]} == 0)) || echo "  (--drop <reason> closes the task anyway, for work that is dropped; the reason goes into closed's note)"
   } >&2
   exit 1
 fi
 
-team_exit_trap 'status=$?; ((status == 0)) || echo "team-close: $task is half closed; fix the cause above and run team-close $task again" >&2'
+rerun="team-close $task"
+[[ -z $drop ]] || rerun+=" --drop ${drop@Q}"
+team_exit_trap 'status=$?; ((status == 0)) || echo "team-close: $task is half closed; fix the cause above and run $rerun again" >&2'
 
 # End the task's ops session through team-ops-end before any other session stops: it stops and
-# removes the session and deletes its transcript, MCP logs, session directory, file checkpoints
-# and answer file, each named on stderr. When it fails the close stops half closed, and a second close ends the
-# session again while it is still listed.
+# removes the session and deletes its transcript, MCP logs, session directory, file checkpoints and
+# answer file, each named on stderr. When it fails the close stops half closed, and a second close
+# ends the session again while it is still listed.
 removed=()
 if [[ $ops_listed != '[]' ]]; then
   TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-ops-end" "$task" </dev/null >&2 ||
@@ -703,33 +838,121 @@ if [[ -e $HOME/.local/state/agent-team/prompts/$task ]]; then
   echo "team-close: removed ~/.local/state/agent-team/prompts/$task/, the system prompts team-worker generated for the task's sessions" >&2
 fi
 
-# The session tmp bin/lib/confine.py made for the task's confined sessions, by its literal path:
-# removed only when it is a directory of this user's, never through a link, and a removal that
-# fails is a warning, since nothing of the task is in it.
-session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task
-if [[ -L $session_tmp || -e $session_tmp ]]; then
-  if [[ -L $session_tmp || ! -d $session_tmp || ! -O $session_tmp ]]; then
-    echo "team-close: left $session_tmp, which is no directory of this user's, where the task's session tmp would be" >&2
-  elif rm -rf -- "$session_tmp"; then
-    echo "team-close: removed $session_tmp/, the session tmp of the task's confined sessions" >&2
-  else
-    echo "team-close: warning: could not remove all of $session_tmp/, the session tmp of the task's confined sessions" >&2
+# Remove <directory>, which holds the <name> of the task's confined sessions, by its literal path:
+# only when it is a directory of this user's, never through a link, and a missing one is nothing.
+# A tree in it may be read-only, as the module cache Go writes is, so the user gets write on it
+# first (chmod changes nothing a link names), as tmp_remove does in bin/lib/tmp.sh. A removal that
+# leaves something is one warning line with rm's last error, since nothing of the task is in it:
+#   remove_session_tree <directory> <name>
+remove_session_tree() {
+  local tree=$1 name=$2
+  [[ -L $tree || -e $tree ]] || return 0
+  if [[ -L $tree || ! -d $tree || ! -O $tree ]]; then
+    echo "team-close: left $tree, which is no directory of this user's, where the task's $name would be" >&2
+    return 0
   fi
-fi
+  chmod -R u+rwX -- "$tree" 2>/dev/null || true
+  rm -rf --one-file-system -- "$tree" 2>"$scratch/error" || true
+  if [[ -L $tree || -e $tree ]]; then
+    echo "team-close: warning: could not remove all of $tree/, the $name of the task's confined sessions: $(tmp_last_line "$scratch/error")" >&2
+  else
+    echo "team-close: removed $tree/, the $name of the task's confined sessions" >&2
+  fi
+}
 
-# The session directories bin/lib/confine-session wrote for the task's confined sessions (each a
-# session's roots and its shell program), by their literal path, as the session tmp above: only a
-# directory of this user's, never through a link.
-session_dirs=$HOME/.config/agent-team/confine/$task
-if [[ -L $session_dirs || -e $session_dirs ]]; then
-  if [[ -L $session_dirs || ! -d $session_dirs || ! -O $session_dirs ]]; then
-    echo "team-close: left $session_dirs, which is no directory of this user's, where the task's session directories would be" >&2
-  elif rm -rf -- "$session_dirs"; then
-    echo "team-close: removed $session_dirs/, the session directories of the task's confined sessions" >&2
-  else
-    echo "team-close: warning: could not remove all of $session_dirs/, the session directories of the task's confined sessions" >&2
+# The session tmp bin/lib/confine.py made for the task's confined sessions; then the name without
+# the user id, which sessions started before the name held it use, where anything but a directory
+# of this user's is not the task's and goes unnamed; then the session directories
+# bin/lib/confine-session wrote for them (each a session's roots and its shell program).
+session_tmp=$(session_tmp_dir "$task")
+remove_session_tree "$session_tmp" "session tmp"
+old_session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task
+[[ -L $old_session_tmp || ! -d $old_session_tmp || ! -O $old_session_tmp ]] ||
+  remove_session_tree "$old_session_tmp" "session tmp"
+remove_session_tree "$HOME/.config/agent-team/confine/$task" "session directories"
+
+# Whether a file a worker wrote at <relative path> under <worktree> may be read: fail, naming it,
+# when its path holds a link, as a removal there is, since a link may point at any file:
+# unlinked <worktree> <relative path> <what is proposed of it>
+unlinked() {
+  local link
+  if link=$(linked_part "$1" "$2"); then
+    echo "team-close: left out $2 of $1: $link is a link, so no $3 of it is proposed" >&2
+    return 1
   fi
-fi
+}
+
+# Propose each memory the task's sessions wrote, before the archive: each worktree's memory.md
+# and those of the archive (a ticket's, returned before), which teamd reads itself.
+memory_files=()
+for wt in "${worktrees[@]}"; do
+  memory_project=$(field project "$wt")
+  memory_worktree=$(field worktree "$wt")
+  memory_path=$(team_project "$memory_project" task_dir)/memory.md
+  unlinked "$memory_worktree" "$memory_path" memory || continue
+  memory_files+=(--file "$memory_project:$memory_worktree/$memory_path")
+done
+collected=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" memory collect "$task" "${memory_files[@]}" </dev/null 2>&1) ||
+  die "${collected:-team memory collect $task failed}"
+while IFS= read -r line; do echo "team-close: $line" >&2; done < <(grep . <<<"$collected")
+
+# One key's value in a queue item's front matter, empty when it has none: item_key <key> <front
+# matter>
+item_key() { sed -n "s/^$1:[[:space:]]*//p" <<<"$2" | head -n 1; }
+
+# Propose each queue item a session wrote, <task directory>/queue-items/<slug>.md, as the work
+# proposal <project>-t<n>-item-<slug>: its front matter gives the fields, the rest is the body.
+# One that is malformed, refused or a link is named and passed over; the close goes on. The items
+# of each open worktree are read there, and those of a ticket worktree returned before from its
+# archive, tasks/T<n>/<archive>--NN/queue-items/: propose_items <root> <queue-items path under it>
+item_body=$(team_mktemp)
+propose_items() {
+  local item_worktree=$1 item_dir=$2 item item_path item_front item_missing key item_project
+  local item_slug item_id proposed line
+  [[ -e $item_worktree/$item_dir || -L $item_worktree/$item_dir ]] || return 0
+  unlinked "$item_worktree" "$item_dir" "queue item" || return 0
+  for item in "$item_worktree/$item_dir"/*.md; do
+    [[ -e $item || -L $item ]] || continue
+    item_path=$item_dir/${item##*/}
+    unlinked "$item_worktree" "$item_path" "queue item" || continue
+    if [[ $(head -n 1 -- "$item") != --- ]] || ! item_front=$(awk 'NR == 1 { next } /^---$/ { closed = 1; exit } { print } END { exit !closed }' "$item"); then
+      echo "team-close: left out $item_path of $item_worktree: it opens with no front matter between --- lines" >&2
+      continue
+    fi
+    item_missing=''
+    for key in summary project priority size; do
+      [[ -n $(item_key "$key" "$item_front") ]] || { item_missing=$key; break; }
+    done
+    if [[ -n $item_missing ]]; then
+      echo "team-close: left out $item_path of $item_worktree: its front matter has no $item_missing" >&2
+      continue
+    fi
+    awk 'closed { print; next } NR > 1 && /^---$/ { closed = 1 }' "$item" >"$item_body"
+    item_project=$(item_key project "$item_front")
+    item_slug=${item##*/}
+    item_id=$item_project-${task,,}-item-${item_slug%.md}
+    if proposed=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" queue propose "$item_id" \
+      --project "$item_project" --summary "$(item_key summary "$item_front")" \
+      --priority "$(item_key priority "$item_front")" --size "$(item_key size "$item_front")" \
+      --from "$task" --body "$item_body" </dev/null 2>&1); then
+      while IFS= read -r line; do echo "team-close: $line" >&2; done < <(grep . <<<"$proposed")
+    else
+      case $? in
+      1 | 2) echo "team-close: left out $item_path of $item_worktree: $(grep -m 1 . <<<"$proposed")" >&2 ;;
+      *) die "${proposed:-team queue propose $item_id failed}" ;;
+      esac
+    fi
+  done
+}
+declare -A open_archives=()
+for wt in "${worktrees[@]}"; do
+  open_archives[$(field archive "$wt")]=1
+  propose_items "$(field worktree "$wt")" "$(team_project "$(field project "$wt")" task_dir)/queue-items"
+done
+for item_archive in "$TEAM_HOME/tasks/$task"/scratch*--[0-9][0-9]; do
+  [[ -d $item_archive && ! -L $item_archive && -z ${open_archives[${item_archive##*/}]:-} ]] || continue
+  propose_items "$item_archive" queue-items
+done
 
 # Mirror each worktree's task directory into tasks/T<n>/.
 archived=()
@@ -768,30 +991,37 @@ done
 
 # The arguments as a JSON list.
 json_list() { jq -cn '$ARGS.positional' --args "$@"; }
-# The task's Discord threads, its thread and interview thread, which closed names for the archive's rule.
-threads=$(jq -c '[.[] | select(.event | IN("thread", "interview-thread")) | .discord_thread | strings] | unique' <<<"$events")
+# The task's Discord threads, its thread and interview thread, which closed names for the archive's
+# rule.
+threads=$(jq -c '[.[] | select(.event | IN("conversation", "interview-conversation")) | (.conversation | if type == "object" then .id else . end) | strings] | unique' <<<"$events")
 kept_paths=()
 for wt in "${kept[@]}"; do kept_paths+=("$(jq -r .worktree <<<"$wt")"); done
 note=''
 [[ -n $opened_project ]] || note=legacy
+[[ -z $drop ]] || note+="${note:+; }$drop_word: $drop"
 ledger_append "$(jq -cn --arg task "$task" --argjson archive "$(json_list "${archived[@]}")" \
   --argjson returned "$(json_list "${returned[@]}")" --argjson kept "$(json_list "${kept_paths[@]}")" --arg note "$note" \
   --argjson threads "$threads" \
   '{ts: (now | todate), task: $task, event: "closed", archive: $archive, returned: $returned, kept: $kept}
-    + (if $threads == [] then {} else {threads: $threads} end) + if $note == "" then {} else {note: $note} end')"
+    + (if $threads == [] then {} else {conversations: $threads} end) + if $note == "" then {} else {note: $note} end')"
+
+# The task's rulings (bin/lib/ledger.jq's rulings_view over all its events, a legacy task's
+# included), every listed one named for the outcome post, the task's whole record.
+rulings=$(ledger_jq 'rulings_view' -c <<<"$events")
+rulings_text=$(ledger_jq 'rulings_clause(null)' -r <<<"$rulings")
+[[ -z $rulings_text ]] || echo "team-close: name $task's rulings in the outcome post: $rulings_text" >&2
 
 jq -n --arg task "$task" --argjson stopped "$(json_list "${stopped[@]}")" --argjson removed "$(json_list "${removed[@]}")" \
   --argjson archive "$(json_list "${archived[@]}")" --argjson returned "$(json_list "${returned[@]}")" \
-  --argjson kept "$(json_list "${kept_paths[@]}")" \
-  '{task: $task, stopped: $stopped, removed: $removed, archive: $archive, returned: $returned, kept: $kept}'
+  --argjson kept "$(json_list "${kept_paths[@]}")" --argjson rulings "$rulings" \
+  '{task: $task, stopped: $stopped, removed: $removed, archive: $archive, returned: $returned, kept: $kept, rulings: $rulings}'
 ledger_push
-refresh_inbox
 
-# Archive each of the task's threads the rule allows now (thread_settle in bin/lib/threads.sh), with
-# waiting.md just brought up to date, saying so on stderr; one it keeps, or cannot archive now, is
-# left to the heartbeat's team-thread archive, and none of it fails the close.
+# Archive each of the task's threads the rule allows now (thread_settle in bin/lib/threads.sh),
+# saying so on stderr; one it keeps, or cannot archive now, is left to the heartbeat's team-thread
+# archive, and none of it fails the close.
 for id in $(jq -r '.[]' <<<"$threads"); do
-  what="$task's $(jq -r --arg id "$id" 'if any(.[]; .event == "thread" and .discord_thread == $id) then "thread" else "interview thread" end' <<<"$events") $id"
+  what="$task's $(jq -r --arg id "$id" 'if any(.[]; .event == "conversation" and (.conversation | if type == "object" then .id else . end) == $id) then "thread" else "interview thread" end' <<<"$events") $id"
   if outcome=$(thread_settle "$id" "$task"); then
     [[ $outcome == "archived already" ]] || echo "team-close: archived $what" >&2
   else

@@ -3,7 +3,9 @@
 # Playwright's pinned browsers need, on a stub node (playwright-core's install-deps) and a stub
 # apt-get, with apt's directories inside the test's own (PLAYWRIGHT_DEPS_ROOT): the packages an
 # earlier run saved, the fetch that comes before the install, its time limit and the next mirror,
-# and what a run that fetches nothing ends with. Nothing here reaches apt or needs root.
+# the sources every fetch and the install read (Ubuntu's archive's alone, not Microsoft's, which a
+# runner's image ships), and what a run that fetches nothing ends with. Nothing here reaches apt or
+# needs root.
 
 load helpers/common
 
@@ -20,6 +22,13 @@ setup() {
   mkdir -p "$RUNNER/etc/apt/apt.conf.d" "$ARCHIVES"
   # The runner's mirror list, as an AWS runner's image has it.
   printf '%s\tpriority:1\n' "$OWN" >"$RUNNER/etc/apt/apt-mirrors.txt"
+  # Its sources: its mirror list, as an Ubuntu 24.04 runner has them as a deb822 file, and
+  # Microsoft's, which a job never installs from.
+  mkdir "$RUNNER/etc/apt/sources.list.d"
+  printf '%s\n' 'Types: deb' 'URIs: mirror+file:/etc/apt/apt-mirrors.txt' 'Suites: noble noble-updates' \
+    'Components: main universe' >"$RUNNER/etc/apt/sources.list.d/ubuntu.sources"
+  echo 'deb [arch=amd64] https://packages.microsoft.com/ubuntu/24.04/prod noble main' \
+    >"$RUNNER/etc/apt/sources.list.d/microsoft-prod.list"
   export PLAYWRIGHT_DEPS_ROOT=$RUNNER
   stub_command node apt-get
   # apt-get autoclean drops each package apt can no longer fetch: here, the stale ones.
@@ -28,6 +37,8 @@ rm -f "$PLAYWRIGHT_DEPS_ROOT"/var/cache/apt/archives/libstale_*.deb
 EOF
   # install-deps, as one line of $BATS_TEST_TMPDIR/phases per call: "fetch" when apt is told to
   # download only, else "install", then the first mirror of the list and the packages apt holds.
+  # Each call also adds to $BATS_TEST_TMPDIR/reads one line: the phase, and the files in the
+  # directory the call's apt is told to read its sources from, as the drop-in names it.
   # Each fetch takes the next line of $BATS_TEST_TMPDIR/fetches: slow outlives any limit here,
   # fail ends as one apt cannot fetch for does, in apt's lines and then install-deps' two, and
   # none fetches one package.
@@ -38,6 +49,8 @@ if grep -qsxF 'APT::Get::Download-Only "true";' "$apt"/apt.conf.d/*; then phase=
 read -r mirror _ <"$apt/apt-mirrors.txt"
 held=$(cd "$archives" && shopt -s nullglob && echo *.deb)
 echo "$phase $mirror${held:+ $held}" >>"$BATS_TEST_TMPDIR/phases"
+parts=$(sed -n 's/^Dir::Etc::SourceParts "\(.*\)";$/\1/p' "$apt"/apt.conf.d/*)
+echo "$phase ${parts:+$(cd "$parts" && echo *)}" >>"$BATS_TEST_TMPDIR/reads"
 [[ $phase == fetch ]] || exit 0
 outcome=''
 if [[ -s $BATS_TEST_TMPDIR/fetches ]]; then
@@ -63,6 +76,10 @@ playwright_deps() {
 
 phases() {
   cat "$BATS_TEST_TMPDIR/phases"
+}
+
+reads() {
+  cat "$BATS_TEST_TMPDIR/reads"
 }
 
 # Each fetch's outcome, in order: fetches <outcome>...
@@ -128,6 +145,34 @@ Error: Installation process exited with code: 100"
   assert_equal "$(phases | cut -d' ' -f1)" $'fetch\nfetch\nfetch'
   assert_equal "$(tail -n 1 <<<"$output")" \
     "E: Failed to fetch Playwright's system libraries: the last fetch, from $CANONICAL, did not end within 3 s"
+}
+
+@test "every fetch and the install read the sources that name Ubuntu's archive alone, and the drop-ins that say so go with the run" {
+  fetches fail fail
+  playwright_deps
+  assert_equal "$status" 0
+  assert_equal "$(reads)" "fetch ubuntu.sources
+fetch ubuntu.sources
+fetch ubuntu.sources
+install ubuntu.sources"
+  assert_contains "$output" "ci-apt-update: keeping /etc/apt/sources.list.d/ubuntu.sources"
+  if [[ $output == *microsoft* ]]; then echo "kept Microsoft's source: $output" >&2; return 1; fi
+  assert_equal "$(ls "$RUNNER/etc/apt/apt.conf.d")" ""
+}
+
+@test "the sources are left out of a run that ends on its last fetch's failure too, and nothing is fetched when none names the archive" {
+  fetches fail fail fail
+  playwright_deps
+  assert_equal "$status" 1
+  assert_equal "$(reads | cut -d' ' -f2 | sort -u)" ubuntu.sources
+  assert_equal "$(ls "$RUNNER/etc/apt/apt.conf.d")" ""
+  rm -f "$BATS_TEST_TMPDIR"/{phases,reads}
+  rm "$RUNNER/etc/apt/sources.list.d/ubuntu.sources"
+  playwright_deps
+  assert_equal "$status" 1
+  assert_contains "$output" "names Ubuntu's archive"
+  [[ ! -e $BATS_TEST_TMPDIR/phases ]]
+  assert_equal "$(ls "$RUNNER/etc/apt/apt.conf.d")" ""
 }
 
 @test "--help prints the header, and a call with no directory for the packages, or an option, is a malformed command line" {

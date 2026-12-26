@@ -46,9 +46,10 @@ add_reply() {
 #   130 minutes on) of 1.23 and a compaction to 40k of 0.34, and its subagent's 0.14 (a five-minute
 #   write); T1's planner p1 (0.5, 0.19), builder b1 (0.5, its subagent's 0.3), builder b2 (0.5,
 #   0.12; its launch, a relaunch after a stow, names no machine), builder b3 (0.5), reviewer r1 on
-#   Sonnet 5.5 (0.25, its launch naming the model sonnet) and reviewer r2 (0.5), whose pass after r1's findings is a re-review; T0's
-#   builder t0, a load-check session k0 and an unlaunched worktree's u0 (0.08 each); and Daniel's own
-#   d0 on Haiku 5.5, a 200k input at its long-prompt price (0.105);
+#   Sonnet 5.5 (0.25, its launch naming the model sonnet) and reviewer r2 (0.5), whose pass after
+#   r1's findings is a re-review; T0's
+#   builder t0, a load-check session k0 and an unlaunched worktree's u0 (0.08 each); and
+#   Daniel's own d0 on Haiku 5.5, a 200k input at its long-prompt price (0.105);
 # - laptop, 2026-10-21: the coordinator c1 (0.34) and T2's builder l1 (0.5, then 0.12 at 15:30,
 #   opening a fourth 5-hour block); T2's reviewer l2 was launched and has no replies.
 # In all 21 replies, 6.855 $w, in 13 sessions; 17 ledger events from the first reply on.
@@ -91,7 +92,8 @@ q() {
 # A launched builder's session, c2000000-..., that starts team-ci-wait in the background (its result
 # at 10:00:05.500 announcing the id bgwatch01, as a string or as text blocks), calls <stopper> with
 # {<argument>: <id>} at 10:01:05 (its result 0.5 s later), ends its turn at 10:01:10 and idles until
-# the coordinator's message at 11:01:10: stopped_session <stopper> <argument> <id> [blocks [quoted]].
+# the coordinator's message at 11:01:10: stopped_session <stopper> <argument> <id> [blocks
+# [quoted]].
 # With quoted, a foreground cat at 10:00:30 (its result 1 s later) reads the watch's output, whose
 # text quotes the announcement again. Its time row's keys, one per line, are in $keys.
 stopped_session() {
@@ -131,6 +133,53 @@ stopped_session() {
   run_bin -0 --separate-stderr team-tokens time
   assert_equal "$stderr" ""
   keys=$(jq -r '.keys | to_entries[] | "\(.key): \(.value.seconds + 0) \(.value.calls) \(.value.longest + 0)"' <<<"$output")
+}
+
+# The export's chains: transcripts that grow between exports while TEAM_TOKENS_NOW moves. Each
+# helper appends one line to the transcript <file>, a path under ~/.claude/projects.
+chain_dir=-home-dan-agent-team--claude-worktrees-2
+
+# One line of a transcript, its session the file's name: entry <file> <ts> <JSON to add>
+entry() {
+  local file=$HOME/.claude/projects/$1 session=${1##*/}
+  mkdir -p "${file%/*}"
+  jq -nc --arg ts "$2" --arg session "${session%.jsonl}" '{timestamp: $ts, sessionId: $session} + ($ARGS.positional[0] | fromjson)' --args "$3" >>"$file"
+}
+
+# A prompt, a turn's end, and a background call's final notification: ask <file> <ts> [<text>],
+# turn_end <file> <ts>, notify <file> <ts> <call>
+ask() { entry "$1" "$2" '{"type":"user","message":{"content":"'"${3:-go}"'"}}'; }
+turn_end() { entry "$1" "$2" '{"type":"system","subtype":"turn_duration"}'; }
+notify() { entry "$1" "$2" '{"type":"queue-operation","operation":"enqueue","content":"<task-notification><tool-use-id>'"$3"'</tool-use-id><status>completed</status></task-notification>"}'; }
+
+# A reply's line: say <file> <ts> <request> <output> [<content block>] [<JSON to add>]
+say() {
+  entry "$1" "$2" "$(jq -nc --arg request "$3" --argjson output "$4" --argjson content "[${5:-}]" --argjson more "${6:-null}" \
+    '{type: "assistant", requestId: $request, message: {model: "claude-opus-5-5", content: $content, usage: {input_tokens: 1, output_tokens: $output}}} * ($more // {})')"
+}
+
+# A call's block, in the background with a third word, and its result: call <id> <command>
+# [background], returned <file> <ts> <id>
+call() { jq -nc --arg id "$1" --arg command "$2" --arg where "${3:-}" '{type: "tool_use", id: $id, name: "Bash", input: {command: $command, run_in_background: ($where == "background")}}'; }
+returned() { entry "$1" "$2" '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"'"$3"'","content":"done"}]}}'; }
+
+# Launch the session <session> in the team home's ledger: launch_session <session>
+launch_session() {
+  printf '{"ts":"2026-11-14T00:00:00Z","task":"T1","event":"launch","role":"builder","session":"%s"}\n' "${1:0:8}" >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# Hold usage/ to what an export with no scan state writes from the same transcripts into an empty
+# team home, whose own state is then put away: same_as_no_state
+same_as_no_state() {
+  local clean=$BATS_TEST_TMPDIR/clean-$((clean_runs = ${clean_runs:-0} + 1))
+  mkdir -p "$TEAM_HOME/usage" "$clean/usage"
+  [[ ! -e $TEAM_HOME/ledger.jsonl ]] || cp "$TEAM_HOME/ledger.jsonl" "$clean/"
+  mv "$scan" "$clean/scan"
+  # shellcheck disable=SC2154 # each test that calls this sets transcripts, how many there are.
+  TEAM_HOME=$clean run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read $transcripts of $transcripts transcripts"
+  mv "$clean/scan" "$scan"
+  run -0 diff -r "$clean/usage" "$TEAM_HOME/usage"
 }
 
 @test "--help prints the header" {
@@ -250,21 +299,24 @@ req_A4 7"
 }
 
 @test "today is written only with --through-now, and a later export still finds its replies" {
-  local today
-  today=$(date -u +%F)
+  local today=${TEAM_TOKENS_NOW%T*}
   add_reply req_T1 "${today}T00:00:01.000Z" 11
   run_bin -0 team-tokens export
-  assert_equal "${lines[2]}" "read 3 of 3 transcripts; wrote 2 day files; 1 reply of today left for a later export"
+  assert_equal "${lines[2]}" "read 3 of 3 transcripts; wrote 2 day files; 1 transcript holds today's replies or time, left for a later export"
   [[ ! -e $usage/$today.jsonl ]]
-  # The transcript holding today's reply is read again until today is written.
+  # Unchanged, the transcript holding today's reply is not read again until today is written.
   run_bin -0 team-tokens export
-  assert_equal "$output" "read 1 of 3 transcripts; no day file changed; 1 reply of today left for a later export"
+  assert_equal "$output" "read 0 of 3 transcripts; no day file changed; 1 transcript holds today's replies or time, left for a later export"
   run_bin -0 team-tokens export --through-now
   assert_equal "$output" "usage/home-pc/$today.jsonl: 1 reply, 1 new
 read 1 of 3 transcripts; wrote 1 day file"
   assert_equal "$(jq -r .request "$usage/$today.jsonl")" req_T1
   # Today's file gains the replies made since.
   add_reply req_T2 "${today}T00:00:02.000Z" 12
+  # A plain export between finds them left for later, and leaves today's file as it is.
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 1 of 3 transcripts; no day file changed; 1 transcript holds today's replies or time, left for a later export"
+  assert_equal "$(jq -r .request "$usage/$today.jsonl")" req_T1
   run_bin -0 team-tokens export --through-now
   assert_equal "$(jq -r .request "$usage/$today.jsonl" | paste -sd ' ')" "req_T1 req_T2"
   run_bin -0 team-tokens export --through-now
@@ -295,6 +347,19 @@ read 1 of 4 transcripts; wrote 1 day file"
   run_bin -0 team-tokens export
   assert_equal "$output" "usage/home-pc/2026-10-21.jsonl: 4 replies, 1 new
 read 3 of 3 transcripts; wrote 1 day file"
+}
+
+@test "a transcript whose entry in the scan state has another shape is read again, and its entry written right" {
+  run_bin -0 team-tokens export
+  local main=$HOME/.claude/projects/-home-dan-agent-team/$aaaa.jsonl before entry
+  before=$(cat "$scan")
+  for entry in null '"text"' '{}' '[]' '[1]' '["1", 2]' '[1, 2.5]' '[1, 2, "2026-11-14"]' \
+    '[1, 2, 20261114, true]' '[1, 2, "today", true]' '[1, 2, "2026-11-14", "yes"]' '[1, 2, "2026-11-14", true, 3]'; do
+    jq -c --arg main "$main" --argjson entry "$entry" '.files[$main] = $entry' <<<"$before" >"$scan"
+    run_bin -0 team-tokens export
+    assert_equal "$entry: $output" "$entry: read 1 of 3 transcripts; no day file changed"
+    assert_equal "$entry: $(cat "$scan")" "$entry: $before"
+  done
 }
 
 @test "a transcript Claude Code cleaned up leaves the scan state, and its days stay" {
@@ -363,7 +428,7 @@ read 3 of 3 transcripts; wrote 1 day file"
   assert_equal "$(jq -r '.source' "$prices")" "https://platform.claude.com/docs/en/about-claude/pricing"
   [[ $(jq -r '.read' "$prices") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
   assert_equal "$(jq -r '.models | keys[]' "$prices" | paste -sd ' ')" \
-    "<synthetic> claude-fable-5-1 claude-fable-5-2 claude-haiku-5-5 claude-opus-4-8 claude-opus-5 claude-opus-5-5 claude-sonnet-5-5"
+    "<synthetic> claude-fable-5-1 claude-fable-5-2 claude-haiku-5-5 claude-opus-4-8 claude-opus-5 claude-opus-5-5 claude-opus-5-6 claude-sonnet-5-5 claude-sonnet-5-6"
   assert_equal "$(jq '[.models[] | ., (.above // empty) | del(.tokens, .above) | keys == ["cache_read", "cache_write_1h", "cache_write_5m", "input", "output"] and all(.[]; type == "number")] | all' "$prices")" true
   assert_equal "$(jq -c '.models["<synthetic>"] | [.[]] | unique' "$prices")" "[0]"
 }
@@ -393,7 +458,7 @@ read 3 of 3 transcripts; wrote 1 day file"
   assert_equal "$(q '.tasks[]' | paste -sd ' ')" \
     '{"task":"T1","project":"agent-team","tokens":545000,"w":3.36,"plan_w":0.69,"build_w":1.92,"review_w":0.75,"launches":{"home-pc":6},"merged":1,"tickets_done":1,"reviews":2,"closed":true} {"task":"T2","project":"conventioner","tokens":160000,"w":0.62,"plan_w":0,"build_w":0.62,"review_w":0,"launches":{"laptop":2},"merged":0,"tickets_done":1,"reviews":0,"closed":false}'
   assert_equal "$(q '.days[] | [.day, .w, .roles]' | paste -sd ' ')" \
-    '["2026-10-20",5.895,{"coordinator":2.19,"assistant":0,"planner":0.69,"builder":1.92,"reviewer":0.75,"ops":0}] ["2026-10-21",0.96,{"coordinator":0.34,"assistant":0,"planner":0,"builder":0.62,"reviewer":0,"ops":0}]'
+    '["2026-10-20",5.895,{"coordinator":2.19,"assistant":0,"planner":0.69,"builder":1.92,"reviewer":0.75,"ops":0,"topic":0}] ["2026-10-21",0.96,{"coordinator":0.34,"assistant":0,"planner":0,"builder":0.62,"reviewer":0,"ops":0,"topic":0}]'
 }
 
 # Append to home-pc's day file of the report fixture a reply of 0.08 $w at 09:<minute>, request
@@ -421,12 +486,27 @@ usage_row() {
     '["coordinator",2,6,2.53,0.14] ["assistant",2,3,0.24,0.08] ["planner",1,2,0.69,0] ["builder",4,7,2.54,0.3] ["reviewer",2,2,0.75,0] ["unlaunched",1,1,0.08,0] ["team-test",2,2,0.16,0] ["daniel",1,1,0.105,0]'
   assert_equal "$(q '.projects[] | select(.project | test("assistant")) | [.project, .w]')" '["(none: assistant)",0.24]'
   assert_equal "$(q '.days[0] | [.day, .roles]')" \
-    '["2026-10-20",{"coordinator":2.19,"assistant":0.24,"planner":0.69,"builder":1.92,"reviewer":0.75,"ops":0}]'
+    '["2026-10-20",{"coordinator":2.19,"assistant":0.24,"planner":0.69,"builder":1.92,"reviewer":0.75,"ops":0,"topic":0}]'
   assert_equal "$(q '.sessions[] | select(.role == "assistant") | [.sessions, .max_replies, .max_context]')" '[2,1,10000]'
   assert_equal "$(q '.rebuilds.roles[] | select(.role == "assistant") | [.rebuilds, .role_w, .compactions]')" '[0,0.16,0]'
   run_bin -0 team-tokens --until 2026-10-21T16:00Z
   assert_contains "$output" "| assistant | 2 | 3 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.24 | 3.4% | 33.3% |"
-  assert_contains "$output" "| Day | Tokens (M) | \$w | Coordinator | Assistant | Planner | Builder | Reviewer | Ops |"
+  assert_contains "$output" "| Day | Tokens (M) | \$w | Coordinator | Assistant | Planner | Builder | Reviewer | Ops | Topic |"
+}
+
+@test "a topic session is classed topic by its launch, a worker role of its own in the roles, days and sessions" {
+  report_fixture
+  local topic=e5e5e5e5-0000-4000-8000-000000000000
+  printf '{"ts":"2026-10-20T08:30:00Z","task":"T3","event":"launch","role":"topic","session":"e5e5e5e5","worktree":"/home/dan/agent-team/.claude/worktrees/3","toolkits":[]}\n' >>"$TEAM_HOME/ledger.jsonl"
+  usage_row 01 tp_1 "$topic" -home-dan-agent-team--claude-worktrees-3 '{}'
+  usage_row 02 tp_2 "$topic" -home-dan-agent-team--claude-worktrees-3 '{}'
+  report_json
+  assert_equal "$(q '.roles[] | select(.role == "topic") | [.sessions, .replies, .w]')" '[1,2,0.16]'
+  assert_equal "$(q '.days[0].roles.topic')" 0.16
+  assert_equal "$(q '.sessions[] | select(.role == "topic") | [.sessions, .max_replies]')" '[1,2]'
+  assert_equal "$(q '.outcomes.sessions[] | select(.role == "topic") | [.sessions, .w]')" '[1,0.16]'
+  run_bin -0 team-tokens --until 2026-10-21T16:00Z
+  assert_contains "$output" "| Day | Tokens (M) | \$w | Coordinator | Assistant | Planner | Builder | Reviewer | Ops | Topic |"
 }
 
 @test "the report gives each role's sessions, starting context, context buckets and cache rebuilds" {
@@ -556,7 +636,8 @@ compact_row() {
      + (if $agent == "" then {} else {agent: $agent} end)' >>"$TEAM_HOME/usage/home-pc/2026-10-20.jsonl"
 }
 
-# A ledger line of 2026-10-20, its other fields a JSON object's: ledger_row <time> <task> <event> [<more>]
+# A ledger line of 2026-10-20, its other fields a JSON object's: ledger_row <time> <task> <event>
+# [<more>]
 ledger_row() {
   local more=${4:-}
   jq -nc --arg ts "2026-10-20T$1Z" --arg task "$2" --arg event "$3" --argjson more "${more:-null}" \
@@ -581,8 +662,8 @@ launch_row() {
 # - T5's builder b5, no brief and no window logged: 150k, 70k (a compaction at 09:10), 140k, 60k (a
 #   second, from 140k), then 200k and 90k (a third, from 200k): its first at 09:10 starts the count,
 #   so five replies after, 0.112 $w; no event after;
-# - T6's builder c6: 300k, an error reply with no usage, then 400k, past the mark with no drop: long,
-#   not compacted;
+# - T6's builder c6: 300k, an error reply with no usage, then 400k, past the mark with no drop:
+#   long, not compacted;
 # - T6's builder d6: 90k then 20k (under 100k before, so no compaction) and 150k then 75k (exactly
 #   half, so no compaction);
 # - T6's reviewer e6, which compacts: not a builder's;
@@ -669,8 +750,8 @@ compaction_fixture() {
   : >"$TEAM_HOME/ledger.jsonl"
   # Seventeen builders, T1 to T17, each compacting once from 200k, the $w after growing with its
   # number; T18, T19 and a second builder of T17 tie with T17's, which the task and then the session
-  # order. The later a task, the earlier its first builder's replies, and T17's second builder replies
-  # before all, so the ties' order is not the order of the replies.
+  # order. The later a task, the earlier its first builder's replies, and T17's second builder
+  # replies before all, so the ties' order is not the order of the replies.
   local n minute
   for n in {1..19}; do
     minute=$((59 - n))
@@ -690,6 +771,106 @@ compaction_fixture() {
   assert_contains "$section" "| T6 | 10000006 |"
   [[ $section != *"| T5 | 10000005 |"* ]]
   assert_contains "$section" "and 5 more; --json gives every one."
+}
+
+# A report of its own for the autocompaction trial's arms, on 2026-10-20 from 08:00, each reply's $w
+# its cache read's ($0.20 a million):
+# - T5, in the 120k arm: its first builder a1 (sonnet, arm 120k) 150k, 200k, then 40k, a compaction,
+#   and its subagent's 10k: 400k tokens; its fix round's builder b1 (arm 120k) 50k, 60k; its
+#   reviewer e1's 70k is no builder's. Tickets 01 and 02 done, a review with findings then a pass,
+#   and CI failed on head h1 at a wait and again at the findings round's look (one failure), then
+#   passed on h2: 2 tickets, 2 reviews, 1 with findings, 1 CI failure, 510k tokens, 0.102 $w, 1
+#   compaction;
+# - T6, in the 250k arm: its builder c1 300k then 100k, a compaction; ticket 01 and a pass;
+# - T7, out of the trial: its first builder d1 logged no arm, so its later one with an arm, its
+#   80k and its ticket count in no arm;
+# - T0's builder f1 is the load check's, in no arm.
+arms_fixture() {
+  rm -r "${HOME:?}/.claude/projects"
+  mkdir -p "$TEAM_HOME/usage/home-pc"
+  : >"$TEAM_HOME/ledger.jsonl"
+  launch_row 07:00:00 T5 builder a1a1a1a1 '{"model":"sonnet","autocompact":"120k","autocompact_arm":"120k"}'
+  launch_row 07:01:00 T6 builder c1c1c1c1 '{"model":"sonnet","autocompact":"250k","autocompact_arm":"250k"}'
+  launch_row 07:02:00 T7 builder d1d1d1d1 '{"autocompact":"250k"}'
+  launch_row 07:03:00 T7 builder d2d2d2d2 '{"autocompact":"120k","autocompact_arm":"120k"}'
+  launch_row 07:04:00 T0 builder f1f1f1f1 '{"autocompact":"250k","autocompact_arm":"120k"}'
+  launch_row 08:30:00 T5 reviewer e1e1e1e1
+  launch_row 09:00:00 T5 builder b1b1b1b1 '{"model":"sonnet","autocompact":"120k","autocompact_arm":"120k"}'
+  compact_row 08:00:00 a1_1 a1a1a1a1 150000
+  compact_row 08:05:00 a1_2 a1a1a1a1 200000
+  compact_row 08:10:00 a1_3 a1a1a1a1 40000
+  compact_row 08:11:00 a1_s a1a1a1a1 10000 agent-x
+  compact_row 09:10:00 b1_1 b1b1b1b1 50000
+  compact_row 09:20:00 b1_2 b1b1b1b1 60000
+  compact_row 08:40:00 e1_1 e1e1e1e1 70000
+  compact_row 08:00:00 c1_1 c1c1c1c1 300000
+  compact_row 08:10:00 c1_2 c1c1c1c1 100000
+  compact_row 08:00:00 d1_1 d1d1d1d1 80000
+  compact_row 08:00:00 f1_1 f1f1f1f1 200000
+  compact_row 08:10:00 f1_2 f1f1f1f1 20000
+  ledger_row 08:20:00 T5 ticket-done '{"ticket":"01","commits":["c01"]}'
+  ledger_row 08:21:00 T5 ci '{"url":"https://github.com/o/r/pull/5","head":"h1","outcome":"failed"}'
+  ledger_row 08:50:00 T5 review '{"verdict":"findings","head":"h1"}'
+  ledger_row 08:55:00 T5 ci '{"url":"https://github.com/o/r/pull/5","head":"h1","outcome":"failed","look":true}'
+  ledger_row 09:30:00 T5 ticket-done '{"ticket":"02","commits":["c02"]}'
+  ledger_row 09:31:00 T5 ci '{"url":"https://github.com/o/r/pull/5","head":"h2","outcome":"passed"}'
+  ledger_row 09:40:00 T5 review '{"verdict":"pass","head":"h2"}'
+  ledger_row 08:20:00 T6 ticket-done '{"ticket":"01","commits":["c61"]}'
+  ledger_row 08:30:00 T6 review '{"verdict":"pass","head":"h6"}'
+  ledger_row 08:20:00 T7 ticket-done '{"ticket":"01","commits":["c71"]}'
+}
+
+@test "the report gives the autocompaction trial's arms by task: tickets done, review rounds, CI failures, builder tokens and compactions, each per ticket" {
+  arms_fixture
+  report_json
+  assert_equal "$(q '.builder_arms[]' | paste -sd ' ')" \
+    '{"arm":"120k","tasks":1,"tickets_done":2,"reviews":2,"findings":1,"ci_failures":1,"tokens":510000,"w":0.102,"compactions":1,"reviews_per_ticket":1,"findings_per_ticket":0.5,"ci_failures_per_ticket":0.5,"tokens_per_ticket":255000,"w_per_ticket":0.051,"compactions_per_ticket":0.5} {"arm":"250k","tasks":1,"tickets_done":1,"reviews":1,"findings":0,"ci_failures":0,"tokens":400000,"w":0.08,"compactions":1,"reviews_per_ticket":1,"findings_per_ticket":0,"ci_failures_per_ticket":0,"tokens_per_ticket":400000,"w_per_ticket":0.08,"compactions_per_ticket":1}'
+  run_bin -0 --separate-stderr team-tokens --until 2026-10-21T16:00Z
+  assert_contains "$output" $'\n'"## Builder autocompaction arms"$'\n'
+  section=${output#*$'\n'"## Builder autocompaction arms"$'\n'}
+  section=${section%%$'\n'"## Cache rebuilds"$'\n'*}
+  assert_contains "$section" "| Arm | Tasks | Tickets done | Reviews | With findings | CI failures | Builder tokens | \$w | Compactions | Reviews per ticket | Findings per ticket | CI failures per ticket | Tokens per ticket | \$w per ticket | Compactions per ticket |"
+  assert_contains "$section" "| 120k | 1 | 2 | 2 | 1 | 1 | 510k | 0.10 | 1 | 1.0 | 0.50 | 0.50 | 255k | 0.05 | 0.50 |"
+  assert_contains "$section" "| 250k | 1 | 1 | 1 | 0 | 0 | 400k | 0.08 | 1 | 1.0 | 0.00 | 0.00 | 400k | 0.08 | 1.0 |"
+  # --until before T5's fix round leaves its second ticket, review and builder out.
+  run_bin -0 team-tokens --until 2026-10-20T08:59Z --json
+  assert_equal "$(jq -c '[.builder_arms[] | [.arm, .tickets_done, .reviews, .ci_failures, .tokens]]' <<<"$output")" \
+    '[["120k",1,1,1,400000],["250k",1,1,0,400000]]'
+  # --task keeps that task's arm alone, and a window with no trial task says so.
+  report_json --task T6
+  assert_equal "$(q '[.builder_arms[].arm]')" '["250k"]'
+  run_bin -0 team-tokens --until 2026-10-21T16:00Z --task T7
+  assert_contains "$output" "## Builder autocompaction arms"$'\n\n'"No task of the autocompaction trial in the window."
+  # A task that logs no ticket-done counts one ticket per PR it merged: T8, in the 120k arm, one
+  # review and one merge, makes the arm's 3 reviews over 3 tickets.
+  launch_row 07:05:00 T8 builder g1g1g1g1 '{"model":"opus","autocompact":"120k","autocompact_arm":"120k"}'
+  ledger_row 09:00:00 T8 pr '{"url":"https://github.com/o/r/pull/8","head":"h8"}'
+  ledger_row 09:10:00 T8 review '{"verdict":"pass","head":"h8"}'
+  ledger_row 09:20:00 T8 merged '{"pr":8,"merge":"m8","head":"h8","by":"daniel"}'
+  report_json
+  assert_equal "$(q '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews, .reviews_per_ticket]')" '[2,3,3,1]'
+  # A merge after --until counts in no window that leaves it out.
+  run_bin -0 team-tokens --until 2026-10-20T09:15Z --json
+  assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews]' <<<"$output")" '[2,1,2]'
+  # A task that logged ticket-done counts those alone, not its merged PR beside them: T5's merge
+  # leaves the arm at T5's two tickets and T8's one PR.
+  ledger_row 09:35:00 T5 merged '{"pr":5,"merge":"m5","head":"h2","by":"daniel"}'
+  report_json
+  assert_equal "$(q '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews]')" '[2,3,3]'
+  # A ticket-done after --until does not make its task ticketed: T9 merged a PR at 09:25 and logged
+  # its ticket-dones at 10:00 and 10:05, so a window ending at 09:45 counts its PR, and one ending
+  # at 10:30 its two ticket-dones alone: T9 counts 2, where its PR would count 1.
+  launch_row 07:06:00 T9 builder h1h1h1h1 '{"model":"opus","autocompact":"120k","autocompact_arm":"120k"}'
+  ledger_row 09:25:00 T9 merged '{"pr":9,"merge":"m9","head":"h9","by":"daniel"}'
+  ledger_row 10:00:00 T9 ticket-done '{"ticket":"01","commits":["c91"]}'
+  ledger_row 10:05:00 T9 ticket-done '{"ticket":"02","commits":["c92"]}'
+  run_bin -0 team-tokens --until 2026-10-20T09:45Z --json
+  assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done]' <<<"$output")" '[3,4]'
+  run_bin -0 team-tokens --until 2026-10-20T10:30Z --json
+  assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done]' <<<"$output")" '[3,5]'
+  run_bin -0 team-tokens --help
+  assert_contains "$output" "builder autocompaction arms"
+  assert_contains "$output" "builder_arms [{arm, tasks, tickets_done"
 }
 
 @test "the report gives cost per outcome, relaunches and re-reviews from the ledger" {
@@ -880,7 +1061,7 @@ compaction_fixture() {
   report_fixture
   # r1's reply on Fable 5.2, with every type: 10k input at $8 a million (0.08), 50k one-hour writes
   # at $16 (0.8), 20k five-minute writes at $10 (0.2), 100k reads at $0.20 (0.02) and 5k output at
-  # $40 (0.2); at Opus 5.5's prices it would weigh 0.66.
+  # $40 (0.2); at Opus 5.6's prices it would weigh 0.66.
   local day=$TEAM_HOME/usage/home-pc/2026-10-20.jsonl fable
   fable=$(jq -c 'select(.request == "req_r1_1")
     | .model = "claude-fable-5-2" | .input = 10000 | .cache_write_5m = 20000 | .cache_read = 100000' "$day")
@@ -891,11 +1072,27 @@ compaction_fixture() {
   assert_equal "$(q '.models[] | select(.model == "claude-fable-5-2") | [.replies, .w]')" '[1,1.3]'
 }
 
-@test "a model with no price is weighed as Opus 5.5, with a warning" {
+@test "an Opus 5.6 and a Sonnet 5.6 reply are each weighed at their own price on every token type, with no warning" {
+  report_fixture
+  # r1's reply once on each, with every type, at 10k input, 50k one-hour writes, 20k five-minute
+  # writes, 100k reads and 5k output. Opus 5.6, $4, $8, $5, $0.20 and $20 a million: 0.66. Sonnet
+  # 5.6, $2, $4, $2.50, $0.10 and $10: 0.33, half what the unknown-model weight would give.
+  local day=$TEAM_HOME/usage/home-pc/2026-10-20.jsonl new
+  new=$(jq -c 'select(.request == "req_r1_1")
+    | .input = 10000 | .cache_write_5m = 20000 | .cache_read = 100000
+    | (.model = "claude-opus-5-6" | .request = "req_opus56"),
+      (.model = "claude-sonnet-5-6" | .request = "req_sonnet56")' "$day")
+  echo "$new" >>"$day"
+  report_json
+  assert_equal "$(q '.models[] | select(.model | endswith("-5-6")) | [.model, .replies, .w]' | paste -sd ' ')" \
+    '["claude-opus-5-6",1,0.66] ["claude-sonnet-5-6",1,0.33]'
+}
+
+@test "a model with no price is weighed as Opus 5.6, with a warning" {
   report_fixture
   sed -i 's/claude-sonnet-5-5/claude-mystery-1/' "$TEAM_HOME/usage/home-pc/2026-10-20.jsonl"
   run_bin -0 --separate-stderr team-tokens --until 2026-10-21T16:00Z --json
-  assert_equal "$stderr" "team-tokens: bin/lib/prices.json has no price for the model 'claude-mystery-1'; weighed as claude-opus-5-5"
+  assert_equal "$stderr" "team-tokens: bin/lib/prices.json has no price for the model 'claude-mystery-1'; weighed as claude-opus-5-6"
   assert_equal "$(jq -c '.models[] | select(.model == "claude-mystery-1") | .w' <<<"$output")" 0.5
 }
 
@@ -974,14 +1171,15 @@ coordinator_fixture() {
   coordinator_fixture
   cp -R "$BATS_TEST_DIRNAME/fixtures/team-tokens/report/usage" "$TEAM_HOME/usage"
   cp "$BATS_TEST_DIRNAME/fixtures/team-tokens/report/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
-  # A session of Daniel's own in the team home's directory: the coordinator's by its directory, never named.
+  # A session of Daniel's own in the team home's directory: the coordinator's by its directory,
+  # never named.
   local own=$HOME/.claude/projects/-home-dan-agent-team-records/dddddddd-4444-4444-8444-444444444444.jsonl
   jq -c 'select(.type != "agent-name" and .type != "custom-title") | .sessionId = "dddddddd-4444-4444-8444-444444444444"
     | if .requestId then .requestId += "-own" else . end' \
     "$HOME/.claude/projects/-home-dan-agent-team-records/cccccccc-3333-4333-8333-333333333333.jsonl" >"$own"
   report_json --since 2026-10-20T00:00Z --until 2026-10-23T12:00Z
-  # c0's four main replies on home-pc and c1's on laptop come from day files, the own session's 19 from
-  # its transcript: none is in a session read.
+  # c0's four main replies on home-pc and c1's on laptop come from day files, the own session's 19
+  # from its transcript: none is in a session read.
   assert_equal "$(q '.coordinator | [.sessions, .unread_replies, .all.turns]')" '[1,24,13]'
   run_bin -0 team-tokens --since 2026-10-20T00:00Z --until 2026-10-23T12:00Z
   assert_contains "$output" "24 of the coordinator's replies in the window are in sessions these tables do not read"
@@ -1037,7 +1235,8 @@ coordinator_fixture() {
   names=$(sed -n '/^READERS = {/,/^}/p' "$REPO_ROOT/bin/team-tokens" | grep -o 'team-[a-z-]*')
   assert_equal "$(wc -l <<<"$names")" 12
   for name in $names; do
-    [[ -x $REPO_ROOT/bin/$name ]]
+    # team-project is `team project` now; the set keeps its name since older transcripts ran it.
+    [[ $name == team-project ]] || [[ -x $REPO_ROOT/bin/$name ]]
     assert_contains "$(sed -n '/^#   coordinator turns/,/^#   Daniel/p' "$REPO_ROOT/bin/team-tokens")" "$name"
   done
 }
@@ -1134,17 +1333,17 @@ tool SendMessage: 1 1 1"
 # string marked CONTENT-, whose lines are:
 # - 2026-10-20: an edit of a.py, then a first diagnostics attachment, on a.py (a warning and an
 #   Error), b b.ts (its uri's space encoded; severity 1), c.js (no error), i.py (an Error),
-#   p.py (a warning) and clean.py (no diagnostic); edits of a.py, b b.ts and p.py; a second attachment, on c.js (ERROR) and on
-#   i.py with nothing left, so an edit of each then acts on the second's c.js alone; a third, on
-#   d.py (error), plain.mjs (a plain path, no uri; 1), f.py (1), g.py twice (an Error and a hint)
-#   and h.py (severities true, "1", null and 1.5: no error); d.py read, and edited only by a
-#   subagent; plain.mjs edited; malformed attachments (no files, files a string, a file with no
-#   uri or a number for one, one that is no object, diagnostics missing, a string or holding none),
-#   an attachment that is no object, a subagent's, a line cut short; and a Bash call that searches
-#   twice;
+#   p.py (a warning) and clean.py (no diagnostic); edits of a.py, b b.ts and p.py; a second
+#   attachment, on c.js (ERROR) and on i.py with nothing left, so an edit of each then acts on the
+#   second's c.js alone; a third, on d.py (error), plain.mjs (a plain path, no uri; 1), f.py (1),
+#   g.py twice (an Error and a hint) and h.py (severities true, "1", null and 1.5: no error); d.py
+#   read, and edited only by a subagent; plain.mjs edited; malformed attachments (no files, files a
+#   string, a file with no uri or a number for one, one that is no object, diagnostics missing, a
+#   string or holding none), an attachment that is no object, a subagent's, a line cut short; and a
+#   Bash call that searches twice;
 # - 2026-10-21: g.py's edit, a day after its diagnostics; a Write per extension case; a NotebookEdit
-#   and an Edit with no path; an attachment on n.ipynb (an Error, then only a NotebookEdit) and o.py;
-#   and f.py's edit, the session's last line, which acts on nothing.
+#   and an Edit with no path; an attachment on n.ipynb (an Error, then only a NotebookEdit) and
+#   o.py; and f.py's edit, the session's last line, which acts on nothing.
 counts_fixture() {
   rm -rf "${HOME:?}/.claude/projects"
   cp -R "$BATS_TEST_DIRNAME/fixtures/team-tokens/counts/projects" "$HOME/.claude/projects"
@@ -1493,20 +1692,19 @@ $ffff 2026-10-20T10:00:00.000Z"
   assert_equal "$(grep -c "$dddd" "$TEAM_HOME/$time_day/2026-10-21.jsonl")" 1
 }
 
-@test "today's time rows are written only with --through-now, and the transcript is read again until then" {
+@test "today's time rows are written only with --through-now, and the transcript is read again then" {
   time_fixture
-  local today session=cccccccc-3333-4333-8333-333333333333 projects=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-2
-  today=$(date -u +%F)
+  local today=${TEAM_TOKENS_NOW%T*} session=cccccccc-3333-4333-8333-333333333333 projects=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-2
   printf '{"ts":"%sT00:00:00Z","task":"T3","event":"launch","role":"reviewer","session":"cccccccc","worktree":"/home/dan/agent-team/.claude/worktrees/2","toolkits":[]}\n' "$today" >>"$TEAM_HOME/ledger.jsonl"
   # A turn of one second with no reply, so only its time row holds the transcript back.
   jq -nc --arg day "$today" --arg session "$session" '
     {type: "user", timestamp: "\($day)T00:00:01.000Z", sessionId: $session, message: {content: "CONTENT-go"}},
     {type: "system", subtype: "turn_duration", timestamp: "\($day)T00:00:02.000Z", sessionId: $session}' >"$projects/$session.jsonl"
   run_bin -0 team-tokens export
-  assert_equal "${lines[-1]}" "read 4 of 4 transcripts; wrote 2 day files and 2 time files"
+  assert_equal "${lines[-1]}" "read 4 of 4 transcripts; wrote 2 day files and 2 time files; 1 transcript holds today's replies or time, left for a later export"
   [[ ! -e $TEAM_HOME/$time_day/$today.jsonl ]]
   run_bin -0 team-tokens export
-  assert_equal "$output" "read 1 of 4 transcripts; no day file changed"
+  assert_equal "$output" "read 0 of 4 transcripts; no day file changed; 1 transcript holds today's replies or time, left for a later export"
   run_bin -0 team-tokens export --through-now
   assert_equal "$output" "usage/home-pc/time/$today.jsonl: 1 session, 1 new
 read 1 of 4 transcripts; wrote 1 time file"
@@ -1523,7 +1721,7 @@ read 1 of 4 transcripts; wrote 1 time file"
   mv "$BATS_TEST_TMPDIR/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
   local version usage_before
   version=$(jq .version "$scan")
-  assert_equal "$version" 6
+  assert_equal "$version" 7
   # Version 3's scan state, written before a heredoc's body was left out of a command's name.
   jq ".version = 3" "$scan" >"$BATS_TEST_TMPDIR/scan" && mv "$BATS_TEST_TMPDIR/scan" "$scan"
   usage_before=$(fingerprint "$usage"/*.jsonl)
@@ -1535,6 +1733,212 @@ read 3 of 3 transcripts; wrote 2 time files"
   assert_equal "$(jq .version "$scan")" "$version"
 }
 
+@test "a chain of exports over two midnights leaves the day files an export with no state writes" {
+  rm -r "${HOME:?}/.claude/projects"
+  local calls=$chain_dir/c1c1c1c1-0000-4000-8000-000000000001.jsonl \
+    background=$chain_dir/c2c2c2c2-0000-4000-8000-000000000002.jsonl \
+    idle=$chain_dir/c3c3c3c3-0000-4000-8000-000000000003.jsonl \
+    no_turn_end=$chain_dir/c4c4c4c4-0000-4000-8000-000000000004.jsonl \
+    grows=$chain_dir/c5c5c5c5-0000-4000-8000-000000000005.jsonl \
+    subagent=$chain_dir/c5c5c5c5-0000-4000-8000-000000000005/subagents/agent-a1.jsonl \
+    diagnosed=$chain_dir/c6c6c6c6-0000-4000-8000-000000000006.jsonl \
+    d=2026-11-14 next=2026-11-15 transcripts=7 side='{"isSidechain":true,"agentId":"a1"}' file n=0
+  for file in "$calls" "$background" "$idle" "$no_turn_end" "$diagnosed"; do
+    launch_session "${file##*/}"
+  done
+
+  # Before midnight: two calls open; two background calls open and the session idle; a session
+  # idle; one idle after a turn no turn_duration line ended; one idle with a file diagnosed and not
+  # edited since; and a reply and a subagent's, each with its first line only.
+  ask "$calls" "${d}T23:50:00.000Z"
+  say "$calls" "${d}T23:59:00.000Z" req_c1 5 "$(call toolu_a "make a"),$(call toolu_b "make b")"
+  ask "$background" "${d}T23:50:00.000Z"
+  say "$background" "${d}T23:58:00.000Z" req_b1 5 "$(call toolu_x "make x" background),$(call toolu_y "make y" background)"
+  returned "$background" "${d}T23:58:01.000Z" toolu_x
+  returned "$background" "${d}T23:58:02.000Z" toolu_y
+  turn_end "$background" "${d}T23:58:10.000Z"
+  ask "$idle" "${d}T23:50:00.000Z"
+  say "$idle" "${d}T23:58:00.000Z" req_i1 5
+  turn_end "$idle" "${d}T23:59:00.000Z"
+  ask "$no_turn_end" "${d}T23:50:00.000Z"
+  say "$no_turn_end" "${d}T23:59:00.000Z" req_n1 5 "" '{"message":{"stop_reason":"end_turn"}}'
+  ask "$diagnosed" "${d}T23:50:00.000Z"
+  entry "$diagnosed" "${d}T23:57:00.000Z" '{"type":"attachment","attachment":{"type":"diagnostics","files":[{"uri":"file:///w/a.py","diagnostics":[{"severity":"Error"}]}]}}'
+  say "$diagnosed" "${d}T23:58:00.000Z" req_d1 5
+  turn_end "$diagnosed" "${d}T23:59:00.000Z"
+  say "$grows" "${d}T23:59:59.000Z" req_g1 5
+  say "$subagent" "${d}T23:59:59.000Z" req_s1 5 "" "$side"
+  TEAM_TOKENS_NOW=${d}T23:59:59Z run_bin -0 team-tokens export
+  assert_equal "$output" "read 7 of 7 transcripts; no day file changed; 7 transcripts hold today's replies or time, left for a later export"
+  TEAM_TOKENS_NOW=${next}T00:00:01Z
+  run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read 7 of 7 transcripts; wrote 1 day file and 1 time file"
+  same_as_no_state
+
+  # After it, each meets every part of the settled rule but its own: the calls' turn ended with no
+  # result and a new one replied; so did the background calls' session; the idle one has only a
+  # subagent's line, an older version's, and is idle still; the fourth has a new turn and still no
+  # turn_duration line; the diagnosed one has a new turn and no edit; and the two replies have
+  # grown, with no request after them.
+  turn_end "$calls" "${next}T00:00:05.000Z"
+  ask "$calls" "${next}T00:00:10.000Z"
+  say "$calls" "${next}T00:00:20.000Z" req_c2 7
+  ask "$background" "${next}T00:00:10.000Z"
+  say "$background" "${next}T00:00:20.000Z" req_b2 7
+  say "$idle" "${next}T00:00:20.000Z" req_i2 7 "" "$side"
+  ask "$no_turn_end" "${next}T00:00:10.000Z"
+  say "$no_turn_end" "${next}T00:00:20.000Z" req_n2 7
+  ask "$diagnosed" "${next}T00:00:10.000Z"
+  say "$diagnosed" "${next}T00:00:20.000Z" req_d2 7
+  say "$grows" "${next}T00:00:02.000Z" req_g1 60
+  say "$subagent" "${next}T00:00:02.000Z" req_s1 60 "" "$side"
+  TEAM_TOKENS_NOW=${next}T00:01:00Z
+  run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read 7 of 7 transcripts"
+  same_as_no_state
+
+  # What each waited for comes, and changes its first day's row or reply.
+  returned "$calls" "${next}T00:02:00.000Z" toolu_b
+  returned "$calls" "${next}T00:02:01.000Z" toolu_a
+  notify "$background" "${next}T00:02:00.000Z" toolu_y
+  notify "$background" "${next}T00:02:01.000Z" toolu_x
+  ask "$idle" "${next}T00:02:00.000Z" "<cross-session-message from=x>go"
+  turn_end "$no_turn_end" "${next}T00:02:00.000Z"
+  ask "$no_turn_end" "${next}T00:02:20.000Z"
+  say "$diagnosed" "${next}T00:02:00.000Z" req_d3 7 '{"type":"tool_use","id":"toolu_e","name":"Edit","input":{"file_path":"/w/a.py"}}'
+  returned "$diagnosed" "${next}T00:02:01.000Z" toolu_e
+  say "$grows" "${next}T00:02:00.000Z" req_g1 120
+  say "$grows" "${next}T00:02:10.000Z" req_g2 9
+  say "$subagent" "${next}T00:02:00.000Z" req_s1 120 "" "$side"
+  say "$subagent" "${next}T00:02:10.000Z" req_s2 9 "" "$side"
+  cp -R "$usage" "$BATS_TEST_TMPDIR/before"
+  TEAM_TOKENS_NOW=${next}T00:03:00Z
+  run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read 7 of 7 transcripts; wrote 1 day file and 1 time file"
+  # Each of the five launched sessions' rows changed, and both replies.
+  assert_equal "$(diff <(jq -c . "$BATS_TEST_TMPDIR/before/time/$d.jsonl") <(jq -c . "$usage/time/$d.jsonl") | grep -c '^>')" 5
+  assert_equal "$(jq -r 'select(.output == 120) | .request' "$usage/$d.jsonl" | paste -sd ' ')" "req_g1 req_s1"
+  same_as_no_state
+
+  # Now all seven are settled: more turns are not read, and the first day's files stay right.
+  for file in "$calls" "$background" "$idle" "$no_turn_end" "$diagnosed" "$grows" "$subagent"; do
+    n=$((n + 1))
+    ask "$file" "${next}T00:05:00.000Z"
+    say "$file" "${next}T00:05:10.000Z" "req_z$n" 11 "" "$([[ $file != "$subagent" ]] || echo "$side")"
+    turn_end "$file" "${next}T00:05:20.000Z"
+  done
+  TEAM_TOKENS_NOW=${next}T00:06:00Z
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 0 of 7 transcripts; no day file changed; 7 transcripts hold today's replies or time, left for a later export"
+  same_as_no_state
+
+  # The next day's first export writes the second day, and the one after it reads none.
+  TEAM_TOKENS_NOW=2026-11-16T00:00:01Z
+  run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read 7 of 7 transcripts; wrote 1 day file and 1 time file"
+  same_as_no_state
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 0 of 7 transcripts; no day file changed"
+}
+
+@test "a transcript holding today's replies is read again when unsettled and changed, or smaller, or the day moves on" {
+  local file=$chain_dir/c5c5c5c5-0000-4000-8000-000000000005.jsonl today=2026-11-15 hold="1 transcript holds today's replies or time, left for a later export"
+  say "$file" 2026-11-14T23:59:59.000Z req_g1 5
+  say "$file" "${today}T00:00:01.000Z" req_g1 60
+  run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read 4 of 4 transcripts"
+  # Unsettled: unchanged, then changed.
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 0 of 4 transcripts; no day file changed; $hold"
+  say "$file" "${today}T00:00:10.000Z" req_g2 9
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 1 of 4 transcripts; no day file changed; $hold"
+  # Settled: unchanged, then changed.
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 0 of 4 transcripts; no day file changed; $hold"
+  cp "$HOME/.claude/projects/$file" "$BATS_TEST_TMPDIR/read"
+  say "$file" "${today}T00:00:20.000Z" req_g3 9
+  say "$file" "${today}T00:00:30.000Z" req_g4 9
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 0 of 4 transcripts; no day file changed; $hold"
+  # Smaller than when it was last looked at, though not than when it was last read.
+  { cat "$BATS_TEST_TMPDIR/read" && tail -n 1 "$HOME/.claude/projects/$file"; } >"$BATS_TEST_TMPDIR/shrunk"
+  cp "$BATS_TEST_TMPDIR/shrunk" "$HOME/.claude/projects/$file"
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 1 of 4 transcripts; no day file changed; $hold"
+  # The day to write moved on, by --through-now and by the clock.
+  run_bin -0 team-tokens export --through-now
+  assert_equal "$output" "usage/home-pc/$today.jsonl: 2 replies, 2 new
+read 1 of 4 transcripts; wrote 1 day file"
+  say "$file" "${today}T12:00:01.000Z" req_g5 9
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 1 of 4 transcripts; no day file changed; $hold"
+  TEAM_TOKENS_NOW=2026-11-16T00:00:01Z run_bin -0 team-tokens export
+  assert_equal "$output" "usage/home-pc/$today.jsonl: 3 replies, 1 new
+read 1 of 4 transcripts; wrote 1 day file"
+}
+
+@test "an older line and a name added to a settled transcript are in its day's file after the next day's first export" {
+  local session=c5c5c5c5-0000-4000-8000-000000000005 d=2026-11-14 today=2026-11-15
+  local file=$chain_dir/$session.jsonl transcripts=4
+  say "$file" "${d}T10:00:00.000Z" req_g1 5
+  say "$file" "${today}T00:00:10.000Z" req_g2 9
+  run_bin -0 team-tokens export
+  say "$file" "${d}T11:00:00.000Z" req_late 7
+  entry "$file" "${today}T00:00:20.000Z" '{"type":"agent-name","agentName":"assistant"}'
+  run_bin -0 team-tokens export
+  assert_contains "$output" "read 0 of 4 transcripts; no day file changed"
+  assert_equal "$(jq -c '[.request, .name]' "$usage/$d.jsonl")" '["req_g1",null]'
+  TEAM_TOKENS_NOW=2026-11-16T00:00:01Z
+  run_bin -0 team-tokens export
+  assert_equal "$(jq -c '[.request, .name]' "$usage/$d.jsonl")" '["req_g1","assistant"]
+["req_late","assistant"]'
+  same_as_no_state
+}
+
+@test "an export stopped before it writes its state, then run again, leaves the files of one clean run" {
+  local file=$chain_dir/c1c1c1c1-0000-4000-8000-000000000001.jsonl transcripts=4
+  launch_session "${file##*/}"
+  ask "$file" 2026-11-14T10:00:00.000Z
+  say "$file" 2026-11-14T10:00:10.000Z req_c1 5
+  turn_end "$file" 2026-11-14T10:00:20.000Z
+  TEAM_TOKENS_NOW=2026-11-14T12:00:00Z run_bin -0 team-tokens export
+  # The day files are written, and the state's directory refuses the state.
+  chmod a-w "${scan%/*}"
+  run_bin -1 --separate-stderr team-tokens export
+  chmod u+w "${scan%/*}"
+  assert_contains "$stderr" "team-tokens: cannot export: "
+  [[ -e $usage/2026-11-14.jsonl && -e $usage/time/2026-11-14.jsonl ]]
+  say "$file" 2026-11-14T10:00:20.000Z req_c2 6
+  run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read 1 of 4 transcripts; wrote 1 day file"
+  same_as_no_state
+}
+
+@test "a ledger line with no \"launch\" in it is not parsed, and the sessions launched are the same" {
+  time_fixture
+  run_bin -0 team-tokens time
+  local rows=$output
+  [[ $rows == *"$dddd"* ]]
+  # A line nested too deep for the parser stops an export that parses it; and lines that hold the
+  # word but launch nothing, with a launch spaced as another writer's.
+  python3 -c 'print("[" * 200000)' >>"$TEAM_HOME/ledger.jsonl"
+  printf '%s\n' '{"task":"T1","event":"note","text":"launch","session":"eeeeeeee"}' \
+    '{"task":"T1","event":"note","kind":"launch","session":"eeeeeeee"}' >>"$TEAM_HOME/ledger.jsonl"
+  sed -i 's/"event":"launch"/"event" : "launch"/' "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-tokens time
+  assert_equal "$output" "$rows"
+}
+
+@test "TEAM_TOKENS_NOW that is no UTC time is refused" {
+  local now
+  for now in yesterday 2026-13-01T00:00:00Z; do
+    TEAM_TOKENS_NOW=$now run_bin -2 --separate-stderr team-tokens export
+    assert_equal "$stderr" "team-tokens: TEAM_TOKENS_NOW \"$now\" is not a UTC time like 2026-10-22T01:00:00Z"
+  done
+  [[ ! -e $TEAM_HOME/usage ]]
+}
+
 @test "a time day file written before the counts reads as having none, until the next export fills them in, once" {
   counts_fixture
   run_bin -0 team-tokens export
@@ -1544,7 +1948,7 @@ read 3 of 3 transcripts; wrote 2 time files"
     jq -c 'del(.counts)' "$TEAM_HOME/$time_day/$day.jsonl" >"$BATS_TEST_TMPDIR/day"
     mv "$BATS_TEST_TMPDIR/day" "$TEAM_HOME/$time_day/$day.jsonl"
   done
-  jq '.version = 5' "$scan" >"$BATS_TEST_TMPDIR/scan" && mv "$BATS_TEST_TMPDIR/scan" "$scan"
+  jq '.version = 6' "$scan" >"$BATS_TEST_TMPDIR/scan" && mv "$BATS_TEST_TMPDIR/scan" "$scan"
   # The 20th's row stands as its file has it; the 21st, the last file's day, is read live.
   run_bin -0 --separate-stderr team-tokens time
   assert_equal "$stderr" ""
@@ -1623,10 +2027,10 @@ read 1 of 1 transcripts; wrote 2 time files"
 #   the counts (9 LSP, 90 Read), which counts nothing; its cost line, by its full id, 1.5 GiB;
 # - [lsp] builders: T1's b1 over two days (3 LSP, 6 Read, 1 search, .py and .sh edits, 5 sets, 3
 #   acted on, 2 with an error, 1 acted on; cost lines of 1, 2 and 1 GiB), T1's b3 (1 LSP, edits of
-#   .sh and of no extension; 4 GiB) and b4 (3 Read, 1 search; 9 GiB) and, on the laptop, T3's b2 (3 Read, 2 searches, a .ts edit, no
-#   diagnostic, no cost line);
-# - T2's builders with no toolkit: c1 (10 Read, 8 searches, a .md edit, 2 sets; a cost line whose peak is
-#   no number), c2, whose one row is from before the counts, and c3, with no row;
+#   .sh and of no extension; 4 GiB) and b4 (3 Read, 1 search; 9 GiB) and, on the laptop, T3's b2
+#   (3 Read, 2 searches, a .ts edit, no diagnostic, no cost line);
+# - T2's builders with no toolkit: c1 (10 Read, 8 searches, a .md edit, 2 sets; a cost line whose
+#   peak is no number), c2, whose one row is from before the counts, and c3, with no row;
 # - T4's reviewer d1 ([lsp, browser, lsp], 6 Read, 2 searches); and T0's builder e1 and T1's ops
 #   e2, in no row.
 # costs.jsonl also has lines naming no session: a builder's, one from before the window and an ops
@@ -1744,7 +2148,8 @@ No memory for the sessions of 1 cost line that names no session."
   servers_fixture
   code_checkout
   local kit
-  # The checkout's own toolkits, and one of each other form; .sh, .rst, .yml and .toml are only theirs.
+  # The checkout's own toolkits, and one of each other form; .sh, .rst, .yml and .toml are only
+  # theirs.
   for kit in file-form path-form array-form empty; do
     cp -R "$BATS_TEST_DIRNAME/fixtures/load-check-lsp/$kit" "$CODE_CHECKOUT/toolkits/$kit"
   done

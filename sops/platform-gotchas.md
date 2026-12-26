@@ -49,8 +49,21 @@ Why: GitHub labels a run started by another workflow (`workflow_run`) or a sched
 
 Seen: T24's force-push, where a Deploy labelled "dev 5694c2af" had deployed `main` at `0fa47646`, and production was nearly migrated for code it did not run (ledger 2026-10-23T15:13:26Z to 15:20:46Z; `tasks/T29/scratch/early-finding.md`).
 
-## Clean up only what you made, by the exact path or process id you noted when you made it, and leave your task directory to `team-close`
+## Make scratch under the job's tmp or `.scratch/task/work/` and leave it there; remove or kill nothing you did not make
 
-Why: the sessions on a machine share `/tmp` and the process table, so a glob or a name match reaches other sessions' live files and processes; make scratch with `mktemp -d "$CLAUDE_JOB_DIR/tmp/<name>.XXXXXX"` or under `.scratch/task/work/` and remove it by the path mktemp printed; a recursive delete outside your worktree and the job tmp is refused by `command-guard`, naming its allowed way, and in a confined session any removal outside the session's roots by the kernel as "Permission denied", so leave it and what you cannot prove is yours, and leave your task directory, which `team-close` archives.
+Why: the sessions on a machine share `/tmp` and the process table, so a glob or a name match reaches other sessions' live files and processes, and a delete or kill the guards cannot read before it runs is refused, your own scratch's too; none is needed, since the job's tmp goes with the job and `team-close` archives the task directory, so kill only a process id you noted when you started it.
 
-Seen: T44's builder, whose `rm -rf` of every `bats-run-*` under `$TMPDIR` took other sessions' live test directories (ledger 2026-10-25T02:59:06Z); T302, whose survey found about 770 `rm -r` calls in 30 days of workers' transcripts, some under the shared `/tmp`, and which made the guard refuse a recursive delete outside the worktree and the job tmp, and the kernel a removal outside a session's roots (T302's spec, archived under `tasks/T302/` at its close).
+Seen: T44's builder, whose `rm -rf` of every `bats-run-*` under `$TMPDIR` took other sessions' live test directories (ledger 2026-10-25T02:59:06Z); T687, T703 and T680, whose removals of their own scratch were refused (2026-12-02T14:45:12Z, 2026-12-04T02:42:18Z, 01:45:12Z).
+
+## Write a file with the Write tool, or by its absolute path under `.scratch/` spelled out in the redirect: never a relative redirect after a `cd`, never a path from a variable
+
+Why: a hook on planners, topic sessions and reviewers (`scratch-only-edits`) judges where each output redirection and each `tee` lands before the command runs, and it refuses the whole call when it cannot tell, as with a relative target on a line after a `cd` that lands in an allowed place only if the `cd` worked, or with a variable whose value it does not know; it refuses the Write tool outside `.scratch/` too, the job's tmp included.
+
+Seen: 167 refusals from 2026-12-07 to 2026-12-21, about 97 of them a relative target, nearly all after a `cd`, and about 28 a path from a variable; T835's and T952's reviewers and T939's planner (ledger 2026-12-17T10:16:37Z to 16:20:25Z), and T969's planner (2026-12-21T22:27:18Z).
+
+## Never read the machine's load, in `/proc/loadavg` or by `uptime`: no task needs it
+
+Why: a rule refuses the whole call that runs `cat /proc/loadavg` and gives no reason, and the team's own locks and room check already hold heavy runs back.
+Run the command you wanted, without the read.
+
+Seen: 10 refusals on 2026-12-23 over 8 tasks and 6 on 2026-12-24 (T968, T1004, T1016 and T1017 among them; ledger 2026-12-23T03:31:19Z to 2026-12-24T15:07:00Z).

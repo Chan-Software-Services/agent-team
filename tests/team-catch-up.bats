@@ -25,6 +25,9 @@ toolkits = []
 provider = "git"
 slots = ["slots/proj/1", "slots/proj/2"]
 TOML
+  # The content scanner's values files for this registry, so agent-review's description gets past
+  # the scan.
+  scan_values_empty
   primary=$(make_repo proj dev)
   # The primary checkout's own identity, which every worktree of it commits with.
   git -C "${primary:?}" config user.name "Proj Builder"
@@ -185,7 +188,7 @@ library() {
   assert_contains "$stderr" "agent-review success on owner/proj@$merge"
 
   # caught-up, with the reviewed head, the merge and the base merged.
-  assert_equal "$(jq -c 'select(.event == "caught-up") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "caught-up") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     "$(jq -cn --arg url "$url" --arg from "$head" --arg m "$merge" --arg b "$base" \
       '{task: "T14", event: "caught-up", url: $url, from: $from, head: $m, base: $b}')"
   run_bin -0 team-log --check
@@ -300,7 +303,8 @@ library() {
   run_bin -0 --separate-stderr team-catch-up T14
   first=$(git --git-dir="${PROJ_ORIGIN:?}" rev-parse "refs/heads/$branch")
 
-  # The base moves again before anyone reviews the first merge: the second stands on the same review.
+  # The base moves again before anyone reviews the first merge: the second stands on the same
+  # review.
   base=$(base_moves src/third.py)
   run_bin -0 --separate-stderr team-catch-up T14
   second=$(git --git-dir="${PROJ_ORIGIN:?}" rev-parse "refs/heads/$branch")
@@ -615,6 +619,33 @@ SH
   assert_contains "$stderr" "run: team-review-check $url $next success 'clean merge of dev ${base:0:7} onto ${merge:0:7}, reviewed'"
   assert_equal "$(jq -c 'select(.event == "caught-up")' "$TEAM_HOME/ledger.jsonl" | wc -l)" 2
   [[ ! -e $GH_DIR/statuses ]]
+}
+
+@test "with the reviewer App on, a project bin/lib/review-app-repos lists gets the App's check on its clean merge; one it does not list gets the status" {
+  local base merge next
+  # A copy of bin/ that is no checkout of proj, so proj is not the team's own: only the list holds
+  # it.
+  review_app_on
+  review_app_lists owner/proj
+  base=$(base_moves)
+  run_bin -0 --separate-stderr team-catch-up T14
+  merge=$(git --git-dir="${PROJ_ORIGIN:?}" rev-parse "refs/heads/$branch")
+  [[ $merge != "$head" ]]
+  assert_equal "$(stub_calls team-review-check)" "$(jq -cn --arg url "$url" --arg m "$merge" \
+    --arg d "clean merge of dev ${base:0:7} onto ${head:0:7}, reviewed" '[$url, $m, "success", $d]')"
+  assert_contains "$stderr" "team-catch-up: posted agent-review success on ${merge:0:7} as the reviewer App's check run 4242"
+  [[ ! -e $GH_DIR/statuses ]]
+
+  # The list naming another repository: the next clean merge gets the commit status, as before.
+  review_app_lists owner/other
+  review "$merge" pass
+  base_moves src/third.py >/dev/null
+  run_bin -0 --separate-stderr team-catch-up T14
+  next=$(git --git-dir="${PROJ_ORIGIN:?}" rev-parse "refs/heads/$branch")
+  [[ $next != "$merge" ]]
+  assert_equal "$(stub_calls team-review-check | wc -l)" 1
+  assert_contains "$stderr" "agent-review success on owner/proj@${next:0:7}"
+  [[ -s $GH_DIR/statuses ]]
 }
 
 @test "with the reviewer App on, a check posted whose token was not revoked is said as posted, and the catch-up succeeds" {

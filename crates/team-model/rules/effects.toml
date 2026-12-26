@@ -1,0 +1,40 @@
+# The effect kinds' checks rules of the rule registry, the effects area.
+# One [[rule]] table each: its id (<area>.<name>), its sentence, the decisions of docs/rust-core.md's
+# decisions index it carries, its home (a table of team-model with a row carrying the id, or a file
+# and a symbol of it) and its test (a file and the name of a test in it). `team check` refuses a rule
+# whose home or test does not exist.
+
+[[rule]]
+id = "effects.session-send"
+sentence = "A session-send effect that a stop left claimed is sent again."
+decisions = ["H259 r1"]
+home = { file = "crates/team-core/src/effects.rs", symbol = "check" }
+test = { file = "crates/team-core/tests/effects.rs", name = "a_session_send_claim_is_left_to_be_sent_again" }
+
+[[rule]]
+id = "effects.door-post"
+sentence = "A door-post effect that a stop left claimed is settled failed, saying it may have happened."
+decisions = ["H259 r1"]
+home = { file = "crates/team-core/src/effects.rs", symbol = "check" }
+test = { file = "crates/team-core/tests/effects.rs", name = "a_door_post_claim_is_settled_failed_with_the_spec_s_words_and_logged" }
+
+[[rule]]
+id = "effects.conversation-open"
+sentence = "A conversation-open effect that a stop left claimed is settled failed, saying a thread may stand."
+decisions = ["H259 r1"]
+home = { file = "crates/team-core/src/effects.rs", symbol = "check" }
+test = { file = "crates/team-core/tests/effects.rs", name = "each_door_act_claim_is_settled_failed_as_interrupted_in_its_own_words_and_logged" }
+
+[[rule]]
+id = "effects.conversation-archive"
+sentence = "A conversation-archive effect that a stop left claimed is settled failed, to be done again."
+decisions = ["H259 r1"]
+home = { file = "crates/team-core/src/effects.rs", symbol = "check" }
+test = { file = "crates/team-core/tests/effects.rs", name = "each_door_act_claim_is_settled_failed_as_interrupted_in_its_own_words_and_logged" }
+
+[[rule]]
+id = "effects.attachment-retract"
+sentence = "An attachment-retract effect that a stop left claimed is settled failed, to be done again."
+decisions = ["H259 r1"]
+home = { file = "crates/team-core/src/effects.rs", symbol = "check" }
+test = { file = "crates/team-core/tests/effects.rs", name = "each_door_act_claim_is_settled_failed_as_interrupted_in_its_own_words_and_logged" }

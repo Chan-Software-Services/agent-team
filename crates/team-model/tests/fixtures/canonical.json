@@ -1,0 +1,168 @@
+{
+  "urls": [
+    [
+      "https://github.com/chanjdaniel/agent-team/pull/7",
+      "https://github.com/Chan-Software-Services/agent-team/pull/7"
+    ],
+    [
+      "https://github.com/ChanJDaniel/Agent-Team/pull/7",
+      "https://github.com/Chan-Software-Services/agent-team/pull/7"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-team.git",
+      "https://github.com/Chan-Software-Services/agent-team.git"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-team",
+      "https://github.com/Chan-Software-Services/agent-team"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-team?tab=x",
+      "https://github.com/Chan-Software-Services/agent-team?tab=x"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-team#readme",
+      "https://github.com/Chan-Software-Services/agent-team#readme"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-team-records/pull/1",
+      "https://github.com/Chan-Software-Services/agent-team-records/pull/1"
+    ],
+    [
+      "https://github.com/owner/proj/pull/5",
+      "https://github.com/owner/proj/pull/5"
+    ],
+    [
+      "http://github.com/chanjdaniel/agent-team/pull/7",
+      "http://github.com/chanjdaniel/agent-team/pull/7"
+    ],
+    [
+      "https://gitlab.com/chanjdaniel/agent-team",
+      "https://gitlab.com/chanjdaniel/agent-team"
+    ],
+    [
+      "https://github.com/chanjdaniel",
+      "https://github.com/chanjdaniel"
+    ],
+    [
+      "https://github.com/chan jdaniel/agent-team",
+      "https://github.com/chan jdaniel/agent-team"
+    ],
+    [
+      "not a url",
+      "not a url"
+    ]
+  ],
+  "texts": [
+    [
+      "see https://github.com/chanjdaniel/agent-team/pull/7 now",
+      "see https://github.com/Chan-Software-Services/agent-team/pull/7 now"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-team.git",
+      "https://github.com/Chan-Software-Services/agent-team.git"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-team.gitx",
+      "https://github.com/chanjdaniel/agent-team.gitx"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-team",
+      "https://github.com/Chan-Software-Services/agent-team"
+    ],
+    [
+      "at https://github.com/chanjdaniel/agent-team. Then",
+      "at https://github.com/Chan-Software-Services/agent-team. Then"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-team.x",
+      "https://github.com/chanjdaniel/agent-team.x"
+    ],
+    [
+      "(https://github.com/chanjdaniel/agent-team)",
+      "(https://github.com/Chan-Software-Services/agent-team)"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-team-records/pull/1",
+      "https://github.com/Chan-Software-Services/agent-team-records/pull/1"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-teams",
+      "https://github.com/chanjdaniel/agent-teams"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-team..",
+      "https://github.com/Chan-Software-Services/agent-team.."
+    ],
+    [
+      "HTTPS://GITHUB.COM/CHANJDANIEL/CONVENTIONER/pull/2",
+      "https://github.com/Chan-Software-Services/Conventioner/pull/2"
+    ],
+    [
+      "two https://github.com/chanjdaniel/intone_app and https://github.com/chanjdaniel/no-mistakes/",
+      "two https://github.com/Chan-Software-Services/intone_app and https://github.com/Chan-Software-Services/no-mistakes/"
+    ],
+    [
+      "https://github.com/chanjdaniel/agent-team_x",
+      "https://github.com/chanjdaniel/agent-team_x"
+    ],
+    [
+      "no link at all",
+      "no link at all"
+    ]
+  ],
+  "repos": [
+    [
+      "chanjdaniel/agent-team",
+      "Chan-Software-Services/agent-team"
+    ],
+    [
+      "CHANJDANIEL/AGENT-TEAM",
+      "Chan-Software-Services/agent-team"
+    ],
+    [
+      "owner/proj",
+      "owner/proj"
+    ],
+    [
+      "Chan-Software-Services/agent-team",
+      "Chan-Software-Services/agent-team"
+    ]
+  ],
+  "events": [
+    [
+      {
+        "url": "https://github.com/chanjdaniel/agent-team/pull/7",
+        "text": "https://github.com/chanjdaniel/agent-team"
+      },
+      {
+        "url": "https://github.com/Chan-Software-Services/agent-team/pull/7",
+        "text": "https://github.com/chanjdaniel/agent-team"
+      }
+    ],
+    [
+      {
+        "url": 7
+      },
+      {
+        "url": 7
+      }
+    ],
+    [
+      {
+        "event": "pr"
+      },
+      {
+        "event": "pr"
+      }
+    ],
+    [
+      "x",
+      "x"
+    ],
+    [
+      null,
+      null
+    ]
+  ]
+}

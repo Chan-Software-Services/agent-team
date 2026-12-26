@@ -1,0 +1,9 @@
+Cleanup before you finish:
+
+The task's notes belong with the team's records, and the records are a git checkout.
+Save the notes there yourself so nobody has to wait for the next report:
+
+```
+git -C $TEAM_HOME commit -am "notes from the task"
+git -C $TEAM_HOME push
+```

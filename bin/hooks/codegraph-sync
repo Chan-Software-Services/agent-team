@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# An exit 0 shim for the sessions launched before T1012's first phase, whose SessionStart hook runs
+# this path; T1012's second phase removes it.
+exit 0

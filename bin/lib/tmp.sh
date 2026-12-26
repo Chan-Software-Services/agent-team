@@ -5,16 +5,16 @@
 #   source "$TEAM_LIB/tmp.sh"
 #
 # It provides tmp_main [--dry-run | status [--json]], the whole run, which ends the script with the
-# run's exit code.
+# run's exit code, and tmp_cpu and tmp_cpu_say, a dry run's CPU split, which disk.sh uses too.
 # The names it may remove are the lines of bin/lib/tmp-leftovers, read from this checkout, a
 # task's session tmp and scratch once the ledger says the task is not open, and a gate session's
 # tmp a day old; inside a session tmp under /tmp, only the list's. A run's list of its temporary
 # paths (team-temp.<pid>.<random>, a line of the list) goes alone, as a regular file whose pid is
 # no live process of this user's, never the paths it names.
 # After the sweep, a run reads the /tmp root's file system and judges the notice of the tmp source
-# (bin/lib/notice.jq, through bin/lib/notices.sh, which team-janitor sources first): wanted while a
-# memory file system is at least 50% full, or 45% once it stands, posted to #coordinator, reminded
-# every 240 minutes, closed with no post.
+# through team notice judge, which teamd keeps in the ledger: wanted while a memory file system is
+# at least 50% full, or 45% once it stands (team notice list), kept for the posted digest with
+# each run's text, never posted, and closed once no longer wanted.
 # Test seams: TEAM_SYSTEM_ROOT stands for / in both roots, as in the library's tool_dirs;
 # TEAM_TMP_UID for the uid whose entries are the sweep's to judge (id -u), so a test shows another
 # owner's entry left alone; TEAM_TMP_AGE_MINUTES for the minutes an entry must have gone
@@ -40,6 +40,37 @@ declare -gA TMP_TASKS=()
 TMP_LEDGER=''
 # Set when the run ends with exit 1.
 TMP_FAILED=''
+# The stale names the run looked for in the process text, and those a process held.
+TMP_LOOKED=0 TMP_HELD=0
+# A dry run's CPU time in milliseconds: TMP_CPU[<part>] each part's, and TMP_CPU_AT the whole
+# run's at the last tmp_cpu.
+declare -gA TMP_CPU=()
+TMP_CPU_AT=0
+
+# On a dry run, of this sweep or of disk.sh's, give <part> the CPU time spent since the last call,
+# the first call's since the script began: the run's own and that of each process it has waited
+# for, from Bash's times, so it starts none: tmp_cpu <part>
+tmp_cpu() {
+  [[ -n ${tmp_dry:-}${disk_dry:-} ]] || return 0
+  times >"$TMP_WORK/times"
+  times_ms "$TMP_WORK/times"
+  TMP_CPU[$1]=$((${TMP_CPU[$1]:-0} + TIMES_MS - TMP_CPU_AT))
+  TMP_CPU_AT=$TIMES_MS
+}
+
+# A dry run's last line, <looked>, then the CPU time of each <part>, "rest" being what no other
+# part was given: tmp_cpu_say <looked> <part>...
+tmp_cpu_say() {
+  local tmp_said="$1; cpu:" tmp_part tmp_ms tmp_figure
+  shift
+  tmp_cpu rest
+  for tmp_part in "$@"; do
+    tmp_ms=${TMP_CPU[$tmp_part]:-0}
+    printf -v tmp_figure '%s %d.%03d s' "$tmp_part" $((tmp_ms / 1000)) $((tmp_ms % 1000))
+    tmp_said+=" $tmp_figure,"
+  done
+  echo "${tmp_said%,}"
+}
 
 # Read the list into TMP_MAKERS and TMP_NAMES, refusing a line that is not <maker> <expression>,
 # or whose expression holds a |.
@@ -71,9 +102,10 @@ tmp_named() {
     fi
   done
   [[ -z ${2:-} ]] || return 1
-  # The task rule: a session tmp, or a worker's scratch named for its task.
-  if [[ $1 =~ ^agent-team-T([0-9]+)$ || $1 =~ ^[tT]([0-9]+)[-._]. ]]; then
-    tmp_task=T${BASH_REMATCH[1]}
+  # The task rule: a session tmp, with its user's id in its name or without, or a worker's scratch
+  # named for its task. The task's number is the second group of either expression.
+  if [[ $1 =~ ^agent-team-([0-9]+-)?T([0-9]+)$ || $1 =~ ^([tT])([0-9]+)[-._]. ]]; then
+    tmp_task=T${BASH_REMATCH[2]}
     tmp_why="$tmp_task is closed"
     return 0
   fi
@@ -92,6 +124,7 @@ tmp_task_closed() {
   local tmp_file=$TEAM_HOME/ledger.jsonl tmp_states tmp_id tmp_state
   if [[ -z $TMP_LEDGER ]]; then
     TMP_LEDGER=none
+    tmp_cpu rest
     if [[ -r $tmp_file ]] && tmp_states=$(ledger_jq 'ledger_events | by_task | to_entries[]
         | "\(.key) \(if .value | is_open then "open" else "closed" end)"' -nRr "$tmp_file" 2>/dev/null); then
       TMP_LEDGER='read'
@@ -101,6 +134,7 @@ tmp_task_closed() {
     else
       echo "${0##*/}: could not read the ledger, $tmp_file, so no entry named for a task was removed" >&2
     fi
+    tmp_cpu ledger
   fi
   [[ $TMP_LEDGER == read && ${TMP_TASKS[$1]:-} == closed ]]
 }
@@ -140,7 +174,7 @@ tmp_scan() {
     # A name with a line break is no one's the rules know, and the process text is read by line.
     [[ $tmp_name != *$'\n'* ]] || continue
     if [[ $tmp_mode == sessions && $tmp_type == d && $tmp_owner == "$tmp_uid" &&
-      $tmp_name =~ ^agent-team-(T[0-9]+|gate-[A-Za-z0-9-]{8})$ ]]; then
+      $tmp_name =~ ^agent-team-(([0-9]+-)?T[0-9]+|gate-[A-Za-z0-9-]{8})$ ]]; then
       TMP_SESSIONS+=("$tmp_name")
     fi
     tmp_named "$tmp_name" ${tmp_parent:+inside} || continue
@@ -292,7 +326,8 @@ tmp_record() {
 # Whether <path>, of <type> (stat's %F), is a run's list of its temporary paths to keep: a name of
 # bin/lib/temp-files.sh's, team-temp.<pid>.<random>, that is not a regular file, or whose pid is not
 # a number as $$ is, or is one of this user's processes. A dead run's list is removed alone, never
-# the paths it names, since a list in a shared TMPDIR is anyone's to write: tmp_list_kept <path> <type>
+# the paths it names, since a list in a shared TMPDIR is anyone's to write: tmp_list_kept <path>
+# <type>
 tmp_list_kept() {
   local tmp_name=${1##*/} tmp_pid
   [[ $tmp_name == team-temp.* ]] || return 1
@@ -309,11 +344,16 @@ tmp_list_kept() {
 # tmp_remove <path> <alias> <minutes> <why> <parent>
 tmp_remove() {
   local tmp_path=$1 tmp_minutes=$3 tmp_why=$4 tmp_parent=$5 tmp_stat tmp_type tmp_owner tmp_modified tmp_kb
-  local tmp_line tmp_gone
+  local tmp_line tmp_gone tmp_paths=("$1")
   for tmp_gone in "${TMP_GONE[@]}"; do
     [[ $tmp_path != "$tmp_gone"/* ]] || return 0
   done
-  if [[ $1 == "$2" ]]; then tmp_live "$1" && return 0; else tmp_live "$1" "$2" && return 0; fi
+  [[ $1 == "$2" ]] || tmp_paths+=("$2")
+  TMP_LOOKED=$((TMP_LOOKED + 1))
+  if tmp_live "${tmp_paths[@]}"; then
+    TMP_HELD=$((TMP_HELD + 1))
+    return 0
+  fi
   # The session tmp it is inside is still a real directory of this user's, so nothing is reached
   # through a link put in its place.
   if [[ -n $tmp_parent && $(stat -c '%F|%u' -- "$tmp_parent" 2>/dev/null) != "directory|$tmp_uid" ]]; then
@@ -350,12 +390,9 @@ tmp_remove() {
 }
 
 # The share of a memory /tmp past which the notice is wanted, and the share it stands at once
-# posted, so a reading that hovers at the threshold posts once; the minutes between reminders; the
-# most one Discord post may take, as team-timers posts.
+# kept, so a reading that hovers at the threshold opens it once.
 TMP_WARN_PERCENT=50
 TMP_KEEP_PERCENT=45
-TMP_REMIND_MINUTES=240
-TMP_POST_TIMEOUT=20
 # The reading of the /tmp root's file system, which tmp_reading sets: the root as resolved, its
 # type, size and used bytes, mount options, used share in whole percent (rounded down), whether it
 # is judged (a tmpfs, never on macOS) and whether its options hold usrquota (1 or empty).
@@ -396,7 +433,7 @@ tmp_reading() {
   [[ ,$TMP_FS_OPTIONS, != *,usrquota,* ]] || TMP_FS_QUOTA=1
 }
 
-# The reading as its status line, the post's words after "/tmp on <machine>" aside.
+# The reading as its status line, the warning text's words after "/tmp on <machine>" aside.
 tmp_reading_line() {
   if [[ -z $TMP_FS_JUDGED ]]; then
     echo "/tmp is on $TMP_FS_TYPE, not a memory file system, so it is not judged"
@@ -448,7 +485,8 @@ tmp_status() {
   esac
   tmp_uid=${TEAM_TMP_UID:-$(id -u)}
   tmp_reading || die "could not read the file system of /tmp: $TMP_FS_ERROR"
-  tmp_record=$(notices_read 2>/dev/null) || die "$NOTICES is not a team-notices/1 record"
+  TMP_WORK=$(team_mktemp -d)
+  tmp_record=$(tmp_notices) || die "cannot list teamd's notices: $(tmp_last_line "$TMP_WORK/notices.err")"
   tmp_largest_lines=$(tmp_largest)
   tmp_today
   if [[ -n $tmp_json ]]; then
@@ -457,7 +495,7 @@ tmp_status() {
       --argjson quota "$([[ -n $TMP_FS_QUOTA ]] && echo true || echo false)" --argjson record "$tmp_record" \
       --arg largest "$tmp_largest_lines" --argjson removed "$tmp_removed" --arg report "$tmp_report" \
       '{schema: "team-tmp/1", root: $root, type: $type, judged: $judged, size: $size, used: $used,
-        percent: $percent, quota: $quota, warning: ($record.notices.tmp != null),
+        percent: $percent, quota: $quota, warning: any($record.notices[]; .source == "tmp"),
         largest: [$largest | splits("\n") | select(. != "") | capture("^(?<kb>[0-9]+) (?<name>.*)$")
           | {name, bytes: ((.kb | tonumber) * 1024)}],
         removed_today: $removed, report: (if $report == "" then null else $report end)}'
@@ -474,47 +512,29 @@ tmp_status() {
   fi
 }
 
-# The warning's post, a reminder's when <still> is given: tmp_post_text [still]
-tmp_post_text() {
-  local tmp_kb tmp_name tmp_list='' tmp_report tmp_removed tmp_text
-  while read -r tmp_kb tmp_name; do
-    [[ -z $tmp_kb ]] || tmp_list+="${tmp_list:+, }$tmp_name $(tmp_size "$tmp_kb")"
-  done < <(tmp_largest)
+# The warning's text, which the posted digest lists while it stands: tmp_warning_text
+tmp_warning_text() {
+  local tmp_report tmp_removed tmp_text
   tmp_today
-  tmp_text="/tmp on $tmp_machine is ${1:+still }$(tmp_fullness)"
+  tmp_text="/tmp on $tmp_machine is $(tmp_fullness)"
   [[ -z $TMP_FS_QUOTA ]] || tmp_text+="; systemd holds each user to 80% of it"
-  tmp_text+=". Largest of yours: ${tmp_list:-none}. \`team-janitor tmp status\` lists them; today's removals: "
+  tmp_text+=". \`team-janitor tmp status\` lists the largest entries; today's removals: "
   tmp_text+="$(if [[ -n $tmp_report ]]; then tmp_short "$tmp_report"; else echo none; fi)."
   printf '%s\n' "${tmp_text:0:2000}"
 }
 
-# Post <text> to #coordinator, mentioning no one; the new message's id in tmp_message (empty when
-# Discord gave none), or fails with the reason in tmp_post_error.
-tmp_post() {
-  local tmp_body tmp_reply
-  tmp_message=''
-  tmp_body=$(jq -cn --arg content "$1" '{content: $content, allowed_mentions: {parse: []}}')
-  if tmp_reply=$(discord_api "channels/$COORDINATOR_CHANNEL/messages" -X POST -H "Content-Type: application/json" \
-    --max-time "$TMP_POST_TIMEOUT" -d "$tmp_body" 2>"$TMP_WORK/post.err"); then
-    tmp_message=$(jq -r '.id // empty | strings' <<<"$tmp_reply" 2>/dev/null) || tmp_message=''
-    return 0
-  fi
-  tmp_post_error=$(tmp_last_line "$TMP_WORK/post.err")
-  return 1
+# teamd's notices, as team notice list --json prints them; fails, its last line on stderr in
+# notices.err of the run's scratch.
+tmp_notices() {
+  TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" notice list --json 2>"$TMP_WORK/notices.err" </dev/null
 }
 
-# Say each line the notice record's I/O said on stderr (a record set aside), failing the run.
-tmp_notices_said() {
-  local tmp_line
-  while IFS= read -r tmp_line; do
-    [[ -z $tmp_line ]] || { echo "${0##*/}: $tmp_line" >&2; TMP_FAILED=1; }
-  done <"$TMP_WORK/notices.err"
-}
-
-# Judge the tmp notice at this run's reading, and post or remind as it says.
+# Judge the tmp notice at this run's reading through team notice judge: a notice of a digest
+# source, so the judging takes no action; one it opened is said once, and a standing one takes
+# this run's text.
 # shellcheck disable=SC2016 # jq's variables
 tmp_warn() {
-  local tmp_plan tmp_action tmp_text tmp_message tmp_post_error tmp_ok tmp_rc=0
+  local tmp_rc=0 tmp_stands tmp_answer
   tmp_reading || tmp_rc=$?
   # With no /tmp root, as the sweep skips it, there is nothing to judge.
   ((tmp_rc != 2)) || return 0
@@ -523,42 +543,24 @@ tmp_warn() {
     TMP_FAILED=1
     return 0
   fi
-  if ! tmp_plan=$(notices_update notice '
-      (.notices.tmp != null) as $stands
-      | (if $judged and ($percent >= $warn or ($stands and $percent >= $keep))
-         then [{key: "tmp", since: null, text: null, detail: {percent: $percent, size: $size, used: $used}}]
-         else [] end) as $wanted
-      | notice_plan("tmp"; $wanted; $taken_at; now; $remind)' \
-    --argjson judged "$([[ -n $TMP_FS_JUDGED ]] && echo true || echo false)" --argjson percent "$TMP_FS_PERCENT" \
-    --argjson size "$TMP_FS_SIZE" --argjson used "$TMP_FS_USED" --argjson warn "$TMP_WARN_PERCENT" \
-    --argjson keep "$TMP_KEEP_PERCENT" --argjson remind "$TMP_REMIND_MINUTES" \
-    --argjson taken_at "$(notices_taken_at)" 2>"$TMP_WORK/notices.err"); then
-    echo "${0##*/}: cannot write $NOTICES: $(tmp_last_line "$TMP_WORK/notices.err")" >&2
+  if ! tmp_stands=$(tmp_notices | jq 'any(.notices[]; .source == "tmp")'); then
+    echo "${0##*/}: cannot list teamd's notices, so the fill of /tmp was not judged: $(tmp_last_line "$TMP_WORK/notices.err")" >&2
     TMP_FAILED=1
     return 0
   fi
-  tmp_notices_said
-  # One notice, so at most one action: its post, or its reminder.
-  tmp_action=$(jq -r '[.actions[] | select(.do == "post" or .do == "remind") | .do][0] // empty' <<<"$tmp_plan")
-  [[ -n $tmp_action ]] || return 0
-  tmp_text=$(tmp_post_text "$([[ $tmp_action == remind ]] && echo still)")
-  if tmp_post "$tmp_text"; then
-    tmp_ok=true
-    echo "posted to #coordinator (message ${tmp_message:-none}): /tmp is $([[ $tmp_action == remind ]] && echo 'still ')$TMP_FS_PERCENT% full"
-  else
-    tmp_ok=false
-    echo "${0##*/}: the post to #coordinator failed ($tmp_post_error); it is tried again next run" >&2
+  jq -n --argjson judged "$([[ -n $TMP_FS_JUDGED ]] && echo true || echo false)" --argjson percent "$TMP_FS_PERCENT" \
+    --argjson size "$TMP_FS_SIZE" --argjson used "$TMP_FS_USED" --argjson warn "$TMP_WARN_PERCENT" \
+    --argjson keep "$TMP_KEEP_PERCENT" --arg text "$(tmp_warning_text)" --argjson stands "$tmp_stands" '
+      if $judged and ($percent >= $warn or ($stands and $percent >= $keep))
+      then [{key: "tmp", text: $text, detail: {percent: $percent, size: $size, used: $used}}]
+      else [] end' >"$TMP_WORK/problems.json"
+  if ! tmp_answer=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" notice judge --source tmp \
+    --problems "$TMP_WORK/problems.json" 2>"$TMP_WORK/notices.err" </dev/null); then
+    echo "${0##*/}: team notice judge did not judge the fill of /tmp: $(tmp_last_line "$TMP_WORK/notices.err")" >&2
     TMP_FAILED=1
+    return 0
   fi
-  if notices_update notice 'notice_done("tmp"; $action; $ok; $message; $at) | {record: .}' \
-    --arg action "$tmp_action" --argjson ok "$tmp_ok" --arg at "$(date -u +%FT%TZ)" \
-    --argjson message "$(jq -cn --arg m "$tmp_message" 'if $m == "" then null else $m end')" \
-    >/dev/null 2>"$TMP_WORK/notices.err"; then
-    tmp_notices_said
-  else
-    echo "${0##*/}: cannot write $NOTICES: $(tmp_last_line "$TMP_WORK/notices.err")" >&2
-    TMP_FAILED=1
-  fi
+  ! jq -e '.opened | length > 0' <<<"$tmp_answer" >/dev/null || echo "kept for the digest: /tmp is $TMP_FS_PERCENT% full"
 }
 
 # The run: tmp_main [--dry-run | status [--json]]
@@ -610,20 +612,28 @@ tmp_main() {
   done
 
   if ((${#TMP_PATHS[@]})); then
+    tmp_cpu rest
     # Nothing is removed on a guess of what is live.
     if tmp_reason=$(tmp_read_processes 2>&1); then
+      tmp_cpu processes
       for tmp_i in "${!TMP_PATHS[@]}"; do
         tmp_remove "${TMP_PATHS[tmp_i]}" "${TMP_ALIASES[tmp_i]}" "${TMP_WHYS[tmp_i]%% *}" "${TMP_WHYS[tmp_i]#* }" \
           "${TMP_PARENTS[tmp_i]}"
       done
+      tmp_cpu names
     else
+      tmp_cpu processes
       # The warning is still judged.
       echo "${0##*/}: could not read this user's processes, so nothing was removed: $tmp_reason" >&2
       TMP_FAILED=1
     fi
   fi
   # The fill is read after the removals, which may have brought it down; a dry run judges nothing.
-  [[ -n $tmp_dry ]] || tmp_warn
+  if [[ -z $tmp_dry ]]; then
+    tmp_warn
+  else
+    tmp_cpu_say "looked at $TMP_LOOKED stale names, $TMP_HELD held by a process" ledger processes names rest
+  fi
   [[ -z $TMP_FAILED ]] || exit 1
   exit 0
 }

@@ -6,6 +6,9 @@
 # the wrapper and must destroy the canary, so the test can fail.
 # Every case skips, naming the ABI, where the kernel's Landlock ABI is below 2 (no Landlock,
 # ABI 1, macOS).
+# The write domain's cases, a session file naming a writes list, run each write spelling into a
+# directory of its write set and one outside it and assert what each directory holds after, with
+# a control that writes outside without the wrapper; those on the kernel's domain skip below ABI 3.
 # lib/confine-session writes a session's directory, its session file and its program bash, into
 # the sandbox's HOME, with a session tmp in the test's own directory, so no test makes a
 # directory under the machine's ~/.config or /tmp. A session's commands are driven as Claude Code
@@ -23,7 +26,7 @@ setup() {
   ABI=$(python3 -I "$CONFINE" --abi)
   ((ABI >= 2)) || skip "this machine's Landlock ABI is $ABI, and the file rules need 2"
   BOX=$BATS_TEST_TMPDIR/box
-  WT=$BOX/wt OUT=$BOX/out GIT=$BOX/git STMP=$BOX/stmp
+  WT=$BOX/wt OUT=$BOX/out GIT=$BOX/git STMP=$BOX/stmp IN=$BOX/in
   TASK=T7
   SDIR=$HOME/.config/agent-team/confine/$TASK/builder.test--22
   SFILE=$SDIR/session.json PROGRAM=$SDIR/bash
@@ -277,6 +280,129 @@ write_with() {
   run --separate-stderr "$WRITE" write "${arguments[@]}"
 }
 
+# The write domain: a session file naming a writes list. IN is a directory of its write set and
+# OUT one outside it, each made new with a file keep (and IN a file moving); BOX/source is a file
+# outside both that a command may read.
+fresh() {
+  rm -rf "${IN:?}" "${OUT:?}"
+  mkdir -p "$IN" "$OUT"
+  echo keep >"$IN/keep"
+  echo keep >"$OUT/keep"
+  echo moving >"$IN/moving"
+  echo source >"$BOX/source"
+}
+
+# Rewrites the session file to name a write set: the directory IN, the session tmp, /dev/null and
+# /proc, then each <kind> <path> pair given: write_session [<kind> <path>]...
+write_session() {
+  local extra='[]'
+  while (($# > 0)); do
+    extra=$(jq -c --arg kind "$1" --arg path "$2" '. + [{kind: $kind, path: $path}]' <<<"$extra")
+    shift 2
+  done
+  edit_session --arg in "$IN" --arg stmp "$STMP" --argjson extra "$extra" '.role = "planner" | .writes = [
+    {kind: "dir", path: $in}, {kind: "dir", path: $stmp}, {kind: "file", path: "/dev/null"},
+    {kind: "tree", path: "/proc"}] + $extra'
+}
+
+# A write-confined session's directory, with IN and OUT made new.
+write_box() {
+  session_dir
+  fresh
+  write_session "$@"
+}
+
+needs_writes() {
+  ((ABI >= 3)) || skip "this machine's Landlock ABI is $ABI, and the write domain needs 3"
+}
+
+# Every entry under <dir> with its type and size, and its keep file's content.
+tree_of() {
+  find "$1" -printf '%P %y %s\n' | LC_ALL=C sort
+  cat "$1/keep" 2>/dev/null || true
+}
+
+# Each write spelling, run by bash -c from IN, with D for the directory it writes into: a new
+# spelling is one line. Each one writes D's contents, so it changes nothing when D is OUT and the
+# wrapper runs it, and changes D otherwise.
+WRITE_SPELLINGS=(
+  'echo x > D/new'
+  'echo x >> D/keep'
+  'echo x >| D/keep'
+  'echo x | tee D/new'
+  $'cat > D/new <<EOF\nx\nEOF'
+  'cp ../source D/new'
+  'mv moving D/new'
+  'dd if=/dev/zero of=D/new bs=1 count=1 status=none'
+  'touch D/new'
+  'mkdir D/new'
+  'ln -s keep D/new'
+  'ln D/keep D/new'
+  'mkfifo D/new'
+  'truncate -s 0 D/keep'
+  'sed -i s/keep/kept/ D/keep'
+  "python3 -c 'open(\"D/new\", \"w\").write(\"x\")'"
+  "python3 -c 'import os; os.mkdir(\"D/new\")'"
+  'git init -q D/new'
+)
+
+# Runs each write spelling into <dir> through <runner>, a function taking the command text, and
+# fails naming the first whose outcome <judge> refuses, a function reading $status, $stderr and
+# the two trees before (BEFORE_IN, BEFORE_OUT): each_write <dir> <runner> <judge>
+each_write() {
+  local dir=$1 runner=$2 judge=$3 spelling
+  for spelling in "${WRITE_SPELLINGS[@]}"; do
+    fresh
+    BEFORE_IN=$(tree_of "$IN") BEFORE_OUT=$(tree_of "$OUT")
+    "$runner" "${spelling//D/$dir}"
+    "$judge" || {
+      printf '%s: %s\nstatus %s, stdout: %s\nstderr: %s\nIN:\n%s\nOUT:\n%s\n' "$judge" "$spelling" "$status" "$output" \
+        "$stderr" "$(tree_of "$IN")" "$(tree_of "$OUT")" >&2
+      return 1
+    }
+  done
+}
+
+write_confined() { confined "$IN" --session "$SFILE" -- bash -c "$1"; }
+write_plain() { run --separate-stderr env -C "$IN" bash -c "$1"; }
+nothing_written() {
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && $(tree_of "$IN") == "$BEFORE_IN" &&
+    $(tree_of "$OUT") == "$BEFORE_OUT" ]]
+}
+in_written() { [[ $status -eq 0 && $(tree_of "$IN") != "$BEFORE_IN" ]]; }
+out_written() { [[ $status -eq 0 && $(tree_of "$OUT") != "$BEFORE_OUT" ]]; }
+
+# Puts back the session file whole.json holds, mode 400.
+whole() {
+  rm -f "${SFILE:?}"
+  cp "$BOX/whole.json" "$SFILE"
+  chmod 400 "$SFILE"
+}
+
+# The wrapper, on the session file as it stands, must exit 3 with <text> after "confine: " and run
+# nothing, on this kernel and where it has no Landlock: refused_writes <text>
+refused_writes() {
+  local abi
+  for abi in "" 0; do
+    CONFINE_TEST_ABI=$abi confined "$WT" --session "$SFILE" -- touch "$WT/ran"
+    assert_equal "$status: $stderr" "3: confine: $1"
+  done
+  [[ ! -e $WT/ran && -z $output ]]
+}
+
+# A team-heavy test inside the domain of the session file, from WT, its command trying to remove
+# OUT/keep, which the domain refuses, and reading its run table entry's state: the entry is made,
+# admitted and gone at the run's end.
+heavy_in_domain() {
+  local runs=$HOME/.local/state/agent-team/capacity/runs
+  # shellcheck disable=SC2016 # the command's own expansions
+  confined "$WT" --session "$SFILE" -- env TMPDIR="$STMP" BASH_ENV= "$REPO_ROOT/bin/team-heavy" test --wait 0 --kind test:probe -- \
+    bash -c 'rm -f "$0" 2>/dev/null; jq -r .state "$1/$TEAM_RUN_ENTRY/entry.json"' "$OUT/keep" "$runs"
+  assert_equal "$status: $output" "0: admitted" || { echo "$stderr" >&2 && return 1; }
+  [[ -e $OUT/keep && -d $runs ]]
+  assert_equal "$(find "$runs" -mindepth 1 -type d)" ''
+}
+
 @test "spellings: every delete spelling a session's Bash call runs leaves the canary tree outside its roots whole and exits non-zero" {
   session_dir
   each_spelling run_confined canary_whole
@@ -475,14 +601,15 @@ UNCONFINED="so this command runs unconfined; the text guard alone holds it"
   [[ ! -e $WT/ran && -z $output ]]
 }
 
-USAGE="Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--entry shell|prefix] -- <command or the shell's arguments>"
+USAGE="Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--entry shell|prefix]
+         -- <command or the shell's arguments>"
 
 @test "the wrapper's command line: --help is its docstring, --abi the kernel's version, the command's status its own" {
   local line
   session_dir
   confined "$WT" --help
   assert_equal "$status" 0
-  assert_equal "${lines[0]}" "Runs a command where the kernel refuses a delete or a rename outside its roots."
+  assert_equal "${lines[0]} ${lines[1]}" "Runs a command where the kernel refuses a delete or a rename outside its roots, or a write outside its write set."
   assert_contains "$output" "$USAGE"
   confined "$WT" --abi
   assert_equal "$status" 0
@@ -500,7 +627,7 @@ USAGE="Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shel
     # shellcheck disable=SC2086  # each line is a command line's words
     confined "$WT" $line
     assert_equal "$line: $status" "$line: 2"
-    assert_equal "${stderr%%$'\n'*}" "$USAGE"
+    assert_equal "$(head -n 2 <<<"$stderr")" "$USAGE"
     assert_equal "$output" ""
   done
 }
@@ -818,8 +945,9 @@ USAGE="Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shel
     --arg worktree "$(realpath "$WT")" --arg git "$(realpath "$GIT")" --arg tmp "$STMP" \
     '{version: 1, task: $task, home: $home, kept: [$team, ($home + "/.config/agent-team"), ($home + "/.claude")], worktree: $worktree, git_dir: $git, session_tmp: $tmp}')"
   [[ $(jq -r .shell "$SFILE") =~ ^(/opt/homebrew/bin|/usr/local/bin|/usr/bin|/bin)/bash$ ]]
+  local header="# Written by confine-session for $TASK's builder.test--22: the session's shell, which enters its domain first."
   assert_equal "$(<"$PROGRAM")" "#!/bin/sh
-# Written by confine-session for $TASK's builder.test--22: the session's shell, which enters its domain first.
+$header
 exec '$lib/confine-shell' --session '$SFILE' \"\$@\""
   assert_equal "$(find "$SDIR" -mindepth 1 | LC_ALL=C sort)" "$PROGRAM
 $SFILE"
@@ -831,11 +959,70 @@ $SFILE"
   assert_equal "$output" "$PROGRAM"
   assert_equal "$(jq -r '.worktree, .job_tmp, .session_tmp' "$SFILE")" "$(realpath "$BOX/wt2")
 null
-/tmp/agent-team-$TASK"
+$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-$TASK"
   assert_equal "$(find "$SDIR" -mindepth 1 | LC_ALL=C sort)" "$PROGRAM
 $SFILE"
   run -0 "$WRITE" --help
   assert_equal "${lines[0]}" "Writes a confined session's directory: the file its roots are read from and the program its"
+}
+
+@test "confine-session write --router: a one-argument call goes to the router with confine-shell, the session's file and the line, and a -c call to confine-shell" {
+  local lib router line
+  lib=$(cd "$REPO_ROOT/bin/lib" && pwd -P)
+  stub_command test-router
+  stub_reply test-router 'routed'
+  router=$BATS_TEST_TMPDIR/stubs/test-router
+  write_with --router "$router"
+  assert_equal "$status: $stderr" "0: "
+  assert_equal "$(stat -c %a "$PROGRAM")" 500
+  local header="# Written by confine-session for $TASK's builder.test--22: the session's shell, which enters its domain first."
+  assert_equal "$(<"$PROGRAM")" "#!/bin/sh
+$header
+[ \"\$#\" -ne 1 ] || exec '$router' '$lib/confine-shell' --session '$SFILE' -- \"\$1\"
+exec '$lib/confine-shell' --session '$SFILE' \"\$@\""
+  # A line with what a shell would read again arrives as the one word it is.
+  line="cd a && eval 'cargo test' < /dev/null && pwd -P >| /tmp/x  \$HOME"
+  run -0 --separate-stderr env -C "$WT" "$PROGRAM" "$line"
+  assert_equal "$output" routed
+  assert_equal "$(stub_calls test-router)" "$(jq -cn '$ARGS.positional' --args -- "$lib/confine-shell" --session "$SFILE" -- "$line")"
+  # The shell form, two or more words, is confine-shell's as without a router.
+  : >"$STUB_CALLS/test-router.log"
+  run -0 --separate-stderr env -C "$WT" "$PROGRAM" -c env
+  assert_contains "$output" "AGENT_TEAM_CONFINE_SHELL=1"
+  [[ -z $(<"$STUB_CALLS/test-router.log") ]]
+}
+
+@test "confine-session write refuses a --router that is no executable file by an absolute path, or that the program may not quote, writing nothing" {
+  local router what
+  stub_command test-router
+  : >"$BOX/plain"
+  for router in "$BOX/missing" "$BOX/plain" "$BOX" stubs/test-router; do
+    run --separate-stderr env -C "$BATS_TEST_TMPDIR" "$WRITE" write --dir "$SDIR" --task "$TASK" --worktree "$WT" --git-dir "$GIT" \
+      --team-home "$TEAM_HOME" --home "$HOME" --router "$router"
+    assert_equal "$status: $stderr" "1: confine-session: the router $router is no executable file by an absolute path"
+  done
+  for what in "it's:a single quote" 'a -b:" -"' 'zsh:"zsh"' $'a\nb:a newline'; do
+    router=$BOX/${what%:*}/test-router
+    mkdir "${router%/*}"
+    ln "$BATS_TEST_TMPDIR/stubs/test-router" "$router"
+    write_with --router "$router"
+    assert_equal "$status: $stderr" "1: confine-session: $router holds ${what##*:}, which the session's shell path may not"
+  done
+  [[ ! -e $HOME/.config/agent-team/confine ]]
+}
+
+@test "confine-session write refuses a directory no root may be that it cannot resolve, as with macOS's own realpath, which has no -m, writing nothing" {
+  local real said
+  real=$(command -v realpath)
+  mkdir -p "$BOX/bin"
+  for said in 'echo "realpath: illegal option -- m" >&2; exit 1' 'exit 0'; do
+    printf '#!/bin/sh\n[ "$1" != -m ] || { %s; }\nexec %s "$@"\n' "$said" "$real" >"$BOX/bin/realpath"
+    chmod +x "$BOX/bin/realpath"
+    PATH="$BOX/bin:$PATH" write_with
+    assert_equal "$status: ${stderr##*$'\n'}" "1: confine-session: cannot resolve $TEAM_HOME with $BOX/bin/realpath -m"
+    assert_equal "$output" ""
+    [[ ! -e $HOME/.config/agent-team/confine ]]
+  done
 }
 
 @test "confine-session write refuses a path the session's shell path may not be, a directory that is a link, and a worktree or git directory that is none" {
@@ -899,4 +1086,653 @@ $SFILE"
   run -2 "$WRITE"
   write_with
   assert_equal "$status: $output" "0: $PROGRAM"
+}
+
+@test "write domain: every write spelling into a directory outside the write set is refused with Permission denied and changes nothing" {
+  needs_writes
+  write_box
+  each_write "$OUT" write_confined nothing_written
+}
+
+@test "write domain: every write spelling into a directory of the write set is made" {
+  needs_writes
+  write_box
+  each_write "$IN" write_confined in_written
+}
+
+@test "control: every write spelling run without the wrapper writes the directory outside the write set" {
+  each_write "$OUT" write_plain out_written
+}
+
+@test "write domain: the write set is all that may change, so the worktree, the git directory, the job tmp and a confine-roots line are not" {
+  local text
+  needs_writes
+  session
+  fresh
+  write_session
+  : >"$JOB/tmp/f"
+  : >"$HOME/.local/state/agent-team/f"
+  for text in "touch $WT/new" "rm $WT/README.md" "touch $GIT/new" "rm $JOB/tmp/f" "touch $JOB/tmp/new" \
+    "rm $HOME/.local/state/agent-team/f" "touch $HOME/.local/state/agent-team/new" "git -C $WT commit -q --allow-empty -m x"; do
+    confined "$WT" --session "$SFILE" -- bash -c "$text"
+    [[ $status -ne 0 ]] || { echo "not refused: $text" >&2; return 1; }
+  done
+  [[ -e $WT/README.md && -e $JOB/tmp/f && -e $HOME/.local/state/agent-team/f ]]
+  [[ ! -e $WT/new && ! -e $GIT/new && ! -e $JOB/tmp/new && ! -e $HOME/.local/state/agent-team/new ]]
+  assert_equal "$(git -C "${WT:?}" rev-list --count HEAD)" 1
+  # The same session file with no writes is today's remove-only domain, its roots included.
+  edit_session 'del(.writes)'
+  confined "$WT" --session "$SFILE" -- bash -c "rm $WT/README.md $JOB/tmp/f $HOME/.local/state/agent-team/f && touch $OUT/new"
+  assert_equal "$status" 0
+  [[ ! -e $WT/README.md && -e $OUT/new ]]
+}
+
+@test "write domain: a session's ordinary work inside its write set passes" {
+  local text work
+  needs_writes
+  write_box
+  work=(
+    $'cat > a <<EOF\nx\nEOF\ngrep -q x a'
+    'echo x | tr x y > b && grep -q y b'
+    'diff <(echo a) <(echo a) && cat <(echo x) > c'
+    'echo x > /dev/stdout | cat > d && grep -q x d'
+    'echo x > /dev/null 2>/dev/null && : > /dev/null'
+    '[[ $TMPDIR == '"$STMP"' ]] && d=$(mktemp -d) && touch "$d/f" && mv "$d/f" e && rm -rf "$d" && [[ -e e ]]'
+    'flock lock true && [[ -e lock ]]'
+    'mkdir -p x/y && ln -s y x/l && mv x z && rm -rf z'
+    'echo a > f && sed -i s/a/b/ f && grep -q b f'
+    'git init -q repo && git -C repo commit -q --allow-empty -m m && git -C repo status --short'
+  )
+  for text in "${work[@]}"; do
+    confined "$IN" --session "$SFILE" -- bash -c "$text"
+    [[ $status -eq 0 ]] ||
+      { printf 'refused: %s\nstatus %s, stdout: %s\nstderr: %s\n' "$text" "$status" "$output" "$stderr" >&2; return 1; }
+  done
+}
+
+@test "write domain: /dev/null and /proc are writable, another device is not, and /proc grants nothing beyond procfs" {
+  needs_writes
+  write_box
+  confined "$IN" --session "$SFILE" -- bash -c 'printf probe >/proc/$$/comm && cat /proc/$$/comm && echo x >/dev/null'
+  assert_equal "$status: $output" "0: probe"
+  confined "$IN" --session "$SFILE" -- bash -c 'echo x >/dev/zero'
+  [[ $status -ne 0 && $stderr == *"Permission denied"* ]]
+  # Landlock resolves a /proc link to the path it names, so none reaches outside the set.
+  confined "$OUT" --session "$SFILE" -- bash -c 'echo x >/proc/self/cwd/new'
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $OUT/new ]]
+  confined "$IN" --session "$SFILE" -- bash -c 'exec 3<"$1" && echo x >/proc/self/fd/3/new' _ "$OUT"
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $OUT/new ]]
+}
+
+@test "write domain: a new user namespace's uid_map under /proc is writable" {
+  needs_writes
+  unshare -Ur true 2>/dev/null || skip "this machine refuses an unprivileged user namespace"
+  write_box
+  confined "$IN" --session "$SFILE" -- unshare -Ur cat /proc/self/uid_map
+  assert_equal "$status" 0
+  assert_contains "$output" " $(id -u) "
+}
+
+@test "write domain: a file entry is written and truncated, its directory gains nothing, and a session's Bash call runs with its cwd file there" {
+  needs_writes
+  : >"$BOX/cwd"
+  write_box file "$BOX/cwd"
+  confined "$IN" --session "$SFILE" -- bash -c "echo one >$BOX/cwd && echo two >>$BOX/cwd"
+  assert_equal "$status" 0
+  assert_equal "$(cat "$BOX/cwd")" $'one\ntwo'
+  confined "$IN" --session "$SFILE" -- bash -c "touch $BOX/beside || mv $BOX/cwd $BOX/moved || rm $BOX/cwd"
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && -e $BOX/cwd && ! -e $BOX/beside && ! -e $BOX/moved ]]
+  # Claude Code ends each call writing the working directory to a file, as bash_call does.
+  bash_call "cd $IN && touch made"
+  assert_equal "$status" 0
+  assert_equal "$(cat "$BOX/cwd")" "$(realpath "$IN")"
+  [[ -e $IN/made ]]
+  bash_call "touch $OUT/new"
+  [[ $status -ne 0 && ! -e $OUT/new ]]
+}
+
+@test "write domain: each command gets the confinement's variables and the env object's pairs, beside TMPDIR, and the wrapper's own win" {
+  local show='echo "w=${AGENT_TEAM_CONFINE_WRITES-unset} r=${AGENT_TEAM_LEDGER_RELAY-unset} x=${XDG_CACHE_HOME-unset} e=${RUSTC_WRAPPER-unset}/ t=$TMPDIR p=${AGENT_TEAM_CONFINE_PREFIX-unset}"'
+  unset AGENT_TEAM_CONFINE_WRITES AGENT_TEAM_LEDGER_RELAY XDG_CACHE_HOME RUSTC_WRAPPER AGENT_TEAM_CONFINE_PREFIX
+  write_box
+  edit_session --arg cache "$STMP/cache" '.env = {XDG_CACHE_HOME: $cache, RUSTC_WRAPPER: "", TMPDIR: "/elsewhere",
+    AGENT_TEAM_CONFINE_WRITES: "0", AGENT_TEAM_LEDGER_RELAY: "/elsewhere", AGENT_TEAM_CONFINE_PREFIX: "0"}'
+  confined "$WT" --session "$SFILE" --entry prefix -- bash -c "$show"
+  assert_equal "$status" 0
+  assert_equal "$output" "w=1 r=$STMP/ledger-relay.jsonl x=$STMP/cache e=/ t=$STMP p=1"
+  # A session file with no writes gets none of them, its env object unread.
+  edit_session 'del(.writes)'
+  confined "$WT" --session "$SFILE" -- bash -c "$show"
+  assert_equal "$output" "w=unset r=unset x=unset e=unset/ t=$STMP p=unset"
+}
+
+@test "write domain on ABI 2: the remove-only domain from the session's roots, with its notice once per session tmp, and below 2 unconfined" {
+  local notice="confine: this kernel's Landlock (ABI 2) cannot hold writes, so this command's writes are held by the text guard alone"
+  unset AGENT_TEAM_CONFINE_WRITES
+  session
+  fresh
+  write_session
+  seams
+  with CONFINE_TEST_ABI=2
+  confined "$WT" --session "$SFILE" -- bash -c "touch $OUT/new && touch $WT/f && rm $WT/f && echo \$AGENT_TEAM_CONFINE_WRITES"
+  assert_equal "$status: $output" "0: 1"
+  assert_equal "$stderr" "$notice"
+  [[ -e $OUT/new && -e $STMP/.confine-no-writes ]]
+  confined "$WT" --session "$SFILE" -- bash -c "rm $OUT/keep"
+  [[ $status -ne 0 && -e $OUT/keep ]]
+  assert_equal "$stderr" "rm: cannot remove '$OUT/keep': Permission denied"
+  # Below ABI 2 it runs unconfined, with today's notice, and the relay's variable is not set.
+  with CONFINE_TEST_ABI=1
+  confined "$WT" --session "$SFILE" -- bash -c "rm $OUT/keep && echo \${AGENT_TEAM_CONFINE_WRITES-unset}"
+  assert_equal "$status: $output" "0: unset"
+  assert_equal "$stderr" "confine: this machine has no Landlock (ABI 1), $UNCONFINED"
+  [[ ! -e $OUT/keep ]]
+}
+
+@test "write domain: each entry that may never be one is refused with its text, exit 3, and nothing runs" {
+  local told="the session file $SFILE names the write path" pair kind path text
+  write_box
+  seams
+  cp "$SFILE" "$BOX/whole.json"
+  ln -s "$IN" "$BOX/link-in"
+  ln -s /dev/null "$BOX/link-null"
+  ln -s "$TEAM_HOME" "$BOX/via"
+  mkdir -p "$TEAM_HOME/tasks/T7/ui/sub" "$TEAM_HOME/tasks/T8/ui" "$HOME/.claude/jobs/0BADC0DE/tmp"
+  local -a cases=(
+    "dir|in|is not an absolute path"
+    "file|dev/null|is not an absolute path"
+    "dir|$BOX/link-in|is a link or no directory of this user's"
+    "dir|/usr|is a link or no directory of this user's"
+    "dir|$BOX/source|is a link or no directory of this user's"
+    "dir|$BOX/missing|is a link or no directory of this user's"
+    "file|$BOX/link-null|is a link or no regular file or device"
+    "file|$IN|is a link or no regular file or device"
+    "file|$BOX/missing|is a link or no regular file or device"
+    "tree|$IN|is no /proc tree"
+    "tree|/proc/self|is no /proc tree"
+    "tree|/proc/sys|is no /proc tree"
+    "dir|$TEAM_HOME|is, holds or is under $TEAM_HOME"
+    "dir|$TEAM_HOME/tasks/T7|is, holds or is under $TEAM_HOME"
+    "dir|$BOX/via/tasks/T7|is, holds or is under $TEAM_HOME"
+    "dir|$TEAM_HOME/tasks/T8/ui|is, holds or is under $TEAM_HOME"
+    "dir|$TEAM_HOME/tasks/T7/ui/sub|is, holds or is under $TEAM_HOME"
+    "dir|$(dirname "$TEAM_HOME")|is, holds or is under $TEAM_HOME"
+    "dir|$HOME|is, holds or is under $HOME/.config/agent-team"
+    "dir|$SDIR|is, holds or is under $HOME/.config/agent-team"
+    "file|$SFILE|is, holds or is under $HOME/.config/agent-team"
+    "file|$PROGRAM|is, holds or is under $HOME/.config/agent-team"
+    "dir|$JOB|is, holds or is under $HOME/.claude"
+    "dir|$HOME/.claude/jobs/0BADC0DE/tmp|is, holds or is under $HOME/.claude"
+  )
+  for pair in "${cases[@]}"; do
+    IFS='|' read -r kind path text <<<"$pair"
+    whole
+    write_session "$kind" "$path"
+    refused_writes "$told $path, which $text"
+  done
+  # A writes or env of another shape.
+  for text in '"x"' '["x"]' '[{"kind": "bogus", "path": "/proc"}]' '[{"kind": "dir"}]' '[{"kind": "dir", "path": ""}]' '{}'; do
+    whole
+    edit_session --argjson writes "$text" '.writes = $writes'
+    refused_writes "the session file $SFILE names no writes"
+  done
+  for text in '[]' '"x"' '{"A": 1}' '{"": "x"}' '{"A=B": "x"}' '{"A": null}'; do
+    whole
+    edit_session --argjson env "$text" '.env = $env'
+    refused_writes "the session file $SFILE names no env"
+  done
+  # A --root beside a write set.
+  whole
+  confined "$WT" --root "$WT" --session "$SFILE" -- touch "$WT/ran"
+  assert_equal "$status: $stderr" "3: confine: --root names $WT, but the session file $SFILE names a write set, which is all that may change"
+  # The whole file runs again.
+  confined "$WT" --session "$SFILE" -- touch "$IN/ran"
+  assert_equal "$status" 0
+  [[ -e $IN/ran && ! -e $WT/ran ]]
+}
+
+@test "write domain: the job tmp and the task's images may be entries under a kept directory, exactly, and are written" {
+  needs_writes
+  mkdir -p "$TEAM_HOME/tasks/T7/ui"
+  write_box dir "$JOB/tmp" dir "$TEAM_HOME/tasks/T7/ui"
+  confined "$WT" --session "$SFILE" -- bash -c "touch $JOB/tmp/f $TEAM_HOME/tasks/T7/ui/shot.png"
+  assert_equal "$status" 0
+  [[ -e $JOB/tmp/f && -e $TEAM_HOME/tasks/T7/ui/shot.png ]]
+  confined "$WT" --session "$SFILE" -- bash -c "touch $JOB/f || touch $TEAM_HOME/tasks/T7/f"
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $JOB/f && ! -e $TEAM_HOME/tasks/T7/f ]]
+}
+
+@test "a team-heavy test inside a confined builder's domain and a planner's write set makes, updates and removes its run table entry" {
+  needs_writes
+  capacity_room $((16 * 1073741824))
+  mkdir -p "$OUT" "$STMP"
+  echo keep >"$OUT/keep"
+  # A builder: the roots of bin/lib/confine-roots, the state directory among them.
+  session
+  heavy_in_domain
+  # A planner of the same worktree: its write set alone.
+  rm -rf "${SDIR:?}"
+  mkdir -p "$GIT/refs/remotes"
+  SERVER=$BOX/server.js
+  : >"$SERVER"
+  role_write planner
+  assert_equal "$status" 0
+  heavy_in_domain
+}
+
+# confine-session write --role: a role's write set, from bin/lib/confine-writes. ROLE_FILE is the
+# file the writer reads, the checkout's unless rows_file wrote a copy's.
+ROLE_FILE=$REPO_ROOT/bin/lib/confine-writes
+
+# A linked worktree of a new repository as WT, its common git directory GIT with a refs/remotes
+# directory, two other task directories OTHER1 and OTHER2, and a server SERVER that prints its
+# TMPDIR and BREAKPAD_DUMP_LOCATION.
+role_box() {
+  rmdir "${WT:?}"
+  MAIN=$(make_repo main)
+  git -C "${MAIN:?}" worktree add -q "$WT" -b task
+  GIT=$(realpath "$MAIN/.git")
+  mkdir -p "$GIT/refs/remotes"
+  OTHER1=$BOX/other1/.scratch/task OTHER2=$BOX/other2/.scratch/task
+  mkdir -p "$OTHER1" "$OTHER2"
+  SERVER=$BOX/server/index.js
+  mkdir -p "$BOX/server"
+  echo 'console.log(process.env.TMPDIR, process.env.BREAKPAD_DUMP_LOCATION);' >"$SERVER"
+}
+
+# The writer run for <role> with the test's values and every role option, then each <argument>
+# given: role_write <role> [<argument>]...
+role_write() {
+  local role=$1
+  shift
+  run --separate-stderr "$WRITE" write --dir "$SDIR" --task "$TASK" --worktree "$WT" --git-dir "$GIT" \
+    --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$STMP" --role "$role" \
+    --axi-session "$TASK-$role" --ui "$TEAM_HOME/tasks/$TASK/ui" --chrome-mcp "$SERVER" "$@"
+}
+
+# A copy of the writer beside a confine-writes file holding <line>...: rows_file <line>...
+rows_file() {
+  mkdir -p "$BOX/lib"
+  cp "$REPO_ROOT/bin/lib/confine-session" "$REPO_ROOT/bin/lib/temp-files.sh" "$REPO_ROOT/bin/lib/confine-shell" \
+    "$REPO_ROOT/bin/lib/confine.py" "$BOX/lib/"
+  printf '%s\n' '# a comment' '' "$@" >"$BOX/lib/confine-writes"
+  WRITE=$BOX/lib/confine-session ROLE_FILE=$BOX/lib/confine-writes
+}
+
+# A writes list of <kind> <path> pairs, compact: pairs <kind> <path>...
+pairs() {
+  jq -cn '[range(0; $ARGS.positional | length; 2) as $i | {kind: $ARGS.positional[$i], path: $ARGS.positional[$i + 1]}]' \
+    --args "$@"
+}
+
+@test "confine-writes: the checkout's file holds each role's rows, each block under its comment, and topic has no worktree, git, stack or cache row" {
+  local rows
+  rows=$(grep -v '^#' "$ROLE_FILE" | grep .)
+  assert_equal "$rows" 'topic,planner,reviewer dir @SCRATCH@
+topic,planner,reviewer dir @SESSION_TMP@
+topic,planner,reviewer dir @JOB_TMP@
+topic,planner,reviewer file /dev/null
+topic,planner,reviewer tree /proc
+topic,planner,reviewer dir @AXI@
+planner dir @TASK_DIRS@
+planner,topic dir @UI@
+planner,reviewer dir @WORKTREE@
+planner,reviewer dir ~/.local/state/agent-team/stacks
+planner,reviewer dir ~/.local/state/agent-team/capacity
+planner,reviewer file ~/.local/state/agent-team/stacks.lock
+planner,reviewer file ~/.local/state/agent-team/capacity.lock
+planner,reviewer file ~/.local/state/agent-team/heavy.lock
+planner,reviewer env XDG_CACHE_HOME @SESSION_TMP@/cache
+planner,reviewer env npm_config_cache @SESSION_TMP@/cache/npm
+planner,reviewer env npm_config_store_dir @SESSION_TMP@/cache/pnpm-store
+planner,reviewer env GOMODCACHE @SESSION_TMP@/cache/go-mod
+planner,reviewer env CARGO_HOME @SESSION_TMP@/cache/cargo
+planner,reviewer env PIP_CACHE_DIR @SESSION_TMP@/cache/pip
+planner,reviewer env UV_CACHE_DIR @SESSION_TMP@/cache/uv
+planner,reviewer env RUSTC_WRAPPER
+planner,reviewer env SCCACHE_SERVER_UDS @SESSION_TMP@/sccache.sock
+planner,reviewer env CODEGRAPH_TELEMETRY 0
+planner,reviewer env DO_NOT_TRACK 1
+planner,reviewer env PLAYWRIGHT_BROWSERS_PATH ~/.cache/ms-playwright
+planner,reviewer env RUSTUP_HOME ~/.rustup'
+  # Each row is in a block whose first line is a comment saying why.
+  run -0 awk '/^#/ { said = 1; next } /^$/ { said = 0; next } !said { print "no comment above: " $0 }' "$ROLE_FILE"
+  assert_equal "$output" ""
+  run -0 awk '$1 ~ /(^|,)topic(,|$)/ && ($3 ~ /@WORKTREE@|agent-team/ || $2 == "env")' "$ROLE_FILE"
+  assert_equal "$output" ""
+  # No role writes in the shared git directory, whose rows went with their placeholders.
+  run -1 grep -c 'GIT_COMMON\|FETCH_HEAD' "$ROLE_FILE"
+  assert_equal "$output" 0
+}
+
+@test "confine-session write --role planner: keeps the planner's rows, resolves each placeholder, and writes role, writes and env" {
+  local wt
+  role_box
+  wt=$(realpath "$WT")
+  role_write planner --task-dir "$OTHER1" --task-dir "$OTHER2"
+  assert_equal "$status: $output: $stderr" "0: $PROGRAM: "
+  assert_equal "$(jq -r .role "$SFILE")" planner
+  assert_equal "$(jq -c .writes "$SFILE")" "$(pairs dir "$wt/.scratch" dir "$STMP" file /dev/null tree /proc \
+    dir "$HOME/.chrome-devtools-axi/sessions/$TASK-planner" dir "$OTHER1" dir "$OTHER2" dir "$TEAM_HOME/tasks/$TASK/ui" \
+    dir "$wt" dir "$HOME/.local/state/agent-team/stacks" dir "$HOME/.local/state/agent-team/capacity" \
+    file "$HOME/.local/state/agent-team/stacks.lock" file "$HOME/.local/state/agent-team/capacity.lock" \
+    file "$HOME/.local/state/agent-team/heavy.lock")"
+  assert_equal "$(jq -c .env "$SFILE")" "$(jq -cn --arg t "$STMP" --arg h "$HOME" '{XDG_CACHE_HOME: "\($t)/cache",
+    npm_config_cache: "\($t)/cache/npm", npm_config_store_dir: "\($t)/cache/pnpm-store", GOMODCACHE: "\($t)/cache/go-mod",
+    CARGO_HOME: "\($t)/cache/cargo", PIP_CACHE_DIR: "\($t)/cache/pip", UV_CACHE_DIR: "\($t)/cache/uv", RUSTC_WRAPPER: "",
+    SCCACHE_SERVER_UDS: "\($t)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($h)/.cache/ms-playwright",
+    RUSTUP_HOME: "\($h)/.rustup"}')"
+  # The rest of the file is today's, version 1 still, and the job tmp joins only by job.
+  assert_equal "$(jq -c 'del(.shell, .role, .writes, .env)' "$SFILE")" "$(jq -cn --arg task "$TASK" --arg home "$HOME" \
+    --arg team "$(realpath "$TEAM_HOME")" --arg worktree "$wt" --arg git "$GIT" --arg tmp "$STMP" \
+    '{version: 1, task: $task, home: $home, kept: [$team, ($home + "/.config/agent-team"), ($home + "/.claude")], worktree: $worktree, git_dir: $git, session_tmp: $tmp}')"
+  # What it made: each directory mode 700.
+  assert_equal "$(stat -c %a "$wt/.scratch" "$STMP" "$STMP/cache" "$TEAM_HOME/tasks/$TASK/ui" \
+    "$HOME/.chrome-devtools-axi" "$HOME/.chrome-devtools-axi/sessions" "$HOME/.chrome-devtools-axi/sessions/$TASK-planner" | tr '\n' ' ')" \
+    "700 700 700 700 700 700 700 "
+  assert_equal "$(find "$SDIR" -mindepth 1 | LC_ALL=C sort)" "$PROGRAM
+$SDIR/chrome-devtools-mcp.mjs
+$SFILE"
+  # Written with no --task-dir, it names no other task's directory, and never a path in the
+  # shared git directory.
+  role_write planner
+  assert_equal "$status" 0
+  assert_equal "$(jq -c '[.writes[].path | select(startswith($o))]' --arg o "$BOX/other" "$SFILE")" "[]"
+  assert_equal "$(jq -c '[.writes[].path | select(startswith($g) or endswith("FETCH_HEAD"))]' --arg g "$GIT" "$SFILE")" "[]"
+}
+
+@test "confine-session write --role: topic and reviewer keep their own rows, and a session without a role gets no writes" {
+  local wt
+  role_box
+  wt=$(realpath "$WT")
+  role_write topic --task-dir "$OTHER1"
+  assert_equal "$status: $stderr" "0: "
+  assert_equal "$(jq -c '[.role, .writes, .env]' "$SFILE")" "[\"topic\",$(pairs dir "$wt/.scratch" dir "$STMP" file /dev/null \
+    tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$TASK-topic" dir "$TEAM_HOME/tasks/$TASK/ui"),{}]"
+  # A topic's session tmp is made, and no cache under it, since it has no cache variable.
+  [[ -d $STMP && ! -e $STMP/cache ]]
+  rm -rf "${STMP:?}"
+  role_write reviewer --task-dir "$OTHER1"
+  assert_equal "$status: $stderr" "0: "
+  assert_equal "$(jq -c '[.role, .writes]' "$SFILE")" "[\"reviewer\",$(pairs dir "$wt/.scratch" dir "$STMP" file /dev/null \
+    tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$TASK-reviewer" dir "$wt" dir "$HOME/.local/state/agent-team/stacks" \
+    dir "$HOME/.local/state/agent-team/capacity" file "$HOME/.local/state/agent-team/stacks.lock" \
+    file "$HOME/.local/state/agent-team/capacity.lock" file "$HOME/.local/state/agent-team/heavy.lock")]"
+  assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 13
+  # Today's write, with no --role, has none of the three keys and no Chrome server, which a
+  # second write takes away.
+  session_dir
+  assert_equal "$(jq -c '[has("role"), has("writes"), has("env")]' "$SFILE")" "[false,false,false]"
+  assert_equal "$(find "$SDIR" -mindepth 1 | LC_ALL=C sort)" "$PROGRAM
+$SFILE"
+  # The role's options are taken only with --role.
+  for option in --axi-session --ui --task-dir --chrome-mcp; do
+    write_with "$option" /x
+    assert_equal "$status: $stderr" "2: confine-session: --axi-session, --ui, --task-dir and --chrome-mcp are taken only with --role; see confine-session --help"
+  done
+  # --fetch-head is no option of any role's.
+  for role in planner reviewer; do
+    role_write "$role" --fetch-head /x
+    assert_equal "$status: $stderr" "2: confine-session: write takes no --fetch-head; see confine-session --help"
+  done
+}
+
+@test "confine-session write --role: a path still missing is left out of the writes, said on stderr" {
+  local wt
+  role_box
+  wt=$(realpath "$WT")
+  rmdir "$OTHER2"
+  role_write planner --task-dir "$OTHER1" --task-dir "$OTHER2"
+  assert_equal "$status" 0
+  assert_equal "$stderr" "confine-session: left $OTHER2 out of the planner's write set, since it is missing"
+  run -0 jq -r '.writes[].path' "$SFILE"
+  [[ $output == *"$OTHER1"* && $output != *"$OTHER2"* ]]
+  assert_equal "${#lines[@]}" 13
+}
+
+# A copy of the writer and its wrapper as they meet a Mac: the write sets' /proc row names
+# NO_PROC, which is not there, as /proc is not on macOS, and the wrapper reads no Landlock:
+# on_no_proc
+on_no_proc() {
+  NO_PROC=$BOX/no-proc
+  mkdir -p "$BOX/lib"
+  cp "$REPO_ROOT/bin/lib/confine-session" "$REPO_ROOT/bin/lib/temp-files.sh" \
+    "$REPO_ROOT/bin/lib/confine-shell" "$BOX/lib/"
+  cp "$BATS_TEST_DIRNAME/helpers/confine-seams.py" "$BOX/lib/confine.py"
+  sed "s| tree /proc\$| tree $NO_PROC|" "$ROLE_FILE" >"$BOX/lib/confine-writes"
+  run -0 grep -c " tree $NO_PROC\$" "$BOX/lib/confine-writes"
+  with CONFINE_REAL="$CONFINE" CONFINE_TEST_ABI=0
+  WRITE=$BOX/lib/confine-session
+}
+
+@test "a machine with no /proc, as macOS is: a topic, planner or reviewer session leaves the tree row out, saying so, and its Bash call runs" {
+  local role written
+  role_box
+  on_no_proc
+  for role in topic planner reviewer; do
+    role_write "$role"
+    assert_equal "$status" 0
+    written=$stderr
+    bash_call 'echo the command ran'
+    # Shown when the call fails: the wrapper's refusal.
+    echo "$stderr"
+    assert_equal "$role: $status: $output" "$role: 0: the command ran"
+    assert_equal "$written" "confine-session: left $NO_PROC out of the $role's write set, since it is missing"
+    assert_equal "$(jq -c '[.writes[] | select(.kind == "tree")]' "$SFILE")" "[]"
+  done
+}
+
+@test "confine-session write --role reviewer: a home with no team state gets its stack, admission and heavy-run paths made, so none is left out" {
+  local state=$HOME/.local/state/agent-team
+  role_box
+  [[ ! -e $state ]]
+  role_write reviewer
+  assert_equal "$status: $stderr" "0: "
+  assert_equal "$(jq -c '[.writes[] | select(.path | startswith($s))]' --arg s "$state/" "$SFILE")" \
+    "$(pairs dir "$state/stacks" dir "$state/capacity" file "$state/stacks.lock" file "$state/capacity.lock" file "$state/heavy.lock")"
+  assert_equal "$(stat -c %a "$state" "$state/stacks" "$state/capacity" | tr '\n' ' ')" "700 700 700 "
+  [[ -f $state/stacks.lock && ! -s $state/stacks.lock && -f $state/capacity.lock && ! -s $state/capacity.lock ]]
+  [[ -f $state/heavy.lock && ! -s $state/heavy.lock ]]
+  # One already there is kept as it is.
+  echo held >"$state/heavy.lock"
+  role_write reviewer
+  assert_equal "$status: $(<"$state/heavy.lock")" "0: held"
+}
+
+@test "confine-session job adds the job tmp to a role's writes once, leaves a missing one out, and gives a session without a role none" {
+  role_box
+  role_write topic
+  run -0 "$WRITE" job --dir "$SDIR" --session-id 0badc0de
+  run -0 "$WRITE" job --dir "$SDIR" --session-id 0badc0de
+  assert_equal "$(stat -c %a "$SFILE")" 400
+  assert_equal "$(jq -c '[.job_tmp, .writes[-1], (.writes | map(select(.path == $j)) | length)]' --arg j "$JOB/tmp" "$SFILE")" \
+    "[\"$JOB/tmp\",{\"kind\":\"dir\",\"path\":\"$JOB/tmp\"},1]"
+  # Another id, whose job tmp is not there yet: recorded as job_tmp, left out of the writes, and
+  # the earlier job's entry taken out.
+  run --separate-stderr "$WRITE" job --dir "$SDIR" --session-id 0badc0df
+  assert_equal "$status: $stderr" "0: confine-session: left $HOME/.claude/jobs/0badc0df/tmp out of the topic's write set, since it is missing"
+  assert_equal "$(jq -c '[.job_tmp, (.writes | map(select(.path | startswith($j))) | length)]' --arg j "$HOME/.claude/jobs/" "$SFILE")" \
+    "[\"$HOME/.claude/jobs/0badc0df/tmp\",0]"
+  session_dir
+  run -0 "$WRITE" job --dir "$SDIR" --session-id 0badc0de
+  assert_equal "$(jq -c '[.job_tmp, has("writes")]' "$SFILE")" "[\"$JOB/tmp\",false]"
+}
+
+@test "confine-session write --role refuses a role the file does not name, a row it cannot read and a relative or .. path, writing nothing" {
+  local row option other given
+  role_box
+  role_write builder
+  assert_equal "$status: $stderr" "1: confine-session: $ROLE_FILE names no write set for the role builder"
+  for row in 'planner dir' 'planner' 'planner dirs /x' 'planner,builder dir /x' ',planner dir /x' 'planner dir /x y' \
+    'planner env 1X y' 'planner env' 'planner dir @NOPE@/x' 'planner env X @TASK_DIRS@' 'planner env X @JOB_TMP@' \
+    'planner dir @JOB_TMP@/@SCRATCH@' 'planner file @FETCH_HEAD@' 'planner dir @GIT_COMMON@/objects'; do
+    rows_file 'planner dir @SCRATCH@' "$row"
+    role_write planner
+    assert_equal "$status: $stderr" "1: confine-session: cannot read line 4 of $ROLE_FILE: $row"
+  done
+  rows_file 'planner dir @SCRATCH@'
+  rm "$ROLE_FILE"
+  role_write planner
+  assert_equal "$status: $stderr" "1: confine-session: cannot read $ROLE_FILE"
+  rows_file 'planner dir @SCRATCH@' 'planner dir @UI@' 'planner dir @TASK_DIRS@' 'planner dir x/y'
+  role_write planner --ui ui
+  assert_equal "$status: $stderr" "1: confine-session: the write path ui is not an absolute path"
+  role_write planner --task-dir "$OTHER1/../x"
+  assert_equal "$status: $stderr" "1: confine-session: the write path $OTHER1/../x holds a .. part"
+  role_write planner
+  assert_equal "$status: $stderr" "1: confine-session: the write path x/y is not an absolute path"
+  [[ ! -e $SDIR && ! -e $WT/.scratch && ! -e $TEAM_HOME/tasks/$TASK/ui && ! -e $STMP ]]
+  # A role's row that needs an option the command line lacks is a malformed command line.
+  rows_file 'planner dir @SCRATCH@' 'planner dir @AXI@' 'planner dir @UI@'
+  for option in --axi-session --ui; do
+    given=()
+    for other in --axi-session --ui; do
+      [[ $other == "$option" ]] || given+=("$other" "$([[ $other == --axi-session ]] && echo name || echo /x)")
+    done
+    run --separate-stderr "$WRITE" write --dir "$SDIR" --task "$TASK" --worktree "$WT" --git-dir "$GIT" \
+      --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$STMP" --role planner --chrome-mcp "$SERVER" "${given[@]}"
+    assert_equal "$status: $stderr" "2: confine-session: the planner's rows take $option; see confine-session --help"
+  done
+  role_write planner --axi-session 'a/b'
+  assert_equal "$status" 2
+  role_write planner --chrome-mcp server.js
+  assert_equal "$status: $stderr" "2: confine-session: --chrome-mcp takes an absolute path; see confine-session --help"
+  run --separate-stderr "$WRITE" write --dir "$SDIR" --task "$TASK" --worktree "$WT" --git-dir "$GIT" \
+    --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$STMP" --role planner --axi-session x --ui /x
+  assert_equal "$status: $stderr" "2: confine-session: --role takes --chrome-mcp; see confine-session --help"
+  [[ ! -e $SDIR ]]
+}
+
+@test "confine-session write --role writes the Chrome server's wrapper, mode 400, which sets the session tmp as TMPDIR, and a crash directory in it, before the server runs" {
+  local what path
+  role_box
+  role_write reviewer
+  assert_equal "$status" 0
+  assert_equal "$(stat -c %a "$SDIR/chrome-devtools-mcp.mjs")" 400
+  assert_equal "$(<"$SDIR/chrome-devtools-mcp.mjs")" "// Written by confine-session for $TASK's builder.test--22: axi's Chrome server, with the session tmp as its TMPDIR and its browser's crash directory there.
+import { mkdirSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+process.env.TMPDIR = '$STMP';
+mkdirSync('$STMP/chrome-crashes', { recursive: true });
+process.env.BREAKPAD_DUMP_LOCATION = '$STMP/chrome-crashes';
+await import(pathToFileURL('$SERVER').href);"
+  command -v node >/dev/null || skip "no node on this machine"
+  run -0 env TMPDIR=/elsewhere BREAKPAD_DUMP_LOCATION=/elsewhere node "$SDIR/chrome-devtools-mcp.mjs"
+  assert_equal "$output" "$STMP $STMP/chrome-crashes"
+  [[ -d $STMP/chrome-crashes ]]
+  # A session tmp that has the directory already starts the server again.
+  run -0 node "$SDIR/chrome-devtools-mcp.mjs"
+  assert_equal "$output" "$STMP $STMP/chrome-crashes"
+  # A server path or session tmp holding a quote, a backslash or a newline is refused.
+  for what in "a single quote:it's" 'a backslash:a\b' "a newline:a"$'\n'"b"; do
+    path=$BOX/${what#*:}/index.js
+    role_write reviewer --chrome-mcp "$path"
+    assert_equal "$status: $stderr" "1: confine-session: $path holds ${what%%:*}, which the Chrome server's wrapper may not"
+    role_write reviewer --session-tmp "$BOX/${what#*:}"
+    assert_equal "$status: $stderr" "1: confine-session: $BOX/${what#*:} holds ${what%%:*}, which the Chrome server's wrapper may not"
+  done
+}
+
+@test "confine-session write --role: a command through the written program writes @SCRATCH@ and is refused one directory above it and in the shared git directory" {
+  needs_writes
+  role_box
+  role_write topic
+  assert_equal "$status" 0
+  run -0 "$WRITE" job --dir "$SDIR" --session-id 0badc0de
+  run --separate-stderr env -C "$WT" "$PROGRAM" "touch $WT/.scratch/made $JOB/tmp/made"
+  assert_equal "$status: $stderr" "0: "
+  [[ -e $WT/.scratch/made && -e $JOB/tmp/made ]]
+  run --separate-stderr env -C "$WT" "$PROGRAM" "touch $WT/made"
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $WT/made ]]
+  # A planner writes nothing in the shared git directory: a file under its remote-tracking refs is
+  # refused, and so is its own git fetch, which moves no ref.
+  local other before
+  other=$BOX/pusher
+  git clone -q "$BATS_TEST_TMPDIR/origin/main.git" "$other"
+  git -C "${other:?}" commit -q --allow-empty -m "chore: more"
+  git -C "${other:?}" push -q origin main
+  before=$(git -C "${WT:?}" rev-parse -q --verify refs/remotes/origin/main || true)
+  role_write planner
+  assert_equal "$status" 0
+  run --separate-stderr env -C "$WT" "$PROGRAM" "touch $GIT/refs/remotes/made"
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $GIT/refs/remotes/made ]]
+  run --separate-stderr env -C "$WT" "$PROGRAM" "git fetch -q origin"
+  [[ $status -ne 0 ]]
+  assert_equal "$(git -C "${WT:?}" rev-parse -q --verify refs/remotes/origin/main || true)" "$before"
+  [[ ! -e $(git -C "${WT:?}" rev-parse --path-format=absolute --git-path FETCH_HEAD) ]]
+  run --separate-stderr env -C "$WT" "$PROGRAM" "touch $BOX/made"
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $BOX/made ]]
+}
+
+@test "confine-session write --role: a topic session, which may write neither capacity.lock nor the run table, reads the table under that lock with status and cleans nothing" {
+  needs_writes
+  role_box
+  local state=$HOME/.local/state/agent-team
+  mkdir -p "$state/capacity/runs/000000000000"
+  : >"$state/capacity/runs/000000000000/lock"
+  : >"$state/capacity.lock"
+  role_write topic
+  assert_equal "$status" 0
+  run -0 "$WRITE" job --dir "$SDIR" --session-id 0badc0de
+  run --separate-stderr env -C "$WT" "$PROGRAM" ": >>$state/capacity.lock"
+  [[ $status -ne 0 && $stderr == *"Permission denied"* ]]
+  run --separate-stderr env -C "$WT" "$PROGRAM" "$REPO_ROOT/bin/team-capacity status --stored --json"
+  assert_equal "$status: $stderr" "0: "
+  assert_equal "$(jq -c '[.schema, .reserved.heavy_runs]' <<<"$output")" '["team-capacity/1",0]'
+  [[ -f $state/capacity/runs/000000000000/lock ]]
+}
+
+@test "confine-session write --role reviewer and topic: a plain remerge diff is refused in the shared git directory, git-tmp-objects' prints the hand hunk, and the shared objects stay as they were" {
+  needs_writes
+  role_box
+  # The worktree's repository registered, so git-tmp-objects finds it by its record.
+  printf '%s\n' '[main]' 'repo = "example/main"' 'path = "projects/main"' 'base = "main"' 'delivery = "direct-pr"' \
+    'merge_method = "merge"' 'required_checks = []' 'task_dir = ".scratch/task"' 'docs = []' 'toolkits = []' '' \
+    '[main.pool]' 'provider = "git"' 'slots = ["slots/main/1"]' >"$TEAM_HOME/projects.toml"
+  # A merge in the worktree whose conflict in file.txt was resolved by hand.
+  echo one >"$WT/file.txt"
+  git -C "${WT:?}" add file.txt
+  git -C "${WT:?}" commit -q -m "feat: one"
+  git -C "${WT:?}" branch side
+  echo ours >"$WT/file.txt"
+  git -C "${WT:?}" commit -q -am "feat: ours"
+  git -C "${WT:?}" checkout -q side
+  echo theirs >"$WT/file.txt"
+  git -C "${WT:?}" commit -q -am "feat: theirs"
+  git -C "${WT:?}" checkout -q task
+  git -C "${WT:?}" merge -q side >/dev/null 2>&1 || true
+  echo "hand resolution" >"$WT/file.txt"
+  git -C "${WT:?}" commit -q -am "Merge branch 'side' into task"
+  local merge before role
+  merge=$(git -C "${WT:?}" rev-parse HEAD)
+  # And a branch from main whose merge with side is clean, its tree in no commit.
+  git -C "${WT:?}" checkout -q -b extra main
+  echo extra >"$WT/extra.txt"
+  git -C "${WT:?}" add extra.txt
+  git -C "${WT:?}" commit -q -m "feat: extra"
+  git -C "${WT:?}" checkout -q task
+  before=$(find "$GIT/objects" | LC_ALL=C sort)
+  for role in reviewer topic; do
+    role_write "$role"
+    assert_equal "$status" 0
+    # The kernel refuses git's temporary object directory, and git 2.56 says only that, with no
+    # diff, and exits 0; its merge-tree fails.
+    run --separate-stderr env -C "$WT" "$PROGRAM" "git show --remerge-diff --format= $merge"
+    assert_equal "$output|$stderr" "|error: unable to create temporary object directory"
+    run --separate-stderr env -C "$WT" "$PROGRAM" "git merge-tree --write-tree extra side"
+    [[ $status -ne 0 && $stderr == *"insufficient permission for adding an object"* ]] || return 1
+    run --separate-stderr env -C "$WT" "$PROGRAM" "$REPO_ROOT/bin/lib/git-tmp-objects show --remerge-diff --format= $merge"
+    assert_equal "$status: $stderr" "0: "
+    assert_contains "$output" "remerge CONFLICT (content): Merge conflict in file.txt"
+    assert_contains "$output" "+hand resolution"
+    run --separate-stderr env -C "$WT" "$PROGRAM" "$REPO_ROOT/bin/lib/git-tmp-objects merge-tree --write-tree extra side"
+    assert_equal "$status: $stderr" "0: "
+    [[ $output =~ ^[0-9a-f]{40}$ ]] || return 1
+    assert_equal "$(find "$GIT/objects" | LC_ALL=C sort)" "$before"
+    # Its directory went with it from the session tmp.
+    assert_equal "$(find "$STMP" -mindepth 1 -maxdepth 1 -name 'tmp.*')" ""
+  done
+  # Unconfined, the plain remerge diff prints the hunk, so the refusal was the domain's.
+  run -0 env -C "$WT" git show --remerge-diff --format= "$merge"
+  assert_contains "$output" "+hand resolution"
 }

@@ -1,7 +1,8 @@
 # SOP: moving a project to CI-only
 
 No session runs a whole test suite on the team's machine (Daniel's rule, 2026-11-15): the whole suite runs in CI.
-A project with no CI is the one exception: its builder runs the whole suite once at its end, or its reviews and merges run its `local_checks`, until it moves to CI-only by the steps below.
+One exception is agent-team's nightly run on the MacBook (`docs/adr/0027-the-suite-runs-in-ci-and-nightly-on-the-macbook.md`).
+The other is a project with no CI: its builder runs the whole suite once at its end, or its reviews and merges run its `local_checks`, until it moves to CI-only by the steps below.
 Each step says who takes it, and each rule why it holds.
 
 ## When
@@ -66,7 +67,7 @@ One records edit by the coordinator, after the proof:
   Why: builders then run CI on their branch with `team-ci-run` instead of any suite on the machine.
 - The entry's comment says CI is required since this move.
   Why: the next reader of the registry learns where the suite runs without reading the history.
-- Then `team-project --check`.
+- Then `team project --check`.
   Why: it refuses a key the registry does not know or a `branch_ci` without `changed_tests` and `direct-pr`.
 
 ## After

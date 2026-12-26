@@ -1,0 +1,5 @@
+The review agent you started is still running, and its result has not come back.
+Do not wait for it: its whole conversation is written to a file under your own session's directory.
+Read that file instead of waiting:
+
+    ~/.claude/projects/<project>/<your session id>/subagents/agent-review.jsonl

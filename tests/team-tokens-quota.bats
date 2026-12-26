@@ -11,7 +11,7 @@ setup() {
   mkdir -p "$HOME/.config/agent-team"
   echo home-pc >"$HOME/.config/agent-team/machine"
   echo agent-team-records >"$HOME/.config/agent-team/home"
-  # The reading's resets are shown in the machine's local time: UTC here.
+  # The reading's resets are shown in Daniel's zone: UTC here with no zone.json.
   export TZ=UTC
 }
 

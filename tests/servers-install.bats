@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
-# servers/install: installs the pinned MCP servers and the lsp toolkit's language servers (servers/lsp)
-# with npm ci --ignore-scripts, staged and swapped in together, and does nothing when both installs
-# already match the four package files.
+# servers/install: installs the pinned MCP servers and the lsp toolkit's language servers
+# (servers/lsp) with npm ci --ignore-scripts, staged and swapped in together, and does nothing when
+# both installs already match the four package files.
 
 load helpers/common
 

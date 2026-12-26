@@ -1,0 +1,44 @@
+{
+  "id": "Cinvented01",
+  "title": "Video by lantern.kitchen",
+  "description": "How to fold a paper lantern in four steps.\n\n1. Fold the sheet in half.\n2. Cut the slits.\n3. Roll it.\n4. Glue the handle.",
+  "duration": 12.5,
+  "formats": [
+    {
+      "format_id": "dash-onead",
+      "url": "https://scontent-a.cdninstagram.com/v/one-audio.mp4?sig=made-up",
+      "ext": "m4a",
+      "vcodec": "none",
+      "acodec": "mp4a.40.5",
+      "abr": 64.1,
+      "protocol": "https"
+    },
+    {
+      "format_id": "one-v0",
+      "url": "https://scontent-a.cdninstagram.com/v/one-640.mp4?sig=made-up",
+      "width": 360,
+      "height": 640,
+      "ext": "mp4",
+      "protocol": "https"
+    },
+    {
+      "format_id": "one-v1",
+      "url": "https://scontent-a.cdninstagram.com/v/one-1280.mp4?sig=made-up",
+      "width": 720,
+      "height": 1280,
+      "ext": "mp4",
+      "protocol": "https"
+    }
+  ],
+  "_type": "video",
+  "channel": "lantern.kitchen",
+  "uploader": "The Lantern Kitchen",
+  "uploader_id": "10000000001",
+  "timestamp": 1790000000,
+  "webpage_url": "https://www.instagram.com/reel/Cinvented01/",
+  "original_url": "https://www.instagram.com/reel/Cinvented01/",
+  "webpage_url_basename": "Cinvented01",
+  "webpage_url_domain": "instagram.com",
+  "extractor": "Instagram",
+  "extractor_key": "Instagram"
+}

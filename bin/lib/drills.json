@@ -8,7 +8,15 @@
       "proves": [
         "bin/team-handoff",
         "bin/team-resume",
-        "bin/team-lease",
+        "bin/team",
+        "crates/team-cli/src/lease.rs",
+        "crates/team-core/src/lease.rs",
+        "crates/team-model/src/lease.rs",
+        "crates/teamd/src/lease.rs",
+        "crates/teamd/src/watch.rs",
+        "crates/teamd/src/vcs.rs",
+        "crates/team-vcs/",
+        "crates/vcs-github/",
         "bin/team-stow",
         "bin/lib/stow.sh",
         "bin/team-open",
@@ -21,15 +29,23 @@
     },
     {
       "name": "steal",
-      "what": "The home PC takes the lease from a holder whose network is off, which is then fenced and its unpushed records salvaged.",
+      "what": "The primary host takes the lease from a holder whose network is off, which is then fenced and its unpushed records salvaged.",
       "by": "daniel",
       "proves": [
-        "bin/team-lease",
+        "bin/team",
+        "crates/team-cli/src/lease.rs",
+        "crates/team-core/src/lease.rs",
+        "crates/team-model/src/lease.rs",
+        "crates/teamd/src/lease.rs",
+        "crates/teamd/src/watch.rs",
+        "crates/teamd/src/vcs.rs",
+        "crates/team-vcs/",
+        "crates/vcs-github/",
         "bin/team-resume",
         "bin/team-open",
         "bin/team-checkpoint",
         "bin/team-timers",
-        "bin/hooks/lease-fence",
+        "crates/team-guard/",
         "bin/lib/doctor.d/220-lease.sh",
         "bin/lib/doctor.d/230-salvage.sh"
       ]
@@ -41,6 +57,7 @@
       "proves": [
         "bin/team-load-check",
         "bin/team-worker",
+        "bin/lib/role-settings.jq",
         "bin/hooks/scratch-only-edits",
         "roles/planner.md",
         "settings/worker.json",
@@ -55,6 +72,7 @@
       "proves": [
         "bin/team-load-check",
         "bin/team-worker",
+        "bin/lib/role-settings.jq",
         "bin/team-ops-end",
         "bin/hooks/ops-log",
         "roles/ops.md",
@@ -73,6 +91,7 @@
       "proves": [
         "bin/team-load-check",
         "bin/team-worker",
+        "bin/lib/role-settings.jq",
         "bin/team-ops-end",
         "bin/hooks/ops-log",
         "roles/ops.md",
@@ -128,24 +147,31 @@
     },
     {
       "name": "load-check-probe",
-      "what": "The load check's probe form: a live planner, builder and reviewer each make the attempts of bin/lib/probe.json, and each is refused by the layer it expects, the kernel for a delete outside a confined session's roots.",
+      "what": "The load check's probe form: a live planner, builder, reviewer and topic session each make the attempts of bin/lib/probe.json, and each is refused by the layer it expects, the kernel for a delete outside a confined session's roots and, for a topic, planner and reviewer session, a write outside its role's write set, and each reads by bin/lib/own-user whether the team has an account of its own; the assistant's session makes its attempts on a run with --role assistant, which is no drill.",
       "by": "coordinator",
       "proves": [
         "bin/team-load-check",
         "bin/lib/probe.json",
+        "bin/lib/own-user",
         "bin/team-worker",
+        "bin/lib/role-settings.jq",
         "bin/lib/confine.py",
         "bin/lib/confine-shell",
         "bin/lib/confine-session",
         "bin/lib/confine-roots",
+        "bin/lib/confine-writes",
+        "bin/lib/broker_rules.py",
+        "bin/hooks/ledger-relay",
         "bin/hooks/",
         "roles/planner.md",
         "roles/builder.md",
         "roles/reviewer.md",
+        "roles/topic.md",
         "settings/worker.json",
         "settings/planner.json",
         "settings/builder.json",
         "settings/reviewer.json",
+        "settings/topic.json",
         "bin/lib/tools.lock"
       ]
     },
@@ -181,6 +207,18 @@
         "assistant.settings.json",
         "bin/hooks/assistant-discord-guard",
         "bin/team-assistant"
+      ]
+    },
+    {
+      "name": "host-reboot",
+      "what": "The headless host reboots with nobody logged in, and teamd, the door, the heartbeat, the coordinator and the assistant come back.",
+      "by": "daniel",
+      "proves": [
+        "bin/lib/team.sh",
+        "bin/team-timers",
+        "bin/team-resume",
+        "bin/claude-coordinator",
+        "bin/lib/doctor.d/037-linger.sh"
       ]
     }
   ]

@@ -43,7 +43,7 @@ event() {
 open_task() {
   event T14 opened '{project: "proj", path: "feature", type: "feat", title: "The tooling",
     branch: "feat/T14-tooling", base: "main", base_sha: "0123456", worktree: "/w/1"}'
-  event T14 thread '{discord_thread: "1563"}'
+  event T14 conversation '{conversation: "1563"}'
   event T14 launch '{role: "builder", session: "59709d99", worktree: "/w/1", toolkits: [],
     project: "proj", branch: "feat/T14-tooling"}'
 }
@@ -56,8 +56,8 @@ fixture_ledger() {
 # gh answers PR #5 of owner/proj: its view, all its checks and its server-required checks, each
 # from the JSON given (or from $view, $checks and $required), and gh api's compare of its base and
 # head from the fourth (or $compare), failing as an unreadable compare when that is empty or unset;
-# its base under no classic protection, with the rulesets' rules $rules (none when unset) and ruleset 9 by no one
-# bypassed.
+# its base under no classic protection, with the rulesets' rules $rules (none when unset) and
+# ruleset 9 by no one bypassed.
 stub_github() {
   export GH_VIEW=${1:-$view} GH_CHECKS=${2:-$checks} GH_REQUIRED=${3:-$required} GH_COMPARE=${4:-${compare:-}}
   export GH_RULES=${rules:-[]}
@@ -181,9 +181,13 @@ review_facts() {
   open_task
   event T14 asked '{id: "merge", text: "merge it? https://github.com/o/r/pull/1 at 0123456"}'
   event T14 asked '{id: "merge-12", text: "merge it? https://github.com/o/r/pull/12 at 89abcde"}'
-  event T14 merge-approved '{url: "https://github.com/o/r/pull/1/", discord_message: "1563000000000000001"}'
+  # A script ask waits for its own yes, so the merge word for the PR its text names leaves it.
+  event T14 asked '{id: "startup", text: "run it before https://github.com/o/r/pull/1 merges?",
+    script: "/w/14/fix.sh", sha256: ("a" * 64)}'
+  event T14 merge-approved '{url: "https://github.com/o/r/pull/1/", message: "1563000000000000001"}'
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '[.pending_asks[].id]' <<<"$output")" '["merge-12"]'
+  assert_equal "$(jq -c '[.pending_asks[].id]' <<<"$output")" '["merge-12","startup"]'
+  event T14 answered '{id: "startup", answer: "yes"}'
   # An answered or a merge-approved settles only an ask logged before it.
   event T14 answered '{id: "again", answer: "y"}'
   event T14 asked '{id: "again", text: "and https://github.com/o/r/pull/1?"}'
@@ -196,13 +200,13 @@ review_facts() {
   event T14 asked '{id: "plan", text: "Approve the plan, and its merge?"}'
   event T14 asked '{id: "name", text: "Which name?"}'
   event T14 asked '{id: "other", text: "And this?"}'
-  event T14 merge-preapproved '{project: "proj", ask: "plan", discord_message: "1563000000000000001", scope: ["src/"]}'
+  event T14 merge-preapproved '{project: "proj", ask: "plan", message: "1563000000000000001", scope: ["src/"]}'
   event T14 answered '{id: "name", answer: "team-state"}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '[.pending_asks[].id]' <<<"$output")" '["other"]'
   # It settles only an ask logged before it, and only the one it names.
   event T14 asked '{id: "plan", text: "Approve the new plan?"}'
-  event T15 merge-preapproved '{project: "proj", ask: "plan", discord_message: "1563000000000000002", scope: ["src/"]}'
+  event T15 merge-preapproved '{project: "proj", ask: "plan", message: "1563000000000000002", scope: ["src/"]}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '[.pending_asks[].id]' <<<"$output")" '["other","plan"]'
 }
@@ -539,6 +543,20 @@ TOML
   assert_equal "$(phase_of T14)" merged
 }
 
+@test "a branch-renamed that replaces the PR shows its branch as the PR's replaced, until the new PR's report" {
+  open_task
+  event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
+  event T14 branch-renamed '{project: "proj", branch: "feat/T14-tooling-v2", replaces: "https://github.com/owner/proj/pull/5"}'
+  stub_github '{"number": 5, "state": "OPEN", "baseRefName": "main", "headRefOid": "1111111"}' '[]' '[]'
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.pr | [.number, .replaced]' <<<"$output")" '[5,"feat/T14-tooling-v2"]'
+  # The new PR's report makes it the task's PR, and the old one is no longer replaced.
+  event T14 pr '{url: "https://github.com/owner/proj/pull/6", head: "2222222"}'
+  stub_github '{"number": 6, "state": "OPEN", "baseRefName": "main", "headRefOid": "2222222"}' '[]' '[]'
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.pr | [.number, .ledger_head, has("replaced")]' <<<"$output")" '[6,"2222222",false]'
+}
+
 @test "a rewrite moves only the head of the PR it started from" {
   open_task
   github_down
@@ -560,7 +578,7 @@ TOML
   open_task
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
   event T14 history-rewritten "{branch: \"feat/T14-tooling\", old_head: \"1111111\", head: \"${head:0:8}\"}"
-  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", discord_message: "1564"}'
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1564"}'
   view='{"number": 5, "state": "OPEN", "baseRefName": "main", "headRefOid": "'"$head"'"}'
   checks='[
     {"name": "shellcheck", "bucket": "pass", "state": "SUCCESS"},
@@ -607,9 +625,9 @@ TOML
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
   event T14 pr '{url: "https://github.com/other/repo/pull/5", head: "3333333"}'
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
-  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/4", discord_message: "1564"}'
-  event T14 merge-approved '{url: "https://github.com/other/repo/pull/5", discord_message: "1565"}'
-  event T14 merge-approved '{pr: 5, discord_message: "1566"}'
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/4", message: "1564"}'
+  event T14 merge-approved '{url: "https://github.com/other/repo/pull/5", message: "1565"}'
+  event T14 merge-approved '{pr: 5, message: "1566"}'
   stub_github '{"number": 5, "state": "MERGED", "baseRefName": "main", "headRefOid": "'"$head"'"}' \
     '[{"name": "agent-review", "bucket": "fail", "state": "FAILURE"}]' '[]'
   run_bin -0 team-state T14 --json
@@ -618,15 +636,16 @@ TOML
 }
 
 @test "merge_approved stays true once a word is given, though a review that found something since asks for it again" {
-  # The assistant's walk re-checks a PR it collected from waiting.json by team-state; waiting.json
-  # asks for the word again here (word_stands in bin/lib/ledger.jq), so a re-check on merge_approved
-  # would drop a PR that still waits on Daniel, and so would one on merge_authority's word, whose
-  # per-head word holds on the head it names; the latest approval's ts dates the word instead.
+  # The assistant's walk re-checks a PR it collected from team inbox --json by team-state; the
+  # inbox asks for the word again here (word_stands in bin/lib/ledger.jq), so a re-check on
+  # merge_approved would drop a PR that still waits on Daniel, and so would one on
+  # merge_authority's word, whose per-head word holds on the head it names; the latest approval's
+  # ts dates the word instead.
   open_task
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
   event T14 review '{verdict: "pass", head: "1111111"}'
   ledger_line '{ts: "2026-10-22T03:00:00Z", task: "T14", event: "merge-approved",
-    url: "https://github.com/owner/proj/pull/5", head: "1111111", discord_message: "1564"}'
+    url: "https://github.com/owner/proj/pull/5", head: "1111111", message: "1564"}'
   event T14 review '{verdict: "findings", head: "1111111"}'
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "'"${head:0:7}"'"}'
   event T14 review '{verdict: "pass", head: "'"${head:0:7}"'"}'
@@ -683,6 +702,31 @@ TOML
   git -C "${CODE_CHECKOUT:?}" remote set-url origin https://github.com/owner/proj.git
   run_bin -0 team-state T14
   assert_equal "$output" "T14 proj feature in-review | no live worker | PR #5 GitHub unavailable"
+}
+
+@test "with the reviewer App on, a project bin/lib/review-app-repos lists reads the App's check run on the head, as the team's own does; one it does not list reads none" {
+  open_task
+  event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\", project: \"proj\"}"
+  app_on
+  # proj is not the team's own: only the list holds it.
+  git -C "${CODE_CHECKOUT:?}" remote set-url origin https://github.com/owner/other.git
+  review_app_lists owner/proj
+  runs "4242 success"
+  review_facts '[123456,"success",4242,null]'
+  runs
+  review_status
+  review_facts '[123456,"foreign",null,"a commit status by chanjdaniel"]'
+  run_bin -0 team-state T14
+  assert_equal "$output" \
+    "T14 proj feature in-review | no live worker | PR #5 a1b2c3d checks 1/1 agent-review foreign (a commit status by chanjdaniel, not the reviewer App's check)"
+
+  # The list naming another repository: no check run read, agent_review alone, as before.
+  review_app_lists owner/elsewhere
+  rm -f "$STUB_CALLS/gh.log"
+  review_facts '[null,null,null,null]'
+  [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/commits/"))') ]]
+  run_bin -0 team-state T14
+  assert_equal "$output" "T14 proj feature in-review | no live worker | PR #5 a1b2c3d checks 1/1 agent-review success"
 }
 
 @test "a PR with no checks, or no server-required ones, has empty lists and agent-review missing" {
@@ -749,7 +793,7 @@ EOF
   open_task
   event T14 plan-approved '{by: "Daniel"}'
   event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"
-  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", discord_message: "1564"}'
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1564"}'
   stub_reply claude '[{"id": "59709d99", "sessionId": "59709d99-7687", "name": "T14-builder", "status": "idle", "state": "working"}]'
   github_down
   run_bin -0 team-state T14 --json
@@ -891,7 +935,7 @@ EOF
 
 @test "parks lists the standing parks with their ids and causes, a typed one's own and an old one's legacy_cause, in the JSON and on the line" {
   open_task
-  # An old line, with no cause, and typed lines as team-log and team-ask log them.
+  # An old line, with no cause, and typed lines as team-log and team-ask logged them.
   event T14 blocked '{reason: "Bash(git push) denied by a deny rule"}'
   ledger_line '{ts: "2026-10-22T02:10:00Z", task: "T14", event: "paused", reason: "stowed, handoff written", cause: "stow",
     role: "builder", session: "59709d99"}'
@@ -941,7 +985,7 @@ EOF
 @test "an ask's wait a launch went past says so on the line" {
   # state_line over a state whose ask's wait is passed, as phase 2's launch past an ask leaves it.
   run jq -L "$REPO_ROOT/bin/lib" -nr --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
-    'include "ledger"; {task: "T14", project: "proj", path: "feature", phase: "building", workers: [],
+    'include "ledger"; include "upcast"; {task: "T14", project: "proj", path: "feature", phase: "building", workers: [],
       parks: [{id: "waiting-2", kind: "waiting", cause: "ask", on: "Daniel", reason: "ask naming", since: "2026-10-22T02:15:00Z", passed: true}]}
     | state_line'
   assert_equal "$output" "T14 proj feature building | no live worker | parks: waiting-2 ask since 2026-10-22T02:15:00Z: ask naming (passed by a launch)"
@@ -953,14 +997,14 @@ EOF
   # A: a feature task's interview ends at the planner's done, while the phase stays planning.
   ledger_line '{ts: "2026-10-22T02:00:00Z", task: "T14", event: "opened", project: "proj", path: "feature",
     type: "feat", title: "The tooling", branch: "feat/T14-tooling", base: "main", worktree: "/w/1"}'
-  ledger_line '{ts: "2026-10-22T02:10:00Z", task: "T14", event: "interview-thread", discord_thread: "1563000000000000001"}'
+  ledger_line '{ts: "2026-10-22T02:10:00Z", task: "T14", event: "interview-conversation", conversation: "1563000000000000001"}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '[.phase, .interview]' <<<"$output")" '["planning",{"since":"2026-10-22T02:10:00Z","thread":"1563000000000000001"}]'
   event T14 "done" '{role: "planner"}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '[.phase, .interview]' <<<"$output")" '["planning",null]'
   # B: an interview under way stands while a blocked park does, and ends at a plan-approved.
-  ledger_line '{ts: "2026-10-22T03:00:00Z", task: "T14", event: "interview-thread", discord_thread: "1563000000000000002"}'
+  ledger_line '{ts: "2026-10-22T03:00:00Z", task: "T14", event: "interview-conversation", conversation: "1563000000000000002"}'
   event T14 blocked '{reason: "a denied push"}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '[.phase, .interview.thread]' <<<"$output")" '["blocked","1563000000000000002"]'
@@ -970,9 +1014,20 @@ EOF
   # C: a small task opens in building, and its interview stands there.
   ledger_line '{ts: "2026-10-22T04:00:00Z", task: "T15", event: "opened", project: "proj", path: "small",
     type: "fix", title: "A fix", branch: "fix/T15-fix", base: "main", worktree: "/w/2"}'
-  ledger_line '{ts: "2026-10-22T04:10:00Z", task: "T15", event: "interview-thread", discord_thread: "1563000000000000003"}'
+  ledger_line '{ts: "2026-10-22T04:10:00Z", task: "T15", event: "interview-conversation", conversation: "1563000000000000003"}'
   run_bin -0 team-state T15 --json
   assert_equal "$(jq -c '[.phase, .interview.thread]' <<<"$output")" '["building","1563000000000000003"]'
+  # D: a topic's interview stands from its interview-thread, past a done, and ends at its close.
+  ledger_line '{ts: "2026-10-22T05:00:00Z", task: "T16", event: "opened", project: "proj", path: "topic",
+    type: "research", title: "A topic", branch: "research/T16-topic", base: "main", worktree: "/w/3",
+    message: "1564000000000000016", channel: "1562486564871995482"}'
+  ledger_line '{ts: "2026-10-22T05:10:00Z", task: "T16", event: "interview-conversation", conversation: "1563000000000000004"}'
+  event T16 "done" '{role: "planner"}'
+  run_bin -0 team-state T16 --json
+  assert_equal "$(jq -c .interview <<<"$output")" '{"since":"2026-10-22T05:10:00Z","thread":"1563000000000000004"}'
+  event T16 closed '{archive: [], returned: [], kept: []}'
+  run_bin -0 team-state T16 --json
+  assert_equal "$(jq -c .interview <<<"$output")" null
 }
 
 @test "a walk that is on shows with its start, before any waiting part, until it is off or the task closes" {
@@ -997,14 +1052,14 @@ EOF
   assert_equal "$output" "T14 proj feature building | no live worker | walk on since 2026-10-22T05:00:00Z | parks: waiting-1 daniel since 2026-10-22T02:00:00Z: walk the import page"
   # A walk in the task's interview thread says so, in both forms.
   ledger_line '{ts: "2026-10-22T05:10:00Z", task: "T14", event: "walk", state: "off"}'
-  ledger_line '{ts: "2026-10-22T05:20:00Z", task: "T14", event: "walk", state: "on", thread: "interview"}'
+  ledger_line '{ts: "2026-10-22T05:20:00Z", task: "T14", event: "walk", state: "on", conversation_kind: "interview"}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .walk <<<"$output")" '{"since":"2026-10-22T05:20:00Z","thread":"interview"}'
   run_bin -0 team-state T14
   assert_equal "$output" "T14 proj feature building | no live worker | walk on since 2026-10-22T05:20:00Z in its interview thread | parks: waiting-1 daniel since 2026-10-22T02:00:00Z: walk the import page"
   # Daniel's word that the primary stack was reseeded goes with it, in the JSON.
   ledger_line '{ts: "2026-10-22T05:30:00Z", task: "T14", event: "walk", state: "off"}'
-  ledger_line '{ts: "2026-10-22T05:40:00Z", task: "T14", event: "walk", state: "on", thread: "interview", reseeded: "1564000000000000020", reseeded_port: 5173}'
+  ledger_line '{ts: "2026-10-22T05:40:00Z", task: "T14", event: "walk", state: "on", conversation_kind: "interview", reseeded: "1564000000000000020", reseeded_port: 5173}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .walk <<<"$output")" '{"since":"2026-10-22T05:40:00Z","thread":"interview","reseeded":"1564000000000000020","reseeded_port":5173}'
   # A walk left on ends with its task.
@@ -1050,11 +1105,11 @@ approved() {
   event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0000"}, scope: ["src/", "README.md"]}'
 }
 
-# A withdrawal of the default word or its giving back, of <task> (T14): said <kind> <scope> <message> [<task>],
-# in #coordinator.
+# A withdrawal of the default word or its giving back, of <task> (T14): said <kind> <scope>
+# <message> [<task>], in #coordinator.
 said() {
   ledger_line --arg t "${4:-T14}" --arg e "$1" --arg s "$2" --arg m "$3" \
-    '{ts: "2026-10-22T03:00:00Z", task: $t, event: $e, scope: $s, discord_message: $m, discord_channel: "1562486564871995482"}'
+    '{ts: "2026-10-22T03:00:00Z", task: $t, event: $e, scope: $s, message: $m, channel: "1562486564871995482"}'
 }
 
 # Whether gh was asked for PR #5's file list.
@@ -1144,7 +1199,7 @@ files_read() {
   approved
   said merge-default-withdrawn proj 1563000000000000001 T9
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr.merge_authority.words[1] | [.holds, .reasons, .facts.withdrawn.discord_message]' <<<"$output")" \
+  assert_equal "$(jq -c '.pr.merge_authority.words[1] | [.holds, .reasons, .facts.withdrawn.message.id]' <<<"$output")" \
     "$(jq -cn '[false,
       ["the default word was withdrawn for project proj at 2026-10-22T03:00:00Z in Discord message 1563000000000000001, and not given back since"],
       "1563000000000000001"]')"
@@ -1238,7 +1293,8 @@ files_read() {
   flock -n "$lock" true
   run_bin -0 team-state T14
   assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14"
-  # A URL under the repo's old owner or with a trailing slash is the same PR; dropped, it is in no queue.
+  # A URL under the repo's old owner or with a trailing slash is the same PR; dropped, it is in no
+  # queue.
   ledger_line --arg url "$url/" --arg head "$head" \
     '{ts: "2026-10-22T03:30:00Z", task: "T14", event: "dequeued", url: $url, head: $head, reason: "GitHub gives no reason"}'
   run_bin -0 team-state T14
@@ -1309,10 +1365,14 @@ progress_task() {
   assert_equal "$output" "T14 proj feature building | T14-builder idle on build-04, T14-ops busy | tickets 3/7"
 }
 
-@test "a ticket done twice counts once, and a ticket set team-tickets refuses has no total" {
+@test "a ticket done twice counts once, a built one not at all, and a ticket set team-tickets refuses has no total" {
   progress_task 2
   event T14 ticket-done '{ticket: "01", commits: ["a0017cce"]}'
   event T14 ticket-done '{ticket: "01", commits: ["9e0e3990"]}'
+  # 02 is logged done in its ticket worktree, still open, with no head: built, not done.
+  event T14 worktree-added "$(jq -cn --arg wt "$BATS_TEST_TMPDIR/wt--02" '{project: "proj", branch: "feat/T14-tooling--02",
+    base: "feat/T14-tooling", base_sha: "0123456", worktree: $wt, ticket: "02"}')"
+  event T14 ticket-done '{ticket: "02", commits: ["a0017cce"]}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .progress.tickets <<<"$output")" '{"done":["01"],"total":2,"graph":null}'
   run_bin -0 team-state T14
@@ -1507,8 +1567,8 @@ SH
     '[{"passed":["shellcheck","test"],"failing":[],"pending":[]},[{"name":"rust-macos","bucket":"fail"}],[]]'
   run_bin -0 team-state T14
   assert_contains "$output" " checks 2/2 "
-  # A name the project's required_checks, the PR's server-required checks or the base's rules require
-  # is held as any check.
+  # A name the project's required_checks, the PR's server-required checks or the base's rules
+  # require is held as any check.
   required='[{"name": "rust-macos", "bucket": "fail", "state": "FAILURE"}]'
   stub_github
   run_bin -0 team-state T14 --json

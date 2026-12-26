@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # hooks/assistant-digest: the assistant's SessionStart hook prints, in order, the offline hold, a
 # warning when its Discord state is not its own, its stow note, the hand-offs open to and from it,
-# its list with each due item marked, the catch-up step on #assistant and its threads, and on any start but a compaction the
-# ListAgents call for an assistant twin. It exits 0 but when a command of its own fails.
+# its list with each due item marked, the catch-up step on #assistant and its threads, and on any
+# start but a compaction the ListAgents call for an assistant twin. It exits 0 but when a command of
+# its own fails.
 
 load helpers/common
 
@@ -99,7 +100,7 @@ $(catch_up_line)"
   # The sandbox's clock is before the item's review date, so the list shows it unmarked.
   DISCORD_STATE_DIR=$HOME/.claude/channels/discord start
   assert_equal "$stderr" ""
-  # The hold is offline_hold's assistant text, the one the lease-fence hook blocks with.
+  # The hold is offline_hold's assistant text, the one team guard fence blocks with.
   assert_equal "$output" "GitHub is unreachable (since $(date -d 2026-11-14T09:00:00Z +%H:%M)); the team is holding: keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held.
 WARNING: DISCORD_STATE_DIR is $HOME/.claude/channels/discord, not $HOME/.claude/channels/discord-assistant: the Discord plugin may be reading the coordinator's channels: post nothing, and tell Daniel in #coordinator through the coordinator (a note hand-off).
 Your stow note, from your last stow ($TEAM_HOME/assistant/handoff.md): delete it once its work is done.
@@ -113,6 +114,17 @@ $LIST_HEADING
 $(id_of "$item") ${item#- }
 $(catch_up_line)
 $(twin_line)"
+}
+
+@test "the hold's time is Daniel's wall time, and the UTC time with UTC after it when zone.json is bad" {
+  mkdir -p "$HOME/.local/state/agent-team"
+  echo '{"since": "2026-11-14T09:00:00Z"}' >"$HOME/.local/state/agent-team/offline"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  DISCORD_STATE_DIR=$HOME/.claude/channels/discord-assistant start
+  assert_equal "$(head -n 1 <<<"$output")" "GitHub is unreachable (since 23:00); the team is holding: keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held."
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  DISCORD_STATE_DIR=$HOME/.claude/channels/discord-assistant start
+  assert_equal "$(head -n 1 <<<"$output")" "GitHub is unreachable (since 09:00 UTC); the team is holding: keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held."
 }
 
 @test "the list marks each item whose review date has come DUE, and a read that fails is said, the digest going on" {

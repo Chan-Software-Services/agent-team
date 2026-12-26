@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# The gh of a test's own teamd serve, which tests/helpers/teamd-start.bash puts first on its PATH,
+# ahead of the test's stubs: a test that writes $BATS_TEST_TMPDIR/teamd-stubs/gh (a pr report's
+# read of its PR, which the script under test never makes) has every call of the service run it,
+# and any other test has the gh next on PATH, its stub when it has one, run as it was.
+set -euo pipefail
+tmp=${BATS_TEST_TMPDIR:?gh: BATS_TEST_TMPDIR is not set}
+if [[ -x $tmp/teamd-stubs/gh ]]; then
+  exec "$tmp/teamd-stubs/gh" "$@"
+fi
+self=$(cd -P -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+kept=()
+IFS=: read -ra dirs <<<"$PATH"
+for dir in "${dirs[@]}"; do
+  [[ $(cd -P -- "$dir" 2>/dev/null && pwd -P) == "$self" ]] || kept+=("$dir")
+done
+PATH=$(IFS=:; printf %s "${kept[*]}")
+exec gh "$@"

@@ -1,0 +1,2 @@
+Status: the build is green on 3f9c2e1d4b5a69788a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f.
+The release script reads its key as GH_TOKEN=$(gh auth token), and the sample config keeps TOKEN=<value>.

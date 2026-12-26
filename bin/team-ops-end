@@ -22,14 +22,14 @@
 # Usage: team-ops-end <task>
 #   task  T<n>, e.g. T5 (T0 for the load check)
 #
-# Each path is found only by the session's full uuid, read from claude agents --json --all, never
-# by a pattern over names: the transcript, the session directory and the checkpoints are named by
-# it, and an MCP log is one whose JSON lines name it as their sessionId, so a log of another
-# session that quotes the uuid is kept. Refuses, deleting nothing, when no <task>-ops session is listed, when one has
-# no full uuid, or when claude rm fails. Prints each path it deleted as "deleted <path>", then
-# "ended <task>-ops (<id>)". An MCP log it cannot read is named on stderr and kept, and it fails
-# once it has deleted the rest. The stop, the removal and the deletion are purge_sessions's, in
-# bin/lib/session-purge.sh.
+# Each path is found only by the session's full uuid, read from claude agents --json --all, never by
+# a pattern over names: the transcript, the session directory and the checkpoints are named by it,
+# and an MCP log is one whose JSON lines name it as their sessionId, so a log of another session
+# that quotes the uuid is kept. Refuses, deleting nothing, when no <task>-ops session is listed,
+# when one has no full uuid, or when claude rm fails. Prints each path it deleted as "deleted
+# <path>", then "ended <task>-ops (<id>)". An MCP log it cannot read is named on stderr and kept,
+# and it fails once it has deleted the rest. The stop, the removal and the deletion are
+# purge_sessions's, in bin/lib/session-purge.sh.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
 # bin/lib/team.sh, beside command-guard's assistant-acts row); its --help still answers.
 set -euo pipefail

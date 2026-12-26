@@ -7,10 +7,14 @@ and its allowed way, as kill_rules.py's are.
 bin/lib/session_records.py reads a Bash call's words as paths by this file's reading of an
 operand, below: expand (a word as the paths the shell may make of it, read with no command it
 stands at, so a variable it names, and one named in that one's value, is each value it is given
-wherever its assignment stands), reachable (the
-directories a relative one is read against, as Bases, those of _candidates or, past a cd it cannot
-follow, the rest) and Unread, which either raises, and find_paths (find's start paths among its
-words).
+wherever its assignment stands), reachable (the directories a relative one is read against, as
+Bases, those of _candidates or, past a cd it cannot follow, the rest) and Unread, which either
+raises, and find_paths (find's start paths among its words).
+bin/lib/command_rules.py's team-home-git and team-home-write rows read where a git command runs by
+directories (bases_at: the directories a relative path of one command is read from, in a plain
+sequence the cwd and each cd before it in order, else those of _candidates; or reachable's), and
+what its paths name by expand and Unread too, team-home-write by within (whether a resolved path is
+a root or under it).
 A recursive delete passes only when every path it deletes resolves strictly inside a root (the
 worktree or the job tmp), is no kept path (a root or the worktree's .scratch/task) nor a directory
 holding one, and is no repository's .git; and when no operand holds a variable it leaves empty,
@@ -64,28 +68,27 @@ unquoted brace lists expanded):
     variable's value where that is assigned): one behind no wrapper at the top level of the text
     the reading stands in, before the pipeline holding it there, itself in no pipeline of more
     than one command, that begins its and-or list and that list ends with a ; (an & sends it all
-    to the background), or is joined to that pipeline by && alone, not right after a ||; a bare one, or one
-    of export, declare, typeset or readonly with no word before it but another assignment, a --
-    or, for declare and typeset, an option of -g, -r, -t and -x (any other may change the value or
-    assign nothing), never local, which outside a function assigns nothing; for a command in
+    to the background), or is joined to that pipeline by && alone, not right after a ||; a bare one,
+    or one of export, declare, typeset or readonly with no word before it but another assignment, a
+    -- or, for declare and typeset, an option of -g, -r, -t and -x (any other may change the value
+    or assign nothing), never local, which outside a function assigns nothing; for a command in
     trap's action, one so before the trap in the text around counts too. Any other counts for
-    nothing: one in a subshell, a group, a compound command, a function or a string another
-    process runs (a shell's -c), one after && or || in a list the reading does not stand in, one
-    right after || in its own, and one after the reading; and a code part, eval's string among them, is
-    read alone, so a command of it holds only its own. A command string the shell around expands
-    before it runs (a -c, eval or trap string whose word as written holds a $ or a backtick outside
-    single quotes, or one inside such a string) holds none of its own: the commands of an eval or
-    trap string are read before the command that runs it, and those of a string another process
-    runs, or of a code part that is one, hold none. Bash's dynamic variables (FUNCNAME,
-    BASH_SOURCE, DIRSTACK, RANDOM and the rest of DYNAMIC), whose value it keeps whatever is
-    assigned, and its read-only ones (UID, EUID, PPID and the rest of READ_ONLY), which a declarer
-    fails to assign, are unread; a value that is $(mktemp ...) or
-    `mktemp ...` alone is the new path mktemp makes: its template under -p <dir> or --tmpdir=<dir>;
-    its template's name under $TMPDIR (/tmp when it is empty) with -t, --tmpdir alone or no
-    template (tmp.XXXXXXXXXX); else its template as written, relative to the cwd when relative; a
-    value with a blank, or that starts with (, an array, is unread, and so is a variable assigned
-    before a command on its line (X=1 rm -rf "$X", env X=1 ...), which the shell expands before the
-    assignment;
+    nothing: one in a subshell, a group, a compound command, a function or a string another process
+    runs (a shell's -c), one after && or || in a list the reading does not stand in, one right after
+    || in its own, and one after the reading; and a code part, eval's string among them, is read
+    alone, so a command of it holds only its own. A command string the shell around expands before
+    it runs (a -c, eval or trap string whose word as written holds a $ or a backtick outside single
+    quotes, or one inside such a string) holds none of its own: the commands of an eval or trap
+    string are read before the command that runs it, and those of a string another process runs, or
+    of a code part that is one, hold none. Bash's dynamic variables (FUNCNAME, BASH_SOURCE,
+    DIRSTACK, RANDOM and the rest of DYNAMIC), whose value it keeps whatever is assigned, and its
+    read-only ones (UID, EUID, PPID and the rest of READ_ONLY), which a declarer fails to assign,
+    are unread; a value that is $(mktemp ...) or `mktemp ...` alone is the new path mktemp makes:
+    its template under -p <dir> or --tmpdir=<dir>; its template's name under $TMPDIR (/tmp when it
+    is empty) with -t, --tmpdir alone or no template (tmp.XXXXXXXXXX); else its template as written,
+    relative to the cwd when relative; a value with a blank, or that starts with (, an array, is
+    unread, and so is a variable assigned before a command on its line (X=1 rm -rf "$X", env X=1
+    ...), which the shell expands before the assignment;
   - any other $, a backtick, $( or <( or >( left in it makes it unread, and so does a variable
     while the call names IFS otherwise than as a use, since that may split its value;
   - a path under /proc or /dev is unread, since /proc/self and /dev/fd name the guard's own
@@ -548,9 +551,10 @@ def _values(name, context, depth, at=None, placed=True):
     if name == "PWD":
         if _rebound(name, context):
             raise Unread
-        return [base.path for base in _bases(context, at)]
+        return [base.path for base in bases_at(context, at)]
     values = _assigned(name, context)
-    # A variable no assignment of which surely holds where the command at runs may hold another value.
+    # A variable no assignment of which surely holds where the command at runs may hold another
+    # value.
     if values is None or depth >= MAX_DEPTH or (placed and at is not None and not _held(name, at, context)):
         raise Unread
     out = []
@@ -687,7 +691,7 @@ def _cd_targets(command):
         yield args[0]
 
 
-def _within(path, root):
+def within(path, root):
     return path == root or path.startswith(root.rstrip("/") + "/")
 
 
@@ -736,7 +740,8 @@ def _reached_from(target, written, command, bases, context, placed):
             # The file system's reading (cd -P, or -L falling back), whose PWD is where it led.
             physical = os.path.realpath(os.path.join(base.path, path))
             readings.setdefault(physical, []).append(physical)
-            # The logical one, from each path PWD may hold, .. taken off it before any link is followed.
+            # The logical one, from each path PWD may hold, .. taken off it before any link is
+            # followed.
             for logical in base.logicals():
                 joined = os.path.normpath(os.path.join(logical, path))
                 readings.setdefault(os.path.realpath(joined), []).append(joined)
@@ -906,7 +911,7 @@ def _sequence(context):
     return sequence if all(command in ran for command in _walked(context)) else None
 
 
-def _bases(context, at):
+def bases_at(context, at):
     """The Bases a relative path of the command at is read from: in a plain sequence, those of
     each place it stands in it (_ordered); else, or with no command, every directory the call may
     be in (_candidates)."""
@@ -920,6 +925,20 @@ def _bases(context, at):
     for k in places:
         out = _merged(out, _ordered(context, k), False)
     return tuple(out)
+
+
+def directories(context, at):
+    """The directories the command at may run in, resolved, for command_rules' team-home-git and
+    team-home-write rows: those a relative delete there is read from (bases_at), or, when a cd
+    cannot be followed, reachable's, and none when neither can be read."""
+    try:
+        return [base.path for base in bases_at(context, at)]
+    except Unread:
+        pass
+    try:
+        return [base.path for base in reachable(context)]
+    except Unread:
+        return []
 
 
 def _verdicts(path, context, matched=None):
@@ -960,10 +979,10 @@ def _verdict(path, context):
         directory = os.path.realpath("/".join(parts[:first]) or "/")
         shown = directory.rstrip("/") + "/" + "/".join(parts[first:])
         dotted = parts[first].startswith(".")
-    root = next((root for root in context.roots if _within(directory, root)), None)
+    root = next((root for root in context.roots if within(directory, root)), None)
     if root is None:
         return OUTSIDE, shown
-    if dotted or any(_within(kept, directory) for kept in context.kept):
+    if dotted or any(within(kept, directory) for kept in context.kept):
         return KEPT, shown
     # A .git or a path inside one, below the root, so a root's own path is never read for it.
     if ".git" in shown[len(root.rstrip("/")) :].split("/"):
@@ -980,7 +999,7 @@ def _judge(word, opening, context, at=None):
         paths, empty = [], False
         for path in expand(word, context, at):
             if path and not path.startswith("/"):
-                paths += [(os.path.join(base.path, path), base) for base in _bases(context, at)]
+                paths += [(os.path.join(base.path, path), base) for base in bases_at(context, at)]
             elif path:
                 paths.append((path, None))
             else:
@@ -1021,12 +1040,12 @@ def inside_roots(word, context, at=None):
         for path in expand(word, context, at):
             if not path:
                 return False
-            paths += [path] if path.startswith("/") else [os.path.join(b.path, path) for b in _bases(context, at)]
+            paths += [path] if path.startswith("/") else [os.path.join(b.path, path) for b in bases_at(context, at)]
     except Unread:
         return False
     resolved = [os.path.realpath(path) for path in paths if not path.startswith(LIVE)]
     return bool(paths) and len(resolved) == len(paths) and all(
-        any(_within(path, root) and path != root for root in context.roots) for path in resolved
+        any(within(path, root) and path != root for root in context.roots) for path in resolved
     )
 
 

@@ -50,9 +50,10 @@ PASS changes site: the primary checkout is clean"
   git -C "${CONVENTIONER:?}" worktree add -q --detach "$SITE"
   # The whole doctor, since the last assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -E ' site: ' <<<"$output")" "FAIL checkout site: ~/projects/site is a worktree of ~/projects/Conventioner, not a primary checkout; fix: move it aside, then $clone"
+  # The content scan's own line for site is no projects line.
+  assert_equal "$(grep -E ' site: ' <<<"$output" | grep -v '^PASS content scan site: ')" "FAIL checkout site: ~/projects/site is a worktree of ~/projects/Conventioner, not a primary checkout; fix: move it aside, then $clone"
   # Nothing else fails; team-config sees the worktree as site's checkout, with no memory set up.
-  assert_equal "$(grep -v '^PASS ' <<<"$output" | grep -v ' site: ' || true)" "WARN memory: memory site setting missing; fix: team-config apply"
+  assert_equal "$(unpassed | grep -v ' site: ' || true)" "WARN memory: memory site setting missing; fix: team-config apply"
   # A worktree shows its checkout's origin, so a moved one there is Conventioner's line alone.
   git -C "${CONVENTIONER:?}" remote set-url origin https://github.com/chanjdaniel/Conventioner.git
   TEAM_DOCTOR_CHECKS='084-moved-origins.sh 200-projects.sh' run_bin -1 team-doctor
@@ -106,7 +107,7 @@ PASS changes site: the primary checkout is clean"
   only_checks 200-projects.sh
   tools_at arch
   sed -i 's#^repo = "Chan-Software-Services/Conventioner"$#repo = "chanjdaniel/Conventioner"#' "$TEAM_HOME/projects.toml"
-  local url fix="set conventioner's repo = \"Chan-Software-Services/Conventioner\" in projects.toml, as team-project --check names it, and leave the origin as it is"
+  local url fix="set conventioner's repo = \"Chan-Software-Services/Conventioner\" in projects.toml, as team project --check names it, and leave the origin as it is"
   for url in https://github.com/Chan-Software-Services/Conventioner.git git@github.com:chan-software-services/Conventioner; do
     git -C "${CONVENTIONER:?}" remote set-url origin "$url"
     run_bin -1 team-doctor
@@ -201,21 +202,38 @@ PASS moved origin site: site's checkout ~/projects/site has origin ssh://git@git
   assert_equal "$(line_of 'moved origins')" "PASS moved origins: read 2 origins (the code checkout's and the team home's), and none names a moved repository of bin/lib/repo-moves.json"
 }
 
+# slot_restore <file> <record>: the slots line's fix for a slot the checkout's record <record>
+# names whose .git file <file> names another git directory.
+slot_restore() {
+  printf '%s\n' "restore $1 by hand once you know why it changed: move it aside and write the one line \"gitdir: $2\" to it"
+}
+
 @test "a treehouse slot outside the pool its origin names fails the slots line" {
   tools_at arch
   sed -i 's#\.treehouse/Conventioner-3930b8/2/#.treehouse/Conventioner-8e12e0/2/#' "$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL slots conventioner: not in the pool Conventioner-3930b8, as treehouse names it from origin: ~/.treehouse/Conventioner-8e12e0/2/Conventioner; fix: put conventioner's pool.slots in projects.toml under the pool's directory, ~/.treehouse/Conventioner-3930b8/ unless its treehouse.toml sets another root"
+  assert_equal "$(unpassed)" "FAIL slots conventioner: not in the pool Conventioner-3930b8, as treehouse names it from origin: ~/.treehouse/Conventioner-8e12e0/2/Conventioner; fix: put conventioner's pool.slots in projects.toml under the pool's directory, ~/.treehouse/Conventioner-3930b8/ unless its treehouse.toml sets another root"
 }
 
-@test "slots: a slot that is a worktree of another clone of the same origin warns, naming it and how many slots are the team's (report F13)" {
+@test "slots: a slot that is a worktree of another clone of the same origin warns, naming it and how many slots are the team's, and on a slot whose .git file names another git directory than the checkout's record gives (report F13)" {
   only_checks 200-projects.sh
   tools_at arch
-  local pool=$HOME/.treehouse/Conventioner-3930b8 other=$HOME/firstmate/projects/Conventioner shown remove
+  local pool=$HOME/.treehouse/Conventioner-3930b8 other=$HOME/firstmate/projects/Conventioner shown remove gitdir file
   # Slot 2 is this checkout's worktree and slot 1 does not exist: both pass, as treehouse makes 1.
   git -C "${CONVENTIONER:?}" worktree add -q --detach "$pool/2/Conventioner"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'slots conventioner')" "PASS slots conventioner: every slot is in the pool Conventioner-3930b8, as treehouse names it from origin"
+  # Slot 2's .git file naming another git directory warns with what it names and what the
+  # checkout's record gives, running no git in the slot, and the slot is not counted the team's.
+  file=$(realpath "$pool/2/Conventioner")/.git
+  gitdir=$(sed -n 's/^gitdir: //p' "$file")
+  redirect_worktree_git "$pool/2/Conventioner"
+  git -C "${pool:?}/2/Conventioner" status >/dev/null
+  rm "$BATS_TEST_TMPDIR/marker"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 2: $file names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $(realpath "$gitdir"); fix: $(slot_restore "$file" "$(realpath "$gitdir")")"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  printf 'gitdir: %s\n' "$gitdir" >"$file"
 
   # Another clone with the same folder name and origin shares the pool, and owns slot 1.
   git clone -q "$CONVENTIONER" "$other"
@@ -227,12 +245,56 @@ PASS moved origin site: site's checkout ~/projects/site has origin ssh://git@git
   run_bin -0 team-doctor
   assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 1 is a worktree of ~/firstmate/projects/Conventioner, so 1 of 2 slots are the team's; fix: Daniel's, once nothing in it is needed by that clone: $remove $shown/1/Conventioner"
 
+  # Slot 2's .git file naming another git directory once more, with slot 1 the other clone's:
+  # neither slot is the team's, and both slots' reasons show.
+  redirect_worktree_git "$pool/2/Conventioner"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 1 is a worktree of ~/firstmate/projects/Conventioner, so 0 of 2 slots are the team's; slot 2: $file names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $(realpath "$gitdir"); fix: Daniel's, once nothing in it is needed by that clone: $remove $shown/1/Conventioner; $(slot_restore "$file" "$(realpath "$gitdir")")"
+  printf 'gitdir: %s\n' "$gitdir" >"$file"
+
   # Its slot 3, which the registry does not list, is the pool's too.
   git -C "${other:?}" worktree add -q --detach "$pool/3/Conventioner"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 1 is a worktree of ~/firstmate/projects/Conventioner; slot 3 is a worktree of ~/firstmate/projects/Conventioner, so 1 of 3 slots are the team's; fix: Daniel's, once nothing in it is needed by that clone: $remove $shown/1/Conventioner; $remove $shown/3/Conventioner"
   # The doctor only looked.
   assert_equal "$(git -C "${other:?}" worktree list --porcelain | grep -c '^worktree ')" 3
+}
+
+@test "slots: a slot the checkout's record still names after its folder was removed, now another clone's worktree, warns and is not the team's" {
+  only_checks 200-projects.sh
+  tools_at arch
+  local pool=$HOME/.treehouse/Conventioner-3930b8 other=$HOME/firstmate/projects/Conventioner slot file record
+  slot=$pool/1/Conventioner
+  # The checkout's slot 1 is removed by hand, leaving its record, which git prunes only later.
+  git -C "${CONVENTIONER:?}" worktree add -q --detach "$slot"
+  record=$(realpath "$(sed -n 's/^gitdir: //p' "$slot/.git")")
+  rm -r "${slot:?}"
+  # Another clone sharing the pool makes its worktree at the same path.
+  git clone -q "$CONVENTIONER" "$other"
+  git -C "${other:?}" remote set-url origin https://github.com/Chan-Software-Services/Conventioner.git
+  git -C "${other:?}" worktree add -q --detach "$slot"
+  [[ -f $record/gitdir ]]
+  file=$(realpath "$slot")/.git
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 1: $file names $(sed -n 's/^gitdir: //p' "$file"), not its git directory $record; fix: $(slot_restore "$file" "$record")"
+}
+
+@test "slots: a slot whose .git file names another git directory keeps that file's text out of the fix, and its control characters and semicolons out of the reason" {
+  only_checks 200-projects.sh
+  tools_at arch
+  local pool=$HOME/.treehouse/Conventioner-3930b8 file record line named
+  git -C "${CONVENTIONER:?}" worktree add -q --detach "$pool/2/Conventioner"
+  file=$(realpath "$pool/2/Conventioner")/.git
+  record=$(realpath "$(sed -n 's/^gitdir: //p' "$file")")
+  for line in 'gitdir: /nowhere; echo x #' $'gitdir: /nowhere\techo x #'; do
+    printf '%s\n' "$line" >"$file"
+    named=${line#gitdir: } named=${named//[$'\t';]/?}
+    run_bin -0 team-doctor
+    assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 2: $file names $named, not its git directory $record; fix: $(slot_restore "$file" "$record")"
+    run_bin -0 --separate-stderr team-doctor --json
+    assert_equal "$(jq -c '.[] | select(.check == "slots conventioner") | [.reason, .fix]' <<<"$output")" \
+      "$(jq -nc --arg reason "slot 2: $file names $named, not its git directory $record" --arg fix "$(slot_restore "$file" "$record")" '[$reason, $fix]')"
+  done
 }
 
 @test "slots: a slot that is an empty folder, or holds no worktree, warns (T45)" {
@@ -309,6 +371,92 @@ ledger_opened() {
   assert_equal "$(line_of 'leases conventioner')" "PASS leases conventioner: every leased slot (2) is an open task's worktree here"
 }
 
+@test "leases: the fix for a slot with files in its task directory copies them into the records, clears them, then returns it, so the load check's cleanliness check passes" {
+  only_checks 200-projects.sh
+  tools_at arch
+  local pool=.treehouse/Conventioner-3930b8 slot line fix
+  # The team home's path holds a space, which the printed fix must keep as one word.
+  local home="$BATS_TEST_TMPDIR/team home"
+  mv "$TEAM_HOME" "$home"
+  echo "$home" >"$HOME/.config/agent-team/home"
+  # th-return.sh stands in for the project's return command: it records its argument.
+  mkdir -p "$CONVENTIONER/scripts"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$1" >>"$BATS_TEST_TMPDIR/returned"' >"$CONVENTIONER/scripts/th-return.sh"
+  chmod +x "$CONVENTIONER/scripts/th-return.sh"
+  # Slots 1 and 2 are real worktrees of the checkout, as the load check meets them, each holding an
+  # old task's files; T1 is closed, slot 2 is leased to a holder that is no task, and slot 3 to T5,
+  # an open task whose worktree here is slot 4.
+  for slot in 1 2 3; do
+    git -C "${CONVENTIONER:?}" worktree add -q --detach "$HOME/$pool/$slot/Conventioner"
+    mkdir -p "$HOME/$pool/$slot/Conventioner/.scratch/task/sub dir"
+    echo "notes $slot" >"$HOME/$pool/$slot/Conventioner/.scratch/task/notes.md"
+    echo "deep $slot" >"$HOME/$pool/$slot/Conventioner/.scratch/task/sub dir/a.txt"
+    echo "SECRET=$slot" >"$HOME/$pool/$slot/Conventioner/.scratch/task/.env"
+  done
+  TEAM_HOME=$home ledger_opened T1 "$pool/1/Conventioner"
+  jq -cn '{ts: "2026-10-24T11:00:00Z", task: "T1", event: "closed", archive: [], returned: [], kept: []}' >>"$home/ledger.jsonl"
+  mkdir -p "$HOME/$pool/4/Conventioner"
+  TEAM_HOME=$home ledger_opened T5 "$pool/4/Conventioner"
+  leased_slots "$pool/1/Conventioner" T1 "$pool/2/Conventioner" agent "$pool/3/Conventioner" T5
+  # T1's close archived its scratch: the fix must leave that archive as it is.
+  mkdir -p "$home/tasks/T1/scratch"
+  echo "archived 1" >"$home/tasks/T1/scratch/notes.md"
+  TEAM_HOME=$home run_bin -0 team-doctor
+  line=$(line_of 'leases conventioner')
+  # shellcheck disable=SC2088 # ~ is part of the lines as the doctor prints them
+  assert_contains "$line" "~/$pool/1/Conventioner is leased to T1, which is closed, and its task directory ~/$pool/1/Conventioner/.scratch/task is not empty (.env notes.md sub dir)"
+  # shellcheck disable=SC2088 # ~ is part of the lines as the doctor prints them
+  assert_contains "$line" "~/$pool/2/Conventioner is leased to agent, no task of the ledger, and its task directory ~/$pool/2/Conventioner/.scratch/task is not empty"
+  # Before the fix, the load check's cleanliness check refuses the slot.
+  TEAM_HOME=$home run bash -c 'code=$1 primary=$2 slot=$3; set --; source "$code/bin/lib/team.sh"; slot_changes "$primary" "$slot" .scratch/task' check "$REPO_ROOT" "$CONVENTIONER" "$HOME/$pool/1/Conventioner"
+  assert_contains "$output" "a non-empty task directory .scratch/task"
+
+  # Daniel follows the printed fix to the letter, in a terminal of their own.
+  fix=${line#*asks before discarding changes: }
+  TEAM_HOME=$home run bash -c "$fix"
+  assert_equal "$status" 0
+  # Every slot's files are under tasks/leftover/, whatever its holder, where no task's checkpoint
+  # or close mirror reaches, the secret left out as team-close leaves it out; the archive of the
+  # closed task is as team-close left it, and the open task's has none made.
+  for slot in 1 2 3; do
+    assert_equal "$(<"$home/tasks/leftover/conventioner-$slot/notes.md")" "notes $slot"
+    assert_equal "$(<"$home/tasks/leftover/conventioner-$slot/sub dir/a.txt")" "deep $slot"
+    [[ ! -e $home/tasks/leftover/conventioner-$slot/.env ]]
+  done
+  assert_equal "$(<"$home/tasks/T1/scratch/notes.md")" "archived 1"
+  [[ -z $(find "$home/tasks/T1/scratch" -name '*.before-return') ]]
+  [[ ! -e $home/tasks/T5 ]]
+  # T5's own checkpoint then mirrors its worktree's task directory over tasks/T5/scratch, deleting
+  # what is not in it, and slot 3's copy is still there after.
+  mkdir -p "$HOME/$pool/4/Conventioner/.scratch/task"
+  echo "T5 notes" >"$HOME/$pool/4/Conventioner/.scratch/task/notes.md"
+  TEAM_HOME=$home run bash -c 'code=$1 dir=$2; set --; source "$code/bin/lib/team.sh"; archive_task_dir "$dir" conventioner tasks/T5/scratch' check "$REPO_ROOT" "$HOME/$pool/4/Conventioner/.scratch/task"
+  assert_equal "$status" 0
+  assert_equal "$(<"$home/tasks/T5/scratch/notes.md")" "T5 notes"
+  assert_equal "$(<"$home/tasks/leftover/conventioner-3/notes.md")" "notes 3"
+  # Each slot was returned, after its files were cleared, so the slot is clean for the next load
+  # check.
+  assert_equal "$(<"$BATS_TEST_TMPDIR/returned")" "$HOME/$pool/1/Conventioner
+$HOME/$pool/2/Conventioner
+$HOME/$pool/3/Conventioner"
+  for slot in 1 2 3; do
+    TEAM_HOME=$home run bash -c 'code=$1 primary=$2 slot=$3; set --; source "$code/bin/lib/team.sh"; slot_changes "$primary" "$slot" .scratch/task' check "$REPO_ROOT" "$CONVENTIONER" "$HOME/$pool/$slot/Conventioner"
+    assert_equal "$status" 0
+    assert_equal "$output" ""
+  done
+
+  # Nothing is cleared unless the copy succeeded: a records folder that cannot be made keeps the
+  # files and does not return the slot.
+  echo again >"$HOME/$pool/1/Conventioner/.scratch/task/notes.md"
+  : >"$BATS_TEST_TMPDIR/returned"
+  rm -rf "${home:?}/tasks/leftover"
+  echo blocker >"$home/tasks/leftover"
+  TEAM_HOME=$home run bash -c "${fix%%; *}"
+  assert_equal "$status" 1
+  assert_equal "$(<"$HOME/$pool/1/Conventioner/.scratch/task/notes.md")" "again"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/returned")" ""
+}
+
 @test "leases: a treehouse that does not answer warns; a git pool has no leases line" {
   only_checks 200-projects.sh
   tools_at arch
@@ -327,7 +475,7 @@ ledger_opened() {
   sed -i '\#^/\.scratch/task/$#d' "$SITE/.git/info/exclude"
   # The whole doctor, since the assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL task dir site: git does not ignore .scratch/task/; fix: echo /.scratch/task/ >> ~/projects/site/.git/info/exclude"
+  assert_equal "$(unpassed)" "FAIL task dir site: git does not ignore .scratch/task/; fix: echo /.scratch/task/ >> ~/projects/site/.git/info/exclude"
   # Ignored by the project's own .gitignore, it passes.
   echo .scratch/ >"$SITE/.gitignore"
   git -C "${SITE:?}" add .gitignore
@@ -343,8 +491,8 @@ ledger_opened() {
   : >"$STUB_FIXTURES/gates"
   # The whole doctor, since the assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL gate conventioner: no-mistakes has no gate for ~/projects/Conventioner; fix: cd ~/projects/Conventioner && no-mistakes init"
-  assert_equal "$(checks | grep -c '^gate ')" 1
+  assert_equal "$(unpassed)" "FAIL gate conventioner: no-mistakes has no gate for ~/projects/Conventioner; fix: cd ~/projects/Conventioner && no-mistakes init"
+  assert_equal "$(checks | grep -cE '^gate (conventioner|site)$')" 1
   answer "no-mistakes status"
   run_bin -1 team-doctor
   assert_equal "$(line_of 'gate conventioner')" "FAIL gate conventioner: no-mistakes is not installed; fix: the tool no-mistakes line's fix, then cd ~/projects/Conventioner && no-mistakes init"
@@ -362,7 +510,7 @@ ledger_opened() {
     {"id": "abcdef12", "name": "T9-builder", "state": "working"}]' >"$STUB_FIXTURES/agents.json"
   # The whole doctor, since the assertions read every line and every probe.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL trust site: claude --bg in ~/projects/site says Workspace not trusted; fix: Daniel runs claude once in ~/projects/site and accepts the trust dialog"
+  assert_equal "$(unpassed)" "FAIL trust site: claude --bg in ~/projects/site says Workspace not trusted; fix: Daniel runs claude once in ~/projects/site and accepts the trust dialog"
   assert_equal "$(cat "$STUB_CALLS/claude-bg.pwd")" "$TEAM_HOME
 $CONVENTIONER
 $SITE"
@@ -408,7 +556,7 @@ EOF
   echo "$TEAM_HOME" >"$STUB_FIXTURES/untrusted"
   # The whole doctor, since the assertions read every line and its order.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL trust team home: claude --bg in $shown says Workspace not trusted; fix: Daniel runs claude once in $shown and accepts the trust dialog"
+  assert_equal "$(unpassed)" "FAIL trust team home: claude --bg in $shown says Workspace not trusted; fix: Daniel runs claude once in $shown and accepts the trust dialog"
   # Before the projects' lines, after the records' and the drills'.
   assert_equal "$(checks | grep -A1 -B1 '^trust team home$')" "drills
 trust team home
@@ -453,7 +601,7 @@ $SITE"
   echo changed >>"$SITE/README.md"
   echo note >"$SITE/notes.txt"
   run_bin -0 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "WARN branches site: feat/ahead (2 commits), wip (1 commit) on no origin branch; fix: push each (git -C ~/projects/site push -u origin <branch>) or delete it
+  assert_equal "$(unpassed)" "WARN branches site: feat/ahead (2 commits), wip (1 commit) on no origin branch; fix: push each (git -C ~/projects/site push -u origin <branch>) or delete it
 WARN changes site: changes to tracked files: README.md; untracked files: notes.txt; fix: commit, stash or remove them in ~/projects/site"
 }
 
@@ -505,13 +653,17 @@ WARN changes site: changes to tracked files: README.md; untracked files: notes.t
   assert_equal "$(line_of 'branches site')" "WARN branches site: feat/T7-x--02 (1 commit), feat/T8-y--02 (1 commit) on no origin branch; fix: push each (git -C ~/projects/site push -u origin <branch>) or delete it"
 }
 
-@test "without a registry, or with a broken one, the projects line fails with team-project's reason" {
+@test "without a registry, or with a broken one, the projects line fails with team project's reason" {
   only_checks 200-projects.sh
   tools_at arch
   rm "$TEAM_HOME/projects.toml"
   # The whole doctor, since the assertions read every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output" | grep -v -e '^WARN memory' -e '^FAIL records' || true)" "FAIL projects: no registry at $TEAM_HOME/projects.toml; fix: fix what team-project names (team-project --check), then run team-doctor again"
+  # reply-scan reads the registry for the real-data markers, so with none it refuses every reply.
+  assert_contains "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), reply-scan exited 2 (\"team project: no registry at $TEAM_HOME/projects.toml\")"
+  # The content scan line cannot read the projects' markers either.
+  assert_equal "$(line_of 'content scan markers')" "FAIL content scan markers: no registry at $TEAM_HOME/projects.toml, so no project's real-data markers can be read and every post is refused; fix: the projects line's fix"
+  assert_equal "$(unpassed | grep -v -e '^WARN memory' -e '^FAIL records' -e '^FAIL guard hooks' -e '^FAIL content scan markers' || true)" "FAIL projects: no registry at $TEAM_HOME/projects.toml; fix: fix what team project names (team project --check), then run team-doctor again"
   assert_contains "$(line_of records)" "FAIL records: no registry at $TEAM_HOME/projects.toml;"
   echo '[broken]' >"$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor
@@ -519,9 +671,10 @@ WARN changes site: changes to tracked files: README.md; untracked files: notes.t
 }
 
 # A stack block for <project>, with its primary checkout <path>: its wrapper, committed there,
-# prints a config of one service per <mem_limit> (in bytes) and logs each call's directory,
-# TH_DIR, COMPOSE_PROJECT_NAME, TH_PORTS, TH_WEB_PORT and arguments in $BATS_TEST_TMPDIR/compose-calls;
-# it fails when $BATS_TEST_TMPDIR/<project>-config.fail exists. give_stack <project> <path> <mem_limit>...
+# prints a config of one service per <mem_limit> (in bytes) and logs each call's directory, TH_DIR,
+# COMPOSE_PROJECT_NAME, TH_PORTS, TH_WEB_PORT and arguments in $BATS_TEST_TMPDIR/compose-calls;
+# it fails when $BATS_TEST_TMPDIR/<project>-config.fail exists. give_stack <project> <path>
+# <mem_limit>...
 give_stack() {
   local project=$1 path=$2 services
   services=$(printf '%s\n' "${@:3}" | jq -sc 'to_entries | map({key: "s\(.key)", value: {mem_limit: (.value | tostring)}}) | from_entries')
@@ -557,7 +710,7 @@ SCRIPT
   give_stack site "$SITE" 536870912
   # The whole doctor, since the first assertion reads every line.
   COMPOSE_PROJECT_NAME=other TH_PORTS='' TH_WEB_PORT=5000 TEAM_DOCTOR_CHECKS='' run_bin -0 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" ""
+  assert_equal "$(unpassed)" ""
   assert_equal "$(line_of 'stack memory')" "PASS stack memory: with nothing else running, full's budget is 26.6 GiB of 30.6 GiB, which holds a stack of each project: conventioner's 2.8 GiB of mem_limits, site's 0.5 GiB"
   # The wrapper was asked for its config in the primary checkout, as a project of its own whose
   # ports Docker assigns, the caller's stack identity cleared.
@@ -761,6 +914,50 @@ default_setup() {
   queue_on Chan-Software-Services/Conventioner strict=true
   run_bin -1 team-doctor
   assert_equal "$output" "FAIL merge queue: main's merge queue on Chan-Software-Services/Conventioner stands beside a strict rule, which holds each PR until its branch is up to date with main; $reason; fix: Daniel takes step 6 of sops/merging.md on Chan-Software-Services/Conventioner, the strict rule off in main's ruleset, and its classic protection removed; $fix"
+}
+
+@test "the merge queue line requires the App's pin on a listed project's queued base, with step 3 of the listed projects' steps, and judges an unlisted one as before" {
+  only_checks 113-merge-queue.sh
+  tools_at arch
+  review_app_on
+  review_app_lists Chan-Software-Services/Conventioner
+  local reason="main's merge queue on Chan-Software-Services/Conventioner stands beside required checks without agent-review from the reviewer App 123456, so GitHub does not hold its check"
+  local fix="Daniel pins agent-review to App 123456 in main's required checks on Chan-Software-Services/Conventioner, step 3 of sops/merging.md's \"Other projects behind the reviewer App\""
+  local tail="each queue merges with the registry's merge_method, with no strict rule and no classic protection beside it"
+  queue_on Chan-Software-Services/Conventioner
+  queue_on owner/site
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL merge queue: $reason; fix: $fix"
+  queue_on Chan-Software-Services/Conventioner pin=999
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL merge queue: $reason; fix: $fix"
+  queue_on Chan-Software-Services/Conventioner pin=123456
+  run_bin -0 team-doctor
+  assert_equal "$output" "PASS merge queue: conventioner (main on Chan-Software-Services/Conventioner: merge, build 2, merge 5, timeout 120 min, agent-review pinned to the reviewer App 123456), site (main on owner/site: merge, build 2, merge 5, timeout 120 min): $tail"
+  # Its other problems keep step 6's fix.
+  queue_on Chan-Software-Services/Conventioner pin=123456 strict=true
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL merge queue: main's merge queue on Chan-Software-Services/Conventioner stands beside a strict rule, which holds each PR until its branch is up to date with main; fix: Daniel takes step 6 of sops/merging.md on Chan-Software-Services/Conventioner, the strict rule off in main's ruleset, and its classic protection removed"
+  # Unlisted, or with the App off, it needs no pin and none is named.
+  queue_on Chan-Software-Services/Conventioner
+  review_app_lists owner/elsewhere
+  run_bin -0 team-doctor
+  assert_equal "$output" "PASS merge queue: conventioner (main on Chan-Software-Services/Conventioner: merge, build 2, merge 5, timeout 120 min), site (main on owner/site: merge, build 2, merge 5, timeout 120 min): $tail"
+  review_app_lists Chan-Software-Services/Conventioner
+  review_app_off
+  run_bin -0 team-doctor
+  assert_equal "$output" "PASS merge queue: conventioner (main on Chan-Software-Services/Conventioner: merge, build 2, merge 5, timeout 120 min), site (main on owner/site: merge, build 2, merge 5, timeout 120 min): $tail"
+}
+
+@test "the merge queue line reads nothing while bin/lib/review-app-repos is malformed and the App on, which the review app line says" {
+  only_checks 113-merge-queue.sh
+  tools_at arch
+  queue_on Chan-Software-Services/Conventioner
+  review_app_on
+  review_app_lists 'not a repository'
+  run_bin -0 team-doctor
+  assert_equal "$output" "PASS merge queue: not read, since bin/lib/review-app-repos cannot be read, which the review app line says"
+  assert_equal "$(stub_calls gh)" ""
 }
 
 @test "the merge queue line fails on a queue requiring the roll-up CodeQL from GitHub Advanced Security or no integration, after the classic problems and before the App's pin" {

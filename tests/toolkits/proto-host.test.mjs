@@ -7,10 +7,14 @@
 // and moved by a second open in the same host; status, targets and stop; the runtime
 // directory's, socket's and token's modes and the token check; two opens at once, a killed
 // host, a stale start lock taken over by eight clients at once and by a client that read it
-// stale before another took it, a client that read no token before the host wrote its own, and
-// a host of another protocol; install's call of Playwright's own installer; and an engine whose
-// browser is missing. Every engine the machine has runs; under CI=true a missing one fails,
-// elsewhere it skips with its reason.
+// stale before another took it, a client that read no token before the host wrote its own, one
+// whose next request waits on a host held past Node's default idle timeout of a connection, a
+// client whose status probe a stand-in host leaves unanswered past its timeout, which asks again
+// at its first probe, while it waits on another client's lock and at its check after taking the
+// lock and, its wait spent, gives up naming that wait, and one refused 401, which ends at once,
+// and a host of another protocol; install's call of Playwright's own installer; and an engine
+// whose browser is missing. Every engine the machine has runs; under CI=true a missing one
+// fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
@@ -22,7 +26,7 @@ import { pathToFileURL } from "node:url";
 import { serveFixture } from "./helpers/chrome.mjs";
 import { repoRoot, tempDir } from "./helpers/mcp.mjs";
 import { children, ownedPid, startingEnvironment } from "./helpers/process.mjs";
-import { protoSession, runScript } from "./helpers/proto.mjs";
+import { protoCli, protoSession, runScript } from "./helpers/proto.mjs";
 
 const hostScript = join(repoRoot, "toolkits", "frontend", "proto", "host.mjs");
 const clientModule = join(repoRoot, "toolkits", "frontend", "proto", "client.mjs");
@@ -159,6 +163,35 @@ process.stdout.write("connected\\n");`;
     }
     assert.equal(existsSync(proto.dir), false);
   });
+
+  // Neither display variable and no PROTO_HEADLESS=1: a window has no screen to open on.
+  const noDisplay = { DISPLAY: "", WAYLAND_DISPLAY: "" };
+  const linuxOnly = { skip: process.platform !== "linux" && "only Linux says by the display variables whether there is a screen" };
+
+  test("with no screen, open and a switch answer 409 and open nothing, while status, targets, a capture and stop work", linuxOnly, async (t) => {
+    const proto = protoSession(t, { env: { ...noDisplay, PROTO_HEADLESS: "" } });
+    const site = await fixture(t);
+    const error = 'no screen here (neither DISPLAY nor WAYLAND_DISPLAY is set), so the prototyping window cannot open; on a headless host prototyping waits (sops/machine-setup.md, "A headless host")';
+    const opened = await proto.run(["open", site.url]);
+    assert.deepEqual([opened.status, opened.stdout, opened.stderr], [1, "", `proto: ${error}\n`]);
+    for (const [path, body] of [["/v1/open", { url: site.url, target: "chromium/phone" }], ["/v1/open", { url: site.url, target: "agent-chrome/laptop" }], ["/v1/target", { target: "chromium/phone" }]]) {
+      assert.deepEqual(await proto.request("POST", path, body), { status: 409, body: { error } }, `${path} ${body.target}`);
+    }
+    assert.equal((await proto.request("GET", "/v1/status")).body.window, null);
+    assert.equal((await proto.run(["targets"])).status, 0);
+    if (!(await proto.engine(t, "chromium"))) return;
+    const answer = await proto.request("POST", "/v1/capture", { outDir: join(tempDir("capture"), "headless"), url: site.url, engines: ["chromium"], sizes: ["phone"] });
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    assert.equal((await proto.run(["stop"])).stdout, "proto: stopped\n");
+  });
+
+  test("PROTO_HEADLESS=1 opens with no screen", linuxOnly, async (t) => {
+    const proto = protoSession(t, { env: noDisplay });
+    const site = await fixture(t);
+    if (!(await proto.engine(t, "chromium"))) return;
+    const opened = await proto.run(["open", site.url]);
+    assert.equal(opened.status, 0, opened.stderr);
+  });
 });
 
 describe("a window in each launched engine", () => {
@@ -261,6 +294,8 @@ describe("the host's life", () => {
       }
     }
     assert.equal((await proto.request("GET", "/v1/nowhere")).status, 404);
+    // Refused before its body is read: a large body's refusal still arrives.
+    assert.deepEqual(await proto.request("POST", "/v1/open", { pad: "x".repeat(8 << 20) }, { token: "" }), { status: 401, body: { error: "unauthorised" } });
 
     const open = protoSession(t);
     mkdirSync(open.dir, { mode: 0o755 });
@@ -378,13 +413,28 @@ fs.statSync = (path, ...rest) => {
 };
 syncBuiltinESMExports();
 `);
+    // Preloaded in the first client: it releases its lock only once the late client has seen it,
+    // or the lock could be gone again between two of the late client's looks.
+    const hold = join(dir, "hold.mjs");
+    writeFileSync(hold, `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const rmSync = fs.rmSync;
+fs.rmSync = (path, ...rest) => {
+  if (String(path).endsWith("start.lock")) {
+    const until = Date.now() + 20_000;
+    while (!fs.existsSync(${JSON.stringify(taken)}) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+  return rmSync(path, ...rest);
+};
+syncBuiltinESMExports();
+`);
     const lateRun = proto.run(["targets"], { env: { NODE_OPTIONS: `--import=${pathToFileURL(hook).href}` } });
     const deadline = Date.now() + 20_000;
     while (!existsSync(read)) {
       assert.ok(Date.now() < deadline, "the late client read the lock");
       await sleep(20);
     }
-    const first = await proto.run(["targets"]);
+    const first = await proto.run(["targets"], { env: { NODE_OPTIONS: `--import=${pathToFileURL(hold).href}` } });
     const late = await lateRun;
     const hosts = hostsOf(proto.dir);
     for (const pid of hosts) ownedPid(t, pid);
@@ -423,6 +473,35 @@ syncBuiltinESMExports();
     assert.deepEqual([status.status, status.stderr, status.stdout], [0, "", `proto: host ${host}; no window\n`]);
   });
 
+  test("a client's next request is answered by a host that was too busy to read it for longer than Node's server keeps an idle connection by default", async (t) => {
+    const proto = protoSession(t);
+    // Preloaded in the host: right after its first status answer its event loop is held for 7 s,
+    // past Node's default 5 s keep-alive timeout and its 1 s buffer, as a run of WebKit library checks
+    // on a loaded machine holds it, so the client's next request waits unread that long.
+    const dir = tempDir("busy-host");
+    const held = join(dir, "held");
+    const hook = join(dir, "busy.mjs");
+    writeFileSync(hook, `import { writeFileSync } from "node:fs";
+import { ServerResponse } from "node:http";
+const end = ServerResponse.prototype.end;
+let first = process.argv[1]?.endsWith("host.mjs");
+ServerResponse.prototype.end = function (...args) {
+  const ended = end.apply(this, args);
+  if (first && this.statusCode === 200 && this.req.url === "/v1/status") {
+    first = false;
+    setImmediate(() => {
+      writeFileSync(${JSON.stringify(held)}, "");
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 7_000);
+    });
+  }
+  return ended;
+};
+`);
+    const result = await proto.run(["targets"], { env: { NODE_OPTIONS: `--import=${pathToFileURL(hook).href}` } });
+    assert.ok(existsSync(held), "the host was held after its first status answer");
+    assert.deepEqual([result.status, result.stderr], [0, ""]);
+  });
+
   test("a host answering another protocol number is named with its fix", async (t) => {
     const proto = protoSession(t);
     mkdirSync(proto.dir, { recursive: true, mode: 0o700 });
@@ -437,6 +516,136 @@ syncBuiltinESMExports();
       const result = await proto.run(args);
       assert.deepEqual([result.status, result.stderr], [1, "proto: a proto host of older code is running (protocol 0); run `proto stop`, then retry\n"], args.join(" "));
     }
+  });
+
+  // A stand-in host on the session's socket, with the token file a real one writes: it leaves
+  // the first `silentFor` GET /v1/status, or each while `silent()` is true when given, unanswered
+  // for `silentMs`, which is past the client's 5 s probe timeout, or, with `resetFirst`, resets
+  // the first GET /v1/status connection at once, and answers every later request with a
+  // protocol-2 status, or no engines for GET /v1/targets.
+  async function standIn(t, proto, { silentMs = 6_000, silentFor = 1, silent = null, listenAfterMs = 0, resetFirst = false } = {}) {
+    mkdirSync(proto.dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(proto.dir, "token"), "stub\n", { mode: 0o600 });
+    const seen = [];
+    const stub = createServer((request, response) => {
+      seen.push(`${request.method} ${request.url}`);
+      if (resetFirst && request.url === "/v1/status" && seen.filter((line) => line === "GET /v1/status").length === 1) {
+        request.socket.destroy();
+        return;
+      }
+      if (request.url === "/v1/status" && (silent ? silent() : seen.filter((line) => line === "GET /v1/status").length <= silentFor)) {
+        setTimeout(() => response.destroyed || response.end(), silentMs).unref();
+        return;
+      }
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(request.url === "/v1/targets" ? { engines: [], current: null } : { protocol: 2, pid: null, window: null }));
+    });
+    t.after(() => {
+      stub.closeAllConnections();
+      return new Promise((resolve) => stub.close(resolve));
+    });
+    const listening = sleep(listenAfterMs).then(() => new Promise((resolve) => stub.listen(join(proto.dir, "host.sock"), resolve)));
+    return { seen, listening };
+  }
+
+  test("a client whose first status probe goes unanswered past its 5 s timeout asks again and is answered by the host", async (t) => {
+    const proto = protoSession(t);
+    const host = await standIn(t, proto);
+    await host.listening;
+    const result = await proto.run(["status"]);
+    assert.deepEqual([result.status, result.stderr, result.stdout], [0, "", "proto: host null; no window\n"]);
+    assert.deepEqual(host.seen.slice(0, 2), ["GET /v1/status", "GET /v1/status"]);
+  });
+
+  test("a client whose first status probe the host's socket resets asks again and is answered by the host", async (t) => {
+    const proto = protoSession(t);
+    const host = await standIn(t, proto, { resetFirst: true });
+    await host.listening;
+    const result = await proto.run(["status"]);
+    assert.deepEqual([result.status, result.stderr, result.stdout], [0, "", "proto: host null; no window\n"]);
+    assert.deepEqual(host.seen.slice(0, 2), ["GET /v1/status", "GET /v1/status"]);
+  });
+
+  test("a client waiting on another client's start lock asks again when its status probe goes unanswered past 5 s", async (t) => {
+    const proto = protoSession(t);
+    // A fresh lock, held by a start that the stand-in, listening only after this client found
+    // no host, stands for.
+    mkdirSync(join(proto.dir, "start.lock"), { recursive: true, mode: 0o700 });
+    const host = await standIn(t, proto, { listenAfterMs: 1_000 });
+    const result = await proto.run(["targets"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^engines:\n/);
+    assert.deepEqual(host.seen.slice(0, 2), ["GET /v1/status", "GET /v1/status"]);
+  });
+
+  test("a client that takes the start lock just after a host began listening asks again when the check it then makes goes unanswered past 5 s", async (t) => {
+    const proto = protoSession(t);
+    // Preloaded in the client: taking start.lock waits until the test lets it, so the client's
+    // first probe, made before, found no host, and the stand-in listens in between, as a host
+    // another client started would, just before that client released the lock.
+    const dir = tempDir("late-lock");
+    const held = join(dir, "held");
+    const go = join(dir, "go");
+    const hook = join(dir, "late-lock.mjs");
+    writeFileSync(hook, `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const mkdirSync = fs.mkdirSync;
+fs.mkdirSync = (path, ...rest) => {
+  if (String(path).endsWith("start.lock")) {
+    fs.writeFileSync(${JSON.stringify(held)}, "");
+    const until = Date.now() + 20_000;
+    while (!fs.existsSync(${JSON.stringify(go)}) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+  return mkdirSync(path, ...rest);
+};
+syncBuiltinESMExports();
+`);
+    const running = proto.run(["targets"], { env: { NODE_OPTIONS: `--import=${pathToFileURL(hook).href}` } });
+    const deadline = Date.now() + 20_000;
+    while (!existsSync(held)) {
+      assert.ok(Date.now() < deadline, "the client went to take the lock");
+      await sleep(20);
+    }
+    const host = await standIn(t, proto);
+    await host.listening;
+    writeFileSync(go, "");
+    const result = await running;
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(host.seen.slice(0, 3), ["GET /v1/status", "GET /v1/status", "GET /v1/targets"]);
+    assert.match(result.stdout, /^engines:\n/);
+  });
+
+  test("a client whose status probes go unanswered for its whole 20 s wait gives up naming that wait and host.log, not one 5 s try", async (t) => {
+    const proto = protoSession(t);
+    // The stand-in leaves every status request unanswered until the client has exited, so the
+    // client gives up whatever number of 5 s tries fit in its 20 s wait (four, or a fifth when
+    // the timers run early), and answers the test's own status check at its end.
+    let done = false;
+    const host = await standIn(t, proto, { silentMs: 60_000, silent: () => !done });
+    await host.listening;
+    const result = await runScript(t, protoCli, ["status"], { env: proto.env });
+    done = true;
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, `proto: the host did not answer GET /v1/status: each 5 s try timed out or was reset, and it was asked again until 20 s had passed; see ${join(proto.dir, "host.log")}\n`);
+    assert.ok(host.seen.length >= 4 && host.seen.every((line) => line === "GET /v1/status"), host.seen.join(", "));
+  });
+
+  test("a client whose status probe the host refuses 401 ends at once, with the refusal", async (t) => {
+    const proto = protoSession(t);
+    mkdirSync(proto.dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(proto.dir, "token"), "stub\n", { mode: 0o600 });
+    const stub = createServer((request, response) => {
+      response.writeHead(401, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: "bad token" }));
+    });
+    await new Promise((resolve) => stub.listen(join(proto.dir, "host.sock"), resolve));
+    t.after(() => new Promise((resolve) => stub.close(resolve)));
+    const started = Date.now();
+    const result = await proto.run(["status"]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /^proto: the host on \S+ refused the token in \S+; run `proto stop`, or end that host\n$/);
+    // A 401 taken for a timeout would be asked again for the first probe's whole 20 s.
+    assert.ok(Date.now() - started < 10_000);
   });
 
   test("an engine whose browser is missing is unavailable with its reason, and open on it exits 1 with that reason", async (t) => {

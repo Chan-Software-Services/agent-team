@@ -1,10 +1,28 @@
-//! The core of the agent team, ported to Rust: a skeleton until step 2 writes its domain code.
-//!
-//! It holds the team's rules alone. Each platform's implementation (Linux, macOS, Windows) and each
-//! interface (a command line, Discord, a web app) is a crate of its own beside it, which it never
-//! depends on (the workspace's `Cargo.toml` says so).
+#![forbid(unsafe_code)]
 
-/// The crate's version, as its `Cargo.toml` gives it.
+pub mod bodies;
+pub mod consults;
+pub mod conversations;
+pub mod door;
+pub mod door_act;
+pub mod door_post;
+pub mod effects;
+pub mod fence;
+pub mod findings;
+pub mod items;
+pub mod lease;
+pub mod ledger;
+pub mod memory;
+pub mod notice;
+pub mod proposing;
+pub mod queue;
+pub mod replay;
+pub mod reports;
+pub mod sessions;
+pub mod uptake;
+pub mod words;
+pub mod writer;
+
 #[must_use]
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")

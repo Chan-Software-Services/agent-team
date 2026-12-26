@@ -1,0 +1,6 @@
+/*
+ * Copyright 2026 Example.
+ * All rights reserved.
+ */
+
+fn main() {}

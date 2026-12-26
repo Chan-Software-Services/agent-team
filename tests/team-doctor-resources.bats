@@ -16,8 +16,10 @@ setup() {
 
 UNITS_STATE=
 # The level's words on doctor_machine's machine: manual full with no record, 30.6 GiB less the
-# others' 8 and 4 kept free for them, and 12 cores less their 1 and 1 kept free.
-LEVEL="manual, full (90%): 18.6 GiB and 10.0 cores for the team; 0.0 GiB reserved"
+# others' 8 and 4 kept free for them, and 12 cores less their 1 and 1 kept free; then the load,
+# the sandbox's 6 on 12 cores.
+ROOM="manual, full (90%): 18.6 GiB and 10.0 cores for the team; 0.0 GiB reserved"
+LEVEL="$ROOM; load 0.5 per core"
 # The macOS backend's words, what holds and what does not.
 MACOS="macOS backend, admission and stow only: no cgroups, so no hard CPU or memory limit holds the team's sessions, heavy runs or gate; the team's containers' CPU is held with docker update, and their memory within Docker Desktop's VM"
 
@@ -103,7 +105,7 @@ sessions() {
   echo '{"ts":"2026-11-01T14:05:00Z","mode":"manual","level":"minor","by":"Daniel","machine":"home-pc"}' >"$TEAM_HOME/level.jsonl"
   level_applied manual minor 360
   run_bin -0 team-doctor
-  assert_equal "$(line_of resources)" "PASS resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the team; 0.0 GiB reserved; systemd backend: agent-team.slice holds the team, 0 live team sessions in it"
+  assert_equal "$(line_of resources)" "PASS resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the team; 0.0 GiB reserved; load 0.5 per core; systemd backend: agent-team.slice holds the team, 0 live team sessions in it"
 
   # A reboot or a reset slice drops the runtime quota.
   echo infinity >"$HOME/.fake-systemd/agent-team.slice.CPUQuotaPerSecUSec"
@@ -120,6 +122,24 @@ sessions() {
   rm "$HOME/.local/state/agent-team/level/applied.json"
   run_bin -0 team-doctor
   assert_contains "$(line_of resources)" "; the level's limits were never applied on this machine; fix: team-level apply"
+}
+
+@test "the resources line passes with full cores, saying since when in Daniel's zone, and warns when the load cannot be read" {
+  only_checks 247-resources.sh
+  local file=$HOME/.local/state/agent-team/capacity/readings.jsonl at
+  local backend="systemd backend: agent-team.slice holds the team, 0 live team sessions in it"
+  # The load file and the stored readings: 24 on 12 cores, 2 per core, over the figure of 1.5.
+  echo '0 24.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  jq -c '.load = {five: 24, cpus: 12}' "$file" >"$file.new"
+  mv "$file.new" "$file"
+  at=$(head -n 1 "$file" | jq -r .at)
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of resources)" "PASS resources: $ROOM; load 2 per core, full since $(TZ=Pacific/Kiritimati date -d "$at" +%H:%M), so new work waits; $backend"
+
+  rm "$TEAM_LOADAVG"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of resources)" "WARN resources: $ROOM; load unreadable; the load average could not be read ($TEAM_LOADAVG cannot be read), so new work is admitted by memory alone; fix: team-capacity load says why"
 }
 
 @test "the resources line fails on a level record or capacity.json that is malformed, naming it" {

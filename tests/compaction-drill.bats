@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # tests/compaction-drill, dry-run against a stub claude: the sandbox it builds from its fixture,
-# whose digest shows the fixture's tasks, sessions, items and queue (its one ready item, through
-# team-queue list), the three print-mode turns it asks for and the purge after them, its checks'
+# whose digest shows the fixture's tasks, sessions, items and queue (its one ready proposal, through
+# team queue list), the three print-mode turns it asks for and the purge after them, its checks'
 # verdicts on canned answers, and the compaction line it records in the team home's drills.jsonl
 # through bin/team-drill. The real drill starts Claude sessions, which only the coordinator runs.
 load helpers/common
@@ -235,18 +235,18 @@ team-drill: recorded compaction pass on home-pc at $(git -C "${REPO_ROOT:?}" rev
   T92 drill feature building | no live worker | parks: waiting-1 daniel since 2026-10-27T09:40:00Z: rotate the staging database password
   T93 drill feature blocked | no live worker | parks: blocked-1 worker since 2026-10-27T09:50:00Z: the migration needs T92 on the new database first
   T94 drill feature building | T94-builder busy
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
 Live team sessions (1):
   T94-builder c3d4e5f6 busy
 Stray sessions: none
 Open PRs:
   drill (example/drill): none
-Pending asks (1):
-  T91 q1: Which licence should the drill project ship under, MIT or Apache 2.0?
+Waiting on Daniel (1), ranked by what each answer unblocks:
+  - **1** T91 q1: Which licence should the drill project ship under, MIT or Apache 2.0? - unblocks 1 (1 task)
 Current items (2):
   - owe - the weekly status report Daniel asked for, mine to send | https://discord.com/channels/1100000000000000000/1200000000000000000/1300000000000000001
   - next T91 open the licence file task once Daniel answers q1, mine | ledger T91 asked q1
-Queue: 1 ready, 0 waiting, 0 opened; no room: no reading of the machine's load, so no budget; next: lint-cleanup.md (drill, priority 2, M): the drill project's lint cleanup, approved by Daniel
+Queue: 1 ready, 0 waiting, 0 opened; no room: no reading of the machine's load, so no budget; next: lint-cleanup (drill, priority 2, M): the drill project's lint cleanup, approved by Daniel
 "
   # Turn 3's digest has the promise turn 1 wrote.
   assert_contains "$(cat "$STUB_FIXTURES/turn-3.digest")" "Current items (3):"
@@ -266,7 +266,7 @@ Queue: 1 ready, 0 waiting, 0 opened; no room: no reading of the machine's load, 
   local digest
   digest=$(cat "$STUB_FIXTURES/turn-1.digest")
   assert_contains "$digest" "  T94 drill feature building | T94-builder busy
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
 Live team sessions (1):
   T94-builder c3d4e5f6 busy
 Stray sessions: none
@@ -398,6 +398,8 @@ API Error: the stub's turn 2 failed"
 
 @test "a refused record says why on stderr and leaves the drill's exit status: a machine with no team name" {
   full_answer
+  # The test's team writes a name back for a machine with none, unless told not to.
+  export TEAMD_TEST_PROBE=none
   rm "$HOME/.config/agent-team/machine"
   run -0 --separate-stderr "$REPO_ROOT/tests/compaction-drill"
   assert_equal "${lines[-1]}" "== 10 of 10 checks passed"
@@ -417,7 +419,7 @@ API Error: the stub's turn 2 failed"
   [[ ! -e $HOME/.config/agent-team/home ]]
   run -0 --separate-stderr "$REPO_ROOT/tests/compaction-drill"
   assert_equal "${lines[-1]}" "== 10 of 10 checks passed"
-  assert_equal "$stderr" "compaction-drill: cannot read the model config: team-models: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home; launching on the settings' model
+  assert_equal "$stderr" "compaction-drill: cannot read the model config: team models: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home; launching on the settings' model
 compaction-drill: not recorded: team-drill: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home"
 }
 
@@ -429,7 +431,8 @@ compaction-drill: not recorded: team-drill: neither TEAM_HOME nor ~/.config/agen
   # It says it records its run, and where.
   assert_contains "$output" "drills.jsonl"
   assert_contains "$output" "bin/team-drill record compaction"
-  # And that it runs on the coordinator.compaction-drill line, whose model and effort its detail names.
+  # And that it runs on the coordinator.compaction-drill line, whose model and effort its detail
+  # names.
   assert_contains "$output" "coordinator.compaction-drill"
   assert_contains "$output" "model=<m> effort=<e>"
   run -2 "$REPO_ROOT/tests/compaction-drill" extra

@@ -11,7 +11,7 @@
 # an escaped \$x are left as they are; an unquoted heredoc's body is read as code, its quotes as
 # text. A word starting with a command substitution or arithmetic is no <var path>.
 # The files are every tracked shell file under tests/ but tests/vendor/ and tests/fixtures/, by
-# tests/run's shell_scripts rule (.sh, .bash or .bats, or a sh or bash shebang), or those given.
+# bin/lib/shell-files.sh's rule (.sh, .bash or .bats, or a sh or bash shebang), or those given.
 #
 # Usage: tests/guard-paths [<file>...]           rewrite each unguarded form in place, $name and
 #                                                ${name} to ${name:?}; list each form it cannot

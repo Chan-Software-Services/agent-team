@@ -5,9 +5,9 @@
 # wrapper, in a string a shell or eval runs, in a heredoc or here-string a shell reads, piped into
 # a shell), each naming its allowed way with a worker's suffix or a gate agent's, which the
 # assistant gets too; the session's own jobs, signal 0, kill -l and the reads, commits and data
-# that only name a kill pass; and a literal
-# PID passes only when its process is gone, or is the user's, is not the hook's own session or an
-# ancestor of it, and works inside the worktree or the job's tmp, each proven on real processes.
+# that only name a kill pass; and a literal PID passes only when its process is gone, or is the
+# user's, is not the hook's own session or an ancestor of it, and works inside the worktree or the
+# job's tmp, each proven on real processes.
 
 load helpers/common
 
@@ -89,7 +89,8 @@ wrapped() {
     "sudo $1" "env A=1 $1" "nohup $1")
 }
 
-# The hook refuses <command> in each of its wrapped forms: refuses_wrapped <reason> <allowed> <command>
+# The hook refuses <command> in each of its wrapped forms: refuses_wrapped <reason> <allowed>
+# <command>
 refuses_wrapped() {
   wrapped "$3"
   refuses "$1" "$2" "${FORMS[@]}"
@@ -101,7 +102,7 @@ refuses_wrapped() {
     refuses_wrapped "a kill by name or pattern ($name), $BY_NAME" "$KILL_WAY" "$name -f vite"
   done
   refuses "a kill by name or pattern (pkill), $BY_NAME" "$KILL_WAY" "/usr/bin/pkill -f claude" '"pkill" -f bats-core' \
-    "'pkill' -f x" "timeout 5 pkill x" "xargs -r pkill < names" "command pkill x"
+    "'pkill' -f x" "timeout 5 pkill x" "xargs -r pkill < names" "command pkill x" 'env "A_$n=1" pkill claude'
   refuses "a kill by name or pattern (killall), $BY_NAME" "$KILL_WAY" "killall node" "/usr/bin/killall -9 node"
   # A line the code text adds with an open quote hides no line a shell reads after it.
   refuses "a kill by name or pattern (pkill), $BY_NAME" "$KILL_WAY" "bash <<< \"echo it's\"; bash <<< 'pkill x'" \
@@ -190,31 +191,31 @@ refuses_wrapped() {
 
 @test "a refusal with an allowed way tells a worker to report it and go on by it, and a gate agent or the assistant not to reach it another way" {
   AGENT_TEAM_ROLE=builder guard -2 "pkill -f vite"
-  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
+  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
   guard -2 "pkill -f vite"
-  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."
-  # Only the four worker roles' prompts say to go on by the allowed way, so every worker role is
+  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
+  # Only the five worker roles' prompts say to go on by the allowed way, so every worker role is
   # told to, and a session of any other role, as the assistant is, is told what a gate agent is.
   local role
-  for role in planner reviewer ops; do
+  for role in planner reviewer ops topic; do
     AGENT_TEAM_ROLE=$role guard -2 "pkill -f vite"
-    assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
+    assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
   done
   AGENT_TEAM_ROLE=assistant guard -2 "pkill -f vite"
-  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
   # A row with no allowed way keeps its suffix, with a role or without.
-  local today="Blocked by command-guard: the coordinator's commands (team-ask, team-answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved); a guardrail, so report it as BLOCKED and do not reach it another way."
-  AGENT_TEAM_ROLE=builder guard -2 "team-inbox"
+  local today="Blocked by command-guard: the coordinator's commands (team ask, team answer, team inbox, team-thread T<n>, team-thread archive and team-run-approved); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
+  AGENT_TEAM_ROLE=builder guard -2 "team-run-approved"
   assert_equal "$stderr" "$today"
-  guard -2 "team-inbox"
+  guard -2 "team-run-approved"
   assert_equal "$stderr" "$today"
 }
 
 @test "a kill comes after the existing rows, so a call with both names the earlier row" {
-  guard -2 "pkill -f x; team-inbox"
-  assert_equal "$stderr" "Blocked by command-guard: the coordinator's commands (team-ask, team-answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved); a guardrail, so report it as BLOCKED and do not reach it another way."
+  guard -2 "pkill -f x; team-run-approved"
+  assert_equal "$stderr" "Blocked by command-guard: the coordinator's commands (team ask, team answer, team inbox, team-thread T<n>, team-thread archive and team-run-approved); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   guard -2 "kill \$P; pkill x"
-  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
 }
 
 NOT_YOURS="which is not yours to stop"
@@ -246,7 +247,7 @@ UNPROVEN="its owner or working directory cannot be read, so it is not proven you
   refuses "a kill of PID $sibling, $NOT_YOURS: its working directory, $WT-other, is outside your worktree and your job's tmp" \
     "$LITERAL_WAY" "kill $sibling"
   AGENT_TEAM_ROLE=builder guard -2 "kill $out"
-  assert_equal "$stderr" "Blocked by command-guard: a kill of PID $out, $NOT_YOURS: its working directory, $OUT, is outside your worktree and your job's tmp; the allowed way: $LITERAL_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
+  assert_equal "$stderr" "Blocked by command-guard: a kill of PID $out, $NOT_YOURS: its working directory, $OUT, is outside your worktree and your job's tmp; the allowed way: $LITERAL_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-literal-pid."
 }
 
 @test "with no worktree and no job tmp, a live literal PID of the user's is refused as outside" {
@@ -287,8 +288,8 @@ UNPROVEN="its owner or working directory cannot be read, so it is not proven you
   cp "$(command -v sleep)" "$BATS_TEST_TMPDIR/bin/sleep"
   chmod 111 "$BATS_TEST_TMPDIR/bin/sleep"
   started "$WT" "$BATS_TEST_TMPDIR/bin/sleep"
-  local tries=0
-  while readlink "/proc/$STARTED/cwd" >/dev/null 2>&1 && ((tries++ < 100)); do sleep 0.05; done
+  wait_for_condition 5 "the working directory of process $STARTED to be the kernel's alone to read" \
+    ! readlink "/proc/$STARTED/cwd"
   refuses "a kill of PID $STARTED, $NOT_YOURS: $UNPROVEN" "$LITERAL_WAY" "kill $STARTED"
 }
 

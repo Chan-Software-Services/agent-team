@@ -4,10 +4,13 @@
 # Blocked by:, Waits for:, Phase: and Touches: lines and spec.md's Parallel: line, each said done,
 # running, ready, waiting or blocked from the ledger; --check refuses a malformed set, a Touches:
 # path outside scope.txt, two tickets that may build at once and share a path, and a spec without
-# one ## Failure modes and assumptions section holding an item, and a spec of the team's own
-# project without one ## Rust core section holding one. The fixture tickets are T172's as
-# planned (tests/fixtures/tickets-T172/), with no builder's ticks or notes, beside a stand-in
-# spec.md holding that section, and a small set with Touches: lines, its scope.txt and spec.md
+# one ## Failure modes and assumptions section holding an item, a spec of the team's own project
+# without one ## Rust core section holding one (and one ## Standing text section when its scope.txt
+# names a role prompt), a spec of a project with design_watch whose worktree keeps docs/adr/ without
+# one ## Design section holding one, and a spec of an optimize task without one ## Metric and cost
+# model section holding an item and a docs/proofs/ path. The fixture tickets are T172's as planned
+# (tests/fixtures/tickets-T172/), with no builder's ticks or notes, beside a stand-in spec.md
+# holding that section, and a small set with Touches: lines, its scope.txt and spec.md
 # (tests/fixtures/tickets-touches/); each test's ledger says which are done.
 
 load helpers/common
@@ -70,6 +73,29 @@ setup() {
   assert_equal "$(jq -c '.[0] | [.state, .on, .session, .minutes]' <<<"$output")" '["done",[],null,42]'
   assert_equal "$(jq -c '.[0] | keys_unsorted | last' <<<"$output")" '"minutes"'
   assert_equal "$(jq -c '.[1] | [.state, .minutes]' <<<"$output")" '["done",null]'
+}
+
+@test "a ticket logged done from a ticket worktree still open is built until a ticket-done names a head or a pr, its minutes the build's" {
+  local n
+  for n in 01 02; do
+    event T172 worktree-added "$(jq -cn --arg wt "$wt--$n" --arg n "$n" \
+      '{project: "proj", branch: "feat/T172-x--\($n)", base: "feat/T172-x", base_sha: "1f2f4a1", worktree: $wt, ticket: $n}')"
+  done
+  build_launch 01 0a0a0a0a 2026-11-01T09:00:00Z
+  ticket_done --at 2026-11-01T09:42:10Z 01
+  event T172 ticket-done '{ticket: "02", commits: ["1f2f4a1"], pr: "https://github.com/owner/proj/pull/1"}'
+  ticket_done 03 04 05 06 07 08 09 10
+  run_bin -0 team-tickets T172
+  assert_contains "$output" "01 built   team-log-comma-lists-and-numeric-sent-back: not on the task branch"
+  assert_contains "$output" "02 done    the-denied-kind"
+  # No worktree of its own: done as logged.
+  assert_contains "$output" "03 done    team-log-from-message"
+  run_bin -0 --separate-stderr team-tickets T172 --json
+  assert_equal "$(jq -c '.[0] | [.state, .minutes]' <<<"$output")" '["built",null]'
+  # Integrated hours later: done, its minutes still those to the first ticket-done after its launch.
+  event T172 ticket-done '{ticket: "01", commits: ["1f2f4a1"], head: "1f2f4a1"}' 2026-11-01T15:00:00Z
+  run_bin -0 --separate-stderr team-tickets T172 --json
+  assert_equal "$(jq -c '.[0] | [.state, .minutes]' <<<"$output")" '["done",42]'
 }
 
 @test "running needs a builder launch on brief-build-NN with no ticket-done of NN since" {
@@ -162,6 +188,17 @@ team-tickets: $tickets/05-five.md:4: a malformed Phase: line; write 'Phase: 2', 
   assert_contains "$stderr" "$tickets/02-second.md:5: a second Waits for: line (the first is line 4)"
 }
 
+@test "None is read in any letter case, plain or bold, as no blocker" {
+  fresh_tickets
+  ticket 01-first "Blocked by: none"
+  ticket 02-second "**Blocked by:** NONE"
+  ticket 03-third "Blocked by: nOnE  "
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  run_bin -0 --separate-stderr team-tickets T172 --json
+  assert_equal "$(jq -c 'map([.ticket, .state, .blocked_by])' <<<"$output")" \
+    '[["01","ready",[]],["02","ready",[]],["03","ready",[]]]'
+}
+
 @test "--check refuses a Blocked by: line with anything else on it" {
   fresh_tickets
   ticket 01-first "Blocked by: None. Do it next"
@@ -244,7 +281,8 @@ team-tickets: $tickets/05-fifth.md:3: a cycle of blockers: 05 -> 05"
   assert_equal "$output" "01 done    first"
 }
 
-# touches_set: the task directory holds the Touches: fixture set, its tickets, scope.txt and spec.md.
+# touches_set: the task directory holds the Touches: fixture set, its tickets, scope.txt and
+# spec.md.
 touches_set() {
   fresh_tickets
   cp "$REPO_ROOT"/tests/fixtures/tickets-touches/tickets/*.md "$tickets/"
@@ -480,7 +518,8 @@ Blocked by: None
 ' >"$own/.scratch/task/tickets/20-own.md"
   event T172 worktree-added "$(jq -cn --arg wt "$own"     '{project: "agent-team", branch: "feat/T172-own", base: "dev", base_sha: "644a76b", worktree: $wt}')"
   spec=$own/.scratch/task/spec.md
-  # The failure modes section alone, a level-3 heading of its name, or the name in prose or in a fence.
+  # The failure modes section alone, a level-3 heading of its name, or the name in prose or in a
+  # fence.
   spec_file "$spec" "### Rust core" "" "- team-model" "" "The ## Rust core section is required." '```' "$section" "- in the fence" '```'
   run_bin -1 --separate-stderr team-tickets T172 --check
   assert_equal "$stderr" "team-tickets: $spec: $missing"
@@ -501,7 +540,8 @@ Blocked by: None
   run_bin -1 --separate-stderr team-tickets T172 --check
   assert_contains "$stderr" "team-tickets: $spec: no ## Failure modes and assumptions section"
   assert_contains "$stderr" "team-tickets: $spec: $missing"
-  # Found in any case, holding a list item or none; the other project's spec, which has none, passes.
+  # Found in any case, holding a list item or none; the other project's spec, which has none,
+  # passes.
   for body in "## Rust core|- team-core, vcs: the docs/rust-core.md line of bin/team-merge" "## rust CORE  |none" "## RUST CORE|### Crates|1. team-model"; do
     local lines
     IFS='|' read -ra lines <<<"$body"
@@ -514,6 +554,134 @@ Blocked by: None
   rm -r "${own:?}/.scratch/task/tickets"
   run_bin -0 --separate-stderr team-tickets T172 --check
   assert_equal "$output" "T172: 19 tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present"
+}
+
+@test "--check holds a spec of the team's own project whose scope.txt names a role prompt to one ## Standing text section, and asks nothing of any other" {
+  local section="## Standing text" own=$BATS_TEST_TMPDIR/own spec scope
+  local missing="no $section section: a spec whose scope.txt names a role prompt says, for each role prompt it changes, its bytes at the base, its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it, or the raise: covered by a line Daniel approved for that prompt, or asked of Daniel"
+  local clean="T172: 20 tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present, and the Rust core section on the team's own project"
+  cat >>"$TEAM_HOME/projects.toml" <<'TOML'
+
+[agent-team]
+repo = "owner/agent-team"
+path = "projects/agent-team"
+base = "dev"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = []
+
+[agent-team.pool]
+provider = "git"
+slots = ["projects/agent-team-slots/1"]
+TOML
+  mkdir -p "$own/.scratch/task/tickets"
+  printf '# 20: own
+
+Blocked by: None
+' >"$own/.scratch/task/tickets/20-own.md"
+  event T172 worktree-added "$(jq -cn --arg wt "$own" '{project: "agent-team", branch: "feat/T172-own", base: "dev", base_sha: "644a76b", worktree: $wt}')"
+  spec=$own/.scratch/task/spec.md scope=$own/.scratch/task/scope.txt
+  # A scope.txt naming roles/builder.md, and a spec with the Rust core section but no Standing text.
+  printf '%s\n' "bin/team-tickets" "roles/builder.md" >"$scope"
+  spec_file "$spec" "## Rust core" "" "none"
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: $spec: $missing"
+  # The same with the section holding a list item, or none, passes.
+  spec_file "$spec" "## Rust core" "" "none" "" "$section" "" "- roles/builder.md: 11000 bytes of 12000, adds 300 and cuts 0, stays under"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_equal "$output" "$clean"
+  spec_file "$spec" "## Rust core" "" "none" "" "$section" "" "none"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_equal "$output" "$clean"
+  # An empty section is named at its line.
+  spec_file "$spec" "## Rust core" "" "none" "" "$section"
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: $spec:7: the $section section is empty: list its items, or write none"
+  # The directory roles/ alone names every role prompt.
+  printf '%s\n' "bin/team-tickets" "roles/" >"$scope"
+  spec_file "$spec" "## Rust core" "" "none"
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: $spec: $missing"
+  # A scope.txt naming no role prompt needs none.
+  printf '%s\n' "bin/team-tickets" "tests/coordinator-manual.bats" >"$scope"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_equal "$output" "$clean"
+  # Another project's task directory naming roles/x.md needs none.
+  rm -r "${own:?}/.scratch/task/tickets"
+  printf '%s\n' "roles/x.md" >"$task_dir/scope.txt"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_equal "$output" "T172: 19 tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present"
+}
+
+@test "--check holds a spec of a project with design_watch whose worktree keeps docs/adr/ to one ## Design section, and asks nothing of one without either" {
+  local section="## Design" spec=$task_dir/spec.md listing json body lines
+  local plain="T172: 19 tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present"
+  local missing="no $section section: the project keeps ADRs (docs/adr/): answer the design question, and name the ADRs the plan follows, contradicts or adds, or none"
+  # No docs/adr/ directory, or a file of that name: no Design section is asked for.
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_equal "$output" "$plain"
+  mkdir -p "$wt/docs"
+  : >"$wt/docs/adr"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_equal "$output" "$plain"
+  run_bin -0 --separate-stderr team-tickets T172
+  listing=$output
+  run_bin -0 --separate-stderr team-tickets T172 --json
+  json=$output
+  rm "$wt/docs/adr"
+  mkdir "$wt/docs/adr"
+  # A project without design_watch needs none, though its worktree keeps docs/adr/.
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_equal "$output" "$plain"
+  sed -i '/^\[proj\]$/a design_watch = true' "$TEAM_HOME/projects.toml"
+  # A level-3 heading of its name, the name in prose, a heading of a longer name or one in a fence.
+  spec_file "$spec" "### Design" "" "- follows ADR 0001" "" "The ## Design section is required." \
+    "## Design notes" "- a note" '```' "$section" "- in the fence" '```'
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-tickets: $spec: $missing"
+  # The listing and --json read it as before.
+  run_bin -0 --separate-stderr team-tickets T172
+  assert_equal "$output" "$listing"
+  assert_equal "$stderr" ""
+  run_bin -0 --separate-stderr team-tickets T172 --json
+  assert_equal "$output" "$json"
+  # A second section is named at its line, after the first.
+  spec_file "$spec" "$section" "" "- follows ADR 0001" "" "$section" "" "- again"
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: $spec:7: a second $section section (the first is line 3)"
+  # An empty one: nothing, prose alone, or a list marker with no text, before the next heading.
+  for body in "" "Nothing here." "-"; do
+    spec_file "$spec" "$section" "" "$body"
+    run_bin -1 --separate-stderr team-tickets T172 --check
+    assert_equal "$stderr" "team-tickets: $spec:3: the $section section is empty: list its items, or write none"
+  done
+  # Found in any case, with trailing blanks, holding a list item (under a ### subsection too) or
+  # none.
+  for body in "## Design|- No special case. Follows ADR 0001." "## design  |none" "## DESIGN|### ADRs|1. follows 0003"; do
+    IFS='|' read -ra lines <<<"$body"
+    spec_file "$spec" "${lines[@]}"
+    run_bin -0 --separate-stderr team-tickets T172 --check
+    assert_equal "$output" "$plain, and the Design section where the project keeps ADRs"
+  done
+  # Each task directory is held by its own worktree and project: another one without docs/adr/
+  # needs none, nor one keeping it in a project without design_watch, and once both hold its spec
+  # is refused too.
+  local wt2=$BATS_TEST_TMPDIR/wt2
+  mkdir -p "$wt2/.work/task/tickets"
+  printf '# 20: other\n\nBlocked by: None\n' >"$wt2/.work/task/tickets/20-other.md"
+  spec_file "$wt2/.work/task/spec.md"
+  event T172 worktree-added "$(jq -cn --arg wt "$wt2" \
+    '{project: "other", branch: "feat/T172-other", base: "main", base_sha: "644a76b", worktree: $wt}')"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  mkdir -p "$wt2/docs/adr"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  sed -i '/^\[other\]$/a design_watch = true' "$TEAM_HOME/projects.toml"
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: $wt2/.work/task/spec.md: $missing"
 }
 
 @test "the listing and --json read a task whose spec lacks the failure modes section, or has no spec, as before" {
@@ -594,14 +762,23 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
   assert_contains "$output" "Usage: team-tickets T<n> [--check | --json"
   assert_contains "$output" "Blocked by: None"
   assert_contains "$output" "Waits for:"
-  assert_contains "$output" '"## Failure modes and assumptions" section in its spec.md'
+  assert_contains "$output" '"## Failure
+modes and assumptions" section in its spec.md'
   assert_contains "$output" "a task directory with no spec.md, a spec with no such"
-  assert_contains "$output" 'one "## Rust core" section as well'
+  assert_contains "$output" 'one "## Rust
+core" section as well'
+  assert_contains "$output" '"## Standing text" section as well: each role prompt
+it changes'
+  assert_contains "$output" 'A task directory of a project whose design_watch is true'
+  assert_contains "$output" 'section, saying the project keeps ADRs'
 }
 
-@test "the planner's role and briefs give the line formats, the Phase:, Touches: and Parallel: lines, each repository's task directory and the check, and the manual names team-tickets" {
+# The two briefs that write tickets give the formats, so the planner's role, which every planner
+# session loads, leaves them to the briefs (Daniel's rule, 2026-11-23).
+@test "the planner's briefs give the line formats, the Phase:, Touches: and Parallel: lines, each repository's task directory and the check, and the manual names team-tickets" {
   local file
-  for file in roles/planner.md templates/briefs/planner-feature.md templates/briefs/planner-interview.md; do
+  if grep -nF 'Blocked by:' "$REPO_ROOT/roles/planner.md"; then return 1; fi
+  for file in templates/briefs/planner-feature.md templates/briefs/planner-interview.md; do
     assert_contains "$(cat "$REPO_ROOT/$file")" '`Blocked by: None` or `Blocked by: 01, 03`'
     assert_contains "$(cat "$REPO_ROOT/$file")" '`Waits for: <an outside condition>`'
     assert_contains "$(cat "$REPO_ROOT/$file")" 'optionally bold'
@@ -622,18 +799,130 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
   assert_contains "$(cat "$REPO_ROOT/roles/coordinator.md")" '`team-tickets T<n>` shows'
 }
 
-@test "each build-path planner brief asks for the failure modes section, right after the decisions line, and the Rust core section" {
+@test "each build-path planner brief asks for the failure modes section, right after the decisions line, and, on the team's own project alone, the Rust core and Standing text sections" {
   mkdir -p "$TEAM_HOME/tasks/T172"
-  event T172 thread '{discord_thread: "1563000000000000012"}'
-  event T172 interview-thread '{discord_thread: "1565400000000000012"}'
-  local template decisions failure rust
+  event T172 conversation '{conversation: "1563000000000000012"}'
+  event T172 interview-conversation '{conversation: "1565400000000000012"}'
+  local template decisions failure rust standing
   decisions='and end with the line `Left to the builder: none`, or each choice left open and why.'
   failure='   Between its Implementation Decisions and its Testing Decisions it has a `## Failure modes and assumptions` section, which `team-tickets --check` requires: each way the change can fail that it must handle (a crash mid-step, a rerun, two runs at once, a record or a service missing), with its handling and the test that proves it, and each assumption you could not verify that would change the design if wrong, or `none`; leave out what would change nothing.'
-  rust='   On agent-team, the team'"'"'s own project, read `docs/rust-core.md` first, and give the spec a `## Rust core` section, which `team-tickets --check` requires there: where the change lands in the Rust core (its crate, seam and config) and the lines of `docs/rust-core.md` it adds or changes, which a ticket changes in the doc, or `none`.'
+  rust='   On agent-team, the team'"'"'s own project, read `docs/rust-core.md` first, and give the spec a `## Rust core` section, which `team-tickets --check` requires there: where the change lands in the Rust core (its crate, seam and config) and the design statements and table rows of `docs/rust-core.md` it adds or changes, which a ticket changes in the doc, or `none`, which is the answer for behaviour a test names.'
+  standing='   On agent-team, when `scope.txt` names a role prompt (`roles/<name>.md`), give the spec a `## Standing text` section, which `team-tickets --check` requires there: each such prompt'"'"'s bytes now against its cap in `tests/coordinator-manual.bats` (`ROLE_CAPS`, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it or the cap raise: growth by exactly a line Daniel already approved in a plan, spec or hand-off that named that prompt is written here as covered, quoting the line and saying where they approved it and that it named the prompt, and is asked of nobody, a cap it would go over set to the prompt'"'"'s size at the head; any other raise, a line approved for another file included, you put to Daniel as a question before you report `done`.'
+  # The project's own spec sections come from one file (templates/briefs/spec-sections/): proj,
+  # which is not the team's own project, gets the failure modes line and no Rust core or Standing
+  # text line.
+  cat >>"$TEAM_HOME/projects.toml" <<'TOML'
+
+[agent-team]
+repo = "owner/agent-team"
+path = "projects/agent-team"
+base = "dev"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = []
+
+[agent-team.pool]
+provider = "git"
+slots = ["projects/agent-team-slots/1"]
+TOML
+  mkdir -p "$TEAM_HOME/tasks/T173"
+  event T173 opened "$(jq -cn --arg wt "$BATS_TEST_TMPDIR/own" '{project: "agent-team", path: "feature", type: "feat", title: "own",
+    branch: "feat/T173-own", base: "dev", base_sha: "aba9d074", worktree: $wt}')"
+  event T173 conversation '{conversation: "1563000000000000013"}'
+  event T173 interview-conversation '{conversation: "1565400000000000013"}'
   for template in planner-feature planner-interview; do
     run_bin -0 team-brief T172 "$template" --name "$template" --set 'read=- `AGENTS.md`.'
     grep -A1 -F -- "$decisions" "$output" | tail -n 1 | grep -qxF -- "$failure" ||
       { echo "$template lacks the failure modes line after the decisions line" >&2; cat "$output" >&2; return 1; }
+    if grep -qF -e "## Rust core" -e "## Standing text" "$output"; then
+      echo "$template names the team's own sections on another project" >&2; return 1
+    fi
+    run_bin -0 team-brief T173 "$template" --name "$template" --set 'read=- `AGENTS.md`.'
+    grep -A1 -F -- "$decisions" "$output" | tail -n 1 | grep -qxF -- "$failure" ||
+      { echo "$template lacks the failure modes line after the decisions line" >&2; cat "$output" >&2; return 1; }
     grep -qxF -- "$rust" "$output" || { echo "$template lacks the Rust core line" >&2; cat "$output" >&2; return 1; }
+    grep -A1 -xF -- "$rust" "$output" | tail -n 1 | grep -qxF -- "$standing" ||
+      { echo "$template lacks the Standing text line after the Rust core line" >&2; cat "$output" >&2; return 1; }
   done
+}
+
+@test "--check holds an optimize task's spec to one ## Metric and cost model section naming a docs/proofs/ path, and asks nothing of a feature spec" {
+  local section="## Metric and cost model" spec=$task_dir/spec.md
+  local clean="T172: 19 tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present, and the Metric and cost model section of an optimize task"
+  local holds="what the section holds: the metric (what is counted and in what unit), the cost model (the model the bound is proved under), the code the proof covers and the proof doc's path under docs/proofs/ in a code span"
+  # A feature spec is asked nothing, with or without the section.
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  [[ $output != *"Metric and cost model"* ]]
+  event T172 opened "$(jq -cn --arg wt "$wt" '{project: "proj", path: "optimize", type: "perf", title: "toil",
+    branch: "feat/T172-toil", base: "dev", base_sha: "aba9d074", worktree: $wt, message: "1", channel: "2"}')" 2026-11-01T11:00:00Z
+  # Missing: the section only in prose or in a fence, or as a level-3 heading.
+  spec_file "$spec" "### Metric and cost model" "" "- steps" "" "The ## Metric and cost model section is required." '```' "$section" "- in the fence" '```'
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: $spec: no $section section: an optimize task's spec says $holds"
+  # A second section is named at its line, after the first.
+  spec_file "$spec" "$section" "" '- steps, in `docs/proofs/a.md`' "" "$section" "" '- again, in `docs/proofs/b.md`'
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: $spec:7: a second $section section (the first is line 3)"
+  # An empty one: prose, a none line (no answer here), or nothing before the next heading.
+  local body
+  for body in "" "Nothing here." "none" "-"; do
+    spec_file "$spec" "$section" "" "$body"
+    run_bin -1 --separate-stderr team-tickets T172 --check
+    assert_equal "$stderr" "team-tickets: $spec:3: the $section section is empty: list $holds"
+  done
+  # A list with no docs/proofs/ path in a code span: a bare path, or another directory's.
+  for body in "- steps, in docs/proofs/a.md" '- steps, in `docs/adr/a.md`' '- steps, in `docs/proofs/`'; do
+    spec_file "$spec" "$section" "" "$body"
+    run_bin -1 --separate-stderr team-tickets T172 --check
+    assert_equal "$stderr" "team-tickets: $spec:3: the $section section names no docs/proofs/ path: name the proof doc the plan will write in a code span, as \`docs/proofs/<name>.md\`"
+  done
+  # A good one, in any case, with the path in a later line or a later item.
+  spec_file "$spec" "## METRIC and cost MODEL  " "" "- steps counted per call, in calls" "- the proof: \`docs/proofs/steps.md\`"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_equal "$output" "$clean"
+  # Another path's task, whose later opened line is a feature's, is asked nothing again.
+  event T172 opened "$(jq -cn --arg wt "$wt" '{project: "proj", path: "feature", type: "feat", title: "toil",
+    branch: "feat/T172-toil", base: "dev", base_sha: "aba9d074", worktree: $wt}')" 2026-11-01T12:00:00Z
+  spec_file "$spec"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  [[ $output != *"Metric and cost model"* ]]
+}
+
+@test "--json --events prints what --json reads from the ledger, reading no ledger, and refuses each malformed use" {
+  build_launch 10 a1b2c3d4
+  ticket_done 01 02 03 04 05 06 07 08 09
+  local events=$BATS_TEST_TMPDIR/events listed
+  run_bin -0 --separate-stderr team-tickets T172 --json
+  listed=$output
+  jq -cs . "$TEAM_HOME/ledger.jsonl" >"$events"
+  count_ledger_reads
+  run_bin -0 --separate-stderr team-tickets T172 --json --events "$events"
+  assert_equal "$output" "$listed"
+  assert_equal "$stderr" ""
+  assert_equal "$(ledger_reads team-tickets)" 0
+  rm "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-tickets T172 --events "$events" --json
+  assert_equal "$output" "$listed"
+
+  local args
+  for args in "--events $events" "--check --events $events" "--graph --events $events" \
+    "--html $BATS_TEST_TMPDIR/page --events $events" "--json --events $events --events $events" "--json --events"; do
+    # shellcheck disable=SC2086 # the words are the arguments
+    run_bin -2 --separate-stderr team-tickets T172 $args
+    assert_equal "$output" ""
+  done
+  run_bin -2 --separate-stderr team-tickets T172 --json --events ""
+  assert_equal "$output" ""
+  local held
+  for held in '[]' '{}' 'not JSON' '[1]' '[{"task":"T172"}] [{"task":"T172"}]' ''; do
+    printf '%s' "$held" >"$events"
+    run_bin -1 --separate-stderr team-tickets T172 --json --events "$events"
+    assert_equal "$output" ""
+    assert_equal "$stderr" "team-tickets: $events holds no events of T172 (a JSON array)"
+  done
+  run_bin -1 --separate-stderr team-tickets T172 --json --events "$BATS_TEST_TMPDIR/nowhere"
+  assert_equal "$stderr" "team-tickets: $BATS_TEST_TMPDIR/nowhere holds no events of T172 (a JSON array)"
 }

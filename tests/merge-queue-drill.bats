@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # tests/merge-queue-drill, dry-run on stubs: the base commit --setup pushes, the sandbox team home
-# the drill builds (its registry held to team-project --check, its ledger to team-log --check),
+# the drill builds (its registry held to team project --check, its ledger to team-log --check),
 # the calls it makes to team-review-check, team-ci-wait and team-land, both landings started at
 # once, its checks' verdicts on what the stub queue built, what it leaves in the scratch
 # repository, and the merge-queue line it records in the team home's drills.jsonl through
@@ -40,6 +40,8 @@ setup() {
   # The listing of the queue's branches does not wait between its looks.
   stub_command sleep
   : >"$STUB_FIXTURES/sleep.out"
+  # The team-land stub waits with the machine's sleep, past that stub.
+  export PAUSE_SLEEP
 
   # gh answers from GH_DIR and the bare repository: dev's rules (rules.json); pr create, which
   # numbers the pull requests from 8 and keeps each one's branch; pr view, by the files the
@@ -126,10 +128,10 @@ SH
   check_runs 123456 CodeQL
 
   # team-land plays the queue on the bare repository. It keeps the team home it was given
-  # (registry-<n>.check and registry-<n>.status, team-project --check's output and exit there;
-  # registry-<n>.json, its project; ledger-<n>.jsonl; each landing its own files, since two run
-  # at once), marks that it started
-  # and waits until both landings have, then ends as $GH_DIR/land-<n> says (default merged):
+  # (registry-<n>.check and registry-<n>.status, team project --check's output and exit there;
+  # registry-<n>.json, its project; ledger-<n>.jsonl; each landing its own files, since two run at
+  # once), marks that it started and waits until both landings have, then ends as $GH_DIR/land-<n>
+  # says (default merged):
   #   merged      it builds the trial commit, the head merged onto dev's tip, on a branch under
   #               gh-readonly-queue/dev/, moves dev to it and ends merged;
   #   swapped     the same with the parents the other way round;
@@ -144,15 +146,15 @@ git() { command git --git-dir="${ORIGIN:?}" "$@"; }
 printf '%s\n' "$TEAM_HOME" >"$GH_DIR/land-$n.team-home"
 printf '%s\n' "${TEAM_LAND_DEADLINE_SECONDS:-unset}" >"$GH_DIR/land-$n.deadline"
 rc=0
-TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team-project" --check >"$GH_DIR/registry-$n.check" 2>&1 || rc=$?
+TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team" project --check >"$GH_DIR/registry-$n.check" 2>&1 || rc=$?
 printf '%s\n' "$rc" >"$GH_DIR/registry-$n.status"
-TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team-project" agent-team >"$GH_DIR/registry-$n.json"
+TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team" project agent-team >"$GH_DIR/registry-$n.json"
 cp "$TEAM_HOME/ledger.jsonl" "$GH_DIR/ledger-$n.jsonl"
 : >"$GH_DIR/started-$n"
 for ((i = 0; i < 100; i++)); do
   started=("$GH_DIR"/started-*)
   ((${#started[@]} < 2)) || break
-  read -r -t 0.1 <> <(:) || true
+  "${PAUSE_SLEEP:?}" 0.1
 done
 ((${#started[@]} == 2)) || { echo "team-land stub: the other landing never started" >&2; exit 3; }
 mode=merged
@@ -219,7 +221,8 @@ queue_rules() {
 
 # check_runs <the App id of agent-review> [CodeQL] [<file>]: a commit's check runs as GitHub lists
 # them, the check job, Analyze (actions) and agent-review by that App, each a success, with the
-# roll-up CodeQL when named; every commit's unless <file>, runs-pr-<n>.json, gives one PR's trial commit's.
+# roll-up CodeQL when named; every commit's unless <file>, runs-pr-<n>.json, gives one PR's trial
+# commit's.
 check_runs() {
   jq -n --argjson app "$1" --arg codeql "${2:-}" '{check_runs: ([
     {name: "check", status: "completed", conclusion: "success", app: {id: 15368, slug: "github-actions"}},
@@ -548,7 +551,7 @@ team-drill: recorded merge-queue pass on home-pc at $(git -C "${CODE_CHECKOUT:?}
   assert_equal "$(cat "$GH_DIR/land-8.deadline" "$GH_DIR/land-9.deadline")" "1800
 1800"
 
-  # The sandbox's registry passes team-project --check: one project, the team's own by its name,
+  # The sandbox's registry passes team project --check: one project, the team's own by its name,
   # on the scratch repository, with the ruleset's required checks but agent-review.
   assert_equal "$(<"$GH_DIR/registry-8.status") $(<"$GH_DIR/registry-8.check")" "0 $team/projects.toml: 1 projects ok"
   assert_equal "$(jq -c '[.repo, .base, .merge_method, .required_checks, (.path | test("/merge-queue-drill\\.[^/]+/checkout$"))]' \
@@ -656,7 +659,8 @@ team-drill: recorded merge-queue fail on home-pc at "
 @test "a pull request still queued at the deadline has its trial commit read, where the roll-up CodeQL did not post" {
   set_up
   echo waiting >"$GH_DIR/land-9"
-  # Neither trial commit has the roll-up CodeQL, only the workflows' checks and the App's agent-review.
+  # Neither trial commit has the roll-up CodeQL, only the workflows' checks and the App's
+  # agent-review.
   check_runs 123456 ""
   TEAM_LAND_DEADLINE_SECONDS=7 run -1 "$drill" org/scratch
   local trial
@@ -723,7 +727,10 @@ FAIL PR #9's trial commit $mb reported success for every check dev requires (che
   # second run in the same second would name the same file and commit nothing: wait for the next.
   local second
   second=$(date -u +%s)
-  while [[ $(date -u +%s) == "$second" ]]; do sleep 0.1; done
+  past_second() {
+    [[ $(date -u +%s) != "$second" ]]
+  }
+  wait_for_condition 30 "the clock to leave second $second" past_second
   run -0 "$drill" org/scratch
   assert_contains "$output" "PASS PR #8's trial commit $(short pr-8.merge) reported success for every check dev requires (check, Analyze (actions), agent-review, lint)"
   assert_contains "$output" "PASS PR #9's trial commit $(short pr-9.merge) reported success for every check dev requires (check, Analyze (actions), agent-review, lint)"

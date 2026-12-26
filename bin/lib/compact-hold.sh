@@ -10,6 +10,7 @@
 #   stowed_at    when team-stowed last ran in the session, null when never
 #   released_at  when a hold of its was last released, null when never
 #   blocks       how many auto-compactions the standing or the last hold refused
+#
 # each time in epoch seconds. Each write is whole, to a temporary file moved into place, under
 # flock on <file>.lock, waited for 5 seconds. Each transition is a JSON line appended to
 # $COMPACT_HOLD_LOG: {"at": "<UTC ISO time>", "session", "event": "held" | "told" | "reminded" |

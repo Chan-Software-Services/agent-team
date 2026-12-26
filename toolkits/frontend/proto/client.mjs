@@ -1,8 +1,8 @@
 // The client: the one way the CLI and the bridge reach the prototyping host, over its Unix
 // socket in the runtime directory (guards.mjs).
 //
-//   protocol                      1, the host API's number, which each connection checks
-//   const host = await connect({ start, env })
+//   protocol                      2, the host API's number, which each connection checks
+//   const host = await connect({ start, env, toStop })
 //                                 first, in a team session (AGENT_TEAM_ROLE set in the process's
 //                                 own environment), the gate's line on stderr and exit 1;
 //                                 then the running host, or null when none runs and `start` is false;
@@ -13,10 +13,19 @@
 //                                 with `env` and its output to host.log (truncated), waits up to
 //                                 20 s for it to answer, and releases the lock; a client that
 //                                 finds the lock held waits up to 25 s for the host to answer.
+//                                 Each status request waits 5 s, and one that times out or is
+//                                 reset is sent again until the wait it belongs to is spent: the
+//                                 first probe's 20 s, the check after the lock is taken, 20 s of
+//                                 its own, and the polling for the host, 20 s after the spawn,
+//                                 25 s while the lock is held; a refused token ends the client at
+//                                 once on the two probes, and is asked again, as a reset is, in
+//                                 the polling.
 //                                 Throws a one-line reason: a host on another protocol ("a proto
 //                                 host of older code is running (protocol <n>); run `proto
-//                                 stop`, then retry"), a refused token, a host that never
-//                                 answered (naming host.log), or a runtime directory refused
+//                                 stop`, then retry"; with `toStop`, which `proto stop` asks, one
+//                                 on any protocol from 1, whose POST /v1/stop is the same, is
+//                                 answered), a refused token, a host that never answered (naming
+//                                 host.log, and the wait), or a runtime directory refused
 //   host.pid, host.status         the host's pid, and its first /v1/status answer
 //   await host.request(method, path, body, { timeoutMs })
 //                                 one request, 30 s by default; resolves the answer's JSON, and
@@ -24,7 +33,19 @@
 //   await host.stopped(ms)        resolves once the host's process is gone, false after `ms`
 //   checkout(cwd)                 the root of the git checkout holding `cwd` (the process's own
 //                                 when left out), where a client reads .proto.json and puts a
-//                                 capture's .scratch/ui, or null outside one
+//                                 capture's and a selection's .scratch/ui, or null outside one
+//   await fetchSelection(host, { id, outDir, root })
+//                                 the selection `id`, or the latest with none, exported by the
+//                                 host into `outDir`, by default <root>/.scratch/ui/selection-<id>/,
+//                                 its paths given from `root`, a checkout (null outside one, where
+//                                 `outDir` must be given): the route's { id, dir, summary }; with
+//                                 no `id`, no `outDir` and none stored, throws noSelection before
+//                                 it asks for an export
+//   await inspectSelection(host, { outDir, root })
+//                                 the host takes DevTools' selection as a new selection
+//                                 (inspect.mjs), waited for 120 s, since a switch may run first,
+//                                 and exported as fetchSelection exports it
+//   noSelection                   the line that says none is stored yet, the host's 404 too
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -33,17 +54,23 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { checkRuntimeDir, refuseTeamSession, runtimeDir, runtimePaths } from "./guards.mjs";
 
-export const protocol = 1;
+export const protocol = 2;
+export const noSelection = "no selection yet; select in the prototyping window (`proto open`), or inspect an element in the Agent Chrome";
 const hostScript = join(dirname(fileURLToPath(import.meta.url)), "host.mjs");
 const startWaitMs = 20_000;
 const heldWaitMs = 25_000;
 const staleLockMs = 30_000;
 const pollMs = 100;
+// How long one status request waits before it is sent again.
+const probeMs = 5_000;
+// A collection takes its turn after a switch (90 s at most) and then takes its pictures.
+const collectionMs = 120_000;
 
 class HostError extends Error {
-  constructor(message, status) {
+  constructor(message, status, { timedOut = false } = {}) {
     super(message);
     this.status = status;
+    this.timedOut = timedOut;
   }
 }
 
@@ -100,7 +127,7 @@ function sendOnce(paths, token, method, path, body, { timeoutMs = 30_000 } = {})
         reject(new HostError(value?.error ?? `the host answered ${response.statusCode}`, response.statusCode));
       });
     });
-    request.on("timeout", () => request.destroy(new HostError(`the host did not answer ${method} ${path} in ${Math.round(timeoutMs / 1000)} s`)));
+    request.on("timeout", () => request.destroy(new HostError(`the host did not answer ${method} ${path} in ${Math.round(timeoutMs / 1000)} s`, undefined, { timedOut: true })));
     request.on("error", reject);
     request.end(payload);
   });
@@ -108,19 +135,45 @@ function sendOnce(paths, token, method, path, body, { timeoutMs = 30_000 } = {})
 
 const notListening = (error) => error.code === "ENOENT" || error.code === "ECONNREFUSED";
 
-// The host's status, or null when none listens; throws for one on another protocol.
-async function probe(paths) {
+// A status probe that is asked again: one that timed out, or whose connection the host's socket
+// reset (ECONNRESET, "read ECONNRESET" or "socket hang up"). What still resets a probe is a host
+// that ends or restarts between two probes, or a stand-in host, as the tests use; the retry is
+// kept for those, since a later probe finds the host that came after.
+const askedAgain = (error) => error.timedOut || error.code === "ECONNRESET";
+
+// The host's status, or null when none listens; throws for one on another protocol, but with
+// `toStop` for none from 1, the first, on.
+async function probe(paths, { toStop = false } = {}) {
   let status;
   try {
-    status = await send(paths, "GET", "/v1/status", undefined, { timeoutMs: 5_000 });
+    status = await send(paths, "GET", "/v1/status", undefined, { timeoutMs: probeMs });
   } catch (error) {
     if (notListening(error)) return null;
     throw error;
   }
-  if (status.protocol !== protocol) {
+  if (status.protocol !== protocol && !(toStop && status.protocol >= 1)) {
     throw new HostError(`a proto host of older code is running (protocol ${status.protocol}); run \`proto stop\`, then retry`);
   }
   return status;
+}
+
+// probe, but a request that times out, or that the host's socket resets, is sent again until
+// `waitMs` has passed since the first: a host that is there and busy, as on a loaded machine
+// while it starts, answers a later one after a timeout, and one that ended or restarted between
+// probes is the one a later probe finds after a reset; once it has passed, the reason names the
+// whole wait and host.log, not the one try. Any other error, a 401 included, ends it at once.
+async function probeWithin(paths, waitMs, options) {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    try {
+      return await probe(paths, options);
+    } catch (error) {
+      if (!askedAgain(error)) throw error;
+      if (Date.now() > until) throw new HostError(`the host did not answer GET /v1/status: each ${probeMs / 1000} s try timed out or was reset, and it was asked again until ${waitMs / 1000} s had passed; see ${paths.log}`);
+      // A reset comes at once, where a timeout took its 5 s: leave the host a moment.
+      if (!error.timedOut) await sleep(pollMs);
+    }
+  }
 }
 
 const alive = (pid) => {
@@ -148,27 +201,27 @@ function handle(paths, status) {
   };
 }
 
-export async function connect({ start = false, env = process.env } = {}) {
+export async function connect({ start = false, env = process.env, toStop = false } = {}) {
   // The gate reads the process's own environment, never `env`, which a caller may have emptied.
   refuseTeamSession(process.env);
   const dir = runtimeDir(env);
   if (!checkRuntimeDir(dir, { create: start })) return null;
   const paths = runtimePaths(dir);
-  const status = await probe(paths);
+  const status = await probeWithin(paths, startWaitMs, { toStop });
   if (status) return handle(paths, status);
   if (!start) return null;
   return handle(paths, await startHost(paths, env));
 }
 
 // Polls until the host answers, `until` passes or `gaveUp()` names a reason to stop. A refused
-// token while a host starts is asked again.
+// token while a host starts, and a request that timed out or was reset, are asked again.
 async function answering(paths, until, gaveUp = () => null) {
   for (;;) {
     try {
       const status = await probe(paths);
       if (status) return status;
     } catch (error) {
-      if (error.status !== 401) throw error;
+      if (error.status !== 401 && !askedAgain(error)) throw error;
     }
     const reason = gaveUp();
     if (reason) throw new HostError(reason);
@@ -214,7 +267,7 @@ async function startHost(paths, env) {
   const held = await takeLock(paths);
   if (held !== true) return held;
   try {
-    const running = await probe(paths);
+    const running = await probeWithin(paths, startWaitMs);
     if (running) return running;
     if (existsSync(paths.socket)) rmSync(paths.socket, { force: true });
     const log = openSync(paths.log, "w", 0o600);
@@ -244,4 +297,23 @@ export function checkout(cwd = process.cwd()) {
   } catch {
     return null;
   }
+}
+
+export async function fetchSelection(host, { id, outDir, root }) {
+  let named = id;
+  if (named === undefined && outDir === undefined) {
+    // The default directory is named by the selection's id, so the latest's is asked first.
+    named = (await host.request("GET", "/v1/selections")).selections[0]?.id;
+    if (named === undefined) throw new Error(noSelection);
+  }
+  return host.request("POST", "/v1/selection/export", {
+    ...(named === undefined ? {} : { id: named }),
+    outDir: outDir ?? join(root, ".scratch", "ui", `selection-${named}`),
+    ...(root === null ? {} : { checkout: root }),
+  });
+}
+
+export async function inspectSelection(host, { outDir, root }) {
+  const { id } = await host.request("POST", "/v1/selection/inspect", {}, { timeoutMs: collectionMs });
+  return fetchSelection(host, { id, outDir, root });
 }

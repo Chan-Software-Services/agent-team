@@ -1,13 +1,15 @@
 #!/usr/bin/env bats
-# The two-machine drill: the plan's acceptance test of moving the team, end to end through the
-# real commands. Each test starts from a fresh pair of machines on one bare team-home origin and
-# one bare project origin: home-pc (this sandbox's HOME) holds the lease with its heartbeat
-# enabled, its coordinator started by claude-coordinator and its assistant by claude-assistant,
-# and T1 opened in the git pool project home with a builder launched by team-worker and its first
-# commit made; laptop (make_machine) is the machine the team moves to. claude, gh, curl and op
-# are the sandbox's stubs (claude keeps each machine's sessions under its own HOME), and
-# team-resume's doctor is a stub that passes (TEAM_DOCTOR): the doctor's own lines are tests/team-doctor*.bats', and the crash test runs the
-# real one on home-pc for its salvage lines.
+# The two-machine drill: the plan's acceptance test of moving the team, end to end through the real
+# commands. Each test starts from a fresh pair of machines on one bare team-home origin and one bare
+# project origin: home-pc (this sandbox's HOME) holds the lease with its heartbeat enabled, its
+# coordinator started by claude-coordinator and its assistant by claude-assistant, and T1 opened in
+# the git pool project home with a builder launched by team-worker and its first commit made; laptop
+# (make_machine) is the machine the team moves to. claude, gh, curl and op are the sandbox's stubs
+# (claude keeps each machine's sessions under its own HOME), and team-resume's doctor is a stub that
+# passes (TEAM_DOCTOR): the doctor's own lines are tests/team-doctor*.bats', and the crash test runs
+# the real one on home-pc for its salvage lines. The commands run with the worker login off:
+# setup's, and every $REPO_ROOT/bin call, from login_off_checkout's copy, run_bin's after setup from
+# code_checkout's.
 # Scenarios: a clean handoff and resume, one of a task with a ticket worktree whose builder
 # --fill relaunches on the other machine, the shutdown (team-handoff --here, then team-resume on
 # the same machine after the restart), the records rewrite's cutover (sops/records-rewrite.md)
@@ -19,6 +21,7 @@ load helpers/docker
 
 setup() {
   sandbox
+  login_off_checkout
   home=$(make_repo home)
   printf '.scratch/\n' >"$home/.gitignore"
   git -C "${home:?}" add .gitignore
@@ -41,6 +44,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/home/1", "slots/home/2"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
   # The team's Claude config, captured earlier: each machine has it, or applies it on resume.
   mkdir -p "$TEAM_HOME/machine/claude" "$HOME/.claude"
@@ -50,6 +55,8 @@ TOML
 
   # Discord answers every post and thread with an id.
   stub_reply curl '{"id":"1563000000000000001"}'
+  # The task's thread opens through the door on the stub Discord, as 1563000000000000001 and on.
+  discord_stub 1563000000000000001
   fake_service_managers
   # claude: each machine's sessions in its own HOME's sessions.json; --bg starts one, its id from
   # the machine and the name; stop marks it stopped, rm takes it off; no plugins and no MCP servers.
@@ -95,6 +102,7 @@ SH
   run_bin -0 team-thread T1 home "Do the work"
   echo "the brief" >"$TEAM_HOME/tasks/T1/brief.md"
   # Its plan approved, a feature task takes its builder.
+  run_bin -0 team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   run_bin -0 team-log T1 plan-approved by=coordinator
   # Its sessions list no pid, so on Linux team-capacity place warns that it cannot place it.
   run_bin -0 --separate-stderr team-worker T1 builder "$wt" -- "Read your brief at $TEAM_HOME/tasks/T1/brief.md"
@@ -124,6 +132,11 @@ session_id() {
   jq -r --arg name "$1" '.[] | select(.name == $name) | .id' "$HOME/sessions.json"
 }
 
+# Whether home-pc has no session named coordinator.
+coordinator_removed() {
+  [[ -z $(session_id coordinator) ]]
+}
+
 # Each claude --bg call laptop made (one naming a file under its HOME), as JSON arguments.
 laptop_launches() {
   stub_calls claude | jq -c --arg home "$laptop/home/" 'select(.[0] == "--bg" and any(.[]; startswith($home)))'
@@ -141,7 +154,7 @@ home_pc_sessions() {
 
 # The ledger's events of <kind> on <machine>'s team home, compact, without their times.
 events_of() {
-  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts)' "$2/ledger.jsonl"
+  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .prev)' "$2/ledger.jsonl"
 }
 
 # The report the last team-resume wrote, as its report line names it: reported
@@ -149,24 +162,18 @@ reported() {
   sed -n 's/^report: //p' <<<"$output"
 }
 
-# Steal on laptop, as Daniel would: team-resume --steal, typing home-pc's name on its terminal.
-resume_by_stealing() {
-  local tty=$BATS_TEST_TMPDIR/steal-tty
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
-}
-
-# home-pc's lease-fence hook on a call to <tool> with <input> (JSON), as Claude Code sends it:
+# home-pc's team guard fence hook on a call to <tool> with <input> (JSON), as Claude Code sends it:
 # fence_hook <status> <tool> <input>
 fence_hook() {
-  run_bin "$1" --separate-stderr hooks/lease-fence <<<"$(jq -cn --arg tool "$2" --argjson input "$3" \
+  run_bin "$1" --separate-stderr team guard fence <<<"$(jq -cn --arg tool "$2" --argjson input "$3" \
     '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: $tool, tool_input: $input}')"
 }
 
-# The content of each post to #coordinator, one JSON string per line.
+# The content of each of the bot's messages in #coordinator on the stub Discord, where teamd posts
+# the heartbeat's notices, oldest first, one JSON string per line.
 posts() {
-  stub_calls curl | jq -c 'select(.[-1] == "https://discord.com/api/v10/channels/1562486564871995482/messages")
-    | .[index("-d") + 1] | fromjson | .content'
+  find "${DISCORD_STUB_DIR:?}" -maxdepth 1 -name 'message-1562486564871995482-*.json' -print0 |
+    xargs -0r jq -c 'select(.author.bot == true) | {id, content}' | jq -sc 'sort_by((.id | length), .id) | .[].content'
 }
 
 @test "handoff and resume: home-pc stows T1 and releases; laptop takes the lease at epoch 2, T1's worktree and its coordinator" {
@@ -179,7 +186,8 @@ posts() {
   head=$(git -C "${wt:?}" rev-parse HEAD)
 
   run_bin -0 team-handoff
-  [[ ${lines[-2]} == "Released at "*" from home-pc. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there." ]]
+  [[ ${lines[-3]} == "Released at "*" from home-pc. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there." ]]
+  assert_equal "${lines[-2]}" "teamd is stopped: the next boot, or \`team-resume\`, starts it on the current binary."
   assert_equal "${lines[-1]}" "Config captured: nothing."
   assert_equal "$(git -C "${home_origin:?}" rev-parse feat/T1-work)" "$head"
   # The builder's session and the assistant's went; the coordinator retires itself after posting.
@@ -225,6 +233,7 @@ posts() {
   printf '%s\n' two.txt three.txt >"$wt/.scratch/task/scope.txt"
   printf '# 02: two\n\nBlocked by: None\nTouches: two.txt\n\n- [ ] it works\n' >"$wt/.scratch/task/tickets/02-two.md"
   printf '# 03: three\n\nBlocked by: 02\nTouches: three.txt\n\n- [ ] it works\n' >"$wt/.scratch/task/tickets/03-three.md"
+  run_bin -0 team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   run_bin -0 team-log T1 plan-approved by=coordinator parallel=2
   run_bin -0 --separate-stderr team-next T1 --fill
   local twt=$HOME/slots/home/2 lt2=$laptop/home/slots/home/2 thead old
@@ -292,10 +301,10 @@ nothing to launch: 02 running in session $old; 03 blocked on 02"
   run_bin -0 --separate-stderr team-handoff --here
   assert_contains "$output" "sessions: T1: stopped and removed T1-builder ($builder)"
   assert_contains "$output" "stacks: T1 home: stackfix-1 is stopped, its data kept"
-  [[ ${lines[-2]} == "Released at "*" from home-pc for a restart here. After the restart, run \`team-resume\` here." ]]
+  [[ ${lines[-3]} == "Released at "*" from home-pc for a restart here. After the restart, run \`team-resume\` here." ]]
+  assert_equal "${lines[-2]}" "teamd is stopped: the next boot, or \`team-resume\`, starts it on the current binary."
   TEAM_HANDOFF_RETIRE_SECONDS=0 run_bin -0 team-handoff --retire
-  local tries=0
-  until [[ -z $(session_id coordinator) ]] || ((tries++ > 100)); do sleep 0.1; done
+  wait_for_condition 11 "the retired coordinator's session to be removed" coordinator_removed
   assert_equal "$(home_pc_sessions)" ""
   assert_equal "$(jq -r '[.[] | select(.Config.Labels["com.docker.compose.project"] == "stackfix-1") | .State.Running] | unique | .[]' \
     "$DOCKER_STATE/containers.json")" false
@@ -310,6 +319,8 @@ nothing to launch: 02 running in session $old; 03 blocked on 02"
   run_bin -0 --separate-stderr team-resume
   assert_equal "$stderr" ""
   report=$(reported)
+  # The shutdown stopped teamd, and the resume's first step starts it.
+  assert_equal "${lines[0]}" "teamd: teamd started"
   assert_contains "$output" "lease: home-pc holds the lease, epoch 1"
   assert_contains "$output" "T1: stowed here on home-pc: a same-machine resume"
   assert_equal "$(lease_json | jq -c '[.holder, .epoch, .state, .stolen_from]')" '["home-pc",1,"held",null]'
@@ -346,12 +357,17 @@ nothing to launch: 02 running in session $old; 03 blocked on 02"
   run_bin -0 team-handoff
   # The coordinator retires, as its handoff skill ends, so the same machine can start one again.
   TEAM_HANDOFF_RETIRE_SECONDS=0 run_bin -0 team-handoff --retire
-  local tries=0
-  until [[ -z $(session_id coordinator) ]] || ((tries++ > 100)); do sleep 0.1; done
+  wait_for_condition 11 "the retired coordinator's session to be removed" coordinator_removed
   assert_equal "$(home_pc_sessions)" ""
 
-  # The freeze holds: the lease is released and the team home is clean. Daniel runs the rewrite,
-  # then the force push it printed.
+  # The freeze holds: the lease is released and the team home is clean. Daniel's check of it, with
+  # teamd stopped by the handoff (the test's own serve, which the fake systemd does not run, is
+  # ended here), reads the last known lease. Daniel runs the rewrite, then the force push it
+  # printed.
+  teamd_test_stop
+  run -75 --separate-stderr "$TEAM_CLI_FOR_TESTS" lease status
+  assert_equal "${lines[0]}" "UNCONFIRMED: teamd does not answer; this is the last known lease"
+  assert_contains "$output" "state: released"
   assert_equal "$(lease_json | jq -r .state)" released
   assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
   local old new
@@ -370,7 +386,8 @@ nothing to launch: 02 running in session $old; 03 blocked on 02"
   git -C "${TEAM_HOME:?}" fetch -q origin
   git -C "${TEAM_HOME:?}.pre-rewrite" ls-files -z --others --ignored --exclude-standard |
     rsync -a --from0 --files-from=- "$TEAM_HOME.pre-rewrite/" "$TEAM_HOME/"
-  # Only the dropped path differs, and the handoff's capture's empty skills folder, which git never holds.
+  # Only the dropped path differs, and the handoff's capture's empty skills folder, which git never
+  # holds.
   assert_equal "$(diff -rq --exclude=.git "$TEAM_HOME.pre-rewrite" "$TEAM_HOME")" \
     "Only in $TEAM_HOME.pre-rewrite/machine/claude: skills
 Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
@@ -428,12 +445,15 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
 }
 
 @test "stale lease: laptop takes it only once it is stale and with --steal; home-pc's next heartbeat fences it, and its hook blocks a reply and a push" {
-  on_machine laptop run_bin -1 --separate-stderr team-lease take
-  assert_contains "$stderr" "the lease is held by home-pc (epoch 1), fresh: renewed 0 minutes ago"
+  # A fresh lease is a conflict (75), to retry once the holder releases; a stale one is refused (1).
+  on_machine laptop run_bin -75 --separate-stderr team lease take
+  # The minutes are the run's own age, which a slow machine takes past 0.
+  [[ $stderr =~ "the lease is held by home-pc (epoch 1), fresh: renewed "[0-9]+" minutes ago" ]]
 
   age_lease 61
-  on_machine laptop run_bin -1 --separate-stderr team-lease take
-  assert_contains "$stderr" "the lease is held by home-pc (epoch 1), stale: renewed 61 minutes ago"
+  on_machine laptop unrenewed 61
+  on_machine laptop run_bin -1 --separate-stderr team lease take
+  assert_contains "$stderr" "the lease is held by home-pc (epoch 1), stale: renewed 61 minutes ago, seen unchanged here for 61 minutes"
   assert_equal "$(lease_json | jq -c '[.holder, .epoch]')" '["home-pc",1]'
 
   steal_lease laptop home-pc
@@ -446,8 +466,9 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   assert_contains "$output" "lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator ($coordinator), assistant ($assistant), T1-builder ($builder)"
   jq -e '.holder == "laptop" and .epoch == 2' "$state/fenced"
   assert_equal "$(home_pc_sessions)" "$(printf '%s\n' "coordinator stopped" "assistant stopped" "T1-builder stopped")"
+  # The heartbeat is off, while teamd's unit stays installed and serving.
   run -0 "$REPO_ROOT/bin/team-timers" status --json
-  assert_equal "$(jq -c '[.installed, .enabled]' <<<"$output")" "[false,false]"
+  assert_equal "$(jq -c '[.installed, .enabled]' <<<"$output")" "[true,false]"
   assert_equal "$(stub_calls curl)" ""
   assert_equal "$(lease_json | jq -c '[.holder, .epoch]')" '["laptop",2]'
 
@@ -476,9 +497,11 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   git -C "${wt:?}" add c.txt
   git -C "${wt:?}" commit -q -m "feat: c"
   echo "later" >"$wt/a.txt"
-  run_bin -0 team-log T1 plan-approved by=Daniel ask=plan discord_message=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
+  local approval=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
+  daniel_said "$approval"
+  run_bin -0 team-log T1 plan-approved by=Daniel ask=plan message="$approval"
   run_bin -0 team-log T1 paused cause=worker reason="waiting on Daniel"
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   resume_by_stealing
   assert_equal "$stderr" ""
@@ -537,16 +560,17 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   mkdir -p "$state"
   jq -n '{channel: "1562486564871995482", guild: "1560000000000000000"}' >"$state/inbox.json"
   run_bin -0 team-log T1 asked id=a text="Approve A?"
-  run_bin -0 team-inbox --post
-  assert_equal "$(jq -c '.posted.items | map([.n, .id])' "$TEAM_HOME/waiting.json")" '[[1,"a"]]'
+  run_bin -0 team inbox --post
+  run_bin -0 team inbox --json
+  assert_equal "$(jq -c '[.posted.items[] | [.number, (.item | split("/")[2])]]' <<<"$output")" '[[1,"a"]]'
   run_bin -0 team-log T1 answered id=a answer=yes
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   resume_by_stealing
   # laptop asks B: 1 is still the number Daniel saw on A, so B takes 2.
   on_machine laptop run_bin -0 team-log T1 asked id=b text="Approve B?"
-  on_machine laptop run_bin -0 team-inbox
-  assert_equal "$(jq -c '.items | map([.n, .id])' "$laptop/team/waiting.json")" '[[2,"b"]]'
+  on_machine laptop run_bin -0 team inbox --json
+  assert_equal "$(jq -c '[.items[] | [.number, (.item | split("/")[2])]]' <<<"$output")" '[[2,"b"]]'
 }
 
 @test "outage: home-pc's heartbeat holds the team offline, posting once and changing nothing on origin; when GitHub is back it renews, clears the hold and posts the window" {
@@ -577,7 +601,7 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
 
   # The builder's push and gh are held by the hook, with the hold's instructions.
   fence_hook -2 Bash "$(jq -cn --arg c "git -C $wt push origin HEAD" '{command: $c}')"
-  assert_contains "$stderr" "the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  assert_contains "$stderr" "the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   fence_hook -2 Bash '{"command": "gh pr view 6"}'
   assert_contains "$stderr" "the team is holding"
   fence_hook -0 Bash '{"command": "git -C . commit -m wip"}'

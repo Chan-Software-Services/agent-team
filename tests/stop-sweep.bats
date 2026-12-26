@@ -72,7 +72,7 @@ Act on each, then end the turn."
   since=$(($(date +%s) - 50 * 3600))
   unattended_task
   jq -cn --arg ts "$(date -u -d "@$since" +%FT%TZ)" '{ts: $ts, task: "T26", event: "retro-schedule",
-    every_hours: 48, discord_message: "1563171945980370967"}' >>"$TEAM_HOME/ledger.jsonl"
+    every_hours: 48, message: "1563171945980370967"}' >>"$TEAM_HOME/ledger.jsonl"
   stop -0
   assert_equal "$(jq -r .reason <<<"$output")" "team-sweep found 2 things to reconcile before this turn ends:
 T3 no-worker: opened with no worker launched; next: launch one with team-worker, or log what is known with team-log
@@ -88,7 +88,7 @@ Act on each, then end the turn."
   stop -0
   assert_equal "$stderr" ""
   assert_equal "$(jq -r .reason <<<"$output")" "team-sweep found 1 thing to reconcile before this turn ends:
-activity: session-activity: session 77777777 has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's, so no busy worker is found stalled: fix what session-activity names
+activity: session 77777777 has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's, so no busy worker is found stalled: fix what teamd session activity names
 Act on each, then end the turn."
 }
 
@@ -134,7 +134,9 @@ Find out why and fix it, or check the tasks and workers by hand (team-state, cla
   assert_equal "$output" ""
   run -0 sh -c "$command" <<<'{"hook_event_name": "Stop", "stop_hook_active": false}'
   assert_equal "$(jq -r .decision <<<"$output")" "block"
-  # Workers never sweep: no worker settings file names the hook, the sweep or a Stop hook.
-  run grep -lE 'stop-sweep|team-sweep|"Stop"' "$REPO_ROOT"/settings/*.json
+  # Workers never sweep: no worker settings file names the hook or the sweep, and their one Stop
+  # hook is the ledger relay's.
+  run grep -lE 'stop-sweep|team-sweep' "$REPO_ROOT"/settings/*.json
   assert_equal "$output" ""
+  assert_equal "$(jq -r '.hooks.Stop[]?.hooks[].command' "$REPO_ROOT"/settings/*.json | sort -u)" "@TEAM_CODE@/bin/hooks/ledger-relay"
 }

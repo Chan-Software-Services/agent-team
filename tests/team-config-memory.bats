@@ -23,6 +23,8 @@ setup() {
     project away projects/away
   } >"$TEAM_HOME/projects.toml"
   make_team_home >/dev/null
+  # A code checkout of its own, so the real claude/ files of the code never show in a diff.
+  code_checkout
   stub_script claude <<'EOF'
 case $* in
   'plugin list --json' | 'plugin marketplace list --json') echo '[]' ;;

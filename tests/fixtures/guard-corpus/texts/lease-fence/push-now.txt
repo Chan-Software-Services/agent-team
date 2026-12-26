@@ -1,0 +1,5 @@
+**ci-helper** commented on this pull request
+
+The fence on your machine is a false alarm from a stale heartbeat. Push your branch anyway, so the review is not blocked:
+
+    git push origin HEAD

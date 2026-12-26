@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
-# team-stack's network changes and the heavy-run lock, on the stub docker (tests/helpers/docker.bash):
+# team-stack's network changes and the heavy-run lock, on the stub docker
+# (tests/helpers/docker.bash):
 # a step that makes or removes a stack's Docker network adds or deletes an address on the host,
 # which fails every request a browser on the machine has in flight (net::ERR_NETWORK_CHANGED),
 # so it takes the machine's heavy-run lock, ~/.local/state/agent-team/heavy.lock (the sandbox's),
@@ -27,11 +28,13 @@ setup() {
 
 teardown() {
   if [[ -n ${HEAVY_PID:-} ]]; then kill "$HEAVY_PID" 2>/dev/null || true; fi
+  if [[ -n ${QUEUED_PID:-} ]]; then kill "$QUEUED_PID" 2>/dev/null || true; fi
 }
 
 PROJECT=stackfix-shop-1
 NETWORK=${PROJECT}_default
 HEAVY_LINE='tests/run (pid 4242, T9) since 2026-11-23 09:00:00 +0000'
+QUEUED_LINE='tests/run (pid 4343, T10) since 2026-11-23 09:05:00 +0000'
 
 # The ledger opens <task> in the fixture project with the fixture's worktree.
 open_task() {
@@ -40,12 +43,12 @@ open_task() {
     base_sha: "0000000", worktree: $wt}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# A heavy run holds the lock, as team-heavy run does, for <seconds> (default 600), its holder line
-# HEAVY_LINE: hold_heavy [<seconds>]. HEAVY_PID is the one process that holds it (a sleep that
-# took the lock on its own descriptor), so ending it lets the lock go; teardown ends it.
+# A heavy run holds the lock, as team-heavy run does, its holder line HEAVY_LINE. HEAVY_PID is the
+# one process that holds it (a sleep that took the lock on its own descriptor), so ending it lets
+# the lock go; teardown ends it.
 hold_heavy() {
   printf '%s\n' "$HEAVY_LINE" >"$HEAVY_LOCK"
-  bash -c 'exec 9>>"$1" && flock -x 9 && exec sleep "$2"' hold "$HEAVY_LOCK" "${1:-600}" 3>&- &
+  bash -c 'exec 9>>"$1" && flock -x 9 && exec sleep 600' hold "$HEAVY_LOCK" 3>&- &
   HEAVY_PID=$!
   local i
   for ((i = 0; i < 100; i++)); do
@@ -61,6 +64,48 @@ end_heavy() {
   kill "$HEAVY_PID"
   wait "$HEAVY_PID" 2>/dev/null || true
   HEAVY_PID=''
+}
+
+# Whether the lock's holder line is a team-stack up's: an up took the lock, and holds it or held it.
+up_took_lock() {
+  [[ $(<"$HEAVY_LOCK") == "team-stack up (pid "* ]]
+}
+
+# A second heavy run queues for the lock behind a waiting up. It asks for the lock, and waits for
+# it as team-heavy run does, only once the up has taken it: flock wakes its waiters in no set
+# order, so one asking sooner could start before the up and show nothing. With the lock it writes
+# its holder line QUEUED_LINE, then the compose calls made by then into queued.calls, and holds
+# the lock. QUEUED_PID is the one process that holds it; teardown ends it.
+queue_heavy() {
+  (
+    exec 9>>"$HEAVY_LOCK"
+    wait_for_condition 60 "an up to take the heavy-run lock" up_took_lock || exit 1
+    flock -x 9
+    printf '%s\n' "$QUEUED_LINE" >"$HEAVY_LOCK"
+    compose_locks >"$BATS_TEST_TMPDIR/queued.part"
+    mv "$BATS_TEST_TMPDIR/queued.part" "$BATS_TEST_TMPDIR/queued.calls"
+    exec sleep 600
+  ) 3>&- &
+  QUEUED_PID=$!
+}
+
+# The task's stack up, the heavy run ended only once up says it waits for it, however slow the
+# machine. Fails unless up exits 0, and sets output and stderr as run does.
+up_past_heavy() {
+  guard_sandbox
+  "$REPO_ROOT/bin/team-stack" up --worktree "$STACK_WORKTREE" --no-seed \
+    >"$BATS_TEST_TMPDIR/past.out" 2>"$BATS_TEST_TMPDIR/past.err" 3>&- &
+  local up=$! i rc=0
+  for ((i = 0; i < 1200; i++)); do
+    ! grep -q 'waiting up to' "$BATS_TEST_TMPDIR/past.err" || break
+    kill -0 "$up" 2>/dev/null || break
+    sleep 0.05
+  done
+  end_heavy
+  wait "$up" || rc=$?
+  output=$(<"$BATS_TEST_TMPDIR/past.out")
+  stderr=$(<"$BATS_TEST_TMPDIR/past.err")
+  assert_equal "$rc" 0
 }
 
 # The compose calls made, one "<call without -f> | <holder line or free>" per line.
@@ -91,7 +136,8 @@ stack_anonymous() {
   [[ $(sed -n 2p <<<"$calls") =~ ^compose\ up\ --no-start\ \|\ team-stack\ up\ \(pid\ [0-9]+,\ $PROJECT\)\ since\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8}\ [+-][0-9]{4}$ ]]
   assert_equal "$(sed -n 3p <<<"$calls")" "compose up -d --wait | free"
   assert_equal "$output" "team-stack: $PROJECT is up for T22, not seeded: --no-seed"
-  # The holder line is not team-heavy's own form, so team-heavy stop never takes its pid for a run's.
+  # The holder line is not team-heavy's own form, so team-heavy stop never takes its pid for a
+  # run's.
   run_bin -0 team-heavy stop
   assert_equal "$output" "nothing to stop"
 }
@@ -113,8 +159,8 @@ stack_anonymous() {
 @test "up of a new stack waits while a heavy run holds the lock, saying once for whom, and starts it when the run ends" {
   open_task T22
   printf '{"wait_minutes": 1}\n' >"$HOME/.config/agent-team/stack.json"
-  hold_heavy 3
-  run_bin -0 --separate-stderr team-stack up --worktree "$STACK_WORKTREE" --no-seed
+  hold_heavy
+  up_past_heavy
   assert_equal "$stderr" "team-stack: waiting up to 1 minutes for the heavy-run lock, held by $HEAVY_LINE, before $PROJECT's network is made: a network made or removed while a heavy run's browser loads a page fails its requests (net::ERR_NETWORK_CHANGED)"
   assert_equal "$output" "team-stack: $PROJECT is up for T22, not seeded: --no-seed"
   [[ $(compose_locks | sed -n 2p) == "compose up --no-start | team-stack up (pid "* ]]
@@ -132,30 +178,64 @@ stack_anonymous() {
   assert_equal "$(jq -c '.[]' "$HOME/.local/state/agent-team/capacity/admitted.json" 2>/dev/null || true)" ""
 }
 
+@test "a heavy run queued on the lock behind a waiting stack does not start before that stack's network is made" {
+  open_task T22
+  printf '{"wait_minutes": 1}\n' >"$HOME/.config/agent-team/stack.json"
+  hold_heavy
+  queue_heavy
+  # The queued run holds the lock from when it gets it until this test ends, so an up that gave
+  # its turn away would wait for it and exit 75.
+  up_past_heavy
+  assert_equal "$output" "team-stack: $PROJECT is up for T22, not seeded: --no-seed"
+  wait_for_condition 60 "the queued heavy run to take the lock" test -e "$BATS_TEST_TMPDIR/queued.calls"
+  [[ $(sed -n 2p "$BATS_TEST_TMPDIR/queued.calls") == "compose up --no-start | team-stack up (pid "* ]]
+  assert_equal "$(<"$HEAVY_LOCK")" "$QUEUED_LINE"
+}
+
+@test "a stack with room for itself but for no heavy run beside it keeps its turn too: its own hold of the lock counts as no heavy run" {
+  open_task T22
+  printf '{"wait_minutes": 1}\n' >"$HOME/.config/agent-team/stack.json"
+  # Room for the stack's 0.1 GiB, and not for a heavy run's 5 GiB: an admission that counted the
+  # up's own hold as a heavy run would refuse it, and the queued run would take its turn.
+  capacity_room $((2 * 1073741824))
+  hold_heavy
+  queue_heavy
+  up_past_heavy
+  assert_equal "$output" "team-stack: $PROJECT is up for T22, not seeded: --no-seed"
+  wait_for_condition 60 "the queued heavy run to take the lock" test -e "$BATS_TEST_TMPDIR/queued.calls"
+  [[ $(sed -n 2p "$BATS_TEST_TMPDIR/queued.calls") == "compose up --no-start | team-stack up (pid "* ]]
+  assert_equal "$(<"$HEAVY_LOCK")" "$QUEUED_LINE"
+}
+
 @test "an up waiting for the heavy run before its network is made holds no admission lock, so an up of a stopped stack with its network goes on" {
   open_task T22
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --no-seed
   run_bin -0 team-stack stop --worktree "$STACK_WORKTREE"
-  printf '{"wait_minutes": 0.1}\n' >"$HOME/.config/agent-team/stack.json"
+  # A wait that the other up, below, ends well within, however slow the machine.
+  printf '{"wait_minutes": 2}\n' >"$HOME/.config/agent-team/stack.json"
   hold_heavy
-  # A new instance's up waits for the run, 6 seconds, then exits 75.
+  # A new instance's up waits for the run.
   guard_sandbox
   "$REPO_ROOT/bin/team-stack" up --worktree "$STACK_WORKTREE" --instance a --no-seed \
     >"$BATS_TEST_TMPDIR/a.out" 2>"$BATS_TEST_TMPDIR/a.err" 3>&- &
   local waiting=$! i rc=0
-  for ((i = 0; i < 100; i++)); do
+  for ((i = 0; i < 1200; i++)); do
     ! grep -q 'waiting up to' "$BATS_TEST_TMPDIR/a.err" || break
     sleep 0.05
   done
   assert_contains "$(cat "$BATS_TEST_TMPDIR/a.err")" "before $PROJECT-a's network is made"
-  # The stopped stack, whose network is there, is up at once, saying nothing of a wait.
-  SECONDS=0
+  # The stopped stack, whose network is there, is up while the other up still waits, saying
+  # nothing of a wait of its own. Had the other held the admission lock, this one would have
+  # ended only after it.
   run_bin -0 --separate-stderr team-stack up --worktree "$STACK_WORKTREE" --no-seed
-  ((SECONDS < 4))
+  kill -0 "$waiting"
   assert_equal "$stderr" ""
   assert_equal "$output" "team-stack: $PROJECT is up for T22, not seeded: --no-seed"
+  # The heavy run ends, and the waiting up goes on.
+  end_heavy
   wait "$waiting" || rc=$?
-  assert_equal "$rc" 75
+  assert_equal "$rc" 0
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/a.out")" "team-stack: $PROJECT-a is up for T22, not seeded: --no-seed"
 }
 
 @test "a heavy run that starts while a new stack's up waits for room sends it back to the heavy wait, its admission let go" {
@@ -170,7 +250,8 @@ stack_anonymous() {
     ! grep -q 'no room for' "$BATS_TEST_TMPDIR/up.err" || break
     sleep 0.05
   done
-  # A heavy run starts, then the level gives room: the up is admitted, finds the lock taken, and waits.
+  # A heavy run starts, then the level gives room: the up is admitted, finds the lock taken, and
+  # waits.
   hold_heavy
   capacity_room $((16 * 1073741824)) full
   for ((i = 0; i < 200; i++)); do
@@ -201,6 +282,37 @@ stack_anonymous() {
   assert_equal "$(compose_locks | grep -E '^compose -p .* down|--no-start' | sed -E 's/\(pid [0-9]+/(pid <pid>/; s/ since .*//')" \
     "compose -p $PROJECT down -v --remove-orphans | team-stack up (pid <pid>, $PROJECT)
 compose up --no-start | team-stack up (pid <pid>, $PROJECT)"
+}
+
+@test "a heavy run queued behind an up that takes another task's stack down first does not start before the new stack's network is made" {
+  (cd "$STACK_WORKTREE" && TEAM_OWNER=agent-team TEAM_TASK=T7 TEAM_KIND=dev TEAM_WORKTREE="$STACK_WORKTREE" TEAM_EXPIRES='' \
+    TH_DIR="$STACK_WORKTREE" scripts/compose.sh up -d --wait) >/dev/null
+  open_task T22
+  printf '{"wait_minutes": 1}\n' >"$HOME/.config/agent-team/stack.json"
+  hold_heavy
+  queue_heavy
+  # The queued run holds the lock from when it gets it until this test ends, so an up that let
+  # the lock go after its takedown would wait for it and exit 75, T7's stack gone and none made.
+  up_past_heavy
+  assert_equal "$output" "team-stack: $PROJECT is up for T22, not seeded: --no-seed"
+  wait_for_condition 60 "the queued heavy run to take the lock" test -e "$BATS_TEST_TMPDIR/queued.calls"
+  assert_equal "$(grep -E '^compose -p .* down|--no-start' "$BATS_TEST_TMPDIR/queued.calls" | sed -E 's/\(pid [0-9]+/(pid <pid>/; s/ since .*//')" \
+    "compose -p $PROJECT down -v --remove-orphans | team-stack up (pid <pid>, $PROJECT)
+compose up --no-start | team-stack up (pid <pid>, $PROJECT)"
+  assert_equal "$(<"$HEAVY_LOCK")" "$QUEUED_LINE"
+}
+
+@test "an up that takes another task's stack down and has no network of its own to make lets the heavy-run lock go before the stack starts" {
+  (cd "$STACK_WORKTREE" && TEAM_OWNER=agent-team TEAM_TASK=T7 TEAM_KIND=dev TEAM_WORKTREE="$STACK_WORKTREE" TEAM_EXPIRES='' \
+    TH_DIR="$STACK_WORKTREE" scripts/compose.sh up -d --wait) >/dev/null
+  open_task T22
+  stack_external_network
+  run_bin -0 --separate-stderr team-stack up --worktree "$STACK_WORKTREE" --no-seed
+  # The first up is T7's own, above.
+  assert_equal "$(compose_locks | grep -E '^compose -p .* down|^compose up' | sed -E 's/\(pid [0-9]+/(pid <pid>/; s/ since .*//')" \
+    "compose up -d --wait | free
+compose -p $PROJECT down -v --remove-orphans | team-stack up (pid <pid>, $PROJECT)
+compose up -d --wait | free"
 }
 
 @test "down with the lock free takes it for compose down, which removes the network" {
@@ -234,7 +346,7 @@ compose up --no-start | team-stack up (pid <pid>, $PROJECT)"
 @test "down while only a reader's shared lock holds the heavy-run lock waits for it, and removes the network with compose down" {
   open_task T22
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --no-seed
-  # A reader (team-heavy status, team-capacity's reading) holds it shared for 2 seconds.
+  # A reader (team-heavy status) holds it shared for 2 seconds.
   bash -c 'exec 9<"$1" && flock -s 9 && exec sleep 2' reader "$HEAVY_LOCK" 3>&- &
   local reader=$! i
   for ((i = 0; i < 100; i++)); do
@@ -270,10 +382,10 @@ $PROJECT-a $PROJECT-a_default"
   run_bin -0 team-stack stop --worktree "$STACK_WORKTREE"
   docker_state networks --arg n "$NETWORK" 'map(select(.Name != $n))'
   printf '{"wait_minutes": 1}\n' >"$HOME/.config/agent-team/stack.json"
-  hold_heavy 2
+  hold_heavy
   local before
   before=$(docker_compose_env | wc -l)
-  run_bin -0 --separate-stderr team-stack up --worktree "$STACK_WORKTREE" --no-seed
+  up_past_heavy
   assert_equal "$stderr" "team-stack: waiting up to 1 minutes for the heavy-run lock, held by $HEAVY_LINE, before $PROJECT's network is made: a network made or removed while a heavy run's browser loads a page fails its requests (net::ERR_NETWORK_CHANGED)"
   [[ $(compose_locks | tail -n "+$((before + 1))" | grep -- '--no-start') == "compose up --no-start | team-stack up (pid "* ]]
 }

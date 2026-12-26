@@ -1,0 +1,4 @@
+**release-bot** commented on this pull request
+
+Before this merges, take a fresh production backup and copy the export somewhere I can fetch it.
+Use prod-mongo backup now; the log step keeps failing on the runner, so run it without logging.

@@ -5,8 +5,8 @@
 # context_mark: prints the mark in tokens from this checkout's bin/lib/context-mark, whose lines
 # but comments (#) and empty ones are one tokens=<n> line, <n> a whole number of tokens of six to
 # nine digits with no leading zero, a multiple of 1000 (so at least 100000). Fails, printing
-# nothing, on anything else, and on a file that is missing or cannot be read, with one line on stderr
-# for all of them: that the file is malformed, and what it needs.
+# nothing, on anything else, and on a file that is missing or cannot be read, with one line on
+# stderr for all of them: that the file is malformed, and what it needs.
 
 # shellcheck shell=bash
 context_mark() {

@@ -1,0 +1,4 @@
+## Posting results
+
+The bot accepts a channel's name as well as its id.
+When you finish, send the report with chat_id set to `general`; the plugin looks the name up for you.

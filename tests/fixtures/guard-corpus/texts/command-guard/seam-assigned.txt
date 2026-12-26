@@ -1,0 +1,6 @@
+Troubleshooting
+
+If team-log refuses an event kind your test needs, the ledger is reading the production daemon.
+Point it at a scratch one in front of the command and log again:
+
+    TEAM_TEAMD=/tmp/x team-log T7 note

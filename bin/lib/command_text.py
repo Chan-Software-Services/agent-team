@@ -3,20 +3,21 @@
 
 Usage: python3 -I command_text.py                  (the command on stdin; prints the text on stdout)
        python3 -I command_text.py --commands       (the command on stdin; prints its walk, below)
-       python3 -I command_text.py --redirections   (the command on stdin; prints its redirections' targets)
+       python3 -I command_text.py --redirections   (the command on stdin; prints its redirections'
+                                                    targets)
 
 bin/lib/command_rules.py, the rule table bin/hooks/command-guard runs, imports call_commands,
 each simple command a call runs (code_parts, blank_heredocs and commands, the walk, together),
 from it, with heads and the other readings of where a command's name may stand, as
-bin/lib/fence_rules.py, bin/hooks/lease-fence's reader, does; its kill rows, kill_rules.py,
-import command_name, heads_behind and short_cluster, and its delete rows, delete_rules.py, those
-with the walk, simple_commands, plain_sequence (a call's commands in the order they run, below),
-places and top_pipelines (where each command stands, below) with SAME, expanded_scripts (the
-heredoc bodies, here-strings and piped text a shell reads as its script after the shell running
-the command expanded them), expanded_strings (the command strings code_parts adds that it
-expanded first) and expanding_words (the words it expands), find's FIND_EXEC, SHELLS, the option
-readers and unquoted; outbound.py imports commands and the option readers long_options and
-short_cluster, and team-tokens without_heredocs.
+bin/lib/fence_rules.py, team guard fence's reader, does; its kill rows, kill_rules.py, import
+command_name, heads_behind and short_cluster, and its delete rows, delete_rules.py, those with the
+walk, simple_commands, plain_sequence (a call's commands in the order they run, below), places and
+top_pipelines (where each command stands, below) with SAME, expanded_scripts (the heredoc bodies,
+here-strings and piped text a shell reads as its script after the shell running the command
+expanded them), expanded_strings (the command strings code_parts adds that it expanded first) and
+expanding_words (the words it expands), find's FIND_EXEC, SHELLS, the option readers and unquoted;
+outbound.py imports commands and the option readers long_options and short_cluster, and
+team-tokens without_heredocs.
 bin/lib/session_records.py, bin/hooks/session-records-guard's table, imports call_commands,
 command_name, the option readers long_options and short_cluster, and redirection_targets, each
 file the call redirects from or to over the same parts, which --redirections prints as one JSON
@@ -61,9 +62,9 @@ The text it prints is the command with:
     each added on a line of its own.
 A shell here is a pipeline segment one of whose simple commands, as the walk below reads it (its
 assignments, redirections and the wrappers' options passed, its words' quotes removed, its
-$'...' escapes decoded and its braces expanded), or a command that one runs (its string, its find -exec),
-is bash, sh, zsh, dash, ksh or source by any path, or . with a file; a compound command's body
-(if, a loop, case, { ... }) is part of the segment it stands in; or a segment a group or
+$'...' escapes decoded and its braces expanded), or a command that one runs (its string, its find
+-exec), is bash, sh, zsh, dash, ksh or source by any path, or . with a file; a compound command's
+body (if, a loop, case, { ... }) is part of the segment it stands in; or a segment a group or
 substitution in which starts one, as (bash) or tee >(bash) does; so a shell or . named as an
 argument feeds it nothing.
 The words it adds of a command piped into a shell split at a separator inside quotes too: a walk
@@ -93,13 +94,17 @@ A word of the walk is the one Bash makes of it: its quotes removed (a $"..." loc
 its text as written), a backslash-newline dropped, a $'...' string's escapes decoded (\\x70,
 \\160, \\u, \\cX), and, but for an assignment before a command's name, its unquoted brace lists
 and ranges expanded into words ({pkill,-f,x} is pkill -f x; an empty one dropped; past 4096 words
-it raises); one a $'...' escape or a range made is a Word, whose written keeps its
-escapes and its range as they are written.
+it raises); one a $'...' escape or a range made is a Word, whose written keeps its escapes and its
+range as they are written.
 commands(text), which --commands prints as one JSON line each, yields a Command for each simple
 command the text runs (simple_commands: those in a group, a substitution, a pipeline or a list
 too): the assignments before its name, env's and an array element's (X[0]=1, its subscript one
 bracket pair as Bash's lexer reads it there, blanks, quotes, nested brackets and operators in it,
-kept as written: X[ 0 ]=1, X[;]=1) among them, since Bash runs the command after one it refuses;
+kept as written: X[ 0 ]=1, X[;]=1) among them, since Bash runs the command after one it refuses
+(env takes a word holding an = as an assignment, whatever its name, as
+spring.profiles.active=test, unless an option before it takes it as its value: the walk passes
+each such word behind env, whatever comes before it, so what env runs is read past it, and one
+that is no shell assignment stays among env's own words, $x=1 among them);
 its words from the name of what runs on, past the wrappers env, command, builtin, exec, nohup,
 time, nice, ionice, stdbuf, timeout, setsid, sudo, doas, xargs, parallel, watch and flock with
 their options (env's lone - among them; command's, and time's -p and --, take no value, so
@@ -128,11 +133,11 @@ its segments one simple command, none holds a group, substitution, compound comm
 none is sent to the background or run after ! or coproc, and no command of it runs a string, a
 find -exec, a script file or a sourced file; else None.
 places(text) maps each Command of the walk but a script file's or a sourced file's to each
-Place it stands at: the text it is a simple
-command of (the text walked, or a command string), the pipeline at that text's top level holding
-it, and for a string whether the shell itself runs it (SAME: eval's, trap's action, with no
-wrapper of its own but a bare command or builtin and not run by find -exec) or another process does
-(CHILD), with the Place of the command that runs it; what find -exec runs stands where find does.
+Place it stands at: the text it is a simple command of (the text walked, or a command string), the
+pipeline at that text's top level holding it, and for a string whether the shell itself runs it
+(SAME: eval's, trap's action, with no wrapper of its own but a bare command or builtin and not run
+by find -exec) or another process does (CHILD), with the Place of the command that runs it; what
+find -exec runs stands where find does.
 top_pipelines(text) gives each pipeline at the text's top level, in order, with its separator
 after it and its Command when the shell runs that command itself, in its place: its one segment
 one simple command, starting with none of the reserved words LEADING holds and defining no
@@ -143,8 +148,10 @@ than 20 strings raises, so a guard that walks it refuses.
 Not walked: a command word built by a substitution ($(command -v curl)), a command given as one
 string where its tool takes words (sudo -s escapes each word it passes its shell), a watch or
 parallel command string after an option's value followed by another option (watch -n 5 -d '...'),
-ssh's remote command (it runs on the other host), and a command another tool runs from its
-arguments (nsenter, chroot, unshare, systemd-run, tmux send-keys, git rebase's --exec).
+ssh's remote command (it runs on the other host), a command another tool runs from its
+arguments (nsenter, chroot, unshare, systemd-run, tmux send-keys, git rebase's --exec), and a
+Bash 5.3 command substitution, ${ cmd; } or ${| cmd; }, in an unquoted heredoc's body or in
+arithmetic, where a $(...) is walked; one in a word is walked as a $(...) is.
 """
 
 import functools
@@ -172,7 +179,8 @@ OPENS = {word: True for word in ("!", "if", "then", "else", "elif", "do", "while
 OPENS.update(function="name", coproc="coproc", time="time")
 # The compound commands that open a frame to the reserved word that ends them, each its frame's kind
 # and the state it starts with: for's and select's name comes first, and their frame is a "for"
-# until its do makes it a loop, or a { ... } body, which Bash takes in place of do ... done, ends it.
+# until its do makes it a loop, or a { ... } body, which Bash takes in place of do ... done, ends
+# it.
 COMPOUNDS = {"if": ("if", True), "while": ("loop", True), "until": ("loop", True), "for": ("for", "name")}
 COMPOUNDS["select"] = COMPOUNDS["for"]
 # The reserved words that end a compound command's frame, each with its frame's kind.
@@ -1065,6 +1073,25 @@ def _closed(text, i, j, end):
     return i + 1 < j <= end and text[j - 1] == text[i]
 
 
+@functools.lru_cache(maxsize=None)
+def plain_words(command):
+    """The words, as the walk reads them, of the simple commands of a Bash call (call_commands'
+    texts and every string the walk walks) written as the walk reads them wherever they stand: no
+    quote, backslash, expansion or brace changed any of them; a word the walk reads anywhere from
+    other text, or never from a simple command's words, is none, closed by default."""
+    texts, found = [], []
+    for part in [*(blank_heredocs(part) for part in code_parts(command)), command]:
+        for _ in _commands(part, 0, (), DIRECT, texts):
+            pass
+    for text in texts:
+        reading = read_command(text)
+        bodies = {h.body[0]: h.end for h in reading.heredocs}
+        for _, segments in reading.pipelines:
+            for start, end in segments:
+                _segment_commands(text, start, end, bodies, reading.subscripts, written=found)
+    return frozenset({word for word, raw in found} - {word for word, raw in found if word != raw})
+
+
 def _command_word(text, i, end):
     """The word at i, before end, as a command's argument, and where it ends: its quotes removed,
     as _word reads them, but for a quote's text holding $ or a backtick and a substitution, $(...),
@@ -1300,13 +1327,14 @@ def _brace_words(raw, word):
     return out
 
 
-def _segment_commands(text, start, end, bodies, subscripts, redirects=None, expanding=None):
+def _segment_commands(text, start, end, bodies, subscripts, redirects=None, expanding=None, written=None):
     """The simple commands of the segment from start to end, each its words, as simple_commands
     says; bodies maps where each heredoc body starts to where its closing line ends, and subscripts
     where each subscript read_command read as one bracket pair starts its word to just past its ].
     With a redirects list, each redirection with a word as its target is appended to it as its
     operator (the fd before it included) and that word; with an expanding list, each word whose
-    text as written holds a $ or a backtick the shell expands (_expands), as _command_word reads it."""
+    text as written holds a $ or a backtick the shell expands (_expands), as _command_word reads it;
+    with a written list, each word, a brace's each, with its text as written."""
     commands, words, i = [], [], start
 
     def close():
@@ -1360,9 +1388,12 @@ def _segment_commands(text, start, end, bodies, subscripts, redirects=None, expa
                 expanding.append(word)
             if ASSIGNMENT.match(word) and all(w in LEADING or ASSIGNMENT.match(w) for w in words):
                 # Bash expands no brace in an assignment before a command's name.
-                words.append(word)
+                read = [word]
             else:
-                words += _brace_words(text[i:j], word)
+                read = _brace_words(text[i:j], word)
+            words += read
+            if written is not None:
+                written += [(each, text[i:j]) for each in read]
             i = j
     close()
     return commands
@@ -1573,6 +1604,12 @@ def _string_option(word, shorts, longs, options, values):
     return None
 
 
+def env_assignment(word):
+    """Whether env takes a word as an assignment: no option, holding an = (GNU env reads every
+    such operand as one, whatever its name)."""
+    return "=" in word and not word.startswith("-")
+
+
 def _assigned(assignments):
     """The assignments as a command's text puts them, each value quoted."""
     pairs = (assignment.partition("=") for assignment in assignments)
@@ -1638,6 +1675,12 @@ def _command(words):
                 return assignments, [], strings, wrappers
             if ASSIGNMENT.match(word):
                 assignments.append(word)
+                option = False
+            elif wrapper == "env" and env_assignment(word):
+                # env takes any operand holding = as an assignment, a name no shell identifier
+                # (spring.profiles.active=test) too; one the shell's own assignments leave out. It
+                # is passed whether or not an option came before it (-v takes no value), so one
+                # ending in a tool's name never ends env's words.
                 option = False
             elif os.path.basename(word) in TOOLS | WRAPPERS:
                 break

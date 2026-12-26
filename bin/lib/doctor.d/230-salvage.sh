@@ -7,11 +7,10 @@
 #               as salvage/records/<machine>-<epoch>, the epoch of the lease this machine last held,
 #               for Daniel to run before the team home is brought level with origin. Passes when
 #               there is neither, or that branch holds the head and nothing is uncommitted.
-#               Uncommitted changes to waiting.md and waiting.json count for nothing: the new
-#               holder's team-inbox writes the items again from the ledger, and a post pushed
-#               the numbers it showed at once; what is lost is the numbers plain runs gave new
-#               items since the last checkpoint (and a post's whose push failed), which the new
-#               holder gives afresh.
+#               Uncommitted changes to waiting.md and tasks/queue.md, and to a waiting.json left
+#               for team inbox --adopt, count for nothing: the new holder's teamd writes both
+#               views again from the ledger, whose item-numbered and inbox-posted lines hold
+#               waiting.md's numbers.
 # salvage       On a fenced machine only: fails for each open task's worktree here with
 #               commits on no origin branch (a checkpoint's wip/<project>/T<n> aside) or
 #               uncommitted changes, the fix being the commands that push them to the team
@@ -44,10 +43,12 @@ if [[ -n $fenced ]]; then
     mapfile -t record_specs < <(records_pathspecs)
     mapfile -d '' -t changed < <(git -C "$TEAM_HOME" status --porcelain -z --no-renames -- "${record_specs[@]}")
     changed=("${changed[@]#???}")
-    # The waiting list is left out: the new holder's team-inbox writes its items again from the
-    # ledger, and numbers afresh the items no pushed waiting.json numbered (see the header).
+    # The waiting list and the queue's view are left out: the new holder's teamd writes them again
+    # from the ledger (see the header).
     for record_i in "${!changed[@]}"; do
-      [[ ${changed[record_i]} != waiting.md && ${changed[record_i]} != waiting.json ]] || unset 'changed[record_i]'
+      case ${changed[record_i]} in
+        waiting.md | waiting.json | tasks/queue.md) unset 'changed[record_i]' ;;
+      esac
     done
     changed=("${changed[@]}")
     held_epoch=$(jq -er '.epoch' "$HOME/.local/state/agent-team/lease.json" 2>/dev/null) || held_epoch=unknown
@@ -80,18 +81,20 @@ if [[ -n $fenced ]]; then
   if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
     while IFS=$'\t' read -r task project ticket wt; do
       [[ $ticket != - ]] || ticket=''
-      top=$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null) || continue
-      same_path "$top" "$wt" || continue
+      # Its git directory comes from the repository's record (worktree_git_dir, bin/lib/team.sh),
+      # never from its .git file.
+      worktree_git_dir "$wt" || continue
+      same_path "$WORKTREE_ROOT" "$wt" || continue
       # Commits on no origin branch: a checkpoint's wip/<project>/T<n> is not one, since the next
       # checkpoint replaces it and team-close deletes it.
-      count=$(git -C "$wt" rev-list --count HEAD --not --exclude='origin/wip/*' --remotes=origin)
+      count=$(wt_git "$wt" rev-list --count HEAD --not --exclude='origin/wip/*' --remotes=origin)
       mapfile -t found < <(worktree_changes "$wt")
       ((count > 0 || ${#found[@]} > 0)) || continue
       # A ticket worktree's work is its own: salvage/<project>/T<n>--NN-<machine>, its line
       # "salvage T<n> <project>--NN", so it never shares the task worktree's branch.
       ref=salvage/$project/$task${ticket:+--$ticket}-$machine
       kept=$(awk -v ref="refs/heads/$ref" '$2 == ref { print $1 }' <<<"$salvaged")
-      if ((${#found[@]} == 0)) && [[ -n $kept ]] && git -C "$wt" merge-base --is-ancestor HEAD "$kept" 2>/dev/null; then
+      if ((${#found[@]} == 0)) && [[ -n $kept ]] && wt_git "$wt" merge-base --is-ancestor HEAD "$kept" 2>/dev/null; then
         continue
       fi
       salvage=1

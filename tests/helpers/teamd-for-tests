@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# The teamd every test runs, as TEAM_TEAMD (tests/helpers/common.bash's sandbox): the run's prebuilt
+# binary, TEAMD_FOR_TESTS, run with the arguments given. For teamd ledger append, which asks the
+# running teamd serve of TEAM_HOME, it first starts the test's own service when none serves that
+# home, and runs with the test's stubs off PATH (tests/helpers/teamd-start.bash says how).
+# teamd-for-tests <teamd arguments>
+set -euo pipefail
+
+teamd=${TEAMD_FOR_TESTS:?teamd-for-tests: TEAMD_FOR_TESTS names no teamd}
+if [[ ${1:-} != ledger || ${2:-} != append ]]; then
+  exec "$teamd" "$@"
+fi
+source "$(dirname "${BASH_SOURCE[0]}")/teamd-start.bash"
+teamd_test_start "$teamd"
+exec "$teamd" "$@"

@@ -1,5 +1,8 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2154,SC2088,SC2016,SC2030,SC2031 # output and stderr are set by bats' run; a ~ or a $ is part of a command as an agent types it; each test is a subshell of its own, so what one sets is its own
+# shellcheck disable=SC2154,SC2088,SC2016,SC2030,SC2031 # output and stderr are set by bats' run; a
+# ~ or a $ is part of a command as an agent types it; each test is a subshell of its own, so what
+# one sets is its own
+#
 # hooks/session-records-guard on Bash: a worker's Bash call is held to the same table of
 # session-record places (bin/lib/session_records.py) as its Read, Grep and Glob. A call is refused
 # when a path one of its commands spells lies in a place and is not the session's own entry
@@ -45,27 +48,31 @@ passes() {
   [[ -z $output$stderr ]] || { printf 'command: %s\nsaid: %s%s\n' "$1" "$output" "$stderr" >&2; return 1; }
 }
 
-# refused <command> <reason> [cwd]: the call is refused with the guard's reason.
+# refused <command> <rule> <reason> [cwd]: the call is refused with the guard's reason, and its
+# checks line names the table's rule.
 refused() {
-  bash_call -2 "$1" "${3:-}"
+  bash_call -2 "$1" "${4:-}"
   assert_equal "$output" ""
-  [[ $stderr == "Blocked by session-records-guard: $2" ]] ||
-    { printf 'command: %s\nexpected: %s\ngot: %s\n' "$1" "$2" "$stderr" >&2; return 1; }
+  [[ $stderr == "Blocked by session-records-guard: $3"$'\n'"$CHECKS refused at table:$2." ]] ||
+    { printf 'command: %s\nexpected: %s\ngot: %s\n' "$1" "$3 (table:$2)" "$stderr" >&2; return 1; }
 }
+
+# The start of every checks line of a call the table judged.
+CHECKS="session-records-guard checks: arguments, input, table;"
 
 # others <command> <word> <name> <owns> [cwd]: refused as naming another session's entry.
 others() {
-  refused "$1" "a Bash command naming $2: under $3 a session reads only $4, and this is another session's." "${5:-}"
+  refused "$1" another-session "a Bash command naming $2: under $3 a session reads only $4, and this is another session's." "${5:-}"
 }
 
 # whole <command> <word> <name> [cwd]: refused as naming a place that holds every session's records.
 whole() {
-  refused "$1" "a Bash command naming $2: $3 holds every session's records, and a worker session reads none of it." "${4:-}"
+  refused "$1" every-session "a Bash command naming $2: $3 holds every session's records, and a worker session reads none of it." "${4:-}"
 }
 
 # wide <command> <word> <name>: refused as naming a place's root or the config directory.
 wide() {
-  refused "$1" "a Bash command naming $2 would reach every session's records under $3; name a narrower path."
+  refused "$1" too-wide "a Bash command naming $2 would reach every session's records under $3; name a narrower path."
 }
 
 PROJECTS_OWNS="its own records, its transcript and what lies under its own session directory"
@@ -119,7 +126,8 @@ CACHES=(.cache/claude-cli-nodejs Library/Caches/claude-cli-nodejs)
   others 'cat "$CLAUDE_JOB_DIR/../'"$OTHER_JOB"'/state.json"' '$CLAUDE_JOB_DIR/../'"$OTHER_JOB"'/state.json' "$name" "$owns"
   unset CLAUDE_JOB_DIR
   whole 'p=.claude/history.jsonl; cat ~/$p' '~/$p' "~/.claude/history.jsonl"
-  # A variable named in another's value is read wherever it is assigned, in a group and a subshell too.
+  # A variable named in another's value is read wherever it is assigned, in a group and a subshell
+  # too.
   whole '{ d=~; p=$d/.claude/history.jsonl; cat "$p"; }' 'p=$d/.claude/history.jsonl' "~/.claude/history.jsonl"
   whole '(d=~; p=$d/.claude/history.jsonl; cat "$p")' 'p=$d/.claude/history.jsonl' "~/.claude/history.jsonl"
   others "cat ../$OTHER_JOB/state.json" "../$OTHER_JOB/state.json" "$name" "$owns" "$jobs/$JOB"
@@ -167,6 +175,29 @@ CACHES=(.cache/claude-cli-nodejs Library/Caches/claude-cli-nodejs)
   # A job directory CLAUDE_JOB_DIR names directly in the jobs directory is the session's own too.
   mkdir -p "$jobs/f74584cf/tmp"
   CLAUDE_JOB_DIR=$jobs/f74584cf passes 'cat "$CLAUDE_JOB_DIR/tmp/x"'
+}
+
+@test "naming the session's own subagent's transcript, by its .output link or its path, is refused with where the result comes from" {
+  local tasks=$temp/-home-wt/$OWN/tasks transcript=$project/$OWN/subagents/agent-a0123456.jsonl
+  local why="it leads into this session's subagents' transcripts. A subagent's result comes back as the Agent tool's result or its completion notice, never from that file: wait for either, or ask the subagent with SendMessage."
+  mkdir -p "$project/$OWN/subagents"
+  touch "$transcript" "$tasks/b0123456.output"
+  ln -s "$transcript" "$tasks/a0123456.output"
+  local output_link=$tasks/a0123456.output
+  refused "sed -n '/^## Checked/,\$p' $output_link | head -5" subagent-transcript "a Bash command naming $output_link: $why"
+  refused "cat $transcript" subagent-transcript "a Bash command naming $transcript: $why"
+  refused "tail -n 5 a0123456.output" subagent-transcript "a Bash command naming a0123456.output: $why" "$tasks"
+  refused "cd $tasks && wc -c < a0123456.output" subagent-transcript "a Bash command naming a0123456.output: $why"
+  refused "ls $project/$OWN/subagents/*.jsonl" subagent-transcript "a Bash command naming $project/$OWN/subagents/*.jsonl: $why"
+  # The limit the hook's header states: a glob is judged by its text, never by what it matches on
+  # disk, so one that leads there only through a match passes.
+  local glob
+  for glob in "$tasks/a*.output" "$tasks/*.output" "$project/$OWN/sub*/agent-*.jsonl" \
+    "${temp%/*}/claude-*/-home-wt/$OWN/tasks/a0123456.output" "${temp%/*}/claude-*/-home-wt/$OWN/tasks/a*.output"; do
+    passes "cat $glob"
+  done
+  passes "tail -n 5 $tasks/b0123456.output"
+  passes "ls $tasks && tail -n 5 $tasks/b*.output"
 }
 
 @test "a session id that is empty, missing or no UUID owns nothing, its job directory included" {
@@ -228,7 +259,7 @@ CACHES=(.cache/claude-cli-nodejs Library/Caches/claude-cli-nodejs)
 # deep <command> <word> <name> [cwd]: refused as a recursive reader rooted above the config
 # directory or the temporary directory.
 deep() {
-  refused "$1" "a Bash command reading $2 recursively would reach every session's records under $3; name a narrower path." "${4:-}"
+  refused "$1" recursive "a Bash command reading $2 recursively would reach every session's records under $3; name a narrower path." "${4:-}"
 }
 
 @test "a recursive reader rooted above the config directory or the temporary directory is refused" {
@@ -322,13 +353,14 @@ deep() {
   passes "bash read-record.sh"
 }
 
-@test "a Bash call with no command string is refused as unreadable" {
+@test "a Bash call with no command string is refused as unreadable, could not decide at table:unreadable" {
   local input
   for input in '{"tool_name": "Bash"}' '{"tool_name": "Bash", "tool_input": {}}' \
     '{"tool_name": "Bash", "tool_input": {"command": 7}}' '{"tool_name": "Bash", "tool_input": {"command": ["ls"]}}' \
     '{"tool_name": "Bash", "tool_input": "ls"}'; do
     run_bin -2 --separate-stderr hooks/session-records-guard <<<"$input"
-    assert_equal "$stderr" "Blocked by session-records-guard: its input is not a hook call it can read, and a guard that cannot decide refuses."
+    assert_equal "$stderr" "Blocked by session-records-guard: its input is not a hook call it can read, and a guard that cannot decide refuses.
+$CHECKS could not decide at table:unreadable."
   done
 }
 
@@ -341,5 +373,6 @@ deep() {
   printf 'import sys\nsys.stderr.write("session_records.py: RuntimeError: boom\\n")\nsys.exit(1)\n' >"$module.new"
   mv -f "$module.new" "$module"
   bash_call -2 "ls"
-  assert_equal "$stderr" "Blocked by session-records-guard: it could not read the call (bin/lib/session_records.py: session_records.py: RuntimeError: boom), and a guard that cannot decide refuses."
+  assert_equal "$stderr" "Blocked by session-records-guard: it could not read the call (bin/lib/session_records.py: session_records.py: RuntimeError: boom), and a guard that cannot decide refuses.
+$CHECKS could not decide at table."
 }

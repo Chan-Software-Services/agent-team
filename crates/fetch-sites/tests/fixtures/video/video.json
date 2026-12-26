@@ -1,0 +1,132 @@
+{
+  "id": "-Paperboat1",
+  "title": "Fold a paper boat",
+  "description": "A boat from one sheet, in three folds.\n\nPaper: any A4 sheet.",
+  "duration": 83,
+  "channel": "The Folding Table",
+  "uploader": "Folding Table Uploads",
+  "uploader_id": "@foldingtable",
+  "upload_date": "20260921",
+  "timestamp": 1790000000,
+  "language": "en",
+  "live_status": "not_live",
+  "chapters": [
+    {
+      "start_time": 0.0,
+      "end_time": 21.0,
+      "title": "The sheet"
+    },
+    {
+      "start_time": 21.0,
+      "end_time": 83.0,
+      "title": "The folds"
+    }
+  ],
+  "formats": [
+    {
+      "format_id": "140",
+      "url": "https://rr1---sn-invented.googlevideo.com/videoplayback?itag=140&sig=made-up",
+      "ext": "m4a",
+      "vcodec": "none",
+      "acodec": "mp4a.40.2",
+      "protocol": "https"
+    },
+    {
+      "format_id": "134",
+      "url": "https://rr1---sn-invented.googlevideo.com/videoplayback?itag=134&sig=made-up",
+      "ext": "mp4",
+      "vcodec": "avc1.4d401e",
+      "acodec": "none",
+      "protocol": "https"
+    }
+  ],
+  "subtitles": {
+    "de": [
+      {
+        "ext": "json3",
+        "url": "https://www.youtube.com/api/timedtext?v=-Paperboat1&lang=de&fmt=json3",
+        "name": "de",
+        "impersonate": true
+      },
+      {
+        "ext": "vtt",
+        "url": "https://www.youtube.com/api/timedtext?v=-Paperboat1&lang=de&fmt=vtt",
+        "name": "de",
+        "impersonate": true
+      }
+    ],
+    "en": [
+      {
+        "ext": "json3",
+        "url": "https://www.youtube.com/api/timedtext?v=-Paperboat1&lang=en&fmt=json3",
+        "name": "en",
+        "impersonate": true
+      },
+      {
+        "ext": "vtt",
+        "url": "https://www.youtube.com/api/timedtext?v=-Paperboat1&lang=en&fmt=vtt",
+        "name": "en",
+        "impersonate": true
+      }
+    ],
+    "live_chat": [
+      {
+        "ext": "json",
+        "url": "https://www.youtube.com/watch?v=-Paperboat1",
+        "video_id": "-Paperboat1",
+        "protocol": "youtube_live_chat_replay"
+      }
+    ]
+  },
+  "automatic_captions": {
+    "de": [
+      {
+        "ext": "json3",
+        "url": "https://www.youtube.com/api/timedtext?v=-Paperboat1&lang=en&kind=asr&tlang=de&fmt=json3",
+        "name": "de",
+        "impersonate": true
+      },
+      {
+        "ext": "vtt",
+        "url": "https://www.youtube.com/api/timedtext?v=-Paperboat1&lang=en&kind=asr&tlang=de&fmt=vtt",
+        "name": "de",
+        "impersonate": true
+      }
+    ],
+    "en": [
+      {
+        "ext": "json3",
+        "url": "https://www.youtube.com/api/timedtext?v=-Paperboat1&lang=en&kind=asr&fmt=json3",
+        "name": "en",
+        "impersonate": true
+      },
+      {
+        "ext": "vtt",
+        "url": "https://www.youtube.com/api/timedtext?v=-Paperboat1&lang=en&kind=asr&fmt=vtt",
+        "name": "en",
+        "impersonate": true
+      }
+    ],
+    "en-orig": [
+      {
+        "ext": "json3",
+        "url": "https://www.youtube.com/api/timedtext?v=-Paperboat1&lang=en&kind=asr&fmt=json3",
+        "name": "en",
+        "impersonate": true
+      },
+      {
+        "ext": "vtt",
+        "url": "https://www.youtube.com/api/timedtext?v=-Paperboat1&lang=en&kind=asr&fmt=vtt",
+        "name": "en",
+        "impersonate": true
+      }
+    ]
+  },
+  "_type": "video",
+  "webpage_url": "https://www.youtube.com/watch?v=-Paperboat1",
+  "original_url": "https://www.youtube.com/watch?v=-Paperboat1",
+  "webpage_url_basename": "watch",
+  "webpage_url_domain": "youtube.com",
+  "extractor": "youtube",
+  "extractor_key": "Youtube"
+}

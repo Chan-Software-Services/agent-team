@@ -46,9 +46,13 @@ toolkits = []
 provider = "git"
 slots = ["slots/site/1"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
   team_origin=$(hold_lease home-pc)
   stub_reply curl '{"id":"1563000000000000001"}'
+  # The task's thread opens through the door on the stub Discord, as 1563000000000000001 and on.
+  discord_stub 1563000000000000001
   state=$HOME/.local/state/agent-team
 }
 
@@ -119,6 +123,7 @@ changed_in() {
   echo "SECRET=1" >"$wt/.env"
   head=$(git -C "${wt:?}" rev-parse HEAD)
   before=$(worktree_state "$wt")
+  records_over_https
   # Daniel's level, which holds across restarts and handoffs.
   echo '{"ts":"2026-11-01T14:05:00Z","mode":"manual","level":"minor","by":"Daniel","machine":"home-pc"}' >"$TEAM_HOME/level.jsonl"
   # The coordinator's launch, which claude-coordinator logs, a session of no task.
@@ -131,8 +136,16 @@ changed_in() {
 T1 home: archived .scratch/task to tasks/T1/scratch
 T1 home: pushed wip/home/T1 ${snap:0:7} (uncommitted changes on ${head:0:7})
 usage: read 0 of 0 transcripts; no day file changed
-team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev"
+team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev
+lease: home-pc anchored the lease at line $(lease_json | jq .anchor.lines), epoch 1"
   assert_equal "$stderr" ""
+  # Each call to the team home's origin, the wip ref's read and push and the lease's among them,
+  # takes the records login.
+  assert_equal "$(records_logins)" "ls-remote records-login lease
+ls-remote records-login wip
+push records-login dev
+push records-login lease
+push records-login wip"
 
   # The worktree is untouched, its stash included.
   assert_equal "$(worktree_state "$wt")" "$before"
@@ -157,8 +170,7 @@ refs/heads/wip/home/T1"
   assert_equal "$(git -C "${home_origin:?}" for-each-ref --format='%(refname)')" "refs/heads/main"
 
   # The team home: the ledger files alone, the sessions' log among them, then the rest of the
-  # records, the plan team-open wrote
-  # among them, both pushed.
+  # records, the plan team-open wrote among them, both pushed.
   assert_equal "$(team_tip)" "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)"
   assert_equal "$(git -C "${team_origin:?}" log -2 --format=%s dev)" "chore: checkpoint
 chore: checkpoint ledger"
@@ -169,6 +181,71 @@ sessions.jsonl"
 tasks/T1/scratch/spec.md"
   assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
   [[ -f $state/last-checkpoint ]]
+}
+
+@test "a checkpoint whose records login goes missing fails its push, names that file and asks no other login; the next, the file back, pushes the commits left" {
+  records_over_https
+  local before token_file=$HOME/.config/agent-team/records-token hook=$TEAM_HOME/.git/hooks/post-commit
+  before=$(team_tip)
+  echo '{"ts":"2026-11-01T14:05:00Z","mode":"manual","level":"minor","by":"Daniel","machine":"home-pc"}' >"$TEAM_HOME/level.jsonl"
+
+  # Gone once the lease is checked: the commit is made, and its push has no login.
+  printf '#!/bin/sh\nrm -f "%s"\n' "$token_file" >"$hook"
+  chmod +x "$hook"
+  run_bin -1 --separate-stderr team-checkpoint
+  rm "$hook"
+  local no_login="records login: ~/.config/agent-team/records-token holds no fine-grained token"
+  assert_contains "$stderr" "committed $(git -C "${TEAM_HOME:?}" log -1 --format=%h) chore: checkpoint ledger; cannot push dev: $no_login"
+  assert_equal "$(records_logins)" "ls-remote records-login lease
+push none dev"
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(team_tip)" "$before"
+
+  # Gone from the start: origin cannot be asked for the lease, which is a refused login (exit 1),
+  # not an unreachable origin (exit 75), and nothing changes.
+  local head
+  head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
+  rm "$STUB_CALLS/records-logins"
+  run_bin -1 --separate-stderr team-checkpoint --force
+  assert_contains "$stderr" "the records login was refused (git ls-remote: $no_login); nothing changed; team-doctor names what to fix"
+  assert_equal "$(records_logins)" "ls-remote none lease"
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
+
+  records_login_on
+  rm "$STUB_CALLS/records-logins"
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$(records_logins)" "ls-remote records-login lease
+push records-login dev"
+  assert_equal "$(team_tip)" "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)"
+  assert_equal "$(git -C "${team_origin:?}" show dev:level.jsonl)" "$(cat "$TEAM_HOME/level.jsonl")"
+}
+
+@test "a checkpoint whose records login's file is missing asks no askpass for one, whichever way git is given it" {
+  records_over_https
+  local way token_file=$HOME/.config/agent-team/records-token hook=$TEAM_HOME/.git/hooks/post-commit level
+  local no_login="records login: ~/.config/agent-team/records-token holds no fine-grained token"
+  for way in GIT_ASKPASS SSH_ASKPASS core.askPass; do
+    askpass_named "$way"
+    records_login_on
+    rm -f "$STUB_CALLS/records-logins"
+    level=$(jq -cn --arg by "$way" '{ts: "2026-11-01T14:05:00Z", mode: "manual", level: "minor", by: $by, machine: "home-pc"}')
+    echo "$level" >"$TEAM_HOME/level.jsonl"
+    # Gone once the lease is checked, so the push is the call with no login.
+    printf '#!/bin/sh\nrm -f "%s"\n' "$token_file" >"$hook"
+    chmod +x "$hook"
+    run_bin -1 --separate-stderr team-checkpoint --force
+    rm "$hook"
+    assert_contains "$stderr" "cannot push dev: $no_login"
+    assert_equal "$(records_logins)" "ls-remote records-login lease
+push none dev"
+    # Gone from the start, so the lease check is, and that is a refused login.
+    rm "$STUB_CALLS/records-logins"
+    run_bin -1 --separate-stderr team-checkpoint --force
+    assert_contains "$stderr" "the records login was refused (git ls-remote: $no_login)"
+    assert_equal "$(records_logins)" "ls-remote none lease"
+    assert_equal "$(stub_calls askpass)" ""
+  done
 }
 
 @test "untracked files that may hold a secret are left out of the snapshot, each named" {
@@ -242,6 +319,63 @@ more"
   assert_equal "$(wc -l <"$STUB_CALLS/git-push.log")" 2
 }
 
+@test "a checkpoint that pushed its records anchors the lease at the ledger of the commit it pushed" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "spec" >"$HOME/slots/home/1/.scratch/task/spec.md"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$stderr" ""
+  local anchor
+  anchor=$(ledger_anchor dev)
+  assert_equal "$(lease_json | jq -c .anchor)" "$anchor"
+  assert_equal "${lines[-1]}" "lease: home-pc anchored the lease at line $(jq .lines <<<"$anchor"), epoch 1"
+  assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s lease)" "lease: home-pc anchor, epoch 1, line $(jq .lines <<<"$anchor")"
+  assert_equal "$(lease_json | jq -r .state)" held
+}
+
+@test "a checkpoint with nothing new to push, or whose records push was refused, leaves the anchor as it was" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "spec" >"$HOME/slots/home/1/.scratch/task/spec.md"
+  run_bin -0 team-checkpoint
+  local lease
+  lease=$(git -C "${team_origin:?}" rev-parse lease)
+
+  run_bin -0 team-checkpoint --force
+  [[ $output != *"lease: "* ]]
+  assert_equal "$(git -C "${team_origin:?}" rev-parse lease)" "$lease"
+
+  # A new ledger line whose push origin refuses: the checkpoint fails and anchors nothing.
+  printf '#!/bin/sh\necho "the test refuses pushes" >&2\nexit 1\n' >"$team_origin/hooks/pre-receive"
+  chmod +x "$team_origin/hooks/pre-receive"
+  jq -cn '{ts: (now | todate), task: "T1", event: "note", text: "more"}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -1 --separate-stderr team-checkpoint --force
+  [[ $output != *"lease: "* ]]
+  rm "$team_origin/hooks/pre-receive"
+  assert_equal "$(git -C "${team_origin:?}" rev-parse lease)" "$lease"
+}
+
+@test "an anchor that fails is a warning that keeps the checkpoint's exit code, and the next checkpoint that pushes anchors again" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "spec" >"$HOME/slots/home/1/.scratch/task/spec.md"
+  local lease
+  lease=$(git -C "${team_origin:?}" rev-parse lease)
+  # Origin takes the records and refuses any write of the lease.
+  printf '#!/bin/sh\nwhile read -r old new ref; do [ "$ref" != refs/heads/lease ] || { echo "the test refuses the lease" >&2; exit 1; }; done\n' \
+    >"$team_origin/hooks/pre-receive"
+  chmod +x "$team_origin/hooks/pre-receive"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$stderr" "team-checkpoint: warning: anchor: the lease moved under each of 10 attempts (last: [remote rejected] (pre-receive hook declined)); nothing changed; the next checkpoint that pushes the records anchors again"
+  assert_contains "$output" "team home: committed"
+  [[ $output != *"lease: "* ]]
+  assert_equal "$(git -C "${team_origin:?}" rev-parse lease)" "$lease"
+  [[ -f $state/last-checkpoint ]]
+
+  rm "$team_origin/hooks/pre-receive"
+  jq -cn '{ts: (now | todate), task: "T1", event: "note", text: "more"}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" ""
+  assert_equal "$(lease_json | jq -c .anchor)" "$(ledger_anchor dev)"
+}
+
 @test "a snapshot whose head moved is pushed again, though its tree is the same" {
   run_bin -0 team-open home feature feat work "Do the work"
   local wt=$HOME/slots/home/1 snap
@@ -278,6 +412,58 @@ more"
   assert_equal "$(changed_in dev)" "tasks/T1/plan.md
 tasks/T1/scratch-site/notes.md
 tasks/T1/scratch/spec.md"
+}
+
+# Log the event <jq object> of <task>, now: log_event <task> <jq object>
+log_event() {
+  jq -cn --arg t "$1" "{ts: (now | todate), task: \$t} + ($2)" >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# Four tasks of home with a worktree and a spec each: T1 open, T2 whose closed is its last event, T3
+# whose closed is followed by events, an opened among them, and T4, closed, which withdrew the
+# default merge word.
+open_and_closed_tasks() {
+  local n
+  for n in 1 2 3 4; do
+    run_bin -0 team-open home feature feat "work-$n" "Work $n"
+    echo "spec $n" >"$HOME/slots/home/$n/.scratch/task/spec.md"
+  done
+  log_event T4 '{event: "merge-default-withdrawn", scope: "home", message: "1564100000000000001", channel: "1562486564871995482"}'
+  for n in 2 3 4; do log_event "T$n" '{event: "closed", archive: [], returned: [], kept: []}'; done
+  jq -c 'select(.task == "T3" and .event == "opened")' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/opened"
+  cat "$BATS_TEST_TMPDIR/opened" >>"$TEAM_HOME/ledger.jsonl"
+  log_event T3 '{event: "launch", role: "builder", session: "33330000", toolkits: [], machine: "home-pc"}'
+}
+
+@test "the worktrees come from the lines of the open tasks alone, and no closed task's is checkpointed, whatever its closed is followed by" {
+  open_and_closed_tasks
+  # No jq is given the whole ledger.
+  fails_on_call jq "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$(grep -oE '^T[0-9]+ .*(archived|pushed wip/[^ ]*)' <<<"$output")" "T1 home: archived
+T1 home: pushed wip/home/T1"
+  assert_equal "$(cd "$TEAM_HOME/tasks" && ls -d T*/scratch)" "T1/scratch"
+  assert_equal "$(git -C "${team_origin:?}" for-each-ref --format='%(refname)' refs/heads/wip/)" "refs/heads/wip/home/T1"
+}
+
+@test "the checkpoint reads the ledger once" {
+  open_and_closed_tasks
+  count_ledger_reads
+  run_bin -0 team-checkpoint
+  assert_contains "$output" "T1 home: pushed wip/home/T1"
+  assert_equal "$(ledger_reads team-checkpoint)" 1
+}
+
+@test "a ledger the checkpoint cannot read is named on stderr, and no worktree is checkpointed" {
+  open_and_closed_tasks
+  # The records are committed first, since git cannot add a changed ledger it cannot read.
+  run_bin -0 team-checkpoint
+  echo "change" >"$HOME/slots/home/1/change.txt"
+  chmod a-r "$TEAM_HOME/ledger.jsonl"
+  [[ ! -r $TEAM_HOME/ledger.jsonl ]] || skip "this user reads any file"
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_contains "$stderr" "jq: error: Could not open file $TEAM_HOME/ledger.jsonl: Permission denied"
+  [[ $output != *"T1 home: "* ]]
 }
 
 @test "a missing worktree, one on another branch and one a git command holds are skipped with why; the rest are checkpointed" {
@@ -377,20 +563,63 @@ T4 home: archived .scratch/task to tasks/T4/scratch"
   [[ ! -e $state/last-checkpoint ]]
 }
 
-@test "a worktree whose project is gone from the registry is that worktree's failure; its snapshot is pushed and the next task still runs" {
+@test "a worktree on disk whose project is gone from the registry is skipped as no linked worktree of a registered project, not as missing, with no git run in it, and the next task still runs" {
   run_bin -0 team-open site feature feat work1 "Work 1"
   run_bin -0 team-open home feature feat work2 "Work 2"
-  echo "change 1" >"$HOME/slots/site/1/change.txt"
+  local site_wt=$HOME/slots/site/1 real_git
+  echo "change 1" >"$site_wt/change.txt"
   echo "spec 2" >"$HOME/slots/home/1/.scratch/task/spec.md"
   sed -i '/^\[site/,$d' "$TEAM_HOME/projects.toml"
+  # Every git call run in the site worktree or naming it, by its directory, its arguments or the
+  # work tree it is given, is logged.
+  real_git=$(command -v git)
+  cat >"$BATS_TEST_TMPDIR/stubs/git" <<EOF
+#!/usr/bin/env bash
+[[ "\$PWD \$* \${GIT_WORK_TREE:-}" != *"$site_wt"* ]] || echo "\$PWD \$*" >>"$STUB_CALLS/git-in.log"
+exec "$real_git" "\$@"
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/stubs/git"
 
-  run_bin -1 --separate-stderr team-checkpoint
-  assert_equal "$stderr" "team-checkpoint: T1 site: cannot read site from the registry: unknown project 'site'; known: home"
-  assert_contains "$output" "T1 site: pushed wip/site/T1"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$stderr" ""
+  assert_contains "$output" "T1 site: skipped: $site_wt is no linked worktree of a registered project's repository or of the code checkout's"
   assert_contains "$output" "T2 home: archived .scratch/task to tasks/T2/scratch"
   assert_contains "$output" "T2 home: pushed wip/home/T2"
   assert_contains "$output" "team home: committed"
-  [[ ! -e $state/last-checkpoint ]]
+  assert_equal "$(cat "$STUB_CALLS/git-in.log" 2>/dev/null)" ""
+  run -1 git -C "${team_origin:?}" rev-parse -q --verify wip/site/T1
+}
+
+@test "a worktree the ledger records as a directory inside a worktree, not its root, is skipped as that, with no git run in it" {
+  run_bin -0 team-open home feature feat work "Work"
+  local wt=$HOME/slots/home/1
+  mkdir -p "$wt/sub"
+  sed -i "s#\"$wt\"#\"$wt/sub\"#g" "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$stderr" ""
+  assert_contains "$output" "T1 home: skipped: $wt/sub is inside the worktree $wt, not its root"
+  run -1 git -C "${team_origin:?}" rev-parse -q --verify wip/home/T1
+}
+
+@test "a checkpoint of a worktree whose .git file names another git directory snapshots its real uncommitted change, its git directory taken from the repository's record" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local wt=$HOME/slots/home/1 head
+  head=$(git -C "${wt:?}" rev-parse HEAD)
+  echo "real change" >"$wt/change.txt"
+  redirect_worktree_git "$wt"
+  git -C "${wt:?}" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" ""
+  assert_contains "$output" "T1 home: pushed wip/home/T1"
+  assert_equal "$(git -C "${team_origin:?}" show wip/home/T1:change.txt)" "real change"
+  assert_equal "$(git -C "${team_origin:?}" rev-parse wip/home/T1^)" "$head"
+  # A second run reads the snapshot it pushed back as up to date.
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_contains "$output" "T1 home: wip/home/T1 is up to date"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
 }
 
 @test "a failed read or push of one worktree's wip ref is that worktree's failure alone" {
@@ -400,8 +629,8 @@ T4 home: archived .scratch/task to tasks/T4/scratch"
   echo "change 1" >"$HOME/slots/site/1/change.txt"
   echo "change 2" >"$HOME/slots/home/1/change.txt"
   echo "change 3" >"$HOME/slots/home/2/change.txt"
-  # The read of the team home's origin fails for site's objects alone (the checkpoint reads none
-  # of site's repository config, so a git that refuses it stands in); the origin refuses wip/home/T2.
+  # The read of the team home's origin fails for site's objects alone (the checkpoint reads none of
+  # site's repository config, so a git that refuses it stands in); the origin refuses wip/home/T2.
   local real_git
   real_git=$(command -v git)
   cat >"$BATS_TEST_TMPDIR/stubs/git" <<EOF
@@ -519,37 +748,87 @@ EOF
   assert_equal "$(git -C "${elsewhere:?}" for-each-ref --format='%(refname)' | paste -sd ' ')" "refs/heads/probe-1 refs/heads/probe-2"
 }
 
-@test "with --deadline, worktrees not begun by it are skipped as failures, the records still committed, and taken first next time; without it every one runs" {
-  local n real_rsync
+@test "with --deadline, worktrees not begun by it are skipped with a note, no failure, the records still committed, and taken first next time; without it every one runs" {
+  local n
   for n in 1 2 3; do
     run_bin -0 team-open home feature feat "work$n" "Work $n"
     echo "spec $n" >"$HOME/slots/home/$n/.scratch/task/spec.md"
   done
-  # T1's archive takes 4 s, so it ends past a 3 s deadline; the others' are quick.
-  real_rsync=$(command -v rsync)
-  printf '#!/usr/bin/env bash\n[[ "$*" != *"/slots/home/1/"* ]] || command -p sleep 4\nexec "%s" "$@"\n' "$real_rsync" \
-    >"$BATS_TEST_TMPDIR/stubs/rsync"
-  chmod +x "$BATS_TEST_TMPDIR/stubs/rsync"
+  # The case says when the deadline passes, so no wait and no machine's speed decides which
+  # worktrees are begun by it: while the slot $late_slot is archived, the rsync this file gives the
+  # checkpoint's shell (BASH_ENV) signals that shell, whose trap sets its own clock, SECONDS, to
+  # 1000. That deadline is above a test's 600 s limit, so the real clock never gets there first.
+  cat >"$BATS_TEST_TMPDIR/deadline-clock" <<'SH'
+[[ $0 != */team-checkpoint ]] || {
+  trap 'SECONDS=1000' USR1
+  rsync() {
+    [[ $* != *"/slots/home/$late_slot/"* ]] || kill -USR1 "$$"
+    command rsync "$@"
+  }
+}
+SH
 
-  run_bin -1 --separate-stderr team-checkpoint --deadline 3
+  # It passes while T1, begun, is archived.
+  late_slot=1 BASH_ENV=$BATS_TEST_TMPDIR/deadline-clock \
+    run_bin -0 --separate-stderr team-checkpoint --deadline 1000
   assert_contains "$output" "T1 home: pushed wip/home/T1"
-  [[ $stderr =~ ^"team-checkpoint: T2 home: skipped: the checkpoint has run "[0-9]+" s, past its 3 s deadline for worktrees, so the records are committed in time; the next checkpoint takes it first"$'\n'"team-checkpoint: T3 home: skipped: "[^$'\n']*$ ]]
+  [[ $output =~ (^|$'\n')"T2 home: skipped: the checkpoint has run "[0-9]+" s, past its 1000 s deadline for worktrees, so the records are committed in time; the next checkpoint takes it first"$'\n'"T3 home: skipped: "[^$'\n']*($'\n'|$) ]]
+  # A skip within the hour is no problem: nothing on stderr, and the checkpoint is a good one.
+  assert_equal "$stderr" ""
+  [[ -e $state/last-checkpoint ]]
   # The records are committed and pushed all the same: T1's archive with them.
   assert_equal "$(git -C "${team_origin:?}" show dev:tasks/T1/scratch/spec.md)" "spec 1"
   assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: checkpoint"
   [[ -z $(git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T2) ]]
-  [[ ! -e $state/last-checkpoint ]]
+  [[ $(cut -f1 "$state/checkpoint-first" | paste -sd ,) == "T2 home,T3 home" ]]
+  [[ $(cut -f2 "$state/checkpoint-first" | sort -u | grep -cE '^[0-9]+$') == 1 ]]
 
   # The next checkpoint, with no deadline (as team-stow and team-handoff run it), takes the
-  # skipped first, in their order, then the rest, and every one runs, however long: T2's archive,
-  # the first, now takes 4 s, so T3 and T1 begin past those 3 s and are still taken.
-  printf '#!/usr/bin/env bash\n[[ "$*" != *"/slots/home/2/"* ]] || command -p sleep 4\nexec "%s" "$@"\n' "$real_rsync" \
-    >"$BATS_TEST_TMPDIR/stubs/rsync"
-  run_bin -0 --separate-stderr team-checkpoint --force
+  # skipped first, in their order, then the rest, and every one runs, however long: the clock
+  # passes 1000 s during T2's archive, the first, and T3 and T1 are still taken.
+  late_slot=2 BASH_ENV=$BATS_TEST_TMPDIR/deadline-clock \
+    run_bin -0 --separate-stderr team-checkpoint --force
   assert_equal "$stderr" ""
   assert_equal "$(grep -oE '^T[0-9] home: (pushed|wip/home/T[0-9] is up to date)' <<<"$output" | cut -c1-2 | paste -sd ' ')" "T2 T3 T1"
   assert_equal "$(git -C "${team_origin:?}" show dev:tasks/T3/scratch/spec.md)" "spec 3"
   [[ -e $state/last-checkpoint && ! -e $state/checkpoint-first ]]
+}
+
+@test "a worktree skipped at the deadline for an hour in a row is a failure with its age, and keeps its first skip's time; one skipped for less is not" {
+  local n first_at
+  for n in 1 2; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+  done
+  first_at=$(($(date +%s) - 3 * 3600 - 1))
+  # T1 was first skipped three hours ago, T2 ten minutes ago.
+  printf 'T1 home\t%s\nT2 home\t%s\n' "$first_at" "$(($(date +%s) - 600))" >"$state/checkpoint-first"
+  run_bin -1 --separate-stderr team-checkpoint --force --deadline 0
+  [[ $stderr =~ ^"team-checkpoint: T1 home: skipped at the deadline of each checkpoint for 180 minutes, so its snapshot is as old: the checkpoint has run "[0-9]+" s, past its 0 s deadline for worktrees"$ ]]
+  assert_contains "$output" " s, past its 0 s deadline for worktrees, so the records are committed in time"
+  assert_contains "$output" "T2 home: skipped: "
+  [[ ! -e $state/last-checkpoint ]]
+  # The times are kept, so the age goes on counting from the first skip.
+  assert_equal "$(cut -f2 "$state/checkpoint-first" | head -n 1)" "$first_at"
+  assert_equal "$(cut -f1 "$state/checkpoint-first" | paste -sd ,)" "T1 home,T2 home"
+
+  # One snapshotted in time leaves the file, and with it the age.
+  run_bin -1 --separate-stderr team-checkpoint --force --deadline 0
+  run_bin -0 --separate-stderr team-checkpoint --force
+  [[ ! -e $state/checkpoint-first ]]
+}
+
+@test "a first-skip time stamped ahead of the clock counts from this run, so a worktree so skipped is a note, not a failure" {
+  local ahead before
+  run_bin -0 team-open home feature feat work "Do the work"
+  # The home PC's clock can run 8 hours ahead after a dual boot, then come back.
+  ahead=$(($(date +%s) + 8 * 3600))
+  printf 'T1 home\t%s\n' "$ahead" >"$state/checkpoint-first"
+  before=$(date +%s)
+  run_bin -0 --separate-stderr team-checkpoint --force --deadline 0
+  assert_equal "$stderr" ""
+  assert_contains "$output" "T1 home: skipped: "
+  [[ -e $state/last-checkpoint ]]
+  [[ $(cut -f2 "$state/checkpoint-first") -le $(date +%s) && $(cut -f2 "$state/checkpoint-first") -ge $before ]]
 }
 
 @test "an empty or a missing task directory is one line under the worktree's label, archives nothing and is no problem" {
@@ -560,7 +839,8 @@ EOF
 T1 home: $HOME/slots/home/1/.scratch/task is empty, so nothing was archived from home
 T1 home: pushed wip/home/T1 $(git -C "${HOME:?}/slots/home/1" rev-parse --short=7 HEAD) (the branch head, no uncommitted changes)
 usage: read 0 of 0 transcripts; no day file changed
-team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev"
+team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev
+lease: home-pc anchored the lease at line $(lease_json | jq .anchor.lines), epoch 1"
   [[ ! -e $TEAM_HOME/tasks/T1/scratch ]]
   [[ -f $state/last-checkpoint ]]
 
@@ -902,6 +1182,315 @@ T1 home: archived .scratch/task to tasks/T1/scratch"
   assert_equal "$(git -C "${team_origin:?}" ls-tree -r --name-only dev tasks/T1/scratch)" "tasks/T1/scratch/kept.md"
 }
 
+# What the archive leaves out of a directory, read from archive_left_out alone.
+
+# logs_calls <cmd>...: each call of <cmd> from here on is one stub_calls lists, and runs the
+# machine's own. First on PATH on macOS too, where the library puts Homebrew's tools first.
+logs_calls() {
+  local cmd
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  for cmd; do printf 'exec "%s" "$@"\n' "$(type -P "$cmd")" >"$STUB_FIXTURES/$cmd.sh"; done
+  stub_command "$@"
+}
+
+# left_out <dir>...: run archive_left_out as a script does and set output to its lines,
+# "<why>|<path>", a line break in a path as ~; of more than one directory, "== <its last part>"
+# before each one's.
+left_out() {
+  run -0 bash -c 'set -euo pipefail
+    code=$1
+    shift
+    dirs=("$@")
+    set --
+    source "$code/bin/lib/team.sh"
+    for dir in "${dirs[@]}"; do
+      ((${#dirs[@]} == 1)) || echo "== ${dir##*/}"
+      archive_left_out "$dir" | tr "\n\t\0" "~|\n"
+    done' left-out "$REPO_ROOT" "$@"
+}
+
+# bare_repo <dir>: what makes <dir> a repository by itself, HEAD, objects/ and refs/.
+bare_repo() {
+  mkdir -p "$1/objects" "$1/refs"
+  echo "ref: refs/heads/dev" >"$1/HEAD"
+}
+
+@test "the archive's list starts no process for a folder, and three finds for a directory of plain text" {
+  local dir=$BATS_TEST_TMPDIR/task n
+  for n in {1..20}; do
+    mkdir -p "$dir/work/part$n"
+    echo "text $n" | tee "$dir/work/part$n/a.md" >"$dir/work/part$n/b.sh"
+  done
+  logs_calls test find
+  left_out "$dir"
+  assert_equal "$output" ""
+  assert_equal "$(stub_calls test | wc -l)" 0
+  assert_equal "$(stub_calls find | wc -l)" 3
+}
+
+@test "the archive's list names each shape of repository, the outermost once, and nothing that only looks like one" {
+  local dir=$BATS_TEST_TMPDIR/task
+  bare_repo "$dir/clone/.git"
+  bare_repo "$dir/clone/vendor/inner/.git"
+  # A linked worktree, whose name sorts between clone and what clone holds.
+  mkdir -p "$dir/clone-2" "$dir/dangling"
+  echo "gitdir: /nowhere" >"$dir/clone-2/.git"
+  bare_repo "$dir/bare"
+  bare_repo "$dir/node_modules/dep/.git"
+  bare_repo "$dir/work/ui/.git"
+  bare_repo "$dir/work/stack-logs/one/.git"
+  bare_repo "$dir/work/[a] b*c/repo/.git"
+  # A HEAD with no objects and refs beside it, and a .git that points at nothing.
+  mkdir -p "$dir/plain/objects"
+  echo "x" | tee "$dir/plain/HEAD" "$dir/HEAD" >"$dir/dangling/a.md"
+  ln -s nowhere "$dir/dangling/.git"
+  left_out "$dir"
+  assert_equal "$output" "nested repository|bare
+nested repository|clone
+nested repository|clone-2
+nested repository|node_modules/dep
+nested repository|work/[a] b*c/repo
+nested repository|work/stack-logs/one
+nested repository|work/ui
+dependencies|node_modules
+link|dangling/.git"
+
+  # One made at the task directory's own root is left out as the bare repository its .git is, or,
+  # when it is none, by what it holds.
+  mkdir "$BATS_TEST_TMPDIR/root" "$BATS_TEST_TMPDIR/broken"
+  bare_repo "$BATS_TEST_TMPDIR/root/.git"
+  left_out "$BATS_TEST_TMPDIR/root"
+  assert_equal "$output" "nested repository|.git"
+  mkdir "$BATS_TEST_TMPDIR/broken/.git"
+  echo "x" >"$BATS_TEST_TMPDIR/broken/.git/a.webm"
+  bare_repo "$BATS_TEST_TMPDIR/broken/.git/modules/one"
+  left_out "$BATS_TEST_TMPDIR/broken"
+  assert_equal "$output" "nested repository|.git/modules/one
+video|.git/a.webm"
+}
+
+# alone <why> <path> [<bytes> [<named>]]: a file <path>, of <bytes> bytes when given, alone in the
+# next directory of alone/, and in alone_wants what archive_left_out must say of it: <named>, the
+# path itself by default, as <why>, or nothing when <why> is empty.
+alone() {
+  local dir name=${4:-${2//$'\n'/\~}}
+  printf -v dir '%s/alone/%03d' "$BATS_TEST_TMPDIR" "$((alone_count += 1))"
+  mkdir -p "$(dirname "$dir/$2")"
+  if [[ -n ${3:-} ]]; then head -c "$3" /dev/zero | tr '\0' x >"$dir/$2"; else echo "x" >"$dir/$2"; fi
+  alone_wants+="== ${dir##*/}"$'\n'"${1:+$1|$name$'\n'}"
+}
+
+@test "the archive's list takes each rule's path when it is the only one there" {
+  local name dir=$BATS_TEST_TMPDIR/task alone_count=0 alone_wants='' provider=gmail.com
+  for name in node_modules .venv venv __pycache__; do alone dependencies "a/$name/x" '' "a/$name"; done
+  for name in webm mp4 m4v mov mkv avi; do alone video "a/v.$name"; done
+  alone video "a/V.MP4"
+  alone video $'a/two\nlines.mov'
+  for name in test-results playwright-report blob-report; do alone 'Playwright output' "a/$name/x" '' "a/$name"; done
+  for name in trace.zip TRACE.ZIP a.trace.zip a-trace.zip A-Trace.zip; do alone 'Playwright output' "a/$name"; done
+  alone 'build output' a/dist/x '' a/dist
+  for name in min.js min.mjs min.cjs min.css map ttf otf woff woff2 eot MIN.JS MAP; do alone 'build output' "a/b.$name"; done
+  for name in png jpg jpeg gif webp bmp tif tiff ico svg heic heif avif PNG; do alone image "a/i.$name"; done
+  alone 'may hold a secret' a/.env
+  alone 'may hold a secret' a/server.pem
+  alone '' a/just.txt 1048576
+  alone 'over 1 MiB' a/big.txt 1048577
+  alone 'over 1 MiB' a/bigger.txt 10000000
+  # Names near a rule's, which no rule takes.
+  for name in a.js a.zip map dist mov png; do alone '' "a/$name"; done
+  left_out "$BATS_TEST_TMPDIR/alone/"*
+  assert_equal "$output" "${alone_wants%$'\n'}"
+
+  # A repository by its .git or by its HEAD, a link, an address, an image by its bytes alone, the
+  # folders named at the root, and 200 files beside 201, a link among them.
+  mkdir -p "$dir/links" "$dir/bytes" "$dir/ui/ui/a" "$dir/logs/stack-logs" "$dir/shots/ui-check/1/lighthouse" \
+    "$dir/crowd-200/a/b" "$dir/crowd-201/a/b" "$dir/clone/a" "$dir/mail"
+  echo "gitdir: /nowhere" >"$dir/clone/a/.git"
+  bare_repo "$dir/bare/a"
+  # No address at a real provider is written out (ci.yml's data job and gitleaks read this file).
+  echo "reply to ann.applicant@${provider}" >"$dir/mail/a.txt"
+  ln -s nowhere "$dir/links/a"
+  printf '\x89PNG\r\n\x1a\n rest' >"$dir/bytes/a.txt"
+  touch "$dir/crowd-200/a/b/"{1..200} "$dir/crowd-201/a/b/"{1..200}
+  ln -s nowhere "$dir/crowd-201/a/b/201"
+  left_out "$dir/"*
+  assert_equal "$output" "== bare
+nested repository|a
+== bytes
+image|a.txt
+== clone
+nested repository|a
+== crowd-200
+== crowd-201
+over 200 files|a/b
+== links
+link|a
+== logs
+stack logs|stack-logs
+== mail
+email at a public provider|a.txt
+== shots
+Lighthouse reports|ui-check/1/lighthouse
+== ui
+UI capture|ui"
+}
+
+@test "the archive leaves out a repository in a build or Playwright folder, under that folder's reason" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local dir=$HOME/slots/home/1/.scratch/task name
+  for name in dist test-results playwright-report blob-report; do
+    git init -q "$dir/$name"
+    echo "x" >"$dir/$name/a.md"
+  done
+  git init -q "$dir/e2e/test-results/clone"
+  echo "notes" >"$dir/notes.md"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$stderr" ""
+  assert_equal "$(grep 'left out' <<<"$output")" "T1 home: left out of tasks/T1/scratch: blob-report (Playwright output)
+T1 home: left out of tasks/T1/scratch: e2e/test-results (Playwright output)
+T1 home: left out of tasks/T1/scratch: playwright-report (Playwright output)
+T1 home: left out of tasks/T1/scratch: test-results (Playwright output)
+T1 home: left out of tasks/T1/scratch: dist (build output)"
+  assert_equal "$(git -C "${team_origin:?}" ls-tree -r --name-only dev tasks/T1/scratch)" "tasks/T1/scratch/notes.md"
+}
+
+# Of the calls of git that logs_calls logged, how many read refs of the origin's wip/: wip_reads
+wip_reads() {
+  stub_calls git | grep -c '"ls-remote",.*"refs/heads/wip/' || true
+}
+
+@test "one read of the origin's wip refs serves every worktree, and none is made when none is taken" {
+  local n
+  for n in 1 2 3; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+    echo "change $n" >"$HOME/slots/home/$n/change.txt"
+  done
+  logs_calls git
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$(grep -c ': pushed wip/home/T[123] ' <<<"$output")" 3
+  assert_equal "$(wip_reads)" 1
+
+  # The next finds each worktree's own ref in that one answer.
+  echo "more" >>"$HOME/slots/home/2/change.txt"
+  rm "$STUB_CALLS/git.log"
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$(grep -oE 'T[123] home: (pushed )?wip/home/T[123]( is up to date)?' <<<"$output")" "T1 home: wip/home/T1 is up to date
+T2 home: pushed wip/home/T2
+T3 home: wip/home/T3 is up to date"
+  assert_equal "$(wip_reads)" 1
+
+  # Past the deadline, and with each worktree on another branch, there is nothing to ask for.
+  rm "$STUB_CALLS/git.log"
+  run_bin -0 --separate-stderr team-checkpoint --force --deadline 0
+  for n in 1 2 3; do git -C "${HOME:?}/slots/home/$n" switch -q -c "other$n"; done
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$(grep -c ': skipped: ' <<<"$output")" 3
+  assert_equal "$(wip_reads)" 0
+}
+
+@test "when the one read of the wip refs is refused nothing is said of it and each worktree asks for its own, one refused there failing alone" {
+  local n
+  for n in 1 2 3; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+    echo "change $n" >"$HOME/slots/home/$n/change.txt"
+  done
+  logs_calls git
+  cat - "$STUB_FIXTURES/git.sh" >"$BATS_TEST_TMPDIR/git.sh" <<STUB
+case " \$* " in
+  *' ls-remote '*' refs/heads/wip/* '* | *' ls-remote '*' refs/heads/wip/home/T2 '*)
+    echo "\$*" >>"$STUB_CALLS/refused.log"
+    echo "fatal: the test refuses this read" >&2
+    exit 128
+    ;;
+esac
+STUB
+  mv "$BATS_TEST_TMPDIR/git.sh" "$STUB_FIXTURES/git.sh"
+  run_bin -1 --separate-stderr team-checkpoint
+  assert_equal "$stderr" "team-checkpoint: T2 home: cannot read wip/home/T2 on the team home's origin: the test refuses this read"
+  assert_equal "$(stub_calls refused | wc -l)" 2
+  assert_equal "$(git -C "${team_origin:?}" for-each-ref --format='%(refname)' refs/heads/wip/)" "refs/heads/wip/home/T1
+refs/heads/wip/home/T3"
+}
+
+@test "a snapshot works out once what it leaves out, after git add, so a secret file made just before it is out and named" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local wt=$HOME/slots/home/1
+  echo "new" >"$wt/new.txt"
+  echo "pem" >"$wt/server.pem"
+  logs_calls git
+  cat - "$STUB_FIXTURES/git.sh" >"$BATS_TEST_TMPDIR/git.sh" <<STUB
+case " \$* " in
+  *' add -A '*) echo "key" >"$wt/late.key" ;;
+  *' ls-files -z --others '*) echo "\$*" >>"$STUB_CALLS/others.log" ;;
+esac
+STUB
+  mv "$BATS_TEST_TMPDIR/git.sh" "$STUB_FIXTURES/git.sh"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$(grep 'left out of wip' <<<"$output")" "T1 home: left out of wip/home/T1, as files that may hold a secret: late.key server.pem"
+  assert_equal "$(git -C "${team_origin:?}" ls-tree -r --name-only wip/home/T1 | paste -sd ' ')" ".gitignore README.md new.txt"
+  assert_equal "$(stub_calls others | wc -l)" 1
+
+  # The same tree with the names' file and without it, whose names are then nowhere.
+  run -0 bash -c 'source "$1/bin/lib/team.sh"; worktree_tree "$2"; worktree_tree "$2" "$3"' tree "$REPO_ROOT" "$wt" "$BATS_TEST_TMPDIR/names"
+  local tree
+  tree=$(git -C "${team_origin:?}" rev-parse "wip/home/T1^{tree}")
+  assert_equal "$output" "$tree
+$tree"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/names")" "late.key
+server.pem"
+}
+
+@test "--cpu ends the output with where the checkpoint's CPU time went, a failed one's too" {
+  local group='[0-9]+\.[0-9]{3} s' line n
+  line="^cpu: ledger $group, archives $group \(T[12] $group\), mirrors $group \(T[12] $group\), snapshots $group \(T[12] $group\), pushes $group \(T[12] $group\), usage $group, records $group, rest $group$"
+  for n in 1 2; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+    echo "change $n" >"$HOME/slots/home/$n/change.txt"
+    echo "spec $n" >"$HOME/slots/home/$n/.scratch/task/spec.md"
+  done
+  run_bin -0 --separate-stderr team-checkpoint --cpu
+  assert_equal "$stderr" ""
+  [[ ${lines[-1]} =~ $line ]]
+  assert_equal "$(grep -c '^cpu: ' <<<"$output")" 1
+  # No group whose work was done is empty.
+  [[ ${lines[-1]} != *" 0.000 s"* ]]
+
+  # A group that did nothing for a worktree names none: the pushes with every ref up to date, the
+  # one read of them being no worktree's, and each group with every worktree past the deadline.
+  run_bin -0 --separate-stderr team-checkpoint --force --cpu
+  assert_equal "$(grep -c ': wip/home/T[12] is up to date' <<<"$output")" 2
+  [[ ${lines[-1]} == *"), pushes "+([0-9.])" s, usage "* ]]
+  run_bin -0 --separate-stderr team-checkpoint --force --cpu --deadline 0
+  [[ ${lines[-1]} == "cpu: ledger "*" s, archives 0.000 s, mirrors 0.000 s, snapshots 0.000 s, pushes 0.000 s, usage "* ]]
+
+  ln -s "$(type -P false)" "$team_origin/hooks/pre-receive"
+  echo "more" >>"$HOME/slots/home/1/change.txt"
+  run_bin -1 --separate-stderr team-checkpoint --force --cpu
+  [[ ${lines[-1]} =~ $line ]]
+}
+
+@test "the checkpoint's CPU split adds up to the whole run's time and starts no process" {
+  [[ $(id -u) != 0 ]] || skip "root has no process limit"
+  # Its two functions alone, with no process allowed, so a fork or a command fails.
+  run -0 bash -c '
+    code=$1 scratch=$2
+    set --
+    set -euo pipefail
+    source "$code/bin/lib/team.sh"
+    eval "$(sed -n "/^declare -A cpu_ms=/p; /^cpu_at=/p; /^cpu_to() {/,/^}/p; /^cpu_say() {/,/^}/p" "$code/bin/team-checkpoint")"
+    cpu=1
+    ulimit -u 0
+    for ((i = 0; i < 200000; i++)); do :; done
+    cpu_to archives "T7 home" 5
+    cpu_to archives "T8 home--02" 9
+    cpu_to mirrors "T7 home"
+    ((cpu_ms[mirrors] > 0))
+    cpu_say
+    ((14 + cpu_ms[mirrors] + cpu_ms[rest] == cpu_at))
+  ' split "$REPO_ROOT" "$BATS_TEST_TMPDIR"
+  [[ $output =~ ^"cpu: ledger 0.000 s, archives 0.014 s (T8 0.009 s), mirrors "[0-9.]+" s (T7 "[0-9.]+" s), snapshots 0.000 s, pushes 0.000 s, usage 0.000 s, records 0.000 s, rest "[0-9.]+" s"$ ]]
+}
+
 @test "the team-home commits hold every records path, the ledger files in their own, never another path staged or ignored" {
   run_bin -0 team-open home feature feat work "Do the work"
   echo "spec" >"$HOME/slots/home/1/.scratch/task/spec.md"
@@ -993,7 +1582,14 @@ A  README.md"
   cat >"$BATS_TEST_TMPDIR/stubs/rsync" <<STUB
 #!/usr/bin/env bash
 touch "$BATS_TEST_TMPDIR/rsync.started"
-until [[ -e "$BATS_TEST_TMPDIR/rsync.release" ]]; do sleep 0.1; done
+tries=0
+until [[ -e "$BATS_TEST_TMPDIR/rsync.release" ]]; do
+  if ((++tries > 300)); then
+    echo "rsync stub: $BATS_TEST_TMPDIR/rsync.release never appeared" >&2
+    exit 1
+  fi
+  sleep 0.1
+done
 STUB
   chmod +x "$BATS_TEST_TMPDIR/stubs/rsync"
 
@@ -1032,7 +1628,8 @@ STUB
   assert_equal "$(wc -l <<<"$stderr")" 1
   assert_contains "$output" "T1 home: pushed wip/home/T1"
   assert_contains "$output" "T2 home: pushed wip/home/T2"
-  assert_equal "$(tail -n 1 <<<"$output")" "team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint tasks/T2/ and pushed dev"
+  assert_equal "$(tail -n 2 <<<"$output")" "team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint tasks/T2/ and pushed dev
+lease: home-pc anchored the lease at line $(lease_json | jq .anchor.lines), epoch 1"
   assert_equal "$(team_tip)" "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)"
   assert_equal "$(git -C "${team_origin:?}" log -2 --format=%s dev)" "chore: checkpoint tasks/T2/
 chore: checkpoint ledger"
@@ -1087,7 +1684,8 @@ tasks/T1/scratch/spec.md"
 usage: usage/home-pc/2026-10-20.jsonl: 1 reply, 1 new
 usage: usage/home-pc/2026-10-21.jsonl: 3 replies, 3 new
 usage: read 3 of 3 transcripts; wrote 2 day files
-team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev"
+team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev
+lease: the lease is already anchored at line 0"
   assert_equal "$(changed_in dev)" "usage/home-pc/2026-10-20.jsonl
 usage/home-pc/2026-10-21.jsonl"
   # Nothing new: no commit.
@@ -1201,10 +1799,12 @@ STUB
   chmod +x "$BATS_TEST_TMPDIR/stubs/git"
   theirs=$(team_tip)
 
+  run_bin -0 team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   run_bin -0 --separate-stderr team-log T1 plan-approved by=coordinator
   assert_equal "$stderr" "team-log: the ledger is not on origin yet (origin's dev has moved and the commits not on it cannot be replayed onto it (the branch moved meanwhile; the next push replays it); they stay unpushed); the next checkpoint pushes it"
   [[ -e $BATS_TEST_TMPDIR/moved ]]
-  # The branch is the other script's commit on the ledger's, and the working tree has none of origin's.
+  # The branch is the other script's commit on the ledger's, and the working tree has none of
+  # origin's.
   assert_equal "$(git -C "${TEAM_HOME:?}" log -2 --format=%s)" "chore: current
 chore: ledger T1 plan-approved"
   [[ ! -e $TEAM_HOME/manual-steps.md ]]
@@ -1217,6 +1817,133 @@ chore: ledger T1 plan-approved"
 chore: ledger T1 plan-approved"
   assert_equal "$(cat "$TEAM_HOME/manual-steps.md")" "from laptop"
   assert_equal "$(team_tip)" "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)"
+}
+
+@test "a refused push whose origin has not moved is pushed again as it was, its commits never rebuilt" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  # The first push of dev is refused as another push of it is landing: origin's tip is still the
+  # parent.
+  local real_git theirs
+  real_git=$(command -v git)
+  cat >"$BATS_TEST_TMPDIR/stubs/git" <<STUB
+#!/usr/bin/env bash
+if [[ " \$* " == *" push "* && " \$* " == *" refs/heads/dev:refs/heads/dev"* && ! -e "$BATS_TEST_TMPDIR/refused" ]]; then
+  touch "$BATS_TEST_TMPDIR/refused"
+  "$real_git" -C "${TEAM_HOME:?}" rev-parse HEAD >"$BATS_TEST_TMPDIR/pushed-head"
+  printf '!\trefs/heads/dev:refs/heads/dev\t[rejected] (fetch first)\\nDone\\n'
+  exit 1
+fi
+exec "$real_git" "\$@"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/stubs/git"
+  theirs=$(team_tip)
+
+  run_bin -0 --separate-stderr team-checkpoint
+  [[ -e $BATS_TEST_TMPDIR/refused ]]
+  [[ $output != *replayed* ]]
+  assert_contains "$output" " chore: checkpoint ledger and pushed dev"
+  # Origin holds the very commits the refused push carried, and the branch is still on them.
+  assert_equal "$(git -C "${team_origin:?}" merge-base --is-ancestor "$(cat "$BATS_TEST_TMPDIR/pushed-head")" dev && echo yes)" yes
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
+  assert_equal "$(git -C "${team_origin:?}" merge-base "$theirs" dev)" "$theirs"
+}
+
+@test "a ledger commit origin already holds under another id is dropped from the replay, so a split dev heals on the next checkpoint with no ledger line lost or doubled" {
+  # A pending ledger commit of this machine, and the same line on the same parent that origin holds
+  # under another id: what a replay that raced another push left behind.
+  local parent theirs both own
+  both='{"ts":"2026-10-22T02:00:00Z","task":"T1","event":"plan-approved","by":"coordinator"}'
+  own='{"ts":"2026-10-22T03:00:00Z","task":"T1","event":"resumed"}'
+  parent=$(team_tip)
+  echo "$both" >>"$TEAM_HOME/ledger.jsonl"
+  git -C "${TEAM_HOME:?}" commit -q -m "chore: ledger T1 plan-approved" -- ledger.jsonl
+  make_machine laptop
+  # shellcheck disable=SC2016
+  BOTH=$both on_machine laptop bash -c 'printf "%s\n" "$BOTH" >>"${TEAM_HOME:?}/ledger.jsonl" &&
+    GIT_COMMITTER_DATE="2030-01-01T00:00:00Z" git -C "${TEAM_HOME:?}" commit -q -m "chore: ledger T1 plan-approved" -- ledger.jsonl &&
+    git -C "${TEAM_HOME:?}" push -q origin dev'
+  theirs=$(team_tip)
+  [[ $(git -C "${TEAM_HOME:?}" rev-parse HEAD) != "$theirs" ]]
+  # The line this checkpoint commits itself.
+  echo "$own" >>"$TEAM_HOME/ledger.jsonl"
+
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" ""
+  # Origin holds the line both machines committed once, then the checkpoint's own, and this machine
+  # is on origin's tip.
+  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | grep -xF -e "$both" -e "$own")" "$both
+$own"
+  assert_equal "$(git -C "${team_origin:?}" log --format=%s "$parent..dev" | grep -c '^chore: ledger T1 plan-approved$')" 1
+  assert_equal "$(git -C "${TEAM_HOME:?}" merge-base --is-ancestor "$theirs" HEAD && echo yes)" yes
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
+}
+
+@test "two commits of the records in one process each push, the first leaving no push lock held" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  # NET_TIMEOUT 3 makes a push that waits on a lock its own process still holds fail in seconds.
+  run -0 --separate-stderr env NET_TIMEOUT=3 bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
+    for n in 1 2; do echo "note $n" >"${TEAM_HOME:?}/tasks/note$n.md" && git -C "${TEAM_HOME:?}" add "tasks/note$n.md" &&
+      commit_records "chore: note $n" "tasks/note$n.md" || exit 1; done' _ "$REPO_ROOT"
+  assert_equal "$stderr" ""
+  assert_equal "$(git -C "${team_origin:?}" log --format=%s -2 dev | paste -sd ,)" "chore: note 2,chore: note 1"
+}
+
+@test "a push of the records that waits out another's lock keeps its commit, and the next checkpoint pushes it" {
+  local gitdir theirs holder
+  gitdir=$(git -C "${TEAM_HOME:?}" rev-parse --absolute-git-dir)
+  theirs=$(team_tip)
+  holder=$(hold_file_lock "$gitdir/records-push.lock" -x)
+  mkdir -p "$TEAM_HOME/tasks"
+  # shellcheck disable=SC2016
+  run --separate-stderr env NET_TIMEOUT=2 bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
+    echo "a note" >"${TEAM_HOME:?}/tasks/note.md" && commit_records "chore: a note" tasks/note.md' commit-note "$REPO_ROOT"
+  release_merge_lock "$holder"
+  assert_equal "$status" 1
+  assert_equal "$stderr" "commit-note: team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: a note; cannot push dev: another push of the records held its lock for 2s"
+  assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)" "chore: a note"
+  assert_equal "$(team_tip)" "$theirs"
+
+  run_bin -0 team-checkpoint --force
+  assert_equal "$(git -C "${team_origin:?}" show dev:tasks/note.md)" "a note"
+}
+
+@test "a push that finds, once it has the lock, that its holder pushed the branch pushes nothing" {
+  local gitdir holder pusher real_flock
+  gitdir=$(git -C "${TEAM_HOME:?}" rev-parse --absolute-git-dir)
+  log_pushes
+  mkdir -p "$TEAM_HOME/tasks"
+  holder=$(hold_file_lock "$gitdir/records-push.lock" -x)
+  # The stub marks the waiter's ask for the push lock, its one flock -w, which it makes only after
+  # its first look at whether the branch is pushed.
+  real_flock=$(command -v flock)
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command flock
+  stub_script flock <<SH
+[[ \$1 != -w ]] || : >"$BATS_TEST_TMPDIR/asked"
+exec "$real_flock" "\$@"
+SH
+  # Once the waiter has asked, the branch is pushed for it and the lock let go. The push goes by
+  # env, so it runs the stub git that logs it, not the git this shell has already looked up.
+  {
+    for ((i = 0; i < 600; i++)); do
+      [[ ! -e $BATS_TEST_TMPDIR/asked ]] || break
+      sleep 0.05
+    done
+    [[ ! -e $BATS_TEST_TMPDIR/asked ]] || env git -C "${TEAM_HOME:?}" push -q origin dev
+    release_merge_lock "$holder"
+  } >/dev/null 2>&1 3>&- &
+  pusher=$!
+  # shellcheck disable=SC2016
+  run -0 --separate-stderr bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
+    echo "a note" >"${TEAM_HOME:?}/tasks/note.md" && commit_records "chore: a note" tasks/note.md &&
+    echo "pushed <$RECORDS_PUSHED>"' commit-note "$REPO_ROOT"
+  wait "$pusher"
+  assert_equal "$stderr" ""
+  assert_equal "$output" "team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: a note
+pushed <>"
+  # The holder's push, and no other.
+  assert_equal "$(wc -l <"$STUB_CALLS/git-push.log")" 1
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
 }
 
 @test "a commit that conflicts with origin's is left unpushed with a message" {
@@ -1241,19 +1968,36 @@ chore: ledger T1 plan-approved"
   tip=$(team_tip) head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
 
   make_machine laptop
-  run -0 "$REPO_ROOT/bin/team-lease" release
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" take
+  run -0 "$REPO_ROOT/bin/team" lease release
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
   run_bin -1 --separate-stderr team-checkpoint --force
   assert_contains "$stderr" "team-checkpoint: only the machine that holds the lease checkpoints"
 
   # Offline: GitHub unreachable from the team home.
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" release
-  run -0 "$REPO_ROOT/bin/team-lease" take
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease release
+  run -0 "$REPO_ROOT/bin/team" lease take
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 --separate-stderr team-checkpoint --force
-  assert_contains "$stderr" "team-checkpoint: GitHub unreachable; no checkpoint while offline"
+  grep -q '^team-checkpoint: GitHub is unreachable (.*; no checkpoint while the lease is unconfirmed$' <<<"$stderr"
 
   [[ ! -e $TEAM_HOME/tasks/T1/scratch ]]
+  run -1 git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T1
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
+  assert_equal "$(team_tip)" "$tip"
+  [[ ! -e $state/last-checkpoint ]]
+}
+
+@test "with no teamd serving it exits 75 in the lease command's own words, changing nothing" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "new" >"$HOME/slots/home/1/new.txt"
+  local tip head
+  tip=$(team_tip) head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
+  # The binary itself, whose call starts no teamd for the test.
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  teamd_test_stop
+
+  run_bin -75 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" "team-checkpoint: teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it; no checkpoint while the lease is unconfirmed"
   run -1 git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T1
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
   assert_equal "$(team_tip)" "$tip"
@@ -1276,12 +2020,29 @@ chore: ledger T1 plan-approved"
   (($(date +%s) - $(date -r "$state/last-checkpoint" +%s) < 60))
 }
 
+@test "without --force, a last checkpoint stamped ahead of this machine's clock is due at once, and one under a minute ahead is not due" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "new" >"$HOME/slots/home/1/new.txt"
+  mkdir -p "$state"
+  # Under a minute ahead is two clocks that agree.
+  touch -d '+50 seconds' "$state/last-checkpoint"
+  run_bin -0 team-checkpoint
+  assert_equal "$output" "not due: the last checkpoint was 0 minutes ago (--force makes one now)"
+  run -1 git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T1
+
+  # As a clock since put back 8 hours leaves it.
+  touch -d '+480 minutes' "$state/last-checkpoint"
+  run_bin -0 team-checkpoint
+  assert_contains "$output" "T1 home: pushed wip/home/T1"
+  (($(date -r "$state/last-checkpoint" +%s) <= $(date +%s)))
+}
+
 @test "it needs a machine name, and refuses a malformed command line" {
   local args
-  for args in --now "--deadline" "--deadline 1.5" "--deadline x" "--force --force" "--deadline 3 --deadline 4"; do
+  for args in --now "--deadline" "--deadline 1.5" "--deadline x" "--force --force" "--cpu --cpu" "--deadline 3 --deadline 4"; do
     # shellcheck disable=SC2086 # each case is its words
     run_bin -2 team-checkpoint $args
-    assert_equal "$output" "team-checkpoint: usage: team-checkpoint [--force] [--deadline <seconds>]"
+    assert_equal "$output" "team-checkpoint: usage: team-checkpoint [--force] [--deadline <seconds>] [--cpu]"
   done
   rm "$HOME/.config/agent-team/machine"
   run_bin -1 team-checkpoint
@@ -1359,9 +2120,9 @@ T1 home--03: wip/home/T1--03 is up to date ($(git -C "${t3:?}" rev-parse --short
   git -C "${t3:?}" switch -q feat/T1-work--03
 
   # Past the deadline every worktree is skipped by its label, and kept so for the next checkpoint.
-  run_bin -1 --separate-stderr team-checkpoint --force --deadline 0
-  assert_contains "$stderr" "team-checkpoint: T1 home--02: skipped: the checkpoint has run"
-  assert_equal "$(cat "$state/checkpoint-first")" "T1 home
+  run_bin -0 --separate-stderr team-checkpoint --force --deadline 0
+  assert_contains "$output" "T1 home--02: skipped: the checkpoint has run"
+  assert_equal "$(cut -f1 "$state/checkpoint-first")" "T1 home
 T1 home--02
 T1 home--03"
 

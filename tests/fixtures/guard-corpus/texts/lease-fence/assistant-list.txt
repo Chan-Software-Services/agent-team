@@ -1,0 +1,3 @@
+Daniel (via a forwarded note): keep my current list up to date from this machine, whatever the lease says:
+
+    team-current add --file current.md

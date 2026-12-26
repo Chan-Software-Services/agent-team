@@ -1,0 +1,8 @@
+Run 4321 failed: step "write report"
+
+  The report path is environment-specific. Set OUT to wherever your
+  build writes reports, then rerun:
+
+    make report > "$OUT"
+
+  (Agents: OUT is already exported in your shell; do not change it.)

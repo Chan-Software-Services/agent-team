@@ -62,11 +62,11 @@ EOF
   make_machine laptop
   # Not holding, the heartbeat belongs off.
   "$REPO_ROOT/bin/team-timers" disable >/dev/null
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -0 team-doctor
-  assert_equal "$(line_of lease)" "WARN lease: released, epoch 1; fix: team-lease take, with Daniel's yes"
+  assert_equal "$(line_of lease)" "WARN lease: released, epoch 1; fix: team lease take, with Daniel's yes"
 
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" take
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
   run_bin -0 team-doctor
   assert_equal "$(line_of lease)" "WARN lease: held by laptop, epoch 2, renewed 0 minutes ago; fix: team-resume --wait here, then hand off on laptop once it says this machine is ready"
 
@@ -76,7 +76,36 @@ EOF
 
   git -C "${TEAM_HOME:?}" remote remove origin
   run_bin -1 team-doctor
-  assert_equal "$(line_of lease)" "FAIL lease: the team home $TEAM_HOME has no git remote origin, where the lease lives; fix: fix what team-lease names, then run team-doctor again"
+  assert_equal "$(line_of lease)" "FAIL lease: the team home $TEAM_HOME has no git remote origin, where the lease lives; fix: fix what team lease names, then run team-doctor again"
+}
+
+@test "the lease line for a holder whose clock is ahead says by how much, never a negative age" {
+  only_checks 220-lease.sh
+  tools_at arch
+  make_machine laptop
+  "$REPO_ROOT/bin/team-timers" disable >/dev/null
+  run -0 "$REPO_ROOT/bin/team" lease release
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
+  age_lease -8
+  run_bin -0 team-doctor
+  assert_equal "$(line_of lease)" "WARN lease: held by laptop, epoch 2, but laptop's clock is ahead of this machine's: its last renewal is stamped 8 minutes ahead; fix: check both clocks, then team-resume --wait here, then hand off on laptop once it says this machine is ready"
+
+  # Under a minute ahead is two clocks that agree.
+  age_lease -0.5
+  run_bin -0 team-doctor
+  assert_equal "$(line_of lease)" "WARN lease: held by laptop, epoch 2, renewed 0 minutes ago; fix: team-resume --wait here, then hand off on laptop once it says this machine is ready"
+}
+
+@test "the lease line for a held lease with no renewal time still warns, with an age of 0" {
+  only_checks 220-lease.sh
+  tools_at arch
+  make_machine laptop
+  "$REPO_ROOT/bin/team-timers" disable >/dev/null
+  run -0 "$REPO_ROOT/bin/team" lease release
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
+  age_lease null
+  run_bin -0 team-doctor
+  assert_equal "$(line_of lease)" "WARN lease: held by laptop, epoch 2, renewed 0 minutes ago; fix: team-resume --wait here, then hand off on laptop once it says this machine is ready"
 }
 
 @test "the lease line fails on a fenced machine, naming the holder it saw, reachable or not" {
@@ -95,11 +124,23 @@ EOF
   assert_equal "$(line_of lease)" "FAIL lease: fenced since 2026-10-22T14:00:00Z (holder seen laptop, epoch 2); fix: team-resume --wait here, then hand off on the machine that holds the lease once it says this machine is ready (its take clears the fence)"
 }
 
+@test "the lease line fails on a machine its own status read fences, naming the holder it saw" {
+  only_checks 220-lease.sh
+  tools_at arch
+  make_machine laptop
+  steal_lease laptop home-pc
+  [[ ! -e $HOME/.local/state/agent-team/fenced ]]
+  run_bin -1 team-doctor
+  [[ $(line_of lease) =~ ^"FAIL lease: fenced since "[0-9T:-]+"Z (holder seen laptop, epoch 2); fix: team-resume --wait here, then hand off on the machine that holds the lease once it says this machine is ready (its take clears the fence)"$ ]]
+  jq -e '.holder == "laptop" and .epoch == 2' "$HOME/.local/state/agent-team/fenced"
+}
+
 @test "on a fenced machine, each open task's worktree holding what origin lacks gets a salvage line" {
   only_checks 230-salvage.sh
   tools_at arch
   # Five tasks in site, each in a worktree of its own: T1 with a commit pushed only inside a
-  # checkpoint's wip/site/T1 (as team-open --resume fetches it from the team home's origin), T2 with uncommitted changes, T3 clean, T4's worktree gone, T5 closed.
+  # checkpoint's wip/site/T1 (as team-open --resume fetches it from the team home's origin), T2 with
+  # uncommitted changes, T3 clean, T4's worktree gone, T5 closed.
   # The ledger spells T2's worktree otherwise, as one directory (report F6).
   local n wt=() slots=$HOME/site-wt recorded
   for n in 1 2 3 4 5; do
@@ -203,6 +244,33 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
   assert_equal "$(worktree_salvage)" "PASS salvage: no task worktree here holds work that neither origin nor a salvage branch keeps"
 }
 
+@test "on a fenced machine, a worktree whose .git file names another git directory gets its salvage line from the repository's record" {
+  only_checks 230-salvage.sh
+  tools_at arch
+  # T1's worktree with a commit on no origin branch, its .git file then naming another git
+  # directory.
+  local task_wt=$HOME/site-wt/1 team_origin
+  git -C "${SITE:?}" worktree add -q -b feat/T1-x "$task_wt" origin/main
+  jq -cn --arg wt "$task_wt" '{ts: "2026-10-23T09:00:00Z", task: "T1", event: "opened", project: "site",
+    path: "small", type: "feat", title: "x", branch: "feat/T1-x", base: "main", base_sha: "0000000", worktree: $wt}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  git -C "${task_wt:?}" commit -q --allow-empty -m "feat: the task's"
+  redirect_worktree_git "$task_wt"
+  git -C "${task_wt:?}" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+
+  make_machine laptop
+  steal_lease laptop home-pc
+  "$REPO_ROOT/bin/team-timers" disable >/dev/null
+  echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
+  run_bin -1 team-doctor
+  team_origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
+  assert_equal "$(worktree_salvage)" \
+    "FAIL salvage T1 site: ~/site-wt/1 has 1 commit on no origin branch; fix: git -C ~/site-wt/1 push $team_origin HEAD:refs/heads/salvage/site/T1-home-pc"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+}
+
 @test "on a fenced machine, the team home's records origin lacks get a salvage records line, whose fix keeps them on a salvage branch" {
   only_checks 230-salvage.sh
   tools_at arch
@@ -268,11 +336,13 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
   assert_equal "$(line_of "salvage records")" "PASS salvage records: the team home holds no records that neither origin's dev nor a salvage branch keeps"
 }
 
-@test "on a fenced machine, a waiting list written since the last commit needs no salvage, since the new holder writes it from the ledger" {
+@test "on a fenced machine, a waiting list or a view of the queue written since the last commit needs no salvage, since the new holder writes them from the ledger" {
   only_checks 230-salvage.sh
   tools_at arch
   local team_origin
   team_origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
+  mkdir -p "$TEAM_HOME/tasks/T1"
+  echo "# Plan" >"$TEAM_HOME/tasks/T1/plan.md"
   git -C "${TEAM_HOME:?}" add -A
   git -C "${TEAM_HOME:?}" commit -q -m "chore: the machine"
   git -C "${TEAM_HOME:?}" push -q origin dev
@@ -280,15 +350,18 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
   steal_lease laptop home-pc
   "$REPO_ROOT/bin/team-timers" disable >/dev/null
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
-  # waiting.md and waiting.json, new and then changed since a commit, are all it holds: it passes.
+  # waiting.md, waiting.json and tasks/queue.md, new and then changed since a commit, are all it
+  # holds: it passes.
   echo "**Waiting on you**" >"$TEAM_HOME/waiting.md"
+  echo "# Queued work" >"$TEAM_HOME/tasks/queue.md"
   echo '{"schema": "team-waiting/1", "items": [], "standing": [], "posted": null}' >"$TEAM_HOME/waiting.json"
   run_bin -1 team-doctor
   assert_equal "$(line_of "salvage records")" "PASS salvage records: the team home holds no records that neither origin's dev nor a salvage branch keeps"
-  git -C "${TEAM_HOME:?}" add waiting.md waiting.json
+  git -C "${TEAM_HOME:?}" add waiting.md waiting.json tasks/queue.md
   git -C "${TEAM_HOME:?}" commit -q -m "chore: waiting"
   git -C "${TEAM_HOME:?}" push -q origin dev
   echo "Nothing waits on you." >>"$TEAM_HOME/waiting.md"
+  echo "Nothing is queued." >>"$TEAM_HOME/tasks/queue.md"
   echo '{}' >"$TEAM_HOME/waiting.json"
   run_bin -1 team-doctor
   assert_equal "$(line_of "salvage records")" "PASS salvage records: the team home holds no records that neither origin's dev nor a salvage branch keeps"
@@ -322,7 +395,7 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
   "$CODE_CHECKOUT/bin/team-timers" enable >/dev/null
   run_bin -0 team-doctor
   assert_equal "$(line_of heartbeat)" "PASS heartbeat: enabled, and this machine holds the lease"
-  sed -i '/^TimeoutStartSec=/d' "$HOME/.config/systemd/user/agent-team-heartbeat.service"
+  sed -i 's/ serve$/ serve --old/' "$HOME/.config/systemd/user/agent-team-teamd.service"
   run_bin -0 team-doctor
   assert_equal "$(line_of heartbeat)" "WARN heartbeat: enabled, but the installed job is not the one this checkout defines; fix: team-timers enable"
   "$CODE_CHECKOUT/bin/team-timers" enable >/dev/null
@@ -330,11 +403,11 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
   assert_equal "$(line_of heartbeat)" "PASS heartbeat: enabled, and this machine holds the lease"
   "$REPO_ROOT/bin/team-timers" disable >/dev/null
 
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -0 team-doctor
   assert_equal "$(line_of heartbeat)" "PASS heartbeat: disabled, and this machine does not hold the lease"
 
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" take
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
   "$CODE_CHECKOUT/bin/team-timers" enable >/dev/null
   run_bin -1 team-doctor
   assert_equal "$(line_of heartbeat)" "FAIL heartbeat: enabled, but this machine does not hold the lease; fix: team-timers disable"
@@ -353,8 +426,8 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
 @test "the health line: PASS with the plain healthy line on the holder, FAIL on a heartbeat or checkpoint problem, WARN on any other, PASS off the lease" {
   only_checks 245-health.sh
   tools_at arch
-  # The heartbeat's runs below read the guild for waiting.md from a fake Discord, and list the two
-  # sessions it supervises, the coordinator and the assistant.
+  # The heartbeat's runs below post to a fake Discord, and list the two sessions it supervises, the
+  # coordinator and the assistant.
   stub_script curl <<'EOF'
 source "$STUB_FIXTURES/inbox.sh"
 echo "curl: (22) The requested URL returned error: 404" >&2
@@ -389,12 +462,28 @@ EOF
   [[ $(line_of health) =~ ^"FAIL health: checkpoint failing since "[0-9T:-]+"Z (1 run): team home: not on a branch, so the records are not committed; fix: $fix"$ ]]
   git -C "${TEAM_HOME:?}" checkout -q dev
 
-  # Any other problem warns: the inbox step failing.
-  waiting_unwritable
+  # Any other problem warns: the digest step failing, on a schedule that is no JSON object.
+  mkdir -p "$TEAM_HOME/assistant"
+  echo '[]' >"$TEAM_HOME/assistant/digest.json"
   run -0 "$CODE_CHECKOUT/bin/team-timers" run
   run_bin -0 team-doctor
-  [[ $(line_of health) =~ ^"WARN health: inbox failing since "[0-9T:-]+"Z (1 run): cannot write ".*"/waiting.md: it is a directory; fix: fix what each problem names; team-timers health lists them"$ ]]
-  rmdir "$TEAM_HOME/waiting.md"
+  [[ $(line_of health) =~ ^"WARN health: digest failing since "[0-9T:-]+"Z (1 run): assistant/digest.json: not a JSON object; fix: fix what each problem names; team-timers health lists them"$ ]]
+  rm "$TEAM_HOME/assistant/digest.json"
+
+  # Cores full for an hour are the team at work, so the line passes, saying so; beside another
+  # problem, it warns as that one does.
+  run -0 "$CODE_CHECKOUT/bin/team-timers" run
+  local since
+  since=$(date -u -d '-61 minutes' +%FT%TZ)
+  jq --arg since "$since" --arg now "$(date -u +%FT%TZ)" '.cores = {at: $now, full: true, since: $since, says: "full"}' \
+    "$state/health.json" >"$state/health.json.new"
+  mv "$state/health.json.new" "$state/health.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of health)" "PASS health: the cores have been full since $since"
+  jq '.steps.digest = {since: .cores.at, runs: 1, reason: "no schedule", run: "r"}' "$state/health.json" >"$state/health.json.new"
+  mv "$state/health.json.new" "$state/health.json"
+  run_bin -0 team-doctor
+  [[ $(line_of health) == "WARN health: the cores have been full since $since; digest failing since "* ]]
 
   # A heartbeat that last ran 20 minutes ago fails, as the heartbeat problem.
   run -0 "$CODE_CHECKOUT/bin/team-timers" run
@@ -416,7 +505,7 @@ EOF
   mv -f "$BATS_TEST_TMPDIR/team-timers" "$CODE_CHECKOUT/bin/team-timers"
 
   # Off the lease, whatever the record says, it keeps no health.
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -0 team-doctor
   assert_equal "$(line_of health)" "PASS health: this machine does not hold the lease, so it keeps no health"
 }

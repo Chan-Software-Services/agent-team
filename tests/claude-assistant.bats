@@ -5,6 +5,7 @@ load helpers/common
 
 setup() {
   sandbox
+  login_off_checkout
   # This machine, home-pc, holds the lease; make_machine laptop builds the other one.
   hold_lease home-pc >/dev/null
   lock=$HOME/.local/state/agent-team/assistant-launch.lock
@@ -53,7 +54,12 @@ exit "$(cat "$BATS_TEST_TMPDIR/launch.status" 2>/dev/null || echo 0)"
 EOF
 }
 
-# session <id> <sessionId> <name> <state>: one listed session as claude agents --json --all lists it.
+# What the assistant's session is told to do: its role, its plugin's skills and the consult skill.
+ITS_TEXTS=("$REPO_ROOT/roles/assistant.md" "$REPO_ROOT"/plugins/assistant-skills/skills/*/SKILL.md
+  "$REPO_ROOT/claude/skills/consult/SKILL.md")
+
+# session <id> <sessionId> <name> <state>: one listed session as claude agents --json --all lists
+# it.
 session() {
   jq -cn --arg id "$1" --arg sid "$2" --arg name "$3" --arg state "$4" \
     '{id: $id, cwd: "/somewhere", kind: "background", startedAt: 1761100000000, sessionId: $sid, name: $name, state: $state}'
@@ -169,15 +175,15 @@ assert_nothing_written() {
 
 @test "with the lease held by the other machine it refuses, naming the holder and the next step" {
   make_machine laptop
-  run_bin -0 team-lease release
-  on_machine laptop run_bin -0 team-lease take
+  run_bin -0 team lease release
+  on_machine laptop run_bin -0 team lease take
   run_bin -1 --separate-stderr claude-assistant
   assert_contains "$stderr" "claude-assistant: laptop holds the lease: run team-resume --wait here, then hand off there once it says this machine is ready"
   assert_nothing_written
 }
 
 @test "with the lease released it refuses: an assistant starts only on the lease holder" {
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   run_bin -1 --separate-stderr claude-assistant
   assert_contains "$stderr" "claude-assistant: an assistant starts only on the machine that holds the lease"
   assert_nothing_written
@@ -186,13 +192,13 @@ assert_nothing_written() {
 @test "with GitHub unreachable it refuses: an assistant never starts offline" {
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -1 --separate-stderr claude-assistant
-  assert_contains "$stderr" "claude-assistant: GitHub unreachable; an assistant never starts offline"
+  grep -q '^claude-assistant: GitHub is unreachable (.*; an assistant never starts while the lease is unconfirmed$' <<<"$stderr"
   assert_nothing_written
 }
 
 @test "with no assistant channel set it refuses, naming the variable" {
   TEAM_ASSISTANT_CHANNEL='' run_bin -1 --separate-stderr claude-assistant
-  assert_equal "$stderr" "claude-assistant: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so the assistant would hear nothing: unset it to use ASSISTANT_CHANNEL in bin/lib/team.sh"
+  assert_equal "$stderr" "claude-assistant: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so the assistant would hear nothing: unset it to use the assistant line of bin/lib/discord-channels"
   assert_nothing_written
 }
 
@@ -293,16 +299,14 @@ assert_nothing_written() {
 @test "its settings keep the coordinator's keys and compaction and name no model or effort, and with no models.toml its launch names none" {
   run_bin -0 claude-assistant
   local settings=$state/assistant.settings.json coordinator=$REPO_ROOT/coordinator.settings.json key
-  # But for what the coordinator alone trims from its starting context: its skill listing
-  # (skillOverrides, the synced and the bundled skills) and the task reminder's switch.
-  for key in enabledPlugins syncClaudeAiPlugins crossSessionInbound isolatePeerMachines promptCacheTtl idleCompaction; do
+  for key in enabledPlugins syncClaudeAiPlugins syncClaudeAiSkills disableBundledSkills crossSessionInbound isolatePeerMachines promptCacheTtl idleCompaction; do
     assert_equal "$(jq -c --arg k "$key" '.[$k]' "$settings")" "$(jq -c --arg k "$key" '.[$k]' "$coordinator")"
   done
   # Its own skillOverrides keep the synced docs skill off, which steers a session to the Claude
   # Docs connector the launch denies.
   assert_equal "$(jq -r '.skillOverrides["anthropic-skills:docs"]' "$settings")" off
   assert_equal "$(jq -c '.env | del(.AGENT_TEAM_ROLE, .DISCORD_STATE_DIR, .DISCORD_ACCESS_MODE)' "$REPO_ROOT/assistant.settings.json")" \
-    "$(jq -c '.env | del(.AGENT_TEAM_ROLE, .CLAUDE_CODE_TODO_REMINDER_MODE)' "$coordinator")"
+    "$(jq -c '.env | del(.AGENT_TEAM_ROLE)' "$coordinator")"
   assert_equal "$(jq -c '[has("model"), has("effortLevel"), has("autoCompactWindow"), (.env | has("CLAUDE_CODE_AUTO_COMPACT_WINDOW"))]' "$settings")" \
     '[false,false,false,false]'
   local argv
@@ -315,11 +319,11 @@ assert_nothing_written() {
 
 @test "its settings deny every rule of the coordinator's and the Discord token and access files, and its command-guard the coordinator's acts and GitHub's writes" {
   local settings=$REPO_ROOT/assistant.settings.json command
-  # But for the tools the coordinator denies only to keep their definitions out of its context,
-  # and its rules on its GitHub login, a force push and a cd into ~/.config/agent-team, which the
-  # assistant's command-guard hook holds instead, command by command.
+  # But for its rules on gh api's ways to make a repository, its GitHub login, a force push and a
+  # cd into ~/.config/agent-team, which the assistant's command-guard hook holds instead, command by
+  # command.
   assert_equal "$(jq -r --slurpfile a "$settings" '.permissions.deny - $a[0].permissions.deny | .[]' "$REPO_ROOT/coordinator.settings.json" | paste -sd ' ')" \
-    "Artifact ArtifactComments ArtifactData ReportFindings ScheduleWakeup TaskCreate TaskGet TaskList TaskUpdate Workflow Bash(*GH_CONFIG_DIR*) Bash(*GH_TOKEN*) Bash(*GITHUB_TOKEN*) Bash(*env -i*) Bash(*env --i*) Bash(*env - *) Bash(*exec -c*) Bash(git push --force*) Bash(git push -f*) Bash(git push * --force*) Bash(git push * -f*) Bash(git push * +*) Bash(git -C * push --force*) Bash(git -C * push -f*) Bash(git -C * push * --force*) Bash(git -C * push * -f*) Bash(git -C * push * +*) Bash(cd *.config/agent-team*) Bash(pushd *.config/agent-team*)"
+    "Bash(gh api*user/repos*) Bash(gh api*orgs/*/repos*) Bash(gh api*/generate*) Bash(gh api*/forks*) Bash(gh api*createRepository*) Bash(gh api*cloneTemplateRepository*) Bash(gh api*forkRepository*) Bash(*GH_CONFIG_DIR*) Bash(*GH_TOKEN*) Bash(*GITHUB_TOKEN*) Bash(*env -i*) Bash(*env --i*) Bash(*env - *) Bash(*exec -c*) Bash(git push --force*) Bash(git push -f*) Bash(git push * --force*) Bash(git push * -f*) Bash(git push * +*) Bash(git -C * push --force*) Bash(git -C * push -f*) Bash(git -C * push * --force*) Bash(git -C * push * -f*) Bash(git -C * push * +*) Bash(cd *.config/agent-team*) Bash(pushd *.config/agent-team*)"
   # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
   for command in "cat ~/.claude/channels/discord/.env" "cat $HOME/.claude/channels/discord/access.json" \
     "ls ~/.claude/channels/discord/" "cat ~/.claude/channels/discord-assistant/.env" \
@@ -328,7 +332,7 @@ assert_nothing_written() {
     "git -C ~/agent-team-records push origin main" "git commit -m x" "git -C ~/agent-team-records commit -m x" \
     "gh pr create --fill" "gh pr merge 5" "gh pr comment 5 --body x" "gh pr review 5 --approve" "gh pr ready 5" \
     "gh-axi pr edit 5 --title x" "gh issue create --title x" "gh-axi issue comment 3 --body x" \
-    "gh repo delete x/y" "gh repo edit --visibility public" "team-lease take --steal" "team-land T1" \
+    "gh repo delete x/y" "gh repo edit --visibility public" "team lease take --steal" "team lease take --accept-ledger" "team-land T1" \
     "$REPO_ROOT/bin/team-land https://github.com/o/r/pull/5" "claude stop 0a1b2c3d" "claude rm 0a1b2c3d" "claude attach coordinator" "claude --bg --name x go" \
     "claude -p hi" "claude --model opus --print hi" "$HOME/.local/bin/claude stop x" \
     "sudo pacman -S jq" "op read op://x/y" "cat /proc/1/environ"; do
@@ -345,14 +349,14 @@ assert_nothing_written() {
   # A run of the coordinator's acts: its command-guard hook's assistant-acts row refuses it, command
   # by command, where its deny rules refused any call naming the script.
   # shellcheck disable=SC2088
-  for command in "team-handoff laptop" "team-resume" "$REPO_ROOT/bin/team-resume --wait" "team-lease take" \
-    "team-lease release" "team-timers run" "team-timers disable" "team-stow T1" "team-checkpoint" \
+  for command in "team-handoff laptop" "team-resume" "$REPO_ROOT/bin/team-resume --wait" "team lease take" \
+    "team lease release" "team lease renew" "team-timers run" "team-timers disable" "team-stow T1" "team-checkpoint" \
     "team-config apply" "team-config capture" "team-secrets restore" "team-secrets save discord-bot-env" \
     "team-records-rewrite --plan" "team-ops-end T1" "team-stack up --worktree ~/wt" "team-stack down" \
     "team-stack stop" "team-stack seed" "team-capacity install" "team-capacity place" "claude-coordinator" \
     "team-quota usage" "team-quota usage --if-due" "$REPO_ROOT/bin/team-quota usage" \
     "$REPO_ROOT/bin/claude-coordinator --prompt x" "~/agent-team/bin/team-handoff laptop" \
-    "$REPO_ROOT/bin/team-lease take" "~/agent-team/bin/team-stack down" \
+    "$REPO_ROOT/bin/team lease take" "~/agent-team/bin/team lease release --commit abc" "~/agent-team/bin/team-stack down" \
     "team-review-comment https://github.com/o/r/pull/5 ~/agent-team-records/tasks/T1/x.md" \
     "$REPO_ROOT/bin/team-review-comment https://github.com/o/r/pull/5 x.md" "team-load-check --probe --role assistant" \
     "~/agent-team/bin/team-load-check" "team-heavy run -- git push" "$REPO_ROOT/bin/team-heavy run --label x -- sh -c x"; do
@@ -380,7 +384,7 @@ assert_nothing_written() {
     "gh pr view 5" "gh pr list" "gh-axi pr view 5" "gh pr checks 5" "gh api repos/o/r/pulls/5" \
     "gh issue view 3" "gh run view 1 --log" "ls ~/.claude/channels/discord-assistant/inbox" \
     "cat ~/.claude/channels/discord-assistant/inbox/a.png" \
-    "team-state" "team-lease status" "team-lease check" "team-timers health" "team-timers status --json" \
+    "team-state" "team lease status" "team lease check" "team lease status --json" "team-timers health" "team-timers status --json" \
     "team-config diff" "team-secrets check" "team-stack ls" "team-capacity status" "team-doctor" \
     "team-quota status" "team-quota status --json" \
     "claude agents" "claude --version" "grep -rn claude-coordinator bin" "team-proc 4242" "team-proc 4242 io cgroup" \
@@ -410,10 +414,11 @@ assert_nothing_written() {
   assert_equal "$(jq -c '[.permissions.deny[] | select(test("discord-assistant/(inbox|\\*)"))]' "$settings")" '[]'
 }
 
-@test "its settings keep every tool its role names, and a background session cannot ask or plan" {
+@test "its settings keep every tool and skill its role and skills name, and a background session cannot ask or plan" {
   local settings=$REPO_ROOT/assistant.settings.json tool
-  keeps_named "$settings" "$REPO_ROOT/roles/assistant.md"
-  for tool in SendMessage ListAgents WebFetch WebSearch Agent Monitor; do
+  keeps_named "$settings" "${ITS_TEXTS[@]}"
+  for tool in SendMessage ListAgents WebFetch WebSearch Agent Monitor CronCreate CronList CronDelete \
+    ReadNotifications TaskStop; do
     if jq -e --arg t "$tool" '.permissions.deny | index($t) != null' "$settings" >/dev/null; then
       echo "denies $tool, which the assistant uses" >&2 && return 1
     fi
@@ -422,6 +427,73 @@ assert_nothing_written() {
     jq -e --arg t "$tool" '.permissions.deny | index($t) != null' "$settings" >/dev/null ||
       { echo "no deny rule for $tool" >&2; return 1; }
   done
+}
+
+@test "every skill its role and its skills name is one its launch keeps, since the launch hides every other" {
+  local skill named=0
+  # The names keeps_named's pattern finds: `/<skill>`, skills/<skill>/SKILL.md and the `<skill>`
+  # skill.
+  while IFS= read -r skill; do
+    named=$((named + 1))
+    # What bin/claude-assistant's skills_on hands launch_skills_off to leave on: its plugin's
+    # skills, the code's claude/skills (consult), and research, a personal skill, kept by its name
+    # (--keep).
+    [[ $skill == research || -d $REPO_ROOT/plugins/assistant-skills/skills/$skill ||
+      -d $REPO_ROOT/claude/skills/$skill ]] ||
+      { echo "names the skill $skill, which is not research and is in neither plugins/assistant-skills/skills nor claude/skills" >&2; return 1; }
+  done < <(grep -ohE '`/[a-z][a-z0-9-]*`|skills/[a-z][a-z0-9-]*/SKILL\.md|the `[a-z][a-z0-9-]*` skill' \
+    "${ITS_TEXTS[@]}" |
+    sed -E 's#^`/##; s#`$##; s#^skills/##; s#/SKILL\.md$##; s#^the `##; s#` skill$##' | sort -u)
+  # The pattern finds some: the role names its skills this way.
+  ((named > 0))
+}
+
+@test "its settings deny the tools it never calls and turn the task reminder off, live and in the load check" {
+  local wt=$BATS_TEST_TMPDIR/load-check settings tool
+  mkdir -p "$wt"
+  run_bin -0 claude-assistant
+  run_bin -0 claude-assistant --load-check "$wt"
+  for settings in "$state/assistant.settings.json" "$state/assistant-load-check.settings.json"; do
+    # A deny rule on a bare tool name takes the tool's definition out of the session's context.
+    for tool in Artifact ArtifactComments ArtifactData ReportFindings ScheduleWakeup TaskCreate TaskGet TaskList \
+      TaskUpdate Workflow; do
+      jq -e --arg t "$tool" '.permissions.deny | index($t) != null' "$settings" >/dev/null ||
+        { echo "$settings: no deny rule for $tool" >&2; return 1; }
+    done
+    assert_equal "$(jq -c '[.syncClaudeAiSkills, .disableBundledSkills, .env.CLAUDE_CODE_TODO_REMINDER_MODE]' "$settings")" \
+      '[false,true,"off"]'
+    # None of them is named in its role or its skills, or keeps_named would say so.
+    keeps_named "$settings" "${ITS_TEXTS[@]}"
+  done
+}
+
+@test "its skill listing is kept to its own skills, consult and research: every other personal skill is off, live and in the load check" {
+  local wt=$BATS_TEST_TMPDIR/load-check settings skill
+  mkdir -p "$wt"
+  personal_skill consult consult
+  personal_skill research research
+  personal_skill code-review
+  personal_skill renamed shown-as
+  # One Daniel adds later is off at the next launch, with no change to the settings.
+  personal_skill added-later
+  # Personal skills with its own skills' names: an override by the bare name might reach its own.
+  for skill in day walk zone; do personal_skill "$skill"; done
+  run_bin -0 claude-assistant
+  run_bin -0 claude-assistant --load-check "$wt"
+  for settings in "$state/assistant.settings.json" "$state/assistant-load-check.settings.json"; do
+    # The docs skill synced from claude.ai stays off by its own name too.
+    assert_equal "$(jq -c '.skillOverrides | to_entries | sort_by(.key) | map("\(.key)=\(.value)")' "$settings")" \
+      '["added-later=off","anthropic-skills:docs=off","code-review=off","renamed=off","shown-as=off"]'
+  done
+}
+
+@test "with no research skill on the machine, and with no personal skill at all, it launches all the same" {
+  run_bin -0 claude-assistant
+  assert_equal "$(jq -c .skillOverrides "$state/assistant.settings.json")" '{"anthropic-skills:docs":"off"}'
+  personal_skill grilling
+  run_bin -0 claude-assistant
+  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(jq -c .skillOverrides "$state/assistant.settings.json")" '{"grilling":"off","anthropic-skills:docs":"off"}'
 }
 
 @test "a failed launch exits with claude's status" {
@@ -565,7 +637,7 @@ load_check_argv() {
   local wt=$BATS_TEST_TMPDIR/load-check
   mkdir -p "$wt"
   sessions "$(session 9f8e7d6c 9f8e7d6c-1111 assistant working)"
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   rm "$HOME/.claude/channels/discord/access.json"
   TEAM_ASSISTANT_CHANNEL='' run_bin -0 claude-assistant --load-check "$wt"
   assert_equal "$output" 4d5e6f70
@@ -600,7 +672,7 @@ SH
   assert_equal "$stderr" "claude-assistant: could not read the session id from: Started a background session"
 }
 
-# The model config, the team home's models.toml (bin/team-models, sops/models.md), as
+# The model config, the team home's models.toml (team models, sops/models.md), as
 # tests/claude-coordinator.bats has it: the assistant launches on the assistant line, the load
 # check's on assistant.load-check, and only the assistant's launch is a line of sessions.jsonl.
 
@@ -653,7 +725,7 @@ $(with_flags "$(launch_argv)" --model haiku --effort high)"
 @test "a models.toml that does not read warns and launches on the settings' word, logged settings" {
   models '"default" = { model = "opus", effort = "hgh" }'
   local first
-  first=$("$REPO_ROOT/bin/team-models" --check 2>&1 | head -n 1)
+  first=$("$REPO_ROOT/bin/team" models --check 2>&1 | head -n 1)
   [[ -n $first ]]
   run_bin -0 --separate-stderr claude-assistant
   assert_equal "$stderr" "claude-assistant: models.toml does not read: $first; launching on the settings' model"
@@ -700,10 +772,15 @@ $(with_flags "$(launch_argv)" --model haiku --effort high)"
 
 @test "its role triggers exactly its plugin's skills, and its header names the plugin" {
   local role=$REPO_ROOT/roles/assistant.md skills=$REPO_ROOT/plugins/assistant-skills/skills
-  # Each "`<name>` skill" the role names, against each directory of the plugin's skills.
+  # Each "`<name>` skill" the role names, against each directory of the plugin's skills and the
+  # code's consult skill (in claude/skills, which every role may name).
   assert_equal "$(grep -oE '`[a-z]+(-[a-z]+)*` skill' "$role" | sed -E 's/^`([^`]*)`.*/\1/' | sort -u | paste -sd ' ')" \
-    "$(cd "$skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')"
-  grep -qF '`walk` skill' "$role"
+    "$( (cd "$skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n'; echo consult) | sort | paste -sd ' ')"
+  [[ -d $REPO_ROOT/claude/skills/consult ]]
+  local skill
+  for skill in day walk zone; do
+    grep -qF "\`$skill\` skill" "$role"
+  done
   run_bin -0 claude-assistant --help
-  assert_contains "$(tr -s ' \n' '  ' <<<"$output")" "its skills, walk, load from plugins/assistant-skills; no other session loads them"
+  assert_contains "$(tr -s ' \n' '  ' <<<"$output")" "its skills, day, walk and zone, load from plugins/assistant-skills; no other session loads them"
 }

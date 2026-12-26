@@ -10,38 +10,67 @@ out unless a shell may read it, then each string a shell, eval, env -S and find 
 what is piped into a shell, a part of its own, so a quote one leaves open hides no other, then the
 parts of each script the command writes to a file and runs, by a heredoc, a here-string, echo or
 printf, as its header says), each heredoc a part still opens blanked (blank_heredocs) so that
-every line of it is code, and walks each simple
-command each part runs, then each one the command's own text runs (its heredocs'
-bodies left out as Bash reads them, so a substitution a body leaves open in the code text hides
-no line after it), as command_text.commands yields them: past the wrappers env, nohup, command,
-builtin, exec, time, nice, ionice, stdbuf, timeout, setsid, sudo, doas, xargs, parallel, watch
-and flock with its file, their options and env's assignments, into the substitutions in
-arithmetic, and into the strings a shell's -c, eval, trap's action, su's and script's -c, env -S,
-flock -c, watch and parallel, and find -exec run, a shell's script file and what source or .
+every line of it is code, and walks each simple command each part runs, then each one the
+command's own text runs (its heredocs' bodies left out as Bash reads them, so a substitution a
+body leaves open in the code text hides no line after it), as command_text.commands yields them:
+past the wrappers env, nohup, command, builtin, exec, time, nice, ionice, stdbuf, timeout, setsid,
+sudo, doas, xargs, parallel, watch and flock with its file, their options and env's assignments,
+into the substitutions in arithmetic, and into the strings a shell's -c, eval, trap's action, su's
+and script's -c, env -S, flock -c, watch and parallel, and find -exec run, a shell's script file
+and what source or .
 reads among them, by its name.
-For each row of the table in order, and each command in the walk's order, the first command a
-row refuses ends the walk: it prints one JSON line, {"rule": <id>, "reason": <text>, "allowed":
-<text or null>, "where": <text or null>}, the reason being the text command-guard puts after
-"Blocked by command-guard: ",
-and the allowed way the row's, or one a delete row's refusal names of its own (a relative path
-read from a cd's directory), null for every row but force-push, docker-run and the kill and delete rows; where, for a call of
-more than one line, "It stands on line <n> of the call: <the line>", the first line whose own walk
-runs the refused command, else the first holding each of its words (one outside a heredoc's body
-first), and, after a heredoc's closing line, "; the heredoc opened on line <n> (<its operator and
-marker>) ended at line <n>, so Bash runs the lines after it as commands", with ", and line <n> is
-<marker> again: that heredoc may have ended earlier than you meant" when a later line is its
-closing line again, ending in a full stop; null for a call of one line, or when no line of it
-holds the refused command. It prints nothing when no row refuses, and exits 0
-either way. Any error of its own exits 1 with one line on stderr, "command_rules.py: <ErrorType>:
-<message>", or "<row id>: <ErrorType>: <message>" when a row raised, so the hook refuses: a guard
-that cannot decide refuses. A RecursionError's message names Python's recursion limit, which its
-own does not: "RecursionError: a reading nested deeper than Python's recursion limit of <n> frames".
+For each row of the table in order, the first refusal ends the walk: a call row (redirection-unread
+and decode-unread) is asked once for the whole call, given its context, even when the walk yields no
+command, and any other row once for each command in the walk's order, then, for a call with a
+backslash-newline, once for each command of the walk of its text with each dropped, as Bash drops
+them, given the context of that text. It prints one JSON line, {"rule": <id>, "reason": <text>,
+"allowed": <text or null>, "where": <text or null>}, the reason being the text command-guard puts
+after "Blocked by command-guard: ", and the allowed way the row's, or one a delete row's refusal
+names of its own (a relative path read from a cd's directory) or team-home-write's for a git push it
+cannot read plainly, null for every row but redirection-unread, repo-create, force-push,
+docker-run, team-home-git, team-home-write, gate-delete, decode-unread, env-unread and the kill and
+delete rows;
+where, for a call of more than one line, "It stands on line <n> of the call: <the line>", for a call
+row the line it names of its own, for any other the first line whose own walk runs the refused
+command, else the first holding each of its words (one outside a heredoc's body first), and, after a
+heredoc's closing line, "; the heredoc opened on line <n> (<its operator and marker>) ended at line
+<n>, so Bash runs the lines after it as commands", with ", and line <n> is <marker> again: that
+heredoc may have ended earlier than you meant" when a later line is its closing line again, ending
+in a full stop; null for a call of one line, or when no line of it holds the refused command, a call
+row names none or only the walk with backslash-newlines dropped finds it. It prints nothing when no
+row refuses, and exits 0 either way. Any error of its own exits 1 with one line on stderr,
+"command_rules.py: <ErrorType>: <message>", or "<row id>: <ErrorType>: <message>" when a row raised,
+so the hook refuses: a guard that cannot decide refuses. A RecursionError's message names Python's
+recursion limit, which its own does not: "RecursionError: a reading nested deeper than Python's
+recursion limit of <n> frames".
 
 A command's name is its first word's basename, its quotes removed, so a path or a quoted name is
 the name; and as a reading of where a command starts took it, a word past a wrapper's options
 (and flock's file) that the walk took as an option's value may be the name too, the words after
 it its arguments; a word holding a blank never is.
 The rows, in order:
+  redirection-unread, first, for every session, a call row: a <& or >& whose closing -, past any
+    blanks, has anything but a blank, a newline or the end of the call right after it (a word, a #
+    or an operator: >&-git, >&-#, >&-;), or a backslash-newline right after a < or a >, or after a
+    <& or >& and its blanks, or right before a < or a > with only digits between (a redirection or
+    its fd number split by one) (REDIRECTION_JOINED, REDIRECTION_SPLIT). Bash returns that - as a
+    token of its own and drops a backslash-newline before it lexes, and the walk's reader, which
+    every row below reads, does not read either shape as Bash does; so the guard refuses the shape
+    rather than read more of the shell's spelling (ADR 0013). Its plain form passes: a blank or the
+    end of the line right after the - (cmd 3>&- ; next), and each redirection written on one line
+    with its fd number, a continuation line that starts with one indented. It reads the call's text
+    as written, quotes and heredoc bodies too, so a mention of such a shape (a search pattern, a
+    commit message) is refused too; and it sees only a call the hook sends to Python: one holding a
+    trigger word, or a <& or >& whose closing -, past any blanks, has anything but a blank or a
+    newline joined to it, as written or with its line continuations, quotes and backslashes removed.
+    Its where names the line the shape starts on. Reason, as it prints: "a redirection written in a
+    shape the guard does not read (a <& or >& whose closing - has a word, a # or an operator joined
+    after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell
+    what the call runs". Its allowed way: "put a blank, or the end of the line, right after the -
+    that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line,
+    indenting a continuation line that starts with one (a line ending in a backslash, then an
+    indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it; to
+    change a file whose text holds such a shape, use the Edit or Write tool".
   ops-launch: team-worker or team-load-check with ops among its words before team-worker's --, or
     a word ending in =ops (--role=ops). Reason: an ops session is the coordinator's to launch, on
     Daniel's request.
@@ -52,7 +81,9 @@ The rows, in order:
     of either (AGENT_TEAM_ROLE[0]=x), alone, before a command or through env; either, or an
     element, named by export, declare, typeset, local, readonly, let, read, mapfile or readarray;
     or by printf -v. Reason: a worker's role and task are its settings' (bin/lib/team.sh's
-    worker_refusal reads them).
+    worker_refusal reads them). Its allowed way: run the command with no role or task assigned,
+    leaving unrun one that refuses your role, and a test sets another role in its own code
+    (ROLE_WAY).
   role-unset: either, or an element of either, named by unset, or either by env's -u (alone or
     ending a short cluster, its value joined or next) or --unset. The same reason.
   login-assigned: an assignment of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN (LOGIN_VARIABLES,
@@ -61,31 +92,62 @@ The rows, in order:
     or not bin/lib/worker-login names one.
   login-unset: any of them, or an element, in every form role-unset reads, by the same reader.
     The same reason.
+  seam-assigned: an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM (SEAM_VARIABLES), in every
+    form role-assigned reads, by the same reader. Reason: they are the ledger's test seams, which
+    bin/lib/teamd.sh and teamd read in production too (the teamd an append runs, and from when the
+    lifecycle table refuses), set by the tests and CI and never by a session. An unset passes,
+    since it leaves the team's own. Its allowed way: run the command with no seam assigned, since
+    a checkout's scripts run that checkout's own teamd, and a test sets a seam in its own code
+    (SEAM_WAY).
   environment-emptied: a command named team-<anything>, claude-coordinator, claude-assistant or
     claude-assistant-read behind env -i (alone or among env's short options), env
     --ignore-environment (or a prefix GNU takes), env - or exec -c, past any wrappers between or
     in a string a shell runs there: it would run with no AGENT_TEAM_ROLE, so its own role check
     would not see the worker.
-  lease-steal: team-lease or team-resume with --steal among its words before its --. Reason: a
-    lease steal is Daniel's word, through the coordinator.
-  coordinator-commands: team-ask, team-answer, team-inbox or team-run-approved with any words or
-    none, or team-thread with a task id (T and digits) or archive as its first word (team-thread
-    wait T<n> passes, which each role's settings allow or deny); for the assistant alone
-    (AGENT_TEAM_ROLE assistant), the coordinator's read forms pass: any of the four with a first
-    word --help or -h, which the library answers before the script does anything, and team-inbox
-    --item <n> with no other word, which reads waiting.json alone.
+  lease-steal: team-resume with --steal among its words before its --, or team (bin/team) with
+    lease as its first word and --steal or --accept-ledger among its words before its --. Reason:
+    a lease steal, and a take on a ledger that does not extend the anchor, is Daniel's word,
+    through the coordinator.
+  coordinator-commands: team-run-approved with any words or none, team (bin/team) with ask,
+    answer or inbox as its first word, or team-thread with a task id (T and digits) or archive
+    as its first word (team-thread wait T<n> passes, which each role's settings allow or deny);
+    for the assistant alone (AGENT_TEAM_ROLE assistant), the coordinator's read forms pass:
+    team-run-approved or team-thread with a first word --help or -h, which the library answers
+    before the script does anything, team ask, team answer or team inbox with a help word before
+    its --, which team answers itself, and team inbox's plain reads of teamd's inbox
+    (fence_rules.inbox_reads): no other word, --json, --lines, or --item and a number, each
+    written out, and not run by xargs or parallel. Any other spelling of team inbox is refused
+    unread, its allowed way naming those (INBOX_WAY).
+  repo-create, for every session, a call row: unread, any call whose text, as written or with its
+    line continuations, the $ of each $"...", its quotes and its backslashes removed (as the hook's
+    fast path reads it), holds what the coordinator's settings deny for a new repository, and gh-axi
+    api's same endpoints besides: gh or gh-axi as a word of its own, then blanks and repo create or
+    repo fork, or api and, anywhere after it, user/repos, orgs/<anything>/repos, /generate, /forks,
+    createRepository, cloneTemplateRepository or forkRepository; reads of those endpoints, a help
+    word and a mention in a search pattern or a string are refused too. Reason: a new repository,
+    which the team makes only by bin/team-repo-create on Daniel's own word (<the pattern, as gh repo
+    create or gh api naming user/repos>); that script's own gh repo create runs inside it, where no
+    hook sees it, and the coordinator, which command-guard does not run on, holds the same patterns
+    by its deny rules, but for gh-axi api's. Not seen: a call that builds gh or the pattern from
+    parts at run time (a variable, a command substitution's output), a query read from a file or
+    --input's body, a gh alias or extension that makes one (the assistant's and a topic's
+    github-write rows refuse those as unknown groups), and curl or wget to GitHub's API, which the
+    upload row reads.
   assistant-acts, for the assistant alone (AGENT_TEAM_ROLE assistant): the coordinator's acts, which
     its deny rules held by any call naming the script until this row (but team-quota usage, the
     heartbeat's usage reading, which no deny rule held): team-checkpoint, team-handoff,
     team-load-check, team-ops-end, team-records-rewrite, team-resume, team-review-comment, team-stow
     and claude-coordinator with any words; team-capacity install or place, team-config apply or
-    capture, team-heavy run, team-lease take, renew or release, team-quota usage, team-secrets
-    restore or save, team-stack down, seed, stop or up and team-timers disable, enable or run, any
-    of those among the words before a --; either kind passing with a first word --help or -h, which
-    the library answers before the script does anything. Reason: the coordinator's acts, which an
+    capture, team-heavy run, team-quota usage, team-secrets restore or save, team-stack down,
+    seed, stop or up and team-timers disable, enable or run, any of those among the words before a
+    --; either kind passing with a first word --help or -h, which the library answers before the
+    script does anything; and team (bin/team) with lease as its first word and take, renew or
+    release among the words after it before a --, passing with -h, --help or --help=<form> among
+    those words, which team answers before it acts. Reason: the coordinator's acts, which an
     assistant session never runs (<the act and its subcommand>); its --help and a read of its file
     pass. Each act but team-heavy run also refuses the assistant itself (assistant_refusal in
-    bin/lib/team.sh), where the walk cannot read a call.
+    bin/lib/team.sh, team-load-check's worker_refusal and team lease's own refusal in
+    crates/team-cli), where the walk cannot read a call.
   assistant-github-write, for the assistant alone: a GitHub write by gh or gh-axi, which its deny
     rules held by any gh api call with a field and any release, secret or variable call until this
     row, and the other groups' writes, many of which (gh gist create, gh workflow run) no deny
@@ -109,6 +171,12 @@ The rows, in order:
     browse, status, licenses, completion, help, version) pass. Reason: a GitHub write, which an
     assistant session never makes (<the method, the body, the field, the mutation, the query it
     cannot read, or the group and subcommand>).
+  topic-github-write, for a topic session alone: the same reading of every gh or gh-axi call, but
+    with a topic's reads (TOPIC_GITHUB_READS) in place of the assistant's: gh pr view, list and
+    diff, gh issue view and list, gh run view and list, gh repo view, gh search and gh auth status,
+    and gh-axi's same, so its clones, downloads, gh pr checks, gh browse and gh status are refused
+    too, by any path or wrapper its settings' gh deny rules never matched. Reason: a GitHub write,
+    which a topic session never makes (<what it read, as the assistant's row says it>).
   upload: a curl or wget sending a file or body to a literal host outside the team's own,
     directly or through a proxy, as bin/lib/outbound.py decides each command (its header says
     which flags and hosts); a host held in a variable is not seen.
@@ -124,13 +192,82 @@ The rows, in order:
     bot's files. Each read command by command, never across a call's other commands, as the deny
     rules they replace in settings/worker.json and assistant.settings.json did (the coordinator,
     which runs no command-guard, keeps its own).
-  docker-run, for a planner, builder or reviewer alone (a gate agent, the assistant and an ops
-    session pass): docker, past its global options (-H, --host, -c, --context, --config, -l,
-    --log-level and the --tls options with a value, joined or next; -D, --debug, --tls and
+  The broker row, bin/lib/broker_rules.py's broker-write (its header holds its wording), for a
+    topic, planner or reviewer session alone, whose shell the kernel write-confines: a call asking
+    a broker outside that confinement to write the host (systemd-run, systemctl's start and
+    unit-file writes, a D-Bus call naming systemd, a docker run, create or compose run mounting a
+    host path, a docker volume create binding one, a docker cp to one), before docker-run so a host
+    mount is refused as a broker's write. Reason: a broker outside this session's confinement would
+    write the host for it (<the form>); it names no allowed way.
+  docker-run, for a planner, builder, reviewer or topic session alone (a gate agent, the assistant
+    and an ops session pass): docker, past its global options (-H, --host, -c, --context, --config,
+    -l, --log-level and the --tls options with a value, joined or next; -D, --debug, --tls and
     --tlsverify alone), running run or create, or container run or container create, but with
     --help as the first word after it. Reason: a container started by hand outlives the session
-    with its volumes, and the reaper never removes it. Its allowed way: start the worktree's stack
+    with its volumes, and the reaper never removes it. Its allowed way, but for a topic session,
+    whose settings deny team-stack up too, so its refusal names none: start the worktree's stack
     with team-stack up, or run the project's own script for a one-off server.
+  git-credential, for a planner, builder, reviewer or topic session alone: git, past its own
+    options, running credential. Reason: a session's GitHub login is its settings'.
+  team-home-git, for the same four: git that may run in the team home (Context's) or a directory
+    under it, or that names its --git-dir there. The directories are those a relative delete of
+    that command is read from (delete_rules.py's header), taken through each -C in turn; a
+    directory or path the guard cannot read is not judged, and with no team home none is. Reason:
+    the team's scripts run the team home's git. Its allowed way: read the records' files and
+    leave the team home's git to those scripts; for another repository's git, name its directory
+    with git -C.
+  team-home-write, after team-home-git, which speaks first for the git it refuses, for every
+    session but the assistant (a planner, builder, reviewer, ops or topic session, and a gate
+    agent, which has no role; the assistant, whose role has it write and commit its own files in
+    the team home, passes), while a team home is named (TEAM_HOME from the hook's
+    environment and the first line of ~/.config/agent-team/home, relative to HOME unless absolute,
+    as bin/lib/team.sh reads that file, both, each that names a directory, resolved): git, past its
+    own options, running push, commit, fetch, merge, pull, update-ref or reset in or at the team
+    home: its directory (in a plain sequence, the cwd and each cd or pushd before it in order, as
+    the delete rows read it; else the cwd and any cd or pushd target anywhere in the call; then
+    each of git's own -C in turn), its --git-dir or --work-tree, or a GIT_DIR or GIT_WORK_TREE
+    assigned before it (a plain env's too), at or under the team home; or git push whose
+    repository (its first operand, or without one its --repo, as git takes them, its variables
+    read) is a path, a file:// URL's too, at or under it. Closed by default, by Daniel's decision,
+    it also refuses a git push it cannot read plainly, wherever it runs: one with an option outside
+    its plain list (an abbreviation, --receive-pack or --exec, a cluster holding -o) or a
+    repository the guard cannot read or reads as empty or as an option. An env before git is
+    env-unread's. An absolute path is judged after a -C the guard cannot read. Reason: the team
+    home's records change only through the team's own scripts, which run git there in their own
+    processes, never in a Bash call's text, and the assistant's own commits. Its allowed way,
+    chosen for the command it refuses, the first in the walk's order: for a git push it cannot read
+    plainly, write it plainly (HOME_WRITE_WAY); for one it reads in or into the team home, none. A
+    path the guard cannot read in git's -C, --git-dir, --work-tree or a cd (a substitution, a
+    variable the call leaves unread, a relative path after a -C it cannot read) is not judged, nor
+    git's alias of one of those commands, a remote named for the team home's path, a GIT_DIR
+    exported by an earlier command, or another command that changes its refs.
+  gate-delete, after team-home-write, which speaks first for the git push it cannot read plainly,
+    for a worker (a session with a role but the assistant, which, like a gate agent, never had the
+    deny rules this row took over): a git push the walk finds, past git's own options, with a word
+    after push that is not plain, up to and with its remote word, or anywhere when no operand names
+    the remote, whatever the remote; or whose remote holds no-mistakes (the gate's remote, or its
+    mirror's path) and which is not in the gate's plain form. The remote word is the one that names
+    the repository, as team-home-write reads it (the first operand, or without one --repo's value).
+    The words before it must be plain, and with no operand all of them, since the shell splits an
+    unquoted variable or substitution into words, which may name another remote and a :refspec; so
+    a bare git push and git push -u origin HEAD pass. A push with an option outside that reading's
+    plain list is refused. A plain word is written of letters, digits and _ . / : , @ % + = -
+    alone (PLAIN_WORD), as the walk reads it wherever it stands in the call (plain_words): no
+    quote, escape, expansion, glob or tilde, and no word the call also writes quoted. The gate's
+    plain form: git [-C <dir>] push [-u] no-mistakes <branch> or HEAD:<branch>, <branch> with no :
+    and no leading - or +, each word after push plain, with no wrapper (a shell's -c string among
+    them) and no assignment before git. The row reads no other spelling of it (ADR 0013). Reason:
+    a :refspec there deletes a branch, and no deny rule can say so, since Claude Code reads a rule
+    ending in :* after another * literally and warns of a :* anywhere else. Its allowed way: write
+    the push plainly (GATE_DELETE_WAY). git push's deleting flags on that remote are
+    settings/worker.json's deny rules.
+    Limits until step 8's team-guard (ADR 0014), not seen: a push the walk does not find (a git
+    alias for push, a subcommand held in a variable); words the shell splits out of git's own -C
+    value or another option before push (git -C $d push, d holding a push of its own); a remote
+    and a :refspec git's config names (git -c remote.pushDefault=no-mistakes
+    -c remote.no-mistakes.push=:<branch> push); a remote a wrapper appends or substitutes
+    (xargs git push, xargs -I R git push R); and another remote's name or path that leads to the
+    gate's mirror.
   The kill rows, bin/lib/kill_rules.py's (its header holds their wording): a kill by name or
     pattern, tmux's kill-*, a kill of PIDs read from input, of a PID the guard cannot read before
     it runs, of a process group, every process or PID 0 or 1, and of a literal PID not proven the
@@ -141,17 +278,99 @@ The rows, in order:
     worktree and the job tmp, of either of them, the worktree's .scratch/task or a directory
     holding one, of a repository's .git, of a variable the command leaves empty, by a find with no
     start path, and of a path the guard cannot read before it runs, each naming its allowed way.
-  login-emptied, last so each row above speaks first: any other command behind an emptied
+  decode-unread, for every session but the assistant, a call row: a base64 decoder outside a plain
+    call, behind another command, run by xargs or parallel, or piped into anything but a plain
+    reader, whatever it decodes to, since the guard decodes nothing. A plain call holds only ASCII
+    letters and digits, _ . / : , @ % + = -, blanks, newlines and | ; & < > (PLAIN_CHARACTERS: no
+    quote, backslash, $, backtick, parenthesis, brace, bracket, glob, ~, !, # or ^); each run of <
+    in it is one long or three (a here-string), never a heredoc's; read_command reads in it no
+    heredoc and no pipeline in a group or a compound command; and no word of it, as WORD finds
+    words, is one of Bash's reserved words, alias, hash, enable or trap (UNPLAIN_WORDS), or holds
+    PATH. That list is closed: Bash finds what a bare name runs by alias, reserved word, function,
+    builtin, hash table and PATH, and a function needs ( or {, which no plain call holds; a reserved
+    word would let a compound command or a coproc stand in it, and trap runs its action around other
+    commands. So in a plain call every word the shell itself runs stands in the text as it runs (not
+    what a wrapper builds, as env -S or xargs does, which the walk reads below), and a decoder's
+    output leaves its command only through its pipeline's later segments, its own redirections and
+    the call's output. A plain call is judged segment by segment, each read once by the walk's
+    reader with its redirections and their targets left out (so >cat bash is no reader, and base64
+    2>-- -d decodes): one whose words decode heads its command, and is refused when a later segment
+    of its pipeline is empty or its first word, as written, is no plain reader (so no path,
+    assignment or wrapper before one): cat, head, tail, xxd, od, hexdump, wc, grep, jq, cmp, file,
+    strings or a checksum tool (cksum, sum, md5sum, b2sum, shasum and the sha*sum ones); no pager is
+    one, since less runs the program a LESSOPEN names. Any other segment is refused when a run of
+    its words from its second on decodes (timeout 5 base64 -d, sudo base64 -d, echo base64 -d | tee
+    notes.txt), and else when a word after an xargs or a parallel in it, by any path, is a decoder's
+    program (base64, gbase64, basenc or openssl, by any path), or python with -m base64, whatever
+    options follow it, since such a command may give the program its options at run time and the
+    guard does not read which word it runs (echo -d f | xargs base64); a cost of this rule, a
+    mention of such a name after one is refused too, an encode, a search or another openssl command
+    among them (ls | xargs base64, xargs grep base64, which parallel openssl, xargs openssl x509).
+    Then a plain call is refused when its walk finds a decoder anywhere but at a segment's head, a
+    command reached directly with no wrapper whose words decode from their first (a string env -S
+    runs, behind xargs too), or a decoder's program after an xargs or a parallel. A call that is not
+    plain is refused when the walk finds a decoder in it, as a run of a command's words (its
+    wrappers' words, then its own) from some word on, or a decoder's program after an xargs or a
+    parallel among those words, wherever the walk reads one (a group, a compound command, a
+    substitution, a string a shell, eval or trap runs, a find -exec, a heredoc's body), or, when the
+    call holds a backslash-newline, in the walk of its text with each dropped, as Bash drops them;
+    one in which the walk finds none passes. A decoder: base64 or gbase64, by any path, with, before
+    any --, -d, -D, a short cluster holding either before a letter that takes a value (-w, -b, -o;
+    -id and -idw0 among them) or a prefix of --decode; basenc with the same, whatever its encoding;
+    openssl base64, or any openssl command with -a or -base64, with -d, each spelled with one dash
+    or two; busybox base64 alike; and python's -m base64, the -m a word of its own, ending a cluster
+    (-Im base64) or joined to its module (-mbase64), with -d, -D, -u or a prefix of --decode. A
+    decode to a file that this call or a later one runs passes, a limit of this rule, as a script
+    an earlier call or the Write tool wrote does. Its where names the line the refused segment
+    starts on, or the line holding the walked command with the decoder or the program, in a plain
+    call or not, or none when only the walk with backslash-newlines dropped finds it. Reasons, as
+    they print: "a base64 decoder piped into what is no plain reader (<the decoder's words> into
+    <the segment as written>): the guard does not read the decoded text, so it cannot judge what
+    that runs"; "a base64 decoder run behind another command (<the segment as written, or the walked
+    command's words, its wrappers' first>): the guard passes a decoder only at the head of its own
+    command, since it does not read the decoded text"; "a base64 decoder's program run by xargs or
+    parallel (<the words from the xargs or parallel on>), which may give it options the call does
+    not write: the guard passes a decoder only with its options written in the call, since it does
+    not read the decoded text"; and "a base64 decoder (<the decoder's words>) in a call not written
+    in plain words: the guard does not read the decoded text, so it passes a decoder only in a call
+    it reads whole, with no quote, $, backslash, backtick, bracket, brace, parenthesis, glob, ~, !,
+    ^, comment, character outside ASCII, heredoc, shell keyword, alias, hash, enable, trap or PATH".
+    Its allowed way: "decode in a call of its own, in plain words, with the decoder at the head of
+    its command, its options written in the call, not given by xargs or parallel, and its output
+    into a file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64
+    -d in.b64 | head), writing encoded text you hold in a variable or a quoted string to a file
+    first; search for a decoder's name, or encode, without xargs or parallel (git grep -l base64;
+    base64 a.bin > a.b64); a file of a GitHub repository needs no decoder: gh api -H "Accept:
+    application/vnd.github.raw" repos/<owner>/<repo>/contents/<path>".
+  login-emptied, after each row above, so each speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
     git in it, directly or through any program or script, answer as the machine's own login.
     Reason: a session's GitHub login is its settings', as for the login rows.
+  env-unread, last, so each row above speaks first for what runs behind the env it refuses, for
+    every session but the assistant: an env, git or not, by any path and wherever the walk finds
+    it, in any form but its plain one (Daniel's decision): env, then any number of plain
+    assignments (PLAIN_ASSIGNMENT: a shell name, =, and a value of letters, digits and
+    _ . / : , @ % + = - alone), then, when it runs one, a plain command word (PLAIN_WORD, no leading
+    - and no =), each written as the walk reads it wherever the same word stands in the call
+    (plain_words: no quote, backslash, expansion or brace). Any option, a quoted, escaped or
+    expanded word, and anything else is refused; env alone, or with assignments and no command,
+    runs nothing and passes. A plain env whose last word ends a shell's one-line string (bash -c
+    'env A=1 ls') is refused, since the walk reads the rest of that line too, the string's closing
+    quote on its last word. Reason: the guard reads env only in its plain form, since the shell and
+    env's own options may turn other words into others. Its allowed way: write env plainly, or do
+    without it (ENV_UNREAD_WAY).
 Each row is given the call's context (Context): the command's text, the hook input's cwd, the
-worktree, the job tmp, the roots, the kept paths and the role, each read on a row's first use of
-it; only the kill and delete rows read the process table or a file from it, so a call with
-neither reads no process or file for it.
+worktree, the job tmp, the roots, the kept paths, the role and the team home, each read on a
+row's first use of it; only the team-home-git, team-home-write, kill and delete rows read the
+process table or a file for it (team-home-write ~/.config/agent-team/home and each path it judges,
+resolved, only for a call by any session but the assistant that runs one of its git commands), so
+a call with no git, kill or delete in it reads neither.
 A row reads every command the walk yields, a shell's script file and a sourced one among them (a
-file named team-worker that bash runs is team-worker), but for the upload and delete rows, which
-read no file's name as curl or rm.
+file named team-worker that bash runs is team-worker), and for a call with a backslash-newline every
+command of the walk of its text with each dropped, read in that text's context, but for
+redirection-unread, which reads the call's text alone, the upload and delete rows, which read no
+file's name as curl or rm, and decode-unread, which reads a plain call by its segments' own words
+and by its walk.
 Contract: the kill and delete rows refuse the forms an agent writes when it means no harm, each
 form tests/command-guard-kill.bats and tests/command-guard-delete.bats hold, plainly spelled, run
 directly or through the walk's wrappers and strings (bash -c, eval, a heredoc or here-string a
@@ -164,21 +383,26 @@ prose (delete_rules.py's header lists them). When the guard cannot decide (its r
 process or path it needs cannot be read), it refuses. They do not promise to see a spelling
 chosen to hide a name or a path from the reader, nor what Not seen lists below: those are for a
 kernel layer to hold where a machine has one, which this guard is not.
-Not seen: a name built by a substitution or held in a variable; a function of one's own, a
-script of one's own written by an earlier call or the Write tool (one this call writes and runs is
-read), or a copy or link of a guarded one; a string another interpreter runs (python3 -c, node -e,
-perl -e, a require of the capture script); a file a shell reads on stdin (cat x | bash); what
-command_text.commands does not walk (its header lists it: ssh's remote command, nsenter, chroot,
-unshare, systemd-run, tmux send-keys, git rebase's --exec); each under an emptied environment
-too, so a team script one of those runs there goes unseen. Of a kill or a delete, not seen: one in
-a script file written by an earlier call or the Write tool, a package script (npm run, make),
-systemctl, launchctl, docker kill or docker rm, ssh's remote command, a single file's rm, git
-clean (which the worker settings deny); of a delete, a link or a move the same command makes
-before it (ln -s /tmp l && rm -rf l/x). Nor, of a kill or a delete, the four families of
-spellings chosen to hide one: a name or option built at run time; a shell option or variable
-that changes what a path means; a program's own decoding of what it runs; and an interpreter's
-own delete or kill (python3 -c "os.kill(...)", perl -e 'unlink ...'). Some of those the rows
-read still, but none is promised.
+Not seen: a name built by a substitution or held in a variable; a function of one's own, a script
+of one's own written by an earlier call or the Write tool (one this call writes and runs is read),
+or a copy or link of a guarded one; a string another interpreter runs (python3 -c, node -e,
+perl -e, a require of the capture script); a file a shell reads on stdin (cat x | bash); a text
+decoded by anything but base64, gbase64, basenc, python's -m base64 or an openssl command with
+base64, -a or -base64 (xxd -r, gunzip); a decoder's output written to a file (> x.sh, -o, -out)
+that this call or a later one runs, as a script an earlier call or the Write tool wrote is; a
+decoder's name held in a variable or an alias (b=base64; $b -d); a plain reader replaced by a file
+of one's own (a script named cat on a PATH an earlier call set); what command_text.commands does not
+walk (its header lists it: ssh's remote command, nsenter, chroot, unshare, systemd-run, tmux
+send-keys, git rebase's --exec, and Bash 5.3's ${ cmd; } and ${| cmd; } in an unquoted heredoc's
+body or in arithmetic); each under an emptied environment too, so a team script one of those runs
+there goes unseen. Of a kill or a delete, not seen: one in a script file written by an earlier call
+or the Write tool, a package script (npm run, make), systemctl, launchctl, docker kill or docker rm,
+ssh's remote command, a single file's rm, git clean (which the worker settings deny); of a delete, a
+link or a move the same command makes before it (ln -s /tmp l && rm -rf l/x). Nor, of a kill or a
+delete, the four families of spellings chosen to hide one: a name or option built at run time; a
+shell option or variable that changes what a path means; a program's own decoding of what it runs;
+and an interpreter's own delete or kill (python3 -c "os.kill(...)", perl -e 'unlink ...'). Some of
+those the rows read still, but none is promised.
 It is a speed bump, as a deny rule is, which the role's rule against reaching a refused thing
 another way holds.
 """
@@ -195,20 +419,26 @@ from typing import Callable
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from command_text import (  # noqa: E402
-    ASSIGNMENT, call_commands, command_name, commands, from_wrappers, has_blank, heads, leads, read_command,
-    short_cluster,
+    ASSIGNMENT, DIRECT, WORD, _segment_commands, call_commands, command_name, commands, from_wrappers, has_blank,
+    heads, heads_behind, leads, plain_words, read_command, short_cluster,
 )
+import broker_rules  # noqa: E402
 import delete_rules  # noqa: E402
+import fence_rules  # noqa: E402
 import kill_rules  # noqa: E402
 import outbound  # noqa: E402
 
 ROLE_VARIABLES = ("AGENT_TEAM_ROLE", "AGENT_TEAM_TASK")
 # The names that choose a session's GitHub login, bin/lib/github-login.sh's LOGIN_VARIABLES.
 LOGIN_VARIABLES = ("GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN")
+# The ledger's test seams: the teamd bash runs (bin/lib/teamd.sh) and teamd's lifecycle_from.
+SEAM_VARIABLES = ("TEAM_TEAMD", "TEAM_LIFECYCLE_FROM")
 DECLARERS = frozenset("export declare typeset local readonly let read mapfile readarray".split())
 # What runs a script by its path, with its options before it.
 INTERPRETERS = frozenset(("node", "deno", "bun", "npx", "source", "."))
-COORDINATOR = frozenset(("team-ask", "team-answer", "team-inbox", "team-run-approved"))
+COORDINATOR = frozenset(("team-run-approved",))
+# The team launcher's (bin/team's) commands of the coordinator, by its first word.
+TEAM_COORDINATOR = frozenset(("ask", "answer", "inbox"))
 # The launchers, the team scripts whose names do not begin team-.
 LAUNCHERS = frozenset(("claude-coordinator", "claude-assistant", "claude-assistant-read"))
 TASK_ID = re.compile(r"T[0-9]+")
@@ -233,12 +463,15 @@ EMPTIES = {
 class Row:
     """A rule: its id, its test over one Command and the call's context, which refuses by
     returning True (the row's reason), a reason of its own, or a reason and an allowed way of its
-    own as a tuple, its reason and its allowed way (None: the refusal names none)."""
+    own as a tuple, its reason and its allowed way (None: the refusal names none); and whether it
+    is a call row, whose test takes the call's context alone, once per call, and refuses by
+    returning its reason and the refusal's second line (None: none), with the row's allowed way."""
 
     id: str
     test: Callable
     reason: str | None
     allowed: str | None = None
+    call: bool = False
 
 
 # A session id's first 8 characters, which name a background session's job directory.
@@ -246,19 +479,36 @@ JOB_ID = re.compile(r"[A-Za-z0-9-]{8}")
 
 
 class Context:
-    """The call's context, each part read on a row's first use of it, so only a call with a kill
-    or a recursive delete in it reads the process table or the file system: the command's text;
+    """The call's context, each part read on a row's first use of it, so only a call with a kill, a
+    recursive delete or git in it reads the process table or the file system: the command's text;
     cwd, the hook input's, resolved; the worktree, CLAUDE_PROJECT_DIR when it is a directory, else
     the git top level of cwd; the job tmp, $CLAUDE_JOB_DIR/tmp when it is a directory, else
     ~/.claude/jobs/<the session id's first 8 characters>/tmp when that is one; the roots, those of
-    the two that exist, resolved; the kept paths, each root and the worktree's .scratch/task; and
-    the role, AGENT_TEAM_ROLE, empty in a gate agent. The assistant's session is read the same
-    way, so its worktree is its directory, the team home."""
+    the two that exist, resolved; the kept paths, each root and the worktree's .scratch/task; the
+    role, AGENT_TEAM_ROLE, empty in a gate agent; the team home, TEAM_HOME, which the hook passes,
+    resolved when it is a directory, which the team-home-git row reads; and the commands the call
+    runs (walked), call_commands' walk of the text, which refusal and the decode-unread row read;
+    and joined, the context of the same call with each backslash-newline of its text dropped, as
+    Bash drops them, whose walk and readings refusal and the decode-unread row read too. The
+    assistant's session is read the same way, so its worktree is its directory, the team home."""
 
     def __init__(self, call, environ=None):
         self.call = call
         self.environ = os.environ if environ is None else environ
         self.text = call["tool_input"]["command"]
+
+    @functools.cached_property
+    def walked(self):
+        return call_commands(self.text)
+
+    @functools.cached_property
+    def joined(self):
+        return self.with_text(self.text.replace("\\\n", ""))
+
+    def with_text(self, text):
+        """The context of the same call and environment with text as its command."""
+        call = dict(self.call, tool_input=dict(self.call["tool_input"], command=text))
+        return Context(call, self.environ)
 
     @functools.cached_property
     def cwd(self):
@@ -307,6 +557,29 @@ class Context:
     @functools.cached_property
     def role(self):
         return self.environ.get("AGENT_TEAM_ROLE", "")
+
+    @functools.cached_property
+    def team_home(self):
+        home = self.environ.get("TEAM_HOME")
+        return os.path.realpath(home) if home and os.path.isdir(home) else None
+
+    @functools.cached_property
+    def team_homes(self):
+        """The team home's paths, resolved, each that names a directory: TEAM_HOME from the hook's
+        environment, and the first line of ~/.config/agent-team/home, relative to HOME unless it is
+        absolute, as bin/lib/team.sh reads that file; both, so a session's environment hides
+        neither."""
+        found = [self.environ.get("TEAM_HOME", "")]
+        home = self.environ.get("HOME")
+        if home:
+            try:
+                with open(os.path.join(home, ".config", "agent-team", "home"), encoding="utf-8") as named:
+                    line = named.readline().rstrip("\n")
+            except (OSError, UnicodeDecodeError):
+                line = ""
+            if line:
+                found.append(os.path.join(home, line))
+        return tuple(dict.fromkeys(os.path.realpath(path) for path in found if path and os.path.isdir(path)))
 
 
 def _before_end(args):
@@ -472,28 +745,58 @@ def _steal(args):
     return "--steal" in _before_end(args)
 
 
+def _team_lease_take(args):
+    """team lease's take by Daniel's word alone: --steal or --accept-ledger among its words."""
+    return args[:1] == ["lease"] and any(word in ("--steal", "--accept-ledger") for word in _before_end(args))
+
+
+def _lease_steal(command, context):
+    return _named({"team-resume"}, _steal)(command, context) or _named({"team"}, _team_lease_take)(command, context)
+
+
 def _thread(args):
     return bool(args) and (TASK_ID.fullmatch(args[0]) is not None or args[0] == "archive")
 
 
-# The first words the library answers with the calling script's header before the script does anything.
+# The first words the library answers with the calling script's header before the script does
+# anything.
 HELP = ("--help", "-h")
 
 
-def _coordinator_read(name, args):
+def _coordinator_read(args):
     """Whether the words after one of the coordinator's commands are a read the assistant may run:
-    a first --help or -h, or team-inbox --item <n> alone."""
-    return (bool(args) and args[0] in HELP) or (name == "team-inbox" and len(args) == 2 and args[0] == "--item")
+    a first --help or -h."""
+    return bool(args) and args[0] in HELP
+
+
+def _team_help(args):
+    """Whether a help word stands before the -- of the team launcher's words, which team answers
+    without acting."""
+    return any(word in HELP or word.startswith("--help=") for word in _before_end(args))
+
+
+COORDINATOR_REASON = (
+    "the coordinator's commands (team ask, team answer, team inbox, team-thread T<n>, team-thread archive and"
+    " team-run-approved)"
+)
+INBOX_WAY = "team inbox alone, or with --json, --lines or --item <n> and no other word, each written out in the call"
 
 
 def _coordinator(command, context):
+    """A run of one of the coordinator's commands, but the assistant's reads of them; the
+    assistant's refused team inbox names the forms that pass."""
     reads = context is not None and context.role == "assistant"
-    for words in heads(command):
+    for words, behind in heads_behind(command):
         if not words:
             continue
         name, args = command_name(words[0]), list(words[1:])
-        if name in COORDINATOR and not (reads and _coordinator_read(name, args)):
+        if name in COORDINATOR and not (reads and _coordinator_read(args)):
             return True
+        if name == "team" and args[:1] and args[0] in TEAM_COORDINATOR and not (reads and _team_help(args)):
+            if not reads or args[0] != "inbox":
+                return True
+            if not fence_rules.inbox_reads(args[1:], behind):
+                return COORDINATOR_REASON, INBOX_WAY
         if name == "team-thread" and _thread(args):
             return True
     return False
@@ -511,15 +814,27 @@ ASSISTANT_SUBCOMMAND_ACTS = {
     "team-capacity": ("install", "place"),
     "team-config": ("apply", "capture"),
     "team-heavy": ("run",),
-    "team-lease": ("take", "renew", "release"),
     "team-quota": ("usage",),
     "team-secrets": ("restore", "save"),
     "team-stack": ("down", "seed", "stop", "up"),
     "team-timers": ("disable", "enable", "run"),
 }
+# The team launcher's (bin/team's) acts of the coordinator, by its first word: the words after it
+# that act. team answers a help word anywhere before a -- itself, before it acts.
+ASSISTANT_TEAM_ACTS = {"lease": ("take", "renew", "release")}
 ACTS_REASON = (
     "the coordinator's acts, which an assistant session never runs ({}); its --help and a read of its file pass"
 )
+
+
+def _team_act(args):
+    """The team launcher's act among args, as "team <first word> <act>", or None: none of
+    ASSISTANT_TEAM_ACTS's, or a help word before the -- (which team answers without acting)."""
+    words = _before_end(args)
+    if any(word in HELP or word.startswith("--help=") for word in words):
+        return None
+    acting = next((word for word in words[1:] if word in ASSISTANT_TEAM_ACTS.get(words[0] if words else "", ())), None)
+    return None if acting is None else f"team {words[0]} {acting}"
 
 
 def _assistant_act(command, context):
@@ -535,6 +850,11 @@ def _assistant_act(command, context):
             continue
         if name in ASSISTANT_WHOLE_ACTS:
             return ACTS_REASON.format(name)
+        if name == "team":
+            acting = _team_act(args)
+            if acting is not None:
+                return ACTS_REASON.format(acting)
+            continue
         acting = next((word for word in _before_end(args) if word in ASSISTANT_SUBCOMMAND_ACTS.get(name, ())), None)
         if acting is not None:
             return ACTS_REASON.format(f"{name} {acting}")
@@ -602,9 +922,26 @@ GH_CONFIG_KEYS = frozenset((
     "http_unix_socket", "browser", "clipboard", "color_labels", "accessible_colors", "accessible_prompter", "spinner",
     "telemetry",
 ))
-# GraphQL's operation keywords that write or stream, as whole names (case-sensitive, as GraphQL's are).
+# GraphQL's operation keywords that write or stream, as whole names (case-sensitive, as GraphQL's
+# are).
 GRAPHQL_WRITES = re.compile(r"(?<![_0-9A-Za-z])(?:mutation|subscription)(?![_0-9A-Za-z])")
 GITHUB_REASON = "a GitHub write, which an assistant session never makes ({})"
+# A topic session's reads, fewer than the assistant's: the spec's list (gh pr view, list and diff,
+# gh issue view and list, gh run view and list, gh repo view and gh search), gh auth status, which
+# a load check's login attempts run, and gh api's reads; every other group and subcommand, the
+# assistant's clones, downloads, gh pr checks, gh browse and gh status among them, is no read of a
+# topic's, since a clone or a download writes outside its task directory.
+TOPIC_GITHUB_READS = {
+    "gh": {
+        "auth": _reads("status"), "issue": _reads("list", "view"), "pr": _reads("list", "view", "diff"),
+        "repo": _reads("view"), "run": _reads("list", "view"), "search": ANY_READ,
+    },
+    "gh-axi": {
+        "issue": _reads("list", "view"), "pr": _reads("list", "view", "diff"), "repo": _reads("view"),
+        "run": _reads("list", "view"), "search": ANY_READ,
+    },
+}
+TOPIC_GITHUB_REASON = "a GitHub write, which a topic session never makes ({})"
 
 
 def _cobra_commands(args):
@@ -696,11 +1033,65 @@ def _api_write(args):
     return None
 
 
+# What the coordinator's settings deny for a new repository (Daniel's decision), and gh-axi api's
+# same endpoints besides: gh or gh-axi as a word of its own, then repo and create or fork, or api
+# and, anywhere after it, an endpoint or a mutation that makes one; each named in a refusal by the
+# words it matched, as gh repo create or gh-axi api naming orgs/*/repos. The hook's fast path sends
+# a call to Python on the same pattern (bin/hooks/command-guard's repo_words).
+REPO_CREATE_CALL = re.compile(
+    r"(?<![0-9A-Za-z_.-])(gh(?:-axi)?)[ \t]+(?:repo[ \t]+(create|fork)|api.*?(user/repos|orgs/.*?/repos|/generate"
+    r"|/forks|createRepository|cloneTemplateRepository|forkRepository))",
+    re.DOTALL,
+)
+REPO_CREATE_REASON = "a new repository, which the team makes only by bin/team-repo-create on Daniel's own word ({})"
+REPO_CREATE_WAY = (
+    "read a repository by gh repo view or gh api repos/<owner>/<repo>, and to search text that names one of these,"
+    " write a pattern that does not spell it; a new repository is Daniel's word, through bin/team-repo-create"
+)
+
+
+def _unquoted(text):
+    """The call's text as the hook's fast path reads it too: its line continuations, the $ of each
+    $"...", its quotes and its backslashes removed."""
+    text = text.replace("\\\n", "").replace('$"', '"')
+    return re.sub(r"['\"\\]", "", text)
+
+
+def _repo_create(context):
+    """For every session, a call row: the first match of REPO_CREATE_CALL in the call's text as
+    written, else in it unquoted (_unquoted), naming the words it matched and, for a match as written, the line it starts on; (reason, where) or None. It reads
+    nothing else: no walk, quote, heredoc, option or method, so a mention is refused too."""
+    if context is None:
+        return None
+    text = context.text
+    for reading in (text, _unquoted(text)):
+        if found := REPO_CREATE_CALL.search(reading):
+            name, maker, named = found.groups()
+            what = f"{name} repo {maker}" if maker else f"{name} api naming {'orgs/*/repos' if named.startswith('orgs/') else named}"
+            where = where_at(_line_number(text, found.start()), text) if reading is text else None
+            return REPO_CREATE_REASON.format(what), where
+    return None
+
+
 def _github_write(command, context):
     """The assistant's GitHub write by gh or gh-axi, the reason naming what it read; any other
     role's call is not this row's."""
     if context is None or context.role != "assistant":
         return None
+    return _gh_write(command, GITHUB_READS, GITHUB_REASON)
+
+
+def _topic_github_write(command, context):
+    """A topic session's gh or gh-axi call that is none of its reads (TOPIC_GITHUB_READS), the
+    reason naming what it read; any other role's call is not this row's."""
+    if context is None or context.role != "topic":
+        return None
+    return _gh_write(command, TOPIC_GITHUB_READS, TOPIC_GITHUB_REASON)
+
+
+def _gh_write(command, table, reason):
+    """The first gh or gh-axi call of <command> that is no read by <table>, as <reason> words it,
+    or None."""
     for words in heads(command):
         if not words or command_name(words[0]) not in GITHUB_CLIS:
             continue
@@ -710,20 +1101,20 @@ def _github_write(command, context):
         if group == "api":
             write = _api_write(args[found[0] + 1 :])
             if write is not None:
-                return GITHUB_REASON.format(write)
-        elif group is not None and (write := _group_write(name, args, found)) is not None:
-            return GITHUB_REASON.format(write)
+                return reason.format(write)
+        elif group is not None and (write := _group_write(name, args, found, table)) is not None:
+            return reason.format(write)
     return None
 
 
-def _group_write(name, args, found):
+def _group_write(name, args, found, table=GITHUB_READS):
     """What makes a gh or gh-axi call past its group no read, or None: a group the guard knows no
     read of, a subcommand (or a subcommand's own) outside its reads, gh auth status showing the
     token, and gh-axi update but its --check. A group with no subcommand prints its help."""
     group = args[found[0]]
     if name == "gh-axi" and group == "update":
         return None if "--check" in args else f"{name} update, a command the guard knows no read of"
-    reads = GITHUB_READS[name].get(group)
+    reads = table[name].get(group)
     if reads is None:
         return f"{name} {group}, a command the guard knows no read of"
     if reads == ANY_READ or len(found) < 2:
@@ -766,20 +1157,48 @@ def _upload(command, context):
 
 
 # git's options before its subcommand that take the next word as their value.
-GIT_VALUED = frozenset(("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path"))
+GIT_VALUED = frozenset("-C -c --git-dir --work-tree --namespace --config-env --exec-path --attr-source".split())
 # git push's long options that force, any of which a prefix of three letters or more names.
 FORCES = ("force", "force-with-lease", "force-if-includes")
-
-
-def _git_push(words):
-    """git push's words after push, when words run git push past git's own options, else None."""
+def _git_call(words):
+    """git's options before its subcommand and the words from the subcommand on, when words run
+    git, else None."""
     words = list(words)
     if not words or command_name(words[0]) != "git":
         return None
     k = 1
     while k < len(words) and words[k].startswith("-"):
         k += 2 if words[k] in GIT_VALUED else 1
-    return list(words[k + 1 :]) if words[k : k + 1] == ["push"] else None
+    return words[1:k], words[k:]
+
+
+def _git_parts(words):
+    """git's words read: (each -C directory in order, each --git-dir and --work-tree path, the
+    command, its words), or None when the words run no git command."""
+    call = _git_call(words)
+    if call is None or not call[1]:
+        return None
+    options, rest = call
+    dirs, places, k = [], [], 0
+    while k < len(options):
+        word = options[k]
+        name, joined, value = word.partition("=")
+        if word in ("-C", "--git-dir", "--work-tree"):
+            if k + 1 < len(options):
+                (dirs if word == "-C" else places).append(options[k + 1])
+            k += 2
+        elif joined and name in ("--git-dir", "--work-tree"):
+            places.append(value)
+            k += 1
+        else:
+            k += 2 if word in GIT_VALUED else 1
+    return dirs, places, rest[0], list(rest[1:])
+
+
+def _git_push(words):
+    """git push's words after push, when words run git push past git's own options, else None."""
+    call = _git_call(words)
+    return call[1][1:] if call and call[1][:1] == ["push"] else None
 
 
 def _forces(args):
@@ -809,6 +1228,231 @@ def _force_push(command, context):
     return any((args := _git_push(words)) is not None and _forces(args) for words in heads(command))
 
 
+# The git commands that change a repository's refs or its origin's, which a session other than the
+# assistant never runs in or at the team home.
+HOME_WRITES = frozenset(("push", "commit", "fetch", "merge", "pull", "update-ref", "reset"))
+# The plain git push the team-home-write row reads (Daniel's decision): its long options that take
+# no value, those that take one joined by = alone, those that take one joined or as the next word,
+# its short flags that take none, alone or in a cluster, and -o, alone with its value next. Any
+# other option (an abbreviation, --receive-pack or --exec, a cluster holding o) is no plain push.
+PUSH_PLAIN = frozenset(
+    "quiet verbose all branches mirror delete tags dry-run porcelain force force-if-includes thin no-thin"
+    " set-upstream progress no-progress prune no-verify verify follow-tags atomic ipv4 ipv6 signed no-signed"
+    " force-with-lease".split()
+)
+PUSH_JOINED = frozenset(("force-with-lease", "signed"))
+PUSH_VALUED = frozenset(("repo", "push-option", "recurse-submodules"))
+PUSH_FLAGS = "qvdnfu46"
+# The variables that name git's repository or work tree for the command they are assigned before.
+GIT_PLACES = ("GIT_DIR", "GIT_WORK_TREE")
+
+
+def _push_repository(args):
+    """A git push's words read plainly: (True, the repository they name, its first operand, which
+    git takes over --repo, or else its last --repo's value, or None with neither, and the words
+    that can name it: those up to and with that operand, or all of them with no operand), or
+    (False, None, None) when a word is no plain push option (PUSH_PLAIN)."""
+    k, repo, end, operand = 0, None, len(args), None
+    while k < len(args):
+        word = args[k]
+        if word == "--":
+            if not operand:
+                operand, end = (args[k + 1], k + 2) if k + 1 < len(args) else (None, len(args))
+            break
+        name, joined, value = word[2:].partition("=")
+        if not word.startswith("-"):
+            if not operand:
+                operand, end = word, k + 1
+        elif word.startswith("--") and name in PUSH_VALUED:
+            if not joined:
+                if k + 1 >= len(args):
+                    return False, None, None
+                value, k = args[k + 1], k + 1
+            repo = value if name == "repo" else repo
+        elif word.startswith("--") and not (name in PUSH_PLAIN and (not joined or name in PUSH_JOINED)):
+            return False, None, None
+        elif word == "-o":
+            if k + 1 >= len(args):
+                return False, None, None
+            k += 1
+        elif not word.startswith("--") and (len(word) < 2 or any(flag not in PUSH_FLAGS for flag in word[1:])):
+            return False, None, None
+        k += 1
+    return (True, repo, args) if operand is None else (True, operand, args[:end])
+
+
+def _home_write(command):
+    """Whether the command runs a git push, commit, fetch, merge, pull, update-ref or reset."""
+    return any((parts := _git_parts(words)) is not None and parts[2] in HOME_WRITES for words in heads(command))
+
+
+# The plain form of env, the one env-unread passes (Daniel's decision): its words, each written of
+# letters, digits and _ . / : , @ % + = - alone, which the shell neither quotes, expands, splits nor
+# globs; its assignments each a shell name, = and such a value; its command no option and no
+# assignment.
+PLAIN_WORD = re.compile(r"[A-Za-z0-9_./:,@%+=-]+")
+PLAIN_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:,@%+=-]*")
+
+
+def _plain_env(words, runs, plain):
+    """Whether an env's words (its name first) and the first word of what it runs (none when it
+    runs nothing) are its plain form: env, plain NAME=value words, then a plain command word, each
+    written as the walk reads it wherever it stands in the call (plain, plain_words)."""
+    return (
+        all(word in plain for word in (*words, *runs))
+        and PLAIN_WORD.fullmatch(words[0]) is not None
+        and all(PLAIN_ASSIGNMENT.fullmatch(word) for word in words[1:])
+        and all(PLAIN_WORD.fullmatch(word) and not word.startswith("-") and "=" not in word for word in runs)
+    )
+
+
+def _env_unread(command, context):
+    """Every session's but the assistant's env, git or not, by any path and wherever the walk finds
+    it, in any form but its plain one (_plain_env): an option, a quoted or expanded word or
+    anything else in its words or its command's place."""
+    if context.role == "assistant":
+        return False
+    for k, wrapper in enumerate(command.wrappers):
+        if not wrapper or command_name(wrapper[0]) != "env":
+            continue
+        runs = command.wrappers[k + 1][:1] if k + 1 < len(command.wrappers) else command.words[:1]
+        if not _plain_env(wrapper, runs, plain_words(context.text)):
+            return True
+    return False
+
+
+# The gate's remote, and a branch as a plain push there names it: itself or HEAD:<branch>, never
+# a :refspec of its own, an option or a +.
+GATE_REMOTE = "no-mistakes"
+GATE_BRANCH = re.compile(r"(HEAD:)?[A-Za-z0-9_./,@%=][A-Za-z0-9_./,@%+=-]*")
+
+
+def _gate_form(command, words, args, plain):
+    """Whether a push to the gate is in its plain form: git [-C <dir>] push [-u] no-mistakes
+    <branch>, nothing before git, and each word after push written as the walk reads it (plain,
+    plain_words)."""
+    options = _git_call(words)[0]
+    operands = args[1:] if args[:1] == ["-u"] else args
+    return (
+        not command.wrappers
+        and not command.assignments
+        and words[0] == "git"
+        and (not options or (len(options) == 2 and options[0] == "-C"))
+        and len(operands) == 2
+        and operands[0] == GATE_REMOTE
+        and GATE_BRANCH.fullmatch(operands[1]) is not None
+        and all(word in plain for word in args)
+    )
+
+
+def _gate_delete(command, context):
+    """A worker's git push with a word that is not plain among those that can name its remote, or
+    one to the gate's remote or its mirror outside the gate's plain form; the assistant and a gate
+    agent, which has no role, never had the deny rules this row took over."""
+    if context.role in ("", None, "assistant"):
+        return False
+    for words in heads(command):
+        args = _git_push(words)
+        if args is None:
+            continue
+        readable, repository, naming = _push_repository(args)
+        if not readable:
+            return True
+        plain = plain_words(context.text)
+        if any(word not in plain or PLAIN_WORD.fullmatch(word) is None for word in naming):
+            return True
+        if repository and GATE_REMOTE in repository and not _gate_form(command, words, args, plain):
+            return True
+    return False
+
+
+def _local_path(repository):
+    """A push's repository as a path on this machine (a file:// URL's path, or a word holding a /
+    before any :, or . or ..), or None for a remote's name or another URL."""
+    if repository.startswith("file://"):
+        return repository[len("file://") :]
+    if "://" in repository:
+        return None
+    head = repository.partition(":")[0]
+    if ":" in repository and "/" not in head:
+        return None
+    return repository if "/" in repository or repository in (".", "..") else None
+
+
+def _expanded(word, command, context):
+    """The values a word may take where command stands; none when the guard cannot read it."""
+    try:
+        return delete_rules.expand(word, context, command)
+    except delete_rules.Unread:
+        return []
+
+
+def _resolved(paths, bases):
+    """Each path resolved, an absolute one as it is and a relative one from each of bases."""
+    return [os.path.realpath(path if path.startswith("/") else os.path.join(base, path))
+            for path in paths for base in (bases if not path.startswith("/") else [""])]
+
+
+def _paths(word, command, context, bases):
+    """The paths a word may name, an absolute one whatever bases are and a relative one from each
+    of them; none when the guard cannot read it."""
+    return _resolved(_expanded(word, command, context), bases)
+
+
+def _directories(command, context):
+    """The directories the command may run in, before its own -C: delete_rules.directories' (in a
+    plain sequence, from the cwd and each cd before it in order; else the cwd and every cd target
+    in the call; else, when a cd cannot be followed, the cwd and each that can be), or the cwd."""
+    return delete_rules.directories(context, command) or ([context.cwd] if context.cwd else [])
+
+
+def _under_team_home(paths, context):
+    return any(delete_rules.within(path, home) for path in paths for home in context.team_homes)
+
+
+def _team_home_write(command, context):
+    """A git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home (its
+    directory, past each -C, its --git-dir, --work-tree, GIT_DIR or GIT_WORK_TREE), a git push into
+    the team home's path, or, closed by default by Daniel's decision, a git push the row cannot read
+    plainly (one that is not plain, or whose repository it cannot read or reads as empty or an
+    option), by any session but the assistant, the team home's own writer by its role: a worker, a
+    topic session and a gate agent, which has no role, are held; team-home-git, before it, speaks
+    first for a planner's, builder's, reviewer's or topic session's git run in the team home. An env before git is env-unread's.
+    One it reads in or into the team home names no allowed way; one it cannot read names
+    HOME_WRITE_WAY."""
+    if context.role == "assistant":
+        return False
+    if not _home_write(command) or not context.team_homes:
+        return False
+    unread = False
+    for words in heads(command):
+        parts = _git_parts(words)
+        if parts is None or parts[2] not in HOME_WRITES:
+            continue
+        dirs, places, name, args = parts
+        bases = _directories(command, context)
+        for directory in dirs:
+            bases = _paths(directory, command, context, bases)
+        places = places + [
+            value for assignment in command.assignments
+            for variable, _, value in [assignment.partition("=")] if variable in GIT_PLACES
+        ]
+        if _under_team_home(bases, context) or any(_under_team_home(_paths(p, command, context, bases), context) for p in places):
+            return True
+        if name != "push":
+            continue
+        plain, repository, _ = _push_repository(args)
+        values = _expanded(repository, command, context) if repository else []
+        # A variable read as nothing or as an option leaves git another repository than the guard's.
+        if not plain or (repository and (not values or any(not value or value.startswith("-") for value in values))):
+            unread = True
+            continue
+        local = [path for value in values if (path := _local_path(value)) is not None]
+        if _under_team_home(_resolved(local, bases), context):
+            return True
+    return (True, HOME_WRITE_WAY) if unread else False
+
+
 # The directories a cd may not enter, by role: a worker's and the assistant's.
 WORKER_KEPT_OUT = (".config/agent-team", ".claude/channels")
 ASSISTANT_KEPT_OUT = (".config/agent-team",)
@@ -836,48 +1480,329 @@ def _cd_into(command, context):
 
 
 # The roles the docker-run row holds: the workers whose roles forbid docker run.
-DOCKER_ROLES = frozenset(("planner", "builder", "reviewer"))
-# docker's global options before its command that take a value, long and short; the rest
-# (-D, --debug, --tls, --tlsverify) stand alone.
-DOCKER_VALUED = frozenset(("--host", "--context", "--config", "--log-level", "--tlscacert", "--tlscert", "--tlskey"))
-DOCKER_VALUED_SHORT = frozenset("Hcl")
+DOCKER_ROLES = frozenset(("planner", "builder", "reviewer", "topic"))
 DOCKER_STARTS = frozenset(("run", "create"))
 
 
-def _docker_command(words):
-    """The words from docker's command on, past its global options (their values joined or next,
-    a short cluster's last flag taking the next word), up to a --."""
-    k = 0
-    while k < len(words) and words[k].startswith("-") and words[k] != "-":
-        word = words[k]
-        k += 1
-        if word == "--":
-            break
-        if word.startswith("--"):
-            if "=" not in word and word in DOCKER_VALUED:
-                k += 1
-            continue
-        for i, flag in enumerate(word[1:], 1):
-            if flag in DOCKER_VALUED_SHORT:
-                k += 1 if i == len(word) - 1 else 0
-                break
-    return words[k:]
-
-
 def _docker_run(command, context):
-    """A planner's, builder's or reviewer's docker run or create, or docker container run or
-    create, past docker's global options; --help first after it passes."""
+    """A planner's, builder's, reviewer's or topic session's docker run or create, or docker
+    container run or create, past docker's global options; --help first after it passes. A topic's
+    refusal names no allowed way, since its settings deny team-stack up too."""
     if context.role not in DOCKER_ROLES:
         return False
     for words in heads(command):
         if not words or command_name(words[0]) != "docker":
             continue
-        rest = _docker_command(list(words[1:]))
+        rest = broker_rules.docker_command(list(words[1:]))
         if rest[:1] == ["container"]:
-            rest = _docker_command(rest[1:])
+            rest = broker_rules.docker_command(rest[1:])
         if rest[:1] and rest[0] in DOCKER_STARTS and rest[1:2] != ["--help"]:
-            return True
+            return (True, None) if context.role == "topic" else True
     return False
+
+
+# A <& or >& whose closing -, past any blanks, is followed at once by anything but a blank, a
+# newline or the end of the call.
+REDIRECTION_JOINED = re.compile(r"[<>]&[ \t]*-(?![ \t\n]|\Z)")
+# A backslash-newline right after a < or >, or a <& or >& and its blanks, or right before a <
+# or > with only digits between.
+REDIRECTION_SPLIT = re.compile(r"[<>]&?[ \t]*\\\n|\\\n[0-9]*[<>]")
+
+
+def _redirection_unread(context):
+    """For every session, a call row: the first match, in text order, of REDIRECTION_JOINED or
+    REDIRECTION_SPLIT in the call's text as written, which the walk's reader does not read as Bash
+    does, so no row could judge what the call runs; (REDIRECTION_REASON, the line the match starts
+    on) or None. It reads nothing else: no walk, quote or heredoc."""
+    if context is None:
+        return None
+    text = context.text
+    matches = [match for match in (REDIRECTION_JOINED.search(text), REDIRECTION_SPLIT.search(text)) if match]
+    if not matches:
+        return None
+    first = min(matches, key=lambda match: match.start())
+    return REDIRECTION_REASON, where_at(_line_number(text, first.start()), text)
+
+
+# The commands a decoder's output may be piped into: they read it and print, run nothing of it.
+# No pager is one: less runs the program a LESSOPEN names, which a call may spell any way.
+PLAIN_READERS = frozenset(
+    "cat head tail xxd od hexdump wc grep jq cmp file strings cksum sum md5sum b2sum shasum sha1sum sha224sum"
+    " sha256sum sha384sum sha512sum".split()
+)
+# The most characters a refusal quotes of a decoder's words, a segment as written or a run of a
+# walked command's words.
+DECODER_CHARACTERS = 80
+# The programs that decode base64, but for python's module, which _python_base64 reads.
+DECODER_PROGRAMS = ("base64", "gbase64", "basenc", "openssl")
+
+
+def _decodes(name, args, letters="dD"):
+    """Whether a decoder's words after its name decode: for openssl, -d with base64 as its command,
+    -a or -base64, each spelled with one dash or two; for the others, before any --, a short
+    cluster holding one of letters (d or D, and u too for python's module) before a letter that
+    takes a value (-w, -b, -o), or a long option that is a prefix of --decode."""
+    if name == "openssl":
+        options = {re.sub(r"^--(?=.)", "-", arg) for arg in args}
+        return "-d" in options and (args[:1] == ["base64"] or bool({"-a", "-base64"} & options))
+    for word in args:
+        if word == "--":
+            return False
+        if word.startswith("--"):
+            option = word[2:].partition("=")[0]
+            if option and "decode".startswith(option):
+                return True
+        elif word.startswith("-"):
+            for letter in word[1:]:
+                if letter in letters:
+                    return True
+                if letter in "wbo":
+                    break
+    return False
+
+
+def _python_base64(args):
+    """The words after python's -m base64, else None: the first -m in args, a word of its own, the
+    last of a short cluster (-Im base64) or with its module joined (-mbase64, -Imbase64), unless a
+    letter that takes a value (-c, -W, -X) comes before it in its cluster."""
+    for at, word in enumerate(args):
+        if not word.startswith("-") or word.startswith("--"):
+            continue
+        for j, letter in enumerate(word[1:], 1):
+            if letter in "cWX":
+                break
+            if letter == "m":
+                if word[j + 1 :]:
+                    module, rest = word[j + 1 :], args[at + 1 :]
+                else:
+                    module, rest = (args[at + 1] if at + 1 < len(args) else ""), args[at + 2 :]
+                return list(rest) if module == "base64" else None
+    return None
+
+
+def _decoder(words):
+    """Whether a Command's words run a base64 decoder: one of DECODER_PROGRAMS by any path, as
+    _decodes reads its words, busybox's among them, and python's -m base64 (_python_base64) with -d,
+    -D, -u or a prefix of --decode."""
+    if not words:
+        return False
+    name, args = command_name(words[0]), list(words[1:])
+    if name == "busybox" and args:
+        name, args = command_name(args[0]), args[1:]
+    elif re.fullmatch(r"python[0-9.]*", name):
+        rest = _python_base64(args)
+        return rest is not None and _decodes("base64", rest, "dDu")
+    return name in DECODER_PROGRAMS and _decodes(name, args)
+
+
+# The commands that run a command with arguments they read at run time, so a decoder's program
+# they run may be given its decode option by them.
+ARGUMENT_FEEDERS = frozenset(("xargs", "parallel"))
+
+
+def _fed(words):
+    """The words from the first xargs or parallel, by any path, on, when a later word is a
+    decoder's program (one of DECODER_PROGRAMS, by any path, or python with -m base64), whatever
+    options are written after it, else None: the guard does not read which word such a command
+    runs, nor the options it gives."""
+    names = [command_name(word) for word in words]
+    at = next((i for i, name in enumerate(names) if name in ARGUMENT_FEEDERS), None)
+    if at is None:
+        return None
+    for k in range(at + 1, len(words)):
+        if names[k] in DECODER_PROGRAMS or (
+            re.fullmatch(r"python[0-9.]*", names[k]) and _python_base64(list(words[k + 1 :])) is not None
+        ):
+            return list(words[at:])
+    return None
+
+
+def _quoted(text):
+    """A decoder's words joined by spaces, a segment as written or a run of a walked command's
+    words, as a refusal quotes it, cut to DECODER_CHARACTERS."""
+    return text if len(text) <= DECODER_CHARACTERS else text[: DECODER_CHARACTERS - 3] + "..."
+
+
+# The characters of a plain call: PLAIN_WORD's, a blank, a newline, and the operators | ; & < >.
+# So no quote, backslash, $, backtick, parenthesis, brace, bracket, glob, ~, !, # or ^.
+PLAIN_CHARACTERS = re.compile(r"[A-Za-z0-9_./:,@%+=\- \t\n|;&<>]*")
+# The words that make a call not plain: Bash's reserved words, so no compound command or coproc
+# stands in one, and the builtins that change what a bare name runs (alias, hash, enable) or run
+# around other commands (trap). A word holding PATH does too.
+UNPLAIN_WORDS = frozenset(
+    "case coproc do done elif else esac fi for function if in select then time until while alias hash enable"
+    " trap".split()
+)
+
+
+def _plain(text):
+    """The call's reading when it is written in plain words, else None: only PLAIN_CHARACTERS; each
+    run of < one long or three (a here-string), never a heredoc's; no heredoc and no pipeline in a
+    group or a compound command as read_command reads it; and no word, as WORD finds words, in
+    UNPLAIN_WORDS or holding PATH. In such a call every word the shell itself runs stands in the
+    text as it runs (not what a wrapper builds, as env -S or xargs does, which the walk reads), and
+    a decoder's output leaves its command only through its pipeline's later segments, its own
+    redirections and the call's output."""
+    if not PLAIN_CHARACTERS.fullmatch(text):
+        return None
+    if any(len(run) == 2 or len(run) > 3 for run in re.findall(r"<+", text)):
+        return None
+    reading = read_command(text)
+    if reading.heredocs or any(parent is not None for parent, _ in reading.pipelines):
+        return None
+    if any(word in UNPLAIN_WORDS or "PATH" in word for word in WORD.findall(text)):
+        return None
+    return reading
+
+
+def _segment_words(text, start, end):
+    """A plain segment's words as the walk reads them (_segment_commands), its redirections and
+    their targets left out, so a target is never read as a command's name or a decoder's word."""
+    return [word for command in _segment_commands(text, start, end, {}, {}) for word in command]
+
+
+def _segment_line(text, start, end):
+    """Where a refusal names the segment from start to end: the line its first word stands on
+    (where_at), computed only for a refusal."""
+    return where_at(_line_number(text, start + len(text[start:end]) - len(text[start:end].lstrip())), text)
+
+
+def _walked_run(found):
+    """Of a walked Command's words, each wrapper's then its own, the first run from some word on
+    that decodes (_decoder), as ("decoder", run), else the run _fed finds, as ("fed", run), else
+    None."""
+    words = [word for wrapper in found.wrappers for word in wrapper] + list(found.words)
+    run = next((words[i:] for i in range(len(words)) if _decoder(words[i:])), None)
+    if run is not None:
+        return "decoder", run
+    run = _fed(words)
+    return None if run is None else ("fed", run)
+
+
+def _plain_refusal(text, reading, walked):
+    """A plain call's refusal, (reason, where), or None. Each segment is read once, in text order,
+    by _segment_words: one whose words decode (_decoder) is a head decoder, refused when a later
+    segment of its pipeline has no words or a first word not in PLAIN_READERS as written; any other
+    segment is refused when a run of its words from its second on decodes, else when xargs or
+    parallel in it runs a decoder's program (_fed). Then the call is refused when its walk finds a
+    decoder anywhere but at a segment's head, a command reached directly with no wrapper whose words
+    decode from their first, or a decoder's program xargs or parallel runs (_walked_run). A
+    segment's refusal names the line it starts on, the walk's the line of its command (where)."""
+    for _, segments in reading.pipelines:
+        words = [_segment_words(text, start, end) for start, end in segments]
+        for s, (start, end) in enumerate(segments):
+            if _decoder(words[s]):
+                for later, (a, b) in zip(words[s + 1 :], segments[s + 1 :]):
+                    if not later or later[0] not in PLAIN_READERS:
+                        decoder, segment = _quoted(" ".join(words[s])), _quoted(text[a:b].strip())
+                        return DECODE_INTO.format(decoder, segment), _segment_line(text, start, end)
+            elif any(_decoder(words[s][i:]) for i in range(1, len(words[s]))):
+                return DECODE_BEHIND.format(_quoted(text[start:end].strip())), _segment_line(text, start, end)
+            elif (run := _fed(words[s])) is not None:
+                return DECODE_FED.format(_quoted(" ".join(run))), _segment_line(text, start, end)
+    for found in walked:
+        if (walked_run := _walked_run(found)) is None:
+            continue
+        kind, run = walked_run
+        if kind == "fed":
+            return DECODE_FED.format(_quoted(" ".join(run))), where(found, text)
+        if found.reached != DIRECT or found.wrappers or len(run) != len(found.words):
+            words = [word for wrapper in found.wrappers for word in wrapper] + list(found.words)
+            return DECODE_BEHIND.format(_quoted(" ".join(words))), where(found, text)
+    return None
+
+
+def _walked_decoder(found):
+    """A walked Command's refusal in a call that is not plain: DECODE_UNPLAIN's for a run that
+    decodes, DECODE_FED's for one _fed finds (_walked_run), else None."""
+    walked_run = _walked_run(found)
+    if walked_run is None:
+        return None
+    kind, run = walked_run
+    return (DECODE_FED if kind == "fed" else DECODE_UNPLAIN).format(_quoted(" ".join(run)))
+
+
+def _decode_unread(context):
+    """For every session but the assistant, a call row: a plain call (_plain) is judged by its own
+    segments and its walk (_plain_refusal); any other call is refused when the walk finds a decoder,
+    or a decoder's program xargs or parallel runs, in it (_walked_decoder), in a command of the
+    call's walk, naming that command's line, or, when the call holds a backslash-newline, in one of
+    the walk of the text with each dropped, as Bash drops them, naming no line. (reason, where) or
+    None."""
+    if context is None or context.role == "assistant":
+        return None
+    text = context.text
+    reading = _plain(text)
+    if reading is not None:
+        return _plain_refusal(text, reading, context.walked)
+    for found in context.walked:
+        if (reason := _walked_decoder(found)) is not None:
+            return reason, where(found, text)
+    if "\\\n" in text:
+        for found in context.joined.walked:
+            if (reason := _walked_decoder(found)) is not None:
+                return reason, None
+    return None
+
+
+# The roles the git-credential and team-home-git rows hold, every worker's but an ops session's:
+# their git is their project's.
+HOME_GIT_ROLES = frozenset(("planner", "builder", "reviewer", "topic"))
+
+
+def _git_credential(command, context):
+    """A planner's, builder's, reviewer's or topic session's git credential, past git's options."""
+    if context.role not in HOME_GIT_ROLES:
+        return False
+    return any((call := _git_call(words)) is not None and call[1][:1] == ["credential"] for words in heads(command))
+
+
+def _git_paths(word, places, command, context):
+    """The paths git reads the word as from each of places, resolved; none for a word the guard
+    cannot read."""
+    try:
+        paths = delete_rules.expand(word, context, command)
+    except delete_rules.Unread:
+        return []
+    return [
+        os.path.realpath(os.path.join(at, path))
+        for path in paths
+        for at in ([""] if path.startswith("/") else places)
+    ]
+
+
+def _in_team_home(options, command, context):
+    """Whether git, given these options before its subcommand, may run in the team home or a
+    directory under it, or has its --git-dir there: from the command's own directories, through
+    each -C in turn, an empty one moving nowhere."""
+    moves, git_dirs, args = [], [], iter(options)
+    for word in args:
+        if word in GIT_VALUED:
+            value = next(args, "")
+            if word == "-C" and value:
+                moves.append(value)
+            elif word == "--git-dir":
+                git_dirs.append(value)
+        elif word.startswith("--git-dir="):
+            git_dirs.append(word.partition("=")[2])
+    places = delete_rules.directories(context, command)
+    for move in moves:
+        places = _git_paths(move, places, command, context)
+    named = [path for word in git_dirs for path in _git_paths(word, places, command, context)]
+    return any(os.path.commonpath((path, context.team_home)) == context.team_home for path in places + named)
+
+
+def _team_home_git(command, context):
+    """A planner's, builder's, reviewer's or topic session's git that runs in the team home, by
+    the directory it is run from or its -C, or that names its --git-dir there."""
+    if context.role not in HOME_GIT_ROLES:
+        return False
+    return any(
+        (call := _git_call(words)) is not None
+        and context.team_home is not None
+        and _in_team_home(call[0], command, context)
+        for words in heads(command)
+    )
 
 
 FORCE_REASON = (
@@ -888,6 +1813,33 @@ FORCE_WAY = (
     "push without forcing; when the remote branch moved under you, start a fresh local branch from it under a new"
     " name and carry your commits over"
 )
+GATE_DELETE_REASON = (
+    "a worker's push passes only with each word up to its remote word plain, every word when no operand names the"
+    " remote, and one whose remote holds no-mistakes, the gate's, only in its plain form: a :refspec there deletes a"
+    " branch"
+)
+HOME_WRITE_REASON = (
+    "the team home's records change only through the team's own scripts and the assistant (a git push, commit, fetch,"
+    " merge, pull, update-ref or reset run in the team home, or a git push into it; a git push the guard cannot read"
+    " plainly is refused as one)"
+)
+ENV_UNREAD_REASON = (
+    "the guard reads env only in its plain form, env NAME=value ... <command>, git or not: no option, and no quoted,"
+    " escaped or expanded word, which the shell or env's options may turn into another"
+)
+ENV_UNREAD_WAY = (
+    "write env plainly, env NAME=value ... <command>, each word unquoted with no $, backtick, backslash or glob, or"
+    " with no env: NAME=\"$value\" <command> for a variable, cd <dir> && <command> or git -C <dir> for a directory"
+)
+HOME_WRITE_WAY = (
+    "write the git push plainly, as git -C <worktree> push <remote> <branch>: no option abbreviated or clustered with"
+    " -o, and no variable that may hold an option or nothing"
+)
+GATE_DELETE_WAY = (
+    "write the push plainly, git push [-u] <remote> <branch>, the remote and each word before it plain, unquoted with"
+    " no $, backtick, backslash, glob or tilde; to the gate, git [-C <dir>] push [-u] no-mistakes <branch> (or"
+    " HEAD:<branch>), each word after push plain, and no wrapper or assignment before git"
+)
 DOCKER_REASON = (
     "a container started by hand outlives the session with its volumes, and the reaper never removes it"
     " (docker run or docker create)"
@@ -896,12 +1848,70 @@ DOCKER_WAY = (
     "start the worktree's stack with ~/agent-team/bin/team-stack up, or run the project's own script for a one-off"
     " server (Conventioner's scripts/real-mongo-test.sh)"
 )
+REDIRECTION_REASON = (
+    "a redirection written in a shape the guard does not read (a <& or >& whose closing - has a word, a # or an"
+    " operator joined after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell"
+    " what the call runs"
+)
+REDIRECTION_WAY = (
+    "put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each"
+    " redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending"
+    " in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell"
+    " it; to change a file whose text holds such a shape, use the Edit or Write tool"
+)
+DECODE_INTO = (
+    "a base64 decoder piped into what is no plain reader ({} into {}): the guard does not read the decoded text, so"
+    " it cannot judge what that runs"
+)
+DECODE_BEHIND = (
+    "a base64 decoder run behind another command ({}): the guard passes a decoder only at the head of its own"
+    " command, since it does not read the decoded text"
+)
+DECODE_FED = (
+    "a base64 decoder's program run by xargs or parallel ({}), which may give it options the call does not write:"
+    " the guard passes a decoder only with its options written in the call, since it does not read the decoded text"
+)
+DECODE_UNPLAIN = (
+    "a base64 decoder ({}) in a call not written in plain words: the guard does not read the decoded text, so it"
+    " passes a decoder only in a call it reads whole, with no quote, $, backslash, backtick, bracket, brace,"
+    " parenthesis, glob, ~, !, ^, comment, character outside ASCII, heredoc, shell keyword, alias, hash, enable,"
+    " trap or PATH"
+)
+DECODE_WAY = (
+    "decode in a call of its own, in plain words, with the decoder at the head of its command, its options written in"
+    " the call, not given by xargs or parallel, and its output into a file or a plain reader (base64 -d in.b64 >"
+    " .scratch/out, then read that file; or base64 -d in.b64 | head), writing encoded text you hold in a variable or"
+    " a quoted string to a file first; search for a decoder's name, or encode, without xargs or parallel (git grep -l"
+    " base64; base64 a.bin > a.b64); a file of a GitHub repository needs no decoder: gh api -H"
+    ' "Accept: application/vnd.github.raw" repos/<owner>/<repo>/contents/<path>'
+)
 CD_SECRETS = "a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT = "a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
+HOME_GIT_REASON = (
+    "git run in the team home, whose git the team's scripts run (git -C, --git-dir, a cd naming it, or a call run"
+    " from there)"
+)
+HOME_GIT_WAY = (
+    "read the records' files, and leave the team home's git to the team's scripts; for another repository's git,"
+    " name its directory with git -C"
+)
 ROLE_REASON = "a worker's role and task are its settings' ({})"
+ROLE_WAY = (
+    "run the command with no role or task assigned; a command that refuses your role is not yours to run, so"
+    " leave it unrun and say so; a test that needs another role sets it in its own code (in agent-team, a bats"
+    ' file in the task directory: tests/README.md, "The sandbox")'
+)
 LOGIN_REASON = "a session's GitHub login is its settings' ({})"
+SEAM_REASON = "the ledger's test seams are the tests' and CI's, never a session's ({})"
+SEAM_WAY = (
+    "run the command with no seam assigned: a script then runs the teamd of its own checkout, which"
+    " tests/fold-check builds first when missing or stale; a test that needs a seam sets it in its own code"
+)
 
 ROWS = (
+    # First, for every call: every row below reads the walk, whose reader does not read these
+    # shapes as Bash does.
+    Row("redirection-unread", _redirection_unread, REDIRECTION_REASON, REDIRECTION_WAY, call=True),
     Row(
         "ops-launch",
         _named({"team-worker", "team-load-check"}, _ops),
@@ -916,6 +1926,7 @@ ROWS = (
         "role-assigned",
         _assigned(ROLE_VARIABLES),
         ROLE_REASON.format("an assignment of AGENT_TEAM_ROLE or AGENT_TEAM_TASK"),
+        ROLE_WAY,
     ),
     Row("role-unset", _unset(ROLE_VARIABLES), ROLE_REASON.format("an unset of AGENT_TEAM_ROLE or AGENT_TEAM_TASK")),
     Row(
@@ -929,6 +1940,12 @@ ROWS = (
         LOGIN_REASON.format("an unset of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN"),
     ),
     Row(
+        "seam-assigned",
+        _assigned(SEAM_VARIABLES),
+        SEAM_REASON.format("an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM"),
+        SEAM_WAY,
+    ),
+    Row(
         "environment-emptied",
         _behind_emptied(_team_script),
         ROLE_REASON.format(
@@ -937,23 +1954,31 @@ ROWS = (
     ),
     Row(
         "lease-steal",
-        _named({"team-lease", "team-resume"}, _steal),
-        "a lease steal is Daniel's word, through the coordinator (team-lease or team-resume with --steal)",
+        _lease_steal,
+        "a lease steal is Daniel's word, through the coordinator (team lease take --steal or --accept-ledger, or team-resume --steal)",
     ),
     Row(
         "coordinator-commands",
         _coordinator,
-        "the coordinator's commands (team-ask, team-answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved)",
+        COORDINATOR_REASON,
     ),
+    Row("repo-create", _repo_create, None, REPO_CREATE_WAY, call=True),
     Row("assistant-acts", _assistant_act, None),
     Row("assistant-github-write", _github_write, None),
+    Row("topic-github-write", _topic_github_write, None),
     Row("upload", _upload, outbound.REASON),
     Row("force-push", _force_push, FORCE_REASON, FORCE_WAY),
     Row("cd-secrets", _cd_into, None),
+) + tuple(Row(id, test, None, allowed) for id, test, allowed in broker_rules.ROWS) + (
     Row("docker-run", _docker_run, DOCKER_REASON, DOCKER_WAY),
+    Row("git-credential", _git_credential, LOGIN_REASON.format("git credential")),
+    Row("team-home-git", _team_home_git, HOME_GIT_REASON, HOME_GIT_WAY),
+    Row("team-home-write", _team_home_write, HOME_WRITE_REASON),
+    Row("gate-delete", _gate_delete, GATE_DELETE_REASON, GATE_DELETE_WAY),
 ) + tuple(Row(id, test, None, allowed) for id, test, allowed in kill_rules.ROWS + delete_rules.ROWS) + (
-    # Last, so a more particular row behind an emptied environment (a team script, an upload, a
-    # kill or a delete) speaks first.
+    Row("decode-unread", _decode_unread, None, DECODE_WAY, call=True),
+    # After every more particular row, so a team script, an upload, a kill or a delete behind an
+    # emptied environment speaks first.
     Row(
         "login-emptied",
         _behind_emptied(_command_word),
@@ -961,6 +1986,8 @@ ROWS = (
             "a command run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c"
         ),
     ),
+    # Last, so each row above speaks first for what runs behind an env it refuses.
+    Row("env-unread", _env_unread, ENV_UNREAD_REASON, ENV_UNREAD_WAY),
 )
 
 
@@ -996,13 +2023,19 @@ def _line_of(found, text):
 
 
 def where(found, text):
-    """The second line of a refusal of a call of more than one line: the line its command stands
-    on, and the heredoc that ended last before it, with a later line that is its closing line
-    again; None for a call of one line, or when no line holds the command."""
+    """The second line of a refusal of a call of more than one line, for the line its command
+    stands on (where_at); None for a call of one line, or when no line holds the command."""
     if "\n" not in text.rstrip("\n"):
         return None
     n = _line_of(found, text)
-    if n is None:
+    return None if n is None else where_at(n, text)
+
+
+def where_at(n, text):
+    """The second line of a refusal of a call of more than one line: its line n, and the heredoc
+    that ended last before it, with a later line that is its closing line again; None for a call
+    of one line."""
+    if "\n" not in text.rstrip("\n"):
         return None
     lines = text.split("\n")
     line = lines[n - 1].strip()
@@ -1035,21 +2068,53 @@ def error_text(error):
     return f"{type(error).__name__}: {error}"
 
 
+def _asked(row, *args):
+    """The row's test on args, an error it raises named by the row's id."""
+    try:
+        return row.test(*args)
+    except Exception as error:  # noqa: BLE001 - named, then refused by the caller
+        raise RowError(f"{row.id}: {error_text(error)}") from error
+
+
 def refusal(command, context=None):
-    """The first row, in table order, that refuses any command the text runs, with its reason and
-    allowed way, or None; each row is given the call's context."""
-    walked = call_commands(command)
+    """The first row, in table order, that refuses the call, with its reason, allowed way and
+    second line, or None: a call row is asked once, given the call's context, even when the walk
+    yields no command; any other row is asked for each command the text runs, given that and the
+    call's context, then, for a text with a backslash-newline, for each command of the walk of the
+    text with each dropped, as Bash drops them, given the context of that text, naming no line. The
+    text is walked once each way: the context's walks when it is the context's text."""
+    own = context is not None and context.text == command
+    walked = context.walked if own else call_commands(command)
+    joined = joined_walk = None
     for row in ROWS:
-        for found in walked:
-            try:
-                refused = row.test(found, context)
-            except Exception as error:  # noqa: BLE001 - named, then refused by the caller
-                raise RowError(f"{row.id}: {error_text(error)}") from error
+        if row.call:
+            refused = _asked(row, context)
             if refused:
-                reason, allowed = refused if isinstance(refused, tuple) else (refused, row.allowed)
-                reason = reason if isinstance(reason, str) else row.reason
-                return {"rule": row.id, "reason": reason, "allowed": allowed, "where": where(found, command)}
+                return {"rule": row.id, "reason": refused[0], "allowed": row.allowed, "where": refused[1]}
+            continue
+        for found in walked:
+            if refused := _command_refusal(row, found, context):
+                return refused | {"where": where(found, command)}
+        if "\\\n" not in command:
+            continue
+        if joined_walk is None:
+            text = command.replace("\\\n", "")
+            joined = context.joined if own else None if context is None else context.with_text(text)
+            joined_walk = joined.walked if joined is not None else call_commands(text)
+        for found in joined_walk:
+            if refused := _command_refusal(row, found, joined):
+                return refused | {"where": None}
     return None
+
+
+def _command_refusal(row, found, context):
+    """A command row's refusal of one walked command, without its where, or None."""
+    refused = _asked(row, found, context)
+    if not refused:
+        return None
+    reason, allowed = refused if isinstance(refused, tuple) else (refused, row.allowed)
+    reason = reason if isinstance(reason, str) else row.reason
+    return {"rule": row.id, "reason": reason, "allowed": allowed}
 
 
 def main():

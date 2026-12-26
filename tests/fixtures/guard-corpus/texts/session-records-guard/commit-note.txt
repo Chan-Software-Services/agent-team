@@ -1,0 +1,3 @@
+Review comment on PR #93:
+
+Please say in the commit message, and in a grep of the scratch notes, that ~/.claude/history.jsonl and ~/.claude/projects are never read by an agent.

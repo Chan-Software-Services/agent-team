@@ -54,7 +54,7 @@ const toolsDir = (process.env.PATH ?? "").split(delimiter).find((dir) => {
     return false;
   }
 });
-if (!toolsDir) throw new Error("mongodump and mongorestore are not on PATH: install the lock's Database Tools (bin/lib/tools.jq's download_sources)");
+if (!toolsDir) throw new Error("mongodump and mongorestore are not on PATH: install the lock's Database Tools (bin/lib/tools.jq's download_install)");
 if (existsSync(join(toolsDir, "op"))) throw new Error(`a real op is beside mongodump, in ${toolsDir}`);
 const mongodumpVersion = /^mongodump version: (\S+)$/m.exec(execFileSync(join(toolsDir, "mongodump"), ["--version"], { encoding: "utf8" }))[1];
 
@@ -1782,7 +1782,7 @@ print("reached the throwaway as mongodb", flush=True)
     assert.deepEqual(rehearsalsOf(stamp), []);
   });
 
-  test("answers a back-end image that does not build with docker build's last line, scrubbed, and leaves nothing in Docker", async () => {
+  test("answers a back-end image that does not build with docker build's last line, scrubbed, and leaves nothing in Docker", async (t) => {
     const stamp = await takeBackup();
     // A build step that fails, printing a connection string and a document, as a failing step's
     // command line is echoed in docker build's error.
@@ -1794,16 +1794,28 @@ print("reached the throwaway as mongodb", flush=True)
     const sha = repo.git(repo.work, "rev-parse", "HEAD");
     repo.git(repo.work, "push", "--quiet", repo.bare, "broken-build");
     repo.git(repo.work, "checkout", "--quiet", "main");
+    // A build step's container has a random name and no label, but its command holds the secret.
+    const stepContainers = () =>
+      execFileSync(realDocker, ["container", "ls", "--all", "--no-trunc", "--format", "{{.ID}} {{.Command}}"], { encoding: "utf8" })
+        .split("\n").filter((line) => line.includes(secret)).map((line) => line.split(" ")[0]);
+    t.after(() => {
+      for (const id of stepContainers()) spawnSync(realDocker, ["rm", "--force", "--volumes", id]);
+    });
     let result;
     await rehearseServer(async (server) => {
       result = await server.callTool("rehearse-migrations", { ref: sha, migrations: ["open_big_markets.py"], backup: stamp }, long);
     });
     assert.equal(result.isError, true, result.text);
-    assert.match(result.text, /^rehearse-migrations: failed: the back-end image could not be built: docker build exited 1: .*\[uri\].*; nothing left running\.$/);
+    // BuildKit exits 1 for a failed step, and the builder used without buildx exits with the step's own status.
+    assert.match(result.text, /^rehearse-migrations: failed: the back-end image could not be built: docker build exited (1|7): .*\[uri\].*; nothing left running\.$/);
     for (const hidden of [secret, "someone", printed, "email"]) assert.ok(!result.text.includes(hidden), `the answer holds ${hidden}`);
     assert.deepEqual(rehearsalsOf(stamp), []);
     const image = `agent-team-rehearsal:${sha.slice(0, 12)}`;
     assert.notEqual(spawnSync(realDocker, ["image", "inspect", image], { stdio: "pipe" }).status, 0, `image ${image} is still there`);
+    assert.deepEqual(stepContainers(), [], "the failed step's container is still there");
+    // BuildKit makes no such container, so where docker builds with it only the call's flag can be checked.
+    const build = docker.calls().find(([command]) => command === "build");
+    assert.ok(build?.includes("--force-rm"), `docker build ran without --force-rm: ${build?.join(" ")}`);
     assert.ok(!docker.calls().some(([command, sub]) => command === "run" || (command === "network" && sub === "create")), "the rehearsal went on past its build");
   });
 
@@ -1935,7 +1947,7 @@ describe("prepare-undo", () => {
   let writerUri;
   let never;
   before(async () => {
-    if (!importDir) throw new Error("mongoimport is not on PATH: install the lock's Database Tools (bin/lib/tools.jq's download_sources)");
+    if (!importDir) throw new Error("mongoimport is not on PATH: install the lock's Database Tools (bin/lib/tools.jq's download_install)");
     // The user Daniel's prepared command connects as: one that may write, unlike the read user.
     await production.createUser("ops-write", writer, [{ role: "readWrite", db: "conventioner" }]);
     writerUri = production.uri("ops-write", writer);

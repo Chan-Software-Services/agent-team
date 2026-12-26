@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
-"""session-records-guard's table and rule: whether a worker's call reaches another session's records.
+"""session-records-guard's table and rule: whether a worker's call reaches another session's
+records.
 
 Usage: python3 -I session_records.py   (the hook's input JSON on stdin)
 
 bin/hooks/session-records-guard runs this file once per call its matcher takes, and refuses the
-call when it prints a line. It prints one JSON line, {"reason": <text>}, the reason being the text
-the hook puts after "Blocked by session-records-guard: ", when it refuses, and nothing when it
-passes, exiting 0 either way. Any error of its own exits 1 with one line on stderr,
-"session_records.py: <ErrorType>: <message>", so the hook refuses: a guard that cannot decide
-refuses. It reads nothing of the team home.
+call when it prints a line. It prints one JSON line, {"rule": <rule>, "reason": <text>}, when it
+refuses, and nothing when it passes, exiting 0 either way. The reason is the text the hook puts
+after "Blocked by session-records-guard: ", and the rule names the kind of refusal, which the hook's
+checks line gives as table:<rule>: another-session (another session's entry of a keyed place),
+every-session (a place that holds every session's records), too-wide (a search or a word rooted at a
+keyed place's root, the config directory or above a place), recursive (a recursive reader rooted
+above the config or the temporary directory), subagent-transcript (a path into the session's own
+subagents' transcripts), or unreadable (input it cannot read, which the hook gives as could not
+decide). Any error of its own exits 1 with one line on stderr, "session_records.py: <ErrorType>:
+<message>", so the hook refuses: a guard that cannot decide refuses. It reads nothing of the team
+home.
 
 places() builds the table of every session-record place, in the order a refusal picks its place by;
 the hook's header says what each holds, what a session owns there, which paths of a call are
 judged, the rule for one path, and every message. A place keyed by a session or job id lets a
-session reach its own entry and refuses every other; a place not keyed that way is refused whole.
+session reach its own entry, but for its subagents' transcripts there, and refuses every other; a
+place not keyed that way is refused whole.
 Read, Grep and Glob are judged by judge_file, Bash by decide_bash: the words its commands spell,
 read through command_text's walk and its redirections' targets, each resolved by delete_rules'
 reading of an operand, in a Context of command_rules', as the hook's header says, and the roots of
@@ -42,7 +50,7 @@ from delete_rules import Unread, expand, find_paths, reachable  # noqa: E402
 # A UUID's shape, 8-4-4-4-12 lowercase hex.
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.ASCII)
 
-UNREADABLE = "its input is not a hook call it can read, and a guard that cannot decide refuses."
+UNREADABLE = ("unreadable", "its input is not a hook call it can read, and a guard that cannot decide refuses.")
 
 # The tools whose paths are judged, the file tools' and Bash's; any other passes unread.
 FILE_TOOLS = ("Read", "Grep", "Glob")
@@ -89,13 +97,15 @@ class Place:
     """One row of the table: the name a refusal shows, the root resolved with its symlinks,
     whether its volume folds case, and, for a keyed place, what a session owns there as a refusal
     says it and the test of the components below the root (already folded) that names its own
-    entry; a place refused whole has neither."""
+    entry; a place refused whole has neither. subagents is, for the place that keeps them, the test
+    of an own entry's components that names the session's subagents' transcripts."""
 
     name: str
     root: str
     fold: bool
     owns: Optional[str] = None
     own: Optional[Callable[[list], bool]] = None
+    subagents: Optional[Callable[[list], bool]] = None
 
     def fit(self, path):
         """The path and the root as they are compared: both in lower case when the volume folds."""
@@ -149,15 +159,20 @@ def places(env, session):
     config = config_directory(env)
     rows = []
 
-    def add(name, root, owns=None, own_of=None):
+    def add(name, root, owns=None, own_of=None, subagents=None):
         root = os.path.realpath(root)
         fold = folds(root, env)
         own = own_of(root, fold) if own_of else None
-        rows.append(Place(name, root, fold, owns, own))
+        rows.append(Place(name, root, fold, owns, own, subagents))
 
     def session_directory(root, fold):
         # <project>/<own>, where <own> is the session's transcript or its directory.
         return lambda parts: bool(session) and len(parts) > 1 and parts[1] in (session, session + ".jsonl")
+
+    def subagents_directory(parts):
+        # <project>/<own>/subagents, which a subagent's .output in the temporary directory links
+        # into.
+        return len(parts) > 2 and parts[2] == "subagents"
 
     def first_is(names):
         return lambda parts: parts[0] in names
@@ -182,7 +197,8 @@ def places(env, session):
         return first_is({session} if session else set())
 
     add("~/.claude/projects", f"{config}/projects",
-        "its own records, its transcript and what lies under its own session directory", session_directory)
+        "its own records, its transcript and what lies under its own session directory", session_directory,
+        subagents_directory)
     temp = os.path.realpath(temporary_directory(env))
     add(temp, temp, "what lies under its own session directory", session_directory)
     add("~/.claude/jobs", f"{config}/jobs", "what lies in its own job directory", jobs_own)
@@ -206,30 +222,50 @@ def relation(path, root):
     return None
 
 
+def judge_own(place, parts, subject):
+    """A session's own entry's refusal, as (its rule, its reason), or None: refused in its subagents' transcripts,
+    where a read through a subagent's .output link would otherwise wait on Claude Code's own
+    permission prompt."""
+    if place.subagents is None or not place.subagents(parts):
+        return None
+    return ("subagent-transcript",
+            f"{subject}: it leads into this session's subagents' transcripts. A subagent's result comes back as the "
+            "Agent tool's result or its completion notice, never from that file: wait for either, or ask the "
+            "subagent with SendMessage.")
+
+
 def judge_file(tool, real, given, table):
-    """A file tool's refusal for one resolved path, or None: refused under a place but as the
-    session's own entry, refused whole in or at a place not keyed, and refused as too wide for a
-    Grep or Glob at a keyed place's root or above any place, naming the first row in order."""
+    """A file tool's refusal for one resolved path, as (its rule, its reason), or None: refused under a place but as the
+    session's own entry (and there as judge_own says), refused whole in or at a place not keyed,
+    and refused as too wide for a Grep or Glob at a keyed place's root or above any place, naming
+    the first row in order."""
     for place in table:
         at, root = place.fit(real)
         where = relation(at, root)
         if where is None:
             continue
         if place.own is None and where in ("root", "under"):
-            return f"{tool} of {given}: {place.name} holds every session's records, and a worker session reads none of it."
+            return ("every-session",
+                    f"{tool} of {given}: {place.name} holds every session's records, and a worker session reads none of it.")
         if where in ("root", "above"):
             if tool == "Read":
                 continue
-            return f"{tool} rooted at {given} would search every session's records under {place.name}; give it a narrower path."
-        if place.own(at[len(root) + 1:].split("/")):
+            return ("too-wide", f"{tool} rooted at {given} would search every session's records under {place.name}; "
+                    "give it a narrower path.")
+        parts = at[len(root) + 1:].split("/")
+        if place.own(parts):
+            found = judge_own(place, parts, f"{tool} of {given}")
+            if found:
+                return found
             continue
-        return f"{tool} of {given}: under {place.name} a session reads only {place.owns}, and this is another session's."
+        return ("another-session",
+                f"{tool} of {given}: under {place.name} a session reads only {place.owns}, and this is another session's.")
     return None
 
 
 def judge_bash(real, word, table, config):
-    """A Bash command's refusal for one resolved path it names, or None: refused in a keyed place
-    but as the session's own entry or under it, refused whole in or at a place not keyed, and
+    """A Bash command's refusal for one resolved path it names, as (its rule, its reason), or None: refused in a keyed place
+    but as the session's own entry or under it (and there as judge_own says), refused whole in or at a place not keyed, and
     refused as too wide at a keyed place's root or at the config directory (config, resolved and
     folded as its volume folds, with the fold), which names the first row; any other passes, the
     directories above the config directory and the temporary directory among them, which only
@@ -241,15 +277,21 @@ def judge_bash(real, word, table, config):
         if where in (None, "above"):
             continue
         if place.own is None:
-            return f"{subject}: {place.name} holds every session's records, and a worker session reads none of it."
+            return ("every-session",
+                    f"{subject}: {place.name} holds every session's records, and a worker session reads none of it.")
         if where == "root":
-            return f"{subject} would reach every session's records under {place.name}; name a narrower path."
-        if place.own(at[len(root) + 1:].split("/")):
+            return "too-wide", f"{subject} would reach every session's records under {place.name}; name a narrower path."
+        parts = at[len(root) + 1:].split("/")
+        if place.own(parts):
+            found = judge_own(place, parts, subject)
+            if found:
+                return found
             continue
-        return f"{subject}: under {place.name} a session reads only {place.owns}, and this is another session's."
+        return ("another-session",
+                f"{subject}: under {place.name} a session reads only {place.owns}, and this is another session's.")
     root, fold = config
     if (real.lower() if fold else real) == root:
-        return f"{subject} would reach every session's records under {table[0].name}; name a narrower path."
+        return "too-wide", f"{subject} would reach every session's records under {table[0].name}; name a narrower path."
     return None
 
 
@@ -293,11 +335,14 @@ def glob_parts(path):
 
 
 def judge_glob(path, word, table, config):
-    """A Bash command's refusal for an absolute path holding a glob, or None: judged by its literal
+    """A Bash command's refusal for an absolute path holding a glob, as judge_bash gives it, or None: judged by its literal
     start (its components before the first that holds a glob, resolved), and, from a start above a
     place, by each place the glob's components may reach (the place's root and what lies under
     it, as judge_bash judges them, a glob character left in a name never naming a session's own
-    entry) and by the config directory when it may match that alone."""
+    entry) and by the config directory when it may match that alone. What it matches on disk is
+    never read, so a glob that leads into this session's subagents' transcripts only through a
+    match, as tasks/a*.output does over a subagent's .output link, passes: a limit left to Rust
+    step 8's team-guard."""
     parts = path.split("/")
     k = next(i for i, part in enumerate(parts) if GLOB.search(part))
     found = judge_bash(os.path.realpath("/".join(parts[:k]) or "/"), word, table, config)
@@ -323,7 +368,7 @@ def judge_glob(path, word, table, config):
 
 
 def judge_recursive(path, word, globbed, guarded):
-    """A recursive reader's refusal for one resolved path it is rooted at, or None: refused when the
+    """A recursive reader's refusal for one resolved path it is rooted at, as (its rule, its reason), or None: refused when the
     path lies above a guarded root (the config directory or the temporary directory, each
     (root, fold, the name a refusal shows)), so its walk would pass through every session's
     records there, or, for a path holding a glob, when the glob may match a directory above one."""
@@ -334,11 +379,12 @@ def judge_recursive(path, word, globbed, guarded):
             continue
         names = root[len(at.rstrip("/")) + 1:].split("/")
         pattern = [part.lower() for part in rest] if fold else rest
-        # The start itself, with no glob, or each directory between it and the root the glob may match.
+        # The start itself, with no glob, or each directory between it and the root the glob may
+        # match.
         if not rest or any(all(left == "**" for left in remainder)
                            for k in range(1, len(names)) for remainder in reaches(pattern, names[:k])):
-            return (f"a Bash command reading {word} recursively would reach every session's records under {name}; "
-                    "name a narrower path.")
+            return ("recursive", f"a Bash command reading {word} recursively would reach every session's records under "
+                    f"{name}; name a narrower path.")
     return None
 
 
@@ -457,7 +503,7 @@ def bash_words(command):
 
 
 def decide_bash(call, env, table, config, guarded):
-    """A Bash call's refusal, or None: the first path, in the walk's order, one of its commands
+    """A Bash call's refusal, as (its rule, its reason), or None: the first path, in the walk's order, one of its commands
     names (bash_words, then each redirection's target) that a place refuses (judge_bash), or a
     recursive reader is rooted at above a guarded root (recursive_roots, judge_recursive)."""
     tool_input = call.get("tool_input")
@@ -520,7 +566,7 @@ def field(tool_input, name):
 
 
 def decide(raw, env):
-    """The refusal's reason for one hook input (bytes), or None when the call passes."""
+    """The refusal for one hook input (bytes), as (its rule, its reason), or None when the call passes."""
     try:
         call = json.loads(raw.decode("utf-8"))
     except ValueError:
@@ -568,12 +614,13 @@ def main():
         sys.stderr.write("usage: python3 -I session_records.py   (the hook's input JSON on stdin)\n")
         return 2
     try:
-        reason = decide(sys.stdin.buffer.read(), os.environ)
+        refusal = decide(sys.stdin.buffer.read(), os.environ)
     except Exception as error:  # noqa: BLE001 - a guard that cannot decide refuses
         sys.stderr.write(f"session_records.py: {type(error).__name__}: {error}\n")
         return 1
-    if reason:
-        sys.stdout.write(json.dumps({"reason": reason}, ensure_ascii=False) + "\n")
+    if refusal:
+        rule, reason = refusal
+        sys.stdout.write(json.dumps({"rule": rule, "reason": reason}, ensure_ascii=False) + "\n")
     return 0
 
 

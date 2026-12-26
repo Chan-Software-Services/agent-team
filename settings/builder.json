@@ -3,6 +3,7 @@
     "allow": [
       "Bash(@TEAM_CODE@/bin/team-ci-wait *)",
       "Bash(@TEAM_CODE@/bin/team-ci-run *)",
+      "Bash(@TEAM_CODE@/bin/team-tickets @TASK@ --check)",
       "Bash(gh run rerun *)",
       "Bash(gh-axi run rerun *)",
       "Bash(gh run cancel *)",
@@ -11,8 +12,8 @@
       "Bash(gh-axi pr ready *)"
     ],
     "deny": [
-      "Bash(team-post *)",
-      "Bash(*/bin/team-post *)",
+      "Bash(team post *)",
+      "Bash(*/bin/team post *)",
       "Bash(team-thread wait*)",
       "Bash(*/bin/team-thread wait*)",
       "Bash(gh pr ready *--undo*)",

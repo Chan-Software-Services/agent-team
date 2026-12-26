@@ -7,10 +7,10 @@ It covers setup trials too, since T247: a toolkit, hook or instruction that clai
 
 ## How a role gets a model
 
-- Every session's model and effort come from the team home's `models.toml`, one line per choice, the most specific line naming each wins (`sops/models.md`, `team-models --help`).
-  It ships with one line, `"default" = { model = "opus", effort = "high" }`, so every role runs on Opus 5.5 at `high` until a line says otherwise.
+- Every session's model and effort come from the team home's `models.toml`, one line per choice, the most specific line naming each wins (`sops/models.md`, `team models --help=full`).
+  It ships with one line, `"default" = { model = "opus", effort = "high" }`, so every role runs on Opus 5.6 at `high` until a line says otherwise.
 - A trial arm is a line: `"reviewer.rereview" = { model = "sonnet" }` puts every re-review on Sonnet, `"builder path=small" = { model = "sonnet", effort = "high" }` every small task's builders, and `"reviewer project=conventioner"` one project's reviewers.
-  `team-models resolve` and `team-models list` say which line decides each category before the next launch, and the next launch of the category takes it, an open task's included.
+  `team models resolve` and `team models list` say which line decides each category before the next launch, and the next launch of the category takes it, an open task's included.
 - A per-task arm is still the task's builder model: `team-open --builder-model <alias>` names it on the task's `opened` event as `builder_model`, and `team-worker` launches every builder of the task on it, in each of the task's projects' worktrees, a fix round's, `team-next`'s hand-offs and `--fill`'s ticket builders, and a resume's, a level's or a recovery's relaunch among them, so a task stays in its arm through every relaunch.
   With no `--builder-model`, the task names none, and its builders take the config's builder line at each launch.
   A builder launched with `team-worker --model <alias>` switches its task's builder model: every later builder launch of the task with no `--model` takes that one.
@@ -30,8 +30,8 @@ It covers setup trials too, since T247: a toolkit, hook or instruction that clai
 
 1. Daniel says yes to the trial, its project, its role and its model, and to the size (20 trial reviews unless they pick another number).
 2. The effort is the baseline's, named in the trial's line beside its model.
-   A line naming only a model takes the effort of the most specific line that names one, `default`'s `high` as the file ships, and with no line naming one the settings' word, which for Sonnet 5.5 may be its own default, `medium`; so a trial line reads `{ model = "sonnet", effort = "high" }` unless Daniel picks another effort, and holds whatever the lines above it become.
-3. The coordinator edits `models.toml`, runs `team-models --check`, checks with `team-models resolve` that the trial's category resolves to the trial's model and effort, commits it as a records commit, and notes the trial's start time, `<start>`.
+   A line naming only a model takes the effort of the most specific line that names one, `default`'s `high` as the file ships, and with no line naming one the settings' word, which for Sonnet 5.6 may be its own default, `medium`; so a trial line reads `{ model = "sonnet", effort = "high" }` unless Daniel picks another effort, and holds whatever the lines above it become.
+3. The coordinator edits `models.toml`, runs `team models --check`, checks with `team models resolve` that the trial's category resolves to the trial's model and effort, commits it as a records commit, and notes the trial's start time, `<start>`.
 
 ## While it runs
 
@@ -51,7 +51,7 @@ Each measure is taken per review, for the trial's reviews and for the baseline's
 
 | Measure | Where it comes from |
 | - | - |
-| Blocking findings and notes sent back | The ledger's `review` events: the share with `verdict` `findings`, and the notes sent back per review, the length of `sent_back` |
+| Blocking findings and notes sent back | The ledger's `review` events: the share with `verdict` `findings`, and the notes sent back per review, the length of `sent_back`; since T659's merge a review sends back no plain note alone, only beside a serious finding, so a span across it counts fewer plain notes sent back |
 | Re-review rounds per PR | `team-time --json`'s `reviews` (reviews and findings per PR, a review's PR the latest `pr` event before it), and `team-tokens --json`'s `rereviews` |
 | Issues found after a passing review that it should have caught | By the gate after the pass (a later `gate-run` on the PR with a `cause` of `review`, `notes` or `gate-finding`), by a later review of the same PR, or by Daniel; the coordinator judges each and lists it with where it was found |
 | $w per review | `team-tokens --json --task T<n>` for each of the project's tasks in the window: `outcomes.reviewer_models`, the trial model's row against the baseline's (`default`, or the baseline's model by name for a launch since 2026-11-17), whose `reply_models` must show the model each ran on |
@@ -80,7 +80,7 @@ So a change's own numbers never keep it: only the team's own tasks with and with
 ### Before the setup trial
 
 1. Daniel says yes to the change, its project, the roles it is for and the size.
-2. The coordinator lists a toolkit in the project's `toolkits` in the team home's `projects.toml`, a records-only commit after `team-project --check` passes, since those are the toolkits a worker of the project may be given (`team-project --help`).
+2. The coordinator lists a toolkit in the project's `toolkits` in the team home's `projects.toml`, a records-only commit after `team project --check` passes, since those are the toolkits a worker of the project may be given (`team project --help=full`).
 3. The coordinator notes the trial's start time, `<start>`.
 
 ### The arm
@@ -100,13 +100,13 @@ At about 40 tickets per arm the trial detects a difference in builder $w per tic
 
 Each measure is taken per task, with `--task T<n>`, over the trial's tasks (the arm) and the tasks between them (the baseline): the project's tasks opened after `<start>` whose PR is merged or closed by the trial's end, `<end>`, which each report takes as `--until <end>`.
 So a task opened before `<start>`, which also has no toolkit, never counts as baseline, and a task still in flight, with $w but no ticket done yet, counts in neither arm.
-In each task's report the arm's rows are those whose `toolkits` hold the trial's toolkit; a project's other toolkits make rows of their own (`["browser"]` and `["browser", "codegraph"]`, say), each counted in its arm by whether it holds the trial's toolkit.
+In each task's report the arm's rows are those whose `toolkits` hold the trial's toolkit; a project's other toolkits make rows of their own (`["browser"]` and `["browser", "rust"]`, say), each counted in its arm by whether it holds the trial's toolkit.
 
 | Measure | Where it comes from |
 | - | - |
 | Builder $w per ticket done | `team-tokens --json --task T<n>`: `outcomes.builder_toolkits`, its rows by `project` and `toolkits`, their `tickets_done` and `w` (a ticket done counted for the builder launch that delivered it), summed over each arm's tasks |
 | Reviewer $w per review | The same report's `outcomes.reviewer_toolkits`: `reviews` and `w` (a review counted for the reviewer launch that wrote it), summed over each arm's tasks |
-| Findings share and notes sent back per review | The ledger's `review` events, as the model trial's measures are taken: the share with `verdict` `findings` (which `outcomes.reviewer_toolkits`'s `findings` over `reviews` gives per task), and the notes sent back per review, the length of `sent_back`, over each arm's tasks |
+| Findings share and notes sent back per review | The ledger's `review` events, as the model trial's measures are taken: the share with `verdict` `findings` (which `outcomes.reviewer_toolkits`'s `findings` over `reviews` gives per task), and the notes sent back per review, the length of `sent_back`, over each arm's tasks; since T659's merge a review sends back no plain note alone, only beside a serious finding, so a span across it counts fewer plain notes sent back |
 | Re-review rounds per PR | `team-time --json --task T<n>`'s `reviews` and `team-tokens --json --task T<n>`'s `rereviews`, for each of the arm's tasks |
 | Wall time per worker | `team-time --json --task T<n>`: `workers.lifetimes`, each lifetime's `minutes` by its `role` and `toolkits`, over each arm's tasks |
 
@@ -127,14 +127,13 @@ The coordinator tells Daniel at once when the trial arm's findings share or its 
 - The note gives each measure for both arms, each with the counts of launches, tickets done or reviews behind it and the bucket mix, the spread of builder $w per ticket, and the $w the change saved or cost per ticket or review and over the trial.
 - Daniel decides: the toolkit stays in the project's `toolkits` and the coordinator gives it to the project's builders and reviewers by default, or it leaves the registry, by a records change to `projects.toml` either way.
 
-### The first setup trial: CodeGraph on Conventioner
+### The first setup trial: CodeGraph on Conventioner (closed)
 
-- The arm is `--toolkit codegraph` on Conventioner's builders and reviewers, which the coordinator gives only once it lists `codegraph` in the project's `toolkits`.
-  The toolkit (`toolkits/codegraph/README.md`) builds or syncs the worktree's own CodeGraph index at session start and prints a banner to locate code with `codegraph explore` first.
-- Both arms already carry the user CLAUDE.md's CodeGraph instruction, to reach for CodeGraph where a `.codegraph/` directory exists, and on 2026-11-09 every Conventioner slot had one holding only its tracked `.gitignore`, with no index.
-  So the trial tests a built index plus the banner against today's uninitialised slots, never CodeGraph against no mention of it.
-- It is a builder-side and reviewer-side change, so it runs to 40 tickets done and 40 reviews per arm unless Daniel picks another size, and its notes are `projects/conventioner/setup-trials/<YYYY-MM-DD>-builder-codegraph.md` and `-reviewer-codegraph.md`.
-- It needs Daniel's word on its start and its size, as every setup trial does.
+- The arm was the codegraph toolkit on Conventioner's builders and reviewers, which printed a banner at session start to locate code with `codegraph explore` first.
+- Both arms carried the user CLAUDE.md's CodeGraph instruction, to reach for CodeGraph where a `.codegraph/` directory exists, and on 2026-11-09 every Conventioner slot had one holding only its tracked `.gitignore`, with no index.
+  So the trial began as a built index plus the banner against uninitialised slots, never CodeGraph against no mention of it.
+- Outcome: dropped, on Daniel's word of 2026-12-23 (H513), for every role and project, with no further comparison; no arm note was written.
+- What was known then: 72 of 213 worker sessions of 2026-12-21 to 2026-12-23 called it, nothing measured showed a gain or a loss, since sessions chose for themselves whether to use it, about 47% of agent-team's code lines were in languages it does not index, and its index step ran out its time limit at launches on a loaded machine (the team home's `assistant/research/2026-12-23-codegraph-keep-or-drop.md`).
 
 ### The second setup trial: language servers
 
@@ -195,3 +194,22 @@ It takes the measures of "The setup trial's measures", weighed by PR size as "Th
   ```
 
 Its notes are `projects/<project>/setup-trials/<YYYY-MM-DD>-builder-lsp.md` and `-reviewer-lsp.md`, and it ends as "The end of a setup trial" says.
+
+## The builders' autocompaction trial
+
+Daniel's word, 2026-12-01: whether builders compact earlier, at 120k, than at the context mark (`bin/lib/context-mark`, 250k), measured by task.
+
+- The arms: `team-worker` gives each task's builders one arm, 120k or the mark, as its header says.
+  A task's first builder launch takes the arm opposite to the latest task's on the same model family (Opus, Sonnet), the mark for a family's first, and every later builder launch of the task keeps it, a ticket's, a fix round's, a resume's and one on another model among them.
+  A task whose first builder launch came before the trial, or while it was off, stays out of it, at the mark.
+  The arm is read from the ledger before the launch and logged after it, with no lock between, so two tasks' first builder launches on one family at once can both take the same arm; the arms may drift by such a pair, which the table's tasks per arm show.
+- Each builder launch in the trial logs its arm as `autocompact_arm`, beside its `autocompact`; the builder role's "Compact instructions" section holds in both arms.
+- The measures: `team-tokens`' builder arms table (`builder_arms` in `--json`, beside `builder_compactions`), per arm its tasks and tickets done, and per ticket its review rounds, CI failures, builder tokens and $w, and compactions.
+  A task that logs no `ticket-done`, its PR carrying its tickets, counts one ticket per PR it merged, as the end's count of tickets does.
+  Quality comes first (review rounds and CI failures per ticket), then cost (tokens and compactions per ticket).
+- The end: at about 30 tickets per arm or on 2026-12-08, whichever comes first, the coordinator reports the table to Daniel, who decides; 120k is adopted only if quality is no worse and cost is lower.
+- The abort: from the third day, if the 120k arm averages a full review round more per ticket than the other, or a builder visibly loses its place after a compaction (redoing finished work, losing its ticket), every builder goes back to the mark.
+  The coordinator writes `trial=off` as the one line of the team home's `autocompact-trial`, commits it as a records commit, and tells Daniel.
+  From the next launch every builder compacts at the mark and logs no arm, and no new task takes one; `trial=on`, or no file, turns the trial back on, each task in its own arm.
+  A file that does not read refuses every task's builder launch, naming the file, until it is fixed.
+- A task's tickets after the switch went off still count in its arm though its builders ran at the mark, so the trial's figures end at the switch: `team-tokens --until <the time of its commit>`.

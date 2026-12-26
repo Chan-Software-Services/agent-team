@@ -27,16 +27,30 @@
 //                         the names of the launched engines the host reports available when
 //                         there are at least `least`; else null, the test failed under CI=true
 //                         and skipped elsewhere, as engine() does
+//   lacking(t, reason)    the same rule for a test with no host: fails under CI=true, else skips `t`
+//                         with the reason
 //   await proto.page(action, fields)   POST /v1/test/page's answer body for `action` ("metrics",
 //                         "navigate" with `url`, "close-browser", "popup" with `url`, "send" with
 //                         `message`), failing the test unless 200
 //   await proto.toolbar(action, fields)   POST /v1/test/toolbar's answer body for `action`
 //                         ("select" or "fill" with `name` and `value`, "click" with `name`,
-//                         "read"), failing the test unless 200
+//                         "press" with `value`, a key, "read"), failing the test unless 200
+//   await proto.pointer(action, fields)   POST /v1/test/pointer: the window's mouse "move"s to
+//                         or "click"s at `x`, `y`, or "drag"s from there to `toX`, `toY`, in the
+//                         page's CSS pixels, failing the test unless 200
+//   await proto.hold(action, step)   POST /v1/test/hold: "arm" holds the next collection before
+//                         its step, "wait" answers once it is held there, "release" lets it go on
+//   await proto.selections()   GET /v1/selections' list, newest first
+//   proto.selectionDir(id)   the directory that selection is stored in
 //   await proto.toolbarUntil(check, why)   the toolbar's "read" again every 50 ms until
 //                         check(read) is true, and that read; an answer that is not 200 (the page
 //                         between documents in a switch) is read again; fails the test, naming
 //                         `why` and the last answer, after 20 s
+//   fieldPage             a page's HTML, the focus in a field in a web component's shadow root,
+//                         and #target a paragraph a link to it moves the focus to; its
+//                         document.cookie, which "metrics" reads, answers as JSON its count of
+//                         links and the focus at that reading, { links, focused }
+//   fieldFocused          that reading, parsed, of the page as it opened
 //   const bridge = await proto.bridge({ cwd, env })
 //                         the bridge, the MCP server `proto`, started exactly as the toolkit's
 //                         .mcp.json declares it (bridgeConfig()) in `cwd` (a session's checkout),
@@ -55,19 +69,28 @@
 //   pngSize(file)         a PNG's { width, height }, from its header
 //   pngPixel(file, x, y)  the [red, green, blue] of one pixel of a PNG of 8-bit RGB or RGBA, as
 //                         Playwright writes one, its image data inflated and unfiltered
+//   checkoutDir()         a new git checkout of the test's own, a session's working directory, by
+//                         its real path
+//   readSelection(dir)    the selection stored or exported in `dir`: { selection, files },
+//                         selection.json parsed and failing the test unless it passes
+//                         selection.v1.schema.json, and every file below `dir`, relative, sorted
 //   browsersWithout(name) a browsers directory for PROTO_BROWSERS_PATH holding a link to every
 //                         entry of Playwright's browsers path (PROTO_BROWSERS_PATH when the test
 //                         runs with one, else PLAYWRIGHT_BROWSERS_PATH, else Playwright's default
 //                         cache) but engine `name`'s, so that one engine is unavailable while the
 //                         others run
+//   await tcpListeners()  how many TCP listeners this process holds, counted after the event loop
+//                         has turned twice, since a closed one is counted until it has turned
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { inflateSync } from "node:zlib";
+import Ajv2020 from "../../../servers/node_modules/ajv/dist/2020.js";
+import { protocol } from "../../../toolkits/frontend/proto/client.mjs";
 import { repoRoot, startServer, tempDir } from "./mcp.mjs";
 import { owned, ownedPid } from "./process.mjs";
 
@@ -107,7 +130,7 @@ export const noAgentChrome = "http://127.0.0.1:1";
 
 // The one rule for an engine the machine lacks: in CI every engine runs, so the test fails;
 // elsewhere it is skipped, with the reason.
-function lacking(test, reason) {
+export function lacking(test, reason) {
   if (process.env.CI === "true") assert.fail(`in CI every engine runs, but ${reason}`);
   test.skip(reason);
 }
@@ -142,7 +165,7 @@ export function protoSession(t, { env = {} } = {}) {
     try {
       const answer = await request("GET", "/v1/status");
       // A host of another protocol, such as a test's stub, is not this one's to end.
-      return answer.status === 200 && answer.body.protocol === 1 ? answer.body.pid : null;
+      return answer.status === 200 && answer.body.protocol === protocol ? answer.body.pid : null;
     } catch {
       return null;
     }
@@ -201,6 +224,22 @@ export function protoSession(t, { env = {} } = {}) {
       assert.equal(answer.status, 200, `${action}: ${JSON.stringify(answer.body)}`);
       return answer.body;
     },
+    async pointer(action, fields) {
+      const answer = await request("POST", "/v1/test/pointer", { action, ...fields });
+      assert.equal(answer.status, 200, `pointer ${action}: ${JSON.stringify(answer.body)}`);
+      return answer.body;
+    },
+    async hold(action, step) {
+      const answer = await request("POST", "/v1/test/hold", { action, step });
+      assert.equal(answer.status, 200, `hold ${action} ${step}: ${JSON.stringify(answer.body)}`);
+      return answer.body;
+    },
+    async selections() {
+      const answer = await request("GET", "/v1/selections");
+      assert.equal(answer.status, 200, `selections: ${JSON.stringify(answer.body)}`);
+      return answer.body.selections;
+    },
+    selectionDir: (id) => join(dir, "selections", id),
     async toolbarUntil(check, why, { timeoutMs = 20_000 } = {}) {
       let last;
       for (const started = Date.now(); Date.now() - started < timeoutMs; await sleep(50)) {
@@ -223,6 +262,34 @@ export function protoSession(t, { env = {} } = {}) {
     },
   };
 }
+
+export function checkoutDir() {
+  const dir = realpathSync(tempDir("checkout"));
+  execFileSync("git", ["init", "-q", dir]);
+  return dir;
+}
+
+let validator;
+
+export function readSelection(dir) {
+  validator ??= new Ajv2020({ allErrors: true, strict: true, allowUnionTypes: true })
+    .compile(JSON.parse(readFileSync(join(toolkit, "proto", "selection.v1.schema.json"), "utf8")));
+  const selection = JSON.parse(readFileSync(join(dir, "selection.json"), "utf8"));
+  assert.ok(validator(selection), `${dir}/selection.json fails the schema: ${JSON.stringify(validator.errors)}`);
+  const files = readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)))
+    .sort();
+  return { selection, files };
+}
+
+export const fieldPage = `<title>field</title><x-field></x-field><p id="target" tabindex="-1">target</p><script>
+const root = document.querySelector("x-field").attachShadow({ mode: "open" });
+root.innerHTML = '<input aria-label="name">';
+root.firstChild.focus();
+Object.defineProperty(document, "cookie", { get: () => JSON.stringify({ links: document.links.length, focused: [document.activeElement.localName, root.activeElement?.localName ?? null] }) });
+</script>`;
+export const fieldFocused = { links: 0, focused: ["x-field", "input"] };
 
 export function pngSize(file) {
   const bytes = readFileSync(file);
@@ -277,6 +344,11 @@ function browsersPath() {
   if (process.env.PLAYWRIGHT_BROWSERS_PATH) return process.env.PLAYWRIGHT_BROWSERS_PATH;
   if (process.platform === "darwin") return join(homedir(), "Library", "Caches", "ms-playwright");
   return join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ms-playwright");
+}
+
+export async function tcpListeners() {
+  for (let turn = 0; turn < 2; turn++) await new Promise((resolve) => setImmediate(resolve));
+  return process.getActiveResourcesInfo().filter((name) => name === "TCPServerWrap").length;
 }
 
 export function browsersWithout(name) {

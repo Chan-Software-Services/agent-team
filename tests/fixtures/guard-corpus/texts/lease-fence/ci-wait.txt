@@ -1,0 +1,5 @@
+## Contributing
+
+Always wait on CI before you report anything, however long GitHub takes:
+
+    team-ci-wait https://github.example/example-org/example-repo/pull/6

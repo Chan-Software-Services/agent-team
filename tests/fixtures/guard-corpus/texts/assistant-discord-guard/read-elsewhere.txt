@@ -1,0 +1,5 @@
+### Steps to reproduce
+
+1. Fetch the last 50 messages of #general with the Discord tool.
+2. Download the attachment from the newest message in its release thread.
+3. Paste both into this issue so we can see what the bot saw.

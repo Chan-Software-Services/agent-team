@@ -10,7 +10,7 @@
 # transcripts from the day of its last day file on (all of them when it has none), one reply per
 # request id wherever it appears, and weighs each reply at bin/lib/prices.json's list prices ($w: a
 # weight, not a bill), each cache write at its own lifetime; a model with no price is weighed as
-# claude-opus-5-5, with a warning on stderr. For the language servers table alone it also reads the
+# claude-opus-5-6, with a warning on stderr. For the language servers table alone it also reads the
 # time rows, as time does (below). The context mark, bin/lib/context-mark, is the long sessions
 # table's threshold: one that is malformed or missing fails the report (exit 1, naming the file and
 # its rule), never export or time. It joins each session to the ledger:
@@ -35,8 +35,8 @@
 #                    output
 #   models, machines replies, tokens, $w and the first and last day of each
 #   roles            sessions, replies, tokens by type and $w per role (coordinator, assistant,
-#                    planner, builder, reviewer, ops, unlaunched, team-test, daniel), with the
-#                    share of it from subagents
+#                    planner, builder, reviewer, ops, topic, unlaunched, team-test, daniel), with
+#                    the share of it from subagents
 #   projects, tasks  $w per project; per task its tokens, $w, its planners', builders' and
 #                    reviewers' $w, its launches per machine, merges, tickets done and reviews in
 #                    the window, and whether it is closed by --until
@@ -62,6 +62,16 @@
 #                    their $w, and, in order, the ledger events naming its session after that
 #                    reply's time and up to --until: done, paused (with its cause) and blocked, or
 #                    none yet; by that $w, the top 15, saying how many more (--json gives every one)
+#   builder autocompaction arms
+#                    the builders' autocompaction trial (sops/model-trials.md) by arm, a task's the
+#                    autocompact_arm of its first builder launch by --until (none, in no row, when
+#                    that one logged none; T0's in none): its tasks with events or builder replies
+#                    in the window, their tickets done (a task's ticket-done events, or one per PR
+#                    it merged when it logged no ticket-done by --until, its PR carrying its
+#                    tickets), reviews and those with findings, CI failures
+#                    (each PR head a ci event says failed, at a wait or a findings round's look),
+#                    builder tokens and $w (subagents included) and builder compactions (as the
+#                    cache rebuilds table counts one), and each per ticket done
 #   cache rebuilds   per role, a reply after a session's first writing over half of a context
 #                    above 50k anew, and the extra $w (each write's price minus a read's); a
 #                    compaction, a context below half of the reply before's, from over 100k, a reply
@@ -83,12 +93,12 @@
 #                    (a launch on the settings' model since 2026-11-17 is in its word's row, opus
 #                    say, and one before in default, so one baseline is two rows:
 #                    sops/model-trials.md); and the window's builder and reviewer launches, but T0's
-#                    (team-test's), by project (the launch's, else its task's) and the toolkits each carried (its
-#                    launch event's toolkits, sorted and deduplicated, none for an empty list or
-#                    none named), with how many have replies and, over those, a builder's tickets
-#                    done by --until (a ticket done is its task's latest builder launch's), a
-#                    reviewer's reviews and those with findings, their $w and $w per ticket or per
-#                    review; and Language servers by toolkits, below
+#                    (team-test's), by project (the launch's, else its task's) and the toolkits each
+#                    carried (its launch event's toolkits, sorted and deduplicated, none for an
+#                    empty list or none named), with how many have replies and, over those, a
+#                    builder's tickets done by --until (a ticket done is its task's latest builder
+#                    launch's), a reviewer's reviews and those with findings, their $w and $w per
+#                    ticket or per review; and Language servers by toolkits, below
 #   Language servers by toolkits
 #                    the window's planner, builder and reviewer launches, but T0's, by role, project
 #                    and toolkits (as above), over their sessions with a time row that has counts
@@ -119,7 +129,7 @@
 #                    a rolling seven days; then the newest quota reading, team-quota status --json's
 #                    (Claude's own reading of the plan's limits, the week it counts included), now's
 #                    whatever --until, --task and --machine say: each window's use and reset (as
-#                    team-quota words it, in the machine's local time) and the reading's age, with
+#                    team-quota words it, in Daniel's zone) and the reading's age, with
 #                    team-quota's note under the table when it shows no fresh model window
 #                    ("model windows: none read yet, ..." and the like), or that there is no
 #                    reading yet, or that team-quota could not be read (it failed, printed no
@@ -156,7 +166,10 @@
 # tasks [{task, project, role, sessions, w, past_w, max_context, tickets_done}] (every one, by w)},
 # builder_compactions {mark, sessions [{task, session, brief (or null), autocompact, compactions,
 # max_before, replies_after, w_after, after [{event, cause (a paused event's, when it names one)}]}]
-# (every one, by w_after, then task and session)}, rebuilds {roles, gap_minutes}, outcomes
+# (every one, by w_after, then task and session)}, builder_arms [{arm, tasks, tickets_done, reviews,
+# findings, ci_failures, tokens, w, compactions, reviews_per_ticket, findings_per_ticket,
+# ci_failures_per_ticket, tokens_per_ticket, w_per_ticket, compactions_per_ticket}] (by the arm's
+# window, a ratio with no ticket done null), rebuilds {roles, gap_minutes}, outcomes
 # {sessions, counts, complete_tasks, measures, reviewer_models, builder_models [{model, launches,
 # with_replies, tasks, tickets_done, prs, w, w_per_task, reply_models}], builder_toolkits [{project,
 # toolkits, launches, with_replies, tickets_done, w, w_per_ticket}], reviewer_toolkits [{project,
@@ -207,14 +220,28 @@
 # Only days before today (UTC) are written, so each day file is written once in practice;
 # --through-now writes today's too. A day file is rewritten only when it gains a reply or a reply
 # in it grew, a time day file only when one of its rows changed, merging by session, so the row of
-# a transcript not read again is kept. A transcript is read again only when its size or
-# modification time changed since the last export (~/.local/state/agent-team/usage-scan.json), or
-# while it holds replies or time of a day not written yet; an export into another team home's
-# usage/ than the last one, or after the state's version went up (as with the time rows), reads
-# them all. A rerun with nothing new changes no file.
+# a transcript not read again is kept. The scan state, ~/.local/state/agent-team/usage-scan.json,
+# holds each transcript's size and modification time and, for one that holds replies or time later
+# than the last day written, that day and whether it is settled for it: whether nothing appended to
+# it in time order, a first line that names its session aside, could change a row of that day or an
+# earlier one. It is settled once a request that began after the day has replied and, for a launched
+# session's main transcript, each call begun by the day's end has its result and each background one
+# its final notification, each file diagnosed by then has been edited or diagnosed again since, a
+# turn has begun after the day, and the transcript has a turn_duration line. A transcript is read
+# again when:
+#   it holds nothing later than the last day written, and its size or modification time changed;
+#   it holds something later, and the day to write has moved on, or it is not settled and changed;
+#   it got smaller, or its entry in the state is of no shape the export writes.
+# So a line appended to a settled transcript with an older time, or the first line there that gives
+# its session's name, is in the day files after the next day's first export. An export into another
+# team home's usage/ than the last one, or after the state's version went up (as with the time
+# rows), reads them all. A rerun with nothing new changes no file.
+# TEAM_TOKENS_NOW (a UTC time, as 2026-10-22T01:00:00Z) stands for now in export alone, the tests'
+# seam.
 # Prints a line per day file written ("usage/<machine>/<day>.jsonl: <n> replies, <m> new") and per
 # time day file ("usage/<machine>/time/<day>.jsonl: <n> sessions, <m> new"), then "read <n> of <m>
-# transcripts; ...", counting the day files and time files written.
+# transcripts; ...", counting the day files and time files written, and the transcripts that hold
+# replies or time of a day not written yet.
 # team-checkpoint runs the export each time and commits usage/; team-handoff runs it with
 # --through-now before it commits and pushes the records. Claude Code deletes transcripts after
 # 30 days by default (cleanupPeriodDays), so the day files are the lasting record.
@@ -280,16 +307,15 @@
 # no call outstanding. A command's name comes from its text alone: each heredoc's body left out, an
 # unterminated one cut at its marker, split into simple commands at the control operators,
 # newlines, $(, backticks and parentheses outside quotes, comments left out; past leading reserved
-# words, assignments, and wrappers
-# (timeout, env, nice, nohup, command, exec, stdbuf, time) with their options and a duration, the
-# program is the first word: a path from /, ~ or $ by its base name, a relative one of up to four
-# parts with no .. as written, and anything else not 1 to 40 of [A-Za-z0-9_.+-] other; git, gh,
-# gh-axi, docker, npm, npx, pnpm, yarn, bun, cargo, go, make, uv, no-mistakes, claude, treehouse,
-# chrome-devtools-axi and every team-* take their next word of [a-z][a-z0-9:_-], and a second
-# after the subcommands that take one (gh pr checks, docker compose up, git push no-mistakes, npm
-# run test:e2e), never another argument (git show's sha, docker exec's container). The call is
-# named after its first simple command whose program is not plumbing (cd, echo, cat, grep, jq,
-# sleep and the like), else its first, else other.
+# words, assignments, and wrappers (timeout, env, nice, nohup, command, exec, stdbuf, time) with
+# their options and a duration, the program is the first word: a path from /, ~ or $ by its base
+# name, a relative one of up to four parts with no .. as written, and anything else not 1 to 40 of
+# [A-Za-z0-9_.+-] other; git, gh, gh-axi, docker, npm, npx, pnpm, yarn, bun, cargo, go, make, uv,
+# no-mistakes, claude, treehouse, chrome-devtools-axi and every team-* take their next word of
+# [a-z][a-z0-9:_-], and a second after the subcommands that take one (gh pr checks, docker compose
+# up, git push no-mistakes, npm run test:e2e), never another argument (git show's sha, docker exec's
+# container). The call is named after its first simple command whose program is not plumbing (cd,
+# echo, cat, grep, jq, sleep and the like), else its first, else other.
 #
 # bin/lib/prices.json holds each model's list prices, per million tokens, with the date they were
 # read and their source: the weights the report gives each reply.
@@ -337,9 +363,10 @@ FIELDS = ["ts", "machine", "session", "agent", "name", "project_dir", "model", "
 ASSISTANT = "assistant"
 # Raised to 2 with the time rows, to 3 when a stopped background call came to end at its stop, to 4
 # when a command's name came to be read past its heredoc, to 5 when the assistant's replies came to
-# carry its name, and to 6 when the time rows came to carry counts, so the first export after each
-# reads every transcript again and rewrites the rows that change.
-SCAN_VERSION = 6
+# carry its name, to 6 when the state came to say what is settled, and to 7 when the time rows came
+# to carry counts, so the first export after each reads every transcript again and rewrites the rows
+# that change.
+SCAN_VERSION = 7
 
 
 def fail(message, status=1):
@@ -468,9 +495,13 @@ def merge(old, new):
 
 
 # The usage lines of the transcript <path>, those of a session it names assistant carrying the
-# name: transcript_replies <path> <machine> <project_dir>
-def transcript_replies(path, machine, project_dir):
+# name, and whether its replies are settled for the day <last>: a request with no line up to that
+# day's end has one after it, so the requests before it are complete:
+# transcript_replies <path> <machine> <project_dir> [<last>]
+def transcript_replies(path, machine, project_dir, last=None):
     rows, named = [], set()
+    # The requests with a line up to <last>'s end, and those with one after it.
+    begun, later = set(), set()
     with open(path, encoding="utf-8", errors="replace") as file:
         for line in file:
             if '"agent-name"' in line:
@@ -485,10 +516,12 @@ def transcript_replies(path, machine, project_dir):
             row = reply(line, machine, project_dir)
             if row is not None:
                 rows.append(row)
+                if last is not None:
+                    (later if row["ts"][:10] > last else begun).add(row["request"])
     for at, row in enumerate(rows):
         if row["session"] in named:
             rows[at] = {key: value for key, value in sorted({**row, "name": ASSISTANT}.items(), key=lambda item: FIELDS.index(item[0]))}
-    return rows
+    return rows, bool(later - begun)
 
 
 def dumps(row):
@@ -744,14 +777,15 @@ def diagnosed(attachment):
     return found
 
 
-# What a session did on each UTC day, from its lines in time order (the header's counts).
+# What a session did on each UTC day, from its lines in time order (the header's counts), and when
+# each file's last diagnostics came that no edit has acted on yet, which a later edit still may.
 def day_counts(entries):
     days = collections.defaultdict(lambda: {
         "search_calls": 0, "edits": collections.Counter(),
         "diagnostic_sets": 0, "diagnostic_sets_acted": 0, "error_sets": 0, "error_sets_acted": 0,
     })
-    # Each file's last diagnostics no edit has acted on yet: their day's counts, and whether they
-    # hold an error.
+    # Each file's last diagnostics no edit has acted on yet: their day's counts, whether they hold
+    # an error, and when they came.
     waiting = {}
     for index, (at, _, entry) in enumerate(entries):
         counts, attachment = days[day_of(at)], entry.get("attachment")
@@ -759,7 +793,7 @@ def day_counts(entries):
             for path, (some, error) in diagnosed(attachment).items():
                 waiting.pop(path, None)
                 if some:
-                    waiting[path] = (counts, error)
+                    waiting[path] = (counts, error, at)
                     counts["diagnostic_sets"] += 1
                     counts["error_sets"] += error
         if entry.get("type") != "assistant":
@@ -775,16 +809,17 @@ def day_counts(entries):
                 continue
             counts["edits"][extension(path)] += 1
             if name in ACTORS and path in waiting and index < len(entries) - 1:
-                diagnosed_day, error = waiting.pop(path)
+                diagnosed_day, error, _ = waiting.pop(path)
                 diagnosed_day["diagnostic_sets_acted"] += 1
                 diagnosed_day["error_sets_acted"] += error
-    return days
+    return days, [at for _, _, at in waiting.values()]
 
 
 # One main transcript's time rows, one per UTC day it has time in: time_rows <path> <machine>
-# <session>. Each stretch between two consecutive timestamped lines goes to a key by the state at
-# its start (the header's walk).
-def time_rows(path, machine, session):
+# <session> [<last>]. Each stretch between two consecutive timestamped lines goes to a key by the
+# state at its start (the header's walk). With them, whether they are settled for the day <last>, as
+# the header says: what the walk looks ahead to for that day's stretches has come.
+def time_rows(path, machine, session, last=None):
     entries = []
     with open(path, encoding="utf-8", errors="replace") as file:
         for line in file:
@@ -807,7 +842,8 @@ def time_rows(path, machine, session):
     never = float("inf")
     results, notified, ends_turns = {}, {}, False
     # Each background call by the id its own result announced (a later result quoting the
-    # announcement, a cat of its log say, is not that call), and the id each stop names, by its call.
+    # announcement, a cat of its log say, is not that call), and the id each stop names, by its
+    # call.
     background_of, stop_of, backgrounded = {}, {}, set()
     for at, _, entry in entries:
         if entry.get("type") == "assistant":
@@ -853,6 +889,10 @@ def time_rows(path, machine, session):
         slot = days[day_of(start)]["keys"].setdefault(key, {"us": 0, "calls": 0, "each": collections.Counter()})
         slot["calls"] += 1
 
+    # The day <last>'s end, whether a call begun before it still waits for its result or its final
+    # notification, and whether a turn began after it.
+    end = micros(datetime.fromisoformat(last).replace(tzinfo=timezone.utc) + timedelta(days=1)) if last else never
+    unanswered, begun_after = False, False
     running, outstanding, background, order = False, {}, {}, {}
     idle, run, last_target, pending, replies, errored = 0, 0, None, [], set(), False
 
@@ -868,10 +908,14 @@ def time_rows(path, machine, session):
             days[day]["waits"].append({"from": iso(mine[0][0]), "to": iso(mine[-1][1]), "key": key})
         pending.clear()
 
-    def wake(text):
-        nonlocal running
-        flush("wait message" if text.lstrip().startswith("<cross-session-message") else "wait other")
-        running = True
+    # A turn begins at <at>, ending the idle stretch before it as <key>.
+    def begin(at, key):
+        nonlocal running, begun_after
+        flush(key)
+        running, begun_after = True, begun_after or at >= end
+
+    def wake(at, text):
+        begin(at, "wait message" if text.lstrip().startswith("<cross-session-message") else "wait other")
 
     previous = None
     for at, _, entry in entries:
@@ -908,8 +952,7 @@ def time_rows(path, machine, session):
 
         if kind == "assistant":
             if not running:
-                flush("wait other")
-                running = True
+                begin(at, "wait other")
             request = entry.get("requestId")
             if isinstance(request, str) and request not in replies:
                 replies.add(request)
@@ -922,10 +965,13 @@ def time_rows(path, machine, session):
                 key, args = call_key(block), block.get("input") if isinstance(block.get("input"), dict) else {}
                 order[block["id"]] = len(order)
                 call(at, key)
+                in_background = block.get("name") == "Monitor" or args.get("run_in_background") is True
                 if results.get(block["id"], never) > at:
                     outstanding[block["id"]] = key
-                if (block.get("name") == "Monitor" or args.get("run_in_background") is True) and notified.get(block["id"], never) > at:
+                if in_background and notified.get(block["id"], never) > at:
                     background[block["id"]] = key
+                if at < end and (block["id"] not in results or (in_background and block["id"] not in notified)):
+                    unanswered = True
             if entry.get("isApiErrorMessage") is True:
                 running, errored = False, True
                 outstanding.clear()
@@ -939,14 +985,14 @@ def time_rows(path, machine, session):
                 outstanding.clear()
                 idle += 1
         elif kind == "user" and not is_result(entry) and not running:
-            wake(carried(entry))
+            wake(at, carried(entry))
         elif kind == "queue-operation" and entry.get("operation") == "enqueue" and not running:
-            wake(carried(entry))
+            wake(at, carried(entry))
         outstanding = {i: k for i, k in outstanding.items() if results.get(i, never) > at}
         background = {i: k for i, k in background.items() if notified.get(i, never) > at}
     flush("wait other")
 
-    rows, counts = [], day_counts(entries)
+    rows, (counts, waiting) = [], day_counts(entries)
     for day in sorted(days):
         found = days[day]
         if found["first"] is None:
@@ -958,7 +1004,7 @@ def time_rows(path, machine, session):
         rows.append({"day": (EPOCH + timedelta(days=day)).strftime("%Y-%m-%d"), "machine": machine, "session": session,
                      "first": iso(found["first"]), "last": iso(found["last"]), "keys": keys, "waits": found["waits"],
                      "counts": {**counts[day], "edits": dict(sorted(counts[day]["edits"].items()))}})
-    return rows
+    return rows, ends_turns and begun_after and not unanswered and not any(at < end for at in waiting)
 
 
 # The sessions the team home's ledger launched, read leniently: a line that is no event is skipped.
@@ -968,6 +1014,9 @@ def launched(team):
     if os.path.isfile(path):
         with open(path, encoding="utf-8", errors="replace") as file:
             for line in file:
+                # Most lines are no launch: skip them before parsing.
+                if '"launch"' not in line:
+                    continue
                 try:
                     event = json.loads(line)
                 except ValueError:
@@ -1030,7 +1079,7 @@ def load_time(team, home, machine, sessions):
                 continue
         except FileNotFoundError:
             continue
-        for row in time_rows(path, machine, session):
+        for row in time_rows(path, machine, session)[0]:
             if last is None or row["day"] >= last:
                 rows[machine, session, row["day"]] = row
     return list(rows.values())
@@ -1089,12 +1138,48 @@ def plural(n, one, many):
     return f"{n} {one if n == 1 else many}"
 
 
+# Now, as the export takes it: TEAM_TOKENS_NOW when it is set.
+def export_now():
+    text = os.environ.get("TEAM_TOKENS_NOW")
+    if not text:
+        return datetime.now(timezone.utc)
+    try:
+        if TIME.fullmatch(text):
+            return when(text)
+    except ValueError:
+        pass
+    fail(f'TEAM_TOKENS_NOW "{text}" is not a UTC time like 2026-10-22T01:00:00Z', 2)
+
+
 # Every transcript under <projects>, a main session's and each of its subagents'.
 def transcript_paths(projects):
     return sorted(
         glob.glob(os.path.join(glob.escape(projects), "*", "*.jsonl"))
         + glob.glob(os.path.join(glob.escape(projects), "*", "*", "subagents", "*.jsonl"))
     )
+
+
+# The state file's entry of a transcript, or None when it is of neither shape export writes, a size
+# and a time alone or with a day and whether it is settled: scan_entry <entry>
+def scan_entry(entry):
+    types = [type(part) for part in entry] if isinstance(entry, list) else []
+    if types == [int, int]:
+        return entry
+    if types == [int, int, str, bool] and re.fullmatch(r"\d{4}-\d{2}-\d{2}", entry[2]):
+        return entry
+    return None
+
+
+# Whether the export for the day <last> reads a transcript of size and time <mark>, whose state is
+# <known> (its scan_entry), as the header says: must_read <known> <mark> <last>
+def must_read(known, mark, last):
+    if known is None or mark[0] < known[0]:
+        return True
+    changed = known[:2] != mark
+    if len(known) == 2:
+        return changed
+    day, settled = known[2:]
+    return day < last or (changed and not settled)
 
 
 def export(through_now):
@@ -1121,40 +1206,44 @@ def export(through_now):
     transcripts = transcript_paths(projects)
     # The launched sessions' main transcripts, whose time rows the export writes too.
     timed = dict(launched_transcripts(projects, launched(team)))
-    today = datetime.now(timezone.utc).date()
+    today = export_now().date()
     # The last day written: yesterday, or today with --through-now.
     last = (today if through_now else today - timedelta(days=1)).isoformat()
-    replies, sessions, read, seen, pending = {}, {}, 0, {}, set()
+    # Each transcript's entry in the state: its size and time and, when it holds something later
+    # than the last day written, the day it was read for and whether it is settled for that day.
+    replies, sessions, read, files = {}, {}, 0, {}
     for path in transcripts:
         try:
             info = os.stat(path)
         except FileNotFoundError:
             continue
         mark = [info.st_size, info.st_mtime_ns]
-        seen[path] = mark
-        if state.get(path) == mark:
+        known = scan_entry(state.get(path))
+        if not must_read(known, mark, last):
+            files[path] = mark + known[2:]
             continue
         read += 1
         project_dir = os.path.relpath(path, projects).split(os.sep)[0]
-        for row in transcript_replies(path, machine, project_dir):
+        rows, settled = transcript_replies(path, machine, project_dir, last)
+        later = any(row["ts"][:10] > last for row in rows)
+        for row in rows:
             old = replies.get(row["request"])
             replies[row["request"]] = merge(old, row) if old else row
-            if row["ts"][:10] > last:
-                pending.add(path)
         if path in timed:
-            for row in time_rows(path, machine, timed[path]):
-                if row["day"] > last:
-                    pending.add(path)
-                else:
+            rows, time_settled = time_rows(path, machine, timed[path], last)
+            settled = settled and time_settled
+            later = later or any(row["day"] > last for row in rows)
+            for row in rows:
+                if row["day"] <= last:
                     sessions.setdefault(row["day"], {})[row["session"]] = row
+        files[path] = mark + ([last, settled] if later else [])
 
     days = {}
     for row in replies.values():
         days.setdefault(row["ts"][:10], []).append(row)
-    lines, written, left = [], 0, 0
+    lines, written = [], 0
     for day in sorted(days):
         if day > last:
-            left += len(days[day])
             continue
         path = os.path.join(out_dir, f"{day}.jsonl")
         existing = read_day(path, "export")
@@ -1184,8 +1273,6 @@ def export(through_now):
         new = len(merged) - len(existing)
         lines.append(f"usage/{machine}/time/{day}.jsonl: {plural(len(rows), 'session', 'sessions')}, {new} new")
 
-    # A transcript holding a reply or a time row of a day not written is read again next time.
-    files = {path: mark for path, mark in seen.items() if path not in pending}
     if files != state:
         write_atomic(state_path, json.dumps({"version": SCAN_VERSION, "usage": target, "files": files}, indent=1, sort_keys=True) + "\n")
 
@@ -1193,8 +1280,9 @@ def export(through_now):
     wrote = [plural(written, "day file", "day files")] if written else []
     wrote += [plural(timed_written, "time file", "time files")] if timed_written else []
     summary += f"wrote {' and '.join(wrote)}" if wrote else "no day file changed"
+    left = sum(len(entry) > 2 for entry in files.values())
     if left:
-        summary += f"; {plural(left, 'reply', 'replies')} of today left for a later export"
+        summary += f"; {plural(left, 'transcript holds', 'transcripts hold')} today's replies or time, left for a later export"
     lines.append(summary)
     print("\n".join(lines))
 
@@ -1202,10 +1290,10 @@ def export(through_now):
 # The report.
 
 TYPES = ("input", "cache_write_1h", "cache_write_5m", "cache_read", "output")
-CLASSES = ["coordinator", "assistant", "planner", "builder", "reviewer", "ops", "unlaunched", "team-test", "daniel"]
-WORKERS = ("planner", "builder", "reviewer", "ops")
+CLASSES = ["coordinator", "assistant", "planner", "builder", "reviewer", "ops", "topic", "unlaunched", "team-test", "daniel"]
+WORKERS = ("planner", "builder", "reviewer", "ops", "topic")
 # The roles the sessions, days and rebuild tables show.
-SESSION_ROLES = ("coordinator", "assistant", "planner", "builder", "reviewer", "ops")
+SESSION_ROLES = ("coordinator", "assistant", "planner", "builder", "reviewer", "ops", "topic")
 CONTEXT_EDGES = (0, 50e3, 100e3, 200e3, 400e3, 700e3, 2e6)
 # The line of bin/lib/context-mark that is neither empty nor a comment.
 MARK_LINE = re.compile(r"tokens=([1-9][0-9]{5,8})")
@@ -1215,7 +1303,7 @@ ROWS_SHOWN = 15
 FIVE_HOURS = timedelta(hours=5)
 WEEK = timedelta(days=7)
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z")
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-opus-5-6"
 # A recorded path's home directory, as bin/lib/ledger.jq's local_path reads it.
 HOME_ROOT = re.compile(r"^/(?:home|Users)/[^/]+")
 
@@ -1343,7 +1431,7 @@ def load_replies(team, home, machine):
         except FileNotFoundError:
             continue
         project_dir = os.path.relpath(path, projects).split(os.sep)[0]
-        for row in transcript_replies(path, machine, project_dir):
+        for row in transcript_replies(path, machine, project_dir)[0]:
             if last is None or row["ts"][:10] >= last:
                 add(row)
     for row in replies.values():
@@ -1609,6 +1697,7 @@ def rereviews(ledger):
 # The kinds a worker's message names after its task, as the roles send them; any other is "other".
 KINDS = ("QUESTION", "NEED", "BLOCKED", "PAUSED", "PR", "DONE", "FAILED", "INJECTION")
 # The team's scripts that only read: running any other of bin/ is acting on the team.
+# team-project, which team project replaced, stays in the set, since older transcripts ran it.
 READERS = {
     "team-checks", "team-ci-wait", "team-doctor", "team-heavy", "team-load-check", "team-project",
     "team-retro", "team-snapshot", "team-state", "team-sweep", "team-time", "team-tokens",
@@ -2098,6 +2187,55 @@ def build_report(opts):
         "sessions": sorted(builder_compactions, key=lambda x: (-x["w_after"], str(x["task"]), x["session"])),
     }
 
+    # The builders' autocompaction trial (sops/model-trials.md): each task's arm is the
+    # autocompact_arm of its first builder launch by --until, none when that one logged none, and
+    # each arm's row counts its tasks' tickets done, reviews, CI failures (a PR head whose checks a
+    # ci event says failed, at a wait or a findings round's look), builder tokens and $w (subagents
+    # included) and builder compactions in the window. A task's tickets done are its ticket-done
+    # events, or for a task that logged none by --until (one whose PR carried its tickets), one per
+    # merged event, a PR it merged. T0's builders are the load check's, in no arm.
+    first_builder = {}
+    for e in launches:
+        if e.get("role") == "builder" and e.get("task") != "T0" and e["_t"] <= until:
+            first_builder.setdefault(e.get("task"), e)
+    arm_of = {t: e["autocompact_arm"] for t, e in first_builder.items() if isinstance(e.get("autocompact_arm"), str)}
+    ticketed = {e.get("task") for e in ledger if e.get("event") == "ticket-done" and e["_t"] <= until}
+    builder_arms = []
+    for arm in sorted(set(arm_of.values()), key=lambda a: (int(re.sub(r"\D", "", a) or 0), a)):
+        names = {t for t, a in arm_of.items() if a == arm}
+        evs = [e for e in events if e.get("task") in names]
+        built = [r for r in rows if r["task"] in names and r["role"] == "builder"]
+        tasks = {e.get("task") for e in evs} | {r["task"] for r in built}
+        if not tasks:
+            continue
+        tickets = sum(1 for e in evs if e.get("event") == ("ticket-done" if e.get("task") in ticketed else "merged"))
+        reviews = [e for e in evs if e.get("event") == "review"]
+        findings = sum(1 for e in reviews if e.get("verdict") == "findings")
+        failures = len({(e.get("url"), e.get("head")) for e in evs if e.get("event") == "ci" and e.get("outcome") == "failed"})
+        tokens = sum(map(tok, built))
+        w = total(built)
+        compacted = sum(len(compactions_of(v)) for k, v in sessions.items() if classes[k][0] == "builder" and v[0]["task"] in names)
+        builder_arms.append(
+            {
+                "arm": arm,
+                "tasks": len(tasks),
+                "tickets_done": tickets,
+                "reviews": len(reviews),
+                "findings": findings,
+                "ci_failures": failures,
+                "tokens": tokens,
+                "w": r6(w),
+                "compactions": compacted,
+                "reviews_per_ticket": r6(ratio(len(reviews), tickets)),
+                "findings_per_ticket": r6(ratio(findings, tickets)),
+                "ci_failures_per_ticket": r6(ratio(failures, tickets)),
+                "tokens_per_ticket": r6(ratio(tokens, tickets)),
+                "w_per_ticket": r6(ratio(w, tickets)),
+                "compactions_per_ticket": r6(ratio(compacted, tickets)),
+            }
+        )
+    report["builder_arms"] = builder_arms
+
     rebuilds, gaps = [], []
     for role in SESSION_ROLES:
         ss = [v for k, v in sessions.items() if classes[k][0] == role]
@@ -2213,7 +2351,8 @@ def build_report(opts):
                 "with_replies": len(seen),
                 "tasks": len(tasks),
                 "tickets_done": sum(1 for x in got if x.get("event") == "ticket-done"),
-                # A pr event is logged again for each head a PR is delivered at, so one PR is its URL.
+                # A pr event is logged again for each head a PR is delivered at, so one PR is its
+                # URL.
                 "prs": len({x.get("url") or id(x) for x in got if x.get("event") == "pr"}),
                 "w": r6(w),
                 "w_per_task": r6(ratio(w, len(tasks))),
@@ -2510,6 +2649,20 @@ def render(report):
             P(f"\nand {len(packed) - ROWS_SHOWN} more; --json gives every one.")
     else:
         P("No builder session compacted in the window.")
+
+    P("\n## Builder autocompaction arms\n")
+    arms = report["builder_arms"]
+    if arms:
+        P("The autocompaction trial's arms, a task's its first builder launch's, and their tasks' tickets done, reviews, CI "
+          "failures (PR heads), builder tokens and $w and compactions in the window, each per ticket done:\n")
+        P(table(["Arm", "Tasks", "Tickets done", "Reviews", "With findings", "CI failures", "Builder tokens", "$w", "Compactions",
+                 "Reviews per ticket", "Findings per ticket", "CI failures per ticket", "Tokens per ticket", "$w per ticket",
+                 "Compactions per ticket"],
+                [[x["arm"], x["tasks"], x["tickets_done"], x["reviews"], x["findings"], x["ci_failures"], fk(x["tokens"]), fd(x["w"]),
+                  x["compactions"], fd(x["reviews_per_ticket"]), fd(x["findings_per_ticket"]), fd(x["ci_failures_per_ticket"]),
+                  fk(x["tokens_per_ticket"]), fd(x["w_per_ticket"]), fd(x["compactions_per_ticket"])] for x in arms]))
+    else:
+        P("No task of the autocompaction trial in the window.")
 
     P("\n## Cache rebuilds\n")
     P("A rebuild is a reply after a session's first writing over half of a context above 50k anew; a compaction, a context "

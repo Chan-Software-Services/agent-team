@@ -1,0 +1,1 @@
+{"kind":"verdict","role":"reviewer","fields":{"verdict":"pass","target":"f.md","findings":{"blocking":0,"correctness":0,"security":0,"real-data":0,"note-change":0,"note-before":0},"guarded":[]},"refused":["the verdict report's pass takes a PR url or a head of 7 to 40 hex digits, got 'f.md'"]}

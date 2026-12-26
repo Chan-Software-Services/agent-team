@@ -6,11 +6,13 @@ load helpers/common
 
 setup() {
   sandbox
+  login_off_checkout
   mkdir -p "$HOME/.config/agent-team"
   echo home-pc >"$HOME/.config/agent-team/machine"
   fixtures=$REPO_ROOT/tests/fixtures/quota
   state=$HOME/.local/state/agent-team/quota.json
-  # Times are shown in the machine's local time: UTC here, so the line is the same everywhere.
+  # Times are shown in Daniel's zone: UTC here with no zone.json, so the text is the same
+  # everywhere.
   export TZ=UTC
 }
 
@@ -29,12 +31,6 @@ readings() {
   cat "$TEAM_HOME"/usage/home-pc/quota/*.jsonl 2>/dev/null | jq -c 'del(.at)'
 }
 
-# under_seconds <seconds> <start>: less than <seconds> have passed since <start>, an EPOCHREALTIME.
-under_seconds() {
-  local now=$EPOCHREALTIME
-  (((${now/[.,]/} - ${2/[.,]/}) < $1 * 1000000)) || { echo "started at $2, still running at $now" >&2; return 1; }
-}
-
 # ago <minutes>: the UTC time that many minutes before now.
 ago() {
   date -u -d "@$(($(date +%s) - $1 * 60))" +%FT%TZ
@@ -43,6 +39,11 @@ ago() {
 # from_now <hours>: the UTC time that many hours after now.
 from_now() {
   date -u -d "@$(($(date +%s) + $1 * 3600))" +%FT%TZ
+}
+
+# week <jq filter>: <jq filter> of the week in the status's object on $output, one compact line.
+week() {
+  jq -c ".week | $1" <<<"$output"
 }
 
 # day_file <machine> <at>: the path of <machine>'s day file of the time <at>, the file team-quota
@@ -162,10 +163,12 @@ path_without() {
   assert_contains "$output" "Usage: team-quota line"
   assert_contains "$output" "team-quota usage"
   assert_contains "$output" "model_reading"
+  assert_contains "$output" "week is how much of the week is used"
   # The failures' whys, the attempt record, --if-due, the exit codes and the test seam.
   local part
   for part in "team-quota usage [--if-due]" "claude is not on the PATH" "Claude Code gave no get_usage answer" \
-    "Claude Code exited <rc> before its get_usage answer" "refused get_usage: <its error text>" "[redacted]" \
+    "Claude Code exited <rc> before its get_usage answer" "refused get_usage: <its
+error text>" "[redacted]" \
     "holds no rate limits" "holds no model_scoped" "know (<field>)" "quota-usage.json" \
     "ok false with why" "QUOTA_USAGE_EVERY_MINUTES" "another usage read is running" "75 another usage read" \
     "TEAM_QUOTA_USAGE_SECONDS, a test seam"; do
@@ -392,7 +395,7 @@ pwd >"$STUB_CALLS/claude.cwd"
 trap '' TERM
 exec sleep 60
 EOF
-  local start pid stat
+  local start pid
   start=$EPOCHREALTIME
   TEAM_QUOTA_USAGE_SECONDS=1 run_bin --separate-stderr team-quota usage
   under_seconds 9 "$start"
@@ -400,9 +403,7 @@ EOF
   assert_equal "$(readings)" ""
   assert_equal "$(jq -c .reading "$HOME/.local/state/agent-team/quota-usage.json")" null
   pid=$(<"$STUB_CALLS/claude.pid")
-  # Gone, or at most a zombie its new parent has yet to reap.
-  stat=$(ps -o stat= -p "$pid" || true)
-  [[ -z $stat || $stat == Z* ]] || { echo "the stub $pid is still running: $stat" >&2; return 1; }
+  gone_or_zombie "$pid"
   # The directory it ran in is removed all the same.
   [[ ! -e $(<"$STUB_CALLS/claude.cwd") ]]
 }
@@ -567,9 +568,78 @@ EOF
   assert_equal "$stderr" ""
 }
 
-@test "the reset is in the machine's local time" {
-  TZ=Asia/Kolkata line full
+@test "the reset is in Daniel's zone, whatever the machine's, and UTC with UTC after it when zone.json is bad" {
+  printf '{"zone": "Asia/Kolkata"}\n' >"$TEAM_HOME/zone.json"
+  line full
   assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 23:30"
+  # The machine's own zone changes nothing.
+  TZ=Pacific/Kiritimati line full
+  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 23:30"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  TZ=Asia/Kolkata line full
+  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
+}
+
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while a bare touch writes the real one.
+# bats test_tags=wall-clock
+@test "the line builds no team: with a missing or a stale binary it shows the reset in UTC with UTC after it" {
+  local code=$BATS_TEST_TMPDIR/code
+  mkdir -p "$code/crates/team-cli/src"
+  copy_bin "$code/bin"
+  echo 'fn main() {}' >"$code/crates/team-cli/src/main.rs"
+  echo '[workspace]' >"$code/Cargo.toml"
+  stub_command cargo
+  unset TEAM_CLI
+  printf '{"zone": "Asia/Kolkata"}\n' >"$TEAM_HOME/zone.json"
+  run --separate-stderr "$code/bin/team-quota" line <"$fixtures/full.json"
+  assert_equal "$status $output" "0 Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
+  mkdir -p "$code/target/release"
+  ln -f "$(shared team-says-kolkata <<'EOF'
+#!/bin/sh
+echo Asia/Kolkata
+EOF
+  )" "$code/target/release/team"
+  touch -d '1 hour ago' "$code/target/release/team"
+  run --separate-stderr "$code/bin/team-quota" line <"$fixtures/full.json"
+  assert_equal "$status $output" "0 Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
+  assert_equal "$(stub_calls cargo)" ""
+}
+
+@test "status and usage show the resets in Daniel's zone, and in UTC with UTC after each when zone.json is bad" {
+  usage_reading home-pc "$(ago 4)"
+  reading home-pc "$(ago 1)" 61 25
+  run_bin -0 team-quota status --json
+  local at_week at_fable week fable
+  at_week=$(jq -r '.windows[1].resets_at' <<<"$output")
+  at_fable=$(jq -r '.windows[2].resets_at' <<<"$output")
+
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  week=$(TZ=Pacific/Kiritimati date -d "$at_week" '+%a %H:%M')
+  fable=$(TZ=Pacific/Kiritimati date -d "$at_fable" '+%a %H:%M')
+  [[ $week != "$(TZ=UTC date -d "$at_week" '+%a %H:%M')" ]]
+  run_bin -0 team-quota status --json
+  assert_equal "$(jq -r '.windows[1].reset_text, .windows[2].reset_text' <<<"$output")" "resets $week
+resets $fable"
+  run_bin -0 team-quota status
+  assert_equal "${lines[2]}" "seven_day 61% (resets $week)"
+  assert_equal "${lines[3]}" "model:Fable 96% (resets $fable), past 90%; read 4 min ago"
+
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  week=$(TZ=UTC date -d "$at_week" '+%a %H:%M')
+  fable=$(TZ=UTC date -d "$at_fable" '+%a %H:%M')
+  run_bin -0 team-quota status --json
+  assert_equal "$(jq -r '.windows[1].reset_text, .windows[2].reset_text' <<<"$output")" "resets $week UTC
+resets $fable UTC"
+  run_bin -0 team-quota status
+  assert_equal "${lines[2]}" "seven_day 61% (resets $week UTC)"
+  assert_equal "${lines[3]}" "model:Fable 96% (resets $fable UTC), past 90%; read 4 min ago"
+  # The usage call reads the model windows again, so it comes last.
+  usage usage-good
+  assert_equal "$output" "model windows read: Fable 96% (resets Mon 14:00 UTC)"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  usage usage-good
+  assert_equal "$output" "model windows read: Fable 96% (resets Tue 04:00)"
 }
 
 @test "with no rate limits, the line is the model alone and nothing is written" {
@@ -644,14 +714,21 @@ EOF
 @test "with no team home, only the machine's state file is written" {
   rm -rf "${TEAM_HOME:?}"
   line full
-  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00"
+  # The zone cannot be read (team zone refuses a TEAM_HOME that names no directory), so the time
+  # is UTC with " UTC" after it.
+  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
   assert_equal "$stderr" ""
   assert_equal "$(jq -r '.machine, .windows.seven_day.used' "$state")" $'home-pc\n61.9'
   [[ ! -e $TEAM_HOME ]]
-  # Nor when no setting names one.
+  # Nor when no setting names one. Then the zone cannot be read either (team zone refuses with no
+  # team home, and with no team binary the zone is not asked at all), so the time is marked the
+  # same, whichever of the two it is.
   rm -f "$state"
   run -0 --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/team-quota" line <"$fixtures/full.json"
-  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00"
+  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
+  rm -f "$state"
+  run -0 --separate-stderr env -u TEAM_HOME TEAM_CLI=/nonexistent/team "$REPO_ROOT/bin/team-quota" line <"$fixtures/full.json"
+  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
   assert_equal "$(jq -r .windows.seven_day.used "$state")" 61.9
 }
 
@@ -702,7 +779,7 @@ EOF
   run_bin -0 team-quota status
   assert_equal "$output" "no quota reading yet: no session has shown a status line since team-quota was set up"
   run_bin -0 team-quota status --json
-  assert_equal "$(jq -c . <<<"$output")" '{"schema":"team-quota/1","reading":null,"age_minutes":null,"fresh":false,"windows":[],"model_reading":null,"model_age_minutes":null,"model_fresh":false,"model_problem":null,"model_note":null}'
+  assert_equal "$(jq -c . <<<"$output")" '{"schema":"team-quota/1","reading":null,"age_minutes":null,"fresh":false,"windows":[],"week":null,"model_reading":null,"model_age_minutes":null,"model_fresh":false,"model_problem":null,"model_note":null}'
 }
 
 @test "status gives the newest reading across machines' day files and the state file" {
@@ -756,6 +833,76 @@ EOF
   run_bin -0 team-quota status
   assert_contains "${lines[1]}" "five_hour 97% (reset at "
   assert_contains "${lines[1]}" ", since this reading)"
+}
+
+@test "status says the week of a usage reading at most 60 minutes old, over a newer and lower line reading" {
+  local at resets
+  at=$(ago 60)
+  usage_reading laptop "$at"
+  reading home-pc "$(ago 5)" 52
+  run_bin -0 team-quota status --json
+  resets=$(jq -r .windows.seven_day.resets_at "$(day_file laptop "$at")")
+  assert_equal "$(week .)" \
+    "{\"used\":77,\"resets_at\":\"$resets\",\"reset\":false,\"reset_text\":\"resets $(TZ=UTC date -d "$resets" '+%a %H:%M')\",\"at\":\"$at\",\"age_minutes\":60,\"fresh\":true,\"source\":\"usage\"}"
+  # The windows are still the newest reading's.
+  assert_equal "$(jq -c '{machine: .reading.machine, used: .windows[0].used}' <<<"$output")" '{"machine":"home-pc","used":52}'
+}
+
+@test "status says the week of the newest reading of any kind once the usage reading is over 60 minutes old" {
+  reading home-pc "$(ago 90)" 52
+  usage_reading laptop "$(ago 61)"
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, age_minutes, fresh, source}')" '{"used":77,"age_minutes":61,"fresh":false,"source":"usage"}'
+  reading home-pc "$(ago 5)" 40
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, age_minutes, fresh, source}')" '{"used":40,"age_minutes":5,"fresh":true,"source":"line"}'
+}
+
+@test "status passes over a usage reading with no week" {
+  local at
+  at=$(ago 5)
+  jq -cn --arg at "$at" --arg reset "$(from_now 24)" \
+    '{at: $at, machine: "laptop", source: "usage", windows: {five_hour: {used: 23, resets_at: $reset}}, models: []}' \
+    >>"$(day_file laptop "$at")"
+  # Nothing holds the week: it is null, though there is a reading.
+  run_bin -0 team-quota status --json
+  assert_equal "$(week .)" null
+  assert_equal "$(jq -c .reading.machine <<<"$output")" '"laptop"'
+  reading home-pc "$(ago 10)" 52
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, age_minutes, source}')" '{"used":52,"age_minutes":10,"source":"line"}'
+  # The newest usage reading that holds a week, not the newest usage reading.
+  usage_reading laptop "$(ago 30)"
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, age_minutes, source}')" '{"used":77,"age_minutes":30,"source":"usage"}'
+}
+
+@test "status says the week of the newest line reading when no usage was ever read" {
+  reading home-pc "$(ago 200)" 40
+  reading laptop "$(ago 90)" 52
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, age_minutes, fresh, source}')" '{"used":52,"age_minutes":90,"fresh":false,"source":"line"}'
+}
+
+@test "status says the week of this machine's own usage reading, which only its attempt record holds" {
+  mkdir -p "${state%/*}"
+  jq -cn --arg at "$(ago 20)" --arg reset "$(from_now 24)" \
+    '{at: $at, ok: true, why: null, reading: {at: $at, machine: "home-pc", source: "usage",
+      windows: {seven_day: {used: 96.4, resets_at: $reset}}, models: []}}' >"${state%/*}/quota-usage.json"
+  reading laptop "$(ago 5)" 52
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, age_minutes, source}')" '{"used":96.4,"age_minutes":20,"source":"usage"}'
+}
+
+@test "status says a week whose window has reset since the reading is reset" {
+  local at past
+  at=$(ago 30) past=$(ago 10)
+  jq -cn --arg at "$at" --arg past "$past" \
+    '{at: $at, machine: "laptop", source: "usage", windows: {seven_day: {used: 100, resets_at: $past}}, models: []}' \
+    >>"$(day_file laptop "$at")"
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, reset, reset_text}')" \
+    "{\"used\":100,\"reset\":true,\"reset_text\":\"reset at $(TZ=UTC date -d "$past" '+%a %H:%M'), since this reading\"}"
 }
 
 @test "status skips a line that is not a reading" {
@@ -884,7 +1031,7 @@ echo "Started background session 4f2a9c1e (T7-builder). Attach with: claude atta
 EOF
   fake_process 4242 1 - claude --bg
   capacity_room $((16 * 1073741824))
-  jq -cn --arg wt "$wt" '{ts: (now | todate), task: "T7", event: "thread", discord_thread: "1563"},
+  jq -cn --arg wt "$wt" '{ts: (now | todate), task: "T7", event: "conversation", conversation: "1563"},
     {ts: (now | todate), task: "T7", event: "opened", project: "proj", path: "feature", type: "feat", title: "A task",
       branch: "feat/T7-task", base: "main", base_sha: "0123456", worktree: $wt},
     {ts: (now | todate), task: "T7", event: "plan-approved", by: "coordinator"}' >>"$TEAM_HOME/ledger.jsonl"

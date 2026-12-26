@@ -7,9 +7,10 @@
 // (the page's own URL, the user agent, the localhost login carried and the other origin's not,
 // the old browser closed), a resize in place against a fresh context in the same browser, a
 // switch that fails leaving the old window as it was, two switches at once, a main-frame
-// navigation off localhost blocked while sub-resources load, and a window whose browser is
-// closed. Every engine the machine has runs; under CI=true a missing one fails, elsewhere it
-// skips with its reason.
+// navigation off localhost blocked while sub-resources load, the blocked page left with no link of
+// the test seam's and its focus where it was, the test seam's link followed where the page takes
+// every click, and a window whose browser is closed. Every engine the machine has runs; under
+// CI=true a missing one fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -18,7 +19,7 @@ import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { repoRoot } from "./helpers/mcp.mjs";
 import { children } from "./helpers/process.mjs";
-import { browsersWithout, protoSession } from "./helpers/proto.mjs";
+import { browsersWithout, fieldFocused, fieldPage, protoSession } from "./helpers/proto.mjs";
 
 const engines = ["chromium", "firefox", "webkit"];
 const iPhone = JSON.parse(execFileSync(process.execPath, ["-e", `process.stdout.write(JSON.stringify(require(${JSON.stringify(join(repoRoot, "servers", "node_modules", "playwright-core"))}).devices["iPhone 15"]))`], { encoding: "utf8" }));
@@ -35,6 +36,22 @@ const listen = (server, port, host) => new Promise((resolve, reject) => {
   server.listen(port, host, () => resolve(server.address().port));
 });
 
+// Two servers of `handler` at one port, on 127.0.0.1 and [::1]. Another listener may hold on
+// [::1] the port the first took, and then both take another, ten times at most.
+async function listenBoth(handler) {
+  for (let attempt = 1; ; attempt++) {
+    const pair = [createServer(handler), createServer(handler)];
+    const port = await listen(pair[0], 0, "127.0.0.1");
+    try {
+      await listen(pair[1], port, "::1");
+      return { port, pair };
+    } catch (error) {
+      pair[0].close();
+      if (error.code !== "EADDRINUSE" || attempt === 10) throw error;
+    }
+  }
+}
+
 // The fixture site: its pages on 127.0.0.1, a frame and a script on [::1], and a script on
 // localhost (served on 127.0.0.1 and [::1] at one port, so either address the name takes
 // answers). Each request is recorded as { origin, path, query, cookie }; /events is an open
@@ -43,9 +60,11 @@ async function fixture(t) {
   const requests = [];
   let streams = 0;
   let site;
+  const flags = { failing: false };
   const handler = (request, response) => {
     const url = new URL(request.url, `http://${request.headers.host}`);
     requests.push({ origin: url.origin, path: url.pathname, query: Object.fromEntries(url.searchParams), cookie: request.headers.cookie ?? "" });
+    if (flags.failing && url.pathname === "/home") return request.socket.destroy();
     const html = (body, headers = {}) => {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8", ...headers });
       response.end(`<!doctype html><meta name="viewport" content="width=device-width">${body}`);
@@ -59,6 +78,11 @@ async function fixture(t) {
         return html(`<title>home</title>${report("login")}${frame}<script src="${site.named}named.js"></script><script src="${site.other}other.js"></script><script>new EventSource("/events")</script><p>home</p>`);
       case "/other":
         return html("<title>other</title><p>other</p>");
+      // Its top-left corner, where the test seam puts its link, takes every click.
+      case "/covered":
+        return html(`<title>covered</title><p>covered</p><script>addEventListener("DOMContentLoaded", () => { const cover = document.createElement("div"); cover.style.cssText = "position: fixed; left: 0; top: 0; width: 300px; height: 150px; z-index: 2147483647"; document.documentElement.append(cover) })</script>`);
+      case "/field":
+        return html(fieldPage);
       case "/frame":
         return html(`${report("framels")}<script>localStorage.setItem("framels", "1"); document.cookie = "framejs=1; SameSite=None; Secure"</script>frame`, { "set-cookie": "framecookie=1; Path=/; SameSite=None; Secure" });
       case "/named.js":
@@ -79,12 +103,12 @@ async function fixture(t) {
         return response.end("not found");
     }
   };
-  const servers = [createServer(handler), createServer(handler), createServer(handler), createServer(handler)];
+  const servers = [createServer(handler), createServer(handler)];
   const main = await listen(servers[0], 0, "127.0.0.1");
   const other = await listen(servers[1], 0, "::1");
-  const named = await listen(servers[2], 0, "127.0.0.1");
-  await listen(servers[3], named, "::1");
-  site = { url: `http://127.0.0.1:${main}/`, other: `http://[::1]:${other}/`, named: `http://localhost:${named}/` };
+  const named = await listenBoth(handler);
+  servers.push(...named.pair);
+  site = { url: `http://127.0.0.1:${main}/`, other: `http://[::1]:${other}/`, named: `http://localhost:${named.port}/` };
   t.after(() => Promise.all(servers.map((server) => new Promise((resolve) => {
     server.closeAllConnections();
     server.close(resolve);
@@ -92,6 +116,8 @@ async function fixture(t) {
   return {
     ...site,
     requests,
+    // While set, a request for /home is cut off, as a dev server that is down does.
+    fail: (failing) => { flags.failing = failing; },
     streams: () => streams,
     mark: () => requests.length,
     since: (mark, origin, path) => requests.slice(mark).filter((each) => each.origin === new URL(origin).origin && each.path === path),
@@ -210,6 +236,35 @@ describe("a size switch", () => {
   }
 });
 
+describe("a switch between two mobile sizes", () => {
+  for (const engine of engines) {
+    // A headed WebKit left its layout viewport at the size before, so the toolbar, fixed to it,
+    // stood outside the window's frame; only a page loaded anew takes the new one. A headless run,
+    // which is all this suite makes (protoSession sets PROTO_HEADLESS=1), does not show the stale
+    // size, so what fails before the fix is that WebKit's page is not loaded again; the layout
+    // size would fail only in a headed window.
+    test(`${engine}: the layout viewport is the window's size after each of repeated switches, ${engine === "webkit" ? "the page loaded anew" : "the page kept"}`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t);
+      if (!(await proto.engine(t, engine))) return;
+      assert.equal((await proto.run(["open", `${site.url}home`, "--target", `${engine}/phone`])).status, 0);
+      await streamsSettle(site, 1);
+      const host = await proto.hostPid();
+      const [browser] = children(host);
+      for (const [size, width, height] of [["phone-small", 360, 800], ["phone", 390, 844], ["phone-small", 360, 800], ["phone", 390, 844]]) {
+        const mark = site.mark();
+        const switched = await proto.run(["set", size]);
+        assert.deepEqual([switched.status, switched.stderr], [0, ""], size);
+        const seen = await proto.page("metrics");
+        assert.deepEqual([seen.innerWidth, seen.innerHeight, seen.layoutWidth, seen.layoutHeight], [width, height, width, height], size);
+        assert.equal(site.since(mark, site.url, "/home").length, engine === "webkit" ? 1 : 0, `${size}: the page's loads`);
+        assert.deepEqual(children(host), [browser], `${size}: the same browser`);
+        await streamsSettle(site, 1);
+      }
+    });
+  }
+});
+
 describe("a switch that fails", () => {
   test("to an unavailable engine answers 503 with its reason, and one whose page fails to load answers its error; the old window stays as it was", async (t) => {
     const site = await fixture(t);
@@ -251,6 +306,26 @@ describe("a switch that fails", () => {
     await unchanged("after a URL off localhost");
   });
 
+  test("a switch between two mobile sizes of the same page, which cannot load it, answers 503 and leaves the window at its size on its page", async (t) => {
+    const proto = protoSession(t);
+    const site = await fixture(t);
+    if (!(await proto.engine(t, "webkit"))) return;
+    assert.equal((await proto.run(["open", `${site.url}home`, "--target", "webkit/phone"])).status, 0);
+    const host = await proto.hostPid();
+    const [browser] = children(host);
+    await streamsSettle(site, 1);
+    const before = await proto.page("metrics");
+    site.fail(true);
+    const failed = await proto.run(["set", "phone-small"]);
+    site.fail(false);
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, new RegExp(`^proto: webkit could not open ${site.url}home: `));
+    const seen = await proto.page("metrics");
+    assert.deepEqual([seen.url, seen.innerWidth, seen.innerHeight, seen.layoutWidth, seen.layoutHeight], [before.url, 390, 844, 390, 844]);
+    assert.deepEqual(children(host), [browser]);
+    assert.equal((await proto.run(["status"])).stdout, `proto: host ${host}; window webkit/phone on ${site.url}home\n`);
+  });
+
   test("two switches at once: one is answered 409", async (t) => {
     const proto = protoSession(t);
     const site = await fixture(t);
@@ -266,7 +341,7 @@ describe("a switch that fails", () => {
 
 describe("the localhost guard in a launched window", () => {
   for (const engine of engines) {
-    test(`${engine}: a link off localhost is blocked and the page stays; sub-resources off localhost still load`, async (t) => {
+    test(`${engine}: a link off localhost is blocked and the page stays; sub-resources off localhost still load; a link where the page takes every click is followed`, async (t) => {
       const proto = protoSession(t);
       const site = await fixture(t);
       if (!(await proto.engine(t, engine))) return;
@@ -284,8 +359,18 @@ describe("the localhost guard in a launched window", () => {
       }
       assert.equal((await proto.page("metrics")).url, `${site.url}home`);
       assert.equal(site.since(mark, site.other, "/other.js").length, 1, "the blocked navigation sent no request");
+      assert.equal((await proto.page("navigate", { url: `${site.url}covered` })).url, `${site.url}covered`);
+      // This navigate starts under that page's cover. navigate presses Enter on its link: a click
+      // would go to whatever the browser last drew at that point, here the cover, and on another
+      // page a frame under a link not yet drawn.
       const local = await proto.page("navigate", { url: `${site.url}other` });
       assert.deepEqual([local.url, local.status], [`${site.url}other`, null]);
+      await proto.page("navigate", { url: `${site.url}field` });
+      assert.deepEqual(JSON.parse((await proto.page("metrics")).cookie), fieldFocused);
+      // A blocked navigate leaves the page as it found it.
+      const stayed = await proto.page("navigate", { url: "http://example.invalid/" });
+      assert.equal(stayed.status, "Blocked http://example.invalid/: off localhost");
+      assert.deepEqual(JSON.parse(stayed.cookie), fieldFocused);
     });
   }
 });

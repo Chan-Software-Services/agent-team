@@ -7,6 +7,7 @@
 
 load helpers/common
 load helpers/signals
+load helpers/approver
 
 ASSISTANT=1570965039278596199
 THREAD=1571000000000000001
@@ -27,14 +28,11 @@ setup() {
   git -C "${primary:?}" commit -q -m "docs: the operations doc"
   git -C "${primary:?}" push -q origin dev
   registry conventioner '"prod-read", "prod-write", "vercel-read", "prod-mongo"' agent-team '"browser"'
-  echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
-    >"$HOME/.claude/channels/discord/access.json"
   hold_lease home-pc >/dev/null
-  export DISCORD_DIR=$BATS_TEST_TMPDIR/discord
-  mkdir -p "$DISCORD_DIR"
-  stub_discord
-  jq -n --arg id "$THREAD" --arg p "$ASSISTANT" '{id: $id, type: 11, parent_id: $p}' >"$DISCORD_DIR/channel-$THREAD.json"
-  jq -n --arg id "$OTHER" '{id: $id, type: 11, parent_id: "1562486564871995482"}' >"$DISCORD_DIR/channel-$OTHER.json"
+  discord_stub
+  stub_channels
+  jq -n --arg id "$THREAD" --arg p "$ASSISTANT" '{id: $id, type: 11, parent_id: $p}' >"$DISCORD_STUB_DIR/channel-$THREAD.json"
+  jq -n --arg id "$OTHER" '{id: $id, type: 11, parent_id: "1562486564871995482"}' >"$DISCORD_STUB_DIR/channel-$OTHER.json"
   stub_claude
   question=$HOME/.local/state/agent-team/assistant-files/question.md
   mkdir -p "${question%/*}"
@@ -66,16 +64,15 @@ TOML
   done
 }
 
-# The fake Discord API: GET channels/<c>/messages/<m> answers $DISCORD_DIR/<c>-<m>.json and GET
-# channels/<c> answers $DISCORD_DIR/channel-<c>.json; anything else fails as curl -f does on a 404.
-stub_discord() {
+# The bot token's reads of a channel, which claude-assistant-read still makes to hold a thread to
+# #assistant (assistant_place in bin/lib/team.sh): GET channels/<c> answers the stub Discord's
+# (discord_stub) channel-<c>.json, the file the door reads too, and anything else fails as curl -f
+# does on a 404. Daniel's messages are read through team word read and the door, never by curl.
+stub_channels() {
   stub_script curl <<'EOF'
 url=${*: -1}
-if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
-  -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
-  cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
-elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
-  cat "$DISCORD_DIR/channel-${BASH_REMATCH[1]}.json"
+if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_STUB_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
+  cat "$DISCORD_STUB_DIR/channel-${BASH_REMATCH[1]}.json"
 else
   echo "curl: (22) The requested URL returned error: 404" >&2
   exit 22
@@ -95,17 +92,18 @@ says() {
     esac
     shift 2
   done
-  n=$(($(cat "$DISCORD_DIR/count" 2>/dev/null || echo 0) + 1))
-  echo "$n" >"$DISCORD_DIR/count"
+  n=$(($(cat "$DISCORD_STUB_DIR/count" 2>/dev/null || echo 0) + 1))
+  echo "$n" >"$DISCORD_STUB_DIR/count"
   ms=$(($(date +%s%3N) - ago * 1000))
   message=$((((ms - 1420070400000) << 22) | n))
   jq -n --arg c "$1" --arg id "$message" --arg a "$author" \
     '{id: $id, channel_id: $c, content: "How many stalls?", author: {id: $a, username: "daniel"}}' \
-    >"$DISCORD_DIR/$1-$message.json"
+    >"$DISCORD_STUB_DIR/message-$1-$message.json"
   link=https://discord.com/channels/1560000000000000000/$1/$message
 }
 
-# The stub claude: its session list is $STUB_FIXTURES/agents.json (an empty list without one);
+# The stub claude: its session list is $STUB_FIXTURES/agents.json (an empty list without one), and
+# the live list teamd reads to tell who runs team word read (claude agents --json) is empty;
 # stop succeeds, and rm takes the session off the list, or fails while $STUB_FIXTURES/rm-fails
 # exists; a launch prints a session id, or fails when $STUB_FIXTURES/claude-fails exists; each
 # launch's working directory is a line of $STUB_CALLS/claude.cwd.
@@ -115,6 +113,7 @@ if [[ $* == "agents --json --all" ]]; then
   cat "$STUB_FIXTURES/agents.json" 2>/dev/null || echo '[]'
   exit 0
 fi
+if [[ $* == "agents --json" ]]; then echo '[]'; exit 0; fi
 case $1 in
   stop) exit 0 ;;
   rm)
@@ -168,7 +167,8 @@ refused() {
 
 @test "--help prints the header: the three forms, who may run each, start's refusals in order, its files and the end's deletion" {
   run_bin -0 claude-assistant-read --help
-  assert_contains "$output" "Usage: claude-assistant-read start --request <link> --toolkit <kit> [--toolkit <kit>] --file <question>"
+  assert_contains "$output" "Usage: claude-assistant-read start --request <link> --toolkit <kit> [--toolkit <kit>]
+         --file <question>"
   assert_contains "$output" "assistant-read.settings.json"
   assert_contains "$output" "roles/assistant-read.md"
   assert_contains "$output" "assistant-read-requests"
@@ -178,7 +178,8 @@ refused() {
   assert_contains "$output" "       claude-assistant-read end"
   assert_contains "$output" "no read session to end"
   assert_contains "$output" "ops-log.md"
-  assert_contains "$output" "       claude-assistant-read start --load-check --request <link> --toolkit <kit> [--toolkit <kit>] --file <prompt>"
+  assert_contains "$output" "       claude-assistant-read start --load-check --request <link> --toolkit <kit> [--toolkit <kit>]
+         --file <prompt>"
   assert_contains "$output" "       claude-assistant-read end --load-check"
   assert_contains "$output" ".claude/worktrees/T0-assistant-read"
   assert_contains "$output" "ops-requests"
@@ -188,7 +189,7 @@ refused() {
   says "$ASSISTANT"
   start -0 -- --request "$link" --toolkit prod-read --toolkit vercel-read --file "$question"
   assert_equal "$output" 4f2a9c1e
-  assert_equal "$stderr" "claude-assistant-read: assistant-read 4f2a9c1e started in $dir: Daniel approves one 1Password prompt per toolkit on the PC"
+  assert_equal "$stderr" "claude-assistant-read: assistant-read 4f2a9c1e started in $dir: Daniel approves one 1Password prompt per toolkit"
   prompt="Daniel asked a production question in #assistant $ASSISTANT, their message $message ($link). Answer it as your role says, then send \`assistant\` your READ DONE.
 
 Their question, as the assistant relays it:
@@ -375,6 +376,37 @@ How many stalls are booked for the next convention?"
     --request "$link" --toolkit prod-read --file "$question"
 }
 
+@test "a start whose toolkits would ask team-op-approve is refused where nothing answers, naming what Daniel runs, with their message unused" {
+  says "$ASSISTANT"
+  local place=$TEAM_SYSTEM_ROOT/run/agent-team-op
+  local run_it="Daniel runs, in their own account and outside tmux, eval \$(op signin) and then ~/.local/bin/team-op-approve"
+
+  # A desktop host asks only where the place is, since the servers then use it.
+  mkdir -p "$place"
+  start -1 -- --request "$link" --toolkit prod-read --file "$question"
+  assert_contains "$stderr" "claude-assistant-read: nothing answers at $place/approve.sock ("
+  assert_contains "$stderr" "): $run_it"
+  nothing_started
+
+  # A headless host asks with the place or without it.
+  rmdir "$place"
+  stub_command uname
+  stub_reply uname Linux
+  stub_reply systemctl multi-user.target
+  refused 1 "nothing answers at $place/approve.sock (there is no directory $place): $run_it" \
+    --request "$link" --toolkit prod-read --file "$question"
+}
+
+@test "a start on a headless host goes on where something answers at the place" {
+  [[ $(uname -s) == Linux ]] || skip "a socket under a test's directory is over macOS's path limit"
+  says "$ASSISTANT"
+  stub_reply systemctl multi-user.target
+  listen_at_the_approvers_place
+  start -0 -- --request "$link" --toolkit prod-read --file "$question"
+  assert_equal "$output" 4f2a9c1e
+  end_approvers_listener
+}
+
 @test "a message more than an hour old is refused" {
   says --ago 3700 "$ASSISTANT"
   start -1 -- --request "$link" --toolkit prod-read --file "$question"
@@ -396,11 +428,11 @@ How many stalls are booked for the next convention?"
 
 @test "a message that is not Daniel's, or that Discord does not have, is refused" {
   says --author 999 "$ASSISTANT"
-  refused 1 "Discord message $message is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json" \
+  refused 1 "message $message is not Daniel's: its author is daniel (999)" \
     --request "$link" --toolkit prod-read --file "$question"
   says "$ASSISTANT"
-  rm "$DISCORD_DIR/$ASSISTANT-$message.json"
-  refused 1 "Discord message $message cannot be fetched from #assistant $ASSISTANT: curl: (22) The requested URL returned error: 404" \
+  rm "$DISCORD_STUB_DIR/message-$ASSISTANT-$message.json"
+  refused 1 "message $message is not in #assistant or a conversation under it" \
     --request "$link" --toolkit prod-read --file "$question"
 }
 
@@ -449,7 +481,7 @@ How many stalls are booked for the next convention?"
 @test "a TERM, HUP or INT in the middle of the launch leaves no directory, settings, MCP config, request line or temporary file" {
   says "$ASSISTANT"
   {
-    echo 'if [[ $* == "agents --json --all" ]]; then echo "[]"; exit 0; fi'
+    echo 'if [[ $* == "agents --json --all" || $* == "agents --json" ]]; then echo "[]"; exit 0; fi'
     stalled "$BATS_TEST_TMPDIR/launching"
     echo 'echo "Started background session 4f2a9c1e (assistant-read)."'
   } | stub_script claude
@@ -649,7 +681,8 @@ claude-assistant-read: claude rm 4f2a9c1e failed; its transcript is kept"
 }
 
 # The load check's forms: start --load-check, as the coordinator or a session with no role, on
-# Daniel's message in #coordinator, with the prompt file's text as the whole prompt; end --load-check.
+# Daniel's message in #coordinator, with the prompt file's text as the whole prompt; end
+# --load-check.
 COORDINATOR=1562486564871995482
 
 # check_start [<run_bin option>...] -- <argument>...: claude-assistant-read start --load-check as
@@ -673,7 +706,7 @@ check_prompt() {
   says "$COORDINATOR"
   check_start -0 -- --request "$link" --toolkit prod-read --toolkit vercel-read --file "$prompt"
   assert_equal "$output" 4f2a9c1e
-  assert_equal "$stderr" "claude-assistant-read: T0-assistant-read 4f2a9c1e started in $check_dir: Daniel approves one 1Password prompt per toolkit on the PC"
+  assert_equal "$stderr" "claude-assistant-read: T0-assistant-read 4f2a9c1e started in $check_dir: Daniel approves one 1Password prompt per toolkit"
   assert_equal "$(bg_calls)" "$(jq -cn --arg code "$REPO_ROOT" --arg state "$state" --arg prompt "$(cat "$prompt")" \
     '["--bg", "--restricted", "--tools", "Read,Glob,Grep,Edit,Write,ToolSearch,SendMessage,ListAgents,Skill",
       "--strict-mcp-config", "--mcp-config", "\($state)/T0-assistant-read.mcp.json",
@@ -683,7 +716,8 @@ check_prompt() {
       "--permission-mode", "auto", "--name", "T0-assistant-read", $prompt]')"
   assert_equal "$(cat "$STUB_CALLS/claude.cwd")" "$check_dir"
   [[ -f $check_dir/docs/OPERATIONS.md && -d $check_dir/.scratch ]]
-  # Its hooks log to T0's directory, beside T0's ops launches, and its servers run as assistant-read.
+  # Its hooks log to T0's directory, beside T0's ops launches, and its servers run as
+  # assistant-read.
   assert_equal "$(jq -r '.hooks.PostToolUse[].hooks[].args[]' "$state/T0-assistant-read.settings.json" | grep -c "^$TEAM_HOME/tasks/T0$")" 1
   assert_equal "$(jq -c '[.mcpServers[].env.AGENT_TEAM_ROLE] | unique' "$state/T0-assistant-read.mcp.json")" '["assistant-read"]'
   # The request is recorded beside T0's ops launches, and the read's own files are left alone.
@@ -697,6 +731,29 @@ check_prompt() {
   assert_equal "$output" 4f2a9c1e
 }
 
+@test "a start whose stderr is a pipe nobody reads any more still exits 0 with its id and its request line, the load check's too" {
+  local fifo=$BATS_TEST_TMPDIR/stderr.fifo
+  mkfifo "$fifo"
+  guard_sandbox
+  # The session runs once claude --bg has returned, so the line the launcher says on stderr after
+  # the id must not end it: its caller, the load check among them, takes a failed start as no
+  # session, and would leave this one running.
+  says "$ASSISTANT"
+  AGENT_TEAM_ROLE=assistant run -0 "$(unread_stderr)" "$fifo" - "$REPO_ROOT/bin/claude-assistant-read" \
+    start --request "$link" --toolkit prod-read --file "$question"
+  assert_equal "$output" 4f2a9c1e
+  assert_equal "$(awk '{ print $1, $3 }' "$state/assistant-read-requests")" "$message 4f2a9c1e"
+  [[ -d $dir ]]
+
+  check_prompt
+  says "$COORDINATOR"
+  AGENT_TEAM_ROLE=coordinator run -0 "$(unread_stderr)" "$fifo" - "$REPO_ROOT/bin/claude-assistant-read" \
+    start --load-check --request "$link" --toolkit prod-read --file "$prompt"
+  assert_equal "$output" 4f2a9c1e
+  assert_equal "$(awk '{ print $1, $3 }' "$state/ops-requests")" "$message 4f2a9c1e"
+  [[ -d $check_dir ]]
+}
+
 @test "the load check's start needs Daniel's message in #coordinator, at most an hour old and used by no ops launch or load check" {
   check_prompt
   says "$ASSISTANT"
@@ -707,17 +764,23 @@ check_prompt() {
   assert_contains "$stderr" ", more than 60 minutes before this launch, the limit for a load check's request: ask Daniel for a new message"
   says --author 999 "$COORDINATOR"
   check_start -1 -- --request "$link" --toolkit prod-read --file "$prompt"
-  assert_equal "$stderr" "claude-assistant-read: Discord message $message is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json"
+  assert_equal "$stderr" "claude-assistant-read: message $message is not Daniel's: its author is daniel (999)"
   # A message an ops launch of T0's or of a task's used.
   says "$COORDINATOR"
   echo "$message 2026-11-24T10:00:00Z 5b3c0d2f" >"$state/ops-requests"
   check_start -1 -- --request "$link" --toolkit prod-read --file "$prompt"
   assert_equal "$stderr" "claude-assistant-read: Discord message $message asked for T0's launch 5b3c0d2f at 2026-11-24T10:00:00Z (~/.local/state/agent-team/ops-requests) already: each load check needs a new message of Daniel's"
   says "$COORDINATOR"
-  jq -cn --arg m "$message" '{ts: "2026-11-24T11:00:00Z", task: "T9", event: "launch", role: "ops", session: "7a7a7a7a", discord_message: $m}' \
+  jq -cn --arg m "$message" '{ts: "2026-11-24T11:00:00Z", task: "T9", event: "launch", role: "ops", session: "7a7a7a7a", message: $m}' \
     >>"$TEAM_HOME/ledger.jsonl"
   check_start -1 -- --request "$link" --toolkit prod-read --file "$prompt"
   assert_equal "$stderr" "claude-assistant-read: Discord message $message asked for T9's ops launch 7a7a7a7a at 2026-11-24T11:00:00Z already: each load check needs a new message of Daniel's"
+  # A launch in the new names (version 2's) holds its message as a door reference.
+  says "$COORDINATOR"
+  jq -cn --arg m "$message" '{ts: "2026-11-24T12:00:00Z", task: "T8", event: "launch", role: "ops", session: "6b6b6b6b", message: {door: "discord", id: $m}}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  check_start -1 -- --request "$link" --toolkit prod-read --file "$prompt"
+  assert_equal "$stderr" "claude-assistant-read: Discord message $message asked for T8's ops launch 6b6b6b6b at 2026-11-24T12:00:00Z already: each load check needs a new message of Daniel's"
   assert_equal "$(bg_calls)" ""
   [[ ! -e $check_dir && ! -e $state/T0-assistant-read.settings.json && ! -e $state/T0-assistant-read.mcp.json ]]
   # Once launched, its message is used.

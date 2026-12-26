@@ -8,7 +8,9 @@
 #   <work-dir>  A new or empty directory outside every git checkout: never the team home, a task
 #               directory or a worktree, where a checkpoint would archive the repositories.
 # The repository is the team home's origin. In order, stopping at the first failure:
-#   1. OLD, dev's sha on origin (git ls-remote), and lease's.
+#   1. OLD, dev's sha on origin (git ls-remote), and lease's. This call and the clone below run in
+#      the work directory with the team home's credential helper for the records
+#      (records_git_options, bin/lib/github-login.sh), reading no checkout's config.
 #   2. mirror.git, git clone --mirror of origin, its refs in refs-before.txt; its dev must be OLD
 #      and its lease origin's, so nothing moved during the clone. Its origin is removed, so no bare
 #      git push there can put every ref back. Kept: verify reads it, and it is the rollback.
@@ -83,9 +85,14 @@ pack_of() {
   awk -v k="$kib" -v n="$count" 'BEGIN { printf "%.2f MiB, %d objects\n", k / 1024, n }'
 }
 
+# Both calls to origin run in the work directory, which no repository holds, so they read no
+# checkout's config, and take the login for the records that the team home's own git takes.
+records_git_options || die "cannot read the team home's credential helper for the records repository"
+records=(-C "$work" "${RECORDS_GIT_OPTIONS[@]}")
+
 # 1. origin's dev and lease.
 rc=0
-heads=$(origin_git ls-remote "$url" refs/heads/dev refs/heads/lease) || rc=$?
+heads=$(origin_git "${records[@]}" ls-remote "$url" refs/heads/dev refs/heads/lease) || rc=$?
 ((rc == 0)) || { echo "${0##*/}: cannot read $url: $(origin_reason "$rc")" >&2; exit 75; }
 old=$(awk '$2 == "refs/heads/dev" { print $1 }' <<<"$heads")
 lease=$(awk '$2 == "refs/heads/lease" { print $1 }' <<<"$heads")
@@ -95,7 +102,7 @@ say "origin: $url, dev at $old, lease at $lease"
 
 # 2. The mirror.
 rc=0
-NET_TIMEOUT=1800 origin_git clone -q --mirror "$url" "$work/mirror.git" || rc=$?
+NET_TIMEOUT=1800 origin_git "${records[@]}" clone -q --mirror "$url" "$work/mirror.git" || rc=$?
 ((rc == 0)) || { echo "${0##*/}: cannot mirror $url: $(origin_reason "$rc")" >&2; exit 75; }
 # Without its origin, a bare git push there has nowhere to go: the clone's remote.origin.mirror
 # would force every ref on GitHub back to this copy. Every ref stays.

@@ -1,0 +1,6 @@
+# Review at abc1234
+
+The fix reads the key from the environment, as the issue asked, and its test covers the missing key.
+
+## Not verified
+- the macOS run

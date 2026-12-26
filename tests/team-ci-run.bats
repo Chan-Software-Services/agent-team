@@ -36,17 +36,18 @@ setup() {
   answer 0 running '{"total_count": 0, "workflow_runs": []}'
 }
 
-# answer <look> <what> <answer>: from look <look> on, gh answers <what> (list, branch, prs, dispatch,
-# running, run-<run id>, jobs-<run id> or job-<job id>) with <answer>: for a read, JSON, "fail" (gh
-# cannot reach GitHub) or "limited:<github_limited's arguments>" (GitHub refuses it for the rate
-# limit); for branch also "missing" (a 404), and for dispatch "url <run id>" (gh prints the
+# answer <look> <what> <answer>: from look <look> on, gh answers <what> (list, branch, prs,
+# dispatch, running, run-<run id>, jobs-<run id> or job-<job id>) with <answer>: for a read, JSON,
+# "fail" (gh cannot reach GitHub) or "limited:<github_limited's arguments>" (GitHub refuses it for
+# the rate limit); for branch also "missing" (a 404), and for dispatch "url <run id>" (gh prints the
 # run's URL), "quiet" (gh prints none), "refused" (GitHub refuses the dispatch) or "limited" (the
 # rate limit refuses it, as gh workflow run says so).
 answer() {
   printf '%s\n' "$3" >"$GH_DIR/$2.$1"
 }
 
-# a_run <id> <event> <status> [<conclusion> [<head> [<branch>]]]: one workflow run as gh api shows it.
+# a_run <id> <event> <status> [<conclusion> [<head> [<branch>]]]: one workflow run as gh api shows
+# it.
 a_run() {
   jq -cn --argjson id "$1" --arg event "$2" --arg status "$3" --arg conclusion "${4:-}" --arg head "${5:-$head}" \
     --arg branch "${6:-$branch}" '{id: $id, event: $event, status: $status,
@@ -67,12 +68,14 @@ the_run() {
   answer "$1" "run-$(jq -r .id <<<"$2")" "$2"
 }
 
-# run_jobs <look> <run id> [<name>:<status>:<conclusion>:<job id>]...: the run's jobs, from <look> on.
+# run_jobs <look> <run id> [<name>:<status>:<conclusion>:<job id>]...: the run's jobs, from <look>
+# on, an empty status or conclusion a null one.
 run_jobs() {
   local look=$1 id=$2
   shift 2
   answer "$look" "jobs-$id" "$(jq -cn --arg run "$id" '{jobs: [$ARGS.positional[] | split(":")
-    | {id: (.[3] | tonumber), name: .[0], status: .[1], conclusion: (if .[2] == "" then null else .[2] end),
+    | {id: (.[3] | tonumber), name: .[0], status: (.[1] | if . == "" then null else . end),
+       conclusion: (.[2] | if . == "" then null else . end),
        html_url: "https://github.com/owner/proj/actions/runs/\($run)/job/\(.[3])", runner_name: "GitHub Actions 1",
        steps: []}]}' --args "$@")"
 }
@@ -85,7 +88,8 @@ branch_at() {
   esac
 }
 
-# prs <look> [<number>:<head>]...: the branch's open PRs as the REST list shows them, from <look> on.
+# prs <look> [<number>:<head>]...: the branch's open PRs as the REST list shows them, from <look>
+# on.
 prs() {
   local look=$1
   shift
@@ -219,11 +223,24 @@ dispatches() {
 team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
 team-ci-wait: every check passed on a1b2c3d: lint passed"
   assert_equal "$(dispatches)" "workflow run ci.yml --repo owner/proj --ref $branch"
-  # Before it starts the run it reads the head's runs, origin's branch and the branch's open PRs, once each.
+  # Before it starts the run it reads the head's runs, origin's branch and the branch's open PRs,
+  # once each.
   assert_equal "$(gh_calls | sed -n '1,4p')" "api repos/owner/proj/actions/workflows/ci.yml/runs?head_sha=$head&per_page=100
 api repos/owner/proj/branches/$branch
 api repos/owner/proj/pulls?head=owner:$branch&state=open&per_page=100
 workflow run ci.yml --repo owner/proj --ref $branch"
+}
+
+@test "a started run whose job GitHub lists with no status yet is waited on from the first look, with no jq error" {
+  the_run 0 "$(a_run 7001 workflow_dispatch queued)"
+  run_jobs 0 7001 lint:::70
+  green 3
+  run_bin team-ci-run proj "$branch" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(ended_at)" 3
+  assert_equal "$output" "team-ci-run: waiting on $run_url (workflow_dispatch, started) of a1b2c3d
+team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
+team-ci-wait: every check passed on a1b2c3d: lint passed"
 }
 
 @test "a red run ends exit 1 with team-ci-wait's text, the failure the branch's own" {
@@ -236,6 +253,29 @@ workflow run ci.yml --repo owner/proj --ref $branch"
 team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
 team-ci-wait: the checks on a1b2c3d did not pass:
   the branch's: test failed: https://github.com/owner/proj/actions/runs/7001/job/71"
+}
+
+@test "a red run still in progress ends exit 1 at the look its job fails, and a second call on the head ends the same way at its first look" {
+  the_run 0 "$(a_run 7001 workflow_dispatch in_progress)"
+  run_jobs 0 7001 lint:in_progress::70 test:in_progress::71
+  run_jobs 2 7001 lint:in_progress::70 test:completed:failure:71
+  answer 0 job-71 '{"id": 71, "runner_name": "GitHub Actions 1", "steps": [{"name": "Run tests/run bats", "number": 1, "status": "completed", "conclusion": "failure"}]}'
+  run_bin team-ci-run proj "$branch" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 2
+  assert_equal "$output" "team-ci-run: waiting on $run_url (workflow_dispatch, started) of a1b2c3d
+team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the branch's: test failed: https://github.com/owner/proj/actions/runs/7001/job/71
+  still running, not waited on: lint (https://github.com/owner/proj/actions/runs/7001/job/70)"
+  # Called again on the same head, it finds the run, still open with the same failed job.
+  listed 2 "$(a_run 7001 workflow_dispatch in_progress)"
+  run_bin team-ci-run proj "$branch" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 2
+  assert_equal "${lines[0]}" "team-ci-run: waiting on $run_url (workflow_dispatch, found) of a1b2c3d"
+  assert_equal "${lines[4]}" "  still running, not waited on: lint (https://github.com/owner/proj/actions/runs/7001/job/70)"
+  assert_equal "$(dispatches | wc -l)" 1
 }
 
 @test "a run of the head that exists is waited on with no dispatch, the newest by id, of any event and branch" {
@@ -505,7 +545,7 @@ team-ci-run: $(limit_text $((now + 1801 + 1800)) all secondary); waiting for it,
   echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$HOME/.local/state/agent-team/offline"
   run_bin team-ci-run proj "$branch" "$head"
   assert_equal "$status" 75
-  assert_equal "$output" "team-ci-run: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  assert_equal "$output" "team-ci-run: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   assert_equal "$(gh_calls)" ""
 }
 

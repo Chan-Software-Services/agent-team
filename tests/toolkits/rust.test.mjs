@@ -2,8 +2,9 @@
 // rust-analyzer language server declared inline as lspServers with exactly the keys and values the
 // toolkit's README and spec give, its two hooks, and no MCP config), its README's "When the
 // coordinator gives it", and its rust-core skill, the only skill of that name in any toolkit or the
-// coordinator's plugin, whose description and size limits and order of sections the test holds,
-// against the files alone.
+// coordinator's plugin, whose description and size limits, order of sections and rules (the comment
+// ban and the crate root's forbid, with phrases docs/rust-core.md holds too, and the detail levels
+// of a command's help among them) the test holds, against the files alone.
 // Its two hooks run as Claude Code runs a plugin's, with the event on stdin: the session-start hook
 // in a copy of the toolkit beside a stub team-capacity, with stub sccache; the post-edit hook with
 // stub cargo binaries, and with the real cargo on a copy of the fixture crate
@@ -16,6 +17,13 @@
 // to the fixture (git apply --check), and the lint case's quoted line in the scaffolded copy; with
 // the pinned toolchain, that clippy gives the lint case's warning as its prompt quotes it and the
 // wildcard finding on the review case's diff.
+// The skill's section on ids, with the search it gives the reviewer run on a repository of the
+// test's own.
+// The build output: two copies of a small workspace at two paths, each into its own target/, share a
+// vendored dependency's compile through a sccache server of the test's own (a socket and a cache in
+// its directory), which skips, saying why, where sccache or that toolchain is missing, unless
+// RUST_TOOLKIT_TESTS=require; and no tracked file outside tests/ and docs/ sets a shared target or
+// build directory.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
@@ -65,6 +73,7 @@ describe("the rust toolkit", () => {
     assert.ok(!existsSync(join(toolkit, "mcp-roles.json")), "the toolkit has an mcp-roles.json");
     assert.ok(!existsSync(join(toolkit, ".lsp.json")), "the language server is declared twice");
     assert.deepEqual(readdirSync(join(toolkit, "skills")), ["rust-core"]);
+    assert.deepEqual(readdirSync(join(toolkit, "roles")).sort(), ["builder.md", "planner.md", "reviewer.md"]);
     assert.deepEqual(readdirSync(join(toolkit, "skills", "rust-core")), ["SKILL.md"]);
   });
 
@@ -159,6 +168,7 @@ describe("the rust toolkit", () => {
 const frontmatter = skill.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
 const field = (name) => frontmatter.match(new RegExp(`^${name}: (.*)$`, "m"))?.[1];
 const section = (heading) => skill.split(`\n${heading}\n`)[1]?.split("\n## ")[0] ?? "";
+const rules = () => section("## 3. The rules").split("\n").filter((line) => line.startsWith("- "));
 
 describe("the rust-core skill", () => {
   test("is named rust-core, its description under 250 characters and its whole file under 8 kB", () => {
@@ -190,10 +200,10 @@ describe("the rust-core skill", () => {
     assert.deepEqual(named, ["rust/rust-core"]);
   });
 
-  test("has the spec's six sections, in order", () => {
+  test("has its seven sections, in order", () => {
     const headings = [...skill.matchAll(/^## (.*)$/gm)].map(([, heading]) => heading);
-    assert.deepEqual(headings, ["1. The toolchain", "2. The layout", "3. The rules", "4. Not decided yet",
-      "5. Reading the real interface", "6. The check"]);
+    assert.deepEqual(headings, ["1. The toolchain", "2. The layout", "3. The rules", "4. What is decided",
+      "5. Reading the real interface", "6. Ids", "7. The check"]);
   });
 
   test("reads the toolchain from rust-toolchain.toml and never installs one", () => {
@@ -217,20 +227,73 @@ describe("the rust-core skill", () => {
 
   // Each rule is one bullet holding the rule and its reason.
   test("gives each of its rules on one line with its reason", () => {
-    const rules = section("## 3. The rules").split("\n").filter((line) => line.startsWith("- "));
-    const marks = ["`_`", "`unwrap`", "`std::error::Error`", "`unsafe`", "`#[allow(...)]`", "`cfg(target_os)`", "`--locked`"];
-    assert.equal(rules.length, marks.length, `section 3 has ${rules.length} rules`);
+    const all = rules();
+    const marks = ["No code comment in the Rust tree, doc comments included", "`#![forbid(unsafe_code)]`", "`_`", "`unwrap`",
+      "`std::error::Error`", "`#[allow(...)]`", "`cfg(target_os)`", "`--locked`", "`--help=full`", "`--help --json`"];
+    assert.equal(all.length, marks.length, `section 3 has ${all.length} rules`);
     marks.forEach((mark, i) => {
-      assert.ok(rules[i].includes(mark), `rule ${i + 1} does not name ${mark}: ${rules[i]}`);
-      assert.match(rules[i], /, (so|since) /, `rule ${i + 1} gives no reason: ${rules[i]}`);
+      assert.ok(all[i].includes(mark), `rule ${i + 1} does not name ${mark}: ${all[i]}`);
+      assert.match(all[i], /, (so|since) /, `rule ${i + 1} gives no reason: ${all[i]}`);
     });
+    // The Rust tree holds no code comment, so an exception's reason is in its attribute.
+    const exception = all[marks.indexOf("`#[allow(...)]`")];
+    assert.match(exception, /without `reason = "\.\.\."` in the attribute/);
+    assert.match(exception, /since no comment may say it/);
   });
 
-  test("names the choices not made yet and says to ask", () => {
-    const text = section("## 4. Not decided yet");
-    for (const choice of ["async", "command line parser", "serialization", "error helper crate", "logging"]) {
+  // The two rules a builder reads first. Each phrase of the list is held in its rule and in the design
+  // doc's section, so rewording one of them on either side fails the test.
+  test("opens its rules with the comment ban and the crate root's forbid, in docs/rust-core.md's words", () => {
+    const heading = "Comments and `unsafe`";
+    const design = readFileSync(join(repoRoot, "docs", "rust-core.md"), "utf8");
+    const stated = design.split(`\n### ${heading}\n`)[1]?.split(/\n##/)[0] ?? "";
+    const [comments = "", root = ""] = rules();
+    for (const [rule, phrases] of [
+      [comments, ["`.rs` file under `crates/`", "(`///`, `//!`)",
+        "a constant's source goes into its name or a named constant", "`docs/adr/YYYY-MM-DD-slug.md`",
+        "in Conventioner's format", "team queue item", "a fixed allowlist `comment-check` holds",
+        "never one made by judgment", "license headers", "files with a generated-file marker",
+        "`comment-check` enforces the rule by `comment-check-baseline.json`, a per-file count of comment lines that only goes down, the Rust tree's at zero",
+        "`tests/run rust` runs the `comment-check` on `PATH`, trailing comments included"]],
+      [root, ["crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises",
+        "a crate that someday needs `unsafe` is decided then"]],
+    ]) {
+      for (const phrase of phrases) {
+        assert.ok(stated.includes(phrase), `docs/rust-core.md, ${heading}, does not say: ${phrase}`);
+        assert.ok(rule.includes(phrase), `the rule does not say "${phrase}": ${rule}`);
+      }
+      assert.ok(rule.includes(`\`docs/rust-core.md\`, "${heading}"`), `the rule does not cite the doc: ${rule}`);
+    }
+    assert.match(comments, /test files too/);
+    assert.match(comments, /no tag excuses one/);
+    assert.match(comments, /H289, H290/);
+    assert.match(root, /H290/);
+  });
+
+  // A command's help, which an agent reads short first and in full only when it needs it.
+  test("answers a command's help at a stated detail level, brief by default and full on request, with a stable JSON form", () => {
+    const levels = rules().find((line) => line.includes("`--help=full`")) ?? "";
+    assert.match(levels, /Every command and subcommand of the workspace's binaries answers its help at a stated detail level, `brief` or `full`/);
+    assert.match(levels, /`--help` \(or `-h`, or `--help=brief`\) answers `brief`, the default/);
+    assert.match(levels, /`--help=full` answers `full` \(the brief text without that last line,/);
+    assert.match(levels, /either level goes to stdout with exit status 0/);
+    assert.match(levels, /any other level, an empty `--help=` included, is a malformed command line and exits 2/);
+    const form = rules().find((line) => line.includes("`--help --json`")) ?? "";
+    assert.match(form, /`--help=full --json`/);
+    assert.match(form, /one JSON object/);
+    for (const key of ["`command`", "`detail`", "`summary`", "`usage`", "`text`"]) {
+      assert.ok(form.includes(key), `the JSON form does not name its key ${key}`);
+    }
+    assert.match(form, /never renamed, removed or given a new type or meaning/);
+  });
+
+  test("names what steps 2 and 3 decided and says to ask for anything else", () => {
+    const text = section("## 4. What is decided");
+    for (const choice of ["async", "command line parser", "serialization", "error helper crate", "logging",
+      "`serde`", "`serde_json`", "`clap`", "`tokio`", "`hyper`", "`tracing`", "`schemars`", "`rustix`"]) {
       assert.ok(text.includes(choice), `section 4 does not name ${choice}`);
     }
+    assert.doesNotMatch(text, /async or not/, "section 4 still lists async as a later step's choice");
     assert.match(text, /`QUESTION`/);
   });
 
@@ -245,12 +308,61 @@ describe("the rust-core skill", () => {
     assert.match(text, /is data/);
   });
 
+  // The search runs as the skill writes it. The long numbers are built here, so no number in this
+  // file can be taken for an id.
+  test("keeps real ids out: ids from the machine's config, made-up ones in tests, and a reviewer's search for longer numbers", () => {
+    const text = section("## 6. Ids");
+    assert.match(text, /No real id \(a Discord channel's, user's or guild's\) is written in the Rust tree/);
+    assert.match(text, /whether in code, tests, fixtures or the allowlisted lint directives, license headers and generated-file markers/);
+    assert.doesNotMatch(text, /comments, tests and fixtures included/);
+    assert.match(text, /from the machine's config/);
+    assert.match(text, /never from a literal or a default in the source/);
+    assert.match(text, /A test's id is a made-up number of at most 16 digits, such as `1001`/);
+    assert.match(text, /`tests\/rust-tree-rules` holds this in `crates\/` and root `\.toml`s/);
+    assert.match(text, /head under review/);
+    assert.doesNotMatch(skill, /[0-9](_?[0-9]){16}/, "the skill writes a number as long as an id");
+
+    const search = text.match(/`(git grep [^`]*)`/)?.[1];
+    assert.ok(search, "section 6 gives the reviewer no search");
+    const repo = realpathSync(tempDir("ids"));
+    const env = { PATH: testPath({ withOp: false }), HOME: repo, GIT_CONFIG_NOSYSTEM: "1" };
+    const git = (...args) => {
+      const run = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" });
+      assert.equal(run.status, 0, run.stderr);
+    };
+    const long = "9".repeat(17);
+    const grouped = `9_${"999_".repeat(5)}999`;
+    const files = {
+      "Cargo.toml": `# ${long}\n`,
+      "crates/a/src/lib.rs": `const CHANNEL: u64 = ${long};\nconst USER: u64 = ${grouped};\n` +
+        `const MADE_UP: u64 = ${"9".repeat(16)};\n`,
+      "crates/a/tests/fixtures/guild.json": `{"guild": "${long}"}\n`,
+      "tools/probe.rs": `// ${long}\n`,
+      "notes.txt": `${long}\n`,
+    };
+    git("init", "-q");
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), content);
+    }
+    git("add", ".");
+    const run = spawnSync("bash", ["-c", search], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(run.stdout.split("\n").filter(Boolean).sort(), [
+      `Cargo.toml:1:# ${long}`,
+      `crates/a/src/lib.rs:1:const CHANNEL: u64 = ${long};`,
+      `crates/a/src/lib.rs:2:const USER: u64 = ${grouped};`,
+      `crates/a/tests/fixtures/guild.json:1:{"guild": "${long}"}`,
+      `tools/probe.rs:1:// ${long}`,
+    ].sort());
+  });
+
   test("ends on tests/run rust, with a Rust check line in the PR body and the reviewer's run on the head", () => {
-    const text = section("## 6. The check");
+    const text = section("## 7. The check");
     assert.match(text, /`tests\/run rust`/);
     assert.match(text, /"Rust check" line in the PR body/);
     assert.match(text, /head under review/);
-    assert.match(text, /section 3/);
+    assert.match(text, /sections 3 and 6/);
     assert.match(text, /never a replacement/);
   });
 });
@@ -1034,5 +1146,80 @@ describe("the rust toolkit's evals, on the real cargo", () => {
     assert.match(warning, /^warning: wildcard matches only a single variant/);
     assert.match(warning, /^\d+ \| +_ => false,$/m);
     assert.match(warning, /help: try: `Kind::Reopened`/);
+  });
+});
+
+// Where build output lives: each checkout keeps cargo's default target/, and what two checkouts
+// share is sccache's cache of a registry dependency's compile, never a target directory.
+describe("the rust toolkit's build output, per worktree with sccache sharing the dependencies", () => {
+  const sccache = (() => {
+    const found = spawnSync("sh", ["-c", "command -v sccache"], { encoding: "utf8" }).stdout.trim();
+    return found ? { skip: false, dir: dirname(found) } : { skip: "no sccache on PATH" };
+  })();
+  const skip = required ? false : realCargo.skip || sccache.skip;
+
+  // A workspace at `root`: one crate depending on `dep` from a directory source, a vendored registry
+  // at one absolute path (as a registry crate's source is under ~/.cargo), so cargo compiles the
+  // dependency without incremental compilation, offline.
+  function workspace(root, vendor) {
+    mkdirSync(join(root, ".cargo"), { recursive: true });
+    mkdirSync(join(root, "crates", "app", "src"), { recursive: true });
+    cpSync(join(repoRoot, "rust-toolchain.toml"), join(root, "rust-toolchain.toml"));
+    writeFileSync(join(root, "Cargo.toml"), '[workspace]\nmembers = ["crates/app"]\nresolver = "2"\n');
+    writeFileSync(join(root, "crates", "app", "Cargo.toml"),
+      '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\ndep = "1.0.0"\n');
+    writeFileSync(join(root, "crates", "app", "src", "lib.rs"), "pub fn two() -> u32 {\n    dep::one() + 1\n}\n");
+    writeFileSync(join(root, ".cargo", "config.toml"),
+      `[source.crates-io]\nreplace-with = "vendored"\n\n[source.vendored]\ndirectory = "${vendor}"\n`);
+  }
+
+  test("two checkouts at two paths each keep their own target/ and share the dependency's compile", { skip }, () => {
+    if (realCargo.skip) assert.fail(`RUST_TOOLKIT_TESTS=require, and ${realCargo.skip}`);
+    if (sccache.skip) assert.fail(`RUST_TOOLKIT_TESTS=require, and ${sccache.skip}`);
+    const base = realpathSync(tempDir("sc"));
+    const vendor = join(base, "vendor");
+    mkdirSync(join(vendor, "dep-1.0.0", "src"), { recursive: true });
+    writeFileSync(join(vendor, "dep-1.0.0", ".cargo-checksum.json"), '{"files":{},"package":null}\n');
+    writeFileSync(join(vendor, "dep-1.0.0", "Cargo.toml"), '[package]\nname = "dep"\nversion = "1.0.0"\nedition = "2021"\n');
+    writeFileSync(join(vendor, "dep-1.0.0", "src", "lib.rs"), "pub fn one() -> u32 {\n    1\n}\n");
+    const copies = ["a", "b"].map((name) => join(base, name));
+    for (const copy of copies) workspace(copy, vendor);
+
+    const socket = join(base, "sock");
+    const env = {
+      HOME: process.env.HOME,
+      PATH: [realCargo.dir, sccache.dir, testPath({ withOp: false })].join(delimiter),
+      RUSTUP_AUTO_INSTALL: "0",
+      RUSTC_WRAPPER: "sccache",
+      SCCACHE_DIR: join(base, "cache"),
+      SCCACHE_SERVER_UDS: socket,
+    };
+    for (const name of ["CARGO_HOME", "RUSTUP_HOME"]) if (process.env[name]) env[name] = process.env[name];
+    assert.ok(!("CARGO_TARGET_DIR" in env));
+    const run = (command, args, cwd) => spawnSync(command, args, { cwd, encoding: "utf8", env, timeout: 120000 });
+    const hits = () => {
+      const shown = run("sccache", ["--show-stats", "--stats-format=json"], base);
+      assert.equal(shown.status, 0, shown.stderr);
+      return Object.values(JSON.parse(shown.stdout).stats.cache_hits.counts).reduce((sum, n) => sum + n, 0);
+    };
+    try {
+      const first = run("cargo", ["build", "--offline"], copies[0]);
+      assert.equal(first.status, 0, first.stderr);
+      assert.equal(hits(), 0, "the first build found a hit in an empty cache");
+      const second = run("cargo", ["build", "--offline"], copies[1]);
+      assert.equal(second.status, 0, second.stderr);
+      assert.ok(hits() >= 1, "the second checkout's build shared none of the first's compiles");
+      assert.ok(existsSync(socket), "the build did not use the server on the test's own socket");
+      for (const copy of copies) assert.ok(existsSync(join(copy, "target", "debug")), `${copy} has no target/debug of its own`);
+    } finally {
+      const stopped = run("sccache", ["--stop-server"], base);
+      assert.equal(stopped.status, 0, stopped.stderr);
+    }
+  });
+
+  test("no tracked file outside tests/ and docs/ sets a shared target or build directory", () => {
+    const found = spawnSync("git", ["grep", "-I", "-l", "-E", "CARGO_TARGET_DIR|CARGO_BUILD_BUILD_DIR|build-dir", "--", ".", ":!tests", ":!docs"],
+      { cwd: repoRoot, encoding: "utf8" });
+    assert.equal(found.status, 1, `these tracked files name a target or build directory setting: ${found.stdout}${found.stderr}`);
   });
 });

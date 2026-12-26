@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# Keep what Daniel pointed at for a UI fix in the task's directory, tasks/T<n>/ui/, where
-# team-brief names it in the planner's, builders' and reviewers' briefs. A capture stays on this
-# machine, but for an image a walk's planner posts under team-post's guards: the team home's git
-# ignores tasks/*/ui/, so no checkpoint or handoff carries it, and team-close removes it with the task.
+# Keep what Daniel pointed at for a UI fix in the task's directory, tasks/T<n>/ui/, where team-brief
+# names it in the planner's, builders' and reviewers' briefs. A capture stays on this machine, but
+# for an image a walk's planner posts under team post's guards: the team home's git ignores
+# tasks/*/ui/, so no checkpoint or handoff carries it, and team-close removes it with the task.
 #
 # Usage: team-ui T<n> [--capture [--note-file <file>]] [--attach <file>]...
-#        team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop | --walk status
-#   --capture  Run the frontend toolkit's ui-capture into a new directory, tasks/T<n>/ui/capture-<k>/,
-#              k one more than the highest capture-<k> there (from 1), so no capture overwrites
-#              another: the page Daniel is on in the Agent Chrome (its URL, route, title, Vue
-#              route, screenshot, accessibility snapshot, console problems and failed requests),
-#              and the element selected in its DevTools Elements panel when there is one (its
-#              HTML, matched CSS, Vue source file and line, and screenshot); toolkits/frontend/
-#              README.md says which page it takes.
+#        team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop |
+#          --walk status
+#   --capture  Run the frontend toolkit's ui-capture into a new directory,
+#              tasks/T<n>/ui/capture-<k>/, k one more than the highest capture-<k> there (from 1),
+#              so no capture overwrites another: the page Daniel is on in the Agent Chrome (its URL,
+#              route, title, Vue route, screenshot, accessibility snapshot, console problems and
+#              failed requests), and the element selected in its DevTools Elements panel when there
+#              is one (its HTML, matched CSS, Vue source file and line, and screenshot);
+#              toolkits/frontend/ README.md says which page it takes.
 #   --note-file  Write the text of <file>, the words Daniel posted that the capture goes with, as
-#              the session taking it copied them, with the time, to note.md in the capture's directory.
+#              the session taking it copied them, with the time, to note.md in the capture's
+#              directory.
 #              A file, never the words on the command line, which a permission rule reads whole.
 #              The coordinator writes it to tasks/T<n>/ui/.note-<message id>, a name team-ui and
 #              team-brief list nowhere. A planner's hook refuses writes there, so a worker's note
@@ -33,18 +35,17 @@
 # a form of its own. While a walk is on, each message of Daniel's in the task's thread is a walk
 # note, which the coordinator takes a capture with; outside one, it captures only when Daniel asks.
 # Each change is a walk event in the ledger, which a restarted or compacted coordinator reads, and
-# team-state shows a walk that is on; a walk left on ends when its task closes. Each change brings
-# the team home's waiting.md up to date (refresh_inbox in bin/lib/team.sh: team-inbox; a failure
-# is one line on stderr, and the exit stays 0), which lists the walk while it is on. start prints
-# "walk on for T<n>" and stop "walk off for T<n>"; a start while on, or a stop while off, logs
-# nothing and says "walk already on for T<n> since <ts>" or "walk already off for T<n>"; status
-# logs nothing and prints "walk on for T<n> since <ts>" or "walk off for T<n>".
+# team-state shows a walk that is on; a walk left on ends when its task closes, and teamd's inbox
+# lists the walk while it is on. start prints "walk on for T<n>" and stop "walk off for T<n>"; a
+# start while on, or a stop while off, logs nothing and says "walk already on for T<n> since <ts>"
+# or "walk already off for T<n>"; status logs nothing and prints "walk on for T<n> since <ts>" or
+# "walk off for T<n>".
 # A walk counts for its stack and its task's place in the stow order for 4 hours after the latest of
-# its start and its walk-note events (walk_holds in bin/lib/ledger.jq). A --capture --note-file in a
-# walk of the task's own thread logs one, before the capture and whether or not it succeeds, with
-# the message id when the file is named .note-<message id>, never the words; team-thread wait logs
-# those of an interview walk. A message reaching neither does not reset the clock: the walk lapses,
-# and team-sweep's walk-stale finding names it for the coordinator to ask about.
+# its start and its walk-message events (walk_holds in bin/lib/ledger.jq). A --capture --note-file
+# in a walk of the task's own thread logs one, before the capture and whether or not it succeeds,
+# with the message id when the file is named .note-<message id>, never the words; team-thread wait
+# logs those of an interview walk. A message reaching neither does not reset the clock: the walk
+# lapses, and team-sweep's walk-stale finding names it for the coordinator to ask about.
 #   --in interview  Only with --walk start: the walk runs in the task's interview thread, and its
 #              planner follows it there, which the walk event's thread records, and each line
 #              above about the walk says with " in its interview thread" at its end. Only one such
@@ -56,12 +57,16 @@
 #              (reseeded, re-seeded, seeded), so that no other message of theirs is taken for it.
 #              It must also name the primary stack's port, the one number in it of 4 or 5 digits,
 #              from 1024 to 65535, with no letter joined to it and no dot before it (so
-#              127.0.0.1:5173 names 5173, and a date's year is a second number, which refuses). The walk event's
-#              reseeded and reseeded_port record them, the walk's lines above say so, and team-post
-#              then lets that walk's captures leave from that one port, until the walk stops; a
-#              later start needs a new word.
-# Refused, exit 1: a worker session, any task and any form (worker_refusal in bin/lib/team.sh), since
-# an image can leave the machine in a worker's team-post, and the Agent Chrome may show real data;
+#              127.0.0.1:5173 names 5173, and a date's year is a second number, which refuses). The
+#              walk event's reseeded and reseeded_port record them, the walk's lines above say so,
+#              and team post then lets that walk's captures leave from that one port, until the walk
+#              stops; a later start needs a new word.
+# On a headless host (host_headless in bin/lib/team.sh: no screen, so no Agent Chrome), --capture,
+# with or without the other options, and --walk start are refused, exit 1, nothing written or
+# logged; --attach, --walk stop and --walk status work as anywhere.
+# Refused, exit 1: a worker session, any task and any form (worker_refusal in bin/lib/team.sh),
+# since an image can leave the machine in a worker's team post, and the Agent Chrome may show real
+# data;
 # the one exception is --capture, with or without --note-file, by a planner of the task while its
 # walk is on in its interview thread, by Daniel's decision (D1 of T216's report, 2026-11-04;
 # capture_refusal in bin/lib/team.sh), so that planner reads the page Daniel drives, and never
@@ -71,16 +76,18 @@
 # ui-capture's own line; of --walk start, a walk on in the task's other thread, which a stop must
 # end first, and with --in interview, a task with no interview thread, or another task's interview
 # walk that is on, which the refusal names; with --reseeded, a message that cannot be read, or that
-# is not Daniel's, old, or silent on seeding or on its one port, and a walk on with no word or another, which a stop must
-# end first, since a start that changed nothing must not read as cleared. Exit 2 a malformed command line, --walk with no word, another word, a second --walk, or
-# with --capture, --note-file or --attach among them, --in with any word but interview, or without
-# --walk start, and --reseeded with no message id, or without --walk start --in interview.
+# is not Daniel's, old, or silent on seeding or on its one port, and a walk on with no word or
+# another, which a stop must end first, since a start that changed nothing must not read as cleared.
+# Exit 2 a malformed command line, --walk with no word, another word, a second --walk, or with
+# --capture, --note-file or --attach among them, --in with any word but interview, or without --walk
+# start, and --reseeded with no message id, or without --walk start --in interview.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
 usage="usage: team-ui T<n> [--capture [--note-file <file>]] [--attach <file>]... | team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop | --walk status"
 task='' capture=0 note='' note_file='' noted=0 attachments=() walk='' in='' reseeded=''
-# How long Daniel's word that the primary stack was just reseeded holds for a walk's start, in seconds.
+# How long Daniel's word that the primary stack was just reseeded holds for a walk's start, in
+# seconds.
 RESEEDED_SECONDS=3600
 while (($#)); do
   case $1 in
@@ -141,13 +148,8 @@ on_word() {
 # Refuse unless Daniel's message $reseeded says the primary stack was just reseeded, and names its
 # one port, read back from Discord, and set $reseeded_port to that port: check_reseeded
 check_reseeded() {
-  local places=() channel word sent
-  while IFS= read -r channel; do
-    places+=("$task's thread $channel")
-  done < <(jq -r '(map(select(.event == "interview-thread")) | last | .discord_thread | strings),
-    (map(select(.event == "thread")) | last | .discord_thread | strings)' <<<"$events")
-  places+=("#coordinator $COORDINATOR_CHANNEL")
-  word=$(daniel_message "$reseeded" "the word that the primary stack was reseeded" "${places[@]}" 2>&1) || die "$word"
+  local word sent
+  word=$(daniel_message "$reseeded" reseed "$task" 2>&1) || die "$word"
   jq -e '.message.content | strings | test("seed"; "i")' <<<"$word" >/dev/null ||
     die "Discord message $reseeded does not say the primary stack was reseeded: ask Daniel to say so in a new message"
   # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
@@ -160,11 +162,16 @@ check_reseeded() {
     die "Discord message $reseeded does not name the one port it clears, of 4 or 5 digits: ask Daniel to say so in a new message with the primary stack's port"
 }
 
+# Refuse what needs the Agent Chrome on a host with no screen, before anything is written.
+need_screen() {
+  ! host_headless || die "this host is headless (no screen), so there is no Agent Chrome to capture or walk in; UI walks wait for a host with a screen"
+}
+
 # Start this task's walk in its interview thread: only one such walk is on at a time, which a lock
 # of the machine's holds while it reads the ledger and appends to it. Discord is read before that.
 start_interview_walk() {
   local state=$HOME/.local/state/agent-team lock other
-  ledger_jq 'any(.[]; .event == "interview-thread")' -e <<<"$events" >/dev/null ||
+  ledger_jq 'any(.[]; .event == "interview-conversation")' -e <<<"$events" >/dev/null ||
     die "$task has no interview thread in the ledger; team-thread $task --interview opens one"
   [[ -z $reseeded ]] || check_reseeded
   mkdir -p "$state"
@@ -174,12 +181,13 @@ start_interview_walk() {
     | first // empty | "\(.key)\t\(.value | qc_walk | .since)"' -nRr "$TEAM_HOME/ledger.jsonl")
   [[ -z $other ]] ||
     die "${other%%$'\t'*}'s interview walk is on since ${other#*$'\t'}, and Daniel has one Agent Chrome window: team-ui ${other%%$'\t'*} --walk stop ends it"
-  ledger_append "$(jq -cn --arg task "$task" --arg word "$reseeded" --arg port "$reseeded_port" '{ts: (now | todate), task: $task, event: "walk", state: "on", thread: "interview"}
+  ledger_append "$(jq -cn --arg task "$task" --arg word "$reseeded" --arg port "$reseeded_port" '{ts: (now | todate), task: $task, event: "walk", state: "on", conversation_kind: "interview"}
     + (if $word != "" then {reseeded: $word, reseeded_port: ($port | tonumber)} else {} end)')"
 }
 
 if [[ -n $walk ]]; then
   ((!capture && !noted && !${#attachments[@]})) || usage_error "--walk goes alone, without --capture, --note-file or --attach"
+  [[ $walk != start ]] || need_screen
   events=$(open_task_events "$task")
   since='' thread='' word='' word_port='' reseeded_port=''
   json_vars --ledger since='qc_walk.since' thread='qc_walk.thread' word='qc_walk.reseeded' word_port='qc_walk.reseeded_port' <<<"$events"
@@ -208,14 +216,11 @@ if [[ -n $walk ]]; then
       echo "walk off for $task"
       ;;
   esac
-  # The walk is listed in waiting.md while it is on; a start while on or a stop while off changed nothing.
-  if ((${#LEDGER_KINDS[@]})); then
-    refresh_inbox
-  fi
   exit 0
 fi
 ((capture || !noted)) || usage_error "--note-file goes with --capture"
 ((capture || ${#attachments[@]})) || usage_error "$usage"
+((!capture)) || need_screen
 
 events=$(open_task_events "$task")
 for file in "${attachments[@]}"; do
@@ -235,13 +240,13 @@ if ((noted)); then
   if ledger_jq 'qc_walk | . != null and .thread == null' -e <<<"$events" >/dev/null; then
     id=''
     [[ ${note_file##*/} =~ ^\.note-([0-9]{1,20})$ ]] && id=${BASH_REMATCH[1]}
-    ledger_append "$(jq -cn --arg task "$task" --arg id "$id" '{ts: (now | todate), task: $task, event: "walk-note"}
-      + (if $id != "" then {discord_message: $id} else {} end)')"
+    ledger_append "$(jq -cn --arg task "$task" --arg id "$id" '{ts: (now | todate), task: $task, event: "walk-message"}
+      + (if $id != "" then {message: $id} else {} end)')"
   fi
 fi
 
 # Code comes from this checkout, beside bin/.
-code=$(dirname "$(dirname "$TEAM_LIB")")
+code=$TEAM_CODE
 ui=$TEAM_HOME/tasks/$task/ui
 mkdir -p "$ui"
 
