@@ -291,7 +291,7 @@ Who asks:
 | `team-heavy test` | `test:<kind>`, by `admit --entry` with its run table entry and no lock | waits ("A test run's wait" below); under a test run already (`TEAM_RUN_ENTRY`), and with no team home, it asks nothing |
 | a worker's call through the router (`bin/lib/test-router`) | `test:<project>:<command>`, as a `team-heavy test` run of the whole call | as `team-heavy test` |
 
-The router routes only a call that starts with one of its project's test commands, `NAME=value` settings, quoted or not, and one leading `cd <dir> &&` aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
+The router routes only a call that starts with one of its project's test commands, `NAME=value` settings, quoted or not, and one leading `cd <dir>` aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
 It reads the call by the rule `bin/lib/test-router`'s header states, runs none of a setting's value, and refuses nothing, so every other call runs as it did.
 The coordinator turns it on for a project with the key `test_commands` of its entry in the project registry (`team project --help=full`), each command 1 to 4 words, a longer one listed before a shorter one it starts with, since the first that matches names the kind.
 A list names every command the project wants routed, an empty list turns the route off, and a project without the key has none.
@@ -375,7 +375,7 @@ On Linux the slice's `MemoryHigh` and `MemoryMax` stay the hard limit under all 
 These runs and spikes are the stated limits:
 
 - a command no route names;
-- a test command behind an unlisted wrapper, after another command (a leading `cd <dir> &&` aside) or on a later line, or beside a self-admitting command in one call;
+- a test command behind an unlisted wrapper, after another command (a leading `cd <dir>` aside) or on a later line, or beside a self-admitting command in one call;
 - a heavy run that does not fit beside the team: it waits for the team to shrink, and exits 75 at its wait's end;
 - a run whose `team-heavy` and sampler are both killed: its entry is dead and holds nothing, while its command may run on, seen only as memory the machine no longer has;
 - pressure no run caused (an unrouted command, Daniel's own programs): the relief stops a run that is not the cause, and the budget and the stow plan hold the sessions;

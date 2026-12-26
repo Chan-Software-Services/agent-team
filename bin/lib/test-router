@@ -15,13 +15,14 @@
 #
 # The call's text is what follows the first `&& eval ` that is not inside quotes, or an eval that
 # starts the line, taken out of its single quotes, or else the whole line. What comes before the
-# command is passed over there: settings (a name, = and a value read as the shell reads it, through
-# quotes, backslashes, backticks, ${ } and $( ), none of it run) and one `cd <dir> &&`. Where one
-# of ; & | < > ( ) # or a line end comes before the command, or a quote or substitution is never
-# closed, the call runs directly. From the command on the text is read as words: every character
-# outside A-Z a-z 0-9 _ . / : = @ % + - is a space. A pattern's words must be the command's first
-# words, its first word also matching a path that ends with it; the first pattern in the list that
-# matches counts.
+# command is passed over there: blank lines, settings (a name, = and a value read as the shell
+# reads it, through quotes, backslashes, backticks, ${ } and $( ), none of it run) and one
+# `cd <dir>` ended by &&, ; or a line end. Where another of ; & | < > ( ) # comes before the
+# command, or a line end ends a setting, or a quote or substitution is never closed, the call runs
+# directly. From the command on the text is read as words: every character outside
+# A-Z a-z 0-9 _ . / : = @ % + - is a space. A pattern's words must be the command's first words,
+# its first word also matching a path that ends with it; the first pattern in the list that matches
+# counts.
 #
 # A routed line runs, by exec, as
 #   team-heavy test --kind <TEAM_TEST_PROJECT>:<pattern, spaces as -> \
@@ -113,8 +114,11 @@ found=''
   }
   # Passes over the blanks and line continuations at the start of rest.
   function pass_blanks() { sub(/^([ \t]|\\\n)+/, "", rest) }
-  # The same, over line ends too: before the command, and after the && of its cd.
+  # The same, over line ends too: before the first word, and after what ends the cd.
   function pass_lines() { sub(/^([ \t\n]|\\\n)+/, "", rest) }
+  # What is open without its innermost, and with c closed if that is it, else opened.
+  function closed(open) { return substr(open, 1, length(open) - 1) }
+  function toggled(open, c) { return substr(open, length(open)) == c ? closed(open) : open c }
   # Passes over the shell word at the start of rest, through its quotes and substitutions; 0 when
   # one of them is never closed. open holds what is open, the innermost last: a double quote, a
   # backtick, ( for a $( or a bracket inside one, { for a ${, and [ for a ${ inside double quotes,
@@ -127,13 +131,13 @@ found=''
       top = substr(open, length(open))
       if (open == "" && c ~ /[ \t\n;&|<>()]/) return 1
       if (c == "\\") { rest = substr(rest, 3); continue }
-      if (c == "`") open = top == c ? substr(open, 1, length(open) - 1) : open c
+      if (c == "`") open = toggled(open, c)
       else if (top == "`") { }
       else if (two == "$(") { open = open "("; rest = substr(rest, 3); continue }
       else if (two == "${") { open = open (top == "\"" || top == "[" ? "[" : "{"); rest = substr(rest, 3); continue }
-      else if (c == "\"") open = top == c ? substr(open, 1, length(open) - 1) : open c
+      else if (c == "\"") open = toggled(open, c)
       else if (top == "\"") { }
-      else if (c == "}") { if (top == "{" || top == "[") open = substr(open, 1, length(open) - 1) }
+      else if (c == "}") { if (top == "{" || top == "[") open = closed(open) }
       else if (top == "[") { }
       else if (c == "\047") {
         if (!(i = index(substr(rest, 2), c))) return 0
@@ -145,8 +149,8 @@ found=''
         rest = substr(rest, RLENGTH + 1)
         continue
       }
-      else if (c == "(") open = open c
-      else if (c == ")") { if (top == "(") open = substr(open, 1, length(open) - 1) }
+      else if (c == "(") { if (top == "(") open = open c }
+      else if (c == ")") { if (top == "(") open = closed(open) }
       rest = substr(rest, 2)
     }
     rest = ""
@@ -172,7 +176,7 @@ found=''
     start = eval_start(line)
     rest = start ? unquoted(substr(line, start)) : line
     if (unclosed) exit
-    # Settings and one cd <dir> && come before the command.
+    # Settings and one cd <dir> come before the command.
     pass_lines()
     while (1) {
       if (match(rest, /^[A-Za-z_][A-Za-z0-9_]*\+?=/)) {
@@ -185,8 +189,8 @@ found=''
         pass_blanks()
         if (!pass_word()) exit
         pass_blanks()
-        if (substr(rest, 1, 2) != "&&") exit
-        rest = substr(rest, 3)
+        if (!match(rest, /^(&&|;|\n)/)) exit
+        rest = substr(rest, RLENGTH + 1)
         pass_lines()
       } else break
     }

@@ -24,18 +24,18 @@ setup() {
 }
 
 # composed <command> [<step>]: the line Claude Code composes for a Bash call of <command>, with a
-# stand-in for its first steps and <step> before the command's own eval.
+# stand-in for its first steps and <step> before the command's own eval. QUOTE, when set, is how a
+# quote in <command> is written.
 composed() {
-  local quoted="'\"'\"'"
+  local quoted=${QUOTE:-"'\"'\"'"}
   printf "source /tmp/snapshot.sh 2>/dev/null || true && %seval '%s' < /dev/null && pwd -P >| %s" \
     "${2-}" "${1//\'/$quoted}" "$BATS_TEST_TMPDIR/cwd"
 }
 
 # composed_backslash <command>: the same, with each quote of <command> written '\''.
 composed_backslash() {
-  local quoted="'\\''"
-  printf "source /tmp/snapshot.sh 2>/dev/null || true && eval '%s' < /dev/null && pwd -P >| %s" \
-    "${1//\'/$quoted}" "$BATS_TEST_TMPDIR/cwd"
+  local QUOTE="'\\''"
+  composed "$1"
 }
 
 # composed_with_eval_step <command>: the same, with a step 2.1.354 puts before the command's eval,
@@ -84,12 +84,24 @@ routed() {
   routed agent-team:bats bats "bats tests/x.bats \"a && eval b\" 'c && eval d' e\\ \\&& eval f"
 }
 
-@test "settings and one cd <dir> && before the command are passed over" {
+@test "settings and one cd <dir> before the command are passed over" {
   routed agent-team:cargo-nextest 'cargo nextest' "$(composed 'cd crates && cargo nextest run')"
   routed agent-team:cargo-nextest 'cargo nextest' "$(composed 'CI=1 cargo nextest run')"
   routed agent-team:cargo-test 'cargo test' "$(composed 'A=1 cd crates && B=2 cargo test')"
   routed agent-team:cargo-test 'cargo test' "$(composed 'cd "$X/a dir" && B="c d" cargo test')"
   routed agent-team:cargo-test 'cargo test' "$(composed $'cd crates &&\ncargo test')"
+}
+
+@test "a cd <dir> ended by &&, by ; or by a line end is passed over" {
+  local call
+  for call in 'cd crates && cargo test' 'cd crates; cargo test' $'cd crates\ncargo test' \
+    $'cd crates ;\n\n  A="b c" cargo test'; do
+    routed agent-team:cargo-test 'cargo test' "$(composed "$call")"
+  done
+  # Any other end is another command.
+  direct "$(composed 'cd crates || cargo test')"
+  direct "$(composed 'cd crates & cargo test')"
+  direct "$(composed 'cd crates | cargo test')"
 }
 
 @test "a setting's value is read as the shell reads it, so the command after it is found" {
@@ -104,6 +116,7 @@ routed() {
     'A=$((1 + (2))) bats x'
     'A=`echo "a )"` bats x'
     'A=${X:-a b} bats x'
+    'A=${X:-(} bats x'
     'A="${X:-it'\''s}" bats x'
     'A="${X:-"a b"}" bats x'
     'A="a $(echo "b ) c") d" bats x'
@@ -135,7 +148,7 @@ routed() {
   local call
   for call in 'A=1; bats x' 'A=1 && bats x' 'A=1 ; bats x' 'A=1|bats x' 'A=1 | bats x' 'A=1 < f bats x' \
     'A=1 >f bats x' 'A=1) bats x' 'A=(1) bats x' $'A=1\nbats x' $'A=1 \nbats x' 'A=1 # bats' \
-    'cd x; bats y' $'cd x\nbats y' '(cd x && bats y)'; do
+    '(cd x && bats y)'; do
     direct "$(composed "$call")"
   done
 }
@@ -243,7 +256,7 @@ direct() {
 }
 
 @test "under mawk, Ubuntu's awk, a setting reads as it does under the machine's own" {
-  command -v mawk >/dev/null || skip 'no mawk on this machine'
+  needs_command mawk 'the router runs on Ubuntu, whose awk it is'
   ln -s "$(command -v mawk)" "$BATS_TEST_TMPDIR/stubs/awk"
   routed agent-team:bats bats "$(composed 'PATH="$X/shim:$PATH" TMPDIR=$(cat "$X/dir") bats tests/a.bats')"
   routed agent-team:bats bats "$(composed_backslash "A=\$'a b' B=\${X:-'c d'} \\"$'\n'"  bats x")"
