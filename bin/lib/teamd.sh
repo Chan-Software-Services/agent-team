@@ -21,6 +21,7 @@
 # A binary's code directory, whose bin/ it runs and reads, is compiled into it: the checkout it
 # was built in, but the checkout itself for one built in target/next (TEAM_BUILD_CODE_DIR, which
 # the build here sets or unsets, whatever the caller's environment holds).
+# A build runs cargo with no TMPDIR, unless RUSTC_WRAPPER is set empty (teamd_unset_cargo_tmpdir).
 # It sets TEAM_CODE, the code checkout: the directory above this file's bin/, or, when that
 # directory is a copy of a checkout's bin/ that a team-merge runs from (code_snapshot in
 # bin/lib/code-follow.sh), the checkout its snapshot-of file names; and TEAM_SNAPSHOT, that copy's
@@ -48,6 +49,14 @@
 #                       teamd_prebuild in the copy it builds. follow_code runs it, teamd_current
 #                       and teamd_path in a new Bash that sources this file as the move left it,
 #                       so they stay callable with this file sourced alone.
+#   teamd_unset_cargo_tmpdir
+#                       unsets TMPDIR, for the shell that is about to run cargo, unless
+#                       RUSTC_WRAPPER is set empty: a build here, and tests/run's Rust check. An
+#                       sccache server keeps the environment of the compile that started it and
+#                       makes every later compile's temporary files, from any session, under that
+#                       TMPDIR, so one that is empty, unwritable or deleted later fails them all
+#                       until the server stops. RUSTC_WRAPPER set empty reaches no server; a
+#                       planner's or reviewer's session, whose writes are confined, sets it so.
 #   teamd_current       true when the checkout's teamd, team and door-discord are each current.
 #   teamd_sources_changed <from> <to>
 #                       true when a source differs between the checkout's commits <from> and <to>.
@@ -139,6 +148,10 @@ _teamd_await_lock() {
   exec {fd}>&-
 }
 
+teamd_unset_cargo_tmpdir() {
+  [[ -z ${RUSTC_WRAPPER-unset} ]] || unset TMPDIR
+}
+
 # Build all three under the lock, for <binary>: _teamd_locked_build <binary> <if-stale|always>
 # [<seconds>]
 _teamd_locked_build() {
@@ -164,7 +177,7 @@ _teamd_locked_build() {
   local teamd_build_env=(env -u TEAM_BUILD_CODE_DIR)
   [[ -z $_teamd_serves ]] || teamd_build_env=(env "TEAM_BUILD_CODE_DIR=$_teamd_serves")
   # cargo's children (an sccache server) may outlive it: none of them holds the lock.
-  (cd "$TEAM_CODE" && "${teamd_build_env[@]}" cargo build --release --locked --bin teamd --bin team --bin door-discord -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
+  (cd "$TEAM_CODE" && teamd_unset_cargo_tmpdir && "${teamd_build_env[@]}" cargo build --release --locked --bin teamd --bin team --bin door-discord -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
   if ((rc == 0)) && [[ -x $target/release/$1 ]]; then
     for built in teamd team door-discord; do
       [[ ! -x $target/release/$built ]] || touch -r "$started" "$target/release/$built"
