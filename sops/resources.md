@@ -85,13 +85,42 @@ So none's budget is 0, and no level's is more than what Daniel's programs leave.
 `C` is the machine's cores, `nproc --all` (but in `team-capacity jobs` when no reading has CPU, which then counts with plain `nproc`), since plain `nproc` follows the cgroup's CPU quota: a reading a worker takes inside the slice would else shrink the CPU budget, and with it the quota.
 A command that needs the budget takes a reading first when the newest is more than 10 minutes old.
 `team-capacity jobs` is the floor of the CPU budget, at least 1, read from the stored readings without taking one: `tests/run` runs that many `shellcheck` processes or bats files at once, and `team-checks` gives it to its commands as `TEAM_JOBS` (`nproc` with no team home, no reading, or a malformed record or settings).
-What the team's live work reserves is said in "Admission" below: a live session its use, one spike allowance they share less what the live runs hold, a new session the larger of its estimate and its use for its first 10 minutes, a stack and a gate the larger of their kind's estimate and their use, and a heavy or test run the larger of its hold and its use.
+What the team's live work reserves of it is "What is reserved" below.
 
 The team's memory use is its working set plus its swap, everywhere the team measures itself: each session's, task's, run's and gate's use, the learned costs, admission, the stow plan, `team-capacity status` and `team-level status`, while the reading's `team` total stays RAM with its swap beside it as `team_swap`.
 The budget stays a share of the machine's RAM, so the team's whole footprint, in RAM or swapped out, must fit the RAM it is given, and work past it is refused at admission or named to stow, never quietly pushed to swap.
 The kernel may still swap the team's idle pages when Daniel's programs need RAM, and those pages still count against the team, so it never grows into the RAM they freed.
 Counting swap came from T883: on home-pc on 2026-12-15 the slice held 9.5 GiB of RAM and 6.9 GiB of swap while `team-level status` read 12.8 of 17.8 GiB, and two global OOM kills took Daniel's own apps.
 Only the slice's `MemoryHigh` and `MemoryMax` read the working set alone, since they are RAM limits ("The limits" below).
+
+### What is reserved
+
+`team-capacity status --json` splits what is reserved into five parts:
+
+- `sessions_use`: each live team session of the newest reading at its use, its scope's working set plus swap, with its kind's estimate beside it, which adds nothing to the session's own item;
+- `runs`: each admitted entry of the run table, heavy or test, read at the call, at the larger of its hold ("The pass" below) and its use, which its own sampler wrote, `entry` its id.
+  A run that holds the heavy-run lock with no entry, Conventioner's, is reserved nowhere and shows only in the machine's available memory and the next reading's team.
+  While a session is live, one more item, of kind `room`, named `kept for runs`, holds what is left of the larger of `S` and `A` above `R`, the sum of the admitted runs' items: `S` is each live session's estimate less its use, at 0 at least, summed, and `A` one largest test run, the largest estimate among the kinds of the last 20 `test:` cost lines, `test_gib` with none;
+- `admissions`: each admission of the last 10 minutes whose session or stack the reading does not hold yet, at its estimate then, since a new session or stack has not grown yet and the next reading may not hold it, but for a heavy run's entry left from before the run table; they are kept in `capacity/admitted.json`.
+  One whose session's launch was logged a minute or more before `claude agents --json` was read, and whose session that list does not hold, is released, and that session is left out of the stored reading too, so stopping a worker frees its room.
+  A session admission pairs with its launch by id: an admission with an id with the `launch` whose `admission` field is that id, whatever their order, so a relaunch after a failed launch is paired with its own admission, never the dead one's.
+  An entry with no id, made before admissions had ids, pairs as before, oldest first with the first launch of its role and task at or after its time, but only among launches that carry no `admission`, so it never takes a new launch; such entries end within 10 minutes and need no migration.
+  An admission whose session the reading holds, the session its paired launch names, makes no item of its own: the session's item and its share of `S` stand for it.
+  One paired with a session the reading does not hold yet stands for no other session.
+  Each session the reading holds that no admission's launch names (its launch not logged yet) stands for one admission of its kind and task with no launch paired yet, the newest first, which then makes no item.
+- `stacks` and `gates`: each running team or gate stack, and the gate while it runs a pipeline, at the larger of its kind's estimate and its use, but a gate stack no process works in (`in_use` false, its gate run over) at its use, since only a run grows it; a stack the reading holds that an admission names (`team-stack up` gives its Compose project name, `--name`) is reserved once, among the stacks, at the larger of that and the admission's estimate, so an instance admitted while its task's own stack runs is reserved beside that stack until the reading holds it.
+
+So the sessions and the runs together reserve the sessions' use plus `max(S, A, R)`: the room for runs is the largest of what the sessions' averages pay for, one largest test run, and what the live runs hold.
+With no live session nothing is kept for runs, and the live runs are still reserved.
+`A` counts test kinds alone: a heavy kind in it would keep 5 GiB free on a machine whose whole budget is 6, and a heavy run with no room waits for the team's work to shrink either way.
+
+A session idles at a fraction of what it takes while it builds or tests, so reserving each at its learned peak refused builders while memory sat unused: on the laptop on 2026-12-21 a builder needed 1.9 GiB.
+Daniel chose the average use, with each test run admitted by the memory free then (2026-12-21, T968): the spikes are admitted one by one now, so no allowance stands for them.
+The slice's `MemoryHigh` holds a rare pile-up of spikes.
+
+A worked example, a fixture from the laptop's reading of 2026-12-21 04:16, where that machine's `reserve_gib` was 2, its own `capacity.json`'s (the rule reads whatever reserve a machine's settings hold): seven sessions using 2.0 GiB, a budget of 6.2 GiB and one admission of 0.5 GiB.
+Before T968 the same reading summed to 4.1 GiB reserved, so 2.1 GiB was left and one more builder at 1.9 GiB fitted.
+After, every role on its seed of 0.5 GiB: `sessions_use` 2.0, `S` 1.5 and `A` 1.5 so `runs` 1.5, and `admissions` 0.5, so 4.0 GiB is reserved, 2.2 GiB is left, and four more builders at 0.5 GiB fit.
 The team's Docker containers are measured by `docker stats`, which has no swap figure.
 
 A cgroup's working set (`bin/lib/working-set.awk`) is its `memory.current` less the reclaimable page cache, `memory.stat`'s `file` less `shmem`, never below 0, and its use is that plus its swap, `memory.swap.current` (0 where the file is absent).
@@ -182,6 +211,7 @@ On top of it, each reading says each task's use:
 - A reading's `runs` holds one item per entry of the run table, `{id, kind, task, exclusive, state, pid, memory, session}`: `memory` is what the entry's sampler last wrote, 0 unless the run is admitted, and `session` the live team session whose process tree holds its `pid`, else null.
   A run is a heavy run, which holds the heavy-run lock and is `exclusive`, or a test run, which takes no lock and shares the machine.
 - Each session in a reading has `runs`, the bytes of the test runs that are its own, so its samples can count them; a heavy run is never in it.
+- `capacity/live.json` keeps a `sum` and an `n` for each live session: each reading adds the session's use plus its `runs` to `sum`, and 1 to `n`.
 - The gate runs a pipeline while a process works in one of its worktrees, `~/.no-mistakes/worktrees/...`; its use is its daemon unit's working set plus swap on Linux, else the processes in `~/.no-mistakes` and their descendants.
 - A gate stack is in use (`in_use`) while a process works in its worktree, the gate run's repository root its `worktree` label names (with no label, while the gate runs a pipeline).
 
@@ -210,6 +240,7 @@ Measured by hand on 2026-12-17 with CodeGraph 1.6.5: a stand-in's two calls took
 ## Learned costs
 
 So that admission can rest on what work costs on this machine, each reading also keeps what it saw running in `capacity/live.json`, and each item that ended adds one line to `capacity/costs.jsonl`: `{at, kind, peak_bytes, cpu_seconds, seconds, measure}`, its `measure` `docker` for a stack (`docker stats`' use) and `footprint` for the rest, the working set plus the swap.
+A session's line also has `mean_bytes`, its `sum / n` ("Readings") rounded: its average use, its test runs included.
 A line from before T883 has the measure `working_set`, the working set without the swap: it stays a sample of its kind beside the `footprint` lines, and a peak kept in `live.json` under `working_set` ends as a `footprint` line.
 
 | Kind | Ends when | Its peak |
@@ -220,7 +251,7 @@ A line from before T883 has the measure `working_set`, the working set without t
 | `heavy:<kind>`, `test:<kind>` | `team-heavy run` or `test` ends | the highest of its scope's footprint, sampled every 2 seconds from the first look that reads any and once more inside the scope as the command ends (elsewhere its process tree's resident memory, its process group and every descendant of the command, one GNU `timeout` moved to a group of its own included, sampled the same way) |
 
 A session list or a Docker that did not answer ends nothing, so a hiccup never writes a false sample.
-The readings are 5 minutes apart, so a session's peak is what they saw, and a session shorter than that may never be seen; a run's samples are 2 seconds apart, so a spike shorter than that may be missed.
+The readings are 5 minutes apart, so a session's peak and average are what they saw, one session's average is rough, and a session shorter than that may never be seen; a run's samples are 2 seconds apart, so a spike shorter than that may be missed.
 The kernel's own `MemoryPeak` is not used, since it counts the page cache: a builder's learned 3.2 to 3.7 GiB on 2026-11-09 came from it, while the readings saw builders at 0.1 to 0.9 GiB.
 A stack's kind needs its registered project, read from the held worktree its `worktree` label names, so a gate's stack has none and writes no sample.
 
@@ -233,11 +264,13 @@ A run that was stopped, or whose memory no look read, writes nothing, since its 
 `team-heavy stop` ends the whole tree of the run that holds the heavy-run lock, and `team-heavy stop --task T<n>` that of every live run of the task (its scope on Linux, its process group's TERM then KILL after 10 seconds), so a worker blocked in a test returns to read its STOW.
 It never reaches a Docker container the run started, which rootful Docker keeps outside the scope and the process group, and the stopped test's own cleanup never runs: a team stack goes with its task's stack, by `team-stack`, and any other container stays: a stopped `tests/run toolkits` leaves its throwaway MongoDB (`toolkit-test-<hex>`, labelled `agent-team-test=toolkits`) running, which `team-janitor`'s report lists as not the team's and only a hand removal (`docker rm --force --volumes <name>`) takes.
 
-`team-capacity costs` gives each kind's estimate: from 5 samples, the 90th percentile of the last 20 peaks plus 10%; before that, the seed.
+`team-capacity costs` gives each kind's estimate: from 5 samples, the 90th percentile of the last 20 samples plus 10%; before that, the seed.
+A `session:<role>` kind's samples are the `mean_bytes` of its lines that have one, so its estimate is the role's average use, such as `session:builder: 0.5 GiB, learned from 7 sessions' average use, 0.3 GiB to 0.6 GiB`; a session line without `mean_bytes` is never a sample.
+It is the 90th percentile and not the plain mean because the difference between a role's estimate and a session's own use is the room its runs are paid from ("What is reserved"), and a margin above the average keeps the test runs' queue short; over 20 sessions it also smooths the rough average of one.
 A kind of one part of `tests/run` also names `heavy:tests-run` as the kind to seed from, so until it has 5 samples of its own it is estimated at the lower of `heavy_gib` and that kind's estimate: the parts run one after another, so the whole suite's peak bounds each, and at `heavy_gib` alone a part might never be admitted and so never learn its own figure.
-Its samples are the lines in their kind's measure: a stack's `docker`, and a stack's line from before 2026-11-09, which has no measure, since `docker stats` never counted the page cache; every other kind's `footprint` or `working_set`.
-Every other kind's lines from before 2026-11-09 have no measure, their peaks the kernel's `MemoryPeak`, page cache counted, so they stay in `costs.jsonl` and are never samples, and each such kind is on its seed again until it has 5 new ones.
-But such a peak bounds the same work's working set from above, so while a kind has fewer than 5 samples and 5 or more of those old lines, its estimate is the lower of its seed and what those lines give the same way (`source` `before`): on home-pc on 2026-11-09 a tests run's old lines gave 2.7 GiB against `heavy_gib`'s 5, and a reviewer's 0.2 GiB against `session_gib`'s 0.5, so leaving the old lines out never raises a kind's estimate above what they give.
+Every other kind's samples are the peaks of its lines in their kind's measure: a stack's `docker`, and a stack's line from before 2026-11-09, which has no measure, since `docker stats` never counted the page cache; the rest's `footprint` or `working_set`.
+The rest's lines from before 2026-11-09 have no measure, their peaks the kernel's `MemoryPeak`, page cache counted, so they stay in `costs.jsonl` and are never samples, and each such kind is on its seed again until it has 5 new ones.
+But such a peak bounds the same work's working set from above, so while such a kind, never a session's, has fewer than 5 samples and 5 or more of those old lines, its estimate is the lower of its seed and what those lines give the same way (`source` `before`): on home-pc on 2026-11-09 a tests run's old lines gave 2.7 GiB against `heavy_gib`'s 5, so leaving the old lines out never raises its estimate above what they give.
 The seeds are `capacity.json`'s `session_gib` (0.5), `heavy_gib` (5), `test_gib` (1.5, a test run's) and `gate_gib` (2.2), and for a stack the sum of its services' `mem_limit`s as the readings last saw it running (`team-stack ls --json`'s `memory_limit_bytes`).
 The seeds' evidence: 13 sessions at 0.3 to 0.55 GiB each, one heavy run 4 to 6 GiB and a gate about 2.2 GiB (T19's measure), from the plan's deep dive of 2026-11-01.
 
@@ -249,25 +282,7 @@ No launch reserves CPU: the slice's quota holds what the team uses, and new work
 `team-capacity admit --kind <kind> [--task T<n>]` decides, under an exclusive lock, `~/.local/state/agent-team/capacity.lock`, around its read and its decision, so two launches never both take the last room.
 It takes a reading first when the newest is over 10 minutes old, as `status` does.
 It reads the load before it takes the lock, and reads the ledger to judge new work only when the cores are full and the kind is a session with a `--task`.
-What is reserved, in the parts `team-capacity status --json` splits it into:
-
-- `sessions_use`: each live team session of the newest reading past its admission window, at its use, its scope's working set plus swap;
-- `spike_allowance`: one for the team, the largest of those sessions' estimates less their use, less what the live runs hold (the `heavy_runs` items), at 0 at least, and 0 with no session past its window, which keeps room reserved for one worker's spike at a time, a live run being that spike;
-- `admissions`: each admission of the last 10 minutes but for a heavy run's entry left from before the run table, at its estimate then, since a new session or stack has not grown yet and the next reading may not hold it; they are kept in `capacity/admitted.json`.
-  One whose session's launch was logged a minute or more before `claude agents --json` was read, and whose session that list does not hold, is released, and that session is left out of the stored reading too, so stopping a worker frees its room.
-  A session admission pairs with its launch by id: an admission with an id with the `launch` whose `admission` field is that id, whatever their order, so a relaunch after a failed launch is paired with its own admission, never the dead one's.
-  An entry with no id, made before admissions had ids, pairs as before, oldest first with the first launch of its role and task at or after its time, but only among launches that carry no `admission`, so it never takes a new launch; such entries end within 10 minutes and need no migration.
-  A session admission whose session the reading holds, the session its paired launch names, reserves that session once, at the larger of the estimate and its use, its use plus its gap, until 10 minutes after the admission, when the session joins `sessions_use` under the one spike allowance.
-  One paired with a session the reading does not hold yet is reserved at its estimate alone and stands for no other session.
-  So a burst of launches that one reading catches early, at a fraction of what they grow to, is reserved at what they grow to: five builders read at 0.1 GiB seconds after their launches would otherwise reserve 0.5 GiB and one allowance, and let more in while they grow to five estimates.
-  On 2026-11-09 five such launches filled full's budget only because each estimate was a cache-inflated 2.8 GiB; the working-set estimates (see "Learned costs") are a fraction of that.
-  A session the reading holds of an admission's kind and task that no admission's launch names (its launch not logged yet) is in the window of an admission with no launch paired yet, reserved once, at the larger of that estimate and its use; of several such sessions, the ones using least are, since a new session uses little yet.
-- `stacks` and `gates`: each running team or gate stack, and the gate while it runs a pipeline, at the larger of its kind's estimate and its use, but a gate stack no process works in (`in_use` false, its gate run over) at its use, since only a run grows it; a stack the reading holds that an admission names (`team-stack up` gives its Compose project name, `--name`) is reserved once, among the stacks, at the larger of that and the admission's estimate, so an instance admitted while its task's own stack runs is reserved beside that stack until the reading holds it;
-- `heavy_runs`: each admitted entry of the run table, heavy or test, read at the call, at the larger of its hold ("The pass" below) and its use, which its own sampler wrote.
-  A run that holds the heavy-run lock with no entry, Conventioner's, is reserved nowhere and shows only in the machine's available memory and the next reading's team.
-
-A session's estimate is its scope's peak, tests it runs in the foreground included, while it idles at a fraction of it: on home-pc on 2026-11-01 seven builders used 0.1 to 0.3 GiB each against the learned 2.4 GiB (a peak that counted the page cache then), so reserving each at its estimate left full's 16.4 GiB budget no room for an eighth or a heavy run.
-Daniel chose the use and one shared allowance (2026-11-01), so the team keeps its parallelism, and the slice's `MemoryHigh` holds a rare pile-up of spikes.
+What is reserved is "What is reserved" above.
 
 The kind's estimate is `team-capacity costs`'s; a stack it has none of yet is weighed at the `mem_limit`s `team-stack up` gives (`--seed-bytes`), a session kind it does not list at `session_gib`, and anything else with no estimate at 0, so the next reading weighs it by its use.
 When the reserved memory plus the estimate is at most the budget, for new work the cores are not full, and for a session the week is not held ("The week's reserve" below), it exits 0 and keeps the admission, its id first on stdout; else it exits 75 with the reason on stderr and what makes room, such as `no room for session:reviewer at minor (30%): 8.9 GiB of 9.2 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team's work shrinks or the level rises`; at none, `no room for session:reviewer: the team is at level none: nothing starts; room comes when Daniel raises the level` (in automatic mode, "when the level rises").
@@ -293,7 +308,9 @@ Who asks:
 The router routes only a call that starts with one of its project's test commands, a leading `cd <dir>` and `NAME=value` words aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
 It reads the call's words, by the rule `bin/lib/test-router`'s header states, and refuses nothing, so every other call runs as it did.
 A project's test commands are the team's default list (`team project --help=full` names it), or the key `test_commands` of its entry in the project registry, each command 1 to 4 words, a longer one listed before a shorter one it starts with, since the first that matches names the kind.
-A key replaces the default, so it names every command the project wants routed, and an empty list leaves the project unrouted.
+So a project without the key is routed by the default list.
+A key replaces that list, so it names every command the project wants routed.
+An empty list leaves the project unrouted: its spikes are admitted by nothing, while its builders still reserve their average.
 `team-worker` gives the route to a builder's, planner's and reviewer's session at its launch, so a session keeps what it was launched with.
 
 An admission that fails for another reason (a malformed `capacity.json`, no reading to size the budget by) fails the caller with its reason, but for a test run ("A test run's wait" below).
@@ -484,7 +501,7 @@ Over budget is what the newest reading reserves (as `team-capacity status --json
 It counts only once it is confirmed: the reading before the newest was over too, or the last level change is newer than that reading.
 So one spike in Daniel's use never stows a task, and a change Daniel makes takes effect at once.
 
-While it is confirmed, the plan's steps, in order, each with what it frees (the reservations it ends, the spike allowance taken again over the sessions left):
+While it is confirmed, the plan's steps, in order, each with what it frees (the reservations it ends, the room for runs taken again over what is left):
 
 1. stop each finished session: idle, its work handed on, by the rule `team-worker` stops a task's own sessions by (`handed_on_launches` in `bin/lib/ledger.jq`), over every open task; with no new launch, a builder counts only once a later builder has launched in its worktree, or for a ticket builder once its ticket's `ticket-done` follows (but for the latest launch of a `built` ticket, which `team-next --fill` still asks to merge the task branch), since a builder whose PR is open still takes the review's findings; for a builder with no ticket that later launch hands its work on, even when Claude Code calls it blocked for a last summary with no dialog open, while a ticket builder's is handed on, as for `team-worker`, by its ticket's `ticket-done`, a `done` of its session, or a stow and a later launch of its worktree (a `built` ticket's latest launch by neither of the first two);
 2. stop each running team stack of an open task (its worktree's own, kind `dev`) that no busy session, Daniel's own included, works in, and whose task's walk does not count now;
