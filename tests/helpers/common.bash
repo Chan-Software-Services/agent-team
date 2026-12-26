@@ -298,6 +298,9 @@ sandbox() {
   # Every script under test and every inner bats makes its temporary files in the test's own
   # directory, which bats removes, never in the TMPDIR the suite was started with.
   export TMPDIR=$root/tmp
+  # Its HOME goes with the test too, so a real cargo in one starts no compiler cache server, which
+  # would keep both.
+  export RUSTC_WRAPPER=
   mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$HOME/.config/agent-team" "$STUB_CALLS" "$STUB_FIXTURES" \
     "$TEAM_CGROUP_ROOT/proc" "$TMPDIR" "$XDG_RUNTIME_DIR"
   : >"$TEAM_HOME/ledger.jsonl"
