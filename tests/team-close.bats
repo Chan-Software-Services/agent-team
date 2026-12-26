@@ -451,13 +451,14 @@ T2"
   [[ -f $prompts/T2/planner.home.md ]]
 }
 
-# The session tmp confine.py makes for the task's confined sessions, /tmp/agent-team-T<n>, which
-# the sandbox's TEAM_SYSTEM_ROOT holds here, goes with the task once its sessions are stopped, and
-# so do the session directories confine-session wrote for them, ~/.config/agent-team/confine/T<n>.
+# The session tmp confine.py makes for the task's confined sessions, /tmp/agent-team-<uid>-T<n>,
+# which the sandbox's TEAM_SYSTEM_ROOT holds here, goes with the task once its sessions are stopped,
+# and so do the session directories confine-session wrote for them,
+# ~/.config/agent-team/confine/T<n>.
 @test "the task's session tmp and session directories are removed and named, another task's kept, and a missing one is no error" {
   run_bin -0 team-open home feature feat work "Do the work"
   local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp outside=$BATS_TEST_TMPDIR/outside dirs=$HOME/.config/agent-team/confine
-  mkdir -p "$slot/.scratch/task" "$tmp/agent-team-T1/build/deep" "$tmp/agent-team-T2" "$tmp/agent-team-T10" "$outside"
+  mkdir -p "$slot/.scratch/task" "$tmp/agent-team-$EUID-T1/build/deep" "$tmp/agent-team-$EUID-T2" "$tmp/agent-team-$EUID-T10" "$outside"
   mkdir -p "$dirs/T1/builder.home" "$dirs/T1/reviewer.home" "$dirs/T10/builder.home"
   printf '#!/bin/sh\n' >"$dirs/T1/builder.home/bash"
   echo '{}' >"$dirs/T1/builder.home/session.json"
@@ -466,22 +467,22 @@ T2"
   chmod 700 "$dirs/T1/builder.home"
   ln -s "$outside" "$dirs/T1/reviewer.home/link"
   echo "spec" >"$slot/.scratch/task/spec.md"
-  : >"$tmp/agent-team-T1/build/deep/file"
+  : >"$tmp/agent-team-$EUID-T1/build/deep/file"
   : >"$outside/kept"
-  ln -s "$outside" "$tmp/agent-team-T1/build/link"
+  ln -s "$outside" "$tmp/agent-team-$EUID-T1/build/link"
   work_and_push "$slot" feature.txt
   run_bin -0 --separate-stderr team-close T1
-  [[ ! -e $tmp/agent-team-T1 ]]
-  assert_contains "$stderr" "team-close: removed $tmp/agent-team-T1/, the session tmp of the task's confined sessions"
+  [[ ! -e $tmp/agent-team-$EUID-T1 ]]
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-$EUID-T1/, the session tmp of the task's confined sessions"
   [[ ! -e $dirs/T1 ]]
   assert_contains "$stderr" "team-close: removed $dirs/T1/, the session directories of the task's confined sessions"
   # Nothing a link inside it names, and no other task's.
-  [[ -f $outside/kept && -d $tmp/agent-team-T2 && -d $tmp/agent-team-T10 && -d $dirs/T10/builder.home ]]
+  [[ -f $outside/kept && -d $tmp/agent-team-$EUID-T2 && -d $tmp/agent-team-$EUID-T10 && -d $dirs/T10/builder.home ]]
 
   run_bin -0 team-open home feature feat more "Do more work"
   work_and_push "${home_slots[0]}" more.txt
   run_bin -0 --separate-stderr team-close T2
-  [[ ! -e $tmp/agent-team-T2 ]]
+  [[ ! -e $tmp/agent-team-$EUID-T2 ]]
   run_bin -0 team-open home feature feat last "Do the last work"
   work_and_push "${home_slots[0]}" last.txt
   run_bin -0 --separate-stderr team-close T3
@@ -494,21 +495,104 @@ T2"
   mkdir -p "$slot/.scratch/task" "$tmp" "$outside"
   echo "spec" >"$slot/.scratch/task/spec.md"
   : >"$outside/kept"
-  ln -s "$outside" "$tmp/agent-team-T1"
+  ln -s "$outside" "$tmp/agent-team-$EUID-T1"
   mkdir -p "$HOME/.config/agent-team/confine"
   ln -s "$outside" "$HOME/.config/agent-team/confine/T1"
   work_and_push "$slot" feature.txt
   run_bin -0 --separate-stderr team-close T1
-  [[ -L $tmp/agent-team-T1 && -L $HOME/.config/agent-team/confine/T1 && -f $outside/kept ]]
+  [[ -L $tmp/agent-team-$EUID-T1 && -L $HOME/.config/agent-team/confine/T1 && -f $outside/kept ]]
   assert_contains "$stderr" "team-close: left $HOME/.config/agent-team/confine/T1, which is no directory of this user's, where the task's session directories would be"
-  assert_contains "$stderr" "team-close: left $tmp/agent-team-T1, which is no directory of this user's, where the task's session tmp would be"
+  assert_contains "$stderr" "team-close: left $tmp/agent-team-$EUID-T1, which is no directory of this user's, where the task's session tmp would be"
 
   run_bin -0 team-open home feature feat more "Do more work"
-  : >"$tmp/agent-team-T2"
+  : >"$tmp/agent-team-$EUID-T2"
   work_and_push "${home_slots[0]}" more.txt
   run_bin -0 --separate-stderr team-close T2
-  [[ -f $tmp/agent-team-T2 ]]
-  assert_contains "$stderr" "team-close: left $tmp/agent-team-T2, which is no directory of this user's, where the task's session tmp would be"
+  [[ -f $tmp/agent-team-$EUID-T2 ]]
+  assert_contains "$stderr" "team-close: left $tmp/agent-team-$EUID-T2, which is no directory of this user's, where the task's session tmp would be"
+}
+
+@test "a session tmp under either name is removed, each only as a directory of this user's" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp outside=$BATS_TEST_TMPDIR/outside
+  mkdir -p "$slot/.scratch/task" "$tmp/agent-team-$EUID-T1" "$tmp/agent-team-T1/build" "$outside"
+  echo "spec" >"$slot/.scratch/task/spec.md"
+  : >"$tmp/agent-team-T1/build/file"
+  work_and_push "$slot" feature.txt
+  run_bin -0 --separate-stderr team-close T1
+  [[ ! -e $tmp/agent-team-$EUID-T1 && ! -e $tmp/agent-team-T1 ]]
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-$EUID-T1/, the session tmp of the task's confined sessions"
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-T1/, the session tmp of the task's confined sessions"
+
+  # Under the old name another set-up's task may hold the entry, so one that is not this user's
+  # directory is neither removed nor named.
+  : >"$outside/kept"
+  ln -s "$outside" "$tmp/agent-team-T2"
+  run_bin -0 team-open home feature feat more "Do more work"
+  work_and_push "${home_slots[0]}" more.txt
+  run_bin -0 --separate-stderr team-close T2
+  [[ -L $tmp/agent-team-T2 && -f $outside/kept && $stderr != *"session tmp"* ]]
+}
+
+# Go writes its module cache read-only, and a task's run leaves one in the session tmp. Each test
+# gives the user write again on what it made read-only before it asserts, so bats can remove it.
+@test "a read-only tree in the task's session tmp, under either name, or session directories goes with it, and nothing a link in it names changes" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp outside=$BATS_TEST_TMPDIR/outside dirs=$HOME/.config/agent-team/confine
+  local before after name
+  mkdir -p "$slot/.scratch/task" "$dirs/T1/builder.home/cache" "$outside/sub"
+  echo "spec" >"$slot/.scratch/task/spec.md"
+  for name in "agent-team-$EUID-T1" agent-team-T1; do
+    mkdir -p "$tmp/$name/go/pkg/mod/cache"
+    : >"$tmp/$name/go/pkg/mod/cache/go.mod"
+    ln -s "$outside" "$tmp/$name/go/link"
+  done
+  : >"$dirs/T1/builder.home/cache/file"
+  : >"$outside/sub/kept"
+  ln -s "$outside" "$dirs/T1/builder.home/link"
+  chmod -R a-w "$tmp/agent-team-$EUID-T1" "$tmp/agent-team-T1" "$dirs/T1" "$outside"
+  before=$(stat -c '%a %n' "$outside" "$outside/sub" "$outside/sub/kept")
+  work_and_push "$slot" feature.txt
+
+  run_bin --separate-stderr team-close T1
+  after=$(stat -c '%a %n' "$outside" "$outside/sub" "$outside/sub/kept")
+  chmod -R u+w "$tmp" "$dirs" "$outside"
+  assert_equal "$status" 0
+  [[ ! -e $tmp/agent-team-$EUID-T1 && ! -e $tmp/agent-team-T1 && ! -e $dirs/T1 ]]
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-$EUID-T1/, the session tmp of the task's confined sessions"
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-T1/, the session tmp of the task's confined sessions"
+  assert_contains "$stderr" "team-close: removed $dirs/T1/, the session directories of the task's confined sessions"
+  [[ $stderr != *"Permission denied"* ]]
+  # The directory outside, which a link in each tree names, has the modes and the file it had.
+  assert_equal "$after" "$before"
+}
+
+@test "a session tmp or session directories the close cannot remove are one warning line each, with rm's last error, and the task still closes" {
+  [[ $(id -u) != 0 ]] || skip "root removes from a read-only directory"
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp dirs=$HOME/.config/agent-team/confine chmod
+  local session_tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T1
+  mkdir -p "$slot/.scratch/task" "$session_tmp/go/a" "$session_tmp/go/b" "$dirs/T1/builder.home"
+  echo "spec" >"$slot/.scratch/task/spec.md"
+  : >"$session_tmp/go/a/one"
+  : >"$session_tmp/go/b/two"
+  : >"$dirs/T1/builder.home/session.json"
+  # The session tmp stays read-only, since the close's chmod of it fails, so rm fails on each file
+  # in it; the session directories are in a directory that takes no removal, so rm fails once.
+  chmod -R a-w "$session_tmp" "$dirs"
+  chmod=$(command -v chmod)
+  fails_on_call chmod "agent-team-$EUID-T1"
+  work_and_push "$slot" feature.txt
+
+  run_bin --separate-stderr team-close T1
+  "$chmod" -R u+w "$tmp" "$dirs"
+  assert_equal "$status" 0
+  [[ -f $session_tmp/go/a/one && -f $session_tmp/go/b/two && -d $dirs/T1 ]]
+  assert_equal "$(grep -c "agent-team-$EUID-T1" <<<"$stderr")" 1
+  [[ $stderr == *"team-close: warning: could not remove all of $session_tmp/, the session tmp of the task's confined sessions: rm: cannot remove '$session_tmp/go/"*"': Permission denied"* ]]
+  assert_equal "$(grep -c "$dirs/T1" <<<"$stderr")" 1
+  assert_contains "$stderr" "team-close: warning: could not remove all of $dirs/T1/, the session directories of the task's confined sessions: rm: cannot remove '$dirs/T1': Permission denied"
+  assert_equal "$(events closed | jq -r .task)" T1
 }
 
 # What team-thread wait saves from an interview goes the same way.
@@ -1026,6 +1110,20 @@ redirect_live() {
   [[ ! -e $slot ]]
   assert_equal "$(stub_calls gh)" ""
   assert_equal "$(events closed | jq -c '[.returned, .kept]')" "$(jq -cn --arg wt "$slot" '[[$wt], []]')"
+}
+
+@test "a memory-review task with a report and no PR closes, as a retro does" {
+  run_bin -0 team-open home memory-review research memory-review-2026-12-24 "Memory review 2026-12-24"
+  local slot=${home_slots[0]}
+  echo "report" >"$slot/.scratch/task/report.md"
+
+  run_bin -0 team-close T1
+  assert_equal "$(cat "$TEAM_HOME/tasks/T1/scratch/report.md")" "report"
+  [[ ! -e $slot ]]
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(events pr)" ""
+  assert_equal "$(events closed | jq -c '[.returned, .kept]')" "$(jq -cn --arg wt "$slot" '[[$wt], []]')"
+  check_passes_unchained
 }
 
 # Push a commit to <project>'s origin main from a second clone.

@@ -128,6 +128,11 @@ stops_and_removes() {
   stub_calls claude | jq -r 'select(.[0] == "stop" or .[0] == "rm") | join(" ")'
 }
 
+# Whether claude rm was called for the coordinator's session.
+coordinator_removed() {
+  [[ $(stops_and_removes) == *"rm 3169fcbd"* ]]
+}
+
 # The ledger's stowed events, compact, one per line.
 stowed_events() {
   jq -c 'select(.event == "stowed")' "$TEAM_HOME/ledger.jsonl"
@@ -873,8 +878,7 @@ EOF
   assert_equal "$(stops_and_removes)" ""
 
   : >"$BATS_TEST_TMPDIR/go"
-  local tries=0
-  until [[ $(stops_and_removes) == *"rm 3169fcbd"* ]] || ((tries++ > 600)); do sleep 0.1; done
+  wait_for_condition 61 "the detached process to remove the coordinator (rm 3169fcbd)" coordinator_removed
   [[ -e $BATS_TEST_TMPDIR/held ]]
   assert_equal "$(stops_and_removes)" "stop 3169fcbd
 rm 3169fcbd"
@@ -901,8 +905,7 @@ set_session() {
   set_session coordinator state '"done"'
   run_bin -0 team-handoff --retire
   assert_contains "$output" "the coordinator (3169fcbd) is stopped and removed in 3s"
-  local tries=0
-  until [[ $(stops_and_removes) == *"rm 3169fcbd"* ]] || ((tries++ > 100)); do sleep 0.1; done
+  wait_for_condition 11 "the detached process to remove the coordinator (rm 3169fcbd)" coordinator_removed
   assert_equal "$(stops_and_removes)" "stop 3169fcbd
 rm 3169fcbd"
 

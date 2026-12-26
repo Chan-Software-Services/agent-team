@@ -197,6 +197,6 @@ EOF
   assert_equal "$stderr" ""
   assert_contains "$output" "checkpoint: checkpoint failing since "
   assert_contains "$output" "(2 runs): home: push to origin refused; $NEXT_CHECKPOINT"
-  # Seen at the second look (0:30), it has stood three minutes at the eighth (3:30).
-  assert_equal "$(grep -c . <<<"$(stub_calls sleep)")" 7
+  # Seen at the second look (1:00), it has stood three minutes at the fifth (4:00).
+  assert_equal "$(grep -c . <<<"$(stub_calls sleep)")" 4
 }

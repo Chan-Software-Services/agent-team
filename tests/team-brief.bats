@@ -317,6 +317,7 @@ Task directory: `.scratch/task/` in the worktree (excluded from git), for your s
    Between its Implementation Decisions and its Testing Decisions it has a `## Failure modes and assumptions` section, which `team-tickets --check` requires: each way the change can fail that it must handle (a crash mid-step, a rerun, two runs at once, a record or a service missing), with its handling and the test that proves it, and each assumption you could not verify that would change the design if wrong, or `none`; leave out what would change nothing.
    When the project keeps a glossary (`CONTEXT.md`) or ADRs (`docs/adr/`), read them first and use the glossary's words; on a project that keeps `docs/adr/` and whose registry entry sets `design_watch`, the spec has a `## Design` section, which `team-tickets --check` requires there: the answer to "does this add a special case where a design change would remove the class?" (when yes, the design change, or why not now), the ADRs the plan follows, any it contradicts (each put to Daniel as a question to supersede it, never decided by the plan), the new glossary terms, and each new ADR the plan's design decision needs, written in full in the format of `docs/adr/README.md` for the builder to add under a dated name, `YYYY-MM-DD-<slug>.md`, or `none`.
    Once they are written, and before your first commit, run `@CODE@/bin/team-tickets T12 --check` and fix each line it names.
+   A worked example in a spec, a ticket or a report is invented, never copied from the team's records or from a real message, list or name, whatever the repository's visibility, since a builder copies an example into its tests and its PR: before you commit, audit or report what you wrote, compare each example in it with the records the task is about, and rewrite any that they hold.
 3. Commit types for this task: `fix(applicants): ...`.
 4. You are this task's one builder to the end: work through every ticket yourself and never report `ticket-done`; once all are built, deliver and report as the delivery section below says.
 
@@ -394,6 +395,39 @@ EOF
   done <"$sections"
   # No template spells the Failure modes, Rust core or Standing text heading but that file.
   if git -C "${REPO_ROOT:?}" grep -n -e '## Failure modes and assumptions' -e '## Rust core' -e '## Standing text' -- templates/briefs ':!templates/briefs/spec-sections/'; then
+    return 1
+  fi
+}
+
+@test "each brief whose reader writes a plan holds the rule on invented examples once, from the one file: a planner's in the step before its report, builder-fix's after its check before the first commit" {
+  local rule=$REPO_ROOT/templates/briefs/invented-examples/rule.md template brief sentence
+  local -a sets
+  # One sentence: what an example is, and the comparison that checks it before the plan goes on.
+  assert_equal "$(wc -l <"$rule")" 1
+  sentence=$(<"$rule")
+  assert_contains "$sentence" 'is invented, never copied from'
+  assert_contains "$sentence" "whatever the repository's visibility"
+  assert_contains "$sentence" 'compare each example'
+  open_t12
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
+  for template in planner-feature planner-interview planner-research builder-fix; do
+    sets=(--set 'read=- `AGENTS.md`.')
+    [[ $template != builder-fix ]] || sets+=(--set commits=fix --set goal=g)
+    run_bin -0 team-brief T12 "$template" --name "$template" "${sets[@]}"
+    brief=$output
+    assert_equal "$(grep -cxF -- "$sentence" "$brief")" 1
+    # A planner's next step is its report, so the plan is compared before it leaves the planner;
+    # the builder's follows the check it runs before its first commit.
+    if [[ $template == builder-fix ]]; then
+      grep -B1 -xF -- "$sentence" "$brief" | head -1 | grep -qF 'before your first commit, run' ||
+        { echo "builder-fix: the rule does not follow the check before the first commit" >&2; return 1; }
+    else
+      grep -A1 -xF -- "$sentence" "$brief" | tail -1 | grep -q '^[0-9]\. Report `done` with `report` ' ||
+        { echo "$template: the rule is not in the step before the report" >&2; return 1; }
+    fi
+  done
+  # No other template, and no role prompt, spells the rule.
+  if git -C "${REPO_ROOT:?}" grep -n -i -e 'is invented' -e 'never copied' -- templates/briefs roles ':!templates/briefs/invented-examples/'; then
     return 1
   fi
 }
@@ -2256,6 +2290,10 @@ preference_templates=(planner-feature planner-research planner-interview builder
   done
   assert_contains "$(<"$TEAM_HOME/tasks/T40/brief-planner-feature.md")" "## Metric and cost model"
   assert_contains "$(<"$TEAM_HOME/tasks/T40/brief-builder-ticket.md")" "team proof check --task T40"
+  # A change that skips data plans a machine check by default, and the builder is told how.
+  assert_contains "$(<"$TEAM_HOME/tasks/T40/brief-planner-feature.md")" \
+    "skips data before it is read (a filter, an index or a kept answer)"
+  assert_contains "$(<"$TEAM_HOME/tasks/T40/brief-builder-ticket.md")" '`## Machine check`'
 }
 
 # A gated builder approves the routine gate parks its brief names, records each approval, and sends
@@ -3073,6 +3111,33 @@ $nothing
   grep -qF 'is local and never pushed, and the task branch' "$output"
   grep -qxF '3. Before you report `ticket-done`: Run only the tests your change reaches, never the whole suite, which CI runs on every head you push: `make test-changed` on the packages you changed' "$output"
   refute_grep -F -e team-ci-run -e "CI's run" "$output"
+}
+
+@test "a builder's tests line ends with what a wait for memory looks like when its project lists test commands, in each of the line's forms" {
+  local wait='Run each test command in a call of its own, and it starts once the machine has memory for it: when its call moves to the background, wait for it there and never start it a second time, and when it exits 75, do what its last line says: report paused with that line, or run it again.'
+  local ran='Run only the tests your change reaches, never the whole suite, which' named='`make test-changed` on the packages you changed'
+  local form keys line name=0
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  cp "$TEAM_HOME/projects.toml" "$BATS_TEST_TMPDIR/projects.toml"
+  for form in whole local-checks ci branch-ci; do
+    case $form in
+      whole) keys='' line="Nothing but you runs home's whole suite, so run it once at your end, as the project's docs say, beside the tests your change reaches as you go." ;;
+      local-checks) keys='local_checks = ["make lint"]' line="$ran the project's local checks run at each review and merge: $named" ;;
+      ci) keys='' line="$ran CI runs on every head you push: $named" ;;
+      branch-ci) keys='branch_ci = "ci.yml"' line="Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch's head: $named" ;;
+    esac
+    [[ $form == whole ]] || keys+=$'\n''changed_tests = "`make test-changed` on the packages you changed"'
+    # Without the list, the line is the form's own.
+    cp "$BATS_TEST_TMPDIR/projects.toml" "$TEAM_HOME/projects.toml"
+    KEYS=$keys awk '{ print } $0 == "[home]" { print ENVIRON["KEYS"] }' "$BATS_TEST_TMPDIR/projects.toml" >"$TEAM_HOME/projects.toml"
+    run_bin -0 team-brief T14 builder-ticket --set ticket=03 --name "build-$((++name))"
+    grep -qxF "3. Before you report \`ticket-done\`: $line" "$output"
+    refute_grep -F "$wait" "$output"
+    KEYS=$keys$'\n''test_commands = ["cargo test", "bats"]' awk '{ print } $0 == "[home]" { print ENVIRON["KEYS"] }' \
+      "$BATS_TEST_TMPDIR/projects.toml" >"$TEAM_HOME/projects.toml"
+    run_bin -0 team-brief T14 builder-ticket --set ticket=03 --name "build-$((++name))" --force
+    grep -qxF "3. Before you report \`ticket-done\`: ${line%.}. $wait" "$output"
+  done
 }
 
 @test "an agent-team ticket's builder brief from the registry shaped like the team home's runs its own test files, then team-ci-run on its branch" {

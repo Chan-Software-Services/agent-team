@@ -70,26 +70,21 @@ launched T7-reviewer c0000001"
     "$(jq -cn --arg h "$sha" --argjson checks "$checks" '{verdict: "pass", head: $h, checks: $checks}')"
 }
 
-# The codegraph toolkit retired to a shim, but team-next carries a task's earlier launch toolkits
-# forward, so a hand-off of a task launched with it still asks team-worker for it: its project keeps
-# it listed until no open task's launches carry it.
-@test "a reviewer hand-off carries the builder's codegraph toolkit, launched while the project lists it and refused once it does not" {
+@test "a reviewer hand-off leaves out the builder's toolkit this checkout no longer has, says so once and carries the other" {
   local count
-  launched b0000002 brief '["codegraph"]'
-  sed -i 's/^toolkits = \["browser"\]$/toolkits = []/' "$TEAM_HOME/projects.toml"
+  [[ ! -e $REPO_ROOT/toolkits/retired-kit ]]
+  launched b0000002 brief '["retired-kit", "browser"]'
   on_github 9 "$sha"
   sends builder pr "url=$url"
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  run_bin -1 team-next T7 --checks "$(checks)" --report "$id"
-  assert_contains "$output" "team-worker: toolkit 'codegraph' is not one of proj's toolkits in projects.toml (it lists none)"
-  assert_equal "$(logged_from $((count + 1)))" ""
-  assert_equal "$(bg_calls)" ""
-  sed -i 's/^toolkits = \[\]$/toolkits = ["codegraph"]/' "$TEAM_HOME/projects.toml"
   run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
-  assert_contains "$output" "launched T7-reviewer c0000001"
+  assert_equal "$output" "already logged pr url=$url head=$sha
+brief $TEAM_HOME/tasks/T7/brief-review.md
+T7's earlier launch had the toolkit retired-kit, which this checkout no longer has, so the new one goes without it
+launched T7-reviewer c0000001"
   assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "launch") | {role, toolkits}')" \
-    '{"role":"reviewer","toolkits":["codegraph"]}'
-  assert_equal "$(bg_calls | jq -r 'index("--plugin-dir") as $i | .[$i + 1]')" "$REPO_ROOT/toolkits/codegraph"
+    '{"role":"reviewer","toolkits":["browser"]}'
+  assert_equal "$(bg_calls | jq -c '[.[indices("--plugin-dir")[] + 1]]')" "[\"$REPO_ROOT/toolkits/browser\"]"
 }
 
 @test "one builder's PR of tickets it built with no DONE <NN> logs a ticket-done of each, carried by the PR, before the pr" {

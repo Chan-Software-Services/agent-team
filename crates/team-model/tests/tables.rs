@@ -9,7 +9,7 @@ use team_model::check::tables::{
     record_problems, written,
 };
 use team_model::check::{Problem, Tree};
-use team_model::rules::{self, Rule};
+use team_model::rules::{self, Home, Rule};
 
 #[derive(Default)]
 struct Memory {
@@ -479,9 +479,10 @@ fn the_real_registry_holds_the_five_table_rules_and_a_tree_without_the_doc_names
     let rules: &[Rule] = rules::all().expect("the registry parses");
     let ids: Vec<&str> = rules
         .iter()
-        .filter(|rule| rule.area == "doc")
+        .filter(|rule| {
+            matches!(&rule.home, Home::Symbol { file, .. } if file == "crates/team-model/src/check/tables.rs")
+        })
         .map(|rule| rule.id.as_str())
-        .skip(4)
         .collect();
     assert_eq!(
         ids,

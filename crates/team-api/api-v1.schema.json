@@ -321,6 +321,16 @@
         "$ref": "#/$defs/QueueChangeAnswer"
       }
     },
+    "queue_ready": {
+      "method": "POST",
+      "path": "/v1/queue/ready",
+      "request": {
+        "$ref": "#/$defs/QueueReadyRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/QueueChangeAnswer"
+      }
+    },
     "queue_approve": {
       "method": "POST",
       "path": "/v1/queue/approve",
@@ -419,6 +429,16 @@
         "$ref": "#/$defs/MemoryListAnswer"
       }
     },
+    "memory_due": {
+      "method": "GET",
+      "path": "/v1/memory/due",
+      "request": {
+        "$ref": "#/$defs/MemoryDueQuery"
+      },
+      "answer": {
+        "$ref": "#/$defs/MemoryDueAnswer"
+      }
+    },
     "memory_approve": {
       "method": "POST",
       "path": "/v1/memory/approve",
@@ -447,6 +467,16 @@
       },
       "answer": {
         "$ref": "#/$defs/MemoryRegroupAnswer"
+      }
+    },
+    "memory_revise": {
+      "method": "POST",
+      "path": "/v1/memory/revise",
+      "request": {
+        "$ref": "#/$defs/MemoryReviseRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/MemoryReviseAnswer"
       }
     },
     "memory_ticket": {
@@ -5166,6 +5196,17 @@
         "fields"
       ]
     },
+    "QueueReadyRequest": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "proposal"
+      ]
+    },
     "QueueApproveRequest": {
       "type": "object",
       "properties": {
@@ -5554,6 +5595,260 @@
         "from"
       ]
     },
+    "MemoryDueQuery": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "list": {
+          "type": "boolean",
+          "default": false
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        }
+      }
+    },
+    "MemoryDueAnswer": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "type": "string"
+        },
+        "limits": {
+          "$ref": "#/$defs/MemoryDueLimits"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemoryDueProject"
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemoryDueFinding"
+          }
+        },
+        "list": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "limits",
+        "projects",
+        "findings"
+      ]
+    },
+    "MemoryDueLimits": {
+      "type": "object",
+      "properties": {
+        "days_between_checks": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "days_a_rule_waits": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "rows_a_review": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "days_between_reviews": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "days_between_checks",
+        "days_a_rule_waits",
+        "rows_a_review",
+        "days_between_reviews"
+      ]
+    },
+    "MemoryDueProject": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "directories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "memories": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "waiting_rules": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "due": {
+          "$ref": "#/$defs/MemoryDueCounts"
+        },
+        "late_days": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "asked": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "standing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryDueReview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryDueReview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "open": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "review_due": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "project",
+        "directories",
+        "memories",
+        "waiting_rules",
+        "due",
+        "late_days",
+        "asked",
+        "review_due"
+      ]
+    },
+    "MemoryDueCounts": {
+      "type": "object",
+      "properties": {
+        "ended": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "unreadable": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "unchecked": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "aged": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "rules": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "ended",
+        "unreadable",
+        "unchecked",
+        "aged",
+        "rules"
+      ]
+    },
+    "MemoryDueReview": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "opened": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "opened"
+      ]
+    },
+    "MemoryDueFinding": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "session",
+        "next",
+        "text"
+      ]
+    },
     "MemoryApproveRequest": {
       "type": "object",
       "properties": {
@@ -5572,6 +5867,10 @@
           "default": null
         },
         "standalone": {
+          "type": "boolean",
+          "default": false
+        },
+        "replace": {
           "type": "boolean",
           "default": false
         }
@@ -5658,6 +5957,53 @@
       ]
     },
     "MemoryRegroupAnswer": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "lines"
+      ]
+    },
+    "MemoryReviseRequest": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "changes": {
+          "type": "string"
+        },
+        "replacements": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "task",
+        "changes"
+      ]
+    },
+    "MemoryReviseAnswer": {
       "type": "object",
       "properties": {
         "lines": {

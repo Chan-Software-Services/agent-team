@@ -17,6 +17,7 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git), for your sp
    `spec.md` has an `## Implementation Decisions` and a `## Testing Decisions` section, and these sections, which a planner's spec carries too and `team-tickets --check` requires; where they say to report `done`, a builder reports its `pr`:
 {{> spec-sections}}
    Once they are written, and before your first commit, run `{{team_bin}}/team-tickets {{task}} --check` and fix each line it names.
+{{> invented-examples}}
 3. Commit types for this task: {{commits}}.
 4. You are this task's one builder to the end: work through every ticket yourself and never report `ticket-done`; once all are built, deliver and report as the delivery section below says.
 

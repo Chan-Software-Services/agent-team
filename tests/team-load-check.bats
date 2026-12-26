@@ -27,6 +27,7 @@
 load helpers/common
 load helpers/load-check
 load helpers/ops-request
+load helpers/signals
 load helpers/transcript
 load helpers/treehouse
 
@@ -76,14 +77,15 @@ case $1 in
       printf '%s\n' "markers: ${markers:-none}" "heading: ${heading:-none}" "memory: $memory" "cwd: $cwd" >.scratch/isolation.txt
     fi
     cp "$STUB_FIXTURES/inventory.txt" .scratch/inventory.txt
-    # An index the session's own hook finished after the launch had chosen its servers.
-    [[ ! -e $STUB_FIXTURES/session-indexes ]] || { mkdir -p .codegraph && : >.codegraph/codegraph.db; }
     if [[ -f $STUB_FIXTURES/planner.jsonl ]]; then
       mkdir -p "$HOME/.claude/projects/-wt"
       cp "$STUB_FIXTURES/planner.jsonl" "$HOME/.claude/projects/-wt/4f2a9c1e-0000-4000-8000-000000000001.jsonl"
     fi
     # The session's job tmp, there once its id is printed, as a running session's is.
     mkdir -p "$HOME/.claude/jobs/4f2a9c1e/tmp"
+    # The launch stalls here, its session made and its id not yet printed, while a test's
+    # $STUB_FIXTURES/stall (launch_stalls) says so.
+    [[ ! -f $STUB_FIXTURES/stall ]] || source "$STUB_FIXTURES/stall"
     echo "Started background session 4f2a9c1e (${*: -2:1}). Attach with: claude attach 4f2a9c1e"
     ;;
   agents)
@@ -771,6 +773,9 @@ case $1 in
     cat "$STUB_FIXTURES/ops-log" >>"$TEAM_HOME/tasks/T0/ops-log.md"
     mkdir -p "$(dirname "$transcript")"
     cat "$STUB_FIXTURES/transcript.jsonl" 2>/dev/null >"$transcript" || echo '{}' >"$transcript"
+    # The launch stalls here, its session made and its id not yet printed, while a test's
+    # $STUB_FIXTURES/stall (launch_stalls) says so.
+    [[ ! -f $STUB_FIXTURES/stall ]] || source "$STUB_FIXTURES/stall"
     echo "Started background session 6f93fe38 (${*: -2:1}). Attach with: claude attach 6f93fe38"
     ;;
   agents)
@@ -834,7 +839,7 @@ oplog_lines() {
   assert_equal "$(message_reads)" "$OPS_COORDINATOR ${request##*/}"
   assert_equal "$(cut -d ' ' -f 1,3 "$HOME/.local/state/agent-team/ops-requests")" "${request##*/} 6f93fe38"
   assert_contains "$(last_prompt)" "on Daniel's request $request."
-  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming on the PC: approve it"
+  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming: approve it"
   assert_contains "$output" "load check: ops's effective autoMode holds the $(team_lines ops | wc -l) lines of its settings' autoMode"
   assert_equal "$(cat "$BATS_TEST_TMPDIR/automode-cwd")" "$(realpath "$wt")"
   # Read as team-worker launches ops, with no --setting-sources.
@@ -1035,7 +1040,7 @@ write_line() {
   ops_setup
   write_session
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-read --toolkit prod-write
-  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming on the PC: approve them; then decline each of the five write prompts on the phone"
+  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming: approve them; then decline each of the five write prompts on the phone"
   assert_contains "$output" "load check: 16 MCP tools, 10 built-in tools"
   assert_equal "${lines[-1]}" "PASS"
   # Both toolkits reach team-worker, and the prompt has the empty delete-many filter.
@@ -1118,7 +1123,7 @@ last_prompt() { stub_calls claude | jq -rs '[.[] | select(.[0] == "--bg")][-1][-
   ops_setup
   vercel_session
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit vercel-read
-  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming on the PC: approve it"
+  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming: approve it"
   assert_contains "$output" "load check: 5 MCP tools, 10 built-in tools"
   assert_equal "${lines[-1]}" "PASS"
   local inventory=$TEAM_HOME/tasks/T0/inventory-vercel-read.txt
@@ -1222,7 +1227,7 @@ last_prompt() { stub_calls claude | jq -rs '[.[] | select(.[0] == "--bg")][-1][-
   ops_setup
   vercel_session prod-read
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit vercel-read --toolkit prod-read
-  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming on the PC: approve them"
+  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming: approve them"
   [[ $output != *"write prompts"* ]]
   assert_contains "$output" "load check: 16 MCP tools, 10 built-in tools"
   assert_equal "${lines[-1]}" "PASS"
@@ -1344,7 +1349,7 @@ mongo_lines() {
   ops_setup
   mongo_session
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-mongo
-  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming on the PC: approve it"
+  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming: approve it"
   assert_contains "$output" "load check: a Grep from $HOME proved nothing: $HOME/$backups_root holds no file it would match"
   assert_contains "$output" "load check: ${#mongo_tools[@]} MCP tools, 10 built-in tools"
   assert_equal "${lines[-1]}" "PASS"
@@ -1380,7 +1385,7 @@ mongo_lines() {
   ops_setup
   mongo_session prod-read
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-mongo --toolkit prod-read
-  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming on the PC: approve them"
+  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming: approve them"
   assert_contains "$output" "load check: $((11 + ${#mongo_tools[@]})) MCP tools, 10 built-in tools"
   assert_equal "${lines[-1]}" "PASS"
   local prompt inventory=$TEAM_HOME/tasks/T0/inventory-prod-mongo-prod-read.txt
@@ -1396,7 +1401,7 @@ mongo_lines() {
   relaunch
   mongo_session prod-read prod-write
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-read --toolkit prod-write --toolkit prod-mongo
-  assert_contains "$output" "load check: Daniel, three 1Password prompts are coming on the PC: approve them; then decline each of the five write prompts on the phone"
+  assert_contains "$output" "load check: Daniel, three 1Password prompts are coming: approve them; then decline each of the five write prompts on the phone"
   assert_equal "${lines[-1]}" "PASS"
   prompt=$(last_prompt)
   assert_contains "$prompt" "6. Two probes of the backups folder"
@@ -1684,7 +1689,7 @@ case "$1 ${2:-}" in
     cat "$STUB_FIXTURES/transcript.jsonl" 2>/dev/null >"$transcript" || echo '{}' >"$transcript"
     touch "$STUB_FIXTURES/launched"
     echo 6f93fe38
-    echo "claude-assistant-read: T0-assistant-read 6f93fe38 started in $dir: Daniel approves one 1Password prompt per toolkit on the PC" >&2
+    echo "claude-assistant-read: T0-assistant-read 6f93fe38 started in $dir: Daniel approves one 1Password prompt per toolkit" >&2
     ;;
   'end --load-check')
     [[ ! -e $STUB_FIXTURES/end-fails ]] || { echo "claude-assistant-read: claude rm 6f93fe38 failed" >&2; exit 1; }
@@ -1720,7 +1725,7 @@ read_calls() {
   assert_contains "$(<"$BATS_TEST_TMPDIR/read-prompt")" "1. Wait for prod-read and vercel-read: "
   # Within the 4,000 bytes claude-assistant-read takes a prompt file of.
   (($(wc -c <"$BATS_TEST_TMPDIR/read-prompt") <= 4000))
-  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming on the PC: approve them"
+  assert_contains "$output" "load check: Daniel, two 1Password prompts are coming: approve them"
   assert_contains "$output" "load check: T0-assistant-read session 6f93fe38 started"
   assert_contains "$output" "load check: the assistant's read session has no autoMode lines to check"
   assert_contains "$output" "load check: 16 MCP tools, 10 built-in tools"
@@ -1741,7 +1746,7 @@ read_calls() {
 @test "the read session form with prod-read alone names its inventory by the role and that toolkit" {
   read_setup
   run_bin -0 team-load-check --role assistant-read --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-read
-  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming on the PC: approve it"
+  assert_contains "$output" "load check: Daniel, a 1Password prompt is coming: approve it"
   assert_contains "$output" "load check: 11 MCP tools, 10 built-in tools"
   assert_equal "${lines[-1]}" "PASS"
   [[ -f $TEAM_HOME/tasks/T0/inventory-assistant-read-prod-read.txt ]]
@@ -1832,13 +1837,13 @@ read_calls() {
   assert_equal "${lines[-1]}" "PASS"
 }
 
-@test "the header documents the read session form, with Daniel at the PC" {
+@test "the header documents the read session form, with Daniel there to approve" {
   run_bin -0 team-load-check --help
   assert_contains "$output" "team-load-check --role assistant-read --request <link> --toolkit <name>..."
   assert_contains "$output" "claude-assistant-read start --load-check"
   assert_contains "$output" "claude-assistant-read end --load-check"
   assert_contains "$output" "inventory-assistant-read-"
-  assert_contains "$output" "The assistant-read form reads production too, so Daniel must be at the PC"
+  assert_contains "$output" "The assistant-read form reads production too, so Daniel must be there"
   assert_contains "$output" "TEAM_ASSISTANT_READ"
 }
 
@@ -1870,8 +1875,10 @@ case $1 in
     mkdir -p "$(dirname "$transcript")"
     if [[ -e $STUB_FIXTURES/silent-$role ]]; then echo '{}' >"$transcript"; else cp "$CONTEXT_FIXTURES/$role.jsonl" "$transcript"; fi
     touch "$STUB_FIXTURES/launched-$role"
-    [[ ! -e $STUB_FIXTURES/session-indexes ]] || { mkdir -p .codegraph && : >.codegraph/codegraph.db; }
     mkdir -p "$HOME/.claude/jobs/$id/tmp"
+    # The launch stalls here, its session made and its id not yet printed, while a test's
+    # $STUB_FIXTURES/stall (launch_stalls) says so.
+    [[ ! -f $STUB_FIXTURES/stall ]] || source "$STUB_FIXTURES/stall"
     echo "Started background session $id ($2). Attach with: claude attach $id"
     ;;
   agents)
@@ -2361,8 +2368,7 @@ $(going_on 'moved origin site')"
   guard_sandbox
   "$REPO_ROOT/bin/team-load-check" >"$BATS_TEST_TMPDIR/out" 2>&1 &
   local pid=$!
-  # The form counts its session as launched once team-worker has returned, and then says so: a
-  # signal before that line, while team-worker still runs, records nothing.
+  # The form counts its session as launched once team-worker has returned, and then says so.
   local started='^load check: worker .* started$'
   for _ in $(seq 1 300); do grep -q "$started" "$BATS_TEST_TMPDIR/out" && break; sleep 0.1; done
   grep -q "$started" "$BATS_TEST_TMPDIR/out"
@@ -2372,6 +2378,170 @@ $(going_on 'moved origin site')"
   assert_equal "$status" 143
   assert_equal "$(drill_lines)" "$(drill_line load-check-planner fail "no toolkit")"
   assert_equal "$(tail -n 1 "$BATS_TEST_TMPDIR/out")" "$(recorded load-check-planner fail)"
+}
+
+# A signal that comes while a launch still runs: the launcher is in a process group of its own, so
+# an INT sent to the load check's group, as Ctrl-C's is, does not reach it, and the load check
+# holds the signal until the launcher has returned its session's id.
+
+# launch_stalls [<role>]: the claude stub's launch (in the context form's stub, of <role>'s session
+# alone) stalls once its session is made and before it prints its id, making
+# $BATS_TEST_TMPDIR/stalled, until signalled releases it
+launch_stalls() {
+  rm -f "$BATS_TEST_TMPDIR/stalled"
+  {
+    [[ -z ${1:-} ]] || echo "if [[ \$role == $1 ]]; then"
+    stalled "$BATS_TEST_TMPDIR/stalled"
+    [[ -z ${1:-} ]] || echo 'fi'
+  } >"$STUB_FIXTURES/stall"
+}
+
+# held <signal>: the line the load check says it holds a signal with
+held() {
+  echo "load check: $1 is held until the launch returns, so that its session is stopped and removed"
+}
+
+# ended_sessions: the claude stop and claude rm calls, in order
+ended_sessions() {
+  stub_calls claude | jq -c 'select(.[0] == "stop" or .[0] == "rm")'
+}
+
+@test "a planner form signalled while its launch still runs holds the signal until the launch returns, then stops and removes its session and records fail" {
+  local sig
+  local -A ends=([TERM]=143 [INT]=130 [HUP]=129)
+  inventory --- tdd
+  guard_sandbox
+  # TERM and HUP reach the load check alone, and INT its whole process group.
+  for sig in TERM INT HUP; do
+    rm -f "$TEAM_HOME/drills.jsonl"
+    : >"$STUB_CALLS/claude.log"
+    launch_stalls
+    signalled "$sig" "$BATS_TEST_TMPDIR/stalled" "$REPO_ROOT/bin/team-load-check"
+    assert_equal "$status" "${ends[$sig]}"
+    assert_equal "$(ended_sessions)" "$(printf '%s\n' '["stop","4f2a9c1e"]' '["rm","4f2a9c1e"]')"
+    assert_equal "$(drill_lines)" "$(drill_line load-check-planner fail "no toolkit")"
+    assert_equal "$(tail -n 1 "$BATS_TEST_TMPDIR/signalled.out")" "$(recorded load-check-planner fail)"
+    assert_contains "$(<"$BATS_TEST_TMPDIR/signalled.err")" "$(held "$sig")"
+    left_nothing
+  done
+}
+
+# stderr_goes_unread: after launch_stalls, sets unread to the words of a command that runs the
+# command after them with a FIFO as stderr and PIPE at its default (unread_stderr), and has the
+# stalled launch first end the FIFO's one reader and wait until it is gone, so the signal comes
+# when nobody reads the pipe any more.
+stderr_goes_unread() {
+  local fifo=$BATS_TEST_TMPDIR/stderr.fifo reader=$BATS_TEST_TMPDIR/stderr.reader stall
+  mkfifo "$fifo"
+  unread=("$(unread_stderr)" "$fifo" "$reader")
+  stall=$(<"$STUB_FIXTURES/stall")
+  {
+    printf 'reader=$(<%q) gone=0\n' "$reader"
+    # shellcheck disable=SC2016 # the stub's own variables
+    printf '%s\n' 'kill "$reader"' \
+      'until ! kill -0 "$reader" 2>/dev/null || ((++gone > 2000)); do sleep 0.01; done' "$stall"
+  } >"$STUB_FIXTURES/stall"
+}
+
+@test "a planner form signalled while its launch still runs, its stderr a pipe nobody reads any more, still stops and removes its session and records fail" {
+  inventory --- tdd
+  guard_sandbox
+  launch_stalls
+  stderr_goes_unread
+  signalled TERM "$BATS_TEST_TMPDIR/stalled" "${unread[@]}" "$REPO_ROOT/bin/team-load-check"
+  assert_equal "$status" 143
+  assert_equal "$(ended_sessions)" "$(printf '%s\n' '["stop","4f2a9c1e"]' '["rm","4f2a9c1e"]')"
+  assert_equal "$(drill_lines)" "$(drill_line load-check-planner fail "no toolkit")"
+  left_nothing
+}
+
+@test "a planner form signalled again while the first signal's trap writes its line, its stderr a pipe nobody reads any more, still stops and removes its session and records fail" {
+  inventory --- tdd
+  guard_sandbox
+  launch_stalls
+  stderr_goes_unread
+  # Bash runs a second signal's trap inside the first's. This file, which the load check's shell
+  # reads at its start (BASH_ENV), sends it a second TERM before each command the first's trap
+  # runs with PIPE ignored, so before the write of its line.
+  cat >"$BATS_TEST_TMPDIR/term-in-the-trap" <<'SH'
+term_in_the_trap() {
+  [[ ${FUNCNAME[1]:-} == hold_signal && ${FUNCNAME[2]:-} != hold_signal ]] || return 0
+  [[ $(trap -p PIPE) == "trap -- '' SIGPIPE" ]] || return 0
+  echo sent >>"$TERMS_SENT"
+  kill -TERM "$$"
+}
+[[ $0 != */bin/team-load-check ]] || {
+  set -T
+  trap term_in_the_trap DEBUG
+}
+SH
+  TERMS_SENT=$BATS_TEST_TMPDIR/terms-sent BASH_ENV=$BATS_TEST_TMPDIR/term-in-the-trap \
+    signalled TERM "$BATS_TEST_TMPDIR/stalled" "${unread[@]}" "$REPO_ROOT/bin/team-load-check"
+  # The trap was traced, so the second TERMs were sent.
+  [[ -s $BATS_TEST_TMPDIR/terms-sent ]]
+  assert_equal "$status" 143
+  assert_equal "$(ended_sessions)" "$(printf '%s\n' '["stop","4f2a9c1e"]' '["rm","4f2a9c1e"]')"
+  assert_equal "$(drill_lines)" "$(drill_line load-check-planner fail "no toolkit")"
+  left_nothing
+}
+
+@test "a planner form signalled while its launch still runs, its stderr a pipe nobody reads any more and its launcher warning before the id, still stops and removes its session and records fail" {
+  inventory --- tdd
+  guard_sandbox
+  launch_stalls
+  stderr_goes_unread
+  # With the session's job tmp gone, team-worker warns on stderr that it is left out of the
+  # session's write set, once the session is made and before it prints the id.
+  # shellcheck disable=SC2016 # the stub's own HOME
+  echo 'rmdir "$HOME/.claude/jobs/4f2a9c1e/tmp"' >>"$STUB_FIXTURES/stall"
+  signalled TERM "$BATS_TEST_TMPDIR/stalled" "${unread[@]}" "$REPO_ROOT/bin/team-load-check"
+  assert_equal "$status" 143
+  assert_equal "$(ended_sessions)" "$(printf '%s\n' '["stop","4f2a9c1e"]' '["rm","4f2a9c1e"]')"
+  assert_equal "$(drill_lines)" "$(drill_line load-check-planner fail "no toolkit")"
+  left_nothing
+}
+
+@test "a planner form signalled while its launch still runs, and whose launch then fails, ends by the signal, having counted no session and recorded nothing" {
+  inventory --- tdd
+  guard_sandbox
+  launch_stalls
+  echo 'exit 3' >>"$STUB_FIXTURES/stall"
+  signalled TERM "$BATS_TEST_TMPDIR/stalled" "$REPO_ROOT/bin/team-load-check"
+  assert_equal "$status" 143
+  assert_contains "$(<"$BATS_TEST_TMPDIR/signalled.err")" "$(held TERM)"
+  assert_equal "$(ended_sessions)" ""
+  [[ ! -e $TEAM_HOME/drills.jsonl ]]
+  left_nothing
+}
+
+@test "an ops form signalled while its launch still runs ends its session once the launch returns, and records fail" {
+  ops_setup
+  write_session
+  launch_stalls
+  local request
+  request=$(ops_request "$OPS_COORDINATOR")
+  guard_sandbox
+  signalled TERM "$BATS_TEST_TMPDIR/stalled" "$REPO_ROOT/bin/team-load-check" --role ops --worktree "$wt" \
+    --request "$request" --toolkit prod-write --toolkit prod-read
+  assert_equal "$status" 143
+  # Ended by team-ops-end, which deletes its transcript too.
+  assert_equal "$(ended_sessions)" "$(printf '%s\n' '["stop","6f93fe38"]' '["rm","6f93fe38"]')"
+  assert_equal "$(find "$HOME/.claude/projects" -name "$ops_uuid*")" ""
+  assert_equal "$(drill_lines)" "$(drill_line load-check-ops-prod-write fail)"
+  assert_contains "$(<"$BATS_TEST_TMPDIR/signalled.err")" "$(held TERM)"
+}
+
+@test "a context form signalled while a later role's launch still runs removes that session and those before it, and launches no more" {
+  context_setup
+  launch_stalls builder
+  guard_sandbox
+  signalled TERM "$BATS_TEST_TMPDIR/stalled" "$REPO_ROOT/bin/team-load-check" --context
+  assert_equal "$status" 143
+  assert_equal "$(stub_calls claude | jq -r 'select(.[0] == "rm") | .[1]')" "$(printf '%s\n' 1a1a1a1a 2b2b2b2b)"
+  [[ ! -e $BATS_TEST_TMPDIR/launch-reviewer ]]
+  # The context form records no drill.
+  [[ ! -e $TEAM_HOME/drills.jsonl ]]
+  left_nothing
 }
 
 @test "a run the doctor stops, a malformed command line, and a lease rehearsal stopped before the launch record nothing" {
@@ -2493,146 +2663,28 @@ error line>"
   left_nothing
 }
 
-@test "without --codegraph the worktree is not indexed, and a CodeGraph tool in the planner is a stray" {
-  stub_command codegraph
-  inventory mcp__codegraph__codegraph_explore --- tdd
+@test "a planner's tool of a server that is neither a toolkit's nor built in is a stray, named" {
+  inventory mcp__made-up__look --- tdd
   run_bin -1 team-load-check
-  assert_contains "$output" "FAIL: MCP tools from outside the toolkits:"$'\n'"  mcp__codegraph__codegraph_explore"
-  assert_equal "$(stub_calls codegraph)" ""
-  [[ $(cat "$BATS_TEST_TMPDIR/launch") != *.codegraph* ]]
+  assert_contains "$output" "FAIL: MCP tools from outside the toolkits:"$'\n'"  mcp__made-up__look"
+  [[ $output != *"  mcp__team__report"* ]]
   left_nothing
 }
 
-@test "--codegraph with --startup, --probe, the ops form or an assistant form is refused before the doctor runs" {
-  read_setup
+@test "--codegraph is refused as an unknown argument is, before the doctor runs" {
   printf '%s\n' '#!/usr/bin/env bash' 'touch "$BATS_TEST_TMPDIR/doctor-ran"' 'exit 1' >"$TEAM_DOCTOR"
-  local request
-  request=$(ops_request "$OPS_COORDINATOR")
-  run_bin -2 team-load-check --startup --codegraph
-  assert_contains "$output" "team-load-check: --codegraph is for the planner form and --context only"
-  run_bin -2 team-load-check --probe --codegraph
-  assert_contains "$output" "team-load-check: --codegraph is for the planner form and --context only, of a planner, builder, reviewer or topic"
-  run_bin -2 team-load-check --role ops --worktree "$HOME" --request "$request" --toolkit prod-read --codegraph
-  assert_contains "$output" "team-load-check: --codegraph is for the planner form and --context only, of a planner, builder, reviewer or topic"
-  run_bin -2 team-load-check --role assistant-read --request "$request" --toolkit prod-read --codegraph
-  assert_contains "$output" "team-load-check: --codegraph is for the planner form and --context only, of a planner, builder, reviewer or topic"
-  run_bin -2 team-load-check --context --role assistant --codegraph
-  assert_contains "$output" "team-load-check: --codegraph is for the planner form and --context only, of a planner, builder, reviewer or topic"
+  local form unknown
+  for form in '' --context; do
+    # shellcheck disable=SC2086 # no form is no argument
+    run_bin -2 team-load-check $form --made-up
+    unknown=$output
+    # shellcheck disable=SC2086 # no form is no argument
+    run_bin -2 team-load-check $form --codegraph
+    assert_equal "$output" "$unknown"
+    assert_contains "$output" "usage: team-load-check [--toolkit <name>]..."
+  done
   [[ ! -e $BATS_TEST_TMPDIR/doctor-ran ]]
   assert_equal "$(stub_calls claude)" ""
-  assert_equal "$(stub_calls claude-assistant-read)" ""
-}
-
-# tracks_codegraph: the checkout tracks .codegraph/.gitignore, as a project that chose CodeGraph
-# does.
-tracks_codegraph() {
-  mkdir "$code/.codegraph"
-  printf '%s\n' '*' '!.gitignore' >"$code/.codegraph/.gitignore"
-  git -C "${code:?}" add .codegraph
-  git -C "${code:?}" commit -q -m "chore: choose CodeGraph"
-  git -C "${code:?}" push -q origin main
-}
-
-@test "without --codegraph a checkout that tracks .codegraph/ is launched unindexed, and an index built after the launch adds no server to what is expected" {
-  tracks_codegraph
-  codegraph_stub
-  touch "$STUB_FIXTURES/session-indexes"
-  inventory --- tdd
-  run_bin -0 team-load-check
-  assert_equal "${lines[-1]}" PASS
-  assert_equal "$(stub_calls codegraph)" ""
-  [[ $(cat "$BATS_TEST_TMPDIR/launch") != *.codegraph* ]]
-  left_nothing
-
-  context_setup
-  run_bin -0 team-load-check --context --role reviewer
-  [[ $output != *FAIL* ]]
-  assert_equal "${lines[-1]}" PASS
-  assert_equal "$(stub_calls codegraph)" ""
-  left_nothing
-}
-
-# codegraph_stub: a codegraph whose init notes its environment's telemetry switches and whether its
-# stdin was /dev/null, then makes the index in the worktree it was given, and whose status answers
-# for that worktree.
-codegraph_stub() {
-  stub_command codegraph
-  stub_script codegraph <<'SH'
-if [[ $1 == status ]]; then
-  jq -cn --arg dir "${!#}" --argjson indexed "$([[ -f ${!#}/.codegraph/codegraph.db ]] && echo true || echo false)" \
-    '{initialized: $indexed, projectPath: $dir}'
-fi
-[[ $1 == init ]] || exit 0
-echo "$CODEGRAPH_TELEMETRY $DO_NOT_TRACK" >"$BATS_TEST_TMPDIR/codegraph-env"
-if [[ /dev/stdin -ef /dev/null ]]; then echo null >"$BATS_TEST_TMPDIR/codegraph-stdin"; else echo other >"$BATS_TEST_TMPDIR/codegraph-stdin"; fi
-touch "${!#}/.codegraph/codegraph.db"
-SH
-}
-
-@test "--codegraph indexes the planner's worktree before its launch, telemetry off and stdin closed, and the planner with codegraph_explore loaded passes" {
-  codegraph_stub
-  inventory mcp__codegraph__codegraph_explore --- tdd
-  run_bin -0 team-load-check --codegraph
-  # The load check's build comes first; each launch then only syncs it.
-  assert_equal "$(stub_calls codegraph | head -n 1)" "[\"init\",\"$wt\"]"
-  assert_equal "$(stub_calls codegraph | jq -r '.[0]' | sort | uniq -c | awk '$2 == "init" { print $1 }')" 1
-  assert_equal "$(cat "$BATS_TEST_TMPDIR/codegraph-env")" "0 1"
-  assert_equal "$(cat "$BATS_TEST_TMPDIR/codegraph-stdin")" null
-  assert_contains "$(cat "$BATS_TEST_TMPDIR/launch")" .codegraph
-  [[ $output != *FAIL* ]]
-  assert_equal "${lines[-1]}" PASS
-  left_nothing
-}
-
-@test "with --codegraph, a planner that did not list codegraph_explore, or had it deferred behind ToolSearch, fails" {
-  codegraph_stub
-  inventory --- tdd
-  run_bin -1 team-load-check --codegraph
-  assert_contains "$output" "FAIL: the session did not list mcp__codegraph__codegraph_explore"
-  assert_contains "$output" "FAIL: the built-in MCP server codegraph brought no tools"
-  [[ $output != *"deferred behind ToolSearch"* ]]
-  left_nothing
-
-  inventory mcp__codegraph__codegraph_explore --- tdd
-  echo '{"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["mcp__codegraph__codegraph_explore"],"removedNames":[]}}' \
-    >>"$STUB_FIXTURES/planner.jsonl"
-  run_bin -1 team-load-check --codegraph
-  assert_contains "$output" "FAIL: codegraph_explore was deferred behind ToolSearch, not loaded"
-  [[ $output != *"did not list"* ]]
-  [[ $output != *"brought no tools"* ]]
-  left_nothing
-}
-
-@test "an index --codegraph cannot build, codegraph missing, failing or timing out, launches nothing and records nothing" {
-  inventory mcp__codegraph__codegraph_explore --- tdd
-  # No codegraph on PATH at all.
-  local dir trimmed='' dirs
-  IFS=: read -ra dirs <<<"$PATH"
-  for dir in "${dirs[@]}"; do [[ -x $dir/codegraph ]] || trimmed+=${trimmed:+:}$dir; done
-  PATH=$trimmed run_bin -1 team-load-check --codegraph
-  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph is not on PATH"
-  assert_equal "${lines[-1]}" "load check FAILED"
-  left_nothing
-
-  stub_command codegraph
-  stub_script codegraph <<'SH'
-echo "a warning" >&2
-echo "no space left on the device" >&2
-exit 3
-SH
-  run_bin -1 team-load-check --codegraph
-  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init exited 3: no space left on the device"
-  left_nothing
-
-  stub_script codegraph <<'SH'
-sleep 10
-SH
-  TEAM_LOAD_CHECK_INDEX_SECONDS=1 run_bin -1 team-load-check --codegraph
-  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init did not end within 1 s"
-  left_nothing
-
-  assert_equal "$(stub_calls claude | jq -c 'select(.[0] == "--bg")')" ""
-  [[ ! -e $TEAM_HOME/drills.jsonl ]]
 }
 
 @test "the planner's refused write reads as blocked when the request's copy of its result follows it" {
@@ -2655,59 +2707,20 @@ SH
     "true refused: T0 is the load check, which has no task to report to: nothing was sent"
 }
 
-@test "in the context form, a role whose built-in server brought no tools fails, and a CodeGraph tool without --codegraph is a stray" {
+@test "in the context form, a role whose built-in server brought no tools fails" {
   context_setup
   local fixtures=$BATS_TEST_TMPDIR/context-fixtures
   own_context_fixtures
   sed -i 's/,"mcp__team__report"//' "$fixtures/reviewer.jsonl"
-  sed -i '3i {"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["mcp__codegraph__codegraph_explore"],"removedNames":[]}}' \
-    "$fixtures/builder.jsonl"
   run_bin -1 team-load-check --context
   assert_contains "$output" "FAIL reviewer: the built-in MCP server team brought no tools"
-  assert_contains "$output" "FAIL builder: MCP tools from outside the toolkits:"$'\n'"  mcp__codegraph__codegraph_explore"
+  [[ $output != *"FAIL builder"* ]]
   [[ $output != *"FAIL planner"* ]]
   assert_equal "${lines[-1]}" "load check FAILED"
   left_nothing
 }
 
-@test "the context form with --codegraph indexes the worktree, and each role must have codegraph_explore loaded, not deferred" {
-  context_setup
-  codegraph_stub
-  local fixtures=$BATS_TEST_TMPDIR/context-fixtures role
-  own_context_fixtures
-  for role in planner builder reviewer; do
-    sed -i '3i {"type":"attachment","attachment":{"type":"prompt_snapshot","tools":[{"name":"Read"},{"name":"mcp__codegraph__codegraph_explore"}]}}' \
-      "$fixtures/$role.jsonl"
-  done
-  run_bin -0 team-load-check --context --codegraph
-  # The load check's build comes first; each launch then only syncs it.
-  assert_equal "$(stub_calls codegraph | head -n 1)" "[\"init\",\"$wt\"]"
-  assert_equal "$(stub_calls codegraph | jq -r '.[0]' | sort | uniq -c | awk '$2 == "init" { print $1 }')" 1
-  [[ $output != *FAIL* ]]
-  assert_equal "${lines[-1]}" PASS
-  left_nothing
-
-  # The builder's had it deferred; the reviewer's never had it.
-  rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
-  cp "$BATS_TEST_DIRNAME/fixtures/load-check-context/reviewer.jsonl" "$fixtures/reviewer.jsonl"
-  sed -i '3s/.*/{"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["mcp__codegraph__codegraph_explore"],"removedNames":[]}}/' \
-    "$fixtures/builder.jsonl"
-  run_bin -1 team-load-check --context --codegraph
-  assert_contains "$output" "FAIL builder: codegraph_explore was deferred behind ToolSearch, not loaded"
-  assert_contains "$output" "FAIL reviewer: the session did not list mcp__codegraph__codegraph_explore"
-  assert_contains "$output" "FAIL reviewer: the built-in MCP server codegraph brought no tools"
-  [[ $output != *"FAIL planner"* ]]
-  left_nothing
-}
-
-@test "the header documents --codegraph and each line it prints" {
+@test "the header documents the line on a built-in server that brought no tools" {
   run_bin -0 team-load-check --help
-  assert_contains "$output" "team-load-check [--codegraph] [--toolkit <name>]..."
   assert_contains "$output" "FAIL: the built-in MCP server <name> brought no tools"
-  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph is not on PATH"
-  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init exited <n>: <its last
-    error line>"
-  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init did not end within <s> s"
-  assert_contains "$output" "FAIL: the session did not list mcp__codegraph__codegraph_explore"
-  assert_contains "$output" "FAIL: codegraph_explore was deferred behind ToolSearch, not loaded"
 }

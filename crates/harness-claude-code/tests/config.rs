@@ -2,21 +2,13 @@ use std::path::PathBuf;
 
 use harness_claude_code::config::mcp_servers;
 use serde_json::json;
-use team_model::codegraph::BuiltinServer;
+use team_model::builtin_servers::BuiltinServer;
 
-fn team() -> BuiltinServer {
+fn team(launcher: &str) -> BuiltinServer {
     BuiltinServer::Team {
-        launcher: PathBuf::from("/code/bin/team"),
+        launcher: PathBuf::from(launcher),
         task: "T7".to_owned(),
         session: "T7-builder-04".to_owned(),
-    }
-}
-
-fn codegraph() -> BuiltinServer {
-    BuiltinServer::CodeGraph {
-        launcher: PathBuf::from("/code/bin/team"),
-        program: PathBuf::from("/usr/local/bin/codegraph"),
-        worktree: PathBuf::from("/work/tree with space"),
     }
 }
 
@@ -28,7 +20,7 @@ fn no_built_in_server_renders_an_empty_set() {
 #[test]
 fn the_team_server_runs_team_mcp_for_the_task_and_session() {
     assert_eq!(
-        mcp_servers(&[team()]),
+        mcp_servers(&[team("/code/bin/team")]),
         json!({"mcpServers": {
             "team": {
                 "command": "/code/bin/team",
@@ -39,63 +31,8 @@ fn the_team_server_runs_team_mcp_for_the_task_and_session() {
 }
 
 #[test]
-fn the_codegraph_server_runs_the_team_stand_in_for_the_worktree_and_program_always_loaded_with_telemetry_off()
- {
-    assert_eq!(
-        mcp_servers(&[codegraph()]),
-        json!({"mcpServers": {
-            "codegraph": {
-                "command": "/code/bin/team",
-                "args": [
-                    "codegraph-mcp",
-                    "--worktree",
-                    "/work/tree with space",
-                    "--program",
-                    "/usr/local/bin/codegraph"
-                ],
-                "env": {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1"},
-                "timeout": 120_000,
-                "alwaysLoad": true
-            }
-        }})
-    );
-}
-
-#[test]
-fn both_servers_render_side_by_side() {
-    assert_eq!(
-        mcp_servers(&[team(), codegraph()]),
-        json!({"mcpServers": {
-            "team": {
-                "command": "/code/bin/team",
-                "args": ["mcp", "--task", "T7", "--session", "T7-builder-04"]
-            },
-            "codegraph": {
-                "command": "/code/bin/team",
-                "args": [
-                    "codegraph-mcp",
-                    "--worktree",
-                    "/work/tree with space",
-                    "--program",
-                    "/usr/local/bin/codegraph"
-                ],
-                "env": {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1"},
-                "timeout": 120_000,
-                "alwaysLoad": true
-            }
-        }})
-    );
-}
-
-#[test]
-fn a_worktree_with_a_space_a_quote_and_a_dollar_is_passed_whole_as_an_argument() {
-    let worktree = "/work/it's a \"tree\" $HOME";
-    let rendered = mcp_servers(&[BuiltinServer::CodeGraph {
-        launcher: PathBuf::from("/code/bin/team"),
-        program: PathBuf::from("/usr/local/bin/codegraph"),
-        worktree: PathBuf::from(worktree),
-    }]);
-    let entry = &rendered["mcpServers"]["codegraph"];
-    assert_eq!(entry["args"][2], worktree);
-    assert_eq!(entry["args"][0], "codegraph-mcp");
+fn a_launcher_with_a_space_a_quote_and_a_dollar_is_the_command_whole() {
+    let launcher = "/code/it's a \"tree\" $HOME/bin/team";
+    let rendered = mcp_servers(&[team(launcher)]);
+    assert_eq!(rendered["mcpServers"]["team"]["command"], launcher);
 }

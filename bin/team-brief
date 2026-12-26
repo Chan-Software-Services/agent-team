@@ -46,12 +46,16 @@
 # your change reaches, never the whole suite, which CI runs on every head you push: " and its text,
 # or, when the project lists local_checks and no required_checks, "Run only the tests your change
 # reaches, never the whole suite, which the project's local checks run at each review and merge: "
-# and its text; without, "Nothing but you runs <project>'s whole suite, so run it once at your end,
-# as the project's docs say, beside the tests your change reaches as you go."; with its branch_ci
-# too, local_checks or not, "Run only the tests you wrote or changed, never the whole suite, which
-# CI runs on your branch's head: " and its changed_tests), ui, task_branch and task_worktree (the
-# task worktree's branch and path, the same as branch and worktree without --ticket), parallel,
-# captures, ci and pause, from the ledger and projects.toml.
+# and its text; without, "Nothing but you runs <project>'s whole suite, so run it once at your
+# end, as the project's docs say, beside the tests your change reaches as you go."; with its
+# branch_ci too, local_checks or not, "Run only the tests you wrote or changed, never the whole
+# suite, which CI runs on your branch's head: " and its changed_tests; with a list in force of
+# test_commands (team project <name> test_commands), each of these ends "Run each test command in a
+# call of its own, and it starts once the machine has memory for it: when its call moves to the
+# background, wait for it there and never start it a second time, and when it exits 75, do what its
+# last line says: report paused with that line, or run it again."), ui, task_branch and
+# task_worktree (the task worktree's branch and path, the same as branch and worktree without
+# --ticket), parallel, captures, ci and pause, from the ledger and projects.toml.
 # pause is empty unless Daniel answered the design pause (team-next's ask design-<the first 8 of the
 # latest review's head>) with 3 or 5: then a newline and a list item's continuation telling the
 # builder to name the one thing the failed fixes all assumed, test it on its own, and write what it
@@ -120,7 +124,10 @@
 # command. A {{> spec-sections}} line, in planner-feature, planner-interview and builder-fix, is the
 # sections a spec carries for team-tickets --check, from templates/briefs/spec-sections/sections.md,
 # the one place that lists them, but for its lines that start "   On agent-team, ", which only the
-# team's own project (own_project) gets. A {{> review-rules}} line, in the reviewer, rereview and
+# team's own project (own_project) gets. A {{> invented-examples}} line, in planner-feature,
+# planner-interview, planner-research and builder-fix, is the rule that an example in a plan is
+# invented, with the comparison that checks it, from templates/briefs/invented-examples/rule.md,
+# the one place that states it. A {{> review-rules}} line, in the reviewer, rereview and
 # verify templates where their checks are listed, is the project's standing review rules, the team
 # home's projects/<project>/review-rules.md: the coordinator's records, never code, read as written
 # before the placeholders, so they may use any, and put in as a paragraph of their own, but for its
@@ -440,6 +447,13 @@ elif [[ -n $changed_tests && $local_checks != none && -z $required_checks ]]; th
 elif [[ -n $changed_tests ]]; then
   values[tests]="Run only the tests your change reaches, never the whole suite, which CI runs on every head you push: $changed_tests"
 fi
+# The shell of a builder of a project with test_commands routes each of them through a wait for
+# memory (team-worker), so its brief says what that wait looks like.
+test_commands=$(team_project "$project" test_commands)
+if [[ -n $test_commands ]]; then
+  [[ ${values[tests]} == *. ]] || values[tests]+=.
+  values[tests]+=" Run each test command in a call of its own, and it starts once the machine has memory for it: when its call moves to the background, wait for it there and never start it a second time, and when it exits 75, do what its last line says: report paused with that line, or run it again."
+fi
 # A builder of a project with branch_ci ends its round with CI's run of the head it pushed, which
 # team-ci-run finds or starts and waits on; under a Disclosure section a ticket's builder pushes
 # nothing, and CI first runs at the delivery, whose push comes after the review.
@@ -595,6 +609,13 @@ if grep -qxF -- "$spec_sections_line" <<<"$text"; then
     spec_sections=$(grep -v '^   On agent-team, ' <<<"$spec_sections" || true)
   fi
   text=${text//"$spec_sections_line"/"$spec_sections"}
+fi
+
+# The rule on a plan's examples, in place of an {{> invented-examples}} line: the one sentence,
+# templates/briefs/invented-examples/rule.md, the planners' briefs and builder-fix's alike.
+examples_line='{{> invented-examples}}'
+if grep -qxF -- "$examples_line" <<<"$text"; then
+  text=${text//"$examples_line"/"$(<"$briefs/invented-examples/rule.md")"}
 fi
 
 # The agent-review a reviewer posts in place of a {{> review-status}} line: none, where the
@@ -939,7 +960,7 @@ if deriving proofs; then
     def span: if test("[[:cntrl:]`]") then "`\(tojson | gsub("`"; "\\u0060"))`" else "`\(.)`" end;
     def item:
       "- \(.file | span)" + (
-        if .kind == "touches" then " covers \(.covers | span), which this change touches: say in `review.md` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change"
+        if .kind == "touches" then " covers \(.covers | span), which this change touches: say in `review.md` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change; a proof with a `## Machine check` is checked again at the new code, or loses that section and its directory in the same PR, and a recorded blob that differs from the one at the head is **blocking**"
         elif .kind == "edited" then ", which this change edits, so it needs a fresh audit before the merge (`team proof packet`)"
         elif .kind == "deleted" then ", which this change deletes: say in `review.md` why the bound no longer needs stating, else it is **blocking**"
         else ": cannot be read at `\(.at)`: read its diff by hand" end);

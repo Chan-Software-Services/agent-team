@@ -17,16 +17,17 @@ use crate::wire::{
     FindingsTriageAnswer, FindingsTriageRequest, Hello, InboxAnswer, LeaseAnchorRequest,
     LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest,
     LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer,
-    MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest, MemoryListAnswer,
-    MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer, MemoryTicketRequest,
-    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
-    OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer,
-    PostInboxAnswer, PostInboxRequest, PostRequest, PreferenceListAnswer, PreferenceProposeAnswer,
+    MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery,
+    MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryReviseAnswer,
+    MemoryReviseRequest, MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer,
+    NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer,
+    OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
+    PostInboxRequest, PostRequest, PreferenceListAnswer, PreferenceProposeAnswer,
     PreferenceProposeRequest, PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest,
     QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
-    QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer,
-    SessionsAnswer, Status, StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer,
-    UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest,
+    QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
+    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer, UptakeQuery,
+    UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -260,6 +261,10 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             Some(generator.subschema_for::<QueueAmendRequest>().to_value()),
             Some(generator.subschema_for::<QueueChangeAnswer>().to_value()),
         ),
+        Verb::QueueReady => (
+            Some(generator.subschema_for::<QueueReadyRequest>().to_value()),
+            Some(generator.subschema_for::<QueueChangeAnswer>().to_value()),
+        ),
         Verb::QueueApprove => (
             Some(generator.subschema_for::<QueueApproveRequest>().to_value()),
             Some(generator.subschema_for::<QueueChangeAnswer>().to_value()),
@@ -288,6 +293,10 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             None,
             Some(generator.subschema_for::<MemoryListAnswer>().to_value()),
         ),
+        Verb::MemoryDue => (
+            Some(generator.subschema_for::<MemoryDueQuery>().to_value()),
+            Some(generator.subschema_for::<MemoryDueAnswer>().to_value()),
+        ),
         Verb::MemoryApprove => (
             Some(generator.subschema_for::<MemoryApproveRequest>().to_value()),
             Some(generator.subschema_for::<MemoryApproveAnswer>().to_value()),
@@ -299,6 +308,10 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::MemoryRegroup => (
             Some(generator.subschema_for::<MemoryRegroupRequest>().to_value()),
             Some(generator.subschema_for::<MemoryRegroupAnswer>().to_value()),
+        ),
+        Verb::MemoryRevise => (
+            Some(generator.subschema_for::<MemoryReviseRequest>().to_value()),
+            Some(generator.subschema_for::<MemoryReviseAnswer>().to_value()),
         ),
         Verb::MemoryTicket => (
             Some(generator.subschema_for::<MemoryTicketRequest>().to_value()),

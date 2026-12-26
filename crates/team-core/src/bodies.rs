@@ -139,6 +139,17 @@ pub fn write_in(
     Ok(hash)
 }
 
+pub fn restored(platform: &dyn Platform, home: &Path, body: &[u8]) -> Result<bool, Error> {
+    match find(platform, home, STORE, &BodyHash::of(body))? {
+        Found::Whole(_) | Found::Changed(_) => Ok(false),
+        Found::Nothing => {
+            writer::holding(platform)?;
+            write(platform, home, body)?;
+            Ok(true)
+        }
+    }
+}
+
 pub fn append(
     platform: &dyn Platform,
     writer: &mut Writer,

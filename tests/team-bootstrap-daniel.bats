@@ -8,6 +8,7 @@
 load helpers/common
 load helpers/doctor
 load helpers/bootstrap
+load helpers/approver
 
 setup() {
   sandbox
@@ -26,9 +27,9 @@ setup() {
   installed_from "sudo pacman -S --needed " $ARCH_PACKAGES
   run_bin -1 team-bootstrap
   assert_equal "$(tail -n1 <<<"$output")" "tools: Daniel: in your own terminal run $CODE_CHECKOUT/bin/team-bootstrap --stage tools, which installs treehouse op with sudo and asks for your password; then team-bootstrap again"
-  # Six installs, and OpenCode's move runs npm twice: the uninstall of OpenCode 1's package, then
+  # Five installs, and OpenCode's move runs npm twice: the uninstall of OpenCode 1's package, then
   # its install.
-  assert_equal "$(stub_calls npm | wc -l)" 7
+  assert_equal "$(stub_calls npm | wc -l)" 6
   assert_contains "$output" "tools: running: $FORK_BUILD"
   # MongoDB's Database Tools go to ~/.local/bin, with no sudo.
   assert_contains "$output" "tools: running: $(download_fix mongodump linux-amd64 'sha256sum -c -' tar)"
@@ -154,7 +155,7 @@ $SITE"
   assert_equal "$(stage_lines check | tail -n1)" "summary: set up, and this machine holds the lease"
   # After the daemon's own step, which the sysctl is no use without.
   printf '%s\n' 'echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2' \
-    'exit 1' >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}.sh"
+    'exit 1' >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}_{{.SecurityOptions}}.sh"
   run_bin -1 team-bootstrap --stage check
   assert_equal "$(stage_lines check | grep '^Daniel' | cut -d: -f1-2)" "Daniel 1: docker
 Daniel 2: docker veth"
@@ -368,7 +369,7 @@ preflight: done: jq, git and Python 3.11 are installed"
   tools_at arch
   headless
   printf '%s\n' 'echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2' \
-    'exit 1' >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}.sh"
+    'exit 1' >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}_{{.SecurityOptions}}.sh"
   local user
   user=$(id -un)
   run_bin -1 team-bootstrap --stage check
@@ -385,4 +386,227 @@ Daniel 2: docker"
   touch "$TEAM_SYSTEM_ROOT/var/lib/systemd/linger/$(id -un)"
   run_bin -1 team-bootstrap --stage check
   assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: secrets: in your own terminal (your SSH session), not through an agent: eval \$(op signin) (the first time, op account add), then $CODE_CHECKOUT/bin/team-secrets restore (discord-access-json: missing)"
+}
+
+@test "on a headless host an account that may not administer the machine gets the secrets through Daniel's approver" {
+  tools_at arch
+  headless
+  not_an_administrator
+  rm "$HOME/.claude/channels/discord/access.json" "$TEAM_1PASSWORD_APP"
+  mkdir -p "$TEAM_SYSTEM_ROOT/var/lib/systemd/linger"
+  touch "$TEAM_SYSTEM_ROOT/var/lib/systemd/linger/$(id -un)"
+  local restore="$CODE_CHECKOUT/bin/team-secrets restore (discord-access-json: missing)"
+
+  # With no place for the approver, the secrets step names who makes it, once.
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: secrets: Daniel's 1Password approver has no place on this machine, which an administrator makes: sops/own-user.md, \"Make the way for 1Password\"; then $restore"
+
+  approvers_place
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: secrets: with team-op-approve waiting in Daniel's own account (sops/own-user.md, \"1Password on a headless host\"), in your own terminal, not through an agent: $restore, and Daniel says yes there"
+}
+
+@test "on a headless host with no secret to restore, a missing approver's place is still Daniel's step" {
+  tools_at arch
+  headless
+  not_an_administrator
+  mkdir -p "$TEAM_SYSTEM_ROOT/var/lib/systemd/linger"
+  touch "$TEAM_SYSTEM_ROOT/var/lib/systemd/linger/$(id -un)"
+  run_bin team-bootstrap --stage check
+  assert_contains "$(stage_lines check)" "1password: Daniel: make it in their own account, as that step says (Daniel's 1Password approver has no place on this machine, which an administrator makes: sops/own-user.md, \"Make the way for 1Password\")"
+}
+
+# The step the bootstrap prints for <command> at <stage>, in an account that may not administer the
+# machine: admin_line <stage> <command>
+admin_line() {
+  echo "$1: Daniel: in an account that may administer this machine, run $2; then team-bootstrap again"
+}
+
+# The lock's command for op on Arch, which needs sudo.
+op_fix() {
+  lock_of op .source.arch
+}
+
+# A PATH like this one but with no jq and no python3, in $BATS_TEST_TMPDIR/without-jq.
+path_without_jq() {
+  local path=$BATS_TEST_TMPDIR/without-jq dir dirs
+  mkdir -p "$path"
+  IFS=: read -ra dirs <<<"$PATH"
+  for dir in "${dirs[@]}"; do
+    [[ -d $dir ]] && ln -s "$dir"/* "$path/" 2>/dev/null || true
+  done
+  rm -f "$path/jq" "$path"/python3*
+  echo "$path"
+}
+
+@test "on Arch in an account with no administrator right the preflight prints pacman's command and stops, in a terminal too" {
+  fresh arch
+  not_an_administrator
+  local path line
+  path=$(path_without_jq)
+  line=$(admin_line preflight "sudo pacman -S --needed --noconfirm jq python")
+  PATH=$path run_bin -1 team-bootstrap --name laptop
+  assert_equal "$output" "preflight: Arch Linux
+$line"
+  # env sets the bootstrap's PATH alone: the terminal itself needs python3.
+  run_in_terminal -1 -- env PATH="$path" "$CODE_CHECKOUT/bin/team-bootstrap" --name laptop
+  assert_contains "$output" "$line"
+  assert_equal "$(install_calls)" ""
+}
+
+@test "on a Mac in an account with no administrator right the preflight prints brew's command and stops, in a terminal too" {
+  fresh macos
+  not_an_administrator
+  local path line formula
+  path=$(path_without_jq)
+  formula=$(lock_of python '.source.macos | ltrimstr("brew install ")')
+  line=$(admin_line preflight "brew install jq $formula")
+  PATH=$path run_bin -1 team-bootstrap --name laptop
+  assert_equal "$output" "preflight: macOS
+$line"
+  run_in_terminal -1 -- env PATH="$path" "$CODE_CHECKOUT/bin/team-bootstrap" --name laptop
+  assert_contains "$output" "$line"
+  assert_equal "$(install_calls)" ""
+}
+
+@test "on Arch in an account with no administrator right the packages and tools stages print each command and stop, and the run goes on once they ran" {
+  fresh arch
+  not_an_administrator
+  local line
+  line=$(admin_line packages "sudo pacman -S --needed --noconfirm $ARCH_PACKAGES")
+  run_bin -1 team-bootstrap --name laptop
+  assert_equal "$(tail -n1 <<<"$output")" "$line"
+  run_in_terminal -1 -- "$CODE_CHECKOUT/bin/team-bootstrap"
+  assert_contains "$output" "$line"
+  # A dry run says the same.
+  run_bin team-bootstrap --stage packages --dry-run
+  assert_equal "$output" "$line"
+  assert_equal "$(install_calls)" ""
+
+  # Once an administrator ran it, the tools stage installs what needs none, then prints treehouse's
+  # and op's commands, each whole on its own line, after a rootless Docker that refuses too.
+  stand_in_rootless_docker
+  echo "rootless-docker: a refusal" >"$STUB_FIXTURES/rootless-docker-refusal"
+  # shellcheck disable=SC2086 # the list splits into packages
+  installed_from "sudo pacman -S --needed " $ARCH_PACKAGES
+  local treehouse
+  run_bin -1 team-bootstrap
+  assert_equal "$(tail -n1 <<<"$output")" "$(admin_line tools "$(op_fix)")"
+  treehouse=$(tail -n2 <<<"$output" | head -n1)
+  assert_contains "$treehouse" "tools: Daniel: in an account that may administer this machine, run f=\$(mktemp) && curl"
+  assert_contains "$treehouse" "sudo tar -xzf \"\$f\" -C /usr/local/bin treehouse && rm -f \"\$f\"; then team-bootstrap again"
+  assert_contains "$output" "tools: running: $FORK_BUILD"
+  assert_contains "$output" "tools: running: $(download_fix mongodump linux-amd64 'sha256sum -c -' tar)"
+  assert_contains "$(cat "$HOME/.bashrc")" 'export PATH="$HOME/.local/bin:$PATH" # team-bootstrap'
+  # The run stops there, as at any step of Daniel's; the stages that need no administrator run.
+  [[ $output != *"projects: "* ]]
+  local stage
+  for stage in projects config; do
+    run_bin team-bootstrap --stage "$stage"
+    assert_contains "$output" "$stage: "
+    [[ $output != *"Daniel: in an account"* ]]
+  done
+  run_in_terminal -1 -- "$CODE_CHECKOUT/bin/team-bootstrap" --stage tools
+  assert_contains "$output" "$(admin_line tools "$(op_fix)")"
+  assert_equal "$(stub_calls sudo)" ""
+
+  mark_installed treehouse
+  mark_installed op
+  rm "$STUB_FIXTURES/rootless-docker-refusal"
+  run_bin team-bootstrap
+  [[ $output != *"Daniel: in an account"* ]]
+  assert_contains "$output" "tools: running: "
+  assert_equal "$(tail -n1 "$STUB_CALLS/rootless-docker.log")" "install"
+  assert_contains "$output" "check: "
+  assert_equal "$(stub_calls sudo)" ""
+}
+
+@test "on a Mac in an account with no administrator right the packages stage prints each brew command on a line of its own and stops, and the run goes on once they ran" {
+  fresh macos
+  not_an_administrator
+  # An old git from Homebrew makes a command of its own, to upgrade it.
+  answer "git --version" "git version 2.30.0"
+  echo "git 2.30.0" >"$STUB_FIXTURES/brew-formulae"
+  run_bin -1 team-bootstrap --name laptop
+  local install lines
+  lines=$(grep '^packages: ' <<<"$output")
+  install=$(head -n1 <<<"$lines")
+  assert_contains "$install" "packages: Daniel: in an account that may administer this machine, run brew install 1password-cli"
+  assert_equal "$(tail -n +2 <<<"$lines")" "$(admin_line packages "brew upgrade git")
+$(admin_line packages "brew install --cask docker-desktop")"
+  run_in_terminal -1 -- "$CODE_CHECKOUT/bin/team-bootstrap"
+  assert_contains "$output" "$(admin_line packages "brew upgrade git")"
+  assert_equal "$(install_calls)" ""
+
+  # Once an administrator ran them, the tools stage asks nothing of one on a Mac.
+  install=${install#*, run brew install }
+  # shellcheck disable=SC2086 # the list splits into formulae
+  installed_from "brew install " ${install%; then team-bootstrap again}
+  installed_from "brew install --cask " docker-desktop
+  answer "git --version" "git version 2.50.0"
+  run_bin team-bootstrap
+  [[ $output != *"Daniel: in an account"* ]]
+  assert_contains "$output" "tools: running: $FORK_BUILD"
+  assert_contains "$output" "check: "
+  assert_equal "$(install_calls | grep -E '^(brew|sudo) ')" ""
+}
+
+@test "the 1Password CLI's command on Arch downloads to a file of its own, which it removes" {
+  fresh arch
+  local tmp=$BATS_TEST_TMPDIR/op-tmp
+  mkdir -p "$tmp"
+  TMPDIR=$tmp bash -c "$(op_fix)"
+  assert_contains "$(stub_calls curl)" "$tmp/"
+  assert_contains "$(stub_calls sudo)" "$tmp/"
+  assert_equal "$(ls -A "$tmp")" ""
+}
+
+@test "on a Mac in an account with no administrator right the Xcode tools and Homebrew are installed in an administrator's" {
+  fresh macos
+  not_an_administrator
+  stub_reply xcode-select "xcode-select: error: unable to get active developer directory" 2
+  run_bin -1 team-bootstrap --name laptop
+  assert_equal "$output" "preflight: macOS
+preflight: Daniel: install the Xcode Command Line Tools in an account that may administer this machine: run xcode-select --install and accept its dialog; then team-bootstrap again"
+
+  # Homebrew, where no brew is on PATH.
+  stub_reply xcode-select /Library/Developer/CommandLineTools
+  rm "$BATS_TEST_TMPDIR/stubs/brew"
+  if ! command -v brew >/dev/null; then
+    run_bin -1 team-bootstrap --name laptop
+    assert_equal "$(tail -n1 <<<"$output")" "preflight: Daniel: install Homebrew in an account that may administer this machine, as https://brew.sh says; then in this account add the brew shellenv line it prints to ~/.zprofile, open a new terminal, then team-bootstrap again"
+    # A dry run goes on past a step of Daniel's, and still names the one step.
+    run_bin team-bootstrap --dry-run --name laptop --stage preflight
+    assert_equal "$(grep -c 'install Homebrew' <<<"$output")" 1
+  fi
+}
+
+@test "in an account with no administrator right the tools stage prints its commands for one even when it stops earlier" {
+  fresh arch
+  not_an_administrator
+  # shellcheck disable=SC2086 # the list splits into packages
+  installed_from "sudo pacman -S --needed " $ARCH_PACKAGES
+  local line
+  line=$(admin_line tools "$(op_fix)")
+  # A step of Daniel's: a shell the bootstrap does not know.
+  SHELL=/usr/bin/fish run_bin -1 team-bootstrap --stage tools
+  assert_contains "$output" "tools: Daniel: put ~/.local/bin on PATH"
+  assert_equal "$(tail -n1 <<<"$output")" "$line"
+  # An install that fails.
+  fresh arch
+  # shellcheck disable=SC2086 # the list splits into packages
+  installed_from "sudo pacman -S --needed " $ARCH_PACKAGES
+  stub_script curl <<<'exit 22'
+  run_bin -1 team-bootstrap --stage tools
+  assert_contains "$output" "tools: failed (exit "
+  assert_equal "$(tail -n1 <<<"$output")" "$line"
+}
+
+@test "the Bootstrap workflow's Arch drill plays Daniel in an account that may administer its machine" {
+  fresh arch
+  local groups
+  groups=$(sed -n 's/.*useradd -m -G \([a-z,]*\) daniel .*/\1/p' "$REPO_ROOT/.github/workflows/bootstrap.yml")
+  # shellcheck disable=SC2086 # the list splits into groups
+  account_groups daniel ${groups//,/ }
+  run -0 "$REPO_ROOT/bin/lib/own-user" admin
 }

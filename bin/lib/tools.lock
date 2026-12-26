@@ -33,16 +33,6 @@
       }
     },
     {
-      "name": "codegraph",
-      "version_cmd": "codegraph --version",
-      "version_pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)$",
-      "pin": "1.6.5",
-      "source": {
-        "arch": "npm install -g @colbymchenry/codegraph@1.6.5",
-        "macos": "npm install -g @colbymchenry/codegraph@1.6.5"
-      }
-    },
-    {
       "name": "gh-axi",
       "version_cmd": "gh-axi --version",
       "version_pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)$",
@@ -87,7 +77,7 @@
       "version_cmd": "opencode --version",
       "version_pattern": "^opencode v([0-9]+\\.[0-9]+\\.[0-9]+)",
       "pin": "2.5.1",
-      "note": "The guard plugin (bin/lib/opencode-guard/) and the gate-agent probe (bin/lib/opencode-probe.mjs) are written against OpenCode 2.5.1's plugin API and run output, so a pin move reruns the probe on the new version first. OpenCode 1's npm package, opencode-ai, is removed by the install: both packages own the opencode link.",
+      "note": "The guard plugin (bin/lib/opencode-guard/) and the gate-agent probe (bin/lib/opencode-probe.mjs) are written against OpenCode 2.5.1's plugin API and run output, so a pin move reruns the probe on the new version first. The probe fails on a tool the new version offers its model that the guard's tool list (bin/lib/opencode-guard/tools.js) has no row for, but it sees only the tools offered outright: a pin move also rereads, in OpenCode's source at the new version, the tools it offers inside Code Mode, behind a flag or to another model family, and each allowed tool's own code, and gives each new name a row, and it rereads there that OPENCODE_DISABLE_PROJECT_CONFIG and the config content's formatter: false still do what bin/lib/opencode-gate's header says. OpenCode 1's npm package, opencode-ai, is removed by the install: both packages own the opencode link.",
       "source": {
         "arch": "npm uninstall -g opencode-ai && npm install -g @opencode/cli@2.5.1",
         "macos": "npm uninstall -g opencode-ai && npm install -g @opencode/cli@2.5.1"
@@ -149,7 +139,7 @@
       "name": "no-mistakes",
       "version_cmd": "no-mistakes --version",
       "version_pattern": "no-mistakes version v([0-9]+\\.[0-9]+\\.[0-9]+[^ ]*)",
-      "note": "The doctor's gate-agent line reads the daemon's log line daemon environment ready (its path= value) in ~/.no-mistakes/logs/daemon.log, and its gate daemon line and the tools stage's restart read no-mistakes daemon status's line daemon running (pid <n>), so a pin move rechecks both against the new build.",
+      "note": "The pin follows the fork's dev, by a reviewed pull request here that names a commit, never a branch by name. The doctor's gate-agent line reads the daemon's log line daemon environment ready (its path= value) in ~/.no-mistakes/logs/daemon.log, and its gate daemon line and the tools stage's restart read no-mistakes daemon status's line daemon running (pid <n>), so a pin move rechecks both against the new build. A machine takes a new pin by team-bootstrap --stage tools, which restarts the gate's daemon while it runs: on Daniel's yes, with no gate at work.",
       "from": "fork",
       "release": {
         "repo": "kunchenguid/no-mistakes",
@@ -162,8 +152,8 @@
       },
       "fork": {
         "repo": "Chan-Software-Services/no-mistakes",
-        "commit": "2b1eec302c25d475b3634cd8277e6ac0b2d398e5",
-        "version": "1.84.0-257-g2b1eec3"
+        "commit": "e556ff1affe9fd36cd597d9337e8bfee077d4101",
+        "version": "1.84.0-298-ge556ff1"
       },
       "dir": {
         "arch": "~/.no-mistakes/bin",
@@ -486,7 +476,7 @@
       "version_pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)",
       "pin": "2.41.1",
       "source": {
-        "arch": "curl -fsSLo /tmp/op.zip https://cache.agilebits.com/dist/1P/op2/pkg/v2.41.1/op_linux_amd64_v2.41.1.zip && sudo unzip -od /usr/local/bin /tmp/op.zip op && sudo groupadd -f onepassword-cli && sudo chgrp onepassword-cli /usr/local/bin/op && sudo chmod g+s /usr/local/bin/op"
+        "arch": "f=$(mktemp) && curl -fsSLo \"$f\" https://cache.agilebits.com/dist/1P/op2/pkg/v2.41.1/op_linux_amd64_v2.41.1.zip && sudo unzip -od /usr/local/bin \"$f\" op && sudo groupadd -f onepassword-cli && sudo chgrp onepassword-cli /usr/local/bin/op && sudo chmod g+s /usr/local/bin/op && rm -f \"$f\""
       }
     },
     {

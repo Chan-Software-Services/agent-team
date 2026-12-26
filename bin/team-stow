@@ -78,9 +78,9 @@
 # compaction or restart before the run does not plan the same stow again.
 # --stop-runs does only this, for each task, with no lease needed, so a worker blocked in a
 # foreground test or gate returns and reads the STOW already sent: team-heavy stop --task T<n>
-# (the machine's heavy run, when it is the task's), then, in each of the task's worktrees whose
-# project delivers through no-mistakes, no-mistakes axi abort when no-mistakes axi shows an
-# active run on its branch; one line each says what it stopped.
+# (every live run of the task, heavy or test, waiting or running), then, in each of the task's
+# worktrees whose project delivers through no-mistakes, no-mistakes axi abort when no-mistakes
+# axi shows an active run on its branch; one line each says what it stopped.
 # In ~/.local/state/agent-team/: stow.lock, one team-stow at a time; stow.json, the sessions a run
 # stopped for each task it has not stowed yet, kept for its stowed while the lease's epoch holds.
 # Exit 0 done, 1 a task refused or a stack would not stop (the others still stowed), or a step
@@ -197,7 +197,7 @@ if [[ -n $begin ]]; then
   exit "$failed"
 fi
 
-# --stop-runs: each task's heavy run and active gate runs, nothing else, with no lock or lease.
+# --stop-runs: each task's live runs and active gate runs, nothing else, with no lock or lease.
 if [[ -n $stop_runs ]]; then
   [[ -z $all ]] || { stow_open; mapfile -t tasks < <(printf '%s\n' "${STOW_OPEN[@]}" | jq -r '.task // empty'); }
   failed=0

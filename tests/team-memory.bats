@@ -1,8 +1,10 @@
 #!/usr/bin/env bats
 # team memory: a closing task's memories proposed with collect, one fact or rule proposal each,
 # the coordinator's approve filing a fact into the team home's memory/<project>/ after the content
-# scan, a rule only with --rule, drop unfiling, ticket turning a rule into work, and the start
-# that files an approval a crash left staged. tests/team-close.bats holds the close's collect.
+# scan, a rule only with --rule, stamped with who checked it and over the old one with --replace,
+# drop unfiling, ticket turning a rule into work, revise doing the three for a review's rule rows,
+# and the start that files an approval a crash left staged. tests/team-close.bats holds the
+# close's collect.
 
 load helpers/common
 
@@ -39,6 +41,17 @@ setup() {
   teamd_test_stop
   memories=$BATS_TEST_TMPDIR/memory.md
   printf '%s\n%s\n' "$FACT" "$RULE" >"$memories"
+}
+
+# assert_stamped <file> <text> <by>: the file holds the text and one checked line more: the day
+# (UTC, the one before when midnight just passed), the mark team memory mark gives it, and by whom.
+assert_stamped() {
+  local file=$1 text=$2 by=$3 mark day
+  mark=$("$REPO_ROOT/bin/team" memory mark "$file" | cut -f 1)
+  day=$(date -u +%F)
+  grep -q "^  checked: $day " "$file" || day=$(date -u -d '10 minutes ago' +%F)
+  assert_equal "$(grep -v '^  checked: ' "$file")" "$text"
+  assert_equal "$(grep '^  checked: ' "$file")" "  checked: $day $mark $by"
 }
 
 # The ledger's lines of the kind given, with no ts or chain, one per line.
@@ -81,7 +94,7 @@ agent-team-t1-memory-archived-one proposed fact agent-team: read from the archiv
 
   run_bin -0 team memory approve "$FACT_ID"
   assert_equal "$output" "filed memory/agent-team/drain-at-the-claim.md"
-  assert_equal "$(cat "$TEAM_HOME/memory/agent-team/drain-at-the-claim.md")" "$FACT"
+  assert_stamped "$TEAM_HOME/memory/agent-team/drain-at-the-claim.md" "$FACT" approve
   assert_equal "$(cat "$TEAM_HOME/memory/agent-team/MEMORY.md")" \
     "- [count effects from claim to settle](drain-at-the-claim.md) - A handler cut before its claim has done nothing."
   assert_equal "$(logged proposal-approved)" "{\"task\":\"team\",\"event\":\"proposal-approved\",\"proposal\":\"$FACT_ID\",\"by\":\"coordinator\"}"
@@ -92,6 +105,7 @@ agent-team-t1-memory-archived-one proposed fact agent-team: read from the archiv
   [[ ! -e $TEAM_HOME/memory/agent-team/schema-binds.md ]]
   run_bin -0 team memory approve "$RULE_ID" --rule
   assert_equal "$output" "filed memory/agent-team/schema-binds.md"
+  assert_stamped "$TEAM_HOME/memory/agent-team/schema-binds.md" "$RULE" approve
   assert_equal "$(logged proposal-approved | tail -n 1 | jq -r .note)" "architecture review"
   assert_equal "$(wc -l <"$TEAM_HOME/memory/agent-team/MEMORY.md")" "2"
 
@@ -104,10 +118,18 @@ agent-team-t1-memory-archived-one proposed fact agent-team: read from the archiv
   run_bin -0 team memory collect T2 --file "agent-team:$BATS_TEST_TMPDIR/again.md"
   run_bin -1 --separate-stderr team memory approve agent-team-t2-memory-drain-at-the-claim
   assert_contains "$stderr" "memory/agent-team/drain-at-the-claim.md is there already"
+  assert_contains "$stderr" "team memory approve agent-team-t2-memory-drain-at-the-claim --replace"
   assert_equal "$(logged proposal-approved | wc -l)" "2"
+  assert_stamped "$TEAM_HOME/memory/agent-team/drain-at-the-claim.md" "$FACT" approve
 
   run_bin -0 team memory list
   assert_contains "$output" "$FACT_ID approved fact agent-team: count effects from claim to settle, filed memory/agent-team/drain-at-the-claim.md"
+
+  # With --replace it takes the old one's place.
+  run_bin -0 team memory approve agent-team-t2-memory-drain-at-the-claim --replace
+  assert_equal "$output" "filed memory/agent-team/drain-at-the-claim.md"
+  assert_stamped "$TEAM_HOME/memory/agent-team/drain-at-the-claim.md" "${FACT/nothing/little}" approve
+  assert_equal "$(grep -c drain-at-the-claim "$TEAM_HOME/memory/agent-team/MEMORY.md")" "1"
 }
 
 # A project's directory with the topic notes ci and tests, and the index that links them.
@@ -128,7 +150,7 @@ keep_topics() {
 
   run_bin -0 team memory approve "$FACT_ID" --topic ci
   assert_equal "$output" "filed memory/agent-team/drain-at-the-claim.md"
-  assert_equal "$(cat "$TEAM_HOME/memory/agent-team/drain-at-the-claim.md")" "$FACT"
+  assert_stamped "$TEAM_HOME/memory/agent-team/drain-at-the-claim.md" "$FACT" approve
   assert_equal "$(tail -n 1 "$TEAM_HOME/memory/agent-team/topic-ci.md")" \
     "- [count effects from claim to settle](drain-at-the-claim.md)"
   assert_equal "$(grep -c drain-at-the-claim "$TEAM_HOME/memory/agent-team/topic-tests.md" || true)" "0"
@@ -157,10 +179,11 @@ keep_topics() {
   assert_contains "$(cat "$TEAM_HOME/memory/agent-team/MEMORY.md")" "(drain-at-the-claim.md) - A handler cut"
 }
 
-@test "approve --help gives --topic and --standalone" {
+@test "approve --help gives --topic, --standalone and --replace" {
   run_bin -0 team memory approve --help
   assert_contains "$output" "--topic <NAME>"
   assert_contains "$output" "--standalone"
+  assert_contains "$output" "--replace"
 }
 
 @test "a memory the content scan refuses is neither approved nor filed" {
@@ -190,6 +213,34 @@ removed memory/agent-team/drain-at-the-claim.md"
     "{\"proposal\":\"$RULE_ID\",\"kind\":\"work\",\"summary\":\"check every schema version in CI\"}"
   run_bin -1 --separate-stderr team memory approve "$RULE_ID" --rule
   [[ -n $stderr ]]
+}
+
+@test "revise files a waiting rule, makes one work and drops one, as a review's changes file says" {
+  local rule rows=$BATS_TEST_TMPDIR/changes.tsv
+  for rule in second third; do
+    printf '%s\n' "${RULE/schema-binds/$rule}" >>"$memories"
+  done
+  run_bin -0 team memory collect T1 --file "agent-team:$memories"
+  keep_topics
+  jq -cn '{ts: "2026-12-12T09:00:00Z", task: "T2", event: "opened", project: "agent-team",
+    path: "memory-review", type: "chore", title: "Review", branch: "chore/T2-review", base: "dev",
+    base_sha: ("0" * 40), worktree: "/w/T2"}' >>"$TEAM_HOME/ledger.jsonl"
+  teamd_test_stop
+  printf 'file\t%s\tci\nticket\t%s\tsay it in the lint\ndrop\t%s\tthe code does it\n' \
+    "$RULE_ID" agent-team-t1-memory-second agent-team-t1-memory-third >"$rows"
+
+  run_bin -0 team memory revise T2 --file "$rows"
+  assert_equal "$output" "filed $RULE_ID as memory/agent-team/schema-binds.md
+ticketed agent-team-t1-memory-second
+dropped agent-team-t1-memory-third
+rules: 1 filed, 1 ticketed, 1 dropped"
+  assert_stamped "$TEAM_HOME/memory/agent-team/schema-binds.md" "$RULE" T2
+  assert_equal "$(tail -n 1 "$TEAM_HOME/memory/agent-team/topic-ci.md")" \
+    "- [the schema test binds every version](schema-binds.md)"
+  assert_equal "$(logged proposal-approved | jq -r .note)" "memory review"
+  assert_equal "$(logged proposal-dropped | jq -r .reason)" "the code does it"
+  run_bin -0 team queue list
+  assert_contains "$output" "say it in the lint"
 }
 
 @test "an approval whose file a crash left staged is filed once at the next start, and a filed memory deleted by hand stays deleted" {
@@ -300,5 +351,6 @@ coordinator: MEMORY.md links gone.md, which is missing"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory approve "$FACT_ID"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory drop "$FACT_ID" --reason r
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory regroup agent-team --map "$memories"
+  refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory revise T1 --file "$memories"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory ticket "$RULE_ID" --summary x
 }

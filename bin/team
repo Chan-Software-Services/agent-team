@@ -52,17 +52,19 @@
 #   team findings triage <finding> (patch <proposal> | design <proposal> | drop) | list [--pending]
 #     [--json]
 #   team memory collect T<n> [--file <project>:<path>]... | list [T<n>] [--json]
-#   team memory approve <id> [--rule] [--topic <name> | --standalone] | drop <id> --reason <text> |
-#     ticket <id> --summary <text>
+#   team memory approve <id> [--rule] [--topic <name> | --standalone | --replace] |
+#     drop <id> --reason <text> | ticket <id> --summary <text>
 #   team memory regroup <project> (--map <file> [--dry-run] | --print-map)
+#   team memory revise T<n> --file <file> [--dry-run]
 #   team memory check [<project>...] [--json]
+#   team memory due [<project>...] [--json] | due <project> --list [--limit <n>] [--json]
+#   team memory mark <file>...
 #   team preference list [--project <name>] [--topic <topic>] [--proposed] [--json]
 #   team preference propose --ask <id> (--file <FILE> | --again)
 #   team preference settle --ask <task>/<id> --message <id>
 #   team guard fence [--coordinator | --assistant]
 #   team hook codegraph-reminder | consult-record
-#   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher
-#     <path>
+#   team render-config mcp --role <role> --task <task> --session <name> --launcher <path>
 #   team uptake codegraph [--project <name>] [--since <time>] [--until <time>] [--split <time>]
 #     [--json]
 #   team fetch <link> [(--at <times> | --changes) [--video <n>]] [--json]

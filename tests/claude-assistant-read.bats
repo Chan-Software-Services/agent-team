@@ -7,6 +7,7 @@
 
 load helpers/common
 load helpers/signals
+load helpers/approver
 
 ASSISTANT=1570965039278596199
 THREAD=1571000000000000001
@@ -188,7 +189,7 @@ refused() {
   says "$ASSISTANT"
   start -0 -- --request "$link" --toolkit prod-read --toolkit vercel-read --file "$question"
   assert_equal "$output" 4f2a9c1e
-  assert_equal "$stderr" "claude-assistant-read: assistant-read 4f2a9c1e started in $dir: Daniel approves one 1Password prompt per toolkit on the PC"
+  assert_equal "$stderr" "claude-assistant-read: assistant-read 4f2a9c1e started in $dir: Daniel approves one 1Password prompt per toolkit"
   prompt="Daniel asked a production question in #assistant $ASSISTANT, their message $message ($link). Answer it as your role says, then send \`assistant\` your READ DONE.
 
 Their question, as the assistant relays it:
@@ -373,6 +374,37 @@ How many stalls are booked for the next convention?"
   says 1562486564871995482
   refused 1 "channel 1562486564871995482 cannot be read from Discord, so it is not known to be under #assistant ($ASSISTANT): curl: (22) The requested URL returned error: 404" \
     --request "$link" --toolkit prod-read --file "$question"
+}
+
+@test "a start whose toolkits would ask team-op-approve is refused where nothing answers, naming what Daniel runs, with their message unused" {
+  says "$ASSISTANT"
+  local place=$TEAM_SYSTEM_ROOT/run/agent-team-op
+  local run_it="Daniel runs, in their own account and outside tmux, eval \$(op signin) and then ~/.local/bin/team-op-approve"
+
+  # A desktop host asks only where the place is, since the servers then use it.
+  mkdir -p "$place"
+  start -1 -- --request "$link" --toolkit prod-read --file "$question"
+  assert_contains "$stderr" "claude-assistant-read: nothing answers at $place/approve.sock ("
+  assert_contains "$stderr" "): $run_it"
+  nothing_started
+
+  # A headless host asks with the place or without it.
+  rmdir "$place"
+  stub_command uname
+  stub_reply uname Linux
+  stub_reply systemctl multi-user.target
+  refused 1 "nothing answers at $place/approve.sock (there is no directory $place): $run_it" \
+    --request "$link" --toolkit prod-read --file "$question"
+}
+
+@test "a start on a headless host goes on where something answers at the place" {
+  [[ $(uname -s) == Linux ]] || skip "a socket under a test's directory is over macOS's path limit"
+  says "$ASSISTANT"
+  stub_reply systemctl multi-user.target
+  listen_at_the_approvers_place
+  start -0 -- --request "$link" --toolkit prod-read --file "$question"
+  assert_equal "$output" 4f2a9c1e
+  end_approvers_listener
 }
 
 @test "a message more than an hour old is refused" {
@@ -674,7 +706,7 @@ check_prompt() {
   says "$COORDINATOR"
   check_start -0 -- --request "$link" --toolkit prod-read --toolkit vercel-read --file "$prompt"
   assert_equal "$output" 4f2a9c1e
-  assert_equal "$stderr" "claude-assistant-read: T0-assistant-read 4f2a9c1e started in $check_dir: Daniel approves one 1Password prompt per toolkit on the PC"
+  assert_equal "$stderr" "claude-assistant-read: T0-assistant-read 4f2a9c1e started in $check_dir: Daniel approves one 1Password prompt per toolkit"
   assert_equal "$(bg_calls)" "$(jq -cn --arg code "$REPO_ROOT" --arg state "$state" --arg prompt "$(cat "$prompt")" \
     '["--bg", "--restricted", "--tools", "Read,Glob,Grep,Edit,Write,ToolSearch,SendMessage,ListAgents,Skill",
       "--strict-mcp-config", "--mcp-config", "\($state)/T0-assistant-read.mcp.json",
@@ -697,6 +729,29 @@ check_prompt() {
   says "$COORDINATOR"
   AGENT_TEAM_ROLE='' run_bin -0 --separate-stderr claude-assistant-read start --load-check --request "$link" --toolkit prod-read --file "$prompt"
   assert_equal "$output" 4f2a9c1e
+}
+
+@test "a start whose stderr is a pipe nobody reads any more still exits 0 with its id and its request line, the load check's too" {
+  local fifo=$BATS_TEST_TMPDIR/stderr.fifo
+  mkfifo "$fifo"
+  guard_sandbox
+  # The session runs once claude --bg has returned, so the line the launcher says on stderr after
+  # the id must not end it: its caller, the load check among them, takes a failed start as no
+  # session, and would leave this one running.
+  says "$ASSISTANT"
+  AGENT_TEAM_ROLE=assistant run -0 "$(unread_stderr)" "$fifo" - "$REPO_ROOT/bin/claude-assistant-read" \
+    start --request "$link" --toolkit prod-read --file "$question"
+  assert_equal "$output" 4f2a9c1e
+  assert_equal "$(awk '{ print $1, $3 }' "$state/assistant-read-requests")" "$message 4f2a9c1e"
+  [[ -d $dir ]]
+
+  check_prompt
+  says "$COORDINATOR"
+  AGENT_TEAM_ROLE=coordinator run -0 "$(unread_stderr)" "$fifo" - "$REPO_ROOT/bin/claude-assistant-read" \
+    start --load-check --request "$link" --toolkit prod-read --file "$prompt"
+  assert_equal "$output" 4f2a9c1e
+  assert_equal "$(awk '{ print $1, $3 }' "$state/ops-requests")" "$message 4f2a9c1e"
+  [[ -d $check_dir ]]
 }
 
 @test "the load check's start needs Daniel's message in #coordinator, at most an hour old and used by no ops launch or load check" {

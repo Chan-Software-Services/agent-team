@@ -276,7 +276,7 @@ UNNEGATED="refused: a test has a ! command errexit ignores:"
 UNBOUNDED="refused: a test's polling loop has no deadline:"
 OWN_EXECUTABLE="refused: a test makes an executable of its own:"
 EXECUTABLE_FIX='a test makes its own executable, which macOS assesses on its first run (tests/README.md, macOS); link a shared one (shared, stub_command or copy_bin in tests/helpers/common.bash)'
-WAIT_FIX='a until loop that sleeps has no deadline, so a wait that never ends hangs until the test'"'"'s time limit (none in a bats run by hand); bound it, as "until <cond> || ((++tries > <n>)); do sleep <s>; done", and fail after it naming what it waited for'
+WAIT_FIX='a until loop that sleeps has no deadline, so a wait that never ends hangs until the test'"'"'s time limit (none in a bats run by hand); wait with wait_for_condition (tests/helpers/common.bash), which bounds the wait and fails naming what it waited for, or, where the loop cannot call it, bound it, as "until <cond> || ((++tries > <n>)); do sleep <s>; done", and fail after it naming what it waited for'
 NEGATION_FIX='errexit ignores a ! command whose status nothing reads, so the test cannot fail on it; write "! <cmd> || return 1" (saying on stderr what failed), "run ! <cmd>", or make it the block'"'"'s last command'
 
 @test "a staged test that hands git an unguarded path variable is refused by file and line" {
@@ -325,7 +325,7 @@ EOF
   commit -0
 }
 
-@test "a staged test with a polling loop that has no deadline is refused by file and line, and one that bounds it commits" {
+@test "a staged test with a polling loop that has no deadline is refused by file and line, and one that waits with wait_for_condition or bounds its own loop commits" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   stage_text tests/a.bats <<'EOF'
 waits() {
@@ -337,6 +337,9 @@ EOF
   tests/a.bats:2: $WAIT_FIX"
   stage_text tests/a.bats <<'EOF'
 waits() {
+  wait_for_condition 30 "$1 to appear" test -e "$1"
+}
+bounds_its_own() {
   local tries=0
   until [[ -e "$1" ]] || ((++tries > 300)); do sleep 0.1; done
   [[ -e "$1" ]] || { echo "$1 never appeared" >&2; return 1; }

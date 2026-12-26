@@ -553,6 +553,10 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| queue_verbs::amend(shared, request)).await?)
         }
+        Target::QueueReady => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::ready(shared, request)).await?)
+        }
         Target::QueueApprove => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| queue_verbs::approve(shared, request)).await?)
@@ -623,6 +627,11 @@ async fn answer(
             json(&detached(shared, |shared| day::date(shared, caller.pid, request)).await?)
         }
         Target::MemoryList => json(&detached(shared, memory::list).await?),
+        Target::MemoryDue => {
+            let query = team_api::wire::MemoryDueQuery::parse(request.uri().query())
+                .map_err(|why| Error::from(team_model::error::ItemReason::MemoryRefused(why)))?;
+            json(&detached(shared, |shared| memory::due(shared, query)).await?)
+        }
         Target::MemoryApprove => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::approve(shared, request)).await?)
@@ -634,6 +643,10 @@ async fn answer(
         Target::MemoryRegroup => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::regroup(shared, request)).await?)
+        }
+        Target::MemoryRevise => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| memory::revise(shared, request)).await?)
         }
         Target::MemoryTicket => {
             let request = read(request.into_body()).await?;

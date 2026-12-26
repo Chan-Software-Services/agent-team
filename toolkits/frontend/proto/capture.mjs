@@ -27,7 +27,7 @@
 //                               stop can close it, and closed after them. Each row is a fresh
 //                               context at its target (launched.mjs's contextOptions) with
 //                               `storageState` (the window's, localhost's alone, or none) and the
-//                               localhost guard (guardContext), its page loaded at `url` (30 s),
+//                               localhost guard (guardedContext), its page loaded at `url` (30 s),
 //                               then document.fonts.ready (30 s), then a screenshot with animations
 //                               off and the caret hidden: the viewport, the full page with
 //                               fullPage, or the first element matching the selector once it is
@@ -41,18 +41,17 @@
 // A navigation off localhost fails its row when the guard blocks it before the row is taken; one
 // a page starts later (WebKit runs a location change set while the page parses from a timer,
 // about 200 ms on) is blocked all the same, the page staying on localhost, and the row keeps the
-// localhost page it took. The row's context is closed (closeGuarded) once the browser has taken the
-// guard's answer to a blocked navigation, or after 5 s of waiting, else WebKit sends the request on
-// as the page closes. Not covered by that wait: the host's stop closes the browser of a capture
-// under way whole, and a page that sends itself off localhost every few ms can have a request in
-// flight as its row's context closes (launched.mjs's header).
+// localhost page it took. The row's context is closed by closeGuarded, which shuts its way out
+// first, so a navigation an engine sends on or starts as the page closes reaches no server. The
+// host's stop, which closes the browser of a capture under way whole, shuts every guarded
+// context's way out first (launched.mjs's header).
 // The overlay is never in a capture's pages: its contexts get no init script and no binding.
 import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { launchedEngines, presets, resolveTarget, sizeText, targetText } from "./catalogue.mjs";
 import { checkLocalUrl, isLocalUrl } from "./guards.mjs";
 import { firstLine } from "./first-line.mjs";
-import { closeGuarded, contextOptions, guardContext } from "./launched.mjs";
+import { closeGuarded, contextOptions, guardedContext } from "./launched.mjs";
 import { within } from "./within.mjs";
 
 const agentChromeRefusal = "the Agent Chrome is Daniel's window; a capture uses launched engines";
@@ -123,18 +122,17 @@ export function checkOutDir(dir, writer) {
 }
 
 async function captureRow(browser, { target, file }, { url, storageState, selector, fullPage }) {
-  const context = await browser.newContext(contextOptions(target, storageState));
   let blocked = null;
   const blockedLine = () => `Blocked ${blocked}: off localhost`;
   // A blocked navigation fails the row at once: Chromium's load waits on it until it times out.
   let onBlocked;
   const blocking = new Promise((_, reject) => (onBlocked = reject));
   blocking.catch(() => {});
+  const context = await guardedContext(browser, contextOptions(target, storageState), (address) => {
+    blocked ??= address;
+    onBlocked(new Error(blockedLine()));
+  });
   try {
-    await guardContext(context, (address) => {
-      blocked ??= address;
-      onBlocked(new Error(blockedLine()));
-    });
     const page = await context.newPage();
     try {
       await Promise.race([page.goto(url, { waitUntil: "load", timeout: loadTimeoutMs }), blocking]);

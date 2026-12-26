@@ -17,6 +17,7 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git).
    Keep each probe a ticket cites as text in `work/probes/`, and point what a probe's run leaves (a test's `TMPDIR`, a build) at `{{task_dir}}/tmp/`, beside `work/` and never inside it, so the task's archive keeps the probes at its close.
    The archive keeps no file over 1 MiB, no image, video or build output, and no directory holding over 200 files through its subdirectories, a bound `work/` takes as a whole, its probes and every file beside them counted (`archive_left_out` in `{{team_code}}/bin/lib/team.sh` is the list).
 3. Audit your report's verdict by the `consult` skill, and put its `Consult:` line after the verdict.
+{{> invented-examples}}
 4. Report `done` with `report` `{{task_dir}}/report.md`.
 {{> preferences}}
 

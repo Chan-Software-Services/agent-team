@@ -392,6 +392,15 @@ fn as_before_the_week_stop(generated: &mut Value) {
         assert!(now.contains(clause), "{kind}: {now}");
         *about = Value::from(now.replacen(clause, "", 1));
     }
+    let launch = "refusal of a launch (cause room, or limit for one refused for the week, its role the launch's)";
+    let about = &mut generated["kinds"]["paused"]["about"];
+    let now = about.as_str().unwrap_or_default();
+    assert!(now.contains(launch), "paused: {now}");
+    *about = Value::from(now.replacen(
+        launch,
+        "room refusal (cause room, its role the launch's)",
+        1,
+    ));
     let resumed = &mut generated["kinds"]["resumed"];
     let Some(Value::Object(optional)) = resumed.get_mut("optional") else {
         unreachable!("resumed has optional fields");
