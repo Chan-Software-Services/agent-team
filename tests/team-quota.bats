@@ -78,6 +78,29 @@ usage_reading() {
     >>"$file"
 }
 
+# five_hour_reading <machine> <at> <five_hour used> [<source>]: a reading with no week and no model
+# window, appended to <machine>'s day file of <at>, its window resetting in a day.
+five_hour_reading() {
+  jq -cn --arg m "$1" --arg at "$2" --argjson hour "$3" --arg source "${4:-}" --arg reset "$(from_now 24)" \
+    '{at: $at, machine: $m} + (if $source == "" then {} else {source: $source} end)
+      + {windows: {five_hour: {used: $hour, resets_at: $reset}}, models: []}' >>"$(day_file "$1" "$2")"
+}
+
+# status_says <reading> <model> <week>: status --json gives the windows reading and the model
+# reading that <reading> and <model> name, each as "<machine> <at>", and the week that <week> does,
+# as "<source> <used> <at>", or null for none; and status prints the lines that go with them. They
+# are named by their times, as an age in minutes may move on while a loaded machine runs the test.
+status_says() {
+  run_bin -0 --separate-stderr team-quota status --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -r '((.reading, .model_reading) | if . == null then "null" else "\(.machine) \(.at)" end),
+    (.week | if . == null then "null" else "\(.source) \(.used) \(.at)" end)' <<<"$output")" "$1"$'\n'"$2"$'\n'"$3"
+  run_bin -0 --separate-stderr team-quota status
+  assert_equal "$stderr" ""
+  assert_contains "${lines[0]}" "read on ${1% *} "
+  assert_contains "$output" "model windows: none$([[ $2 != null ]] || echo " read yet")"
+}
+
 # claude_stub: put on PATH a claude that answers as Claude Code's stream-json control protocol does:
 # it prints a line of its own and one that is not JSON, then, for each line read on stdin, answers
 # an initialize with a success and a get_usage with the fixture $QUOTA_ANSWER (a control_response's
@@ -963,6 +986,128 @@ resets $fable UTC"
   run_bin -0 --separate-stderr team-quota status
   assert_equal "$stderr" ""
   assert_equal "${#lines[@]}" 3
+}
+
+@test "status opens each day file at most once, and an older one only while a question that may look at it has no answer" {
+  local machine day at=()
+  for day in 0 1 2 3; do at[day]=$(ago $((day * 1440))); done
+  # Each day file starts with a line that is no reading and names it, so the jq below, which copies
+  # what each run was given, shows how often each file was read.
+  for machine in home-pc laptop vps; do
+    for day in 0 1 2 3; do
+      echo "marker $machine $day" >"$(day_file "$machine" "${at[day]}")"
+    done
+  done
+  # home-pc's newest holds no reading, the next no week, the third the week.
+  five_hour_reading home-pc "${at[1]}" 11
+  reading home-pc "${at[2]}" 12
+  reading home-pc "${at[3]}" 13
+  # laptop's newest answers every question.
+  for day in 0 1 2 3; do usage_reading laptop "${at[day]}"; done
+  # vps's newest holds no usage reading, and nor does the next, the last that may be asked for one.
+  for day in 0 1 2; do reading vps "${at[day]}" 2; done
+  usage_reading vps "${at[3]}"
+  command -v jq >"$STUB_FIXTURES/jq.real"
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command jq
+  stub_script jq <<'EOF'
+IFS= read -r real <"$STUB_FIXTURES/jq.real"
+for arg in "${@-}"; do
+  if [[ $arg == "$TEAM_HOME"/usage/* ]]; then cat -- "$arg" >>"$STUB_CALLS/jq.given"; fi
+done
+tee -a "$STUB_CALLS/jq.given" | "$real" "$@"
+EOF
+  run_bin -0 team-quota status --json </dev/null
+  assert_equal "$(grep '^marker ' "$STUB_CALLS/jq.given" | sort)" "marker home-pc 0
+marker home-pc 1
+marker home-pc 2
+marker laptop 0
+marker vps 0
+marker vps 1"
+}
+
+@test "status reads each machine's newest reading from whichever day file holds it" {
+  local now day1 day2
+  now=$(ago 0) day1=$(ago 1440) day2=$(ago 2880)
+  # home-pc's is in its third day file, behind a torn line with no line end and a file with no
+  # reading.
+  reading home-pc "$day2" 20
+  echo '{"at": 5}' >"$(day_file home-pc "$day1")"
+  printf '{"at":"%s","machine":"home-pc","windows":{"seven' "$now" >"$(day_file home-pc "$now")"
+  status_says "home-pc $day2" null "line 20 $day2"
+  # laptop's is in its second, a usage reading, whose model window is read there too.
+  usage_reading laptop "$day1"
+  printf '{"at":"%s","machine":"laptop","windows":{"seven' "$now" >"$(day_file laptop "$now")"
+  status_says "laptop $day1" "laptop $day1" "usage 77 $day1"
+  # vps's is in its newest, and holds no week, so the week is still laptop's.
+  five_hour_reading vps "$now" 31
+  status_says "vps $now" "laptop $day1" "usage 77 $day1"
+  reading vps "$now" 32
+  status_says "vps $now" "laptop $day1" "line 32 $now"
+}
+
+@test "status finds no model or usage reading past a machine's two newest day files, and still a window and a week there" {
+  local at line_at second third
+  at=$(ago 40) line_at=$(ago 5) second=$(day_file laptop "$(ago 1440)") third=$(day_file laptop "$(ago 2880)")
+  echo 'not json' >"$(day_file laptop "$(ago 0)")"
+  echo 'not json' >"$second"
+  # A reading of 40 minutes ago, so that only the file it is in keeps it from being the week's.
+  usage_reading laptop "$at" 96 "$third"
+  status_says "laptop $at" null "usage 77 $at"
+  # Another machine's newer line reading: the week is that one's, as no usage reading is found.
+  reading vps "$line_at" 52
+  status_says "vps $line_at" null "line 52 $line_at"
+  # In the second day file it is found.
+  cp "$third" "$second"
+  status_says "vps $line_at" "laptop $at" "usage 77 $at"
+}
+
+@test "status looks past a usage reading with no week for a week in an older day file" {
+  local now day1 day2
+  now=$(ago 0) day1=$(ago 1440) day2=$(ago 2880)
+  five_hour_reading laptop "$now" 23 usage
+  usage_reading laptop "$day1"
+  status_says "laptop $now" "laptop $now" "usage 77 $day1"
+  # With none in the second day file, the week is the third's.
+  reading laptop "$day2" 41
+  : >"$(day_file laptop "$day1")"
+  status_says "laptop $now" "laptop $now" "line 41 $day2"
+}
+
+@test "of readings of the same time status takes the last: in a file, then by machine, then the state file's, then the attempt record's" {
+  local at dir=${state%/*}
+  at=$(ago 10)
+  reading laptop "$at" 1 "" 1
+  reading laptop "$at" 2 "" 2
+  run_bin -0 team-quota status --json
+  assert_equal "$(jq -c '[.reading.windows.seven_day.used, .model_reading.models[0].used, .week.used]' <<<"$output")" '[2,2,2]'
+  reading vps "$at" 3 "" 3
+  run_bin -0 team-quota status --json
+  assert_equal "$(jq -c '[.reading.windows.seven_day.used, .model_reading.models[0].used, .week.used]' <<<"$output")" '[3,3,3]'
+  mkdir -p "$dir"
+  jq -c '.windows.seven_day.used = 4 | .models[0].used = 4' "$(day_file vps "$at")" >"$state"
+  run_bin -0 team-quota status --json
+  assert_equal "$(jq -c '[.reading.windows.seven_day.used, .model_reading.models[0].used, .week.used]' <<<"$output")" '[4,4,4]'
+  jq -c '{at, ok: true, why: null, reading: (.windows.seven_day.used = 5 | .models[0].used = 5)}' "$state" >"$dir/quota-usage.json"
+  run_bin -0 team-quota status --json
+  assert_equal "$(jq -c '[.reading.windows.seven_day.used, .model_reading.models[0].used, .week.used]' <<<"$output")" '[5,5,5]'
+  run_bin -0 team-quota status
+  assert_contains "${lines[1]}" "seven_day 5% "
+  assert_contains "${lines[2]}" "model:Fable 5% "
+}
+
+@test "status reads the state file alone, and the usage attempt record alone" {
+  local dir=${state%/*} at
+  mkdir -p "$dir"
+  at=$(ago 7)
+  reading home-pc "$at" 44
+  mv "$(day_file home-pc "$at")" "$state"
+  status_says "home-pc $at" null "line 44 $at"
+  at=$(ago 40)
+  usage_reading home-pc "$at" 96 "$dir/usage-reading"
+  jq -c '{at, ok: true, why: null, reading: .}' "$dir/usage-reading" >"$dir/quota-usage.json"
+  mv "$state" "$dir/set-aside"
+  status_says "home-pc $at" "home-pc $at" "usage 77 $at"
 }
 
 @test "a reading team-quota line wrote is the one status reads" {
