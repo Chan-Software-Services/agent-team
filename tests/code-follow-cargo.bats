@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
-# What the stub cargo of every other test cannot show, with the real cargo: the code directory the
-# binaries a follow of the code checkout installs take, on a copy of this repository, whose
+# What the stub cargo of the other bats tests cannot show, with the real cargo: the code directory
+# the binaries a follow of the code checkout installs take, on a copy of this repository, whose
 # workspace it builds from nothing, a minute or more; and a build under an empty TMPDIR followed by
-# a normal one, on a crate of one function and an sccache server of the test's own. They run only
-# with AGENT_TEAM_REAL_CARGO=1 set, as CI's toolkits job sets it.
+# a normal one, on a crate of one function and an sccache server of the test's own.
+# They run only with AGENT_TEAM_REAL_CARGO=1 set, as CI's toolkits job sets it.
 
 # The helpers would build this checkout's teamd and team for the other tests; this one runs only
 # the binaries it builds itself.

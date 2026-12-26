@@ -313,7 +313,8 @@ error: failed to read Cargo.lock"
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"
   stub_command sccache
-  # A session with the rust toolkit exports both, and tests/run leaves what it is given.
+  # A session with the rust toolkit may export both, which tests/run keeps when it has no count of
+  # its own.
   unset CARGO_BUILD_JOBS NEXTEST_TEST_THREADS
   TEAM_JOBS=3 run -0 --separate-stderr "$copy/tests/run" rust
   assert_equal "$(cut -d' ' -f3,4 "$STUB_CALLS/rust-env" | sort -u)" "jobs=3 threads=3"
