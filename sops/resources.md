@@ -145,6 +145,7 @@ The gate's daemon takes the slice and the login only when it restarts: `install`
 
 Docker's containers are not in the slice: rootful Docker keeps them in its own cgroups (its driver is `systemd`, cgroup v2), so a stack's memory is held by its own `mem_limit`s.
 The coordinator and Daniel's own sessions are never in the slice.
+A browser a worker starts stays in the scope it was started in, its session's or its `team-heavy` run's, because the session's environment names no D-Bus session bus (`DBUS_SESSION_BUS_ADDRESS` is `disabled:` in every worker's settings but an ops launch's, which starts no browser): Chromium otherwise asks the user manager to move it into an `app-*.scope` in `app.slice`, which has no limit.
 
 ## Placement
 
@@ -453,18 +454,20 @@ It runs on the lease holder, once each task's live workers have answered the coo
 `team-stow T<n>... [--down] [--cause level|handoff] [--json]`, or `--all` for every open task, takes these steps, one line per step and task, each safe to run again:
 
 1. branches: each task's branches checked against origin's before any of its sessions stops; a diverged branch refuses its task, naming it, and its workers keep running; a ticket worktree's branch is never read on origin nor pushed, and step 5 checks it;
-   then stowing: a `stowing` logged for each task left, `{machine, cause, roles}` with its unfinished roles, unless one stands already (`team-stow --begin`'s) or the task is stowed from this machine already (a run again);
+   then stowing: a `stowing` logged for each task left, `{machine, cause, roles}`, unless one stands already (`team-stow --begin`'s) or the task is stowed from this machine already (a second stow): it has no unfinished work, and its latest machine event (`stowed`, `launch`, `worktree-moved`) is a `stowed` from this machine;
+   its `roles`, and the `stowed`'s, are the task's unfinished work, then, while no launch but an ops one has followed its latest `stowed`, each role of that `stowed` that nothing has ended since, so a second stow with no such launch before it keeps the names of the workers that wait;
 2. sessions: `claude stop` then `claude rm` for each `T<n>-<role>` session in any state but stopped (`claude agents --json --all`, which also lists one whose turn is done), a ticket builder's `T<n>-builder-NN` among them; an ops session is ended with `team-ops-end`, never carried; one that will not stop refuses its task;
 3. stacks: `team-stack stop --worktree <path>` for each worktree whose project has a stack block, its data kept (`team-stack down`, saving the logs, with `--down`); one that fails is said, and the task still stows;
 4. checkpoint: `team-checkpoint --force`, once per run, none when every task left was stowed already and no session was stopped;
 5. branches: each task branch pushed to its origin when strictly ahead, checked again first; a ticket worktree is kept only when the checkpoint's `wip/<project>/T<n>--NN` holds its head and uncommitted changes, else it refuses its task;
-6. stowed: one `stowed` per task, with `cause` `level` (the default) or `handoff`; none when the task's latest machine event is already a stowed from this machine with the same worktrees.
+6. stowed: one `stowed` per task, with `cause` `level` (the default) or `handoff`; none when the task is stowed from this machine already, as step 1 has it, with the same worktrees.
    Its `sessions` names the sessions this run stopped and those an earlier run of the same lease stopped without stowing the task (one interrupted, or whose push failed), which `~/.local/state/agent-team/stow.json` keeps until the task is stowed.
    A `stowing` standing always gets its `stowed`, even for a task stowed already.
+   When they differ (a branch's head changed since) and no `stowing` stands, this step logs one first.
 
 A refused task is said on stderr with its reason, the others still stow, and the exit is 1; `--json` prints `{tasks: [{task, worktrees, roles, sessions, cause}], refused: [{task, reason}]}`.
 
-A stow under way is recorded, so a compaction or a restart between the STOW and the run never plans the same stow again: the level and handoff skills run `team-stow <tasks> --begin` (or `--all --begin --cause handoff`) before they send STOW, which only logs each open task's `stowing` with none standing, saying "stowing: T<n> since <ts>" (or "already since <ts>").
+A stow under way is recorded, so a compaction or a restart between the STOW and the run never plans the same stow again: the level and handoff skills run `team-stow <tasks> --begin` (or `--all --begin --cause handoff`) before they send STOW, which only logs each open task's `stowing` with none standing, saying "stowing: T<n> since <ts>" (or "already since <ts>"), and for a task stowed from this machine already logs none, saying "stowing: T<n> is stowed from <machine> already".
 A task refused after its `stowing` gets a `stow-failed` with the refusal as its `reason`, and a run that stops on a step (a checkpoint that fails, exit 1 or 75) logs, from its exit trap, a `stow-failed` with "the run stopped: <its last error line>" for each task whose `stowing` stands and that it did not stow.
 While a `stowing` stands, `team-capacity plan` never names the task to stow, resume or launch, and counts what it holds as freed already, so no other task stows in its place; `team-state` shows "stowing since <ts>", and `team-sweep` names one standing 30 minutes with no `stowed` or `stow-failed` ("T<n> stowing: stowing since <ts> (<cause>), with no stowed; next: run team-stow T<n>, which finishes the stow or logs stow-failed").
 

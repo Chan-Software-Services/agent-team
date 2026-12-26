@@ -156,8 +156,26 @@
 # a blocked on=T<m> is task, any other worker (denial, for a denial that stops the work, is given);
 # a paused has no default and is refused without one ("a paused needs cause=, one of limit, machine,
 # shutdown, worker"). A park logged after the fact takes since=<UTC time>, when it began: no later
-# than now and no earlier than the task's latest event, or it is refused naming both times; no other
-# kind takes since. A resumed names what it ends, and is refused with none of id, all=true and brief
+# than now and no earlier than the task's latest event that moves it, one whose kind has an effect
+# in bin/lib/lifecycle.json (teamd's word-*, effect-* and item-* lines have none), or it is refused
+# naming both times and that event's kind; no other kind takes since. A waiting of no ticket (no
+# session= of a ticket builder) is refused when the relaunch of the task's stopped workers would go
+# past it, in the first of four cases that holds: while a stow of them is under way (stowing, its
+# roles not empty), a wait on anyone; on a stowed task that awaits resume, a wait on Daniel (any
+# case); and, the task's work unfinished, a wait on anyone after its latest launch of a role but ops
+# when that is followed by a stow (a paused cause=stow or a stow-failed, with no resumed, stowed or
+# closed after the last), or when it ran on this machine before this boot (no stowed since, and no
+# resumed from after the boot; not judged where the boot or the machine's name cannot be read). The
+# heartbeat's resumed for the week's return (week_back), which puts no worker to work, is not a
+# resumed here. An ops launch ends no stow here, since it relaunches none of the task's workers. It
+# is refused as "T<n>'s worker <is being stowed, since <ts> | has stopped (a stow at <ts> | this
+# machine's restart at <boot>) | awaits resume (the stow that failed at <ts>)>, and a wait logged
+# now would not keep it from being relaunched: log Daniel's word as held message=<their message id>,
+# ask Daniel a question with team ask, and log a wait on anyone else after the task's stowed or its
+# worker's next launch", awaits resume for a failed stow that a resumed followed. A blocked, a held
+# and a paused are not.
+# A resumed names what it ends, and
+# is refused with none of id, all=true and brief
 # ("resumed needs id=<a standing park>, all=true or brief=<brief>; team-state T<n> lists the
 # standing parks"): id=<park> ends that park, Daniel's hold only with message, their word lifting
 # it, and never an ask's wait, which its ask's answer ends; all=true every standing park whose cause
@@ -849,8 +867,51 @@ if [[ $event == plan-approved && -v seen[parallel] && ! ${seen[parallel]} =~ ^[1
   die "parallel takes a cap from 1 to 3 per phase joined by commas (parallel=2 or parallel=2,1), got '${seen[parallel]}'"
 fi
 
-# A park logged after the fact says when it began: a UTC time between the task's latest event and
-# now.
+# A wait with no ticket that the relaunch of the task's stopped workers would go past is refused
+# (the header's cases, judged in its order). The task's stow is read by past_ops, past its ops
+# launches, which relaunch none of its workers: each is read as a kind no table lists, which the
+# fold gives no effect.
+if [[ $event == waiting ]]; then
+  task_events_once
+  boot=$(boot_time) || boot=null
+  here=$(machine_name 2>/dev/null) || here=''
+  stopped=$(ledger_jq '
+    def past_ops:
+      (map(if .event == "launch" and .role == "ops" then {ts, task, event: "ops-launch"} else . end) | lifecycle | .stow) as $stow
+      | lifecycle | .stow = $stow;
+    def at: try fromdateiso8601 catch null;
+    # A resumed that puts a worker to work again: the heartbeat'"'"'s own, for the week'"'"'s return
+    # (week_back), runs none.
+    def works_again: .event == "resumed" and .week_back != true;
+    . as $events
+    | past_ops as $state
+    | select($line | park_ticket($state) == null)
+    | ([to_entries[] | select(.value.event == "launch" and .value.role != "ops")] | last) as $launch
+    # The events since the latest launch, of a task with unfinished work.
+    | (if $launch == null or unfinished_roles == [] then null else $events[$launch.key + 1:] end) as $since
+    | first(
+        ($state.stow | select(.state == "stowing" and .roles != []) | "is being stowed, since \(.since)"),
+        ($state | select(lifecycle_stowed_awaiting_resume and ($line.on | tostring | ascii_downcase) == "daniel")
+          | .stow
+          | if .state == "failed" and any($events[.i + 1:][]; works_again)
+            then "awaits resume (the stow that failed at \(.since))" else "has stopped (a stow at \(.since))" end),
+        ($since | values
+          | . as $after
+          | ([to_entries[] | select(.value.event == "stow-failed" or (.value.event == "paused" and (.value | park_cause) == "stow"))] | last // empty) as $stop
+          | select(all($after[$stop.key + 1:][]; (works_again or (.event | IN("stowed", "closed"))) | not))
+          | "has stopped (a stow at \($stop.value.ts))"),
+        ($since | values
+          | select($boot != null and $launch.value.machine == $machine and (($launch.value.ts | at) // $boot) < $boot)
+          | select(all(.[]; .event != "stowed" and ((works_again | not) or ((.ts | at) // 0) < $boot)))
+          | "has stopped (this machine'"'"'s restart at \($boot | todate))")
+      )' \
+    -r --argjson line "$typed" --argjson boot "$boot" --arg machine "$here" <<<"$TASK_EVENTS")
+  [[ -z $stopped ]] ||
+    die "$task's worker $stopped, and a wait logged now would not keep it from being relaunched: log Daniel's word as held message=<their message id>, ask Daniel a question with team ask, and log a wait on anyone else after the task's stowed or its worker's next launch"
+fi
+
+# A park logged after the fact says when it began: a UTC time between the task's latest event that
+# moves it (one whose kind has an effect in the lifecycle table) and now.
 if [[ -n ${seen[since]:-} ]]; then
   case $event in waiting | blocked | paused | held) ;; *) die "since is taken only by a park (waiting, blocked, paused, held), not $event" ;; esac
   since=${seen[since]}
@@ -859,8 +920,9 @@ if [[ -n ${seen[since]:-} ]]; then
   now=$(date -u +%FT%TZ)
   [[ ! $since > $now ]] || die "since $since is later than now ($now)"
   task_events_once
-  latest=$(jq -r '[.[] | .ts | strings] | last // empty' <<<"$TASK_EVENTS")
-  [[ -z $latest || ! $since < $latest ]] || die "since $since is earlier than $task's latest event, at $latest"
+  latest=$(ledger_jq 'map(select((.ts | type) == "string" and lifecycle_table.kinds[.event // ""].effect != null))
+    | last // empty | "\(.ts) \(.event)"' -r <<<"$TASK_EVENTS")
+  [[ -z $latest || ! $since < ${latest% *} ]] || die "since $since is earlier than $task's latest ${latest#* }, at ${latest% *}"
 fi
 
 }

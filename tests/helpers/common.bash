@@ -337,6 +337,9 @@ sandbox() {
   # A 5-minute load of 6.00, 0.5 per core on the 12: never the cores full, whatever the machine's.
   export TEAM_LOADAVG=$root/loadavg
   echo '6.00 6.00 6.00 1/200 4242' >"$TEAM_LOADAVG"
+  # This boot's start (boot_time): the epoch's, so no launch or job is from before it, whenever
+  # the machine under the tests started; a test of a restart sets its own.
+  export TEAM_BOOT_TIME=0
   export DOCKER_HOST=unix://$root/no-docker.sock
   # The memory pressure signal, a file not written: normal, whatever the machine's is. A test of the
   # signal writes its word there, or unsets this and writes the files under TEAM_CGROUP_ROOT.
@@ -377,10 +380,10 @@ sandbox() {
   # (TESTS_TIMINGS).
   unset TEAM_COORDINATOR_CHANNEL TEAM_INTERVIEW_CHANNEL TEAM_ASSISTANT_CHANNEL TEAM_TOPIC_CHANNEL TEAM_DISCORD_API CLAUDE_PROJECT_DIR NVM_DIR TEAM_HEAVY_HELD TEAM_HEAVY_WAIT_MINUTES TEAM_HEAVY_ASK_SECONDS TEAM_HEAVY_RECHECK_SECONDS TEAM_TEST_WAIT_MINUTES TEAM_RUN_ENTRY
   unset AGENT_TEAM_ROLE AGENT_TEAM_TASK TEAM_JOBS TEAM_DOCKER_SECONDS TEAM_HEARTBEAT_JOB CLAUDE_CODE_SESSION_ID TESTS_TIMINGS
-  # The state and cache directories and Claude Code's config directory are HOME's, as the
+  # The config, state and cache directories and Claude Code's config directory are HOME's, as the
   # sandbox's HOME is, and so is Go's build cache (GOCACHE, or one an env file GOENV names sets),
   # which every heartbeat run's team-janitor disk trims.
-  unset XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR GOCACHE GOENV
+  unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR GOCACHE GOENV
   guard_sandbox
 }
 
@@ -887,13 +890,17 @@ worker_login_on() {
 # Call it after sandbox; worker_login_on then turns the login on in the copy.
 login_off_checkout() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced login_off_checkout; return; }
-  local shared=$BATS_RUN_TMPDIR/shared/login-off new
+  local shared=$BATS_RUN_TMPDIR/shared/login-off new file
   if [[ ! -d $shared ]]; then
     mkdir -p "$BATS_RUN_TMPDIR/shared"
     new=$(mktemp -d "$BATS_RUN_TMPDIR/shared/.new.XXXXXX")
     mkdir "$new/it"
+    # Either tar, macOS's BSD one too: --null takes each name as it stands, and a tracked file
+    # deleted from the working tree is left out here.
     git -C "${REPO_ROOT:?}" ls-files -z --cached --others --exclude-standard |
-      (cd "${REPO_ROOT:?}" && tar --null --verbatim-files-from --ignore-failed-read -T - -cf -) | tar -xf - -C "$new/it"
+      (cd "${REPO_ROOT:?}" && while IFS= read -r -d '' file; do
+        [[ ! -e $file && ! -L $file ]] || printf '%s\0' "$file"
+      done | tar --null -T - -cf -) | tar -xf - -C "$new/it"
     rm -f "$new/it/bin/lib/worker-login"
     git -C "${new:?}/it" init -q -b dev
     git -C "${new:?}/it" add -A
@@ -1227,6 +1234,18 @@ thread_refused() {
 stub_reply() {
   printf '%s\n' "$2" >"$STUB_FIXTURES/$1.out"
   echo "${3:-0}" >"$STUB_FIXTURES/$1.status"
+}
+
+# account_groups <group>...: the groups `id -nG` names for this account, which bin/lib/own-user
+# reads to say whether it may administer the machine (wheel or sudo on Linux, admin on macOS).
+account_groups() {
+  stub_command id
+  stub_script id <<EOF
+case \$* in
+  -nG | '-nG '*) echo "$*" ;;
+  *) exec /usr/bin/id "\$@" ;;
+esac
+EOF
 }
 
 # comment_check_stub [<version>]: comment-check as a stub answering --version with <version>, the

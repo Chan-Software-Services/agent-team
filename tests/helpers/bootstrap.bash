@@ -14,11 +14,33 @@
 # GitHub.
 # Load it after helpers/common and helpers/doctor, and call bootstrap_machine after sandbox.
 
-# The doctor's machine (doctor_machine) with the installers' stubs.
+# The doctor's machine (doctor_machine) with the installers' stubs, in an account that may
+# administer it.
 bootstrap_machine() {
   doctor_machine
   export REPO_ROOT
   installers
+  account_groups team users wheel admin
+}
+
+# An account that may not administer the machine, as bin/lib/own-user reads its groups.
+not_an_administrator() {
+  account_groups team users
+}
+
+# A stand-in for bin/lib/rootless-docker, which rootless-docker.bats tests: it logs each call to
+# $STUB_CALLS/rootless-docker.log, and refuses, saying the file's words, while
+# $STUB_FIXTURES/rootless-docker-refusal is there.
+stand_in_rootless_docker() {
+  local helper=$CODE_CHECKOUT/bin/lib/rootless-docker
+  rm -f "${helper:?}"
+  ln "$(shared rootless-docker-stand-in <<'EOF'
+#!/bin/sh
+echo "$*" >>"$STUB_CALLS/rootless-docker.log"
+[ ! -e "$STUB_FIXTURES/rootless-docker-refusal" ] ||
+  { cat "$STUB_FIXTURES/rootless-docker-refusal" >&2; exit 1; }
+EOF
+  )" "$helper"
 }
 
 # The installers' stubs (see the header).
@@ -223,7 +245,7 @@ fresh() {
   while IFS= read -r target; do rm -f "$HOME/$target"; done < <(jq -r '.secrets[].target' "$TEAM_HOME/machine/secrets.json")
   rm -f "$TEAM_1PASSWORD_APP" "$TEAM_CHROME"
   printf 'echo %q >&2\nexit 1\n' "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" \
-    >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}.sh"
+    >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}_{{.SecurityOptions}}.sh"
   printf '%s\n' "$TEAM_HOME" "$CONVENTIONER" "$SITE" >"$STUB_FIXTURES/untrusted"
 }
 
@@ -259,10 +281,11 @@ footprint() {
 # shellcheck disable=SC2034 # read by the tests
 FORK_BUILD='d=$(mktemp -d) && git clone -q -c core.abbrev=7 https://github.com/Chan-Software-Services/no-mistakes "$d" && git -C "$d" checkout -q '$(lock_of no-mistakes .fork.commit)' && make -C "$d" build && mkdir -p ~/.no-mistakes/bin && install -m 755 "$d/bin/no-mistakes" ~/.no-mistakes/bin/no-mistakes && rm -rf "$d"'
 
-# The lines of <stage> in the output, without the prefix.
+# The lines of <stage> in the output, without the prefix, but for the doctor's own user warning that
+# the account is an administrator, which bootstrap_machine's is.
 stage_lines() {
   # shellcheck disable=SC2154 # bats' run sets output
-  sed -n "s/^$1: //p" <<<"$output"
+  sed -n -e "/^$1: doctor: WARN own user: this account is an administrator /d" -e "s/^$1: //p" <<<"$output"
 }
 
 # The Arch packages of the lock, in its order.

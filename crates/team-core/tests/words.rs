@@ -208,6 +208,52 @@ fn a_voided_word_is_out_of_force_and_a_deferred_one_stands_deferred_until_it_is_
     assert_eq!(listed(&[("T3".to_owned(), voided)]), vec![]);
 }
 
+#[test]
+fn a_words_since_is_the_time_of_the_line_that_gave_it_its_state() {
+    let at = |minute: u32, event: &str, fields: Value| {
+        let mut line = line("T3", event, fields);
+        line["ts"] = json!(format!("2026-12-07T10:0{minute}:00Z"));
+        line
+    };
+    let word = json!({"word": "merge-approved/T3/201"});
+    let merge = json!({"url": URL, "head": "abcdef1", "message": "201"});
+    let down = json!({"word": "merge-approved/T3/201", "reason": "down"});
+    let lines = [
+        opened("T3"),
+        at(1, "merge-approved", merge.clone()),
+        at(2, "word-confirmed", word.clone()),
+        at(3, "word-deferred", down.clone()),
+        at(4, "word-deferred", down),
+        at(5, "merge-approved", merge),
+        at(6, "word-confirmed", word),
+    ];
+    let since = |count: usize| {
+        let words = replayed(&[("T3".to_owned(), lines[..count].to_vec())]);
+        let [word] = words.all() else {
+            panic!("one word, not {:?}", words.all());
+        };
+        word.since.to_string()
+    };
+    for (count, minute, why) in [
+        (2, 1, "the granting line's"),
+        (3, 1, "a confirmation of a word not deferred is refused"),
+        (4, 3, "the deferral's"),
+        (5, 3, "a second deferral is refused"),
+        (
+            6,
+            3,
+            "the word logged again while deferred stays in its state",
+        ),
+        (7, 6, "the confirmation's"),
+    ] {
+        assert_eq!(
+            since(count),
+            format!("2026-12-07T10:0{minute}:00Z"),
+            "{why}"
+        );
+    }
+}
+
 fn skipped(task: &str, kind: &str, reason: &str) -> Skipped {
     Skipped {
         task: task.to_owned(),

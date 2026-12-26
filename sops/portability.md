@@ -73,7 +73,7 @@ Two repositories hold the team, each checked out on every machine:
 
 `team-timers enable` has one job every 5 minutes run `team-timers run` on the holder (`teamd`'s service `agent-team-teamd`, a systemd user unit on Linux and a LaunchAgent on macOS, plus `caffeinate -i` on a Mac): probe GitHub, renew the lease once the last renewal is 15 minutes old or is stamped more than 60 seconds ahead of the clock, checkpoint on each run (once the last checkpoint is 5 minutes old, less a minute for the timer's slack, or is stamped more than 60 seconds ahead of the clock) right after the renewal, so no slower step widens the window of records not yet on origin, then take a reading of the machine's load with the team's use per task and place its sessions in their slices (`team-capacity sample` and `place`), and hold the team to its resource level (`team-level tick`, `sops/resources.md`).
 Between the checkpoint and the capacity step it reads the ledger once for lines no reader can parse, looks in the live session list for a session named `coordinator`, runs `team-sweep --json` and remembers since when it has seen each finding, and writes its health record, `health.json` in `~/.local/state/agent-team/`, which `team-timers health` reads and the health line of the list `team inbox --post` posts, the doctor's `health` line and the sweep's `checkpoint-stale` and `health` findings show.
-When checkpoints fail two runs in a row, stop for 15 minutes or the last good one is stamped more than 60 seconds ahead of the clock, no coordinator session is live two runs in a row, a live coordinator has left a sweep finding standing for an hour with nothing logged since, the ledger holds a line no reader can parse, or another step fails 12 runs in a row, it posts once in `#coordinator`, and edits that post to say it is resolved once the cause ends.
+When checkpoints fail two runs in a row, stop for 15 minutes or the last good one is stamped more than 60 seconds ahead of the clock, no coordinator session is live two runs in a row, a live coordinator has left a sweep finding standing for an hour with nothing logged since, the machine's cores have been full for an hour, the ledger holds a line no reader can parse, or another step fails 12 runs in a row, it posts once in `#coordinator`, and edits that post to say it is resolved once the cause ends.
 A post made in an earlier holding of the lease gets no such edit: the first run after the lease comes back closes it, and posts afresh if the cause still stands.
 On a desktop host it never starts or restarts a coordinator itself: its posts name `claude-coordinator`, the command that starts one.
 On a headless holder it also starts what is missing, `team-resume` after a reboot and `claude-coordinator` for a coordinator that ended, by the rules `team-timers --help` gives; `claude-coordinator --stop` keeps it stopped.
@@ -230,6 +230,15 @@ Taking the holder down for a while (an update, a restart, a night off) is a hand
 - Its doctor's `salvage records` line names what its team home holds that origin's branch lacks, the commits and the uncommitted records (the ledger lines of its last minutes, with their count), and the commands that commit them as `wip: salvage records from <machine>` and push the head to the team home's origin as `salvage/records/<machine>-<epoch>`, the epoch of the lease that machine last held.
   Daniel runs them before that team home is brought level with origin, since the reset that levels it throws those lines away; the line passes once the salvage branch holds the head and nothing is uncommitted.
 
+## Two set-ups on one machine
+
+A machine can hold an old set-up in Daniel's account and another in a team account, as while it moves to one (`sops/own-user.md`).
+
+- The scripts take them as two machines: each has a name of its own, such as `home-pc` and `home-pc-team`, and its own checkouts, lease record and heartbeat.
+- The team moves between them as between any two machines, by a handoff.
+- A steal between them starts by stopping the other account, since a steal stops none of its sessions or stacks by itself, both share the machine's ports, and its network cannot be turned off for one account.
+- `sops/own-user.md`, "The trial", gives the commands that stop the account and start it again, and the way back to the old set-up.
+
 ## A repository that moves owner
 
 GitHub redirects a moved repository's old URL, but only until someone makes a repository at the old name, so each machine follows a move.
@@ -258,7 +267,7 @@ Daniel's rented VPS, a headless host (`sops/machine-setup.md`, "A headless host"
 
 - The home PC and the MacBook are its clients: Daniel reaches the team from them by Discord, Remote Control and SSH.
 - Each stays a host that can take the team as the second machine, so the lease and fencing stay, for failover and maintenance.
-- Logins are made over SSH: GitHub's and Claude Code's by a URL opened on another machine, and the secrets by `op signin`, then `team-secrets restore`, in Daniel's SSH session.
+- Logins are made over SSH: GitHub's and Claude Code's by a URL opened on another machine, and the secrets by `op signin`, then `team-secrets restore`, in Daniel's SSH session; a team account takes Daniel's approver in place of `op signin` (`sops/own-user.md`, "1Password on a headless host").
 - Supervision is the heartbeat's coordinator step ("The heartbeat"), not a coordinator service under systemd, since agent view does not restart sessions after a reboot.
 - Trust is accepted once per root over SSH (`team-bootstrap --stage trust`); the doctor's check is the same.
 - Sizing: worktrees are made on demand, and each worker's treehouse slot has its own `node_modules` and Docker stack, so the resource level and the machine's RAM and disk bound the worktrees (`sops/resources.md`), a treehouse pool's `max_trees` being its own cap.
