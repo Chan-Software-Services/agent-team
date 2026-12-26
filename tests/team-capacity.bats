@@ -3318,7 +3318,7 @@ admit_behind_the_lock() {
   local first=$!
   echo "$first" >>"$BATS_TEST_TMPDIR/sleepers"
   wait_for_condition --alive "$first" 30 "the first admission to reach the build" test -e "$STUB_FIXTURES/building"
-  # An admission of another checkout, whose binary is current (the tests' TEAM_CLI).
+  # An admission with a current binary (the tests' TEAM_CLI), as one of another checkout would have.
   run -0 timeout 30 "$REPO_ROOT/bin/team-capacity" admit --kind session:builder
   assert_contains "$output" "admitted session:builder at full (90%): "
   : >"$STUB_FIXTURES/build-go"

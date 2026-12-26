@@ -39,9 +39,10 @@
 # holding_privately <descriptor> <command>...: run <command> so that no program it starts is given
 # <descriptor>, one that holds capacity.lock: the descriptor points at /dev/null meanwhile, while
 # Bash keeps a close-on-exec copy of it, so the lock stays held, and puts it back after. Every
-# holder of the lock runs what it does under it through this, since a program that outlives it, a
-# build server above all, would keep the lock. Closing the descriptor for the call instead would
-# free its number for one <command> opens, which would then be lost on return.
+# holder of the lock runs its work under it through this, flock itself and the exit's removal of
+# temporary files aside, since a program that outlives the holder, a build server above all, would
+# keep the lock. Closing the descriptor for the call instead would free its number for one
+# <command> opens, which would then be lost on return.
 holding_privately() {
   local lock_descriptor=$1
   shift

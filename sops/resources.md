@@ -253,9 +253,10 @@ It reads the load before it takes the lock, and reads the ledger to judge new wo
 
 Nothing is built under the lock, and nothing a holder starts keeps it.
 The project registry is read through the `team` binary, which `team_cli_path` builds when it is missing or stale, so an admission that needs the registry (a stack's, or one with a running stack in a stored reading) reads it before it takes the lock, and one that learns under the lock that it needs it lets the lock go, reads it, takes the lock again and judges from a fresh look.
-An admission whose checkout has no current binary therefore builds it while the others go on, and a binary that goes stale after the read is not built again: the registry already read judges the admission.
-`admit --entry` answered from the run table reads no registry.
-Every script that holds the lock hides its descriptor from the programs it starts (`holding_privately` in `bin/lib/runs.sh`), so one that outlives the holder, a build server above all, never keeps the lock.
+An admission that needs the registry and whose checkout has no current binary therefore builds it while the others go on.
+A binary that goes stale after that read is not built again to judge the admission: the registry already read does that, though a reading the admission takes, with the lock let go, may still build it.
+`admit --entry` answered from the run table reads no registry, unless the newest reading is over 10 minutes old and it takes one first.
+Every script that holds the lock hides its descriptor from the programs its work under the lock starts (`holding_privately` in `bin/lib/runs.sh`; only `flock` and the exit's removal of temporary files get it), so one of them that outlives the holder, a build server above all, never keeps the lock.
 
 What is reserved, in the parts `team-capacity status --json` splits it into:
 

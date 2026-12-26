@@ -339,8 +339,10 @@
 #          admission, and one with a running stack in a stored reading, reads it before it takes
 #          the lock, and one that finds under the lock that it needs it lets the lock go, reads it,
 #          takes the lock again and reads again what it judges from. A binary that goes stale after
-#          that read is not built by this admission, which the registry already read judges. No
-#          program started under the lock is given its descriptor, so none keeps it past its holder.
+#          that read is not built to judge this admission, which the registry already read judges;
+#          only a reading the admission takes, with the lock let go, may build it. No program the
+#          work under the lock starts is given its descriptor, so none of those keeps it past its
+#          holder.
 #          The week is Claude Code's seven_day usage window, read as team-quota status --json's
 #          week, before the lock is taken and not at all when quota_reserve is 100. It is held
 #          while a fresh reading of a window that has not reset has its use at or over
@@ -375,12 +377,12 @@
 #          launch does).
 #          With --entry <id>, 12 hex digits, it answers one run of the run table (bin/lib/runs.sh)
 #          instead, by the pass, the one place that decides when a run starts; it takes no other
-#          option and reads no load, a run being work in flight. It reads the registry, with the
-#          lock let go, only when it has a pass to make and a stored reading holds a running stack,
-#          so a waiter answered from the table or the last pass reads none. Under capacity.lock,
-#          with a reading taken first when the newest is over 10 minutes old, it exits 0 when the
-#          entry is admitted, 75 when not now, the reason on stderr, 69 at level none, the reason
-#          on stderr,
+#          option and reads no load, a run being work in flight. It reads the registry for its pass,
+#          with the lock let go, only when it has one to make and a stored reading holds a running
+#          stack; the reading it takes first when the newest is over 10 minutes old reads the
+#          registry itself. Under capacity.lock, with such a reading taken first, it exits 0 when
+#          the entry is admitted, 75 when not now, the reason on stderr, 69 at level none, the
+#          reason on stderr,
 #          and 1 when it cannot judge: above level none with no reading ("no reading of the
 #          machine's load, so no share to admit <kind> by: team-capacity sample says why it takes
 #          none"), or with no live waiting or admitted entry of that id ("the run table holds no
