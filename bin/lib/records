@@ -14,7 +14,6 @@ assistant/**
 projects.toml
 models.toml
 zone.json
-autocompact-trial
 tasks/**
 projects/**
 memory/**
