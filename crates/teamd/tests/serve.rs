@@ -6153,14 +6153,65 @@ fn the_holders_start_reads_each_word_in_force_again_voiding_an_edited_or_deleted
         wait_for_word_lines(&home, 4)[3..],
         [json!({"task": "T1", "event": "word-confirmed", "word": plan})]
     );
-    let post = door_job(&door, &mut jobs);
-    assert_eq!(post.kind(), team_api::wire::DoorJobKind::Post);
-    door.door_result(
-        &post.id,
-        &door_answer(&json!({"messages": [{"door": "discord", "id": "601"}]})),
-    )
-    .expect("the deferred word's notice is posted");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    let opened: Vec<Value> = lines_of(&home, "item-opened")
+        .into_iter()
+        .filter(|line| line["source"] == "word")
+        .collect();
+    assert_eq!(
+        opened,
+        Vec::<Value>::new(),
+        "no notice of a word the next read cleared"
+    );
+}
+
+#[test]
+fn a_start_posts_a_deferral_stamped_ahead_at_once_and_none_of_one_that_is_older_than_its_teamd() {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:03:00Z","task":"T1","event":"merge-approved","url":"https://github.com/owner/proj/pull/7","head":"abcdef1234567","message":{{"door":"discord","id":"{MERGE_WORD}"}}}}"#
+    ));
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:04:00Z","task":"T1","event":"plan-approved","by":"Daniel","ask":"plan","plan":{{"plan.md":"0"}},"message":{{"door":"discord","id":"{PLAN_WORD}"}}}}"#
+    ));
+    let ahead = format!("merge-approved/T1/{MERGE_WORD}");
+    let old = format!("plan-approved/T1/{PLAN_WORD}");
+    for (ts, word) in [
+        ("2099-01-01T00:00:00Z", &ahead),
+        ("2026-12-07T10:05:00Z", &old),
+    ] {
+        home.append_outside(&format!(
+            r#"{{"ts":"{ts}","task":"T1","event":"word-deferred","word":"{word}","reason":"Discord answered 503"}}"#
+        ));
+    }
+    hold_here(&home, FRESH);
+    let mut service = serve_holding(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let mut posted = 0;
+    for _ in 0..3 {
+        let job = door_job(&door, &mut jobs);
+        let answer = if job.kind() == team_api::wire::DoorJobKind::Post {
+            posted += 1;
+            json!({"messages": [{"door": "discord", "id": "601"}]})
+        } else {
+            assert_eq!(job.kind(), team_api::wire::DoorJobKind::ReadSource);
+            json!({"read": "unreachable", "reason": "Discord answered 503"})
+        };
+        door.door_result(&job.id, &door_answer(&answer))
+            .expect("the job's result is taken");
+    }
+    assert_eq!(posted, 1, "one post beside the two reads");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    let opened: Vec<Value> = lines_of(&home, "item-opened")
+        .into_iter()
+        .filter(|line| line["source"] == "word")
+        .map(|line| line["key"].clone())
+        .collect();
+    assert_eq!(opened, [json!(ahead)]);
 }
 
 #[test]
