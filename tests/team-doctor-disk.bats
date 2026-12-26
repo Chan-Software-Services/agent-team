@@ -126,6 +126,10 @@ janitor_is() {
   go_cache 3072
   cleared_today 1 2048
   rust_dirs 1536 1 2
+  # A disk with 1 GiB free, so the Rust cap is the 40 GiB every disk gets, whatever this one holds.
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command df
+  stub_reply df $'Filesystem 1024-blocks Used Available Capacity Mounted on\n/x 9 0 1048576 0% /'
   local rust
   rust=$(rust_size)
   # Under the cap: a PASS with the Rust part between the Go part and the jobs part.
