@@ -419,7 +419,7 @@ No bypass by time lets one in, since it would add load to a machine that is stil
 
 The 5-minute load average is the figure Daniel and the coordinator quote, exists on Linux and macOS, is one instant read, and its window is the kernel's, so the check keeps no state.
 It counts the jobs that wait, so it tells "full" from "far too full".
-The cores in use, which each reading holds, cannot: the slice's quota caps the team at about 6.9 of the VPS's 8 cores, so they read 5.5 to 6.5 while the load was 29, a host that withholds CPU lowers them further, and they can be 10 minutes old.
+The cores in use, which each reading holds, cannot: on 2026-12-21 the slice's quota capped the team at about 6.9 of the VPS's 8 cores, so they read 5.5 to 6.5 while the load was 29, a host that withholds CPU lowers them further, and they can be 10 minutes old.
 Pressure stall information is missing on macOS, so the rule could not be the same there.
 
 At 1.5, one suite run never holds a launch back by itself: a suite runs at most `team-capacity jobs` processes, 7 on 8 cores, under 0.9 per core alone.
