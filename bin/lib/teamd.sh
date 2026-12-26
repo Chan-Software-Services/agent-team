@@ -11,6 +11,10 @@
 #   cargo build --release --locked --bin teamd --bin team --bin door-discord -q
 #
 # under an exclusive flock on target/teamd-build.lock, cargo's output in target/teamd-build.log.
+# A bats run in a linked worktree builds them with Cargo.toml's profile bats instead, unoptimised
+# (_teamd_profile, which tests/helpers/common.bash alone sets): into target/bats, then each put in
+# target/release by a rename, where every other caller there finds it current and runs it. So
+# measure a program's speed only after teamd_build, which puts the optimised ones back.
 # A binary is current when no source is newer than it: no file or directory under crates/, nor
 # Cargo.toml, Cargo.lock, rust-toolchain.toml or bin/lib/repo-moves.json. A build that succeeds
 # gives each binary the time the build started, so a build cargo found nothing to do for still
@@ -43,7 +47,8 @@
 #   door_discord_path [<seconds>]
 #                       the same for door-discord, with TEAM_DOOR_DISCORD in place of TEAM_TEAMD.
 #   teamd_build [<seconds>]
-#                       builds the checkout's binaries under the same lock, current or not:
+#                       builds the checkout's binaries under the same lock, current or not, the
+#                       optimised ones unless _teamd_profile is set:
 #                       follow_code after its move, team-bootstrap's teamd stage, and
 #                       teamd_prebuild in the copy it builds. follow_code runs it, teamd_current
 #                       and teamd_path in a new Bash that sources this file as the move left it,
@@ -75,7 +80,7 @@
 #   <binary> is stale: <the reason, as teamd_stale's>; a script with no wait builds it, or run cargo
 #     build --release --locked --bin <binary> in <checkout>
 #   cannot build <binary>: <the log's last line>; the log: <path>; run cargo build --release
-#     --locked --bin <binary> in <checkout>
+#     --locked --bin <binary> in <checkout> (--profile <name> for --release with _teamd_profile set)
 #   TEAM_TEAMD names <path>, which is not an executable file
 #   TEAM_CLI names <path>, which is not an executable file
 #   TEAM_DOOR_DISCORD names <path>, which is not an executable file
@@ -92,6 +97,9 @@ fi
 # The checkout the binaries built here take for their code directory, when it is not the one they
 # are built in: teamd_prebuild names it in the copy it builds.
 _teamd_serves=''
+# The cargo profile to build with in place of release, its directory under target/ of the same name:
+# the test helpers name bats in a linked worktree.
+_teamd_profile=''
 # What the binaries are built from, relative to it.
 _teamd_sources=(crates Cargo.toml Cargo.lock rust-toolchain.toml bin/lib/repo-moves.json)
 
@@ -139,12 +147,22 @@ _teamd_await_lock() {
   exec {fd}>&-
 }
 
+# Put <file>, a built binary, in target/release by one rename, so it is never missing and no file
+# there is written into (cargo's own copy may be the same file under a second name), dated as
+# <stamp> is: _teamd_put <file> <stamp>
+_teamd_put() {
+  local release=$TEAM_CODE/target/release name=${1##*/}
+  mkdir -p "$release" && cp -T "$1" "$release/.$name.next" && touch -r "$2" "$release/.$name.next" &&
+    mv -fT "$release/.$name.next" "$release/$name"
+}
+
 # Build all three under the lock, for <binary>: _teamd_locked_build <binary> <if-stale|always>
 # [<seconds>]
 _teamd_locked_build() {
-  local target=$TEAM_CODE/target teamd_wait=() fd rc=0 last built
+  local target=$TEAM_CODE/target teamd_wait=() fd rc=0 last='' built out=release as=(--release)
   local log=$target/teamd-build.log started=$target/teamd-build.started
-  local fix="run cargo build --release --locked --bin $1 in $TEAM_CODE"
+  [[ -z $_teamd_profile ]] || out=$_teamd_profile as=(--profile "$_teamd_profile")
+  local fix="run cargo build ${as[*]} --locked --bin $1 in $TEAM_CODE"
   [[ -z ${3:-} ]] || teamd_wait=(-w "$3")
   if ! { mkdir -p "$target" && exec {fd}>>"$target/teamd-build.lock"; } 2>/dev/null; then
     echo "cannot build $1: cannot open its lock, $target/teamd-build.lock; $fix" >&2
@@ -164,17 +182,25 @@ _teamd_locked_build() {
   local teamd_build_env=(env -u TEAM_BUILD_CODE_DIR)
   [[ -z $_teamd_serves ]] || teamd_build_env=(env "TEAM_BUILD_CODE_DIR=$_teamd_serves")
   # cargo's children (an sccache server) may outlive it: none of them holds the lock.
-  (cd "$TEAM_CODE" && "${teamd_build_env[@]}" cargo build --release --locked --bin teamd --bin team --bin door-discord -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
-  if ((rc == 0)) && [[ -x $target/release/$1 ]]; then
+  (cd "$TEAM_CODE" && "${teamd_build_env[@]}" cargo build "${as[@]}" --locked --bin teamd --bin team --bin door-discord -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
+  if ((rc == 0)) && [[ -x $target/$out/$1 ]]; then
     for built in teamd team door-discord; do
-      [[ ! -x $target/release/$built ]] || touch -r "$started" "$target/release/$built"
+      [[ -x $target/$out/$built ]] || continue
+      if [[ $out == release ]]; then
+        touch -r "$started" "$target/release/$built"
+      elif ! _teamd_put "$target/$out/$built" "$started" 2>>"$log"; then
+        last="cannot put target/$out/$built in target/release"
+        break
+      fi
     done
-    exec {fd}>&-
-    return 0
+    if [[ -z $last ]]; then
+      exec {fd}>&-
+      return 0
+    fi
   fi
   exec {fd}>&-
-  last=$(grep . "$log" | tail -n 1) || true
-  ((rc)) || last=${last:-cargo built no target/release/$1}
+  last=${last:-$(grep . "$log" | tail -n 1)} || true
+  ((rc)) || last=${last:-cargo built no target/$out/$1}
   echo "cannot build $1: ${last:-cargo exited $rc}; the log: $log; $fix" >&2
   return 1
 }
@@ -235,16 +261,12 @@ teamd_prebuild() {
     "$BASH" -c 'source "$1" && _teamd_serves=$2 && teamd_build' _ "$next/bin/lib/teamd.sh" "$TEAM_CODE" >/dev/null 2>&1
 }
 
-# Put each binary teamd_prebuild built in place of the checkout's, each by one rename, so it is
-# never missing, and dated as <stamp> is: _teamd_install <stamp>
+# Put each binary teamd_prebuild built in place of the checkout's: _teamd_install <stamp>
 _teamd_install() {
-  local release=$TEAM_CODE/target/release built name
-  mkdir -p "$release" || return 0
+  local built
   for built in "$TEAM_CODE"/target/next/target/release/*; do
     [[ -f $built && -x $built ]] || continue
-    name=${built##*/}
-    { cp "$built" "$release/.$name.next" && touch -r "$1" "$release/.$name.next" &&
-      mv -f "$release/.$name.next" "$release/$name"; } || true
+    _teamd_put "$built" "$1" || true
   done
 }
 

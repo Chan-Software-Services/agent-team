@@ -914,6 +914,7 @@ A crate is added only by a ticket that names it; `cargo-deny` gates licenses, ad
 Rust is installed under the home directory with rustup, the toolchain and its rust-analyzer pinned by `rust-toolchain.toml`, and cargo-nextest and sccache pinned in `bin/lib/tools.lock` with a `team-doctor` line and a `team-bootstrap` step (T370 d3).
 
 Each worktree builds into its own `target/`, and worktrees share compiled dependencies only through sccache: in one shared target directory cargo gives a workspace member the same unit in every worktree and judges it fresh by file times, so one worktree ran another's build ([the ADR](adr/2026-12-15-each-worktree-builds-rust-into-its-own-target-directory.md), T859).
+In a linked worktree `target/bats` holds cargo's output for the profile `bats`, release unoptimised, from which a bats run puts `teamd`, `team` and `door-discord` in `target/release`, so a program's speed is measured there only after `teamd_build` (`bin/lib/teamd.sh`).
 The dev profile keeps line tables alone of the debug info, and `team-janitor disk` trims a worktree's profile directories past a cap (`sops/disk.md`).
 
 ### Comments and `unsafe`
@@ -1447,7 +1448,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/stall-limits.json` | `team-model` | `none` | 5b | Config: the stall limits, in seconds, that the session rules of `team-sweep` read |
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5c | |
 | `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does |
-| `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included; goes with the bash |
+| `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included, with the profile the test helpers name for their own runs; goes with the bash |
 | `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | Its temporary files need no successor; `session_tmp_dir`, the name of a task's session tmp, is ported with its callers, `bin/lib/confine-session` the first, at 5c |
 | `bin/lib/test-router` | `harness-claude-code` | `harness`, `platform` | 5c | Sends a call that starts with one of its project's test commands through `team-heavy test` |
 | `bin/lib/threads.sh` | `door-discord` | `api` | 4, 6 | Archives through the door from step 4; what stays, the quiet-a-day rule and the reads `team-thread wait` and `history` use, goes with the conversation reading at step 6 |
@@ -1649,7 +1650,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings, the reviewer's and planner's files holding `promptCacheTtl` `"5m"` over the shared `"1h"`: the adapter's render-config writes them once the deny rules are deleted, on Linux; macOS keeps the deny rules until its confinement is decided |
 | `coordinator.settings.json`, `assistant.settings.json`, `assistant-read.settings.json` | the code | `harness-claude-code` | `harness` | 8 | |
 | `rust-toolchain.toml` | the code | the workspace | `none` | - | |
-| `Cargo.toml` | the code | the workspace | `none` | - | The virtual workspace: its members under `crates/`, its shared package keys and lints, and the release profile, whose `overflow-checks` makes an overflow a panic |
+| `Cargo.toml` | the code | the workspace | `none` | - | The virtual workspace: its members under `crates/`, its shared package keys and lints, the release profile, whose `overflow-checks` makes an overflow a panic, and the profile `bats`, which inherits it unoptimised for a worktree's bats runs |
 | `Cargo.lock` | the code | the workspace | `none` | - | Committed; `tests/run rust` builds with `--locked` |
 | `clippy.toml` | the code | the workspace | `none` | - | Where a test may unwrap, expect, panic and index |
 | `.config/nextest.toml` | the code | the workspace | `none` | - | The `report-all` profile, which `rust-macos.yml` selects so its run lists every failing test, where nextest's default profile stops at the first |

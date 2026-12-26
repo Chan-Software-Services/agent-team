@@ -81,3 +81,13 @@ debug = "line-tables-only"
 # build does, and never wraps it into a wrong number.
 [profile.release]
 overflow-checks = true
+
+# The programs a bats run in a linked worktree tests (bin/lib/teamd.sh): release's, unoptimised, so
+# an edit costs seconds to build. It inherits release and not dev, whose debug assertions open a
+# test seam in team that no user runs. Never measure a program's speed on it.
+[profile.bats]
+inherits = "release"
+opt-level = 0
+codegen-units = 256
+incremental = true
+debug = "line-tables-only"
