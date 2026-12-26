@@ -701,7 +701,7 @@ attributed|commit a1b2c3d (test: two) carries an attribution line: Co-Authored-B
 CASES
 }
 
-@test "a project's local checks run's head, and a failing one is refused" {
+@test "a project's local checks run on the PR's head, and a failing one is refused" {
   with_local_checks
   echo 1 >"$GH_DIR/check.status"
   refused "the local checks did not pass on the head ${head:0:7} (team-checks exit 1):"

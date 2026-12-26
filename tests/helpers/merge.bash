@@ -597,6 +597,7 @@ guarded_case() {
   done
   files "${paths[@]}"
   guarded_files "$project"
+  # shellcheck disable=SC2154 # bats' run sets status
   assert_equal "$status" 0
   assert_equal "$(jq -r '.[] | "\(.path):\(.areas | join(", "))"' <<<"$output")" "$(printf '%s\n' "${expected[@]}")"
 }
