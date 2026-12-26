@@ -1228,7 +1228,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   if grep -En 'team-log T<n> (asked|answered)' "$skill"; then return 1; fi
 }
 
-@test "the architecture-review skill hands each pick to the assistant, records a lasting rejection and a new cadence, and acts on the triage through team findings, team queue and team memory" {
+@test "the architecture-review skill hands each pick to the assistant, records a lasting rejection and a new cadence, and acts on the triage through team findings and team queue" {
   local skill=$plugin/skills/architecture-review/SKILL.md answer act
   answer=$(awk '/^4\. \*\*Answer\.\*\*/ { on = 1 } /^5\. / { on = 0 } on' "$skill")
   # A topic is the assistant's, on Daniel's word in #assistant: the coordinator opens none.
@@ -1257,12 +1257,11 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   assert_contains "$act" "through \`teamd\`'s commands alone, editing no file"
   assert_contains "$act" '`team findings triage <finding> patch <the batch>`'
   assert_contains "$act" '`team findings triage <finding> drop`'
-  assert_contains "$act" '`team memory approve <id> --rule`'
-  assert_contains "$act" '`team memory ticket <id> --summary <text>`'
   # Each form it gives is one the commands take.
   "$REPO_ROOT/bin/team" findings --help | grep -qF 'team findings triage'
-  "$REPO_ROOT/bin/team" memory approve --help | grep -qF -- '--rule'
-  "$REPO_ROOT/bin/team" memory ticket --help | grep -qF -- '--summary'
+  # The memory review decides the waiting rules, so neither the skill nor its brief triages one.
+  if grep -rnE 'team memory|memory proposal|\brules?\b' "$plugin/skills/architecture-review" \
+    "$REPO_ROOT/templates/briefs/architecture.md"; then return 1; fi
 }
 
 @test "the manual and the stow skill edit the current items only with team-current, and keep task progress in the ledger" {
@@ -1501,6 +1500,8 @@ line_of() { grep -nF -- "$2" <<<"$1" | head -n 1 | cut -d: -f1; }
   grep -qF '`COORDINATOR H<n> walkthrough`' "$skill"
   grep -qF '`team queue review --done --handoff H<n>`' "$skill"
   grep -qF '`team post --coordinator --file <line>`' "$skill"
+  # A rule waits for the memory review, and review notes for the architecture review.
+  grep -qF "the memory review's when it is a rule, and the architecture review's when it is review notes" "$skill"
   # The flags it runs are team queue review's.
   "$REPO_ROOT/bin/team" queue review --help | grep -qxF '  team queue review [--json] [--done] [--handoff <ID>]'
   # The hand-off kind is one the coordinator sends.

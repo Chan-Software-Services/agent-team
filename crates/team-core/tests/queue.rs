@@ -770,7 +770,7 @@ fn a_proposed_one_waits_on_what_approves_it_and_is_never_ready() {
         reasons,
         [
             "the next architecture review's triage",
-            "the next architecture review",
+            "the next memory review",
             "its approval",
             "its approval"
         ]

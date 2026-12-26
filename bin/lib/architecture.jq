@@ -197,13 +197,8 @@ def architecture_findings($listed; $from; $to):
      | {finding, task, n: .number, scope: .note, ended, proposal: (.proposal // .recorded_in)}]};
 
 # The open proposals of team queue list --json's answer, ready, waiting or unranked, in the order
-# proposed: each of kind rule, as {proposal, project, summary, state}, and each of kind redesign
-# whose waits names the architecture review, as {proposal, from, summary}; each null when the queue
-# was not read.
-def architecture_rules($queue):
-  if $queue == null then null
-  else [($queue.ready + $queue.waiting + $queue.unranked)[] | select(.kind == "rule")]
-    | sort_by(.proposed) | map({proposal, project, summary, state}) end;
+# proposed, of kind redesign whose waits names the architecture review, each {proposal, from,
+# summary}; null when the queue was not read.
 def architecture_redesigns($queue):
   if $queue == null then null
   else [($queue.ready + $queue.waiting + $queue.unranked)[]
@@ -283,7 +278,7 @@ def architecture_digest($in):
         | {number: $name.number, title: (first(.lines[] | select(startswith("# ")) | ltrimstr("# ")) // null),
            status: (.keys.status // null), describes: (.keys.describes // "" | architecture_list)}] as $adrs
     | def counts: {commits: length, fixes: map(select(.subject | startswith("fix"))) | length};
-    {schema: "team-architecture-digest/2",
+    {schema: "team-architecture-digest/3",
      window: ($w | {task, previous, since, until}),
      numbers: {
        reviews_per_task: {value: ($counts | architecture_median), tasks: ($counts | length), baseline: architecture_baselines.reviews_per_task},
@@ -303,7 +298,6 @@ def architecture_digest($in):
          else architecture_findings($in.findings; $from; $to) end)
        + {redesigns: architecture_redesigns($in.queue)}),
      findings_error: $in.findings_error,
-     rules: architecture_rules($in.queue),
      queue_error: $in.queue_error,
      pauses: [$asks[] | . as $ask
        | {task, title: $titles[.task], id, ts,
@@ -361,8 +355,6 @@ def architecture_digest_text:
     (.notes.expired | if . == null then "Expired: not read"
      else section("Expired since the last review"; [.[] | "\(.finding), note \(.n) (\(.scope)), expired \(.ended), in \(.proposal)"]) end),
     (.findings_error // empty | "findings_error: \(.)"),
-    (.rules | if . == null then "Rules: not read"
-     else section("Rules"; [.[] | "\(.proposal) (\(.state), \(.project)): \(.summary)"]) end),
     (.notes.redesigns | if . == null then "Redesigns: not read"
      elif . == [] then "Redesigns: none"
      else "Redesigns, \(count(length; "proposal"; "proposals")) waiting on the triage:",

@@ -854,7 +854,7 @@ impl<'fold> Fold<'fold> {
             reasons.push(
                 match proposal.kind {
                     ProposalKind::ReviewNotes => "the next architecture review's triage",
-                    ProposalKind::Rule => "the next architecture review",
+                    ProposalKind::Rule => "the next memory review",
                     ProposalKind::Work | ProposalKind::Redesign | ProposalKind::Fact => {
                         "its approval"
                     }
