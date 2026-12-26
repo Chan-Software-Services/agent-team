@@ -7,7 +7,7 @@ setup() {
   sandbox
 }
 
-# The always-loaded text among the paths on stdin, one per line: every file of roles/ and each
+# The standing text among the paths on stdin, one per line: every file of roles/ and each
 # CLAUDE.md, in any directory.
 standing_text() {
   grep -E '^roles/|(^|/)CLAUDE\.md$'
@@ -86,7 +86,7 @@ layout_breaks() {
     "roles/builder.md is 100 bytes, over its cap of 99: move material behind a pointer (the brief, a SOP, a skill), and never raise the cap without Daniel's word"
 }
 
-# Always-loaded text is read for stale lines only every 14 days, by a memory review, so none names a
+# Standing text is read for stale lines only every 14 days, by a memory review, so none names a
 # task (but T0, the load check's), a hand-off or a date.
 @test "no file of roles/ and no CLAUDE.md names a task, a hand-off or a date, and one added is named with its line" {
   local files copy=$BATS_TEST_TMPDIR/builder.md added what line
