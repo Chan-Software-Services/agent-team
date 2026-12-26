@@ -1268,6 +1268,67 @@ Rust build output holds $(mb "$after") in 1 worktree, over its $(mb "$cap") cap,
   [[ ! -e $(rust_path 2 release) ]]
 }
 
+@test "over its cap, team-janitor disk keeps the Rust builds of a worktree where a test runs, and trims the least recently built of the rest" {
+  rust_registry
+  rust_dir 1 release 400 $((5 * 1440))
+  rust_dir 2 release 400 $((4 * 1440))
+  rust_dir 3 release 400 $((3 * 1440))
+  local before
+  before=$(rust_kb)
+  rust_cap $((before * 9 / 10))
+  # A test run at the worktree's root: no session lists it and it names no path under target/.
+  (cd "$RUSTY/.claude/worktrees/1" && exec sleep 303) >/dev/null 2>&1 3>&- &
+  started
+  running "$!" 'sleep 303'
+
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$stderr" ""
+  [[ -f $(rust_path 1 release)/.cargo-lock ]]
+  [[ ! -e $(rust_path 2 release) ]]
+  [[ -f $(rust_path 3 release)/.cargo-lock ]]
+}
+
+@test "on macOS, over its cap, team-janitor disk keeps the Rust builds of a worktree lsof gives as a working directory" {
+  rust_registry
+  rust_dir 1 release 400 $((5 * 1440))
+  rust_dir 2 release 400 $((4 * 1440))
+  local before
+  before=$(rust_kb)
+  rust_cap $((before * 3 / 4))
+  as_macos
+  # One process works at worktree 1's root; it holds worktree 2's root open, not as its
+  # working directory.
+  stub_command lsof ps
+  stub_reply lsof "p500
+fcwd
+n$RUSTY/.claude/worktrees/1
+f3
+n$RUSTY/.claude/worktrees/2"
+  stub_reply ps "  500     1 sleep 300"
+  # platform.sh reads uname with TEAM_PATH_FIRST off PATH, which would miss uname's stub.
+  unset TEAM_PATH_FIRST
+
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$stderr" ""
+  [[ -f $(rust_path 1 release)/.cargo-lock ]]
+  [[ ! -e $(rust_path 2 release) ]]
+}
+
+@test "over its cap, team-janitor disk trims no Rust build output when the session list cannot be read, says so and fails" {
+  rust_registry
+  rust_dir 1 release 400 $((5 * 1440))
+  rust_dir 2 release 400 $((4 * 1440))
+  local before
+  before=$(rust_kb)
+  rust_cap $((before * 3 / 4))
+  touch "$BATS_TEST_TMPDIR/agents.fail"
+
+  run_bin -1 --separate-stderr team-janitor disk
+  assert_contains "$stderr" "team-janitor: could not read the session list, so no Rust build output was trimmed: claude agents --json --all failed: agents: the background service did not answer"
+  assert_equal "$(rust_kb)" "$before"
+  assert_equal "$(jq .ok "$RECORD")" false
+}
+
 @test "Rust build output of a project without the rust toolkit, of a primary checkout, of a link and through a link is never touched" {
   rust_registry
   rust_dir 1 debug 400 $((5 * 1440))

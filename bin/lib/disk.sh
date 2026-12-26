@@ -20,8 +20,10 @@
 # The Rust part holds the Rust build output of the worktrees of the projects whose toolkits hold
 # rust to its cap: once it passes 40 GiB, a run removes whole cargo profile directories
 # (<slot>/target/<profile>, one holding .cargo-lock), least recently built first, down to 32 GiB,
-# never one built in the last 2 hours, one a process names or one a cargo holds locked. It runs
-# after the Go part, and a registry that cannot be read fails it alone.
+# never one built in the last 2 hours, one a process names or one a cargo holds locked, and none of
+# a worktree in use, where a session with a process, or a process of this user but the run's own,
+# has its working directory. It runs after the Go part, and a registry or a session list that
+# cannot be read fails it alone.
 # Each store of capped size (the Go build cache, Rust build output) runs on one policy,
 # disk_trim_store <store>:
 # measure the store, return at or under its cap, pick the oldest entries last used before the keep
@@ -160,10 +162,12 @@ disk_read_ledger() {
 }
 
 # The sessions Claude Code keeps, from claude agents --json --all: DISK_LISTED[<id>] its state,
-# DISK_PIDS[<id>] its pid when it has one. Fails, saying why on stderr, when the list cannot be
-# read. The call runs with disk_main's lock closed, so a process it leaves running (a background
-# service it starts) never holds the lock and skips every later run.
+# DISK_PIDS[<id>] its pid when it has one, and DISK_CWDS the working directory of each entry that
+# has a pid. Fails, saying why on stderr, when the list cannot be read. The call runs with
+# disk_main's lock closed, so a process it leaves running (a background service it starts) never
+# holds the lock and skips every later run.
 declare -gA DISK_LISTED=() DISK_PIDS=()
+DISK_CWDS=()
 disk_agents() {
   if [[ -n ${disk_lock:-} ]]; then
     bounded 30 claude agents --json --all {disk_lock}>&-
@@ -172,18 +176,25 @@ disk_agents() {
   fi
 }
 disk_read_sessions() {
-  local disk_json disk_lines disk_id disk_state disk_pid
+  local disk_json disk_lines disk_kind disk_rest disk_id disk_state disk_pid
+  DISK_CWDS=()
   if ! disk_json=$(disk_agents 2>"$TMP_WORK/agents.err"); then
     echo "claude agents --json --all failed: $(tmp_last_line "$TMP_WORK/agents.err")" >&2
     return 1
   fi
   if ! disk_lines=$(jq -r 'if type == "array" then .[] else error("not a list") end
-      | select((.id | type) == "string") | "\(.id) \(.state // "unknown" | tostring) \(.pid // "" | tostring)"' \
+      | (select((.id | type) == "string") | "id \(.id) \(.state // "unknown" | tostring) \(.pid // "" | tostring)"),
+        (select(.pid != null and (.cwd | type) == "string") | "cwd \(.cwd)")' \
     <<<"$disk_json" 2>/dev/null); then
     echo "claude agents --json --all printed no list of sessions" >&2
     return 1
   fi
-  while read -r disk_id disk_state disk_pid; do
+  while read -r disk_kind disk_rest; do
+    if [[ $disk_kind == cwd ]]; then
+      DISK_CWDS+=("$disk_rest")
+      continue
+    fi
+    read -r disk_id disk_state disk_pid <<<"$disk_rest"
     [[ -n $disk_id ]] || continue
     DISK_LISTED[$disk_id]=$disk_state
     [[ -z $disk_pid ]] || DISK_PIDS[$disk_id]=$disk_pid
@@ -585,14 +596,21 @@ disk_rust_held() {
   return 1
 }
 
-# The profile directories no cargo holds, oldest build first, each `<mtime epoch> d <path>`, a
-# directory's time being the newest of everything at most three levels into it. Reads the
-# processes once, naming the worktrees' target/ directories; fails, saying why on stderr, when
-# they cannot be read, so nothing is removed on a guess.
+# The profile directories of the worktrees not in use that no cargo holds, oldest build first,
+# each `<mtime epoch> d <path>`, a directory's time being the newest of everything at most three
+# levels into it. A worktree is in use when a session with a process, or a process of this user
+# but this run's own, a test run say, has its working directory in it. Reads the sessions and the
+# processes once, the latter naming the worktrees' target/ directories; fails, saying why on
+# stderr, when either cannot be read, so nothing is removed on a guess.
 disk_rust_entries() {
-  local disk_dir disk_slot disk_real disk_reason disk_dirs=()
+  local disk_dir disk_slot disk_real disk_reason disk_at disk_cwds disk_dirs=()
+  local -A disk_used=()
   while IFS= read -r -d '' disk_dir; do disk_dirs+=("$disk_dir"); done < <(disk_rust_dirs)
   ((${#disk_dirs[@]})) || return 0
+  if ! disk_read_sessions 2>"$TMP_WORK/rust-sessions.err"; then
+    echo "${0##*/}: could not read the session list, so no Rust build output was trimmed: $(tmp_last_line "$TMP_WORK/rust-sessions.err")" >&2
+    return 1
+  fi
   TMP_ROOTS=()
   for disk_slot in "${DISK_RUST_SLOTS[@]}"; do
     TMP_ROOTS+=("$disk_slot/target")
@@ -604,8 +622,20 @@ disk_rust_entries() {
     echo "${0##*/}: could not read this user's processes, so no Rust build output was trimmed: $disk_reason" >&2
     return 1
   fi
+  # Each working directory on a line of its own, matched as the worktree is spelled and resolved.
+  disk_cwds=$'\n'$(
+    printf '%s\n' "${DISK_CWDS[@]}"
+    cat -- "$TMP_WORK/cwds"
+  )$'\n'
+  for disk_slot in "${DISK_RUST_SLOTS[@]}"; do
+    disk_real=$(realpath -- "$disk_slot" 2>/dev/null) || disk_real=$disk_slot
+    for disk_at in "$disk_slot" "$disk_real"; do
+      [[ $disk_cwds == *$'\n'"$disk_at"$'\n'* || $disk_cwds == *$'\n'"$disk_at"/* ]] && disk_used[$disk_slot]=1
+    done
+  done
   {
     for disk_dir in "${disk_dirs[@]}"; do
+      [[ -z ${disk_used[${disk_dir%/target/*}]:-} ]] || continue
       if disk_rust_held "$disk_dir"; then continue; fi
       find "$disk_dir" -maxdepth 3 -printf '%T@\n' 2>/dev/null |
         awk -v dir="$disk_dir" '$1 + 0 > max + 0 { max = $1 } END { if (max != "") print max " d " dir }'
