@@ -434,12 +434,13 @@ test("the view says it is opening, that the walk is over, and that the page stop
 });
 
 // A page that says what its fields hold, the last keys it was sent and what was held with each.
+// The view takes 4096 characters of a title at most, so a long field is told by its length.
 const typing = `<!doctype html><title>start</title><meta name=viewport content="width=device-width">
 <style>body{margin:0;height:100vh;background:#e6007a}input,textarea{display:block;margin:0;width:300px;height:60px;font:16px sans-serif}</style>
 <form><input aria-label=name></form><textarea></textarea><script>
 const seen = { keys: [], sent: 0 };
 const [name, area] = [document.querySelector("input"), document.querySelector("textarea")];
-const say = () => (document.title = JSON.stringify({ ...seen, name: name.value, area: area.value, on: document.activeElement.tagName, width: innerWidth, height: innerHeight }));
+const say = () => (document.title = JSON.stringify({ ...seen, name: name.value, area: area.value.slice(0, 200), long: area.value.length, on: document.activeElement.tagName, width: innerWidth, height: innerHeight }));
 addEventListener("keydown", (e) => { seen.keys = [...seen.keys, (e.ctrlKey ? "Control+" : "") + (e.metaKey ? "Meta+" : "") + (e.shiftKey ? "Shift+" : "") + e.key].slice(-8); say(); });
 addEventListener("submit", (e) => { e.preventDefault(); seen.sent++; say(); });
 for (const type of ["input", "focusin", "resize", "DOMContentLoaded"]) addEventListener(type, say);
@@ -539,6 +540,7 @@ test("on a laptop there is no Keyboard button, keys go to the page pressed, and 
     await page.evaluate(() => navigator.clipboard.writeText("b".repeat(25_000)));
     await page.keyboard.press("Control+v");
     await page.keyboard.type("end");
+    await said(page, (seen) => seen.long === 25_003, "a long paste whole");
     await page.keyboard.press("Control+a");
     await page.keyboard.press("Control+x");
     await said(page, (seen) => seen.area === "", "cut");
