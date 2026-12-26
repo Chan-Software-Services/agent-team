@@ -1155,7 +1155,7 @@ The parts under those five rows are the second comparison's, on the laptop, wher
   - `team inbox --json`, 0.04 s, 10; the library's load, 0.014, 4; two starts of `curl` for Discord's two answers, 0.012, 3; the topics' `jq`, 0.006, 2.
   - What is left, about 0.06 s, 18, was not split: what `curl` does past its start, and a few short programs.
 - **Every row's start of the library.** It is 22.5 to 23.4 ms, from 44.7 to 45.8, and at some 62000 starts a day 1400, about the half gone.
-  - Bash's own start is 7 to 9 ms of it, 440 to 560, and `uname` 3.8, 230. Daniel's word: 39 test files stand in for macOS by a false `uname`.
+  - Bash's own start is 7 to 9 ms of it, 440 to 560, and `uname` 3.8, 230. Daniel's word: 34 test files stand in for macOS by a false `uname`, where they were told 39.
   - Parsing the library's six files, 370, running its lines, 185, and one `trap -p` in a subshell, 59, VPS. Daniel's word: Bash keeps no compiled form, and a smaller library was not tried.
 - **`teamd`** in a quiet window, on the VPS: 100 a day with what it starts, 60 of it its own. It asks each minute whether the lease moved. The session list that it reads was not timed, since a worker may not run that command. Daniel's word.
 

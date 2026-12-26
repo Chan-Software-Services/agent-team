@@ -1311,7 +1311,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-review-status` | `team-cli` | `vcs` | 5d | A reviewer's report |
 | `bin/team-run-approved` | `team-core` | `platform`, `api` | 5d | Bound to the approved bytes, with a single-use `Attestation` |
 | `bin/team-secrets` | `team-platform` | `platform` | 8 | `SecretStore` and the 1Password provider |
-| `bin/team-snapshot` | `team-core` | `api` | 5b | A read model view; no verb returns a task's state today, and `status` is `teamd`'s own health alone; one program parses the ledger once for every part but the queue's, the held merge locks are found by one look, and each base's rules are asked of GitHub once a run |
+| `bin/team-snapshot` | `team-core` | `api` | 5b | A read model view; no verb returns a task's state today, and `status` is `teamd`'s own health alone; one program parses the ledger once for every part but the queue's and the inbox's, the held merge locks are found by one look, and each base's rules are asked of GitHub once a run |
 | `bin/team-stack` | `team-core` | `stacks`, `vcs` | 5c | |
 | `bin/team-state` | `team-core` | `api` | 5b | A read model view |
 | `bin/team-stow` | `team-core` | `harness`, `vcs` | 5c | |
