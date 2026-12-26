@@ -892,8 +892,8 @@ login_off_checkout() {
     mkdir -p "$BATS_RUN_TMPDIR/shared"
     new=$(mktemp -d "$BATS_RUN_TMPDIR/shared/.new.XXXXXX")
     mkdir "$new/it"
-    # The loop drops a file deleted from the checkout but not from its index, since BSD tar, which
-    # macOS has, takes no --ignore-failed-read.
+    # Either tar, macOS's BSD one too: --null takes each name as it stands, and a tracked file
+    # deleted from the working tree is left out here.
     git -C "${REPO_ROOT:?}" ls-files -z --cached --others --exclude-standard |
       (cd "${REPO_ROOT:?}" && while IFS= read -r -d '' file; do
         [[ ! -e $file && ! -L $file ]] || printf '%s\0' "$file"
