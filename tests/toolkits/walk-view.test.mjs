@@ -427,6 +427,18 @@ test("a process that is killed outright leaves no Chromium either", async (t) =>
   await allGone(browser);
 });
 
+// Chromium that reaches the session bus moves itself into a scope of its own, out of the unit
+// whose MemoryMax holds it (browser-scope.test.mjs sees that live).
+test("its Chromium is given no D-Bus session bus, whatever the view was given", async (t) => {
+  const site = await fixture(t, { "/": shell("x") });
+  const dir = tempDir("walk-view-bus");
+  const seen = join(dir, "bus");
+  const wrapper = join(dir, "chrome");
+  writeFileSync(wrapper, `#!/bin/sh\nprintf %s "$DBUS_SESSION_BUS_ADDRESS" >'${seen}'\nexec '${chromePath()}' "$@"\n`, { mode: 0o755 });
+  await startView(t, { page: site.url, env: { TEAM_CHROME: wrapper, DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus" } });
+  assert.equal(readFileSync(seen, "utf8"), "disabled:");
+});
+
 test("killing Chromium ends the process", async (t) => {
   const site = await fixture(t, { "/": shell("x") });
   const view = await startView(t, { page: site.url });
