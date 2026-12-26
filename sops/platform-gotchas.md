@@ -57,7 +57,7 @@ Seen: T44's builder, whose `rm -rf` of every `bats-run-*` under `$TMPDIR` took o
 
 ## Write a file with the Write tool, or by its absolute path under `.scratch/` spelled out in the redirect, and put a loop, a timing or a parse in a script file there and run that
 
-Why: a hook on planners, topic sessions and reviewers (`scratch-only-edits`) reads a call that holds `>`, `tee`, `ln`, `link` or `cp`, and refuses the whole call when it cannot tell where that call writes: a relative target after a `cd`, a target or a command word from a variable whose value it does not know (`"$@"` too), or the name `IFS`, in a `grep` pattern too; it refuses the Write tool outside `.scratch/` too, the job's tmp included.
+Why: a hook on planners, topic sessions and reviewers (`scratch-only-edits`) reads a call that holds `>`, `tee`, `ln`, `link` or `cp`, and refuses the whole call when it cannot tell where that call writes: a relative target on a line after a `cd`, a target or a command word from a variable whose value it does not know (`"$@"` too), or the name `IFS` (but an empty `IFS=` before a command), in a `grep` pattern too; it refuses the Write tool outside `.scratch/` too, the job's tmp included.
 Write the script with the Write tool, one that writes nowhere else, and run it by its path (`bash <path>`).
 
 Seen: 167 refusals from 2026-12-07 to 2026-12-21, 97 of them a relative target; 45 from 2026-12-23T20:12:17Z to 2026-12-25T21:52:07Z, 17 of them `IFS` or a command word from a variable (T1016, T1067 and T1074 among them).
