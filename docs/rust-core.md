@@ -1449,6 +1449,8 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does |
 | `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included; goes with the bash |
 | `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | Its temporary files need no successor; `session_tmp_dir`, the name of a task's session tmp, is ported with its callers, `bin/lib/confine-session` the first, at 5c |
+| `bin/lib/test-names.jq` | `team-platform` | `none` | 5d | Whether a test command runs a whole test file or more, by the data of `test-names.json`, for `team-heavy test` |
+| `bin/lib/test-names.json` | `team-platform` | `none` | 5d | Config: a row per test runner of how its command names tests |
 | `bin/lib/test-router` | `harness-claude-code` | `harness`, `platform` | 5c | Sends a call that starts with one of its project's test commands through `team-heavy test` |
 | `bin/lib/threads.sh` | `door-discord` | `api` | 4, 6 | Archives through the door from step 4; what stays, the quiet-a-day rule and the reads `team-thread wait` and `history` use, goes with the conversation reading at step 6 |
 | `bin/lib/ticket_graph.py` | `team-cli` | `none` | 5b | |

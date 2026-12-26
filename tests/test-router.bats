@@ -24,11 +24,18 @@ setup() {
 }
 
 # composed <command> [<step>]: the line Claude Code composes for a Bash call of <command>, with a
-# stand-in for its first steps and <step> before the command's own eval.
+# stand-in for its first steps and <step> before the command's own eval. QUOTE, when set, is how a
+# quote in <command> is written.
 composed() {
-  local quoted="'\"'\"'"
+  local quoted=${QUOTE:-"'\"'\"'"}
   printf "source /tmp/snapshot.sh 2>/dev/null || true && %seval '%s' < /dev/null && pwd -P >| %s" \
     "${2-}" "${1//\'/$quoted}" "$BATS_TEST_TMPDIR/cwd"
+}
+
+# composed_backslash <command>: the same, with each quote of <command> written '\''.
+composed_backslash() {
+  local QUOTE="'\\''"
+  composed "$1"
 }
 
 # composed_with_eval_step <command>: the same, with a step 2.1.354 puts before the command's eval,
@@ -47,13 +54,18 @@ real_team_heavy() {
   stub_command cargo
 }
 
+# handed_over: team-heavy's arguments as recorded, without --call-words and its value.
+handed_over() {
+  stub_calls team-heavy | jq -c 'index("--call-words") as $at | del(.[$at, $at + 1])'
+}
+
 # routed <kind> <pattern> <line>: the router runs <line> under team-heavy test, as that kind, and
 # the command reaches the shell through it alone.
 routed() {
   rm -f "$STUB_CALLS"/*.log
   run "$ROUTER" "$3"
   [ "$status" -eq 0 ]
-  [ "$(stub_calls team-heavy)" = "$(jq -cn --arg kind "$1" --arg label "$2 in ~" --arg shell "$TEAM_TEST_SHELL" --arg line "$3" \
+  [ "$(handed_over)" = "$(jq -cn --arg kind "$1" --arg label "$2 in ~" --arg shell "$TEAM_TEST_SHELL" --arg line "$3" \
     '["test", "--kind", $kind, "--label", $label, "--", $shell, "-c", $line]')" ]
   [ -z "$(stub_calls test-shell)" ]
 }
@@ -77,10 +89,104 @@ routed() {
   routed agent-team:bats bats "bats tests/x.bats \"a && eval b\" 'c && eval d' e\\ \\&& eval f"
 }
 
-@test "a cd with its directory and words holding a = are passed over" {
+@test "settings and one cd <dir> before the command are passed over" {
   routed agent-team:cargo-nextest 'cargo nextest' "$(composed 'cd crates && cargo nextest run')"
   routed agent-team:cargo-nextest 'cargo nextest' "$(composed 'CI=1 cargo nextest run')"
   routed agent-team:cargo-test 'cargo test' "$(composed 'A=1 cd crates && B=2 cargo test')"
+  routed agent-team:cargo-test 'cargo test' "$(composed 'cd "$X/a dir" && B="c d" cargo test')"
+  routed agent-team:cargo-test 'cargo test' "$(composed $'cd crates &&\ncargo test')"
+}
+
+@test "a cd <dir> ended by &&, by ; or by a line end is passed over" {
+  local call
+  for call in 'cd crates && cargo test' 'cd crates; cargo test' $'cd crates\ncargo test' \
+    $'cd crates ;\n\n  A="b c" cargo test'; do
+    routed agent-team:cargo-test 'cargo test' "$(composed "$call")"
+  done
+  # Any other end is another command.
+  direct "$(composed 'cd crates || cargo test')"
+  direct "$(composed 'cd crates & cargo test')"
+  direct "$(composed 'cd crates | cargo test')"
+}
+
+@test "a setting's value is read as the shell reads it, so the command after it is found" {
+  local call
+  local -a calls=(
+    'A=$HOME/x B=~/y C+=:z bats x'
+    "A='a b; (c)' bats x"
+    "A=it\\'s B=a\\ b C= bats x"
+    'A="a \" b; c" bats x'
+    $'A=$\'a\\\'b c\' bats x'
+    'A=$(echo "a b" ")" $(echo c) '\'')'\'') bats x'
+    'A=$((1 + (2))) bats x'
+    'A=`echo "a )"` bats x'
+    'A=${X:-a b} bats x'
+    'A=${X:-(} bats x'
+    'A="${X:-it'\''s}" bats x'
+    'A="${X:-"a b"}" bats x'
+    'A="a $(echo "b ) c") d" bats x'
+    'A=1 B=2 C="3 4" bats x'
+    $'A=1 \\\n  B=2 \\\n  bats x'
+  )
+  for call in "${calls[@]}"; do
+    routed agent-team:bats bats "$(composed "$call")"
+  done
+}
+
+@test "the call is read out of its eval's quotes, however a quote in it is written" {
+  local call="A='a b' TMPDIR=\"\$(cat 'x y')\" bats tests/a.bats"
+  [[ $(composed "$call") == *"'\"'\"'a b'\"'\"'"* ]]
+  [[ $(composed_backslash "$call") == *"'\\''a b'\\''"* ]]
+  routed agent-team:bats bats "$(composed "$call")"
+  routed agent-team:bats bats "$(composed_backslash "$call")"
+  routed agent-team:bats bats "$(composed_with_eval_step "$call")"
+}
+
+@test "a word inside a setting's value is never taken for the command" {
+  direct "$(composed 'A="x=1 bats y" git status')"
+  direct "$(composed "A='x bats' git status")"
+  direct "$(composed 'A=$(bats y) git status')"
+  direct "$(composed '"A=1" bats x')"
+}
+
+@test "after a setting, a separator, a redirection, a bracket, a comment or a line end runs the call directly" {
+  local call
+  for call in 'A=1; bats x' 'A=1 && bats x' 'A=1 ; bats x' 'A=1|bats x' 'A=1 | bats x' 'A=1 < f bats x' \
+    'A=1 >f bats x' 'A=1) bats x' 'A=(1) bats x' $'A=1\nbats x' $'A=1 \nbats x' 'A=1 # bats' \
+    '(cd x && bats y)'; do
+    direct "$(composed "$call")"
+  done
+}
+
+@test "a value whose quote, backtick, brace or \$( is never closed runs the call directly" {
+  local call
+  for call in 'A="x bats x' "A='x bats x" 'A=`x bats x' 'A=${x bats x' 'A=$(x bats x' 'A="$(x" bats x' \
+    "A=$'x bats x"; do
+    direct "$(composed "$call")"
+    direct "$call"
+  done
+  # The eval's own quote never closed.
+  direct "source /tmp/snapshot.sh && eval 'bats x"
+}
+
+@test "the router runs nothing a value holds: only the line does, when it runs" {
+  local mark=$BATS_TEST_TMPDIR/mark
+  local line="A=\$(touch '$mark') B=\`touch '$mark'\` bats x"
+  routed agent-team:bats bats "$line"
+  [ ! -e "$mark" ]
+  # A team-heavy that runs what it is given, and fails if the value ran before it got here.
+  stub_script team-heavy <<<"[ ! -e '$mark' ] || exit 9; shift 8; exec \"\$@\""
+  export TEAM_TEST_SHELL=bash
+  stub_command bats
+  stub_reply bats ''
+  run "$ROUTER" "$line"
+  [ "$status" -eq 0 ]
+  [ -e "$mark" ]
+}
+
+@test "a composed call that starts with quoted and substituted settings runs under team-heavy test" {
+  routed agent-team:bats bats "$(composed 'PATH="$X/shim:$PATH" TMPDIR=$(cat "$X/dir") bats tests/a.bats')"
+  routed agent-team:cargo-test 'cargo test' "$(composed 'RUSTFLAGS="-D warnings" cargo test')"
 }
 
 @test "a call is the kind of the first pattern it starts with, so a longer one listed first has its own" {
@@ -125,6 +231,43 @@ direct() {
   [ "$(stub_calls test-shell)" = "$(jq -cn --arg line "$1" '["-c", $line]')" ]
 }
 
+# words <line> <words>: the router hands team-heavy test <words> as the words of <line>'s call.
+words() {
+  rm -f "${STUB_CALLS:?}"/*.log
+  run "$ROUTER" "$1"
+  [ "$status" -eq 0 ]
+  assert_equal "$(stub_calls team-heavy | jq -r '.[index("--call-words") + 1]')" "$2"
+}
+
+@test "a routed call hands team-heavy test the words of its first command, out of their quotes" {
+  words "$(composed 'bats tests/a.bats')" 'bats tests/a.bats'
+  words "$(composed 'cd crates && CI=1 cargo test -p team-model')" 'cargo test -p team-model'
+  words "$(composed "bats -f 'one name|another' \"tests/a b.bats\"")" 'bats -f one_name|another tests/a_b.bats'
+  words "$(composed_backslash "bats -f \"it's\" tests/*.bats")" 'bats -f its tests/*.bats'
+  words "$(composed $'cargo test \\\n  -p team-model \\\n  orders')" 'cargo test -p team-model orders'
+  words 'bats "" $(ls "a b") x' 'bats _ $(ls_a_b) x'
+}
+
+@test "the words of a call leave out redirections, and end where its first command does" {
+  local after
+  for after in ' 2>&1 | tail -20' ' >log.txt; git status' ' &>>log && git add -A' ' < /dev/null &' \
+    ' || true' ' # -f in a comment' $'\ngit status' ' >| "a log" 2> err'; do
+    words "$(composed "cargo test$after")" 'cargo test'
+  done
+  words "$(composed 'cargo test > log.txt orders 2>&1')" 'cargo test orders'
+  words 'cargo test 12 2>/dev/null' 'cargo test 12'
+}
+
+@test "behind the router a call that runs a whole test file is refused and starts nothing, and one that names a test runs" {
+  real_team_heavy
+  stub_reply cargo ''
+  run -77 --separate-stderr "$ROUTER" "$(composed 'cargo test -p orders --test totals 2>&1 | cat')"
+  [[ $stderr == "team-heavy: this runs every test cargo test finds: "* ]]
+  [ -z "$(stub_calls cargo)" ]
+  run -0 "$ROUTER" "$(composed 'cargo test -p orders --test totals rounds_up 2>&1 | cat')"
+  [ "$(stub_calls cargo)" = '["test","-p","orders","--test","totals","rounds_up"]' ]
+}
+
 @test "a call with no listed command runs directly" {
   direct "$(composed 'git status')"
   direct "$(composed 'cargo fmt')"
@@ -140,7 +283,6 @@ direct() {
 
 @test "a listed command behind a wrapper, after another command or on a later line runs directly" {
   direct "$(composed 'timeout 60 bats tests/x.bats')"
-  direct "$(composed 'RUSTFLAGS="-D warnings" cargo test')"
   direct "$(composed 'git pull && cargo test')"
   direct "$(composed $'git pull\ncargo test')"
 }
@@ -153,6 +295,16 @@ direct() {
   direct "$(composed 'cargo nextest run; git diff bin/team-heavy')"
   direct "$(composed 'shellcheck bin/team-heavy')"
   direct "$(composed 'bats tests/x.bats; team-heavy status')"
+}
+
+@test "under mawk, Ubuntu's awk, a setting reads as it does under the machine's own" {
+  needs_command mawk 'the router runs on Ubuntu, whose awk it is'
+  ln -s "$(command -v mawk)" "$BATS_TEST_TMPDIR/stubs/awk"
+  routed agent-team:bats bats "$(composed 'PATH="$X/shim:$PATH" TMPDIR=$(cat "$X/dir") bats tests/a.bats')"
+  routed agent-team:bats bats "$(composed_backslash "A=\$'a b' B=\${X:-'c d'} \\"$'\n'"  bats x")"
+  direct "$(composed 'A="x=1 bats y" git status')"
+  direct "$(composed $'A=1\nbats x')"
+  direct "$(composed 'A=$(x bats x')"
 }
 
 @test "a call already part of a run runs directly" {
@@ -187,8 +339,8 @@ argv() {
   rm -f "$STUB_CALLS"/*.log
   run "$ROUTER" "$shell" --session /tmp/session -- 'cargo test'
   [ "$status" -eq 0 ]
-  [ "$(stub_calls team-heavy)" = "$(argv test --kind agent-team:cargo-test --label 'cargo test in ~' -- \
-    "$shell" --session /tmp/session 'cargo test')" ]
+  [ "$(stub_calls team-heavy)" = "$(argv test --kind agent-team:cargo-test --label 'cargo test in ~' \
+    --call-words 'cargo test' -- "$shell" --session /tmp/session 'cargo test')" ]
 }
 
 @test "several words that are neither form run joined by spaces, so no call is stopped" {
@@ -248,9 +400,9 @@ argv() {
 @test "behind the router the real team-heavy test gives back the command's output and status, and writes its cost line" {
   real_team_heavy
   stub_reply cargo $'test result: FAILED' 3
-  run -3 --separate-stderr "$ROUTER" "$(composed 'cargo test')"
+  run -3 --separate-stderr "$ROUTER" "$(composed 'cargo test orders')"
   [ "$output" = 'test result: FAILED' ]
-  [ "$(stub_calls cargo)" = '["test"]' ]
+  [ "$(stub_calls cargo)" = '["test","orders"]' ]
   [ "$(jq -c '[.kind, .peak_bytes, .cpu_seconds]' "$HOME/.local/state/agent-team/capacity/costs.jsonl")" = \
     '["test:agent-team:cargo-test",3221225472,12.5]' ]
 }
@@ -259,7 +411,7 @@ argv() {
   real_team_heavy
   stub_reply cargo ''
   mkdir "$HOME/crates"
-  run "$ROUTER" "$(composed 'cd crates && cargo test')"
+  run "$ROUTER" "$(composed 'cd crates && cargo test orders')"
   [ "$status" -eq 0 ]
   [ "$(<"$BATS_TEST_TMPDIR/cwd")" = "$(cd "$HOME/crates" && pwd -P)" ]
   [ "$(jq -r .kind "$HOME/.local/state/agent-team/capacity/costs.jsonl")" = test:agent-team:cargo-test ]
