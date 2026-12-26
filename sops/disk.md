@@ -79,7 +79,7 @@ Worktrees share compiled code through `sccache`'s content-addressed cache, never
   `TEAM_RUST_TARGET_CAP_KB` replaces the whole rule, and then no free space is read.
 - **The trim**: over the cap, the entries last built longest ago first, until the total is at or under 80% of the cap (32 GiB of 40).
 - **Kept always**:
-  - every entry of a worktree in use: one where a session with a process, listed by `claude agents --json --all` whatever its kind or state, or any process of this user but the run's own, has its working directory, at the worktree's root or under it, as a session at work and a test run there do.
+  - every entry of a worktree in use: one where a session with a process, listed by `claude agents --json --all` whatever its kind or state, or any process of this user but the run's own (on macOS the run's children count too), has its working directory, at the worktree's root or under it, as a session at work and a test run there do.
     A bats suite started by path from a directory outside the worktree (`<worktree>/tests/run` with the caller elsewhere) runs in that directory, so it is seen only while a process names a path under `target/`.
     The session list is read once more for this, only over the cap; when it cannot be read, no profile directory is removed and the run exits 1.
   - an entry built in the last 2 hours (`TEAM_RUST_TARGET_KEEP_MINUTES`);

@@ -23,9 +23,9 @@
 # (<slot>/target/<profile>, one holding .cargo-lock), least recently built first, down to 80% of
 # the cap, never one built in the last 2 hours, one a process names or one a cargo holds locked,
 # and none of a worktree in use, where a session with a process, or a process of this user but the
-# run's own, has its working directory. It runs after the Go part, and a registry or a free space
-# that cannot be read fails it alone; a session list that cannot be read, which it asks for only
-# over the cap, fails it as it fails the job part.
+# run's own (on macOS the run's children count too), has its working directory. It runs after the
+# Go part, and a registry or a free space that cannot be read fails it alone; a session list that
+# cannot be read, which it asks for only over the cap, fails it as it fails the job part.
 # Each store of capped size (the Go build cache, Rust build output) runs on one policy,
 # disk_trim_store <store>:
 # measure the store, return at or under its cap, pick the oldest entries last used before the keep
@@ -625,9 +625,10 @@ disk_rust_held() {
 # The profile directories of the worktrees not in use that no cargo holds, oldest build first,
 # each `<mtime epoch> d <path>`, a directory's time being the newest of everything at most three
 # levels into it. A worktree is in use when a session with a process, or a process of this user
-# but this run's own, a test run say, has its working directory in it. Reads the sessions and the
-# processes once, the latter naming the worktrees' target/ directories; fails, saying why on
-# stderr, when either cannot be read, so nothing is removed on a guess.
+# but this run's own (on macOS its children count too), a test run say, has its working directory
+# in it. Reads the sessions and the processes once, the latter naming the worktrees' target/
+# directories; fails, saying why on stderr, when either cannot be read, so nothing is removed on a
+# guess.
 disk_rust_entries() {
   local disk_dir disk_slot disk_real disk_reason disk_at disk_cwds disk_dirs=()
   local -A disk_used=()
