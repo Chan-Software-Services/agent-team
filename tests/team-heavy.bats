@@ -384,6 +384,9 @@ costs() {
   assert_equal "$(jq -c '.[0:4], .[5:9]' <<<"$call")" '["--user","--scope","--collect","--quiet"]'$'\n''["--slice","agent-team-T7.slice","-p","TimeoutStopSec=10"]'
   [[ $(jq -r '.[4]' <<<"$call") =~ ^--unit=agent-team-heavy-[0-9]+\.scope$ ]]
   assert_equal "$(jq -r '.[9]' <<<"$call")" "--description=team-heavy: bash -c echo \"ran held=\$TEAM_HEAVY_HELD\"; exit 3 in ~"
+  # The command reaches its shell as written: with expansion on, the default for a scope from
+  # systemd 262, systemd-run empties each ${name} in it and reads $$ as $.
+  assert_equal "$(jq -r '.[10]' <<<"$call")" --expand-environment=no
   assert_equal "$(costs)" '["heavy:tests-run",3221225472,12.5]'
   jq -e '(.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")) and (.seconds | type == "number")' "$COSTS"
 
