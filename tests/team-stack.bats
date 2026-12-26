@@ -14,6 +14,8 @@ setup() {
   docker_stub "$STACK_WORKTREE"
   # A reading of the machine leaving the team 16 GiB, so team-capacity admit takes none.
   capacity_room $((16 * 1073741824))
+  # A sweep's test starts with no stack over, so it sees only the removals it sets up.
+  if [[ $BATS_TEST_DESCRIPTION == *sweep* ]]; then stacks_stand; fi
 }
 
 # Fail when any docker call of the test pruned: every removal names its object.
@@ -48,6 +50,11 @@ removals() {
 # The reaper's kept lines without their verb and age: "<type> <name> (<class>[, <size>])".
 kept() {
   sed -n -E 's/^kept (.*), [0-9]+[smhd] old\)$/\1)/p' <<<"$output"
+}
+
+# The sweep's lines without their time.
+swept() {
+  sed -E 's/^[0-9-]{10}T[0-9:]{8}Z //' <<<"$output"
 }
 
 # The gate worktree a stack ran from on 2026-10-27 (tests/fixtures/docker/gate-worktree/).
@@ -88,7 +95,7 @@ t74eval_classes() {
   [[ ${lines[3]} =~ ^conventioner-3\ +running\(1\)\ +unowned\ +-\ +-\ +-\ +$age\ +160.2\ MiB$ ]]
   [[ ${lines[4]} =~ ^conventioner-4\ +exited\(1\)\ +team\ +T5\ +dev\ +$gone\ \(gone\)\ +$age\ +-$ ]]
   [[ ${lines[5]} =~ ^nmtest-12822\ +exited\(1\)\ +gate\ +-\ +-\ +-\ +$age\ +-$ ]]
-  [[ ${lines[6]} =~ ^nmtest-1895520\ +running\(1\)\ +gate\ +-\ +gate\ +$gate\ \(gone\)\ +$age\ +301.0\ MiB$ ]]
+  [[ ${lines[6]} =~ ^nmtest-1895520\ +running\(1\)\ +gate\ +-\ +gate\ +$gate\ +$age\ +301.0\ MiB$ ]]
   assert_equal "${#lines[@]}" 7
   assert_read_only
 }
@@ -1616,7 +1623,9 @@ walk_note() {
   walk_on 1
   task_event T7 closed '{"archive":[],"returned":[],"kept":[]}'
   run_bin -0 team-stack sweep
-  assert_equal "$(stopped)" conventioner-2
+  # Removed as a closed task's stack, not kept up for the walk.
+  assert_contains "$output" "removed team stack conventioner-2: its task T7 is closed"
+  [[ $output != *"kept conventioner-2"* ]]
 }
 
 @test "sweep with Docker not answering says on stderr that no stack runs and exits 0, without reading the session list" {
@@ -1842,6 +1851,162 @@ gate_downs() {
   stack_settings '{"gate_idle_minutes": "30"}'
   run_bin -1 --separate-stderr team-stack sweep
   assert_equal "$stderr" "team-stack: $HOME/.config/agent-team/stack.json: gate_idle_minutes must be a number of 0 or more, not \"30\""
+}
+
+# Leftover stacks: the sweep removes at once a stack that is over, whatever the readings say.
+
+@test "sweep removes a gate stack whose worktree is gone, with no expires and no idle reading, and logs why" {
+  sessions "$(session "$STACK_WORKTREE" busy)"
+  relabel nmtest-1895520 expires ''
+  rmdir "$GATE_RUN"
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$stderr" ""
+  assert_equal "$(swept)" "removed gate stack nmtest-1895520: its worktree $GATE_RUN is gone, its test data removed"
+  assert_equal "$(cat "$HOME/.local/state/agent-team/stacks/sweep.log")" "$output"
+  assert_equal "$(gate_downs)" nmtest-1895520
+  [[ ! -e $HOME/.local/state/agent-team/stacks/logs ]]
+}
+
+@test "sweep removes a gate stack past its expires though its worktree stands" {
+  sessions "$(session "$STACK_WORKTREE" busy)"
+  relabel nmtest-1895520 expires 2026-10-24T12:55:00Z
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$stderr" ""
+  assert_equal "$(swept)" "removed gate stack nmtest-1895520: it expired at 2026-10-24T12:55:00Z, its test data removed"
+  assert_equal "$(gate_downs)" nmtest-1895520
+}
+
+@test "sweep removes a gate stack with empty team labels whose worktree, known by its path alone, is gone" {
+  sessions "$(session "$STACK_WORKTREE" busy)"
+  local label
+  for label in owner kind task worktree expires; do relabel nmtest-12822 "$label" ''; done
+  rmdir "$OLD_GATE_RUN"
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$stderr" ""
+  assert_equal "$(swept)" "removed gate stack nmtest-12822: its worktree $OLD_GATE_RUN is gone, its test data removed"
+  assert_equal "$(gate_downs)" nmtest-12822
+}
+
+@test "sweep keeps a gate stack while any worktree of it stands: a label's or an unlabelled container's" {
+  sessions "$(session "$STACK_WORKTREE" busy)"
+  # A volume an earlier run left, labelled with a worktree that is gone, beside containers with no
+  # label started in one that stands.
+  docker_state volumes 'map(if .Labels["com.docker.compose.project"] == "nmtest-12822"
+    then .Labels |= . + {"io.github.chanjdaniel.team.kind": "gate", "io.github.chanjdaniel.team.worktree": $gone} else . end)' \
+    --arg gone "$HOME/.no-mistakes/worktrees/01GONE/Conventioner"
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$output$stderr" ""
+  assert_equal "$(gate_downs)" ""
+}
+
+# Bring T22's stack up in the fixture's worktree, its web service logging one line, and close T22.
+closed_stack() {
+  open_task T22
+  run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --no-seed
+  mkdir -p "$DOCKER_STATE/logs"
+  printf 'web-1  | the web log\n' >"$DOCKER_STATE/logs/$PROJECT-web.log"
+  task_event T22 closed
+}
+
+@test "sweep removes a team stack whose tasks are all closed, its logs saved" {
+  sessions "$(session "$STACK_WORKTREE" busy)"
+  closed_stack
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$stderr" ""
+  local logs=$STACK_WORKTREE/.scratch/task/stack-logs
+  assert_equal "$(swept)" "removed team stack $PROJECT: its task T22 is closed, its logs in $logs"
+  assert_equal "$(cat "$logs/T22-$PROJECT-web.log")" "web-1  | the web log"
+  assert_contains "$(docker_calls)" "compose -p $PROJECT down -v --remove-orphans"
+  assert_equal "$(stopped)" ""
+}
+
+@test "sweep's line says which logs it could not save, since the heartbeat drops stderr" {
+  sessions "$(session "$STACK_WORKTREE" busy)"
+  closed_stack
+  docker_fail 'compose logs' 'Error response from daemon: no logs today'
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$stderr" "team-stack: could not save web's logs: Error response from daemon: no logs today"
+  assert_equal "$(swept)" "removed team stack $PROJECT: its task T22 is closed, its logs in $STACK_WORKTREE/.scratch/task/stack-logs; could not save web's logs: Error response from daemon: no logs today"
+}
+
+@test "sweep removes a team stack whose worktrees are all gone, its logs saved in the state directory" {
+  sessions "$(session "$STACK_WORKTREE" busy)"
+  rmdir "$SLOT_4"
+  local logs
+  logs=$HOME/.local/state/agent-team/stacks/logs/conventioner-4-$(date +%F)
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$stderr" ""
+  assert_equal "$(swept)" "removed team stack conventioner-4: its worktree $SLOT_4 is gone, its logs in $logs"
+  assert_contains "$(cat "$logs/T5-conventioner-4-backend.log")" "conventioner-4's backend started"
+}
+
+@test "sweep keeps every stack that is not over: a gate stack in use however old, one of an open task and an unowned one of a closed task" {
+  sessions "$(session "$STACK_WORKTREE" busy)"
+  relabel nmtest-1895520 expires ''
+  gate_readings 35:busy 30:busy 25:busy 20:busy 15:busy 10:busy 5:busy 0:busy
+  open_task T5
+  # An unowned stack's task label counts for nothing.
+  relabel conventioner-3 task T9
+  task_event T9 closed
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$output$stderr" ""
+  assert_equal "$(docker_calls | grep -E '^(compose -p [^ ]+ down|rm|volume rm|network rm)' || true)" ""
+}
+
+@test "sweep keeps a worktree it cannot see into" {
+  sessions "$(session "$STACK_WORKTREE" busy)"
+  # A directory nobody can search, left empty so the test's cleanup can still remove it.
+  local hidden=$HOME/hidden
+  mkdir -m 600 "$hidden"
+  relabel conventioner-4 worktree "$hidden/Conventioner"
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$output$stderr" ""
+}
+
+# Before the stub answers the sweep's second reading of the containers, the one just before its
+# first removal, it runs <bash>, which has relabel and docker_state: before_second_read <bash>
+before_second_read() {
+  {
+    declare -f relabel docker_state
+    printf 'if [[ $1 == ps ]]; then\n  if [[ -e %q ]]; then %s; fi\n  : >%q\nfi\n' \
+      "$DOCKER_STATE/read-once" "$1" "$DOCKER_STATE/read-once"
+  } >"$STUB_FIXTURES/reread.sh"
+  printf 'source %q\nsource %q\ndocker_stub_answer "$@"\n' "$STUB_FIXTURES/reread.sh" \
+    "$REPO_ROOT/tests/helpers/docker-answer.bash" >"$STUB_FIXTURES/docker.sh"
+}
+
+@test "sweep reads a stack again before its removal and keeps it when the reason has changed" {
+  sessions "$(session "$STACK_WORKTREE" busy)"
+  relabel nmtest-1895520 expires ''
+  rmdir "$GATE_RUN"
+  before_second_read 'relabel nmtest-1895520 expires 2026-10-24T12:55:00Z'
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$output$stderr" ""
+  assert_equal "$(gate_downs)" ""
+}
+
+@test "sweep reads a stack again before its removal and keeps it when its class has changed" {
+  sessions "$(session "$STACK_WORKTREE" busy)"
+  rmdir "$GATE_RUN"
+  before_second_read "relabel nmtest-1895520 kind dev; relabel nmtest-1895520 owner ''"
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$output$stderr" ""
+  assert_equal "$(gate_downs)" ""
+}
+
+@test "sweep removes nothing while an up or a reap holds the admission lock, and the next sweep does" {
+  sessions "$(session "$STACK_WORKTREE" busy)"
+  rmdir "$GATE_RUN"
+  local lock
+  mkdir -p "$HOME/.local/state/agent-team"
+  exec {lock}>>"$HOME/.local/state/agent-team/stacks.lock"
+  flock -x "$lock"
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$output$stderr" ""
+  assert_equal "$(gate_downs)" ""
+  exec {lock}>&-
+  run_bin -0 team-stack sweep
+  assert_equal "$(gate_downs)" nmtest-1895520
 }
 
 @test "down removes the sweep's state file of the stack" {
@@ -2113,17 +2278,6 @@ add_image() {
   docker_created image "$1:$2" "$3"
 }
 
-# Set the team label <key> to <value> on every object of the Compose project <project>.
-relabel() {
-  local file
-  for file in containers volumes networks; do
-    docker_state "$file" 'map(if ((.Config.Labels // .Labels)["com.docker.compose.project"]) == $p then
-        (if .Config then .Config.Labels else .Labels end)["io.github.chanjdaniel.team." + $k] = $v else . end)' \
-      --arg p "$1" --arg k "$2" --arg v "$3"
-  done
-}
-
-
 @test "reap's dry run prints each action with its object, rule and size, lists what it keeps that is not the team's, and changes nothing" {
   reap_machine
   local before
@@ -2258,6 +2412,10 @@ network conventioner_conventioner_network (unowned)"
   reap_machine
   gate_worktree_stack "$HOME/$GATE_WORKTREE"
   docker_created container nmtest-t74eval-mongodb-1 $((2 * 3600 - 60))
+  # Its worktree gone, it goes however young.
+  run_bin -0 team-stack reap
+  assert_contains "$(removals)" "stack nmtest-t74eval (gate, 301.5 MB): its worktree $HOME/$GATE_WORKTREE is gone"
+  mkdir -p "$HOME/$GATE_WORKTREE"
   run_bin -0 team-stack reap --apply
   [[ $(removals) != *nmtest-t74eval* ]]
   assert_contains "$(kept)" "stack nmtest-t74eval (gate, 301.5 MB)"

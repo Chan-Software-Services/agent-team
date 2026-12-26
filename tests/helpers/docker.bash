@@ -72,6 +72,10 @@
 # time in the form Docker gives it, docker_event <action> <container> <seconds ago> adds an event
 # of a container, and reap_machine makes the fixture's objects whose reaping depends on their
 # age young, so the reaper's results never depend on the clock.
+# The worktrees the fixture's gate runs ran in stand (GATE_RUN, of nmtest-1895520, and
+# OLD_GATE_RUN, of the unlabelled nmtest-12822), so neither stack is taken for a gone worktree's;
+# T5's slot (SLOT_4, of conventioner-4) does not. stacks_stand leaves no stack of the machine
+# over, and relabel changes a team label of a stack's objects.
 # shellcheck shell=bash
 
 # docker_stub [<worktree>]: install the stub docker on the machine state of the fixtures, the
@@ -93,6 +97,27 @@ docker_stub() {
   stub_reply uname Linux
   machine_disk_free $((200 * 1024 * 1024))
   machine_memory $((24 * 1024 * 1024))
+  GATE_RUN=$HOME/.no-mistakes/worktrees/01KQ3V2M8Z/Conventioner
+  OLD_GATE_RUN=$HOME/.no-mistakes/worktrees/01KPZ0ABCD/Conventioner
+  SLOT_4=$HOME/.treehouse/Conventioner-d4c77a/4/Conventioner
+  mkdir -p "$GATE_RUN" "$OLD_GATE_RUN"
+}
+
+# No stack of the fixture machine over, so a sweep removes only what a test sets up: T5's slot
+# made, and nmtest-1895520's expires an hour off.
+stacks_stand() {
+  mkdir -p "$SLOT_4"
+  relabel nmtest-1895520 expires "$(date -u -d '1 hour' +%FT%TZ)"
+}
+
+# Set the team label <key> to <value> on every object of the Compose project <project>.
+relabel() {
+  local file
+  for file in containers volumes networks; do
+    docker_state "$file" 'map(if ((.Config.Labels // .Labels)["com.docker.compose.project"]) == $p then
+        (if .Config then .Config.Labels else .Labels end)["io.github.chanjdaniel.team." + $k] = $v else . end)' \
+      --arg p "$1" --arg k "$2" --arg v "$3"
+  done
 }
 
 # The free space df gives on every file system, in 1024-byte blocks: machine_disk_free <blocks>...,

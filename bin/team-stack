@@ -145,27 +145,36 @@
 #           <stack>-<anything> and whose worktree label names the worktree, another spelling of it
 #           included (team-close's down therefore takes them too).
 #
-# sweep     Removes each running gate stack (every container of its Compose project of class gate,
-#           one running) whose stored readings (~/.local/state/agent-team/capacity/readings.jsonl,
-#           team-capacity's) have shown no process in use in it (in_use false) since at least
-#           gate_idle_minutes ago, counted from the earliest reading of the unbroken run of latest
-#           readings that each hold it so, by the reaper's gate removal (down -v --remove-orphans,
-#           without logs), and prints one line and adds it to
-#           ~/.local/state/agent-team/stacks/sweep.log: "<time> removed gate stack <project>: no
-#           process in use in it since <time> (gate_idle_minutes <n>), its test data removed". A
-#           reading that lacks the stack or shows it in use breaks the run, and so does a gap of
-#           more than 10 minutes between two readings; with no reading of the last 10 minutes (a
-#           missing or unreadable file included) it removes none. A gate step that runs no process
-#           in the gate's worktree (a long wait on GitHub's checks, say) reads as idle, so
-#           gate_idle_minutes is a guess at the gate's longest such step. This runs
-#           whether or not a team stack runs, before the session list is read.
-#           Next, each network a takedown left while a heavy run held the heavy-run lock is
+# sweep     First each network a takedown left while a heavy run held the heavy-run lock is
 #           removed (docker network rm) once no container in any state uses it, with the lock
-#           held, one line each, printed and added to the sweep's log: "<time> removed network
-#           <name> of <project>: no container uses it"; one gone, or that a stack's up took up
-#           again, leaves the list; while a heavy run holds the lock it removes none and says
-#           nothing, and the next sweep tries again; with no network left it asks Docker nothing
-#           of networks. A removal that fails is named on stderr and stays on the list.
+#           held, one line each, printed and added to
+#           ~/.local/state/agent-team/stacks/sweep.log: "<time> removed network <name> of
+#           <project>: no container uses it"; one gone, or that a stack's up took up again, leaves
+#           the list; while a heavy run holds the lock it removes none and says nothing, and the
+#           next sweep tries again. A removal that fails is named on stderr and stays on the list.
+#           Then it removes each stack that is over, running or stopped, at once: a gate stack
+#           whose worktree is gone or that is past its expires, and a team stack whose tasks are
+#           all closed or whose worktrees are all gone, by reap's rules and removal below, its
+#           logs saved. It never takes a gate stack for its age alone.
+#           And it removes each running gate stack (every container of its Compose project of
+#           class gate, one running) whose stored readings
+#           (~/.local/state/agent-team/capacity/readings.jsonl, team-capacity's) have shown no
+#           process in use in it (in_use false) since at least gate_idle_minutes ago, counted from
+#           the earliest reading of the unbroken run of latest readings that each hold it so, by
+#           reap's gate removal (down -v --remove-orphans, without logs). A reading that lacks
+#           the stack or shows it in use breaks the run, and so does a gap of more than 10 minutes
+#           between two readings; with no reading of the last 10 minutes (a missing or unreadable
+#           file included) none goes as idle. A gate step that runs no process in the gate's
+#           worktree (a long wait on GitHub's checks, say) reads as idle, so gate_idle_minutes is
+#           a guess at the gate's longest such step.
+#           Each stack is read again just before its removal and stays when its class or the
+#           reason has changed. The admission lock is held meanwhile; while an up or a reap holds
+#           it, no stack is removed, and the next sweep tries again. A stack of networks alone
+#           waits, saying nothing, while a heavy run holds the heavy-run lock. Each removal is one
+#           line, printed and added to the sweep's log: "<time> removed <gate|team> stack
+#           <project>: <why>, its test data removed" (a team stack's ends "its logs in <dir>",
+#           then "; could not save <service>'s logs: <reason>" for each log not saved).
+#           All of this runs whether or not a team stack runs, before the session list is read.
 #           Then it stops each running team stack (every container of its Compose project of class
 #           team) whose worktree has had no busy session for idle_minutes. A live session (claude
 #           agents --json, interactive ones included) with status busy whose cwd is the stack's
@@ -176,7 +185,7 @@
 #           docker compose -p <project> stop, its data kept, and one line is printed and added to
 #           the sweep's log ("<time> stopped <project> of <task> in <worktree>: last busy at
 #           <time> (idle_minutes <n>), its data kept", or "not seen busy since its start at
-#           <time>"). Gate stacks are only removed as above, and unowned stacks never touched.
+#           <time>"). Gate stacks are never stopped, and unowned stacks never touched.
 #           A dev stack of a task whose walk counts now (walk_holds in bin/lib/ledger.jq: team-ui's
 #           walk is on, and Daniel's last walk-message, or its start, is at most 4 hours old) is
 #           busy too, since a person clicking in Chrome makes no session busy: it gets last_busy and
@@ -199,10 +208,13 @@
 #                           <task>-<project>-<service>.log for its log_services, else (gone) to
 #                           ~/.local/state/agent-team/stacks/logs/<project>-<local date>/, for
 #                           every service it has
-#             gate stack    one all of whose objects are of class gate, past its expires or, with
-#                           none, its newest object created more than 2 hours ago: removed as
-#                           down removes it, without logs (docker compose -p <project> down -v
-#                           --remove-orphans)
+#             gate stack    one all of whose objects are of class gate, whose worktree is gone
+#                           or that is past its expires or, with none, whose newest object was
+#                           created more than 2 hours ago: removed as down removes it, without
+#                           logs (docker compose -p <project> down -v --remove-orphans); its
+#                           worktrees are what its worktree labels name and, for a container
+#                           with none, the directory Compose started it in (working_dir label),
+#                           gone only when every one is
 #             shared image  in a project's images, no container uses it, created more than 7
 #                           days ago, and not among the 2 newest of its repository: image rm
 #             legacy image  with --legacy only, matching a legacy_images pattern, no container
@@ -212,6 +224,8 @@
 #                           ago: volume rm
 #             team volume   a named volume or network of class team no container (in any state)
 #             or network    uses, of no stack removed above: volume rm, network rm
+#           A worktree is gone when its directory is not there and the nearest one above it that
+#           is there can be searched.
 #           Without --apply (or with --dry-run) it only reads, and prints "would remove <type>
 #           <name> (<class>, <size>): <why the rule matches>" per action; with --apply it holds
 #           the admission lock from its first read, so no up starts a stack meanwhile, and prints
@@ -225,8 +239,8 @@
 #           that is not the team's (stacks, containers of no stack, volumes, images, networks but
 #           Docker's own), and a summary line, the totals by rule. A removal that fails is named on
 #           stderr with Docker's reason, the others still happen, exit 1. Test seam:
-#           TEAM_STACK_REAP_PROJECTS, a pattern, limits it to the Compose projects whose names match
-#           it and their objects.
+#           TEAM_STACK_REAP_PROJECTS, a pattern, limits it, and sweep's removal of the stacks that
+#           are over, to the Compose projects whose names match it and their objects.
 #
 # The stack record, ~/.local/state/agent-team/stacks/<Compose project>.json, holds what Docker
 # cannot tell of a team stack: {schema: "team-stack/1", seed: {state, at, commit, pid, exit},
@@ -242,8 +256,9 @@
 # args= does not show as a team-stack (a pid reused by another process included), the owed
 # words being "its seed, owed since <at>, never ran", "its seed failed at <at> (exit <n>)" and
 # "its seed, started at <at>, never finished"; the seed command may run again on a half-seeded
-# database (sops/docker.md, the wrapper contract). stop, the sweep and team-level leave its
-# seed as it is; down, the reaper's removal and up's takedown of another task's stack remove it.
+# database (sops/docker.md, the wrapper contract). stop, the sweep's stop and team-level leave its
+# seed as it is; down, the reaper's and the sweep's removal and up's takedown of another task's
+# stack remove it.
 #
 # The heavy-run lock, ~/.local/state/agent-team/heavy.lock (team-heavy's): making or removing a
 # stack's Docker network adds or deletes the host's address on the network's bridge, and a browser
@@ -282,8 +297,8 @@
 #
 # The machine's settings, ~/.config/agent-team/stack.json, a JSON object whose keys are all
 # optional: disk_floor_gb (30), wait_minutes (15), idle_minutes (30) and gate_idle_minutes (30, the
-# sweep's for a gate stack), each a number of 0 or more; heartbeat_sweep and heartbeat_janitor
-# (true or false, default false, read by team-timers run);
+# sweep's for a gate stack), each a number of 0 or more; heartbeat_sweep (default true) and
+# heartbeat_janitor (default false), each true or false, read by team-timers run;
 # stack_cap (a whole number of 1 or more) and memory_floor_gib (a number of 0 or more) are still
 # accepted and no longer read, since the level's budget admits a stack (team-doctor warns of them).
 # up, sweep and the heartbeat refuse a file that is not one JSON object, a key of the wrong type
@@ -495,7 +510,7 @@ cmd_ls() {
 
   # The worktrees the labels name that are gone from this machine.
   while IFS= read -r worktree; do
-    [[ -d $worktree ]] || printf '%s\n' "$worktree"
+    if dir_gone "$worktree"; then printf '%s\n' "$worktree"; fi
   done < <(jq -r --arg key "io.github.chanjdaniel.team.worktree" \
     '[.[].Config.Labels[$key] // empty | select(. != "")] | unique[]' "$WORK/containers.json") |
     jq -Rcs 'split("\n") | map(select(. != ""))' >"$WORK/gone.json"
@@ -1300,9 +1315,10 @@ cmd_up() {
   echo "${0##*/}: $STACK_NAME is up for $TASK, $note"
 }
 
-# Remove each running gate stack the stored readings have shown idle for gate_idle_minutes, then
-# stop each running team stack whose worktree has had no busy session for idle_minutes, its last
-# busy time kept in its record, since the session list has none.
+# Remove the networks a takedown left, then each stack that is over and each running gate stack
+# the stored readings have shown idle for gate_idle_minutes, then stop each running team stack
+# whose worktree has had no busy session for idle_minutes, its last busy time kept in its record,
+# since the session list has none.
 cmd_sweep() {
   (($# == 0)) || usage_error "usage: team-stack sweep"
   stack_settings
@@ -1312,13 +1328,15 @@ cmd_sweep() {
     echo "${0##*/}: Docker does not answer ($(last_reason "$DOCKER_ERR" "docker compose ls failed")), so no stack runs and there is nothing to sweep" >&2
     return 0
   fi
+  mkdir -p "$STATE/stacks"
+  # First, so a stack down to its networks goes as a network left, not as a stack removed again.
+  sweep_networks || failed=1
+  sweep_removals
+
+  # The containers the removals left; stacks.json is as sweep_removals read it.
   docker_read ps ps --all --quiet --no-trunc
   mapfile -t ids < <(grep . <<<"$DOCKER_OUT" || true)
   docker_inspect container "$WORK/containers.json" "${ids[@]}"
-  stack_blocks >"$WORK/stacks.json" || exit 1
-  mkdir -p "$STATE/stacks"
-  sweep_gates || failed=1
-  sweep_networks || failed=1
 
   # The running team stacks, one compact {project, task, worktrees, started} per line: every
   # container of the project of class team, one running, started its running containers' latest
@@ -1400,46 +1418,78 @@ cmd_sweep() {
   [[ -z $failed ]]
 }
 
-# The sweep's gate rule: each gate stack running now in Docker (every container of its Compose
-# project of class gate, one running) that the stored readings (gate_stacks_idle in
-# bin/lib/capacity.jq) show idle since at least gate_idle_minutes ago is removed by the reaper's
-# gate removal (reap_one), its line printed and added to the sweep's log. Missing or unreadable
-# readings are none. Returns 1 when a removal failed, each named on stderr.
-sweep_gates() {
-  local readings=$STATE/capacity/readings.jsonl gate line rc reason failed=''
+# What the sweep removes, as Docker has it now, one compact {name, class, why, bare, action} per
+# line: the stacks of the reaper's plan that are over (reap_plan in bin/lib/stack.jq), and each
+# running gate stack (every container of its Compose project of class gate, one running) that the
+# stored readings (gate_stacks_idle in bin/lib/capacity.jq) show idle since at least
+# gate_idle_minutes ago, missing or unreadable readings being none. bare marks a stack with no
+# container and no volume, its networks only. With <project>, only it: sweep_due [<project>]
+sweep_due() {
+  local only=${1:-} readings=$STATE/capacity/readings.jsonl
+  read_objects
+  # The sweep removes no image and names no size, so docker system df is not asked.
+  echo '{}' >"$WORK/df.json"
+  make_plan false "${only:-${TEAM_STACK_REAP_PROJECTS:-}}"
   jq -Rs -L "$TEAM_LIB" 'include "capacity"; include "stack";
     split("\n") | stored_readings | gate_stacks_idle(.readings; now)' "$readings" >"$WORK/gates-idle.json" 2>/dev/null ||
     echo '[]' >"$WORK/gates-idle.json"
-  # One compact {line, action} per gate stack to remove, the action as reap_plan gives one.
-  jq -c -L "$TEAM_LIB" 'include "stack";
-    $stacks[0] as $stacks | gate_worktree_projects(.; $gate_root) as $gated
-    | [map(. + {project: compose_project(.Config.Labels)} | select(.project != null))
-      | group_by(.project)[]
-      | select(all(.[]; owner_class(.Config.Labels; .project; $stacks; $gated) == "gate") and any(.[]; .State.Running))
-      | .[0].project] as $running
-    | (now | floor) as $now
-    | $idle[0][] | select(.name | IN($running[]))
-    | select($now - (.since | fromdateiso8601) >= $minutes * 60)
-    | {line: ("\($now | todate) removed gate stack \(.name): no process in use in it since \(.since)"
-         + " (gate_idle_minutes \($minutes)), its test data removed"),
-       action: {rule: "gate stack", type: "stack", name, ref: .name, class: "gate", tasks: [], worktrees: []}}' \
-    --slurpfile stacks "$WORK/stacks.json" --slurpfile idle "$WORK/gates-idle.json" --arg gate_root "$GATE_WORKTREES" \
-    --argjson minutes "$(setting gate_idle_minutes)" "$WORK/containers.json" >"$WORK/gates.jsonl"
-  while IFS= read -r gate; do
+  jq -nc -L "$TEAM_LIB" 'include "stack";
+    $containers[0] as $containers | $stacks[0] as $stacks | gate_worktree_projects($containers; $gate_root) as $gated
+    | ([$containers[] | . + {project: compose_project(.Config.Labels)} | select(.project != null)] | group_by(.project)
+        | map(select(all(.[]; owner_class(.Config.Labels; .project; $stacks; $gated) == "gate") and any(.[]; .State.Running))
+          | .[0].project)) as $running
+    | ([$containers[].Config.Labels, $volumes[0][].Labels | compose_project(.) // empty]) as $held
+    | [$plan[0].actions[] | select(.over)] as $over
+    | ($over[] | {name, class, why, action: .}),
+      ($idle[0][] | select(.name | IN($running[])) | select(.name | IN($over[].name) | not)
+       | select($only == "" or .name == $only)
+       | select((now | floor) - (.since | fromdateiso8601) >= $minutes * 60)
+       | {name, class: "gate", why: "no process in use in it since \(.since) (gate_idle_minutes \($minutes))",
+          action: {type: "stack", name, ref: .name, class: "gate", tasks: [], worktrees: []}})
+    | . + {bare: (.name as $n | ($held | index([$n])) == null)}' \
+    --slurpfile containers "$WORK/containers.json" --slurpfile volumes "$WORK/volumes.json" \
+    --slurpfile stacks "$WORK/stacks.json" --slurpfile plan "$WORK/plan.json" --slurpfile idle "$WORK/gates-idle.json" \
+    --arg gate_root "$GATE_WORKTREES" --arg only "$only" --argjson minutes "$(setting gate_idle_minutes)"
+}
+
+# The sweep's removals: each stack sweep_due names is read again just before its removal, stays
+# when its class or the reason has changed, and else goes by the reaper's one removal (reap_one),
+# a line saying why printed and added to the sweep's log. The admission lock is held meanwhile,
+# so no up starts a stack under a removal; while an up or a reap holds it, nothing is removed,
+# and the next sweep tries again. Sets the caller's failed when a removal failed, each named on
+# stderr.
+sweep_removals() {
+  local due again rc logs unsaved line reason
+  local -a dues
+  sweep_due >"$WORK/due.jsonl"
+  mapfile -t dues <"$WORK/due.jsonl"
+  ((${#dues[@]})) || return 0
+  exec {LOCK_FD}>>"$STATE/stacks.lock"
+  if ! flock -n -x "$LOCK_FD"; then dues=(); fi
+  for due in ${dues[@]+"${dues[@]}"}; do
+    again=$(sweep_due "$(jq -r .name <<<"$due")")
+    [[ -n $again && $(jq -c '[.class, .why]' <<<"$again") == "$(jq -c '[.class, .why]' <<<"$due")" ]] || continue
+    # A network goes only with the heavy-run lock: with nothing else left, the stack waits for it.
+    if [[ $(jq -r .bare <<<"$again") == true ]] && ! net_lock 0; then continue; fi
     rc=0
-    (reap_one "$(jq -c .action <<<"$gate")" >/dev/null) 2>"$WORK/reap.err" || rc=$?
+    logs=$(reap_one "$(jq -c .action <<<"$again")" 2>"$WORK/reap.err") || rc=$?
+    net_unlock
     if ((rc == 0)); then
       grep . "$WORK/reap.err" >&2 || true
-      line=$(jq -r .line <<<"$gate")
+      # A log not saved went with its stack, and the heartbeat drops stderr, so the line says so.
+      unsaved=$(sed -n "s/^${0##*/}: \(could not save \)/; \1/p" "$WORK/reap.err" | tr -d '\n')
+      line=$(jq -r --arg logs "$logs" --arg unsaved "$unsaved" '"\(now | floor | todate) removed \(.class) stack \(.name): \(.why), "
+        + if .class == "team" then "its logs in \($logs)\($unsaved)" else "its test data removed" end' <<<"$again")
       printf '%s\n' "$line" >>"$STATE/stacks/sweep.log"
       printf '%s\n' "$line"
     elif ((rc != 3)); then
       reason=$(last_reason "$WORK/reap.err" "no reason given")
-      echo "${0##*/}: could not remove gate stack $(jq -r .action.name <<<"$gate"): ${reason#"${0##*/}: "}" >&2
+      echo "${0##*/}: could not remove $(jq -r '"\(.class) stack \(.name)"' <<<"$again"): ${reason#"${0##*/}: "}" >&2
       failed=1
     fi
-  done <"$WORK/gates.jsonl"
-  [[ -z $failed ]]
+  done
+  exec {LOCK_FD}>&-
+  LOCK_FD=''
 }
 
 # The sweep's network rule: each network a takedown left while a heavy run held the heavy-run
@@ -1456,7 +1506,6 @@ sweep_networks() {
   docker_read 'network ls' network ls --quiet --no-trunc --filter label=com.docker.compose.project
   mapfile -t ids < <(grep . <<<"$DOCKER_OUT" || true)
   docker_inspect network "$WORK/sweep-networks.json" "${ids[@]}"
-  # The containers read again, since the gate rule before it may have removed some.
   docker_read ps ps --all --quiet --no-trunc
   mapfile -t ids < <(grep . <<<"$DOCKER_OUT" || true)
   docker_inspect container "$WORK/sweep-containers.json" "${ids[@]}"
@@ -1510,6 +1559,63 @@ sweep_busy() {
   return 1
 }
 
+# Docker's containers, volumes and networks and the registry's stack blocks, read into $WORK for
+# reap_plan.
+read_objects() {
+  local -a ids
+  DOCKER_OUT=$(docker ps --all --quiet --no-trunc 2>"$DOCKER_ERR") ||
+    die "Docker does not answer: $(last_reason "$DOCKER_ERR" "docker ps failed")"
+  mapfile -t ids < <(grep . <<<"$DOCKER_OUT" || true)
+  docker_inspect container "$WORK/containers.json" "${ids[@]}"
+  docker_read 'volume ls' volume ls --quiet
+  mapfile -t ids < <(grep . <<<"$DOCKER_OUT" || true)
+  docker_inspect volume "$WORK/volumes.json" "${ids[@]}"
+  docker_read 'network ls' network ls --quiet --no-trunc
+  mapfile -t ids < <(grep . <<<"$DOCKER_OUT" || true)
+  docker_inspect network "$WORK/networks.json" "${ids[@]}"
+  stack_blocks >"$WORK/stacks.json" || exit 1
+}
+
+# Whether the directory <dir> is gone: not there under a directory this account can search, so
+# one it cannot see into (another account's) is never taken for removed: dir_gone <dir>
+dir_gone() {
+  local dir=$1
+  [[ $dir == /* && ! -d $dir ]] || return 1
+  dir=${dir%/*}
+  while [[ ! -d ${dir:-/} ]]; do dir=${dir%/*}; done
+  [[ -x ${dir:-/} ]]
+}
+
+# The reaper's plan of what read_objects read and of $WORK/df.json (docker system df -v's
+# answer, {} when no image or size is asked for), into $WORK/plan.json; <scope> is a Compose
+# project pattern, or empty for every project: make_plan <legacy> <scope>
+make_plan() {
+  local legacy=$1 scope=$2 dir
+  # The tasks the ledger has closed, and the directories the stacks' labels name that are gone.
+  echo '[]' >"$WORK/closed.json"
+  if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
+    ledger_jq '[inputs | fromjson? | select(type == "object" and (.task | type) == "string")]
+      | [group_by(.task)[] | select(task_status == "closed") | .[0].task]' -nR "$TEAM_HOME/ledger.jsonl" >"$WORK/closed.json"
+  fi
+  while IFS= read -r dir; do
+    if dir_gone "$dir"; then printf '%s\n' "$dir"; fi
+  done < <(jq -r '[.[] | (.Config.Labels // .Labels // {})
+      | .["io.github.chanjdaniel.team.worktree"], .["com.docker.compose.project.working_dir"]
+      | select(. != null and . != "")] | unique[]' \
+    "$WORK/containers.json" "$WORK/volumes.json" "$WORK/networks.json") |
+    jq -Rcs 'split("\n") | map(select(. != "")) | unique' >"$WORK/gone.json"
+
+  jq -n -L "$TEAM_LIB" 'include "stack";
+    reap_plan({containers: $containers[0], volumes: $volumes[0], networks: $networks[0], images: ($df[0].Images // []),
+      sizes: ($df[0].Volumes // [] | map({key: .Name, value: (.Size | bytes)}) | from_entries),
+      stacks: $stacks[0], closed: $closed[0], gone: $gone[0], gate_root: $gate_root, now: now, legacy: $legacy,
+      scope: (if $scope == "" then null else $scope end)})' \
+    --slurpfile containers "$WORK/containers.json" --slurpfile volumes "$WORK/volumes.json" \
+    --slurpfile networks "$WORK/networks.json" --slurpfile df "$WORK/df.json" --slurpfile stacks "$WORK/stacks.json" \
+    --slurpfile closed "$WORK/closed.json" --slurpfile gone "$WORK/gone.json" --argjson legacy "$legacy" \
+    --arg scope "$scope" --arg gate_root "$GATE_WORKTREES" >"$WORK/plan.json"
+}
+
 # Remove what is left behind, by the rules table (reap_plan in bin/lib/stack.jq): only reading
 # without --apply, else under the admission lock. reap [--dry-run | --apply] [--legacy]
 cmd_reap() {
@@ -1529,44 +1635,10 @@ cmd_reap() {
     flock -x "$LOCK_FD"
   fi
 
-  local -a ids
-  DOCKER_OUT=$(docker ps --all --quiet --no-trunc 2>"$DOCKER_ERR") ||
-    die "Docker does not answer: $(last_reason "$DOCKER_ERR" "docker ps failed")"
-  mapfile -t ids < <(grep . <<<"$DOCKER_OUT" || true)
-  docker_inspect container "$WORK/containers.json" "${ids[@]}"
-  docker_read 'volume ls' volume ls --quiet
-  mapfile -t ids < <(grep . <<<"$DOCKER_OUT" || true)
-  docker_inspect volume "$WORK/volumes.json" "${ids[@]}"
-  docker_read 'network ls' network ls --quiet --no-trunc
-  mapfile -t ids < <(grep . <<<"$DOCKER_OUT" || true)
-  docker_inspect network "$WORK/networks.json" "${ids[@]}"
+  read_objects
   docker_read 'system df' system df -v --format json
   printf '%s\n' "$DOCKER_OUT" >"$WORK/df.json"
-  stack_blocks >"$WORK/stacks.json" || exit 1
-
-  # The tasks the ledger has closed, and the worktree labels whose directory is gone.
-  echo '[]' >"$WORK/closed.json"
-  if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
-    ledger_jq '[inputs | fromjson? | select(type == "object" and (.task | type) == "string")]
-      | [group_by(.task)[] | select(task_status == "closed") | .[0].task]' -nR "$TEAM_HOME/ledger.jsonl" >"$WORK/closed.json"
-  fi
-  local worktree
-  while IFS= read -r worktree; do
-    [[ -d $worktree ]] || printf '%s\n' "$worktree"
-  done < <(jq -r --arg key "io.github.chanjdaniel.team.worktree" \
-    '[.[] | (.Config.Labels // .Labels // {})[$key] // empty | select(. != "")] | unique[]' \
-    "$WORK/containers.json" "$WORK/volumes.json" "$WORK/networks.json") |
-    jq -Rcs 'split("\n") | map(select(. != "")) | unique' >"$WORK/gone.json"
-
-  jq -n -L "$TEAM_LIB" 'include "stack";
-    reap_plan({containers: $containers[0], volumes: $volumes[0], networks: $networks[0], images: ($df[0].Images // []),
-      sizes: ($df[0].Volumes // [] | map({key: .Name, value: (.Size | bytes)}) | from_entries),
-      stacks: $stacks[0], closed: $closed[0], gone: $gone[0], gate_root: $gate_root, now: now, legacy: $legacy,
-      scope: (if $scope == "" then null else $scope end)})' \
-    --slurpfile containers "$WORK/containers.json" --slurpfile volumes "$WORK/volumes.json" \
-    --slurpfile networks "$WORK/networks.json" --slurpfile df "$WORK/df.json" --slurpfile stacks "$WORK/stacks.json" \
-    --slurpfile closed "$WORK/closed.json" --slurpfile gone "$WORK/gone.json" --argjson legacy "$legacy" \
-    --arg scope "${TEAM_STACK_REAP_PROJECTS:-}" --arg gate_root "$GATE_WORKTREES" >"$WORK/plan.json"
+  make_plan "$legacy" "${TEAM_STACK_REAP_PROJECTS:-}"
 
   # Each action: printed as it would be taken, or taken and printed, or named on stderr when it
   # fails; each outcome logged for the summary.

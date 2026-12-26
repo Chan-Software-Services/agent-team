@@ -321,7 +321,7 @@ A dead assistant alone starts nothing.
 
 UI walks and prototyping wait for a host with a screen: `team-ui --capture` and `team-ui --walk start`, the Agent Chrome and the prototyping window all refuse here.
 
-Daniel keeps the VPS set as the home PC is: no `capacity.json`, no disk encryption, a full `gh` login of theirs as the owner login (in a team account, a sign-in of its own), and the idle-stack sweep and the janitor off.
+Daniel keeps the VPS set as the home PC is: no `capacity.json`, no disk encryption, a full `gh` login of theirs as the owner login (in a team account, a sign-in of its own), and the janitor off; the stack sweep is on, as it is unless `stack.json` turns it off.
 
 ### Known risks
 
