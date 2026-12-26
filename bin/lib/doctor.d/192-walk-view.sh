@@ -1,8 +1,9 @@
 # walk view     A headless host only: what walk-view check says of its Tailscale, the way Daniel's
 #               devices reach the walk view. It passes when the check does, and where tailscale is
 #               not installed, walks there going over SSH alone; fails on a point the check fails,
-#               naming it; and warns, naming each device never tested, or that failed and was not
-#               tried since, or saying that there is none or that walk-view check did not answer.
+#               naming it; and warns, naming each device never tested, or with none of those each
+#               that failed and was not tried since, or saying that there is none or that walk-view
+#               check did not answer.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin and err, the doctor's
 
