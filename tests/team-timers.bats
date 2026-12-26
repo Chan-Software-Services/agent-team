@@ -2191,8 +2191,8 @@ SH
   seq 1 2500 | sed 's/^/2020-01-01T00:00:00Z old line /' >"$log"
   run_bin -0 team-timers run
   # The kept lines, then the run's lease and checkpoint lines (its ledger commit, its usage export
-  # and its last commit): kept by lines, never by age.
-  assert_equal "$(wc -l <"$log")" 1004
+  # and its last commit), the checkpoint's stage lines aside: kept by lines, never by age.
+  assert_equal "$(grep -vc ' checkpoint: stage: ' "$log")" 1004
   assert_equal "$(head -n 1 "$log")" "2020-01-01T00:00:00Z old line 1501"
   [[ ! -e $failures ]]
 
