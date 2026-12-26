@@ -1051,7 +1051,8 @@ STUB
 }
 
 # What a call on a login gets from GitHub after records_over_https, on stderr with git's exit 128:
-# 401, the token is refused; 403, it may not write; or unreachable: records_answer <answer>
+# records_answer <answer>, where 401 refuses the token, 403 refuses the write, 500 is a server error
+# and unreachable is no answer.
 records_answer() {
   local url=https://github.com/Chan-Software-Services/agent-team-records.git
   case $1 in
