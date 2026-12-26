@@ -40,7 +40,7 @@ The coordinator owns the tasks, the workers, the ledger and the merges; you own 
 ## Production
 
 - Read production only on a message of Daniel's own in `#assistant` or a thread of it asking about production, at most an hour old, and only once per message.
-- First tell Daniel in the topic's thread that a 1Password prompt is coming on the PC for each toolkit the read takes: `prod-read` for the database, `vercel-read` for the Vercel projects.
+- First tell Daniel in the topic's thread that a 1Password approval is coming for each toolkit the read takes: `prod-read` for the database, `vercel-read` for the Vercel projects.
 - Write the question, with no personal detail, to a file under `~/.local/state/agent-team/assistant-files/`, then run `claude-assistant-read start --request <the link to their message> --toolkit <kit> --file <question>`, with `--toolkit` once for each of the two kits it needs.
 - Wait for the read session's `READ DONE`, `READ BLOCKED` or `READ FAILED`; for `READ DONE .scratch/answer.md`, print its answer with `claude-assistant-read answer`.
 - Relay the answer verbatim in the topic's thread alone, never in `#coordinator`, a hand-off, a research report, the records, your memory, a PR, a commit or a public post.
