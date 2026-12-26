@@ -416,12 +416,12 @@ def gib: "\(. / 1073741824 | one_decimal) GiB";
 # The estimate of each kind of work, from $in: {settings (capacity_settings), costs (the cost lines,
 # oldest first), roles (the worker roles), stack_projects (the registered projects with a stack
 # block), limits (live.json's limits)}: [{kind, estimate_bytes (null with no seed), source
-# ("learned", "seed" or "none"), samples (how many it has), range ({min, max} of the last 20
-# samples, or null), says, recent_test (true, on a test kind of the last 20 test cost lines only)}],
-# the sessions by role, the stacks by project, the gate, then every other kind the costs have. A
-# sample (cost_class "sample") is a session line's average use (mean_bytes) and any other line's
-# peak. From 5 samples it is the 90th percentile (nearest rank) of the last 20 plus 10%; else the
-# seed: session_gib, heavy_gib, test_gib or gate_gib, and for a stack the sum of its services'
+# ("learned", "seed", "before" or "none"), samples (how many it has), range ({min, max} of the last
+# 20 samples, or null), says, recent_test (true, on a test kind of the last 20 test cost lines
+# only)}], the sessions by role, the stacks by project, the gate, then every other kind the costs
+# have. A sample (cost_class "sample") is a session line's average use (mean_bytes) and any other
+# line's peak. From 5 samples it is the 90th percentile (nearest rank) of the last 20 plus 10%; else
+# the seed: session_gib, heavy_gib, test_gib or gate_gib, and for a stack the sum of its services'
 # mem_limits as last seen running; but when the kind's lines from before the working set (cost_class
 # "before") are 5 or more and give, the same way, less than the seed (or there is none), that
 # ("before"), since their peaks count page cache and so bound the work's working set from above.
