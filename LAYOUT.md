@@ -260,7 +260,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `topic-sessions.md`: the assistant's steps for a topic session, which `roles/assistant.md` points at: when to offer one, its open, its messages and its close.
   - `worker-events.md`: what a worker or the assistant does on an event few of its sessions meet, which its role points at: a send that finds two coordinators, a STOW, a resume, GitHub unreachable, a HOLD and a RESUME, and a `report` tool missing or not answered ("Report tool").
   - `zone.md`: Daniel's zone: `zone.json`, how scripts and Rust read it, each use of a machine's zone and whether it follows Daniel's, the rule for a new time, how the zone changes and the doctor's line.
-- `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render.
+- `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render; `team-brief` puts Daniel's preferences for the project in for the `{{> preferences}}` line of the planner, builder, reviewer and rereview briefs.
   - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
   - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound and proof duties; a path with no file leaves the line out.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.

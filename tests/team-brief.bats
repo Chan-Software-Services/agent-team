@@ -45,6 +45,7 @@ toolkits = []
 provider = "git"
 slots = ["agent-team/.claude/worktrees/1", "agent-team/.claude/worktrees/2"]
 TOML
+  preferences_record
 }
 
 # event <task> <kind> '<jq object of the other fields>': append one ledger line.
@@ -351,9 +352,9 @@ EOF
   fi
 }
 
-@test "every real template renders for each delivery with no placeholder left and no em dash" {
-  assert_equal "$(templates | paste -sd ' ')" \
-    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer topic verify"
+# real_tasks: T12 (conv, gated) and T14 (home) with every fact a real template's brief needs: an
+# interview thread, and a reviewed branch whose PR is open. Sets heads[<task>] to its head.
+real_tasks() {
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   # The interview brief's thread is a task fact, logged as team-thread --interview logs it.
@@ -361,7 +362,7 @@ EOF
   event T14 interview-conversation '{conversation: "1565400000000000014"}'
   # The re-review briefs derive the reviewed head, the PR and its head, and since, from the
   # ledger, GitHub and the worktree's git.
-  local -A heads=()
+  declare -gA heads=()
   reviewed_branch T12 dev
   heads[T12]=$head
   event T12 pr "$(jq -cn --arg h "$head" '{url: "https://github.com/Chan-Software-Services/Conventioner/pull/9", head: $h}')"
@@ -370,27 +371,41 @@ EOF
   heads[T14]=$head
   event T14 pr "$(jq -cn --arg h "$head" '{url: "https://github.com/Chan-Software-Services/agent-team/pull/9", head: $h}')"
   on_github https://github.com/Chan-Software-Services/agent-team/pull/9 "$head"
-  local task template keys sets key brief
+}
+
+# render_real <task> <template>: the task's brief from the real template, at
+# brief-<template>.md, each placeholder the facts do not fill given a value. Sets status and output
+# as run_bin does.
+render_real() {
+  local task=$1 template=$2 keys key sets
+  # The refusal names what the template needs beyond the task's facts; a template the facts
+  # fill alone (retro) renders at once.
+  run_bin team-brief "$task" "$template" --name "$template"
+  if ((status == 1)); then
+    keys=$(sed -n 's/^team-brief: unfilled placeholders: \([^;]*\).*/\1/p' <<<"$output")
+    [[ -n $keys ]]
+    sets=()
+    # A head is a commit the worktree holds, and the instruction files, the dropped tests, the
+    # dependencies and the proofs are derived from it.
+    for key in ${keys//,/ }; do
+      case $key in
+        head) sets+=(--set "head=${heads[$task]}") ;;
+        instruction_files | dropped_tests | dependencies | proofs) ;;
+        *) sets+=(--set "$key=value of $key") ;;
+      esac
+    done
+    run_bin -0 team-brief "$task" "$template" --name "$template" "${sets[@]}"
+  fi
+}
+
+@test "every real template renders for each delivery with no placeholder left and no em dash" {
+  assert_equal "$(templates | paste -sd ' ')" \
+    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer topic verify"
+  real_tasks
+  local task template brief
   for task in T12 T14; do
     while IFS= read -r template; do
-      # The refusal names what the template needs beyond the task's facts; a template the
-      # facts fill alone (retro) renders at once.
-      run_bin team-brief "$task" "$template" --name "$template"
-      if ((status == 1)); then
-        keys=$(sed -n 's/^team-brief: unfilled placeholders: \([^;]*\).*/\1/p' <<<"$output")
-        [[ -n $keys ]]
-        sets=()
-        # A head is a commit the worktree holds, and the instruction files, the dropped tests and
-        # the dependencies are derived from it.
-        for key in ${keys//,/ }; do
-          case $key in
-            head) sets+=(--set "head=${heads[$task]}") ;;
-            instruction_files | dropped_tests | dependencies) ;;
-            *) sets+=(--set "$key=value of $key") ;;
-          esac
-        done
-        run_bin -0 team-brief "$task" "$template" --name "$template" "${sets[@]}"
-      fi
+      render_real "$task" "$template"
       assert_equal "$status" 0
       brief=$TEAM_HOME/tasks/$task/brief-$template.md
       assert_equal "$output" "$brief"
@@ -1043,7 +1058,9 @@ $(names_fix)
   local -a rule=(
     'Ask in rounds: a round asks every open decision whose prerequisites are settled, and a question whose answer hangs on one still open waits for a later round.'
     'A round holds at most 8 questions; when more are open and ready, ask the 8 whose answers unblock the most and keep the rest for the next round.'
-    'Number the questions across all your rounds, the first round from Q1 and each later one on from the last, each a line `**Q<n>** - **<title>**: <the question>` with the options you see, then a line `Recommended: <the option and why>`, then, from a consult of that question by the `consult` skill, its `Consult:` line, so Daniel can answer by number.'
+    'Number the questions across all your rounds, the first round from Q1 and each later one on from the last, each a line `**Q<n>** - **<title>**: <the question>`, then its options, each a line of its own `A. <text>`, then a line `Recommended: <the option'"'"'s letter and why>`, then, from a consult of that question by the `consult` skill, its `Consult:` line, so Daniel can answer by number.'
+    'The options are those of the question'"'"'s consult packet, word for word and letter for letter, and `Recommended:` starts with the letter.'
+    'A question names each thing it would delete, send or make public, and says nothing of deleting, sending or publishing when there is none, since a word such as "deletes" alone sends it to Daniel.'
     'Facts are yours to find, never Daniel'"'"'s: look each one up in the code, the docs and the project'"'"'s records before the round, and ask only what Daniel must decide; a question that waits on a lookup still running waits for the next round, and the rest go now.'
   )
   for template in planner-feature planner-interview; do
@@ -2106,6 +2123,78 @@ only"
   run_fake T12 x --force
   assert_equal "$status" 0
   assert_equal "$(<"$TEAM_HOME/tasks/T12/brief.md")" $'one\ngated T12\n\nthe rules of T12\n\ntwo'
+}
+
+# The templates whose briefs hold Daniel's preferences.
+preference_templates=(planner-feature planner-research planner-interview builder-ticket builder-fix builder-round reviewer rereview)
+
+@test "each brief of a planner, builder or reviewer holds its project's preferences and those of all, none of another project's" {
+  real_tasks
+  preferences_record '' '## Writing' '' '- P1 [all] Prefer the blue door. (2026-01-02, H1)' \
+    '- P2 [home] Name the boats after rivers. (2026-01-03, H2)' '' '## Process' '' \
+    '- P3 [conv] Paint the sheds green. (2026-01-04, H3)' \
+    '- P4 [conv, home] Count the spoons twice. (2026-01-05, H4)'
+  local template brief section
+  section=$'\n\n## Daniel\'s preferences\n\nFollow these where they bear on your work; the brief, the plan and an ADR win over them, and a conflict is a `question`.\n\n'
+  section+=$'- P1 [all] Prefer the blue door. (2026-01-02, H1)\n- P2 [home] Name the boats after rivers. (2026-01-03, H2)\n'
+  section+=$'- P4 [conv, home] Count the spoons twice. (2026-01-05, H4)\n\n## Rules\n'
+  for template in "${preference_templates[@]}"; do
+    render_real T14 "$template"
+    assert_equal "$status" 0
+    brief=$(<"$TEAM_HOME/tasks/T14/brief-$template.md")
+    assert_contains "$brief" "$section"
+    refute_grep -F 'Paint the sheds' "$TEAM_HOME/tasks/T14/brief-$template.md"
+  done
+  # The re-review before the PR, a gated project's, has a template of its own.
+  open_task T13 conv feature feat/T13-a-thing .treehouse/Conventioner-d4c77a/5/Conventioner "a thing"
+  reviewed_branch T13 dev
+  heads[T13]=$head
+  render_real T13 rereview
+  assert_equal "$status" 0
+  brief=$(<"$TEAM_HOME/tasks/T13/brief-rereview.md")
+  assert_contains "$brief" 'Paint the sheds green.'
+  assert_contains "$brief" $'\n\n## Daniel\'s preferences\n\n'
+}
+
+@test "with no preference that covers the project, a brief has no preferences section and no blank paragraph in its place" {
+  real_tasks
+  preferences_record '' '## Writing' '' '- P1 [conv] Paint the sheds green. (2026-01-04, H1)'
+  local template
+  for template in "${preference_templates[@]}"; do
+    render_real T14 "$template"
+    assert_equal "$status" 0
+    brief=$(<"$TEAM_HOME/tasks/T14/brief-$template.md")
+    [[ $brief != *"Daniel's preferences"* && $brief != *$'\n\n\n'* ]]
+  done
+}
+
+@test "with no preferences record, a brief says it is missing and team-brief warns on stderr" {
+  open_t12
+  rm "$TEAM_HOME/preferences.md"
+  run_bin -0 --separate-stderr team-brief T12 builder-fix \
+    --set 'read=- `AGENTS.md`.' --set commits=fix --set goal=g
+  assert_equal "$output" "$TEAM_HOME/tasks/T12/brief.md"
+  assert_contains "$stderr" "team-brief: warning: the brief is written without Daniel's preferences, whose record is missing"
+  assert_contains "$(<"$output")" $'\n\n## Daniel\'s preferences\n\nThe record of Daniel\'s preferences is missing: report it as a `question` if your work turns on a preference.\n\n## Rules\n'
+}
+
+@test "a list of the preferences that fails in any other way stops team-brief with its error and writes no brief" {
+  open_t12
+  rm "$TEAM_HOME/preferences.md"
+  mkdir "$TEAM_HOME/preferences.md"
+  run_bin -1 --separate-stderr team-brief T12 builder-fix \
+    --set 'read=- `AGENTS.md`.' --set commits=fix --set goal=g
+  assert_contains "$stderr" "preferences.md: Is a directory"
+  assert_contains "$stderr" "team-brief: cannot list Daniel's preferences for conv"
+  [[ ! -e $TEAM_HOME/tasks/T12/brief.md ]]
+}
+
+@test "a preference that holds {{ or @ reaches the brief as it stands" {
+  open_t12
+  local entry='- P1 [all] Keep {{title}}, {{preferences}} and {{> path}} as typed, and write to a@example.invalid & @nobody. (2026-01-02, H1)'
+  preferences_record '' '## Writing' '' "$entry"
+  run_bin -0 team-brief T12 builder-fix --set 'read=- `AGENTS.md`.' --set commits=fix --set goal=g
+  assert_contains "$(<"$TEAM_HOME/tasks/T12/brief.md")" $'\n\n'"$entry"$'\n\n## Rules\n'
 }
 
 # The task's path partial, templates/briefs/path/<path>/<role>.md, stands for the {{> path}} line:

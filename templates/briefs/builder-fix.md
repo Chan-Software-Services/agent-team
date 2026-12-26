@@ -21,6 +21,7 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git), for your sp
 4. You are this task's one builder to the end: work through every ticket yourself and never report `ticket-done`; once all are built, deliver and report as the delivery section below says.
 
 {{> delivery}}
+{{> preferences}}
 
 ## Rules
 

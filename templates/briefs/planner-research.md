@@ -18,6 +18,7 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git).
    The archive keeps no file over 1 MiB, no image, video or build output, and no directory holding over 200 files through its subdirectories, a bound `work/` takes as a whole, its probes and every file beside them counted (`archive_left_out` in `{{team_code}}/bin/lib/team.sh` is the list).
 3. Audit your report's verdict by the `consult` skill, and put its `Consult:` line after the verdict.
 4. Report `done` with `report` `{{task_dir}}/report.md`.
+{{> preferences}}
 
 ## Rules
 

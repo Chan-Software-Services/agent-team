@@ -18,6 +18,7 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git): `spec.md`, 
 
 {{> delivery}}
 {{> path}}
+{{> preferences}}
 
 ## Rules
 
