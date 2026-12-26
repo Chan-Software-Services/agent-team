@@ -63,11 +63,11 @@
 #              from MongoDB's Database Tools archive and shellcheck, uv, uvx and gitleaks from
 #              their release archives, each for this OS and CPU (into ~/.local/bin, no sudo),
 #              the 1Password CLI, opencode; then the gate's opencode wrapper,
-#              ~/.no-mistakes/bin/opencode-gate, while the gate-agent line asks for it (on any gate
-#              but a Claude one), and
+#              ~/.no-mistakes/bin/opencode-gate, while the gate-agent line asks for it (only
+#              where bin/lib/gate-models.json names opencode as the gate's agent), and
 #              agent_path_override.opencode in ~/.no-mistakes/config.yaml set to its full path,
 #              that key alone, the file's mode kept and none of it printed (a missing config.yaml
-#              is team-secrets restore's, and its agent, opencode or claude with its flags,
+#              is team-secrets restore's, and its agent, with its flags and models,
 #              Daniel's step); then servers/install, while the servers line fails.
 #              Then, after any install and any rc line below that the run makes, the gate's daemon,
 #              when no-mistakes daemon status says it runs: no-mistakes daemon restart (never
@@ -86,6 +86,9 @@
 #              ~/.no-mistakes/bin and ~/.cargo/bin, which no installer puts on PATH (rustup's runs
 #              with --no-modify-path), get one line each in the shell's rc file (~/.zshrc or
 #              ~/.bashrc) when PATH lacks them.
+#              Last, on Linux in an account that is no administrator, rootless Docker
+#              (bin/lib/rootless-docker install), while the docker line names it as its fix: a
+#              refusal of it stops the run with all else of the stage done.
 #   teamd      While the doctor's teamd line fails, builds the code checkout's teamd, team and
 #              door-discord with the tools stage's toolchain (teamd_build in bin/lib/teamd.sh: cargo
 #              build --release --locked --bin teamd --bin team --bin door-discord, under its build
@@ -115,16 +118,18 @@
 #              command (the machine's name, the team home's setting once ~/agent-team-records is
 #              there, the team home's re-clone while its history line fails, git's identity,
 #              logins, lingering on a headless host, Docker access, the Docker veth sysctl, the
-#              1Password app and team-secrets restore (on a headless host op signin in that
-#              terminal, with no app; each failing secret with its reason, the worker login's
-#              file while the worker login line names that step, the records login's while the
-#              team home login line does, and the gate's config.yaml while it is missing),
+#              1Password app and team-secrets restore (on a headless host, with no app, op
+#              signin in that terminal, or, in an account that may not administer the machine,
+#              Daniel's approver and the step that makes its place; each failing secret with its
+#              reason, the worker login's file while the worker login line names that step, the
+#              records login's while the team home login line does, and the gate's config.yaml
+#              while it is missing),
 #              #coordinator's group in the Discord plugin's access.json letting in only Daniel,
 #              the interview channel, #assistant's channel, the gate's config.yaml running the
-#              gate on its opencode wrapper, trust in the team home, where the coordinator
-#              starts, and in each project root, Chrome, then the rest), the doctor's WARN and
-#              FAIL lines, and a summary: set up, or ready as a standby. Two or more roots claude
-#              does not trust are one step, the trust stage below.
+#              gate on the agent bin/lib/gate-models.json names, trust in the team home, where
+#              the coordinator starts, and in each project root, Chrome, then the rest), the
+#              doctor's WARN and FAIL lines, and a summary: set up, or ready as a standby. Two or
+#              more roots claude does not trust are one step, the trust stage below.
 # And one stage a run never reaches, only --stage trust, in Daniel's own terminal (it refuses
 # unless stdin and stdout are a terminal, but for a dry run):
 #   trust      For each root the doctor's trust lines find untrusted ("Workspace not trusted": the
@@ -135,10 +140,20 @@
 #              no session id) is said with the doctor's fix, and left.
 # Every stage and the doctor run with the library's PATH, the tool directories of bin/lib/tools.lock
 # first, put on again after each install, so check's verdict is a plain team-doctor's.
-# A step only Daniel can take stops the run with one line, "<stage>: Daniel: <the step>", and
+# A step only Daniel can take stops the run with its line, "<stage>: Daniel: <the step>", and
 # exit 1, without trying it: the Xcode tools or Homebrew missing, the machine's name, anything
 # needing sudo (unless stdin and stdout are a terminal, where sudo asks for the password), the
 # GitHub login the clones need, a folder in a project's way.
+#
+# In an account that may not administer the machine (bin/lib/own-user admin fails: it is in none of
+# the administrators' groups, so one whose right comes only from a sudoers line of its own counts
+# too), no stage runs sudo or changes Homebrew, terminal or not. The preflight, packages and tools
+# stages print each command they would have run on a line of its own, "<stage>: Daniel: in an
+# account that may administer this machine, run <command>; then team-bootstrap again", and exit 1,
+# the tools stage only once it has done all that needs no administrator, and after any other step
+# or failure that stops it first. On macOS the preflight's Xcode tools and Homebrew steps name such
+# an account too.
+#
 # Installers' output goes to ~/.local/state/agent-team/bootstrap.log. It never runs op, never takes
 # or steals the lease, and never enables the heartbeat.
 # Exit 0 the doctor passes, 1 a step is Daniel's, a step failed or the doctor fails, 2 usage error.
@@ -197,6 +212,8 @@ start_path=$TEAM_CALLER_PATH
 # changed the Claude config, which loads only in a new session.
 changed=0 reloaded=0 cloned=0
 stage='' doctor=''
+# The tools stage's commands for an administrator, until it has done all that needs none.
+admin_left=()
 
 os=$(team_os) || die "this machine runs neither Arch Linux nor macOS ($(uname -s) $(os_release PRETTY_NAME)); the team runs on those two"
 
@@ -210,10 +227,16 @@ say() {
   printf '%s: %s\n' "$stage" "$*"
 }
 
-# A step only Daniel can take: one line, and the run stops (a dry run goes on to show the rest).
+# A step only Daniel can take: its line, and the run stops (a dry run goes on to show the rest).
 daniel() {
   say "Daniel: $*"
-  ((dry)) || exit 1
+  ((dry)) || stop 1
+}
+
+# Stop the run, printing first any commands still left for an administrator: stop <exit status>
+stop() {
+  ((${#admin_left[@]} == 0)) || admin_lines "${admin_left[@]}"
+  exit "$1"
 }
 
 # Run the shell <command> (shown as <shown>, default the command with $HOME as ~), its output to
@@ -232,14 +255,46 @@ act() {
   if ((rc)); then
     say "failed (exit $rc): $shown; the last lines of $(tilde "$log"):" >&2
     tail -n 20 "$log" >&2
-    exit 1
+    stop 1
   fi
 }
 
-# A <command> needing sudo: run in a terminal, where sudo asks Daniel's password; otherwise
-# Daniel's, in their own terminal, with the stage that runs it.
+# Whether this account may run sudo and change Homebrew.
+may_administer() {
+  "$TEAM_LIB/own-user" admin
+}
+
+# One line for each <command> an administrator has to run: admin_lines <command>...
+admin_lines() {
+  local command
+  for command; do
+    say "Daniel: in an account that may administer this machine, run $command; then team-bootstrap again"
+  done
+}
+
+# The <command>s of an administrator, in an account that may not administer the machine: printed,
+# and the run stops (a dry run goes on): admin_step <command>...
+admin_step() {
+  admin_lines "$@"
+  ((dry)) || exit 1
+}
+
+# Homebrew's <command>s, run, or an administrator's: brew_act <command>...
+brew_act() {
+  local command
+  if may_administer; then
+    for command; do act "$command"; done
+  else
+    admin_step "$@"
+  fi
+}
+
+# A <command> needing sudo: an administrator's, or run in a terminal, where sudo asks Daniel's
+# password, and otherwise Daniel's, in their own terminal, with the stage that runs it.
 sudo_act() {
-  if ((terminal || dry)); then
+  if ! may_administer; then
+    admin_step "$1"
+  elif ((terminal || dry)); then
     act "$1"
   else
     daniel "in your own terminal run $(tilde "$self") --stage $stage, which runs $2 with sudo and asks for your password; then team-bootstrap again"
@@ -280,10 +335,17 @@ stage_preflight() {
   if [[ $os == macos ]]; then say macOS; else say "$(os_release PRETTY_NAME | grep . || echo 'Arch Linux')"; fi
   ! host_headless || say "headless: no graphical login"
   if [[ $os == macos ]]; then
+    local where=''
+    may_administer || where=' in an account that may administer this machine'
     xcode-select -p >/dev/null 2>&1 ||
-      daniel "install the Xcode Command Line Tools: run xcode-select --install and accept its dialog; then team-bootstrap again"
-    command -v brew >/dev/null ||
-      daniel "install Homebrew as https://brew.sh says (it asks for your admin password), add the brew shellenv line it prints to ~/.zprofile, open a new terminal, then team-bootstrap again"
+      daniel "install the Xcode Command Line Tools$where: run xcode-select --install and accept its dialog; then team-bootstrap again"
+    if ! command -v brew >/dev/null; then
+      if [[ -n $where ]]; then
+        daniel "install Homebrew$where, as https://brew.sh says; then in this account add the brew shellenv line it prints to ~/.zprofile, open a new terminal, then team-bootstrap again"
+      else
+        daniel "install Homebrew as https://brew.sh says (it asks for your admin password), add the brew shellenv line it prints to ~/.zprofile, open a new terminal, then team-bootstrap again"
+      fi
+    fi
   fi
   command -v jq >/dev/null || missing+=(jq)
   command -v git >/dev/null || missing+=(git)
@@ -295,7 +357,7 @@ stage_preflight() {
   elif [[ $os == arch ]]; then
     sudo_act "sudo pacman -S --needed --noconfirm ${missing[*]}" "pacman -S --needed ${missing[*]}"
   else
-    act "brew install ${missing[*]}"
+    brew_act "brew install ${missing[*]}"
   fi
 }
 
@@ -501,10 +563,12 @@ stage_packages() {
     sudo_act "sudo pacman -S --needed --noconfirm $(unique "${pkgs[@]}")" "pacman -S --needed $(unique "${pkgs[@]}")"
     return
   fi
-  ((${#install[@]} == 0)) || act "brew install $(unique "${install[@]}")"
-  ((${#upgrade[@]} == 0)) || act "brew upgrade $(unique "${upgrade[@]}")"
-  ((${#casks[@]} == 0)) || act "brew install --cask $(unique "${casks[@]}")"
-  ((${#cask_upgrade[@]} == 0)) || act "brew upgrade --cask $(unique "${cask_upgrade[@]}")"
+  local commands=()
+  ((${#install[@]} == 0)) || commands+=("brew install $(unique "${install[@]}")")
+  ((${#upgrade[@]} == 0)) || commands+=("brew upgrade $(unique "${upgrade[@]}")")
+  ((${#casks[@]} == 0)) || commands+=("brew install --cask $(unique "${casks[@]}")")
+  ((${#cask_upgrade[@]} == 0)) || commands+=("brew upgrade --cask $(unique "${cask_upgrade[@]}")")
+  brew_act "${commands[@]}"
   if [[ -n $PLATFORM_PROBLEM && -z ${TEAM_BOOTSTRAP_AGAIN:-} ]] && ((!dry)); then
     say "Homebrew's GNU tools are installed: starting again under them"
     # The exec runs no EXIT trap, so this run's files go first; the new run makes its own.
@@ -514,7 +578,7 @@ stage_packages() {
 }
 
 stage_tools() {
-  local check verdict reason fix todo=() names=() commands=() line dir file nvm_shown=0 gate=0 restart=0
+  local check verdict reason fix todo=() names=() commands=() line dir file rootless='' nvm_shown=0 gate=0 restart=0
   while IFS=$'\t' read -r check verdict reason fix; do
     case $fix in 'sudo pacman '* | 'brew '*) continue ;; esac
     [[ $check != 'tool no-mistakes' && $check != 'tool uv' ]] || restart=1
@@ -534,16 +598,24 @@ stage_tools() {
   done < <(lines '^gate-agent$')
   # The pinned MCP servers (servers/install), after the Node they install with.
   while IFS=$'\t' read -r check verdict reason fix; do todo+=("$fix"); done < <(lines '^servers$')
+  # Rootless Docker, where the docker line names its helper (Linux, in an account that is no
+  # administrator); any other fix of that line is Daniel's. It runs after all else here, since it
+  # refuses a machine that is not ready for it, which stops the run.
+  while IFS=$'\t' read -r check verdict reason fix; do
+    [[ $fix != *'rootless-docker install' ]] || rootless=$fix
+  done < <(lines '^docker$')
   # The gate's daemon, restarted once the installs are done, after a no-mistakes or uv install or
   # while its gate daemon or gate uv line fails; each line's own fix ends in that restart, which
   # this stage runs itself, never as a todo.
   passes '^gate (daemon|uv)$' || restart=1
-  if ((${#todo[@]} + ${#commands[@]} == 0)); then
+  if ((${#todo[@]} + ${#commands[@]} == 0)) && [[ -z $rootless ]]; then
     restart_gate_daemon $restart
     rust_default
     if ((gate)); then name_gate_wrapper; else say "done: every tool is at its pin or above its minimum"; fi
     return
   fi
+  # An administrator's commands come last, so all that needs none is done first.
+  may_administer || { admin_left=("${commands[@]}") commands=(); }
   export NVM_DIR=${NVM_DIR:-$HOME/.nvm}
   for fix in "${todo[@]}"; do
     if [[ $fix == 'nvm '* || $fix == 'npm '* || $fix == */servers/install ]]; then
@@ -583,6 +655,8 @@ stage_tools() {
   done
   # After the rc lines, which the login shell the daemon reads its PATH from takes them from.
   restart_gate_daemon $restart
+  [[ -z $rootless ]] || act "$rootless"
+  ((${#admin_left[@]} == 0)) || admin_step "${admin_left[@]}"
 }
 
 # Restart the gate's daemon, so it runs the no-mistakes now installed and reads the login shell's
@@ -828,6 +902,8 @@ stage_check() {
       [[ $check != config || $reason == *differs* || $reason == *'local only'* ]] || continue
       # The gate's wrapper and its config.yaml key are the tools stage's.
       [[ $check != gate-agent || $fix == Daniel* ]] || continue
+      # So is rootless Docker's helper.
+      [[ $check != docker || $fix != *'rootless-docker install' ]] || continue
       # Two or more untrusted roots are the trust stage's one step.
       [[ $check != trust\ * || $reason != *"Workspace not trusted"* || ${#untrusted[@]} -lt 2 ]] || continue
       steps+=("$check: $fix${3:-} ($reason)") covered+=("$check")
@@ -854,7 +930,6 @@ stage_check() {
   step '^linger$' FAIL
   step '^docker$' FAIL
   step '^docker veth$' WARN
-  step '^1password$' WARN
   secrets=$(lines '^secret ' | awk -F'\t' '{ sub(/^secret /, "", $1); print $1 ": " $3 }' | paste -sd ';' - | sed 's/;/; /g')
   mapfile -t -O "${#covered[@]}" covered < <(lines '^secret ' | cut -f1)
   # A worker login whose file is not on this machine is the secrets step's too, named once.
@@ -867,10 +942,20 @@ stage_check() {
     covered+=("team home login")
     if passes '^secret records-token$'; then secrets+="${secrets:+; }records-token: $reason"; fi
   fi
+  # On a headless host, an account that may not administer the machine never signs in to
+  # 1Password: Daniel's approver reads for it, from their own account.
+  local approved=0
+  if host_headless && ! "$TEAM_LIB/own-user" admin; then approved=1; fi
+  # There the secrets step says what the 1password line would.
+  ((approved)) && [[ -n $secrets ]] || step '^1password$' WARN
   if [[ -n $secrets ]]; then
     local restore
     restore="$(tilde "$bin/team-secrets") restore ($secrets)"
-    if host_headless; then
+    if ((approved)) && "$TEAM_LIB/op-ask" --place; then
+      steps+=("secrets: with team-op-approve waiting in Daniel's own account (sops/own-user.md, \"1Password on a headless host\"), in your own terminal, not through an agent: $restore, and Daniel says yes there")
+    elif ((approved)); then
+      steps+=("secrets: Daniel's 1Password approver has no place on this machine, which an administrator makes: sops/own-user.md, \"Make the way for 1Password\"; then $restore")
+    elif host_headless; then
       steps+=("secrets: in your own terminal (your SSH session), not through an agent: eval \$(op signin) (the first time, op account add), then $restore")
     else
       steps+=("secrets: with the 1Password app signed in and its CLI integration on, in your own terminal, not through an agent: $restore")

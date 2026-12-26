@@ -104,9 +104,10 @@ tmp_named() {
     fi
   done
   [[ -z ${2:-} ]] || return 1
-  # The task rule: a session tmp, or a worker's scratch named for its task.
-  if [[ $1 =~ ^agent-team-T([0-9]+)$ || $1 =~ ^[tT]([0-9]+)[-._]. ]]; then
-    tmp_task=T${BASH_REMATCH[1]}
+  # The task rule: a session tmp, with its user's id in its name or without, or a worker's scratch
+  # named for its task. The task's number is the second group of either expression.
+  if [[ $1 =~ ^agent-team-([0-9]+-)?T([0-9]+)$ || $1 =~ ^([tT])([0-9]+)[-._]. ]]; then
+    tmp_task=T${BASH_REMATCH[2]}
     tmp_why="$tmp_task is closed"
     return 0
   fi
@@ -178,7 +179,7 @@ tmp_scan() {
     # A name with a line break is no one's the rules know, and the process text is read by line.
     [[ $tmp_name != *$'\n'* ]] || continue
     if [[ $tmp_mode == sessions && $tmp_type == d && $tmp_owner == "$tmp_uid" &&
-      $tmp_name =~ ^agent-team-(T[0-9]+|gate-[A-Za-z0-9-]{8})$ ]]; then
+      $tmp_name =~ ^agent-team-(([0-9]+-)?T[0-9]+|gate-[A-Za-z0-9-]{8})$ ]]; then
       TMP_SESSIONS+=("$tmp_name")
     fi
     tmp_named "$tmp_name" ${tmp_parent:+inside} || continue

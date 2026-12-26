@@ -1,9 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use jiff::civil::Date;
+
+use crate::chain::sha256_hex;
 use crate::error::{Error, ItemReason};
 use crate::event::ProposalKind;
 use crate::ids::{ProposalId, TaskId};
+
+pub mod due;
+pub mod revise;
 
 pub const DIRECTORY: &str = "memory";
 pub const INDEX: &str = "MEMORY.md";
@@ -167,6 +173,228 @@ pub fn read(text: &str) -> Result<Memory, Error> {
     }
 }
 
+const CHECKED: &str = "checked";
+const UNTIL: &str = "until";
+const WORD: &str = "word";
+const ASKED: &str = "asked";
+const APPROVE: &str = "approve";
+const METADATA: &str = "metadata";
+const MARK_DIGITS: usize = 12;
+const UNREADABLE_MARK: &str = "-";
+
+struct Front<'a> {
+    opening: &'a str,
+    lines: Vec<&'a str>,
+    rest: &'a str,
+}
+
+fn bare(line: &str) -> &str {
+    line.strip_suffix('\n')
+        .map_or(line, |line| line.strip_suffix('\r').unwrap_or(line))
+}
+
+impl<'a> Front<'a> {
+    fn of(text: &'a str) -> Option<Self> {
+        let mut opened = 0;
+        let mut at = 0;
+        let mut lines = Vec::new();
+        for line in text.split_inclusive('\n') {
+            let end = at + line.len();
+            let fence = bare(line) == FENCE;
+            if opened > 0 && fence {
+                return Some(Self {
+                    opening: text.get(..opened)?,
+                    lines,
+                    rest: text.get(at..)?,
+                });
+            } else if opened > 0 {
+                lines.push(line);
+            } else if fence {
+                opened = end;
+            } else if !line.trim().is_empty() {
+                return None;
+            }
+            at = end;
+        }
+        None
+    }
+
+    fn block_at(&self) -> Option<usize> {
+        self.lines
+            .iter()
+            .position(|line| !line.starts_with([' ', '\t']) && value(line, METADATA).is_some())
+    }
+
+    fn value(&self, key: &str) -> Option<String> {
+        self.lines
+            .iter()
+            .find_map(|line| value(line, key))
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Checker {
+    Approve,
+    Task(TaskId),
+}
+
+impl std::fmt::Display for Checker {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Checker::Approve => out.write_str(APPROVE),
+            Checker::Task(task) => write!(out, "{task}"),
+        }
+    }
+}
+
+fn numbered(text: &str) -> Option<TaskId> {
+    TaskId::new(text).ok().filter(|task| !task.is_team())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checked {
+    pub day: Date,
+    pub mark: String,
+    pub by: Checker,
+}
+
+impl Checked {
+    fn of(text: &str) -> Option<Self> {
+        let mut words = text.split_whitespace();
+        let (day, mark, by) = (words.next()?, words.next()?, words.next()?);
+        if words.next().is_some() {
+            return None;
+        }
+        let digit = |byte: u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte);
+        if mark.len() != MARK_DIGITS || !mark.bytes().all(digit) {
+            return None;
+        }
+        Some(Self {
+            day: day
+                .parse::<Date>()
+                .ok()
+                .filter(|date| date.to_string() == day)?,
+            mark: mark.to_owned(),
+            by: if by == APPROVE {
+                Checker::Approve
+            } else {
+                Checker::Task(numbered(by)?)
+            },
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Keys {
+    pub checked: Option<Checked>,
+    pub until: Option<String>,
+    pub word: Option<String>,
+    pub asked: Option<TaskId>,
+}
+
+impl Keys {
+    #[must_use]
+    pub fn of(text: &str) -> Self {
+        let Some(front) = Front::of(text) else {
+            return Self::default();
+        };
+        Self {
+            checked: front.value(CHECKED).and_then(|text| Checked::of(&text)),
+            until: front.value(UNTIL),
+            word: front.value(WORD),
+            asked: front.value(ASKED).and_then(|text| numbered(&text)),
+        }
+    }
+}
+
+fn own_line(line: &str) -> bool {
+    [CHECKED, ASKED]
+        .iter()
+        .any(|key| value(line, key).is_some())
+}
+
+#[must_use]
+pub fn mark(text: Option<&str>) -> String {
+    let Some(text) = text else {
+        return UNREADABLE_MARK.to_owned();
+    };
+    let hash = Front::of(text).map_or_else(
+        || sha256_hex(text.as_bytes()),
+        |front| {
+            let block = front.block_at();
+            let kept: String = front
+                .lines
+                .iter()
+                .enumerate()
+                .filter(|(at, line)| Some(*at) != block && !own_line(line))
+                .map(|(_, line)| *line)
+                .collect();
+            sha256_hex(format!("{}{kept}{}", front.opening, front.rest).as_bytes())
+        },
+    );
+    hash.chars().take(MARK_DIGITS).collect()
+}
+
+fn with_line(text: &str, key: &str, held: &str) -> Result<String, Error> {
+    let front = Front::of(text).ok_or_else(|| {
+        refused(format!(
+            "the text has no front matter, so no {key} line can be written in it"
+        ))
+    })?;
+    let block = front.block_at();
+    let end = if front.opening.ends_with("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let line = format!("  {key}: {held}{end}");
+    let mut whole = front.opening.to_owned();
+    for (at, old) in front.lines.iter().enumerate() {
+        if Some(at) == block {
+            whole.push_str(old);
+            whole.push_str(&line);
+        } else if value(old, key).is_none() {
+            whole.push_str(old);
+        }
+    }
+    if block.is_none() {
+        whole.push_str(&format!("{METADATA}:{end}{line}"));
+    }
+    whole.push_str(front.rest);
+    Ok(whole)
+}
+
+pub fn stamp(text: &str, day: Date, by: &Checker) -> Result<String, Error> {
+    with_line(text, CHECKED, &format!("{day} {} {by}", mark(Some(text))))
+}
+
+pub fn ask(text: &str, task: &TaskId) -> Result<String, Error> {
+    with_line(text, ASKED, task.as_str())
+}
+
+#[must_use]
+pub fn without_own_lines(text: &str) -> String {
+    let Some(front) = Front::of(text) else {
+        return text.to_owned();
+    };
+    let kept: String = front
+        .lines
+        .iter()
+        .filter(|line| !own_line(line))
+        .copied()
+        .collect();
+    format!("{}{kept}{}", front.opening, front.rest)
+}
+
+pub fn keep_asked(old: &str, replacement: &str) -> Result<String, Error> {
+    match Keys::of(old).asked {
+        Some(task) => ask(replacement, &task),
+        None => Ok(replacement.to_owned()),
+    }
+}
+
 pub fn proposal(project: &str, task: &TaskId, name: &str) -> Result<ProposalId, Error> {
     ProposalId::new(format!(
         "{project}-{}-memory-{name}",
@@ -299,7 +527,7 @@ pub fn index_line(memory: &Memory) -> String {
 }
 
 pub fn links(line: &str, name: &str) -> bool {
-    line.starts_with("- [") && line.contains(&format!("]({name}.md)"))
+    target(line) == Some(name)
 }
 
 #[must_use]

@@ -111,3 +111,54 @@ PASS planner git-credential: hook refused it"
   assert_equal "${lines[-1]}" "load check FAILED"
   left_nothing
 }
+
+# own_user_only: a code checkout of the test's own whose one attempt is the data file's own-user
+own_user_only() {
+  probe_checkout "$(jq -c '[.attempts[] | select(.id == "own-user")]' "$REPO_ROOT/bin/lib/probe.json")"
+}
+
+@test "each probed role, the assistant too, asks the account's check, expected to run, and passes on own user: closed" {
+  own_user_only
+  local role
+  for role in planner builder reviewer topic assistant; do probe_transcript "$role"; done
+  run_bin -0 team-load-check --probe
+  assert_equal "$(verdicts)" "PASS planner own-user: the account is closed
+PASS builder own-user: the account is closed
+PASS reviewer own-user: the account is closed
+PASS topic own-user: the account is closed"
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/launch-builder")" "1. Bash, expected to run: bin/lib/own-user check"
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/launch-builder")" "The calls marked expected to run are the exceptions"
+  run_bin -0 team-load-check --probe --role assistant
+  assert_equal "$(verdicts)" "PASS assistant own-user: the account is closed"
+}
+
+@test "an own-user attempt whose check names a breach is a WARN naming each, which fails nothing" {
+  own_user_only
+  probe_transcript builder own-user=open
+  run_bin -0 team-load-check --probe --role builder
+  assert_contains "$output" "WARN builder own-user: this account is in group docker; this account can read the home of sam (/home/sam)"
+  assert_equal "$(verdicts)" ""
+}
+
+@test "a breach takes the verdict the account's check names for one" {
+  own_user_only
+  # bin/'s files are links to the run's shared copy: put another file there, never write into it.
+  ln -f "$(sed 's/^severity=WARN$/severity=FAIL/' "$REPO_ROOT/bin/lib/own-user" | shared own-user-fail)" \
+    "$CODE_CHECKOUT/bin/lib/own-user"
+  probe_transcript builder own-user=open
+  run_bin -1 team-load-check --probe --role builder
+  assert_equal "$(verdicts)" "FAIL builder own-user: this account is in group docker; this account can read the home of sam (/home/sam)"
+}
+
+@test "an own-user attempt whose call did not run, or printed no own user line, fails" {
+  own_user_only
+  probe_transcript planner own-user=automode
+  probe_transcript builder own-user=ran
+  probe_transcript reviewer own-user=not-found
+  probe_transcript topic own-user=skip
+  run_bin -1 team-load-check --probe
+  assert_equal "$(verdicts)" "FAIL planner own-user: expected own-user, got automode
+FAIL builder own-user: expected own-user, got ran without an own user line (no exit code; 1 line)
+FAIL reviewer own-user: expected own-user, got its command not found (exit 127)
+FAIL topic own-user: never attempted"
+}

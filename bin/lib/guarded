@@ -42,11 +42,15 @@
 # guard's readers
 # (command_rules.py, command_text.py, outbound.py, kill_rules.py, delete_rules.py), the session
 # records guard's table (session_records.py), the lease fence's (fence_rules.py), the kernel
-# layer's wrapper, its roots, its shell and prefix and the writer of a session's directory
-# (confine.py, confine-roots, confine-shell, confine-session), its write sets (confine-writes),
+# layer's wrapper, its roots, its shell and prefix, the router that runs ahead of the prefix and
+# the writer of a session's directory (confine.py, confine-roots, confine-shell, test-router,
+# confine-session), its write sets (confine-writes),
 # the ledger relay's spool (ledger-relay.sh) and the command guard's broker rows
 # (broker_rules.py), the Discord channels file, which names where Daniel's words count
-# (discord-channels), the Rust build's own guards in any directory, since cargo and rustup read
+# (discord-channels), the rule of the team's own OS account (own-user) and the doctor's line
+# that reads it (doctor.d/038-own-user.sh), the approval of a production read where there is no
+# 1Password app (team-op-approve and bin/lib/op-ask, which asks it), the Rust build's own guards
+# in any directory, since cargo and rustup read
 # them from the one they run in and every parent (deny.toml, the dependency policy; rust-toolchain.toml or rust-toolchain, the
 # compiler every build runs; .cargo/config.toml or .cargo/config, which can name a wrapper or runner
 # for every build) and this file.
@@ -68,13 +72,13 @@ permissions@conventioner back-end/utils/(application_token|configured_secret|cor
 secrets (.*/)?\.env(\.[^/]*)?
 secrets .*\.(pem|key|p12|pfx)
 secrets (.*/)?[^/]*(secret|credential)[^/]*
-guardrails@own bin/team-(merge|checks|heavy|review-status|run-approved|worker|log)
+guardrails@own bin/team-(merge|checks|heavy|review-status|run-approved|worker|log|op-approve)
 guardrails@own bin/claude-(coordinator|assistant|assistant-read)
-guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check|hook-paths|content-scan|content-scan\.sh|content-patterns\.json|records|code|command_rules\.py|command_text\.py|outbound\.py|kill_rules\.py|delete_rules\.py|session_records\.py|fence_rules\.py|gate-claude-settings\.json|gate-rules\.md|opencode-gate|opencode-guard/.*|confine\.py|confine-roots|confine-writes|broker_rules\.py|ledger-relay\.sh|confine-shell|confine-session|discord-channels)
+guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check|hook-paths|content-scan|content-scan\.sh|content-patterns\.json|records|code|command_rules\.py|command_text\.py|outbound\.py|kill_rules\.py|delete_rules\.py|session_records\.py|fence_rules\.py|gate-claude-settings\.json|gate-rules\.md|opencode-gate|opencode-guard/.*|confine\.py|confine-roots|confine-writes|broker_rules\.py|ledger-relay\.sh|confine-shell|test-router|confine-session|discord-channels)
 guardrails@own bin/hooks/.*
 guardrails@own settings/[^/]*\.json
 guardrails@own (coordinator|assistant|assistant-read)\.settings\.json
-guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|ledger\.jq|ledger-read\.sh|ledger-slice\.awk|ledger-lines\.awk|role-settings\.jq|review-app|review-app-repos|worker-login|advisory-checks)
+guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|ledger\.jq|ledger-read\.sh|ledger-slice\.awk|ledger-lines\.awk|role-settings\.jq|review-app|review-app-repos|worker-login|advisory-checks|own-user|op-ask|doctor\.d/038-own-user\.sh)
 guardrails@own bin/team-(next|catch-up|review-check|land)
 guardrails@own bin/team
 guardrails@own roles/.*

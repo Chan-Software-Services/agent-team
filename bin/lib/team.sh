@@ -15,26 +15,26 @@
 # ledger_append, teamd_run, ledger_push, records_push, task_events, task_event_array,
 # known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files,
 # script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir, times_ms,
-# machine_name, os_release_value, os_release, os_name, team_os, host_headless, claude_cache_dir,
-# tool_dir_list, tool_dirs, team_tool_path, fence_reason, offline_since, offline_hold,
-# lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs,
-# path_under, lease_reason, lease_gate, plain_path, worktree_git_dir, wt_run, wt_git, proof_wanted,
-# proof_check, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting,
-# same_path, bounded, detached, docker_bounded, docker_silence, trust_probe, pool_name, pool_status,
-# pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, file_text,
-# secret_targets, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message,
-# is_snapshot, wip_origin, borrow_objects, only_records, records_list, records_pathspecs,
-# origin_git, origin_reason, commit_records, records_pushed, records_push_locked, fast_forward,
-# follow_base, render_template, own_project, own_projects, own_bar, advisory_checks, review_app,
-# review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api,
-# default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin,
-# pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions,
-# session_context, machine_level, image_magic, image_type, discord_token, discord_api, discord_link,
-# daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github,
-# base_rules, base_rules_once, base_merge, host_merge, breaker_trips, clean_base_merges,
-# queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked,
-# merge_locks_open, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part,
-# guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json,
+# machine_name, os_release_value, os_release, os_name, team_os, host_headless, op_approver_refusal,
+# claude_cache_dir, tool_dir_list, tool_dirs, team_tool_path, fence_reason, offline_since,
+# offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal,
+# task_own_dirs, path_under, lease_reason, lease_gate, plain_path, worktree_git_dir, wt_run, wt_git,
+# proof_wanted, proof_check, worktree_git_mismatch, worktree_git_refusal, worktree_changes,
+# memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
+# pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree,
+# slot_changes, file_text, secret_targets, secret_paths, snapshot_left_out, inert_config,
+# worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects, only_records,
+# records_list, records_pathspecs, origin_git, origin_reason, commit_records, records_pushed,
+# records_push_locked, fast_forward, follow_base, render_template, own_project, own_projects,
+# own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url,
+# review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo,
+# origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution,
+# live_sessions, session_context, machine_level, image_magic, image_type, discord_token,
+# discord_api, discord_link, daniel_message, assistant_place, interview_thread_task, topic_place,
+# answer_message, github, base_rules, base_rules_once, base_merge, host_merge, breaker_trips,
+# clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock,
+# fetch_locked, merge_locks_open, merge_lock_held, merge_locks_held, pr_task, review_refusal,
+# pr_part, guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json,
 # pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL,
 # TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
@@ -46,11 +46,11 @@
 # BASE_RULES_DIR for base_rules_once and MERGE_LOCKS_HELD for merge_lock_held.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins'
 # functions and arrays, and bin/lib/temp-files.sh, whose header lists its own: team_mktemp,
-# team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
-# and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path,
-# teamd_build, teamd_stale, teamd_current, teamd_sources_changed, teamd_prebuild and teamd_move, and
-# TEAM_CODE, the code checkout, and TEAM_SNAPSHOT; and bin/lib/ledger-read.sh, whose header lists
-# its own: ledger_jq and ledger_read;
+# team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap, team_exit_action and
+# session_tmp_dir; and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path,
+# door_discord_path, teamd_build, teamd_stale, teamd_current, teamd_sources_changed, teamd_prebuild
+# and teamd_move, and TEAM_CODE, the code checkout, and TEAM_SNAPSHOT; and bin/lib/ledger-read.sh,
+# whose header lists its own: ledger_jq and ledger_read;
 # and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided,
 # guard_at, guard_failed and guard_outcome;
 # and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its
@@ -350,9 +350,11 @@ ledger_append() {
 
 # Run teamd (teamd_path, built first when it is missing or stale) with <args>, TEAM_HOME in its
 # environment and the caller's stdin, its stdout in TEAMD_OUT, its trailing newline stripped, and
-# what it says on stderr when it succeeds (an append's lifecycle warnings) on stderr. On any
-# failure, of the build or of teamd, whatever its exit, it dies with the last line of its stderr,
-# or, when teamd said nothing there (a signal killed it), "teamd exited <n> and said nothing".
+# what it says on stderr when it succeeds (an append's lifecycle warnings) on stderr. A copy of
+# those words that fails, as on a stderr that is a pipe nobody reads any more, is passed over:
+# teamd succeeded, so the caller goes on. On any failure, of the build or of teamd, whatever its
+# exit, it dies with the last line of its stderr, or, when teamd said nothing there (a signal
+# killed it), "teamd exited <n> and said nothing".
 # With -w <seconds>, a missing or stale teamd is refused, never built (teamd_path). Its locals are
 # prefixed, as ledger_append's are, for a caller's exit action:
 # teamd_run [-w <seconds>] <args>...
@@ -367,7 +369,7 @@ teamd_run() {
     run_said=$(tail -n 1 "$run_err")
     die "${run_said:-teamd exited $run_exit and said nothing}"
   fi
-  cat "$run_err" >&2
+  cat "$run_err" >&2 || true
   team_tmp_rm "$run_err"
 }
 
@@ -1026,6 +1028,16 @@ host_headless() {
     fi
   fi
   [[ $team_headless == yes ]]
+}
+
+# op_approver_refusal - for a script about to start a production session: where its toolkits read
+# 1Password through team-op-approve (a headless host, or one with its place: bin/lib/op-ask) and
+# nothing answers there, print why and what Daniel runs, and return 0; else return 1.
+op_approver_refusal() {
+  local ask=$TEAM_CODE/bin/lib/op-ask why
+  host_headless || "$ask" --place || return 1
+  ! why=$("$ask" --listening 2>&1) || return 1
+  printf '%s\n' "${why#op-ask: }"
 }
 
 # Claude Code's cache directory, where it keeps each project's MCP logs: env-paths' cache of

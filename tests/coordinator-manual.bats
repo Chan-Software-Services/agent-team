@@ -206,11 +206,15 @@ manual_task_numbers() {
   grep -qF "A walk's planner posts \`page.png\` and \`element.png\` of a capture" "$readme"
 }
 
-@test "every bin/team-* script is named in the manual" {
+@test "every bin/team-* script is named in the manual, or is one only Daniel runs, which its SOP names" {
   local script unnamed=() named
+  # A script only Daniel runs, and the SOP that names it, as LAYOUT.md's rule excepts.
+  local -A daniels=([team-op-approve]=sops/own-user.md)
   named=$(named_commands "$manual")
   while IFS= read -r script; do
-    grep -qx -- "$script" <<<"$named" || unnamed+=("$script")
+    grep -qx -- "$script" <<<"$named" && continue
+    [[ -n ${daniels[$script]-} ]] && grep -qF -- "$script" "$REPO_ROOT/${daniels[$script]}" && continue
+    unnamed+=("$script")
   done < <(cd "$REPO_ROOT/bin" && find . -maxdepth 1 -type f -name 'team-*' -printf '%P\n' | sort)
   assert_equal "${unnamed[*]}" ""
 }
@@ -1119,8 +1123,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qF '**Run.** `team-stow <tasks>`' "$skill"
   grep -qF 'stow the tasks it names as "Stowing tasks" says, without `--stop-runs`' "$skill"
   grep -qF '`team-brief T<n> resume --name resume-<role> --force --set role=<role> --set brief=<that brief>' "$skill"
-  grep -qF 'and `team-worker` has logged its `paused cause=room` itself: leave it for the next `level-resume`' "$skill"
-  grep -qF 'refused with 75, which logs that refusal itself (`paused cause=room role=<role>`, with its line)' "$skill"
+  grep -qF 'and `team-worker` has logged its `paused` itself (`cause=room`, or `cause=limit` for the week): leave it for the next `level-resume`' "$skill"
+  grep -qF 'refused with 75, which logs that refusal itself (`paused cause=room role=<role>`, or `cause=limit` for the week, with its line)' "$skill"
+  grep -qF 'needs no act either: `level-resume` and `level-launch` name it once the week is no longer held and it would be admitted, and only Daniel'"'"'s word raises `quota_reserve`' "$skill"
   grep -qF 'It refuses a task on Daniel'"'"'s hold, one with an open ask unless `--past-ask <id>` names it, and a feature task'"'"'s build before its plan' "$skill"
   grep -qF '"Shut down" is not a level: follow the `handoff` skill'"'"'s same-machine case.' "$skill"
   grep -qF 'run the same `team-worker` command again, with the brief you wrote for it' "$skill"

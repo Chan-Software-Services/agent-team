@@ -42,6 +42,7 @@ const UPTIME_RUN: &str = "/v1/uptime/run";
 const QUEUE: &str = "/v1/queue";
 const QUEUE_PROPOSE: &str = "/v1/queue/propose";
 const QUEUE_AMEND: &str = "/v1/queue/amend";
+const QUEUE_READY: &str = "/v1/queue/ready";
 const QUEUE_APPROVE: &str = "/v1/queue/approve";
 const QUEUE_DROP: &str = "/v1/queue/drop";
 const QUEUE_TAKE: &str = "/v1/queue/take";
@@ -56,9 +57,11 @@ const CONSULT_LIST: &str = "/v1/consults";
 const CONSULT_CHECK: &str = "/v1/consults/check";
 const MEMORY_COLLECT: &str = "/v1/memory/collect";
 const MEMORY_LIST: &str = "/v1/memory";
+const MEMORY_DUE: &str = "/v1/memory/due";
 const MEMORY_APPROVE: &str = "/v1/memory/approve";
 const MEMORY_DROP: &str = "/v1/memory/drop";
 const MEMORY_REGROUP: &str = "/v1/memory/regroup";
+const MEMORY_REVISE: &str = "/v1/memory/revise";
 const MEMORY_TICKET: &str = "/v1/memory/ticket";
 const ZONE_SET: &str = "/v1/zone/set";
 const DAY_LIST: &str = "/v1/day";
@@ -107,6 +110,7 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::Queue => (Method::Get, QUEUE),
         Verb::QueuePropose => (Method::Post, QUEUE_PROPOSE),
         Verb::QueueAmend => (Method::Post, QUEUE_AMEND),
+        Verb::QueueReady => (Method::Post, QUEUE_READY),
         Verb::QueueApprove => (Method::Post, QUEUE_APPROVE),
         Verb::QueueDrop => (Method::Post, QUEUE_DROP),
         Verb::QueueTake => (Method::Post, QUEUE_TAKE),
@@ -121,9 +125,11 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::ConsultCheck => (Method::Post, CONSULT_CHECK),
         Verb::MemoryCollect => (Method::Post, MEMORY_COLLECT),
         Verb::MemoryList => (Method::Get, MEMORY_LIST),
+        Verb::MemoryDue => (Method::Get, MEMORY_DUE),
         Verb::MemoryApprove => (Method::Post, MEMORY_APPROVE),
         Verb::MemoryDrop => (Method::Post, MEMORY_DROP),
         Verb::MemoryRegroup => (Method::Post, MEMORY_REGROUP),
+        Verb::MemoryRevise => (Method::Post, MEMORY_REVISE),
         Verb::MemoryTicket => (Method::Post, MEMORY_TICKET),
         Verb::ZoneSet => (Method::Post, ZONE_SET),
         Verb::DayList => (Method::Get, DAY_LIST),
@@ -202,6 +208,7 @@ pub enum Target {
     Queue,
     QueuePropose,
     QueueAmend,
+    QueueReady,
     QueueApprove,
     QueueDrop,
     QueueTake,
@@ -216,9 +223,11 @@ pub enum Target {
     ConsultCheck,
     MemoryCollect,
     MemoryList,
+    MemoryDue,
     MemoryApprove,
     MemoryDrop,
     MemoryRegroup,
+    MemoryRevise,
     MemoryTicket,
     ZoneSet,
     DayList,
@@ -269,6 +278,7 @@ impl Target {
             Target::Queue => Verb::Queue,
             Target::QueuePropose => Verb::QueuePropose,
             Target::QueueAmend => Verb::QueueAmend,
+            Target::QueueReady => Verb::QueueReady,
             Target::QueueApprove => Verb::QueueApprove,
             Target::QueueDrop => Verb::QueueDrop,
             Target::QueueTake => Verb::QueueTake,
@@ -283,9 +293,11 @@ impl Target {
             Target::ConsultCheck => Verb::ConsultCheck,
             Target::MemoryCollect => Verb::MemoryCollect,
             Target::MemoryList => Verb::MemoryList,
+            Target::MemoryDue => Verb::MemoryDue,
             Target::MemoryApprove => Verb::MemoryApprove,
             Target::MemoryDrop => Verb::MemoryDrop,
             Target::MemoryRegroup => Verb::MemoryRegroup,
+            Target::MemoryRevise => Verb::MemoryRevise,
             Target::MemoryTicket => Verb::MemoryTicket,
             Target::ZoneSet => Verb::ZoneSet,
             Target::DayList => Verb::DayList,
@@ -341,6 +353,7 @@ impl Target {
             | Target::Queue
             | Target::QueuePropose
             | Target::QueueAmend
+            | Target::QueueReady
             | Target::QueueApprove
             | Target::QueueDrop
             | Target::QueueTake
@@ -355,9 +368,11 @@ impl Target {
             | Target::ConsultCheck
             | Target::MemoryCollect
             | Target::MemoryList
+            | Target::MemoryDue
             | Target::MemoryApprove
             | Target::MemoryDrop
             | Target::MemoryRegroup
+            | Target::MemoryRevise
             | Target::MemoryTicket
             | Target::ZoneSet
             | Target::DayList
@@ -406,6 +421,7 @@ impl Target {
             QUEUE => Target::Queue,
             QUEUE_PROPOSE => Target::QueuePropose,
             QUEUE_AMEND => Target::QueueAmend,
+            QUEUE_READY => Target::QueueReady,
             QUEUE_APPROVE => Target::QueueApprove,
             QUEUE_DROP => Target::QueueDrop,
             QUEUE_TAKE => Target::QueueTake,
@@ -420,9 +436,11 @@ impl Target {
             CONSULT_CHECK => Target::ConsultCheck,
             MEMORY_COLLECT => Target::MemoryCollect,
             MEMORY_LIST => Target::MemoryList,
+            MEMORY_DUE => Target::MemoryDue,
             MEMORY_APPROVE => Target::MemoryApprove,
             MEMORY_DROP => Target::MemoryDrop,
             MEMORY_REGROUP => Target::MemoryRegroup,
+            MEMORY_REVISE => Target::MemoryRevise,
             MEMORY_TICKET => Target::MemoryTicket,
             ZONE_SET => Target::ZoneSet,
             DAY_LIST => Target::DayList,

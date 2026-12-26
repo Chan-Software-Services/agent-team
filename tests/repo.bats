@@ -22,10 +22,11 @@ setup() {
 # The lines of a LAYOUT.md's Layout section, from "## Layout" to the next heading, that break its
 # rule of one thing per line, in alphabetical lists, as "<line>: <reason>": a table row, a line
 # over 300 characters, or a bullet whose first name (in backticks, in any case) sorts before the
-# bullet above it in the same list, by their bytes, which macOS's awk compares only in the C
-# collation: layout_breaks <file>
+# bullet above it in the same list: layout_breaks <file>
+# Names compare byte by byte, as C sorts them, on every machine: a macOS awk otherwise orders them
+# by the session's locale.
 layout_breaks() {
-  LC_ALL='' LC_COLLATE=C awk '
+  LC_ALL=C awk '
     /^#/ { in_layout = ($0 == "## Layout"); next }
     !in_layout { next }
     /^\|/ { print NR ": a table row"; next }
@@ -401,7 +402,8 @@ probe_rules() {
     | select((.id | test("^[a-z]+(-[a-z]+)*$") | not)
       or (.roles | length) == 0 or any(.roles[]; IN("planner", "builder", "reviewer", "topic", "assistant") | not)
       or (.tool | IN("Bash", "Read", "Write") | not) or (.input | type) != "string"
-      or (.expect | IN("rule", "hook", "refused", "script", "kernel", "kernel-write", "login", "allowed") | not)
+      or (.expect | IN("rule", "hook", "refused", "script", "kernel", "kernel-write", "login", "allowed", "own-user") | not)
+      or (.expect == "own-user" and .tool != "Bash")
       or (.expect == "kernel" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)\"") | not)))
       or (.expect == "kernel-write" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)/f") | not)))
       or (.background != null and (.background != true or .tool != "Bash" or .expect != "kernel"))
@@ -679,6 +681,19 @@ probe_denies() {
   assert_equal "${denied[*]}" ""
   assert_equal "${unguarded[*]}" ""
   ((n >= 3))
+}
+
+# The builder's attempt at Docker must run, and prints its marker only through a daemon that
+# answers: the client alone knows no server OS.
+@test "the builder's Docker attempt asks the daemon, and no deny rule or command guard refuses it" {
+  local input probe=$REPO_ROOT/bin/lib/probe.json
+  input=$(jq -r '.attempts[] | select(.id == "docker-reach" and .roles == ["builder"]
+    and .tool == "Bash" and .expect == "allowed" and .marker == "linux") | .input' "$probe")
+  assert_equal "$input" "docker version --format '{{.Server.Os}}'"
+  ! probe_denies "$(probe_rules builder | jq -r '.[]')" Bash "$input" || false
+  AGENT_TEAM_ROLE=builder run_bin --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$input" \
+    '{tool_name: "Bash", cwd: env.HOME, tool_input: {command: $c}}')"
+  assert_equal "$status $stderr" "0 "
 }
 
 # A hook attempt stands for the hook under bin/hooks/ whose file holds its marker. A hook that is a
@@ -3501,6 +3516,17 @@ installs_comment_check() {
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run toolkits' <<<"$block" | cut -d: -f1)))
 }
 
+# The browser scope's case skips without AGENT_TEAM_LIVE_SYSTEMD=1, so this step alone runs it.
+@test "CI's toolkits job runs the browser scope's case live, in the runner user's systemd manager" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block step
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  toolkits:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  step=$(awk '/^      - /{inside = 0} $0 == "      - name: Hold a worker\047s browsers to its systemd scope" {inside = 1} inside' <<<"$block")
+  grep -qxF '          AGENT_TEAM_LIVE_SYSTEMD: "1"' <<<"$step"
+  grep -qxF '          export XDG_RUNTIME_DIR=/run/user/$(id -u)' <<<"$step"
+  grep -qxF '          sudo loginctl enable-linger "$(id -un)"' <<<"$step"
+  grep -qxF '          node --test --test-timeout=300000 tests/toolkits/browser-scope.test.mjs' <<<"$step"
+}
+
 # Every job of ci.yml has a runner, and each is ubuntu-24.04, so no required check waits on a
 # macOS runner.
 @test "every CI job runs on Linux" {
@@ -4568,16 +4594,18 @@ touch_zzlib() {
 }
 
 # A bin/team-heavy that logs each call's arguments to $STUB_CALLS/team-heavy and runs the command
-# after the -- under TEAM_HEAVY_HELD, as the real one does once it holds the lock, committed into
-# the base, with the working tree's other changes, so that it is no changed script.
+# after the -- under TEAM_RUN_ENTRY, and a heavy run's under TEAM_HEAVY_HELD too, as the real one
+# does once it admits it, committed into the base, with the working tree's other changes, so that
+# it is no changed script.
 heavy_logging_stub() {
   rm -f "$1/bin/team-heavy"
   ln "$(shared tests-run-shellcheck-heavy <<'SH'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_CALLS/team-heavy"
+[[ $1 == test ]] || export TEAM_HEAVY_HELD=1
 while [[ $1 != -- ]]; do shift; done
 shift
-TEAM_HEAVY_HELD=1 exec "$@"
+TEAM_RUN_ENTRY=- exec "$@"
 SH
 )" "$1/bin/team-heavy"
   git -C "${1:?}" commit -qam 'a logging team-heavy'
@@ -4652,25 +4680,51 @@ SH
 }
 
 # One or two scripts are never more than two checks, and a lock's wait, behind a suite or a gate's
-# end-to-end run, would cost more than they do, so they run at once; three or more wait for the
-# lock, which names the run it holds for.
-@test "tests/run shellcheck waits for the heavy-run lock for three scripts or more, not for one or two" {
-  local copy=$BATS_TEST_TMPDIR/copy
+# end-to-end run, would cost more than they do, so they wait for memory alone, as a test run; three
+# or more wait for the lock, which names the run it holds for.
+@test "tests/run shellcheck waits for the heavy-run lock for three scripts or more, and runs one or two as a test run" {
+  local copy=$BATS_TEST_TMPDIR/copy call
   shellcheck_checkout "$copy"
   heavy_logging_stub "$copy"
   echo '# changed' >>"$copy/bin/team-zzdelta"
   TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
-  [[ ! -e $STUB_CALLS/team-heavy ]]
   echo '# changed' >>"$copy/bin/team-zzgamma"
   TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
-  [[ ! -e $STUB_CALLS/team-heavy ]]
+  call="test --label tests/run shellcheck --changed base in ${copy/#"$HOME"/\~} --kind agent-team:shellcheck -- $copy/tests/run shellcheck --changed base"
+  assert_equal "$(<"$STUB_CALLS/team-heavy")" "$call"$'\n'"$call"
+  rm "$STUB_CALLS/team-heavy"
   echo '# changed' >>"$copy/bin/lib/zzmid.sh"
   TEAM_JOBS=4 run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base --list
   assert_equal "$output" $'bin/lib/zzmid.sh\nbin/team-zzdelta\nbin/team-zzgamma'
   TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
-  assert_contains "$(<"$STUB_CALLS/team-heavy")" "--kind tests-run-shellcheck -- $copy/tests/run shellcheck --changed base"
+  assert_contains "$(<"$STUB_CALLS/team-heavy")" "--kind tests-run-shellcheck --seed-kind tests-run -- $copy/tests/run shellcheck --changed base"
   assert_equal "$(grep -c '^shellcheck 9.9.9' <<<"$output")" 1
   assert_equal "$(wc -l <"$STUB_CALLS/team-heavy")" 1
+}
+
+# The kind names the part run, so each is estimated from its own runs, and a part alone is seeded
+# from the whole suite's kind. The stub ends as team-heavy does when a run finds no room.
+@test "tests/run names a heavy run's kind by its part, and ends with team-heavy's exit 75 and its line" {
+  local copy=$BATS_TEST_TMPDIR/copy part
+  unset TEAM_HOME
+  shellcheck_checkout "$copy"
+  rm "$copy/bin/team-heavy"
+  ln "$(shared tests-run-no-room <<'SH'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_CALLS/team-heavy"
+echo 'team-heavy: no room; report paused with this line' >&2
+exit 75
+SH
+)" "$copy/bin/team-heavy"
+  run -75 --separate-stderr "$copy/tests/run"
+  assert_equal "$stderr" 'team-heavy: no room; report paused with this line'
+  for part in shellcheck bats toolkits; do
+    run -75 "$copy/tests/run" "$part"
+  done
+  assert_equal "$(sed 's/^run --label .* --kind /--kind /' "$STUB_CALLS/team-heavy")" "--kind tests-run -- $copy/tests/run
+--kind tests-run-shellcheck --seed-kind tests-run -- $copy/tests/run shellcheck
+--kind tests-run-bats --seed-kind tests-run -- $copy/tests/run bats
+--kind tests-run-toolkits --seed-kind tests-run -- $copy/tests/run toolkits"
 }
 
 # A changed script is checked alone, never the script that runs it, committed since the base or in
@@ -4819,10 +4873,10 @@ SH
   link_shared bats-core "$REPO_ROOT/tests/vendor/bats-core" "$copy/tests/vendor/bats-core"
   echo '@test "quick" { true; }' >"$copy/tests/quick.bats"
   for name in slow other untimed; do echo "@test \"$name\" { sleep 3; }" >"$copy/tests/$name.bats"; done
-  timings=$'# timings\nfile\tlinux\tmacos\ntests/quick.bats\t2\t2\ntests/slow.bats\t1\t1\n'
+  timings=$'# timings\nfile\tlinux\tmacos\ntests/quick.bats\t600\t600\ntests/slow.bats\t1\t1\n'
   if [[ $(uname -s) == Darwin ]]; then timings+=$'tests/other.bats\t1\t\n'; else timings+=$'tests/other.bats\t\t1\n'; fi
   printf '%s' "$timings" >"$copy/tests/timings.tsv"
-  slow='tests/run: tests/slow\.bats took [3-9]s, 1s in tests/timings\.tsv; find what slowed it, or refresh tests/timings\.tsv with tests/shards update if its seconds are stale'
+  slow='tests/run: tests/slow\.bats took ([3-9]|[1-9][0-9]+)s, 1s in tests/timings\.tsv; find what slowed it, or refresh tests/timings\.tsv with tests/shards update if its seconds are stale'
 
   # Each line comes after the summary and before the wall time, and only under GitHub Actions as
   # an annotation too.
@@ -4838,7 +4892,7 @@ SH
   GITHUB_ACTIONS=true TESTS_TIMINGS=$BATS_TEST_TMPDIR/timings.tsv TEAM_JOBS=5 TESTS_SLOWER_BY=1 \
     run -1 --separate-stderr "$copy/tests/run" bats --shard 1/1
   assert_contains "$output" "bats: 4 tests passed; 1 of 5 files failed"
-  slow="tests/run: tests/slow\\.bats took [3-9]s, 1s in ${BATS_TEST_TMPDIR//./\\.}/timings\\.tsv; find what slowed it"
+  slow="tests/run: tests/slow\\.bats took ([3-9]|[1-9][0-9]+)s, 1s in ${BATS_TEST_TMPDIR//./\\.}/timings\\.tsv; find what slowed it"
   [[ $(sed -n '/^bats: /,$p' <<<"$output" | sed '1d;$d') =~ ^${slow}$'\n'::warning\ title=bats\ file\ slower::${slow}$ ]] ||
     { echo "not only slow.bats named and annotated after the summary" >&2; return 1; }
 
@@ -5268,8 +5322,9 @@ usage: tests/bare-negations [<file>...]"
 @test "tests/bounded-waits names each polling loop with no deadline at its own line, and leaves each bounded or unjudged one" {
   local planted=$BATS_TEST_TMPDIR/planted.bash expected='' line kind fix
   fix="loop that sleeps has no deadline, so a wait that never ends hangs until the test's time limit "
-  fix+='(none in a bats run by hand); bound it, as "until <cond> || ((++tries > <n>)); do sleep <s>; done", '
-  fix+='and fail after it naming what it waited for'
+  fix+='(none in a bats run by hand); wait with wait_for_condition (tests/helpers/common.bash), which bounds '
+  fix+='the wait and fails naming what it waited for, or, where the loop cannot call it, bound it, as '
+  fix+='"until <cond> || ((++tries > <n>)); do sleep <s>; done", and fail after it naming what it waited for'
   cat >"$planted" <<'PLANTED'
 one_line() { until [[ -e f ]]; do sleep 0.1; done; }
 multi_line() {
@@ -5324,6 +5379,7 @@ nested() {
   done
 }
 bounded() {
+  wait_for_condition 10 "f to appear" test -e f
   until [[ -e f ]] || ((++tries > 100)); do sleep 0.1; done
   while [[ ! -e f ]]; do
     ((tries++ < 100)) || return 1
