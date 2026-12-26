@@ -26,7 +26,9 @@ case $way in
   both)
     kept=$dir/$$ fresh=0 warm=0
     cat >"$kept.in"
-    "$WARM_RULES_PYTHON" "$@" <"$kept.in" >"$kept.fresh" 2>"$kept.fresh-err" || fresh=$?
+    # A shell's own word on a child a signal ended is not the child's: dash writes it where the
+    # command's errors go, unless a subshell is what runs it.
+    { (exec "$WARM_RULES_PYTHON" "$@") <"$kept.in" >"$kept.fresh" 2>"$kept.fresh-err" || fresh=$?; } 2>/dev/null
     WARM_RULES=ask "$0" "$@" <"$kept.in" >"$kept.warm" 2>"$kept.warm-err" || warm=$?
     if [ "$fresh" != "$warm" ] || ! cmp -s "$kept.fresh" "$kept.warm" || ! cmp -s "$kept.fresh-err" "$kept.warm-err"; then
       echo differs >>"$dir/log"
