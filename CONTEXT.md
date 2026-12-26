@@ -38,6 +38,15 @@ A build task's spec and tickets, in versions; an approval names a version.
 **Ticket**:
 One unit of building in a plan, with what it waits for.
 
+**Prototype**:
+A standalone page drawn during planning to ask Daniel how something should look; it is never merged.
+
+**Option**:
+One look a prototype offers, named by a letter and a number that never change their meaning.
+
+**Pick**:
+The option Daniel chose, kept with the plan as the target of the build.
+
 **Ruling**:
 A decision the team takes on Daniel's behalf, logged with what, why, what it costs if wrong and a level; listed for Daniel in the merge ask, the close post and the digest unless trivial.
 

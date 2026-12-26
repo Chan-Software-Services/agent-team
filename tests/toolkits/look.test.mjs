@@ -1,6 +1,7 @@
 // The `look` command (servers/look.mjs), run as a session runs it: on a small app in a git
 // repository of its own, in the pinned headless Chromium, with the pictures' pixels read back.
 // The page's own walls are tested on the page the command's server serves.
+// The toolkit that teaches the command (toolkits/look) is tested by drawing its skill's own example.
 //
 // A machine without the browser skips the tests that draw; CI installs it, so there they fail.
 import assert from "node:assert/strict";
@@ -895,4 +896,22 @@ test("look --help tells every subcommand, with its options and exits", () => {
   }
   assert.doesNotMatch(help, /^import/m);
   refused(look(tempDir("look"), "draw"), /no subcommand draw: page, shoot, pick, compare/, 2);
+});
+
+test("the draw-options skill's example page and shots.json draw its two options", drawn, () => {
+  const skill = readFileSync(
+    join(repoRoot, "toolkits/look/skills/draw-options/SKILL.md"), "utf8");
+  const example = (language) =>
+    skill.match(new RegExp(`^ *\`\`\`${language}\\n([\\s\\S]*?)^ *\`\`\`$`, "m"))[1];
+  const root = worktree();
+
+  const said = done(page(root, example("html")));
+  assert.doesNotMatch(said, /no rule/);
+  put(join(root, PROTO), { "shots.json": example("json") });
+  done(look(root, "shoot"));
+
+  assert.deepEqual(pictures(root), ["A-phone.png", "B-phone.png"]);
+  const [a, b] = ["A", "B"].map((option) =>
+    readFileSync(join(root, PROTO, "shots", `${option}-phone.png`)));
+  assert.notDeepEqual(a, b);
 });
