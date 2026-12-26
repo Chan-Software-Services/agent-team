@@ -865,12 +865,12 @@ async fn team_answer(
 ) -> Result<AnswerAskAnswer, Error> {
     let message = request.message.as_str();
     let reference = DoorRef::discord(message)?;
-    let (found, ids) = owes::team_ask(shared, id).await?;
-    let (place, added, logs) = match found {
-        Some(asked) => (asked.place, asked.added, true),
+    let events = events_of(shared, &TaskId::team()).await?;
+    let (place, added, logs) = match team_answered_from(&events, id, &reference) {
+        Some((place, added)) => (place, added, false),
         None => {
-            let events = events_of(shared, &TaskId::team()).await?;
-            let Some((place, added)) = team_answered_from(&events, id, &reference) else {
+            let (found, ids) = owes::team_ask(shared, id).await?;
+            let Some(asked) = found else {
                 let asks = if ids.is_empty() {
                     "none".to_owned()
                 } else {
@@ -880,7 +880,7 @@ async fn team_answer(
                     "team has no open ask {id}; its asks: {asks}"
                 )));
             };
-            (place, added, false)
+            (asked.place, asked.added, true)
         }
     };
     lease_refusal(shared, ANSWERS).await?;
