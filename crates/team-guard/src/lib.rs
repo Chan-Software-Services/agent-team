@@ -14,6 +14,7 @@ pub const NAME: &str = "team guard fence";
 pub const USAGE: &str = "usage: team guard fence [--coordinator | --assistant]";
 pub const CANNOT: &str =
     "a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.";
+const OUT_OF_TIME: &str = "a guard that ran out of time judged nothing, so make the same call once more after your own heavy run ends, report a second timeout as BLOCKED, and do not reach it another way.";
 
 const CLASSES: [(&str, Act); 9] = [
     ("push", Act::Push),
@@ -63,8 +64,24 @@ impl Records {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReaderFailure {
+    TimedOut(String),
+    Failed(String),
+}
+
+impl fmt::Display for ReaderFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TimedOut(why) | Self::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for ReaderFailure {}
+
 pub trait World {
-    fn classes(&mut self, input: &[u8]) -> Result<String, String>;
+    fn classes(&mut self, input: &[u8]) -> Result<String, ReaderFailure>;
     fn records(&mut self) -> Records;
 }
 
@@ -218,16 +235,22 @@ pub fn fence(role: Role, input: &[u8], world: &mut impl World) -> Outcome {
         return Outcome::pass(checks);
     }
     checks.push("classes");
-    let read = world
-        .classes(input)
-        .and_then(|classes| acts(&classes).map_err(|unknown| unknown.to_string()));
+    let read = world.classes(input).and_then(|classes| {
+        acts(&classes).map_err(|unknown| ReaderFailure::Failed(unknown.to_string()))
+    });
     match read {
         Ok(acts) => judge(checks, role, Call::Bash(&acts), world),
-        Err(why) => Outcome::undecided(
-            checks,
-            "classes",
-            &format!("{NAME} could not read the command ({why}); {CANNOT}"),
-        ),
+        Err(failure) => {
+            let ending = match failure {
+                ReaderFailure::TimedOut(_) => OUT_OF_TIME,
+                ReaderFailure::Failed(_) => CANNOT,
+            };
+            Outcome::undecided(
+                checks,
+                "classes",
+                &format!("{NAME} could not read the command ({failure}); {ending}"),
+            )
+        }
     }
 }
 

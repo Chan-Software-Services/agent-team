@@ -472,7 +472,7 @@ case_24() {
   done
   project -0 agent-team changed_tests
   assert_equal "$output" \
-    '`tests/run shellcheck --changed`, and each test file you wrote or changed, alone: `tests/vendor/bats-core/bin/bats tests/<name>.bats` (add `-f '"'<part of its name>'"'` for one test) or `node --test tests/toolkits/<name>.test.mjs`'
+    '`shellcheck -x <script>` for each shell script you changed (CI'"'"'s `shellcheck` job checks those that source it), and each test file you wrote or changed, alone: `tests/vendor/bats-core/bin/bats tests/<name>.bats` (add `-f '"'<part of its name>'"'` for one test) or `node --test tests/toolkits/<name>.test.mjs`'
 
   # agent-team's builders run CI on their branch; no other project's do.
   project -0 agent-team branch_ci

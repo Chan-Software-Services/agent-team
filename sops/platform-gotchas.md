@@ -55,15 +55,16 @@ Why: the sessions on a machine share `/tmp` and the process table, so a glob or 
 
 Seen: T44's builder, whose `rm -rf` of every `bats-run-*` under `$TMPDIR` took other sessions' live test directories (ledger 2026-10-25T02:59:06Z); T687, T703 and T680, whose removals of their own scratch were refused (2026-12-02T14:45:12Z, 2026-12-04T02:42:18Z, 01:45:12Z).
 
-## Write a file with the Write tool, or by its absolute path under `.scratch/` spelled out in the redirect: never a relative redirect after a `cd`, never a path from a variable
+## Write a file with the Write tool, or by its absolute path under `.scratch/` spelled out in the redirect, and put a loop, a timing or a parse in a script file there and run that
 
-Why: a hook on planners, topic sessions and reviewers (`scratch-only-edits`) judges where each output redirection and each `tee` lands before the command runs, and it refuses the whole call when it cannot tell, as with a relative target on a line after a `cd` that lands in an allowed place only if the `cd` worked, or with a variable whose value it does not know; it refuses the Write tool outside `.scratch/` too, the job's tmp included.
+Why: a hook on planners, topic sessions and reviewers (`scratch-only-edits`) reads a call that holds `>`, `tee`, `ln`, `link` or `cp`, and refuses the whole call when it cannot tell where that call writes: a relative target on a line after a `cd`, a target or a command word from a variable whose value it does not know (`"$@"` too), or the name `IFS` (but an empty `IFS=` before a command), in a `grep` pattern too; it refuses the Write tool outside `.scratch/` too, the job's tmp included.
+Write the script with the Write tool, one that writes nowhere else, and run it by its path (`bash <path>`).
 
-Seen: 167 refusals from 2026-12-07 to 2026-12-21, about 97 of them a relative target, nearly all after a `cd`, and about 28 a path from a variable; T835's and T952's reviewers and T939's planner (ledger 2026-12-17T10:16:37Z to 16:20:25Z), and T969's planner (2026-12-21T22:27:18Z).
+Seen: 167 refusals from 2026-12-07 to 2026-12-21, about 97 of them a relative target; 45 from 2026-12-23T20:12:17Z to 2026-12-25T21:52:07Z, 17 of them `IFS` or a command word from a variable (T1016, T1067 and T1074 among them).
 
-## Never read the machine's load, in `/proc/loadavg` or by `uptime`: no task needs it
+## Read nothing under `/proc`, nor the machine's load by `uptime`
 
-Why: a rule refuses the whole call that runs `cat /proc/loadavg` and gives no reason, and the team's own locks and room check already hold heavy runs back.
-Run the command you wanted, without the read.
+Why: a rule refuses the whole call that reads a file there, as with `cat` or `grep`, and gives no reason, and the team's own locks and room check already hold heavy runs back.
+Run the command you wanted, without the read, and leave the machine's processor and load out of a proof.
 
-Seen: 10 refusals on 2026-12-23 over 8 tasks and 6 on 2026-12-24 (T968, T1004, T1016 and T1017 among them; ledger 2026-12-23T03:31:19Z to 2026-12-24T15:07:00Z).
+Seen: 20 refusals in 15 tasks from 2026-12-23T22:02:14Z to 2026-12-25T11:07:27Z, 12 of the load and 8 of `cpuinfo`, `stat`, `pressure`, `sys` or a process's `fd` (T1016, T1017, T1063 and T1074 among them).
