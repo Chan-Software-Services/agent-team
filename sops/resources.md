@@ -250,6 +250,13 @@ No launch reserves CPU: the slice's quota holds what the team uses, and new work
 `team-capacity admit --kind <kind> [--task T<n>]` decides, under an exclusive lock, `~/.local/state/agent-team/capacity.lock`, around its read and its decision, so two launches never both take the last room.
 It takes a reading first when the newest is over 10 minutes old, as `status` does.
 It reads the load before it takes the lock, and reads the ledger to judge new work only when the cores are full and the kind is a session with a `--task`.
+
+Nothing is built under the lock, and nothing a holder starts keeps it.
+The project registry is read through the `team` binary, which `team_cli_path` builds when it is missing or stale, so an admission that needs the registry (a stack's, or one with a running stack in a stored reading) reads it before it takes the lock, and one that learns under the lock that it needs it lets the lock go, reads it, takes the lock again and judges from a fresh look.
+An admission whose checkout has no current binary therefore builds it while the others go on, and a binary that goes stale after the read is not built again: the registry already read judges the admission.
+`admit --entry` answered from the run table reads no registry.
+Every script that holds the lock hides its descriptor from the programs it starts (`holding_privately` in `bin/lib/runs.sh`), so one that outlives the holder, a build server above all, never keeps the lock.
+
 What is reserved, in the parts `team-capacity status --json` splits it into:
 
 - `sessions_use`: each live team session of the newest reading past its admission window, at its use, its scope's working set plus swap;
