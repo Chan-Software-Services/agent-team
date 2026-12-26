@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1b1f" media="(prefers-color-scheme: dark)">
+<title>Walk view</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+<body>
+<header class="bar">
+  <button type="button" class="icon" id="back" aria-label="Back" title="Back">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6"/></svg>
+  </button>
+  <button type="button" class="icon" id="forward" aria-label="Forward" title="Forward">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4l6 6-6 6"/></svg>
+  </button>
+  <button type="button" class="icon" id="reload" aria-label="Reload" title="Reload">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9M15 2.5v4h-4"/></svg>
+  </button>
+  <form id="go">
+    <input id="address" type="text" inputmode="url" enterkeyhint="go" aria-label="Address" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false">
+  </form>
+  <select id="size" aria-label="Size">
+    <option value="fit">Fit this screen</option>
+    <option value="phone">Phone 390x844</option>
+    <option value="tablet">Tablet 768x1024</option>
+    <option value="laptop">Laptop 1440x900</option>
+    <option value="desktop">Desktop 1920x1080</option>
+  </select>
+  <button type="button" class="icon" id="keyboard" aria-label="Keyboard" title="Keyboard" aria-pressed="false" hidden>
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5h15v10h-15zM5.5 8h.01M8.5 8h.01M11.5 8h.01M14.5 8h.01M5.5 10.5h.01M14.5 10.5h.01M7 12.5h6"/></svg>
+  </button>
+  <p id="delay" hidden></p>
+</header>
+<main id="stage">
+  <canvas id="screen" role="img" aria-label="The page" width="0" height="0"></canvas>
+  <textarea id="field" aria-label="Type in the page" aria-describedby="leave" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea>
+  <p id="leave" hidden>Keys go to the page. Press Escape twice to leave it.</p>
+  <div id="notice" role="status"></div>
+  <div id="veil">
+    <p id="words" role="status">Opening the page...</p>
+    <button type="button" id="here" hidden>Use it here</button>
+  </div>
+</main>
+</html>
