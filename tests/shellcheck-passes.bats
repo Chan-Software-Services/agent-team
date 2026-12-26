@@ -249,7 +249,7 @@ passed() {
   touch -d 2020-01-01 "$store"/*
   assert_equal "$(CI=true checked)" toolkits/one
   assert_contains "$(<"$BATS_TEST_TMPDIR/out")" ' 0 reused, 1 checked'
-  every=$(cd "$repo" && find bin tests toolkits -type f ! -name shellcheck-passes | LC_ALL=C sort | paste -sd' ' -)
+  every=$(cd "$repo" && find bin tests toolkits -type f ! -name shellcheck-passes ! -name 'tools.*' | LC_ALL=C sort | paste -sd' ' -)
   rm "$STUB_CALLS/shellcheck.log"
   "$repo/tests/run" shellcheck
   assert_equal "$(started)" "$every"
@@ -390,11 +390,15 @@ SH
     '{ . lib/m.sh; }' 'a() { . lib/m.sh; }' '! . lib/m.sh' 'if . lib/m.sh; then a; fi' 'if a; then . lib/m.sh; else . b; fi'
     'while a; do . lib/m.sh; done' 'time . lib/m.sh' 'time -p . lib/m.sh' 'coproc . lib/m.sh'
     'X=1 . lib/m.sh' 'X="a "b . lib/m.sh' '<x . lib/m.sh' '> x . lib/m.sh' '. <x lib/m.sh' '.<x lib/m.sh' $'<<E . lib/m.sh\nE'
-    '. -- lib/m.sh' '. -p a lib/m.sh' '. "-p" "a b" lib/m.sh' '\. lib/m.sh' $'. \\\nlib/m.sh' $'sour\\\nce lib/m.sh' $'.\tlib/m.sh'
+    '. -- lib/m.sh' '\. lib/m.sh' $'. \\\nlib/m.sh' $'sour\\\nce lib/m.sh' $'.\tlib/m.sh'
     "trap '. lib/m.sh' EXIT" "trap 'a; . lib/m.sh' EXIT" 'trap ". lib/m.sh" EXIT' 'trap "a; source lib/m.sh" EXIT'
     ". 'lib/m.sh'" 'a=(b); n=${#a[@]}; . lib/m.sh' $'# shellcheck source=lib/m.sh\n. "$x"' $'# shellcheck disable=SC2034 source=lib/m.sh\n. "$x"'
     $'# shellcheck source="lib/m.sh"\n. "$x"' 'echo `. "$x/lib/m.sh"`; echo `b`'
   )
+  # The tests' CI jobs have the runner's own shellcheck, and one before 0.11.0 reads no -p.
+  if printf '%s\n' 0.11.0 "$(shellcheck --version | sed -n 's/^version: //p')" | sort -VC; then
+    forms+=('. -p a lib/m.sh' '. "-p" "a b" lib/m.sh')
+  fi
   mkdir "$BATS_TEST_TMPDIR/forms"
   cd "$BATS_TEST_TMPDIR/forms"
   for at in "${!forms[@]}"; do printf '#!/usr/bin/env bash\n%s\n' "${forms[at]}" >"$at"; done
