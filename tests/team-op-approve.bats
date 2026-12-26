@@ -434,6 +434,35 @@ json.loads = loads' >"$BATS_TEST_TMPDIR/terminal" 2>&1 3>&- &
   assert_equal "$ended" 143
 }
 
+@test "a Ctrl-C whose exception Python throws away still ends team-op-approve" {
+  linux_only
+  export TEAM_OP_APPROVE_RUN_SECONDS=20
+  STEPS=(--expect "Type yes" --send $'yes\n')
+  # Python runs __del__ as op's own function returns, and drops an exception raised in it.
+  patched 'import signal, subprocess
+delete = subprocess.Popen.__del__
+def deleted(self):
+    signal.raise_signal(signal.SIGINT)
+    delete(self)
+subprocess.Popen.__del__ = deleted' >"$BATS_TEST_TMPDIR/terminal" 2>&1 3>&- &
+  APPROVER=$!
+  local deadline=$((SECONDS + 10)) got
+  until "$ASK" --listening 2>/dev/null; do
+    ((SECONDS < deadline)) || return 1
+    pause 0.05
+  done
+
+  send "$BATS_TEST_TMPDIR/first" "$(request first "$URI")"
+
+  answered "$SENT" "$BATS_TEST_TMPDIR/first"
+  assert_equal "$got" "{\"protocol\": 1, \"results\": [{\"value\": \"$(printf %s secret-value | base64)\"}]}"
+  approver_ends
+  assert_contains "$shown" "Ending."
+  assert_contains "$shown" "Signed out of 1Password."
+  [[ ! -e $SOCKET ]]
+  assert_equal "$ended" 130
+}
+
 # landing <signal>: Python for patched, which makes `land` a call of C's raise and of nothing else.
 # Called by a system call's wrapper as that reads its arguments, it lands the signal just before the
 # system call, where no Python runs in between to act on it. It returns 0, which is stdin.
