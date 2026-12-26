@@ -1383,7 +1383,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/content-patterns.json` | `team-guard` | `none` | 5e | Config: the secret patterns, in a dialect grep and Rust's `regex` share |
 | `bin/lib/content-scan` | `team-guard` | `none` | 5e | The outbound content check the posting commands run |
 | `bin/lib/content-scan.sh` | `team-guard` | `none` | 5e | Its checks, which the reply hook shares |
-| `bin/lib/context-mark` | `team-model` | `harness` | 5c | Config: the context mark, past which the fix round goes to a fresh builder |
+| `bin/lib/context-mark` | `team-model` | `harness` | 5c | Config: the context mark, at or past which the fix round goes to a fresh builder |
 | `bin/lib/context-mark.sh` | `team-model` | `harness` | 5c | Config: the builders' auto-compaction window, and the mark's reader, which retires |
 | `bin/lib/data-check` | `team-guard` | `none` | 8 | |
 | `bin/lib/delete_rules.py` | `retires` | `harness` | 8 | On Linux, where the write set is to hold a delete; macOS keeps it until its confinement is decided |
