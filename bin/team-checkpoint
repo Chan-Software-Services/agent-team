@@ -117,6 +117,13 @@
 # pushes the reads of the wip refs and the pushes to them. It is Bash's own count, of the processes
 # it has waited for, and starts none. A run that takes no checkpoint prints none, and the heartbeat
 # does not pass it.
+# With --deadline, each stage is said on stdout as it begins, "stage: <name>, <t> s in (<name
+# before> took <wall> s, cpu <cpu> s)", and "stage: done, ..." as the run ends, so the output of a
+# checkpoint stopped on the way names the stage it was in and what each before it took: lease check,
+# ledger, worktree list, then each worktree's archives, mirrors, snapshots and pushes, "<label>:
+# <stage>", the one read of the wip refs as "pushes", then usage, records and anchor. The first
+# line's "lock" is the wait for another checkpoint. A run that takes no checkpoint says none, and
+# saying one starts no program.
 # Exit 0 done, 1 refused or a step failed, 2 usage error, 75 the lease is unconfirmed (GitHub
 # unreachable, no teamd serving) or another team-checkpoint running.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
@@ -163,6 +170,40 @@ scratch=$(team_mktemp -d)
 NET_ERR=$scratch/err
 failed=0
 
+# The stage in hand, in a file so that every shell of the run reads the one and says the next: the
+# wall time it began at and the CPU time it began at, in its shell's count, in milliseconds, and its
+# name.
+stage_zero=$((${EPOCHREALTIME//[!0-9]/} / 1000))
+printf '%s\t0\tlock\n' "$stage_zero" >"$scratch/stage"
+
+# With --deadline, say that the stage <name> begins, and what the one before it took. <cpu ms>, when
+# given, is that one's CPU time, for a subshell whose count is not its own: stage <name> [<cpu ms>]
+stage() {
+  local stage_now stage_began stage_base stage_before stage_spent stage_in stage_wall stage_cpu
+  [[ -n $deadline ]] || return 0
+  stage_now=$((${EPOCHREALTIME//[!0-9]/} / 1000))
+  IFS=$'\t' read -r stage_began stage_base stage_before <"$scratch/stage"
+  if [[ -n ${2:-} ]]; then
+    stage_spent=$2
+  else
+    times >"$scratch/times"
+    times_ms "$scratch/times"
+    stage_spent=$((TIMES_MS > stage_base ? TIMES_MS - stage_base : 0))
+  fi
+  printf -v stage_in '%d.%d' $(((stage_now - stage_zero) / 1000)) $(((stage_now - stage_zero) % 1000 / 100))
+  printf -v stage_wall '%d.%03d' $(((stage_now - stage_began) / 1000)) $(((stage_now - stage_began) % 1000))
+  printf -v stage_cpu '%d.%03d' $((stage_spent / 1000)) $((stage_spent % 1000))
+  printf 'stage: %s, %s s in (%s took %s s, cpu %s s)\n' "$1" "$stage_in" "$stage_before" "$stage_wall" "$stage_cpu"
+  printf '%s\t%s\t%s\n' "$stage_now" "$((stage_base + stage_spent))" "$1" >"$scratch/stage"
+}
+
+# An archive's list is made (archive_task_dir calls it), so the copy begins: said on the
+# checkpoint's own stdout, say_fd, since the archive's is taken as its notes: mirrors_stage
+mirrors_stage() {
+  times_ms "$scratch/list-times"
+  stage "$label: mirrors" "$TIMES_MS" >&"$say_fd"
+}
+
 mkdir -p "$state"
 exec {lock_fd}>>"$state/checkpoint.lock"
 if ! flock -w "$LOCK_WAIT" "$lock_fd"; then
@@ -181,6 +222,7 @@ if [[ -z $force && -e $last ]]; then
   fi
 fi
 
+stage "lease check"
 rc=0
 lease_err=$(TEAM_HOME=$TEAM_HOME "$bin/team" lease check 2>&1 >/dev/null {lock_fd}>&- ) || rc=$?
 if ((rc == 75)); then
@@ -297,6 +339,7 @@ read_wips() {
   local tips tip ref
   [[ -z $wips_asked ]] || return 0
   wips_asked=1
+  stage pushes
   borrow_objects "$scratch/borrow.git" "$1" 2>/dev/null || return 0
   tips=$(origin_git --git-dir="$scratch/borrow.git" ls-remote "$wip_url" 'refs/heads/wip/*') || return 0
   while IFS=$'\t' read -r tip ref; do [[ -z $ref ]] || wip_tips[$ref]=$tip; done <<<"$tips"
@@ -317,6 +360,7 @@ snapshot() {
   local task=$1 wip=$2 wt=$3 label=$4 err=$scratch/snapshot-err tree head head_tree remote old \
     commit what out borrow=$scratch/borrow.git rc=0
   local -a left
+  stage "$label: snapshots"
   tree=$(worktree_tree "$wt" "$scratch/left" 2>"$err") || rc=$?
   if ((rc)); then
     fail "$label: cannot snapshot $wip: $(reason_in "$err" "$rc")"
@@ -338,6 +382,7 @@ snapshot() {
     old=${wip_tips[refs/heads/$wip]:-}
   else
     cpu_to snapshots "$label"
+    stage "$label: pushes"
     remote=$(origin_git --git-dir="$borrow" ls-remote "$wip_url" "refs/heads/$wip") || rc=$?
     cpu_to pushes "$label"
     if ((rc)); then
@@ -345,6 +390,7 @@ snapshot() {
       return
     fi
     old=${remote%%[[:space:]]*}
+    stage "$label: snapshots"
   fi
   if [[ $tree == "$head_tree" ]]; then
     commit=$head what="the branch head, no uncommitted changes"
@@ -371,6 +417,7 @@ snapshot() {
   # origin), and the push's stdout goes with its stderr, so no hook's text is ever a line of the
   # checkpoint's.
   cpu_to snapshots "$label"
+  stage "$label: pushes"
   out=$(origin_git --git-dir="$borrow" -c core.hooksPath=/dev/null push --no-verify -q "$wip_url" "+$commit:refs/heads/$wip") ||
     rc=$?
   cpu_to pushes "$label"
@@ -383,6 +430,7 @@ snapshot() {
 }
 
 cpu_to rest
+stage ledger
 # The ledger first, alone, so no worktree, however slow or broken, keeps it from origin.
 rc=0
 { commit_records "chore: checkpoint ledger" ledger.jsonl level.jsonl sessions.jsonl || rc=$?; } >"$scratch/ledger-out"
@@ -393,6 +441,7 @@ while IFS= read -r line; do
 done < <(grep . "$scratch/ledger-out")
 ((rc == 0)) || failed=1
 cpu_to ledger
+stage "worktree list"
 
 # Each open worktree of each open task, as {task, project, branch, worktree, archive, ticket}, with
 # its label, "T<n> <project>", a ticket worktree's "T<n> <project>--NN", and its wip branch.
@@ -445,6 +494,7 @@ for wt_json in "${worktrees[@]}"; do
     continue
   fi
   # The archive and the snapshot are kept apart: either may fail, and the other is still made.
+  stage "$label: archives"
   rc=0
   task_dir=$(team_project "$project" task_dir 2>"$scratch/registry-err") || rc=$?
   if ((rc)); then
@@ -455,7 +505,9 @@ for wt_json in "${worktrees[@]}"; do
     continue
   fi
   : >"$scratch/list-times"
-  notes=$(archive_task_dir "$wt/$task_dir" "$project" "tasks/$task/$archive" ${cpu:+"$scratch/list-times"} 2>"$scratch/archive-err") || rc=$?
+  exec {say_fd}>&1
+  notes=$(archive_task_dir "$wt/$task_dir" "$project" "tasks/$task/$archive" "$scratch/list-times" mirrors_stage 2>"$scratch/archive-err") || rc=$?
+  exec {say_fd}>&-
   times_ms "$scratch/list-times"
   cpu_to archives "$label" "$TIMES_MS"
   while IFS= read -r line; do say "$label: $line"; done < <(grep . <<<"$notes")
@@ -472,6 +524,7 @@ if ((${#skipped[@]})); then printf '%s\n' "${skipped[@]}" >"$first"; else rm -f 
 
 # This machine's usage, each complete day of it, for the commit.
 cpu_to rest
+stage usage
 rc=0
 out=$(TEAM_HOME=$TEAM_HOME "$bin/team-tokens" export 2>"$scratch/tokens-err" {lock_fd}>&-) || rc=$?
 while IFS= read -r line; do say "usage: $line"; done < <(grep . <<<"$out")
@@ -481,6 +534,7 @@ cpu_to usage
 # The team home's records, every one: commit them, group by group should the one commit fail, then
 # push the branch when it is ahead of origin's. Its lines are kept, and said once it is done;
 # whether it pushed is RECORDS_PUSHED, for the anchor's step.
+stage records
 {
   records_by_group=1 commit_records "chore: checkpoint" || failed=1
 } >"$scratch/records-out"
@@ -491,6 +545,7 @@ cpu_to records
 # The lease's anchor, once this checkpoint pushed the branch: the ledger at the commit origin's
 # branch is at, which this clone's push left in its tracking ref.
 if [[ -n $pushed ]]; then
+  stage anchor
   rc=0
   tip=$(git -C "$TEAM_HOME" rev-parse -q --verify "refs/remotes/origin/$pushed^{commit}") || rc=$?
   ((rc)) || out=$(TEAM_HOME=$TEAM_HOME "$bin/team" lease anchor --commit "$tip" 2>"$scratch/anchor-err" {lock_fd}>&-) || rc=$?
@@ -505,5 +560,6 @@ if ((failed == 0)); then
   date -u -d "@$start" +%FT%TZ >"$last"
   touch -d "@$start" "$last"
 fi
+stage "done"
 cpu_say
 ((failed == 0)) || exit 1

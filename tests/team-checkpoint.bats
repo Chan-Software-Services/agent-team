@@ -1469,16 +1469,17 @@ server.pem"
   [[ ${lines[-1]} =~ $line ]]
 }
 
-@test "the checkpoint's CPU split adds up to the whole run's time and starts no process" {
+@test "the checkpoint's CPU split and its stage lines add up to the whole run's time and start no process" {
   [[ $(id -u) != 0 ]] || skip "root has no process limit"
-  # Its two functions alone, with no process allowed, so a fork or a command fails.
+  # Its three functions alone, with no process allowed, so a fork or a command fails.
   run -0 bash -c '
     code=$1 scratch=$2
     set --
     set -euo pipefail
     source "$code/bin/lib/team.sh"
-    eval "$(sed -n "/^declare -A cpu_ms=/p; /^cpu_at=/p; /^cpu_to() {/,/^}/p; /^cpu_say() {/,/^}/p" "$code/bin/team-checkpoint")"
-    cpu=1
+    eval "$(sed -n "/^declare -A cpu_ms=/p; /^cpu_at=/p; /^cpu_to() {/,/^}/p; /^cpu_say() {/,/^}/p; /^stage() {/,/^}/p" "$code/bin/team-checkpoint")"
+    cpu=1 deadline=1 stage_zero=0
+    printf "0\t0\tlock\n" >"$scratch/stage"
     ulimit -u 0
     for ((i = 0; i < 200000; i++)); do :; done
     cpu_to archives "T7 home" 5
@@ -1487,8 +1488,10 @@ server.pem"
     ((cpu_ms[mirrors] > 0))
     cpu_say
     ((14 + cpu_ms[mirrors] + cpu_ms[rest] == cpu_at))
+    stage ledger
+    stage records
   ' split "$REPO_ROOT" "$BATS_TEST_TMPDIR"
-  [[ $output =~ ^"cpu: ledger 0.000 s, archives 0.014 s (T8 0.009 s), mirrors "[0-9.]+" s (T7 "[0-9.]+" s), snapshots 0.000 s, pushes 0.000 s, usage 0.000 s, records 0.000 s, rest "[0-9.]+" s"$ ]]
+  [[ $output =~ ^"cpu: ledger 0.000 s, archives 0.014 s (T8 0.009 s), mirrors "[0-9.]+" s (T7 "[0-9.]+" s), snapshots 0.000 s, pushes 0.000 s, usage 0.000 s, records 0.000 s, rest "[0-9.]+" s"$'\n'"stage: ledger, "[0-9.]+" s in (lock took "[0-9.]+" s, cpu "[0-9.]+" s)"$'\n'"stage: records, "[0-9.]+" s in (ledger took "[0-9.]+" s, cpu "[0-9.]+" s)"$ ]]
 }
 
 @test "the team-home commits hold every records path, the ledger files in their own, never another path staged or ignored" {
@@ -1593,7 +1596,7 @@ done
 STUB
   chmod +x "$BATS_TEST_TMPDIR/stubs/rsync"
 
-  timeout 60 "$REPO_ROOT/bin/team-checkpoint" >"$BATS_TEST_TMPDIR/out" 2>&1 &
+  timeout 60 "$REPO_ROOT/bin/team-checkpoint" --deadline 1000 >"$BATS_TEST_TMPDIR/out" 2>&1 &
   pid=$!
   for ((n = 0; n < 600; n++)); do [[ ! -e $BATS_TEST_TMPDIR/rsync.started ]] || break; sleep 0.1; done
   [[ -e $BATS_TEST_TMPDIR/rsync.started ]]
@@ -1609,6 +1612,14 @@ STUB
   ((rc != 0))
   assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: checkpoint ledger"
   [[ ! -e $state/last-checkpoint ]]
+  # Its output names the stage it was stopped in, and what each before it took.
+  assert_equal "$(grep '^stage: ' "$BATS_TEST_TMPDIR/out" | sed -E 's/[0-9]+\.[0-9]+ s/_ s/g')" \
+    "stage: lease check, _ s in (lock took _ s, cpu _ s)
+stage: ledger, _ s in (lease check took _ s, cpu _ s)
+stage: worktree list, _ s in (ledger took _ s, cpu _ s)
+stage: pushes, _ s in (worktree list took _ s, cpu _ s)
+stage: T1 home: archives, _ s in (pushes took _ s, cpu _ s)
+stage: T1 home: mirrors, _ s in (T1 home: archives took _ s, cpu _ s)"
 }
 
 @test "a file the records hook refuses keeps only its task's group out: the ledger and the other task are pushed, and it goes in once fixed" {
