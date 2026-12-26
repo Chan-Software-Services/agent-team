@@ -696,12 +696,27 @@ fn a_failing_lsof_leaves_the_program_unknown() {
     assert_eq!(status.program, None);
 }
 
+fn sign_ad_hoc_or_macos_27_3_kills_the_copy(copy: &Path) {
+    let signing = Command::new("/usr/bin/codesign")
+        .args(["--force", "--sign", "-"])
+        .arg(copy)
+        .output()
+        .expect("codesign runs");
+    assert!(
+        signing.status.success(),
+        "codesign {}: {}",
+        signing.status,
+        String::from_utf8_lossy(&signing.stderr)
+    );
+}
+
 #[test]
 fn the_real_lsof_names_the_file_a_process_runs() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let copy = root.path().join("sleeper");
     fs::copy("/bin/sleep", &copy).expect("a copy of sleep");
     fs::set_permissions(&copy, fs::Permissions::from_mode(0o755)).expect("the copy runs");
+    sign_ad_hoc_or_macos_27_3_kills_the_copy(&copy);
     let mut child = loop {
         match Command::new(&copy).arg("30").spawn() {
             Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
