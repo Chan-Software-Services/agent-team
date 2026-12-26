@@ -228,7 +228,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `chrome-devtools-mcp`: the sessions' MCP server, which their settings name by `CHROME_DEVTOOLS_AXI_MCP_PATH`.
     - `code-inspector-plugin`: the build plugin whose source attributes the fixture Vue app also writes, for the host's `attr` adapter.
     - `effect`: the Effect version whose exports the effect toolkit's test holds the `effect-v4` skill's trap table to.
-    - `foldkit`: the Foldkit version that app pins, the framework of the effect toolkit's fixture app.
+    - `foldkit`: the framework of the effect toolkit's fixture app, which may run ahead of the one the Foldkit app the team builds pins.
     - `linkedom`: the document `fetch-extract.mjs` reads a page into, which runs none of its scripts.
     - `mongodb`: the driver the prod-mongo server counts and checks its dumps with, at the version the pinned MongoDB MCP server installs.
     - `playwright-core`: the engine API of the frontend toolkit's prototyping host and the browser toolkit's engine tiles, whose own installer fetches its pinned Chromium, Firefox and WebKit, never `servers/install`.

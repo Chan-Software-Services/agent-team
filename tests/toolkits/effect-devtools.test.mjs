@@ -224,14 +224,15 @@ describe("the effect toolkit's Foldkit DevTools MCP server", () => {
     });
   });
 
-  test("runs the @foldkit/devtools-mcp servers/ pins, the version released with foldkit 0.170.0", () => {
+  test("runs the @foldkit/devtools-mcp servers/ pins, released with foldkit 0.170.0, beside foldkit 0.171.1", () => {
     const pins = JSON.parse(readFileSync(join(repoRoot, "servers", "package.json"), "utf8")).dependencies;
     assert.equal(pins["@foldkit/devtools-mcp"], "0.26.0");
-    assert.equal(pins.foldkit, "0.170.0");
-    assert.equal(pins["@foldkit/vite-plugin"], "0.29.0");
+    assert.equal(pins.foldkit, "0.171.1");
+    assert.equal(pins["@foldkit/vite-plugin"], "0.29.1");
     const installed = JSON.parse(readFileSync(join(modules, "@foldkit", "devtools-mcp", "package.json"), "utf8"));
     assert.equal(installed.version, "0.26.0");
-    assert.equal(installed.devDependencies.foldkit, pins.foldkit);
+    // No devtools-mcp has been released since: the one foldkit 0.171.1 runs beside takes any >=0.165.0.
+    assert.equal(installed.devDependencies.foldkit, "0.170.0");
   });
 
   test("lists the server's tools, every one of which its README names", async () => {
