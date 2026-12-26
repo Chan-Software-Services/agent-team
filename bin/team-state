@@ -43,8 +43,10 @@
 # except while the plan approval is withdrawn; a builder's done reporting review-ready or merged
 # moves building to in-review; a pr, and while building, in review or awaiting merge a review or
 # (with a PR logged) a history-rewritten, makes it awaiting-merge when it has a PR not merged and
-# each such PR's latest review on its head is a pass, else in-review; a merged that leaves no PR
-# open makes it merged-part when it names phases_left (phases with a ticket not done), else merged.
+# each such PR's latest review on its head since the first pr event of its URL is a pass (an
+# earlier one, as before a gate opens the PR, is no review of it), else in-review; a merged that
+# leaves no PR open makes it merged-part when it names phases_left (phases with a ticket not done),
+# else merged.
 # A task's PRs are the latest pr event in each repo; a PR's head is that event's, moved by each
 # later history-rewritten from it (or from a head no PR has); a PR is merged by a merged event
 # naming its URL (legacy: its number). Heads compare by the shorter one's prefix, at least 7
