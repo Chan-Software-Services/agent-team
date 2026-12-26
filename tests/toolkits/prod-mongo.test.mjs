@@ -1782,7 +1782,7 @@ print("reached the throwaway as mongodb", flush=True)
     assert.deepEqual(rehearsalsOf(stamp), []);
   });
 
-  test("answers a back-end image that does not build with docker build's last line, scrubbed, and leaves nothing in Docker", async () => {
+  test("answers a back-end image that does not build with docker build's last line, scrubbed, and leaves nothing in Docker", async (t) => {
     const stamp = await takeBackup();
     // A build step that fails, printing a connection string and a document, as a failing step's
     // command line is echoed in docker build's error.
@@ -1794,6 +1794,13 @@ print("reached the throwaway as mongodb", flush=True)
     const sha = repo.git(repo.work, "rev-parse", "HEAD");
     repo.git(repo.work, "push", "--quiet", repo.bare, "broken-build");
     repo.git(repo.work, "checkout", "--quiet", "main");
+    // A build step's container has a random name and no label, but its command holds the secret.
+    const stepContainers = () =>
+      execFileSync(realDocker, ["container", "ls", "--all", "--no-trunc", "--format", "{{.ID}} {{.Command}}"], { encoding: "utf8" })
+        .split("\n").filter((line) => line.includes(secret)).map((line) => line.split(" ")[0]);
+    t.after(() => {
+      for (const id of stepContainers()) spawnSync(realDocker, ["rm", "--force", "--volumes", id]);
+    });
     let result;
     await rehearseServer(async (server) => {
       result = await server.callTool("rehearse-migrations", { ref: sha, migrations: ["open_big_markets.py"], backup: stamp }, long);
@@ -1805,6 +1812,10 @@ print("reached the throwaway as mongodb", flush=True)
     assert.deepEqual(rehearsalsOf(stamp), []);
     const image = `agent-team-rehearsal:${sha.slice(0, 12)}`;
     assert.notEqual(spawnSync(realDocker, ["image", "inspect", image], { stdio: "pipe" }).status, 0, `image ${image} is still there`);
+    assert.deepEqual(stepContainers(), [], "the failed step's container is still there");
+    // BuildKit makes no such container, so where docker builds with it only the call's flag can be checked.
+    const build = docker.calls().find(([command]) => command === "build");
+    assert.ok(build?.includes("--force-rm"), `docker build ran without --force-rm: ${build?.join(" ")}`);
     assert.ok(!docker.calls().some(([command, sub]) => command === "run" || (command === "network" && sub === "create")), "the rehearsal went on past its build");
   });
 
