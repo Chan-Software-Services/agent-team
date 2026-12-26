@@ -138,7 +138,7 @@ The coordinator tells Daniel at once when the trial arm's findings share or its 
 ## The builders' autocompaction trial (closed)
 
 - The question, on Daniel's word of 2026-12-01: whether builders compact earlier, at 120k, than at the context mark (`bin/lib/context-mark`, 250k), which was then their window, measured by task, each task's builders in one arm.
-  The launches made during it carry their arm in the ledger as `autocompact_arm`.
+  The builder launches made in an arm carry it in the ledger as `autocompact_arm`.
 - It ran from 2026-12-01 to 2026-12-25, past its planned end of 2026-12-08, and its figures run to 2026-12-24T00:00Z.
 - The result: cost was a tie, and quality was no worse at 120k, perhaps better on Sonnet, with too few Opus tasks to say.
   A ticket took longer in the 120k arm, a median of 95 minutes against 74, which is a sign and not a proof.

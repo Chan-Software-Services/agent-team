@@ -660,9 +660,6 @@ launch_row() {
     '{role: $role, session: $session, worktree: "/home/dan/agent-team/.claude/worktrees/1", toolkits: [], machine: "home-pc"} + $more')"
 }
 
-# A builder's transcript on 2026-10-20, as Claude Code writes it around an auto-compaction at the
-# 120k window: a reply at 88k, the compaction's record, then a reply at 48k.
-# builder_transcript <session> <dir>
 # One reply of <session>'s main conversation as its transcript writes it, at 2026-10-20T<time>,
 # request <request>, reading <read> tokens of cache on Opus 5.5: reply_line <session> <time>
 # <request> <read>
@@ -803,9 +800,9 @@ compaction_record() {
 #   question (not shown), paused for a stow, was blocked and finished; at 08:20 itself it was
 #   blocked and before it done (neither shown); another session's done at 08:25 (not shown).
 #   Claude Code's own error reply at 08:15, with no usage, is between 215k and 40k;
-# - T5's builder b5, no brief and no window logged: 150k, 70k (a compaction at 09:10), 140k, 60k (a
-#   second, from 140k), then 200k and 90k (a third, from 200k): its first at 09:10 starts the count,
-#   so five replies after, 0.112 $w; no event after;
+# - T5's builder b5, no brief and no window logged: 150k, 70k (a compaction between them, at
+#   09:05), 140k, 60k (a second, from 140k), then 200k and 90k (a third, from 200k): its first at
+#   09:05 starts the count, so five replies after, 0.112 $w; no event after;
 # - T6's builder c6: 300k, an error reply with no usage, then 400k, past the mark with no drop:
 #   long, not compacted;
 # - T6's builder d6: 90k then 20k and 150k then 75k, drops its transcript records no compaction at:
