@@ -195,30 +195,29 @@ _teamd_build_settings() {
 # The key of what the checkout's binaries are built from, as the header says; false, printing
 # no key, when a part of it cannot be read.
 _teamd_store_key() (
+  local rustc key_sources=() source cargo_configs=() cargo_config config_sums='' source_sums settings key dir=$TEAM_CODE
   set -o pipefail
   export LC_ALL=C
   cd "$TEAM_CODE" || exit 1
   rustc=$(RUSTUP_AUTO_INSTALL=0 "${RUSTC:-rustc}" -vV 2>/dev/null </dev/null) && [[ -n $rustc ]] || exit 1
-  sources=() configs=() dir=$TEAM_CODE
   for source in "${_teamd_sources[@]}"; do
-    [[ ! -e $source ]] || sources+=("$source")
+    [[ ! -e $source ]] || key_sources+=("$source")
   done
-  ((${#sources[@]})) || exit 1
+  ((${#key_sources[@]})) || exit 1
   # The config files cargo reads: each directory's from the checkout up, then the user's own.
   while :; do
-    configs+=("$dir/.cargo/config" "$dir/.cargo/config.toml")
+    cargo_configs+=("$dir/.cargo/config" "$dir/.cargo/config.toml")
     [[ -n $dir ]] || break
     dir=${dir%/*}
   done
-  configs+=("${CARGO_HOME:-${HOME:-}/.cargo}"/config{,.toml})
-  config_sums=''
-  for config in "${configs[@]}"; do
-    [[ -e $config ]] || continue
+  cargo_configs+=("${CARGO_HOME:-${HOME:-}/.cargo}"/config{,.toml})
+  for cargo_config in "${cargo_configs[@]}"; do
+    [[ -e $cargo_config ]] || continue
     # One that includes another file is not followed.
-    grep -q '^[[:space:]"]*include' "$config" && exit 1
-    config_sums+=$(sha256sum <"$config") || exit 1
+    grep -q '^[[:space:]"]*include' "$cargo_config" && exit 1
+    config_sums+=$(sha256sum <"$cargo_config") || exit 1
   done
-  source_sums=$(find "${sources[@]}" ! -type d -print0 | sort -z | xargs -0 sha256sum) || exit 1
+  source_sums=$(find "${key_sources[@]}" ! -type d -print0 | sort -z | xargs -0 sha256sum) || exit 1
   settings=$(_teamd_build_settings | sha256sum) || exit 1
   key=$(printf '%s\n' 'profile release' "${_teamd_stored[*]}" "$rustc" "$settings" "$config_sums" \
     "$source_sums" | sha256sum) || exit 1
@@ -299,12 +298,12 @@ _teamd_ready() {
 # again. False when <file> does not hold the mark exactly twice, 4096 bytes apart:
 # _teamd_repoint <file> <directory>
 _teamd_repoint() {
-  local LC_ALL=C mark='agent-team code directory slot: ' bytes=4096 found at
+  local LC_ALL=C mark='agent-team code directory slot: ' bytes=4096 slot_marks at
   ((${#2} < bytes)) || return 1
-  mapfile -t found < <(grep -aboF "$mark" "$1")
-  ((${#found[@]} == 2)) || return 1
-  at=$((${found[0]%%:*} + ${#mark}))
-  ((${found[1]%%:*} == at + bytes)) || return 1
+  mapfile -t slot_marks < <(grep -aboF "$mark" "$1")
+  ((${#slot_marks[@]} == 2)) || return 1
+  at=$((${slot_marks[0]%%:*} + ${#mark}))
+  ((${slot_marks[1]%%:*} == at + bytes)) || return 1
   { printf '%s' "$2" && head -c "$((bytes - ${#2}))" /dev/zero; } |
     dd of="$1" bs="$bytes" iflag=fullblock oflag=seek_bytes seek="$at" conv=notrunc status=none || return 1
   # The write ends the signature a Mac's linker gave the file, without which it does not run.
