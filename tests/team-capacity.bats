@@ -3244,6 +3244,154 @@ $second"
   assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
 }
 
+# The team binary the stand-in build and checkout_team link: it runs the tests' team.
+team_binary() {
+  shared checkout-team <<'EOF'
+#!/bin/sh
+exec "$TEAM_CLI_FOR_TESTS" "$@"
+EOF
+}
+
+# stand_in_build: cargo, a stand-in for the binaries' build. It marks $STUB_FIXTURES/building,
+# and built-under-lock when capacity.lock is held as it starts, waits for build-go (a minute at
+# most), then links each binary.
+stand_in_build() {
+  local binary
+  binary=$(team_binary)
+  stub_command cargo
+  stub_script cargo <<EOF
+flock -n "\$HOME/.local/state/agent-team/capacity.lock" true || : >"\$STUB_FIXTURES/built-under-lock"
+: >"\$STUB_FIXTURES/building"
+for ((i = 0; i < 600; i++)); do [[ ! -e \$STUB_FIXTURES/build-go ]] || break; sleep 0.1; done
+mkdir -p target/release
+for name in teamd team door-discord; do
+  ln -f '$binary' "target/release/\$name"
+  touch "target/release/\$name"
+done
+EOF
+}
+
+# A current team binary in the test's copy of the checkout.
+checkout_team() {
+  mkdir -p "$REPO_ROOT/target/release"
+  ln -f "$(team_binary)" "$REPO_ROOT/target/release/team"
+  touch "$REPO_ROOT/target/release/team"
+}
+
+# shadow <command> <line>: <command> on PATH runs the Bash <line>, then the machine's own.
+shadow() {
+  local real
+  real=$(command -v "$1")
+  stub_command "$1"
+  stub_script "$1" <<EOF
+$2
+exec $(printf %q "$real") "\$@"
+EOF
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+}
+
+# admit_behind_the_lock <argument>...: with capacity.lock held by the test (on HELD), start an
+# admit of the copied checkout, on its own binary, and return once it waits for the lock: its
+# process is BEHIND, its output $BATS_TEST_TMPDIR/behind.
+admit_behind_the_lock() {
+  local lock=$HOME/.local/state/agent-team/capacity.lock
+  mkdir -p "${lock%/*}"
+  exec {HELD}>>"$lock"
+  flock -x "$HELD"
+  shadow flock "[[ \$* != '-w 120 '* ]] || : >$(printf %q "$STUB_FIXTURES/at-the-lock")"
+  guard_sandbox
+  env -u TEAM_CLI "$REPO_ROOT/bin/team-capacity" admit "$@" >"$BATS_TEST_TMPDIR/behind" 2>&1 {HELD}>&- 3>&- &
+  BEHIND=$!
+  echo "$BEHIND" >>"$BATS_TEST_TMPDIR/sleepers"
+  wait_for_condition --alive "$BEHIND" 30 "the admission to wait for capacity.lock" test -e "$STUB_FIXTURES/at-the-lock"
+}
+
+@test "admit: a checkout whose team binary is not built builds it outside capacity.lock, so another admission goes on meanwhile" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  # A reading with a running stack, so an admission reads the registry, through team.
+  busy_reading
+  level full
+  run_waiter aaaaaaaaaaaa test:tests-run 10
+  stand_in_build
+  guard_sandbox
+  env -u TEAM_CLI "$REPO_ROOT/bin/team-capacity" admit --entry aaaaaaaaaaaa >"$BATS_TEST_TMPDIR/first" 2>&1 3>&- &
+  local first=$!
+  echo "$first" >>"$BATS_TEST_TMPDIR/sleepers"
+  wait_for_condition --alive "$first" 30 "the first admission to reach the build" test -e "$STUB_FIXTURES/building"
+  # An admission of another checkout, whose binary is current (the tests' TEAM_CLI).
+  run -0 timeout 30 "$REPO_ROOT/bin/team-capacity" admit --kind session:builder
+  assert_contains "$output" "admitted session:builder at full (90%): "
+  : >"$STUB_FIXTURES/build-go"
+  wait "$first"
+  assert_contains "$(<"$BATS_TEST_TMPDIR/first")" "admitted test:tests-run: "
+  [[ ! -e $STUB_FIXTURES/built-under-lock ]]
+}
+
+@test "admit: a binary gone while it waits for capacity.lock is not built under it, and the registry read before judges the admission" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+  level full
+  # Conventioner's stack estimate comes from the registry and these limits: without the registry,
+  # a stack of it has no estimate.
+  echo "{\"limits\": {\"conventioner\": $((3 * GIB))}}" >"$STATE_DIR/live.json"
+  checkout_team
+  stand_in_build
+  : >"$STUB_FIXTURES/build-go"
+  admit_behind_the_lock --kind stack:conventioner
+  rm "$REPO_ROOT/target/release/team"
+  flock -u "$HELD"
+  wait "$BEHIND"
+  assert_equal "$(jq '.[-1].bytes' "$STATE_DIR/admitted.json")" $((3 * GIB))
+  [[ ! -e $STUB_FIXTURES/building ]]
+}
+
+@test "admit: a stack first read while it waits for capacity.lock has the registry read with the lock let go" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  level full
+  team_reading 8
+  checkout_team
+  stand_in_build
+  : >"$STUB_FIXTURES/build-go"
+  admit_behind_the_lock --kind session:builder
+  # The reading that took place meanwhile holds a running stack, and the binary is gone, so the
+  # registry it now needs takes a build.
+  busy_reading
+  echo "{\"limits\": {\"conventioner\": $((3 * GIB))}}" >"$STATE_DIR/live.json"
+  rm "$REPO_ROOT/target/release/team"
+  flock -u "$HELD"
+  wait "$BEHIND"
+  [[ -e $STUB_FIXTURES/building && ! -e $STUB_FIXTURES/built-under-lock ]]
+  # The stack is reserved at its 3 GiB estimate, above the 2 GiB it uses.
+  assert_contains "$(<"$BATS_TEST_TMPDIR/behind")" "of 20.0 GiB reserved"
+  assert_equal "$(reserved_items | grep '"stacks"')" '["stacks","stack:conventioner","T7",3]'
+}
+
+@test "no program an admission starts keeps capacity.lock, nor one team-heavy starts to write its run's entry" {
+  local lock=$HOME/.local/state/agent-team/capacity.lock id
+  # Every jq leaves a program running behind it, which keeps whatever it was handed.
+  shadow jq "sleep 120 </dev/null >/dev/null 2>&1 3>&- & echo \$! >>$(printf %q "$BATS_TEST_TMPDIR/sleepers")"
+  busy_reading
+  level full
+  run_bin -0 team-capacity admit --kind session:builder
+  id=$(head -n 1 <<<"$output")
+  run ! lock_held "$lock"
+  run_bin -0 team-capacity release "$id"
+  run ! lock_held "$lock"
+  run_waiter aaaaaaaaaaaa test:tests-run 10
+  run_bin -0 team-capacity admit --entry aaaaaaaaaaaa
+  run ! lock_held "$lock"
+  run_bin -0 team-capacity status --stored
+  run ! lock_held "$lock"
+  echo 'critical 50' >"$TEAM_PRESSURE"
+  run_bin -0 team-capacity relieve
+  assert_contains "$output" "aaaaaaaaaaaa the machine is under critical memory pressure"
+  run ! lock_held "$lock"
+  rm "$TEAM_PRESSURE"
+  exec {RUN_FD}>&-
+  run_bin -0 team-heavy run --label probe -- true
+  run ! lock_held "$lock"
+}
+
 @test "status and plan in a session that may not write capacity.lock, a topic one, take it on a descriptor that only reads, and clean nothing" {
   [[ $EUID -ne 0 ]] || skip "root opens a read-only file for writing"
   local runs=$HOME/.local/state/agent-team/capacity/runs lock=$HOME/.local/state/agent-team/capacity.lock
