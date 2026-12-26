@@ -44,11 +44,11 @@ const SHORT_WAIT: Duration = Duration::from_millis(150);
 const STOP_WITHIN: Duration = Duration::from_secs(3);
 const LONG_CHILD: Duration = Duration::from_secs(30);
 const START_WITHIN: Duration = Duration::from_secs(15);
-const LONG_STARTERS: usize = 4;
-const LONG_CHILDREN: usize = 60;
+const LONG_ROUNDS: usize = 60;
+const LONG_STARTERS: usize = 2;
+const LONG_CHILDREN: usize = 100;
 const SHORT_RUNNERS: usize = 8;
-const SHORT_ROUNDS: usize = 5;
-const SHORT_AT_ONCE: usize = 5;
+const SHORT_AT_ONCE: usize = 10;
 const PAST_A_WHOLE_SECOND: Duration = Duration::from_millis(1100);
 const TEAM_HOME_FIX: &str = "name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home";
 
@@ -1409,7 +1409,7 @@ pub fn a_finished_child_gives_its_captured_output_and_status<S: Subject>() {
 }
 
 fn long_children<P: Platform>(subject: &P) -> Vec<crate::Child> {
-    let long = shell(&format!("exec sleep {}", LONG_CHILD.as_secs()), &[]);
+    let long = ProcessSpec::new("/bin/sleep").args([LONG_CHILD.as_secs().to_string()]);
     (0..LONG_CHILDREN)
         .map(|_| subject.spawn(&long).expect("a long child spawns"))
         .collect()
@@ -1421,50 +1421,77 @@ fn timed<T>(run: impl FnOnce() -> Result<T, Error>) -> (T, Duration) {
     (value, started.elapsed())
 }
 
-fn slowest_start_and_finish<P: Platform>(subject: &P, short: &ProcessSpec) -> (Duration, Duration) {
-    let (mut start, mut finish) = (Duration::ZERO, Duration::ZERO);
-    for _ in 0..SHORT_ROUNDS {
-        let started: Vec<_> = (0..SHORT_AT_ONCE)
-            .map(|_| timed(|| subject.spawn(short)))
-            .collect();
-        for (child, to_start) in started {
-            let (finished, to_finish) = timed(|| subject.finish(child, Some(CHILD_PATIENCE)));
-            assert_eq!(finished.stdout, "out\n");
-            start = start.max(to_start);
-            finish = finish.max(to_finish);
-        }
-    }
-    (start, finish)
+#[derive(Debug, Default)]
+struct ShortRuns {
+    count: usize,
+    slowest_start: Duration,
+    slowest_finish: Duration,
 }
 
-pub fn children_started_at_once_each_finish_when_they_end<S: Subject>() {
-    let root = root();
-    let subject = platform::<S>(root.path());
-    let by_path = captured("echo out", &[]);
-    let by_name = ProcessSpec {
-        program: PathBuf::from("sh"),
-        environment: vec![("PATH".into(), "/usr/bin:/bin".into())],
-        ..by_path.clone()
-    };
-    let (slowest, long) = thread::scope(|scope| {
-        let starters: Vec<_> = (0..LONG_STARTERS)
-            .map(|_| scope.spawn(|| long_children(&subject)))
-            .collect();
-        let runners: Vec<_> = [&by_path, &by_name]
-            .into_iter()
+impl ShortRuns {
+    fn while_long_ones_start<P: Platform>(
+        subject: &P,
+        short: &ProcessSpec,
+        starting: &AtomicBool,
+    ) -> Self {
+        let mut runs = Self::default();
+        while starting.load(Ordering::Acquire) {
+            let started: Vec<_> = (0..SHORT_AT_ONCE)
+                .map(|_| timed(|| subject.spawn(short)))
+                .collect();
+            for (child, start) in started {
+                let (finished, finish) = timed(|| subject.finish(child, Some(CHILD_PATIENCE)));
+                assert_eq!(finished.stdout, "out\n");
+                runs = runs.and(&Self {
+                    count: 1,
+                    slowest_start: start,
+                    slowest_finish: finish,
+                });
+            }
+        }
+        runs
+    }
+
+    fn and(self, other: &Self) -> Self {
+        Self {
+            count: self.count + other.count,
+            slowest_start: self.slowest_start.max(other.slowest_start),
+            slowest_finish: self.slowest_finish.max(other.slowest_finish),
+        }
+    }
+}
+
+fn short_runs_beside_long_children<P: Platform + Sync>(
+    subject: &P,
+    shorts: &[ProcessSpec],
+) -> ShortRuns {
+    let starting = AtomicBool::new(true);
+    let (runs, long) = thread::scope(|scope| {
+        let runners: Vec<_> = shorts
+            .iter()
             .cycle()
             .take(SHORT_RUNNERS)
-            .map(|short| scope.spawn(|| slowest_start_and_finish(&subject, short)))
+            .map(|short| {
+                scope.spawn(|| ShortRuns::while_long_ones_start(subject, short, &starting))
+            })
             .collect();
-        let slowest: Vec<(Duration, Duration)> = runners
+        let starters: Vec<_> = (0..LONG_STARTERS)
+            .map(|_| scope.spawn(|| long_children(subject)))
+            .collect();
+        let long: Vec<_> = starters
+            .into_iter()
+            .map(thread::ScopedJoinHandle::join)
+            .collect();
+        starting.store(false, Ordering::Release);
+        let runs = runners
             .into_iter()
             .map(|runner| runner.join().expect("the short runs"))
-            .collect();
-        let long: Vec<crate::Child> = starters
+            .fold(ShortRuns::default(), |all, runs| all.and(&runs));
+        let long: Vec<crate::Child> = long
             .into_iter()
-            .flat_map(|starter| starter.join().expect("the long children"))
+            .flat_map(|children| children.expect("the long children"))
             .collect();
-        (slowest, long)
+        (runs, long)
     });
     Command::new("kill")
         .arg("-KILL")
@@ -1475,12 +1502,31 @@ pub fn children_started_at_once_each_finish_when_they_end<S: Subject>() {
     for child in long {
         subject.reap(child).expect("the child is reaped");
     }
-    assert!(
-        slowest
-            .iter()
-            .all(|(start, finish)| *start < START_WITHIN && *finish < AFTER_TERMINATE),
-        "a short child waited on a long one: each thread's slowest start and finish, by path and by name in turn, were {slowest:?}"
-    );
+    runs
+}
+
+pub fn children_started_at_once_each_finish_when_they_end<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let by_path = ProcessSpec {
+        stdout: Stdio::Capture,
+        stderr: Stdio::Capture,
+        ..ProcessSpec::new("/bin/echo").args(["out"])
+    };
+    let by_name = ProcessSpec {
+        program: PathBuf::from("echo"),
+        environment: vec![("PATH".into(), "/usr/bin:/bin".into())],
+        ..by_path.clone()
+    };
+    let shorts = [by_path, by_name];
+    let mut runs = ShortRuns::default();
+    for round in 1..=LONG_ROUNDS {
+        runs = runs.and(&short_runs_beside_long_children(&subject, &shorts));
+        assert!(
+            runs.slowest_start < START_WITHIN && runs.slowest_finish < AFTER_TERMINATE,
+            "a short child waited on a long one by round {round}: {runs:?}"
+        );
+    }
 }
 
 pub fn a_finish_past_its_limit_stops_the_child<S: Subject>() {
