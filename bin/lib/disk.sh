@@ -18,19 +18,20 @@
 # <hash>-d under its two-hex directories) down to 8 GiB, never one used in the last 2 hours, and
 # only in a directory whose README is Go's.
 # The Rust part holds the Rust build output of the worktrees of the projects whose toolkits hold
-# rust to its cap: once it passes 40 GiB, a run removes whole cargo profile directories
-# (<slot>/target/<profile>, one holding .cargo-lock), least recently built first, down to 32 GiB,
-# never one built in the last 2 hours, one a process names or one a cargo holds locked, and none of
-# a worktree in use, where a session with a process, or a process of this user but the run's own,
-# has its working directory. It runs after the Go part, and a registry or a session list that
-# cannot be read fails it alone.
+# rust to its cap, the larger of 40 GiB and a quarter of the space that would be free with no Rust
+# build output: once it passes that, a run removes whole cargo profile directories
+# (<slot>/target/<profile>, one holding .cargo-lock), least recently built first, down to 80% of
+# the cap, never one built in the last 2 hours, one a process names or one a cargo holds locked,
+# and none of a worktree in use, where a session with a process, or a process of this user but the
+# run's own, has its working directory. It runs after the Go part, and a registry, a free space or
+# a session list that cannot be read fails it alone.
 # Each store of capped size (the Go build cache, Rust build output) runs on one policy,
 # disk_trim_store <store>:
 # measure the store, return at or under its cap, pick the oldest entries last used before the keep
 # window's cutoff until 80% of the cap is reached, remove them (or say it would), measure again,
 # print and record the trim line, and say the over-cap line once a local day. A store is the
-# functions named after it, disk_<store>_settings, _open, _size, _entries, _recheck, _remove and
-# _say, listed above disk_trim_store; DISK_STORES names the stores, and the over-cap day and the
+# functions named after it, disk_<store>_settings, _open, _size, _cap, _entries, _recheck, _remove
+# and _say, listed above disk_trim_store; DISK_STORES names the stores, and the over-cap day and the
 # day's totals are kept for each in the record.
 # It reuses tmp.sh's process reader (tmp_read_processes, tmp_live) and its sizes and ages
 # (tmp_size, tmp_age), and its split of a dry run's CPU time (tmp_cpu, tmp_cpu_say), never a copy
@@ -38,8 +39,9 @@
 # Test seams: TEAM_DISK_JOB_IDLE_MINUTES for the 24 hours (1440) a done or failed session must
 # have been unchanged; TEAM_GO_CACHE for the cache's path, TEAM_GO_CACHE_CAP_KB for its cap
 # (10485760, 10 GiB; the trim goes down to 80% of it) and TEAM_GO_CACHE_KEEP_MINUTES for the 2
-# hours (120) an entry used since is kept; TEAM_RUST_TARGET_CAP_KB for the Rust cap (41943040,
-# 40 GiB; the trim goes down to 80% of it) and TEAM_RUST_TARGET_KEEP_MINUTES for its 2 hours (120).
+# hours (120) an entry used since is kept; TEAM_RUST_TARGET_CAP_KB in place of the whole Rust cap
+# rule (no free space is read; the trim goes down to 80% of it) and TEAM_RUST_TARGET_KEEP_MINUTES
+# for its 2 hours (120).
 # shellcheck shell=bash
 
 # Set when the run ends with exit 1.
@@ -446,8 +448,9 @@ disk_go_say() {
   esac
 }
 
-# The Rust store's settings, checked whole numbers: its cap in kilobytes and its keep window in
-# minutes, into DISK_STORE_CAP[rust] and DISK_STORE_KEEP[rust].
+# The Rust store's settings, checked whole numbers: its cap in kilobytes (the 40 GiB every disk
+# gets, which disk_rust_cap raises on a large one) and its keep window in minutes, into
+# DISK_STORE_CAP[rust] and DISK_STORE_KEEP[rust].
 disk_rust_settings() {
   local disk_cap=${TEAM_RUST_TARGET_CAP_KB:-41943040} disk_keep=${TEAM_RUST_TARGET_KEEP_MINUTES:-120}
   [[ $disk_cap =~ ^[0-9]+$ ]] ||
@@ -583,6 +586,28 @@ disk_rust_size() {
   disk_rust_stat total
 }
 
+# The cap a store of <kb> kilobytes of Rust build output gets, disk_rust_cap <kb> [<so>], after
+# disk_rust_size: DISK_STORE_CAP[rust] raised to a quarter of the space that would be free with no
+# build output, when that is more. That space is <kb> and what is free on the file system of the
+# worktree holding most (of the first worktree, with none). TEAM_RUST_TARGET_CAP_KB keeps the cap
+# it set, and then nothing is read. Fails, keeping the cap, when the free space cannot be read,
+# saying why on stderr, <so> in the middle of the line.
+disk_rust_cap() {
+  local disk_at disk_free disk_share disk_err=$TMP_WORK/rust-df.err
+  [[ -z ${TEAM_RUST_TARGET_CAP_KB:-} ]] || return 0
+  disk_at=$(disk_rust_stat largest)
+  disk_at=${disk_at#* }
+  disk_at=${disk_at:-${DISK_RUST_SLOTS[0]}}
+  if ! disk_free=$(df -Pk -- "$disk_at" 2>"$disk_err" | awk 'NR == 2 && $4 ~ /^[0-9]+$/ { print $4 }') ||
+    [[ -z $disk_free ]]; then
+    disk_free=$(tmp_last_line "$disk_err")
+    echo "${0##*/}: could not read the free space of $disk_at${2-}: ${disk_free:-df gave none}" >&2
+    return 1
+  fi
+  disk_share=$(((disk_free + $1) / 4))
+  ((disk_share <= DISK_STORE_CAP[rust])) || DISK_STORE_CAP[rust]=$disk_share
+}
+
 # Whether a cargo may be working in profile directory <dir>: a process names it (tmp_live, which
 # the process reading disk_rust_entries made has fed), or one of cargo's lock files in it is held.
 disk_rust_held() {
@@ -711,6 +736,9 @@ disk_rust_say() {
 #   disk_<store>_open      find the store; fails, saying why on stderr and setting DISK_FAILED if
 #                          that is a failure, when there is nothing to trim
 #   disk_<store>_size      print the store's size in kilobytes
+#   disk_<store>_cap       optional, for a cap that follows the store's size, <kb> <so>: set
+#                          DISK_STORE_CAP[<store>]; fails, saying why on stderr with <so> in it,
+#                          when nothing is to be trimmed
 #   disk_<store>_entries   print its entries, one line each, `<mtime epoch> <kind> <path>` (kind f
 #                          a file, d a directory, the path whole and holding no line break),
 #                          oldest first, each a real file or directory reached through no link
@@ -733,6 +761,13 @@ disk_trim_store() {
   disk_own=$("disk_${disk_s}_say" own)
   disk_kb=$("disk_${disk_s}_size")
   DISK_STORE_KB[$disk_s]=$disk_kb
+  if declare -F "disk_${disk_s}_cap" >/dev/null; then
+    if ! "disk_${disk_s}_cap" "$disk_kb" ", so no $disk_name was trimmed"; then
+      DISK_FAILED=1
+      return 0
+    fi
+    disk_cap=${DISK_STORE_CAP[$disk_s]}
+  fi
   ((disk_kb > disk_cap)) || return 0
 
   disk_target=$((disk_cap * 80 / 100))
@@ -937,6 +972,8 @@ disk_status() {
     if ((${#DISK_RUST_SLOTS[@]})); then
       disk_rust_kb=$(disk_rust_size)
       disk_rust_worktrees=$(disk_rust_stat worktrees)
+      # A free space that cannot be read is said, and the status shows the cap every disk gets.
+      disk_rust_cap "$disk_rust_kb" || true
     fi
   else
     echo "${0##*/}: cannot read the project registry: $DISK_RUST_ERR" >&2
