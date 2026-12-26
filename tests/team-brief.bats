@@ -240,6 +240,52 @@ jq -cn --arg head "$(<"$answer")" '{headRefOid: $head}'
 SH
 }
 
+# real_tasks: T12 (conv, gated) and T14 (home) with every fact a real template's brief needs: an
+# interview thread, and a reviewed branch whose PR is open. Sets heads[<task>] to its head.
+real_tasks() {
+  open_t12
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  # The interview brief's thread is a task fact, logged as team-thread --interview logs it.
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
+  event T14 interview-conversation '{conversation: "1565400000000000014"}'
+  # The re-review briefs derive the reviewed head, the PR and its head, and since, from the
+  # ledger, GitHub and the worktree's git.
+  declare -gA heads=()
+  reviewed_branch T12 dev
+  heads[T12]=$head
+  event T12 pr "$(jq -cn --arg h "$head" '{url: "https://github.com/Chan-Software-Services/Conventioner/pull/9", head: $h}')"
+  on_github https://github.com/Chan-Software-Services/Conventioner/pull/9 "$head"
+  reviewed_branch T14 main
+  heads[T14]=$head
+  event T14 pr "$(jq -cn --arg h "$head" '{url: "https://github.com/Chan-Software-Services/agent-team/pull/9", head: $h}')"
+  on_github https://github.com/Chan-Software-Services/agent-team/pull/9 "$head"
+}
+
+# render_real <task> <template>: the task's brief from the real template, at
+# brief-<template>.md, each placeholder the facts do not fill given a value. Sets status and output
+# as run_bin does.
+render_real() {
+  local task=$1 template=$2 keys key sets
+  # The refusal names what the template needs beyond the task's facts; a template the facts
+  # fill alone (retro) renders at once.
+  run_bin team-brief "$task" "$template" --name "$template"
+  if ((status == 1)); then
+    keys=$(sed -n 's/^team-brief: unfilled placeholders: \([^;]*\).*/\1/p' <<<"$output")
+    [[ -n $keys ]]
+    sets=()
+    # A head is a commit the worktree holds, and the instruction files, the dropped tests, the
+    # dependencies and the proofs are derived from it.
+    for key in ${keys//,/ }; do
+      case $key in
+        head) sets+=(--set "head=${heads[$task]}") ;;
+        instruction_files | dropped_tests | dependencies | proofs) ;;
+        *) sets+=(--set "$key=value of $key") ;;
+      esac
+    done
+    run_bin -0 team-brief "$task" "$template" --name "$template" "${sets[@]}"
+  fi
+}
+
 @test "the T12 brief is reproduced from builder-fix with three values" {
   open_t12
   run_bin -0 --separate-stderr team-brief T12 builder-fix \
@@ -349,52 +395,6 @@ EOF
   # No template spells the Failure modes, Rust core or Standing text heading but that file.
   if git -C "${REPO_ROOT:?}" grep -n -e '## Failure modes and assumptions' -e '## Rust core' -e '## Standing text' -- templates/briefs ':!templates/briefs/spec-sections/'; then
     return 1
-  fi
-}
-
-# real_tasks: T12 (conv, gated) and T14 (home) with every fact a real template's brief needs: an
-# interview thread, and a reviewed branch whose PR is open. Sets heads[<task>] to its head.
-real_tasks() {
-  open_t12
-  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
-  # The interview brief's thread is a task fact, logged as team-thread --interview logs it.
-  event T12 interview-conversation '{conversation: "1565400000000000012"}'
-  event T14 interview-conversation '{conversation: "1565400000000000014"}'
-  # The re-review briefs derive the reviewed head, the PR and its head, and since, from the
-  # ledger, GitHub and the worktree's git.
-  declare -gA heads=()
-  reviewed_branch T12 dev
-  heads[T12]=$head
-  event T12 pr "$(jq -cn --arg h "$head" '{url: "https://github.com/Chan-Software-Services/Conventioner/pull/9", head: $h}')"
-  on_github https://github.com/Chan-Software-Services/Conventioner/pull/9 "$head"
-  reviewed_branch T14 main
-  heads[T14]=$head
-  event T14 pr "$(jq -cn --arg h "$head" '{url: "https://github.com/Chan-Software-Services/agent-team/pull/9", head: $h}')"
-  on_github https://github.com/Chan-Software-Services/agent-team/pull/9 "$head"
-}
-
-# render_real <task> <template>: the task's brief from the real template, at
-# brief-<template>.md, each placeholder the facts do not fill given a value. Sets status and output
-# as run_bin does.
-render_real() {
-  local task=$1 template=$2 keys key sets
-  # The refusal names what the template needs beyond the task's facts; a template the facts
-  # fill alone (retro) renders at once.
-  run_bin team-brief "$task" "$template" --name "$template"
-  if ((status == 1)); then
-    keys=$(sed -n 's/^team-brief: unfilled placeholders: \([^;]*\).*/\1/p' <<<"$output")
-    [[ -n $keys ]]
-    sets=()
-    # A head is a commit the worktree holds, and the instruction files, the dropped tests, the
-    # dependencies and the proofs are derived from it.
-    for key in ${keys//,/ }; do
-      case $key in
-        head) sets+=(--set "head=${heads[$task]}") ;;
-        instruction_files | dropped_tests | dependencies | proofs) ;;
-        *) sets+=(--set "$key=value of $key") ;;
-      esac
-    done
-    run_bin -0 team-brief "$task" "$template" --name "$template" "${sets[@]}"
   fi
 }
 
