@@ -82,16 +82,19 @@ doctor_machine() {
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
   copy_bin "$CODE_CHECKOUT/bin"
-  # The pinned MCP servers, installed: servers/install here is a stub that stamps the install as
-  # the real one does (its own tests are servers-install.bats) and logs that it ran.
-  mkdir -p "$CODE_CHECKOUT/servers"
+  # The pinned MCP servers and language servers, installed: servers/install here is a stub that
+  # stamps the install as the real one does (its own tests are servers-install.bats) and logs that
+  # it ran.
+  mkdir -p "$CODE_CHECKOUT/servers/lsp"
   cp "$REPO_ROOT/servers/package.json" "$REPO_ROOT/servers/package-lock.json" "$CODE_CHECKOUT/servers/"
+  cp "$REPO_ROOT/servers/lsp/package.json" "$REPO_ROOT/servers/lsp/package-lock.json" "$CODE_CHECKOUT/servers/lsp/"
   cat >"$CODE_CHECKOUT/servers/install" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-mkdir -p "$dir/node_modules"
-cat "$dir/package.json" "$dir/package-lock.json" | sha256sum | cut -d' ' -f1 >"$dir/node_modules/.installed-from"
+mkdir -p "$dir/node_modules" "$dir/lsp/node_modules"
+cat "$dir/package.json" "$dir/package-lock.json" "$dir/lsp/package.json" "$dir/lsp/package-lock.json" |
+  sha256sum | cut -d' ' -f1 >"$dir/node_modules/.installed-from"
 echo "servers/install $*" >>"$STUB_CALLS/servers-install.log"
 EOF
   chmod +x "$CODE_CHECKOUT/servers/install"
