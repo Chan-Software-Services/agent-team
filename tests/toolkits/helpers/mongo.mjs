@@ -1,6 +1,5 @@
-// A throwaway local MongoDB for the toolkit tests: one container per test file, at the exact
-// version production runs, on a random loopback port, with its data on tmpfs, removed when the
-// file is done.
+// A throwaway local MongoDB for the toolkit tests: one container per startMongo, at the exact
+// version production runs, on a random loopback port, with its data on tmpfs, removed by stop().
 //
 //   const db = await startMongo();           before()
 //   db.uri(user, password, options)          a connection string for a test user
@@ -11,7 +10,10 @@
 //   await db.stop();                         after()
 // startMongo runs one mongod with auth on (oneMongod), waits for it with connectWhenReady, makes the
 // root user in the container (createRoot), and stop() removes the container with removeContainer;
-// connectWhenReady and removeContainer are exported for their own tests. mongoImage,
+// connectWhenReady and removeContainer are exported for their own tests. startMongo({ replicaSet:
+// true }) runs the one mongod as a replica set of one instead, for what the driver sends only to a
+// replica set, and without auth, which a replica set takes only with a key file: its users still
+// log in, and its connection strings say directConnection=true. mongoImage,
 // perThreadCaches, oneMongod and createRoot are the pin, the environment, the command and the root
 // user's script the prod-mongo toolkit's throwaway is held to.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -66,20 +68,38 @@ export function removeContainer(name) {
   docker("rm", "--force", "--volumes", name);
 }
 
-export async function startMongo() {
+// Make container <name>'s mongod, started with --replSet rs0, the primary of a set of one.
+async function initiate(uri, name) {
+  const client = await connectWhenReady(uri, name);
+  try {
+    const admin = client.db("admin");
+    await admin.command({ replSetInitiate: { _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] } });
+    const start = Date.now();
+    while (!(await admin.command({ hello: 1 })).isWritablePrimary) {
+      if (Date.now() - start > 60_000) throw new Error(`MongoDB in container ${name} was not primary after 60 s`);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  } finally {
+    await client.close();
+  }
+}
+
+export async function startMongo({ replicaSet = false } = {}) {
   const rootPassword = randomBytes(12).toString("hex");
   const name = `toolkit-test-${randomBytes(4).toString("hex")}`;
   docker(
     "run", "--detach", "--name", name, "--label", "agent-team-test=toolkits",
     "--publish", "127.0.0.1::27017",
     ...perThreadCaches, ...dataOnTmpfs,
-    mongoImage, ...oneMongod,
+    mongoImage, ...(replicaSet ? ["mongod", "--replSet", "rs0"] : oneMongod),
   );
   try {
     const port = Number(docker("port", name, "27017/tcp").split("\n")[0].split(":").at(-1));
+    const direct = replicaSet ? "&directConnection=true" : "";
     const uri = (user, password, options = "") =>
-      `mongodb://${user}:${password}@127.0.0.1:${port}/?authSource=admin${options}`;
-    await (await connectWhenReady(`mongodb://127.0.0.1:${port}/`, name)).close();
+      `mongodb://${user}:${password}@127.0.0.1:${port}/?authSource=admin${direct}${options}`;
+    if (replicaSet) await initiate(`mongodb://127.0.0.1:${port}/?directConnection=true`, name);
+    else await (await connectWhenReady(`mongodb://127.0.0.1:${port}/`, name)).close();
     execFileSync("docker", ["exec", "--env", "MONGO_ROOT_PASSWORD", name, ...createRoot], {
       env: { ...process.env, MONGO_ROOT_PASSWORD: rootPassword },
       stdio: ["ignore", "ignore", "pipe"],
