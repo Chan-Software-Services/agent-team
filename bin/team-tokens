@@ -255,8 +255,9 @@
 # walked live replacing a file's for the same machine, session and day. --since and --until (UTC
 # times, as the report's) keep the rows whose day is on or after since's day and on or before
 # until's. Each row is a whitelist, durations, names and counts only, never a command's arguments
-# beyond its subcommand words, an output, a file's path or contents, a diagnostic's or a message's
-# text:
+# beyond its subcommand words, an output, the path of a file read, edited or diagnosed, a file's
+# contents, a diagnostic's or a message's text (a command run by a relative path may be named by
+# that path, below):
 #   day              the UTC day
 #   machine, session the machine the session ran on, and its full id
 #   first, last      the day's first stretch's start and its last stretch's end

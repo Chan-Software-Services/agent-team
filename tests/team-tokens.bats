@@ -1329,8 +1329,8 @@ tool SendMessage: 1 1 1"
   assert_equal "$(jq -sc '[.[].counts | (del(.edits) | .[]), .edits[] | . == floor] | unique' <<<"$output")" '[true]'
 }
 
-# The counts' fixture, fixtures/team-tokens/counts/: a builder abababab's transcript, every other
-# string marked CONTENT-, whose lines are:
+# The counts' fixture, fixtures/team-tokens/counts/: a builder abababab's transcript, its paths,
+# texts and commands marked CONTENT- but /w/Makefile and /w/.gitignore, whose lines are:
 # - 2026-10-20: an edit of a.py, then a first diagnostics attachment, on a.py (a warning and an
 #   Error), b b.ts (its uri's space encoded; severity 1), c.js (no error), i.py (an Error),
 #   p.py (a warning) and clean.py (no diagnostic); edits of a.py, b b.ts and p.py; a second

@@ -150,10 +150,9 @@
 #     .claude-plugin/plugin.json (an object of servers, a path from the toolkit's directory to a
 #     file holding one, or a list of either) or by a .lsp.json, each server's extensions its
 #     extensionToLanguage keys. Each server is called on the first path of git ls-files in the
-#     worktree, in sorted order, with one of its extensions (the rust toolkit's rust-analyzer on
-#     crates/team-core/src/lib.rs): the planner's prompt gains a step before its last, to load the
-#     LSP tool with ToolSearch once and call it with operation documentSymbol on each such file,
-#     and a server with no such file gets no call and a line:
+#     worktree, in sorted order, with one of its extensions: the planner's prompt gains a step
+#     before its last, to load the LSP tool with ToolSearch once and call it with operation
+#     documentSymbol on each such file, and a server with no such file gets no call and a line:
 #       WARN planner: language server <server> of <toolkit> has no tracked file to call it on, so
 #       its start is unproven
 #     The tools the planner listed are its transcript's deferred_tools_delta attachments, added

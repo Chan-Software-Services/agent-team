@@ -1699,7 +1699,8 @@ old_cost() {
 
 @test "costs: a session's line with its session and task and one from before them are both samples" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  # Three lines as sample writes them since they name the session, two from before.
+  # Three lines that name their session and task, in the measure from before swap was counted, and
+  # two that name neither.
   local peak
   mkdir -p "$STATE_DIR"
   for peak in 100 200 300; do

@@ -184,9 +184,9 @@ The full trial follows only on Daniel's yes and their size.
 It takes the measures of "The setup trial's measures", weighed by PR size as "The setup trial's baseline" says, and beside them, for each arm:
 
 - From the same `outcomes.language_servers` rows, each role apart: the Read calls and the Bash search calls per session, a task's `read_calls_per_session` and `search_calls_per_session` each weighed by its `sessions`; the diagnostics acted on, `diagnostic_sets_acted` of `diagnostic_sets`; and the type errors caught before review, the builder rows' `error_sets_acted` of `error_sets`.
-- A set is one file in one delivery of diagnostics, and it is acted on when the session edits that file again, by an edit tool, before the file's next diagnostics and before the session's end.
+- A set is one file in one delivery of diagnostics, and it is acted on when the session edits that file again, by an `Edit`, `MultiEdit` or `Write` call, before the file's next diagnostics and before the session's end.
   That is an upper bound, since the later edit may have fixed something else, and the note says so.
-- Memory: the median and the largest of its builder sessions' peaks, and for each the difference between the arms times three, the builders the team runs at once at the `minor` level.
+- Memory: the median and the largest of its builder sessions' peaks, and for each the difference between the arms times three, for three builders at once.
   A median cannot be summed from the tasks' `memory_median_gib`, so it is read from this machine's cost lines, with the arm's counted tasks named in `tasks`:
 
   ```bash
