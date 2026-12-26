@@ -388,7 +388,7 @@ EOF2
   open_task T7
   run_fake T7 planner "$wt1" -- go
   assert_equal "$status" 1
-  assert_equal "$output" "team-worker: could not render the launch's built-in MCP servers: the launcher is not an absolute path"
+  assert_equal "$(without_no_proc "$output")" "team-worker: could not render the launch's built-in MCP servers: the launcher is not an absolute path"
   assert_equal "$(stub_calls claude)" ""
   assert_equal "$(launches)" ""
 }
@@ -1865,13 +1865,16 @@ logged_choices() {
 }
 
 @test "with the lease held by the other machine it refuses, naming the holder: no session, no ledger line" {
-  [[ $(uname -s) == Linux ]] || skip "a socket under a test's directory is over macOS's path limit"
   thread T7
   opened T7 proj feat/T7-one "$wt1"
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
-  make_machine laptop
   run_bin -0 team lease release
-  on_machine laptop run_bin -0 team lease take
+  # laptop's hold is written to origin's lease branch with no second machine made: its teamd socket
+  # would be over macOS's path limit.
+  local origin=$BATS_TEST_TMPDIR/origin/agent-team.git blob tree
+  blob=$(lease_json | jq -c '.holder = "laptop" | .epoch = 2 | .state = "held"' | git -C "${origin:?}" hash-object -w --stdin)
+  tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
+  git -C "${origin:?}" update-ref refs/heads/lease "$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: laptop takes the lease")"
   : >"$STUB_CALLS/claude.log"
   run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
   assert_equal "$output" ""
@@ -4730,7 +4733,7 @@ open_topic() {
   refused_launch "T7 is a topic with no thread; team-topic open opens it" T7 topic "$wt1" -- go
   ledger_line '{ts: (now | todate), task: "T7", event: "interview-conversation", conversation: "1564"}'
   run_bin -0 team-worker T7 topic "$wt1" -- go
-  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(without_no_proc "$output")" "4f2a9c1e"
   assert_equal "$(launches | jq -c '[.role, .session, .project, .branch]')" '["topic","4f2a9c1e","proj","research/T7-a-topic"]'
   assert_equal "$(bg_calls | jq -r 'index("--name") as $i | .[$i + 1]')" "T7-topic"
   run_bin -0 team-log --check
@@ -4789,7 +4792,7 @@ Bash($code/bin/team-thread history T7)"
 
 @test "T0, the load check, takes the topic role with no thread" {
   run_bin -0 team-worker T0 topic "$wt1" -- go
-  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(without_no_proc "$output")" "4f2a9c1e"
   assert_equal "$(jq -r .env.AGENT_TEAM_ROLE "$TEAM_HOME/tasks/T0/settings.topic.proj.json")" topic
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
