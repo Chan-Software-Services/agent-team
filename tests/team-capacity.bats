@@ -1165,6 +1165,8 @@ SCRIPT
   # seconds runs from the first reading that saw it to the last: 300, and the time sample took.
   assert_equal "$(jq -c '[.kind, .peak_bytes / 1048576, .cpu_seconds, (.seconds | . >= 300 and . <= 330), .measure]' "$STATE_DIR/costs.jsonl")" \
     '["gate",2500,60,true,"working_set"]'
+  # The gate's line names no session and no task.
+  assert_equal "$(jq -c '[has("session"), has("task")]' "$STATE_DIR/costs.jsonl")" '[false,false]'
   assert_equal "$(jq -c '[(.sessions | keys), (.stacks | keys), .gate]' "$STATE_DIR/live.json")" '[["a1b2c3d4"],["conventioner-2"],null]'
 
   # Then, both answering again, the session is gone and the stack stopped.
@@ -1178,6 +1180,10 @@ SCRIPT
   assert_equal "$(tail -n 2 "$STATE_DIR/costs.jsonl" | jq -c '[.kind, .peak_bytes, (.cpu_seconds | if . < 100 then . else . >= 150 and . <= 165 end),
       (.seconds | . >= 300 and . <= 330), .measure]')" \
     "$(printf '%s\n' "[\"session:builder\",$((1000 * MIB)),95,true,\"working_set\"]" '["stack:conventioner",628935884,true,true,"docker"]')"
+  # The session's line names the session as live.json kept it and the task the reading placed it
+  # in, so its peak joins its launch; the stack's names neither.
+  assert_equal "$(tail -n 2 "$STATE_DIR/costs.jsonl" | jq -c '[.session, .task, has("session"), has("task")]')" \
+    "$(printf '%s\n' '["a1b2c3d4","T7",true,true]' '[null,null,false,false]')"
   assert_equal "$(jq -c '[.sessions, .stacks, .gate, .limits]' "$STATE_DIR/live.json")" '[{},{},null,{"conventioner":1879048192}]'
   [[ $(tail -n 1 "$STATE_DIR/costs.jsonl" | jq -r .at) == $(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -r .at) ]]
 }
@@ -1357,6 +1363,21 @@ old_cost() {
     jq -cn --arg kind "$1" --argjson peak "$((peak * MIB))" \
       '{at: "2026-11-01T09:00:00Z", kind: $kind, peak_bytes: $peak, cpu_seconds: 1, seconds: 60}' >>"$STATE_DIR/costs.jsonl"
   done
+}
+
+@test "costs: a session's line with its session and task and one from before them are both samples" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  # Three lines as sample writes them since they name the session, two from before.
+  local peak
+  mkdir -p "$STATE_DIR"
+  for peak in 100 200 300; do
+    jq -cn --argjson peak "$((peak * MIB))" '{at: "2026-11-30T10:00:00Z", kind: "session:planner", peak_bytes: $peak,
+      cpu_seconds: 1, seconds: 60, measure: "working_set", session: "a1b2c3d4", task: "T7"}' >>"$STATE_DIR/costs.jsonl"
+  done
+  cost session:planner 400 500
+  run_bin -0 team-capacity costs --json
+  assert_equal "$(jq -c '.costs[] | select(.kind == "session:planner") | [.estimate_bytes, .source, .samples, .range]' <<<"$output")" \
+    "[$((500 * MIB * 11 / 10)),\"learned\",5,{\"min\":$((100 * MIB)),\"max\":$((500 * MIB))}]"
 }
 
 @test "costs: a stack's lines from before the working set still count, since Docker's measure never counted page cache" {

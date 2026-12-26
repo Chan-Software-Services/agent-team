@@ -315,8 +315,9 @@ def capacity_reading($in):
 # the session list no longer has, a stack Docker no longer runs and a gate no longer running a
 # pipeline end, each one cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure},
 # seconds from the first reading that saw it to the last, measure "docker" for a stack (docker
-# stats' use) and "working_set" for the rest; what a reading could not read (the session list,
-# Docker) ends nothing.
+# stats' use) and "working_set" for the rest; a session's line also has session, the id it was
+# kept under, and task, the task the readings placed it in, so its peak joins its launch; what a
+# reading could not read (the session list, Docker) ends nothing.
 def capacity_track($live; $r):
   ($live // {}) as $live
   | $r.at as $at | ($at | fromdateiso8601) as $now
@@ -351,7 +352,8 @@ def capacity_track($live; $r):
             gate: $gate,
             limits: (($live.limits // {}) + ([$r.stacks[] | select(.project != null and .limits != null)
                                               | {key: .project, value: .limits}] | from_entries))},
-     costs: ((if $r.sessions then [$gone_sessions[] | cost(.kind)] else [] end)
+     costs: ((if $r.sessions then [$gone_sessions | to_entries[] | .key as $id | .value | cost(.kind) + {session: $id, task}]
+              else [] end)
              + (if $r.docker then [$gone_stacks[] | cost(.kind)] else [] end)
              + (if $was_gate != null and ($r.gate.running | not) then
                   [$was_gate | .cpu_seconds = ([.cpu_seconds - .cpu_first, 0] | max) | cost("gate")]

@@ -171,11 +171,13 @@
 #          {at, kind, peak_bytes, cpu_seconds, seconds, measure ("docker" for a stack, its docker
 #          stats use, else "working_set")} to costs.jsonl beside it: a session (session:<role>) the
 #          session list no longer has, its peak the highest use the readings saw and its CPU the
-#          last; a stack of a registered project (stack:<project>) Docker no longer runs, its peak
-#          the highest memory the readings saw; the gate (gate) once no pipeline runs, its peak the
-#          highest memory seen while one ran, its CPU the daemon's since the first reading that saw
-#          it run. seconds runs from the first reading that saw it to the last. A session list or
-#          Docker that did not answer ends nothing.
+#          last, its line also naming its session (the id live.json kept it under) and task (the
+#          task the readings placed it in), which no other line has and no estimate reads; a stack
+#          of a registered project (stack:<project>) Docker no longer runs, its peak the highest
+#          memory the readings saw; the gate (gate) once no pipeline runs, its peak the highest
+#          memory seen while one ran, its CPU the daemon's since the first reading that saw it run.
+#          seconds runs from the first reading that saw it to the last. A session list or Docker
+#          that did not answer ends nothing.
 # status   The newest reading: a line with what other programs and the team use, then one per task
 #          with its use, its sessions and its stacks, and the gate while it runs a pipeline; then
 #          the quota line, from team-quota status --json (Claude Code's reading of the plan's
