@@ -533,10 +533,11 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   changed+=("$(store_key)")
   rm -r "${code:?}/.cargo"
   changed+=("$(store_key STUB_TOOLCHAIN=1.101.0)" "$(store_key CARGO_PROFILE_RELEASE_LTO=fat)"
-    "$(store_key RUSTFLAGS=-Copt-level=1)" "$(store_key RUSTC_WRAPPER=/opt/bin/other)")
-  assert_equal "${#changed[@]}" 13
-  assert_equal "$(printf '%s\n' "${changed[@]}" | grep -cE '^[0-9a-f]{64}$')" 13
-  assert_equal "$(printf '%s\n' "${changed[@]}" | sort -u | wc -l)" 13
+    "$(store_key RUSTFLAGS=-Copt-level=1)" "$(store_key RUSTC_WRAPPER=/opt/bin/other)"
+    "$(store_key CPLUS_INCLUDE_PATH=/opt/include)")
+  assert_equal "${#changed[@]}" 14
+  assert_equal "$(printf '%s\n' "${changed[@]}" | grep -cE '^[0-9a-f]{64}$')" 14
+  assert_equal "$(printf '%s\n' "${changed[@]}" | sort -u | wc -l)" 14
 }
 
 @test "a build whose parts cannot all be read has no key, and is made and not stored" {
@@ -548,6 +549,11 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   teamd teamd_build
   assert_equal "$status $(stored_builds)" "0 "
   rm -r "${code:?}/.cargo"
+  # A source that cannot be read is no error of the build's own, so nothing is said of it.
+  ln -s /nowhere "$code/crates/gone"
+  teamd teamd_build
+  assert_equal "$status $stderr $(stored_builds)" "0  "
+  rm "$code/crates/gone"
   stub_script rustc <<<'exit 1'
   run store_key
   assert_equal "$status $output" "1 "

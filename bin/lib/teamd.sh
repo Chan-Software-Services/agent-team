@@ -22,12 +22,12 @@
 # was built in, but the checkout itself for one built in target/next (TEAM_BUILD_CODE_DIR, which
 # the build here sets or unsets, whatever the caller's environment holds), and the worktree for one
 # taken from the store below, which writes the worktree's path over the compiled one.
-# The store, ~/.local/state/agent-team/rust-builds/, keeps this machine's newest 10 builds, each
-# in a directory named by its key: teamd, team, door-discord and sums, their sha256. The key is the
+# The store, ~/.local/state/agent-team/rust-builds/, keeps this machine's newest 10 builds, each in
+# a directory named by its key: teamd, team, door-discord and sums, their sha256. The key is the
 # hash of what they were built from: the path and content of each file under the sources above,
-# committed or not, rustc -vV, the environment settings that can change the output
-# (_teamd_build_settings), the content of each cargo config file cargo reads, and the profile; never
-# a branch, a commit or a time. Where one of those cannot be read, or a cargo config includes
+# committed or not, rustc -vV, the cargo, rustc and C compiler settings in the environment that
+# _teamd_build_settings lists, the content of each cargo config file cargo reads, and the profile;
+# never a branch, a commit or a time. Where one of those cannot be read, or a cargo config includes
 # another file, there is no key, and nothing is stored or taken.
 # Only teamd_build in a primary checkout, whose .git is a directory, or in the target/next of one,
 # fills the store, and not when a source changed while it built, so no worktree's build reaches
@@ -171,9 +171,9 @@ teamd_unset_cargo_tmpdir() {
   [[ -z ${RUSTC_WRAPPER-unset} ]] || unset TMPDIR
 }
 
-# The environment settings that can change what cargo, rustc or the C compiler writes, NUL-ended and
-# sorted. Left out are those that change none of it, an sccache wrapper among them, and rustup's,
-# since rustc -vV names the toolchain they pick.
+# The cargo, rustc and C compiler settings in the environment that the key holds, NUL-ended and
+# sorted. The first branches leave out an sccache wrapper, settings of where and how cargo runs, and
+# rustup's, since rustc -vV names the toolchain they pick.
 _teamd_build_settings() {
   local setting
   while IFS= read -r -d '' setting; do
@@ -184,7 +184,7 @@ _teamd_build_settings() {
         [[ ${setting#*=} == '' || ${setting##*[=/]} == sccache ]] || printf '%s\0' "$setting"
         ;;
       CARGO* | RUST* | CC | CC_* | CXX | CXX_* | AR | AR_* | HOST_* | TARGET_* | CRATE_CC_* | \
-        CFLAGS* | CXXFLAGS* | CPPFLAGS | LDFLAGS | CPATH | C_INCLUDE_PATH | LIBRARY_PATH | \
+        CFLAGS* | CXXFLAGS* | CPPFLAGS | LDFLAGS | CPATH | C_INCLUDE_PATH | CPLUS_INCLUDE_PATH | LIBRARY_PATH | \
         SDKROOT | MACOSX_DEPLOYMENT_TARGET)
         printf '%s\0' "$setting"
         ;;
@@ -193,7 +193,7 @@ _teamd_build_settings() {
 }
 
 # The key of what the checkout's binaries are built from, as the header says; false, printing
-# nothing, when a part of it cannot be read.
+# no key, when a part of it cannot be read.
 _teamd_store_key() (
   set -o pipefail
   export LC_ALL=C
@@ -296,7 +296,8 @@ _teamd_ready() {
 
 # Write <directory> in the slot that holds <file>'s code directory (CODE_DIR_SLOT,
 # crates/team-api/src/paths.rs): the mark, the path in 4096 bytes padded with NUL, and the mark
-# again. False when <file> does not hold exactly that: _teamd_repoint <file> <directory>
+# again. False when <file> does not hold the mark exactly twice, 4096 bytes apart:
+# _teamd_repoint <file> <directory>
 _teamd_repoint() {
   local LC_ALL=C mark='agent-team code directory slot: ' bytes=4096 found at
   ((${#2} < bytes)) || return 1
@@ -335,7 +336,7 @@ _teamd_locked_build() {
     exec {fd}>&-
     return 0
   fi
-  if [[ $2 == always && -d ${_teamd_serves:-$TEAM_CODE}/.git ]]; then key=$(_teamd_store_key) || key=''; fi
+  if [[ $2 == always && -d ${_teamd_serves:-$TEAM_CODE}/.git ]]; then key=$(_teamd_store_key 2>/dev/null) || key=''; fi
   # The crates compile their code directory in (team_api::paths::code_dir).
   local teamd_build_env=(env -u TEAM_BUILD_CODE_DIR)
   [[ -z $_teamd_serves ]] || teamd_build_env=(env "TEAM_BUILD_CODE_DIR=$_teamd_serves")

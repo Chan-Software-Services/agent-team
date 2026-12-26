@@ -67,7 +67,7 @@ Why a size cap on every run, over a weekly trim or a doctor warning alone: a wee
 Each worktree builds Rust into its own `target/` directory, and one cold build of the team's workspace wrote about 17 GiB there before the profile change.
 The workspace's dev profile keeps line tables alone of the debug info, which cut a cold test build measured at 17.0 GiB to 7.3 GiB; the sweep holds what remains to a cap.
 Worktrees share compiled code through `sccache`'s content-addressed cache, never one shared target directory: two checkouts of one workspace sharing a target directory run each other's builds.
-The primary checkout's newest 10 builds of the team's three release binaries are kept in `~/.local/state/agent-team/rust-builds/`, about 50 MB each, where a worktree of the same sources takes a copy instead of building (`bin/lib/teamd.sh`); the build that adds one removes the oldest, so no sweep reads it.
+The newest 10 builds of the team's three release binaries that a follow or `team-bootstrap` made for the primary checkout are kept in `~/.local/state/agent-team/rust-builds/`, about 50 MB each, where a worktree of the same sources takes a copy instead of building (`bin/lib/teamd.sh`); the build that adds one removes the oldest, so no sweep reads it.
 
 - **Where**: the pool slots that exist, never a primary checkout, of each registered project whose `toolkits` hold `rust` (`team project --find toolkits rust`), today agent-team alone.
   Another project's build output is never read or trimmed.

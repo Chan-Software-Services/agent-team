@@ -10,7 +10,7 @@ status: accepted
 # A worktree takes the primary checkout's build of the same sources, and builds everything else in its own target directory
 
 A test run in a fresh worktree built `teamd`, `team` and `door-discord` again, though the primary checkout had built the same sources, since worktrees shared only sccache's compiles of the registry dependencies.
-So a build the primary checkout makes of the three is kept in a store on the machine, keyed by the content of every source, the toolchain, the build settings and the profile, and a linked worktree whose key matches takes a copy in place of a build.
+So a build of the three that a follow or `team-bootstrap` makes for the primary checkout is kept in a store on the machine, keyed by the content of every source, the toolchain, the build settings `bin/lib/teamd.sh` lists and the profile, and a linked worktree whose key matches takes a copy in place of a build.
 A key of content cannot hand one worktree another's code, which file times in a shared target directory did.
 Only the primary checkout fills the store, so no worker's build reaches another session.
 Each binary holds its code directory in one slot of fixed size, which the taker overwrites in its own copy, so a taken binary runs and reads the worktree it was put in and the primary checkout's own binaries find their code as before.
