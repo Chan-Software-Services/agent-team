@@ -450,10 +450,13 @@ TOML
 }
 
 @test "a latest review of the head that logged no guarded areas is refused" {
-  event T14 review "{verdict: \"pass\", head: \"$head\",
-    findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}}"
-  refused "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, logged no guarded areas, so no reviewer has said the change touches none" \
-    "$(refusal_foot)"
+  local areas
+  for areas in '' ', guarded: null'; do
+    event T14 review "{verdict: \"pass\", head: \"$head\",
+      findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}$areas}"
+    refused "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, logged no guarded areas, so no reviewer has said the change touches none" \
+      "$(refusal_foot)"
+  done
   passed
   run_bin -0 team-merge T14
 }
@@ -488,15 +491,18 @@ TOML
 }
 
 @test "a review that passed the head but counted a blocking, correctness, security or real-data finding, or logged no counts, is refused" {
-  local kind latest="the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z,"
+  local kind counts latest="the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z,"
   for kind in blocking correctness security real-data; do
     event T14 review "$(jq -cn --arg h "$head" --arg k "$kind" '{verdict: "pass", head: $h, guarded: [],
       findings: ({blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 2, "note-before": 1} | .[$k] = 1)}')"
     refused "$latest counted 1 $kind finding: fix each and have the head reviewed again" "$(refusal_foot)"
     assert_equal "$(grep -c '^  ' <<<"$stderr")" 2
   done
-  event T14 review "{verdict: \"pass\", head: \"$head\", guarded: []}"
-  refused "$latest logged no finding counts, so whether it found a serious issue is not known" "$(refusal_foot)"
+  for counts in '' 'findings: null,' 'findings: {blocking: null, correctness: 0, security: 0, "real-data": 0},' \
+    'findings: {blocking: 0, correctness: 0, security: 0},'; do
+    event T14 review "{verdict: \"pass\", head: \"$head\", $counts guarded: []}"
+    refused "$latest logged no finding counts, so whether it found a serious issue is not known" "$(refusal_foot)"
+  done
   event T14 review "$(jq -cn --arg h "$head" '{verdict: "pass", head: $h, guarded: [],
     findings: {blocking: 0, correctness: 2, security: 1, "real-data": 0, "note-change": 0, "note-before": 0}}')"
   refused "$latest counted 2 correctness findings and 1 security finding: fix each and have the head reviewed again"

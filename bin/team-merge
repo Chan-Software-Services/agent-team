@@ -1717,8 +1717,7 @@ else
   touches=$(ledger_jq 'reviewed_head($head) as $reviewed
     | ([.[] | select(.event == "review" and same_head(.head; $reviewed))] | last | .guarded // []) as $named
     | if $guarded != [] then
-        ([$guarded[].path] | if length > 5 then "\(.[:5] | join(", ")) and \(length - 5) more"
-          elif length > 1 then "\(.[:-1] | join(", ")) and \(.[-1])" else .[0] end) as $paths
+        ([$guarded[].path] | if length > 5 then "\(.[:5] | join(", ")) and \(length - 5) more" else and_text end) as $paths
         | "It changes guarded paths: \($paths) (\([$guarded[].areas[]] | unique | join(", ")))."
       elif $named != [] then "Its review names guarded areas: \($named | join(", "))."
       else empty end' -r --arg head "$head" --argjson guarded "$guarded" <<<"$events") || touches=''

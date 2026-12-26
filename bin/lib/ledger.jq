@@ -1522,29 +1522,30 @@ def pr_project($url):
   | ([.[] | select(.event == "pr" and (.url | strings | rtrimstr("/")) == $url) | .project | strings] | last)
     // (map(select(.event == "opened")) | first | .project);
 
+# Whether the scope $scope covers the path (the input): an entry ending in / covers every path under
+# it, any other that path only.
+def in_scope($scope): . as $path | any($scope[]; . as $entry | if endswith("/") then $path | startswith($entry) else $path == $entry end);
+
 # Why the changed paths (the input, pr_file_reasons' PR_CHANGED: {path} and, for a rename's old
 # path, {path, renamed}) are not within the approved plan's scope $scope, one string per path
-# outside, none when $scope is null: an entry ending in / covers every path under it, any other
-# that path only.
+# outside (in_scope), none when $scope is null.
 def scope_reasons($scope):
   def name: if .renamed then "\(.path), renamed to \(.renamed)," else .path end;
-  select($scope != null) | .[] | .path as $p
-  | select(any($scope[]; . as $entry | if endswith("/") then $p | startswith($entry) else $p == $entry end) | not)
+  select($scope != null) | .[] | select(.path | in_scope($scope) | not)
   | "\(name) is outside the approved plan's scope: \($scope | join(", "))";
 
 # How the scope $scope (scope.txt's lines, or null for none) goes past the one Daniel approved, over
 # the task's events: {ts, paths}, ts their latest approval's (a voided one is not theirs) and paths
-# the entries of $scope no entry of that approval's scope covers (itself, or a directory above it),
-# [] when $scope is null, which allows every path. Null when it goes past nothing, their approval
-# recorded no scope, or they approved no plan of the task.
+# the entries of $scope that approval's scope does not cover (in_scope), [] when $scope is null,
+# which allows every path. Null when it goes past nothing, their approval recorded no scope, or they
+# approved no plan of the task.
 def scope_past_daniels($scope):
   . as $events
   | [.[] | select(.event == "plan-approved" and .by == "Daniel" and .plan != null)
      | select(.message == null or (word_of as $word | $events | word_state($word)) != "voided")] | last
   | if (.scope // null) == null then null
     else .ts as $ts | .scope as $approved
-      | [$scope // [] | .[] | . as $path
-         | select(any($approved[]; . as $entry | $path == $entry or ($entry | endswith("/")) and ($path | startswith($entry))) | not)]
+      | [$scope // [] | .[] | select(in_scope($approved) | not)]
       | if . == [] and $scope != null then null else {$ts, paths: .} end end;
 
 # The project the review at index $i of the task's events was made in, or null: the project of the
@@ -2103,10 +2104,11 @@ def review_gate_reasons($head):
       "the latest review of the head \($named), at \($reviewed.ts), " as $latest
       | $reviewed
       | (select(.verdict != "pass") | "\($latest)is \(.verdict), not pass"),
-        (select(has("guarded") | not) | "\($latest)logged no guarded areas, so no reviewer has said the change touches none"),
-        (if has("findings") | not then "\($latest)logged no finding counts, so whether it found a serious issue is not known"
+        (select(.guarded | type != "array") | "\($latest)logged no guarded areas, so no reviewer has said the change touches none"),
+        (if .findings | type != "object" or any(.[serious_kinds[]]; type != "number")
+         then "\($latest)logged no finding counts, so whether it found a serious issue is not known"
          else
-           [.findings | serious_kinds[] as $kind | .[$kind] | select(. != null and . > 0)
+           [.findings | serious_kinds[] as $kind | .[$kind] | select(. > 0)
              | "\(.) \($kind) finding\(if . == 1 then "" else "s" end)"]
            | select(. != [])
            | "\($latest)counted \(join(" and ")): fix each and have the head reviewed again"
@@ -2161,7 +2163,7 @@ def merge_gates($url; $head; $project; $own; $withdrawals):
   | ([to_entries[] | select(.value.event == "plan-approved")] | last | .key) as $at
   | (first(select($plan.state == "approved" and ($plan.word // "logged") != "logged")
            | word_unstood("plan-approved/\($task)/\($plan.message | door_id)")) // null) as $unstood
-  | ($withdrawals | default_cover(first($events[] | .task | strings) // ""; $project)) as $cover
+  | ($withdrawals | default_cover($task; $project)) as $cover
   | (if $cover != null and ($cover | default_off) then $cover else null end) as $withdrawn
   | (lifecycle | lifecycle_park("held")) as $held
   | [($withdrawn | select(. != null) | merges_stopped_reason),
