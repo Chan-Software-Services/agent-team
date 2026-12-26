@@ -1813,6 +1813,9 @@ print("reached the throwaway as mongodb", flush=True)
     const image = `agent-team-rehearsal:${sha.slice(0, 12)}`;
     assert.notEqual(spawnSync(realDocker, ["image", "inspect", image], { stdio: "pipe" }).status, 0, `image ${image} is still there`);
     assert.deepEqual(stepContainers(), [], "the failed step's container is still there");
+    // BuildKit makes no such container, so where docker builds with it only the call's flag can be checked.
+    const build = docker.calls().find(([command]) => command === "build");
+    assert.ok(build?.includes("--force-rm"), `docker build ran without --force-rm: ${build?.join(" ")}`);
     assert.ok(!docker.calls().some(([command, sub]) => command === "run" || (command === "network" && sub === "create")), "the rehearsal went on past its build");
   });
 
