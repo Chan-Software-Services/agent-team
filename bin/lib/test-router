@@ -19,11 +19,11 @@
 # quotes, backslashes, backticks, ${ } and $( ), none of it run) and one `cd <dir>` ended by &&, ;
 # or a line end. Brackets in a $( ) are only counted, so a lone ) there, as of a case pattern, ends
 # it early. Where another of ; & | < > ( ) # comes before the command, or a line end ends a
-# setting, or the eval's argument, or a quote or substitution in a setting's value or the cd's
-# directory, is never closed, the call runs directly. From the command on the text is read as
-# words: every character outside A-Z a-z 0-9 _ . / : = @ % + - is a space. A pattern's words must
-# be the command's first words, its first word also matching a path that ends with it; the first
-# pattern in the list that matches counts.
+# setting, or the eval's single-quoted argument, or a quote or substitution in a setting's value
+# or the cd's directory, is never closed, the call runs directly. From the command on the text is
+# read as words: every character outside A-Z a-z 0-9 _ . / : = @ % + - is a space. A pattern's
+# words must be the command's first words, its first word also matching a path that ends with it;
+# the first pattern in the list that matches counts.
 #
 # A routed line runs, by exec, as
 #   team-heavy test --kind <TEAM_TEST_PROJECT>:<pattern, spaces as -> \
