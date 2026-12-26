@@ -85,8 +85,8 @@ const listen = (server, port, host) => new Promise((resolve, reject) => {
 // tenth longer before each next one: a navigation takes a pending one's place, and on a loaded
 // runner Firefox handed the guard none of those sent every 15 ms, so a round waiting for its
 // first blocked navigation never ended), `from`, carried in the query of each navigation it sends
-// off localhost, to name the page the second server's request is from, and `tag`, kept in the
-// report.
+// off localhost, to name the page, or the round of two pages, the second server's request is from,
+// and `tag`, kept in the report.
 // /login sets the login cookie; /redirect answers 302 to [::1]'s page; /dot.svg is an image.
 async function fixture(t) {
   const requests = [];
