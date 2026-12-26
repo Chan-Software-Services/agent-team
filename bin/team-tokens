@@ -55,28 +55,17 @@
 #                    and that of their replies past the mark, their largest context and the task's
 #                    tickets done in the window, by $w, the top 15 (--json gives every one)
 #   builder compactions
-#                    each builder main conversation with a compaction (as the cache rebuilds table
-#                    counts one): its task, session (8 characters), launch's brief (or none) and
-#                    auto-compaction window (default when its launch logged none), its compactions,
-#                    the largest context before one, the replies from the first compaction's on and
-#                    their $w, and, in order, the ledger events naming its session after that
-#                    reply's time and up to --until: done, paused (with its cause) and blocked, or
-#                    none yet; by that $w, the top 15, saying how many more (--json gives every one)
-#   builder autocompaction arms
-#                    the builders' autocompaction trial (sops/model-trials.md) by arm, a task's the
-#                    autocompact_arm of its first builder launch by --until (none, in no row, when
-#                    that one logged none; T0's in none): its tasks with events or builder replies
-#                    in the window, their tickets done (a task's ticket-done events, or one per PR
-#                    it merged when it logged no ticket-done by --until, its PR carrying its
-#                    tickets), reviews and those with findings, CI failures
-#                    (each PR head a ci event says failed, at a wait or a findings round's look),
-#                    builder tokens and $w (subagents included) and builder compactions (as the
-#                    cache rebuilds table counts one), and each per ticket done
+#                    each builder main conversation with a compaction in the window: its task,
+#                    session (8 characters), launch's brief (or none) and auto-compaction window
+#                    (default when its launch logged none), its compactions, the largest context
+#                    before one, its replies after the first and their $w, and, in order, the ledger
+#                    events naming its session after that compaction's time and up to --until: done,
+#                    paused (with its cause) and blocked, or none yet; by that $w, the top 15,
+#                    saying how many more (--json gives every one)
 #   cache rebuilds   per role, a reply after a session's first writing over half of a context
-#                    above 50k anew, and the extra $w (each write's price minus a read's); a
-#                    compaction, a context below half of the reply before's, from over 100k, a reply
-#                    with no context (Claude Code's own error replies) passed over; and the gaps
-#                    before the rebuilds
+#                    above 50k anew, and the extra $w (each write's price minus a read's); its
+#                    compactions in the window, each one a main conversation's transcript records (a
+#                    compact_boundary line), of whatever size; and the gaps before the rebuilds
 #   cost per outcome each worker role's sessions' $w, subagents included; the window's merges,
 #                    tickets done, reviews and launches; and worker $w per merged PR, per ticket
 #                    and per review over the tasks complete in the data (every launch of theirs
@@ -150,10 +139,7 @@
 # tasks [{task, project, role, sessions, w, past_w, max_context, tickets_done}] (every one, by w)},
 # builder_compactions {mark, sessions [{task, session, brief (or null), autocompact, compactions,
 # max_before, replies_after, w_after, after [{event, cause (a paused event's, when it names one)}]}]
-# (every one, by w_after, then task and session)}, builder_arms [{arm, tasks, tickets_done, reviews,
-# findings, ci_failures, tokens, w, compactions, reviews_per_ticket, findings_per_ticket,
-# ci_failures_per_ticket, tokens_per_ticket, w_per_ticket, compactions_per_ticket}] (by the arm's
-# window, a ratio with no ticket done null), rebuilds {roles, gap_minutes}, outcomes
+# (every one, by w_after, then task and session)}, rebuilds {roles, gap_minutes}, outcomes
 # {sessions, counts, complete_tasks, measures, reviewer_models, builder_models [{model, launches,
 # with_replies, tasks, tickets_done, prs, w, w_per_task, reply_models}], builder_toolkits [{project,
 # toolkits, launches, with_replies, tickets_done, w, w_per_ticket}], reviewer_toolkits [{project,
@@ -186,24 +172,29 @@
 #                    it counts the whole write as one-hour for a main session and five-minute for
 #                    a subagent (the subscription's defaults)
 #   thinking         thinking tokens (part of output), when the transcript records them
+#   compacted        only on a reply that carries a compaction: an object from each compaction
+#                    record's time (a compact_boundary line's) to the context before it (its
+#                    preTokens, 0 when it names none). A record goes on the reply before it in its
+#                    conversation (the session's, or one subagent's), or on the first after it when
+#                    none is before
 # Claude Code writes one transcript line per content block, each with the reply's usage: a reply
 # is one line per request id, wherever it appears (a forked session's copy included), taking each
 # count's largest value (a subagent's early lines carry a partial output) and the rest from its
-# earliest line; a line with no request id is left out.
+# earliest line, and the compactions of all of them; a line with no request id is left out.
 # It also writes time's rows (below) of each launched session into usage/<machine>/time/
 # <YYYY-MM-DD>.jsonl, a file per UTC day, one row per session sorted by first and session; with no
 # ledger it writes none.
 # Only days before today (UTC) are written, so each day file is written once in practice;
-# --through-now writes today's too. A day file is rewritten only when it gains a reply or a reply
-# in it grew, a time day file only when one of its rows changed, merging by session, so the row of
-# a transcript not read again is kept. The scan state, ~/.local/state/agent-team/usage-scan.json,
-# holds each transcript's size and modification time and, for one that holds replies or time later
-# than the last day written, that day and whether it is settled for it: whether nothing appended to
-# it in time order, a first line that names its session aside, could change a row of that day or an
-# earlier one. It is settled once a request that began after the day has replied and, for a launched
-# session's main transcript, each call begun by the day's end has its result and each background one
-# its final notification, a turn has begun after the day, and the transcript has a turn_duration
-# line. A transcript is read again when:
+# --through-now writes today's too. A day file is rewritten only when it gains a reply, or a reply
+# in it grew or gained a compaction, a time day file only when one of its rows changed, merging by
+# session, so the row of a transcript not read again is kept. The scan state,
+# ~/.local/state/agent-team/usage-scan.json, holds each transcript's size and modification time and,
+# for one that holds replies or time later than the last day written, that day and whether it is
+# settled for it: whether nothing appended to it in time order, a first line that names its session
+# aside, could change a row of that day or an earlier one. It is settled once a request that began
+# after the day has replied and, for a launched session's main transcript, each call begun by the
+# day's end has its result and each background one its final notification, a turn has begun after
+# the day, and the transcript has a turn_duration line. A transcript is read again when:
 #   it holds nothing later than the last day written, and its size or modification time changed;
 #   it holds something later, and the day to write has moved on, or it is not settled and changed;
 #   it got smaller, or its entry in the state is of no shape the export writes.
@@ -314,14 +305,15 @@ USAGE = (
 # The token counts of a line, in their order; each is the largest of the reply's lines.
 COUNTS = ("input", "cache_write_1h", "cache_write_5m", "cache_read", "output", "thinking")
 # A line's fields, in the order it is written.
-FIELDS = ["ts", "machine", "session", "agent", "name", "project_dir", "model", "request", *COUNTS]
+FIELDS = ["ts", "machine", "session", "agent", "name", "project_dir", "model", "request", *COUNTS, "compacted"]
 # The one session name a line keeps, claude-assistant's.
 ASSISTANT = "assistant"
 # Raised to 2 with the time rows, to 3 when a stopped background call came to end at its stop, to 4
 # when a command's name came to be read past its heredoc, to 5 when the assistant's replies came to
-# carry its name, and to 6 when the state came to say what is settled, so the first export after
-# each reads every transcript again and rewrites the rows that change.
-SCAN_VERSION = 6
+# carry its name, to 6 when the state came to say what is settled, and to 7 when a reply came to
+# carry its compactions, so the first export after each reads every transcript again and rewrites
+# the rows that change.
+SCAN_VERSION = 7
 
 
 def fail(message, status=1):
@@ -380,6 +372,41 @@ def count(value):
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+# The transcript time <ts> as a UTC time ending in Z, or None when it is none with an offset.
+def utc_ts(ts):
+    if not isinstance(ts, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    if ts.endswith("Z"):
+        return ts
+    return parsed.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+# The compaction one transcript line records, as ((session, agent), time, context before), or None
+# when it is no compaction record with a time and a session: compaction <line>
+def compaction(line):
+    if '"compact_boundary"' not in line:
+        return None
+    try:
+        entry = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(entry, dict) or entry.get("type") != "system" or entry.get("subtype") != "compact_boundary":
+        return None
+    at, session = utc_ts(entry.get("timestamp")), entry.get("sessionId")
+    if at is None or not (isinstance(session, str) and session):
+        return None
+    metadata = entry.get("compactMetadata")
+    before = count(metadata.get("preTokens")) if isinstance(metadata, dict) else 0
+    agent = entry.get("agentId") if entry.get("isSidechain") else None
+    return (session, agent if isinstance(agent, str) and agent else None), at, before
+
+
 # The usage line of one transcript line, or None when it is no assistant reply with a request id.
 # Only the whitelisted fields are read: reply <line> <machine> <project_dir>
 def reply(line, machine, project_dir):
@@ -396,14 +423,9 @@ def reply(line, machine, project_dir):
     request, ts, session = entry.get("requestId"), entry.get("timestamp"), entry.get("sessionId")
     if not isinstance(message, dict) or not all(isinstance(v, str) and v for v in (request, ts, session)):
         return None
-    try:
-        when = datetime.fromisoformat(ts.replace("Z", "+00:00"))
-    except ValueError:
+    ts = utc_ts(ts)
+    if ts is None:
         return None
-    if when.tzinfo is None:
-        return None
-    if not ts.endswith("Z"):
-        ts = when.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     agent = entry.get("agentId") if entry.get("isSidechain") else None
     usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
     write = count(usage.get("cache_creation_input_tokens"))
@@ -436,8 +458,8 @@ def reply(line, machine, project_dir):
 
 
 # Merge the reply <new> into <old>, both lines of one request: the earliest line's fields, each
-# count's largest value, and the name either line of the same session carries. Returns the merged
-# line.
+# count's largest value, the name either line of the same session carries, and the compactions of
+# both. Returns the merged line.
 def merge(old, new):
     first, other = (new, old) if new["ts"] < old["ts"] else (old, new)
     merged = dict(first)
@@ -446,19 +468,32 @@ def merge(old, new):
             merged[key] = max(merged.get(key, 0), other[key])
     if "name" in other and other["session"] == merged["session"]:
         merged["name"] = other["name"]
+    if "compacted" in other:
+        merged["compacted"] = {**merged.get("compacted", {}), **other["compacted"]}
     return {key: merged[key] for key in sorted(merged, key=FIELDS.index)}
 
 
-# The usage lines of the transcript <path>, those of a session it names assistant carrying the
-# name, and whether its replies are settled for the day <last>: a request with no line up to that
-# day's end has one after it, so the requests before it are complete:
+# The usage lines of the transcript <path>, those of a session it names assistant carrying the name,
+# each compaction on the reply before its record in the same conversation, or on the first after it
+# when none is before, and whether its replies are settled for the day <last>: a request with no
+# line up to that day's end has one after it, so the requests before it are complete:
 # transcript_replies <path> <machine> <project_dir> [<last>]
 def transcript_replies(path, machine, project_dir, last=None):
     rows, named = [], set()
     # The requests with a line up to <last>'s end, and those with one after it.
     begun, later = set(), set()
+    # Each conversation's last reply, and the compactions recorded before its first.
+    latest, waiting = {}, {}
     with open(path, encoding="utf-8", errors="replace") as file:
         for line in file:
+            record = compaction(line)
+            if record is not None:
+                conversation, at, before = record
+                if conversation in latest:
+                    latest[conversation].setdefault("compacted", {})[at] = before
+                else:
+                    waiting.setdefault(conversation, {})[at] = before
+                continue
             if '"agent-name"' in line:
                 try:
                     entry = json.loads(line)
@@ -470,6 +505,10 @@ def transcript_replies(path, machine, project_dir, last=None):
                     continue
             row = reply(line, machine, project_dir)
             if row is not None:
+                conversation = (row["session"], row.get("agent"))
+                if conversation in waiting:
+                    row["compacted"] = waiting.pop(conversation)
+                latest[conversation] = row
                 rows.append(row)
                 if last is not None:
                     (later if row["ts"][:10] > last else begun).add(row["request"])
@@ -1178,12 +1217,13 @@ def total(rows, key="w"):
     return sum(r[key] for r in rows)
 
 
-# A main conversation's compactions, as (reply before, reply): each reply whose context is below
-# half of the one before's, which was over 100k. A reply with no context is passed over, as Claude
-# Code's own <synthetic> error replies are: it read nothing, so it shows no compaction.
+# A main conversation's compactions, as (time, context before), oldest first: each one its replies
+# carry from the transcript's own records, once however many of them carry it.
 def compactions_of(replies):
-    read = [r for r in replies if ctx(r)]
-    return [(before, r) for before, r in zip(read, read[1:]) if ctx(before) > 100e3 and ctx(r) < 0.5 * ctx(before)]
+    found = {}
+    for reply_ in replies:
+        found.update(reply_.get("compacted", {}))
+    return sorted((when(at), count(before)) for at, before in found.items())
 
 
 # The context mark in tokens, from bin/lib/context-mark, past which a session ran long: read by the
@@ -1281,7 +1321,8 @@ def load_replies(team, home, machine):
             continue
         project_dir = os.path.relpath(path, projects).split(os.sep)[0]
         for row in transcript_replies(path, machine, project_dir)[0]:
-            if last is None or row["ts"][:10] >= last:
+            # A compaction can be recorded after its reply's day was exported.
+            if last is None or row["ts"][:10] >= last or "compacted" in row:
                 add(row)
     for row in replies.values():
         try:
@@ -1906,7 +1947,12 @@ def build_report(opts):
         ),
     }
 
-    # Each builder main conversation that compacted, with what came from its first compaction on.
+    # Each of those conversations' compactions in the window, read off all its replies, so that one
+    # recorded in the window on a reply before it is counted.
+    mains = group([r for r in every if not r["sub"]], lambda r: r["session"])
+    compacted = {k: [c for c in compactions_of(mains[k]) if since <= c[0] <= until] for k in sessions}
+
+    # Each builder main conversation that compacted, with what came after its first compaction.
     launch_of = launch_by_session(launches)
     ends = group(
         [e for e in ledger if e.get("event") in ("done", "paused", "blocked") and isinstance(e.get("session"), str) and e["_t"] <= until],
@@ -1914,12 +1960,11 @@ def build_report(opts):
     )
     builder_compactions = []
     for session, v in sessions.items():
-        if classes[session][0] != "builder":
+        found = compacted[session]
+        if classes[session][0] != "builder" or not found:
             continue
-        found = compactions_of(v)
-        if not found:
-            continue
-        short, first = session[:8], v.index(found[0][1])
+        short, at = session[:8], found[0][0]
+        after = [r for r in v if r["t"] > at]
         builder_compactions.append(
             {
                 "task": v[0]["task"],
@@ -1927,13 +1972,13 @@ def build_report(opts):
                 "brief": launch_of[short].get("brief"),
                 "autocompact": launch_of[short].get("autocompact", "default"),
                 "compactions": len(found),
-                "max_before": max(ctx(before) for before, _ in found),
-                "replies_after": len(v) - first,
-                "w_after": r6(total(v[first:])),
+                "max_before": max(before for _, before in found),
+                "replies_after": len(after),
+                "w_after": r6(total(after)),
                 "after": [
                     {"event": e["event"], **({"cause": e["cause"]} if e["event"] == "paused" and "cause" in e else {})}
                     for e in ends.get(short, [])
-                    if e["_t"] > v[first]["t"]
+                    if e["_t"] > at
                 ],
             }
         )
@@ -1942,61 +1987,13 @@ def build_report(opts):
         "sessions": sorted(builder_compactions, key=lambda x: (-x["w_after"], str(x["task"]), x["session"])),
     }
 
-    # The builders' autocompaction trial (sops/model-trials.md): each task's arm is the
-    # autocompact_arm of its first builder launch by --until, none when that one logged none, and
-    # each arm's row counts its tasks' tickets done, reviews, CI failures (a PR head whose checks a
-    # ci event says failed, at a wait or a findings round's look), builder tokens and $w (subagents
-    # included) and builder compactions in the window. A task's tickets done are its ticket-done
-    # events, or for a task that logged none by --until (one whose PR carried its tickets), one per
-    # merged event, a PR it merged. T0's builders are the load check's, in no arm.
-    first_builder = {}
-    for e in launches:
-        if e.get("role") == "builder" and e.get("task") != "T0" and e["_t"] <= until:
-            first_builder.setdefault(e.get("task"), e)
-    arm_of = {t: e["autocompact_arm"] for t, e in first_builder.items() if isinstance(e.get("autocompact_arm"), str)}
-    ticketed = {e.get("task") for e in ledger if e.get("event") == "ticket-done" and e["_t"] <= until}
-    builder_arms = []
-    for arm in sorted(set(arm_of.values()), key=lambda a: (int(re.sub(r"\D", "", a) or 0), a)):
-        names = {t for t, a in arm_of.items() if a == arm}
-        evs = [e for e in events if e.get("task") in names]
-        built = [r for r in rows if r["task"] in names and r["role"] == "builder"]
-        tasks = {e.get("task") for e in evs} | {r["task"] for r in built}
-        if not tasks:
-            continue
-        tickets = sum(1 for e in evs if e.get("event") == ("ticket-done" if e.get("task") in ticketed else "merged"))
-        reviews = [e for e in evs if e.get("event") == "review"]
-        findings = sum(1 for e in reviews if e.get("verdict") == "findings")
-        failures = len({(e.get("url"), e.get("head")) for e in evs if e.get("event") == "ci" and e.get("outcome") == "failed"})
-        tokens = sum(map(tok, built))
-        w = total(built)
-        compacted = sum(len(compactions_of(v)) for k, v in sessions.items() if classes[k][0] == "builder" and v[0]["task"] in names)
-        builder_arms.append(
-            {
-                "arm": arm,
-                "tasks": len(tasks),
-                "tickets_done": tickets,
-                "reviews": len(reviews),
-                "findings": findings,
-                "ci_failures": failures,
-                "tokens": tokens,
-                "w": r6(w),
-                "compactions": compacted,
-                "reviews_per_ticket": r6(ratio(len(reviews), tickets)),
-                "findings_per_ticket": r6(ratio(findings, tickets)),
-                "ci_failures_per_ticket": r6(ratio(failures, tickets)),
-                "tokens_per_ticket": r6(ratio(tokens, tickets)),
-                "w_per_ticket": r6(ratio(w, tickets)),
-                "compactions_per_ticket": r6(ratio(compacted, tickets)),
-            }
-        )
-    report["builder_arms"] = builder_arms
-
     rebuilds, gaps = [], []
     for role in SESSION_ROLES:
         ss = [v for k, v in sessions.items() if classes[k][0] == role]
         if not ss:
             continue
-        n_rebuilds = n_compactions = extra = 0
+        n_rebuilds = extra = 0
+        n_compactions = sum(len(compacted[k]) for k in sessions if classes[k][0] == role)
         for v in ss:
             for before, r in zip(v, v[1:]):
                 if ctx(r) > 50e3 and r["cache_write_1h"] + r["cache_write_5m"] > 0.5 * ctx(r):
@@ -2004,7 +2001,6 @@ def build_report(opts):
                     n_rebuilds += 1
                     extra += (r["cache_write_1h"] * (p["cache_write_1h"] - p["cache_read"]) + r["cache_write_5m"] * (p["cache_write_5m"] - p["cache_read"])) / 1e6
                     gaps.append((r["t"] - before["t"]).total_seconds() / 60)
-            n_compactions += len(compactions_of(v))
         rebuilds.append({"role": role, "rebuilds": n_rebuilds, "extra_w": r6(extra), "role_w": r6(sum(total(v) for v in ss)), "compactions": n_compactions})
     report["rebuilds"] = {
         "roles": rebuilds,
@@ -2369,8 +2365,8 @@ def render(report):
     P("\n## Builder compactions\n")
     packed = report["builder_compactions"]["sessions"]
     if packed:
-        P("Each builder main conversation in the window that compacted, its replies and $w from the first compaction's "
-          "on, and its done, paused and blocked events after that reply:\n")
+        P("Each builder main conversation that compacted in the window, its replies and $w after the first compaction, "
+          "and its done, paused and blocked events after it:\n")
         P(table(["Task", "Session", "Brief", "Window", "Compactions", "Largest before", "Replies after", "$w after", "Events after"],
                 [[x["task"], x["session"], x["brief"] or "none", x["autocompact"], x["compactions"], fk(x["max_before"]),
                   x["replies_after"], fd(x["w_after"]),
@@ -2381,23 +2377,9 @@ def render(report):
     else:
         P("No builder session compacted in the window.")
 
-    P("\n## Builder autocompaction arms\n")
-    arms = report["builder_arms"]
-    if arms:
-        P("The autocompaction trial's arms, a task's its first builder launch's, and their tasks' tickets done, reviews, CI "
-          "failures (PR heads), builder tokens and $w and compactions in the window, each per ticket done:\n")
-        P(table(["Arm", "Tasks", "Tickets done", "Reviews", "With findings", "CI failures", "Builder tokens", "$w", "Compactions",
-                 "Reviews per ticket", "Findings per ticket", "CI failures per ticket", "Tokens per ticket", "$w per ticket",
-                 "Compactions per ticket"],
-                [[x["arm"], x["tasks"], x["tickets_done"], x["reviews"], x["findings"], x["ci_failures"], fk(x["tokens"]), fd(x["w"]),
-                  x["compactions"], fd(x["reviews_per_ticket"]), fd(x["findings_per_ticket"]), fd(x["ci_failures_per_ticket"]),
-                  fk(x["tokens_per_ticket"]), fd(x["w_per_ticket"]), fd(x["compactions_per_ticket"])] for x in arms]))
-    else:
-        P("No task of the autocompaction trial in the window.")
-
     P("\n## Cache rebuilds\n")
-    P("A rebuild is a reply after a session's first writing over half of a context above 50k anew; a compaction, a context "
-      "below half of the reply before's, from over 100k, a reply with no context passed over.\n")
+    P("A rebuild is a reply after a session's first writing over half of a context above 50k anew; a compaction, one the "
+      "session's transcript records.\n")
     rb = report["rebuilds"]
     P(table(["Role", "Rebuilds", "Their extra $w (write minus read)", "Share of the role's $w", "Compactions"],
             [[x["role"], x["rebuilds"], fd(x["extra_w"]), share(x["extra_w"], x["role_w"]), x["compactions"]] for x in rb["roles"]]))

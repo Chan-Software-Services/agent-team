@@ -636,6 +636,15 @@ compact_row() {
      + (if $agent == "" then {} else {agent: $agent} end)' >>"$TEAM_HOME/usage/home-pc/2026-10-20.jsonl"
 }
 
+# The compaction a transcript records at 2026-10-20T<time>, as the export carries it on the reply of
+# compact_row's <request>: compacted_row <request> <time> <pre-tokens>
+compacted_row() {
+  local day=$TEAM_HOME/usage/home-pc/2026-10-20.jsonl
+  jq -c --arg request "req_$1" --arg at "2026-10-20T$2.000Z" --argjson before "$3" \
+    'if .request == $request then .compacted[$at] = $before else . end' "$day" >"$day.new"
+  mv "$day.new" "$day"
+}
+
 # A ledger line of 2026-10-20, its other fields a JSON object's: ledger_row <time> <task> <event>
 # [<more>]
 ledger_row() {
@@ -651,21 +660,110 @@ launch_row() {
     '{role: $role, session: $session, worktree: "/home/dan/agent-team/.claude/worktrees/1", toolkits: [], machine: "home-pc"} + $more')"
 }
 
+# A builder's transcript on 2026-10-20, as Claude Code writes it around an auto-compaction at the
+# 120k window: a reply at 88k, the compaction's record, then a reply at 48k.
+# builder_transcript <session> <dir>
+builder_transcript() {
+  mkdir -p "$2"
+  jq -nc --arg s "$1-0000-4000-8000-000000000000" '
+    def reply($time; $request; $read):
+      {type: "assistant", isSidechain: false, sessionId: $s, requestId: $request,
+        timestamp: "2026-10-20T\($time).000Z",
+        message: {model: "claude-opus-5-5", usage: {input_tokens: 0, cache_read_input_tokens: $read, output_tokens: 0}}};
+    reply("08:00:00"; "req_live_1"; 88000),
+    {type: "system", subtype: "compact_boundary", isSidechain: false, sessionId: $s,
+      timestamp: "2026-10-20T08:01:00.000Z", compactMetadata: {trigger: "auto", preTokens: 88500, postTokens: 9000}},
+    reply("08:02:00"; "req_live_2"; 48000)' >"$2/$1-0000-4000-8000-000000000000.jsonl"
+}
+
+@test "a builder's compaction at about 88k is counted, by the transcript's own compaction record" {
+  rm -r "${HOME:?}/.claude/projects"
+  ledger_row 07:00:00 T5 opened '{"project":"agent-team"}'
+  launch_row 07:01:00 T5 builder a7a7a7a7 '{"autocompact":"120k"}'
+  builder_transcript a7a7a7a7 "$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-1"
+  report_json
+  assert_equal "$(q '[.builder_compactions.sessions[] | [.session, .compactions, .max_before, .replies_after]]')" \
+    '[["a7a7a7a7",1,88500,1]]'
+  assert_equal "$(q '[.rebuilds.roles[] | [.role, .compactions]]')" '[["builder",1]]'
+  # The export carries the record, so the count outlives the transcript.
+  run_bin -0 team-tokens export
+  rm -r "${HOME:?}/.claude/projects"
+  report_json
+  assert_equal "$(q '[.builder_compactions.sessions[] | [.session, .compactions, .max_before, .replies_after]]')" \
+    '[["a7a7a7a7",1,88500,1]]'
+}
+
+# A compaction's record as a line of <session>'s transcript, a subagent's with <agent>:
+# compaction_record <session> <time> <pre-tokens> [<agent>]
+compaction_record() {
+  jq -nc --arg s "$1-0000-4000-8000-000000000000" --arg ts "2026-10-20T$2.000Z" --argjson before "$3" \
+    --arg agent "${4:-}" \
+    '{type: "system", subtype: "compact_boundary", isSidechain: ($agent != ""), sessionId: $s, timestamp: $ts,
+      compactMetadata: {trigger: "auto", preTokens: $before}} + (if $agent == "" then {} else {agentId: $agent} end)'
+}
+
+@test "a compaction recorded after its reply was exported joins that reply's day file, two with no reply between both count, and a subagent's stays its own" {
+  rm -r "${HOME:?}/.claude/projects"
+  ledger_row 07:00:00 T5 opened '{"project":"agent-team"}'
+  launch_row 07:01:00 T5 builder a7a7a7a7 '{"autocompact":"120k"}'
+  local dir=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-1
+  local transcript=$dir/a7a7a7a7-0000-4000-8000-000000000000.jsonl
+  builder_transcript a7a7a7a7 "$dir"
+  run_bin -0 team-tokens export
+  # The session then compacts twice and ends, and its subagent, which replied once, compacted too.
+  {
+    compaction_record a7a7a7a7 08:03:00 87000
+    compaction_record a7a7a7a7 08:04:00 86000
+  } >>"$transcript"
+  mkdir -p "$dir/a7a7a7a7-0000-4000-8000-000000000000/subagents"
+  {
+    jq -nc '{type: "assistant", isSidechain: true, agentId: "x1", sessionId: "a7a7a7a7-0000-4000-8000-000000000000",
+      requestId: "req_sub_1", timestamp: "2026-10-20T08:00:30.000Z",
+      message: {model: "claude-opus-5-5", usage: {input_tokens: 0, cache_read_input_tokens: 99000, output_tokens: 0}}}'
+    compaction_record a7a7a7a7 08:00:45 99000 x1
+  } >"$dir/a7a7a7a7-0000-4000-8000-000000000000/subagents/agent-x1.jsonl"
+  local expected='[["a7a7a7a7",3,88500,1]]'
+  local got='[.builder_compactions.sessions[] | [.session, .compactions, .max_before, .replies_after]]'
+  # Live, before the next export, and then from the day files alone.
+  report_json
+  assert_equal "$(q "$got")" "$expected"
+  run_bin -0 team-tokens export
+  rm -r "${HOME:?}/.claude/projects"
+  report_json
+  assert_equal "$(q "$got")" "$expected"
+  run -0 jq -sc '[.[] | select(.compacted) | [.request, [.compacted[]]]] | sort' "$TEAM_HOME"/usage/*/2026-10-20.jsonl
+  assert_equal "$output" '[["req_live_1",[88500]],["req_live_2",[87000,86000]],["req_sub_1",[99000]]]'
+}
+
+@test "a compaction record with no time is passed over, and one with no token count counts with 0" {
+  rm -r "${HOME:?}/.claude/projects"
+  ledger_row 07:00:00 T5 opened '{"project":"agent-team"}'
+  launch_row 07:01:00 T5 builder a7a7a7a7 '{"autocompact":"120k"}'
+  local dir=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-1
+  builder_transcript a7a7a7a7 "$dir"
+  compaction_record a7a7a7a7 08:03:00 87000 |
+    jq -c 'del(.compactMetadata)' >>"$dir/a7a7a7a7-0000-4000-8000-000000000000.jsonl"
+  compaction_record a7a7a7a7 08:04:00 99000 |
+    jq -c 'del(.timestamp)' >>"$dir/a7a7a7a7-0000-4000-8000-000000000000.jsonl"
+  report_json
+  assert_equal "$(q '[.builder_compactions.sessions[] | [.compactions, .max_before]]')" '[[2,88500]]'
+}
+
 # A report of its own for the builder compactions, on 2026-10-20 from 08:00, each reply's $w its
 # cache read's ($0.20 a million):
-# - T5's builder a5, launched on a brief with the 250k window: 120k, 215k, 40k, 60k, one compaction
-#   at 08:20 from 215k, then two replies (0.008, 0.012: 0.02 $w); its subagent's 400k then 10k is no
-#   main conversation's. After 08:20 the ledger says it asked a question (not shown), paused for a
-#   stow, was blocked and finished; before it, a done of its own (not shown); another session's done
-#   at 08:25 (not shown). Claude Code's own error reply at 08:15, with no usage, is between 215k
-#   and 40k;
+# - T5's builder a5, launched on a brief with the 250k window: 120k, 215k, 40k, 60k, one
+#   compaction at 08:20 from 215k, then two replies (0.008, 0.012: 0.02 $w); its subagent's own
+#   compaction, from 400k, is no main conversation's. After 08:20 the ledger says it asked a
+#   question (not shown), paused for a stow, was blocked and finished; at 08:20 itself it was
+#   blocked and before it done (neither shown); another session's done at 08:25 (not shown).
+#   Claude Code's own error reply at 08:15, with no usage, is between 215k and 40k;
 # - T5's builder b5, no brief and no window logged: 150k, 70k (a compaction at 09:10), 140k, 60k (a
 #   second, from 140k), then 200k and 90k (a third, from 200k): its first at 09:10 starts the count,
 #   so five replies after, 0.112 $w; no event after;
 # - T6's builder c6: 300k, an error reply with no usage, then 400k, past the mark with no drop:
 #   long, not compacted;
-# - T6's builder d6: 90k then 20k (under 100k before, so no compaction) and 150k then 75k (exactly
-#   half, so no compaction);
+# - T6's builder d6: 90k then 20k and 150k then 75k, drops its transcript records no compaction at:
+#   none counted;
 # - T6's reviewer e6, which compacts: not a builder's;
 # - T0's builder f0, the load check's, which compacts: team-test's.
 compaction_fixture() {
@@ -684,7 +782,7 @@ compaction_fixture() {
   compact_row 08:12:00 a5_s1 a5a5a5a5 400000 agent-x
   compact_row 08:13:00 a5_s2 a5a5a5a5 10000 agent-x
   compact_row 08:15:30 a5_e a5a5a5a5 0 "" "<synthetic>"
-  compact_row 08:20:00 a5_3 a5a5a5a5 40000
+  compact_row 08:20:30 a5_3 a5a5a5a5 40000
   compact_row 08:30:00 a5_4 a5a5a5a5 60000
   compact_row 09:00:00 b5_1 b5b5b5b5 150000
   compact_row 09:10:00 b5_2 b5b5b5b5 70000
@@ -703,8 +801,15 @@ compaction_fixture() {
   compact_row 09:10:00 e6_2 e6e6e6e6 20000
   compact_row 09:00:00 f0_1 f0f0f0f0 200000
   compact_row 09:10:00 f0_2 f0f0f0f0 20000
+  compacted_row a5_2 08:20:00 215000
+  compacted_row a5_s1 08:12:30 400000
+  compacted_row b5_1 09:05:00 150000
+  compacted_row b5_3 09:25:00 140000
+  compacted_row b5_5 09:45:00 200000
+  compacted_row e6_1 09:05:00 200000
+  compacted_row f0_1 09:05:00 200000
   ledger_row 08:15:00 T5 'done' '{"role":"builder","session":"a5a5a5a5"}'
-  ledger_row 08:20:00 T5 blocked '{"role":"builder","session":"a5a5a5a5","reason":"at the compaction reply"}'
+  ledger_row 08:20:00 T5 blocked '{"role":"builder","session":"a5a5a5a5","reason":"at the compaction"}'
   ledger_row 08:22:00 T5 question '{"role":"builder","session":"a5a5a5a5","text":"which?"}'
   ledger_row 08:23:00 T5 paused '{"role":"builder","session":"a5a5a5a5","reason":"stowed","cause":"stow"}'
   ledger_row 08:25:00 T6 'done' '{"role":"builder","session":"c6c6c6c6"}'
@@ -757,10 +862,12 @@ compaction_fixture() {
     minute=$((59 - n))
     launch_row 07:00:00 "T$n" builder "$((n + 10000000))"
     compact_row "08:$minute:00" "${n}_1" "$((n + 10000000))" 200000
+    compacted_row "${n}_1" "08:$minute:30" 200000
     compact_row "09:$minute:00" "${n}_2" "$((n + 10000000))" "$(((n < 18 ? n : 17) * 1000))"
   done
   launch_row 07:00:00 T17 builder 20000017
   compact_row 08:00:00 second_1 20000017 200000
+  compacted_row second_1 08:30:00 200000
   compact_row 09:00:00 second_2 20000017 17000
   report_json
   assert_equal "$(q '.builder_compactions.sessions | [length, (map(.session) | .[0:5]), .[-1].task]')" \
@@ -771,106 +878,6 @@ compaction_fixture() {
   assert_contains "$section" "| T6 | 10000006 |"
   [[ $section != *"| T5 | 10000005 |"* ]]
   assert_contains "$section" "and 5 more; --json gives every one."
-}
-
-# A report of its own for the autocompaction trial's arms, on 2026-10-20 from 08:00, each reply's $w
-# its cache read's ($0.20 a million):
-# - T5, in the 120k arm: its first builder a1 (sonnet, arm 120k) 150k, 200k, then 40k, a compaction,
-#   and its subagent's 10k: 400k tokens; its fix round's builder b1 (arm 120k) 50k, 60k; its
-#   reviewer e1's 70k is no builder's. Tickets 01 and 02 done, a review with findings then a pass,
-#   and CI failed on head h1 at a wait and again at the findings round's look (one failure), then
-#   passed on h2: 2 tickets, 2 reviews, 1 with findings, 1 CI failure, 510k tokens, 0.102 $w, 1
-#   compaction;
-# - T6, in the 250k arm: its builder c1 300k then 100k, a compaction; ticket 01 and a pass;
-# - T7, out of the trial: its first builder d1 logged no arm, so its later one with an arm, its
-#   80k and its ticket count in no arm;
-# - T0's builder f1 is the load check's, in no arm.
-arms_fixture() {
-  rm -r "${HOME:?}/.claude/projects"
-  mkdir -p "$TEAM_HOME/usage/home-pc"
-  : >"$TEAM_HOME/ledger.jsonl"
-  launch_row 07:00:00 T5 builder a1a1a1a1 '{"model":"sonnet","autocompact":"120k","autocompact_arm":"120k"}'
-  launch_row 07:01:00 T6 builder c1c1c1c1 '{"model":"sonnet","autocompact":"250k","autocompact_arm":"250k"}'
-  launch_row 07:02:00 T7 builder d1d1d1d1 '{"autocompact":"250k"}'
-  launch_row 07:03:00 T7 builder d2d2d2d2 '{"autocompact":"120k","autocompact_arm":"120k"}'
-  launch_row 07:04:00 T0 builder f1f1f1f1 '{"autocompact":"250k","autocompact_arm":"120k"}'
-  launch_row 08:30:00 T5 reviewer e1e1e1e1
-  launch_row 09:00:00 T5 builder b1b1b1b1 '{"model":"sonnet","autocompact":"120k","autocompact_arm":"120k"}'
-  compact_row 08:00:00 a1_1 a1a1a1a1 150000
-  compact_row 08:05:00 a1_2 a1a1a1a1 200000
-  compact_row 08:10:00 a1_3 a1a1a1a1 40000
-  compact_row 08:11:00 a1_s a1a1a1a1 10000 agent-x
-  compact_row 09:10:00 b1_1 b1b1b1b1 50000
-  compact_row 09:20:00 b1_2 b1b1b1b1 60000
-  compact_row 08:40:00 e1_1 e1e1e1e1 70000
-  compact_row 08:00:00 c1_1 c1c1c1c1 300000
-  compact_row 08:10:00 c1_2 c1c1c1c1 100000
-  compact_row 08:00:00 d1_1 d1d1d1d1 80000
-  compact_row 08:00:00 f1_1 f1f1f1f1 200000
-  compact_row 08:10:00 f1_2 f1f1f1f1 20000
-  ledger_row 08:20:00 T5 ticket-done '{"ticket":"01","commits":["c01"]}'
-  ledger_row 08:21:00 T5 ci '{"url":"https://github.com/o/r/pull/5","head":"h1","outcome":"failed"}'
-  ledger_row 08:50:00 T5 review '{"verdict":"findings","head":"h1"}'
-  ledger_row 08:55:00 T5 ci '{"url":"https://github.com/o/r/pull/5","head":"h1","outcome":"failed","look":true}'
-  ledger_row 09:30:00 T5 ticket-done '{"ticket":"02","commits":["c02"]}'
-  ledger_row 09:31:00 T5 ci '{"url":"https://github.com/o/r/pull/5","head":"h2","outcome":"passed"}'
-  ledger_row 09:40:00 T5 review '{"verdict":"pass","head":"h2"}'
-  ledger_row 08:20:00 T6 ticket-done '{"ticket":"01","commits":["c61"]}'
-  ledger_row 08:30:00 T6 review '{"verdict":"pass","head":"h6"}'
-  ledger_row 08:20:00 T7 ticket-done '{"ticket":"01","commits":["c71"]}'
-}
-
-@test "the report gives the autocompaction trial's arms by task: tickets done, review rounds, CI failures, builder tokens and compactions, each per ticket" {
-  arms_fixture
-  report_json
-  assert_equal "$(q '.builder_arms[]' | paste -sd ' ')" \
-    '{"arm":"120k","tasks":1,"tickets_done":2,"reviews":2,"findings":1,"ci_failures":1,"tokens":510000,"w":0.102,"compactions":1,"reviews_per_ticket":1,"findings_per_ticket":0.5,"ci_failures_per_ticket":0.5,"tokens_per_ticket":255000,"w_per_ticket":0.051,"compactions_per_ticket":0.5} {"arm":"250k","tasks":1,"tickets_done":1,"reviews":1,"findings":0,"ci_failures":0,"tokens":400000,"w":0.08,"compactions":1,"reviews_per_ticket":1,"findings_per_ticket":0,"ci_failures_per_ticket":0,"tokens_per_ticket":400000,"w_per_ticket":0.08,"compactions_per_ticket":1}'
-  run_bin -0 --separate-stderr team-tokens --until 2026-10-21T16:00Z
-  assert_contains "$output" $'\n'"## Builder autocompaction arms"$'\n'
-  section=${output#*$'\n'"## Builder autocompaction arms"$'\n'}
-  section=${section%%$'\n'"## Cache rebuilds"$'\n'*}
-  assert_contains "$section" "| Arm | Tasks | Tickets done | Reviews | With findings | CI failures | Builder tokens | \$w | Compactions | Reviews per ticket | Findings per ticket | CI failures per ticket | Tokens per ticket | \$w per ticket | Compactions per ticket |"
-  assert_contains "$section" "| 120k | 1 | 2 | 2 | 1 | 1 | 510k | 0.10 | 1 | 1.0 | 0.50 | 0.50 | 255k | 0.05 | 0.50 |"
-  assert_contains "$section" "| 250k | 1 | 1 | 1 | 0 | 0 | 400k | 0.08 | 1 | 1.0 | 0.00 | 0.00 | 400k | 0.08 | 1.0 |"
-  # --until before T5's fix round leaves its second ticket, review and builder out.
-  run_bin -0 team-tokens --until 2026-10-20T08:59Z --json
-  assert_equal "$(jq -c '[.builder_arms[] | [.arm, .tickets_done, .reviews, .ci_failures, .tokens]]' <<<"$output")" \
-    '[["120k",1,1,1,400000],["250k",1,1,0,400000]]'
-  # --task keeps that task's arm alone, and a window with no trial task says so.
-  report_json --task T6
-  assert_equal "$(q '[.builder_arms[].arm]')" '["250k"]'
-  run_bin -0 team-tokens --until 2026-10-21T16:00Z --task T7
-  assert_contains "$output" "## Builder autocompaction arms"$'\n\n'"No task of the autocompaction trial in the window."
-  # A task that logs no ticket-done counts one ticket per PR it merged: T8, in the 120k arm, one
-  # review and one merge, makes the arm's 3 reviews over 3 tickets.
-  launch_row 07:05:00 T8 builder g1g1g1g1 '{"model":"opus","autocompact":"120k","autocompact_arm":"120k"}'
-  ledger_row 09:00:00 T8 pr '{"url":"https://github.com/o/r/pull/8","head":"h8"}'
-  ledger_row 09:10:00 T8 review '{"verdict":"pass","head":"h8"}'
-  ledger_row 09:20:00 T8 merged '{"pr":8,"merge":"m8","head":"h8","by":"daniel"}'
-  report_json
-  assert_equal "$(q '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews, .reviews_per_ticket]')" '[2,3,3,1]'
-  # A merge after --until counts in no window that leaves it out.
-  run_bin -0 team-tokens --until 2026-10-20T09:15Z --json
-  assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews]' <<<"$output")" '[2,1,2]'
-  # A task that logged ticket-done counts those alone, not its merged PR beside them: T5's merge
-  # leaves the arm at T5's two tickets and T8's one PR.
-  ledger_row 09:35:00 T5 merged '{"pr":5,"merge":"m5","head":"h2","by":"daniel"}'
-  report_json
-  assert_equal "$(q '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews]')" '[2,3,3]'
-  # A ticket-done after --until does not make its task ticketed: T9 merged a PR at 09:25 and logged
-  # its ticket-dones at 10:00 and 10:05, so a window ending at 09:45 counts its PR, and one ending
-  # at 10:30 its two ticket-dones alone: T9 counts 2, where its PR would count 1.
-  launch_row 07:06:00 T9 builder h1h1h1h1 '{"model":"opus","autocompact":"120k","autocompact_arm":"120k"}'
-  ledger_row 09:25:00 T9 merged '{"pr":9,"merge":"m9","head":"h9","by":"daniel"}'
-  ledger_row 10:00:00 T9 ticket-done '{"ticket":"01","commits":["c91"]}'
-  ledger_row 10:05:00 T9 ticket-done '{"ticket":"02","commits":["c92"]}'
-  run_bin -0 team-tokens --until 2026-10-20T09:45Z --json
-  assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done]' <<<"$output")" '[3,4]'
-  run_bin -0 team-tokens --until 2026-10-20T10:30Z --json
-  assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done]' <<<"$output")" '[3,5]'
-  run_bin -0 team-tokens --help
-  assert_contains "$output" "builder autocompaction arms"
-  assert_contains "$output" "builder_arms [{arm, tasks, tickets_done"
 }
 
 @test "the report gives cost per outcome, relaunches and re-reviews from the ledger" {
@@ -1628,7 +1635,7 @@ read 1 of 4 transcripts; wrote 1 time file"
   mv "$BATS_TEST_TMPDIR/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
   local version usage_before
   version=$(jq .version "$scan")
-  assert_equal "$version" 6
+  assert_equal "$version" 7
   # Version 3's scan state, written before a heredoc's body was left out of a command's name.
   jq ".version = 3" "$scan" >"$BATS_TEST_TMPDIR/scan" && mv "$BATS_TEST_TMPDIR/scan" "$scan"
   usage_before=$(fingerprint "$usage"/*.jsonl)
