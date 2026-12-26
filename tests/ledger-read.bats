@@ -479,6 +479,82 @@ LEDGER
   assert_equal "$output" $'landed\nretro-plan'
 }
 
+# breaking_ledger, then the lines the mode threads hangs on, under today's names and the older ones,
+# and what it must drop: T17 closed under the rule by both sets of names; T18 closed before it; T19
+# is open; T20's thread and interview thread have the older names alone, its closing naming them;
+# T21's conversation is an escaped kind; T22's is torn. A note whose text ends in the word
+# conversation is kept, and T17's plain note, T19's launch and the lines that end in thread or
+# conversations are not.
+threads_ledger() {
+  breaking_ledger
+  cat >>"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
+{"ts":"2026-12-01T00:00:40Z","task":"T17","event":"opened","project":"p"}
+{"ts":"2026-12-01T00:00:41Z","task":"T17","event":"conversation","conversation":{"door":"discord","id":"1701"}}
+{"ts":"2026-12-01T00:00:42Z","task":"T17","event":"interview-conversation","conversation":"1702"}
+{"ts":"2026-12-01T00:00:43Z","task":"T17","event":"note","text":"dropped"}
+{"ts":"2026-12-01T00:00:44Z","task":"T17","event":"closed","conversations":["1701",{"door":"discord","id":"1702"}]}
+{"ts":"2026-12-01T00:00:45Z","task":"T18","event":"conversation","conversation":"1801"}
+{"ts":"2026-12-01T00:00:46Z","task":"T18","event":"closed"}
+{"ts":"2026-12-01T00:00:47Z","task":"T19","event":"conversation","conversation":"1901"}
+{"ts":"2026-12-01T00:00:48Z","task":"T19","event":"launch","role":"builder","session":"aaaa0001"}
+{"ts":"2026-12-01T00:00:49Z","task":"T20","event":"thread","discord_thread":"2001"}
+{"ts":"2026-12-01T00:00:50Z","task":"T20","event":"interview-thread","discord_thread":2002}
+{"ts":"2026-12-01T00:00:51Z","task":"T20","event":"closed","threads":["2001","2002"]}
+{"ts":"2026-12-01T00:00:52Z","task":"T21","event":"conversat\u0069on","conversation":"2101"}
+{"ts":"2026-12-01T00:00:53Z","task":"T21","event":"closed","conversations":["2101"]}
+{"ts":"2026-12-01T00:00:54Z","task":"T22","event":"conversation","conversation":"22
+{"ts":"2026-12-01T00:00:55Z","task":"T19","event":"note","text":"a conversation"}
+{"ts":"2026-12-01T00:00:56Z","task":"T19","event":"note","text":"a thread"}
+{"ts":"2026-12-01T00:00:57Z","task":"T19","event":"cleaned","reason":"conversations"}
+LEDGER
+}
+
+@test "threads keeps the lines that hold a closing, a conversation's kind by either name or an escape alone, and gives the whole ledger's answers" {
+  local program answer
+  threads_ledger
+  run -0 --separate-stderr kept_seconds threads
+  assert_equal "$output$stderr" "01 02 03 06 08 10 15 17 18 19 21 24 25 27 29 41 42 44 45 46 47 49 50 51 52 53 54 55"
+
+  # Every event the thread archive reads, and the threads each task's closing names or leaves out.
+  local programs=(
+    'ledger_events | map(select(.event | IN("closed", "conversation", "interview-conversation")))'
+    'ledger_events | by_task | map_values(select(any(.[]; .event == "closed"))
+      | {named: [.[] | .conversations // [] | .[] | door_id], logged: [.[] | .conversation // empty | door_id]}
+      | select(.logged != []))'
+  )
+  for program in "${programs[@]}"; do
+    run -0 whole '' "$program" -nRc "$TEAM_HOME/ledger.jsonl"
+    answer=$output
+    run -0 --separate-stderr filtered threads "$program" -nRc
+    assert_equal "$output$stderr" "$answer"
+  done
+  assert_equal "$answer" '{"T17":{"named":["1701","1702"],"logged":["1701","1702"]},"T18":{"named":[],"logged":["1801"]},"T20":{"named":["2001","2002"],"logged":["2001","2002"]},"T21":{"named":["2101"],"logged":["2101"]},"T8":{"named":[],"logged":["22"]}}'
+}
+
+# Each kind the thread archive asks for, and each old name upcast.jq of the library <dir> gives one,
+# that holds none of the texts the mode threads looks for, a line each in order: missed_kinds <dir>
+missed_kinds() {
+  # shellcheck disable=SC2016 # Expanded by the inner shell, and jq's variables.
+  jq -L "$1" -nr --rawfile upcast "$1/upcast.jq" 'include "upcast";
+    ["closed", "conversation", "interview-conversation"] as $kinds
+    | [$upcast | scan("\"([a-z][a-z0-9-]*)\"")[] | select(({event: .} | wire_upcast | .event) | IN($kinds[]))]
+    | . + $kinds | unique[] | tojson' |
+    grep -vF -f <(bash -c 'source "$1/bin/lib/team.sh"; printf "%s\n" "${LEDGER_THREAD_TEXTS[@]}"' _ "$REPO_ROOT")
+}
+
+@test "each name the wire has for a closing or a conversation's kind holds a text of the mode threads, so a rename of one is caught" {
+  run -1 missed_kinds "$lib"
+  assert_equal "$output" ""
+  copy=$BATS_TEST_TMPDIR/copy
+  mkdir "$copy"
+  copy_bin "$copy/bin"
+  rm "$copy/bin/lib/upcast.jq"
+  sed 's/{"thread":"conversation"/{"ended":"closed","talk":"conversation","thread":"conversation"/' \
+    "$lib/upcast.jq" >"$copy/bin/lib/upcast.jq"
+  run -0 missed_kinds "$copy/bin/lib"
+  assert_equal "$output" $'"ended"\n"talk"'
+}
+
 # The kinds the filter looks for, of the checkout's team.sh, a line each in order: filter_kinds
 filter_kinds() {
   # shellcheck disable=SC2016 # Expanded by the inner shell.
@@ -544,7 +620,7 @@ table_kinds() {
 
   for step in 'awk ledger-lines.awk' 'grep -aF' 'jq $marks' 'stat %s'; do
     fails_on_call "${step% *}" "${step#* }"
-    if [[ $step == awk* || $step == jq* ]]; then reads_all open sweep worded; else reads_all open sweep worded launches ends T11; fi
+    if [[ $step == awk* || $step == jq* ]]; then reads_all open sweep worded; else reads_all open sweep worded launches ends threads T11; fi
     [[ -s $STUB_CALLS/${step% *}.failed ]]
     rm "$BATS_TEST_TMPDIR/stubs/${step% *}"
   done
@@ -557,10 +633,10 @@ IFS= read -r real <"$STUB_FIXTURES/head.real"
 "$real" -c $(($2 / 2)) "$3"
 exit 1
 STUB
-  reads_all open sweep worded launches ends T11
+  reads_all open sweep worded launches ends threads T11
   rm "$BATS_TEST_TMPDIR/stubs/head"
 
-  TMPDIR=$BATS_TEST_TMPDIR/none reads_all open sweep worded launches ends T11
+  TMPDIR=$BATS_TEST_TMPDIR/none reads_all open sweep worded launches ends threads T11
 }
 
 @test "a filter that finds no line gives the program none, and says nothing" {
@@ -572,6 +648,8 @@ STUB
   assert_equal "$output$stderr" "[]"
   run -0 --separate-stderr filtered launches '[inputs]' -nRc
   assert_equal "$output$stderr" "[]"
+  run -0 --separate-stderr filtered threads '[inputs]' -nRc
+  assert_equal "$output$stderr" "[]"
   run -0 --separate-stderr kept open
   assert_equal "$output$stderr" "$(<"$TEAM_HOME/ledger.jsonl")"
   : >"$TEAM_HOME/ledger.jsonl"
@@ -581,7 +659,7 @@ STUB
 
 @test "with no ledger the program reads /dev/null, and its exit status is the caller's" {
   local mode
-  for mode in open worded launches T1; do
+  for mode in open worded launches threads T1; do
     run -0 --separate-stderr filtered "$mode" '[inputs], input_filename' -nRc
     assert_equal "$output$stderr" $'[]\n"/dev/null"'
   done

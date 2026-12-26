@@ -10,15 +10,17 @@
 # ledger_read drops lines as text first. Only these reads may use it, each by the mode that keeps
 # its lines:
 #   - of one task's events;
-#   - of every open task's events, as bin/lib/inbox-rules reads them;
+#   - of every open task's events, as bin/lib/inbox-rules reads them, and with them which tasks
+#     closed, as the capacity reading does (bin/lib/reading.sh);
 #   - of the default merge word's, its standing withdrawals among them (default_withdrawals), which
 #     look up the projects of the tasks that logged its events alone;
 #   - of which tasks are closed and each launch (team-janitor's tmp and disk steps);
 #   - the sweep's, of every open task's events and of a closed task's openings, launches, closings
 #     and review schedules;
-#   - of which tasks closed and which merged (team-current check).
+#   - of which tasks closed and which merged (team-current check);
+#   - of each task's conversations and closing (team-thread archive).
 # A read that needs a closed task's other lines may not, and passes the ledger to ledger_jq itself:
-# team-merge's snapshot, the thread archive, the digest and the retro.
+# team-merge's snapshot, the digest and the retro.
 # team-time gives the ledger to jq programs of its own.
 # shellcheck shell=bash
 
@@ -121,6 +123,10 @@ LEDGER_SWEEP_KINDS=("$LEDGER_CLOSE_KIND" "$LEDGER_LAUNCH_KIND" opened retro-sche
   architecture-schedule)
 # The kinds that end a task: its closing, and the merge that tells how it closed.
 LEDGER_END_KINDS=("$LEDGER_CLOSE_KIND" merged)
+# The texts a closing or a conversation's opening holds, quotes and all: the kinds closed,
+# conversation and interview-conversation, and the last two's older names, thread and
+# interview-thread.
+LEDGER_THREAD_TEXTS=("\"$LEDGER_CLOSE_KIND\"" 'conversation"' '"thread"' '"interview-thread"')
 
 # The ledger's lines that <mode>, as ledger_read takes it, needs, or 1 when a step failed:
 # _ledger_lines <mode> <ledger>
@@ -140,7 +146,9 @@ _ledger_lines() (
       [[ $mode != launches ]] || words=("$LEDGER_CLOSE_KIND" "$LEDGER_LAUNCH_KIND")
       [[ $mode != ends ]] || words=("${LEDGER_END_KINDS[@]}")
       words=("${words[@]/#/\"}")
-      head -c "$size" "$ledger" | _ledger_grep "${words[@]/%/\"}" || exit 1
+      words=("${words[@]/%/\"}")
+      [[ $mode != threads ]] || words=("${LEDGER_THREAD_TEXTS[@]}")
+      head -c "$size" "$ledger" | _ledger_grep "${words[@]}" || exit 1
       exit 0
       ;;
   esac
@@ -170,9 +178,10 @@ _ledger_grep() {
 
 # Run <program> as ledger_jq does, over the ledger's lines that hold its answer, which it is given
 # last, as a file; /dev/null when there is no ledger:
-# ledger_read open|sweep|worded|launches|ends|T<n> [--include <module>]... <program> [jq options...]
+# ledger_read <mode> [--include <module>]... <program> [jq options...], <mode> one of
 #   open      the lines of each task that is not closed, or that logged an event of the default
-#             merge word: the open tasks' events (open_ledger_events)
+#             merge word, and each line that holds a closing: the open tasks' events
+#             (open_ledger_events), and which tasks closed
 #   sweep     open's lines, and of each other task the lines that hold one of the kinds the sweep's
 #             findings read of a closed task: closed, launch, opened, retro-schedule and
 #             architecture-schedule
@@ -181,6 +190,8 @@ _ledger_grep() {
 #             has a line of is closed; a task with no such line is not closed as far as this read
 #             tells, whether or not the ledger knows it
 #   ends      the lines that hold a closing or a merge: when a task closed, and whether it merged
+#   threads   the lines that hold a closing or the opening of a task's conversation or interview:
+#             the threads of the closed tasks, and those each closing names
 #   T<n>      the lines that name the task
 # Other lines come too, so the program selects its own. An error of jq's names the ledger, by the
 # number the line has among the lines kept. When a step of the filter fails, it says so in one line

@@ -44,7 +44,8 @@ def task_branch_task:
 # worktree on a task's branch, or a ticket branch of it, whose task has no closed event and no
 # open worktree of that project and ticket (null for a task's branch), as half open, by task
 # number, then project. The program reads the ledger as bin/lib/reading.sh does (READING_HELD),
-# through ledger_jq with this module and stack included:
+# through ledger_read open with this module and stack included, whose lines hold each closed
+# task's closed event, but few of its others:
 #   ledger_events as $events | ($events | by_task) as $tasks
 #   | held_worktrees($tasks; [open_worktrees($events | open_task_events | .[]; $home)]; $worktrees)
 def held_worktrees($tasks; $open; $worktrees):

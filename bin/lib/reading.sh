@@ -9,11 +9,11 @@
 #                     returns 1
 #   reading_context   sets CODE (the code checkout, or the primary checkout of the one it is a
 #                     linked worktree of), projects and registry (read_registry's, exit 1 when it
-#                     fails), worktrees (every registered project's linked worktrees, a JSON array
-#                     of {project, branch, worktree}) and ledger (the ledger, or /dev/null)
-#   READING_HELD      the program of the worktrees held, which ledger_jq runs with capacity and
-#                     stack included, from the ledger as raw lines and $worktrees (held_worktrees
-#                     in capacity.jq)
+#                     fails) and worktrees (every registered project's linked worktrees, a JSON
+#                     array of {project, branch, worktree})
+#   READING_HELD      the program of the worktrees held, which ledger_read open runs with capacity
+#                     and stack included, from the ledger's lines of that mode and $worktrees
+#                     (held_worktrees in capacity.jq)
 #   machine_cpus      prints the machine's cores: TEAM_READING_CPUS, else nproc --all, never plain
 #                     nproc, which follows the cgroup's CPU quota; with no count, the reason,
 #                     returning 1
@@ -92,8 +92,6 @@ reading_context() {
         END { if (path != "") out() }' || true
     done | jq -Rn '[inputs | split("\t") | {project: .[0], branch: .[1], worktree: .[2]}]'
   )
-  ledger=$TEAM_HOME/ledger.jsonl
-  [[ -e $ledger ]] || ledger=/dev/null
 }
 
 # The last line <command> said on stderr ($work/err), or "no reason given".
@@ -318,7 +316,7 @@ fi'
   # The worktrees held, and the team paths: the team home, the code checkout, every project's pool
   # slots (pool_slots), each held worktree, and the gate's ~/.no-mistakes; every path resolved by
   # one realpath.
-  ledger_jq --include capacity --include stack "$READING_HELD" -nR --argjson worktrees "$worktrees" "$ledger" >"$work/held-given.json"
+  ledger_read open --include capacity --include stack "$READING_HELD" -nR --argjson worktrees "$worktrees" >"$work/held-given.json"
   mapfile -t paths < <(jq -r '.[].worktree' "$work/held-given.json")
   held_count=${#paths[@]}
   paths+=("$TEAM_HOME" "$TEAM_CODE" "$CODE" "$HOME/.no-mistakes")

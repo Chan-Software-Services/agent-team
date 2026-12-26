@@ -1228,6 +1228,127 @@ SCRIPT
     "$STATE_DIR/readings.jsonl")" '[["T7",0],["T9",400]]'
 }
 
+# sample_machine with seven more tasks' worktrees that git lists in agent-team's primary checkout,
+# and a ledger of 99 lines. Open T9 has worktree 2, ticket 02 in worktree 3, ticket 04 moved from 9
+# to 5 and ticket 05, returned, whose worktree 6 git still lists, as it does 4, on ticket 03's
+# branch, which the ledger does not hold. T30, in worktree 10, is not in the ledger. Closed T40 and
+# T42 returned their worktrees, 11 and 13, and closed T41 and T43 never did, 12 and 14; T40 and T41
+# have forty notes each, and T42 and T43 withdrew the default merge word.
+held_machine() {
+  sample_machine
+  local primary=$HOME/agent-team pool=$HOME/agent-team/.claude/worktrees spec branch number task
+  git init -q -b dev "$primary"
+  git -C "${primary:?}" commit -q --allow-empty -m "chore: start"
+  for spec in T9-work--02:3 T9-work--03:4 T9-work--04:5 T9-work--05:6 T30-lost:10 T40-work:11 T41-work:12 T42-work:13 T43-work:14; do
+    branch=feat/${spec%:*} number=${spec#*:}
+    git -C "${primary:?}" worktree add -q -b "$branch" "$pool/$number"
+  done
+  held_event T9 worktree-added 3 02
+  held_event T9 worktree-added 9 04
+  held_event T9 worktree-moved 5 04
+  held_event T9 worktree-added 6 05
+  held_event T9 worktree-returned 6 05
+  for spec in T40:11 T41:12 T42:13 T43:14; do
+    task=${spec%:*} number=${spec#*:}
+    opened "$task" agent-team "$pool/$number"
+    case $task in
+      T40 | T41) jq -cn --arg task "$task" 'range(40) | {ts: "2026-11-01T10:01:00Z", task: $task, event: "note", text: "note \(.)"}' >>"$TEAM_HOME/ledger.jsonl" ;;
+      *) jq -cn --arg task "$task" '{ts: "2026-11-01T10:02:00Z", task: $task, event: "merge-default-withdrawn", scope: "agent-team",
+        message: "1564100000000000001", channel: "1562486564871995482"}' >>"$TEAM_HOME/ledger.jsonl" ;;
+    esac
+    [[ $task != T4[02] ]] || held_event "$task" worktree-returned "$number"
+    jq -cn --arg task "$task" '{ts: "2026-11-01T11:00:00Z", task: $task, event: "closed", archive: [], returned: [], kept: []}' \
+      >>"$TEAM_HOME/ledger.jsonl"
+  done
+}
+
+# held_event <task> <kind> <worktree number> [<ticket>]: an event of an agent-team worktree.
+held_event() {
+  jq -cn --arg task "$1" --arg kind "$2" --arg wt "$HOME/agent-team/.claude/worktrees/$3" --arg ticket "${4:-}" \
+    '{ts: "2026-11-01T10:05:00Z", task: $task, event: $kind, project: "agent-team", branch: "feat/\($task)-work", worktree: $wt}
+      + (if $ticket == "" then {} else {ticket: $ticket} end)' >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# held: the worktrees held that a reading gives its caller, one "<task> <folder> [half open]" per
+# line; what the reading says on stderr is in $BATS_TEST_TMPDIR/held.err.
+held() {
+  local caller=$BATS_TEST_TMPDIR/held-caller
+  cat >"$caller" <<SCRIPT
+set -euo pipefail
+source "$REPO_ROOT/bin/lib/team.sh"
+source "\$TEAM_LIB/reading.sh"
+build() { cp "\$work/held.json" "$BATS_TEST_TMPDIR/held.json"; echo '{}'; }
+take_reading "\$(team_mktemp -d)" build
+SCRIPT
+  TEAM_HOME=$TEAM_HOME bash "$caller" 2>"$BATS_TEST_TMPDIR/held.err"
+  jq -r '.[] | "\(.task) \(.worktree | split("/") | last)\(if .half_open then " half open" else "" end)"' "$BATS_TEST_TMPDIR/held.json"
+}
+
+# What held prints on held_machine.
+HELD="T7 Conventioner
+T9 2
+T9 3
+T9 4 half open
+T9 5
+T9 6 half open
+T30 10 half open"
+
+# log_held_lines: from here on, the jq that runs the program of the worktrees held logs how many
+# lines it is given, the lines of its last argument, to $STUB_CALLS/held-lines.
+log_held_lines() {
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  command -v jq >"$STUB_FIXTURES/jq.real"
+  stub_command jq
+  stub_script jq <<'STUB'
+IFS= read -r real <"$STUB_FIXTURES/jq.real"
+[[ "$*" != *'| held_worktrees('* ]] || wc -l <"${!#}" >>"$STUB_CALLS/held-lines"
+exec "$real" "$@"
+STUB
+}
+
+@test "a reading's worktrees held come from the open tasks' lines, the closings and the lines of a closed task that logged a default word alone" {
+  held_machine
+  log_held_lines
+  assert_equal "$(held)" "$HELD"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/held.err")" ""
+  # The seven lines of T7 and T9, the closings of T40 and T41, and the seven of T42 and T43.
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 99
+  assert_equal "$(<"$STUB_CALLS/held-lines")" 16
+}
+
+@test "sample: a reading whose filter of the ledger's lines fails reads the whole ledger and says so, with the same worktrees held" {
+  held_machine
+  log_held_lines
+  fails_on_call stat %s
+  proc 200 1 300 40 "$HOME/agent-team/.claude/worktrees/3"
+  proc 201 1 100 10 "$HOME/agent-team/.claude/worktrees/10"
+  assert_equal "$(held)" "$HELD"
+  run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-capacity: ledger_read: the filter of the ledger's lines failed: reading all of it"
+  assert_equal "$(jq -c --argjson mib "$MIB" '.tasks | map([.task, ((.memory - ([.stacks[].memory] | add // 0)) / $mib)])' \
+    "$STATE_DIR/readings.jsonl")" '[["T7",0],["T9",300],["T30",100]]'
+  [[ -s $STUB_CALLS/stat.failed ]]
+  assert_equal "$(<"$STUB_CALLS/held-lines")" $'99\n99'
+}
+
+@test "sample: with no ledger each worktree on a task's branch is half open, and nothing is said" {
+  held_machine
+  rm "$TEAM_HOME/ledger.jsonl"
+  assert_equal "$(held)" "T9 3 half open
+T9 4 half open
+T9 5 half open
+T9 6 half open
+T30 10 half open
+T40 11 half open
+T41 12 half open
+T42 13 half open
+T43 14 half open"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/held.err")" ""
+  run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output$stderr" ""
+}
+
 @test "sample: a git pool's unregistered numbered worktree is the team's, and a folder of another name is not" {
   sample_machine
   # agent-team's pool registers worktrees 1 to 5; 7 is made on demand, 07 and load-check are not
