@@ -921,6 +921,8 @@ text_only_calls() {
   # With a python3 that fails, a call naming none of the reader's words still passes at once.
   printf '#!/usr/bin/env bash\necho "python3: broken" >&2\nexit 1\n' >"$BATS_TEST_TMPDIR/stubs/python3"
   chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
+  # macOS puts Homebrew's python3 ahead of the rest of PATH.
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
   bash_call -0 "ls -la && git status"
   bash_call -2 "git stash push -m wip"
   assert_equal "$stderr" "Blocked: team guard fence could not read the command (python3: broken); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way."
@@ -934,17 +936,22 @@ reader_is() {
   export CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
 }
 
-@test "a fence_rules.py that exits silently or hangs is refused, could not decide at classes, naming why" {
+@test "a slow fence_rules.py is waited for, and one that exits silently or hangs is refused, could not decide at classes, naming why" {
   local checks_line="team guard fence checks: arguments, input, command, triggers, classes; could not decide at classes."
   reader_is 'import sys; sys.exit(3)'
   assistant_call -2 "gh pr view 6"
   assert_equal "$stderr:$checks" "Blocked: team guard fence could not read the command (fence_rules.py exited exit status: 3); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.:$checks_line"
   bash_call -0 "git status"
-  reader_is 'import time; time.sleep(30)'
+  # A loaded machine slows the reader past ten seconds: a harmless call still passes.
+  reader_is 'import time; time.sleep(15); print("end")'
+  bash_call -0 "gh pr view 6"
+  # A reader that hangs is stopped inside the hook's own 60 seconds, and since it judged nothing
+  # its words ask for the call once more.
+  reader_is 'import time; time.sleep(90)'
   SECONDS=0
   bash_call -2 "git push"
-  assert_equal "$stderr:$checks" "Blocked: team guard fence could not read the command (fence_rules.py gave no answer within 10 seconds); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.:$checks_line"
-  ((SECONDS < 25))
+  assert_equal "$stderr:$checks" "Blocked: team guard fence could not read the command (fence_rules.py gave no answer within 45 seconds); a guard that ran out of time judged nothing, so make the same call once more after your own heavy run ends, report a second timeout as BLOCKED, and do not reach it another way.:$checks_line"
+  ((SECONDS < 60))
 }
 
 @test "a fenced machine refuses a push when its reader ends no answer, empty or with a class and no end line" {
