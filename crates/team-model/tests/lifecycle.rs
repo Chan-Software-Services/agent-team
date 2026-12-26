@@ -713,6 +713,42 @@ fn a_pass_on_a_fixs_head_counts_for_the_pr_logged_at_that_head_after_it_as_for_a
 }
 
 #[test]
+fn a_pass_logged_before_a_prs_first_pr_event_is_no_review_of_that_pr_at_its_pr_or_at_a_rewrite_to_it()
+ {
+    let mut ledger = Ledger::new();
+    ledger.opened("feature");
+    ledger.on("review", json!({"verdict": "pass", "head": "1111111"}));
+    ledger.on("review", json!({"verdict": "pass", "head": "2222222"}));
+    ledger.on(
+        "gate-run",
+        json!({"run": "gate-1", "head": "1111111", "outcome": "pushed"}),
+    );
+    let pr = |url: &str, head: &str| json!({"url": url, "head": head});
+    let url = "https://github.com/owner/proj/pull/5";
+    let phase_verdict =
+        |ledger: &Ledger| format!("{} {}", ledger.phase(), ledger.json()["prs"][0]["verdict"]);
+    ledger.on("pr", pr(url, "1111111"));
+    assert_eq!(phase_verdict(&ledger), "in-review null");
+    ledger.on(
+        "history-rewritten",
+        json!({"project": "proj", "branch": "feat/T1-tooling", "old_head": "1111111", "head": "2222222"}),
+    );
+    assert_eq!(phase_verdict(&ledger), "in-review null");
+    ledger.on("review", json!({"verdict": "pass", "head": "2222222"}));
+    assert_eq!(ledger.phase(), "awaiting-merge");
+
+    ledger.on("review", json!({"verdict": "pass", "head": "3333333"}));
+    ledger.on("pr", pr(&format!("{url}/"), "3333333"));
+    assert_eq!(phase_verdict(&ledger), "awaiting-merge \"pass\"");
+
+    ledger.on("pr", pr("https://github.com/owner/proj/pull/9", "3333333"));
+    assert_eq!(phase_verdict(&ledger), "in-review null");
+
+    ledger.on("pr", pr(url, "3333333"));
+    assert_eq!(phase_verdict(&ledger), "awaiting-merge \"pass\"");
+}
+
+#[test]
 fn a_rewrite_with_no_pr_logged_moves_no_phase_while_a_review_puts_a_building_task_in_review() {
     let mut ledger = Ledger::new();
     ledger.opened("small");
@@ -3028,8 +3064,8 @@ proptest! {
         let json = state.to_json();
         prop_assert_eq!(keys(&json), [
             "status", "path", "opened_at", "phase", "since", "approval", "withdrawal", "prs",
-            "reviews", "parks", "asks", "stow", "tickets", "running", "ended_builder", "ticket_worktrees",
-            "counts", "seen"
+            "reviews", "reviews_before", "parks", "asks", "stow", "tickets", "running", "ended_builder",
+            "ticket_worktrees", "counts", "seen"
         ]);
         let ledger: String = events
             .iter()
