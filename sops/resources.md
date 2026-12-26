@@ -146,6 +146,7 @@ The gate's daemon takes the slice and the login only when it restarts: `install`
 Docker's containers are not in the slice: rootful Docker keeps them in its own cgroups (its driver is `systemd`, cgroup v2), so a stack's memory is held by its own `mem_limit`s.
 The coordinator and Daniel's own sessions are never in the slice.
 A browser a worker starts stays in the scope it was started in, its session's or its `team-heavy` run's, because the session's environment names no D-Bus session bus (`DBUS_SESSION_BUS_ADDRESS` is `disabled:` in every worker's settings but an ops launch's, which starts no browser): Chromium otherwise asks the user manager to move it into an `app-*.scope` in `app.slice`, which has no limit.
+The walk view's unit, `agent-team-walk-view`, is started with the user manager's own environment, bus included, so `walk-view` gives its Chromium none, and it stays in the unit, under its `MemoryMax`.
 
 ## Placement
 
@@ -291,8 +292,8 @@ Who asks:
 | `team-heavy test` | `test:<kind>`, by `admit --entry` with its run table entry and no lock | waits ("A test run's wait" below); under a test run already (`TEAM_RUN_ENTRY`), and with no team home, it asks nothing |
 | a worker's call through the router (`bin/lib/test-router`) | `test:<project>:<command>`, as a `team-heavy test` run of the whole call | as `team-heavy test` |
 
-The router routes only a call that starts with one of its project's test commands, a leading `cd <dir>` and `NAME=value` words aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
-It reads the call's words, by the rule `bin/lib/test-router`'s header states, and refuses nothing, so every other call runs as it did.
+The router routes only a call that starts with one of its project's test commands, `NAME=value` settings, quoted or not, and one leading `cd <dir>` aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
+It reads the call by the rule `bin/lib/test-router`'s header states, runs none of a setting's value, and refuses nothing, so every other call runs as it did.
 The coordinator turns it on for a project with the key `test_commands` of its entry in the project registry (`team project --help=full`), each command 1 to 4 words, a longer one listed before a shorter one it starts with, since the first that matches names the kind.
 A list names every command the project wants routed, an empty list turns the route off, and a project without the key has none.
 `team-worker` gives the route to a builder's, planner's and reviewer's session at its launch, so a session keeps what it was launched with.
