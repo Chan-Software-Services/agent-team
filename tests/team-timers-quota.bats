@@ -438,6 +438,28 @@ week_back() {
   jq -cn --arg task "$1" --arg id "$2" '{task: $task, event: "resumed", id: $id, week_back: true}'
 }
 
+# The "Usage and warnings" section a digest posted now would hold.
+digest_warnings() {
+  mkdir -p "$TEAM_HOME/assistant"
+  printf '{"times": ["06:00"]}\n' >"$TEAM_HOME/assistant/digest.json"
+  "$REPO_ROOT/bin/team-digest" draft | sed -n '/^\*\*Usage and warnings\*\*$/,/^$/p'
+}
+
+@test "a usage reading under a notice's threshold before its window's reset ends it, and the digest says it no more" {
+  quota_reading 91
+  run_bin -0 team-timers run
+  assert_contains "$(digest_warnings)" "the week is at 91%, past 90%"
+
+  # A limit reset took the week down, its reset date the same.
+  usage_week 28
+  run_bin -0 team-timers run
+  local warnings
+  warnings=$(digest_warnings)
+  assert_contains "$warnings" "- Week: 72% left"
+  assert_equal "$(grep 'the week is at' <<<"$warnings")" ""
+  assert_equal "$(quota_notices)" '[]'
+}
+
 # The log lines of the week's stop and its end, none included.
 stop_log() {
   quota_log | grep -e 'logged the limit' -e 'the week is back' || true
