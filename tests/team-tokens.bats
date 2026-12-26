@@ -1133,8 +1133,8 @@ tool SendMessage: 1 1 1"
 # The counts' fixture, fixtures/team-tokens/counts/: a builder abababab's transcript, every other
 # string marked CONTENT-, whose lines are:
 # - 2026-10-20: an edit of a.py, then a first diagnostics attachment, on a.py (a warning and an
-#   Error), b b.ts (its uri's space encoded; severity 1), c.js (no error), i.py (an Error) and
-#   clean.py (no diagnostic); edits of a.py and b b.ts; a second attachment, on c.js (ERROR) and on
+#   Error), b b.ts (its uri's space encoded; severity 1), c.js (no error), i.py (an Error),
+#   p.py (a warning) and clean.py (no diagnostic); edits of a.py, b b.ts and p.py; a second attachment, on c.js (ERROR) and on
 #   i.py with nothing left, so an edit of each then acts on the second's c.js alone; a third, on
 #   d.py (error), plain.mjs (a plain path, no uri; 1), f.py (1), g.py twice (an Error and a hint)
 #   and h.py (severities true, "1", null and 1.5: no error); d.py read, and edited only by a
@@ -1156,7 +1156,7 @@ counts_fixture() {
   run_bin -0 --separate-stderr team-tokens time
   assert_equal "$stderr" ""
   assert_equal "$(jq -c '[.day, .counts]' <<<"$output")" \
-    '["2026-10-20",{"search_calls":1,"edits":{".js":1,".mjs":1,".py":3,".ts":1},"diagnostic_sets":10,"diagnostic_sets_acted":5,"error_sets":8,"error_sets_acted":5}]
+    '["2026-10-20",{"search_calls":1,"edits":{".js":1,".mjs":1,".py":4,".ts":1},"diagnostic_sets":11,"diagnostic_sets_acted":6,"error_sets":8,"error_sets_acted":5}]
 ["2026-10-21",{"search_calls":0,"edits":{"":6,".cjs":1,".gz":1,".ipynb":2,".py":2},"diagnostic_sets":2,"diagnostic_sets_acted":0,"error_sets":1,"error_sets_acted":0}]'
 }
 

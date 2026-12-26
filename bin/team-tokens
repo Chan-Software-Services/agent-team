@@ -472,7 +472,8 @@ def dumps(row):
 
 
 # The time rows: where a launched worker session's time went, from its transcript, durations, names
-# and counts only (the header says how). Times are whole microseconds since the epoch, so sums are exact.
+# and counts only (the header says how). Times are whole microseconds since the epoch, so sums are
+# exact.
 
 # The programs whose next word names what they do, each with those of its words that a second one
 # follows (gh pr checks, docker compose up, no-mistakes axi run), so no other argument (a sha, a
@@ -725,17 +726,18 @@ def day_counts(entries):
         "search_calls": 0, "edits": collections.Counter(),
         "diagnostic_sets": 0, "diagnostic_sets_acted": 0, "error_sets": 0, "error_sets_acted": 0,
     })
-    # Each file's last diagnostics no edit has acted on yet: their day, and whether they hold an error.
+    # Each file's last diagnostics no edit has acted on yet: their day's counts, and whether they
+    # hold an error.
     waiting = {}
     for index, (at, _, entry) in enumerate(entries):
-        day, attachment = days[day_of(at)], entry.get("attachment")
+        counts, attachment = days[day_of(at)], entry.get("attachment")
         if entry.get("type") == "attachment" and isinstance(attachment, dict) and attachment.get("type") == "diagnostics":
             for path, (some, error) in diagnosed(attachment).items():
                 waiting.pop(path, None)
                 if some:
-                    waiting[path] = (day, error)
-                    day["diagnostic_sets"] += 1
-                    day["error_sets"] += error
+                    waiting[path] = (counts, error)
+                    counts["diagnostic_sets"] += 1
+                    counts["error_sets"] += error
         if entry.get("type") != "assistant":
             continue
         for block in (entry.get("message") or {}).get("content") or []:
@@ -743,15 +745,15 @@ def day_counts(entries):
                 continue
             name, args = block.get("name"), block.get("input") if isinstance(block.get("input"), dict) else {}
             if name == "Bash":
-                day["search_calls"] += searches(str(args.get("command", "")))
+                counts["search_calls"] += searches(str(args.get("command", "")))
             path = args.get(EDITORS[name]) if name in EDITORS else None
             if not isinstance(path, str):
                 continue
-            day["edits"][extension(path)] += 1
+            counts["edits"][extension(path)] += 1
             if name in ACTORS and path in waiting and index < len(entries) - 1:
-                told, error = waiting.pop(path)
-                told["diagnostic_sets_acted"] += 1
-                told["error_sets_acted"] += error
+                diagnosed_day, error = waiting.pop(path)
+                diagnosed_day["diagnostic_sets_acted"] += 1
+                diagnosed_day["error_sets_acted"] += error
     return days
 
 
