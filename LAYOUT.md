@@ -213,9 +213,23 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `README.md`, `SETUP.md`: what a stranger reads first, with the sentence Daniel types on a new machine, and the agent's entry point for "set up as host".
 - `roles/`: the role prompts each session's system prompt is appended with, one per role, the coordinator's, the assistant's and its read session's included; `team-worker` follows a planner's, builder's, reviewer's or topic's with its project's root `CLAUDE.md` and `AGENTS.md` at `origin/<base>`.
 - `rust-toolchain.toml`: the Rust toolchain every checkout builds with, its channel, profile and components, which rustup reads below the root and `team-doctor`'s `tool rust-toolchain` line checks.
-- `servers/`: the toolkits' and sessions' MCP servers, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, the link fetcher's page reader, and the packages of the effect toolkit's tests and the frontend toolkit's host, walk view and Vue fixture.
+- `servers/`: the toolkits' and sessions' MCP servers, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, the link fetcher's page reader, the prototype command `look.mjs`, and the packages of the effect toolkit's tests and the frontend toolkit's host, walk view and Vue fixture.
   - `fetch-extract.mjs`: reads one page on stdin into one JSON object, its title, author, date and text, for `team fetch`, which runs it in a stage with no network.
   - `install`: puts them in the gitignored `servers/node_modules/`, as `team-bootstrap` does while `team-doctor`'s `servers` line fails.
+  - `look.mjs`: `look`, the command a session builds a prototype page with from a project's own styles, takes its labelled pictures, keeps the ones picked and sets the built screen beside them; its header is its `--help`.
+  - `look/`: its modules, one per subcommand and what they share:
+    - `allowed.mjs`: the elements and attributes a prototype's markup may have, which `markup.mjs` refuses by and `page.js` draws by.
+    - `build.mjs`: `look page`: the recipes, the app's files read at the named commit, and `page.json`.
+    - `common.mjs`: refusals, JSON, hashes and whole-file writes.
+    - `compare.mjs`: `look compare`: the pairs, `compare.json` and `compare.md`, the picked side drawn again from what `pick.json` hashes.
+    - `markup.mjs`: reads `page.html` into the page's data, and names what it refuses.
+    - `page.js`: the script of the drawn page, the only one its headers let run.
+    - `pick.mjs`: `look pick`: the parts of the pick, `pick.json`'s hashes, taking over another pick, and `--drop`.
+    - `pictures.mjs`: the browser: a page's picture with what went wrong in it, the strip above a picture, and two pictures side by side.
+    - `server.mjs`: serves a page on the loopback at an address that works once, with the headers that keep it to its own data.
+    - `shoot.mjs`: `look shoot`: each picture of a list, written whole.
+    - `shots.mjs`: reads and checks `shots.json`, and names an entry's files.
+    - `styles.mjs`: a project's sheets as one text: Tailwind's compiler, a plain sheet's imports, Vue's scoped blocks, and the fonts and images inside.
   - `package.json` and `package-lock.json`: the packages and their pins, among them:
     - `@effect/platform-browser`: the Effect browser platform `foldkit` takes as a peer, for the effect toolkit's fixture Foldkit app.
     - `@effect/tsgo`: Effect's language service on TypeScript 7, whose `effect-tsgo` the effect toolkit's test runs its post-edit hook and the `effect-v4` skill's check against.
@@ -229,9 +243,10 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `code-inspector-plugin`: the build plugin whose source attributes the fixture Vue app also writes, for the host's `attr` adapter.
     - `effect`: the Effect version whose exports the effect toolkit's test holds the `effect-v4` skill's trap table to.
     - `foldkit`: the Foldkit version that app pins, the framework of the effect toolkit's fixture app.
-    - `linkedom`: the document `fetch-extract.mjs` reads a page into, which runs none of its scripts.
+    - `linkedom`: the document `fetch-extract.mjs` reads a page into, and `look/markup.mjs` a prototype's markup, which runs none of its scripts.
     - `mongodb`: the driver the prod-mongo server counts and checks its dumps with, at the version the pinned MongoDB MCP server installs.
-    - `playwright-core`: the engine API of the frontend toolkit's prototyping host and the browser toolkit's engine tiles, whose own installer fetches its pinned Chromium, Firefox and WebKit, never `servers/install`.
+    - `playwright-core`: the engine API of the frontend toolkit's prototyping host and the browser toolkit's engine tiles, and what `look.mjs` takes its pictures with, whose own installer fetches its pinned Chromium, Firefox and WebKit, never `servers/install`.
+    - `tailwindcss`: the compiler `look/styles.mjs` builds a Tailwind project's sheet with, for the classes a prototype uses.
     - `typescript`: TypeScript 7, which `effect-tsgo diagnostics` needs installed beside it, though `@effect/tsgo` declares no peer.
     - `vite`: the Vite that runs both fixture apps' dev servers, on the minor version that Foldkit app pins.
     - `vite-plugin-vue-devtools`: the plugin that brings the Vue inspector to the fixture Vue app, the one Conventioner runs.
@@ -387,7 +402,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/tests-run-clock.bats`: `tests/run bats --clock-ahead` on a checkout of its own: a date 30 days ahead fails a year ahead, a `wall-clock` test is not run, the files a change, a fixture or the clock run's own code touches, and the refusals.
   - `tests/tests-run-rust.bats`: `tests/run rust` on stub Rust tools: its steps, their stop, the missing tool, the jobs and wrapper it sets, `--changed` and `--list`.
   - `tests/timings.tsv`: each bats file's seconds on Linux in one CI run, and on macOS as the last CI run with macOS bats jobs had them, which `tests/shards` weighs it by on a local run, and on CI only when `shard-plan` cannot read the merge queue's latest successful run that landed.
-  - `tests/toolkits/`: the toolkits' Node tests.
+  - `tests/toolkits/`: the toolkits' Node tests, and those of `servers/fetch-extract.mjs` and `servers/look.mjs`.
   - `tests/vendor/`: bats-core, vendored, with the two patches its `VENDOR.md` describes.
   - `tests/wait-for-condition.bats`: `wait_for_condition` (`tests/helpers/common.bash`), the tests' shared bounded wait: its asks and pauses counted, its message when a wait runs out, `!`, `--alive` and its usage errors.
   - `tests/worktree-git.bats`: `bin/lib/team.sh`'s worktree git runners (`worktree_git_dir`, `wt_run`, `wt_git`, `worktree_git_mismatch`, `worktree_git_refusal`) and the library's own worktree reads through them, on worktrees whose `.git` file names another git directory.
