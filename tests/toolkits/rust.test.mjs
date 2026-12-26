@@ -217,6 +217,7 @@ describe("the rust-core skill", () => {
   test("gives the layout: a virtual workspace, crates under crates/, each taking the workspace's lints, and the design doc", () => {
     const text = section("## 2. The layout");
     assert.match(text, /`crates\/`/);
+    assert.match(text, /takes its package fields from the workspace/);
     assert.match(text, /`\[lints\] workspace = true`/);
     assert.match(text, /ticket/);
     const doc = text.split("\n").find((line) => line.includes("`docs/rust-core.md`"));
@@ -357,22 +358,32 @@ describe("the rust-core skill", () => {
     ].sort());
   });
 
-  // The end check is the change's share of `tests/run rust`: each script that run calls is read from
-  // `tests/run`, so a script step added there fails this test until the skill names it.
+  // The end check is the change's share of `tests/run rust`. Each command that run makes, by name or
+  // from the root, is a key here, beside the skill's command for it, or null where the skill has none.
   test("ends on the checks the change reaches and leaves the rest to CI, with a Rust check line and the reviewer's run", () => {
     const text = section("## 7. The check");
-    for (const command of ["cargo fmt --all --check", "cargo clippy --locked -p <crate> --all-targets -- -D warnings",
-      "cargo nextest run --locked -p <crate> --test <file> <name>", "comment-check check --base origin/dev",
-      "cargo-deny --locked --config deny.toml check"]) {
-      assert.ok(text.includes(`\`${command}\``), `"The check" does not name ${command}`);
+    const share = {
+      "cargo fmt --all --check": "cargo fmt --all --check",
+      "cargo clippy --workspace --all-targets --locked -- -D warnings":
+        "cargo clippy --locked -p <crate> --all-targets -- -D warnings",
+      "cargo nextest run --workspace --locked --no-tests=pass": "cargo nextest run --locked -p <crate> --test <file> <name>",
+      "cargo test --doc --workspace --locked": null,
+      "cargo fetch --locked": null,
+      "cargo-deny --locked --offline --config deny.toml check": "cargo-deny --locked --config deny.toml check",
+      "cargo-deny --offline --manifest-path tests/fixtures/rust-deny/Cargo.toml --config deny.toml check licenses": null,
+      "tests/crate-rules": "tests/crate-rules",
+      "comment-check check --base origin/dev": "comment-check check --base origin/dev",
+      "tests/rust-tree-rules": "tests/rust-tree-rules",
+      "tests/rust-reads": "tests/rust-reads",
+    };
+    assert.deepEqual(rustRunCommands().sort(), Object.keys(share).sort());
+    for (const command of Object.values(share)) {
+      if (command) assert.ok(text.includes(`\`${command}\``), `"The check" does not name ${command}`);
     }
-    const whole = readFileSync(join(repoRoot, "tests", "run"), "utf8").split("\nrun_rust() {\n")[1]?.split("\n}\n")[0] ?? "";
-    const scripts = [...whole.matchAll(/"\$root\/(tests\/[a-z-]+)"/g)].map(([, script]) => script);
-    assert.ok(scripts.length > 0, "tests/run's rust run names no script step");
-    for (const script of scripts) assert.ok(text.includes(`\`${script}\``), `"The check" does not name ${script}`);
+    assert.match(text, /`--lib --bins <name>` for a unit test/);
     // The scripts a teamd test runs use the `team` binary, which the whole run builds and names for them.
     assert.match(text, /a `teamd` test takes `TEAM_CLI=\$PWD\/target\/debug\/team` after `cargo build --locked -p team-cli`/);
-    assert.match(text, /[Ee]ach crate you changed and each that uses an interface you altered/);
+    assert.match(text, /[Ee]ach crate you changed and each where a search finds a use of an item you altered/);
     assert.match(text, /CI's `rust` job runs the rest/);
     assert.match(text, /a whole `tests\/run rust` is not yours to run before a report/);
     assert.match(text, /"Rust check" line in the PR body/);
@@ -381,6 +392,41 @@ describe("the rust-core skill", () => {
     assert.match(text, /never a replacement/);
   });
 });
+
+// The commands `run_rust` of `tests/run` makes, run with each tool and script it has today a stub.
+// A command it does not have today is logged too when found by name, and fails the run when it is a path.
+function rustRunCommands() {
+  const body = readFileSync(join(repoRoot, "tests", "run"), "utf8").split("\nrun_rust() {\n")[1]?.split("\n}\n")[0];
+  assert.ok(body, "tests/run has no run_rust");
+  const root = tempDir("rust-run");
+  const log = join(root, "commands");
+  mkdirSync(join(root, "tests"));
+  for (const name of ["crate-rules", "rust-tree-rules", "rust-reads"]) {
+    writeFileSync(join(root, "tests", name), `#!/bin/sh\necho tests/${name} "$@" >>"$LOG"\n`, { mode: 0o755 });
+  }
+  const script = `set -euo pipefail
+command_not_found_handle() { echo "$*" >>"$LOG"; }
+cargo() { echo "cargo $*" >>"$LOG"; }
+cargo-nextest() { echo "cargo-nextest $*" >>"$LOG"; }
+comment-check() { echo "comment-check $*" >>"$LOG"; }
+cargo-deny() {
+  echo "cargo-deny $*" >>"$LOG"
+  [[ $* != *rust-deny* ]] || { echo 'refused-license GPL-3.0-only'; return 1; }
+}
+budget_jobs() { :; }
+teamd_unset_cargo_tmpdir() { :; }
+fetch_advisories() { :; }
+run_rust() {
+${body}
+}
+root=$PWD base=origin/dev changed=1 PATH=$PWD/none
+run_rust
+`;
+  const env = { PATH: testPath({ withOp: false }), LOG: log };
+  const run = spawnSync("bash", ["-c", script], { cwd: root, env, encoding: "utf8" });
+  assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+  return readFileSync(log, "utf8").split("\n").filter(Boolean);
+}
 
 // The body of a TOML table, its comments and blank lines left out.
 function table(text, name) {
