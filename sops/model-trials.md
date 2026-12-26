@@ -135,3 +135,63 @@ The coordinator tells Daniel at once when the trial arm's findings share or its 
   So the trial tests a built index plus the banner against today's uninitialised slots, never CodeGraph against no mention of it.
 - It is a builder-side and reviewer-side change, so it runs to 40 tickets done and 40 reviews per arm unless Daniel picks another size, and its notes are `projects/conventioner/setup-trials/<YYYY-MM-DD>-builder-codegraph.md` and `-reviewer-codegraph.md`.
 - It needs Daniel's word on its start and its size, as every setup trial does.
+
+### The second setup trial: language servers
+
+The arm is `--toolkit lsp` (`toolkits/lsp/README.md`): the `LSP` tool over a TypeScript and JavaScript server and a Python server, whose errors and warnings come after each edit of a file they serve, and a two-line banner.
+The trial runs on agent-team now and on Conventioner from 2026-12-19, each with an alternation and a `<start>` of its own, and each project's arms are reported apart.
+A small pilot comes first, since cost figures mean nothing until the arm's sessions are seen to use the servers.
+
+Before the arm starts, the coordinator, in this order:
+
+1. Asks Daniel for their yes on installing the language servers on this machine, and installs nothing without it.
+2. Runs `servers/install` in the code checkout, and sees `team-doctor`'s `servers` line pass.
+3. Lists `lsp` in agent-team's `toolkits`, as step 2 of "Before the setup trial" says.
+4. Runs `team-load-check --toolkit lsp`, `team-load-check` and `team-load-check --context --toolkit lsp`, each of which must pass.
+   The first must say that the `LSP` tool is listed and that both servers, `typescript` and `pyright`, answered, and the second, the control arm's proof, `no LSP tool, as no given toolkit declares a language server`.
+5. Notes `<start>`.
+
+The arm:
+
+- Every other agent-team task opened after `<start>` and not given the `rust` toolkit gets `--toolkit lsp` on its planner, when it has one, and on its first builder.
+  The coordinator launches that first builder with the flag, since a builder never takes its planner's toolkits; `team-next` then carries it on to the task's later builders and its reviewers.
+- A task given `rust` at any launch is in neither arm, since rust-analyzer gives its sessions the `LSP` tool anyway.
+- Conventioner joins once Daniel has lifted the hold on its tasks and the coordinator has listed `lsp` in its `toolkits`.
+- After the first arm builder that edited a served file, the coordinator checks that its row's `diagnostic_sets` (`team-tokens --json --task T<n>`, in `outcomes.language_servers`) is the count its transcript gives, since the shape of a diagnostics attachment was read from Claude Code's binary and never seen in a worker's transcript.
+  The first command prints how many attachments of each type the transcript has, and the second how many files with a diagnostic the `diagnostics` ones name:
+
+  ```bash
+  jq -r '.attachment?.type? // empty' <transcript> | sort | uniq -c
+  jq -s '[.[] | select(.isSidechain != true) | .attachment? | select(.type? == "diagnostics") | [.files[]? | select((.diagnostics | length) > 0) | .uri] | unique | length] | add // 0' <transcript>
+  ```
+
+  The check fails when the second count is not the row's, when the second command errors or gives 0 though the first lists `diagnostics`, or when the first lists none though the builder's edits left type errors.
+  Then no diagnostics figure is read until `team-tokens` is fixed.
+
+The pilot:
+
+- It runs to about ten counted tasks per arm in each project.
+- On both arms it counts only the tasks whose PR changes a `.py`, `.pyi`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts` or `.cts` file (`gh pr view <n> --repo <repo> --json files`), so that tasks the servers cannot help do not swamp the shares.
+- Its measures are the rows of `outcomes.language_servers` in `team-tokens --json --task T<n>`, their counts summed over each arm's counted tasks and each share taken from the sums, never as a mean of the tasks' shares:
+  - by role, the share of sessions that called the `LSP` tool (`lsp_sessions` over `sessions`), and its calls per session (`lsp_calls` over `sessions`);
+  - the diagnosed share, over the builder rows: the builder sessions that edited a served file and got a diagnostic (`diagnosed_sessions` over `served_edit_sessions`).
+- `served_edit_sessions` counts edits by the edit tools alone, never one made by a Bash command, so it may be small, and the note gives the count behind each share.
+  It also counts `.rs` files, which the `rust` toolkit serves and this arm does not, so a builder session that edited `.rs` files and no other served one, by its time rows' `counts.edits` (`team-tokens time`), is taken out of it.
+- The stop rule: the trial stops after the pilot only when the arm's `LSP` share, over all its sessions, and its diagnosed share are both under a third.
+  A share with no session behind it is unknown, not under a third.
+- Either way the coordinator writes the pilot's note to Daniel, the shares first, and keeps it in the team home as `projects/<project>/setup-trials/<YYYY-MM-DD>-pilot-lsp.md`, the date the project's `<start>`'s.
+
+The full trial follows only on Daniel's yes and their size.
+It takes the measures of "The setup trial's measures", weighed by PR size as "The setup trial's baseline" says, over the tasks the pilot's rule on changed files counts, and beside them, for each arm:
+
+- From the same `outcomes.language_servers` rows: the Read calls and the Bash search calls per session, a task's `read_calls_per_session` and `search_calls_per_session` each weighed by its `sessions`; the diagnostics acted on, `diagnostic_sets_acted` of `diagnostic_sets`; and the type errors caught before review, the builder rows' `error_sets_acted` of `error_sets`.
+- A set is one file in one delivery of diagnostics, and it is acted on when the session edits that file again, by an edit tool, before the file's next diagnostics and before the session's end.
+  That is an upper bound, since the later edit may have fixed something else, and the note says so.
+- Memory: the median and the largest of its builder sessions' peaks, and for each the difference between the arms times three, the builders the team runs at once at the `minor` level.
+  A median cannot be summed from the tasks' `memory_median_gib`, so it is read from this machine's cost lines, with the arm's counted tasks named in `tasks`:
+
+  ```bash
+  jq -nR --argjson tasks '["T<n>", "T<m>"]' '[inputs | fromjson? | objects | select(.kind == "session:builder" and .session and (.task | IN($tasks[])))] | group_by(.session[:8]) | map((map(.peak_bytes) | max) / 1073741824) | sort | select(length > 0) | {sessions: length, median_gib: ((.[(length - 1) / 2 | floor] + .[length / 2 | floor]) / 2), largest_gib: last}' ~/.local/state/agent-team/capacity/costs.jsonl
+  ```
+
+Its notes are `projects/<project>/setup-trials/<YYYY-MM-DD>-builder-lsp.md` and `-reviewer-lsp.md`, and it ends as "The end of a setup trial" says.
