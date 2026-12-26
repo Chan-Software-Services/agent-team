@@ -27,9 +27,13 @@
 #
 # A routed line runs, by exec, as
 #   team-heavy test --kind <TEAM_TEST_PROJECT>:<pattern, spaces as -> \
-#     --label "<pattern> in <directory, ~ for home>" -- <the direct command>
+#     --label "<pattern> in <directory, ~ for home>" --call-words "<words>" -- <the direct command>
 #
-# With TEAM_TEST_PROJECT unset, the kind is the pattern alone.
+# With TEAM_TEST_PROJECT unset, the kind is the pattern alone. The words are those of the call's
+# first command, by which team-heavy test refuses a run of a whole test file: each out of its
+# quotes and backslashes with a blank inside it as _, redirections and their targets passed over,
+# up to the first ; & | ( ), line end or comment. A command whose quote or substitution is never
+# closed hands over none.
 #
 # It stops no call by a failure of its own: a line it cannot read runs directly.
 # The exit status is the command's (team-heavy's when routed); 2 with no argument; 127, naming
@@ -163,6 +167,28 @@ found=''
     gsub(/[^A-Za-z0-9_.\/:=@%+-]/, " ", text)
     return split(text, word, " ")
   }
+  # The words of the command at the start of rest, each out of its quotes and backslashes with a
+  # blank inside it as _, joined by spaces: redirections and their targets are passed over, and the
+  # command ends at ; & | ( ), a line end or a comment. None when a word is never closed.
+  function first_command(    out, before, w) {
+    while (1) {
+      pass_blanks()
+      if (match(rest, /^([0-9]*(<<<|<<-|<<|<&|<>|>>|>&|>\||<|>)|&>>|&>)/)) {
+        rest = substr(rest, RLENGTH + 1)
+        pass_blanks()
+        if (!pass_word()) return ""
+        continue
+      }
+      if (rest == "" || rest ~ /^[;&|()#\n]/) return out
+      before = rest
+      if (!pass_word()) return ""
+      w = substr(before, 1, length(before) - length(rest))
+      gsub(/\\\n/, "", w)
+      gsub(/[\\"\047]/, "", w)
+      gsub(/[ \t\r\n]+/, "_", w)
+      out = out (out == "" ? "" : " ") (w == "" ? "_" : w)
+    }
+  }
   # Whether the word is the name, or a path that ends with it.
   function names(word, name) {
     return word == name || substr(word, length(word) - length(name)) == "/" name
@@ -212,15 +238,22 @@ found=''
         kind = kind "-" part[i]
       }
       print kind " " name
+      print first_command()
       exit
     }
   }') || found=''
 if [ -n "$found" ]; then
+  # Two lines, the kind and the pattern, then the words of the call, none of which may be there.
+  nl='
+'
+  what=${found%%"$nl"*}
+  words=''
+  case $found in *"$nl"*) words=${found#*"$nl"} ;; esac
   case $PWD/ in
   "${HOME:-/nonexistent}"/*) at="~${PWD#"$HOME"}" ;;
   *) at=$PWD ;;
   esac
-  exec "$team_heavy" test --kind "${TEAM_TEST_PROJECT:+$TEAM_TEST_PROJECT:}${found%% *}" \
-    --label "${found#* } in $at" -- "$@"
+  exec "$team_heavy" test --kind "${TEAM_TEST_PROJECT:+$TEAM_TEST_PROJECT:}${what%% *}" \
+    --label "${what#* } in $at" --call-words "$words" -- "$@"
 fi
 exec "$@"

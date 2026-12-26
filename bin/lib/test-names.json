@@ -1,0 +1,107 @@
+{
+  "schema": "test-names/1",
+  "wrappers": [["npx"], ["npm", "exec"], ["python", "-m"], ["python3", "-m"], ["uv", "run"]],
+  "runners": [
+    {
+      "words": ["bats"],
+      "name_options": ["-f", "--filter", "--filter-tags", "--filter-status"],
+      "value_options": ["-F", "--formatter", "--report-formatter", "-o", "--output", "-j", "--jobs", "--parallel-binary-name", "--gather-test-outputs-in", "--line-reference-format", "--code-quote-style"],
+      "no_test_options": ["-c", "--count", "-h", "--help", "-v", "--version"],
+      "plain_word_names": false,
+      "path_mark": null,
+      "example": "-f '<part of one name>|<part of another>'"
+    },
+    {
+      "words": ["node", "--test"],
+      "name_options": ["--test-name-pattern", "--test-only"],
+      "value_options": ["-r", "--require", "--import", "--loader", "--experimental-loader", "--env-file", "-C", "--conditions", "--test-reporter", "--test-reporter-destination", "--test-concurrency", "--test-timeout", "--test-shard", "--test-skip-pattern"],
+      "no_test_options": ["-h", "--help", "--version"],
+      "plain_word_names": false,
+      "path_mark": null,
+      "example": "--test-name-pattern '<part of its name>'"
+    },
+    {
+      "words": ["pytest"],
+      "name_options": ["-k", "-m", "--lf", "--last-failed"],
+      "value_options": ["-c", "-n", "-o", "-p", "-r", "-W", "--basetemp", "--confcutdir", "--deselect", "--durations", "--ignore", "--ignore-glob", "--junitxml", "--maxfail", "--rootdir", "--tb"],
+      "no_test_options": ["-h", "--help", "-V", "--version", "--co", "--collect-only", "--fixtures", "--markers"],
+      "plain_word_names": false,
+      "path_mark": "::",
+      "example": "-k '<one name> or <another>', or <file>::<test>"
+    },
+    {
+      "words": ["vitest", "run"],
+      "name_options": ["-t", "--testNamePattern"],
+      "value_options": ["-c", "--config", "--project", "--reporter", "-r", "--root", "--environment"],
+      "no_test_options": ["-h", "--help", "-v", "--version"],
+      "plain_word_names": false,
+      "path_mark": ":[0-9]+$",
+      "example": "-t '<part of its name>'"
+    },
+    {
+      "words": ["vitest"],
+      "name_options": ["-t", "--testNamePattern"],
+      "value_options": ["-c", "--config", "--project", "--reporter", "-r", "--root", "--environment"],
+      "no_test_options": ["-h", "--help", "-v", "--version", "init", "list"],
+      "plain_word_names": false,
+      "path_mark": ":[0-9]+$",
+      "example": "-t '<part of its name>'"
+    },
+    {
+      "words": ["jest"],
+      "name_options": ["-t", "--testNamePattern", "-f", "--onlyFailures"],
+      "value_options": ["-c", "--config", "--maxWorkers", "-w", "--rootDir", "--selectProjects"],
+      "no_test_options": ["-h", "--help", "-v", "--version", "--listTests", "--showConfig", "--clearCache", "--init"],
+      "plain_word_names": false,
+      "path_mark": null,
+      "example": "-t '<part of its name>'"
+    },
+    {
+      "words": ["playwright", "test"],
+      "name_options": ["-g", "--grep", "--grep-invert", "--last-failed"],
+      "value_options": ["-c", "--config", "--project", "--reporter", "--workers", "-j", "--timeout", "--retries", "--repeat-each", "--output", "--shard", "--max-failures", "--global-timeout", "--trace", "--browser", "--tsconfig"],
+      "no_test_options": ["-h", "--help", "--list"],
+      "plain_word_names": false,
+      "path_mark": ":[0-9]+(:[0-9]+)?$",
+      "example": "-g '<part of its name>', or <file>:<line>"
+    },
+    {
+      "words": ["go", "test"],
+      "name_options": ["-run", "--run"],
+      "value_options": ["-C"],
+      "no_test_options": ["-h", "-help", "--help", "-c", "-n", "-list"],
+      "plain_word_names": false,
+      "path_mark": null,
+      "example": "-run '<one name>|<another>'"
+    },
+    {
+      "words": ["cargo", "test"],
+      "name_options": [],
+      "value_options": ["-p", "--package", "--exclude", "--test", "--bin", "--example", "--bench", "-F", "--features", "--target", "--target-dir", "--manifest-path", "--lockfile-path", "--profile", "-j", "--jobs", "--color", "--message-format", "--config", "-Z", "--test-threads", "--skip", "--format", "--logfile"],
+      "no_test_options": ["-h", "--help", "-V", "--version", "--no-run", "--list"],
+      "plain_word_names": true,
+      "path_mark": null,
+      "example": "<part of its name> after -p <crate> --test <file>"
+    },
+    {
+      "words": ["cargo", "nextest", "run"],
+      "name_options": ["-E", "--filterset", "--filter-expr"],
+      "value_options": ["-p", "--package", "--exclude", "--test", "--bin", "--example", "--bench", "-F", "--features", "--target", "--target-dir", "--manifest-path", "--lockfile-path", "-P", "--profile", "--cargo-profile", "--config", "--config-file", "-j", "--test-threads", "--build-jobs", "--retries", "--max-fail", "--partition", "--run-ignored", "--failure-output", "--success-output", "--status-level", "--final-status-level", "--no-tests", "--color", "--message-format", "-Z", "--skip"],
+      "no_test_options": ["-h", "--help", "-V", "--version", "--no-run"],
+      "plain_word_names": true,
+      "path_mark": null,
+      "example": "-E 'test(<part of its name>)'"
+    }
+  ],
+  "not_judged": {
+    "cargo build": "it runs no test",
+    "cargo check": "it runs no test",
+    "cargo clippy": "it runs no test",
+    "shellcheck": "it runs no test, and takes the scripts to check by name",
+    "tsc": "it runs no test, and checks a project as one",
+    "make test": "what it runs is in the project's Makefile, which its words do not show",
+    "npx tsc": "it runs no test, and checks a project as one",
+    "npm test": "its runner is in the project's package.json, which its words do not show",
+    "npm run test": "its runner is in the project's package.json, which its words do not show"
+  }
+}

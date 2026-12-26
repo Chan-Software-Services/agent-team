@@ -54,13 +54,18 @@ real_team_heavy() {
   stub_command cargo
 }
 
+# handed_over: team-heavy's arguments as recorded, without --call-words and its value.
+handed_over() {
+  stub_calls team-heavy | jq -c 'index("--call-words") as $at | del(.[$at, $at + 1])'
+}
+
 # routed <kind> <pattern> <line>: the router runs <line> under team-heavy test, as that kind, and
 # the command reaches the shell through it alone.
 routed() {
   rm -f "$STUB_CALLS"/*.log
   run "$ROUTER" "$3"
   [ "$status" -eq 0 ]
-  [ "$(stub_calls team-heavy)" = "$(jq -cn --arg kind "$1" --arg label "$2 in ~" --arg shell "$TEAM_TEST_SHELL" --arg line "$3" \
+  [ "$(handed_over)" = "$(jq -cn --arg kind "$1" --arg label "$2 in ~" --arg shell "$TEAM_TEST_SHELL" --arg line "$3" \
     '["test", "--kind", $kind, "--label", $label, "--", $shell, "-c", $line]')" ]
   [ -z "$(stub_calls test-shell)" ]
 }
@@ -170,7 +175,7 @@ routed() {
   routed agent-team:bats bats "$line"
   [ ! -e "$mark" ]
   # A team-heavy that runs what it is given, and fails if the value ran before it got here.
-  stub_script team-heavy <<<"[ ! -e '$mark' ] || exit 9; shift 6; exec \"\$@\""
+  stub_script team-heavy <<<"[ ! -e '$mark' ] || exit 9; shift 8; exec \"\$@\""
   export TEAM_TEST_SHELL=bash
   stub_command bats
   stub_reply bats ''
@@ -224,6 +229,43 @@ direct() {
   [ "$status" -eq 0 ]
   [ -z "$(stub_calls team-heavy)" ]
   [ "$(stub_calls test-shell)" = "$(jq -cn --arg line "$1" '["-c", $line]')" ]
+}
+
+# words <line> <words>: the router hands team-heavy test <words> as the words of <line>'s call.
+words() {
+  rm -f "${STUB_CALLS:?}"/*.log
+  run "$ROUTER" "$1"
+  [ "$status" -eq 0 ]
+  assert_equal "$(stub_calls team-heavy | jq -r '.[index("--call-words") + 1]')" "$2"
+}
+
+@test "a routed call hands team-heavy test the words of its first command, out of their quotes" {
+  words "$(composed 'bats tests/a.bats')" 'bats tests/a.bats'
+  words "$(composed 'cd crates && CI=1 cargo test -p team-model')" 'cargo test -p team-model'
+  words "$(composed "bats -f 'one name|another' \"tests/a b.bats\"")" 'bats -f one_name|another tests/a_b.bats'
+  words "$(composed_backslash "bats -f \"it's\" tests/*.bats")" 'bats -f its tests/*.bats'
+  words "$(composed $'cargo test \\\n  -p team-model \\\n  orders')" 'cargo test -p team-model orders'
+  words 'bats "" $(ls "a b") x' 'bats _ $(ls_a_b) x'
+}
+
+@test "the words of a call leave out redirections, and end where its first command does" {
+  local after
+  for after in ' 2>&1 | tail -20' ' >log.txt; git status' ' &>>log && git add -A' ' < /dev/null &' \
+    ' || true' ' # -f in a comment' $'\ngit status' ' >| "a log" 2> err'; do
+    words "$(composed "cargo test$after")" 'cargo test'
+  done
+  words "$(composed 'cargo test > log.txt orders 2>&1')" 'cargo test orders'
+  words 'cargo test 12 2>/dev/null' 'cargo test 12'
+}
+
+@test "behind the router a call that runs a whole test file is refused and starts nothing, and one that names a test runs" {
+  real_team_heavy
+  stub_reply cargo ''
+  run -77 --separate-stderr "$ROUTER" "$(composed 'cargo test -p orders --test totals 2>&1 | cat')"
+  [[ $stderr == "team-heavy: this runs every test cargo test finds: "* ]]
+  [ -z "$(stub_calls cargo)" ]
+  run -0 "$ROUTER" "$(composed 'cargo test -p orders --test totals rounds_up 2>&1 | cat')"
+  [ "$(stub_calls cargo)" = '["test","-p","orders","--test","totals","rounds_up"]' ]
 }
 
 @test "a call with no listed command runs directly" {
@@ -297,8 +339,8 @@ argv() {
   rm -f "$STUB_CALLS"/*.log
   run "$ROUTER" "$shell" --session /tmp/session -- 'cargo test'
   [ "$status" -eq 0 ]
-  [ "$(stub_calls team-heavy)" = "$(argv test --kind agent-team:cargo-test --label 'cargo test in ~' -- \
-    "$shell" --session /tmp/session 'cargo test')" ]
+  [ "$(stub_calls team-heavy)" = "$(argv test --kind agent-team:cargo-test --label 'cargo test in ~' \
+    --call-words 'cargo test' -- "$shell" --session /tmp/session 'cargo test')" ]
 }
 
 @test "several words that are neither form run joined by spaces, so no call is stopped" {
@@ -358,9 +400,9 @@ argv() {
 @test "behind the router the real team-heavy test gives back the command's output and status, and writes its cost line" {
   real_team_heavy
   stub_reply cargo $'test result: FAILED' 3
-  run -3 --separate-stderr "$ROUTER" "$(composed 'cargo test')"
+  run -3 --separate-stderr "$ROUTER" "$(composed 'cargo test orders')"
   [ "$output" = 'test result: FAILED' ]
-  [ "$(stub_calls cargo)" = '["test"]' ]
+  [ "$(stub_calls cargo)" = '["test","orders"]' ]
   [ "$(jq -c '[.kind, .peak_bytes, .cpu_seconds]' "$HOME/.local/state/agent-team/capacity/costs.jsonl")" = \
     '["test:agent-team:cargo-test",3221225472,12.5]' ]
 }
@@ -369,7 +411,7 @@ argv() {
   real_team_heavy
   stub_reply cargo ''
   mkdir "$HOME/crates"
-  run "$ROUTER" "$(composed 'cd crates && cargo test')"
+  run "$ROUTER" "$(composed 'cd crates && cargo test orders')"
   [ "$status" -eq 0 ]
   [ "$(<"$BATS_TEST_TMPDIR/cwd")" = "$(cd "$HOME/crates" && pwd -P)" ]
   [ "$(jq -r .kind "$HOME/.local/state/agent-team/capacity/costs.jsonl")" = test:agent-team:cargo-test ]

@@ -1710,3 +1710,250 @@ SH
   wait_background
   assert_equal "$(cat "$BATS_TEST_TMPDIR/first.rc" "$BATS_TEST_TMPDIR/second.rc")" "0"$'\n'"0"
 }
+
+# The stubs a test command below starts, so a run that is not refused runs one.
+runner_stubs() {
+  stub_command bats cargo go jest make node npm npx playwright pytest python python3 tsc uv vitest
+  local name
+  for name in bats cargo go jest make node npm npx playwright pytest python python3 tsc uv vitest; do
+    stub_reply "$name" ''
+  done
+}
+
+# whole_run <example> <command> [<argument>...]: team-heavy test refuses it, naming <example> as
+# the way to name a test, and starts nothing.
+whole_run() {
+  local example=$1
+  shift
+  run_bin -77 team-heavy test -- "$@"
+  assert_regex "$output" '^team-heavy: this runs every test '
+  assert_contains "$output" ": name the ones your change reaches, for example $example; for the whole file run: team-heavy test --whole-file \"<why>\" -- <command>"
+  [[ -z $(stub_calls "${1##*/}") ]] || { echo "started: $*" >&2 && return 1; }
+}
+
+# named_run <command> [<argument>...]: team-heavy test runs it, its words unchanged.
+named_run() {
+  rm -f "${STUB_CALLS:?}"/*.log
+  run_bin -0 --separate-stderr team-heavy test -- "$@"
+  assert_equal "$(stub_calls "${1##*/}")" "$(jq -cn '$ARGS.positional' --args -- "${@:2}")"
+}
+
+@test "test refuses a bats run that names no test, and says which files and how to name one" {
+  runner_stubs
+  local how="-f '<part of one name>|<part of another>'"
+  run_bin -77 team-heavy test -- bats tests/orders.bats
+  assert_equal "$output" "team-heavy: this runs every test of tests/orders.bats: name the ones your change reaches, for example $how; for the whole file run: team-heavy test --whole-file \"<why>\" -- <command>"
+  whole_run "$how" tests/vendor/bats-core/bin/bats -j 4 --formatter tap tests/orders.bats
+  whole_run "$how" bats -r tests
+  run_bin -77 team-heavy test -- bats a.bats b.bats c.bats d.bats
+  assert_contains "$output" 'every test of a.bats and 3 more: '
+  [[ -z $(stub_calls bats) ]]
+  # No entry in the run table, and no cost line.
+  [[ ! -e $RUNS && ! -e $COSTS ]]
+  named_run bats -f 'totals|rounds' tests/orders.bats
+  named_run bats --filter=totals tests/orders.bats
+  named_run bats --filter-tags fast tests/orders.bats
+  named_run bats --count tests/orders.bats
+}
+
+@test "test refuses a node --test run that names no test, and runs one that does" {
+  runner_stubs
+  local how="--test-name-pattern '<part of its name>'"
+  whole_run "$how" node --test tests/orders.test.mjs
+  whole_run "$how" node --import tsx --test --test-concurrency 2 tests/orders.test.mjs
+  whole_run "$how" node --test
+  named_run node --test --test-name-pattern totals tests/orders.test.mjs
+  named_run node --test-name-pattern=totals --test tests/orders.test.mjs
+  # No test run: node with no --test.
+  named_run node scripts/seed.mjs
+}
+
+@test "test refuses a pytest run that names no test, and runs one that does" {
+  runner_stubs
+  local how="-k '<one name> or <another>', or <file>::<test>"
+  whole_run "$how" pytest tests/test_orders.py
+  whole_run "$how" pytest -x -q -p no:cacheprovider --deselect tests/test_orders.py::test_slow tests
+  whole_run "$how" python -m pytest tests/test_orders.py
+  whole_run "$how" python3 -m pytest
+  whole_run "$how" uv run pytest tests/test_orders.py
+  whole_run "$how" uv run python -m pytest tests/test_orders.py
+  named_run pytest -k totals tests/test_orders.py
+  named_run pytest -xvktotals tests/test_orders.py
+  named_run pytest -m fast
+  named_run pytest tests/test_orders.py::test_totals
+  named_run pytest --lf
+  named_run pytest --collect-only tests
+  named_run python -m pytest -k totals
+  named_run uv run pytest tests/test_orders.py::test_totals
+}
+
+@test "test refuses a vitest run that names no test, and runs one that does" {
+  runner_stubs
+  local how="-t '<part of its name>'"
+  whole_run "$how" vitest
+  whole_run "$how" vitest run src/orders.test.ts
+  assert_contains "$output" 'every test of src/orders.test.ts: '
+  whole_run "$how" npx vitest run src/orders.test.ts
+  whole_run "$how" npm exec -- vitest run
+  named_run vitest run -t totals src/orders.test.ts
+  named_run npx --yes vitest run src/orders.test.ts:12
+  named_run vitest --version
+}
+
+@test "test refuses a jest run that names no test, and runs one that does" {
+  runner_stubs
+  local how="-t '<part of its name>'"
+  whole_run "$how" jest src/orders.test.js
+  whole_run "$how" npx jest
+  named_run jest -t totals src/orders.test.js
+  named_run npx jest --testNamePattern=totals
+  named_run jest --listTests
+}
+
+@test "test refuses a playwright test run that names no test, and runs one that does" {
+  runner_stubs
+  local how="-g '<part of its name>', or <file>:<line>"
+  whole_run "$how" playwright test e2e/orders.spec.ts
+  whole_run "$how" npx playwright test --project chromium --reporter=line
+  named_run playwright test -g totals e2e/orders.spec.ts
+  named_run npx playwright test e2e/orders.spec.ts:12
+  named_run playwright test --list
+  # Not a test run.
+  named_run playwright install chromium
+}
+
+@test "test refuses a go test run without -run, and runs one with it" {
+  runner_stubs
+  local how="-run '<one name>|<another>'"
+  whole_run "$how" go test ./...
+  whole_run "$how" go test -count 1 ./orders
+  named_run go test -run Totals ./orders
+  named_run go test -run=Totals ./...
+  named_run go test -list . ./orders
+  named_run go build ./...
+}
+
+@test "test refuses a cargo test run that names no test, and runs one that does" {
+  runner_stubs
+  local how='<part of its name> after -p <crate> --test <file>'
+  whole_run "$how" cargo test
+  assert_contains "$output" 'every test cargo test finds: '
+  whole_run "$how" cargo test -p orders --test totals
+  whole_run "$how" cargo +nightly test --locked --features a,b -- --test-threads 1 --nocapture
+  named_run cargo test -p orders --test totals rounds_up
+  named_run cargo test totals::rounds
+  named_run cargo test -p orders -- --exact totals::rounds_up
+  named_run cargo test --no-run
+  named_run cargo build --workspace
+}
+
+@test "test refuses a cargo nextest run that names no test, and runs one that does" {
+  runner_stubs
+  local how="-E 'test(<part of its name>)'"
+  whole_run "$how" cargo nextest run --workspace --locked
+  whole_run "$how" cargo nextest run -p orders --test totals -j 4
+  named_run cargo nextest run -E 'test(rounds)'
+  named_run cargo nextest run -p orders rounds
+  named_run cargo nextest list
+}
+
+@test "test --whole-file runs a whole test file and puts its reason on the cost line, which without one is as before" {
+  fake_scopes 3221225472 12500000000
+  runner_stubs
+  run_bin -0 --separate-stderr team-heavy test --whole-file 'a new file, all its tests are mine' --kind whole -- bats tests/orders.bats
+  assert_equal "$(stub_calls bats)" '["tests/orders.bats"]'
+  run_bin -0 --separate-stderr team-heavy test --kind named -- bats -f totals tests/orders.bats
+  assert_equal "$(jq -c '[.kind, .whole_file, has("whole_file")]' "$COSTS")" \
+    '["test:whole","a new file, all its tests are mine",true]'$'\n''["test:named",null,false]'
+}
+
+@test "test --whole-file takes a reason of one line, and run takes none" {
+  runner_stubs
+  local bad
+  for bad in '' '   ' $'two\nlines'; do
+    run_bin -2 team-heavy test --whole-file "$bad" -- bats tests/orders.bats
+    assert_contains "$output" '--whole-file takes a reason of one line'
+  done
+  run_bin -2 team-heavy test --whole-file
+  run_bin -2 team-heavy run --whole-file why -- bats tests/orders.bats
+  [[ -z $(stub_calls bats) ]]
+}
+
+@test "test judges the call's words a router hands over in place of the command" {
+  run_bin -77 team-heavy test --call-words 'bats tests/orders.bats' -- touch "$BATS_TEST_TMPDIR/ran"
+  assert_contains "$output" 'every test of tests/orders.bats: '
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+  run_bin -0 --separate-stderr team-heavy test --call-words 'bats -f totals tests/orders.bats' -- touch "$BATS_TEST_TMPDIR/ran"
+  [[ -e $BATS_TEST_TMPDIR/ran ]]
+  # A call the router could not read hands over no word, and nothing is judged.
+  run_bin -0 --separate-stderr team-heavy test --call-words '' -- touch "$BATS_TEST_TMPDIR/ran"
+}
+
+@test "test judges no command under a run already, one no row knows, or a heavy run" {
+  runner_stubs
+  TEAM_RUN_ENTRY=- run_bin -0 team-heavy test -- bats tests/orders.bats
+  assert_equal "$(stub_calls bats)" '["tests/orders.bats"]'
+  named_run npm run test
+  named_run npm test
+  named_run make test
+  named_run python scripts/affected.py
+  # A shell's own command line is read by no row.
+  rm -f "${STUB_CALLS:?}"/*.log
+  run_bin -0 --separate-stderr team-heavy test -- bash -c 'bats tests/orders.bats'
+  assert_equal "$(stub_calls bats)" '["tests/orders.bats"]'
+  rm -f "${STUB_CALLS:?}"/*.log
+  run_bin -0 --separate-stderr team-heavy run -- bats tests/orders.bats
+  assert_equal "$(stub_calls bats)" '["tests/orders.bats"]'
+}
+
+# data <jq program>: run_bin's checkout becomes a copy whose test-names.json is this one's, changed.
+data() {
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  local file=$CODE_CHECKOUT/bin/lib/test-names.json
+  [[ -e $file ]] || { mkdir -p "$CODE_CHECKOUT" && copy_bin "$CODE_CHECKOUT/bin"; }
+  # A link to the run's shared copy, so it is replaced and never written through.
+  jq "$1" "$REPO_ROOT/bin/lib/test-names.json" >"$file.new"
+  mv "$file.new" "$file"
+}
+
+@test "test fails with its reason on test-names.json of the wrong shape, and runs nothing" {
+  local change
+  local -a changes=(
+    '.schema = "test-names/0"'
+    'del(.runners[0].name_options)'
+    '.runners[0].name_option = []'
+    '.runners[0].plain_word_names = "no"'
+    '.runners[1].words = []'
+    '.runners[1].path_mark = "["'
+    '.runners = []'
+    '.wrappers = ["npx"]'
+    '.not_judged = {"npm test": ""}'
+  )
+  for change in "${changes[@]}"; do
+    data "$change"
+    run_bin -1 team-heavy test -- touch "$BATS_TEST_TMPDIR/ran"
+    assert_contains "$output" 'team-heavy: cannot judge whether this runs a whole test file'
+    assert_contains "$output" 'test-names'
+    [[ ! -e $BATS_TEST_TMPDIR/ran ]] || { echo "ran with: $change" >&2 && return 1; }
+  done
+  echo '{' >"$CODE_CHECKOUT/bin/lib/test-names.json.new"
+  mv "$CODE_CHECKOUT/bin/lib/test-names.json.new" "$CODE_CHECKOUT/bin/lib/test-names.json"
+  run_bin -1 team-heavy test -- touch "$BATS_TEST_TMPDIR/ran"
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+}
+
+@test "every command of the registry's default test list has a runner's row or a reason it is not judged" {
+  runner_stubs
+  local names=$REPO_ROOT/bin/lib/test-names.json command
+  local -a words
+  # The default list of the registry's test_commands.
+  for command in "cargo test" "cargo nextest" "cargo build" "cargo check" "cargo clippy" bats shellcheck pytest \
+    "go test" "npm test" "npm run test" "node --test" vitest jest tsc "make test" "npx vitest" "npx jest" \
+    "npx tsc" "python -m pytest" "python3 -m pytest" "uv run pytest"; do
+    jq -e --arg command "$command" '.not_judged[$command]' "$names" >/dev/null && continue
+    read -ra words <<<"$command"
+    # cargo nextest's test run is nextest run.
+    [[ $command != 'cargo nextest' ]] || words+=(run)
+    run_bin -77 team-heavy test -- "${words[@]}"
+  done
+}

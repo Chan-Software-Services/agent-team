@@ -6,8 +6,8 @@
 #
 # Usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] [--seed-kind <kind>]
 #                       -- <command> [<argument>...]
-#        team-heavy test [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command>
-#          [<argument>...]
+#        team-heavy test [--wait <minutes>] [--label <text>] [--kind <kind>] [--whole-file <why>]
+#          [--call-words <words>] -- <command> [<argument>...]
 #        team-heavy status
 #        team-heavy stop [--task T<n>]
 #        team-heavy runs [--json]
@@ -105,6 +105,16 @@
 #         (its group and scope, its samples, the stops, the relief and the watch for a killed
 #         team-heavy), with TEAM_RUN_ENTRY set and never TEAM_HEAVY_HELD; its cost kind is
 #         test:<kind>. Under a run already (TEAM_RUN_ENTRY set) the command runs at once.
+#         A command that runs a whole test file or more is refused first, with nothing asked, made
+#         or started (exit 77): "team-heavy: this runs every test of <files>: name the ones your
+#         change reaches, for example <the runner's way>; for the whole file run: team-heavy test
+#         --whole-file "<why>" -- <command>". --whole-file runs it all the same: why is one line of
+#         text, which goes on the cost line as whole_file. What names a test, runner by runner, is
+#         the data of bin/lib/test-names.json, judged by bin/lib/test-names.jq: a command no row
+#         knows is not judged, nor any command under a run already, and data of the wrong shape
+#         fails the run with its reason (exit 1). bin/lib/test-router, which wraps a call in a
+#         shell, gives the words of that call as --call-words, one blank between words, judged in
+#         place of the command.
 #         It waits up to --wait minutes (default 30, or TEAM_TEST_WAIT_MINUTES, a number of 0 or
 #         more), reading its entry every second. When no pass over the run table has named it for
 #         TEAM_HEAVY_RECHECK_SECONDS (a whole number of 1 or more, default 5) it asks team-capacity
@@ -150,10 +160,10 @@
 #         <label>; <label>" or "nothing to stop for T<n>". A run with no entry is not in the table.
 #         Exit 0 either way, 1 when a run could not be stopped.
 #
-# Exit 0 done (run and test: the command's status), 1 the stop failed or a heavy run's asking for
-# memory did, 2 usage error, 75 try again later (the wait for the lock or for room ran out, a
-# test run at level none, or a run that stopped itself to free memory), 143 a test run that got a
-# TERM.
+# Exit 0 done (run and test: the command's status), 1 the stop failed, a heavy run's asking for
+# memory did or a test run could not be judged, 2 usage error, 75 try again later (the wait for the
+# lock or for room ran out, a test run at level none, or a run that stopped itself to free memory),
+# 77 a test run of a whole test file with no --whole-file, 143 a test run that got a TERM.
 # Test seams: TEAM_CGROUP_ROOT stands for / where a scope's cgroup is read (under
 # <root>/sys/fs/cgroup) and where the memory pressure is (there and <root>/proc), and
 # TEAM_PRESSURE names a file that stands for the pressure signal, both as team-capacity's do.
@@ -167,7 +177,7 @@ source "$TEAM_LIB/runs.sh"
 # shellcheck source=lib/reading.sh
 source "$TEAM_LIB/reading.sh"
 
-USAGE="usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] [--seed-kind <kind>] -- <command> [<argument>...] | team-heavy test [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command> [<argument>...] | team-heavy status | team-heavy stop [--task T<n>] | team-heavy runs [--json]"
+USAGE="usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] [--seed-kind <kind>] -- <command> [<argument>...] | team-heavy test [--wait <minutes>] [--label <text>] [--kind <kind>] [--whole-file <why>] [--call-words <words>] -- <command> [<argument>...] | team-heavy status | team-heavy stop [--task T<n>] | team-heavy runs [--json]"
 LOCK=$HOME/.local/state/agent-team/heavy.lock
 # The lock the run table is read and changed under, team-capacity's admission lock.
 TABLE_LOCK=$HOME/.local/state/agent-team/capacity.lock
@@ -459,14 +469,14 @@ entry() {
   table "$1" "$RUNS_ID" "${@:2}" || die "could not write this run's entry in the run table"
 }
 
-# Append the cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure: "footprint"}; a
-# failure is a line on stderr.
+# Append the cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure: "footprint"}, with
+# whole_file when the run was given that reason; a failure is a line on stderr.
 write_cost() {
   local kind=$1 peak=$2 cpu=$3 seconds=$4 err
   if ! err=$({ mkdir -p "${COSTS%/*}" &&
     jq -cn --arg at "$(date -u +%FT%TZ)" --arg kind "$kind" --argjson peak "$peak" --argjson cpu "$cpu" \
-      --argjson seconds "$seconds" '{at: $at, kind: $kind, peak_bytes: $peak, cpu_seconds: ($cpu * 100 | round / 100),
-        seconds: $seconds, measure: "footprint"}' >>"$COSTS"; } 2>&1); then
+      --argjson seconds "$seconds" --arg whole "$WHOLE_FILE" '{at: $at, kind: $kind, peak_bytes: $peak, cpu_seconds: ($cpu * 100 | round / 100),
+        seconds: $seconds, measure: "footprint"} + if $whole == "" then {} else {whole_file: $whole} end' >>"$COSTS"; } 2>&1); then
     echo "${0##*/}: could not write the cost sample to ${COSTS/#"$HOME"\//\~/}: ${err:-unknown error}" >&2
   fi
 }
@@ -524,6 +534,8 @@ kill_tree() {
 
 # The command line of a run or a test run, as read_command read it.
 WAIT='' WAIT_SECONDS=0 LABEL='' KIND='' SEED_KIND='' TASK='' SLICE=agent-team.slice
+# A test run's alone: why it runs a whole test file, and the words a router gave for its call.
+WHOLE_FILE='' CALL_WORDS='' CALL_WORDS_GIVEN=''
 declare -a COMMAND
 
 # read_command <default wait in minutes> <the variable that gave it> <argument>...
@@ -550,6 +562,16 @@ read_command() {
       --seed-kind)
         [[ ${2:-} =~ ^[^[:space:]]+$ ]] || usage_error "--seed-kind takes one word; $USAGE"
         SEED_KIND=$2
+        shift 2
+        ;;
+      --whole-file)
+        [[ ${2:-} =~ [^[:space:]] && ${2:-} != *$'\n'* ]] || usage_error "--whole-file takes a reason of one line; $USAGE"
+        WHOLE_FILE=$2
+        shift 2
+        ;;
+      --call-words)
+        (($# > 1)) || usage_error "--call-words takes the words of a call; $USAGE"
+        CALL_WORDS=$2 CALL_WORDS_GIVEN=1
         shift 2
         ;;
       --) shift && break ;;
@@ -617,6 +639,7 @@ admitted_now() {
 cmd_run() {
   local deadline left said_lock='' waited_since='' inside
   read_command "${TEAM_HEAVY_WAIT_MINUTES:-180}" TEAM_HEAVY_WAIT_MINUTES "$@"
+  [[ -z $WHOLE_FILE$CALL_WORDS_GIVEN ]] || usage_error "$USAGE"
   [[ -z ${TEAM_HEAVY_HELD:-} ]] || run_nested
   # Inside a test run, the run takes the lock and no more: that run's entry and sample count it.
   inside=${TEAM_RUN_ENTRY:-}
@@ -678,11 +701,24 @@ cmd_run() {
   execute "heavy:$KIND"
 }
 
+# Refuse, with 77, a test run whose command, or whose call's words as a router gave them, runs a
+# whole test file or more.
+refuse_whole_run() {
+  local said
+  local -a words=("${COMMAND[@]}")
+  [[ -z $CALL_WORDS_GIVEN ]] || read -ra words <<<"$CALL_WORDS"
+  said=$(jq -rn -L "$TEAM_LIB" --slurpfile data "$TEAM_LIB/test-names.json" \
+    'include "test-names"; $data[0] | whole_run($ARGS.positional)' --args -- "${words[@]}" 2>&1) ||
+    die "cannot judge whether this runs a whole test file, by $TEAM_LIB/test-names.json: $said"
+  [[ -z $said ]] || { echo "${0##*/}: $said" >&2 && exit 77; }
+}
+
 cmd_test() {
   local errors why
   read_command "${TEAM_TEST_WAIT_MINUTES:-30}" TEAM_TEST_WAIT_MINUTES "$@"
   [[ -z $SEED_KIND ]] || usage_error "$USAGE"
   [[ -z ${TEAM_RUN_ENTRY:-} ]] || run_nested
+  [[ -n $WHOLE_FILE ]] || refuse_whole_run
   team_exit_trap run_exit
   # No heavy-run lock: a descriptor to close all the same.
   exec {LOCK_FD}</dev/null
