@@ -260,10 +260,13 @@ tmp_read_processes() {
     printf '%s\n' "${tmp_live_pids[@]}" >"$tmp_pids"
     {
       if ((${#tmp_cwds[@]})); then
-        # A process or file that ended since is a missing link, which fails no read.
-        { printf '%s\0' "${tmp_cwds[@]}" | xargs -0 readlink -- 2>/dev/null || true; } | tee -- "$tmp_cwd_file" ||
+        # A process or file that ended since is a missing link, for which xargs exits 123 and
+        # which fails no read; any other failure, a killed readlink say, leaves a list short.
+        { printf '%s\0' "${tmp_cwds[@]}" | xargs -0 readlink -- 2>/dev/null || (($? == 123)); } |
+          tee -- "$tmp_cwd_file" ||
           echo "the processes' working directories could not be read" >"$tmp_failed"
-        printf '%s\0' "${tmp_links[@]}" | xargs -0 readlink -- 2>/dev/null || true
+        { printf '%s\0' "${tmp_links[@]}" | xargs -0 readlink -- 2>/dev/null || (($? == 123)); } ||
+          echo "the processes' open files could not be read" >"$tmp_failed"
         # grep ends each file's text with a line break, so no name runs into the next file's.
         { grep -ash '' -- "${tmp_files[@]}" || true; } | tr '\0' '\n' ||
           echo "the processes' command lines and environments could not be read" >"$tmp_failed"
