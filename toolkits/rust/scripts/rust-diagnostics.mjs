@@ -29,9 +29,9 @@
 //   - with findings in the edited file: `rust: <n> finding(s) in <path from the session's
 //     directory> (cargo clippy)`, then their rendered text, cut at a line's end so the whole
 //     context stays within 4,000 characters, with a line `rust: cut <n> more characters; cargo
-//     clippy -p <package> shows them`;
+//     clippy --locked -p <package> --all-targets shows them`;
 //   - with findings in other files: `rust: <n> finding(s) in other files of <package>; cargo clippy
-//     -p <package> shows them`, after the file's own when there are both;
+//     --locked -p <package> --all-targets shows them`, after the file's own when there are both;
 //   - on the deadline, after killing the process group: `rust: cargo clippy on <package> did not
 //     finish in <s> s; run cargo clippy --locked -p <package> --all-targets -- -D warnings before
 //     delivering`;
@@ -164,13 +164,14 @@ function findingsOf(stdout, file, root) {
 // The context for the findings: the file's own under their head, cut to the cap at a line's end,
 // then the other files' line.
 function report(shown, name, { own, others }) {
-  const tail = others.length > 0 ? `${plural(others.length)} in other files of ${name}; cargo clippy -p ${name} shows them` : "";
+  const shows = `cargo clippy --locked -p ${name} --all-targets shows them`;
+  const tail = others.length > 0 ? `${plural(others.length)} in other files of ${name}; ${shows}` : "";
   if (own.length === 0) return tail === "" ? undefined : `rust: ${tail}`;
   const head = `rust: ${plural(own.length)} in ${shown} (cargo clippy)`;
   const body = own.join("\n\n");
   const after = tail === "" ? "" : `\nrust: ${tail}`;
   if (head.length + 1 + body.length + after.length <= cap) return `${head}\n${body}${after}`;
-  const cutLine = (n) => `rust: cut ${n} more characters; cargo clippy -p ${name} shows them`;
+  const cutLine = (n) => `rust: cut ${n} more characters; ${shows}`;
   // The longest start of the body, ending at a line's end, that leaves room for the cut line; the
   // cut line's length is taken at the body's whole length, the most it can be.
   const room = cap - head.length - 1 - 1 - cutLine(body.length).length - after.length;

@@ -357,8 +357,8 @@ describe("the rust-core skill", () => {
     ].sort());
   });
 
-  // The end check is the change's share of `tests/run rust`: the scripts that run's steps are named
-  // one by one, so a script step added there is missing here.
+  // The end check is the change's share of `tests/run rust`: each script that run calls is read from
+  // `tests/run`, so a script step added there fails this test until the skill names it.
   test("ends on the checks the change reaches and leaves the rest to CI, with a Rust check line and the reviewer's run", () => {
     const text = section("## 7. The check");
     for (const command of ["cargo fmt --all --check", "cargo clippy --locked -p <crate> --all-targets -- -D warnings",
@@ -950,10 +950,10 @@ describe("the rust toolkit's post-edit hook, on stub cargo binaries", () => {
     const other = message({ file: "crates/demo/src/other.rs", rendered: finding(3, "crates/demo/src/other.rs") });
     writeOut(ws.bin, [other, message({ file: "crates/demo/src/other.rs", level: "error", rendered: finding(4, "crates/demo/src/other.rs") })]);
     const file = join(ws.demo, "src", "lib.rs");
-    assert.equal(context(runStubbed(ws, { cwd: ws.cwd, file })), "rust: 2 findings in other files of demo; cargo clippy -p demo shows them");
+    assert.equal(context(runStubbed(ws, { cwd: ws.cwd, file })), "rust: 2 findings in other files of demo; cargo clippy --locked -p demo --all-targets shows them");
     writeOut(ws.bin, [other, message({ file: "crates/demo/src/lib.rs", rendered: finding(1) })]);
     assert.equal(context(runStubbed(ws, { cwd: ws.cwd, file })),
-      `rust: 1 finding in crates/demo/src/lib.rs (cargo clippy)\n${finding(1).trimEnd()}\nrust: 1 finding in other files of demo; cargo clippy -p demo shows them`);
+      `rust: 1 finding in crates/demo/src/lib.rs (cargo clippy)\n${finding(1).trimEnd()}\nrust: 1 finding in other files of demo; cargo clippy --locked -p demo --all-targets shows them`);
   });
 
   test("says nothing of a clean package", () => {
@@ -972,8 +972,8 @@ describe("the rust toolkit's post-edit hook, on stub cargo binaries", () => {
     assert.ok(text.length <= 4000, `the context is ${text.length} characters`);
     const all = text.split("\n");
     assert.equal(all[0], "rust: 80 findings in crates/demo/src/lib.rs (cargo clippy)");
-    assert.equal(all.at(-1), "rust: 1 finding in other files of demo; cargo clippy -p demo shows them");
-    const cut = all.at(-2).match(/^rust: cut (\d+) more characters; cargo clippy -p demo shows them$/);
+    assert.equal(all.at(-1), "rust: 1 finding in other files of demo; cargo clippy --locked -p demo --all-targets shows them");
+    const cut = all.at(-2).match(/^rust: cut (\d+) more characters; cargo clippy --locked -p demo --all-targets shows them$/);
     assert.ok(cut, all.at(-2));
     const shown = all.slice(1, -2).join("\n");
     const whole = Array.from({ length: 80 }, (_, i) => finding(i + 1).trimEnd()).join("\n\n");
@@ -1112,7 +1112,7 @@ describe("the rust toolkit's post-edit hook, on the real cargo and the fixture",
   realTest("names a finding in another file of the package in one line", () => {
     const cwd = realCrate();
     edit(cwd, '"opened" => Ok(Kind::Opened),', '"opened" => Ok(next(Kind::Parked).unwrap()),');
-    assert.equal(context(realEdit(cwd, "src/lib.rs")), "rust: 1 finding in other files of kind-fixture; cargo clippy -p kind-fixture shows them");
+    assert.equal(context(realEdit(cwd, "src/lib.rs")), "rust: 1 finding in other files of kind-fixture; cargo clippy --locked -p kind-fixture --all-targets shows them");
   });
 
   realTest("finds the fixture clean under the root's lints, warnings denied", () => {
