@@ -613,6 +613,17 @@ base  CPU 5.659 to 7.494 s, wall 6.449 to 8.238 s, answer ["T7"]
 head  CPU 0.108 to 0.123 s, wall 0.107 to 0.124 s, answer ["T7"]
 ```
 
+Those two lines were written down from the runs, whose own output was not kept.
+So the same script was run again, on the VPS, on the third comparison's two sides, stopped after 200 s a side, which gave the base one run each time and the head all five:
+
+```
+round 1 base:  CPU 5.292 wall 126.606
+round 1 head:  CPU 0.086 wall 2.082  CPU 0.083 wall 1.584  CPU 0.074 wall 1.798  CPU 0.079 wall 1.912  CPU 0.076 wall 1.793  answer ["T7"]
+round 2 base:  CPU 4.694 wall 120.393
+round 2 head:  CPU 0.066 wall 1.713  CPU 0.018 wall 1.804  CPU 0.067 wall 1.414  CPU 0.067 wall 1.879  CPU 0.018 wall 1.309  answer ["T7"]
+```
+
+The base was stopped before it printed its answer there, so that the two sides answer the same is known from the laptop's runs alone.
 The sweep and the snapshot above ran with no lock file, so this gain is in neither row.
 
 ### The checkpoint, whole and by its parts
