@@ -1461,6 +1461,7 @@ SH
 
 # T14's PR of agent-team (by name) with the reviewer App on (app_on).
 app_case() {
+  proj_checkout
   as_project agent-team
   app_on
 }

@@ -176,6 +176,7 @@ merged_by_team_merge() {
 @test "the queued note's case: the team's own project with the coordinator's approval is never due, and refused" {
   review_app_off
   approved_plan coordinator
+  proj_checkout
   as_project agent-team
   launches
   readers false '["the team'"'"'s own project merges unattended only behind the reviewer App'"'"'s check, which is not set up"]' refused \
@@ -186,6 +187,7 @@ merged_by_team_merge() {
   review_app_off
   approved_plan Daniel
   event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
+  proj_checkout
   as_project agent-team
   launches
   readers false '["the team'"'"'s own project merges unattended only behind the reviewer App'"'"'s check, which is not set up"]' refused \
@@ -307,6 +309,7 @@ standing_case() {
 
 @test "the standing merge word's reasons and the readers agree with the App off: nothing changes" {
   review_app_off
+  proj_checkout
   as_project agent-team
   approved_plan coordinator
   event T9 merge-delegated "{message: \"1562692000000000100\", channel: \"$COORDINATOR\"}"

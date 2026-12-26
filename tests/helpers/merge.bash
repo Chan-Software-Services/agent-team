@@ -579,7 +579,7 @@ as_project() {
 # guarded_files <project>
 guarded_files() {
   run --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; dir=$(mktemp -d "$3/files.XXXXXX")
-    pr_file_reasons "$dir" "$4" owner/proj 5 "$2"
+    pr_file_reasons "$dir" "$4" owner/proj 5 "$2" || { rc=$?; ((rc == 1)) || exit "$rc"; }
     if ((${#PR_FILE_REASONS[@]})); then printf "%s\n" "${PR_FILE_REASONS[@]}"; exit 3; fi
     printf "%s\n" "$PR_GUARDED"' _ "${CODE_CHECKOUT:-$REPO_ROOT}" \
     "$(jq length "$gh_dir/files.json")" "$BATS_TEST_TMPDIR" "$1"

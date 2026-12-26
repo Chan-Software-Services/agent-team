@@ -193,7 +193,7 @@ case "$1 $2" in
       # How many commits the base has that the head lacks.
       git --git-dir "${ORIGINS:?}/${BASH_REMATCH[1]}.git" rev-list --count "${BASH_REMATCH[3]}..${BASH_REMATCH[2]}"
     elif [[ $2 =~ ^repos/[^/]+/[^/]+/pulls/[0-9]+/files$ && $3 == --paginate ]]; then
-      # The merge gate's proof check reads the PR's files; these PRs change no proof.
+      # The one file each PR changes, which the merge's gates read; it is no proof.
       echo '[{"filename": "one.txt"}]'
     elif [[ $2 =~ ^repos/([^/]+/([^/]+))/pulls/([0-9]+)/commits$ ]]; then
       file=$(pr_file "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}")
@@ -232,7 +232,8 @@ open_pr() {
   jq -n --arg repo "$repo" --argjson n "$number" --arg branch "$(git -C "${worktree:?}" branch --show-current)" \
     --arg head "$(git -C "${worktree:?}" rev-parse HEAD)" '{number: $n, title: "The work",
       url: "https://github.com/\($repo)/pull/\($n)", state: "OPEN", isDraft: false, mergeable: "MERGEABLE",
-      baseRefName: "dev", headRefName: $branch, headRefOid: $head, mergeCommit: null, autoMergeRequest: null}' \
+      baseRefName: "dev", headRefName: $branch, headRefOid: $head, changedFiles: 1,
+      mergeCommit: null, autoMergeRequest: null}' \
     >"$file.json"
   echo '[{"name": "test", "bucket": "pass", "state": "SUCCESS"}]' >"$GH_DIR/checks/${repo//\//_}-$number.json"
   jq -r .url "$file.json"
