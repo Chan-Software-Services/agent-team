@@ -203,8 +203,9 @@
 # transcripts for the days from its last time day file on (all of them when it has none), a row
 # walked live replacing a file's for the same machine, session and day. --since and --until (UTC
 # times, as the report's) keep the rows whose day is on or after since's day and on or before
-# until's. Each row is a whitelist, durations and names only, never a command's arguments beyond
-# its subcommand words, an output, a file's contents or a message's text:
+# until's. Each row is a whitelist, durations, names and counts only, never a command's arguments
+# beyond its subcommand words, an output, a file's path or contents, a diagnostic's or a message's
+# text:
 #   day              the UTC day
 #   machine, session the machine the session ran on, and its full id
 #   first, last      the day's first stretch's start and its last stretch's end
@@ -212,6 +213,23 @@
 #                    day: the replies for model, the stretches for a wait or background key, the
 #                    compactions for compaction) and longest (its longest call, run or stretch)
 #   waits            each wait as {from, to, key}
+#   counts           what the session did that day, whole numbers, zeros included; a row exported
+#                    before the counts were added has none:
+#     search_calls   the Bash calls that run, in any of their simple commands (as a command's name
+#                    is read, below), grep, egrep, fgrep, rg, ag, ack, find, fd or git grep, one
+#                    a call
+#     edits          the Edit, MultiEdit, Write and NotebookEdit calls by their file's extension,
+#                    {".py": 3}: its name's last part, lowercased with its dot, when that is 1 to
+#                    10 ASCII letters or digits and not the whole name, else ""
+#     diagnostic_sets, diagnostic_sets_acted
+#                    the files with a diagnostic in each diagnostics attachment (a language
+#                    server's or an IDE's), on the attachment's day; and those of them a later
+#                    Edit, MultiEdit or Write call names, before the next attachment naming the
+#                    file and the session's last line: an upper bound, since the edit may be for
+#                    something else
+#     error_sets, error_sets_acted
+#                    the same of the files with a diagnostic whose severity is an error (Error in
+#                    any case, or 1)
 # The walk takes the session's timestamped lines (a sidechain's left out) in time order, and gives
 # each stretch between two consecutive lines, on the UTC day it starts, to a key by the state at its
 # start:
@@ -264,6 +282,7 @@ import shlex
 import statistics
 import subprocess
 import sys
+import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 if sys.version_info < (3, 11):
@@ -293,10 +312,10 @@ FIELDS = ["ts", "machine", "session", "agent", "name", "project_dir", "model", "
 # The one session name a line keeps, claude-assistant's.
 ASSISTANT = "assistant"
 # Raised to 2 with the time rows, to 3 when a stopped background call came to end at its stop, to 4
-# when a command's name came to be read past its heredoc, and to 5 when the assistant's replies
-# came to carry its name, so the first export after each reads every transcript again and rewrites
-# the rows that change.
-SCAN_VERSION = 5
+# when a command's name came to be read past its heredoc, to 5 when the assistant's replies came to
+# carry its name, and to 6 when the time rows came to carry counts, so the first export after each
+# reads every transcript again and rewrites the rows that change.
+SCAN_VERSION = 6
 
 
 def fail(message, status=1):
@@ -452,8 +471,9 @@ def dumps(row):
     return json.dumps(row, separators=(",", ":"))
 
 
-# The time rows: where a launched worker session's time went, from its transcript, durations and
-# names only (the header says how). Times are whole microseconds since the epoch, so sums are exact.
+# The time rows: where a launched worker session's time went, from its transcript, durations, names
+# and counts only (the header says how). Times are whole microseconds since the epoch, so sums are
+# exact.
 
 # The programs whose next word names what they do, each with those of its words that a second one
 # follows (gh pr checks, docker compose up, no-mistakes axi run), so no other argument (a sha, a
@@ -484,6 +504,15 @@ PLUMBING = {
     "jq", "local", "ls", "mkdir", "mv", "popd", "printf", "pushd", "read", "rm", "sed", "set", "sleep", "sort",
     "source", "tail", "tee", "test", "touch", "tr", "true", "uniq", "unset", "wait", "wc",
 }
+# The programs a search call runs, git's grep aside, and git's options before its subcommand that
+# take the next word as their value.
+SEARCHERS = {"ack", "ag", "egrep", "fd", "fgrep", "find", "grep", "rg"}
+GIT_VALUED = {"-C", "-c", "--attr-source", "--config-env", "--git-dir", "--namespace", "--work-tree"}
+# The tools that edit a file, each with the input naming it, and those whose edit acts on a file's
+# diagnostics.
+EDITORS = {"Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path", "Write": "file_path"}
+ACTORS = {"Edit", "MultiEdit", "Write"}
+EXTENSION = re.compile(r".+(\.[A-Za-z0-9]{1,10})", re.S)
 PROGRAM = re.compile(r"[A-Za-z0-9_.+-]{1,40}")
 RELATIVE = re.compile(r"[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.+-]+){0,3}")
 SUBWORD = re.compile(r"[a-z][a-z0-9:_-]{0,30}")
@@ -540,9 +569,9 @@ def simple_commands(command):
     yield current
 
 
-# The name of one simple command's program, with its subcommand words, and whether it is plumbing;
-# None when it names no program.
-def simple_name(part):
+# One simple command's words from its program on, past reserved words, assignments and wrappers;
+# none when it names no program.
+def program_words(part):
     # Only the first words can name it: a long argument is never parsed.
     lexer, words = shlex.shlex(part, posix=True), []
     lexer.whitespace_split = True
@@ -554,7 +583,7 @@ def simple_name(part):
     except ValueError:
         words = part.split()[:24]
     if not words or words[0] in OPENERS:
-        return None
+        return []
     i = 0
     while i < len(words):
         if words[i] in RESERVED or ASSIGNMENT.fullmatch(words[i]):
@@ -565,9 +594,16 @@ def simple_name(part):
                 i += 2 if words[i] in valued else 1
         else:
             break
-    if i == len(words):
+    return words[i:]
+
+
+# The name of one simple command's program, with its subcommand words, and whether it is plumbing;
+# None when it names no program.
+def simple_name(part):
+    words = program_words(part)
+    if not words:
         return None
-    word = words[i]
+    word = words[0]
     if word.startswith(("/", "~", "$")):
         base = word.rstrip("/").rsplit("/", 1)[-1]
         program = base if PROGRAM.fullmatch(base) else "other"
@@ -580,7 +616,7 @@ def simple_name(part):
     base = program.rsplit("/", 1)[-1]
     name = [program]
     if base in SUBCOMMANDS or base.startswith("team-"):
-        for extra in words[i + 1 : i + 3]:
+        for extra in words[1:3]:
             if not SUBWORD.fullmatch(extra) or (len(name) == 2 and name[1] not in SUBCOMMANDS.get(base, ())):
                 break
             name.append(extra)
@@ -600,6 +636,23 @@ def command_name(command):
             return found[0]
         first = first or found[0]
     return first or "other"
+
+
+# Whether a Bash command runs a search program in any of its simple commands.
+@functools.lru_cache(maxsize=4096)
+def searches(command):
+    for part in simple_commands(command):
+        words = program_words(part)
+        program = words[0].rsplit("/", 1)[-1] if words else ""
+        if program in SEARCHERS:
+            return True
+        if program == "git":
+            i = 1
+            while i < len(words) and words[i].startswith("-"):
+                i += 2 if words[i] in GIT_VALUED else 1
+            if words[i : i + 1] == ["grep"]:
+                return True
+    return False
 
 
 # The key a tool call's time goes to.
@@ -639,6 +692,69 @@ def carried(entry):
 def is_result(entry):
     content = (entry.get("message") or {}).get("content")
     return isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content)
+
+
+# A path's extension as the counts name it.
+def extension(path):
+    found = EXTENSION.fullmatch(path.rsplit("/", 1)[-1])
+    return found.group(1).lower() if found else ""
+
+
+# The files one diagnostics attachment names, by path, each with whether it has a diagnostic and
+# whether it has an error; what is malformed is passed over.
+def diagnosed(attachment):
+    files, found = attachment.get("files"), {}
+    for file in files if isinstance(files, list) else []:
+        if not isinstance(file, dict) or not isinstance(file.get("uri"), str):
+            continue
+        uri, listed = file["uri"], file.get("diagnostics")
+        path = urllib.parse.unquote(uri[len("file://"):]) if uri.startswith("file://") else uri
+        some, error = found.get(path, (False, False))
+        for diagnostic in listed if isinstance(listed, list) else []:
+            if isinstance(diagnostic, dict):
+                severity = diagnostic.get("severity")
+                some = True
+                # A bool is an int to Python, and no severity.
+                error = error or (severity.lower() == "error" if isinstance(severity, str) else type(severity) is int and severity == 1)
+        found[path] = (some, error)
+    return found
+
+
+# What a session did on each UTC day, from its lines in time order (the header's counts).
+def day_counts(entries):
+    days = collections.defaultdict(lambda: {
+        "search_calls": 0, "edits": collections.Counter(),
+        "diagnostic_sets": 0, "diagnostic_sets_acted": 0, "error_sets": 0, "error_sets_acted": 0,
+    })
+    # Each file's last diagnostics no edit has acted on yet: their day's counts, and whether they
+    # hold an error.
+    waiting = {}
+    for index, (at, _, entry) in enumerate(entries):
+        counts, attachment = days[day_of(at)], entry.get("attachment")
+        if entry.get("type") == "attachment" and isinstance(attachment, dict) and attachment.get("type") == "diagnostics":
+            for path, (some, error) in diagnosed(attachment).items():
+                waiting.pop(path, None)
+                if some:
+                    waiting[path] = (counts, error)
+                    counts["diagnostic_sets"] += 1
+                    counts["error_sets"] += error
+        if entry.get("type") != "assistant":
+            continue
+        for block in (entry.get("message") or {}).get("content") or []:
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            name, args = block.get("name"), block.get("input") if isinstance(block.get("input"), dict) else {}
+            if name == "Bash":
+                counts["search_calls"] += searches(str(args.get("command", "")))
+            path = args.get(EDITORS[name]) if name in EDITORS else None
+            if not isinstance(path, str):
+                continue
+            counts["edits"][extension(path)] += 1
+            if name in ACTORS and path in waiting and index < len(entries) - 1:
+                diagnosed_day, error = waiting.pop(path)
+                diagnosed_day["diagnostic_sets_acted"] += 1
+                diagnosed_day["error_sets_acted"] += error
+    return days
 
 
 # One main transcript's time rows, one per UTC day it has time in: time_rows <path> <machine>
@@ -806,7 +922,7 @@ def time_rows(path, machine, session):
         background = {i: k for i, k in background.items() if notified.get(i, never) > at}
     flush("wait other")
 
-    rows = []
+    rows, counts = [], day_counts(entries)
     for day in sorted(days):
         found = days[day]
         if found["first"] is None:
@@ -816,7 +932,8 @@ def time_rows(path, machine, session):
             for key, slot in sorted(found["keys"].items())
         }
         rows.append({"day": (EPOCH + timedelta(days=day)).strftime("%Y-%m-%d"), "machine": machine, "session": session,
-                     "first": iso(found["first"]), "last": iso(found["last"]), "keys": keys, "waits": found["waits"]})
+                     "first": iso(found["first"]), "last": iso(found["last"]), "keys": keys, "waits": found["waits"],
+                     "counts": {**counts[day], "edits": dict(sorted(counts[day]["edits"].items()))}})
     return rows
 
 
@@ -859,7 +976,8 @@ def read_time_day(path, doing):
                     row = json.loads(line)
                     if not all(isinstance(row.get(k), str) for k in ("day", "machine", "session", "first", "last")):
                         raise ValueError
-                    if not isinstance(row.get("keys"), dict) or not isinstance(row.get("waits"), list):
+                    # A row written before the counts has none.
+                    if not all(isinstance(v, dict) for v in (row.get("keys"), row.get("counts", {}))) or not isinstance(row.get("waits"), list):
                         raise ValueError
                 except (ValueError, AttributeError):
                     fail(f"cannot {doing}: {path} holds a line that is no time row; fix or remove it")
