@@ -6,6 +6,8 @@
 //                                  figures when it ends
 //
 // HTTP: the files in view/, "/" its index.html, with no key, since they say nothing of the task.
+// And /status, with the key in the header Walk-View-Key, else 401: { mode: "try" or "walk", task,
+// page, since, idle_seconds, dialog (a question of the page's own is open) }.
 // The WebSocket is /socket. A request carrying Tailscale-Funnel-Request, which Tailscale adds to
 // what comes from the internet, and a WebSocket whose Origin's host is not its Host are refused
 // 403.
@@ -44,6 +46,9 @@
 // big-endian numbers (its number, the page's CSS width and height, and the number of the last input
 // it was made after, as browser.mjs says), then the JPEG. At most 2 are on their way at once; a
 // newer one replaces one that waits.
+//
+// A view with no input (mouse, wheel, touch, key, text, go, back, forward, reload) for 240 polls
+// ends itself: four hours at the minute it polls by.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { createServer, STATUS_CODES } from "node:http";
@@ -56,6 +61,9 @@ import { checkRuntimeDir, removeState, runtimeDir, writeState } from "./runtime.
 import { keepFigures, serveTryPage } from "./try/tries.mjs";
 
 const helloMs = 5000;
+const pollEveryMs = 60_000;
+const idlePolls = 240;
+const acts = new Set(["mouse", "wheel", "touch", "key", "text", "go", "back", "forward", "reload"]);
 const mostWaiting = 8;
 const messageLimit = 64 * 1024;
 const picturesOnTheirWay = 2;
@@ -66,7 +74,8 @@ const badMessage = 1008;
 const goingAway = 1001;
 const tryLater = 1013;
 
-async function webSocketServer() {
+// The class of the view's WebSocket server; throws when servers/install has not brought it.
+export async function webSocketServer() {
   try {
     const { WebSocketServer } = await import(new URL("../../../servers/node_modules/ws/wrapper.mjs", import.meta.url));
     return WebSocketServer;
@@ -198,6 +207,9 @@ export async function serve({ page, trying = false }) {
   let ending = false;
   let viewer = null;
   let latest = 0;
+  let since;
+  let lastInput;
+  const idleSeconds = () => Math.floor((Date.now() - lastInput) / 1000);
   const waiting = new Set();
 
   const end = async (why, status, reason) => {
@@ -221,14 +233,30 @@ export async function serve({ page, trying = false }) {
   };
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => end("over", 0));
 
+  const keyed = (given) => Boolean(key) && timingSafeEqual(digest(given ?? ""), digest(key));
+  const status = () => ({
+    mode: trying ? "try" : "walk",
+    task: null,
+    page: browser.state().url,
+    since,
+    idle_seconds: idleSeconds(),
+    dialog: browser.asking(),
+  });
+
   const server = createServer((request, response) => {
+    const answer = (code, type, body) => {
+      response.writeHead(code, { ...headers(request), "Content-Type": type });
+      response.end(body);
+    };
+    const refuse = (code) => answer(code, "text/plain", `${STATUS_CODES[code]}\n`);
+    if (funnelled(request)) return refuse(403);
+    if (request.method !== "GET" && request.method !== "HEAD") return refuse(405);
+    if (pathOf(request) === "/status") {
+      if (!keyed(request.headers["walk-view-key"])) return refuse(401);
+      return answer(200, "application/json", `${JSON.stringify(status())}\n`);
+    }
     const file = files.get(pathOf(request));
-    let status = 200;
-    if (funnelled(request)) status = 403;
-    else if (request.method !== "GET" && request.method !== "HEAD") status = 405;
-    else if (!file) status = 404;
-    response.writeHead(status, { ...headers(request), "Content-Type": status === 200 ? file.type : "text/plain" });
-    response.end(status === 200 ? file.body : `${STATUS_CODES[status]}\n`);
+    return file ? answer(200, file.type, file.body) : refuse(404);
   });
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
   sockets.on("headers", (lines, request) => lines.push(...Object.entries(headers(request)).map(([name, value]) => `${name}: ${value}`)));
@@ -261,7 +289,7 @@ export async function serve({ page, trying = false }) {
     const first = (data, binary) => {
       if (data.length > messageLimit) return refuse(badMessage);
       const message = read(data, binary);
-      if (message?.type !== "hello" || !timingSafeEqual(digest(message.key), digest(key))) return refuse(badKey);
+      if (message?.type !== "hello" || !keyed(message.key)) return refuse(badKey);
       clearTimeout(timer);
       waiting.delete(socket);
       socket.off("message", first);
@@ -353,6 +381,7 @@ export async function serve({ page, trying = false }) {
   }
 
   function take(message) {
+    if (acts.has(message.type)) lastInput = Date.now();
     switch (message.type) {
       case "ack":
         return viewer.ack(message.number);
@@ -390,7 +419,13 @@ export async function serve({ page, trying = false }) {
     onGone: () => end("stopped", 1, "Chromium ended, so the walk view stops"),
   });
   key = randomBytes(16).toString("base64url");
-  writeState(dir, { key, pid: process.pid, port: server.address().port, since: new Date().toISOString() });
+  lastInput = Date.now();
+  since = new Date(lastInput).toISOString();
+  writeState(dir, { key, pid: process.pid, port: server.address().port, since });
+  const pollMs = Number(env.WALK_VIEW_POLL_MS) || pollEveryMs;
+  setInterval(() => {
+    if (Date.now() - lastInput >= idlePolls * pollMs) end("over", 0, "no input for too long, so the walk view ends");
+  }, pollMs);
   process.stdout.write(`walk-view: serving on http://127.0.0.1:${server.address().port}/\n`);
   browser.open(pages.start);
 }

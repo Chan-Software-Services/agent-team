@@ -2,13 +2,12 @@
 // each connection to it leaves.
 //
 //   const url = await serveTryPage();   serves index.html at every path until the process ends
-//   keepFigures(env, figures);          appends them, with the time, to tries.jsonl in
-//                                       WALK_VIEW_STATE_DIR, else
-//                                       ~/.local/state/agent-team/walk-view
+//   keepFigures(env, figures);          appends them, with the time, to tries.jsonl in the state
+//                                       directory (runtime.mjs)
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { stateDir } from "../runtime.mjs";
 
 export async function serveTryPage() {
   const page = readFileSync(new URL("index.html", import.meta.url));
@@ -24,7 +23,7 @@ export async function serveTryPage() {
 }
 
 export function keepFigures(env, figures) {
-  const dir = env.WALK_VIEW_STATE_DIR || join(env.HOME || homedir(), ".local", "state", "agent-team", "walk-view");
+  const dir = stateDir(env);
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     appendFileSync(join(dir, "tries.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...figures })}\n`);

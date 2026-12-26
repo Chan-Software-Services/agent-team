@@ -2,7 +2,21 @@
 // The walk view: a headless Chromium on this host, shown live as pictures on a web page of its own
 // that sends back what the person looking at it does.
 //
-// Usage: walk-view serve (--page <url> | --try)
+// Usage: walk-view try | stop | status [--json] | check | serve (--page <url> | --try)
+//   try     starts the view on its try page as the unit agent-team-walk-view of the user's systemd
+//           manager (slice agent-team.slice, OOMScoreAdjust 1000, MemoryMax 2G), returns once it
+//           answers, and prints the two ways in with one key: over Tailscale when check passes,
+//           else why not, and over SSH always. Linux with a user manager alone. One view runs at a
+//           time: with one running, a taken port or a view that does not answer within 30 s, it
+//           exits 1 saying which, and leaves no unit.
+//   stop    stops the unit and waits for its end; "walk-view: not running" with none, exit 0.
+//   status  whether a view runs, its mode, how long it has had no input and whether its page has a
+//           question open; --json: {running, mode, task, page, since, idle_seconds, dialog}. Never
+//           the key.
+//   check   whether this host's Tailscale lets Daniel's devices reach the view and this host reach
+//           none of theirs, one line per point (walk-view/tailnet.mjs says which), each device with
+//           the day it was last ok; exits 0 when nothing failed, there is a device and each is ok
+//           now or was before, else 1.
 //   serve   runs the view in the foreground until it is ended (SIGTERM, SIGINT or SIGHUP) or its
 //           Chromium ends: it starts a headless Chromium on <url>, an http page on localhost or
 //           127.0.0.1, serves the view on 127.0.0.1:7979 and prints "walk-view: serving on <its
@@ -14,7 +28,8 @@
 //           another program on either port, no Chrome, or a runtime directory open to others.
 //           With --try in place of --page, it starts on a try page of its own, served on another
 //           loopback port, where the view shows the delay from a press to its picture and keeps
-//           each connection's figures in tries.jsonl.
+//           each connection's figures in tries.jsonl. A view with no input for four hours ends
+//           itself, exit 0.
 // The browser is Chromium or Chrome (TEAM_CHROME when set, else bin/lib/chrome.sh's lookup), with
 // remote debugging on 127.0.0.1:9222, where ui-capture looks, and the Agent Chrome's profile,
 // ~/.local/share/agent-team/agent-chrome.
@@ -27,12 +42,14 @@
 //   WALK_VIEW_RUNTIME_DIR   the runtime directory
 //   WALK_VIEW_PORT          the view's port (default 7979; 0 takes a free one)
 //   WALK_VIEW_BROWSER_PORT  the browser's remote debugging port (default 9222; 0 takes a free one)
-//   WALK_VIEW_STATE_DIR     where a try's figures are kept (default
-//                           ~/.local/state/agent-team/walk-view)
+//   WALK_VIEW_STATE_DIR     where a try's figures (tries.jsonl) and check's record (checked.json)
+//                           are kept (default ~/.local/state/agent-team/walk-view)
+//   WALK_VIEW_POLL_MS       the view's poll (default 60000); it ends after 240 with no input
+//   WALK_VIEW_START_MS      how long try waits for the view (default 30000)
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const usage = "usage: walk-view serve (--page <url> | --try)";
+const usage = "usage: walk-view try | stop | status [--json] | check | serve (--page <url> | --try)";
 
 const fail = (reason, status = 1) => {
   process.stderr.write(`walk-view: ${reason}\n`);
@@ -58,12 +75,71 @@ if (role && role !== "coordinator" && command !== "status" && command !== "check
   fail("only the coordinator and Daniel run the walk view");
 }
 
-const trying = args.length === 2 && args[1] === "--try";
-if (command !== "serve" || !(trying || (args.length === 3 && args[1] === "--page"))) fail(usage, 2);
+const rest = args.slice(1);
+const trying = rest.length === 1 && rest[0] === "--try";
+const json = rest.length === 1 && rest[0] === "--json";
+const takes = {
+  try: rest.length === 0,
+  stop: rest.length === 0,
+  status: rest.length === 0 || json,
+  check: rest.length === 0,
+  serve: trying || (rest.length === 2 && rest[0] === "--page"),
+};
+if (!Object.hasOwn(takes, command) || !takes[command]) fail(usage, 2);
+
+const say = (line) => process.stdout.write(`${line}\n`);
+
+// The two ways into a view: Tailscale's when the check passes, and SSH's, which needs nothing of it.
+async function links({ key, port }) {
+  const { check } = await import("../walk-view/tailnet.mjs");
+  const found = await check(process.env);
+  notKept(found);
+  say(found.ok ? `open on any of your devices: http://${found.name}/#${key}` : `no Tailscale link: ${found.why}`);
+  say(`or from the MacBook: ssh -N -L ${port}:127.0.0.1:${port} <your name for this host>, then http://localhost:${port}/#${key}`);
+}
+
+function notKept({ unkept }) {
+  if (unkept) process.stderr.write(`walk-view: the check's record was not kept: ${unkept}\n`);
+}
+
+const commands = {
+  async serve() {
+    const { serve } = await import("../walk-view/server.mjs");
+    await serve(trying ? { trying } : { page: rest[1] });
+  },
+  async try() {
+    const { startTry } = await import("../walk-view/service.mjs");
+    const view = await startTry(process.env);
+    say("walk-view: the try is running");
+    await links(view);
+  },
+  async stop() {
+    const { stop } = await import("../walk-view/service.mjs");
+    say((await stop(process.env)) ? "walk-view: stopped" : "walk-view: not running");
+  },
+  async status() {
+    const { viewStatus } = await import("../walk-view/service.mjs");
+    const running = await viewStatus(process.env);
+    if (json) {
+      const none = { mode: null, task: null, page: null, since: null, idle_seconds: null, dialog: false };
+      return say(JSON.stringify({ running: running !== null, ...none, ...running }));
+    }
+    if (!running) return say("walk-view: not running");
+    const { mode, since, idle_seconds, dialog } = running;
+    const what = mode === "try" ? "a try" : "the walk view";
+    say(`walk-view: ${what} is running since ${since}, idle ${idle_seconds} s${dialog ? ", with a question of the page open" : ""}`);
+  },
+  async check() {
+    const { check } = await import("../walk-view/tailnet.mjs");
+    const found = await check(process.env);
+    for (const point of found.points) say(point);
+    notKept(found);
+    process.exitCode = found.ok ? 0 : 1;
+  },
+};
 
 try {
-  const { serve } = await import("../walk-view/server.mjs");
-  await serve(trying ? { trying } : { page: args[2] });
+  await commands[command]();
 } catch (error) {
   fail(error.message);
 }

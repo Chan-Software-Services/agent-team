@@ -25,6 +25,8 @@
 //                                      button's release, held to the page's edge, and a touch's end
 //   browser.go(url), back(), forward(), reload()
 //   browser.state()                    { url, title, loading, size }
+//   browser.asking()                   whether a question of the page's own (alert, confirm,
+//                                      prompt, leave) is open
 //   await browser.close()              ends Chromium
 //
 // Moving pictures are the screencast's, which may come at the page's CSS size whatever its scale.
@@ -240,6 +242,7 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
   let url = "about:blank";
   let title = "";
   let loading = false;
+  let asking = false;
   let loads = 0;
   let titlePoll;
   // The size asked for, and whether the page has it yet: none is said before it does.
@@ -276,6 +279,8 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
     "Target.targetDestroyed": ({ targetId }) => {
       if (targetId === tab?.id) gone();
     },
+    "Page.javascriptDialogOpening": () => (asking = true),
+    "Page.javascriptDialogClosed": () => (asking = false),
     "Page.frameStartedLoading": ({ frameId }) => {
       if (frameId !== tab.id) return;
       loads++;
@@ -597,6 +602,7 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
     forward: () => historyStep(1).catch(() => {}),
     reload: () => onTab("Page.reload").catch(() => {}),
     state: () => ({ url, title, loading, size: sized ? size : null }),
+    asking: () => asking,
     async close() {
       closing = true;
       clearTimeout(stillTimer);

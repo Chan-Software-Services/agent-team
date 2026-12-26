@@ -23,9 +23,10 @@
 //   jpegSize(buffer)                         [width, height] of a JPEG
 //   await until(get, ms, failure)            `get()`'s first truthy answer; fails with failure()
 //   viewEnv(env)                             the environment a command under test gets
+//   pathWithoutTailscale()                   PATH with no tailscale on it, which viewEnv gives
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { repoRoot, tempDir } from "./mcp.mjs";
 import { owned } from "./process.mjs";
@@ -33,12 +34,27 @@ import { owned } from "./process.mjs";
 const command = join(repoRoot, "toolkits", "frontend", "scripts", "walk-view");
 const { WebSocket } = await import(join(repoRoot, "servers", "node_modules", "ws", "wrapper.mjs"));
 
+// No test reaches a real Tailscale: each directory of PATH that holds one is replaced by links to
+// the rest.
+let tailscaleFree;
+export function pathWithoutTailscale() {
+  tailscaleFree ??= process.env.PATH.split(delimiter)
+    .map((entry) => {
+      if (!existsSync(join(entry, "tailscale"))) return entry;
+      const links = tempDir("walk-view-path");
+      for (const name of readdirSync(entry)) if (name !== "tailscale") symlinkSync(join(entry, name), join(links, name));
+      return links;
+    })
+    .join(delimiter);
+  return tailscaleFree;
+}
+
 // The environment a command under test gets: nothing of the session running the test, whose role
 // and runtime directory are its own.
 export function viewEnv(env = {}) {
   const home = env.HOME ?? tempDir("walk-view-home");
   return {
-    PATH: process.env.PATH,
+    PATH: pathWithoutTailscale(),
     HOME: home,
     ...(process.env.TEAM_CHROME && { TEAM_CHROME: process.env.TEAM_CHROME }),
     WALK_VIEW_RUNTIME_DIR: join(home, "runtime"),

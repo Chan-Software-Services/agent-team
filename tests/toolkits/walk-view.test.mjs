@@ -484,12 +484,14 @@ test("a session with another role is refused before anything is read", async (t)
     assert.deepEqual([run.status, run.stderr, run.stdout], [1, refusal, ""], args.join(" "));
   }
   assert.equal(existsSync(env.WALK_VIEW_RUNTIME_DIR), false);
-  for (const args of [["status"], ["check"]]) assert.notEqual((await runView(t, args, { env })).stderr, refusal);
+  assert.notEqual((await runView(t, ["status"], { env })).stderr, refusal);
+  // The check finds no Tailscale: viewEnv keeps a real one off PATH.
+  assert.match((await runView(t, ["check"], { env })).stdout, /Tailscale is not set up here/);
   // The coordinator, and a shell of no role, are let in.
   for (const role of ["coordinator", ""]) {
     for (const args of [["serve"], ["serve", "--try", "extra"]]) {
       const run = await runView(t, args, { env: { AGENT_TEAM_ROLE: role } });
-      assert.deepEqual([run.status, run.stderr], [2, "walk-view: usage: walk-view serve (--page <url> | --try)\n"]);
+      assert.deepEqual([run.status, run.stderr], [2, "walk-view: usage: walk-view try | stop | status [--json] | check | serve (--page <url> | --try)\n"]);
     }
   }
 });
@@ -498,7 +500,7 @@ test("--help prints the header, the seams in it", async (t) => {
   const run = await runView(t, ["--help"]);
   assert.equal(run.status, 0);
   assert.match(run.stdout, /^The walk view: a headless Chromium/);
-  for (const said of ["Usage: walk-view serve (--page <url> | --try)", "WALK_VIEW_STATE_DIR", "WALK_VIEW_RUNTIME_DIR", "WALK_VIEW_PORT", "WALK_VIEW_BROWSER_PORT", "TEAM_CHROME", "7979", "9222"]) {
+  for (const said of ["Usage: walk-view try | stop | status [--json] | check | serve (--page <url> | --try)", "WALK_VIEW_STATE_DIR", "WALK_VIEW_RUNTIME_DIR", "WALK_VIEW_PORT", "WALK_VIEW_BROWSER_PORT", "TEAM_CHROME", "7979", "9222"]) {
     assert.ok(run.stdout.includes(said), said);
   }
 });
