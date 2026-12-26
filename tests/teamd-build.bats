@@ -61,7 +61,7 @@ built() {
   printf '#!/bin/sh\necho old\n' >"$binary"
   chmod +x "$binary"
   case $1 in
-    stale) touch -d '1 hour ago' "$binary" ;;
+    stale) touch -d '2001-01-01 00:00 UTC' "$binary" ;;
     fresh)
       find "$code/crates" "$code/Cargo.toml" "$code/Cargo.lock" "$code/rust-toolchain.toml" \
         "$code/bin/lib/repo-moves.json" -exec touch -d '2 hours ago' {} +
