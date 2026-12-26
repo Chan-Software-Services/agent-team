@@ -262,6 +262,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render.
   - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
   - `briefs/invented-examples/rule.md`: the rule that an example in a plan is invented, never copied from the records, and its check, which `team-brief` puts in for the `{{> invented-examples}}` line of `planner-feature`, `planner-interview`, `planner-research` and `builder-fix`.
+  - `briefs/memory-review.md`: the memory review's planner, who re-reads the due memories `team memory due --list` names and writes the changes file `team memory revise` applies.
   - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound and proof duties; a path with no file leaves the line out.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
   - `briefs/spec-sections/sections.md`: the spec sections `team-tickets --check` requires, listed once, which `team-brief` puts in for the `{{> spec-sections}}` line of `planner-feature`, `planner-interview` and `builder-fix`, but for the team's own project's lines, left out for any other.
