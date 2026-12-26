@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -696,29 +696,28 @@ fn a_failing_lsof_leaves_the_program_unknown() {
     assert_eq!(status.program, None);
 }
 
-fn sign_ad_hoc_or_macos_27_3_kills_the_copy(copy: &Path) {
-    let signing = Command::new("/usr/bin/codesign")
-        .args(["--force", "--sign", "-"])
-        .arg(copy)
-        .output()
-        .expect("codesign runs");
-    assert!(
-        signing.status.success(),
-        "codesign {}: {}",
-        signing.status,
-        String::from_utf8_lossy(&signing.stderr)
-    );
+#[test]
+#[ignore = "the lsof test runs it in a copy of this test binary, as the process it looks up"]
+fn a_process_that_sleeps_until_it_is_killed() {
+    thread::sleep(Duration::from_secs(30));
 }
 
 #[test]
 fn the_real_lsof_names_the_file_a_process_runs() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let copy = root.path().join("sleeper");
-    fs::copy("/bin/sleep", &copy).expect("a copy of sleep");
-    fs::set_permissions(&copy, fs::Permissions::from_mode(0o755)).expect("the copy runs");
-    sign_ad_hoc_or_macos_27_3_kills_the_copy(&copy);
+    let this_binary = std::env::current_exe().expect("this test binary");
+    fs::copy(this_binary, &copy).expect("a copy of the test binary");
     let mut child = loop {
-        match Command::new(&copy).arg("30").spawn() {
+        match Command::new(&copy)
+            .args([
+                "--exact",
+                "tests::a_process_that_sleeps_until_it_is_killed",
+                "--ignored",
+            ])
+            .stdout(Stdio::null())
+            .spawn()
+        {
             Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
                 thread::sleep(Duration::from_millis(10));
             }
@@ -728,6 +727,9 @@ fn the_real_lsof_names_the_file_a_process_runs() {
     let platform = MacPlatform::new(Environment::inside(root.path()));
     let mut found = None;
     for _ in 0..500 {
+        if let Some(ended) = child.try_wait().expect("the child is asked") {
+            panic!("the copy ended before lsof named it: {ended}");
+        }
         found = platform.running_program(child.id());
         if found.is_some() {
             break;
@@ -802,57 +804,4 @@ fn an_lsof_that_outlasts_the_sends_limit_fails_at_that_limit() {
         text.starts_with("the sockets process 4242 has bound could not be read: "),
         "{text}"
     );
-}
-
-fn said(program: &str, args: &[&str]) -> String {
-    let output = Command::new(program).args(args).output().expect("it runs");
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
-}
-
-fn after_a_second(root: &Path, copy: &Path, args: &[&str]) -> String {
-    let mut child = Command::new(copy)
-        .args(args)
-        .env("TEAM_PLATFORM_MACOS_PROBE_SLEEPS", "1")
-        .spawn()
-        .expect("the copy starts");
-    thread::sleep(Duration::from_secs(1));
-    let ended = child.try_wait().expect("the child is asked");
-    let platform = MacPlatform::new(Environment::inside(root));
-    let found = platform.running_program(child.id()) == FileIdentity::of(copy);
-    let _ = child.kill();
-    let _ = child.wait();
-    format!("ended {ended:?}, lsof names the copy {found}")
-}
-
-#[test]
-fn debug_t1100_which_copy_stays_running() {
-    if std::env::var_os("TEAM_PLATFORM_MACOS_PROBE_SLEEPS").is_some() {
-        thread::sleep(Duration::from_secs(30));
-        return;
-    }
-    let root = tempfile::tempdir().expect("a temporary directory");
-    let plain = root.path().join("plain");
-    let signed = root.path().join("signed");
-    let own = root.path().join("own");
-    fs::copy("/bin/sleep", &plain).expect("a copy of sleep");
-    fs::copy("/bin/sleep", &signed).expect("a copy of sleep");
-    fs::copy(std::env::current_exe().expect("this test binary"), &own).expect("a copy of it");
-    sign_ad_hoc_or_macos_27_3_kills_the_copy(&signed);
-    let report = [
-        said("/usr/bin/sw_vers", &["-productVersion"]),
-        said("/usr/bin/uname", &["-m"]),
-        said("/usr/bin/lipo", &["-archs", "/bin/sleep"]),
-        format!("plain: {}", after_a_second(root.path(), &plain, &["30"])),
-        format!("signed: {}", after_a_second(root.path(), &signed, &["30"])),
-        format!(
-            "own: {}",
-            after_a_second(
-                root.path(),
-                &own,
-                &["--exact", "tests::debug_t1100_which_copy_stays_running"]
-            )
-        ),
-    ]
-    .join("\n");
-    assert_eq!(report, "", "{report}");
 }
