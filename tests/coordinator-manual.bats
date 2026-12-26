@@ -65,7 +65,7 @@ manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
 # Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills"
 # alone.
-manual_bytes=29743
+manual_bytes=29726
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -215,11 +215,11 @@ manual_task_numbers() {
   assert_equal "${unnamed[*]}" ""
 }
 
-@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, optimize, queue-review, recover-worker, resume, retro, stow, status-report and ui-intake, and the code's consult" {
+@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, memory-review, optimize, queue-review, recover-worker, resume, retro, stow, status-report and ui-intake, and the code's consult" {
   local skill dir
-  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake"
+  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level memory-review optimize queue-review recover-worker resume retro status-report stow ui-intake"
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
-    "architecture-review design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake"
+    "architecture-review design-pause handoff level memory-review optimize queue-review recover-worker resume retro status-report stow ui-intake"
   for skill in $(triggered_skills); do
     # consult is the code's claude/ skill, which team-config apply installs; the rest are the
     # plugin's.
@@ -1301,6 +1301,100 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   (($(grep -nF "$verdicts" <<<"$relay" | cut -d: -f1) < $(grep -nF "$proposals" <<<"$relay" | cut -d: -f1)))
 }
 
+# T1011 ticket 09: the memory review, from team-sweep's finding to its close.
+
+# A step of the memory-review skill: its lines from "<n>. **" up to the next step.
+memory_step() {
+  awk -v from="$1. **" -v to="$(($1 + 1)). **" 'index($0, from) == 1 { on = 1 } index($0, to) == 1 { on = 0 } on' \
+    "$plugin/skills/memory-review/SKILL.md"
+}
+
+# The first line of $1 that holds $2.
+line_of() { grep -nF -- "$2" <<<"$1" | head -n 1 | cut -d: -f1; }
+
+@test "the memory-review skill holds its steps in order: open, brief and launch, apply, ask, standing text, close" {
+  local skill=$plugin/skills/memory-review/SKILL.md steps
+  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
+  assert_equal "$steps" "Open,Brief and launch,Apply,Ask,Standing text,Close"
+  grep -qF '; a memory review is due: the `memory-review` skill.' "$manual"
+  # The sweep's finding says when a retro is due, so the manual names no second way to ask.
+  if grep -nF 'team-retro status' "$manual"; then return 1; fi
+  assert_contains "$(memory_step 2)" "Run \`team-brief T<n> memory-review --set-file list=<file>\`, then \`team-worker T<n> planner <worktree> -- \"Read your brief at <path>\"\`"
+  assert_contains "$(memory_step 3)" "On the planner's \`done\` report, run \`team-next T<n> --report <id>\`"
+  assert_contains "$(memory_step 6)" '`team-close T<n>`'
+}
+
+@test "the memory-review skill opens only a due review, and reads the days late before it makes the list" {
+  local open due late list
+  open=$(memory_step 1)
+  due='Run `team memory due <project>`, and go on only when it says `review due`.'
+  late='When its line says the oldest check is over 7 days late'
+  assert_contains "$open" "$due"
+  assert_contains "$open" "$late"
+  (($(line_of "$open" "$due") < $(line_of "$open" "$late")))
+  # The fallback is named only while the interval is the first one, and is Daniel's to take.
+  assert_contains "$open" 'while the interval between checks is 14 days (`limits` in `team memory due --json`), name there the fallback of Daniel'"'"'s answer T1011 Q3, 30 days, and open the small task that sets it once they say so.'
+  assert_contains "$open" '`team-open <project> memory-review research memory-review-<YYYY-MM-DD> "Memory review <YYYY-MM-DD>"`'
+  # The list is step 2's, so it is made after the open read the days late.
+  list='`team memory due <project> --list`'
+  if grep -nF -- "$list" <<<"$open"; then return 1; fi
+  assert_contains "$(memory_step 2)" "$list"
+}
+
+@test "the memory-review skill applies changes.tsv after a dry run that passes, posts its unguarded lines at once, then dry-runs each question's files" {
+  local apply dry real post questions
+  apply=$(memory_step 3)
+  dry='Run `team memory revise T<n> --file <worktree>/<task_dir>/memory-review/changes.tsv --dry-run`.'
+  real='When the dry run passes, run `changes.tsv` without `--dry-run`.'
+  post='Post in the thread, at once and before anything else, each `unguarded:` line the passing dry run printed'
+  questions='Then dry-run each question'"'"'s two files the same way, `.../daniel/Q<k>/changes.tsv` and `.../daniel/Q<k>-no/changes.tsv`'
+  assert_contains "$apply" "$dry"
+  assert_contains "$apply" "$real"
+  assert_contains "$apply" "$post"
+  assert_contains "$apply" "$questions"
+  (($(line_of "$apply" "$dry") < $(line_of "$apply" "$real")))
+  (($(line_of "$apply" "$real") < $(line_of "$apply" "$post")))
+  (($(line_of "$apply" "$post") < $(line_of "$apply" "$questions")))
+}
+
+@test "the memory-review skill asks Daniel through team ask, applies a question's file only on their answer, and posts its unguarded lines" {
+  local skill=$plugin/skills/memory-review/SKILL.md ask put yes
+  ask=$(memory_step 4)
+  put='`team ask T<n> memory --file <file>`'
+  yes='For each question, apply the file of their answer: `team memory revise T<n> --file <worktree>/<task_dir>/memory-review/daniel/Q<k>/changes.tsv` for a yes, and `.../daniel/Q<k>-no/changes.tsv` for a no'
+  assert_contains "$ask" "$put"
+  assert_contains "$ask" '`team answer T<n> memory <message id>`'
+  assert_contains "$ask" "$yes"
+  (($(line_of "$ask" "$put") < $(line_of "$ask" "$yes")))
+  assert_contains "$ask" "Post any \`unguarded:\` line that file's dry run or its apply printed, as in step 3."
+  # It asks only through team ask, so it logs no asked or answered by hand.
+  if grep -En 'team-log T<n> (asked|answered)' "$skill"; then return 1; fi
+}
+
+@test "the memory-review skill hands over the standing text as soon as the changes are applied, whether or not an ask is open" {
+  local standing
+  standing=$(memory_step 5)
+  assert_contains "$standing" 'Do this as soon as step 3 is done, whether or not an ask of step 4 is open.'
+  assert_contains "$standing" '`team-open <project> small docs <slug> <title>`'
+  assert_contains "$standing" "the team home's \`CLAUDE.md\` lines go to the assistant in \`#assistant\`"
+}
+
+@test "each command the memory-review skill runs is a form its script takes" {
+  local help
+  help=$("$REPO_ROOT/bin/team" memory due --help)
+  assert_contains "$help" '--list'
+  assert_contains "$help" '--json'
+  help=$("$REPO_ROOT/bin/team" memory revise --help)
+  assert_contains "$help" '--file <'
+  assert_contains "$help" '--dry-run'
+  help=$("$REPO_ROOT/bin/team-brief" --help)
+  assert_contains "$help" 'memory-review (the memory review'"'"'s planner; --set-file list='
+  # The path is one team-open takes, and its type and slug are in the forms it names.
+  jq -e '.paths | has("memory-review")' "$REPO_ROOT/bin/lib/lifecycle.json"
+  help=$("$REPO_ROOT/bin/team-open" --help)
+  assert_contains "$help" 'architecture | memory-review | topic'
+}
+
 # T172 ticket 15: the manual in the team-next era.
 
 @test "the reports table runs team-next on every report, none on a stowed one during a handoff" {
@@ -1391,7 +1485,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   "$REPO_ROOT/bin/team" queue amend --help | grep -qF '[--waits <TEXT>]'
   "$REPO_ROOT/bin/team" queue list --help | grep -qF '  team queue list'
   "$REPO_ROOT/bin/team" queue check --help | grep -qF '  team queue check'
-  grep -qF '; a queue review is due (`team-sweep` says so): the `queue-review` skill.' "$manual"
+  grep -qF '; a queue review is due (`team-sweep` says so): the `queue-review` skill;' "$manual"
   # The command the skill runs is a form team queue has, and the old one is gone.
   "$REPO_ROOT/bin/team" queue review --help | grep -qxF '  team queue review [--json] [--done] [--handoff <ID>]'
   run "$REPO_ROOT/bin/team" queue waits --help
@@ -1454,8 +1548,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qxF -- "$line" <<<"$(section planner 'What you do')"
   grep -qF 'the `verdict` your brief gives, with `memory` `.scratch/task/memory.md` when you added a memory' "$REPO_ROOT/roles/reviewer.md"
   grep -qF "7. **Close.** Run \`team-close T<n>\` once the PRs are merged: it proposes each memory of a worker's \`.scratch/task/memory.md\`," "$manual"
-  # A fact is the coordinator's to approve at the close, a rule the architecture review's.
-  grep -qF "then \`team memory approve\` each fact \`team memory list T<n>\` names that holds, \`drop\` the rest; a rule is the architecture review's." "$manual"
+  # A fact is the coordinator's to approve at the close; a rule waits for the memory review, which
+  # the sweep asks for, so the close names no one for it.
+  grep -qF "then \`team memory approve\` each fact \`team memory list T<n>\` names that holds, \`drop\` the rest." "$manual"
+  if grep -nF "a rule is the architecture review's" "$manual"; then return 1; fi
   "$REPO_ROOT/bin/team" memory --help | grep -qxF '  team memory list [--json] [TASK]'
   grep -qF "You write directly only \`tasks/\`, the projects' \`memory/<project>/\`," "$manual"
 }
