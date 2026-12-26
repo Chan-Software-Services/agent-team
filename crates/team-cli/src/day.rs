@@ -26,7 +26,9 @@ team day [--json]   the day list, through teamd: "Day: <ddd YYYY-MM-DD>" (the da
 team day add <text> [--item <1-10>] [--from <message id>]
                     adds a to-do, one line of at most 200 characters; --item is the place of the item in Daniel's message the
                     text came from, 1 to 10, 1 when left out; the same message and --item added again logs nothing and answers
-                    with the first text. On a day whose head post is up, it takes the next number and prints "added <n>. <text>"
+                    with the first text. On a day whose head post is up, it takes the next number and prints "added <n>. <text>";
+                    the same add sent again after the day has ended prints the to-do with its number on the new list, or with
+                    none when it is no longer there
 team day done <n> [--from <message id>]
 team day keep <n> [--from <message id>]
 team day drop <n> [--from <message id>]
