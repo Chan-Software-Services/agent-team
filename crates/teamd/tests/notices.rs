@@ -824,39 +824,136 @@ fn an_interrupted_archiving_or_retract_wants_no_notice() {
     }
 }
 
-#[test]
-fn a_deferred_word_wants_a_word_notice_until_it_is_confirmed() {
-    let opened = json!({"ts": "2026-12-07T09:00:00Z", "task": "T3", "event": "opened", "path": "small",
-        "project": "p", "type": "feature", "title": "t", "branch": "b", "base": "dev", "base_sha": "s",
-        "worktree": "w"});
-    let approved = json!({"ts": "2026-12-07T10:00:00Z", "task": "T3", "event": "merge-approved",
-        "url": "https://github.com/o/r/pull/12", "head": "abcdef1", "message": "201"});
-    let deferred = json!({"ts": "2026-12-07T10:01:00Z", "task": "T3", "event": "word-deferred",
-        "word": "merge-approved/T3/201", "reason": "down"});
-    let standing = |lines: &[Value]| {
-        let replay = replayed(lines);
-        let words: Vec<_> = replay
-            .words
-            .all()
-            .iter()
-            .filter(|word| word.state == team_model::word::WordState::Deferred)
-            .cloned()
-            .collect();
-        teamd::notices::word_wanted(&words)
+const WORD_NOW: &str = "2026-12-07T12:00:00Z";
+const TEAMD_UP_AN_HOUR: &str = "2026-12-07T11:00:00Z";
+
+fn deferred_word(deferred_at: &str) -> Vec<Value> {
+    vec![
+        json!({"ts": "2026-12-07T09:00:00Z", "task": "T3", "event": "opened", "path": "small",
+            "project": "p", "type": "feature", "title": "t", "branch": "b", "base": "dev",
+            "base_sha": "s", "worktree": "w"}),
+        json!({"ts": "2026-12-07T09:30:00Z", "task": "T3", "event": "merge-approved",
+            "url": "https://github.com/o/r/pull/12", "head": "abcdef1", "message": "201"}),
+        json!({"ts": deferred_at, "task": "T3", "event": "word-deferred",
+            "word": "merge-approved/T3/201", "reason": "down"}),
+    ]
+}
+
+fn confirmed_word(deferred_at: &str) -> Vec<Value> {
+    let mut lines = deferred_word(deferred_at);
+    lines.push(
+        json!({"ts": deferred_at, "task": "T3", "event": "word-confirmed",
+        "word": "merge-approved/T3/201"}),
+    );
+    lines
+}
+
+fn posted_notice(source: &str, key: &str) -> [Value; 2] {
+    let notice = team_core::items::notices::Notice {
+        id: team_model::ids::ItemId::new(format!("notice/{source}/{key}")).expect("an item id"),
+        source: source.to_owned(),
+        key: key.to_owned(),
+        state: team_core::items::notices::State::Open,
+        since: None,
+        text: "the deferral".to_owned(),
+        detail: None,
+        opened: "2026-12-07T10:11:00Z".to_owned(),
+        tried: None,
+        posted: None,
+        message: None,
+        reminded: None,
+        ended: None,
+        holding: None,
     };
-    let wanted = standing(&[opened.clone(), approved.clone(), deferred.clone()]);
-    assert_eq!(wanted.len(), 1);
+    [
+        team_core::items::notices::opened_line(&notice),
+        team_core::items::notices::surfaced_line(
+            &notice,
+            &[],
+            &notice.text,
+            "2026-12-07T10:11:00Z",
+        ),
+    ]
+}
+
+fn words_wanted(lines: &[Value], started: &str) -> Vec<team_core::items::notices::Wanted> {
+    let replay = replayed(lines);
+    let now = Time::parse(WORD_NOW).expect("a time");
+    teamd::notices::word_wanted(&replay.notices, replay.words.all(), started, now)
+}
+
+#[test]
+fn a_deferred_word_wants_a_word_notice_once_its_deferral_has_stood_10_minutes() {
+    let young = words_wanted(&deferred_word("2026-12-07T11:50:01Z"), TEAMD_UP_AN_HOUR);
+    assert!(young.is_empty(), "9 minutes 59 seconds: {young:?}");
+    let wanted = words_wanted(&deferred_word("2026-12-07T11:50:00Z"), TEAMD_UP_AN_HOUR);
+    assert_eq!(wanted.len(), 1, "10 minutes");
     assert_eq!(wanted[0].key, "merge-approved/T3/201");
     assert_eq!(
         wanted[0].text,
         "Daniel's merge-approved word on T3 (message 201) is deferred: teamd reads it again at each heartbeat and acts on it once it holds."
     );
-    let confirmed = json!({"ts": "2026-12-07T11:00:00Z", "task": "T3", "event": "word-confirmed",
-        "word": "merge-approved/T3/201"});
-    assert!(
-        standing(&[opened, approved, deferred, confirmed]).is_empty(),
-        "the confirmed word ends the word notice's cause"
+}
+
+#[test]
+fn a_deferrals_10_minutes_count_from_the_start_of_a_teamd_that_started_after_it() {
+    let hour_old = deferred_word("2026-12-07T11:00:00Z");
+    let young = words_wanted(&hour_old, "2026-12-07T11:50:01Z");
+    assert!(young.is_empty(), "up 9 minutes 59 seconds: {young:?}");
+    assert_eq!(
+        words_wanted(&hour_old, "2026-12-07T11:50:00Z").len(),
+        1,
+        "up 10 minutes"
     );
+}
+
+#[test]
+fn a_standing_word_notice_is_wanted_at_any_age_until_the_word_is_confirmed() {
+    let just_started = "2026-12-07T11:59:59Z";
+    let key = "merge-approved/T3/201";
+    let mut deferred = deferred_word("2026-12-07T11:59:59Z");
+    deferred.extend(posted_notice("word", key));
+    let states: Vec<_> = replayed(&deferred)
+        .notices
+        .standing()
+        .iter()
+        .map(|notice| notice.state)
+        .collect();
+    assert_eq!(states, [team_core::items::notices::State::Posted]);
+    let wanted = words_wanted(&deferred, just_started);
+    assert_eq!(wanted.len(), 1, "a posted notice stays wanted");
+    assert_eq!(wanted[0].key, key);
+    let mut others = deferred_word("2026-12-07T11:59:59Z");
+    others.extend(posted_notice("word", "merge-approved/T3/202"));
+    others.extend(posted_notice("door", key));
+    let wanted = words_wanted(&others, just_started);
+    assert!(
+        wanted.is_empty(),
+        "another word's or source's notice is not this word's: {wanted:?}"
+    );
+    let mut confirmed = confirmed_word("2026-12-07T10:01:00Z");
+    confirmed.extend(posted_notice("word", key));
+    let wanted = words_wanted(&confirmed, just_started);
+    assert!(
+        wanted.is_empty(),
+        "the confirmed word ends the word notice's cause: {wanted:?}"
+    );
+}
+
+#[test]
+fn a_time_that_cannot_be_counted_from_never_hides_a_deferral() {
+    let ahead = deferred_word("2026-12-07T13:00:00Z");
+    assert_eq!(words_wanted(&ahead, WORD_NOW).len(), 1, "stamped ahead");
+    for started in ["no time", "2026-12-07T13:00:00Z"] {
+        let old = words_wanted(&deferred_word("2026-12-07T11:50:00Z"), started);
+        assert_eq!(old.len(), 1, "{started}: the deferral stood 10 minutes");
+        let young = words_wanted(&deferred_word("2026-12-07T11:50:01Z"), started);
+        assert!(young.is_empty(), "{started}: {young:?}");
+    }
+    for deferred_at in ["2026-12-07T09:31:00Z", "2026-12-07T13:00:00Z"] {
+        let wanted = words_wanted(&confirmed_word(deferred_at), TEAMD_UP_AN_HOUR);
+        assert!(wanted.is_empty(), "a confirmed word: {wanted:?}");
+    }
 }
 
 mod resolved_at {
