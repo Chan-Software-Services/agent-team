@@ -306,7 +306,7 @@ door_discord_run_checkout() {
   assert_equal "$(git -C "${CODE_CHECKOUT:?}" ls-files)" "-C"
 }
 
-@test "a test's copy of the checkout goes when the test ends,after the file's own teardown, unless the run keeps its directories" {
+@test "a test's copy of the checkout goes when the test ends, after the file's own teardown, unless the run keeps its directories" {
   local fixture=$BATS_TEST_TMPDIR/copies.bats
   cat >"$fixture" <<FIXTURE
 load '$REPO_ROOT/tests/helpers/common'
