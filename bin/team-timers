@@ -370,13 +370,20 @@
 #                     at 72%, past 70%; it resets Mon 14:30." ("the 5-hour window", "Fable's
 #                     week"; the reset as team-quota words it, in Daniel's zone). The
 #                     quota is a digest source: teamd keeps its notices for the posted
-#                     digest's Usage and warnings (bin/team-digest), never posted. A notice stays
-#                     until its window's reset comes, whatever later readings say, so a crossing is
-#                     opened once per window, a lease taken back included, and no lower threshold
-#                     after a higher one of the same window; then it closes. A lower threshold's
-#                     notice closes once a higher one of its window is wanted. Each opening and
-#                     close is a log line ("quota: seven_day/70/2036-11-17T09:00:00Z: kept for the
-#                     digest", "quota: <key>: closed (its window reset)"), and with nothing to open
+#                     digest's Usage and warnings (bin/team-digest), never posted. A notice closes
+#                     once its window's reset comes, or before that once the usage fell, as after a
+#                     limit reset: the status's usage_reading, the usage read at most 30 minutes
+#                     old, holds its window at the same reset date under its threshold. Until then
+#                     a crossing is opened once, a lease taken back included, and no lower
+#                     threshold after a higher one of the same window; after a fall, each threshold
+#                     the usage still passes or climbs past again opens as any crossing does. A
+#                     window the usage read holds too is judged at the lower of the two
+#                     percentages, since a session's status line can be older usage, which alone
+#                     ends nothing; nor does a usage read that failed or is older. A lower
+#                     threshold's notice closes once a higher one of its window is wanted. Each
+#                     opening and close is a log line ("quota:
+#                     seven_day/70/2036-11-17T09:00:00Z: kept for the digest", "quota: <key>: closed
+#                     (its window reset)", "... closed (the usage fell)"), and with nothing to open
 #                     or close it logs nothing. Then, judged or not, the ledger is brought in line
 #                     with the status's week, with no state of the step's own. While the week is at
 #                     100% and has not reset, each open task with unfinished work and no stop park
@@ -1503,10 +1510,13 @@ checkpoint_step() {
 # The quota notices, from team-quota status --json's windows ($status) and the standing quota
 # notices (the input's notices, as team notice list --json shows them): each window past a threshold
 # wants a notice of its highest one crossed, with its text, unless a notice of its window and reset
-# at that threshold or above is already kept; and each kept notice whose reset has not come stays
-# wanted, so a crossing opens once per window whatever later readings say, and closes when its
-# window resets. A kept notice still open (every one the digest keeps, since none is posted) is
-# dropped once a higher threshold of its window is wanted.
+# at that threshold or above is already kept; and each kept notice stays wanted until its window's
+# reset comes, or until the fresh usage read ($status.usage_reading) holds that window and reset
+# under its threshold, so a crossing opens once until then. A window the usage read holds too is
+# judged at the lower of the two percentages, since a session's status line can be older usage,
+# which alone ends nothing and must not open again what a fall ended. A kept notice still open
+# (every one the digest keeps, since none is posted) is dropped once a higher threshold of its
+# window is wanted. Gives {wanted, fell: the keys a fall ended}.
 # shellcheck disable=SC2016 # jq's variables
 QUOTA_PLAN='
 def quota_text($t):
@@ -1515,17 +1525,25 @@ def quota_text($t):
      elif (.name | startswith("model:")) then "\(.name[6:])\u0027s week" else "the \(.name) window" end)
   + " is at \(.used | floor)%, past \($t)%; it \(.reset_text).";
 now as $now
+| (($status.usage_reading // {windows: {}, models: []})
+   | [(.windows | to_entries[] | .value + {name: .key}), (.models[] | .name = "model:\(.name)")]
+   | map({key: "\(.name)/\(.resets_at)", value: .used}) | from_entries) as $read
 | [(.notices // {})[] | select(.source == "quota") | . as $n
    | .key | capture("^(?<window>.+)/(?<threshold>[0-9]+)/(?<resets_at>[^/]+)$")
    | select((try (.resets_at | fromdateiso8601) catch 0) > $now)
-   | {key: $n.key, state: $n.state, text: $n.text, window, threshold: (.threshold | tonumber), resets_at}] as $kept
-| [$status.windows[] | select(.crossed != []) | (.crossed | max) as $t | . as $w
+   | {key: $n.key, state: $n.state, text: $n.text, window, threshold: (.threshold | tonumber), resets_at}] as $unreset
+| [$unreset[] | $read["\(.window)/\(.resets_at)"] as $u | select($u != null and $u < .threshold)] as $fell
+| ($unreset - $fell) as $kept
+| [$status.windows[]
+   | $read["\(.name)/\(.resets_at)"] as $u
+   | if $u != null and $u < .used then .used = $u | .crossed |= map(select(. <= $u)) else . end
+   | select(.crossed != []) | (.crossed | max) as $t | . as $w
    | select(all($kept[]; .window != $w.name or .resets_at != $w.resets_at or .threshold < $t))
    | {key: "\(.name)/\($t)/\(.resets_at)", window: .name, resets_at, text: quota_text($t)}] as $new
 | ($new | map({key, since: null, detail: null, text})
    + [$kept[] | . as $k | select(.state != "open" or all($new[]; .window != $k.window or .resets_at != $k.resets_at))
       | {key, since: null, detail: null, text}]) as $wanted
-| $wanted
+| {$wanted, fell: [$fell[].key]}
 '
 
 # The usage read, first in the quota step: this checkout's team-quota usage --if-due, which reads
@@ -1605,24 +1623,24 @@ week_stop() {
 }
 
 # The quota step, on the holder after the alert step, as the header's quota says: first the usage
-# read, then the crossings of team-quota status --json (bin/lib/quota.sh's quota_read) as notices
-# of the quota source, which teamd judges (team notice judge) with no holding, since a crossing is
-# the team's, not a lease's; each kept for the posted digest, never posted, and closed when its
-# window resets. Last, the week's stop or its end in the ledger (week_stop). A team-quota status
-# that fails or is stopped, a judging that fails and a ledger read or append that fails fail the
-# step; the usage read never does.
+# read, then the crossings of team-quota status --json (bin/lib/quota.sh's quota_read) as notices of
+# the quota source, which teamd judges (team notice judge) with no holding, since a crossing is the
+# team's, not a lease's; each kept for the posted digest, never posted, and closed when its window
+# resets or its usage falls under its threshold. Last, the week's stop or its end in the ledger
+# (week_stop). A team-quota status that fails or is stopped, a judging that fails and a ledger read
+# or append that fails fail the step; the usage read never does.
 quota_step() {
-  local why='' kept wanted
+  local why='' kept plan
   quota_usage_read {run_fd}>&-
   quota_read "$QUOTA_TIMEOUT" "$KILL_SECONDS" {run_fd}>&-
   why=$QUOTA_ERROR
   if [[ -z $why ]]; then
     if ! kept=$(notices_of quota) ||
-      ! wanted=$(jq -cn --argjson notices "$kept" --argjson status "$QUOTA_STATUS" "{notices: \$notices} | $QUOTA_PLAN" 2>"$err") ||
-      ! notice_judge quota quota "$wanted"; then
+      ! plan=$(jq -cn --argjson notices "$kept" --argjson status "$QUOTA_STATUS" "{notices: \$notices} | $QUOTA_PLAN" 2>"$err") ||
+      ! notice_judge quota quota "$(jq -c .wanted <<<"$plan")"; then
       why="cannot judge the quota notices: $(first_error)"
     else
-      crossing_log quota "$(date +%s)"
+      crossing_log quota "$(date +%s)" "$(jq -c .fell <<<"$plan")"
     fi
     # Judged or not: the ledger's stop does not wait for the notices.
     week_stop
@@ -1637,18 +1655,20 @@ quota_step() {
 
 # The outcome of a judging of crossings (the quota's and GitHub's notices, both digest sources, so
 # the judging takes no action) in NOTICE_ANSWER, at <now> in epoch seconds, as lines of <step>: each
-# notice it opened, "<key>: kept for the digest", then each close, its reason its key's reset (one
-# whose reset has not come was passed by a higher threshold, and any other closed as its window
-# reset): crossing_log <step> <now>
+# notice it opened, "<key>: kept for the digest", then each close, its reason "the usage fell" for a
+# key of <fell> (a JSON array, none by default), else by its key's reset (one whose reset has not
+# come was passed by a higher threshold, and any other closed as its window reset):
+# crossing_log <step> <now> [<fell>]
 crossing_log() {
   local entry
   while IFS= read -r entry; do
     [[ -n $entry ]] || continue
     log "$1" "$entry"
-  done < <(jq -r --argjson now "$2" '(.notices as $n | .opened[] as $id | $n[] | select(.id == $id) | "\(.key): kept for the digest"),
+  done < <(jq -r --argjson now "$2" --argjson fell "${3:-[]}" '(.notices as $n | .opened[] as $id | $n[] | select(.id == $id) | "\(.key): kept for the digest"),
     (.closed[] | .key as $k
      | "\($k): closed ("
-       + (if ([$k | capture("/(?<r>[^/]+)$").r][0] // "" | try fromdateiso8601 catch 0) > $now
+       + (if any($fell[]; . == $k) then "the usage fell"
+          elif ([$k | capture("/(?<r>[^/]+)$").r][0] // "" | try fromdateiso8601 catch 0) > $now
           then "a higher threshold of its window was crossed" else "its window reset" end)
        + ")")' <<<"$NOTICE_ANSWER")
 }
