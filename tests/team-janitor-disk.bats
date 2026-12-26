@@ -91,10 +91,11 @@ closed() {
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# listed <id> <state> [<pid>]: Claude Code lists job <id> in <state>, with <pid> when given.
+# listed <id> <state> [<pid> [<cwd>]]: Claude Code lists job <id> in <state>, with <pid> when
+# given, working in <cwd> (/w).
 listed() {
-  jq --arg id "$1" --arg state "$2" --arg pid "${3:-}" \
-    '. + [{id: $id, cwd: "/w", kind: "background", startedAt: 1761100000000, sessionId: "\($id)-0000-0000-0000-000000000000",
+  jq --arg id "$1" --arg state "$2" --arg pid "${3:-}" --arg cwd "${4:-/w}" \
+    '. + [{id: $id, cwd: $cwd, kind: "background", startedAt: 1761100000000, sessionId: "\($id)-0000-0000-0000-000000000000",
       state: $state} + (if $pid == "" then {} else {pid: ($pid | tonumber)} end)]' \
     "$BATS_TEST_TMPDIR/sessions.json" >"$BATS_TEST_TMPDIR/sessions.new"
   mv "$BATS_TEST_TMPDIR/sessions.new" "$BATS_TEST_TMPDIR/sessions.json"
@@ -1247,6 +1248,24 @@ Rust build output holds $(mb "$after") in 1 worktree, over its $(mb "$cap") cap,
   assert_contains "$output" "trimmed Rust build output from $(mb "$before") to "
   assert_contains "$output" "3 build directories"
   assert_contains "$output" "the rest built in the last 2 h or in use; kept"
+}
+
+@test "over its cap, team-janitor disk keeps a worktree's old Rust build while a live session works there" {
+  rust_registry
+  rust_dir 1 release 400 $((5 * 1440))
+  rust_dir 2 release 400 $((4 * 1440))
+  local before
+  before=$(rust_kb)
+  rust_cap $((before * 3 / 4))
+  # The session's process names no path in the worktree: only the session list says where it works.
+  sleep 302 >/dev/null 2>&1 3>&- &
+  started
+  listed aaaa1111 working "$!" "$RUSTY/.claude/worktrees/1"
+
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$stderr" ""
+  [[ -f $(rust_path 1 release)/.cargo-lock ]]
+  [[ ! -e $(rust_path 2 release) ]]
 }
 
 @test "Rust build output of a project without the rust toolkit, of a primary checkout, of a link and through a link is never touched" {
