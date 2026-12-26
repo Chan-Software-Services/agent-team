@@ -11,14 +11,14 @@ import { pictureOf, readShots, textOf } from "./shots.mjs";
 const LARGEST_TAKEN = 700_000;
 
 export async function shoot({ dir, round }) {
-  const entries = readShots(dir).filter((entry) => round === undefined || entry.round === round);
+  const entries = readShots(dir, (entry) => round === undefined || entry.round === round);
   if (!entries.length) refuse(`${join(dir, "shots.json")} has no picture of round ${round}`);
   const problems = await take(dir, entries);
   if (problems.length) refuse(...problems);
 }
 
 // Writes the entries' pictures into the directory and gives what is wrong with them, a line each.
-export async function take(dir, entries) {
+export async function take(dir, entries, { isQuiet = false } = {}) {
   const problems = [];
   const camera = studio();
   const server = entries.some(({ picture }) => !picture) ? await serve({ page: dir }) : null;
@@ -37,7 +37,7 @@ export async function take(dir, entries) {
       if (entry.picture && !entry.kept) {
         writeWhole(join(dir, textOf(entry)), picture.toString("base64"), dir);
       }
-      say(`wrote ${path}${entry.kept ? `, from ${textOf(entry)}` : ""}`);
+      if (!isQuiet) say(`wrote ${path}${entry.kept ? `, from ${textOf(entry)}` : ""}`);
     }
   } finally {
     await camera.close();

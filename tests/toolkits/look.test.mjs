@@ -602,3 +602,142 @@ test("a look shoot killed part way leaves no broken picture", drawn, async (t) =
     assert.equal(pixels(join(shots, name)).width, 1800);
   }
 });
+
+const listed = (root, ...path) => readdirSync(join(root, ...path)).sort();
+const pickOf = (root) => json(root, PICK, "pick.json");
+const REAL = png(300, 120, (x) => (x < 150 ? BLUE : SAND));
+const SMALL = { width: 60, height: 40, scale: 1 };
+
+// The line the spec quotes, which every pick ends with.
+function pickLine(root, result) {
+  const hash = sha256(readFileSync(join(root, PICK, "pick.json")));
+  assert.equal(done(result).trim().split("\n").at(-1), `Pick: ${hash}`);
+}
+
+// A prototype with its pictures taken: A drawn, B2 drawn twice and C taken over the real app.
+function shotPrototype() {
+  const root = prototype([
+    shot("A", "phone", SMALL), shot("B2", "phone", { ...SMALL, round: 2, query: "layout=b2" }),
+    shot("B2", "desktop", { ...SMALL, round: 2 }), taken("C", "desktop", "real.png", { scale: 1 }),
+  ], TWO_TONE, { "real.png": REAL });
+  done(look(root, "shoot"));
+  return root;
+}
+
+test("look pick keeps the page, the entries and the pictures of the options picked", drawn, () => {
+  const root = shotPrototype();
+  const shots = (name) => readFileSync(join(root, PROTO, "shots", name));
+  pickLine(root, look(root, "pick", "B2", "C"));
+  assert.deepEqual(listed(root, PICK, "proto"),
+    ["C-desktop.png.b64", "page.json", "shots", "shots.json"]);
+  assert.deepEqual(json(root, PICK, "proto/shots.json").map(({ option, view }) => option + view),
+    ["B2phone", "B2desktop", "Cdesktop"]);
+  const file = (name) => sha256(readFileSync(join(root, PICK, "proto", name)));
+  assert.deepEqual(pickOf(root), { parts: { proto: {
+    dir: PROTO, options: ["B2", "C"], commit: "0".repeat(40),
+    files: {
+      "page.json": file("page.json"), "shots.json": file("shots.json"),
+      "C-desktop.png.b64": file("C-desktop.png.b64"),
+    },
+  } } });
+
+  // The archive leaves the images out, and the part makes each again.
+  const kept = join(root, PICK, "proto/shots");
+  assert.deepEqual(readdirSync(kept).sort(), ["B2-desktop.png", "B2-phone.png", "C-desktop.png"]);
+  rmSync(kept, { recursive: true });
+  done(look(root, "shoot", "--dir", join(PICK, "proto")));
+  assert.deepEqual(readdirSync(kept).sort(), ["B2-desktop.png", "B2-phone.png", "C-desktop.png"]);
+  for (const name of readdirSync(kept)) assert.deepEqual(readFileSync(join(kept, name)), shots(name));
+
+  const again = look(root, "pick", "A", "B2");
+  pickLine(root, again);
+  assert.match(again.stdout, /C is no longer picked/);
+  assert.deepEqual(pickOf(root).parts.proto.options, ["A", "B2"]);
+  assert.equal(existsSync(join(root, PICK, "proto/C-desktop.png.b64")), false);
+});
+
+test("look pick refuses what it cannot keep, and leaves the pick as it was", drawn, () => {
+  const root = shotPrototype();
+  done(look(root, "pick", "A"));
+  const before = readFileSync(join(root, PICK, "pick.json"));
+  const other = (directory, option) => {
+    put(join(root, directory), {
+      "page.json": { commit: null, ...TWO_TONE }, "shots.json": [shot(option, "phone", SMALL)],
+      [`shots/${option}-phone.png`]: REAL,
+    });
+    return look(root, "pick", "--dir", directory);
+  };
+  refused(look(root, "pick", "D"), /no option D in .*shots\.json/);
+  refused(other(".scratch/task/other", "A"), /option A is in the part proto already/);
+  refused(other(".scratch/elsewhere/proto", "D"), /part proto was picked from \.scratch\/task\/proto/);
+  refused(look(root, "pick", "--dir", join(PICK, "proto")), /is in the pick already/);
+  rmSync(join(root, PROTO, "shots/A-phone.png"));
+  refused(look(root, "pick", "A"), /no picture of A phone: run look shoot/);
+  put(join(root, PROTO), { "page.json": { ...TWO_TONE, css: " ".repeat(1_000_000) } });
+  refused(look(root, "pick", "B2"), /page\.json is 1,001 KB, over the 1,000 KB/);
+  assert.deepEqual(readFileSync(join(root, PICK, "pick.json")), before);
+  assert.deepEqual(listed(root, PICK), ["pick.json", "proto"]);
+
+  // Another directory's part joins, and a taken picture at the limit is kept whole.
+  const limit = Buffer.concat([REAL, Buffer.alloc(700_000 - REAL.length)]);
+  put(join(root, ".scratch/task/other"), {
+    "shots.json": [taken("D", "desktop", "real.png")], "real.png": REAL,
+    "D-desktop.png.b64": limit.toString("base64"), "shots/D-desktop.png": limit,
+  });
+  rmSync(join(root, ".scratch/task/other/page.json"));
+  pickLine(root, look(root, "pick", "--dir", ".scratch/task/other"));
+  assert.deepEqual(Object.keys(pickOf(root).parts), ["proto", "other"]);
+  assert.equal(pickOf(root).parts.other.commit, null);
+  rmSync(join(root, PICK, "other/shots"), { recursive: true });
+  done(look(root, "shoot", "--dir", join(PICK, "other")));
+  assert.deepEqual(readFileSync(join(root, PICK, "other/shots/D-desktop.png")), limit);
+
+  put(join(root, ".scratch/task/other"), {
+    "D-desktop.png.b64": Buffer.concat([limit, Buffer.alloc(51_000)]).toString("base64"),
+  });
+  refused(look(root, "pick", "--dir", ".scratch/task/other"), /D-desktop\.png\.b64 is 1,002 KB/);
+});
+
+test("look pick --from takes over another pick from an archive with no image", drawn, () => {
+  const topic = shotPrototype();
+  done(look(topic, "pick", "A", "B2", "C"));
+  const pictured = (name) => readFileSync(join(topic, PICK, "proto/shots", name));
+  const images = ["A-phone.png", "B2-desktop.png", "B2-phone.png", "C-desktop.png"]
+    .map((name) => [name, pictured(name)]);
+  writeFileSync(join(topic, PICK, "pick.md"), "B2, with the words above.\n");
+  rmSync(join(topic, PICK, "proto/shots"), { recursive: true });
+  const from = join(topic, PICK);
+
+  const root = prototype([shot("D", "phone", SMALL)]);
+  done(look(root, "shoot"));
+  pickLine(root, look(root, "pick", "--from", from, "--as", "T7"));
+  assert.deepEqual(listed(root, PICK), ["T7-proto", "T7.md", "pick.json"]);
+  for (const [name, image] of images) {
+    assert.deepEqual(readFileSync(join(root, PICK, "T7-proto/shots", name)), image, name);
+  }
+  const over = pickOf(root).parts["T7-proto"];
+  assert.deepEqual(over.options, ["A", "B2", "C"]);
+
+  // This task's own pick beside it, picked twice, leaves it alone.
+  pickLine(root, look(root, "pick"));
+  pickLine(root, look(root, "pick", "D"));
+  assert.deepEqual(pickOf(root).parts["T7-proto"], over);
+
+  pickLine(root, look(root, "pick", "--drop", "T7-proto"));
+  assert.deepEqual(listed(root, PICK), ["pick.json", "proto"]);
+  refused(look(root, "pick", "--drop", "T7-proto"), /no part T7-proto in the pick: proto/);
+
+  pickLine(root, look(root, "pick", "--from", from, "--as", "T7", "C"));
+  assert.deepEqual(pictures(root, join(PICK, "T7-proto")), ["C-desktop.png"]);
+  refused(look(root, "pick", "--from", from, "--as", "T8", "C"), /option C is in the part T7-proto/);
+  refused(look(root, "pick", "--from", from, "--as", "T8", "E"), /no option E in/);
+
+  // An option goes only with what it is made from: the page here, and never the taken one's text.
+  const page = readFileSync(join(from, "proto/page.json"));
+  rmSync(join(from, "proto/page.json"));
+  refused(look(root, "pick", "--from", from, "--as", "T8", "A"), /proto\/page\.json is missing/);
+  pickLine(root, look(root, "pick", "--from", from, "--as", "T7", "C"));
+  writeFileSync(join(from, "proto/page.json"), `${page} `);
+  refused(look(root, "pick", "--from", from, "--as", "T8", "A"),
+    /proto\/page\.json is not the one pick\.json names/);
+});

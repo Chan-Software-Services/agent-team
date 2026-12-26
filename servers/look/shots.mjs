@@ -32,9 +32,9 @@ const KEYS = {
 const OF_A_PAGE = ["width", "height"];
 const ONLY_A_PAGE = [...OF_A_PAGE, "query", "full"];
 
-// The entries of <dir>/shots.json; one with `taken` gets `picture`, its PNG's bytes, and `kept`
+// The entries of <dir>/shots.json, each as `written` there and with its defaults; one with `taken` gets `picture`, its PNG's bytes, and `kept`
 // when they are the text copy's, whose strip is on it already.
-export function readShots(dir) {
+export function readShots(dir, isWanted = () => true) {
   const path = join(dir, "shots.json");
   const entries = readJson(path, "list of pictures");
   if (!Array.isArray(entries) || !entries.length) refuse(`${path} is no list of pictures`);
@@ -55,8 +55,8 @@ export function readShots(dir) {
     rounds.set(option, round);
   }
   if (problems.length) refuse(...problems);
-  return entries.map((entry) => ({
-    scale: 2, full: false, query: "", caption: "", ...entry,
+  return entries.filter(isWanted).map((entry) => ({
+    scale: 2, full: false, query: "", caption: "", ...entry, written: entry,
     ...(entry.taken !== undefined && pictureBytes(dir, entry)),
   }));
 }
@@ -86,10 +86,11 @@ function pictureBytes(dir, entry) {
   const taken = isText ? undefined : readIf(source);
   const copy = taken ? undefined : readIf(join(dir, textOf(entry)));
   if (!taken && !copy) refuse(`no picture ${source}, which ${nameOf(entry)} takes`);
-  const picture = taken ?? Buffer.from(copy.toString("latin1"), "base64");
+  const picture = taken ?? fromText(copy);
   if (!isPng(picture)) refuse(`${taken ? source : join(dir, textOf(entry))} is no PNG`);
   return { picture, kept: !taken };
 }
 
+export const fromText = (text) => Buffer.from(text.toString("latin1"), "base64");
 export const isPng = (data) => data.length > 32 && data.subarray(0, 8).equals(PNG);
 export const sizeOf = (png) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) });

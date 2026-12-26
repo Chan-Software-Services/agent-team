@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 
 import { Problem } from "./look/common.mjs";
 import { page } from "./look/build.mjs";
+import { drop, pick, takeOver } from "./look/pick.mjs";
 import { shoot } from "./look/shoot.mjs";
 
 class Usage extends Error {}
@@ -25,6 +26,18 @@ const SUBCOMMANDS = {
     run: ({ dir, round }) => {
       if (round !== undefined && !/^[1-9]\d*$/.test(round)) throw new Usage(`no round ${round}`);
       return shoot({ dir, round: round && Number(round) });
+    },
+  },
+  pick: {
+    positionals: true,
+    options: { from: { type: "string" }, as: { type: "string" }, drop: { type: "string" } },
+    run: ({ dir, from, as, drop: part }, options) => {
+      if (part !== undefined) {
+        if (from || as || options.length) throw new Usage("--drop takes one part and nothing else");
+        return drop(part);
+      }
+      if (!from !== !as) throw new Usage("--from and --as go together");
+      return from ? takeOver({ from, as, options }) : pick({ dir, options });
     },
   },
 };
