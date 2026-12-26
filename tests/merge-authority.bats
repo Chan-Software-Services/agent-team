@@ -2,11 +2,11 @@
 # shellcheck disable=SC2154 # head and approved are helpers/merge.bash's
 # The one table of merge_authority's readers: each case is one ledger and registry of T14's PR #5
 # of proj (helpers/merge.bash: green on GitHub, its plan's files real), whose reviewer's pass
-# team-next takes, and then team-sweep, team-state --json and team-merge read it, with GitHub and
-# Discord stubbed. Every reader must say the same of the default word: whether it holds on the
-# ledger, with the same ledger reasons, which team-merge names when it refuses; team-merge then
-# merges or refuses as the case says, on what the ledger cannot show (Discord, git, the plan's
-# files) as well.
+# team-next takes, and then team-sweep and team-state --json read it, with GitHub and Discord
+# stubbed. Every reader must say the same of the default word: whether it holds on the ledger, with
+# the same ledger reasons. team-merge, which reads merge_gates in its place, then merges or refuses
+# as the case says, on what the ledger cannot show (Discord, git, the plan's files) as well: where
+# the gates differ from the word the readers read, the case gives team-merge's own reasons.
 
 load helpers/common
 load helpers/inbox
@@ -57,9 +57,8 @@ said() {
 # list> <merge>, team-next --ci's line naming agent-review as GitHub's stub shows it once the checks
 # passed (success, or a case's own review_shown: with the reviewer App on, the check team-next
 # posts at the pass, team-review-check the stub, is read back from GitHub's stub), <merge> being
-# "default" or "head" (team-merge merges on that word) or "refused" (it refuses, naming each
-# ledger reason, then any further reason given after it): readers <holds> <reasons> <merge>
-# [<team-merge's reason>...]
+# "default" (team-merge merges) or "refused" (it refuses, naming each ledger reason, then any
+# further reason given after it): readers <holds> <reasons> <merge> [<team-merge's reason>...]
 readers() {
   local holds=$1 reasons=$2 merge=$3
   reader_lines "$holds" "$reasons"
@@ -118,8 +117,8 @@ reader_lines() {
   fi
 }
 
-# team-merge merges on the word the case names, or refuses naming each reason: merged_by_team_merge
-# <reasons> <merge> [<team-merge's reason>...]
+# team-merge merges, or refuses naming each reason: merged_by_team_merge <reasons> <merge>
+# [<team-merge's reason>...]
 merged_by_team_merge() {
   local reasons=$1 merge=$2
   : >"$STUB_CALLS/gh.log"
@@ -133,38 +132,14 @@ merged_by_team_merge() {
   fi
 }
 
-@test "a carried word: every reader says merge before team-merge's first try, which refuses and logs it, after which every reader asks" {
-  carry_case bin/team-merge
-  stub_reply claude '[]'
-  run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr.merge_authority.words[0] | [.word, .holds, .reasons]' <<<"$output")" '["head",true,[]]'
-  run_bin -0 team inbox
-  [[ $(waiting_items_shown) != *"ready to merge"* ]]
-
-  local refusal="bin/team-merge is a guarded path (guardrails): a change there comes back to Daniel"
-  local moved="the head moved past Daniel's word with ${own:0:7}: ask again"
-  run_bin -1 --separate-stderr team-merge T14
-  assert_contains "$stderr" "  $refusal"
-  run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr.merge_authority.words[0] | [.holds, .reasons]' <<<"$output")" \
-    "$(jq -cn --arg r "team-merge refused to carry Daniel's word to ${head:0:7} at $(jq -r 'select(.event == "merge-word-refused" and .word == "carried") | .ts' "$TEAM_HOME/ledger.jsonl"): $refusal; $moved" '[false, [$r]]')"
-  run_bin -0 team inbox
-  assert_contains "$(waiting_items_shown)" "T14 The tooling: ready to merge at ${head:0:7} <https://github.com/owner/proj/pull/5>"
-  # team-merge judges the head again, not repeating the readers' reason.
-  run_bin -1 --separate-stderr team-merge T14
-  assert_contains "$stderr" "  $refusal"
-  assert_contains "$stderr" "  $moved"
-  [[ $stderr != *"refused to carry"* ]]
-}
-
 @test "a coordinator's approval on a product project: the default word holds, and merges" {
-  default_word coordinator
+  approved_plan coordinator
   launches
   readers true '[]' default
 }
 
 @test "Daniel's approval on a product project, read back from their message: the default word holds, and merges" {
-  default_word Daniel
+  approved_plan Daniel
   event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
   launches
   readers true '[]' default
@@ -172,7 +147,7 @@ merged_by_team_merge() {
 }
 
 @test "a legacy approval, logged before T276 with no plan, is the coordinator's and holds for a product project" {
-  default_word coordinator
+  approved_plan coordinator
   jq -c 'if .event == "plan-approved" then {ts, task, event, by: "Daniel"} else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   launches
@@ -180,7 +155,7 @@ merged_by_team_merge() {
 }
 
 @test "a withdrawn approval: no reader says the default word holds, and team-next takes no verdict" {
-  default_word coordinator
+  approved_plan coordinator
   launches
   event T14 plan-approval-withdrawn '{message: "1562661774950400001"}'
   local reasons='["T14'"'"'s plan approval was withdrawn at 2026-10-22T02:00:00Z in Discord message 1562661774950400001: approve the plan again"]'
@@ -195,26 +170,26 @@ merged_by_team_merge() {
   [[ $output != *merge-due* ]]
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '.pr.merge_authority.words[1] | [.holds, .reasons]' <<<"$output")" "$(jq -c '[false, .]' <<<"$reasons")"
-  refused "$(jq -r '.[0]' <<<"$reasons")" "$(ask_per_head ledger)"
+  refused "$(jq -r '.[0]' <<<"$reasons")" "$(refusal_foot)"
 }
 
 @test "the queued note's case: the team's own project with the coordinator's approval is never due, and refused" {
   review_app_off
-  default_word coordinator
+  approved_plan coordinator
   as_project agent-team
   launches
   readers false '["the team'"'"'s own project merges unattended only behind the reviewer App'"'"'s check, which is not set up"]' refused \
-    "$(ask_per_head ledger)"
+    "$(refusal_foot)"
 }
 
 @test "Daniel's approval on the team's own project, with the reviewer App off: the default word does not hold" {
   review_app_off
-  default_word Daniel
+  approved_plan Daniel
   event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
   as_project agent-team
   launches
   readers false '["the team'"'"'s own project merges unattended only behind the reviewer App'"'"'s check, which is not set up"]' refused \
-    "$(ask_per_head ledger)"
+    "$(refusal_foot)"
 }
 
 @test "a withdrawal for the task, for its project or for all holds the default word back, read by no reader" {
@@ -223,7 +198,7 @@ merged_by_team_merge() {
     : >"$TEAM_HOME/ledger.jsonl"
     rm -f "$STUB_CALLS"/*.log
     open_task
-    default_word coordinator
+    approved_plan coordinator
     launches
     if [[ $scope == task ]]; then said merge-default-withdrawn T14 task 1562661774950400002; else said merge-default-withdrawn T9 "$scope" 1562661774950400002; fi
     case $scope in
@@ -231,14 +206,15 @@ merged_by_team_merge() {
       proj) reasons="project proj" ;;
       all) reasons="every project" ;;
     esac
-    reasons=$(jq -cn --arg w "$reasons" '["the default word was withdrawn for \($w) at 2026-10-22T02:00:00Z in Discord message 1562661774950400002, and not given back since"]')
-    readers false "$reasons" refused
+    reasons+=" at 2026-10-22T02:00:00Z in Discord message 1562661774950400002, and not given back since"
+    reader_lines false "$(jq -cn --arg w "$reasons" '["the default word was withdrawn for \($w)"]')"
+    merged_by_team_merge "$(jq -cn --arg w "$reasons" '["merges were stopped for \($w)"]')" refused
     assert_equal "$(reads)" ""
   done
 }
 
 @test "T278's C3: a giving back of all after a project's withdrawal gives the default word back, read back from Discord" {
-  default_word coordinator
+  approved_plan coordinator
   launches
   said merge-default-withdrawn T9 proj 1562661774950400002
   said merge-default-restored T14 all 1562661774950400003
@@ -246,9 +222,9 @@ merged_by_team_merge() {
   readers true '[]' default
 }
 
-@test "T278's C6: a per-head word on an old head with a commit of its own since falls to the default word, which every reader names" {
+@test "an old per-head word on a head the PR moved past: every reader names the default word, and the PR merges" {
   moved_head own
-  both_words 1562661774950400000 "$approved"
+  old_merge_word "$approved"
   # The builder's PR message after its commit logs the PR at the head it moved to.
   event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\", project: \"proj\"}"
   launches
@@ -256,18 +232,18 @@ merged_by_team_merge() {
 }
 
 @test "a plan changed since its approval holds on the ledger for every reader, and team-merge refuses it, to approve it again" {
-  default_word coordinator
+  approved_plan coordinator
   launches
   echo "# T14 spec, edited" >"$BATS_TEST_TMPDIR/wt/.scratch/task/spec.md"
   readers true '[]' refused \
-    "the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md): approve it again" "$(ask_per_head)"
+    "the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md): approve it again" "$(refusal_foot)"
 }
 
 @test "Daniel's approval on the team's own project, with the reviewer App on: the default word holds for every reader, and merges behind the App's check" {
   as_project agent-team
   app_on
   proj_checkout
-  default_word Daniel
+  approved_plan Daniel
   event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
   launches
   readers true '[]' default
@@ -277,16 +253,17 @@ merged_by_team_merge() {
     "$(jq -cn --arg h "$head" '["https://github.com/owner/proj/pull/5", $h, "success", "T14'"'"'s review of \($h[:8]) passed"]')"
 }
 
-@test "the coordinator's or a legacy approval on the team's own project, with the reviewer App on and no standing word: no reader says the default word holds" {
+@test "the coordinator's or a legacy approval on the team's own project, with the reviewer App on and no standing word: no reader says the default word holds, and team-merge merges" {
   local by reasons
   for by in coordinator legacy; do
     : >"$TEAM_HOME/ledger.jsonl"
     rm -f "$STUB_CALLS"/*.log
     open_task
+    green_pr
     as_project agent-team
     app_on
     proj_checkout
-    default_word coordinator
+    approved_plan coordinator
     if [[ $by == legacy ]]; then
       jq -c 'if .event == "plan-approved" then {ts, task, event, by: "Daniel"} else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
       mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
@@ -295,7 +272,8 @@ merged_by_team_merge() {
       reasons="the team's own project merges unattended on a plan the coordinator approved only under Daniel's standing merge word, which is not given: ask Daniel to approve T14's plan, or for the per-head word"
     fi
     launches
-    readers false "$(jq -cn --arg r "$reasons" '[$r]')" refused "$(ask_per_head ledger)"
+    reader_lines false "$(jq -cn --arg r "$reasons" '[$r]')"
+    merged_by_team_merge '[]' default
   done
 }
 
@@ -305,88 +283,56 @@ standing_case() {
   as_project agent-team
   app_on
   proj_checkout
-  default_word coordinator
+  approved_plan coordinator
   event T9 merge-delegated "{message: \"1562692000000000100\", channel: \"$COORDINATOR\"}"
   discord_has 1562692000000000100 "$COORDINATOR"
   launches
 }
 
-@test "the coordinator's approval on the team's own project, under Daniel's standing merge word: the default word holds for every reader, and merges, naming the word" {
+@test "the coordinator's approval on the team's own project, under Daniel's old standing merge word: the default word holds for every reader, and the merge does not name it" {
   standing_case
   readers true '[]' default
-  assert_equal "$(merged_events | jq -c '[.by, .delegation.id, .check_run]')" \
-    '["the plan the coordinator approved at 2026-10-22T02:00:00Z, under Daniel'"'"'s standing merge word (Discord message 1562692000000000100)","1562692000000000100",4242]'
+  assert_equal "$(merged_events | jq -c '[.by, .delegation, .check_run]')" "$(jq -cn --arg by "the plan $COORDINATOR_PLAN" '[$by, null, 4242]')"
   # team-state names the standing word in the default word's facts.
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -r '.pr.merge_authority.words[] | select(.word == "default") | .facts.delegation.message | .id // .' <<<"$output")" 1562692000000000100
 }
 
-@test "Daniel's withdrawal of the standing merge word, logged, turns every reader to asking, naming when and in which message" {
+@test "Daniel's withdrawal of the standing merge word, logged, turns every reader to asking, naming when and in which message, and team-merge merges" {
   standing_case
   event T9 merge-delegation-withdrawn "{message: \"1562692000000000200\", channel: \"$COORDINATOR\", reason: \"Daniel withdrew it\"}"
-  readers false '["the team'"'"'s own project merges unattended on a plan the coordinator approved only under Daniel'"'"'s standing merge word, which Daniel withdrew at 2026-10-22T02:00:00Z in Discord message 1562692000000000200: ask Daniel to approve T14'"'"'s plan, or for the per-head word"]' \
-    refused "$(ask_per_head ledger)"
-}
-
-@test "an edited standing merge word: every reader says merge before team-merge's first try, which refuses and logs the withdrawal, after which every reader asks" {
-  standing_case
-  jq -n --arg c "$COORDINATOR" '{id: "1562692000000000100", channel_id: $c, content: "merge", edited_timestamp: "2026-10-22T05:00:00.000000+00:00",
-    author: {id: "757", username: "daniel"}}' >"$DISCORD_STUB_DIR/message-$COORDINATOR-1562692000000000100.json"
-  reader_lines true '[]'
-  : >"$STUB_CALLS/gh.log"
-  run_bin -1 --separate-stderr team-merge T14
-  assert_contains "$stderr" "  Daniel's standing merge word, Discord message 1562692000000000100, does not read back: "
-  no_merge_call
-  assert_equal "$(jq -c 'select(.event == "merge-delegation-withdrawn") | .reason | startswith("Daniel'"'"'s standing merge word, Discord message 1562692000000000100, does not read back: ")' "$TEAM_HOME/ledger.jsonl")" true
-  # The withdrawal is what every reader reads: they ask, with no merge-word-refused to repeat it.
-  assert_equal "$(word_refusals)" ""
-  local at
-  at=$(jq -r 'select(.event == "merge-delegation-withdrawn") | .ts' "$TEAM_HOME/ledger.jsonl")
-  reader_lines false "$(jq -cn --arg at "$at" '["the team'"'"'s own project merges unattended on a plan the coordinator approved only under Daniel'"'"'s standing merge word, which Daniel withdrew at \($at) in Discord message 1562692000000000100: ask Daniel to approve T14'"'"'s plan, or for the per-head word"]')" again
+  reader_lines false '["the team'"'"'s own project merges unattended on a plan the coordinator approved only under Daniel'"'"'s standing merge word, which Daniel withdrew at 2026-10-22T02:00:00Z in Discord message 1562692000000000200: ask Daniel to approve T14'"'"'s plan, or for the per-head word"]'
+  merged_by_team_merge '[]' default
 }
 
 @test "the standing merge word's reasons and the readers agree with the App off: nothing changes" {
   review_app_off
   as_project agent-team
-  default_word coordinator
+  approved_plan coordinator
   event T9 merge-delegated "{message: \"1562692000000000100\", channel: \"$COORDINATOR\"}"
   discord_has 1562692000000000100 "$COORDINATOR"
   launches
-  readers false '["the team'"'"'s own project merges unattended only behind the reviewer App'"'"'s check, which is not set up"]' refused "$(ask_per_head ledger)"
+  readers false '["the team'"'"'s own project merges unattended only behind the reviewer App'"'"'s check, which is not set up"]' refused "$(refusal_foot)"
 }
 
-@test "a head on the short list: the ledger says merge until team-merge's first try logs the refusal, after which every reader asks and a second try logs nothing more" {
+@test "a head on the short list: the ledger says merge, team-state, which reads GitHub's files, still asks, and team-merge merges" {
   standing_case
   files src/tooling.py bin/team-merge
   scope src/ bin/
-  local guarded="bin/team-merge is a guarded path (guardrails): a change there comes back to Daniel"
-  # team-state reads GitHub's files while the PR awaits the merge, so it already asks.
-  state_holds=false state_reasons=$(jq -cn --arg r "$guarded" '[$r]') reader_lines true '[]'
-  : >"$STUB_CALLS/gh.log"
-  refused "$guarded" "$(ask_per_head)"
-  assert_equal "$(jq -c '[.word, .head, .reasons]' <<<"$refusals")" "$(jq -cn --arg h "$head" --arg r "$guarded" '["default", $h, [$r]]')"
-  # The refusal's line is what the refused helper took out of the ledger: put back.
-  jq -c '. + {ts: "2026-10-22T06:00:00Z", task: "T14", event: "merge-word-refused"}' <<<"$refusals" >>"$TEAM_HOME/ledger.jsonl"
-  local why
-  why=$(jq -cn --arg h "${head:0:7}" --arg r "$guarded" '"team-merge refused the default word at \($h) at 2026-10-22T06:00:00Z: \($r): ask Daniel for the per-head word"')
-  reader_lines false "$(jq -cn --argjson why "$why" '[$why]')" again
-  : >"$STUB_CALLS/gh.log"
-  run_bin -1 --separate-stderr team-merge T14
-  assert_equal "$(jq -c 'select(.event == "merge-word-refused")' "$TEAM_HOME/ledger.jsonl" | wc -l)" 1
-  assert_contains "$stderr" "$(ask_per_head ledger)"
+  state_holds=false state_reasons='["bin/team-merge is a guarded path (guardrails): a change there comes back to Daniel"]' reader_lines true '[]'
+  merged_by_team_merge '[]' default
 }
 
 @test "a split proof audit: the ledger says merge until team-merge's first try logs the refusal, then the readers ask, and the plan approved again ends the refusal" {
   standing_case
   merge_proof docs/proofs/scan.md "$(proof_text T14)"
-  scope src/ docs/
   as_optimize
   proof_audit T14 docs/proofs/scan.md neither
-  local audit="the audit of docs/proofs/scan.md is split: the waiting list asks Daniel for the per-head word; post the proof and the consultant's verdict side by side in the task's thread with the merge line's notes"
+  local audit="the audit of docs/proofs/scan.md is split: rework the proof until a fresh audit holds, or ask Daniel whether to drop the task"
   # team-next's merge ask names the audit before the try, as it does today.
   next_holds=false next_extra="audit split" reader_lines true '[]'
   : >"$STUB_CALLS/gh.log"
-  refused "$audit" "$(ask_per_head)"
+  refused "$audit" "$(refusal_foot)"
   jq -c '. + {ts: "2026-10-22T06:00:00Z", task: "T14", event: "merge-word-refused"}' <<<"$refusals" >>"$TEAM_HOME/ledger.jsonl"
   local why
   # The refusal names every reason team-merge saw, the audit among them.
@@ -398,7 +344,7 @@ standing_case() {
   plan_approved coordinator
   next_holds=false next_extra="audit split" reader_lines true '[]' again
   : >"$STUB_CALLS/gh.log"
-  refused "$audit" "$(ask_per_head)"
+  refused "$audit" "$(refusal_foot)"
   # The ended refusal put back above and the new one.
   assert_equal "$(jq -c . <<<"$refusals" | wc -l)" 2
 }
@@ -408,7 +354,7 @@ standing_case() {
   app_on
   app_runs
   proj_checkout
-  default_word Daniel
+  approved_plan Daniel
   event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
   launches
   # The check team-next posts at the pass is not on GitHub's stub, so the checks wait's line names
@@ -420,7 +366,7 @@ standing_case() {
 @test "the coordinator's approval on a project the reviewer App posts for: the default word holds for every reader, and merges behind the App's check" {
   app_on
   review_app_lists owner/proj
-  default_word coordinator
+  approved_plan coordinator
   launches
   readers true '[]' default
   assert_equal "$(merged_events | jq -r .check_run)" 4242
@@ -433,7 +379,7 @@ standing_case() {
 @test "a listed project with the reviewer App off reads the commit status, as an unlisted one does" {
   review_app_off
   review_app_lists owner/proj
-  default_word coordinator
+  approved_plan coordinator
   launches
   readers true '[]' default
   assert_equal "$(merged_events | jq -r .check_run)" null

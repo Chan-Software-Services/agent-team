@@ -3,12 +3,13 @@
 # helpers/inbox, whose inbox_discord its setup calls, and it defines setup itself.
 #
 # setup gives the sandbox the project proj (owner/proj, base dev, squash, required check test),
-# Daniel (user 757) in allowFrom, PR #5 green on the head $head (green_pr) with Daniel's word in
-# message 1562661774950400000 in T14's thread 1563 on the stub Discord (approved_by), the stub gh
+# Daniel (user 757) in allowFrom, PR #5 green on the head $head (green_pr), a message of Daniel's,
+# 1562661774950400000, in T14's thread 1563 on the stub Discord (approved_by), the stub gh
 # (stub_gh) answering from $GH_DIR, the bot-token Discord calls' curl stub (stub_discord,
 # inbox_discord), the stub Discord (discord_stub) that team post's door posts to and team word read
-# reads from, and T14 open with its thread, its pr event and its merge-approved (open_task). Each
-# helper below says what it sets or checks.
+# reads from, and T14 open with its thread and its pr event (open_task), its plan approved by the
+# coordinator and its head reviewed (approved_plan), so team-merge T14 merges PR #5. Each helper
+# below says what it sets or checks.
 # shellcheck shell=bash
 
 setup() {
@@ -43,6 +44,7 @@ TOML
   stub_discord
   inbox_discord
   open_task
+  approved_plan
 }
 
 # ledger_line [jq options...] <filter>: append the line jq builds, standing in for its writer.
@@ -55,14 +57,12 @@ event() {
   ledger_line --arg t "$1" --arg e "$2" "{ts: \"2026-10-22T02:00:00Z\", task: \$t, event: \$e} + (${3:-{\}})"
 }
 
-# T14 of proj with its thread 1563, PR #5 at the head and Daniel's word in message
-# 1562661774950400000, sent at 03:00, an hour after the pr event.
+# T14 of proj with its thread 1563 and PR #5 at the head.
 open_task() {
   event T14 opened '{project: "proj", path: "feature", type: "feat", title: "The tooling",
     branch: "feat/T14-tooling", base: "dev", base_sha: "0123456", worktree: "/w/1"}'
   event T14 conversation '{conversation: "1563"}'
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d4", project: "proj"}'
-  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1562661774950400000"}'
 }
 
 # A second PR of T14, in another repository unless <url> names one, logged after PR #5, so
@@ -230,9 +230,9 @@ approved_by() {
 }
 
 # Run team-merge expecting a refusal: exit 1, stderr naming every reason given, gh pr merge never
-# called and nothing appended to the ledger but what a refusal of the default word or of a carried
-# word logs (ledger_but_refusals), whose merge-word-refused lines it keeps in $refusals and takes
-# out.
+# called and nothing appended to the ledger but the refusal itself, whose merge-word-refused line
+# it keeps in $refusals and takes out (ledger_but_refusals), so the next refusal of the head logs
+# as the first did.
 # shellcheck disable=SC2154,SC2034 # bats' run sets output and stderr; the tests read refusals
 refused() {
   local before reason
@@ -243,10 +243,8 @@ refused() {
   for reason in "$@"; do assert_contains "$stderr" "  $reason"; done
   no_merge_call
   assert_equal "$(ledger_but_refusals)" "$before"
-  # The refusals this run logged, kept in $refusals, and dropped, so a refusal that follows on the
-  # same head is as the first was (the ledger shows a standing refusal as a reason of its own).
   refusals=$(word_refusals)
-  jq -c 'select(.event != "merge-word-refused")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  ledger_but_refusals >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
 }
 
 no_merge_call() {
@@ -284,15 +282,15 @@ SH
   head=$(git -C "${primary:?}" rev-parse feat/T14-tooling)
   sed -i 's|^toolkits = \[\]$|toolkits = []\nlocal_checks = ["./check.sh"]|' "$TEAM_HOME/projects.toml"
   green_pr
+  passed
 }
 
-# PR #5's branch is real on proj's origin: commit A, writing a.txt, its head when Daniel was asked,
+# PR #5's branch is real on proj's origin: commit A, writing a.txt, the head its pr event names,
 # then what the arguments add, in order: "base" (a commit on origin's dev merged into the branch
 # cleanly), "conflict" (a commit on origin's dev writing a.txt otherwise, merged into the branch
-# with the conflict resolved), "evil" (a commit on origin's dev merged into the branch with a
-# change of the merge's own, evil.txt) or "own" (a commit of the branch's own). The ledger's pr
-# event and Daniel's word name A, the PR's head is the branch's tip, and $approved is A, $own the
-# first commit of its own after A.
+# with the conflict resolved), "evil" (a commit on origin's dev merged into the branch with a change
+# of the merge's own, evil.txt) or "own" (a commit of the branch's own). The PR's head is the
+# branch's tip, and $approved is A.
 # shellcheck disable=SC2120 # the test files pass the steps
 moved_head() {
   local primary step n=0
@@ -301,12 +299,11 @@ moved_head() {
   echo A >"$primary/a.txt"
   git -C "${primary:?}" add a.txt
   git -C "${primary:?}" commit -q -m "feat: A"
-  approved=$(git -C "${primary:?}" rev-parse HEAD) own=''
+  approved=$(git -C "${primary:?}" rev-parse HEAD)
   for step in "$@"; do
     n=$((n + 1))
     if [[ $step == own ]]; then
-      git -C "${primary:?}" commit -q --allow-empty -m "fix: after the ask"
-      own=${own:-$(git -C "${primary:?}" rev-parse HEAD)}
+      git -C "${primary:?}" commit -q --allow-empty -m "fix: after the PR"
       continue
     fi
     git -C "${primary:?}" checkout -q dev
@@ -339,10 +336,9 @@ moved_head() {
   git -C "${primary:?}" checkout -q dev
   head=$(git -C "${primary:?}" rev-parse feat/T14-tooling)
   green_pr
-  jq -c 'select(.event != "pr" and .event != "merge-approved")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
+  jq -c 'select(.event != "pr")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$approved\", project: \"proj\"}"
-  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$approved\"}"
 }
 
 # team-catch-up's caught-up event of PR #5, from <from> (A) to <head> (the PR's), the base dev's tip
@@ -355,81 +351,6 @@ caught_up() {
 # A review of PR #5 at <head> with <verdict>, logged now: review <head> <verdict>
 review() {
   event T14 review "{verdict: \"$2\", head: \"$1\"}"
-}
-
-# A commit of the branch's own writing <line> (fix) to <file>, pushed, the PR's head from then on,
-# PR #5 green on it behind the reviewer App's check, listing a.txt and <file>, $own the first such
-# commit: own_commit <file> [<line>]
-own_commit() {
-  local primary=$HOME/projects/proj
-  git -C "${primary:?}" checkout -q feat/T14-tooling
-  mkdir -p "$(dirname "$primary/$1")"
-  echo "${2:-fix}" >>"$primary/$1"
-  git -C "${primary:?}" add "$1"
-  git -C "${primary:?}" commit -q -m "fix: after the ask"
-  local tip
-  tip=$(git -C "${primary:?}" rev-parse HEAD)
-  own=${own:-$tip}
-  git -C "${primary:?}" push -q origin feat/T14-tooling
-  git -C "${primary:?}" checkout -q dev
-  pr_head "$tip" a.txt "$1"
-}
-
-# <sha> is PR #5's head from then on, the PR green on it behind the reviewer App's check, listing
-# <path>...: pr_head <sha> <path>...
-pr_head() {
-  head=$1
-  shift
-  green_pr
-  files "$@"
-  app_runs "$(app_run 4242 success)"
-  pinned 123456 everyone
-}
-
-# T14's PR of agent-team (by name) with the reviewer App on, Daniel's word on the head A, which a
-# review passed clean, then a commit of the branch's own writing <file> (src/fix.py), not yet
-# reviewed: worded_fix [<file>]
-worded_fix() {
-  moved_head
-  as_project agent-team
-  app_on
-  passed "$approved"
-  own_commit "${1:-src/fix.py}"
-}
-
-# worded_fix, the fix's review passed clean: carry_case [<file>]
-carry_case() {
-  worded_fix "$@"
-  passed
-}
-
-# A review of <head> with <verdict>, its findings counted and no guarded area, and <jq object> of
-# fields in place of those: reviewed <head> <verdict> [<jq object>]
-reviewed() {
-  event T14 review "{verdict: \"$2\", head: \"$1\",
-    findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: []} + (${3:-{\}})"
-}
-
-# team-merge refuses the carry, naming each <reason> and then the commit of the branch's own, and
-# logs the refusal of the carried word: carry_refused <reason>...
-carry_refused() {
-  refused "$@" "the head moved past Daniel's word with ${own:0:7}: ask again"
-  assert_equal "$(jq -r .word <<<"$refusals")" carried
-}
-
-# Drop the reviews the ledger holds: unreviewed
-unreviewed() {
-  jq -c 'select(.event != "review")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
-}
-
-# <sha> is the head Daniel's word names, $approved, from then on, with no commit of the branch's own
-# past it yet: word_names <sha>
-word_names() { approved=$1 own=''; }
-
-# Daniel's word on A, logged after what the ledger holds: word_again
-word_again() {
-  jq -c 'select(.event != "merge-approved")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
-  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$approved\"}"
 }
 
 # The worktrees of proj's primary checkout, one path per line.
@@ -469,6 +390,7 @@ merging_the_code() {
   git -C "${pr_clone:?}" push -q origin feat/T14-tooling
   head=$(git -C "${pr_clone:?}" rev-parse HEAD)
   green_pr
+  passed
   cat >"$GH_DIR/merge.sh" <<'SH'
 clone=$GH_DIR/merging
 rm -rf "$clone"
@@ -553,14 +475,14 @@ SH
   wait "${pids[@]}"
 }
 
-# The default word in place of the per-head one: the merge-approved gone, T14's worktree a real
-# directory ($BATS_TEST_TMPDIR/wt, its task directory .scratch/task holding spec.md and a scope.txt
-# of src/), its plan.md in the team home, the plan approved by <by> (coordinator, or Daniel
-# answering the ask plan-T14 in message 1562661774950400000, 03:00) with the plan's files and
-# scope as team-log records them, and a passing review of the head, its findings counted and no
-# guarded area: default_word [coordinator|Daniel]
-default_word() {
-  jq -c --arg wt "$BATS_TEST_TMPDIR/wt" 'select(.event != "merge-approved")
+# T14 ready to merge on its approved plan: its worktree a real directory ($BATS_TEST_TMPDIR/wt, its
+# task directory .scratch/task holding spec.md and a scope.txt of src/), its plan.md in the team
+# home, the plan approved by <by> (coordinator, or Daniel answering the ask plan-T14 in message
+# 1562661774950400000, 03:00) with the plan's files and scope as team-log records them, and a
+# passing review of the head, its findings counted and no guarded area, in place of the approval and
+# the reviews the ledger holds: approved_plan [coordinator|Daniel]
+approved_plan() {
+  jq -c --arg wt "$BATS_TEST_TMPDIR/wt" 'select(.event != "plan-approved" and .event != "review")
     | if .event == "opened" then .worktree = $wt else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   mkdir -p "$BATS_TEST_TMPDIR/wt/.scratch/task"
@@ -608,17 +530,14 @@ passed() {
     findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: []}"
 }
 
-# The line a refusal on the default word ends with: ask_per_head [<kind>], kind logged (the default,
-# a refusal only team-merge could see, which it logged as merge-word-refused), ledger (a reason the
-# ledger shows, which every reader already asks for), holds (a --holds run, which logs nothing),
-# unlogged (the append failed) or untold (every reason of the default word cannot be told now).
-ask_per_head() {
-  case ${1:-logged} in
-    logged) echo "(Daniel's default word does not hold: the refusal is logged, so https://github.com/owner/proj/pull/5 at ${head:0:7} joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread)" ;;
-    ledger) echo "(Daniel's default word does not hold: the ledger says so, so https://github.com/owner/proj/pull/5 at ${head:0:7} is on the waiting list, which asks Daniel for the per-head word; ask nothing in the thread)" ;;
-    holds) echo "(Daniel's default word does not hold: a run without --holds logs the refusal, so https://github.com/owner/proj/pull/5 at ${head:0:7} joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread)" ;;
-    unlogged) echo "(Daniel's default word does not hold, and its refusal was not logged (" ;;
-    untold) echo "(whether Daniel's default word holds cannot be told now: run team-merge T14 again once it can; ask nothing)" ;;
+# The line a refusal ends with: refusal_foot [<kind>], kind clear (the default: a reason the team
+# clears), untold (no reason can be told now) or unlogged (the start of the line when the refusal
+# could not be logged).
+refusal_foot() {
+  case ${1:-clear} in
+    clear) echo "(clear each reason, then run team-merge T14 again)" ;;
+    untold) echo "(whether the merge holds cannot be told now: run team-merge T14 again once it can)" ;;
+    unlogged) echo "(clear each reason, then run team-merge T14 again; the refusal was not logged (" ;;
   esac
 }
 
@@ -628,22 +547,20 @@ word_refusals() {
   jq -c 'select(.event == "merge-word-refused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
-# The ledger without the lines a refusal of the default word or of a carried word logs
-# (merge-word-refused, and merge-delegation-withdrawn with a reason, which only team-merge writes):
-# the lines a refusal leaves no other trace in.
+# The ledger without the merge-word-refused lines a refusal logs.
 ledger_but_refusals() {
-  jq -c 'select(.event != "merge-word-refused" and (.event != "merge-delegation-withdrawn" or .reason == null))' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event != "merge-word-refused")' "$TEAM_HOME/ledger.jsonl"
 }
 
-# The post after a default merge on the plan <on> ("the coordinator approved at <ts>", or for
-# Daniel's "you approved, <link>"), and <revert> the revert on dev: merge_post <on> <revert>
+# The post after a merge, <revert> the revert on dev and <guarded> its line on the guarded paths or
+# areas, none by default: merge_post <revert> [<guarded>]
 merge_post() {
-  printf '%s\n' "T14 The tooling: merged https://github.com/owner/proj/pull/5 on the plan $1" \
+  printf '%s\n' "T14 The tooling: merged https://github.com/owner/proj/pull/5." ${2:+"$2"} \
     "Merge commit: $MERGE_SHA on dev." \
-    "To revert: the Revert button on the PR's page opens a revert PR; or, on dev, $2."
+    "To revert: the Revert button on the PR's page opens a revert PR; or, on dev, $1."
 }
 
-# The coordinator's approval, as the posts and the merged event's by name it.
+# The coordinator's approval, as the merged event's by names it.
 # shellcheck disable=SC2034 # the tests read it
 COORDINATOR_PLAN="the coordinator approved at 2026-10-22T02:00:00Z"
 
@@ -657,35 +574,37 @@ as_project() {
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
 }
 
-# Run team-merge on the default word with PR #5 changing <entry>..., each <path>:<areas> or a
-# plain <path>, its scope covering every path, and check each guarded path is named with its
-# areas, a plain one is not, and nothing else is a guarded path: guarded_case <entry>...
-guarded_case() {
-  local entry paths=() reasons=() plain=()
-  for entry in "$@"; do
-    paths+=("${entry%%:*}")
-    if [[ $entry == *:* ]]; then
-      reasons+=("${entry%%:*} is a guarded path (${entry#*:}): a change there comes back to Daniel")
-    else
-      plain+=("$entry")
-    fi
-  done
-  files "${paths[@]}"
-  scope "${paths[@]}"
-  run_bin -1 --separate-stderr team-merge T14
-  for entry in "${reasons[@]}"; do assert_contains "$stderr" "  $entry"; done
-  for entry in "${plain[@]}"; do [[ $stderr != *"$entry is a guarded path"* ]]; done
-  assert_equal "$(grep -c 'is a guarded path' <<<"$stderr" || true)" "${#reasons[@]}"
-  no_merge_call
+# The guarded paths among PR #5's changed files as the library reads them for <project>, a JSON list
+# of {path, areas} in $output, or the reasons they cannot be told, one per line, and exit 3:
+# guarded_files <project>
+guarded_files() {
+  run --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; dir=$(mktemp -d "$3/files.XXXXXX")
+    pr_file_reasons "$dir" "$4" owner/proj 5 "$2"
+    if ((${#PR_FILE_REASONS[@]})); then printf "%s\n" "${PR_FILE_REASONS[@]}"; exit 3; fi
+    printf "%s\n" "$PR_GUARDED"' _ "${CODE_CHECKOUT:-$REPO_ROOT}" \
+    "$(jq length "$gh_dir/files.json")" "$BATS_TEST_TMPDIR" "$1"
 }
 
-# The default word, the plan the coordinator approved, beside Daniel's per-head word: default_word,
-# then the merge-approved again, naming <head> (none: a legacy one) in <message> (Daniel's
-# 1562661774950400000 at 03:00): both_words [<message>] [<head>]
-both_words() {
-  default_word
-  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"${1:-1562661774950400000}\"}
-    + if \"${2:-}\" == \"\" then {} else {head: \"${2:-}\"} end"
+# Check that of the changed <entry>..., each <path>:<areas> or a plain <path>, the guarded ones in
+# <project> are those with areas, each with its areas, in that order, and no plain one:
+# guarded_case <project> <entry>...
+guarded_case() {
+  local project=$1 entry paths=() expected=()
+  shift
+  for entry in "$@"; do
+    paths+=("${entry%%:*}")
+    if [[ $entry == *:* ]]; then expected+=("$entry"); fi
+  done
+  files "${paths[@]}"
+  guarded_files "$project"
+  assert_equal "$status" 0
+  assert_equal "$(jq -r '.[] | "\(.path):\(.areas | join(", "))"' <<<"$output")" "$(printf '%s\n' "${expected[@]}")"
+}
+
+# A merge-approved of PR #5 as team-log once wrote it, naming <head>, the PR's by default, in
+# Daniel's message 1562661774950400000 at 03:00: old_merge_word [<head>]
+old_merge_word() {
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"${1:-$head}\"}"
 }
 
 # The reviewer App on, App 123456 (team-reviewer): a copy of bin/ holding bin/lib/review-app and

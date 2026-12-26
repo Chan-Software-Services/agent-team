@@ -155,11 +155,10 @@
 # dequeued logged with the reasons, since a trial commit that carries agent-review lands whatever
 # this run says, unless every reason is one that cannot be told now, which leaves it queued and says
 # so: GitHub unread, a conflict GitHub has not worked out yet for a PR in no queue or whose queue
-# entry could not be read, the plan's files unread, the head not fetched for the local checks or for
-# the hooks check, and local checks that could not run (team-checks exit 75), each classed where it
-# is made;
-# every other reason is a refusal that stands, a Discord message that cannot be read back and a head
-# not fetched to check a word among them, which fails closed at the cost of a second enqueue. A PR
+# entry could not be read, the plan's files unread, a Discord message that cannot be read now, a
+# head or a base that cannot be fetched, teamd not answering for a proof's audit, and local checks
+# that could not run (team-checks exit 75), each classed where it is made; every other reason is a
+# refusal that stands, a Discord message that does not read back as Daniel's among them. A PR
 # GitHub does not let out is said, nothing logged; and a queued that stands for a PR read in no
 # queue, or merged at another head than it names, is ended by a dequeued of the head it names, since
 # it left the queue while no team-merge waited. The task's lock,
