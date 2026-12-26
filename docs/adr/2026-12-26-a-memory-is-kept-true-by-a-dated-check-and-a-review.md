@@ -13,7 +13,7 @@ A memory was written once and never read again, and an audit found two thirds of
 A memory now carries, once a check has found it right, the day of that check, the mark of the text it read and who checked, and a memory review, a planner's task opened for a project when its memories fall due, re-reads each one against the code and the records when it has no check, its check is 14 days old or its text has changed, and writes its fate, which the coordinator applies with one command.
 A script judges only what a script can: an end the memory names, a date or a task's merge or close in the queue's own grammar, which makes it due the day that end comes.
 Whether a memory is still true, whether a script now enforces it, and whether loaded text or another memory already says it, are read by the review, since a sample of 18 memories found 9 out of date and none with an end a script could have checked.
-A memory that records Daniel's word names it, and a memory review rewords or retires a readable one only on their numbered answer, or retires it unasked at the end their own quoted words named for the whole memory.
+A memory that records Daniel's word names it once its writer or a review has labelled it, and a memory review rewords or retires a readable one only on their numbered answer, or retires it unasked at the end their own quoted words named for the whole memory.
 The same review decides its project's waiting rules, which had waited for an architecture review that never ran.
 Every 14 days a review of a project also reads its standing text whole, its `CLAUDE.md` and `AGENTS.md`, and for the team's own project the role prompts and the team home's `CLAUDE.md` too, and reports each line that is false, enforced by a script or said twice, which a small task then changes, or the assistant in the team home's file.
 
@@ -30,6 +30,7 @@ A project's next review waits 3 days from its last, unless a memory has ended, n
 - A memory that names no end and goes out of date between two checks stays in force until the next one, 14 days and the wait for the review; nothing shortens that but an edit of the memory, which makes it due at once, and a worker's correction filed in its place.
 - A role prompt names no task but T0, the load check's, and no hand-off or date, held by a test, and its other lines are read every 14 days; a line a code change made false stays until that read and the task that follows it.
 - The coordinator may still edit its own memories by hand, and no script stops it changing a memory of Daniel's word that way.
+- Until a memory of Daniel's word carries `word` or `asked`, no script can tell it is theirs, and only the review's own reading keeps it from being reworded or retired unasked.
 
 ## Considered and rejected
 
