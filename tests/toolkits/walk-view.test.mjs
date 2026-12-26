@@ -621,11 +621,15 @@ test("a press made while a still is taken lands where it was made, at a scale ab
   );
 });
 
+// The frame answeringLate makes to look zoomed, by the byte added after the JPEG's own end.
+const zoomed = (picture) => picture.jpeg.at(-1) === 0;
+
 // A Chrome that answers late: the real one, behind a relay of its DevTools protocol that holds back
 // the answers `late` names, by an input's type or a command's method, for that many milliseconds.
 // With `zoomedFirst`, the screencast's first frame after a still has a byte more than the page at
 // rest, as a frame drawn at the still's scale differs from it, and the right one follows it.
-function answeringLate(late, { zoomedFirst = false } = {}) {
+// With `straggler`, the last frame from before the still comes again 100 ms after that restart.
+function answeringLate(late, { zoomedFirst = false, straggler = false } = {}) {
   const file = join(tempDir("walk-view-late"), "chrome.mjs");
   const ws = new URL("../../servers/node_modules/ws/wrapper.mjs", import.meta.url);
   writeFileSync(
@@ -651,10 +655,18 @@ chrome.stderr.on("data", function find(chunk) {
     const held = new Map();
     let captured = false;
     let restarted = false;
+    let before;
     near.on("message", async (data) => {
       const { id, method, params } = JSON.parse(data);
       captured ||= method === "Page.captureScreenshot";
-      if (captured && method === "Page.startScreencast") restarted = ${zoomedFirst};
+      if (captured && method === "Page.startScreencast") {
+        restarted = ${zoomedFirst};
+        if (${straggler} && before) {
+          const frame = before;
+          before = null;
+          setTimeout(() => near.send(frame), 100);
+        }
+      }
       const ms = late.get(params?.type ?? method);
       if (ms) held.set(id, ms);
       await opened;
@@ -666,6 +678,7 @@ chrome.stderr.on("data", function find(chunk) {
       const ms = id === undefined ? late.get(method) : held.get(id);
       held.delete(id);
       if (ms === "never") return;
+      if (!captured && method === "Page.screencastFrame") before = String(data);
       if (restarted && method === "Page.screencastFrame") {
         restarted = false;
         const zoomed = Buffer.concat([Buffer.from(params.data, "base64"), Buffer.alloc(1)]).toString("base64");
@@ -750,11 +763,30 @@ test("a zoomed frame that comes late after a still is not shown", async (t) => {
   const view = await startView(t, { page: site.url, env: { TEAM_CHROME: answeringLate({ "Page.screencastFrame": 600 }, { zoomedFirst: true }) } });
   const viewer = await watch(view, { width: 390, height: 700, scale: 2, touch: false });
   await viewer.picture((p) => p.kind === sharp);
-  await sleep(3000);
-  assert.deepEqual(
-    viewer.pictures.map((p) => p.kind),
-    [moving, sharp],
+  // The page may paint its last after the screencast's first frame, which makes one more picture
+  // and its still, so they are not counted: they end, and none of them is zoomed.
+  await until(
+    async () => {
+      const seen = viewer.pictures.length;
+      await sleep(3000);
+      return viewer.pictures.length === seen;
+    },
+    30_000,
+    () => "pictures kept coming from a page at rest",
   );
+  assert.deepEqual(viewer.pictures.filter(zoomed).map((p) => p.kind), []);
+});
+
+// The browser draws a frame before it has encoded it, so one drawn before a still can come after the
+// screencast is restarted.
+test("a frame from before a still that comes after the restart does not end the hold on the restart's frames", async (t) => {
+  const site = await fixture(t, { "/": shell("<h1>Still</h1>") });
+  const env = { TEAM_CHROME: answeringLate({ "Page.screencastFrame": 600 }, { zoomedFirst: true, straggler: true }) };
+  const view = await startView(t, { page: site.url, env });
+  const viewer = await watch(view, { width: 390, height: 700, scale: 2, touch: false });
+  await viewer.picture((p) => p.kind === sharp);
+  await sleep(3000);
+  assert.deepEqual(viewer.pictures.filter(zoomed).map((p) => p.kind), []);
 });
 
 // A blinking caret would set off a blurry picture and a sharp one again and again. The page

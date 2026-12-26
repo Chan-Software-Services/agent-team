@@ -41,8 +41,8 @@
 // those answered before it came; a still names those answered before it was asked for. Restarted,
 // the screencast may first send a frame still drawn at the still's scale, the page zoomed in, and
 // put it right some milliseconds later, both arriving long after the restart on a loaded host: so
-// its frames are held until settleMs after the first of them arrives, and only the last is a
-// picture. Just after a resize a frame may still show the old layout while the
+// its frames are held until settleMs after the first one drawn since the restart arrives, and only
+// the last is a picture. Just after a resize a frame may still show the old layout while the
 // new size is asked for: one that has not the size's shape is no picture, and a still follows. A
 // blinking caret would make a page with a field focused take stills for ever, so each document's
 // caret is held steady. A still that fails, as of a browser that does not answer in time, is tried
@@ -308,10 +308,11 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
         return;
       }
       // In seconds since 1970, and said to be optional.
-      const input = inputBy(metadata.timestamp === undefined ? Date.now() : metadata.timestamp * 1000);
+      const drawn = metadata.timestamp === undefined ? Date.now() : metadata.timestamp * 1000;
+      const input = inputBy(drawn);
       if (!held) return picture(moving, jpeg, input);
       held.last = { jpeg, input };
-      if (held.restarted && !held.settling) {
+      if (held.restarted && drawn >= held.restarted && !held.settling) {
         held.settling = true;
         settleIn(settleMs);
       }
@@ -352,7 +353,7 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
   let generation = 0;
   let stillTimer;
   // The screencast's frames from a still until it has settled again: { last: { jpeg, input },
-  // restarted, settling }.
+  // restarted: when it was, in ms, settling }.
   let held = null;
   let settleTimer;
   let lastMoving = null;
@@ -433,7 +434,7 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
         throw error;
       } finally {
         // The frames are let go however the steps before ended.
-        held.restarted = true;
+        held.restarted = Date.now();
         await startCast().finally(() => {
           if (held && !held.settling) settleIn(noFrameMs);
         });
