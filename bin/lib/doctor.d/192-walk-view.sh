@@ -2,14 +2,14 @@
 #               devices reach the walk view. It passes when the check does, and where tailscale is
 #               not installed, walks there going over SSH alone; fails on a point the check fails,
 #               naming it; and warns, naming each device never tested, or that failed and was not
-#               tried since, or that there is none.
+#               tried since, or saying that there is none or that walk-view check did not answer.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin and err, the doctor's
 
 if host_headless; then
   walk_fix='sops/machine-setup.md, "A headless host", "The walk view'\''s network"'
   if walk_said=$(bounded 60 "$(dirname "$bin")/toolkits/frontend/scripts/walk-view" check 2>"$err" </dev/null); then
-    report 'walk view' PASS "Tailscale serves the walk view to your devices, and this host reaches none of them"
+    report 'walk view' PASS "Tailscale serves the walk view to your devices, and none of them answered this host when last tried"
   elif [[ $walk_said == 'Tailscale is not set up here' ]]; then
     report 'walk view' PASS "Tailscale is not set up here, so walks on this host go over SSH alone"
   elif walk_failed=$(grep -m1 '^FAILED: ' <<<"$walk_said"); then

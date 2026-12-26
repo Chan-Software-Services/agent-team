@@ -64,12 +64,12 @@ EOF
 
   tailnet_status '["tag:team-host"]' true
   run_bin team-doctor
-  assert_equal "$(line_of 'walk view')" "PASS walk view: Tailscale serves the walk view to your devices, and this host reaches none of them"
+  assert_equal "$(line_of 'walk view')" "PASS walk view: Tailscale serves the walk view to your devices, and none of them answered this host when last tried"
 
   # Once ok, a device that is off keeps the line passing.
   tailnet_status '["tag:team-host"]' false
   run_bin team-doctor
-  assert_equal "$(line_of 'walk view')" "PASS walk view: Tailscale serves the walk view to your devices, and this host reaches none of them"
+  assert_equal "$(line_of 'walk view')" "PASS walk view: Tailscale serves the walk view to your devices, and none of them answered this host when last tried"
 }
 
 @test "the walk view line warns of a device that failed and was not tried since, and of no device" {

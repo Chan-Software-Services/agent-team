@@ -133,6 +133,16 @@ test("a view that was killed is not running, whatever state it left behind", asy
   await until(() => host.running() === null, 10_000, () => "the view did not end");
   assert.ok(existsSync(join(host.home, "runtime", "state.json")));
   assert.equal((await status(host)).running, false);
+
+  // Another program now holds the port the state names, and answers 200 to every path.
+  let said;
+  const other = createServer((request, response) => response.end(said));
+  t.after(() => other.close());
+  await new Promise((done) => other.listen(0, "127.0.0.1", done));
+  const stateFile = join(host.home, "runtime", "state.json");
+  writeFileSync(stateFile, JSON.stringify({ ...JSON.parse(readFileSync(stateFile, "utf8")), port: other.address().port }));
+  for (said of ["ok\n", "null", '{"mode":"something else"}']) assert.equal((await status(host)).running, false, said);
+
   const next = await host.run(["try"]);
   assert.equal(next.status, 0, next.stderr);
   await watch(viewOf(next.stdout));
@@ -169,6 +179,15 @@ test("a start that does not come up leaves no unit and says why, and the next on
 
   const next = await host.run(["try"]);
   assert.equal(next.status, 0, next.stderr);
+});
+
+test("a start whose unit has ended stops nothing, so another start's unit stays", async (t) => {
+  const host = fakeHost(t);
+  host.anotherStartAtJournal();
+  const broken = await host.run(["try"], { env: { TEAM_CHROME: chromeScript("exit 1") } });
+  assert.equal(broken.status, 1, broken.stdout);
+  assert.match(broken.stderr, /^walk-view: the try did not start: /);
+  assert.notEqual(host.running(), null);
 });
 
 test("a taken port is refused by name, and no unit is started", async (t) => {

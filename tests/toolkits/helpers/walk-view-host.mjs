@@ -12,6 +12,8 @@
 //                                     stub tailscale prints and each "address:port" meets
 //   host.withoutTailscale()           no tailscale on PATH from now on
 //   host.noUserManager()              systemctl --user no longer answers
+//   host.anotherStartAtJournal()      another start takes the unit's name when the journal is
+//                                     next read, before it answers
 //   host.units()                      the arguments of each systemd-run call
 //   host.running()                    the pid of the unit's process, or null
 //   host.connects()                   each "address:port" a check connected to
@@ -91,6 +93,14 @@ else if (verb === "is-active") {
 }
 `,
   journalctl: `
+const other = path.join(dir, "another-start");
+if (fs.existsSync(other)) {
+  fs.rmSync(other);
+  const child = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 600000)"], { detached: true, stdio: "ignore" });
+  fs.writeFileSync(unitFile, String(child.pid));
+  fs.appendFileSync(path.join(dir, "pids"), child.pid + "\\n");
+  child.unref();
+}
 let lines = [];
 try { lines = fs.readFileSync(journal, "utf8").split("\\n").filter(Boolean); } catch {}
 if (lines.length) process.stdout.write(lines.at(-1) + "\\n");
@@ -193,6 +203,7 @@ export function fakeHost(t) {
     },
     withoutTailscale: () => rmSync(join(bin, "tailscale")),
     noUserManager: () => writeFileSync(join(dir, "no-user-manager"), ""),
+    anotherStartAtJournal: () => writeFileSync(join(dir, "another-start"), ""),
     units: () => lines("units.jsonl").map((line) => JSON.parse(line)),
     running() {
       try {

@@ -48,7 +48,8 @@ async function hasUserManager(env) {
 const unitRuns = async (env) => !["", "inactive", "failed"].includes((await systemctl(env, "is-active", `${unit}.service`)).out);
 
 // What the view named in state.json answers, with the port and key it was asked by, or null when
-// none answers: a view that was killed leaves its state behind.
+// none answers: a view that was killed leaves its state behind, and another program may answer on
+// its port by then.
 async function ask(env) {
   const state = readState(runtimeDir(env));
   if (!state) return null;
@@ -56,7 +57,8 @@ async function ask(env) {
     headers: { "walk-view-key": state.key },
     signal: AbortSignal.timeout(2000),
   }).catch(() => null);
-  return answer?.ok ? { status: await answer.json(), key: state.key, port: state.port } : null;
+  const status = answer?.ok ? await answer.json().catch(() => null) : null;
+  return ["try", "walk"].includes(status?.mode) ? { status, key: state.key, port: state.port } : null;
 }
 
 export async function viewStatus(env) {
@@ -119,7 +121,8 @@ export async function startTry(env) {
     await sleep(100);
   }
   const said = await lastWords(env, from);
-  await systemctl(env, "stop", `${unit}.service`);
+  // An ended unit's name may be another start's by now, so only one still running is stopped.
+  if (!ended) await systemctl(env, "stop", `${unit}.service`);
   const unanswered = `no answer in ${waitMs / 1000} s${said && `; it last said: ${said}`}`;
   throw new Error(`the try did not start: ${ended ? said || "it ended without a word" : unanswered}`);
 }

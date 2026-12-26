@@ -559,11 +559,15 @@ test("on a Mac, Command with A, C, V, X and Z arrives as Control, and a paste ar
   await page.keyboard.type("Ann");
   for (const key of ["a", "c", "v", "x", "z"]) await page.keyboard.press(`Meta+${key}`);
   await page.keyboard.press("Meta+Shift+z");
-  // Another Command shortcut is the viewer's own browser's.
+  // Another Command shortcut is the viewer's own browser's, Command+Y among them.
   await page.keyboard.press("Meta+l");
+  await page.keyboard.press("Meta+y");
   await page.keyboard.press("y");
   const seen = await said(page, (s) => s.keys.at(-1) === "y", "the last key");
   assert.deepEqual(seen.keys.slice(-7), ["Control+a", "Control+c", "Control+v", "Control+x", "Control+z", "Control+Shift+z", "y"]);
+  // Control+Y is the page's.
+  await page.keyboard.press("Control+y");
+  await said(page, (s) => s.keys.at(-1) === "Control+y", "Control+Y");
   await field(page).evaluate((element) => {
     const clipboardData = new DataTransfer();
     clipboardData.setData("text/plain", " from the Mac");

@@ -9,8 +9,10 @@ import { modifiersOf } from "./pointer.js";
 
 const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 const [control, meta] = [2, 4];
-// The shortcuts that are the page's: with Control, or with a Mac's Command, sent as Control.
+// The shortcuts that are the page's: with Control, and with a Mac's Command, sent as Control. A
+// Mac's Command+Y is not one: it stays the viewer's own browser's.
 const pageShortcuts = "acvxyz";
+const commandShortcuts = "acvxz";
 // Keys that say nothing of what they type.
 const unnamed = ["Unidentified", "Dead", "Process"];
 const imeKeyCode = 229;
@@ -87,7 +89,7 @@ export function keyboard(field, { input, leave }) {
     if (key === "Meta") return;
     if (modifiers & meta) {
       // A Mac's Command: the page runs on Linux, where Control does this.
-      if (!mac || !pageShortcuts.includes(letter)) return;
+      if (!mac || !commandShortcuts.includes(letter)) return;
       modifiers = (modifiers & ~meta) | control;
     }
     // A character that takes AltGr, or a Mac's Option, is typed as it is.
