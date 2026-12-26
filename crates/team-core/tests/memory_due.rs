@@ -232,7 +232,7 @@ fn an_until_is_judged_as_the_queue_judges_an_after() {
         ("T3 phase 1 merged", End::Unreadable),
         ("T4 phase 1 merged", End::Met),
         ("T4 phase 2 merged", End::NotYet),
-        ("T5 merged", End::Met),
+        ("T5 merged", End::Unreadable),
         ("T9 merged", End::Unreadable),
         ("T9 closed", End::Unreadable),
         ("some-proposal", End::Unreadable),

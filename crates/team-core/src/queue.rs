@@ -64,10 +64,37 @@ struct Fields {
     body_set: Ts,
     approved: Option<Ts>,
     waits_set: Ts,
+    freed: Option<Ts>,
     targets: Vec<(Target, Ts)>,
 }
 
 impl Fields {
+    fn flaws(&self) -> Vec<String> {
+        let mut flaws = Vec::new();
+        if self.summary.is_empty() {
+            flaws.push("its summary is empty".to_owned());
+        }
+        for (name, text) in [
+            ("summary", Some(&self.summary)),
+            ("waits", self.waits.as_ref().map(|wait| &wait.text)),
+            ("guarded", self.guarded.as_ref()),
+        ] {
+            if text.is_some_and(|text| text.contains(['\n', '\r'])) {
+                flaws.push(format!("its {name} is more than one line"));
+            }
+        }
+        flaws
+    }
+
+    fn misranked(&self) -> Option<String> {
+        (!matches!(self.priority.as_u64(), Some(1..=4)))
+            .then(|| format!("priority {} is not 1, 2, 3 or 4", self.priority))
+    }
+
+    fn sound(&self) -> bool {
+        self.flaws().is_empty() && self.misranked().is_none()
+    }
+
     fn unchanged_by(&self, given: &proposing::Fields) -> bool {
         fn kept<T: PartialEq>(given: Option<&T>, held: &T) -> bool {
             given.is_none_or(|given| given == held)
@@ -365,6 +392,7 @@ impl Queue {
                     body_set: event.ts.clone(),
                     approved: None,
                     waits_set: event.ts.clone(),
+                    freed: None,
                     targets: Vec::new(),
                 },
             );
@@ -374,6 +402,7 @@ impl Queue {
             && let Some(fields) = self.fields.get_mut(&amended.proposal)
         {
             let waited = (fields.after.clone(), fields.waits.clone());
+            let (sound, mut released) = (fields.sound(), fields.takes.clone());
             set(&mut fields.project, amended.project.as_ref());
             set(&mut fields.summary, amended.summary.as_ref());
             set(&mut fields.priority, amended.priority.as_ref());
@@ -399,17 +428,44 @@ impl Queue {
             if waited != (fields.after.clone(), fields.waits.clone()) {
                 fields.waits_set = event.ts.clone();
             }
+            if !sound && fields.sound() {
+                fields.freed = Some(event.ts.clone());
+            }
+            released.retain(|id| !fields.takes.contains(id));
+            self.free(&released, &event.ts);
             self.date_targets(&amended.proposal, &event.ts);
+        }
+        if let EventKind::ProposalDropped(dropped) = &event.kind {
+            self.release(&dropped.proposal, &event.ts);
+        }
+        if let EventKind::ProposalExpired(expired) = &event.kind {
+            self.release(&expired.proposal, &event.ts);
         }
         if let EventKind::ProposalApproved(approved) = &event.kind
             && let Some(fields) = self.fields.get_mut(&approved.proposal)
         {
             fields.approved = Some(event.ts.clone());
+            if self.proposals.get(&approved.proposal).is_some_and(filed) {
+                self.release(&approved.proposal, &event.ts);
+            }
         }
         if let EventKind::ProposalOpened(opened) = &event.kind
             && let Some(fields) = self.fields.get_mut(&opened.proposal)
         {
             fields.opened = Some(event.task.clone());
+        }
+    }
+
+    fn release(&mut self, taker: &ProposalId, ts: &Ts) {
+        let released = self.fields.get(taker).map(|fields| fields.takes.clone());
+        self.free(&released.unwrap_or_default(), ts);
+    }
+
+    fn free(&mut self, released: &[ProposalId], ts: &Ts) {
+        for id in released {
+            if let Some(fields) = self.fields.get_mut(id) {
+                fields.freed = Some(ts.clone());
+            }
         }
     }
 
@@ -820,17 +876,11 @@ pub fn unbuilt<'replay>(replay: &'replay Replay, task: &str) -> Option<&'replay 
         .flatten()
 }
 
-fn landed(replay: &Replay, task: &str) -> bool {
-    whole(replay, task)
-        || facts(replay, task)
-            .is_some_and(|(facts, state)| !facts.closed.is_empty() && !builds_by_merging(state))
-}
-
 fn met(replay: &Replay, today: &str, condition: &Condition) -> bool {
     match condition {
-        Condition::Merged(task) => landed(replay, task),
+        Condition::Merged(task) => whole(replay, task),
         Condition::Phase(task, phase) => {
-            landed(replay, task)
+            whole(replay, task)
                 || facts(replay, task).is_some_and(|(facts, _)| {
                     facts.left.iter().any(|(_, left)| !left.contains(phase))
                 })
@@ -922,13 +972,19 @@ impl<'fold> Fold<'fold> {
             .is_none_or(builds_by_merging)
     }
 
+    fn landed(&self, task: &str) -> Option<&String> {
+        let (facts, state) = self.facts(task)?;
+        let closed = facts.closed.first();
+        if self.whole(task) {
+            return facts.merged.as_ref().or(closed);
+        }
+        let path = state.path.as_str().and_then(|path| TABLE.path(path))?;
+        closed.filter(|_| !path.merges_a_pr())
+    }
+
     fn met_at(&self, condition: &Condition) -> Option<String> {
-        let landed = |task: &String| {
-            let (facts, _) = self.facts(task)?;
-            facts.merged.as_ref().or(facts.closed.first()).cloned()
-        };
         match condition {
-            Condition::Merged(task) => landed(task),
+            Condition::Merged(task) => self.landed(task).cloned(),
             Condition::Phase(task, phase) => self
                 .facts(task)
                 .and_then(|(facts, _)| {
@@ -938,7 +994,7 @@ impl<'fold> Fold<'fold> {
                         .find(|(_, left)| !left.contains(phase))
                         .map(|(ts, _)| ts.clone())
                 })
-                .or_else(|| landed(task)),
+                .or_else(|| self.landed(task).cloned()),
             Condition::Closed(task) => self
                 .facts(task)
                 .and_then(|(facts, _)| facts.closed.first().cloned()),
@@ -952,6 +1008,7 @@ impl<'fold> Fold<'fold> {
         [&fields.waits_set]
             .into_iter()
             .chain(&fields.approved)
+            .chain(&fields.freed)
             .map(Ts::to_string)
             .chain(
                 conditions
@@ -1045,11 +1102,13 @@ impl<'fold> Fold<'fold> {
     fn met(&self, condition: &Condition) -> bool {
         match condition {
             Condition::Left(id) => self.left.contains_key(id),
-            Condition::Merged(_)
-            | Condition::Phase(..)
-            | Condition::Closed(_)
-            | Condition::Date(_)
-            | Condition::Malformed => met(self.replay, &self.today, condition),
+            Condition::Merged(task) => self.landed(task).is_some(),
+            Condition::Phase(task, _) => {
+                self.landed(task).is_some() || met(self.replay, &self.today, condition)
+            }
+            Condition::Closed(_) | Condition::Date(_) | Condition::Malformed => {
+                met(self.replay, &self.today, condition)
+            }
         }
     }
 
@@ -1212,19 +1271,7 @@ impl<'fold> Fold<'fold> {
         fields: &Fields,
         conditions: &[(&String, Condition)],
     ) -> Vec<String> {
-        let mut problems = Vec::new();
-        if fields.summary.is_empty() {
-            problems.push("its summary is empty".to_owned());
-        }
-        for (name, text) in [
-            ("summary", Some(&fields.summary)),
-            ("waits", fields.waits.as_ref().map(|wait| &wait.text)),
-            ("guarded", fields.guarded.as_ref()),
-        ] {
-            if text.is_some_and(|text| text.contains(['\n', '\r'])) {
-                problems.push(format!("its {name} is more than one line"));
-            }
-        }
+        let mut problems = fields.flaws();
         if let Ok(projects) = &self.outside.projects
             && !projects.contains(&fields.project)
         {
@@ -1233,9 +1280,7 @@ impl<'fold> Fold<'fold> {
                 quoted(&fields.project)
             ));
         }
-        if !matches!(fields.priority.as_u64(), Some(1..=4)) {
-            problems.push(format!("priority {} is not 1, 2, 3 or 4", fields.priority));
-        }
+        problems.extend(fields.misranked());
         for (text, condition) in conditions {
             problems.extend(self.unmeetable(text, condition));
         }

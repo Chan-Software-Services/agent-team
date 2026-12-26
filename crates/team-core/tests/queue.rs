@@ -333,6 +333,9 @@ fn each_after_condition_is_met_and_unmet() {
     ledger.closed("T4", START);
     ledger.task_of("T6", "research");
     ledger.closed("T6", START);
+    let launched = json!({"role": "planner", "session": "aaaa0007"});
+    ledger.event("T7", "launch", START, &launched);
+    ledger.closed("T7", START);
     ledger.ready("a-merged", 2, "S", &["T1 merged"]);
     ledger.ready("b-unmerged", 2, "S", &["T3 merged"]);
     ledger.ready("c-part-merged", 2, "S", &["T2 merged"]);
@@ -352,6 +355,7 @@ fn each_after_condition_is_met_and_unmet() {
         &["T1 merged", "T4 closed", "2026-11-12", "gone"],
     );
     ledger.ready("n-merges-none", 2, "S", &["T6 merged"]);
+    ledger.ready("o-no-path", 2, "S", &["T7 merged"]);
     let view = ledger.view();
     assert_eq!(
         names(&view.ready),
@@ -380,6 +384,7 @@ fn each_after_condition_is_met_and_unmet() {
             ("h-open", "T3 closed"),
             ("j-tomorrow", "2026-11-14"),
             ("l-still", "a-merged"),
+            ("o-no-path", "T7 merged"),
         ]
         .map(|(proposal, reason)| (proposal, reason.to_owned()))
     );
@@ -1348,7 +1353,6 @@ impl Ledger {
         self.health()
             .findings
             .iter()
-            .filter(|found| found.kind != FindingKind::ReadyUnopened)
             .map(|found| found.name())
             .collect()
     }
@@ -1605,6 +1609,48 @@ fn a_blocker_is_unowned_48_hours_after_it_could_start() {
 }
 
 #[test]
+fn the_48_hours_start_again_when_a_blocker_is_let_go_mended_or_its_task_closes() {
+    let early = "2026-11-11T12:00:00Z";
+    let late = "2026-11-11T12:00:01Z";
+    for (ts, wanted) in [(early, &["blocker-unowned:root"][..]), (late, &[])] {
+        let behind = |ledger: &mut Ledger| ledger.queued("behind", &json!({"after": ["root"]}));
+
+        for (kind, event, fields) in [
+            ("work", "proposal-dropped", json!({"reason": "not wanted"})),
+            ("work", "proposal-expired", json!({})),
+            ("work", "proposal-amended", json!({"takes": []})),
+            ("fact", "proposal-approved", json!({"by": "coordinator"})),
+        ] {
+            let mut ledger = Ledger::new();
+            ledger.queued("root", &json!({}));
+            ledger.propose("taker", &json!({"kind": kind, "takes": ["root"]}));
+            if event == "proposal-amended" {
+                ledger.approve("taker");
+            }
+            behind(&mut ledger);
+            let mut fields = fields;
+            fields["proposal"] = json!("taker");
+            ledger.event("team", event, ts, &fields);
+            assert_eq!(ledger.found(), wanted, "{event} of its taker at {ts}");
+        }
+
+        let mut ledger = Ledger::new();
+        ledger.queued("root", &json!({"priority": 5}));
+        behind(&mut ledger);
+        ledger.amend("root", ts, &json!({"priority": 2}));
+        assert_eq!(ledger.found(), wanted, "its priority mended at {ts}");
+
+        let mut ledger = Ledger::new();
+        ledger.task_of("T5", "research");
+        ledger.merged("T5", START, &json!([2]));
+        ledger.closed("T5", ts);
+        ledger.queued("root", &json!({"after": ["T5 merged"]}));
+        behind(&mut ledger);
+        assert_eq!(ledger.found(), wanted, "its task closed at {ts}");
+    }
+}
+
+#[test]
 fn a_blocker_is_idle_after_72_hours_with_no_event_of_its_own() {
     for (last, found) in [
         ("2026-11-10T12:00:00Z", true),
@@ -1706,6 +1752,7 @@ fn approvals_waiting_says_daniels_and_the_coordinators_apart() {
     ledger.propose("fact-one", &json!({"kind": "fact"}));
     ledger.propose("notes-one", &json!({"kind": "review-notes"}));
     ledger.propose("held-too", &json!({"after": ["T5 closed"]}));
+    ledger.propose("bad-one", &json!({"priority": 5}));
     ledger.queued("approved-one", &json!({}));
     let found: Vec<(Owner, String)> = ledger
         .health()
@@ -1730,27 +1777,6 @@ fn approvals_waiting_says_daniels_and_the_coordinators_apart() {
                     .to_owned()
             ),
         ]
-    );
-}
-
-#[test]
-fn ready_unopened_keeps_the_queue_ready_name_and_carries_the_ready_ones_by_rank() {
-    let mut ledger = Ledger::new();
-    ledger.opened(&["T5"]);
-    ledger.ready("second", 2, "S", &[]);
-    ledger.ready("first", 1, "M", &[]);
-    ledger.ready("waiting", 1, "S", &["T5 merged"]);
-    let findings = ledger.health().findings;
-    let ready = findings
-        .iter()
-        .find(|found| found.kind == FindingKind::ReadyUnopened)
-        .expect("the ready finding");
-    assert_eq!(ready.name(), "queue-ready");
-    assert_eq!(ready.proposals, [id("first"), id("second")]);
-    assert_eq!(ready.next, "team-open --queued first");
-    assert_eq!(
-        ready.text,
-        "queue: open first (proj, priority 1, M): first; next: team-open --queued first"
     );
 }
 

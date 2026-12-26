@@ -73,7 +73,6 @@ pub enum FindingKind {
     BlockerIdle,
     TriageUnowned,
     ApprovalsWaiting,
-    ReadyUnopened,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,7 +100,6 @@ impl FindingKind {
             FindingKind::BlockerIdle => "blocker-idle",
             FindingKind::TriageUnowned => "triage-unowned",
             FindingKind::ApprovalsWaiting => "approvals-waiting",
-            FindingKind::ReadyUnopened => "queue-ready",
         }
     }
 }
@@ -530,7 +528,7 @@ fn untriaged(view: &View) -> Vec<Finding> {
 fn unapproved(view: &View) -> Vec<Finding> {
     let of = |kinds: &[ProposalKind]| {
         proposed(view, |item| {
-            item.holds.is_empty() && kinds.contains(&item.kind)
+            item.holds.is_empty() && item.problems.is_empty() && kinds.contains(&item.kind)
         })
     };
     [
@@ -565,25 +563,6 @@ fn unapproved(view: &View) -> Vec<Finding> {
     .collect()
 }
 
-fn unopened(view: &View) -> Option<Finding> {
-    let top = view.ready.first()?;
-    let says = format!(
-        "open {} ({}, priority {}, {}): {}",
-        top.id,
-        top.project,
-        top.priority,
-        top.size.as_str(),
-        top.summary
-    );
-    Some(Finding::new(
-        FindingKind::ReadyUnopened,
-        None,
-        view.ready.iter().map(|item| item.id.clone()).collect(),
-        &says,
-        format!("team-open --queued {}", top.id),
-    ))
-}
-
 #[must_use]
 pub fn health(view: &View, now: SystemTime) -> Health {
     let graph = Graph::new(view);
@@ -594,7 +573,6 @@ pub fn health(view: &View, now: SystemTime) -> Health {
         .chain(idle(view, &behind, now))
         .chain(untriaged(view))
         .chain(unapproved(view))
-        .chain(unopened(view))
         .collect();
     Health {
         findings,
