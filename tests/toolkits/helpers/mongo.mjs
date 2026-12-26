@@ -11,9 +11,9 @@
 // startMongo runs one mongod with auth on (oneMongod), waits for it with connectWhenReady, makes the
 // root user in the container (createRoot), and stop() removes the container with removeContainer;
 // connectWhenReady and removeContainer are exported for their own tests. startMongo({ replicaSet:
-// true }) runs the one mongod as a replica set of one instead, for what the driver sends only to a
-// replica set, and without auth, which a replica set takes only with a key file: its users still
-// log in, and its connection strings say directConnection=true. mongoImage,
+// true }) runs the one mongod as a replica set of one instead, for what the driver sends a replica
+// set's member and not a standalone, and without auth, which a replica set takes only with a key
+// file: its users still log in, and its connection strings say directConnection=true. mongoImage,
 // perThreadCaches, oneMongod and createRoot are the pin, the environment, the command and the root
 // user's script the prod-mongo toolkit's throwaway is held to.
 import { execFileSync, spawnSync } from "node:child_process";

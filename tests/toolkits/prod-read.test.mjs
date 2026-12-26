@@ -121,8 +121,8 @@ describe("reads", () => {
   });
 
   test("go to the primary, so a read after a write sees it", async () => {
-    // The driver sends a read preference only to a replica set, and on a direct connection sends
-    // primaryPreferred for primary.
+    // The driver sends a standalone no read preference, and on a direct connection to a replica
+    // set's member sends primaryPreferred for primary.
     const replica = await startMongo({ replicaSet: true });
     try {
       await replica.createUser("ops-read", marker, [{ role: "readWrite", db: "conventioner" }]);
