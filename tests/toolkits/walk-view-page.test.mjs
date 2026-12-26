@@ -716,3 +716,35 @@ test("every control has a name, is reached by Tab with a ring, and is at least 4
     await page.close();
   }
 });
+
+test("a toolbar button shows it is under the pointer and held, and the browser's bar takes the toolbar's colour", async (t) => {
+  const view = await viewing(t, pressed);
+  const page = await open(t, link(view));
+  await fittedPicture(page);
+  const back = page.getByRole("button", { name: "Back", exact: true });
+  const look = () =>
+    back.evaluate((button) => {
+      const { borderTopColor, backgroundColor, touchAction } = getComputedStyle(button);
+      return { borderTopColor, backgroundColor, touchAction };
+    });
+  const rest = await look();
+  // Two taps in a row are two presses, never a zoom of the view.
+  assert.equal(rest.touchAction, "manipulation");
+  await back.hover();
+  assert.notEqual((await look()).borderTopColor, rest.borderTopColor, "nothing changes under the pointer");
+  await page.mouse.down();
+  assert.notEqual((await look()).backgroundColor, rest.backgroundColor, "nothing changes while held");
+  await page.mouse.up();
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    const [bar, theme] = await page.evaluate(() => {
+      const meta = [...document.querySelectorAll('meta[name="theme-color"]')].find((each) => matchMedia(each.media).matches);
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = meta?.content ?? "transparent";
+      const colours = [getComputedStyle(document.querySelector(".bar")).backgroundColor, getComputedStyle(probe).color];
+      probe.remove();
+      return colours;
+    });
+    assert.equal(theme, bar, colorScheme);
+  }
+});

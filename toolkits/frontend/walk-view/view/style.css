@@ -65,6 +65,20 @@ button,
 select {
   padding: 0 12px;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Only where there is a pointer to hold over it: a finger's tap would leave the look behind. */
+@media (hover: hover) {
+  button:not(:disabled):hover,
+  select:not(:disabled):hover {
+    border-color: var(--soft);
+  }
+}
+
+button:not(:disabled):active {
+  background: var(--line);
 }
 
 button:disabled,
