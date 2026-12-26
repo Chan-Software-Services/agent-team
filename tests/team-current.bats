@@ -383,7 +383,6 @@ count_programs() {
 
 @test "check resolves a where by realpath only when it holds a link or a dot part" {
   local i
-  TEAM_HOME=$(realpath -- "$TEAM_HOME")
   ln -s /etc/hosts "$TEAM_HOME/tasks/queued/hosts.md"
   ln -s node-pin.md "$TEAM_HOME/tasks/queued/pin-link.md"
   echo "# Current items" >"$current"
@@ -391,7 +390,7 @@ count_programs() {
     echo "- next - step $i | tasks/queued/node-pin.md$TAIL" >>"$current"
   done
   count_programs
-  run_bin -0 team-current check
+  TEAM_HOME=$(realpath -- "$TEAM_HOME") run_bin -0 team-current check
   [[ $(stub_calls realpath) != *node-pin.md* ]]
   # A link is followed: one to a file of the team home is a place, one out of it is none.
   printf '%s\n' "# Current items" "- next - a link | tasks/queued/pin-link.md$TAIL" \
