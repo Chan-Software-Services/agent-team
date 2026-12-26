@@ -13,7 +13,7 @@ This is the proof for the team's 17 costliest scripts, which T1016 changed in tw
 There are three comparisons, each of one base and one head on one machine, and a script stands in at most two.
 
 - **The first comparison** holds the six that the first PR changed: `team-tokens export`, the guards `session-records-guard`, `command-guard` and `team guard fence`, `team-janitor disk`, and `team-checkpoint`'s part of a worktree. It was made on the team's VPS, under Linux.
-- **The second comparison** holds all 17, those too that neither PR changed. It was made on the team's laptop, an Apple M1 under macOS, where the team then ran. Its base is 2a77c6a0f, `dev` with the first PR, T995 and T1017 in it. Its head is 536511203, the second PR's code with that base merged in. Rows 2, 6 and 11 were measured on it; the others on cd2c20e98, from which it differs in the current check alone, which no other row runs.
+- **The second comparison** holds all of them but the export, those too that neither PR changed. It was made on the team's laptop, an Apple M1 under macOS, where the team then ran. Its base is 2a77c6a0f, `dev` with the first PR, T995 and T1017 in it. Its head is 536511203, the second PR's code with that base merged in. Rows 2, 6 and 11 were measured on it; the others on cd2c20e98, from which it differs in the current check alone, which no other row runs.
 - **The third comparison** holds the five that run `team-quota status`, rows 1, 2, 5, 11 and 16, and that status itself. The status was changed after the second comparison, to read its day files once, and the team had moved back to the VPS by then, so both sides were taken again there. Its base is the second's, 2a77c6a0f. Its head is 9dc43798a, the second's head with that one change. What the second comparison says of the five stands for its own head, and the table "All 17" has the third's figures for them.
 
 One change came after all three: 3fb61b85f, in the archive's list, which of the 17 only `team-checkpoint` runs.
@@ -83,6 +83,7 @@ The same prices on the laptop, for the second comparison alone:
 | Starting a process | `bash` 6.94 ms, `jq` 4.61 ms, `python3 -I` 19.07 ms, `find` 2.23 ms, `grep` 2.55 ms, `git` 5.92 ms, `gh` 33.36 ms, the compiled `team` 3.30 ms, `/usr/bin/true` 3.35 ms |
 | Loading a kB of Python | 0.0873 ms compiled at the call, 0.0123 ms from a compiled copy |
 
+Their output is under "The laptop's unit prices", below, but for `grep`'s, whose output was not kept.
 A start costs two to five times what it does on the VPS, and reading a MB about as much or twice, so a script of many small programs is dearer here.
 
 ## Bound
@@ -124,7 +125,7 @@ The text of the Bash library is left out of the bound: which of its functions a 
 
 - **One listing of the job directories a run**, since one not seen could be a job to clear. The looks at their `tmp` are left out: a job that is kept for its pid or its age is kept whatever its `tmp` holds, and how many are not is not known here.
 - **The last change of each job whose answer hangs on it**, and of no other: that is a session done or failed, which is cleared only once it has been idle long enough. For one with a pid, of a closed task, not listed or stopped, the answer is the same whatever that time is. The bytes of those jobs' `state.json` were not counted, so their reading is nothing here.
-- **The ledger and the session list once a run**, since either can change whose a job is.
+- **The ledger and the session list once a run**, since either can change whose a job is. At the base and the head alike the step gives `jq` the ledger's file itself, with nothing before it that leaves lines out, so `jq`'s price is the one that counts.
 - **Each entry of the capped stores once.** Their count is not known here, so this term is nothing, and so is the session list's.
 
 For 100 job directories and a ledger of 18.41 MB read by `jq`:
@@ -218,6 +219,7 @@ For the 36 open worktrees, by the terms of "The checkpoint's part of a worktree"
 - the trees: one `git` a worktree, since each is a repository's own answer, and one look at each of 66447 tracked files, 36 x 5.92 + 66447 x 0.0007 = 259.6 ms.
 
 Together **348 ms**.
+The four counts were written down from a run of `checkpoint-inputs.sh`, whose output was not kept.
 The mirrors, the pushes, the origin's read and the two commits are in no term, so the bound is low by what they need.
 
 ## Measurement
@@ -554,6 +556,45 @@ Where two answers differ, the difference is the scratch directory's name in a li
 A second round of the digest, on a busier machine, gave 20.61 and 12.02 CPU s, one of the snapshot 67.14 and 27.98, and one of the current check 7.38 and 0.93.
 The ranges of the plan and of the two statuses meet or nearly meet, so of those three it is shown only that they did not get slower.
 
+#### The laptop's unit prices
+
+By `units-mac.py`, and the last three lines by `units-left.py`:
+
+```
+start of true                                   3.3485 ms (3.1453 to 3.5331)
+start of bash                                   6.9436 ms (6.7414 to 7.0316)
+start of jq                                     4.6054 ms (4.3359 to 4.6302)
+start of python3 -I                            19.0651 ms (18.1480 to 19.5869)
+start of awk                                    2.5721 ms (2.5435 to 2.8213)
+start of grep                                   2.5451 ms (2.3624 to 2.6146)
+start of find                                   2.2270 ms (2.0454 to 2.4769)
+start of git                                    5.9202 ms (5.5649 to 6.1400)
+start of gh                                    33.3628 ms (32.6129 to 35.2147)
+start of team                                   3.3014 ms (3.2540 to 3.3484)
+start of uname                                  3.7802 ms (3.4974 to 3.8747)
+start of cat                                    3.7962 ms (3.4773 to 3.8527)
+start of ps                                     3.2151 ms (3.0657 to 3.4026)
+jq parses a MB of the ledger                   10.8420 ms (10.8292 to 11.0802)
+grep -aF over a MB, two texts                  -0.0171 ms (-0.0183 to -0.0008)
+awk reads a MB of lines                        19.1414 ms (19.0397 to 19.5041)
+Python parses a MB of JSON                      6.5240 ms (6.4958 to 6.6297)
+Python compiles a kB                            0.0873 ms (0.0865 to 0.0920)
+a subshell of a small Bash 0.6048 ms
+ledger 20.73 MB; command_text.py 100.1 kB; ledger.jq 251 kB
+jq reads (-nR): 3.6442 ms a MB (whole 80.9, 76.9 to 92.1; start 5.3, 4.4 to 6.2)
+find walks: 0.0007 ms an entry (whole 15.7, 15.0 to 18.7; start 2.3, 2.3 to 2.8)
+Python loads compiled code (582 kB of source): 0.0123 ms a kB of source (whole 28.1, 27.2 to 43.0; start 20.9, 19.9 to 22.6)
+```
+
+The line for `grep` is a reading that failed: a MB cannot cost less than nothing.
+The 1.001 ms that the bounds use was written down from another run, whose output was not kept, and the laptop is no longer at hand.
+So the bounds on the laptop lean on it, and this is how far.
+At no cost at all for reading the ledger the one ledger question would be 14.1 ms and not 34.9, and the ratios that rest on it alone 2.5 times as high.
+On the VPS the same read costs 0.419 ms a MB, by the output above.
+Whichever price is right, no script's before or after changes, and no script comes near its bound.
+
+#### The library's start and the ledger's questions
+
 The library's start alone, 25 of each, three times (`start-wall.py`), beside a Bash that does nothing:
 
 ```
@@ -604,7 +645,20 @@ The questions that scripts a worker may not run ask of the ledger, each as that 
 
 `tmp` and `disk` are the janitor's, `threads` the thread archive's, `held` the capacity reading's, and `scan` the heartbeat's check of every line.
 The two answers of `held` differ in the scratch directory's name alone.
-The heartbeat's own question which sessions' work is handed on, whose text neither PR changed, took 1.40 to 1.69 s at the base and 1.39 to 1.70 s at the head, nine runs each.
+The heartbeat's own question which sessions' work is handed on, whose text neither PR changed, took 1.40 to 1.69 s at the base and 1.39 to 1.70 s at the head, nine runs each, CPU and wall:
+
+```
+== base
+  1.400/1.327  1.473/1.471  1.456/1.431  answer 4294967295 0
+  1.665/2.121  1.610/1.725  1.612/1.644  answer 4294967295 0
+  1.517/1.452  1.604/1.640  1.693/2.252  answer 4294967295 0
+== head
+  1.445/1.379  1.394/1.417  1.411/1.381  answer 4294967295 0
+  1.390/1.343  1.662/1.731  1.700/2.495  answer 4294967295 0
+  1.396/1.315  1.545/1.707  1.643/1.643  answer 4294967295 0
+```
+
+Its medians are 1.60 and 1.45 s, 0.16 s apart, but the two ranges are nearly the same, so no gain is shown.
 
 79 lock files, one of them held, as many as the VPS had (`lock-look.sh`), five runs a side in each of two rounds:
 
@@ -676,8 +730,10 @@ up-to-date                  113 ms   costliest T1080 agent-team--01 50 ms
 ```
 
 `mirror-and-second-list` holds the archive's list a second time, on both sides, since the part cannot be run without it.
+A checkpoint makes that list once a worktree, so one `list-archive` is taken off each side: the mirror alone is 16.84 - 14.97 = 1.87 s at the base and 9.18 - 8.27 = 0.91 s at the head.
+The sum of a run's parts is then 45.56 - 14.97 = **30.6 s** at the base and 24.73 - 8.27 = **16.5 s** at the head.
 The ledger's commit, the pushes, the export and the records' commit are not in the sum.
-Two rounds before it, whole by the clock, took 38.6 and 32.2 s at the base and 23.2 and 20.7 s at the head.
+Two rounds before it, whole by the clock, took 38.6 and 32.2 s at the base and 23.2 and 20.7 s at the head, the second list in each.
 
 The two runs of `team-checkpoint --force --cpu` on the VPS on 2026-12-26, whose code was not the second PR's:
 
@@ -868,6 +924,8 @@ Python in the guards, by `guard-python.sh`, and the status line by `line-left.py
   the whole                                      65.0
 ```
 
+Each line of the status line is the median of runs of its own, so a later step can come out below an earlier one, as the input read does below the library.
+
 `guard-count.py` gave `command-guard` the 101 Bash commands of one builder's session: it handed 51 to Python.
 
 ## Gap
@@ -885,7 +943,7 @@ They ran on other days, other ledgers and other open tasks, which is why some ro
 
 | # | Script | Runs a day | Between the two, CPU, VPS | CPU before | CPU after | Wall before | Wall after | Bound | Ratio before, after |
 | - | - | - | - | - | - | - | - | - | - |
-| 1 | `team-snapshot --json`, VPS | 26 | 124.5, 56.4 | 78.94 | 31.70 | 384.3 | 81.5 | 6.345 | 12.4, 5.0 |
+| 1 | `team-snapshot --json`, VPS | 26 | 124.5, 56.4 | 78.94, the lower run 66.49 | 31.70 | 384.3 | 81.5 | 6.345 | 12.4, by the lower run 10.5; 5.0 |
 | 2 | `team-sweep --json`, VPS | 288 to 570 | 10.6, 13.9 | 11.98 | 4.86 | 140.8 | 60.7 | 0.01375 | 871, 353 |
 | 3 | `lib/inbox-rules` | 430 to 920 | 3.3, 2.57 | 2.90 | 1.95 | 2.90 | 1.94 | 0.0349 | 83, 56 |
 | 4 | `team-tickets T<n> --json` | 40 a snapshot | 0.67, 0.22 | 0.303 | 0.280 | 0.298 | 0.273 | 0.0349 | 8.7, 8.0 |
@@ -896,7 +954,7 @@ They ran on other days, other ledgers and other open tasks, which is why some ro
 | 9 | `team-quota line` | 8400 | 0.055, 0.048 | 0.088 | 0.067 | 0.099 | 0.077 | 0.0149 | 5.9, 4.5 |
 | 10 | `team-tokens export`, VPS, the first comparison | 288 | nothing | 9.52, 9.41 | 0.141, 0.147 | in "Wall time" | in "Wall time" | 0.0128 | 744, 11 |
 | 11 | `team-digest draft`, VPS | its slots | 14.6, 17.7 | 17.00 | 8.96 | 178.1 | 96.3 | 0.01375 | 1236, 652 |
-| 12 | `team-checkpoint --force`, **sum** of the parts in "The checkpoint, whole and by its parts" | 288 | 17.6, 20.9 | 45.6 | 24.7 | 38.6, 32.2 | 23.2, 20.7 | 0.348 | 131, 71 |
+| 12 | `team-checkpoint --force`, **sum** of the parts in "The checkpoint, whole and by its parts" | 288 | 17.6, 20.9 | 30.6 | 16.5 | 38.6, 32.2, with a second list | 23.2, 20.7, with a second list | 0.348 | 88, 47 |
 | 12 | The same, whole, VPS, before and after the first PR | 288 | | 30.6, 29.0 | 43.4, 17.6 | 51.8, 49.3 | 78.2, 31.7 | | |
 | 13 | `command-guard`, a command its text check passes | 6200 | 0.114, 0.045, of two commands | 0.078 | 0.050 | 0.087 | 0.057 | 0.0116 | 6.7, 4.3 |
 | 13 | `command-guard`, one it hands to Python | 6400 | | 0.132 | 0.103 | 0.145 | 0.112 | 0.0347 | 3.8, 3.0 |
@@ -906,8 +964,12 @@ They ran on other days, other ledgers and other open tasks, which is why some ro
 | 16 | `team-level tick`, VPS, **sum** of a level status and a capacity plan | 288 | 2.7, 2.27 | 3.31 | 2.82 | 60.6 | 56.6 | 0.01522 | 217, 185 |
 | 17 | `team-thread archive`, **sum** of one part, its ledger question | 288 | 3.5, 2.3 | 1.78 | 0.191 | 1.95 | 0.177 | 0.0349 | 51, 5.5 |
 
-One row's wall is above its before, the capacity plan's, 35.6 for 34.6 s, on the busy VPS: the runs of its one code spread by more, 31.5 to 47.0 s at the base and 28.0 to 40.2 at the head, and its CPU fell.
+Two rows' walls are above their before.
+The whole checkpoint's first run after the first PR took 78.2 s for 51.8, and 43.4 CPU s for 30.6: it read every transcript once, 23.7 CPU s, which no later run does, and the next took 31.7 s.
+The other is the capacity plan's, 35.6 for 34.6 s, on the busy VPS: the runs of its one code spread by more, 31.5 to 47.0 s at the base and 28.0 to 40.2 at the head, and its CPU fell.
 One part's is too, the heartbeat's ledger check inside row 7, 0.690 and 0.708 s: neither PR changed it, and its runs of one code spread by more, 0.654 to 0.835 s of CPU.
+
+Of row 7's fall of 0.92 s, 0.78 is the capacity reading's question; 0.16 is the finished sessions', whose text neither PR changed and whose two ranges are nearly the same, so that part is not shown to be a gain.
 
 **What changed nothing of its own.**
 Rows 4, 5, 7, 9, 11, 16 and 17 were changed by the library's start and the ledger's readers alone, or by a script they run.
@@ -920,8 +982,8 @@ Row 7 runs the export: of a heartbeat's gain, 9.4 CPU s on the VPS in the evenin
 - **Met there**: the sweep, 4.86 for 5.0; the export, 0.14 for 1.5, and 0.29 and 0.54 in the two checkpoints between heartbeats; the three guards, 0.100 for 0.11, 0.114 for 0.12 and 0.079 for 0.09.
 - **Missed there**: the snapshot, 31.7 for 25, and the digest, 8.96 for an estimated 6. The snapshot's starts of `gh` alone are 6.3 s of it, for the 124 answers that 21 open PRs needed that day. The digest's estimate came before the ledger and the open tasks grew, and its own report was never in it.
 - **Met on the laptop**, where a start costs two to five times as much, and not measured on the VPS: the current check, 0.568 for 1.35.
-- **The janitor's steps**, 1.4 s less each, on the laptop: `disk` has 1.40 less, met, and `tmp` 1.35, missed by the spread of its runs.
-- **The checkpoint**, 14 s after the second PR: **not shown**. The sum of parts on the laptop fell by 46 %, from 45.6 to 24.7 s, and no whole run of the second PR's code was made.
+- **The janitor's steps**, 1.4 s less each, on the laptop: `disk` has 1.398 less and `tmp` 1.35, so both miss it, by less than the spread of their runs.
+- **The checkpoint**, 14 s after the second PR: **not shown**. The sum of parts on the laptop fell by 46 %, from 30.6 to 16.5 s, and no whole run of the second PR's code was made.
 
 ### What each gap is made of
 
@@ -929,13 +991,13 @@ The seconds a day are the laptop's at the runs above, unless they say VPS; those
 The parts under those five rows are the second comparison's, on the laptop, where the quota status still read its files four times.
 "Daniel's word" is their approval of the plan on 2026-12-25, which named each such part, but where another day is given.
 
-- **1, the snapshot.** 824 a day, VPS. 767 `jq`, 264 `awk`, 151 `find` and 81 `gh` in the run traced, 2422 shells of Bash and 37 starts of the library.
+- **1, the snapshot.** 824 a day, VPS. 767 `jq`, 264 `awk`, 151 `find` and 81 `gh` in the run traced, 2422 shells of Bash and 37 starts of the library. That run is another than the one whose 84 answers the bound counts.
   - The GitHub reads: 84, all different, where the base asked one base branch's rules again; on the VPS 124, all different, for the base's 142. Six a PR for most; one query a PR would make 77 into 15, which is 2.1 s of `gh`'s starts, 54 a day, and more by its own work: 220 on the VPS. Daniel's word.
   - The small ledger programs, some for each open task: under 130, VPS. Daniel's word: GitHub's answers come between them.
   - The definitions picked again at each of those programs: 100, VPS. Daniel's word.
   - The short `jq` runs that load no library: 549 of 112 shapes, 4.2 s, 108. The dearest shape has 0.41 s, 11 a day, and 2.5 s of all are starts, so no one repeat is at the line.
   - Bash's own work: its shells are 1.5 s, 38 a day, spread over every function of the library.
-- **2, the sweep.** 1400 to 2770 a day, VPS. The scripts it runs are 2.2 s of the 5.3: the capacity plan 0.86, the current check 0.57, the quota status 0.45, what is due 0.14, the timers' health 0.10, the two lists 0.05.
+- **2, the sweep.** 1400 to 2770 a day, VPS. The scripts it runs are 2.2 s of the 5.3: the capacity plan 0.86, less than row 5's since the sweep hands it the session list and the open tasks already folded, the current check 0.57, the quota status 0.45, what is due 0.14, the timers' health 0.10, the two lists 0.05.
   - Its own ledger program: every line filtered, 0.69 s, the definitions 0.03, the kept lines parsed 0.10, today's names 0.20, the grouping 0.03 and one fold of each open task 0.19. All but the last two are old lines read again in each run, 1.01 s, 290 to 580. Daniel's word: T1030's store takes it.
   - The second fold, for a task with a `denied` or a `walk-message`: 60 to 115, VPS. Daniel's word.
   - Its questions, VPS: which sessions' work is handed on, 66 to 131, and a task's findings, 60 to 170 with the second fold in it, both Daniel's word; the others 145 to 285 together, each once a run and each alone under 60.
@@ -947,7 +1009,7 @@ The parts under those five rows are the second comparison's, on the laptop, wher
   - Bash: 143 shells, 0.09 s, 37 to 80.
 - **4, the tickets of a task.** 0.28 s, 40 times a snapshot, and its part of row 1. Five `awk` and four `jq`, one question each, the ledger's among them, and the library's start.
 - **5 and 16, the capacity plan and the level tick.** 1080 to 1610 and 810 a day, VPS, the tick's plan in both.
-  - The plan's one ledger program is 1.31 s: the filter 0.64, 370 to 550, on macOS's `awk`, which takes 19 ms a MB; the definitions 0.08; the lines parsed and named 0.13; the tasks' questions 0.47, 270 to 400. The filter and the lines are old lines read again, Daniel's word. A trial that folded each task once before those questions gave the same answer and no gain.
+  - The plan's one ledger program is 1.31 s: the filter 0.64, 370 to 550, on macOS's `awk`, which takes 19 ms a MB to read the lines alone and 31 with the filter's matching; the definitions 0.08; the lines parsed and named 0.13; the tasks' questions 0.47, 270 to 400. The filter and the lines are old lines read again, Daniel's word. A trial that folded each task once before those questions gave the same answer and no gain.
   - The other 0.97 s are 37 `jq` runs, their Bash, and the quota status, 0.45.
   - The capacity library compiled again and the stored readings parsed again: 130 to 190, VPS. Daniel's word.
   - The level status is 1.00 s, half of it the quota status, in 34 `jq` runs that each ask another thing.
@@ -961,10 +1023,10 @@ The parts under those five rows are the second comparison's, on the laptop, wher
   - The library loaded three times for one Bash call, once by each: two of the three are 2 x 14.5 ms, 365. Daniel's word, with each guard's own `dirname`, 70, VPS: ADR 0014 holds the guards to security fixes.
   - Python in `session-records-guard`, 47 ms, 590, in the fence, 35 ms, 430, and in `command-guard`, 49 ms, 310 when it starts for half the commands, as the 51 of 101 counted. A bare start is 20 ms of each, so one Python for all three would save 375 at most. Daniel's word.
   - The table files compiled at each call: 3.6, 1.4 and 8.2 ms, 45, 18 and 52, together 115 for the three. Daniel's word.
-- **9, the status line.** 560 a day. Bash 8 ms; the library and the input 20; Daniel's zone 17, 143; its one `jq` 5; the reading recorded 15, 126. The zone is two things, each under the line: the look whether the compiled `team` is current, 7 ms, 59, and the `team` that reads it, under `timeout`, 9 ms, 76. The recording makes its directory, takes its lock and compares by a `jq`: one of each, no repeat.
+- **9, the status line.** 560 a day. Bash 8 ms; the library and the input 20; Daniel's zone 16, 136; its one `jq` 5; the reading recorded 15, 126. The zone is two things, each under the line: the look whether the compiled `team` is current, 7 ms, 59, and the `team` that reads it, under `timeout`, 9 ms, 76. The recording makes its directory, takes its lock and compares by a `jq`: one of each, no repeat.
 - **10, the export.** 41 a day on the VPS in the evening; its parts are below. In real heartbeats on the VPS it read 7.9 transcripts at the mean on the day after the first PR, the one export past midnight that read 596 among them, where it had read 279.
 - **11, the digest.** It runs the sweep, 4.9 of its 9.0 s on the VPS, and reads the ledger again for its own report, whose programs were not split. Its slots are few a day, so none of it is near the line.
-- **12, the checkpoint.** 7120 a day by the sum. By the groups of its `--cpu` line, the VPS's seconds being those of 03ec30fd0, before the second PR:
+- **12, the checkpoint.** 4740 a day by the sum. By the groups of its `--cpu` line, the VPS's seconds being those of 03ec30fd0, before the second PR:
   - `ledger`, 0.16, or 1.15 with a new line: git reads, hashes and packs the whole ledger once, for a commit of its own. 90 to 130. Daniel's word: a worktree that hangs then never keeps the ledger from origin.
   - `archives`, 8.4: on the laptop 14.97 to 8.27 s. One listing and the looks at the kept files' bytes, by a few programs a worktree. On the VPS on 2026-12-26 it was 36, 28 of them T1074's alone, 8080 a day while that directory lies there; 3fb61b85f takes 13.1 s a run of that, 3780 a day. That repeat was found by this run. The 12.8 s left are for a directory of 104000 entries: three walks of it, 1.5 s, one step of Bash for each of its files, and a few forks for each crowded folder, which were not split.
   - `mirrors`, 2.1: one `rsync` a worktree, with its folder. The registry is now asked once a run and not once a worktree, 0.79 to 0.10 s.
