@@ -6,14 +6,14 @@
 #        team-tokens export [--through-now]
 #        team-tokens time [--since <ISO>] [--until <ISO>]
 #
-# The report reads every machine's day files in the team home's usage/<machine>/ (its time day files
-# for the language servers table alone) and this machine's transcripts from the day of its last day
-# file on (all of them when it has none), one reply per request id wherever it appears, and weighs
-# each reply at bin/lib/prices.json's list prices ($w: a weight, not a bill), each cache write at
-# its own lifetime; a model with no price is weighed as claude-opus-5-5, with a warning on stderr. The
-# context mark, bin/lib/context-mark, is the long sessions table's threshold: one that is malformed
-# or missing fails the report (exit 1, naming the file and its rule), never export or time. It
-# joins each session to the ledger:
+# The report reads every machine's day files in the team home's usage/<machine>/ and this machine's
+# transcripts from the day of its last day file on (all of them when it has none), one reply per
+# request id wherever it appears, and weighs each reply at bin/lib/prices.json's list prices ($w: a
+# weight, not a bill), each cache write at its own lifetime; a model with no price is weighed as
+# claude-opus-5-5, with a warning on stderr. For the language servers table alone it also reads the
+# time rows, as time does (below). The context mark, bin/lib/context-mark, is the long sessions
+# table's threshold: one that is malformed or missing fails the report (exit 1, naming the file and
+# its rule), never export or time. It joins each session to the ledger:
 #   a launch whose 8-character session id begins the session's gives its role and task (task T0
 #     is team-test); the launch's machine is its own, else the machine its session's replies
 #     came from, else that of the other launches under the same /home/<user> or /Users/<user>;
@@ -102,8 +102,9 @@
 #                    the sessions with a memory peak, with its median and largest, from the cost
 #                    lines of this machine's ~/.local/state/agent-team/capacity/costs.jsonl that
 #                    name them (the first 8 characters of both ids the same, a session's largest
-#                    peak). Notes under it: the sessions left out, whose rows all lack counts, and
-#                    the memory missing, costs.jsonl unreadable or lines of it naming no session
+#                    peak). Notes under it: the sessions left out, whose rows all lack counts, and,
+#                    while a session has no peak, that costs.jsonl could not be read or how many
+#                    of these roles' lines in it since --since name no session
 #   relaunches       a launch of a role for a task while that role's previous session there
 #                    finished nothing (no done; for a builder no ticket-done, for a reviewer no
 #                    review), by what came between, with the new session's warm-up (its first 10
@@ -167,9 +168,9 @@
 # error_sets_acted, each followed by its _per_session, memory_sessions, memory_median_gib,
 # memory_max_gib}] (sorted by role, project, then toolkits, an empty list first; a ratio with no
 # denominator, and a peak with no session, null), language_servers_note {without_counts (the
-# sessions left out), unnamed_costs (the sessions' cost lines naming none), costs_error (why
-# costs.jsonl could not be read, or null)}}, relaunches {reasons, all, warmup_w}, rereviews
-# {count, complete, w, median_w, mean_w}, blocks, current_block (or null),
+# sessions left out), unnamed_costs (these roles' cost lines from --since on that name none),
+# costs_error (why costs.jsonl could not be read, or null)}}, relaunches {reasons, all, warmup_w},
+# rereviews {count, complete, w, median_w, mean_w}, blocks, current_block (or null),
 # seven_days {from, to, machines, all}, quota (team-quota status --json's object, its model_note
 # included, or null when it could not be read), quota_error (why, or null) and coordinator (or
 # null) {machine, sessions, unread_replies, turns, all, daniel_turns, waits {all, idle, mid_turn},
@@ -1477,13 +1478,13 @@ def relaunches(ledger):
 # The roles of the language servers table.
 SERVED_ROLES = ("planner", "builder", "reviewer")
 # The counts of a time row that the table sums, each in all and per session.
-SETS = ("diagnostic_sets", "diagnostic_sets_acted", "error_sets", "error_sets_acted")
+SET_COUNTS = ("diagnostic_sets", "diagnostic_sets_acted", "error_sets", "error_sets_acted")
 
 
 # The file extensions, lowercased, that the language servers of the toolkits under <toolkits> serve,
 # read as team-load-check's lsp_servers reads a toolkit's: .lsp.json, and plugin.json's lspServers,
-# an object, a path from the toolkit's directory or a list of either. A file that is missing or no
-# JSON declares none.
+# an object, a path from the toolkit's directory or a list of either; a server declared twice counts
+# with both its lists. A file that is missing or malformed declares none.
 def served_extensions(toolkits):
     def read(path):
         try:
@@ -1502,15 +1503,17 @@ def served_extensions(toolkits):
         for spec in specs:
             for server in spec.values() if isinstance(spec, dict) else ():
                 languages = server.get("extensionToLanguage") if isinstance(server, dict) else None
-                served.update(ext.lower() for ext in languages or () if isinstance(languages, dict))
+                if isinstance(languages, dict):
+                    served.update(ext.lower() for ext in languages)
     return served
 
 
 # Each session's largest memory peak in bytes, by the first 8 characters of its id, from the cost
-# lines team-capacity writes to <path>; how many sessions' lines name no session, as those from
-# before they did; and why the file could not be read, or None.
-def session_peaks(path):
-    peaks, unnamed = {}, 0
+# lines team-capacity writes to <path>; how many of the table's roles' lines from <since> on name no
+# session, as those from before they did; and why the file could not be read, or None:
+# session_peaks <path> <since, as its lines write a time>
+def session_peaks(path, since):
+    peaks, unnamed, kinds = {}, 0, [f"session:{role}" for role in SERVED_ROLES]
     try:
         with open(path, encoding="utf-8", errors="replace") as file:
             for line in file:
@@ -1518,11 +1521,11 @@ def session_peaks(path):
                     cost = json.loads(line)
                 except ValueError:
                     continue
-                if not isinstance(cost, dict) or not str(cost.get("kind")).startswith("session:"):
+                if not isinstance(cost, dict) or cost.get("kind") not in kinds:
                     continue
                 session, peak = cost.get("session"), count(cost.get("peak_bytes"))
                 if not isinstance(session, str) or not session:
-                    unnamed += 1
+                    unnamed += str(cost.get("at")) >= since
                 elif peak > 0:
                     peaks[session[:8]] = max(peak, peaks.get(session[:8], 0))
     except OSError as error:
@@ -1558,7 +1561,7 @@ def servers_row(sessions, served, peaks):
         "diagnosed_sessions": diagnosed,
         "diagnosed_share": r6(ratio(diagnosed, len(editors))),
     }
-    for key in SETS:
+    for key in SET_COUNTS:
         row[key] = sum(counted(rows, key) for rows in every)
         row[f"{key}_per_session"] = r6(ratio(row[key], n))
     memory = [peaks[session] / 2**30 for session in sessions if session in peaks]
@@ -2246,24 +2249,24 @@ def build_report(opts):
 
     # The window's planner, builder and reviewer launches, but T0's, by their role, project and
     # toolkits, over what their sessions' time rows count: the language servers' trial's measures.
-    serving = launch_by_session([e for e in events if e.get("event") == "launch" and isinstance(e.get("session"), str)
-                                 and e.get("role") in SERVED_ROLES and e.get("task") != "T0"])
+    launch_for = launch_by_session([e for e in events if e.get("event") == "launch" and isinstance(e.get("session"), str)
+                                    and e.get("role") in SERVED_ROLES and e.get("task") != "T0"])
     timed = group(
-        [r for r in load_time(team, home, machine, {e["session"] for e in serving.values()})
-         if r["session"][:8] in serving and since.strftime("%Y-%m-%d") <= r["day"] <= until.strftime("%Y-%m-%d")
+        [r for r in load_time(team, home, machine, {e["session"] for e in launch_for.values()})
+         if r["session"][:8] in launch_for and since.strftime("%Y-%m-%d") <= r["day"] <= until.strftime("%Y-%m-%d")
          and (not opts["machine"] or r["machine"] == opts["machine"])],
         lambda r: r["session"][:8],
     )
-    with_counts = {session: [r for r in rs if "counts" in r] for session, rs in timed.items()}
+    counted_rows = {session: [r for r in rs if "counts" in r] for session, rs in timed.items()}
     served = served_extensions(os.path.join(os.path.dirname(here), "toolkits"))
-    peaks, unnamed, costs_error = session_peaks(os.path.join(home, ".local", "state", "agent-team", "capacity", "costs.jsonl"))
-    arms = group([session for session, rs in with_counts.items() if rs], lambda session: (serving[session]["role"], *toolkit_key(serving[session])))
+    peaks, unnamed, costs_error = session_peaks(os.path.join(home, ".local", "state", "agent-team", "capacity", "costs.jsonl"), stamp(since))
+    arms = group([session for session, rs in counted_rows.items() if rs], lambda session: (launch_for[session]["role"], *toolkit_key(launch_for[session])))
     report["outcomes"]["language_servers"] = [
-        {"role": role, "project": name, "toolkits": list(kits), **servers_row({session: with_counts[session] for session in arm}, served, peaks)}
+        {"role": role, "project": name, "toolkits": list(kits), **servers_row({session: counted_rows[session] for session in arm}, served, peaks)}
         for (role, name, kits), arm in sorted(arms.items())
     ]
     report["outcomes"]["language_servers_note"] = {
-        "without_counts": sum(1 for rs in with_counts.values() if not rs),
+        "without_counts": sum(1 for rs in counted_rows.values() if not rs),
         "unnamed_costs": unnamed,
         "costs_error": costs_error,
     }
@@ -2562,14 +2565,15 @@ def render(report):
             [[x["role"], x["project"], "+".join(x["toolkits"]) or "none", x["sessions"], x["lsp_sessions"], share(x["lsp_sessions"], x["sessions"]),
               x["lsp_calls"], fd(x["lsp_calls_per_session"]), fd(x["read_calls_per_session"]), fd(x["search_calls_per_session"]),
               x["served_edit_sessions"], x["diagnosed_sessions"], share(x["diagnosed_sessions"], x["served_edit_sessions"])]
-             + [cell for key in SETS for cell in (x[key], fd(x[f"{key}_per_session"]))]
+             + [cell for key in SET_COUNTS for cell in (x[key], fd(x[f"{key}_per_session"]))]
              + [x["memory_sessions"], fd(x["memory_median_gib"]), fd(x["memory_max_gib"])] for x in o["language_servers"]]))
     note, notes = o["language_servers_note"], []
     if note["without_counts"]:
         notes.append(f"Left out: {plural(note['without_counts'], 'session', 'sessions')} whose time rows were exported before they had counts.")
-    if o["language_servers"] and note["costs_error"]:
+    unmeasured = any(x["memory_sessions"] < x["sessions"] for x in o["language_servers"])
+    if unmeasured and note["costs_error"]:
         notes.append(f"No memory: cannot read ~/.local/state/agent-team/capacity/costs.jsonl ({note['costs_error']}).")
-    if o["language_servers"] and note["unnamed_costs"]:
+    if unmeasured and note["unnamed_costs"]:
         notes.append(f"No memory for the sessions of {plural(note['unnamed_costs'], 'cost line that names', 'cost lines that name')} no session.")
     if notes:
         P("\n" + "\n".join(notes))

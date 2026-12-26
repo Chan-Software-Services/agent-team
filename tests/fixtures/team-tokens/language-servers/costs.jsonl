@@ -1,8 +1,12 @@
 {"at":"2026-10-21T14:00:00Z","kind":"session:builder","peak_bytes":1073741824,"cpu_seconds":1,"seconds":60,"measure":"working_set","session":"b1b1b1b1","task":"T1"}
 {"at":"2026-10-21T14:00:00Z","kind":"session:builder","peak_bytes":2147483648,"cpu_seconds":1,"seconds":60,"measure":"working_set","session":"b1b1b1b1","task":"T1"}
+{"at":"2026-10-21T14:00:00Z","kind":"session:builder","peak_bytes":1073741824,"cpu_seconds":1,"seconds":60,"measure":"working_set","session":"b1b1b1b1","task":"T1"}
+{"at":"2026-10-21T14:00:00Z","kind":"session:builder","peak_bytes":9663676416,"cpu_seconds":1,"seconds":60,"measure":"working_set","session":"b4b4b4b4","task":"T1"}
 {"at":"2026-10-21T14:00:00Z","kind":"session:builder","peak_bytes":4294967296,"cpu_seconds":1,"seconds":60,"measure":"working_set","session":"b3b3b3b3","task":"T1"}
 {"at":"2026-10-21T14:00:00Z","kind":"session:planner","peak_bytes":1610612736,"cpu_seconds":1,"seconds":60,"measure":"working_set","session":"a1a1a1a1-9999-4999-8999-999999999999","task":"T1"}
 {"at":"2026-10-21T14:00:00Z","kind":"session:builder","peak_bytes":9663676416,"cpu_seconds":1,"seconds":60,"measure":"working_set"}
+{"at":"2026-10-19T23:59:59Z","kind":"session:builder","peak_bytes":9663676416,"cpu_seconds":1,"seconds":60,"measure":"working_set"}
+{"at":"2026-10-21T14:00:00Z","kind":"session:ops","peak_bytes":9663676416,"cpu_seconds":1,"seconds":60,"measure":"working_set"}
 {"at":"2026-10-21T14:00:00Z","kind":"session:builder","peak_bytes":"9","cpu_seconds":1,"seconds":60,"measure":"working_set","session":"c1c1c1c1","task":"T2"}
 {"at":"2026-10-21T14:00:00Z","kind":"gate","peak_bytes":9663676416,"cpu_seconds":1,"seconds":60,"measure":"working_set"}
 not json
