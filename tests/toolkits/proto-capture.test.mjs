@@ -16,9 +16,10 @@
 // other. One describe, "a context closed as its navigation off localhost is blocked", drives
 // launched.mjs's guardedContext, closeGuarded and shutAllGuarded directly, not through the CLI and
 // the host: a guarded context closed at once, in each engine, sends nothing off localhost, also
-// when the page sends a second navigation 40 ms after the first or one every 15 ms; nor does a
-// browser closed whole; both count from a moment after the way out is shut, and what left while
-// the window was open is a diagnostic line; an image off localhost loads
+// when the page sends a second navigation 40 ms after the first. Two cases count only from a
+// moment after the way out is shut, what left while the window was open being a diagnostic line:
+// a context whose page sends a navigation every 15 ms, closed once that moment has passed, and a
+// browser closed whole. An image off localhost loads
 // while its window is open and fails once its way out is shut, which shows the request takes the
 // way out; a WebSocket to localhost held from before the shut still answers and a new one, to
 // localhost and to 127.0.0.1, connects after it, which shows it goes around the way out; and a
@@ -84,9 +85,9 @@ const listen = (server, port, host) => new Promise((resolve, reject) => {
 // off localhost again each time that many ms pass, and from the hundredth such time waits a
 // tenth longer before each next one: a navigation takes a pending one's place, and on a loaded
 // runner Firefox handed the guard none of those sent every 15 ms, so a round waiting for its
-// first blocked navigation never ended), `from`, carried in the query of each navigation it sends
-// off localhost, to name the page, or the round of two pages, the second server's request is from,
-// and `tag`, kept in the report.
+// first blocked navigation never ended), `from`, carried in its report and in the query of each
+// navigation it sends off localhost, to name the page, or the round of two pages, the second
+// server's request is from, and `tag`, kept in the report.
 // /login sets the login cookie; /redirect answers 302 to [::1]'s page; /dot.svg is an image.
 async function fixture(t) {
   const requests = [];
@@ -107,7 +108,7 @@ async function fixture(t) {
         return html(`<title>login</title><script>document.cookie = "login=yes; path=/"</script><p>logged in</p>`);
       case "/page": {
         const report = `const cls = matchMedia("(min-width: 1200px)").matches ? "wide" : matchMedia("(min-width: 600px)").matches ? "medium" : "narrow";
-          const fields = { width: innerWidth, height: innerHeight, scale: devicePixelRatio, cls, overlay: typeof window.__protoOverlay, tag: ${JSON.stringify(query.tag ?? "")}, slow: ${JSON.stringify(query.slow ?? "0")} };
+          const fields = { width: innerWidth, height: innerHeight, scale: devicePixelRatio, cls, overlay: typeof window.__protoOverlay, tag: ${JSON.stringify(query.tag ?? "")}, slow: ${JSON.stringify(query.slow ?? "0")}${query.from ? `, from: ${JSON.stringify(query.from)}` : ""} };
           document.write('<img alt="" src="/report?' + new URLSearchParams(fields) + '">');
           if (${JSON.stringify(query.away ?? "")} === cls) location.href = ${JSON.stringify(away)};
           if (${JSON.stringify(query.again ?? "")}) setTimeout(() => (location.href = ${JSON.stringify(away)}), ${Number(query.again ?? 0) || 1000});
@@ -536,12 +537,28 @@ describe("a navigation off localhost", () => {
   }
 });
 
+// nothingSentOnceShut tells the second server's requests apart by `from`.
+test("chromium: a page the second server serves names its `from` in its report", async (t) => {
+  const proto = protoSession(t);
+  const site = await fixture(t);
+  if (!(await proto.engine(t, "chromium"))) return;
+  const browser = await launchedDriver("chromium", { headless: true }).launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${site.other}page?from=x`);
+    const report = site.requests.find((each) => offLocalhost(site, each) && each.path === "/report");
+    assert.equal(report?.query.from, "x");
+  } finally {
+    await browser.close();
+  }
+});
+
 describe("a context closed as its navigation off localhost is blocked", () => {
   // An engine let such a request go as the page was torn down: WebKit sent on a navigation whose
   // 204 it had not applied, Chromium started one unrouted from the page's timer. Each round here
   // makes two such closes, on a fresh browser, shutting the way out as soon as the first
   // navigation is blocked. These drive launched.mjs directly, not through the host.
-  const closesAtOnce = (title, query) => {
+  const closesAtOnce = (title, query, { countedFromShut = false } = {}) => {
     for (const engine of engines) {
       test(`${engine}: ${title}`, async (t) => {
         const proto = protoSession(t);
@@ -560,13 +577,15 @@ describe("a context closed as its navigation off localhost is blocked", () => {
               const from = `${round}-${width}`;
               page.goto(`${site.url}page?away=${width < 600 ? "narrow" : "wide"}&slow=1500&from=${from}${query}`).catch(() => {});
               await blocked;
-              // closeGuarded shuts the way out, then calls close: what the engine sends as the
-              // page is torn down comes after the number is taken.
-              const close = context.close.bind(context);
-              context.close = async () => {
-                shuts.set(from, await afterShut(site));
-                await close();
-              };
+              if (countedFromShut) {
+                // closeGuarded shuts the way out, then calls close: the number is taken between
+                // the two, so what the engine sends as the page is torn down comes after it.
+                const close = context.close.bind(context);
+                context.close = async () => {
+                  shuts.set(from, await afterShut(site));
+                  await close();
+                };
+              }
               await closeGuarded(context);
             }
           } finally {
@@ -574,13 +593,15 @@ describe("a context closed as its navigation off localhost is blocked", () => {
           }
         }
         await sleep(500);
-        nothingSentOnceShut(t, site, shuts);
+        if (countedFromShut) nothingSentOnceShut(t, site, shuts);
+        else assert.equal(sentOffLocalhost(site), "", "nothing was sent off localhost");
       });
     }
   };
   closesAtOnce("closeGuarded sends nothing off localhost in 10 rounds of two closes", "");
   closesAtOnce("closeGuarded sends nothing off localhost with a second navigation 40 ms after the first", "&again=40");
-  closesAtOnce("closeGuarded sends nothing off localhost with a navigation every 15 ms", "&every=15");
+  // What this page sends while its window is open is not counted: no close answers for it.
+  closesAtOnce("closeGuarded sends nothing off localhost with a navigation every 15 ms", "&every=15", { countedFromShut: true });
 
   for (const engine of engines) {
     // The host's stop and a signal close a browser whole, with no closeGuarded for its contexts.
