@@ -703,20 +703,41 @@ EOF
   assert_equal "$(line_of gate-agent)" "FAIL gate-agent: claude is not installed, so the gate has no agent to run; fix: the tool claude line's fix"
 }
 
-@test "the servers line fails while servers/node_modules is missing or not the install of servers/package-lock.json" {
+@test "the servers line fails while servers/node_modules or servers/lsp/node_modules is missing or not the install of the four package files" {
   only_checks 060-servers.sh
   local fix="$CODE_CHECKOUT/servers/install"
+  local pass="PASS servers: servers/node_modules and servers/lsp/node_modules are the install of servers/package-lock.json and servers/lsp/package-lock.json"
+  local stale="FAIL servers: servers/node_modules and servers/lsp/node_modules are not the install of servers/package-lock.json and servers/lsp/package-lock.json, so a toolkit, chrome-devtools-axi or a language server may run another version; fix: $fix"
+  local missing="so the toolkits' servers, the sessions' chrome-devtools-mcp and the lsp toolkit's language servers cannot start; fix: $fix"
   tools_at arch
   run_bin -0 team-doctor
-  assert_equal "$(line_of servers)" "PASS servers: servers/node_modules is the install of servers/package-lock.json"
+  assert_equal "$(line_of servers)" "$pass"
+  # A changed lock of either package makes the install stale.
+  cp "$CODE_CHECKOUT/servers/package-lock.json" "$BATS_TEST_TMPDIR/lock"
   echo '{"lockfileVersion": 3}' >"$CODE_CHECKOUT/servers/package-lock.json"
   run_bin -1 team-doctor
-  assert_equal "$(line_of servers)" "FAIL servers: servers/node_modules is not the install of servers/package-lock.json, so a toolkit or chrome-devtools-axi may run another server; fix: $fix"
+  assert_equal "$(line_of servers)" "$stale"
+  cp "$BATS_TEST_TMPDIR/lock" "$CODE_CHECKOUT/servers/package-lock.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of servers)" "$pass"
+  echo ' ' >>"$CODE_CHECKOUT/servers/lsp/package-lock.json"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of servers)" "$stale"
+  "$CODE_CHECKOUT/servers/install"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of servers)" "$pass"
+  # The language servers' install missing, though the stamp matches.
+  rm -r "${CODE_CHECKOUT:?}/servers/lsp/node_modules"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of servers)" "FAIL servers: servers/lsp/node_modules is missing, $missing"
   rm -r "${CODE_CHECKOUT:?}/servers/node_modules"
   # The whole doctor, since the last assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(line_of servers)" "FAIL servers: servers/node_modules is missing, so the toolkits' servers and the sessions' chrome-devtools-mcp cannot start; fix: $fix"
+  assert_equal "$(line_of servers)" "FAIL servers: servers/node_modules and servers/lsp/node_modules are missing, $missing"
   assert_equal "$(grep -v '^PASS ' <<<"$output" || true)" "$(line_of servers)"
+  mkdir "$CODE_CHECKOUT/servers/lsp/node_modules"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of servers)" "FAIL servers: servers/node_modules is missing, $missing"
 }
 
 # The records line's fix, after the problems it names.
