@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 # bin/lib/test-router (its header says what it routes), run as a session's shell prefix runs it: a
-# copy of it beside a stub team-heavy and a stub shell that record what they are given, and two
+# copy of it beside a stub team-heavy and a stub shell that record what they are given, and some
 # cases with the checkout's own router and the real team-heavy test. The composed lines are Claude
 # Code's Bash calls, as seen on 2.1.354.
 
@@ -286,6 +286,7 @@ words() {
     'eval "$("$HOME/agent-team/bin/team-stack" env)"'
     'eval "$(team-stack env --instance browser)"'
     'eval "$(team-stack env --worktree "$(pwd)")"'
+    'eval "$(team-stack env --worktree ~/wt --instance a)"'
   )
   for load in "${loads[@]}"; do
     for end in ' && ' '; ' $'\n'; do
@@ -318,7 +319,9 @@ words() {
     'eval "$(team-stack env) x" && cargo test' \
     'eval "$(team-stack env" && cargo test' \
     "$load || cargo test" "$load | cargo test" "$load & cargo test" \
-    "$load && eval \"\$(ssh-agent)\" && cargo test"; do
+    "$load && eval \"\$(ssh-agent)\" && cargo test" \
+    "eval \"\$(ssh-agent)\" && eval 'cargo test a'" 'eval $(ssh-agent) && eval "cargo test a"' \
+    "cd web && $load && eval 'cargo test a'"; do
     direct "$(composed "$call")"
     direct "$call"
   done
@@ -375,7 +378,7 @@ words() {
   direct "$(composed 'bats tests/x.bats; team-heavy status')"
 }
 
-@test "under mawk, Ubuntu's awk, a setting reads as it does under the machine's own" {
+@test "under mawk, Ubuntu's awk, a setting and a load read as they do under the machine's own" {
   needs_command mawk 'the router runs on Ubuntu, whose awk it is'
   ln -s "$(command -v mawk)" "$BATS_TEST_TMPDIR/stubs/awk"
   routed agent-team:bats bats "$(composed 'PATH="$X/shim:$PATH" TMPDIR=$(cat "$X/dir") bats tests/a.bats')"
