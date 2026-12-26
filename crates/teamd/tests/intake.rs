@@ -258,9 +258,12 @@ impl Home {
         }
     }
 
+    fn ledger(&self) -> String {
+        fs::read_to_string(self.records().join("ledger.jsonl")).expect("the ledger")
+    }
+
     fn reported_lines(&self) -> Vec<String> {
-        fs::read_to_string(self.records().join("ledger.jsonl"))
-            .expect("the ledger")
+        self.ledger()
             .lines()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
             .filter_map(|line| line["report_id"].as_str().map(str::to_owned))
@@ -416,6 +419,7 @@ fn a_verdict_whose_reviewers_facts_are_refused_is_refused_in_their_words_and_log
     let (mut service, _client) = home.serve();
     let mut reviewer = home.send_apart("verdict-answer");
     home.list(&[(REVIEWER, reviewer.id())]);
+    let before = home.ledger();
     Home::release(&mut reviewer, &verdict());
 
     let judged = home.answer("verdict-answer", &mut reviewer);
@@ -428,7 +432,7 @@ fn a_verdict_whose_reviewers_facts_are_refused_is_refused_in_their_words_and_log
         )]),
         "{judged}"
     );
-    assert!(home.reported_lines().is_empty());
+    assert_eq!(home.ledger(), before);
     terminate(&mut service);
 }
 

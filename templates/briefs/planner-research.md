@@ -25,5 +25,6 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git).
 
 Read `{{team_code}}/sops/platform-gotchas.md` before your first command.
 Fanning a sweep out to forks: read `{{team_code}}/sops/fan-out.md` first.
+A question whose evidence is on the web or in other people's repositories: choose the mode by the `research` skill's test, lead its swarm from this session when the test says swarm, and make its report your `report.md`.
 Never read or print secrets (`.env` values, tokens).
 Markdown: one sentence per line; never the em dash, use "-"; refer to Daniel with they/them.

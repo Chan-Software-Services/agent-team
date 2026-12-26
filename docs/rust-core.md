@@ -259,7 +259,7 @@ The tables of `team-model` that list the engine's checks (step 5e) and the guard
 The words that grant count only from a door, never from a turn typed into a session, but for "hand off", and nothing a session says counts as one (H1 d7).
 A merge word, a plan approval or a script's yes that Daniel types in the coordinator's own session is a request: the coordinator says in a door what it is about to do, and Daniel's reply there is the word, since no harness proves to a program who typed a turn (T1010 Q1).
 "Hand off" typed there counts by the coordinator's own reading of the turn: no program checks it from a door either, and it stops every worker here and releases the lease, which another machine takes on Daniel's own command.
-The command line carries no merge word, plan approval of Daniel's or script's yes either, until confinement separates a session from Daniel's shell, since any process of the team's user can run it.
+The command line carries none of the words a door reads back either (a merge word, a plan approval of Daniel's, a script's yes, a giving back, the standing merge word, a hold's lift or a schedule), until confinement separates a session from Daniel's shell, since any process of the team's user can run it; the lease steal, which Daniel types at a terminal, is none of them.
 
 An `Attestation` carries its target and a validity rule, and no HMAC (H259 r2).
 Each word has its own validity rule:
@@ -1566,7 +1566,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 
 #### Kinds the design adds
 
-The effect kinds and the item, word, proposal and finding kinds are in the contract and have their rows above, so their rows here say only what is still to build; each other kind is named by the step that adds it.
+The effect kinds and the item, word, proposal and finding kinds are in the contract and have their rows above; the effect and item kinds alone have a row here too, for what they serve and what of them is still to build, and each other kind is named by the step that adds it.
 
 <!-- data: port-map-new-kinds -->
 

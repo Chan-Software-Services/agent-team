@@ -890,7 +890,7 @@ worker_login_on() {
 # Call it after sandbox; worker_login_on then turns the login on in the copy.
 login_off_checkout() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced login_off_checkout; return; }
-  local shared=$BATS_RUN_TMPDIR/shared/login-off new
+  local shared=$BATS_RUN_TMPDIR/shared/login-off new file
   if [[ ! -d $shared ]]; then
     mkdir -p "$BATS_RUN_TMPDIR/shared"
     new=$(mktemp -d "$BATS_RUN_TMPDIR/shared/.new.XXXXXX")
