@@ -4160,11 +4160,11 @@ EOF
   local id
   id=$(admitted_id)
   assert_equal "$(launches | jq -r .admission)" "$id"
-  # The session, once the reading holds it, is reserved by its own admission and nothing else.
+  # The session, once the reading holds it, is reserved at its use, its admission by nothing.
   session_reading T7 builder 4f2a9c1e
   run_bin -0 --separate-stderr team-capacity status --json
-  assert_equal "$(jq -c '[.reserved.items[] | select(.part == "admissions") | [.kind, .task, .name, .admission]]' <<<"$output")" \
-    "[[\"session:builder\",\"T7\",\"4f2a9c1e\",\"$id\"]]"
+  assert_equal "$(jq -c '[.reserved.items[] | [.part, .kind, .task, .name]]' <<<"$output")" \
+    '[["sessions_use","session:builder","T7","4f2a9c1e"],["runs","room",null,"kept for runs"]]'
 }
 
 @test "a release that fails is a warning, and the launch exits with its own failure" {
@@ -4193,8 +4193,8 @@ T9 {event: "done", role: "reviewer", session: "6c6c6c6c"}
 LINES
   echo '[{"id": "6c6c6c6c", "name": "T9-reviewer", "status": "idle"}]' >"$STUB_FIXTURES/agents.json"
   stop_stub
-  # The finished reviewer uses 0.4 GiB, reserved with a 0.1 GiB spike allowance; the budget, 0.8
-  # GiB, leaves 0.3 GiB beside them, and a reviewer needs 0.5 GiB.
+  # The finished reviewer uses 0.4 GiB, reserved with 1.5 GiB of room kept for runs beside it, past
+  # the budget of 0.8 GiB; with no session left there is no room, and a reviewer needs 0.5 GiB.
   : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
   capacity_room $((819 * 1048576))
   jq -c '.tasks = [{task: "T9", memory: 429496730, cpu: null, cpu_nsec: null, stacks: [],

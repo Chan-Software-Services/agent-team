@@ -250,38 +250,31 @@
 #          below, and from: each key's source, "capacity.json" or "default"), stale (true with no
 #          reading, or the newest more than 15 minutes old), reading (the newest, as sample writes
 #          it, or null), cpu_load (load --json's object, the load read now), reserved: {bytes (the
-#          total), sessions_use, spike_allowance, admissions, stacks, heavy_runs, gates (the bytes
+#          total), sessions_use, runs, admissions, stacks, gates (the bytes
 #          of each part, 0 with none), items: [{part, kind, task, name, estimate_bytes, use_bytes,
-#          bytes, and on an item that is an admission or stands for one, an admissions item, or a
+#          bytes, on a run's item entry, the entry's id, and on an item that is an admission or
+#          stands for one, an admissions item, or a
 #          stack an admission names, admission: its id, null for one with none}]}, room: {mode,
 #          level (the team home's level.jsonl's, manual full with none), share, budget_bytes (the
 #          memory budget, as team-level says it), bytes (the budget less what is reserved, below 0
 #          when over it); both null with no reading}, quota (team-quota status --json's object, or
 #          null when it could not be read), quota_error (why, or null)}. What is reserved, by part
 #          (the estimates are costs'):
-#            sessions_use     each live team session of the newest reading past its admission
-#                             window, at its use (its scope's working set plus swap);
-#            spike_allowance  one for the team, the largest of those sessions' estimates less
-#                             their use, less what the live heavy_runs hold, at 0 at least, and 0
-#                             with none past its window: what the team reserves for spikes is the
-#                             larger of that estimate less use and what the live runs hold;
+#            sessions_use     each live team session of the newest reading, at its use (its scope's
+#                             working set plus swap), its kind's estimate as estimate_bytes;
 #            admissions       each admission of the last 10 minutes but a heavy run's (one left
-#                             from before the run table), at its estimate then (no use yet, and
-#                             its time as admitted), since a new session or stack has not grown
-#                             yet, until a session's launch was logged a minute or more before a
-#                             claude agents --json that does not list that session was read,
-#                             which leaves it out of the reading too; the session its logged
-#                             launch names (an admission with an id
-#                             pairs with the launch whose admission is that id, whatever their
-#                             order; one with none, from before ids, oldest first with the first
-#                             launch of its role and task at or after its time that carries no
-#                             admission), once the reading holds it, reserved once, at the larger
-#                             of the estimate and its use (its use plus its gap), until those 10
-#                             minutes end, and before then at its estimate alone, standing for
-#                             no other session; a session of its kind and task the reading holds
-#                             that no admission's launch names is in the window of an admission
-#                             with no launch paired (the one using least, when several),
-#                             reserved the same way;
+#                             from before the run table) whose session or stack the newest reading
+#                             does not hold yet, at its estimate (no use yet, and its time as
+#                             admitted), since a new session or stack has not grown yet, until a
+#                             session's launch was logged a minute or more before a claude agents
+#                             --json that does not list that session was read. The reading holds an
+#                             admission's session when it holds the one its logged launch names (an
+#                             admission with an id pairs with the launch whose admission is that id,
+#                             whatever their order; one with none, from before ids, oldest first
+#                             with the first launch of its role and task at or after its time that
+#                             carries no admission) or, with no launch paired, a session of its
+#                             kind and task that no admission's launch names, the newest admissions
+#                             first;
 #            stacks, gates    each running team or gate stack, and the gate while it runs a
 #                             pipeline, at the larger of its estimate and its use, but a gate
 #                             stack no process works in (in_use false) at its use; a stack an
@@ -289,13 +282,21 @@
 #                             reserved once, here, and at its bytes at least, so an instance
 #                             admitted while the task's own stack runs stays an admission until
 #                             the reading holds it;
-#            heavy_runs       each admitted entry of the run table, read now and not from the
+#            runs             each admitted entry of the run table, read now and not from the
 #                             reading, at the larger of its hold and its use, kind and task its
-#                             own, named by its label. Its estimate is the estimate_bytes it
-#                             names, else its kind's. Its hold, what it may still come to use, is
-#                             that estimate while it names none; else the larger of the estimate
-#                             and its peak, for a heavy run its whole time and for a test run its
-#                             first 10 minutes admitted, then its peak.
+#                             own, named by its label, entry its id. Its estimate is the
+#                             estimate_bytes it names, else its kind's. Its hold, what it may still
+#                             come to use, is that estimate while it names none; else the larger of
+#                             the estimate and its peak, for a heavy run its whole time and for a
+#                             test run its first 10 minutes admitted, then its peak. With a live
+#                             session, one more item of kind room, named "kept for runs" (task,
+#                             estimate_bytes and use_bytes null), when above 0: the room runs may
+#                             still take, the larger of S and A less R, where S is each session's
+#                             estimate less its use, at 0 at least, summed, A one largest test run
+#                             (the largest estimate among the test: kinds of the last 20 test:
+#                             lines of costs.jsonl, test_gib with none; a heavy: kind never counts)
+#                             and R what the run entries' items hold. So sessions and runs reserve
+#                             the sessions' use plus the largest of S, A and R;
 # costs    Each kind of work's estimate, one line each ("session:builder: 0.5 GiB, learned from 7
 #          sessions' average use, 0.3 GiB to 0.6 GiB"): a session by role (each role in roles/ but
 #          the coordinator's, the assistant's and its read session's, which no admission counts), a
@@ -312,7 +313,8 @@
 #          counting page cache, so an upper bound) and give, the same way, less than the seed,
 #          that. With --json {schema: "team-capacity-costs/1", costs: [{kind, estimate_bytes (null
 #          with no seed), source ("learned", "seed", "before" or "none"), samples, range ({min,
-#          max} of the last 20 samples, or null), says}]}.
+#          max} of the last 20 samples, or null), says, and, on a test: kind among the last 20
+#          test: lines, recent_test: true}]}.
 # admit    Admits one item of work of <kind>, session:<role> (team-worker), stack:<project>
 #          (team-stack up, which names the stack with --name) or gate; a heavy: or test: kind is a
 #          usage error that names --entry. It admits the item, for the task --task names, when it
