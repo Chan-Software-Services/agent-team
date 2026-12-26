@@ -92,6 +92,18 @@ The budget stays a share of the machine's RAM, so the team's whole footprint, in
 The kernel may still swap the team's idle pages when Daniel's programs need RAM, and those pages still count against the team, so it never grows into the RAM they freed.
 Counting swap came from T883: on home-pc on 2026-12-15 the slice held 9.5 GiB of RAM and 6.9 GiB of swap while `team-level status` read 12.8 of 17.8 GiB, and two global OOM kills took Daniel's own apps.
 Only the slice's `MemoryHigh` and `MemoryMax` read the working set alone, since they are RAM limits ("The limits" below).
+The team's Docker containers are measured by `docker stats`, which has no swap figure.
+
+A cgroup's working set (`bin/lib/working-set.awk`) is its `memory.current` less the reclaimable page cache, `memory.stat`'s `file` less `shmem`, never below 0, and its use is that plus its swap, `memory.swap.current` (0 where the file is absent).
+`memory.current` and `MemoryPeak` count that cache too, which the kernel drops first and which outlives the work that read it: on home-pc on 2026-11-09 T239's planner, finished and idle, held 4.7 GiB this way, and its slice, once it stopped, still 4.1 GiB, all `file` and no `anon`, so launches were refused at 16.3 GiB of 17.5 GiB reserved while the team's processes used about 1.3 GiB.
+Every cgroup the team reads is read so: each session's scope, each task's slice, each run's scope and the gate's daemon (`team-capacity`), a run's samples (`team-heavy`), and the team's slice (`team-level`); a cgroup `team-capacity` cannot read counts as off Linux, by its processes' memory as the two next lines say it, a run's look that cannot read its scope reads nothing, and a slice `team-level` cannot read has no known use.
+The reading's `team` total is its processes' memory and its stacks' (`docker stats`' use, which leaves the inactive page cache out), and `others` the total less `MemAvailable` less that, so neither counts the cache either.
+A process's memory in a reading is its proportional set size on Linux where it can be read (the `Pss:` line of `/proc/<pid>/smaps_rollup`), else its resident memory: on macOS, and on Linux for a kernel thread, another user's process and one that ended between the reads; its swap is its `SwapPss:` line (0 when missing), which a task's, session's, run's and gate's use add to its memory.
+Resident memory counts a page that several processes map once for each of them, so the sum over the team's processes ran high and `others` low: on home-pc on 2026-11-15, with 101 team processes, the team's memory was 5.5 GiB by resident memory and 3.7 GiB by proportional set size.
+The test seam `TEAM_READING_PSS` names a file read in place of `/proc`'s, one `<pid><TAB><KiB>` per line with an optional third column, the process's swap in KiB, on Linux with no `TEAM_READING_PROCS`.
+The reading's `memory.team_swap` is the team processes' swap, while `memory.team` stays their RAM, so `others` is unchanged by it; the statuses add the two (`the team 5.0 GiB (1.0 GiB in swap)`, and `team-level status`'s "1.0 GiB of it in swap").
+The slice's swap is not limited (no `MemorySwapMax`): a cap would stop the kernel from swapping the team's idle pages under Daniel's pressure, so it would take Daniel's own pages instead.
+Daniel's programs' swap is not counted in what they use, since their swapped pages need no RAM now, and the budget is the RAM they leave.
 
 ### What is reserved
 
@@ -107,32 +119,21 @@ Only the slice's `MemoryHigh` and `MemoryMax` read the working set alone, since 
   An entry with no id, made before admissions had ids, pairs as before, oldest first with the first launch of its role and task at or after its time, but only among launches that carry no `admission`, so it never takes a new launch; such entries end within 10 minutes and need no migration.
   An admission whose session the reading holds, the session its paired launch names, makes no item of its own: the session's item and its share of `S` stand for it.
   One paired with a session the reading does not hold yet stands for no other session.
-  Each session the reading holds that no admission's launch names (its launch not logged yet) stands for one admission of its kind and task with no launch paired yet, the newest first, which then makes no item.
+  An admission with no launch paired yet makes no item once the reading holds a session that can be its own: one of its kind and task that no admission's launch names and that no stored reading held when the admission was made.
+  Each such session stands for one admission only, and the newest admissions take theirs first.
 - `stacks` and `gates`: each running team or gate stack, and the gate while it runs a pipeline, at the larger of its kind's estimate and its use, but a gate stack no process works in (`in_use` false, its gate run over) at its use, since only a run grows it; a stack the reading holds that an admission names (`team-stack up` gives its Compose project name, `--name`) is reserved once, among the stacks, at the larger of that and the admission's estimate, so an instance admitted while its task's own stack runs is reserved beside that stack until the reading holds it.
 
 So the sessions and the runs together reserve the sessions' use plus `max(S, A, R)`: the room for runs is the largest of what the sessions' averages pay for, one largest test run, and what the live runs hold.
 With no live session nothing is kept for runs, and the live runs are still reserved.
 `A` counts test kinds alone: a heavy kind in it would keep 5 GiB free on a machine whose whole budget is 6, and a heavy run with no room waits for the team's work to shrink either way.
 
-A session idles at a fraction of what it takes while it builds or tests, so reserving each at its learned peak refused builders while memory sat unused: on the laptop on 2026-12-21 a builder needed 1.9 GiB.
+A session idles at a fraction of what it takes while it builds or tests, so reserving each new session at its learned peak refused builders while memory sat unused: on the laptop on 2026-12-21 a builder needed 1.9 GiB.
 Daniel chose the average use, with each test run admitted by the memory free then (2026-12-21, T968): the spikes are admitted one by one now, so no allowance stands for them.
 The slice's `MemoryHigh` holds a rare pile-up of spikes.
 
 A worked example, a fixture from the laptop's reading of 2026-12-21 04:16, where that machine's `reserve_gib` was 2, its own `capacity.json`'s (the rule reads whatever reserve a machine's settings hold): seven sessions using 2.0 GiB, a budget of 6.2 GiB and one admission of 0.5 GiB.
 Before T968 the same reading summed to 4.1 GiB reserved, so 2.1 GiB was left and one more builder at 1.9 GiB fitted.
 After, every role on its seed of 0.5 GiB: `sessions_use` 2.0, `S` 1.5 and `A` 1.5 so `runs` 1.5, and `admissions` 0.5, so 4.0 GiB is reserved, 2.2 GiB is left, and four more builders at 0.5 GiB fit.
-The team's Docker containers are measured by `docker stats`, which has no swap figure.
-
-A cgroup's working set (`bin/lib/working-set.awk`) is its `memory.current` less the reclaimable page cache, `memory.stat`'s `file` less `shmem`, never below 0, and its use is that plus its swap, `memory.swap.current` (0 where the file is absent).
-`memory.current` and `MemoryPeak` count that cache too, which the kernel drops first and which outlives the work that read it: on home-pc on 2026-11-09 T239's planner, finished and idle, held 4.7 GiB this way, and its slice, once it stopped, still 4.1 GiB, all `file` and no `anon`, so launches were refused at 16.3 GiB of 17.5 GiB reserved while the team's processes used about 1.3 GiB.
-Every cgroup the team reads is read so: each session's scope, each task's slice, each run's scope and the gate's daemon (`team-capacity`), a run's samples (`team-heavy`), and the team's slice (`team-level`); a cgroup `team-capacity` cannot read counts as off Linux, by its processes' memory as the two next lines say it, a run's look that cannot read its scope reads nothing, and a slice `team-level` cannot read has no known use.
-The reading's `team` total is its processes' memory and its stacks' (`docker stats`' use, which leaves the inactive page cache out), and `others` the total less `MemAvailable` less that, so neither counts the cache either.
-A process's memory in a reading is its proportional set size on Linux where it can be read (the `Pss:` line of `/proc/<pid>/smaps_rollup`), else its resident memory: on macOS, and on Linux for a kernel thread, another user's process and one that ended between the reads; its swap is its `SwapPss:` line (0 when missing), which a task's, session's, run's and gate's use add to its memory.
-Resident memory counts a page that several processes map once for each of them, so the sum over the team's processes ran high and `others` low: on home-pc on 2026-11-15, with 101 team processes, the team's memory was 5.5 GiB by resident memory and 3.7 GiB by proportional set size.
-The test seam `TEAM_READING_PSS` names a file read in place of `/proc`'s, one `<pid><TAB><KiB>` per line with an optional third column, the process's swap in KiB, on Linux with no `TEAM_READING_PROCS`.
-The reading's `memory.team_swap` is the team processes' swap, while `memory.team` stays their RAM, so `others` is unchanged by it; the statuses add the two (`the team 5.0 GiB (1.0 GiB in swap)`, and `team-level status`'s "1.0 GiB of it in swap").
-The slice's swap is not limited (no `MemorySwapMax`): a cap would stop the kernel from swapping the team's idle pages under Daniel's pressure, so it would take Daniel's own pages instead.
-Daniel's programs' swap is not counted in what they use, since their swapped pages need no RAM now, and the budget is the RAM they leave.
 
 ## The limits
 

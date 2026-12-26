@@ -2438,32 +2438,35 @@ EOF
   run_bin -0 team-capacity status --json
   assert_equal "$(jq -c '.reserved.items[-1] | [.name, .estimate_bytes, .use_bytes]' <<<"$output")" '["kept for runs",null,null]'
 
-  # T9's builder admitted again, with no launch logged: the session of its kind and task the reading
-  # holds stands for it, so it makes no item. T11's planner, not up yet, is at its estimate.
+  # T9's builder admitted again, with no launch logged: c3, which a reading held before, cannot be
+  # that admission's, so it is at its estimate, as T11's planner, not up yet, is.
   run_bin -0 team-capacity admit --kind session:builder --task T9
   run_bin -0 team-capacity admit --kind session:planner --task T11
-  assert_equal "${lines[1]}" "admitted session:planner at full (90%): a planner needs 2.0 GiB, 6.0 GiB of 20.0 GiB reserved before it"
+  assert_equal "${lines[1]}" "admitted session:planner at full (90%): a planner needs 2.0 GiB, 8.0 GiB of 20.0 GiB reserved before it"
   assert_equal "$(reserved_items)" '["sessions_use","session:builder","T7",1]
 ["sessions_use","session:reviewer","T7",0.5]
 ["sessions_use","session:builder","T9",1.5]
+["admissions","session:builder","T9",2]
 ["admissions","session:planner","T11",2]
 ["runs","room",null,3]'
-  assert_equal "$(reserved_split)" '{"bytes":8,"sessions_use":3,"runs":3,"admissions":2,"stacks":0,"gates":0}'
+  assert_equal "$(reserved_split)" '{"bytes":10,"sessions_use":3,"runs":3,"admissions":4,"stacks":0,"gates":0}'
   run_bin -0 team-capacity status --json
   assert_equal "$(jq -c --argjson gib "$GIB" '.reserved.items[2] | [.part, .name, .estimate_bytes / $gib, .use_bytes / $gib]' <<<"$output")" '["sessions_use","c3",2,1.5]'
-  assert_equal "$(jq -c '.reserved.items[] | select(.part == "admissions") | [.name, .use_bytes]' <<<"$output")" '[null,null]'
+  assert_equal "$(jq -c '.reserved.items[] | select(.part == "admissions") | [.name, .use_bytes]' <<<"$output")" $'[null,null]\n[null,null]'
 
   # One using more than its estimate reserves its use and adds nothing to what runs keep: of 1,
-  # 1.5, 0, 1.75 and 0.75 GiB, 5 GiB. Admissions with no launch logged are held by the sessions of
-  # their kind and task. Ten minutes on, nothing changes.
-  team_reading 8 "T7 builder a1 1" "T7 reviewer b2 0.5" "T9 builder c3 3" "T11 planner d4 0.25" "T11 planner e5 1.25"
+  # 1.5, 0, 1.75, 0.75 and 1.5 GiB, 6.5 GiB. Each admission with no launch logged is held by a
+  # session of its kind and task that no reading held before it. Ten minutes on, nothing changes.
+  sleep 1
+  team_reading 8 "T7 builder a1 1" "T7 reviewer b2 0.5" "T9 builder c3 3" "T9 builder f6 0.5" "T11 planner d4 0.25" "T11 planner e5 1.25"
   assert_equal "$(reserved_items)" '["sessions_use","session:planner","T11",0.25]
 ["sessions_use","session:planner","T11",1.25]
 ["sessions_use","session:builder","T7",1]
 ["sessions_use","session:reviewer","T7",0.5]
 ["sessions_use","session:builder","T9",3]
-["runs","room",null,5]'
-  local split='{"bytes":11,"sessions_use":6,"runs":5,"admissions":0,"stacks":0,"gates":0}'
+["sessions_use","session:builder","T9",0.5]
+["runs","room",null,6.5]'
+  local split='{"bytes":13,"sessions_use":6.5,"runs":6.5,"admissions":0,"stacks":0,"gates":0}'
   assert_equal "$(reserved_split)" "$split"
   age_admissions 601
   assert_equal "$(reserved_split)" "$split"
@@ -2525,7 +2528,20 @@ EOF
   assert_equal "$(reserved_split)" "$split"
 }
 
-@test "admit on home-pc's numbers: seven idle builders at their use and the room for runs leave room for an eighth builder and a heavy run" {
+@test "status: a live run that holds part of the room kept for runs leaves only the rest of it kept" {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"session_gib": 1.8}' >"$HOME/.config/agent-team/capacity.json"
+  level full
+  # The session's estimate leaves 1.7 GiB over its use, more than one test run's 1.5.
+  team_reading 8 "T7 builder c0000001 0.1"
+  run_entry t1 test:bats "$$" 1536
+  assert_equal "$(reserved_items)" '["sessions_use","session:builder","T7",0.1]
+["runs","test:bats","T7",1.5]
+["runs","room",null,0.2]'
+  assert_equal "$(reserved_split)" '{"bytes":1.8,"sessions_use":0.1,"runs":1.7,"admissions":0,"stacks":0,"gates":0}'
+}
+
+@test "admit on home-pc's numbers:seven idle builders at their use and the room for runs leave room for an eighth builder and a heavy run" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   # full's 16.4 GiB budget on 2026-11-01, when builders were estimated at their learned peak,
   # 2.4 GiB, and seven of them left nothing to admit. At a builder's average, its 0.5 GiB seed
@@ -3409,9 +3425,42 @@ $second"
 [\"runs\",\"room\",null,\"kept for runs\",\"-\"]"
   assert_equal "$(admission_items)" "$items"
   assert_equal "$(reserved_split)" '{"bytes":4,"sessions_use":0.25,"runs":1.75,"admissions":2,"stacks":0,"gates":0}'
-  # An admission with no launch logged yet is held by that session, so it makes no item.
+  # Nor does it stand for an admission with no launch logged yet: a reading held it before that
+  # admission was made, so the new one is at its estimate too.
   run_bin -0 team-capacity admit --kind session:builder --task T9
-  assert_equal "$(admission_items)" "$items"
+  local next=${lines[0]}
+  assert_equal "$(admission_items)" "[\"sessions_use\",\"session:builder\",\"T9\",\"c0000001\",\"-\"]
+[\"admissions\",\"session:builder\",\"T9\",null,\"$id\"]
+[\"admissions\",\"session:builder\",\"T9\",null,\"$next\"]
+[\"runs\",\"room\",null,\"kept for runs\",\"-\"]"
+}
+
+@test "an admission with no launch logged is held only by a session no reading held before it was made, so each is counted once" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"session_gib": 2}' >"$HOME/.config/agent-team/capacity.json"
+  level full
+  # A budget of 5 GiB: T9's builder at work, and room for one builder more.
+  team_reading 23 "T9 builder c0000001 0.25"
+  assert_equal "$(reserved_split)" '{"bytes":2,"sessions_use":0.25,"runs":1.75,"admissions":0,"stacks":0,"gates":0}'
+  run_bin -0 team-capacity admit --kind session:builder --task T9
+  local first=${lines[0]}
+  assert_equal "$(admission_items | grep '"admissions"')" "[\"admissions\",\"session:builder\",\"T9\",null,\"$first\"]"
+  assert_equal "$(reserved_split)" '{"bytes":4,"sessions_use":0.25,"runs":1.75,"admissions":2,"stacks":0,"gates":0}'
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder --task T10
+
+  # A reading a second later holds the new session too, its launch still not logged: it is counted
+  # as that session alone.
+  sleep 1
+  team_reading 23 "T9 builder c0000001 0.25" "T9 builder c0000002 0.5"
+  assert_equal "$(reserved_split)" '{"bytes":4,"sessions_use":0.75,"runs":3.25,"admissions":0,"stacks":0,"gates":0}'
+
+  # Another admission of T9's builder: the session that came to the one before cannot be its own,
+  # so it keeps its item, and the one before stays held.
+  team_reading 8 "T9 builder c0000001 0.25" "T9 builder c0000002 0.5"
+  run_bin -0 team-capacity admit --kind session:builder --task T9
+  local second=${lines[0]}
+  assert_equal "$(admission_items | grep '"admissions"')" "[\"admissions\",\"session:builder\",\"T9\",null,\"$second\"]"
 }
 
 @test "an admission with an id and no launch stops reserving 10 minutes after its time" {

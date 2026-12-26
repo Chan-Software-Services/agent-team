@@ -273,8 +273,9 @@
 #                             whatever their order; one with none, from before ids, oldest first
 #                             with the first launch of its role and task at or after its time that
 #                             carries no admission) or, with no launch paired, a session of its
-#                             kind and task that no admission's launch names, the newest admissions
-#                             first;
+#                             kind and task that no admission's launch names and that no stored
+#                             reading held when the admission was made, each session holding one
+#                             admission, the newest admissions first;
 #            stacks, gates    each running team or gate stack, and the gate while it runs a
 #                             pipeline, at the larger of its estimate and its use, but a gate
 #                             stack no process works in (in_use false) at its use; a stack an
