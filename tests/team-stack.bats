@@ -1229,7 +1229,7 @@ stack_reservations() {
   assert_equal "$(record 'has("admission")')" false
 }
 
-@test "an up killed with TERM while its up -d --wait runs releases its admission" {
+@test "an up killed with TERM while the wrapper's up runs releases its admission and holds neither lock after" {
   open_task T22
   # The wrapper's up says it started, with its pid, and waits.
   mv "$STACK_WORKTREE/scripts/compose.sh" "$STACK_WORKTREE/scripts/compose-real.sh"
@@ -1249,10 +1249,31 @@ SH
   assert_equal "$(admissions)" "[\"stack:shop\",\"T22\",$((64 * MIB))]"
   kill -TERM "$up"
   wait "$up" || status=$?
+  # It held the heavy-run lock and the admission lock, and the wrapper's up, still running, holds
+  # neither.
+  flock -n -x "$HOME/.local/state/agent-team/heavy.lock" true
+  flock -n -x "$HOME/.local/state/agent-team/stacks.lock" true
   kill "$(cat "$BATS_TEST_TMPDIR/upping")" 2>/dev/null || true
   ((status != 0))
   assert_equal "$(admissions)" ""
   assert_equal "$(stack_reservations)" ""
+}
+
+@test "an up killed with TERM while its admission's docker info does not answer holds neither lock after" {
+  open_task T22
+  docker_hang_call info
+  "$REPO_ROOT/bin/team-stack" up --worktree "$STACK_WORKTREE" --no-seed >"$BATS_TEST_TMPDIR/out" 2>"$BATS_TEST_TMPDIR/err" 3>&- &
+  local up=$! status=0
+  wait_for_condition --alive "$up" 30 "the up to ask docker info ($DOCKER_STATE/hang-info)" test -s "$DOCKER_STATE/hang-info"
+  kill -TERM "$up"
+  wait "$up" || status=$?
+  # The docker info it left behind, still waiting, holds neither.
+  kill -0 "$(cat "$DOCKER_STATE/hang-info")"
+  flock -n -x "$HOME/.local/state/agent-team/heavy.lock" true
+  flock -n -x "$HOME/.local/state/agent-team/stacks.lock" true
+  kill "$(cat "$DOCKER_STATE/hang-info")" 2>/dev/null || true
+  ((status != 0))
+  assert_equal "$(admissions)" ""
 }
 
 @test "a successful up keeps its admission in the stack's record, a seed that fails after it included, and stop and down release it" {
