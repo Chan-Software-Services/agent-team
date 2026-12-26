@@ -1799,7 +1799,8 @@ print("reached the throwaway as mongodb", flush=True)
       result = await server.callTool("rehearse-migrations", { ref: sha, migrations: ["open_big_markets.py"], backup: stamp }, long);
     });
     assert.equal(result.isError, true, result.text);
-    assert.match(result.text, /^rehearse-migrations: failed: the back-end image could not be built: docker build exited 1: .*\[uri\].*; nothing left running\.$/);
+    // BuildKit exits 1 for a failed step, and the builder used without buildx exits with the step's own status.
+    assert.match(result.text, /^rehearse-migrations: failed: the back-end image could not be built: docker build exited (1|7): .*\[uri\].*; nothing left running\.$/);
     for (const hidden of [secret, "someone", printed, "email"]) assert.ok(!result.text.includes(hidden), `the answer holds ${hidden}`);
     assert.deepEqual(rehearsalsOf(stamp), []);
     const image = `agent-team-rehearsal:${sha.slice(0, 12)}`;

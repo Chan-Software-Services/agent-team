@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
-# team queue: proposals logged, amended, approved, dropped and taken through teamd; the view of
-# them, tasks/queue.md, which teamd writes on the lease holder, and the same sections in team queue
-# list; each after condition met and unmet; check naming each proposal's problems; and set,
-# amending many proposals from one table, or refusing the whole table, naming each row, and
+# team queue: proposals logged, amended, made ready, approved, dropped and taken through teamd; the
+# view of them, tasks/queue.md, which teamd writes on the lease holder, and the same sections in
+# team queue list; each after condition met and unmet; check naming each proposal's problems; and
+# set, amending many proposals from one table, or refusing the whole table, naming each row, and
 # logging nothing.
 
 load helpers/common
@@ -508,6 +508,7 @@ d-after: after names T99, which was never proposed"
   local queue=(propose c-three --project proj --summary x --body "$BATS_TEST_TMPDIR/body.md")
   refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue "${queue[@]}"
   refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue amend b-two --priority 1
+  refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue ready a-one
   refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue approve b-two --by coordinator --reason r
   refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue drop b-two --reason r
   refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue take T5 a-one
@@ -527,6 +528,87 @@ d-after: after names T99, which was never proposed"
   assert_equal "$(logged | tail -n 1)" '["team","proposal-approved","b-two"]'
 }
 
+@test "an amend that leaves every field as it was is refused, logging nothing" {
+  ready a-one 1 S "the first" --waits "until the review"
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team queue amend a-one --priority 1 --waits "until the review" \
+    --body "$BATS_TEST_TMPDIR/body.md"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "a-one: the amend leaves every field as it was, so nothing is logged"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  # Its body file is gone: giving the text again puts it back, and still logs nothing.
+  local body
+  body=$(sha256sum "$BATS_TEST_TMPDIR/body.md")
+  body=$TEAM_HOME/proposals/${body%% *}.md
+  rm "$body"
+  run_bin -0 team queue amend a-one --body "$BATS_TEST_TMPDIR/body.md"
+  assert_equal "$output" "a-one: its missing body file is back; every field is as it was, so nothing is logged"
+  assert_equal "$(cat "$body")" "# a body"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
+@test "ready clears a proposal's waits and exits 0 once it is ready, else names what holds it, logging nothing" {
+  verbs_opened T5
+  ready a-one 1 S "the first" --after "T5 merged" --waits "until the review"
+  run_bin -0 --separate-stderr team queue ready a-one
+  assert_equal "$output" "a-one is ready: its waits are cleared"
+  assert_equal "$stderr" ""
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .prev, .v)')" \
+    '{"task":"team","event":"proposal-amended","proposal":"a-one","after":[],"waits":""}'
+  run_bin -0 team queue propose b-two --project proj --summary "the second" \
+    --body "$BATS_TEST_TMPDIR/body.md" --after "T5 merged"
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -0 team queue ready a-one
+  assert_equal "$output" "a-one is ready already: it waits on nothing"
+  run_bin -1 --separate-stderr team queue ready b-two
+  assert_equal "$output" ""
+  assert_equal "$stderr" "b-two: it would still not be ready, so nothing is logged: it waits for its approval"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
+@test "ready refuses in its own words each proposal that something other than a wait holds, exiting 1 and logging nothing" {
+  verbs_opened T7 T8
+  ready a-taken 1 S "carried by another" --waits "until the review"
+  ready b-taker 1 S "the one that carries it" --takes a-taken
+  ready c-built 1 S "in the building"
+  run_bin -0 team queue take T8 c-built
+  run_bin -0 team queue propose d-dropped --project proj --summary "no longer wanted" \
+    --body "$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 team queue drop d-dropped --reason "no longer wanted"
+  # Opened, then dropped once its task closed with nothing merged: the drop holds it, not the task.
+  ready e-unbuilt 1 S "opened and never built"
+  run_bin -0 team queue take T7 e-unbuilt
+  verbs_event T7 closed
+  run_bin -0 team queue drop e-unbuilt --reason "its task closed unbuilt"
+  ready f-lost 1 S "its body is gone" --waits "until the review"
+  printf '# another body\n' >"$BATS_TEST_TMPDIR/lost.md"
+  run_bin -0 team queue amend f-lost --body "$BATS_TEST_TMPDIR/lost.md"
+  local lost
+  lost=$(sha256sum "$BATS_TEST_TMPDIR/lost.md")
+  lost=proposals/${lost%% *}.md
+  rm "$TEAM_HOME/$lost"
+  queue_proposal 2026-01-01T00:00:00Z g-fact '{kind: "fact"}'
+  verbs_event team proposal-approved '{proposal: "g-fact", by: "coordinator"}'
+  local before held="it would still not be ready, so nothing is logged" proposal refusal
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  while IFS='|' read -r proposal refusal; do
+    run_bin -1 --separate-stderr team queue ready "$proposal"
+    assert_equal "$output" ""
+    assert_equal "$stderr" "$refusal"
+  done <<REFUSALS
+a-taken|a-taken: $held: b-taker takes it
+c-built|c-built: T8 opened it, so it is ready for no other task
+d-dropped|proposal d-dropped was dropped
+e-unbuilt|proposal e-unbuilt was dropped
+f-lost|f-lost: $held: $lost is missing
+g-fact|g-fact: no task opens it: it is filed, or it left the queue with the proposal that takes it
+never|proposal never was never proposed
+REFUSALS
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
 @test "set refuses a table file that is not there, naming it, logging nothing" {
   local before
   before=$(cat "$TEAM_HOME/ledger.jsonl" 2>/dev/null || true)
@@ -544,6 +626,8 @@ d-after: after names T99, which was never proposed"
   run_bin -2 team queue propose "Bad Id" --project proj --summary x --body "$body"
   run_bin -2 team queue propose a-one --project proj --summary x --body "$body" --kind nothing
   run_bin -2 team queue amend
+  run_bin -2 team queue ready
+  run_bin -2 team queue ready a-one b-two
   run_bin -2 team queue approve a-one
   run_bin -2 team queue approve a-one --by coordinator
   run_bin -2 team queue drop a-one

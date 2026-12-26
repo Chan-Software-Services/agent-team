@@ -6,6 +6,7 @@
 
 load helpers/common
 load helpers/doctor
+load helpers/approver
 
 setup() {
   sandbox
@@ -40,6 +41,9 @@ lingers() {
 desktop_1password="PASS 1password: op and the 1Password app are installed (the vault is not asked)"
 headless_1password="PASS 1password: op is installed; on a headless host team-secrets restore uses op signin, with no 1Password app"
 headless_os="PASS os: Arch Linux, headless (no graphical login)"
+# In an account that may not administer the machine, which never signs in to 1Password.
+approvers_1password="PASS 1password: on a headless host team-secrets restore asks Daniel's approver, and Daniel says yes in their own account"
+no_place_1password="WARN 1password: Daniel's 1Password approver has no place on this machine, which an administrator makes: sops/own-user.md, \"Make the way for 1Password\"; fix: Daniel: make it in their own account, as that step says"
 
 # The three lines a desktop host reads with its user not lingering.
 assert_desktop() {
@@ -49,6 +53,7 @@ assert_desktop() {
 }
 
 @test "a default target of multi-user.target is a headless host, and a user who does not linger fails it" {
+  account_groups "$user" wheel
   boots_to multi-user.target
   rm "$TEAM_1PASSWORD_APP"
   run_bin -1 team-doctor
@@ -59,6 +64,7 @@ assert_desktop() {
 }
 
 @test "graphical.target with no display manager is a headless host, asked of systemd once" {
+  account_groups "$user" wheel
   boots_to graphical.target not-found
   lingers
   run_bin -0 team-doctor
@@ -135,12 +141,28 @@ EOF
 }
 
 @test "on a headless host with op missing, the 1password line names op alone" {
+  account_groups "$user" wheel
   boots_to multi-user.target
   lingers
   answer "op --version"
   rm "$TEAM_1PASSWORD_APP"
   run_bin team-doctor
   assert_equal "$(line_of 1password)" "WARN 1password: op is not installed, so team-secrets restore can only ask for each secret to be pasted; fix: the tool op line's fix"
+}
+
+@test "on a headless host an account that may not administer the machine is sent to the approver, never to a sign-in" {
+  boots_to multi-user.target
+  lingers
+  account_groups "$user" users
+  run_bin team-doctor
+  assert_equal "$(line_of 1password)" "$no_place_1password"
+  approvers_place
+  run_bin team-doctor
+  assert_equal "$(line_of 1password)" "$approvers_1password"
+  # Daniel's own account does the reading, so this one needs no op.
+  answer "op --version"
+  run_bin team-doctor
+  assert_equal "$(line_of 1password)" "$approvers_1password"
 }
 
 @test "on macOS systemd is not asked, and there is no linger line" {

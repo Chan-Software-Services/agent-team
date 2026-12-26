@@ -33,6 +33,12 @@
 #                       prints the shell's exit action, nothing when it has none: a library
 #                       function that sets one of its own while it runs (take_reading) runs its
 #                       caller's in it, and gives it back.
+#   session_tmp_dir <task>
+#                       prints the path of the task's session tmp, the confined sessions' TMPDIR:
+#                       /tmp/agent-team-<uid>-<task>, with this user's id, since two set-ups on one
+#                       machine run the same tasks (TEAM_SYSTEM_ROOT stands for / in it, the
+#                       tests' seam). bin/hooks/ledger-relay, which runs before any library
+#                       loads, builds the same path itself.
 # The paths are the script's, its main shell's: each is a line of the run's list, a file in TMPDIR
 # made at the first path (team-temp.<pid>.<random>), which a subshell appends to as the main shell
 # does, so a $(...) or a background job may make one, and the main shell's EXIT trap removes them
@@ -143,4 +149,8 @@ _team_exit() {
     fi
   fi
   team_tmp_clean
+}
+
+session_tmp_dir() {
+  echo "${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$EUID-$1"
 }

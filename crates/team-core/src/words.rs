@@ -5,7 +5,7 @@ use team_model::canonical::as_read;
 use team_model::chain;
 use team_model::error::Error;
 use team_model::event::Event;
-use team_model::ids::{DoorRef, TEAM_TASK, TaskId, WordId};
+use team_model::ids::{DoorRef, TEAM_TASK, TaskId, Ts, WordId};
 use team_model::lifecycle::{Status, TABLE};
 use team_model::store::Store;
 use team_model::upcast::upcast;
@@ -21,6 +21,7 @@ pub struct Word {
     pub state: WordState,
     pub logged: u64,
     pub changed: u64,
+    pub since: Ts,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -43,6 +44,7 @@ impl Words {
                     if word.state != state {
                         word.state = state;
                         word.changed = line;
+                        word.since = event.ts.clone();
                     }
                 }
                 None => self.held.put(
@@ -53,6 +55,7 @@ impl Words {
                         state,
                         logged: line,
                         changed: line,
+                        since: event.ts.clone(),
                     },
                 ),
             }

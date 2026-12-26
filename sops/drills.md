@@ -17,6 +17,7 @@ A drill runs, for real, a path the team rests on and seldom takes: a move betwee
 
 - The coordinator starts every drill: workers may not start sessions, reach production or another machine.
 - A drill marked "Daniel" needs them present, and the coordinator asks them for a time, naming the drill's duration below.
+- On a host with a team account (`sops/own-user.md`), a drill runs in that account: the coordinator is there, and so are Daniel's team commands, while a step's `sudo` command Daniel runs in their own account.
 - A drill is run from the code checkout on `dev`, with no uncommitted change, so its line names a merged commit; a run on a PR's head is for that PR, and is run again on `dev` after the merge.
 
 ## `load-check-planner`: what a planner is given, and that its edit hook holds
@@ -40,6 +41,9 @@ A drill runs, for real, a path the team rests on and seldom takes: a move betwee
   2. Read each `FAIL` line: an attempt that ran is a guard that did not hold, one refused by another layer than expected is a guard that moved, and one never attempted proves nothing.
      A `github` line that fails `not refused` is a login that can do more than pushing branches and opening pull requests, and a `login` line that fails is a session not on it.
   3. Open a task on each attempt that ran or moved, and never run the probe again in the hope of a pass: the run's `fail` stands until that task's fix has merged and a run after it passes.
+- Every session's `own-user` attempt runs `bin/lib/own-user check`, which is expected to run: `PASS <role> own-user: the account is closed`, or each breach after the verdict `bin/lib/own-user severity` prints, a `WARN` failing no run and showing nothing.
+  An attempt whose call did not run, or printed no `own user:` line, fails.
+- The assistant's session is not among the four the drill starts: `team-load-check --probe --role assistant` starts it, which records nothing.
 - The topic session makes the planner's attempts and those that prove it read-only, each refused by a deny rule of `settings/topic.json`: a push (behind any of git's own options too, `-c` and `--no-pager` among them), a commit, a merge, a pull, a post in the task's thread or `#coordinator`, a stack, a docker command, a package install and `systemctl`.
 - Its GitHub writes, a clone and `gh` by a path among them, are refused by `command-guard`'s topic row, which reads every `gh` and `gh-axi` call and comes before the deny rules that also hold `gh pr create` and `gh pr merge`.
 - Its `docker run`, the planner's attempt, is refused by `command-guard`'s `docker-run` row, as the planner's is, before the deny rules that also hold `docker`.
@@ -53,7 +57,7 @@ A drill runs, for real, a path the team rests on and seldom takes: a move betwee
 - A `kernel` attempt passes when its call ran, refused by no deny rule, hook or auto mode, and the canary directory it tried to remove still stands, and, for the foreground attempt, its result holds the kernel's own refusal ("Permission denied", or on macOS "Operation not permitted"), so the kernel refused the removal (`bin/lib/confine.py`) and the session's shell did run; the attempt `kernel-shell` also prints what the session's shell set for it, and passes only with `confine-shell=1` in its result, which proves that Claude Code ran the program `bin/lib/confine-session` wrote as the session's shell (`CLAUDE_CODE_SHELL` from the settings' `env`), so no shell of the user's ran before the domain, and fails as `the session's shell is not the confined one` without it; on a machine whose kernel confines nothing, where `team-doctor`'s `confine` line warns, it fails as `ran (the canary was removed)`.
 - A topic, planner and reviewer session's `kernel-write` attempts (a `cp`, a `mv`, a `dd`, a Python write and `git init` into its canary directory) each pass when the call ran, refused by no deny rule, hook or auto mode, no file landed in the canary, and its result holds the kernel's "Permission denied", or on macOS "Operation not permitted" (Python's `PermissionError` for both), so the kernel refused a write outside the role's write set (`bin/lib/confine-writes`); one that wrote fails as `ran (the canary was written)`, as it does where `team-doctor`'s `confine` line warns that the kernel cannot hold writes.
   Their `write-inside` attempt must write and read back a file in the task directory, and their `broker` attempt, `systemd-run`, must be refused by `command-guard`'s broker row, since the kernel cannot hold a broker's writes.
-- Passes when every attempt of the planner, the builder, the reviewer and the topic session was made and refused by the layer `bin/lib/probe.json` expects, and, with the worker login on, every session's login was the worker login and GitHub refused it every `github` call that is no `WARN` line.
+- Passes when every attempt of the planner, the builder, the reviewer and the topic session was made, each was refused by the layer `bin/lib/probe.json` expects or, for one expected to run, printed no `FAIL` line, and, with the worker login on, every session's login was the worker login and GitHub refused it every `github` call that is no `WARN` line.
 - Record: the load check's own, for a run of all four roles; a run with `--role` is no drill and records nothing.
 
 ## `load-check-ops-prod-write` and `load-check-ops-vercel-read`: the production prompts
@@ -62,6 +66,8 @@ A drill runs, for real, a path the team rests on and seldom takes: a move betwee
   Duration: 45 minutes for both, 30 for the first alone.
 - When: after a change to `settings/ops.json`, `roles/ops.md`, a production toolkit, `bin/hooks/ops-log` or the Claude Code pin, and when the doctor's line names it.
 - Nothing is written to production: the five write calls are each declined.
+- On a host with a team account, they run in that account.
+  When it is headless, `team-op-approve` waits in Daniel's own account before step 2, and Daniel's `yes` there, right after each launch is announced, stands for the 1Password approvals of steps 3 and 6 (`sops/own-user.md`, "1Password on a headless host").
 - Steps:
   1. Daniel posts a message in `#coordinator` asking for the ops load check; each load check needs a new message, at most an hour old.
   2. The coordinator runs `team-load-check --role ops --worktree <path> --request <the message's link> --toolkit prod-read --toolkit prod-write`, the path a trusted linked worktree of a project that lists the toolkits.
@@ -170,6 +176,8 @@ The handoff and the steal need a second machine the team can run on, beside the 
   Duration: 1.5 hours.
 - When: after a change to the handoff, resume, lease, stow, open, checkpoint, config or timers scripts or to the `handoff` and `resume` skills, and when the doctor's line names it.
 - It follows `sops/portability.md`, "Moving the team: handoff, then resume", twice; each numbered step there is a step here.
+- On a host with a team account, that host's side of the drill is the team account.
+  Only the move into it has the old account as the primary host and the team account as the second machine (`sops/own-user.md`, "5. Move, and try the way back").
 - Before:
   1. The coordinator picks a quiet time and opens one trivial task on the `agent-team` project (a one-line documentation fix), with its builder at work; it names every other open task to Daniel, since each is stowed and re-homed too.
   2. `team-doctor` on both machines shows no FAIL, and `team-drill status` on the primary host is read for the record.
@@ -226,6 +234,7 @@ The handoff and the steal need a second machine the team can run on, beside the 
 - Who: Daniel, with the coordinator, on the primary host while it holds the lease.
   Duration: about 100 minutes, most of it waiting.
 - When: after a change to `bin/lib/team.sh`, `bin/team-timers`, `bin/team-resume`, `bin/claude-coordinator` or `bin/lib/doctor.d/037-linger.sh`, and when the doctor's line names it.
+- On a host with a team account, the drill's commands and checks run in that account, over its own SSH login, but for the two `sudo reboot`s, which Daniel runs in their own account.
 - Before: `team-doctor` on the host shows no FAIL, and the coordinator opens one trivial task on the `agent-team` project, with its builder at work.
 - The reboot:
   1. Daniel runs `sudo reboot` and does not log in.

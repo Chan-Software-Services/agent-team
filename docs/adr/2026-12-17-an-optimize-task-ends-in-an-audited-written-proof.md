@@ -25,7 +25,7 @@ An optimize task opens only on a message of Daniel's asking for it, read back fr
 
 ## Considered and rejected
 
-- A machine-checked proof by default: it costs a formal model of the code for every optimization, and Daniel asks for one when they want it.
+- A machine-checked proof by default for every optimization: it costs a formal model of the code each time; a change that skips data before it is read plans one, as [ADR 2026-12-25-a-change-that-skips-data-plans-a-machine-check](2026-12-25-a-change-that-skips-data-plans-a-machine-check.md) says, and Daniel asks for one when they want it elsewhere.
 - Binding the audit by the time of the proof's last change, as a plan ask binds the plan's files: a branch's file times say nothing of what merges, and the blob does.
 - Matching an audit by a `<path>@<blob>` token in its claim alone: a claim of any wording holding the token would pass, and the packet could quote other bytes; the gate takes only the fixed claim and a quote equal to the blob's bytes.
 - Proofs in the team home: a proof is about a project's code and must be read by whoever changes that code, in the project's own repository.

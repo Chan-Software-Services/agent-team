@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -14,6 +15,7 @@ use team_model::event::{
     ProposalAmended, ProposalApproved, ProposalDropped, ProposalExpired, ProposalOpened,
     ProposalProposed,
 };
+use team_model::ids::{ProposalId, TaskId};
 use team_model::proposal::Readiness;
 use team_platform::Platform;
 use tokio::sync::{Notify, oneshot, watch};
@@ -52,6 +54,51 @@ pub struct Seen {
     pub reviewed: Option<QueueReviewed>,
 }
 
+fn cites(
+    platform: &dyn Platform,
+    home: &Path,
+    replay: &Replay,
+) -> Result<Vec<(TaskId, ProposalId)>, Error> {
+    let mut cites = Vec::new();
+    for task in queue::open_tasks(replay) {
+        let plan = home.join(format!("tasks/{task}/plan.md"));
+        if let Some(plan) = platform.read(&plan)? {
+            let cited = queue::cited(&String::from_utf8_lossy(&plan));
+            cites.extend(cited.into_iter().map(|proposal| (task.clone(), proposal)));
+        }
+    }
+    Ok(cites)
+}
+
+pub fn outside(
+    platform: &dyn Platform,
+    replay: &Replay,
+    projects: Result<Vec<String>, String>,
+    now: SystemTime,
+) -> Result<Outside, Error> {
+    let written = platform.read(&platform.team_home()?.join(FILE))?;
+    around(platform, replay, projects, now, written.as_deref())
+}
+
+fn around(
+    platform: &dyn Platform,
+    replay: &Replay,
+    projects: Result<Vec<String>, String>,
+    now: SystemTime,
+    written: Option<&[u8]>,
+) -> Result<Outside, Error> {
+    let home = platform.team_home()?;
+    Ok(Outside {
+        projects,
+        cites: cites(platform, &home, replay)?,
+        listed: written
+            .map(|text| queue::listed(&String::from_utf8_lossy(text)))
+            .unwrap_or_default(),
+        store: bodies::check(platform, &home)?,
+        now,
+    })
+}
+
 pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Result<Seen, Error> {
     let home = platform.team_home()?;
     let Reading {
@@ -68,27 +115,9 @@ pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Resul
             tracing::warn!("{STORE} was not swept of the bodies no event names: {error}");
         }
     }
-    let mut cites = Vec::new();
-    for task in queue::open_tasks(replay) {
-        let plan = home.join(format!("tasks/{task}/plan.md"));
-        if let Some(plan) = platform.read(&plan)? {
-            let cited = queue::cited(&String::from_utf8_lossy(&plan));
-            cites.extend(cited.into_iter().map(|proposal| (task.clone(), proposal)));
-        }
-    }
     let file = home.join(FILE);
     let written = platform.read(&file)?;
-    let store = bodies::check(platform, &home)?;
-    let outside = Outside {
-        projects,
-        cites,
-        listed: written
-            .as_ref()
-            .map(|text| queue::listed(&String::from_utf8_lossy(text)))
-            .unwrap_or_default(),
-        store,
-        now,
-    };
+    let outside = around(platform, replay, projects, now, written.as_deref())?;
     let view = queue::view(replay, &outside);
     let text = view.text();
     let wanted = written.is_some() || !replay.queue.proposals().proposals().is_empty();

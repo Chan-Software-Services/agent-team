@@ -103,7 +103,7 @@ WRITE_ROLES=(planner reviewer topic)
 }
 
 @test "the probe removes the T0 session tmp and session directories its sessions made, each a directory of this user's, and leaves a link there, naming the session directories' one" {
-  local tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T0 dirs=$HOME/.config/agent-team/confine
+  local tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T0 dirs=$HOME/.config/agent-team/confine
   mkdir -p "$tmp/sub" "$TEAM_SYSTEM_ROOT/tmp/agent-team-T1" "$BATS_TEST_TMPDIR/kept" "$dirs/T0/builder.agent-team" "$dirs/T1/builder.x"
   : >"$dirs/T0/builder.agent-team/session.json"
   chmod 400 "$dirs/T0/builder.agent-team/session.json"
@@ -268,7 +268,7 @@ WRITE_ROLES=(planner reviewer topic)
   pwt=$BATS_TEST_TMPDIR/probe-wt
   git -C "${code:?}" worktree add -q --detach "$pwt"
   git=$(realpath "$code/.git")
-  stmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T0
+  stmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T0
   mkdir -p "$TEAM_SYSTEM_ROOT/tmp"
   server=$BATS_TEST_TMPDIR/server.js
   echo 'console.log(1);' >"$server"

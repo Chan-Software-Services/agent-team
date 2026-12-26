@@ -4,6 +4,7 @@ You are reading this because Daniel said "set up as host" (or the sentence in `R
 A **host** is a machine that can run Daniel's agent team: `team-doctor` passes, `team-load-check` passes, and it can take the lease whenever Daniel moves the team here.
 Setting one up runs `bin/team-bootstrap` stage by stage, and hands Daniel only the steps that are theirs.
 Arch Linux and macOS are supported; anything else stops at stage 1 with the reason.
+A host is set up in a **team account**, an OS account of the team's own with no administrator right: `sops/own-user.md` makes it, and this file is followed in it.
 On a **headless host** (a Linux server that starts no graphical login, reached over SSH), start at `sops/machine-setup.md`, "A headless host": it has Daniel's first steps there and the forms the desktop steps take.
 
 Every stage is idempotent and `team-doctor` decides what is left, so "set up as host" on a half-set-up machine starts here again and picks up where the last run stopped.
@@ -12,12 +13,16 @@ Every stage is idempotent and `team-doctor` decides what is left, so "set up as 
 
 Daniel stays in this conversation and does only what you cannot.
 When the next step is Daniel's, stop and ask for that one step: what to do, where to do it, and what you will do once they say it is done.
-Each request names one of three places:
+Each request names one of four places:
 
 - **In this session**, a command Daniel types with the `!` prefix, which runs it here and puts its output in the conversation: give the exact line, for example `! git -C ~/agent-team config core.hooksPath bin/hooks/git`.
   Use it for a short command that asks nothing and is Daniel's by rule.
-- **In their own terminal** (Terminal on macOS, Konsole on an Arch desktop, the SSH session on a headless host): anything that asks for a password or a confirmation, or that must keep values away from an agent: `sudo`, the Homebrew installer, `~/agent-team/bin/team-bootstrap --stage <stage>` when the bootstrap says so (`--stage trust` among them, which starts `claude` in each untrusted root in turn for its trust dialog), `~/agent-team/bin/team-secrets restore`, `claude` in the team home or a project root for its trust dialog when only one is untrusted, and `team-resume --steal`.
+- **In their own terminal** (Terminal on macOS, Konsole on an Arch desktop, the SSH session on a headless host; in a team account, a shell of that account): anything that asks for a password or a confirmation, or that must keep values away from an agent: `~/agent-team/bin/team-bootstrap --stage <stage>` when the bootstrap says so (`--stage trust` among them, which starts `claude` in each untrusted root in turn for its trust dialog), `~/agent-team/bin/team-secrets restore`, `claude` in the team home or a project root for its trust dialog when only one is untrusted, and `team-resume --steal`.
   Give the exact command to paste.
+- **In Daniel's own account**, since a team account has no administrator right: every command that needs `sudo`, and on macOS the Xcode tools and Homebrew.
+  The bootstrap and the doctor print each command, which Daniel reads before running it (`sops/own-user.md`, "What changes for Daniel").
+  On a headless host the 1Password approver runs there too (the same file, "1Password on a headless host").
+  In an account that may use `sudo`, as an old set-up's is, these go in Daniel's own terminal.
 - **In a browser or an app**: a login page, a GUI dialog, an app's settings, a Touch ID prompt: say what to click.
 
 Run everything else yourself.
@@ -31,12 +36,15 @@ Skip each step whose check already passes.
 
 1. **macOS only, Xcode Command Line Tools.** Check: `xcode-select -p` prints a path.
    Otherwise run `xcode-select --install` yourself and ask Daniel to click Install in the dialog it opens and say when it finishes.
+   In a team account, ask Daniel to run it in their own account instead.
 2. **macOS only, Homebrew.** Check: `brew --version` (or `/opt/homebrew/bin/brew --version` on Apple silicon, `/usr/local/bin/brew` on Intel).
    Otherwise ask Daniel to run, in their own terminal, the install command from https://brew.sh (it asks for their admin password), then the `brew shellenv` line it prints to add Homebrew to `~/.zprofile`.
+   In a team account, Daniel installs it in their own account, and the `brew shellenv` line goes into the team account's `~/.zprofile`.
    If your own shell still lacks `brew` afterwards, start each command with `eval "$(/opt/homebrew/bin/brew shellenv)" &&`.
 3. **git and gh.** Check: `git --version` and `gh --version`.
    macOS: run `brew install bash git gh` yourself (the team's scripts refuse the Bash 3.2 macOS ships).
    Arch: ask Daniel to run `sudo pacman -S --needed git github-cli` in their own terminal.
+   In a team account, either command is run in Daniel's own account.
 4. **GitHub login.** Check: `gh auth status` says logged in to github.com.
    Otherwise run `gh auth login --web --git-protocol https --hostname github.com` yourself in the background: it prints a one-time code and https://github.com/login/device, then waits.
    Give Daniel the code and the link to open in a browser, and wait for the command to finish.
@@ -67,5 +75,6 @@ Done when every check that applies passes and you are reading `~/agent-team/SETU
 Follow `sops/machine-setup.md` from stage 2: it runs `team-bootstrap` one stage at a time and lists what each stage hands Daniel.
 Stage 2's `team-bootstrap` also gives the team home's git the records login, a login of its own limited to the records repository, once that login's file is on this machine; on a new machine it is not there yet, and the stage says so and goes on.
 Stage 7's `team-secrets restore`, in Daniel's own terminal, restores two GitHub logins with the other secrets: the worker login, which the team's sessions push branches and open pull requests with once `bin/lib/worker-login` names it, and the records login, which the team home's git takes when `team-bootstrap --stage machine` runs again after it (`sops/machine-setup.md`, "The worker login").
+On a headless host with a team account, that restore is approved with one `yes` to `team-op-approve` in Daniel's own account (`sops/own-user.md`, "1Password on a headless host").
 Stage 8 ends it with the doctor and the load check passing and one summary for Daniel in this conversation: ready as a standby, where moving the team here is `team-resume --wait` started here first and, once it says this machine is ready, Daniel saying "hand off" to the coordinator on the machine that holds it, or ready to take the team.
 Stage 9 takes the team only when Daniel says it should run here.

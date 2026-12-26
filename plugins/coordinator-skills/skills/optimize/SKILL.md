@@ -42,6 +42,7 @@ Put the plan to Daniel with `team ask T<n> plan --file <question> --attach <png>
 
 - quotes the spec's `## Metric and cost model` section whole, in Daniel's terms, since their yes is their acceptance of that metric and that model;
 - says the approval is the merge word for the plan, names the `Parallel:` line's caps and lists `scope.txt`, as for a feature plan;
+- names the machine-checked proof when the tickets hold one, with its cost and the install its tool needs by name with its sizes, as the plan's `## Proof` section gives them, and says that Daniel can strike it, which drops its ticket and the spec's mention of it;
 - carries the consult's `Recommended:` line, since the `consult` skill applies to any plan put to Daniel.
 
 Log their yes with `team-log T<n> plan-approved by=Daniel ask=<id> message=<id>`.
@@ -84,4 +85,4 @@ With every audit found, the merge line carries one `; proof <path>: audit <outco
 - For any merge with an audit that holds that waits on Daniel's word, name each proof's bound, measurement, gap and audit line in the notes you post, since Daniel's yes covers the proof as much as the code.
 
 Close as for any task, `team-close T<n>`, once the PR has merged.
-A later change to code a proof covers meets the proof in its review's `## Proofs` list: it keeps the bound, or updates the proof and audits it again.
+A later change to code a proof covers meets the proof in its review's `## Proofs` list: it keeps the bound, or updates the proof and audits it again, and does with a `## Machine check` what that line says.

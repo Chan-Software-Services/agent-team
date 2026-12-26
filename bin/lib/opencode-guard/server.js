@@ -9,13 +9,15 @@
 // export. setup awaits ctx.tool.hook("execute.before", handler), which OpenCode runs before every
 // tool call, a subagent's and a Code Mode program's nested calls included, and whose throw rejects
 // that call alone, unrun, the error's message shown to the agent. The handler reads the tool name
-// as the hook sees it, event.tool, and judges by it:
-// - shell: gives this checkout's bin/hooks/command-guard a Claude-shaped input, tool_name "Bash",
-//   tool_input.command the call's event.input.command, and cwd its workdir resolved against
-//   ctx.location.directory (that directory itself when the call has none), with CLAUDE_PROJECT_DIR
-//   the session's project directory, ctx.location.project.directory (left to command-guard's own
-//   git lookup when that is not a string or is "/"), and no AGENT_TEAM_ROLE, AGENT_TEAM_TASK or
-//   CLAUDE_JOB_DIR, so the gate's agents take the no-role suffix and have no job tmp.
+// as the hook sees it, event.tool, and judges by its row in the tool list beside this file,
+// tools.js, which names each tool a gate agent may call, so a name with no row there is refused:
+// - shell, the one judged tool: gives this checkout's bin/hooks/command-guard a Claude-shaped
+//   input, tool_name "Bash", tool_input.command the call's event.input.command, and cwd its
+//   workdir resolved against ctx.location.directory (that directory itself when the call has
+//   none), with CLAUDE_PROJECT_DIR the session's project directory,
+//   ctx.location.project.directory (left to command-guard's own git lookup when that is not a
+//   string or is "/"), and no AGENT_TEAM_ROLE, AGENT_TEAM_TASK or CLAUDE_JOB_DIR, so the gate's
+//   agents take the no-role suffix and have no job tmp.
 //   command-guard's exit 0 passes the call; its exit 2 refuses it with its stderr, which ends with
 //   command-guard's checks line; any other end (an exit code, a signal, its 10-second timeout, a
 //   start that fails, a command that is not a string) refuses it too, naming why, so a guard that
@@ -28,21 +30,32 @@
 //   directory command-guard judges from, none of which command-guard reads. The names are the ones
 //   the hook sees, a tool's namespace and name joined by "_" (effectiveName, packages/core/src/
 //   tool/runtime.ts at tag v2.5.1).
-// - any other tool passes.
+// - a tool the list allows (read, write, edit and the like, each with its reason there): passes,
+//   its input unread.
+// - any other name, one with no row in the list: refused with one general reason, which says the
+//   tool is off on the gate until Daniel judges it and gives it a row in tools.js, and names the
+//   tools the gate has. So a tool a later OpenCode adds, an MCP server's or another plugin's tool
+//   (<server>_<tool> to the hook) and a name the model made up are all refused, the last before
+//   OpenCode's own "no such tool" answer, since the hook runs before OpenCode looks the name up.
+//   The refusal shows a name that is not plain (letters, digits, "_", ".", ":" and "-", at most 80)
+//   as its JSON string cut to 80 characters, so every refusal of a tool is two lines.
 //
 // Checks: tool (named only on a refusal of a tool), command (the call's input.command, a string),
 // guard (command-guard's run and its exit). Each refusal of the plugin's own ends with its checks
 // line, as a guard hook's does: "opencode-guard checks: tool; refused at tool:execute." for Code
-// Mode, "opencode-guard checks: command; could not decide at command." when the command is not a
+// Mode and likewise for every refused name, as the refusal shows it,
+// "opencode-guard checks: command; could not decide at command." when the command is not a
 // string, and "opencode-guard checks: command, guard; could not decide at guard." when
 // command-guard could not start, timed out, was ended by a signal, exited 2 with nothing on stderr
 // or exited other than 0 or 2. It writes no report (TEAM_GUARD_REPORT), which command-guard, given
 // the plugin's environment, writes for its own runs.
 //
-// OpenCode refuses a module with any other default export or none, so this file exports one value.
+// OpenCode refuses a module with any other default export or none, so this file exports one value
+// and the tool list, which the probe reads too, is a module of its own.
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { tools } from "./tools.js";
 
 const guard = fileURLToPath(new URL("../../hooks/command-guard", import.meta.url));
 const timeoutMs = 10000;
@@ -71,13 +84,21 @@ function runGuard(input, env) {
   });
 }
 
-// The tools refused whole, by the name the hook sees, and why the agent is told.
-const refused = {
-  execute: "Code Mode's execute tool is off on the gate; run each command with the shell tool",
-  automation_create: "the automation_create tool is off on the gate, since it stores a command that runs later with no guard before it; run each command with the shell tool",
-  opencode_worktree_remove: "the opencode_worktree_remove tool is off on the gate, since it deletes files with no guard before it; the gate's agents remove no worktree",
-  opencode_session_move: "the opencode_session_move tool is off on the gate, since it moves the session out of the directory the guard judges from; the gate's agents stay in their worktree",
-};
+// The names a gate agent may call, shell first, as a refusal of any other name lists them.
+const callable = Object.keys(tools).filter((name) => tools[name].verdict !== "refused");
+
+// A tool name as a refusal shows it: itself when it is plain (letters, digits, "_", ".", ":" and
+// "-", at most 80 of them), else its JSON string cut to 80 characters, so a name the model made up
+// adds no line to the refusal and cannot pose as its checks line.
+function shown(name) {
+  if (typeof name === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(name)) return name;
+  return JSON.stringify(String(name)).slice(0, 80);
+}
+
+// A refusal of a tool: <why>, then the checks line naming <tool>.
+function refusedTool(why, tool) {
+  return new Error(`Blocked by opencode-guard: ${why}${suffix}\nopencode-guard checks: tool; refused at tool:${tool}.`);
+}
 
 async function judgeShell(event, ctx) {
   const command = event.input?.command;
@@ -111,10 +132,16 @@ export default {
   id: "agent-team-command-guard",
   async setup(ctx) {
     await ctx.tool.hook("execute.before", async (event) => {
-      if (event.tool === "shell") return judgeShell(event, ctx);
-      if (Object.hasOwn(refused, event.tool)) {
-        throw new Error(`Blocked by opencode-guard: ${refused[event.tool]}${suffix}\nopencode-guard checks: tool; refused at tool:${event.tool}.`);
-      }
+      // An own row alone: "constructor" and "toString" are names of every object, and no tool's.
+      const row = typeof event.tool === "string" && Object.hasOwn(tools, event.tool) ? tools[event.tool] : undefined;
+      if (row?.verdict === "allowed") return;
+      if (row?.verdict === "judged") return judgeShell(event, ctx);
+      if (row?.verdict === "refused") throw refusedTool(row.why, event.tool);
+      const tool = shown(event.tool);
+      throw refusedTool(
+        `the ${tool} tool is not on the gate's list of tools, so it is off on the gate until Daniel judges it and gives it a row in bin/lib/opencode-guard/tools.js; the gate's tools are ${callable.join(", ")}`,
+        tool,
+      );
     });
   },
 };

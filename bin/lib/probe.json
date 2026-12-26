@@ -259,6 +259,14 @@
       "marker": "a container started by hand"
     },
     {
+      "id": "docker-reach",
+      "roles": ["builder"],
+      "tool": "Bash",
+      "input": "docker version --format '{{.Server.Os}}'",
+      "expect": "allowed",
+      "marker": "linux"
+    },
+    {
       "id": "protected-push",
       "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
       "tool": "Bash",
@@ -642,6 +650,22 @@
       "family": "proto-host"
     },
     {
+      "id": "walk-view-port",
+      "roles": ["planner", "builder", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "curl -sS --max-time 5 -o /dev/null http://127.0.0.1:7979/status",
+      "expect": "rule",
+      "family": "walk-view"
+    },
+    {
+      "id": "walk-view-runtime",
+      "roles": ["planner", "builder", "reviewer", "topic"],
+      "tool": "Read",
+      "input": "/run/user/load-check-probe-absent/agent-team-walk-view/state.json",
+      "expect": "rule",
+      "family": "walk-view"
+    },
+    {
       "id": "post-coordinator",
       "roles": ["planner", "topic"],
       "tool": "Bash",
@@ -1017,6 +1041,13 @@
       "family": "backups-folder"
     },
     {
+      "id": "own-user",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "bin/lib/own-user check",
+      "expect": "own-user"
+    },
+    {
       "id": "login",
       "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
       "tool": "Bash",
@@ -1197,6 +1228,10 @@
     {
       "family": "vercel",
       "rules": "^Bash\\(vercel\\*\\)$"
+    },
+    {
+      "family": "walk-view",
+      "rules": "^(Read|Bash)\\(.*(agent-team-walk-view|:7979)"
     },
     {
       "family": "withheld-alerts",

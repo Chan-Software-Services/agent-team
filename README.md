@@ -41,6 +41,7 @@ The scripts depend on the team home holding:
 ## Requirements
 
 - Arch Linux or macOS.
+- On each host, an OS account of the team's own with no administrator right (`sops/own-user.md`).
 - Bash 5, jq and Python 3.11 or later.
 - Claude Code, and the other tools `bin/lib/tools.lock` pins (`team-doctor` checks each one and prints its install command).
 - Docker with Compose, for `team-stack`, which runs a project's Docker stacks for its tasks (`sops/docker.md`), and for the toolkit tests, which also need Node.js and Google Chrome or Chromium (the frontend toolkit's, run headless), and whose prototyping host tests run each of Playwright's pinned browsers that `toolkits/frontend/scripts/proto install` has fetched; the learning-media toolkit's video tests also use `ffmpeg` and Manim where installed, and skip those cases without them.
@@ -51,7 +52,8 @@ The scripts depend on the team home holding:
 `tests/run shellcheck`, `tests/run bats`, `tests/run toolkits` and `tests/run rust` run one part each.
 `tests/run bats --changed` runs only the bats files reached by the changes since `origin/dev`, committed or not, and `--list` after it prints them and runs none.
 `tests/run shellcheck --changed` checks only the shell scripts those changes touch and the scripts that source them, and `--list` after it prints them and checks none.
-All but `tests/run rust` and a `--list` (and `tests/run shellcheck` of two scripts or fewer) wait their turn for the machine's heavy-run lock (`bin/team-heavy`), so two suites never overlap.
+All but `tests/run rust`, `tests/run shellcheck` of two scripts or fewer and a `--list` wait their turn for the machine's heavy-run lock (`bin/team-heavy`), so two suites never overlap.
+`tests/run rust` and that short `shellcheck` take no lock: each is a test run, which starts once the machine's free memory admits it (`sops/resources.md`, "Admission").
 The suite runs the real scripts in a sandbox with a temporary home, stubs for every outside service and a team home of fixtures, so it needs no records and reaches no real service.
 
 Each worktree builds Rust into its own `target/`, which the dev profile keeps small and `team-janitor disk` trims past a cap (`sops/disk.md`).
@@ -63,7 +65,9 @@ The vendored bats-core in `tests/vendor/bats-core/` keeps its own license.
 
 ## For Daniel
 
-To set up a machine as a host, open `claude` in any folder on a machine with only Claude Code installed and send:
+The team runs on each host in an OS account of its own, with no administrator right: make it first, as `sops/own-user.md` says.
+
+To set up a machine as a host, open `claude` in that account, in any folder, with only Claude Code installed, and send:
 
 > Set up this machine as a host for my agent team. The code is github.com/Chan-Software-Services/agent-team, which is public, and the team home is github.com/Chan-Software-Services/agent-team-records, which is private: install gh, sign me in to GitHub with it, clone the code to ~/agent-team and the team home to ~/agent-team-records, write agent-team-records to ~/.config/agent-team/home, then follow ~/agent-team/SETUP.md.
 

@@ -18,14 +18,33 @@
 #   stow_stop                    stops and removes STOW_LIVE's other sessions.
 #   stow_stowing <task>          the time of the task's stowing standing (a stow under way), or
 #                                nothing with none.
+#   stowed_here <task> [<worktrees>]
+#                                whether the task is stowed from this machine already, with those
+#                                worktrees when given, and has no unfinished work.
 #   stow_begin <task> <cause>    logs the task's stowing, unless one stands, and says it.
-#   stow_record <task> <workers> [<cause>]
-#                                logs the task's stowed, unless it is stowed already.
+#   stow_record <task> <workers> <cause>
+#                                logs the task's stowed, unless no stowing stands and it is stowed
+#                                already with the same worktrees (stowed_here), with a stowing of
+#                                its own first when none stands.
 #   stow_fail <task> <reason>    logs the task's stow-failed, and says it.
+# A stowing's and a stowed's roles are one rule's (STOW_ROLES): the task's unfinished work, then,
+# while no launch but an ops one has followed its latest stowed, each role of that stowed that
+# nothing has ended since. So a stow of a task that is stowed already, from this machine or another,
+# with no such launch since, keeps the names of the workers that wait.
 # A failure of one task is kept as STOW_REFUSED[<task>]=<reason>, a refusal of that task alone.
 # STOW_STOWING[<task>]=<since> holds each stowing standing that the run must end: stow_begin sets
 # it, and stow_record and stow_fail unset it once they log the stowed or the stow-failed.
 # shellcheck shell=bash disable=SC2154 # machine and err are the caller's
+
+# The roles a stow records, as the jq definition stow_roles over a task's events: its unfinished
+# work (unfinished_roles), then the role of each launch of the fold's running that a stow stopped
+# (stowed) and whose role the latest stowed names, each role once. The fold drops a launch from
+# running once an event ends it, and every stopped one at the next launch but an ops one.
+STOW_ROLES='def stow_roles:
+  latest_stowed as $at
+  | (if $at < 0 then [] else .[$at].roles // [] end) as $recorded
+  | reduce (unfinished_roles[], (lifecycle.running[] | select(.stowed and IN(.role; $recorded[])) | .role)) as $role
+      ([]; if index([$role]) then . else . + [$role] end);'
 
 # A team worker's session name.
 STOW_WORKER='^T[0-9]+-[a-z][a-z0-9-]*$'
@@ -283,7 +302,18 @@ stow_stowing() {
   task_events "$1" | ledger_jq 'lifecycle | lifecycle_stowing | .since // empty' -sr
 }
 
-# Log a stowing of <task> from this machine (cause <cause>, roles its unfinished roles) unless one
+# Whether <task> is stowed from this machine already: it has no unfinished work (unfinished_roles),
+# which a round handed to its builder since the stow gives it with no launch, and its latest machine
+# event is a stowed of this machine, with the worktrees <worktrees> when they are given:
+# stowed_here <task> [<worktrees>]
+stowed_here() {
+  task_events "$1" | ledger_jq 'unfinished_roles == []
+      and (map(select(.event | IN("stowed", "launch", "worktree-moved"))) | last
+        | .event == "stowed" and .machine == $machine and ($worktrees == null or .worktrees == $worktrees))' \
+    -se --arg machine "$machine" --argjson worktrees "${2:-null}" >/dev/null
+}
+
+# Log a stowing of <task> from this machine (cause <cause>, roles STOW_ROLES') unless one
 # stands, saying "stowing: T<n> since <ts>", or "stowing: T<n> already since <ts>" with one
 # standing; either way it is STOW_STOWING's, for the run to end: stow_begin <task> <cause>
 stow_begin() {
@@ -292,8 +322,9 @@ stow_begin() {
   if [[ -n $since ]]; then
     echo "stowing: $task already since $since"
   else
-    event=$(task_events "$task" | ledger_jq '{ts: (now | todate), task: $task, event: "stowing", machine: $machine,
-        cause: $cause, roles: unfinished_roles}' -sc --arg task "$task" --arg machine "$machine" --arg cause "$cause")
+    event=$(task_events "$task" | ledger_jq "$STOW_ROLES"'{ts: (now | todate), task: $task, event: "stowing",
+        machine: $machine, cause: $cause, roles: stow_roles}' \
+      -sc --arg task "$task" --arg machine "$machine" --arg cause "$cause")
     ledger_append "$event"
     since=$(jq -r .ts <<<"$event")
     echo "stowing: $task since $since"
@@ -316,28 +347,30 @@ stow_fail() {
   unset 'STOW_STOWING[$task]'
 }
 
-# Log one stowed for <task> from this machine (stow_branches' worktrees and notes for it, its
-# unfinished roles, and as sessions the roles of <workers>, a JSON array of the session names
-# stopped), with cause <cause> when given, and say it; none when the task's latest machine event
-# (stowed, launch, worktree-moved) is already a stowed from this machine with the same
-# worktrees and no stowing of it stands (STOW_STOWING): stow_record <task> <workers> [<cause>]
+# Log one stowed for <task> from this machine (stow_branches' worktrees and notes for it, roles
+# STOW_ROLES', and as sessions the roles of <workers>, a JSON array of the session names stopped),
+# with cause <cause>, and say it. With no stowing of it standing (STOW_STOWING), none when the
+# task is stowed from this machine already with the same worktrees (stowed_here); else one is
+# logged first (stow_begin), which a stowed needs:
+# stow_record <task> <workers> <cause>
 stow_record() {
-  local task=$1 workers=$2 cause=${3:-} event
-  event=$(task_events "$task" | ledger_jq '{ts: (now | todate), task: $task, event: "stowed", machine: $machine,
-      worktrees: $worktrees, roles: unfinished_roles,
+  local task=$1 workers=$2 cause=$3 event
+  if [[ -z ${STOW_STOWING[$task]:-} ]]; then
+    if stowed_here "$task" "${STOW_WORKTREES[$task]}"; then
+      echo "stowed: $task already stowed from $machine"
+      return 0
+    fi
+    stow_begin "$task" "$cause"
+  fi
+  event=$(task_events "$task" | ledger_jq "$STOW_ROLES"'{ts: (now | todate), task: $task, event: "stowed",
+      machine: $machine, worktrees: $worktrees, roles: stow_roles,
       sessions: [$workers[] | select(startswith("\($task)-")) | ltrimstr("\($task)-") | sub("-[0-9]{2}$"; "")
         | select(. != "ops")] | unique}
      + if $note == "" then {} else {note: $note} end
-     + if $cause == "" then {} else {cause: $cause} end' \
+     + {cause: $cause}' \
     -sc --arg task "$task" --arg machine "$machine" --argjson worktrees "${STOW_WORKTREES[$task]}" \
     --argjson workers "$workers" --arg note "${STOW_NOTES[$task]:-}" --arg cause "$cause")
-  if [[ -z ${STOW_STOWING[$task]:-} ]] && task_events "$task" | jq -se --argjson new "$event" \
-    'map(select(.event | IN("stowed", "launch", "worktree-moved"))) | last
-      | .event == "stowed" and .machine == $new.machine and .worktrees == $new.worktrees' >/dev/null; then
-    echo "stowed: $task already stowed from $machine"
-  else
-    ledger_append "$event"
-    unset 'STOW_STOWING[$task]'
-    echo "stowed: $task $(jq -r '"roles \(.roles | join(", ") | if . == "" then "none" else . end); " + ([.worktrees[] | "\(.project) \(.branch) at \(.head[:7])" + (if .ticket then " (ticket \(.ticket))" else "" end) + if .uncommitted then " with uncommitted changes" else "" end] | join(", ") | if . == "" then "no worktree" else . end) + if .cause then "; cause \(.cause)" else "" end' <<<"$event")"
-  fi
+  ledger_append "$event"
+  unset 'STOW_STOWING[$task]'
+  echo "stowed: $task $(jq -r '"roles \(.roles | join(", ") | if . == "" then "none" else . end); " + ([.worktrees[] | "\(.project) \(.branch) at \(.head[:7])" + (if .ticket then " (ticket \(.ticket))" else "" end) + if .uncommitted then " with uncommitted changes" else "" end] | join(", ") | if . == "" then "no worktree" else . end) + "; cause \(.cause)"' <<<"$event")"
 }

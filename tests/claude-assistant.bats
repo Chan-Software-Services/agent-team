@@ -429,6 +429,25 @@ assert_nothing_written() {
   done
 }
 
+@test "every skill its role and its skills name is one its launch keeps, since the launch hides every other" {
+  local skill named=0
+  # The names keeps_named's pattern finds: `/<skill>`, skills/<skill>/SKILL.md and the `<skill>`
+  # skill.
+  while IFS= read -r skill; do
+    named=$((named + 1))
+    # What bin/claude-assistant's skills_on hands launch_skills_off to leave on: its plugin's
+    # skills, the code's claude/skills (consult), and research, a personal skill, kept by its name
+    # (--keep).
+    [[ $skill == research || -d $REPO_ROOT/plugins/assistant-skills/skills/$skill ||
+      -d $REPO_ROOT/claude/skills/$skill ]] ||
+      { echo "names the skill $skill, which is not research and is in neither plugins/assistant-skills/skills nor claude/skills" >&2; return 1; }
+  done < <(grep -ohE '`/[a-z][a-z0-9-]*`|skills/[a-z][a-z0-9-]*/SKILL\.md|the `[a-z][a-z0-9-]*` skill' \
+    "${ITS_TEXTS[@]}" |
+    sed -E 's#^`/##; s#`$##; s#^skills/##; s#/SKILL\.md$##; s#^the `##; s#` skill$##' | sort -u)
+  # The pattern finds some: the role names its skills this way.
+  ((named > 0))
+}
+
 @test "its settings deny the tools it never calls and turn the task reminder off, live and in the load check" {
   local wt=$BATS_TEST_TMPDIR/load-check settings tool
   mkdir -p "$wt"

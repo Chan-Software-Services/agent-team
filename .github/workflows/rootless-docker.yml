@@ -1,0 +1,68 @@
+# The drill of the team account's own Docker: bin/lib/rootless-docker sets up a real rootless daemon
+# and tests/rootless-docker-drill checks it, by hand and on a pull request that changes either or
+# this file. It is never a required check, since it runs on those changes alone, though a merge of a
+# pull request it runs on waits for it, as for any check. Both run as an account made on the runner
+# with no sudo and out of the docker group, as the team's own account is.
+name: Rootless Docker
+
+on:
+  pull_request:
+    paths:
+      - bin/lib/rootless-docker
+      - tests/rootless-docker-drill
+      - .github/workflows/rootless-docker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rootless-docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # What the host needs: Docker, which the image has, newuidmap, the user bus, and the iptables
+      # that Docker's set-up tool asks for. Ubuntu 24.04 also keeps user namespaces from an account
+      # through AppArmor, which is lifted here. The image gives every account the runner's own
+      # per-user directories, which no other account can write, so those lines of /etc/environment
+      # go before the account and its user manager are made.
+      - name: The host
+        run: |
+          sudo tests/ci-apt-update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends uidmap dbus-user-session iptables
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo grep -rsE '(XDG|DBUS)_[A-Z_]+=' /etc/environment /etc/environment.d /etc/systemd /etc/security || true
+          sudo sed -i -E '/^(XDG|DBUS)_/d' /etc/environment
+      # useradd gives the account its ranges in /etc/subuid and /etc/subgid, and lingering starts
+      # its user manager with nobody logged in.
+      - name: An account with no sudo
+        run: |
+          sudo useradd --create-home --shell /bin/bash team
+          sudo cp -R "$GITHUB_WORKSPACE" /home/team/agent-team
+          sudo chown -R team: /home/team/agent-team
+          sudo loginctl enable-linger team
+          bus=/run/user/$(id -u team)/bus
+          for ((i = 0; i < 60; i++)); do
+            ! sudo test -S "$bus" || break
+            sleep 1
+          done
+          sudo test -S "$bus" || { echo "::error::the account's user manager did not start"; exit 1; }
+          ! sudo --user=team sudo -n true 2>/dev/null || { echo "::error::the account has sudo"; exit 1; }
+      - name: Set up and drill
+        run: |
+          as_team() {
+            sudo --user=team --set-home env --chdir=/home/team/agent-team --unset=XDG_CONFIG_HOME \
+              XDG_RUNTIME_DIR="/run/user/$(id -u team)" "$@"
+          }
+          as_team bin/lib/rootless-docker install
+          as_team tests/rootless-docker-drill
+      - name: The daemon's log
+        if: failure()
+        run: |
+          id team
+          sudo --user=team env XDG_RUNTIME_DIR="/run/user/$(id -u team)" \
+            systemctl --user show-environment || true
+          sudo journalctl --no-pager --lines 200 _UID="$(id -u team)"

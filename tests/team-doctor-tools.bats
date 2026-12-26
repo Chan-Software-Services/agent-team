@@ -161,7 +161,7 @@ lock_has_its_shape() {
   assert_contains "$(line_of 'team home push')" "WARN team home push: the worker login is off, "
   local expected
   expected=$(printf '%s\n' os; lock_tools arch | cut -f1 | sed 's/^/tool /'
-    printf '%s\n' linger docker 'docker veth' chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git identity' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' 'team home push' config plugins memory 'memory index' discord 'own settings' 1password
+    printf '%s\n' linger 'own user' docker 'docker veth' chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git identity' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' 'team home push' config plugins memory 'memory index' discord 'own settings' 1password
     secret_ids | sed 's/^/secret /'
     echo 'discord access'
     echo 'interview channel'
@@ -217,7 +217,7 @@ lock_has_its_shape() {
   assert_equal "$(unpassed)" "WARN confine: this machine has no Landlock (ABI 0), so its workers run on the text guard alone: the kernel holds neither a builder's removes nor a topic, planner or reviewer session's writes (bin/lib/confine.py); a planner's shell ran true, unconfined"
   local expected
   expected=$(printf '%s\n' os homebrew; lock_tools macos | cut -f1 | sed 's/^/tool /'
-    printf '%s\n' docker chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git identity' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' 'team home push' config plugins memory 'memory index' discord 'own settings' 1password
+    printf '%s\n' 'own user' docker chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git identity' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' 'team home push' config plugins memory 'memory index' discord 'own settings' 1password
     secret_ids | sed 's/^/secret /'
     echo 'discord access'
     echo 'interview channel'

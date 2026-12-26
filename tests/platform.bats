@@ -233,3 +233,63 @@ $brew/opt/python@3.12/libexec/bin/python3"
   assert_contains "$stderr" "team-tokens: needs Python 3.11 or later"
   assert_contains "$stderr" 'on macOS run `brew install python@3.12`, whose python3 the team'"'"'s scripts put first on PATH'
 }
+
+# This boot's start, as the library reads it: boot_time. The stubbed uname names the system, which
+# the library keeps as TEAM_KERNEL.
+library_boot_time() {
+  bash -c 'source "$1/bin/lib/team.sh"; boot_time' library_boot_time "$REPO_ROOT"
+}
+
+# proc_stat <line>...: TEAM_PROC is a /proc whose stat file holds these lines.
+proc_stat() {
+  export TEAM_PROC=$BATS_TEST_TMPDIR/proc
+  mkdir -p "$TEAM_PROC"
+  printf '%s\n' "$@" >"$TEAM_PROC/stat"
+}
+
+@test "this boot's start is TEAM_BOOT_TIME when set, else on Linux the btime of /proc/stat and on macOS the sec of sysctl's kern.boottime" {
+  stub_reply uname Linux
+  proc_stat 'cpu  100 0 200 3000 0 0 0 0 0 0' 'ctxt 4242' 'btime 1766000123' 'processes 99'
+  TEAM_BOOT_TIME=1700000000 run -0 library_boot_time
+  assert_equal "$output" 1700000000
+  unset TEAM_BOOT_TIME
+  run -0 library_boot_time
+  assert_equal "$output" 1766000123
+  stub_reply uname Darwin
+  stub_command sysctl
+  stub_reply sysctl '{ sec = 1766000456, usec = 789012 } Wed Dec 17 19:40:56 2025'
+  run -0 library_boot_time
+  assert_equal "$output" 1766000456
+  assert_equal "$(stub_calls sysctl)" '["-n","kern.boottime"]'
+}
+
+@test "a boot's start that cannot be read prints nothing and fails: no stat file or btime line, a garbled value, a sysctl that fails or answers another form" {
+  stub_reply uname Linux
+  unset TEAM_BOOT_TIME
+  export TEAM_PROC=$BATS_TEST_TMPDIR/no-proc
+  run -1 library_boot_time
+  assert_equal "$output" ""
+  proc_stat 'cpu  100 0 200 3000 0 0 0 0 0 0' 'processes 99'
+  run -1 library_boot_time
+  assert_equal "$output" ""
+  proc_stat 'cpu  100 0 200 3000 0 0 0 0 0 0' 'btime 17660x0123'
+  run -1 library_boot_time
+  assert_equal "$output" ""
+  TEAM_BOOT_TIME=unreadable run -1 library_boot_time
+  assert_equal "$output" ""
+  stub_reply uname Darwin
+  stub_command sysctl
+  stub_reply sysctl 'Wed Dec 17 19:40:56 2025'
+  run -1 library_boot_time
+  assert_equal "$output" ""
+  stub_reply sysctl '{ sec = , usec = 0 }'
+  run -1 library_boot_time
+  assert_equal "$output" ""
+  stub_reply sysctl '' 1
+  run -1 library_boot_time
+  assert_equal "$output" ""
+  # A system the team does not run on has none to read.
+  stub_reply uname FreeBSD
+  run -1 library_boot_time
+  assert_equal "$output" ""
+}

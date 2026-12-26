@@ -25,7 +25,7 @@ The team's use counts its memory in RAM and in swap against a budget of RAM, so 
 
 - `level-stow` ("level: over budget at minor (30%): stow T174, then T171", newest task first, and a task whose walk counts after every other) comes once `team-capacity plan` confirms the team is over budget, in two readings in a row or in one since the level changed, a drop automatic mode made included: stow the tasks it names as "Stowing tasks" says, without `--stop-runs`, so a running test or gate finishes first.
 - `level-resume` ("level: T171 fits again: relaunch its builder") names one task at a time, the earliest stowed of those that fit, whether the level or a handoff stowed it (one the `resume` skill could not relaunch): relaunch it as "Relaunching a task" says, and once it is launched the next finding names the next.
-  It never names a task on hold: Daniel's hold (`held message=<their message id>`) and an ask no launch went past hold it wherever they were logged, and to keep a stowed task stowed otherwise, log `waiting on=<who>` after its stow; `resumed id=<that park>` lifts it (Daniel's hold only with `message=` of their word), the ask's answer ends its hold, and `level-resume` then names it once it fits.
+  It never names a task on hold: Daniel's hold (`held message=<their message id>`) and an ask no launch went past hold it wherever they were logged, and to keep a stowed task stowed for anyone but Daniel, log `waiting on=<who>` after its stow; `resumed id=<that park>` lifts it (Daniel's hold only with `message=` of their word), the ask's answer ends its hold, and `level-resume` then names it once it fits.
 - `level-launch` ("level: T5 has room again: launch its reviewer, refused for room at <time>", or for the week's reserve "level: T5 is under the week's reserve again: launch its reviewer, refused for the week at <time>") names a task whose launch `team-worker` refused with 75, which logs that refusal itself (`paused cause=room role=<role>`, or `cause=limit` for the week, with its line), one task and one role at a time, a task's next refused role once that one launched: run the same `team-worker` command again, with the brief you wrote for it; a 75 again logs its own `paused`, and the next `level-launch` names it again.
   For a ticket builder of a parallel phase (its `paused` names a `brief-build-NN` brief, or a `brief-resume-build-NN` one for a relaunch, and `team-state T<n>` lists ticket NN's worktree), run `team-next T<n> --fill` instead, never by role: it launches each ticket ready under the cap, and its own 75 says which tickets wait for room.
   It never names a task on hold either: Daniel's hold and an ask no launch went past hold it wherever logged, and `waiting on=<who>` after the refusal keeps it unlaunched; `resumed id=<that park>` lifts it.
@@ -36,13 +36,15 @@ The team's use counts its memory in RAM and in swap against a budget of RAM, so 
 ## Stowing tasks
 
 1. **STOW.** First run `team-stow <tasks> --begin`, which logs each task's `stowing`, so a compaction or restart before step 4 does not plan the same stow again; then send `T<n> STOW` to each live worker of the named tasks (`team-state T<n>` lists them), each ticket builder `T<n>-builder-NN` among them, but never to an ops session (`T<n>-ops`), which `team-stow` ends.
-2. **Stop runs.** For Daniel's manual change only, run `team-stow <tasks> --stop-runs` right after: it stops each task's heavy run and aborts its active gate run, so a worker blocked in one returns and reads the STOW.
+2. **Stop runs.** For Daniel's manual change only, run `team-stow <tasks> --stop-runs` right after: it stops each task's heavy and test runs and aborts its active gate run, so a worker blocked in one returns and reads the STOW.
 3. **Wait.** Wait up to 10 minutes for each `paused` `stowed` report, running nothing on it, since `teamd` has logged it, never `team-next`, which would launch a fix round's builder.
 4. **Run.** `team-stow <tasks>`: it stops the tasks' sessions and stacks, checkpoints, pushes their branches and logs one `stowed` per task, with cause level.
    A worker that had not answered is stopped as it stands; the checkpoint keeps its uncommitted work.
    Exit 1 names each task it refused (a diverged branch, a session that would not stop), each logged `stow-failed`: fix what it names, then run it again, which stows only what is left.
    Exit 75: the lease is unconfirmed (GitHub unreachable, no `teamd` serving) or another `team-stow` runs; run it again once that clears.
 5. **Post.** In each task's thread: stowed for the level, and who did not answer STOW.
+
+A task stowed on Daniel's word until a later word of theirs is logged `held message=<their message id>`.
 
 ## Relaunching a task
 

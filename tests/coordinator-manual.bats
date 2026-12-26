@@ -206,11 +206,15 @@ manual_task_numbers() {
   grep -qF "A walk's planner posts \`page.png\` and \`element.png\` of a capture" "$readme"
 }
 
-@test "every bin/team-* script is named in the manual" {
+@test "every bin/team-* script is named in the manual, or is one only Daniel runs, which its SOP names" {
   local script unnamed=() named
+  # A script only Daniel runs, and the SOP that names it, as LAYOUT.md's rule excepts.
+  local -A daniels=([team-op-approve]=sops/own-user.md)
   named=$(named_commands "$manual")
   while IFS= read -r script; do
-    grep -qx -- "$script" <<<"$named" || unnamed+=("$script")
+    grep -qx -- "$script" <<<"$named" && continue
+    [[ -n ${daniels[$script]-} ]] && grep -qF -- "$script" "$REPO_ROOT/${daniels[$script]}" && continue
+    unnamed+=("$script")
   done < <(cd "$REPO_ROOT/bin" && find . -maxdepth 1 -type f -name 'team-*' -printf '%P\n' | sort)
   assert_equal "${unnamed[*]}" ""
 }
@@ -741,6 +745,17 @@ $WORKER_INSTRUCTIONS"
   grep -qF 'answer anything Daniel asked that has no answer, before anything else' "$skill"
   grep -qF '`team-brief T<n> resume --name resume-<role> --force --set role=<role> --set brief=<that brief> --set from=' "$skill"
   grep -qF '`team-worker T<n> <role> <worktree>' "$skill"
+  # What stands on a task, whatever its stow says, and what each keeps from a relaunch.
+  grep -qF '`hold` (`held: <reason>` of Daniel'"'"'s hold, else null), `asks` (every open ask, `{id, text, tickets}`, `tickets` null for one that holds the whole task), `waits` (every other `waiting`, `blocked` or `held` that stands, `{id, kind, on, reason, since, ticket}`)' "$skill"
+  grep -qF 'Relaunch a task'"'"'s roles on your own, by role or by `team-next --fill`, only when its `hold` is null and its `asks` and `waits` are empty.' "$skill"
+  grep -qF 'With a `hold`, never relaunch it: your post names the task with it.' "$skill"
+  grep -qF 'With an ask, leave it until `team answer` logs Daniel'"'"'s answer, unless the work goes on past the ask, which `team-worker` then relaunches with `--past-ask <id>` for each; an ask that names `tickets` holds only their builders.' "$skill"
+  grep -qF 'With a wait, read its `reason` and decide: relaunch the worker'"'"'s own wait, and leave a wait on someone else and say it in the task'"'"'s thread; a wait with a `ticket` is about that ticket'"'"'s builder alone.' "$skill"
+  grep -qF 'each held task with its `hold`.' <(grep -F '**Post.**' "$skill")
+  # A restart with no handoff: the park says when the machine stopped. It is logged for each stopped
+  # task, relaunched or not, before step 2 logs anything that would bound its since.
+  grep -qF 'Then, before you log anything else for a task, log the park of each one with a role of `unstowed.roles` that `claude agents --json` no longer lists, whether or not you relaunch it, with when it began, as the `recover-worker` skill'"'"'s paragraph on one stop that ended several sessions gives it.' <(sed -n '/^1\. \*\*Read/,/^2\. \*\*Catch up/p' "$skill")
+  grep -qF 'When one stop the ledger did not see ended several sessions at once' "$plugin/skills/recover-worker/SKILL.md"
   # A crashed task: the roles of its latest launches nothing ended, with the crash brief.
   grep -qF 'For each task whose `crashed` is not null, for each role of `crashed.roles`' "$skill"
   grep -qF '`team-brief T<n> resume-crash --name resume-<role> --force --set role=<role> --set brief=<that brief> --set machine=<crashed.machine> --set checkpoint=<crashed.checkpoint> --set snapshot=' "$skill"
@@ -1089,6 +1104,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qF 'ticket builder of a parallel phase' "$skills/resume/SKILL.md"
   grep -qF '`team-next T<n> --fill`' "$skills/resume/SKILL.md"
   grep -qF 'never by role' "$skills/resume/SKILL.md"
+  # After a restart of this machine with no handoff, --fill relaunches the ticket builders launched
+  # before it, and names one that ended with no restart since or whose process still runs.
+  grep -qF 'it relaunches each that was stowed or crashed, or launched before this machine'"'"'s last restart, in its own ticket worktree' "$skills/resume/SKILL.md"
+  grep -qF 'and names one that ended with no restart since, whose stow failed on another machine, or whose process still runs, which is recovered as the `recover-worker` skill says' "$skills/resume/SKILL.md"
   # STOW reaches each live builder, the ticket builders among them.
   grep -qF 'each ticket builder `T<n>-builder-NN` among them' "$skills/level/SKILL.md"
   grep -qF 'each ticket builder `T<n>-builder-NN` among them' "$skills/handoff/SKILL.md"
@@ -1096,6 +1115,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   # A ticket builder is recovered in its own ticket worktree, on its ticket's brief.
   grep -qF 'in its own ticket worktree, on its ticket'"'"'s brief' "$skills/recover-worker/SKILL.md"
   grep -qF '`ticket-gone`' "$skills/recover-worker/SKILL.md"
+  grep -qF 'which relaunches itself one whose launch was on another machine (a crash) or on this one before its last restart, and names one that ended with no restart since, one whose stow failed on another machine, one whose process still runs, or one whose ticket worktree is not on this machine (make it with the `team-open` line it prints, then `--fill` again): take rung 3 at once for one that ended' "$skills/recover-worker/SKILL.md"
+  grep -qF 'One it names as launched before the restart with its process running is never relaunched' "$skills/recover-worker/SKILL.md"
   grep -qF 'session=<its 8-character session id>' "$skills/recover-worker/SKILL.md"
 }
 
@@ -1105,7 +1126,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qF 'After a usage limit'"'"'s reset, look before you relaunch: a session may have waited the limit out itself' "$skill"
   grep -qF 'log `team-log T<n> paused cause=limit reason="usage limit: <which limit, and when it resets>"`' "$skill"
   grep -qF 'or `team-quota status` shows the week, the 5-hour window or its model'"'"'s own week at 100% with the reset ahead' "$skill"
-  grep -qF '`team-current add watch - "see that the usage limit parks <the park ids> ended at <the reset> and their workers write" --where "ledger <a park'"'"'s UTC time>" --review-by <the reset'"'"'s date, UTC>`' "$skill"
+  grep -qF '`team-current add watch - "see that the usage limit parks of <the tasks> ended at <the reset> and their workers write" --where "ledger <a park'"'"'s UTC time>" --review-by <the reset'"'"'s date, UTC>`' "$skill"
 }
 
 @test "the level skill holds Daniel's words, the stows and the relaunches, and the manual points at it" {
@@ -1124,6 +1145,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qF 'needs no act either: `level-resume` and `level-launch` name it once the week is no longer held and it would be admitted, and only Daniel'"'"'s word raises `quota_reserve`' "$skill"
   grep -qF 'It refuses a task on Daniel'"'"'s hold, one with an open ask unless `--past-ask <id>` names it, and a feature task'"'"'s build before its plan' "$skill"
   grep -qF '"Shut down" is not a level: follow the `handoff` skill'"'"'s same-machine case.' "$skill"
+  # A task Daniel parks is held by their word, and a wait is for anyone else.
+  grep -qF 'A task stowed on Daniel'"'"'s word until a later word of theirs is logged `held message=<their message id>`.' <(awk '$0 == "## Stowing tasks" { on = 1; next } /^## / { on = 0 } on' "$skill")
+  grep -qF 'and to keep a stowed task stowed for anyone but Daniel, log `waiting on=<who>` after its stow;' "$skill"
   grep -qF 'run the same `team-worker` command again, with the brief you wrote for it' "$skill"
   grep -qF '`team-sweep` finds `level-stow`, `level-resume` or `level-launch`: the `level` skill' "$manual"
   grep -qF 'launch it again on the sweep'"'"'s `level-launch` finding' "$manual"

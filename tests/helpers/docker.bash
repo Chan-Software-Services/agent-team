@@ -40,7 +40,9 @@
 # and, modelling the fixture project's stack (stack_project) as Compose 5.6.1 makes it, from the
 # TEAM_* variables, COMPOSE_PROJECT_NAME and TH_WEB_PORT the call sees:
 #   compose [-f <file>] config --format json
-#                                       web's mem_limit 64 MiB, or stack_mem_limit's bytes
+#                                       web's mem_limit 64 MiB, or stack_mem_limit's bytes;
+#                                       its network the project's own, or after
+#                                       stack_external_network an external one that up never makes
 #   compose [-f <file>] up -d --wait    the network and named volume made when missing (an
 #                                       existing one keeps its labels), the web container made,
 #                                       started, or recreated when its labels changed
@@ -111,6 +113,12 @@ machine_memory() {
 # stack_mem_limit <bytes>
 stack_mem_limit() {
   echo "$1" >"$DOCKER_STATE/mem-limit"
+}
+
+# The fixture stack's config names an external network from here on, so the stack has no network
+# of its own for an up to make: stack_external_network
+stack_external_network() {
+  touch "$DOCKER_STATE/external-network"
 }
 
 # An empty machine: no container, volume, image or network.

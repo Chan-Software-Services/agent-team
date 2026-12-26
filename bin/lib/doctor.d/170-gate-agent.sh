@@ -31,7 +31,10 @@
 #               model on the loopback, so no model is called): the installed wrapper, loading this
 #               checkout's opencode-guard/, must pass an allowed shell call and refuse a denied one
 #               with command-guard's error, which an opencode that runs none of the plugin's hooks
-#               fails. agent: claude: claude installed (the tool claude line), and
+#               fails, and must offer the probe's model no tool the plugin's list
+#               (opencode-guard/tools.js) has no row for, which a later opencode's new tool
+#               fails by its name, the plugin refusing it until it is judged. agent: claude:
+#               claude installed (the tool claude line), and
 #               agent_args_override.claude carrying --setting-sources with sources that leave out
 #               user, and --strict-mcp-config, so the gate's claude loads
 #               none of Daniel's user settings (their hooks, the Discord plugin, Remote Control) and
@@ -431,6 +434,10 @@ else
     gate_probe_rc=$?
   if ((gate_probe_rc == 0)); then
     gate_report PASS "config.yaml runs the gate on opencode through $(tilde "$wrapper"), the code's bin/lib/opencode-gate, opencode is installed, and its command-guard plugin refused a probe's denied shell call, and both a login shell's PATH and the daemon's find that opencode"
+  elif ((gate_probe_rc == 3)); then
+    # The probe's own status for a proven guard whose tool list misses a tool opencode offers.
+    report gate-agent FAIL "config.yaml runs the gate on opencode through $(tilde "$wrapper") and its command-guard plugin refused a probe's denied shell call, but $(grep -m1 . <<<"$gate_probe" || echo "opencode offers its agents a tool the gate's tool list has no row for")" \
+      "judge each tool named and give it a row in bin/lib/opencode-guard/tools.js, a guarded path whose PR Daniel merges, then run team-doctor again"
   else
     ((gate_probe_rc != 124)) || gate_probe="it did not end within 120 s"
     report gate-agent FAIL "config.yaml runs the gate on opencode through $(tilde "$wrapper"), but a probe of its command-guard plugin on a fake model failed: $(grep -m1 . <<<"$gate_probe" || echo "it exited $gate_probe_rc and said nothing"), so the gate's agents may run unguarded" \

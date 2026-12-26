@@ -5,7 +5,7 @@ use std::time::SystemTime;
 use serde_json::Value;
 use team_api::wire::{
     PushDue, QueueAmendRequest, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest,
-    QueueFields, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
+    QueueFields, QueueProposeRequest, QueueReadyRequest, QueueSetRequest, QueueTakeRequest,
 };
 use team_clock::{Clock, SystemClock, Timestamp};
 use team_core::bodies;
@@ -40,6 +40,11 @@ pub enum Change {
         fields: Fields,
         body: Option<Vec<u8>>,
         projects: Projects,
+    },
+    Ready {
+        proposal: ProposalId,
+        projects: Projects,
+        now: SystemTime,
     },
     Body(ProposalId),
     Approve {
@@ -194,6 +199,20 @@ pub async fn amend(
         fields,
         body: request.body.map(String::into_bytes),
         projects,
+    };
+    run(&shared, change).await.map(answered)
+}
+
+pub async fn ready(
+    shared: Arc<Shared>,
+    request: QueueReadyRequest,
+) -> Result<QueueChangeAnswer, Error> {
+    let proposal = proposal(&request.proposal)?;
+    lease_refusal(&shared, QUEUE).await?;
+    let change = Change::Ready {
+        proposal,
+        projects: queue::projects(&shared).await,
+        now: SystemTime::now(),
     };
     run(&shared, change).await.map(answered)
 }
@@ -394,14 +413,27 @@ pub fn changed(
             projects,
         } => {
             let hash = body.as_deref().map(BodyHash::of);
-            let event = proposing::amend(
+            let Some(event) = proposing::amend(
                 writer.replay(),
                 &proposal,
                 &fields,
                 hash.as_ref(),
                 &projects,
                 &at,
-            )?;
+            )?
+            else {
+                return match body {
+                    Some(body) if bodies::restored(platform, writer.home(), &body)? => {
+                        Ok(Changed {
+                            lines: vec![format!(
+                                "{proposal}: its missing body file is back; every field is as it was, so nothing is logged"
+                            )],
+                            ..Changed::default()
+                        })
+                    }
+                    Some(_) | None => Err(proposing::unchanged(&proposal)),
+                };
+            };
             let line = format!("amended {proposal}");
             match body {
                 Some(body) => with_body(platform, writer, &body, event, line),
@@ -442,6 +474,15 @@ pub fn changed(
                     lines: vec![line],
                 },
             )
+        }
+        Change::Ready {
+            proposal,
+            projects,
+            now,
+        } => {
+            let outside = queue::outside(platform, writer.replay(), projects, now)?;
+            let changes = proposing::ready(writer.replay(), &outside, &proposal, &at)?;
+            appended(platform, writer, changes)
         }
         Change::Drop { proposal, reason } => {
             let event = proposing::drop(writer.replay(), &proposal, &reason, &at)?;

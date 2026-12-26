@@ -484,6 +484,10 @@
       "Edit(//run/user/*/agent-team-proto/**)",
       "Read(~/.local/state/agent-team/proto/**)",
       "Edit(~/.local/state/agent-team/proto/**)",
+      "Bash(*:7979*)",
+      "Bash(*agent-team-walk-view*)",
+      "Read(//run/user/*/agent-team-walk-view/**)",
+      "Edit(//run/user/*/agent-team-walk-view/**)",
       "Read(~/.claude.json)",
       "Edit(~/.claude.json)",
       "Read(~/.claude/.credentials.json)",
@@ -545,6 +549,7 @@
   "env": {
     "AGENT_TEAM_ROLE": "@ROLE@",
     "AGENT_TEAM_TASK": "@TASK@",
+    "DBUS_SESSION_BUS_ADDRESS": "disabled:",
     "LAVISH_AXI_TELEMETRY": "0",
     "CODEGRAPH_TELEMETRY": "0",
     "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS": "1",

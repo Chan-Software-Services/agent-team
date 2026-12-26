@@ -298,6 +298,9 @@ sandbox() {
   # Every script under test and every inner bats makes its temporary files in the test's own
   # directory, which bats removes, never in the TMPDIR the suite was started with.
   export TMPDIR=$root/tmp
+  # Its HOME goes with the test too, so a real cargo in one starts no compiler cache server, which
+  # would keep both.
+  export RUSTC_WRAPPER=
   mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$HOME/.config/agent-team" "$STUB_CALLS" "$STUB_FIXTURES" \
     "$TEAM_CGROUP_ROOT/proc" "$TMPDIR" "$XDG_RUNTIME_DIR"
   : >"$TEAM_HOME/ledger.jsonl"
@@ -337,7 +340,13 @@ sandbox() {
   # A 5-minute load of 6.00, 0.5 per core on the 12: never the cores full, whatever the machine's.
   export TEAM_LOADAVG=$root/loadavg
   echo '6.00 6.00 6.00 1/200 4242' >"$TEAM_LOADAVG"
+  # This boot's start (boot_time): the epoch's, so no launch or job is from before it, whenever
+  # the machine under the tests started; a test of a restart sets its own.
+  export TEAM_BOOT_TIME=0
   export DOCKER_HOST=unix://$root/no-docker.sock
+  # The memory pressure signal, a file not written: normal, whatever the machine's is. A test of the
+  # signal writes its word there, or unsets this and writes the files under TEAM_CGROUP_ROOT.
+  export TEAM_PRESSURE=$root/pressure
   : >"$TEAM_READING_PROCS"
   printf 'MemTotal:       %s kB\nMemFree:         1048576 kB\nMemAvailable:   %s kB\n' $((32 * 1024 * 1024)) \
     $((24 * 1024 * 1024)) >"$TEAM_MEMINFO"
@@ -366,17 +375,18 @@ sandbox() {
     >"$HOME/.gitconfig"
 
   # nvm lives under HOME unless NVM_DIR says otherwise: the real one must not leak in, nor the
-  # heavy run tests/run holds (team-heavy), nor the role and task of the session running the suite
-  # (worker_refusal), nor the parallelism team-checks gives the suite (TEAM_JOBS), nor a bound on
-  # Docker's answers (TEAM_DOCKER_SECONDS), nor the heartbeat job's mark (TEAM_HEARTBEAT_JOB), nor
-  # the id of the Claude session running the suite (CLAUDE_CODE_SESSION_ID, team-sweep's own), nor
-  # the timings CI's shard splits by (TESTS_TIMINGS).
-  unset TEAM_COORDINATOR_CHANNEL TEAM_INTERVIEW_CHANNEL TEAM_ASSISTANT_CHANNEL TEAM_TOPIC_CHANNEL TEAM_DISCORD_API CLAUDE_PROJECT_DIR NVM_DIR TEAM_HEAVY_HELD TEAM_HEAVY_WAIT_MINUTES
+  # heavy run tests/run holds (team-heavy), nor the session's waits for its own runs, nor the role
+  # and task of the session running the suite (worker_refusal), nor the parallelism team-checks
+  # gives the suite (TEAM_JOBS), nor a bound on Docker's answers (TEAM_DOCKER_SECONDS), nor the
+  # heartbeat job's mark (TEAM_HEARTBEAT_JOB), nor the id of the Claude session running the suite
+  # (CLAUDE_CODE_SESSION_ID, team-sweep's own), nor the timings CI's shard splits by
+  # (TESTS_TIMINGS).
+  unset TEAM_COORDINATOR_CHANNEL TEAM_INTERVIEW_CHANNEL TEAM_ASSISTANT_CHANNEL TEAM_TOPIC_CHANNEL TEAM_DISCORD_API CLAUDE_PROJECT_DIR NVM_DIR TEAM_HEAVY_HELD TEAM_HEAVY_WAIT_MINUTES TEAM_HEAVY_ASK_SECONDS TEAM_HEAVY_RECHECK_SECONDS TEAM_TEST_WAIT_MINUTES TEAM_RUN_ENTRY
   unset AGENT_TEAM_ROLE AGENT_TEAM_TASK TEAM_JOBS TEAM_DOCKER_SECONDS TEAM_HEARTBEAT_JOB CLAUDE_CODE_SESSION_ID TESTS_TIMINGS
-  # The state and cache directories and Claude Code's config directory are HOME's, as the
+  # The config, state and cache directories and Claude Code's config directory are HOME's, as the
   # sandbox's HOME is, and so is Go's build cache (GOCACHE, or one an env file GOENV names sets),
   # which every heartbeat run's team-janitor disk trims.
-  unset XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR GOCACHE GOENV
+  unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR GOCACHE GOENV
   guard_sandbox
 }
 
@@ -883,13 +893,17 @@ worker_login_on() {
 # Call it after sandbox; worker_login_on then turns the login on in the copy.
 login_off_checkout() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced login_off_checkout; return; }
-  local shared=$BATS_RUN_TMPDIR/shared/login-off new
+  local shared=$BATS_RUN_TMPDIR/shared/login-off new file
   if [[ ! -d $shared ]]; then
     mkdir -p "$BATS_RUN_TMPDIR/shared"
     new=$(mktemp -d "$BATS_RUN_TMPDIR/shared/.new.XXXXXX")
     mkdir "$new/it"
+    # Either tar, macOS's BSD one too: --null takes each name as it stands, and a tracked file
+    # deleted from the working tree is left out here.
     git -C "${REPO_ROOT:?}" ls-files -z --cached --others --exclude-standard |
-      (cd "${REPO_ROOT:?}" && tar --null --verbatim-files-from --ignore-failed-read -T - -cf -) | tar -xf - -C "$new/it"
+      (cd "${REPO_ROOT:?}" && while IFS= read -r -d '' file; do
+        [[ ! -e $file && ! -L $file ]] || printf '%s\0' "$file"
+      done | tar --null -T - -cf -) | tar -xf - -C "$new/it"
     rm -f "$new/it/bin/lib/worker-login"
     git -C "${new:?}/it" init -q -b dev
     git -C "${new:?}/it" add -A
@@ -1223,6 +1237,18 @@ thread_refused() {
 stub_reply() {
   printf '%s\n' "$2" >"$STUB_FIXTURES/$1.out"
   echo "${3:-0}" >"$STUB_FIXTURES/$1.status"
+}
+
+# account_groups <group>...: the groups `id -nG` names for this account, which bin/lib/own-user
+# reads to say whether it may administer the machine (wheel or sudo on Linux, admin on macOS).
+account_groups() {
+  stub_command id
+  stub_script id <<EOF
+case \$* in
+  -nG | '-nG '*) echo "$*" ;;
+  *) exec /usr/bin/id "\$@" ;;
+esac
+EOF
 }
 
 # comment_check_stub [<version>]: comment-check as a stub answering --version with <version>, the
@@ -1766,6 +1792,40 @@ level_applied() {
     cpu_quota_percent: $percent, cpus: ($percent / 100), memory_high: 2147483648, memory_max: 3221225472}' \
     >"$HOME/.local/state/agent-team/level/applied.json"
   printf '%d.%06ds\n' $(($3 / 100)) $(($3 % 100 * 10000)) >"$HOME/.fake-systemd/agent-team.slice.CPUQuotaPerSecUSec"
+}
+
+# The user manager on Linux, as the systemctl stub: it answers, every scope's cgroup holds a
+# working set of <bytes> beside 3 GiB of page cache, and its CPUUsageNSec is <nsec>; with <end
+# bytes>, the first look at its cgroup reads <bytes>, which makes $BATS_TEST_TMPDIR/looked, and
+# every later one <end bytes>, the first taking <seconds> more after it makes looked. A stop of a
+# unit is logged and stops nothing (the run's process group is what a stop ends here):
+# fake_scopes <bytes> <nsec> [<end bytes> [<seconds>]]
+fake_scopes() {
+  local name bytes cache=3221225472 dir
+  stub_command uname
+  stub_reply uname Linux
+  for name in first end; do
+    bytes=$1
+    [[ $name == first || -z ${3:-} ]] || bytes=$3
+    dir=$TEAM_CGROUP_ROOT/sys/fs/cgroup/heavy-$name.scope
+    mkdir -p "$dir"
+    echo $((bytes + cache)) >"$dir/memory.current"
+    printf 'anon %d\nfile %d\nshmem 0\n' "$bytes" "$cache" >"$dir/memory.stat"
+    # With SCOPE_SWAP set, each scope's cgroup also holds that much swap.
+    [[ -z ${SCOPE_SWAP:-} ]] || echo "$SCOPE_SWAP" >"$dir/memory.swap.current"
+  done
+  stub_script systemctl <<SH
+case \$2 in
+  show)
+    if [[ \$3 == -P && \$4 == Version ]]; then echo 262
+    elif [[ \$3 == -P && \$4 == ControlGroup ]]; then
+      if [[ -e $BATS_TEST_TMPDIR/looked ]]; then echo /heavy-end.scope
+      else touch $BATS_TEST_TMPDIR/looked; sleep ${4:-0}; echo /heavy-first.scope; fi
+    else printf 'CPUUsageNSec=%s\\n' $2; fi ;;
+  stop) ;;
+  *) echo "systemctl stub: unplanned call: \$*" >&2; exit 127 ;;
+esac
+SH
 }
 
 # capacity_room <bytes> [<level>]: a stored reading, taken now, of a 32 GiB machine whose other
@@ -2377,6 +2437,14 @@ assert_equal() {
 assert_contains() {
   if [[ $1 != *"$2"* ]]; then
     printf 'expected to contain: %s\nactual: %s\n' "$2" "$1" >&2
+    return 1
+  fi
+}
+
+# assert_regex <text> <extended regex>
+assert_regex() {
+  if [[ ! $1 =~ $2 ]]; then
+    printf 'expected to match: %s\nactual:   %s\n' "$2" "$1" >&2
     return 1
   fi
 }

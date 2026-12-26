@@ -55,11 +55,12 @@ jobs:
           docker logs arch
           echo "::error::the Arch machine did not boot: ${state:-no answer}"
           exit 1
-      # Daniel's own user with sudo (passwordless here, where nobody can type it), the checkout at
-      # ~/agent-team, and the user manager that Daniel's SSH login would have started.
+      # Daniel's own user, an administrator (wheel, as team-bootstrap reads it) with sudo
+      # (passwordless here, where nobody can type it), the checkout at ~/agent-team, and the user
+      # manager that Daniel's SSH login would have started.
       - name: Daniel's first steps
         run: |
-          docker exec arch bash -c 'useradd -m daniel && echo "daniel ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/daniel'
+          docker exec arch bash -c 'useradd -m -G wheel daniel && echo "daniel ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/daniel'
           docker cp "$GITHUB_WORKSPACE" arch:/home/daniel/agent-team
           docker exec arch bash -c 'chown -R daniel: /home/daniel/agent-team && systemctl start "user@$(id -u daniel).service"'
       - name: The drill

@@ -148,12 +148,18 @@ function carrying(mark, of = "environ") {
 // the browser's process shows; "spawned", as soon as that process shows, so before its launch has
 // returned; "early", as soon as Playwright has made the browser's profile directory, so as it starts
 // it, and then the rest, each after `gap` ms, once a second marked process shows. Its { status,
-// signal, stderr }, the pids still carrying its mark, and what is left in the TMPDIR it ran in.
-async function signalled(t, engine, signals, gap, when = "up") {
+// signal, stderr }, the pids still carrying its mark, and what is left in the TMPDIR it ran in. With
+// `held`, Playwright's removal of its directories never ends, and the signal after the first is sent
+// once that removal has begun, so with the browser already gone: a browser still up 3 s after a
+// signal is killed, since Firefox's close now and then outlasts the call's own limit on it, and the
+// removal begins when the browser's process ends, however it does.
+async function signalled(t, engine, signals, gap, when = "up", { held = false } = {}) {
   const mark = `ENGINE_TILE_MARK_${process.pid}_${engine}_signal`;
   const own = tempDir("engine-tile-signal-tmp");
   const args = [command, "--engine", engine, "--viewport", "390x844x1", "--out", outFile("signal.png"), "--goto", url("/never"), "--wait", "never shows"];
-  const child = spawn(process.execPath, args, { env: cleanEnvironment({ TMPDIR: own, [mark]: "1" }), stdio: ["ignore", "pipe", "pipe"] });
+  const begun = outFile("removal-begun");
+  const hook = held ? ["--import", `data:text/javascript,${encodeURIComponent(heldRemoval(begun))}`] : [];
+  const child = spawn(process.execPath, [...hook, ...args], { env: cleanEnvironment({ TMPDIR: own, [mark]: "1" }), stdio: ["ignore", "pipe", "pipe"] });
   t.after(() => child.kill("SIGKILL"));
   let stderr = "";
   child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
@@ -186,7 +192,21 @@ async function signalled(t, engine, signals, gap, when = "up") {
     for (const signal of signals) {
       child.kill(signal);
       await sleep(gap);
+      if (!held) continue;
+      const closing = () => !existsSync(begun) && child.exitCode === null;
+      for (let tries = 0; closing() && tries < 300; tries++) await sleep(10);
+      if (closing()) {
+        for (const pid of carrying(mark).filter((pid) => pid !== String(child.pid))) {
+          try {
+            process.kill(Number(pid), "SIGKILL");
+          } catch {
+            // gone since it was listed
+          }
+        }
+      }
+      for (let tries = 0; closing() && tries < 1000; tries++) await sleep(10);
     }
+    if (held) assert.ok(existsSync(begun), "Playwright never began removing its directories");
   }
   const end = await ended;
   let left = carrying(mark);
@@ -196,6 +216,20 @@ async function signalled(t, engine, signals, gap, when = "up") {
   }
   return { ...end, stderr, left, leftovers: readdirSync(own) };
 }
+
+// A preload under which an asynchronous removal of a Playwright directory writes `begun` and then
+// waits, past any call's end.
+const heldRemoval = (begun) => `
+  import fs from "node:fs";
+  const rm = fs.promises.rm;
+  fs.promises.rm = async (path, options) => {
+    if (String(path).includes("playwright")) {
+      fs.writeFileSync(${JSON.stringify(begun)}, "");
+      await new Promise((resolve) => setTimeout(resolve, 60_000));
+    }
+    return rm(path, options);
+  };
+`;
 
 const signIn = (password) => [
   "--goto", url("/login"),
@@ -401,6 +435,15 @@ describe("engine-tile", () => {
         if (!(await has(t, engine))) return;
         const answer = await signalled(t, engine, ["SIGINT"], 0, "spawned");
         assert.equal(answer.stderr, `engine-tile: ${engine} stopped by SIGINT\n`);
+        assert.equal(answer.status, 1, `ended by ${answer.signal}`);
+        assert.deepEqual(answer.left, []);
+        assert.deepEqual(answer.leftovers, []);
+      });
+
+      test("a second signal once the browser is gone, its directories still being removed, leaves none behind", async (t) => {
+        if (!(await has(t, engine))) return;
+        const answer = await signalled(t, engine, ["SIGTERM", "SIGTERM"], 50, "up", { held: true });
+        assert.equal(answer.stderr, `engine-tile: ${engine} stopped by SIGTERM\n`);
         assert.equal(answer.status, 1, `ended by ${answer.signal}`);
         assert.deepEqual(answer.left, []);
         assert.deepEqual(answer.leftovers, []);

@@ -31,10 +31,11 @@ use crate::wire::{
     NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
     OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer,
     PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer,
-    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest,
-    QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
-    StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
-    ZoneSetAnswer, ZoneSetRequest, canonical_home, socket_path,
+    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
+    QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
+    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery,
+    UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home,
+    socket_path,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -340,6 +341,17 @@ impl Client {
     ) -> Result<QueueChangeAnswer, ClientError> {
         self.call(
             &Target::QueueAmend,
+            Some(body(request, &self.socket)?),
+            QUEUE_CHANGE_WAIT,
+        )
+    }
+
+    pub fn queue_ready(
+        &self,
+        request: &QueueReadyRequest,
+    ) -> Result<QueueChangeAnswer, ClientError> {
+        self.call(
+            &Target::QueueReady,
             Some(body(request, &self.socket)?),
             QUEUE_CHANGE_WAIT,
         )

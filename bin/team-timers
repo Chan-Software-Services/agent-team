@@ -255,7 +255,8 @@
 #                     or off the lease. There the step reads claude agents --json --all in place of
 #                     the plain list, and a job is live when its state is not stopped, its pid names
 #                     a running process, and its startedAt, when it is a number, is at or after this
-#                     boot's start (/proc/stat's btime); every other job not stopped is dead, and
+#                     boot's start (boot_time in bin/lib/team.sh; with a start that cannot be read,
+#                     no job counts as from before it); every other job not stopped is dead, and
 #                     the problems above follow the same test. Then the first rule that applies,
 #                     each logging its line:
 #                       1. the list cannot be read: nothing starts and the step fails, as above;
@@ -2104,21 +2105,11 @@ session_list() {
   [[ -z $list_why ]]
 }
 
-# This boot's start in epoch seconds: btime in /proc/stat (TEAM_BOOT_TIME, for the tests).
-boot_time() {
-  if [[ -n ${TEAM_BOOT_TIME:-} ]]; then
-    echo "$TEAM_BOOT_TIME"
-  else
-    awk '$1 == "btime" { print $2 }' /proc/stat
-  fi
-}
-
 # The jobs of the --all list in $sessions, each with its id and whether it is live: its state is
 # not stopped, its pid names a running process, and it did not start before this boot.
 judged_jobs() {
   local running
-  running=$(jq -r '.[] | objects | .pid | numbers | select(. > 0)' <<<"$sessions" |
-    while read -r pid; do ! kill -0 "$pid" 2>/dev/null || echo "$pid"; done | jq -cs .)
+  running=$(running_pids "$sessions")
   jq -c --argjson running "$running" --argjson boot "$boot" 'map(objects
     | . + {id: (.id // ((.sessionId // "")[:8])),
            live: (.state != "stopped" and (.pid as $pid | $running | any(. == $pid))
@@ -2328,7 +2319,7 @@ coordinator_step() {
   step_ok coordinator
   live=$sessions
   if ((${#all[@]})); then
-    boot=$(boot_time)
+    boot=$(boot_time) || boot=0
     jobs=$(judged_jobs)
     live=$(jq -c 'map(select(.live))' <<<"$jobs")
   fi

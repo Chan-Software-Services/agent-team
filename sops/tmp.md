@@ -17,9 +17,10 @@ An entry is removed only when every rule holds, each checked again on the entry 
 
 - **Type**: a real directory or a regular file; a symbolic link, a socket, a device or a pipe never is, whatever it points at.
 - **Owner**: the user running the sweep.
+  Two set-ups on one machine, one of them in a team account (`sops/own-user.md`), share `/tmp`, so each sweeps only its own.
 - **Name**: one of three rules names it whole.
   - The list: a line of `bin/lib/tmp-leftovers` (below).
-  - The task rule: `agent-team-T<n>`, or `t<n>` or `T<n>` followed by `-`, `.` or `_` and at least one more character, when the ledger knows task `T<n>` and it is not open.
+  - The task rule: `agent-team-<uid>-T<n>` or `agent-team-T<n>`, or `t<n>` or `T<n>` followed by `-`, `.` or `_` and at least one more character, when the ledger knows task `T<n>` and it is not open.
     A number the ledger does not know is kept, and so is every such entry when the ledger cannot be read, which the run says once on stderr and which fails nothing.
   - The gate rule: `agent-team-gate-<8 letters, digits or dashes>`, a gate session's tmp.
 - **Age**: last modified at least 60 minutes ago, or 24 hours for the gate rule.
@@ -47,7 +48,8 @@ To add a source, add one line to that file in a PR on this repository:
 
 ## The session tmp and task-named scratch
 
-- A session tmp is `agent-team-T<n>`, a task's own session `TMPDIR`, or `agent-team-gate-<8 characters>`, a gate session's, a real directory of this user's directly under the `/tmp` root, never a link.
+- A session tmp is `agent-team-<uid>-T<n>`, a task's own session `TMPDIR`, or `agent-team-gate-<8 characters>`, a gate session's, a real directory of this user's directly under the `/tmp` root, never a link.
+  The name holds the user's id, since two set-ups on one machine run the same tasks; one made by a session started before it did is `agent-team-T<n>`.
 - A closed task's session tmp is removed whole, read-only trees included, and a gate session's once it is a day old.
 - An open task's session tmp is never removed whole: the list alone applies to the entries directly inside it.
 - A worker's scratch that must be outside the home directory (a bats `TMPDIR`, a reviewer's test directory) goes under `$TMPDIR` in a confined session, whose `$TMPDIR` is its task's session tmp, since the kernel refuses its removals outside its roots, and a topic, planner or reviewer session's every write outside its write set (`$TMPDIR` in both), so bats could not clean up a run directory made anywhere else; that session tmp is removed whole once the task is closed.

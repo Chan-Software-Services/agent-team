@@ -9,3 +9,4 @@ This machine runs many other agents' tests beside yours, so its CPUs, its proces
 - Name each stack, container, network, volume and scratch path you make after this gate run, or leave Compose's default name for this worktree, never after the branch, a task or ticket id (such as `TEAM_TASK`'s value): the pull request's wording may have to leave those out.
 - Read, and never run or import, a script whose run changes data (a migration, a seeder, a reset) when the run's intent says it is not run, or when running it here would reach the project's production; a run against your worktree's own local stack is fine unless the intent rules it out.
   An import runs the file's top level, so a loop that imports each changed module leaves such a script out.
+- Before you judge or change the repository, read the `AGENTS.md` at its top when there is one: it holds the project's own rules, and it may not be in your prompt.

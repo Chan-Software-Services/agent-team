@@ -12,3 +12,14 @@ The ticket that writes it follows this, and every other ticket leaves the proof 
 5. When `{{team_bin}}/team consult list --mine` shows the audit refused, write the packet, with its `Task: {{task}}` line, to `.scratch/task/work/proof-audit.md` and name that file in your report.
 
 A plateaued benchmark is never a proof, and you add no machine-checked proof unless the spec asks for one.
+
+When the spec asks for one, its ticket comes before the one that writes the proof, and it leaves the proof as it is.
+`{{team_code}}/templates/proof.md` says what its `## Machine check` section holds, where its files go and when its tool may be installed.
+
+- Write the claim in plain words and then the formal statement that says it; the plain claim names every condition the statement assumes.
+- The proof holds no `sorry` and no axiom beyond `propext`, `Classical.choice` and `Quot.sound`, and a second checker (Lean's `leanchecker`) passes it.
+- Tie the model to the real code: scripts that run both on generated and on real inputs and compare the answers.
+- Plant a false version, a skip rule that is wrong, carry it into the model, and see the proof fail on it.
+- Commit the source, the tie's scripts and the planted versions under `docs/proofs/<slug>/`, with no real data in them.
+- Write what the section holds in your build notes; the ticket that writes the proof adds the section from them.
+- A later head that changes a modelled file runs the check again and records the new blobs.

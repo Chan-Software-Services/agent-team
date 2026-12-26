@@ -38,7 +38,7 @@ const PROJECT_STRINGS: &[&str] = &[
     "merge_method",
     "task_dir",
 ];
-const PROJECT_LISTS: &[&str] = &["required_checks", "docs", "toolkits"];
+const PROJECT_LISTS: &[&str] = &["required_checks", "docs", "toolkits", "test_commands"];
 const PROJECT_REQUIRED: &[&str] = &[
     "repo",
     "path",
@@ -53,6 +53,7 @@ const PROJECT_REQUIRED: &[&str] = &[
 ];
 const PROJECT_OPTIONAL: &[&str] = &[
     "local_checks",
+    "test_commands",
     "changed_tests",
     "branch_ci",
     "uptime",
@@ -70,6 +71,8 @@ const RETIRED: &[(&str, &str)] = &[
         "moved to the team home's models.toml (sops/models.md)",
     ),
 ];
+const MOST_TEST_COMMANDS: usize = 32;
+const MOST_TEST_WORDS: usize = 4;
 const UPTIME_KEYS: &[&str] = &["name", "url", "expect"];
 const LOOPBACK: &[&str] = &["127.0.0.1", "localhost", "::1"];
 const VISIBILITIES: &[&str] = &["public", "private"];
@@ -186,6 +189,7 @@ pub struct Project {
     pub merge_method: MergeMethod,
     pub required_checks: Vec<String>,
     pub local_checks: Vec<String>,
+    pub test_commands: Vec<String>,
     pub changed_tests: Option<String>,
     pub branch_ci: Option<String>,
     pub uptime: Vec<Uptime>,
@@ -478,6 +482,37 @@ fn is_relative_path(value: &str) -> bool {
     !value.is_empty()
         && !value.starts_with(['/', '~'])
         && !value.split('/').any(|part| part == "..")
+}
+
+fn test_commands_problems(name: &str, commands: &[toml::Value]) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    if commands.len() > MOST_TEST_COMMANDS {
+        problems.push(hard(format!(
+            "{name}.test_commands: must list at most {MOST_TEST_COMMANDS} commands"
+        )));
+    }
+    problems.extend(
+        commands
+            .iter()
+            .filter_map(toml::Value::as_str)
+            .filter(|command| !test_command_like(command))
+            .map(|command| {
+                hard(format!(
+                    "{name}.test_commands: {command:?} must be one to four words separated by single spaces, each of A-Z a-z 0-9 _ . / : = @ % + -"
+                ))
+            }),
+    );
+    problems
+}
+
+fn test_command_like(command: &str) -> bool {
+    let word = |word: &str| {
+        !word.is_empty()
+            && word
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_./:=@%+-".contains(&byte))
+    };
+    command.split(' ').count() <= MOST_TEST_WORDS && command.split(' ').all(word)
 }
 
 fn strings(value: &toml::Value) -> bool {
@@ -957,6 +992,9 @@ fn problems_of(registry: &Table) -> Vec<Problem> {
             }
             Some(_) | None => {}
         }
+        if let Some(commands) = project.get("test_commands").and_then(toml::Value::as_array) {
+            problems.extend(test_commands_problems(name, commands));
+        }
         if let Some(tests) = project.get("changed_tests")
             && tests
                 .as_str()
@@ -1147,6 +1185,7 @@ fn build(registry: &Table) -> Registry {
                 },
                 required_checks: list_of(project, "required_checks"),
                 local_checks: list_of(project, "local_checks"),
+                test_commands: list_of(project, "test_commands"),
                 changed_tests: project
                     .get("changed_tests")
                     .and_then(toml::Value::as_str)

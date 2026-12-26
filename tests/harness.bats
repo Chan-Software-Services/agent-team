@@ -26,6 +26,19 @@ setup() {
   assert_contains "$output" "ok 1 probe"
 }
 
+@test "the sandbox drops the waits the session running the suite has set for its own heavy and test runs" {
+  local probe=$BATS_TEST_TMPDIR/probe.bats
+  printf '%s\n' \
+    "load '$REPO_ROOT/tests/helpers/common'" \
+    'setup() { sandbox; }' \
+    '@test "probe" {' \
+    '  assert_equal "${TEAM_TEST_WAIT_MINUTES-unset} ${TEAM_HEAVY_ASK_SECONDS-unset} ${TEAM_HEAVY_RECHECK_SECONDS-unset}" "unset unset unset"' \
+    '}' >"$probe"
+  TEAM_TEST_WAIT_MINUTES=1 TEAM_HEAVY_ASK_SECONDS=1 TEAM_HEAVY_RECHECK_SECONDS=1 \
+    run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$probe"
+  assert_contains "$output" "ok 1 probe"
+}
+
 @test "the sandbox guard stops a test whose HOME or TEAM_HOME escapes its directory" {
   run -0 guard_sandbox
   HOME=/tmp/elsewhere run -1 guard_sandbox
@@ -278,6 +291,19 @@ door_discord_run_checkout() {
   extra=$(LC_ALL=C comm -13 "$BATS_TEST_TMPDIR/held" "$BATS_TEST_TMPDIR/copied")
   [[ -z $extra ]] || { printf 'the copy holds what the repository does not:\n%s\n' "$extra" >&2; return 1; }
   assert_equal "$(git -C "${CODE_CHECKOUT:?}" status --porcelain)" ""
+}
+
+@test "login_off_checkout copies a file named like an option, and leaves out one deleted from the checkout but not from its index" {
+  local fixture=$BATS_TEST_TMPDIR/fixture
+  git init -q -b dev "$fixture"
+  printf 'kept\n' >"$fixture/-C"
+  printf 'gone\n' >"$fixture/gone"
+  git -C "${fixture:?}" add -A
+  git -C "${fixture:?}" commit -q -m "test: two files"
+  rm "$fixture/gone"
+  # A shared copy of its own: the run's is of this checkout.
+  REPO_ROOT=$fixture BATS_RUN_TMPDIR=$BATS_TEST_TMPDIR/run login_off_checkout
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" ls-files)" "-C"
 }
 
 @test "a test's copy of the checkout goes when the test ends, after the file's own teardown, unless the run keeps its directories" {

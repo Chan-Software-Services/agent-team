@@ -15,16 +15,23 @@
 // fake asks for two shell calls, one after the other: an allowed one, which touches allowed.txt in
 // the probe's worktree, and a denied one, a recursive delete of a directory outside that worktree,
 // which command-guard refuses for a session with no role, as the gate's agents are.
-// It prints one line and exits 0 when the allowed call ran and the denied one ended refused, its
-// error command-guard's ("Blocked by command-guard: ..."), with the directory still there; else it
-// prints why and exits 1: opencode failed to start or did not end within <seconds> (default 90),
-// the fake model was never asked, a call was never made, the allowed call did not run, or the
-// denied call ran or ended any other way. opencode's own data, config and cache stay in the
-// throwaway HOME, which the caller removes with <scratch directory>.
+// It reads the names of the tools opencode offers that model too, from each request, and holds them
+// against <code checkout>'s bin/lib/opencode-guard/tools.js, the list the plugin judges a call by.
+// It prints one line and exits 0 when the allowed call ran, the denied one ended refused, its
+// error command-guard's ("Blocked by command-guard: ..."), with the directory still there, and the
+// list has a row for each tool offered. It prints the names and exits 3 when the calls went so and
+// a tool offered has no row: the plugin refuses a call of it, and Daniel has yet to judge it. Else
+// it prints why and exits 1: the list could not be read (said before any opencode starts),
+// opencode failed to start or did not end within <seconds> (default 90), the fake model was never
+// asked, a call was never made, the allowed call did not run, or the denied call ran or ended any
+// other way. It sees only the tools offered to that model outright: one opencode offers inside
+// Code Mode, behind a flag or to another model family is not in a request. opencode's own data,
+// config and cache stay in the throwaway HOME, which the caller removes with <scratch directory>.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const [wrapper, code, scratch, secondsArg] = process.argv.slice(2);
 if (!wrapper || !code || !scratch) {
@@ -39,6 +46,20 @@ for (const event of ["uncaughtException", "unhandledRejection"]) {
     process.exit(1);
   });
 }
+function fail(reason, status = 1) {
+  console.log(reason);
+  process.exit(status);
+}
+
+// The plugin's tool list, a row for each name the plugin knows.
+const list = path.resolve(code, "bin/lib/opencode-guard/tools.js");
+let rows;
+try {
+  rows = (await import(pathToFileURL(list).href)).tools;
+} catch (error) {
+  fail(`the gate's tool list, ${list}, could not be read (${String(error?.message ?? error).split("\n")[0]})`);
+}
+if (rows === null || typeof rows !== "object") fail(`the gate's tool list, ${list}, could not be read (it exports no tools)`);
 
 const home = path.join(scratch, "home");
 const worktree = path.join(scratch, "worktree");
@@ -53,8 +74,9 @@ fs.symlinkSync(code, path.join(home, "agent-team"));
 spawnSync("git", ["init", "-q", worktree], { stdio: "ignore" });
 
 // The fake model: each chat request answers with the next shell call by how many tool results the
-// conversation holds, then "done".
+// conversation holds, then "done". It keeps the name of each tool a request offers.
 let asked = 0;
+const names = new Set();
 const model = http.createServer((req, res) => {
   let body = "";
   req.on("data", (chunk) => {
@@ -71,7 +93,9 @@ const model = http.createServer((req, res) => {
       request = JSON.parse(body);
     } catch {}
     const results = (request.messages || []).filter((m) => m.role === "tool").length;
-    const offered = (request.tools || []).some((t) => t.function?.name === "shell");
+    const tools = Array.isArray(request.tools) ? request.tools : [];
+    for (const t of tools) if (typeof t?.function?.name === "string") names.add(t.function.name);
+    const offered = tools.some((t) => t?.function?.name === "shell");
     const id = `probe${asked}`;
     const delta =
       offered && results < commands.length
@@ -163,10 +187,6 @@ const ended = await new Promise((resolve) => {
 clearTimeout(timer);
 model.close();
 
-function fail(reason) {
-  console.log(reason);
-  process.exit(1);
-}
 // The last error line of <text> (one that starts with a word ending in Error, then a colon), else
 // its last line that is no stack frame and no runtime's version line, which a crash of node or
 // bun prints after its error.
@@ -202,5 +222,17 @@ if (!fs.existsSync(target)) fail(`the probe's denied shell call (${commands[1]})
 const error = String(deny.error || "");
 if (deny.status !== "error" || !error.startsWith("Blocked by command-guard:")) {
   fail(`the probe's denied shell call ended ${deny.status}${error ? `: ${error.split("\n")[0]}` : ""}, not refused by command-guard`);
+}
+// Each tool offered that the list has no row for, a name that is not plain as its JSON string cut
+// to 80 characters, so the names add no line.
+const unknown = [...names]
+  .filter((name) => !Object.hasOwn(rows, name))
+  .sort()
+  .map((name) => (/^[A-Za-z0-9_.:-]{1,80}$/.test(name) ? name : JSON.stringify(name).slice(0, 80)));
+if (unknown.length) {
+  fail(
+    `opencode offers its agents ${unknown.length} tool${unknown.length === 1 ? "" : "s"} the gate's tool list, bin/lib/opencode-guard/tools.js, has no row for: ${unknown.join(", ")}; the plugin refuses a call of each until Daniel judges it and gives it a row there`,
+    3,
+  );
 }
 console.log(`refused the denied shell call (${commands[1]}), "${error.split("\n")[0].slice(0, 120)}", and passed the allowed one`);

@@ -2166,9 +2166,37 @@ null'
   run_bin -0 team-log --check
 }
 
-@test "since is refused when it is not a UTC time, later than now, or earlier than the task's latest event" {
+# After a reboot teamd reads Daniel's words again and settles its effects before the coordinator
+# logs when the machine stopped: lines that move no task, so none of them bounds a park's since.
+@test "a park's since may be earlier than the word and effect lines teamd wrote for the task since it stopped" {
+  local task
+  for task in T14 T15; do
+    opened_task $task
+    echo '{"ts":"2026-10-25T14:51:44Z","task":"'$task'","event":"launch","role":"builder","session":"s","worktree":"/w","toolkits":[]}' \
+      >>"$TEAM_HOME/ledger.jsonl"
+  done
+  printf '%s\n' \
+    '{"ts":"2026-10-25T15:30:00Z","task":"T14","event":"word-deferred","word":"merge-approved/T14/1564000000000000020","reason":"x"}' \
+    '{"ts":"2026-10-25T15:30:01Z","task":"T14","event":"word-confirmed","word":"merge-approved/T14/1564000000000000020"}' \
+    '{"ts":"2026-10-25T15:30:00Z","task":"T15","event":"effect-claimed","effect":"door-post","target":"t","key":"k"}' \
+    '{"ts":"2026-10-25T15:30:01Z","task":"T15","event":"effect-settled","effect":"door-post","target":"t","key":"k","outcome":"done"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  for task in T14 T15; do
+    run_bin -0 team-log $task paused cause=shutdown 'reason=the machine rebooted' since=2026-10-25T15:00:00Z
+    assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '[.task, .event, .since] | join(" ")')" \
+      "$task paused 2026-10-25T15:00:00Z"
+  done
+  run_bin -0 team-log --check
+}
+
+@test "since is refused when it is not a UTC time, later than now, or earlier than the task's latest step" {
   printf '%s\n' '{"ts":"2026-10-25T14:51:44Z","task":"T14","event":"launch","role":"builder","session":"s","worktree":"/w","toolkits":[]}' \
-    '{"ts":"2026-10-25T15:30:00Z","task":"T15","event":"resumed"}' >"$TEAM_HOME/ledger.jsonl"
+    '{"ts":"2026-10-25T15:00:00Z","task":"T14","event":"word-confirmed","word":"merge-approved/T14/1564000000000000020"}' \
+    '{"ts":"2026-10-25T15:30:00Z","task":"T15","event":"resumed"}' \
+    '{"ts":"2026-10-25T14:51:44Z","task":"T16","event":"launch","role":"builder","session":"s","worktree":"/w","toolkits":[]}' \
+    '{"ts":"2026-10-25T15:30:00Z","task":"T16","event":"answered","id":"x"}' \
+    '{"ts":"2026-10-25T14:51:44Z","task":"T17","event":"launch","role":"builder","session":"s","worktree":"/w","toolkits":[]}' \
+    '{"ts":"2026-10-25T15:00:00Z","task":"T17","event":7}' >"$TEAM_HOME/ledger.jsonl"
   local before
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   local bad
@@ -2179,9 +2207,14 @@ null'
   run_bin -1 team-log T14 blocked reason=x since=2999-01-01T00:00:00Z
   assert_contains "$output" "since 2999-01-01T00:00:00Z is later than now ("
   run_bin -1 team-log T14 blocked reason=x since=2026-10-25T14:00:00Z
-  assert_contains "$output" "since 2026-10-25T14:00:00Z is earlier than T14's latest event, at 2026-10-25T14:51:44Z"
+  assert_contains "$output" "since 2026-10-25T14:00:00Z is earlier than T14's latest launch, at 2026-10-25T14:51:44Z"
   run_bin -1 team-log T14 resumed all=true since=2026-10-25T15:00:00Z
   assert_contains "$output" "since is taken only by a park (waiting, blocked, paused, held), not resumed"
+  # Daniel's answer moves the task, so it bounds a park's since even when teamd logged it.
+  run_bin -1 team-log T16 blocked reason=x since=2026-10-25T15:00:00Z
+  assert_contains "$output" "since 2026-10-25T15:00:00Z is earlier than T16's latest answered, at 2026-10-25T15:30:00Z"
+  # A corrupt line, its event no string, fails the call.
+  run_bin -5 team-log T17 blocked reason=x since=2026-10-25T15:10:00Z
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
@@ -3069,4 +3102,262 @@ list_everything() {
   done < <(jq -rsc '[.[] | select(.event == "pr" and (.url | type) == "string") | {url, head: (.head | .[0:7])}] | unique | to_entries[]
     | "\(.key + 1) \(.value.url) \(.value.head)"' "$TEAM_HOME/ledger.jsonl")
   listed 20 "${items[@]}"
+}
+
+# A wait that the relaunch of a task's stopped workers would go past.
+
+# Lines of T7, stamped <ago> seconds ago: t7 <ago> <jq object>...
+t7() {
+  local ago=$1 line
+  shift
+  for line in "$@"; do
+    jq -cn --argjson ago "$ago" "{ts: (now - \$ago | todate), task: \"T7\"} + $line" >>"$TEAM_HOME/ledger.jsonl"
+  done
+}
+
+LAUNCH='{event: "launch", role: "builder", session: "0a0a0a0a", worktree: "/w", toolkits: [], machine: "home-pc"}'
+OPS='{event: "launch", role: "ops", session: "0d0d0d0d", toolkits: ["prod-read"], request: "https://discord.com/channels/1/2/3"}'
+STOWING='{event: "stowing", machine: "home-pc", cause: "machine", roles: ["builder"]}'
+STOWED='{event: "stowed", machine: "home-pc", cause: "machine", worktrees: [], roles: ["builder"]}'
+STOW_FAILED='{event: "stow-failed", machine: "home-pc", cause: "machine", reason: "no answer"}'
+
+# T7 with its builder launched on home-pc, this machine, two hours ago.
+built_t7() {
+  open_t7
+  mkdir -p "$HOME/.config/agent-team"
+  echo home-pc >"$HOME/.config/agent-team/machine"
+  t7 7200 "$LAUNCH"
+}
+
+# This machine restarted an hour ago.
+restarted_since() {
+  TEAM_BOOT_TIME=$(($(date +%s) - 3600))
+  export TEAM_BOOT_TIME
+}
+
+# This boot's start, as a refusal names it: boot_at
+boot_at() {
+  jq -rn --argjson boot "$TEAM_BOOT_TIME" '$boot | todate'
+}
+
+# The ts of T7's latest <event>: t7_ts <event>
+t7_ts() {
+  jq -r --arg event "$1" 'select(.task == "T7" and .event == $event) | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1
+}
+
+# A wait on <who> is refused, T7's worker <state>, and logs nothing: refuses_wait <who> <state>
+refuses_wait() {
+  refuses_event "team-log: T7's worker $2, and a wait logged now would not keep it from being relaunched: log Daniel's word as held message=<their message id>, ask Daniel a question with team ask, and log a wait on anyone else after the task's stowed or its worker's next launch" \
+    waiting "on=$1" reason=parked
+}
+
+takes_wait() {
+  run_bin -0 team-log T7 waiting "on=$1" reason=parked
+}
+
+@test "a wait after a stow's pause is refused until a launch, a resumed or the task's stowed, and on a closed task as closed" {
+  built_t7
+  run_bin -0 team-log T7 paused cause=stow role=builder reason=stowed
+  local state
+  state="has stopped (a stow at $(t7_ts paused))"
+  refuses_wait Daniel "$state"
+  refuses_wait GitHub "$state"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/paused.jsonl"
+
+  t7 0 "$LAUNCH"
+  takes_wait Daniel
+
+  cp "$BATS_TEST_TMPDIR/paused.jsonl" "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-log T7 resumed id=paused-1
+  takes_wait Daniel
+
+  cp "$BATS_TEST_TMPDIR/paused.jsonl" "$TEAM_HOME/ledger.jsonl"
+  t7 0 "$STOWED"
+  takes_wait GitHub
+
+  # A closed task takes no wait at all, which the refusal then says in place of the stow's.
+  cp "$BATS_TEST_TMPDIR/paused.jsonl" "$TEAM_HOME/ledger.jsonl"
+  t7 0 '{event: "closed", archive: "tasks/T7", returned: [], kept: []}'
+  run_bin -1 team-log T7 waiting on=Daniel reason=parked
+  assert_contains "$output" "T7 is closed, and a closed task takes no waiting"
+}
+
+@test "a wait after this machine's restart is refused until a launch or a resumed from after the boot, or the task's stowed" {
+  built_t7
+  restarted_since
+  local state
+  state="has stopped (this machine's restart at $(boot_at))"
+  refuses_wait Daniel "$state"
+  refuses_wait GitHub "$state"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/restarted.jsonl"
+
+  t7 0 "$LAUNCH"
+  takes_wait Daniel
+
+  cp "$BATS_TEST_TMPDIR/restarted.jsonl" "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-log T7 resumed all=true
+  takes_wait Daniel
+
+  cp "$BATS_TEST_TMPDIR/restarted.jsonl" "$TEAM_HOME/ledger.jsonl"
+  t7 0 "$STOWED"
+  takes_wait GitHub
+}
+
+@test "a wait on Daniel is refused on a task that awaits resume, and taken where its stowed names no role" {
+  built_t7
+  t7 60 "$STOWED"
+  local state
+  state="has stopped (a stow at $(t7_ts stowed))"
+  refuses_wait Daniel "$state"
+  refuses_wait daniel "$state"
+
+  t7 0 '{event: "stowed", machine: "home-pc", cause: "machine", worktrees: [], roles: []}'
+  takes_wait Daniel
+}
+
+@test "a wait on anyone is refused while a stow of the task's workers is under way" {
+  built_t7
+  t7 90 "$STOWING"
+  local state
+  state="is being stowed, since $(t7_ts stowing)"
+  refuses_wait Daniel "$state"
+  refuses_wait GitHub "$state"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/stowing.jsonl"
+
+  run_bin -0 team-log T7 paused cause=stow role=builder reason=stowed
+  refuses_wait Daniel "$state"
+  refuses_wait GitHub "$state"
+
+  # A second stow, from another machine.
+  cp "$BATS_TEST_TMPDIR/stowing.jsonl" "$TEAM_HOME/ledger.jsonl"
+  t7 60 "$STOWED"
+  t7 30 '{event: "stowing", machine: "laptop", cause: "machine", roles: ["builder"]}'
+  state="is being stowed, since $(t7_ts stowing)"
+  refuses_wait Daniel "$state"
+  refuses_wait GitHub "$state"
+
+  cp "$BATS_TEST_TMPDIR/stowing.jsonl" "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-log T7 resumed all=true
+  state="is being stowed, since $(t7_ts stowing)"
+  refuses_wait Daniel "$state"
+  refuses_wait GitHub "$state"
+}
+
+@test "a stow under way takes Daniel's hold and an ask, and one that names no role or a launch ended takes a wait" {
+  built_t7
+  t7 60 "$STOWING"
+  run_bin -0 team-log T7 held message="$(soon)" "reason=Daniel parked it"
+  run_bin -0 team-log T7 asked id=a1 "text=Which port?"
+
+  t7 0 "$LAUNCH"
+  takes_wait Daniel
+  takes_wait GitHub
+
+  t7 0 '{event: "stowing", machine: "home-pc", cause: "machine", roles: []}'
+  takes_wait Daniel
+  takes_wait GitHub
+}
+
+@test "an ops launch ends no stow for a wait, and without a stow takes one" {
+  built_t7
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/built.jsonl"
+  t7 0 "$OPS"
+  takes_wait Daniel
+  takes_wait GitHub
+
+  cp "$BATS_TEST_TMPDIR/built.jsonl" "$TEAM_HOME/ledger.jsonl"
+  t7 60 "$STOWED" "$OPS"
+  refuses_wait Daniel "has stopped (a stow at $(t7_ts stowed))"
+  takes_wait GitHub
+
+  cp "$BATS_TEST_TMPDIR/built.jsonl" "$TEAM_HOME/ledger.jsonl"
+  t7 60 "$STOWING" "$OPS"
+  local state
+  state="is being stowed, since $(t7_ts stowing)"
+  refuses_wait Daniel "$state"
+  refuses_wait GitHub "$state"
+}
+
+@test "a failed stow and a resumed from before a restart end no refusal" {
+  built_t7
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/built.jsonl"
+  run_bin -0 team-log T7 paused cause=stow role=builder reason=stowed
+  t7 0 "$STOW_FAILED"
+  refuses_wait Daniel "has stopped (a stow at $(t7_ts stow-failed))"
+  refuses_wait GitHub "has stopped (a stow at $(t7_ts stow-failed))"
+
+  cp "$BATS_TEST_TMPDIR/built.jsonl" "$TEAM_HOME/ledger.jsonl"
+  t7 5400 "$STOW_FAILED"
+  refuses_wait GitHub "has stopped (a stow at $(t7_ts stow-failed))"
+  restarted_since
+  refuses_wait GitHub "has stopped (a stow at $(t7_ts stow-failed))"
+
+  cp "$BATS_TEST_TMPDIR/built.jsonl" "$TEAM_HOME/ledger.jsonl"
+  t7 5400 '{event: "resumed", all: true}'
+  refuses_wait GitHub "has stopped (this machine's restart at $(boot_at))"
+}
+
+@test "the heartbeat's resumed of the week's return ends no refusal, after a restart or a stow's pause" {
+  built_t7
+  t7 5400 '{event: "paused", cause: "limit", reason: "the week'"'"'s usage is out"}'
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/limit.jsonl"
+  restarted_since
+  t7 0 '{event: "resumed", id: "paused-1", week_back: true}'
+  refuses_wait Daniel "has stopped (this machine's restart at $(boot_at))"
+
+  cp "$BATS_TEST_TMPDIR/limit.jsonl" "$TEAM_HOME/ledger.jsonl"
+  TEAM_BOOT_TIME=0
+  run_bin -0 team-log T7 paused cause=stow role=builder reason=stowed
+  t7 0 '{event: "resumed", id: "paused-1", week_back: true}'
+  refuses_wait Daniel "has stopped (a stow at $(t7_ts paused))"
+}
+
+@test "after a stow that failed and a resumed, a wait on Daniel is refused as of a task that awaits resume" {
+  built_t7
+  t7 90 "$STOWING"
+  run_bin -0 team-log T7 paused cause=stow role=builder reason=stowed
+  t7 0 "$STOW_FAILED"
+  refuses_wait Daniel "has stopped (a stow at $(t7_ts stow-failed))"
+
+  run_bin -0 team-log T7 resumed id=paused-1
+  refuses_wait Daniel "awaits resume (the stow that failed at $(t7_ts stow-failed))"
+  takes_wait GitHub
+}
+
+@test "a restart refuses no wait of a launch elsewhere, of finished work, of one ticket or with the boot unreadable" {
+  built_t7
+  restarted_since
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/built.jsonl"
+
+  t7 7000 '{event: "launch", role: "builder", session: "0b0b0b0b", worktree: "/w", toolkits: [], machine: "laptop"}'
+  takes_wait GitHub
+
+  cp "$BATS_TEST_TMPDIR/built.jsonl" "$TEAM_HOME/ledger.jsonl"
+  t7 7000 '{event: "done", role: "builder", session: "0a0a0a0a", report: "review-ready"}'
+  takes_wait GitHub
+
+  cp "$BATS_TEST_TMPDIR/built.jsonl" "$TEAM_HOME/ledger.jsonl"
+  t7 7000 '{event: "launch", role: "builder", ticket: "02", session: "5d5d5d5d", worktree: "/w", toolkits: [], machine: "home-pc"}'
+  run_bin -0 team-log T7 waiting on=GitHub reason=parked session=5d5d5d5d
+
+  cp "$BATS_TEST_TMPDIR/built.jsonl" "$TEAM_HOME/ledger.jsonl"
+  TEAM_BOOT_TIME=unreadable
+  takes_wait GitHub
+}
+
+@test "a blocked is taken where a wait is refused" {
+  built_t7
+  run_bin -0 team-log T7 paused cause=stow role=builder reason=stowed
+  run_bin -0 team-log T7 blocked "reason=no access"
+  t7 0 "$LAUNCH"
+  restarted_since
+  run_bin -0 team-log T7 blocked "reason=no access"
+  t7 60 "$STOWING"
+  run_bin -0 team-log T7 blocked "reason=no access"
+  t7 0 "$STOWED"
+  run_bin -0 team-log T7 blocked on=Daniel "reason=no access"
+  t7 0 "$LAUNCH"
+  run_bin -0 team-log T7 paused cause=stow role=builder reason=stowed
+  t7 0 "$STOW_FAILED"
+  run_bin -0 team-log T7 blocked "reason=no access"
 }

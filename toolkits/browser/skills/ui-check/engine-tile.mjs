@@ -62,7 +62,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { firstLine } from "../../../frontend/proto/first-line.mjs";
 import { checkLocalUrl, isLocalUrl } from "../../../frontend/proto/guards.mjs";
-import { closeGuarded, contextOptions, guardContext, launchedDriver } from "../../../frontend/proto/launched.mjs";
+import { closeGuarded, contextOptions, guardedContext, launchedDriver } from "../../../frontend/proto/launched.mjs";
 import { within } from "../../../frontend/proto/within.mjs";
 
 const loadTimeoutMs = 30_000;
@@ -307,9 +307,8 @@ async function main() {
     } catch (error) {
       return await finish(1, lineFor(`unavailable: could not start: ${firstLine(error)}`));
     }
-    context = await browser.newContext(contextOptions(target));
+    context = await guardedContext(browser, contextOptions(target), (address) => blocked.push(address));
     const unkept = watchSecureCookies(context);
-    await guardContext(context, (address) => blocked.push(address));
     const page = await context.newPage();
 
     for (const [index, step] of steps.entries()) {

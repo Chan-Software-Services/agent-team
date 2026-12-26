@@ -133,12 +133,14 @@ home_setting() {
 }
 
 # team-heavy takes the machine's lock, which tests/run runs under where no team home is named.
-@test "with neither, every script of bin/ but the doctor, bootstrap and team-heavy refuses before it does anything" {
+# team-op-approve reads no team home: Daniel's account runs a copy of it with no checkout beside it.
+@test "with neither, every script of bin/ but the doctor, bootstrap, team-heavy and team-op-approve refuses before it does anything" {
   local script name
   unset TEAM_HOME
   for script in "$REPO_ROOT"/bin/*; do
     name=${script##*/}
-    [[ -f $script && -x $script && $name != team-doctor && $name != team-bootstrap && $name != team-heavy ]] || continue
+    case $name in team-doctor | team-bootstrap | team-heavy | team-op-approve) continue ;; esac
+    [[ -f $script && -x $script ]] || continue
     run -1 --separate-stderr "$script"
     assert_contains "$stderr" "$name: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home"
   done

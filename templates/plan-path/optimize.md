@@ -4,4 +4,4 @@
 
 ## Proof
 
-<!-- The proof doc's path under `docs/proofs/`, and the code it will cover. The deliverable is a written lower bound on the metric under the stated cost model, with the measurement achieved and the gap between them, audited by the consultant. A plateaued benchmark is never a proof; a machine-checked one is made only on Daniel's ask. -->
+<!-- The proof doc's path under `docs/proofs/`, and the code it will cover. The deliverable is a written lower bound on the metric under the stated cost model, with the measurement achieved and the gap between them, audited by the consultant. A plateaued benchmark is never a proof. Where the planner's brief asks for a machine-checked proof beside it, as for a change that skips data before it is read, name its ticket, its cost and the install its tool needs. -->

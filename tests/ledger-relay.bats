@@ -13,7 +13,7 @@ setup() {
   sandbox
   unset AGENT_TEAM_CONFINE_WRITES AGENT_TEAM_LEDGER_RELAY LEDGER_WRITER
   WT=$BATS_TEST_TMPDIR/wt
-  RELAY_DIR=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7
+  RELAY_DIR=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7
   SPOOL=$RELAY_DIR/ledger-relay.jsonl REFUSED=$RELAY_DIR/ledger-relay.refused.jsonl
   mkdir -p "$WT" "$RELAY_DIR"
   chmod 700 "$RELAY_DIR"
@@ -131,6 +131,28 @@ release_lock() {
   run_bin -0 team-log --check
 }
 
+@test "a spool a session left under the name without a user id is relayed, before the new one" {
+  local old=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7
+  mkdir -m 700 "$old"
+  line team-thread T7 walk-message 111 >"$old/ledger-relay.jsonl"
+  relay -0
+  assert_equal "$(logged walk-message | jq -r .message.id)" 111
+  [[ ! -e $old/ledger-relay.jsonl ]]
+
+  line team-thread T7 walk-message 222 >"$old/ledger-relay.jsonl"
+  line team-thread T7 walk-message 333 >"$SPOOL"
+  relay -0
+  assert_equal "$(logged walk-message | jq -r .message.id)" "111
+222
+333"
+  assert_equal "$(find "$old" "$RELAY_DIR" -name 'ledger-relay*.jsonl')" ""
+
+  # A refused line under the old name is said after a Bash call, as one under the new name is.
+  line team-thread T8 walk-message 444 >"$old/ledger-relay.jsonl"
+  relay -2
+  [[ -f $old/ledger-relay.refused.jsonl ]]
+}
+
 @test "a write-confined session's ledger_append refuses every other kind, the image lines teamd writes among them, and a writer not the kind's, before it spools" {
   logger team-log
   logger evil
@@ -187,20 +209,37 @@ ledger-relay: refused a relayed event: it is not one JSON object with a writer a
   assert_equal "$(jq -c 'select(.message.id == "906")' "$TEAM_HOME/ledger.jsonl")" ""
 }
 
-@test "while a build holds its lock, one run waits on it a bounded time in all, however many lines it holds" {
-  local code=$BATS_TEST_TMPDIR/code held began
+@test "while a build holds its lock, or another run the spool directories, one run waits a bounded time in all, however many lines and directories it reads" {
+  local code=$BATS_TEST_TMPDIR/code old=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7 held held_old held_new began
   mkdir -p "$code/target"
+  mkdir -m 700 "$old"
   copy_bin "$code/bin"
+  hook() {
+    TEAM_RELAY_WAIT=12 AGENT_TEAM_ROLE=planner AGENT_TEAM_TASK=T7 run "$@" --separate-stderr \
+      env -u TEAM_TEAMD timeout 100 "$code/bin/hooks/ledger-relay" <<<'{"hook_event_name": "PostToolUse"}'
+  }
+  line team-thread T7 walk-message m0 >"$old/ledger-relay.jsonl"
   { line team-thread T7 walk-message m1; line team-thread T7 walk-message m2; line team-thread T7 walk-message m3; } >"$SPOOL"
   exec {held}>>"$code/target/teamd-build.lock"
   flock -x "$held"
   began=$SECONDS
-  TEAM_RELAY_BUILD_WAIT=2 AGENT_TEAM_ROLE=planner AGENT_TEAM_TASK=T7 run -2 --separate-stderr \
-    env -u TEAM_TEAMD timeout 100 "$code/bin/hooks/ledger-relay" <<<'{"hook_event_name": "PostToolUse"}'
-  exec {held}>&-
-  # Three lines, each of whose asks alone would wait 20 seconds.
-  ((SECONDS - began < 15))
-  assert_equal "$(grep -c 'refused a relayed event: teamd is stale: target/release/teamd is not built' <<<"$stderr")" 3
+  hook -2
+  # Four lines in two directories, each of whose asks alone would wait; a second wait of 12 s ends
+  # past 22.
+  ((SECONDS - began < 22))
+  assert_equal "$(grep -c 'refused a relayed event: teamd is stale: target/release/teamd is not built' <<<"$stderr")" 4
+
+  line team-thread T7 walk-message m4 >"$old/ledger-relay.jsonl"
+  line team-thread T7 walk-message m5 >"$SPOOL"
+  exec {held_old}<"$old" {held_new}<"$RELAY_DIR"
+  flock -x "$held_old"
+  flock -x "$held_new"
+  began=$SECONDS
+  hook -0
+  ((SECONDS - began < 22))
+  # A directory another run holds keeps its spool for that run or the next.
+  [[ -e $old/ledger-relay.jsonl && -e $SPOOL ]]
+  exec {held}>&- {held_old}>&- {held_new}>&-
 }
 
 @test "a line already in the task's events is skipped, so a rerun appends nothing twice" {

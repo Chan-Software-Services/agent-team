@@ -624,8 +624,8 @@ proof_doc() {
   review "$head"
   assert_equal "$(proofs "$output")" "\`origin/main...$head\` touches code these proofs cover, or edits or deletes them:
 
-- \`docs/proofs/scan.md\` covers \`src/scan.rs\`, which this change touches: say in \`review.md\` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change
-- \`docs/proofs/tree.md\` covers \`lib/\`, which this change touches: say in \`review.md\` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change"
+- \`docs/proofs/scan.md\` covers \`src/scan.rs\`, which this change touches: say in \`review.md\` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change; a proof with a \`## Machine check\` is checked again at the new code, or loses that section and its directory in the same PR, and a recorded blob that differs from the one at the head is **blocking**
+- \`docs/proofs/tree.md\` covers \`lib/\`, which this change touches: say in \`review.md\` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change; a proof with a \`## Machine check\` is checked again at the new code, or loses that section and its directory in the same PR, and a recorded blob that differs from the one at the head is **blocking**"
 }
 
 @test "proofs: a proof the range edits is listed for a fresh audit, and also as touched when it covers a path the range changes" {

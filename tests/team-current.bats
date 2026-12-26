@@ -195,11 +195,13 @@ b" --where tasks/queued/node-pin.md
   local command
   command=$(grep -o '`team-current add watch - [^`]*`' "$REPO_ROOT/plugins/coordinator-skills/skills/recover-worker/SKILL.md")
   command=${command//'`'/}
-  command=${command//'<the park ids>'/T4 paused-1}
+  command=${command//'<the tasks>'/T101, T102, T103, T104, T105, T106, T107, T108, T109 and T110}
   command=${command//'<the reset>'/09:00 UTC}
   command=${command//"<a park's UTC time>"/2026-11-15T07:00:00Z}
   command=${command//"<the reset's date, UTC>"/2026-11-16}
   eval "run_bin -0 $command"
+  # The item kept is the skill's own words with the ten tasks in them, no placeholder left unfilled.
+  grep -F 'the usage limit parks of T101, T102, T103, T104, T105, T106, T107, T108, T109 and T110 ended at 09:00 UTC' "$current"
 }
 
 @test "add takes each where the manual allows: a URL, a Discord id, a ledger time and a team-home path in each form" {

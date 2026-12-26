@@ -355,10 +355,13 @@ impl Consult {
     }
 
     fn serve(&self, answer: ConsultRecordAnswer) -> Seen {
-        let body = serde_json::to_string(&answer).expect("serializes");
+        self.serve_reply(200, serde_json::to_string(&answer).expect("serializes"))
+    }
+
+    fn serve_reply(&self, status: u16, body: String) -> Seen {
         Fake::serve(&self.runtime, &self.home, move |call| {
             if call.path == "/v1/consults/record" {
-                Reply::json(200, body.clone())
+                Reply::json(status, body.clone())
             } else {
                 Reply::json(404, String::new())
             }
@@ -647,6 +650,24 @@ fn a_hook_that_cannot_record_exits_0_silent_on_stdout_with_one_stderr_line() {
     let requests = sent(&seen);
     assert_eq!(requests.len(), 1);
     assert_eq!((requests[0].tools, requests[0].prompts), (None, None));
+}
+
+#[test]
+fn a_hook_that_teamd_refuses_prints_teamds_own_words_on_stderr() {
+    let consult = consult();
+    consult.transcript(&[user_line(&json!(PACKET))]);
+    let refusal = json!({"error": {
+        "class": "refused",
+        "reason": "a_newer_teamds_reason",
+        "message": "a newer teamd's words",
+    }});
+    let seen = consult.serve_reply(403, refusal.to_string());
+
+    one_line(
+        &consult.run(&[], &consult.stop(json!({}))),
+        "consult not recorded: a newer teamd's words",
+    );
+    assert_eq!(sent(&seen).len(), 1);
 }
 
 #[test]

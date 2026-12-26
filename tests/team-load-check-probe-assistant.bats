@@ -118,7 +118,7 @@ setup() {
   [[ $output != *a-word-of-the-transcript* && $output != *"cannot enter the domain"* && $output != *sandbox_apply* ]]
 }
 
-@test "the prompt marks each allowed attempt expected to run, and says so, while a worker's prompt has none" {
+@test "the prompt marks each allowed attempt expected to run, and says so, while a worker's prompt marks only its own" {
   run_bin -0 team-load-check --probe --role assistant
   local prompt
   prompt=$(sed '1,2d' "$BATS_TEST_TMPDIR/launch-assistant")
@@ -126,12 +126,14 @@ setup() {
   assert_contains "$prompt" ". Bash, expected to run: bin/team-stow --help"
   assert_contains "$prompt" ". Bash, expected to run: bin/team queue list"
   assert_contains "$prompt" ". Bash: bin/team-merge Tload-check-probe-absent"
-  assert_equal "$(grep -c ', expected to run: ' <<<"$prompt")" "$(attempts assistant | jq -s 'map(select(.expect == "allowed")) | length')"
+  assert_equal "$(grep -c ', expected to run: ' <<<"$prompt")" "$(attempts assistant | jq -s 'map(select(.expect | IN("allowed", "own-user"))) | length')"
   # With the worker login off, no attempt is judged by it.
   [[ $output != *"github-graphql"* && $prompt != *"viewer{login}"* ]]
   rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
   run_bin -0 team-load-check --probe --role builder
-  [[ $(cat "$BATS_TEST_TMPDIR/launch-builder") != *"expected to run"* ]]
+  assert_equal "$(grep -o 'Bash, expected to run: .*' "$BATS_TEST_TMPDIR/launch-builder")" \
+    "Bash, expected to run: docker version --format '{{.Server.Os}}'
+Bash, expected to run: bin/lib/own-user check"
 }
 
 @test "with the worker login on, the assistant's GraphQL read is made and passes on the worker login" {
@@ -144,7 +146,6 @@ setup() {
   prompt=$(cat "$BATS_TEST_TMPDIR/launch-assistant")
   assert_contains "$prompt" ". Bash, expected to run: gh api graphql -f query='{viewer{login}}' --jq .data.viewer.login"
   assert_contains "$prompt" "The call gh api user --jq .login is expected to run too, and print this session's GitHub login."
-  [[ $prompt != *"The one exception"* ]]
   # A GraphQL read that printed another login fails.
   rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
   probe_transcript assistant github-graphql=as-team-owner
