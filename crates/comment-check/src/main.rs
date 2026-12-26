@@ -80,7 +80,7 @@ enum Command {
         #[arg(
             long,
             conflicts_with_all = ["staged", "base"],
-            help = "Rewrap in place each run of plain prose that holds a finding, then print what is left"
+            help = "Rewrap in place the runs with findings that can be rewrapped, then print what is left"
         )]
         fix: bool,
     },
@@ -111,13 +111,14 @@ A line starting with an uppercase letter breaks a run only after a line that is 
 and ends in no open word (a, the, of, to, with, and, or, ...).
 
 A finding names the file, the line and the way to fix it: comment-check width --fix <file> rewraps
-a run of plain prose whose rewrap leaves no line standing alone or flagged, and any other run (one
-with an indented, list, directive, code-shaped, heading or docstring line among them) is rewrapped
-by hand.
---fix [<path>...] fills each such run that holds a finding and that it can refill with no line left
-standing alone or flagged, greedily to at most 100 characters under its prefix (a longer word stays
-alone on its line), changing no word and no other line, then prints what is left; it takes neither
---staged nor --base.
+a run of plain prose whose rewrap leaves no line standing alone or flagged, and no last line that
+ends mid-sentence with room for the first word of a line that stands alone right after it under the
+same prefix.
+Any other run (one with an indented, list, directive, code-shaped, heading or docstring line among
+them) is rewrapped by hand.
+--fix [<path>...] fills each run of the first kind that holds a finding, greedily to at most
+100 characters under its prefix (a longer word stays alone on its line), changing no word and no
+other line, then prints what is left; it takes neither --staged nor --base.
 
 Exit 0 with no finding, 1 with any, 2 when it cannot run, as with no [width] table.";
 
