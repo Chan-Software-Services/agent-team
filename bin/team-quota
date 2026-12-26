@@ -109,8 +109,9 @@
 # reading, or null), age_minutes (or null), fresh (age_minutes at most 180), windows: [{name, used,
 # resets_at, reset (true once resets_at has passed), reset_text, crossed}], week, model_reading (or
 # null), model_age_minutes (or null), model_fresh, model_problem (the why of this machine's last
-# usage read when it failed, else null), model_note (or null)}; with no reading at all, model_note
-# is null unless model_problem is set.
+# usage read when it failed, else null), model_note (or null), usage_reading (the newest usage
+# reading while at most 30 minutes old, else null)}; with no reading at all, model_note is null
+# unless model_problem is set.
 # week is how much of the week is used, the one answer for that, or null when no reading holds the
 # week: {used, resets_at, reset, reset_text, at, age_minutes, fresh (age_minutes at most 60), source
 # ("usage" or "line")}. It is the week of the newest usage reading that holds one, while that is at
@@ -496,9 +497,10 @@ newest_reading() {
 }
 
 # team-quota status's object from the windows reading on stdin (or null), the model reading $model
-# (or null), the newest usage reading and the newest reading of any kind that hold the week,
-# $usage_week and $any_week (or null), and the why of this machine's last usage read, $problem, when
-# it failed (or null), with $every, QUOTA_USAGE_EVERY_MINUTES, for the note.
+# (or null), the newest usage reading $usage (or null), the newest usage reading and the newest
+# reading of any kind that hold the week, $usage_week and $any_week (or null), and the why of this
+# machine's last usage read, $problem, when it failed (or null), with $every,
+# QUOTA_USAGE_EVERY_MINUTES, for the note.
 # shellcheck disable=SC2016 # jq's variables
 STATUS_JQ=$QUOTA_JQ'
 now as $now
@@ -510,6 +512,8 @@ now as $now
 . as $r
 | (if $r == null then null else $r | age end) as $age
 | (if $model == null then null else $model | age end) as $model_age
+# Before $model_fresh, the number of minutes here, is bound again as whether $model is fresh.
+| (if $usage != null and ($usage | age) <= $model_fresh then $usage else null end) as $usage_reading
 | ($model_age != null and $model_age <= $model_fresh) as $model_fresh
 | (if $r == null then [] else $r.windows | to_entries | map({name: .key, used: .value.used, resets_at: .value.resets_at})
     | sort_by(if .name == "five_hour" then 0 elif .name == "seven_day" then 1 else 2 end, .name)
@@ -530,7 +534,8 @@ now as $now
    model_reading: $model, model_age_minutes: $model_age, model_fresh: $model_fresh, model_problem: $problem,
    model_note: (if $note == null or ($r == null and $model == null and $problem == null) then null
      else $note + "; a rule on a model'"'"'s week falls back to seven_day"
-       + (if $problem == null then "" else "; the last read here failed: \($problem)" end) end)}
+       + (if $problem == null then "" else "; the last read here failed: \($problem)" end) end),
+   usage_reading: $usage_reading}
 '
 
 # The status's text from its object on stdin.
@@ -546,7 +551,7 @@ STATUS_TEXT_JQ='
 '
 
 quota_status() {
-  local json='' status windows model usage_week any_week problem
+  local json='' status windows model usage usage_week any_week problem
   while (($#)); do
     case $1 in
       --json) [[ -z $json ]] || usage_error "$USAGE"; json=1 ;;
@@ -556,6 +561,7 @@ quota_status() {
   done
   windows=$(newest_reading '.windows != {}' 0)
   model=$(newest_reading '.source == "usage" or .models != []' 2)
+  usage=$(newest_reading '.source == "usage"' 2)
   # A usage reading fresh enough for the week is in today's or yesterday's day file.
   usage_week=$(newest_reading '.source == "usage" and .windows.seven_day != null' 2)
   any_week=$(newest_reading '.windows.seven_day != null' 0)
@@ -567,7 +573,7 @@ quota_status() {
   daniel_zone >/dev/null
   status=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} LC_ALL=C jq -c --argjson thresholds "$QUOTA_THRESHOLDS" --argjson fresh "$QUOTA_FRESH_MINUTES" \
     --argjson model "$model" --argjson model_fresh "$QUOTA_MODEL_FRESH_MINUTES" --argjson problem "$problem" \
-    --argjson every "$QUOTA_USAGE_EVERY_MINUTES" --argjson usage_week "$usage_week" \
+    --argjson every "$QUOTA_USAGE_EVERY_MINUTES" --argjson usage "$usage" --argjson usage_week "$usage_week" \
     --argjson any_week "$any_week" --argjson week_fresh "$QUOTA_WEEK_FRESH_MINUTES" \
     "$STATUS_JQ" <<<"$windows")
   if [[ -n $json ]]; then
