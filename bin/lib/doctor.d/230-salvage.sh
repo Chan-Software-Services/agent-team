@@ -9,8 +9,9 @@
 #               there is neither, or that branch holds the head and nothing is uncommitted.
 #               Uncommitted changes to waiting.md, tasks/queue.md and preferences.md, and to a
 #               waiting.json left for team inbox --adopt, count for nothing: the new holder's
-#               teamd writes the three again from the ledger, whose item-numbered and
-#               inbox-posted lines hold waiting.md's numbers.
+#               teamd writes waiting.md and tasks/queue.md again from the ledger, whose
+#               item-numbered and inbox-posted lines hold waiting.md's numbers, and
+#               preferences.md at its next start as the holder or after a propose or settle.
 # salvage       On a fenced machine only: fails for each open task's worktree here with
 #               commits on no origin branch (a checkpoint's wip/<project>/T<n> aside) or
 #               uncommitted changes, the fix being the commands that push them to the team
@@ -43,8 +44,8 @@ if [[ -n $fenced ]]; then
     mapfile -t record_specs < <(records_pathspecs)
     mapfile -d '' -t changed < <(git -C "$TEAM_HOME" status --porcelain -z --no-renames -- "${record_specs[@]}")
     changed=("${changed[@]#???}")
-    # The waiting list, the queue's view and the preferences record are left out: the new holder's
-    # teamd writes them again from the ledger (see the header).
+    # The waiting list, the queue's view and the preferences record are left out: the ledger holds
+    # what each is written from (see the header).
     for record_i in "${!changed[@]}"; do
       case ${changed[record_i]} in
         waiting.md | waiting.json | tasks/queue.md | preferences.md) unset 'changed[record_i]' ;;
