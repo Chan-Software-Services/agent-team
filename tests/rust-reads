@@ -27,6 +27,9 @@
 # file a crate reads from a code checkout it is handed at run time (bin/team-level, content-scan,
 # post-checks); and a literal that is a file of the tree by chance counts as a read. Those are
 # review's to catch, and a chance one is renamed; the Rust paths hold each such file by hand.
+# A merge queue's trial commit runs the crates' tests whatever it changes (tests/run rust --tests),
+# so a change to such a file that breaks a test on Linux is now caught there; one to a file that
+# only a macOS test reads stays review's to catch.
 # Each read the Rust paths do not match is one line, "<file>:<line>: reads <path>, which the Rust
 # paths of tests/run do not match", for a directory "<file>:<line>: reads <path>/, none of whose
 # <n> files, the first <file>, is matched by the Rust paths of tests/run", by file then line; exit 1
