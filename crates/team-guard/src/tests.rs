@@ -4,19 +4,21 @@ use std::process::Command;
 use team_model::lease::{Act, Fenced, Offline, Probe, Reading, Role, State, Time};
 use team_model::zone::Shown;
 
-use super::{CLASSES, Decision, Outcome, Records, UnknownClass, World, acts, fence, triggers};
+use super::{
+    CLASSES, Decision, Outcome, ReaderFailure, Records, UnknownClass, World, acts, fence, triggers,
+};
 
 const NOW: &str = "2026-12-05T10:00:00Z";
 const TIP: &str = "0123456789abcdef0123456789abcdef01234567";
 
 struct Fake {
-    classes: Result<String, String>,
+    classes: Result<String, ReaderFailure>,
     records: Records,
     asked: usize,
 }
 
 impl World for Fake {
-    fn classes(&mut self, _input: &[u8]) -> Result<String, String> {
+    fn classes(&mut self, _input: &[u8]) -> Result<String, ReaderFailure> {
         self.asked += 1;
         self.classes.clone()
     }
@@ -277,12 +279,29 @@ fn the_table_is_every_act_and_fence_rules_classes_in_their_order() {
 #[test]
 fn a_classes_reader_that_fails_cannot_be_decided_with_its_last_line() {
     let mut fake = world("", holder("home-pc"));
-    fake.classes = Err("fence_rules.py did not answer within 10 seconds".to_owned());
+    fake.classes = Err(ReaderFailure::Failed("fence_rules.py exited 1".to_owned()));
     let outcome = fence(Role::Worker, &bash("git push"), &mut fake);
     assert_eq!(
         lines(&outcome),
         [
-            "Blocked: team guard fence could not read the command (fence_rules.py did not answer within 10 seconds); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.",
+            "Blocked: team guard fence could not read the command (fence_rules.py exited 1); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.",
+            "team guard fence checks: arguments, input, command, triggers, classes; could not decide at classes.",
+        ]
+    );
+}
+
+#[test]
+fn a_classes_reader_that_ran_out_of_time_asks_for_the_call_once_more() {
+    let mut fake = world("", holder("home-pc"));
+    fake.classes = Err(ReaderFailure::TimedOut(
+        "fence_rules.py gave no answer within 45 seconds".to_owned(),
+    ));
+    let outcome = fence(Role::Worker, &bash("git push"), &mut fake);
+    assert_eq!(outcome.decision, Decision::Undecided);
+    assert_eq!(
+        lines(&outcome),
+        [
+            "Blocked: team guard fence could not read the command (fence_rules.py gave no answer within 45 seconds); a guard that ran out of time judged nothing, so make the same call once more after your own heavy run ends, report a second timeout as BLOCKED, and do not reach it another way.",
             "team guard fence checks: arguments, input, command, triggers, classes; could not decide at classes.",
         ]
     );
