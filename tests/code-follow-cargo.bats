@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
-# A follow of the code checkout with the real cargo, on a copy of this repository: what the binaries
-# it installs take for their code directory, which the stub cargo of every other test cannot show.
-# It builds the workspace from nothing, a minute or more, so it runs only with
-# AGENT_TEAM_REAL_CARGO=1 set, as CI's toolkits job sets it.
+# What the stub cargo of the other bats tests cannot show, with the real cargo: the code directory
+# the binaries a follow of the code checkout installs take, on a copy of this repository, whose
+# workspace it builds from nothing, a minute or more; and a build under an empty TMPDIR followed by
+# a normal one, on a crate of one function and an sccache server of the test's own.
+# They run only with AGENT_TEAM_REAL_CARGO=1 set, as CI's toolkits job sets it.
 
 # The helpers would build this checkout's teamd and team for the other tests; this one runs only
 # the binaries it builds itself.
@@ -16,8 +17,16 @@ setup() {
   local rustup=${RUSTUP_HOME:-$HOME/.rustup} cargo_home=${CARGO_HOME:-$HOME/.cargo}
   sandbox
   export RUSTUP_HOME=$rustup CARGO_HOME=$cargo_home
-  fake_service_managers
+}
 
+teardown() {
+  # Only the test's own server: at any other socket, or none, it is not the test's to stop.
+  [[ ${SCCACHE_SERVER_UDS:-} != "$BATS_TEST_TMPDIR/s" ]] || sccache --stop-server >/dev/null 2>&1 || true
+}
+
+# A repository of this checkout's files at $code, its branch dev one commit behind $to_come, which
+# changes teamd.
+repository_copy() {
   code=$HOME/agent-team
   mkdir -p "$code"
   git -C "${REPO_ROOT:?}" ls-files -z | tar -C "$REPO_ROOT" --null -T - -cf - | tar -C "$code" -xf -
@@ -30,16 +39,42 @@ setup() {
   git -C "${code:?}" reset -q --hard HEAD~1
 }
 
+# A workspace at $code that teamd.sh builds: its three binaries of one library of one function.
+probe_workspace() {
+  local name
+  code=$BATS_TEST_TMPDIR/code
+  mkdir -p "$code/bin/lib" "$code/crates"
+  cp "$REPO_ROOT/bin/lib/teamd.sh" "$code/bin/lib/"
+  cp "$REPO_ROOT/rust-toolchain.toml" "$code/"
+  printf '%s\n' '[package]' 'name = "probe"' 'version = "0.1.0"' 'edition = "2021"' \
+    '[lib]' 'path = "crates/lib.rs"' '[workspace]' >"$code/Cargo.toml"
+  for name in teamd team door-discord; do
+    printf '%s\n' '[[bin]]' "name = \"$name\"" 'path = "crates/main.rs"'
+  done >>"$code/Cargo.toml"
+  printf '%s\n' 'version = 4' '[[package]]' 'name = "probe"' 'version = "0.1.0"' >"$code/Cargo.lock"
+  echo 'fn main() { probe::probe() }' >"$code/crates/main.rs"
+  echo 'pub fn probe() {}' >"$code/crates/lib.rs"
+}
+
 @test "binaries a follow installs take the checkout for their code directory, not the copy they were built in" {
+  fake_service_managers
+  repository_copy
   run -0 bash -c 'source "$1/bin/lib/teamd.sh" && teamd_prebuild "$2" && teamd_move "$2" 1' _ "$code" "$to_come"
   assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$to_come"
 
-  # The units the ensure writes name the checkout's own binaries.
+  # The units the ensure writes name the checkout's own binaries: systemd's units, or on a Mac,
+  # which the real binary is built for, launchd's plists.
   env -u TEAM_TEAMD "$code/target/release/teamd" service ensure
-  local units=$HOME/.config/systemd/user
-  assert_equal "$(grep -h '^ExecStart=' "$units/agent-team-teamd.service" "$units/agent-team-door-discord.service")" \
-    "ExecStart=$code/target/release/teamd serve
-ExecStart=$code/target/release/door-discord serve"
+  local units=$HOME/.config/systemd/user agents=$HOME/Library/LaunchAgents programs
+  if [[ $(uname) == Darwin ]]; then
+    programs=$(sed -n '/<key>ProgramArguments<\/key>/{n;n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' \
+      "$agents/agent-team-teamd.plist" "$agents/agent-team-door-discord.plist")
+  else
+    programs=$(sed -n 's/^ExecStart=\(.*\) serve$/\1/p' \
+      "$units/agent-team-teamd.service" "$units/agent-team-door-discord.service")
+  fi
+  assert_equal "$programs" "$code/target/release/teamd
+$code/target/release/door-discord"
 
   # No binary holds the copy's path: teamd's scripts and worker login, door-discord's channels and
   # team's library are all the checkout's.
@@ -48,4 +83,18 @@ ExecStart=$code/target/release/door-discord serve"
     run grep -acF "$code/target/next" "$code/target/release/$binary"
     assert_equal "$binary $output" "$binary 0"
   done
+}
+
+# sccache makes each compile's temporary files under the TMPDIR its server was started with,
+# whoever asks, so a server started with a bad one fails every later build that reaches it.
+@test "a build under an empty TMPDIR leaves the compiler cache server able to compile the next" {
+  export RUSTC_WRAPPER=sccache SCCACHE_DIR=$BATS_TEST_TMPDIR/cache SCCACHE_SERVER_UDS=$BATS_TEST_TMPDIR/s
+  probe_workspace
+  # The server it starts keeps no end of bats' own descriptor, which would hold the run open.
+  TMPDIR='' run bash -c 'source "$1" && teamd_build' _ "$code/bin/lib/teamd.sh" 3>&-
+  local first=$status
+  # A changed source, so the next build compiles again.
+  echo 'pub fn probe() { println!() }' >"$code/crates/lib.rs"
+  run -0 bash -c 'source "$1" && teamd_build' _ "$code/bin/lib/teamd.sh" 3>&-
+  assert_equal "$first" 0
 }
