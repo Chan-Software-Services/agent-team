@@ -1117,11 +1117,104 @@ tool SendMessage: 1 1 1"
   time_fixture
   run_bin -0 team-tokens time
   if grep CONTENT <<<"$output"; then false; fi
-  assert_equal "$(jq -sc 'map(keys_unsorted) | unique' <<<"$output")" '[["day","machine","session","first","last","keys","waits"]]'
+  assert_equal "$(jq -sc 'map(keys_unsorted) | unique' <<<"$output")" '[["day","machine","session","first","last","keys","waits","counts"]]'
   assert_equal "$(jq -sc 'map(.keys[] | keys_unsorted) | unique' <<<"$output")" '[["seconds","calls","longest"]]'
   assert_equal "$(jq -sc 'map(.waits[] | keys_unsorted) | unique' <<<"$output")" '[["from","to","key"]]'
   assert_equal "$(jq -sc '[.[] | .day, .machine, .session, .first, .last, .waits[].from, .waits[].to | type] | unique' <<<"$output")" '["string"]'
   assert_equal "$(jq -sc '[.[].keys[][] | type] | unique' <<<"$output")" '["number"]'
+  counts_fixture
+  run_bin -0 team-tokens time
+  if grep CONTENT <<<"$output"; then false; fi
+  assert_equal "$(jq -sc 'map(.counts | keys_unsorted) | unique' <<<"$output")" \
+    '[["search_calls","edits","diagnostic_sets","diagnostic_sets_acted","error_sets","error_sets_acted"]]'
+  assert_equal "$(jq -sc '[.[].counts | (del(.edits) | .[]), .edits[] | . == floor] | unique' <<<"$output")" '[true]'
+}
+
+# The counts' fixture, fixtures/team-tokens/counts/: a builder abababab's transcript, every other
+# string marked CONTENT-, whose lines are:
+# - 2026-10-20: an edit of a.py, then a first diagnostics attachment, on a.py (a warning and an
+#   Error), b b.ts (its uri's space encoded; severity 1), c.js (no error), i.py (an Error) and
+#   clean.py (no diagnostic); edits of a.py and b b.ts; a second attachment, on c.js (ERROR) and on
+#   i.py with nothing left, so an edit of each then acts on the second's c.js alone; a third, on
+#   d.py (error), plain.mjs (a plain path, no uri; 1), f.py (1), g.py twice (an Error and a hint)
+#   and h.py (severities true, "1", null and 1.5: no error); d.py read, and edited only by a
+#   subagent; plain.mjs edited; malformed attachments (no files, files a string, a file with no
+#   uri or a number for one, one that is no object, diagnostics missing, a string or holding none),
+#   an attachment that is no object, a subagent's, a line cut short; and a Bash call that searches
+#   twice;
+# - 2026-10-21: g.py's edit, a day after its diagnostics; a Write per extension case; a NotebookEdit
+#   and an Edit with no path; an attachment on n.ipynb (an Error, then only a NotebookEdit) and o.py;
+#   and f.py's edit, the session's last line, which acts on nothing.
+counts_fixture() {
+  rm -rf "${HOME:?}/.claude/projects"
+  cp -R "$BATS_TEST_DIRNAME/fixtures/team-tokens/counts/projects" "$HOME/.claude/projects"
+  cp "$BATS_TEST_DIRNAME/fixtures/team-tokens/counts/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
+}
+
+@test "a time row counts edits by extension, and the files diagnosed, with an error, and edited after, on the diagnostics' day" {
+  counts_fixture
+  run_bin -0 --separate-stderr team-tokens time
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c '[.day, .counts]' <<<"$output")" \
+    '["2026-10-20",{"search_calls":1,"edits":{".js":1,".mjs":1,".py":3,".ts":1},"diagnostic_sets":10,"diagnostic_sets_acted":5,"error_sets":8,"error_sets_acted":5}]
+["2026-10-21",{"search_calls":0,"edits":{"":6,".cjs":1,".gz":1,".ipynb":2,".py":2},"diagnostic_sets":2,"diagnostic_sets_acted":0,"error_sets":1,"error_sets_acted":0}]'
+}
+
+@test "a time row counts a Bash call that runs a search program, once, and no other call" {
+  # Each command, then the search calls it counts as.
+  local cases=(
+    'grep -rn x .' 1
+    'egrep x f' 1
+    'fgrep x f' 1
+    '/usr/bin/rg x' 1
+    'ag x' 1
+    'ack x' 1
+    'find . -name x' 1
+    'fd x' 1
+    'cat f | grep x | grep -v y; rg z' 1
+    'cd d && timeout 60 env LC_ALL=C nice -n 5 rg x' 1
+    'if ! grep -q x f; then echo no; fi' 1
+    'n=$(grep -c x f)' 1
+    'git grep x' 1
+    'git -C d --no-pager -c color.ui=never grep x' 1
+    'git --git-dir=d/.git grep x' 1
+    $'cat > f <<\'EOF\'\ngrep x f\nEOF' 0
+    $'cat > f <<\'EOF\'\ngrep x f\nEOF\nrg y f' 1
+    'git log --grep x' 0
+    'git -C grep status' 0
+    'git commit -m grep' 0
+    'echo "x; grep y"' 0
+    'pgrep x' 0
+    'ls find' 0
+    '# grep x' 0
+    '' 0
+  )
+  local projects=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-1 i session expected=
+  rm -r "${HOME:?}/.claude/projects"
+  mkdir -p "$projects"
+  : >"$TEAM_HOME/ledger.jsonl"
+  for ((i = 0; i < ${#cases[@]}; i += 2)); do
+    session=$(printf 'c%07d-0000-4000-8000-000000000000' "$i")
+    printf '{"ts":"2026-10-20T09:00:00Z","task":"T1","event":"launch","role":"builder","session":"%s"}\n' "${session:0:8}" >>"$TEAM_HOME/ledger.jsonl"
+    # A Monitor's command and a Grep call are no Bash search.
+    jq -nc --arg command "${cases[i]}" --arg session "$session" '
+      {type: "assistant", timestamp: "2026-10-20T10:00:01.000Z", sessionId: $session, requestId: "req",
+       message: {stop_reason: "tool_use", content: [
+         {type: "tool_use", id: "toolu_1", name: "Bash", input: {command: $command}},
+         {type: "tool_use", id: "toolu_2", name: "Monitor", input: {command: "grep x f"}},
+         {type: "tool_use", id: "toolu_3", name: "Grep", input: {pattern: "x"}}]}},
+      {type: "user", timestamp: "2026-10-20T10:00:03.000Z", sessionId: $session,
+       message: {content: [{type: "tool_result", tool_use_id: "toolu_1", content: "out"}]}}' >"$projects/$session.jsonl"
+    expected+="${cases[i + 1]} ${cases[i]@Q}"$'\n'
+  done
+  run_bin -0 team-tokens time
+  local got=
+  i=0
+  while read -r count; do
+    got+="$count ${cases[i]@Q}"$'\n'
+    i=$((i + 2))
+  done < <(jq .counts.search_calls <<<"$output")
+  assert_equal "$got" "$expected"
 }
 
 @test "time keeps the rows of the days --since and --until name, and with no launch prints none" {
@@ -1430,7 +1523,7 @@ read 1 of 4 transcripts; wrote 1 time file"
   mv "$BATS_TEST_TMPDIR/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
   local version usage_before
   version=$(jq .version "$scan")
-  assert_equal "$version" 5
+  assert_equal "$version" 6
   # Version 3's scan state, written before a heredoc's body was left out of a command's name.
   jq ".version = 3" "$scan" >"$BATS_TEST_TMPDIR/scan" && mv "$BATS_TEST_TMPDIR/scan" "$scan"
   usage_before=$(fingerprint "$usage"/*.jsonl)
@@ -1440,6 +1533,33 @@ usage/home-pc/time/2026-10-21.jsonl: 1 session, 1 new
 read 3 of 3 transcripts; wrote 2 time files"
   assert_equal "$(fingerprint "$usage"/*.jsonl)" "$usage_before"
   assert_equal "$(jq .version "$scan")" "$version"
+}
+
+@test "a time day file written before the counts reads as having none, until the next export fills them in, once" {
+  counts_fixture
+  run_bin -0 team-tokens export
+  local after day
+  after=$(cat "$TEAM_HOME/$time_day"/*.jsonl)
+  for day in 2026-10-20 2026-10-21; do
+    jq -c 'del(.counts)' "$TEAM_HOME/$time_day/$day.jsonl" >"$BATS_TEST_TMPDIR/day"
+    mv "$BATS_TEST_TMPDIR/day" "$TEAM_HOME/$time_day/$day.jsonl"
+  done
+  jq '.version = 5' "$scan" >"$BATS_TEST_TMPDIR/scan" && mv "$BATS_TEST_TMPDIR/scan" "$scan"
+  # The 20th's row stands as its file has it; the 21st, the last file's day, is read live.
+  run_bin -0 --separate-stderr team-tokens time
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c '[.day, has("counts")]' <<<"$output")" '["2026-10-20",false]
+["2026-10-21",true]'
+  run_bin -0 team-tokens export
+  assert_equal "$output" "usage/home-pc/time/2026-10-20.jsonl: 1 session, 0 new
+usage/home-pc/time/2026-10-21.jsonl: 1 session, 0 new
+read 1 of 1 transcripts; wrote 2 time files"
+  assert_equal "$(cat "$TEAM_HOME/$time_day"/*.jsonl)" "$after"
+  local before
+  before=$(fingerprint "$TEAM_HOME" "$scan")
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 0 of 1 transcripts; no day file changed"
+  assert_equal "$(fingerprint "$TEAM_HOME" "$scan")" "$before"
 }
 
 @test "time prints every machine's time day files and this machine's live rows from its last one on" {
