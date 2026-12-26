@@ -1253,14 +1253,14 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-brief` | `team-core` | `vcs` | 5c | Briefs from `templates/` |
 | `bin/team-capacity` | `team-core` | `platform` | 5c | The admission rule of a launch; the limits are Platform's; its private `--tasks` serves `bin/team-sweep` alone and is not ported |
 | `bin/team-catch-up` | `team-core` | `vcs` | 5d | |
-| `bin/team-checkpoint` | `team-core` | `vcs` | 5d | Pushes the records, then anchors the lease at the pushed commit through `team lease anchor`; reads the origin's `wip` refs once a run, and `--cpu` prints a run's CPU by its parts. Step 5d must keep that a repository in a build or Playwright folder is left out of a task's archive |
+| `bin/team-checkpoint` | `team-core` | `vcs` | 5d | Pushes the records, then anchors the lease at the pushed commit through `team lease anchor`; reads the origin's `wip` refs once a run, and `--cpu` prints a run's CPU by its parts. Step 5d must keep that a repository in a build or Playwright folder is left out of a task's archive. A project's registry entry and the secret targets are asked for again only when their file has changed, which step 5d need not keep as they are |
 | `bin/team-checks` | `team-core` | `vcs`, `platform` | 5d | A shared clone at the head, under the heavy-run lock |
 | `bin/team-ci-run` | `team-core` | `vcs` | 5d | |
 | `bin/team-ci-wait` | `team-core` | `vcs` | 5d | |
 | `bin/team-clean-messages` | `team-core` | `vcs` | 5d | |
 | `bin/team-close` | `team-core` | `vcs`, `harness`, `stacks`, `platform` | 5d | |
 | `bin/team-config` | `team-cli` | `harness`, `platform` | 8 | The machine's harness config, through the adapter's render-config |
-| `bin/team-current` | `team-core` | `none` | 4, 5b | Its asks and owes are requests from step 4; its `next` and `watch` retire with step 5b's attention items |
+| `bin/team-current` | `team-core` | `none` | 4, 5b | Its asks and owes are requests from step 4; its `next` and `watch` retire with step 5b's attention items; `check` starts no process for an item's id or date, cuts each item's line once, and reads only the closings and merges (`ledger_read ends`), of which step 5b has nothing to keep |
 | `bin/team-digest` | `teamd` | `clock`, `api` | 6 | The posted digest: a timer of the clock port fires once per slot of `assistant/digest.json`'s schedule; its sections are read model queries a door renders |
 | `bin/team-doctor` | `team-cli` | `platform`, `vcs` | 8 | Its checks become probes `teamd` runs |
 | `bin/team-drill` | `team-core` | `none` | 5b | A drill's run becomes a ledger event |
@@ -1287,13 +1287,13 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-review-status` | `team-cli` | `vcs` | 5d | A reviewer's report |
 | `bin/team-run-approved` | `team-core` | `platform`, `api` | 5d | Bound to the approved bytes, with a single-use `Attestation` |
 | `bin/team-secrets` | `team-platform` | `platform` | 8 | `SecretStore` and the 1Password provider |
-| `bin/team-snapshot` | `team-core` | `api` | 5b | A read model view; no verb returns a task's state today, and `status` is `teamd`'s own health alone |
+| `bin/team-snapshot` | `team-core` | `api` | 5b | A read model view; no verb returns a task's state today, and `status` is `teamd`'s own health alone; one program parses the ledger once for every part, the held merge locks are found by one look, and each base's rules are asked of GitHub once a run |
 | `bin/team-stack` | `team-core` | `stacks`, `vcs` | 5c | |
 | `bin/team-state` | `team-core` | `api` | 5b | A read model view |
 | `bin/team-stow` | `team-core` | `harness`, `vcs` | 5c | |
 | `bin/team-stowed` | `team-core` | `harness` | 5c | Releases a held compaction |
-| `bin/team-sweep` | `team-core` | `harness` | 3, 5b | Splits in two: a session's observed activity, whose machine and list are built at step 3 while the sweep still reads them in bash until its rules move, and the rules that open attention items (step 5b); the bash sweep parses the ledger once a look, gives `team-capacity plan` its tasks by file, and both its jq programs read each input that grows with the records (the ledger's answer, queue, sessions, plan, current items, hand-offs) from a file, never as a process argument, which Linux refuses at 128 KB, and the port keeps no such limit |
-| `bin/team-thread` | `door-discord` | `api` | 4, 6 | Open and archive through the door from step 4; its reading of a conversation at step 6 |
+| `bin/team-sweep` | `team-core` | `harness` | 3, 5b | Splits in two: a session's observed activity, whose machine and list are built at step 3 while the sweep still reads them in bash until its rules move, and the rules that open attention items (step 5b); the bash sweep parses the ledger once a look, gives `team-capacity plan` its tasks by file, and both its jq programs read each input that grows with the records (the ledger's answer, queue, sessions, plan, current items, hand-offs) from a file, never as a process argument, which Linux refuses at 128 KB, and the port keeps no such limit; it folds each open task once a run, and one with a refusal or a walk message once more, over the lines `ledger_read sweep` keeps, which step 5b has by its stored fold and need not keep |
+| `bin/team-thread` | `door-discord` | `api` | 4, 6 | Open and archive through the door from step 4; its reading of a conversation at step 6; `archive` reads the ledger by `ledger_read threads`, which goes with that function |
 | `bin/team-tickets` | `team-cli` | `none` | 5b | The planner's ticket and spec rules; until then `team-core`'s builder report runs it as a child; its private `--events` serves `bin/lib/inbox-rules` alone and is not ported |
 | `bin/team-time` | `team-core` | `api` | 5b | A read model view |
 | `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3 on Linux and from step 7 on macOS, where `teamd`'s LaunchAgent runs `team-timers run`; its steps go at the step of the script each runs: the fence, probe, offline, back and lease steps at 7, the digest at 6, `team queue tidy` and `team-thread archive` at 4 (its reading of a conversation at 6), where the inbox's and `team-uptime`'s are already `teamd`'s own, the `team-current` and health alert steps at 5b, the checkpoint and GitHub steps at 5d, and the quota, `team-capacity`, `team-level`, `team-stack`, `team-janitor` and `lib/nightly-suite` steps at 5c, with the `finished` step (the stop of each finished session) and the `pack` step (`git gc` of the team home), which run no script of their own, at 5c with the launch and the janitor; the `ledger` step (the ledger scan), which runs no script of its own, and the `coordinator` step, whose live-session look runs none and whose findings run `team-sweep --json` (that half has `team-sweep`'s steps) and `team-quota status --json`, are not placed yet; on a headless host the `coordinator` step also starts `team-resume` or `claude-coordinator` when no coordinator is live, and that start moves with the harness's launch at step 5c |
@@ -1381,13 +1381,13 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/guarded` | `team-model` | `none` | 5d | Config: the short list |
 | `bin/lib/health.jq` | `team-model` | `none` | 5b | Health problems, their own machine |
 | `bin/lib/hook-paths` | `team-guard` | `vcs` | 8 | Holds a merge to leaving each script that running sessions' hooks run, or a shim in its place, and names the settings whose hooks a move changed |
-| `bin/lib/inbox-rules` | `team-model` | `none` | 5b | The inbox's derived items, the jq oracle's reading until step 5b ports the fold; it reads the ledger once and hands `team-tickets` each task's events |
+| `bin/lib/inbox-rules` | `team-model` | `none` | 5b | The inbox's derived items, the jq oracle's reading until step 5b ports the fold; it reads the ledger once and hands `team-tickets` each task's events; it folds each open task once a run, which step 5b has by its stored fold and need not keep |
 | `bin/lib/kill_rules.py` | `retires` | `harness` | 8 | On Linux, where the kernel is to hold a signal; macOS keeps it until its confinement is decided |
 | `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5c | |
 | `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Generated from team-model's contract table (`teamd generate contract`), held by a drift test |
-| `bin/lib/ledger-lines.awk` | `team-model` | `none` | 5b | Picks the ledger's lines `ledger_read` reads; deleted with the last jq reader |
+| `bin/lib/ledger-lines.awk` | `team-model` | `none` | 5b | Picks the ledger's lines `ledger_read` reads in its modes `open`, `sweep` and `worded`; deleted with the last jq reader |
 | `bin/lib/ledger-push` | `team-core` | `vcs` | 5d | `ledger_push` for the `team` commands, until the records' push moves into the engine |
-| `bin/lib/ledger-read.sh` | `team-model` | `none` | 5b | `ledger_jq`, which loads the part of `ledger.jq` a program uses, and `ledger_read`, which reads the lines that hold its answer; deleted with the last jq reader |
+| `bin/lib/ledger-read.sh` | `team-model` | `none` | 5b | `ledger_jq`, which loads the part of `ledger.jq` a program uses, and `ledger_read`, which reads the lines that hold its answer, by a mode for each kind of question (`launches`, `sweep`, `ends` and `threads` among them); deleted with the last jq reader |
 | `bin/lib/ledger-relay.sh` | `teamd` | `api` | 6 | Live today: `ledger_relay_spool` spools a confined session's event for the hook; deleted with it |
 | `bin/lib/ledger-slice.awk` | `team-model` | `none` | 5b | Picks the definitions `ledger_jq` loads; deleted with the last jq reader |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5b | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5b |
@@ -1402,7 +1402,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/prices.json` | `team-model` | `provider` | 5c | Config: model prices |
 | `bin/lib/probe.json` | `team-cli` | `harness` | 8 | Config: the refusal probe |
 | `bin/lib/quota.sh` | `team-core` | `provider` | 5c | |
-| `bin/lib/reading.sh` | `team-platform` | `platform` | 5c | The trait here, each OS's body (`/proc` on Linux) in its own crate |
+| `bin/lib/reading.sh` | `team-platform` | `platform` | 5c | The trait here, each OS's body (`/proc` on Linux) in its own crate; the reading asks which worktrees are held by `ledger_read open`, which goes with that function |
 | `bin/lib/records` | `team-guard` | `none` | 8 | Config: the records paths |
 | `bin/lib/records-push` | `team-core` | `vcs` | 5d | `records_push` for `team zone set`, until the records' push moves into the engine |
 | `bin/lib/records-rewrite/` | `team-cli` | `vcs` | 8 | With `team-records-rewrite` |
@@ -1417,7 +1417,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/stack.jq` | `team-core` | `stacks` | 5c | |
 | `bin/lib/stall-limits.json` | `team-model` | `none` | 5b | Config: the stall limits, in seconds, that the session rules of `team-sweep` read |
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5c | |
-| `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does |
+| `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does; held merge locks are found by one look at the processes, however many lock files there are, which step 5d keeps |
 | `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included; goes with the bash |
 | `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | |
 | `bin/lib/threads.sh` | `door-discord` | `api` | 4, 6 | Archives through the door from step 4; what stays, the quiet-a-day rule and the reads `team-thread wait` and `history` use, goes with the conversation reading at step 6 |
