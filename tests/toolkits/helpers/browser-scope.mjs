@@ -1,17 +1,24 @@
 // Run inside a systemd scope by tests/toolkits/browser-scope.test.mjs: starts Playwright's
-// Chromium as a project's test does, with this process's environment, opens a page, and watches
-// which cgroup each of the browser's processes is in.
+// Chromium as a project's test does, or the walk view's, with this process's environment, opens a
+// page, and watches which cgroup each of the browser's processes is in.
 //
 //   node browser-scope.mjs <channel> <watch-ms> [until-moved]
 //
 // <channel> is one of playwright-core's: chromium-headless-shell (its default headless browser),
 // chromium (its full browser in the new headless mode) or chrome (the machine's Google Chrome,
-// which chrome-devtools-axi drives). It watches for <watch-ms>, or with until-moved only until
+// which chrome-devtools-axi drives); or walk-view, the browser `walk-view serve` starts, with a
+// HOME and a runtime directory made for this run. It watches for <watch-ms>, or with until-moved only until
 // a process is in another cgroup than this one (and two seconds more, for the rest to follow),
 // and prints one JSON object: own, this process's cgroup, and processes, each {pid, name,
 // cgroups} with every cgroup it was seen in.
-import { readdirSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { chromium } from "../../../servers/node_modules/playwright-core/index.mjs";
 
 const [channel, watchMs, untilMoved] = process.argv.slice(2);
@@ -46,9 +53,39 @@ function browserProcesses() {
   return [...found].map((pid) => ({ pid, command: commands.get(pid) }));
 }
 
-const browser = await chromium.launch(channel === "chromium-headless-shell" ? {} : { channel });
-const page = await browser.newPage();
-await page.setContent("<title>scope</title>");
+async function playwright() {
+  const browser = await chromium.launch(channel === "chromium-headless-shell" ? {} : { channel });
+  const page = await browser.newPage();
+  await page.setContent("<title>scope</title>");
+  return browser;
+}
+
+// Says where it serves once its browser is up.
+async function walkView() {
+  const home = mkdtempSync(join(tmpdir(), "browser-scope-walk-view-"));
+  const site = createServer((request, response) => response.end("<title>scope</title>"));
+  await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
+  const command = fileURLToPath(new URL("../../../toolkits/frontend/scripts/walk-view", import.meta.url));
+  const view = spawn(process.execPath, [command, "serve", "--page", `http://127.0.0.1:${site.address().port}/`], {
+    env: { ...process.env, HOME: home, WALK_VIEW_RUNTIME_DIR: join(home, "runtime"), WALK_VIEW_PORT: "0", WALK_VIEW_BROWSER_PORT: "0" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const exited = once(view, "exit");
+  await new Promise((resolve, reject) => {
+    view.stdout.on("data", (chunk) => String(chunk).includes("serving on") && resolve());
+    exited.then(([status]) => reject(new Error(`walk-view serve exited ${status}`)));
+  });
+  return {
+    async close() {
+      view.kill("SIGTERM");
+      await exited;
+      site.close();
+      site.closeAllConnections();
+    },
+  };
+}
+
+const browser = await (channel === "walk-view" ? walkView() : playwright());
 
 const own = cgroupOf("self");
 const seen = new Map();
