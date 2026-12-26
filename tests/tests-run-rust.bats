@@ -52,7 +52,7 @@ rust_checkout() {
   git -C "${copy:?}" commit -qm base
   git -C "${copy:?}" tag base
   stub_command cargo cargo-nextest cargo-deny comment-check
-  local env_line='echo "${0##*/} $1 jobs=${CARGO_BUILD_JOBS-unset} threads=${NEXTEST_TEST_THREADS-unset} wrapper=${RUSTC_WRAPPER-unset}" >>"$STUB_CALLS/rust-env"'
+  local env_line='echo "${0##*/} $1 jobs=${CARGO_BUILD_JOBS-unset} threads=${NEXTEST_TEST_THREADS-unset} wrapper=${RUSTC_WRAPPER-unset}" >>"$STUB_CALLS/rust-env"; echo "${TMPDIR-unset}" >>"$STUB_CALLS/rust-tmpdir"'
   printf '%s\n' "$env_line" "[[ \$1 != metadata ]] || cat '$REPO_ROOT/tests/fixtures/crate-rules/clean.json'" |
     stub_script cargo
   stub_script cargo-deny <<SH
@@ -313,6 +313,8 @@ error: failed to read Cargo.lock"
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"
   stub_command sccache
+  # A session with the rust toolkit exports both, and tests/run leaves what it is given.
+  unset CARGO_BUILD_JOBS NEXTEST_TEST_THREADS
   TEAM_JOBS=3 run -0 --separate-stderr "$copy/tests/run" rust
   assert_equal "$(cut -d' ' -f3,4 "$STUB_CALLS/rust-env" | sort -u)" "jobs=3 threads=3"
   rm "$STUB_CALLS/rust-env"
@@ -344,6 +346,7 @@ error: failed to read Cargo.lock"
   local copy=$BATS_TEST_TMPDIR/copy links
   rust_checkout "$copy"
   stub_command sccache
+  unset RUSTC_WRAPPER
   run -0 --separate-stderr "$copy/tests/run" rust
   assert_equal "$(cut -d' ' -f5 "$STUB_CALLS/rust-env" | sort -u)" "wrapper=sccache"
   rm "$STUB_CALLS/rust-env"
@@ -353,6 +356,16 @@ error: failed to read Cargo.lock"
   links=$(path_without sccache)
   PATH=$links run -0 --separate-stderr env -u RUSTC_WRAPPER "$copy/tests/run" rust
   assert_equal "$(cut -d' ' -f5 "$STUB_CALLS/rust-env" | sort -u)" "wrapper=unset"
+}
+
+@test "tests/run rust gives its steps no TMPDIR, unless RUSTC_WRAPPER is set empty" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  RUSTC_WRAPPER='' run -0 --separate-stderr "$copy/tests/run" rust
+  assert_equal "$(sort -u "$STUB_CALLS/rust-tmpdir")" "$TMPDIR"
+  rm "$STUB_CALLS/rust-tmpdir"
+  RUSTC_WRAPPER=sccache run -0 --separate-stderr "$copy/tests/run" rust
+  assert_equal "$(sort -u "$STUB_CALLS/rust-tmpdir")" unset
 }
 
 @test "tests/run rust --changed runs nothing on a change to no Rust path, the steps on one, and --list prints the Rust paths" {

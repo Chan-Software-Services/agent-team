@@ -93,6 +93,28 @@ cargo_calls() {
   assert_equal "$(cargo_calls | wc -l)" 1
 }
 
+# A compiler cache server that cargo's compile starts keeps that compile's environment (see
+# bin/lib/teamd.sh).
+@test "the build's cargo gets no TMPDIR, unless RUSTC_WRAPPER is set empty, as the sandbox sets it" {
+  assert_equal "${RUSTC_WRAPPER-unset}" ''
+  stub_script cargo <<'SH'
+echo "${TMPDIR-unset}" >>"$STUB_CALLS/cargo.tmpdir"
+mkdir -p target/release
+: >target/release/teamd
+chmod +x target/release/teamd
+SH
+  RUSTC_WRAPPER='' teamd teamd_build
+  assert_equal "$status" 0
+  RUSTC_WRAPPER=sccache teamd teamd_build
+  assert_equal "$status" 0
+  unset RUSTC_WRAPPER
+  teamd teamd_build
+  assert_equal "$status" 0
+  assert_equal "$(cat "$STUB_CALLS/cargo.tmpdir")" "$TMPDIR
+unset
+unset"
+}
+
 # wall-clock: freshness compares file times, which a test sets through touch -d from the moved
 # clock while the kernel writes a new file's, and the build's stamp, from the real one.
 # bats test_tags=wall-clock

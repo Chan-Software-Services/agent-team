@@ -141,11 +141,12 @@
 # cargo-nextest, cargo-deny and comment-check missing from PATH, and team-doctor, and fails. It sets
 # CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS to TEAM_JOBS, else team-capacity jobs when a team home
 # is found, else neither (cargo's default, the CPU count: CI, a fresh clone), and RUSTC_WRAPPER to
-# sccache when it is unset and sccache is on PATH. With --changed, it runs only when a Rust path
-# changed since <base> (the paths bats --changed starts from), printing those paths first and
-# waiting for no memory when none did: it then prints "rust: no Rust path changed, nothing to check"
-# and passes; --list prints the paths, one per line, and runs nothing. The Rust paths, each group
-# with why it is one:
+# sccache when it is unset and sccache is on PATH; then its steps run with no TMPDIR, unless
+# RUSTC_WRAPPER is set empty (bin/lib/teamd.sh, teamd_unset_cargo_tmpdir). With --changed, it runs
+# only when a Rust path changed since <base> (the paths bats --changed starts from), printing those
+# paths first and waiting for no memory when none did: it then prints "rust: no Rust path changed,
+# nothing to check" and passes; --list prints the paths, one per line, and runs nothing. The Rust
+# paths, each group with why it is one:
 # - Cargo.toml, Cargo.lock, clippy.toml, deny.toml, rust-toolchain.toml, .config/nextest.toml,
 #   comment-check.toml, comment-check-baseline.json and bin/lib/tools.lock (which pins
 #   comment-check): the settings of the check's tools;
@@ -679,6 +680,7 @@ run_rust() {
   count=$(budget_jobs)
   [[ -z $count ]] || export CARGO_BUILD_JOBS=$count NEXTEST_TEST_THREADS=$count
   if [[ -z ${RUSTC_WRAPPER+set} ]] && command -v sccache >/dev/null; then export RUSTC_WRAPPER=sccache; fi
+  teamd_unset_cargo_tmpdir
   cd "$root"
   # The scripts a Rust test runs read the registry through `team project`, so they run the
   # workspace's own team, which the nextest step builds.
