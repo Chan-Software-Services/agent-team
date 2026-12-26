@@ -337,6 +337,9 @@ sandbox() {
   # A 5-minute load of 6.00, 0.5 per core on the 12: never the cores full, whatever the machine's.
   export TEAM_LOADAVG=$root/loadavg
   echo '6.00 6.00 6.00 1/200 4242' >"$TEAM_LOADAVG"
+  # This boot's start (boot_time): the epoch's, so no launch or job is from before it, whenever
+  # the machine under the tests started; a test of a restart sets its own.
+  export TEAM_BOOT_TIME=0
   export DOCKER_HOST=unix://$root/no-docker.sock
   # The memory pressure signal, a file not written: normal, whatever the machine's is. A test of the
   # signal writes its word there, or unsets this and writes the files under TEAM_CGROUP_ROOT.

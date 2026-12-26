@@ -6,6 +6,7 @@ The paths below are in the task directory, `.scratch/task/`, whose `work/` the t
 
 Use it when one session cannot read everything and still answer with paths and lines, as with 50 questions over 30,000 lines of code, or 173 queued files.
 A sweep a single session can hold needs none of it.
+It is for inputs you can list before you start: a broad question whose evidence is on the web goes to the `research` skill's swarm instead, whose searchers, unlike forks, each write their own findings file.
 
 ## 1. Write the manifest first
 
@@ -59,7 +60,7 @@ Notes that belong to no item go under a `## Notes` heading before the first bloc
 
 - Launch the forks early, while the planner's context is still small: a fork inherits the session, so its prompt names only its shard file, its charge, the block format and the rules it keeps.
 - Those rules: return the findings as text in its final message, write only its own probe scripts and their outputs under `work/`, send nothing to `coordinator`, post nothing anywhere else (no push, PR, comment, `team post` or Discord message), read or print no secret, and run no heavy run its charge does not give it.
-- A fork never writes its report: the harness refuses a subagent's Write of a findings file ("Subagents should return findings as text"), and asking for one wastes a call per fork.
+- A fork never writes its report: the harness refuses a fork's Write of a findings file ("Subagents should return findings as text"), and asking for one wastes a call per fork.
 - Save each fork's reply as it lands: with the Write tool, put the reply that comes back as the Agent tool's result or its completion notice, whole and unedited, in `.scratch/task/work/result-<n>.md`.
   Never take it from the output file the Agent call printed: that file leads to the fork's whole transcript, and `session-records-guard` refuses a read of it.
 
