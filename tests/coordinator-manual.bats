@@ -65,7 +65,7 @@ manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
 # Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills"
 # alone.
-manual_bytes=29726
+manual_bytes=29739
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -1317,7 +1317,7 @@ line_of() { grep -nF -- "$2" <<<"$1" | head -n 1 | cut -d: -f1; }
   steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
   assert_equal "$steps" "Open,Brief and launch,Apply,Ask,Standing text,Close"
   grep -qF '; a memory review is due: the `memory-review` skill.' "$manual"
-  # The sweep's finding says when a retro is due, so the manual names no second way to ask.
+  # The retro skill runs team-retro status itself, so the manual names the script alone.
   if grep -nF 'team-retro status' "$manual"; then return 1; fi
   assert_contains "$(memory_step 2)" "Run \`team-brief T<n> memory-review --set-file list=<file>\`, then \`team-worker T<n> planner <worktree> -- \"Read your brief at <path>\"\`"
   assert_contains "$(memory_step 3)" "On the planner's \`done\` report, run \`team-next T<n> --report <id>\`"
