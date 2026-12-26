@@ -240,7 +240,7 @@ _Avoid_: interface adapter, `adapter-discord`, `adapter-web`
 A piece of work `teamd` queues for a door on the event stream (read a word's source, post, edit), done by the door and answered with its result.
 
 **Memory**:
-One fact a session keeps for later sessions, a file of a memory directory, with the day it was last checked, the end it names when it has one, and the word of Daniel's it records when it records one.
+One fact a session keeps for later sessions, a file of a memory directory, with the day it was last checked once it has been, the end it names when it has one, and the word of Daniel's it records when it records one.
 _Avoid_: memory note
 
 **Standing text**:

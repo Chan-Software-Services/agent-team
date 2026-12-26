@@ -86,8 +86,8 @@ layout_breaks() {
     "roles/builder.md is 100 bytes, over its cap of 99: move material behind a pointer (the brief, a SOP, a skill), and never raise the cap without Daniel's word"
 }
 
-# Always-loaded text has nothing to find a line of it gone stale, so none names a task, a hand-off
-# or a date.
+# Always-loaded text is read for stale lines only every 14 days, by a memory review, so none names a
+# task (but T0, the load check's), a hand-off or a date.
 @test "no file of roles/ and no CLAUDE.md names a task, a hand-off or a date, and one added is named with its line" {
   local files copy=$BATS_TEST_TMPDIR/builder.md added what line
   cd "${REPO_ROOT:?}"
