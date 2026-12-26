@@ -1,12 +1,15 @@
 #![cfg(test)]
 
 use std::collections::HashSet;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use team_core::bodies::{Changed, Store};
+use team_core::queue::health::{FindingKind, Health, Owner, health};
+use team_core::queue::steps::step_state;
 use team_core::queue::{self, Item, OFF_TEAM, Outside, View, cited, listed, open_tasks};
 use team_core::replay::{Machine, Replay};
+use team_model::check::doc::StepRow;
 use team_model::ids::{BodyHash, ProposalId, TaskId};
 use team_model::proposal::Readiness;
 
@@ -47,6 +50,7 @@ impl Ledger {
                 cites: Vec::new(),
                 listed: HashSet::new(),
                 store: Store::default(),
+                steps: Vec::new(),
                 now: at("2026-11-13T12:00:00Z"),
             },
         }
@@ -327,6 +331,11 @@ fn each_after_condition_is_met_and_unmet() {
     ledger.merged("T1", START, &json!([]));
     ledger.merged("T2", START, &json!([2, 3]));
     ledger.closed("T4", START);
+    ledger.task_of("T6", "research");
+    ledger.closed("T6", START);
+    let launched = json!({"role": "planner", "session": "aaaa0007"});
+    ledger.event("T7", "launch", START, &launched);
+    ledger.closed("T7", START);
     ledger.ready("a-merged", 2, "S", &["T1 merged"]);
     ledger.ready("b-unmerged", 2, "S", &["T3 merged"]);
     ledger.ready("c-part-merged", 2, "S", &["T2 merged"]);
@@ -345,6 +354,8 @@ fn each_after_condition_is_met_and_unmet() {
         "S",
         &["T1 merged", "T4 closed", "2026-11-12", "gone"],
     );
+    ledger.ready("n-merges-none", 2, "S", &["T6 merged"]);
+    ledger.ready("o-no-path", 2, "S", &["T7 merged"]);
     let view = ledger.view();
     assert_eq!(
         names(&view.ready),
@@ -355,7 +366,8 @@ fn each_after_condition_is_met_and_unmet() {
             "g-closed",
             "i-today",
             "k-left",
-            "m-all"
+            "m-all",
+            "n-merges-none"
         ]
     );
     let waiting: Vec<(&str, String)> = view
@@ -372,6 +384,7 @@ fn each_after_condition_is_met_and_unmet() {
             ("h-open", "T3 closed"),
             ("j-tomorrow", "2026-11-14"),
             ("l-still", "a-merged"),
+            ("o-no-path", "T7 merged"),
         ]
         .map(|(proposal, reason)| (proposal, reason.to_owned()))
     );
@@ -1122,7 +1135,7 @@ fn an_after_on_a_task_closed_with_no_whole_merge_or_on_a_dropped_proposal_can_ne
             ("T1 phase 2 merged".to_owned(), false, true),
             ("T1 closed".to_owned(), true, false),
             ("T2 merged".to_owned(), true, false),
-            ("T3 merged".to_owned(), false, false),
+            ("T3 merged".to_owned(), true, false),
             ("T4 merged".to_owned(), false, false),
             ("gone-one".to_owned(), false, true),
             ("lapsed-one".to_owned(), false, true),
@@ -1302,4 +1315,510 @@ fn pending_findings_are_counted_with_the_first_expiry_by_the_proposal_holding_th
     assert_eq!(one.first, "2026-11-16T08:00:00Z");
     assert_eq!(ledger.item("notes-two").findings, None);
     assert_eq!(ledger.item("notes-none").findings, None);
+}
+
+fn step_row(step: &str, done_by: &str) -> StepRow {
+    StepRow {
+        step: step.to_owned(),
+        done_by: done_by.to_owned(),
+    }
+}
+
+impl Ledger {
+    fn approve_at(&mut self, proposal: &str, ts: &str) {
+        self.event(
+            "team",
+            "proposal-approved",
+            ts,
+            &json!({"proposal": proposal, "by": "rule"}),
+        );
+    }
+
+    fn health(&self) -> Health {
+        health(&self.view(), self.outside.now)
+    }
+
+    fn roots(&self) -> Vec<String> {
+        self.health()
+            .roots
+            .iter()
+            .map(|root| {
+                let since = root.since.as_ref().map_or("-", |since| since.as_str());
+                format!("{}: {} since {since}", root.target, root.proposals.len())
+            })
+            .collect()
+    }
+
+    fn found(&self) -> Vec<String> {
+        self.health()
+            .findings
+            .iter()
+            .map(|found| found.name())
+            .collect()
+    }
+
+    fn text_of(&self, name: &str) -> String {
+        self.health()
+            .findings
+            .iter()
+            .find(|found| found.name() == name)
+            .expect("the finding")
+            .text
+            .clone()
+    }
+}
+
+#[test]
+fn a_root_is_the_end_of_a_chain_of_waits_and_counts_the_approved_proposals_behind_it() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5"]);
+    ledger.queued("first", &json!({"after": ["T5 merged"]}));
+    ledger.queued("second", &json!({"after": ["first"]}));
+    ledger.queued("by-words", &json!({"waits": "until T5 lands"}));
+    ledger.propose("not-approved", &json!({"after": ["T5 merged"]}));
+    ledger.queued("on-a-step", &json!({"waits": "Step 5b lands"}));
+    ledger.queued("on-words", &json!({"waits": "the vendor answers"}));
+    ledger.queued("on-a-day", &json!({"after": ["2026-12-24"]}));
+    ledger.ready("free", 1, "S", &[]);
+    assert_eq!(
+        ledger.roots(),
+        [
+            format!("T5: 3 since {START}"),
+            format!("step 5b: 1 since {START}"),
+            format!("2026-12-24: 1 since {START}"),
+            format!("\"the vendor answers\": 1 since {START}"),
+        ]
+    );
+}
+
+#[test]
+fn a_landed_step_is_no_root_and_an_undone_one_raises_no_unowned_blocker() {
+    let mut ledger = Ledger::new();
+    ledger.queued("on-a-step", &json!({"waits": "step 5b"}));
+    ledger.outside.steps = vec![step_row("5b", "-")];
+    assert_eq!(ledger.roots(), [format!("step 5b: 1 since {START}")]);
+    assert_eq!(ledger.found(), Vec::<String>::new());
+    ledger.outside.steps = vec![step_row("5b", "T9")];
+    assert_eq!(ledger.roots(), [format!("\"step 5b\": 1 since {START}")]);
+}
+
+#[test]
+fn a_circle_of_waits_is_one_root() {
+    let mut ledger = Ledger::new();
+    ledger.queued("ring-a", &json!({"after": ["ring-b"]}));
+    ledger.queued("ring-b", &json!({"after": ["ring-a"]}));
+    ledger.queued("outside", &json!({"after": ["ring-b"]}));
+    assert_eq!(ledger.roots(), [format!("ring-a: 3 since {START}")]);
+    ledger.opened(&["T5"]);
+    ledger.amend("ring-a", START, &json!({"after": ["ring-b", "T5 merged"]}));
+    assert_eq!(
+        ledger.roots(),
+        ["T5", "ring-a"].map(|root| format!("{root}: 3 since {START}"))
+    );
+}
+
+#[test]
+fn an_opened_or_taken_blocker_gives_its_place_to_the_task_or_the_taker() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5"]);
+    ledger.queued("opened", &json!({}));
+    ledger.open("opened", "T5");
+    ledger.queued("behind-opened", &json!({"after": ["opened"]}));
+    ledger.queued("taken", &json!({}));
+    ledger.queued("taker", &json!({"takes": ["taken"]}));
+    ledger.queued("behind-taken", &json!({"after": ["taken"]}));
+    assert_eq!(
+        ledger.roots(),
+        [
+            format!("T5: 1 since {START}"),
+            format!("taker: 1 since {START}"),
+        ]
+    );
+}
+
+#[test]
+fn a_root_is_dated_from_the_earliest_wait_on_the_present_target() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5", "T6"]);
+    ledger.propose("early", &json!({"after": ["T5 merged"]}));
+    ledger.approve_at("early", "2026-02-01T00:00:00Z");
+    ledger.propose("late", &json!({"after": ["T5 merged"]}));
+    ledger.approve_at("late", "2026-03-01T00:00:00Z");
+    assert_eq!(ledger.roots(), ["T5: 2 since 2026-02-01T00:00:00Z"]);
+
+    ledger.amend(
+        "early",
+        "2026-04-01T00:00:00Z",
+        &json!({"after": ["T6 merged"]}),
+    );
+    assert_eq!(
+        ledger.roots(),
+        [
+            "T5: 1 since 2026-03-01T00:00:00Z",
+            "T6: 1 since 2026-04-01T00:00:00Z"
+        ]
+    );
+
+    ledger.amend(
+        "late",
+        "2026-05-01T00:00:00Z",
+        &json!({"after": [], "waits": "T5's second part, then we look"}),
+    );
+    assert_eq!(
+        ledger.roots(),
+        [
+            "T5: 1 since 2026-03-01T00:00:00Z",
+            "T6: 1 since 2026-04-01T00:00:00Z"
+        ]
+    );
+}
+
+#[test]
+fn a_step_is_landed_when_its_done_by_cell_names_a_task() {
+    let rows = vec![
+        step_row("5a", "T768"),
+        step_row("5b", "-"),
+        step_row("7a", "T716, T800"),
+    ];
+    assert_eq!(step_state(&rows, "step 5b"), "not landed");
+    assert_eq!(step_state(&rows, "Step 5A"), "landed");
+    assert_eq!(step_state(&rows, "step 7a"), "landed");
+    assert_eq!(step_state(&rows, "step 9"), "unknown");
+    let words = vec![step_row("8a", "PT8"), step_row("8b", "(T8)")];
+    assert_eq!(step_state(&words, "step 8a"), "not landed");
+    assert_eq!(step_state(&words, "step 8b"), "landed");
+}
+
+#[test]
+fn a_bare_step_is_landed_when_every_lettered_row_is() {
+    let some = vec![
+        step_row("5a", "T768"),
+        step_row("5b", "-"),
+        step_row("6", "-"),
+    ];
+    assert_eq!(step_state(&some, "step 5"), "not landed");
+    let all = vec![
+        step_row("5a", "T768"),
+        step_row("5b", "T770"),
+        step_row("6", "-"),
+    ];
+    assert_eq!(step_state(&all, "step 5"), "landed");
+    assert_eq!(step_state(&all, "step 6"), "not landed");
+}
+
+#[test]
+fn a_bare_step_with_no_lettered_row_reads_its_own_row() {
+    let rows = vec![step_row("4", "T400"), step_row("5a", "T768")];
+    assert_eq!(step_state(&rows, "step 4"), "landed");
+    assert_eq!(step_state(&rows, "step 5"), "landed");
+    assert_eq!(step_state(&[], "step 4"), "unknown");
+}
+
+#[test]
+fn a_wait_the_queue_can_never_see_met_is_one_broken_wait_for_each_target() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5", "T6", "T7"]);
+    ledger.closed("T5", "2026-11-12T00:00:00Z");
+    ledger.event(
+        "T6",
+        "pr",
+        "2026-11-11T00:00:00Z",
+        &json!({"url": "https://github.com/owner/proj/pull/1"}),
+    );
+    ledger.merged("T6", "2026-11-12T00:00:00Z", &json!([2]));
+    ledger.closed("T6", "2026-11-12T01:00:00Z");
+    ledger.merged("T7", "2026-11-12T00:00:00Z", &Value::Null);
+    ledger.closed("T7", "2026-11-12T01:00:00Z");
+    ledger.propose("gone", &json!({}));
+    ledger.event(
+        "team",
+        "proposal-dropped",
+        START,
+        &json!({"proposal": "gone", "reason": "not wanted"}),
+    );
+    ledger.queued("on-unbuilt", &json!({"after": ["T5 merged"]}));
+    ledger.queued("by-words", &json!({"waits": "until T5 lands"}));
+    ledger.queued("on-parts-left", &json!({"after": ["T6 merged"]}));
+    ledger.queued("on-the-whole", &json!({"after": ["T7 merged"]}));
+    ledger.queued("on-dropped", &json!({"after": ["gone"]}));
+    assert_eq!(
+        ledger.found(),
+        ["wait-broken:T5", "wait-broken:T6", "wait-broken:gone"]
+    );
+    assert_eq!(
+        ledger.text_of("wait-broken:T5"),
+        "queue: the queue cannot see the wait on T5 met: T5 closed and its whole plan never merged; \
+         2 proposals wait on it: by-words, on-unbuilt; \
+         next: change the wait with team queue amend or team queue ready"
+    );
+    assert_eq!(
+        ledger.text_of("wait-broken:T6"),
+        "queue: the queue cannot see the wait on T6 met: T6 closed and its whole plan never merged \
+         (its pull request: https://github.com/owner/proj/pull/1); \
+         1 proposal waits on it: on-parts-left; \
+         next: change the wait with team queue amend or team queue ready"
+    );
+    assert_eq!(
+        ledger.text_of("wait-broken:gone"),
+        "queue: the queue cannot see the wait on gone met: gone was dropped or expired; \
+         1 proposal waits on it: on-dropped; \
+         next: change the wait with team queue amend or team queue ready"
+    );
+}
+
+#[test]
+fn a_blocker_is_unowned_48_hours_after_it_could_start() {
+    for (approved, met, found) in [
+        ("2026-11-11T12:00:00Z", None, true),
+        ("2026-11-11T12:00:01Z", None, false),
+        (START, Some("2026-11-11T12:00:00Z"), true),
+        (START, Some("2026-11-11T12:00:01Z"), false),
+    ] {
+        let mut ledger = Ledger::new();
+        ledger.opened(&["T5"]);
+        let after = if met.is_some() {
+            json!(["T5 merged"])
+        } else {
+            json!([])
+        };
+        ledger.propose("root", &json!({"after": after}));
+        ledger.approve_at("root", approved);
+        if let Some(met) = met {
+            ledger.merged("T5", met, &Value::Null);
+        }
+        ledger.queued("behind", &json!({"after": ["root"]}));
+        ledger.queued("alone", &json!({}));
+        let wanted: &[&str] = if found {
+            &["blocker-unowned:root"]
+        } else {
+            &[]
+        };
+        assert_eq!(ledger.found(), wanted, "{approved} {met:?}");
+    }
+    let mut ledger = Ledger::new();
+    ledger.queued("root", &json!({}));
+    ledger.propose("behind", &json!({"after": ["root"]}));
+    let amended = json!({"after": [], "waits": "", "priority": 1});
+    ledger.amend("root", "2026-01-10T00:00:00Z", &amended);
+    ledger.outside.now = at("2026-01-11T00:00:00Z");
+    assert_eq!(
+        ledger.text_of("blocker-unowned:root"),
+        "queue: root could have started 10 days ago and has no task; \
+         1 proposal waits on it: behind; next: team-open --queued root"
+    );
+}
+
+#[test]
+fn the_48_hours_start_again_when_a_blocker_is_let_go_mended_or_its_task_closes() {
+    let early = "2026-11-11T12:00:00Z";
+    let late = "2026-11-11T12:00:01Z";
+    for (ts, wanted) in [(early, &["blocker-unowned:root"][..]), (late, &[])] {
+        let behind = |ledger: &mut Ledger| ledger.queued("behind", &json!({"after": ["root"]}));
+
+        for (kind, event, fields) in [
+            ("work", "proposal-dropped", json!({"reason": "not wanted"})),
+            ("work", "proposal-expired", json!({})),
+            ("work", "proposal-amended", json!({"takes": []})),
+            ("fact", "proposal-approved", json!({"by": "coordinator"})),
+        ] {
+            let mut ledger = Ledger::new();
+            ledger.queued("root", &json!({}));
+            ledger.propose("taker", &json!({"kind": kind, "takes": ["root"]}));
+            if event == "proposal-amended" {
+                ledger.approve("taker");
+            }
+            behind(&mut ledger);
+            let mut fields = fields;
+            fields["proposal"] = json!("taker");
+            ledger.event("team", event, ts, &fields);
+            assert_eq!(ledger.found(), wanted, "{event} of its taker at {ts}");
+        }
+
+        let mut ledger = Ledger::new();
+        ledger.queued("root", &json!({"priority": 5}));
+        behind(&mut ledger);
+        ledger.amend("root", ts, &json!({"priority": 2}));
+        assert_eq!(ledger.found(), wanted, "its priority mended at {ts}");
+
+        let mut ledger = Ledger::new();
+        ledger.task_of("T5", "research");
+        ledger.merged("T5", START, &json!([2]));
+        ledger.closed("T5", ts);
+        ledger.queued("root", &json!({"after": ["T5 merged"]}));
+        behind(&mut ledger);
+        assert_eq!(ledger.found(), wanted, "its task closed at {ts}");
+    }
+}
+
+#[test]
+fn a_blocker_is_idle_after_72_hours_with_no_event_of_its_own() {
+    for (last, found) in [
+        ("2026-11-10T12:00:00Z", true),
+        ("2026-11-10T12:00:01Z", false),
+    ] {
+        let mut ledger = Ledger::new();
+        ledger.opened(&["T5", "T6"]);
+        ledger.event("T5", "note", last, &json!({"text": "went on"}));
+        ledger.queued("behind", &json!({"after": ["T5 merged"]}));
+        let wanted: &[&str] = if found { &["blocker-idle:T5"] } else { &[] };
+        assert_eq!(ledger.found(), wanted, "{last}");
+        if found {
+            assert_eq!(
+                ledger.text_of("blocker-idle:T5"),
+                "queue: T5 has had no event for 3 days; 1 proposal waits on it: behind; \
+                 next: look at T5 and move it on"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_idle_blocker_parked_on_daniel_is_exempt_and_a_stowed_one_is_looked_at_every_7_days() {
+    for (cause, found) in [("daniel", false), ("outside", true)] {
+        let mut ledger = Ledger::new();
+        ledger.opened(&["T5"]);
+        ledger.event(
+            "T5",
+            "waiting",
+            "2026-09-01T00:00:00Z",
+            &json!({"cause": cause, "on": "an answer"}),
+        );
+        ledger.queued("behind", &json!({"after": ["T5 merged"]}));
+        assert_eq!(!ledger.found().is_empty(), found, "{cause}");
+    }
+    for (stowed, approved, found) in [
+        ("2026-11-06T12:00:00Z", true, true),
+        ("2026-11-06T12:00:01Z", true, false),
+        ("2026-11-06T12:00:00Z", false, false),
+    ] {
+        let mut ledger = Ledger::new();
+        ledger.opened(&["T5"]);
+        ledger.event(
+            "T5",
+            "stowed",
+            stowed,
+            &json!({"cause": "daniel", "roles": []}),
+        );
+        ledger.propose("behind", &json!({"after": ["T5 merged"]}));
+        if approved {
+            ledger.approve("behind");
+        }
+        assert_eq!(!ledger.found().is_empty(), found, "{stowed} {approved}");
+        if found {
+            assert_eq!(
+                ledger.text_of("blocker-idle:T5"),
+                "queue: T5 is stowed and has had no event for 7 days; \
+                 1 proposal waits on it: behind; next: look at whether to resume T5"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_kind_that_waits_on_a_triage_is_unowned_until_an_architecture_task_is_open() {
+    let mut ledger = Ledger::new();
+    ledger.propose("notes-one", &json!({"kind": "review-notes"}));
+    ledger.propose("notes-two", &json!({"kind": "review-notes"}));
+    ledger.propose("rule-one", &json!({"kind": "rule"}));
+    ledger.propose("design-one", &json!({"kind": "redesign"}));
+    ledger.queued("approved-rule", &json!({"kind": "rule"}));
+    assert_eq!(
+        ledger.found(),
+        [
+            "triage-unowned:review-notes",
+            "triage-unowned:rule",
+            "triage-unowned:redesign",
+            "approvals-waiting",
+        ]
+    );
+    assert_eq!(
+        ledger.text_of("triage-unowned:review-notes"),
+        "queue: no triage task is open for the review-notes proposals; \
+         2 proposals wait on one: notes-one, notes-two; \
+         next: run the architecture-review skill"
+    );
+    ledger.task_of("T5", "architecture");
+    assert_eq!(ledger.found(), ["approvals-waiting"]);
+    ledger.closed("T5", "2026-02-01T00:00:00Z");
+    assert_eq!(ledger.found().len(), 4);
+}
+
+#[test]
+fn approvals_waiting_says_daniels_and_the_coordinators_apart() {
+    let mut ledger = Ledger::new();
+    ledger.task_of("T5", "architecture");
+    ledger.propose("work-one", &json!({}));
+    ledger.propose("design-one", &json!({"kind": "redesign"}));
+    ledger.propose("fact-one", &json!({"kind": "fact"}));
+    ledger.propose("notes-one", &json!({"kind": "review-notes"}));
+    ledger.propose("held-too", &json!({"after": ["T5 closed"]}));
+    ledger.propose("bad-one", &json!({"priority": 5}));
+    ledger.queued("approved-one", &json!({}));
+    let found: Vec<(Owner, String)> = ledger
+        .health()
+        .findings
+        .into_iter()
+        .filter(|found| found.kind == FindingKind::ApprovalsWaiting)
+        .map(|found| (found.owner, found.text))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                Owner::Daniel,
+                "queue: 2 proposals wait on Daniel's approval: design-one, work-one; \
+                 next: ask Daniel about each"
+                    .to_owned()
+            ),
+            (
+                Owner::Coordinator,
+                "queue: 1 proposal waits on the coordinator's approval: fact-one; \
+                 next: team queue approve or team queue drop"
+                    .to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_check_over_217_proposals_takes_under_50_ms() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5", "T6"]);
+    ledger.merged("T6", "2026-11-01T00:00:00Z", &json!(["the rest"]));
+    for number in 0..217_u32 {
+        let name = format!("item-{number}");
+        let task = if number % 2 == 0 {
+            "T5 closed"
+        } else {
+            "T6 merged"
+        };
+        let after = match number.checked_sub(1) {
+            Some(before) => json!([format!("item-{before}"), task]),
+            None => json!([task]),
+        };
+        if number % 7 == 0 {
+            ledger.propose(&name, &json!({"after": after}));
+        } else {
+            ledger.queued(&name, &json!({"after": after}));
+        }
+    }
+    let view = ledger.view();
+    assert_eq!(view.items().count(), 217);
+    let now = ledger.outside.now;
+    let took = [(); 5].map(|()| {
+        let started = Instant::now();
+        let health = health(&view, now);
+        let took = started.elapsed();
+        let roots: Vec<String> = health
+            .roots
+            .iter()
+            .map(|root| root.target.to_string())
+            .collect();
+        assert_eq!(roots, ["T5", "T6"]);
+        took
+    });
+    assert!(
+        took.iter().any(|took| *took < Duration::from_millis(50)),
+        "the check took {took:?}"
+    );
 }
