@@ -41,9 +41,13 @@
 #        tests/shards update [--to <file>] [<run id>]
 #                                         rewrite tests/timings.tsv, or write <file>, from the
 #                                         per-file seconds that a CI run's shard jobs printed
-#                                         (default: the merge queue's latest successful CI run, of
-#                                         the merge_group event, never one of another event, which
-#                                         may be an unmerged branch's), through gh, as
+#                                         (default: the merge queue's latest successful CI run that
+#                                         landed: of its latest 20 of the merge_group event, the
+#                                         newest whose head is an ancestor of this checkout's
+#                                         origin/dev, never one of another event, which may be an
+#                                         unmerged branch's, nor one of a trial commit that never
+#                                         reached dev; with none it ends 1 and writes nothing, and
+#                                         a run id given is read as it is), through gh, as
 #                                         the Linux seconds, each job's scaled to the run's median
 #                                         job's speed: a job's speed is the median, over its files
 #                                         of 5 seconds or more both there and in the timings being
@@ -57,9 +61,10 @@
 #                                         printed fewer than half of tests/*.bats is refused,
 #                                         writing nothing, so a partial run cannot skew the split
 # CI's shard-plan job runs update --to on every run, plans by that file, and its shards name it by
-# TESTS_TIMINGS, so they split by the merge queue's latest successful run's seconds; the committed
-# tests/timings.tsv is what they split by when that job cannot read a run, and what a local
-# tests/run bats --shard splits by, so refresh it when files are added or the suite's times move.
+# TESTS_TIMINGS, so they split by the seconds of the merge queue's latest successful run that
+# landed; the committed tests/timings.tsv is what they split by when that job cannot read a run,
+# and what a local tests/run bats --shard splits by, so refresh it when files are added or the
+# suite's times move.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -110,13 +115,22 @@ median_speed() {
 # tests/<name>.bats (<n>s)" lines as linux, at the run's median speed, and each of those files'
 # macos seconds as tests/timings.tsv had them.
 update() {
-  local run=$1 to=$2 jobs id name sha created printed suite
+  local run=$1 to=$2 runs jobs id name sha created printed suite
   if [[ -z $run ]]; then
     # The merge queue's runs alone: an unmerged branch's run, whose timings may be far from dev's,
-    # could plan too few or too many shards for later runs until a newer one succeeds.
-    run=$(cd "$root" && gh run list --workflow ci.yml --event merge_group --status success --limit 1 \
-      --json databaseId --jq '.[0].databaseId // empty')
-    [[ -n $run ]] || die "no successful merge queue run of CI to read"
+    # could plan too few or too many shards for later runs until a newer one succeeds. And of those
+    # only one that landed: the queue may pass a trial commit that never reaches dev, whose timings
+    # are not dev's either, so the head is to be an ancestor of the checkout's origin/dev, which a
+    # head the checkout lacks, or a checkout with no origin/dev, is not.
+    runs=$(cd "$root" && gh run list --workflow ci.yml --event merge_group --status success --limit 20 \
+      --json databaseId,headSha --jq '.[] | [.databaseId, .headSha] | @tsv')
+    while IFS=$'\t' read -r id sha; do
+      if git -C "${root:?}" merge-base --is-ancestor "$sha" origin/dev 2>/dev/null; then
+        run=$id
+        break
+      fi
+    done <<<"$runs"
+    [[ -n $run ]] || die "no successful merge queue run of CI that landed on dev to read"
   fi
   jobs=$(cd "$root" && gh run view "$run" --json jobs,headSha,createdAt) || die "cannot read CI run $run"
   sha=$(jq -r .headSha <<<"$jobs") created=$(jq -r .createdAt <<<"$jobs")
