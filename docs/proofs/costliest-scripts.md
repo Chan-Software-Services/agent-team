@@ -214,11 +214,11 @@ The terms are the first comparison's, at the laptop's prices:
 For the 36 open worktrees, by the terms of "The checkpoint's part of a worktree":
 
 - the one ledger question, 34.9 ms, for which worktrees are open;
-- the archives' lists: one `find`, one `grep`, 2596 kept files and 321 folders, and 46.578 MB of bytes, 2.23 + 2.55 + 2917 x 0.0007 + 46.578 x 1.001 = 53.4 ms;
+- the archives' lists: one `find`, 2596 kept files and 321 folders, and 46.578 MB of bytes, 2.23 + 2917 x 0.0007 + 46.578 x 1.001 = 50.9 ms, the start of `grep` being in the ledger question already, since a program counts once a run;
 - the trees: one `git` a worktree, by the model's point on `git`, and one look at each of 66447 tracked files, 36 x 5.92 + 66447 x 0.0007 = 259.6 ms.
 
-Together **348 ms**.
-213 ms of it are the 36 starts of `git`: were one start enough for all 36 worktrees, it would be 141 ms, and the row's ratios 217 and 117.
+Together **345 ms**.
+213 ms of it are the 36 starts of `git`: were one start enough for all 36 worktrees, it would be 138 ms, and the row's ratios 221 and 119.
 The four counts were written down from a run of `checkpoint-inputs.sh`, whose output was not kept.
 The mirrors, the pushes, the origin's read and the two commits are in no term, so the bound is low by what they need.
 
@@ -590,6 +590,7 @@ The line for `grep` is a reading that failed: a MB cannot cost less than nothing
 The 1.001 ms that the bounds use was written down from another run, whose output was not kept, and the laptop is no longer at hand.
 So the bounds on the laptop lean on it, and this is how far.
 At no cost at all for reading the ledger the one ledger question would be 14.1 ms and not 34.9, and the ratios that rest on it alone 2.5 times as high.
+Of the whole checkpoint's 345.4 ms, 67.4 rest on that price, 20.8 for the ledger and 46.6 for the archives' bytes: without them it would be 278 ms, and its ratios 110 and 59.
 On the VPS the same read costs 0.419 ms a MB, by the output above.
 Whichever price is right, no script's before or after changes, and no script comes near its bound.
 
@@ -955,7 +956,7 @@ They ran on other days, other ledgers and other open tasks, which is why some ro
 | 9 | `team-quota line` | 8400 | 0.055, 0.048 | 0.088 | 0.067 | 0.099 | 0.077 | 0.0149 | 5.9, 4.5 |
 | 10 | `team-tokens export`, VPS, the first comparison | 288 | nothing | 9.52, 9.41 | 0.141, 0.147 | in "Wall time" | in "Wall time" | 0.0128 | 744, 11 |
 | 11 | `team-digest draft`, VPS | its slots | 14.6, 17.7 | 17.00 | 8.96 | 178.1 | 96.3 | 0.01375 | 1236, 652 |
-| 12 | `team-checkpoint --force`, **sum** of the parts in "The checkpoint, whole and by its parts" | 288 | 17.6, 20.9 | 30.6 | 16.5 | 38.6, 32.2, with a second list | 23.2, 20.7, with a second list | 0.348 | 88, 47 |
+| 12 | `team-checkpoint --force`, **sum** of the parts in "The checkpoint, whole and by its parts" | 288 | 17.6, 20.9 | 30.6 | 16.5 | 38.6, 32.2, with a second list | 23.2, 20.7, with a second list | 0.345 | 89, 48 |
 | 12 | The same, whole, VPS, before and after the first PR | 288 | | 30.6, 29.0 | 43.4, 17.6 | 51.8, 49.3 | 78.2, 31.7 | | |
 | 13 | `command-guard`, a command its text check passes | 6200 | 0.114, 0.045, of two commands | 0.078 | 0.050 | 0.087 | 0.057 | 0.0116 | 6.7, 4.3 |
 | 13 | `command-guard`, one it hands to Python | 6400 | | 0.132 | 0.103 | 0.145 | 0.112 | 0.0347 | 3.8, 3.0 |
