@@ -874,10 +874,10 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   local -A alone=()
   # Each check alone prints lines of the whole run, in its order: its own (none for the Homebrew and
   # power checks on Arch, nor the salvage check with nothing to salvage, nor the Rust and teamd
-  # checks in a code checkout without rust-toolchain.toml) and those it reads state from. A check
-  # that prints nothing without its state (the docker check with no os, say) shows a lost reads line
-  # by printing no line of its own, so each other check must print one beyond those its declared
-  # checks print alone.
+  # checks in a code checkout without rust-toolchain.toml, nor the walk view check on a host with a
+  # screen) and those it reads state from. A check that prints nothing without its state (the docker
+  # check with no os, say) shows a lost reads line by printing no line of its own, so each other
+  # check must print one beyond those its declared checks print alone.
   for check in "$CODE_CHECKOUT"/bin/lib/doctor.d/*.sh; do
     TEAM_DOCTOR_CHECKS=${check##*/} run_bin -0 team-doctor
     output=$(sed -E "$ageless" <<<"$output")
@@ -889,7 +889,7 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
       reads+=${alone[$read]}$'\n'
     done
     own=$(printf '%s' "$output" | grep -cvxFf <(printf '%s' "$reads") || true)
-    [[ ${check##*/} == @(020-homebrew|035-rust|036-teamd|230-salvage|248-power).sh ]] || ((own > 0)) || {
+    [[ ${check##*/} == @(020-homebrew|035-rust|036-teamd|192-walk-view|230-salvage|248-power).sh ]] || ((own > 0)) || {
       echo "${check##*/} alone prints no line of its own: $output" >&2
       return 1
     }

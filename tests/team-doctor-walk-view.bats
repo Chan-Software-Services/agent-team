@@ -10,7 +10,7 @@ setup() {
   sandbox
   doctor_machine
   tools_at arch
-  only_checks 010-os.sh 192-walk-view.sh
+  only_checks 192-walk-view.sh
   mkdir -p "$CODE_CHECKOUT/toolkits/frontend"
   local part
   for part in scripts walk-view; do

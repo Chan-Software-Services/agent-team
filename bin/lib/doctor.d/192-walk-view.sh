@@ -5,7 +5,6 @@
 #               tried since, or that there is none.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin and err, the doctor's
-# reads state from: 010-os.sh
 
 if host_headless; then
   walk_fix='sops/machine-setup.md, "A headless host", "The walk view'\''s network"'
