@@ -218,6 +218,7 @@ In a team account, "own terminal" below is a shell of that account, but what nee
 | `sudo` stages (Arch: preflight, packages, tools) | 2 to 4 | own terminal: the `team-bootstrap --stage <stage>` it names; for a team account, each command it prints, in Daniel's own account, then the agent runs the stage again | password |
 | Choosing apply or capture when config differs | 6 | the conversation | whose config wins |
 | Restarting the session after the config changed | 6 | exit, `claude` in `~/agent-team` | a session cannot reload itself |
+| The walk view's network, on a headless host: without it the view is reached over SSH alone; the doctor's `walk view` line says what is wrong with it | 7 | section 5, "The walk view's network": Tailscale's admin page, `sudo` in Daniel's SSH session and the phone's app | the tailnet and its policy are Daniel's, and `sudo` |
 | Claude Code login, if the doctor fails it | 7 | own terminal: `claude auth login --claudeai` (browser) | account login |
 | Docker access | 7 | macOS: open Docker Desktop (for a team account, on its own desktop), accept its license, and turn on Settings, General, "Start Docker Desktop when you sign in", so a restart never leaves the team without Docker; Arch, a team account: no step, since stage 4 installs the account's own rootless Docker and the account is never in the `docker` group (where the machine is not ready for it, the stage says what Daniel runs); Arch, another account: own terminal, `sudo systemctl enable --now docker.service`, then `sudo usermod -aG docker $USER` and a new login if the doctor then says permission denied | GUI or `sudo` |
 | The Docker veth sysctl (Arch, not due for a team account's rootless daemon), when the doctor's `docker veth` line warns: without it each new Docker veth gets an IPv6 link-local address, whose coming and going makes Chromium fail a page load with `net::ERR_NETWORK_CHANGED`, the end-to-end flake home-pc had until it was set on 2026-11-14 (79 of 80 runs passed beside a container started every 3 s before it, 80 of 80 after) | 7 | own terminal: `echo 'net.ipv6.conf.default.addr_gen_mode = 1' \| sudo tee /etc/sysctl.d/90-docker-no-ll6.conf`, then `sudo sysctl --system` | `sudo` |
@@ -316,6 +317,49 @@ A dead assistant alone starts nothing.
 - A bare `claude stop` holds only until the next reboot.
 - `team-timers disable` turns the whole heartbeat off: once it returns, no run makes a start, one already under way included.
   A `team-resume` the heartbeat started before goes on, its coordinator and assistant included, and leaves the heartbeat off.
+
+### The walk view's network
+
+The walk view is a page this host serves on its loopback, showing a headless browser that whoever opens it drives.
+Daniel reaches it from their own devices through Tailscale, or over SSH.
+`~/agent-team/toolkits/frontend/scripts/walk-view --help` names its commands, and `walk-view try` starts it on a page made to feel the delay.
+Without the steps below it is reached over SSH alone.
+
+Daniel does these once, in this order.
+
+1. In Tailscale's admin page, under access controls, before this host joins: replace the rule that lets everything reach everything with the two grants below, keeping any other section, and save.
+   Keep a copy of the rule you replace, which the undo puts back.
+   Then check, with the PC and the MacBook on, that the remote desktop and SSH between them still work.
+
+   ```
+   "tagOwners": { "tag:team-host": ["autogroup:admin"] },
+   "grants": [
+     { "src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"] },
+     { "src": ["autogroup:member"], "dst": ["tag:team-host"], "ip": ["tcp:80"] }
+   ],
+   "tests": [
+     { "src": "tag:team-host", "proto": "tcp", "deny": ["<your Tailscale login>:22", "<your Tailscale login>:80", "<your Tailscale login>:443", "<your Tailscale login>:445", "<your Tailscale login>:3389", "<your Tailscale login>:5900", "<your Tailscale login>:47989"] }
+   ]
+   ```
+
+   The first grant keeps Daniel's own devices as they are with each other, and the test makes Tailscale refuse a later edit that opens one of those seven ports to this host.
+   What shuts every other port is that no grant or rule names `tag:team-host` as a source: keep it so.
+2. On this host: `sudo pacman -S --needed tailscale`, `sudo systemctl enable --now tailscaled`, then `sudo tailscale up --advertise-tags=tag:team-host --accept-dns=false --accept-routes=false`, whose link Daniel opens.
+3. On this host: `sudo tailscale serve --bg --http=80 http://127.0.0.1:7979`, which stays through a reboot; with no view running, nothing answers behind it.
+4. Tailscale's app on the phone, signed in with the same account.
+5. With the PC, the MacBook and the phone on, the agent runs `~/agent-team/toolkits/frontend/scripts/walk-view check`, which must say `ok` for each of the three; no Tailscale link is printed before that.
+   A device added later is tested the same way before a link is printed again, and one no longer used is removed in Tailscale's admin page.
+
+To undo it:
+
+- On this host: `sudo tailscale serve reset` (step 3), then `sudo tailscale logout` and `sudo systemctl disable --now tailscaled` (step 2), and `sudo pacman -R tailscale` where step 2 installed it.
+- On the phone: sign out of Tailscale's app and remove it, where step 4 added it.
+- In Tailscale's admin page: put back the rule step 1 replaced, and take out the `tagOwners`, `grants` and `tests` it added.
+
+What the setup leaves open:
+
+- A view's link holds its key, and is in the output of the `walk-view try` that started it: whoever reads it there and reaches the page can use the view while it runs.
+- Any account on this host, not only the team's user, can reach port 9222, the view's browser, while a view runs.
 
 ### What waits, and what is shared
 
