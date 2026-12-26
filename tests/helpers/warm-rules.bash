@@ -79,11 +79,13 @@ warm_rules_told() {
   mkdir -p "$told"
   [[ ! -e $dir/log ]] || cat "$dir/log" >>"$told/log"
   [[ ! -e $dir/spent ]] || cat "$dir/spent" >>"$told/spent"
-  [[ -z $(compgen -G "$dir/*.in") ]] || sha256sum "$dir"/*.in | cut -d ' ' -f 1 >>"$told/inputs"
+  # An input a line, the test's own directory named alike, so one two tests share counts once.
+  [[ -z $(compgen -G "$dir/*.in") ]] ||
+    { sed -sz "s|$BATS_TEST_TMPDIR|TEST|g" "$dir"/*.in | tr -d '\n' | tr '\0' '\n' && echo; } >>"$told/inputs"
   [[ $BATS_TEST_NUMBER == "${#BATS_TEST_NAMES[@]}" && -e $told/log ]] || return 0
   while read -r n way; do ways[$way]=$n; done < <(sort "$told/log" | uniq -c)
   touch "$told/spent" "$told/inputs"
-  echo "timing: warm-rules: ${ways[both]:-0} inputs judged both ways, $(sort -u "$told/inputs" | wc -l) of them distinct," \
+  echo "timing: warm-rules: ${ways[both]:-0} inputs judged both ways, $(sort -u "$told/inputs" | grep -c .) of them distinct," \
     "${ways[differs]:-0} answered differently; ${ways[warm]:-0} warm alone, ${ways[real]:-0} fresh alone," \
     "${ways[kept]:-0} in tests that keep the real start; the judges took $(awk '{ s += $1 } END { printf "%.2f", s }' "$told/spent") CPU s" >&3
 }

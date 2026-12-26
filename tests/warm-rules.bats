@@ -67,13 +67,15 @@ inner_bats() {
 
 @test "an input judged again after a link's target moved, from another directory or under another role is answered as a fresh start answers it" {
   needs_proc
+  # A table that keeps each path it resolved for as long as its process runs, as a later one may: a
+  # judge that judged two inputs in one process would answer the second by the first one's links.
+  planted command_rules.py <<<'os.path.realpath = functools.lru_cache(maxsize=None)(os.path.realpath)'
   local mode
   for mode in warm both; do
     export WARM_RULES=$mode
-    warm_rules
+    warm_rules "$CODE_CHECKOUT/bin/lib"
     guard -0 "rm -rf in/x"
     guard -0 "rm -rf in/x"
-    # The rules keep each path they resolved, so a judge that kept one would answer the first way.
     ln -sfn "$WT/in" "$WT/link"
     guard -0 "rm -rf link/x"
     ln -sfn "$OUT" "$WT/link"
@@ -81,10 +83,12 @@ inner_bats() {
     assert_contains "$stderr" "$OUT/x"
     ln -sfn "$WT/in" "$WT/link"
     guard -0 "rm -rf link/x"
-    # The hook's own directory, which a path with no directory of the input's is read from.
+    # The input's directory, then the hook's own, which a worktree given as . is.
     guard -2 "rm -rf in/x" "$OUT"
     cd -- "$OUT"
-    guard -0 "rm -rf in/x"
+    CLAUDE_PROJECT_DIR=. guard -0 "rm -rf $OUT/x"
+    cd -- "$WT"
+    CLAUDE_PROJECT_DIR=. guard -2 "rm -rf $OUT/x"
     AGENT_TEAM_ROLE=planner guard -2 "docker run -v /:/host alpine"
     guard -0 "docker run -v /:/host alpine"
     AGENT_TEAM_ROLE=planner guard -2 "docker run -v /:/host alpine"
@@ -92,9 +96,9 @@ inner_bats() {
     CLAUDE_PROJECT_DIR=$OUT guard -2 "rm -rf $WT/in/x"
     guard -0 "rm -rf $WT/in/x"
     if [[ $mode == warm ]]; then
-      judged real both warm warm warm warm warm warm warm warm warm warm
+      judged real both warm warm warm warm warm warm warm warm warm warm warm
     else
-      judged both both both both both both both both both both both both
+      judged both both both both both both both both both both both both both
     fi
     warm_rules_end
     rm -r "${WARM_RULES_DIR:?}"
@@ -253,7 +257,7 @@ PLANTED
   assert_contains "$output" $'\nok 1 passes'
   assert_contains "$output" "not ok 2 fails"
   assert_contains "$output" "ok 3 starts none"
-  assert_regex "$output" 'timing: warm-rules: 2 inputs judged both ways, 2 of them distinct, 0 answered differently; 0 warm alone, 0 fresh alone, 1 in tests that keep the real start; the judges took 0\.[0-9]+ CPU s'
+  assert_regex "$output" 'timing: warm-rules: 2 inputs judged both ways, 1 of them distinct, 0 answered differently; 0 warm alone, 0 fresh alone, 1 in tests that keep the real start; the judges took 0\.[0-9]+ CPU s'
   # The file's own end would name a judge it had to end.
   [[ $output != *"left a process running"* ]]
   local which
