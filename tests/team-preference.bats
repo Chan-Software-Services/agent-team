@@ -109,9 +109,9 @@ P2 dropped"
   run_bin -0 team preference propose --ask preferences-2 --file "$BATS_TEST_TMPDIR/retire.toml"
   printf '%s\n' "$output" >"$BATS_TEST_TMPDIR/retire.md"
   run_bin -0 team ask team preferences-2 --file "$BATS_TEST_TMPDIR/retire.md"
-  reply=$((reply + 1))
-  daniel_said "$reply" 1562486564871995482 "3 yes"
-  run_bin -0 team preference settle --ask team/preferences-2 --message "$reply"
+  local second=$((reply + 1))
+  daniel_said "$second" 1562486564871995482 "3 yes"
+  run_bin -0 team preference settle --ask team/preferences-2 --message "$second"
   run_bin -0 team preference list --json
   assert_equal "$(jq -c '.preferences | map(.id)' <<<"$output")" '["P2"]'
 }
