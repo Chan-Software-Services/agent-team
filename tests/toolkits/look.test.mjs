@@ -41,10 +41,12 @@ const git = (directory, ...args) =>
     },
   }).trim();
 
-// A task's worktree: the fixture app, committed, with an empty prototype directory.
+// A task's worktree: the fixture app, committed, with an empty prototype directory. Its image is
+// made here, since this repository takes none.
 function worktree(files = {}) {
   const root = tempDir("look");
   cpSync(join(FIXTURES, "app"), root, { recursive: true });
+  put(root, { "public/dot.png": png(8, 8, () => [160, 80, 0]) });
   put(root, files);
   git(root, "init", "-q");
   git(root, "add", "-A");
