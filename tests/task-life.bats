@@ -550,9 +550,10 @@ events_from() {
   assert_contains "$(cat "$BATS_TEST_TMPDIR/free")" "$conv_wt"
   assert_closed_and_clean
 
-  # Every line came from a script, in the order the life ran, the thread's opening claimed first.
+  # Every line came from a script, in the order the life ran, the thread's opening claimed first
+  # and each merge's post claimed once its merge is logged.
   assert_equal "$(jq -r .event "$TEAM_HOME/ledger.jsonl" | paste -sd ' ')" \
-    "effect-claimed effect-settled conversation opened worktree-added launch done ruling plan-approved launch ticket-done launch ticket-done pr pr launch launch review review merged merged worktree-returned worktree-returned closed"
+    "effect-claimed effect-settled conversation opened worktree-added launch done ruling plan-approved launch ticket-done launch ticket-done pr pr launch launch review review merged effect-claimed effect-settled merged effect-claimed effect-settled worktree-returned worktree-returned closed"
 }
 
 @test "a task driven through team-next alone, from its first ticket's DONE to the merge ask, leaves every turn in the ledger" {
