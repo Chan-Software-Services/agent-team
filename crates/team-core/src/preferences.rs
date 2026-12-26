@@ -28,21 +28,33 @@ pub struct Change {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OverCap {
-    pub set: usize,
+pub enum Unsettled {
+    Answered { number: u32, was: Verdict },
+    OverCap { set: usize },
 }
 
-impl fmt::Display for OverCap {
+impl fmt::Display for Unsettled {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "that would set {} entries, and the record holds at most {SET_ENTRIES}: retire or replace some first",
-            self.set
-        )
+        match self {
+            Self::Answered { number, was } => {
+                let was = match was {
+                    Verdict::In => "yes",
+                    Verdict::Out => "no",
+                };
+                write!(
+                    formatter,
+                    "number {number} was already answered {was}, and a later message does not change that: nothing of this one is logged"
+                )
+            }
+            Self::OverCap { set } => write!(
+                formatter,
+                "that would set {set} entries, and the record holds at most {SET_ENTRIES}: retire or replace some first"
+            ),
+        }
     }
 }
 
-impl std::error::Error for OverCap {}
+impl std::error::Error for Unsettled {}
 
 fn proposal_of(line: &Preference) -> Option<Proposal> {
     if let Some(retires) = &line.retires {
@@ -172,7 +184,18 @@ impl Preferences {
         &self,
         ask: &str,
         verdicts: &BTreeMap<u32, Verdict>,
-    ) -> Result<Vec<Change>, OverCap> {
+    ) -> Result<Vec<Change>, Unsettled> {
+        for entry in self.entries().filter(|entry| entry.ask == ask) {
+            let was = match entry.state {
+                PreferenceState::Set | PreferenceState::Retired => Verdict::In,
+                PreferenceState::Dropped => Verdict::Out,
+                PreferenceState::Proposed => continue,
+            };
+            let number = entry.id.number();
+            if verdicts.get(&number).is_some_and(|given| *given != was) {
+                return Err(Unsettled::Answered { number, was });
+            }
+        }
         let mut changes = Vec::new();
         let mut retired = BTreeSet::new();
         let mut set: BTreeSet<PreferenceId> = self.set().into_iter().map(|(id, _)| id).collect();
@@ -206,7 +229,7 @@ impl Preferences {
             }
         }
         if set.len() > SET_ENTRIES && !changes.is_empty() {
-            return Err(OverCap { set: set.len() });
+            return Err(Unsettled::OverCap { set: set.len() });
         }
         Ok(changes)
     }

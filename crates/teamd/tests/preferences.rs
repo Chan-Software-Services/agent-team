@@ -351,7 +351,7 @@ fn three_valid_tables_log_three_proposals_and_print_them_numbered() {
         ]
     );
     assert!(
-        home.scanned().contains("team-ask"),
+        home.scanned().contains("team-preference"),
         "the entries were not scanned: {}",
         home.scanned()
     );
@@ -412,6 +412,14 @@ fn one_invalid_table_logs_nothing_and_each_problem_is_named() {
         &ONE.replace("ask me first", "REFUSE this"),
     )));
     assert!(kept.contains("refused at secrets:x"), "{kept}");
+    for written in [r#""RE\u0046USE""#, "\"\"\"RE\\\nFUSE\"\"\""] {
+        let hidden = refusal(
+            served
+                .client
+                .preference_propose(&propose("preferences-1", &ONE.replace("\"1004\"", written))),
+        );
+        assert!(hidden.contains("refused at secrets:x"), "{hidden}");
+    }
     assert_eq!(home.events("preference"), Vec::<Value>::new());
 }
 
@@ -668,6 +676,54 @@ fn a_bare_yes_is_refused_when_it_may_answer_another_ask() {
 }
 
 #[test]
+fn a_bare_yes_counts_the_asks_that_were_open_when_it_was_written() {
+    let listed = || team_ask("preferences-1", QUESTION);
+    let mut later = task_asked("q1");
+    later["ts"] = json!("2026-10-28T13:53:00Z");
+    let answered_since = json!({"ts": "2026-10-28T13:53:00Z", "task": "T1", "event": "answered",
+        "id": "q1", "answer": "no"});
+    for (events, open) in [
+        (vec![listed(), opened_task(), later], None),
+        (
+            vec![opened_task(), task_asked("q1"), listed(), answered_since],
+            Some("T1 ask q1 was open too"),
+        ),
+        (
+            vec![
+                listed(),
+                team_ask_numbered("request/team/0a1b2d", "q2", QUESTION),
+            ],
+            Some("team ask q2 was open too"),
+        ),
+    ] {
+        let home = Home::new(&events);
+        let token = home.door_token();
+        let served = home.serve();
+        served
+            .client
+            .preference_propose(&propose("preferences-1", ONE))
+            .expect("the proposal");
+        let mut door = home.door(&token);
+
+        let settling = home.settle("team/preferences-1", REPLY);
+        door.reads("yes");
+        let answer = settling.join().expect("the settle");
+
+        match open {
+            None => assert_eq!(
+                answer.expect("settled").text,
+                ["1. in: [proj] Ask before a new dependency."]
+            ),
+            Some(named) => {
+                let said = refusal(answer);
+                assert!(said.contains(named), "{said}");
+                assert_eq!(states(&home), pairs(&[("P1", "proposed")]));
+            }
+        }
+    }
+}
+
+#[test]
 fn a_later_list_leaves_an_open_entry_alone_until_it_is_asked_again() {
     let home = Home::new(&[
         team_ask("preferences-1", QUESTION),
@@ -917,6 +973,12 @@ fn a_tasks_ask_is_settled_and_logged_answered_and_team_answer_is_refused() {
         .expect("the settle")
         .expect("its reading again");
     assert_eq!(again.text, text);
+    assert_eq!(home.events("answered").len(), 1);
+    assert_eq!(states(&home), pairs(&[("P1", "proposed"), ("P1", "set")]));
+    let reversing = home.settle("T1/preferences-1", REPLY + 1);
+    door.reads("1 no");
+    let said = refusal(reversing.join().expect("the settle"));
+    assert!(said.contains("number 1 was already answered yes"), "{said}");
     assert_eq!(home.events("answered").len(), 1);
     assert_eq!(states(&home), pairs(&[("P1", "proposed"), ("P1", "set")]));
 }

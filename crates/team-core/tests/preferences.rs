@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use team_core::preferences::{self, Change, Preferences};
+use team_core::preferences::{self, Change, Preferences, Unsettled};
 use team_core::replay;
 use team_model::event::{PreferenceState, PreferenceTopic};
 use team_model::ids::{DoorRef, Ts};
@@ -236,6 +236,40 @@ fn an_old_entry_two_yeses_replace_is_retired_once() {
 }
 
 #[test]
+fn a_later_message_settles_what_is_open_and_is_refused_whole_where_it_reverses() {
+    let mut ledger = Ledger::default();
+    for number in 1..=3 {
+        ledger.propose(number, "preferences-1", &enter("One of three."));
+    }
+    settle(
+        &mut ledger,
+        "preferences-1",
+        &[(1, Verdict::In), (2, Verdict::Out)],
+    );
+    let replayed = ledger.replay();
+
+    for (number, given, was) in [
+        (1, Verdict::Out, Verdict::In),
+        (2, Verdict::In, Verdict::Out),
+    ] {
+        assert_eq!(
+            replayed.plan(
+                "preferences-1",
+                &verdicts(&[(number, given), (3, Verdict::In)])
+            ),
+            Err(Unsettled::Answered { number, was })
+        );
+    }
+    assert_eq!(
+        replayed.plan(
+            "preferences-1",
+            &verdicts(&[(1, Verdict::In), (2, Verdict::Out), (3, Verdict::In)])
+        ),
+        Ok(vec![change(3, PreferenceState::Set)])
+    );
+}
+
+#[test]
 fn a_settle_past_the_cap_is_refused_whole_and_a_replacement_at_the_cap_is_taken() {
     let mut ledger = Ledger::default();
     let all: Vec<(u32, Verdict)> = (1..=60).map(|number| (number, Verdict::In)).collect();
@@ -252,7 +286,7 @@ fn a_settle_past_the_cap_is_refused_whole_and_a_replacement_at_the_cap_is_taken(
     let over = replayed
         .plan("preferences-2", &verdicts(&[(61, Verdict::In)]))
         .expect_err("past the cap");
-    assert_eq!(over.set, 61);
+    assert_eq!(over, Unsettled::OverCap { set: 61 });
     assert_eq!(
         over.to_string(),
         "that would set 61 entries, and the record holds at most 60: retire or replace some first"

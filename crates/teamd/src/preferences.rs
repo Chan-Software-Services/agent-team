@@ -16,8 +16,8 @@ use team_model::event::PreferenceState;
 use team_model::ids::{ActKey, AskId, DoorRef, TEAM_TASK, TaskId, Ts};
 use team_model::lease::PREFERENCES;
 use team_model::preference::{
-    ASK_PREFIX, FILE, Listed, PreferenceId, Proposal, question, read_answer, read_proposals,
-    record_file,
+    ASK_PREFIX, Content, FILE, Listed, PreferenceId, Proposal, question, read_answer,
+    read_proposals, record_file,
 };
 use team_model::verify::ReadKind;
 use team_platform::Platform;
@@ -28,7 +28,7 @@ use crate::asks::{self, Answered, Heard};
 use crate::posts::{self, APPEND_WAIT, WRITER, lease_refusal};
 use crate::staged::Staged;
 
-pub const SURFACE: &str = "team-ask";
+pub const SURFACE: &str = "team-preference";
 
 #[derive(Debug)]
 pub enum Change {
@@ -110,9 +110,33 @@ async fn checked(shared: &Arc<Shared>, tables: &str) -> Result<Vec<Proposal>, Er
         let said: Vec<String> = problems.iter().map(ToString::to_string).collect();
         refused(said.join("\n"))
     })?;
-    let staged = Staged::write(shared, tables.as_bytes())?;
+    let staged = Staged::write(shared, logged_values(&proposals).as_bytes())?;
     posts::scan_files(shared, SURFACE, None, &[&staged.path]).await?;
     Ok(proposals)
+}
+
+fn logged_values(proposals: &[Proposal]) -> String {
+    let mut values = Vec::new();
+    for proposal in proposals {
+        match proposal {
+            Proposal::Enter(Content {
+                topic,
+                projects,
+                text,
+                words,
+                said,
+                source,
+                replaces,
+            }) => {
+                values.push(topic.as_str().to_owned());
+                values.extend(projects.iter().cloned());
+                values.extend([text, words, said, source].map(Clone::clone));
+                values.extend(replaces.map(|old| old.to_string()));
+            }
+            Proposal::Retire(old) => values.push(old.to_string()),
+        }
+    }
+    values.join("\n")
 }
 
 pub async fn settle(
@@ -390,7 +414,7 @@ fn settled(
         .replay()
         .preferences
         .plan(id.as_str(), &read.verdicts)
-        .map_err(|over| refused(over.to_string()))?;
+        .map_err(|unsettled| refused(unsettled.to_string()))?;
     let mut lines: Vec<Value> = changes
         .into_iter()
         .map(|change| preferences::settled_line(at, change, message))
