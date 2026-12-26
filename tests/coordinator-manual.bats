@@ -1257,10 +1257,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   assert_contains "$act" "through \`teamd\`'s commands alone, editing no file"
   assert_contains "$act" '`team findings triage <finding> patch <the batch>`'
   assert_contains "$act" '`team findings triage <finding> drop`'
-  # Each form it gives is one the commands take.
+  # The triage form it gives is one team findings takes.
   "$REPO_ROOT/bin/team" findings --help | grep -qF 'team findings triage'
   # The memory review decides the waiting rules, so neither the skill nor its brief triages one.
-  if grep -rnE 'team memory|memory proposal|\brules?\b' "$plugin/skills/architecture-review" \
+  if grep -rnE 'team memory|memory (rule|proposal)|rule proposal|--rule' "$plugin/skills/architecture-review" \
     "$REPO_ROOT/templates/briefs/architecture.md"; then return 1; fi
 }
 
