@@ -28,7 +28,7 @@ team day add <text> [--item <1-10>] [--from <message id>]
                     text came from, 1 to 10, 1 when left out; the same message and --item added again logs nothing and answers
                     with the first text. On a day whose head post is up, it takes the next number and prints "added <n>. <text>";
                     the same add sent again after the day has ended prints the to-do with its number on the new list, or with
-                    none when it is no longer there
+                    none when it is no longer there, one kept or given a date in between included
 team day done <n> [--from <message id>]
 team day keep <n> [--from <message id>]
 team day drop <n> [--from <message id>]
