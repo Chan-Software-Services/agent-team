@@ -10,7 +10,7 @@ verified: 2026-12-26
 ## Metric
 
 This is the proof for the team's 17 costliest scripts, which T1016 changed in two PRs.
-There are four comparisons, each of one base and one head on one machine, and a script stands in at most three.
+There are four comparisons, each on one machine and of the commits it names, and a script stands in at most three.
 
 - **The first comparison** holds the six that the first PR changed: `team-tokens export`, the guards `session-records-guard`, `command-guard` and `team guard fence`, `team-janitor disk`, and `team-checkpoint`'s part of a worktree. It was made on the team's VPS, under Linux.
 - **The second comparison** holds all of them but the export, those too that neither PR changed. It was made on the team's laptop, an Apple M1 under macOS, where the team then ran. Its base is 2a77c6a0f, `dev` with the first PR, T995 and T1017 in it. Its head is 536511203, the second PR's code with that base merged in. Rows 2, 6 and 11 were measured on it; the others on cd2c20e98, from which it differs in the current check alone, which no other row runs.
@@ -52,7 +52,7 @@ Wall time is no part of the metric: it is a limit that may not rise, and stands 
 A run's CPU is the sum of four things.
 
 1. **Reading.** An input is a file's line, an entry of a directory with its type, size and time, or an outside program's answer. It is read whole or not at all, at a fixed price for its bytes or for the entry.
-2. **Starting.** Each process costs its program's fixed start.
+2. **Starting.** Each process costs its program's fixed start. A program that takes a process over by `exec` is charged a full start too, though it starts no process; only the bound of `team guard fence` takes a start off for that, which makes that bound lower and no other.
 3. **Loading.** A program's text costs its compile by its size, or the smaller price of a compiled copy when one is kept.
 4. **Its own answer.** Parsing, matching and working out what was read. The bound takes this as nothing.
 
@@ -509,6 +509,7 @@ python3 whole.py <work> run <out> 5 current inbox sweep tickets status level pla
 python3 whole.py <work> run <out> 2 snapshot digest
 ```
 
+For the rows measured on cd2c20e98, that commit stood in the first command in the place of 536511203.
 `places.py` gives both sides the files that the current check's items name as files of the team home, where `setup` links their directories.
 `gh` was real. The session list was a fixed one, and `teamd` was a stand-in that cannot be reached, on both sides.
 
@@ -572,6 +573,7 @@ digest    the last two answers are not the same, 3690 and 3690 bytes
 Where two answers differ, the difference is the scratch directory's name in a line about the unreachable `teamd`, and the machine's load of that minute.
 A second round of the digest, on a busier machine, gave 20.61 and 12.02 CPU s, one of the snapshot 67.14 and 27.98, and one of the current check 7.38 and 0.93.
 The ranges of the plan, the two statuses, the tickets and the status line meet or nearly meet, and their medians fell, so of those five it is shown only that they did not get slower.
+The ranges of `command-py` nearly meet too, 0.1234 at the base's least and 0.1225 at the head's most, but do not overlap.
 
 #### The laptop's unit prices
 
@@ -751,6 +753,7 @@ up-to-date                  113 ms   costliest T1080 agent-team--01 50 ms
 A checkpoint makes that list once a worktree, so one `list-archive` is taken off each side: the mirror alone is 16.84 - 14.97 = 1.87 s at the base and 9.18 - 8.27 = 0.91 s at the head.
 The sum of a run's parts is then 45.56 - 14.97 = **30.6 s** at the base and 24.73 - 8.27 = **16.5 s** at the head.
 The ledger's commit, the pushes, the export and the records' commit are not in the sum.
+The worktrees were live between the two runs: 3 of the 36 had uncommitted changes at the base's and 2 at the head's.
 Two rounds before it, whole by the clock, took 38.6 and 32.2 s at the base and 23.2 and 20.7 s at the head, the second list in each.
 
 The two runs of `team-checkpoint --force --cpu` on the VPS on 2026-12-26, whose code was not the second PR's:
@@ -1105,12 +1108,12 @@ The parts under those five rows are the second comparison's, on the laptop, wher
   - The short `jq` runs that load no library: 549 of 112 shapes, 4.2 s, 108. The dearest shape has 0.41 s, 11 a day, and 2.5 s of all are starts, so no one repeat is at the line.
   - Bash's own work: its shells are 1.5 s, 38 a day, spread over every function of the library.
 - **2, the sweep.** 1650 to 3270 a day, VPS. The scripts it runs are 2.2 s of the 5.3: the capacity plan 0.86, less than row 5's since the sweep hands it the session list and the open tasks already folded, the current check 0.57, the quota status 0.45, what is due 0.14, the timers' health 0.10, the two lists 0.05.
-  - Its own ledger program: every line filtered, 0.69 s, the definitions 0.03, the kept lines parsed 0.10, today's names 0.20, the grouping 0.03 and one fold of each open task 0.19. All but the last two are old lines read again in each run, 1.01 s, 290 to 580. Daniel's word: T1030's store takes it.
+  - Its own ledger program: every line filtered, 0.69 s, the definitions 0.03, the kept lines parsed 0.10, today's names 0.20, the grouping 0.03 and one fold of each open task 0.19. All but the last two are old lines read again in each run, 1.01 s, 290 to 580. Daniel's word: T1030's store takes it. They were told 190 to 370, or up to 570 with the grouping and the folds, so this figure is above that.
   - The second fold, for a task with a `denied` or a `walk-message`: 60 to 115, VPS. Daniel's word.
   - Its questions, VPS: which sessions' work is handed on, 66 to 131, and a task's findings, 60 to 170 with the second fold in it, both Daniel's word; the others 145 to 285 together, each once a run and each alone under 60.
   - Bash: 525 shells for 1253, 0.32 s, 90 to 180, 208 of them the current check's, and 253 programs for 773.
 - **3, the inbox rules.** 840 to 1790 a day. One ledger program of 1.16 s: the registry 0.15, which is the spec's unexplained 0.17 s between two timings; the lines read, named and folded 0.92; whether the default word is needed 0.001; the items 0.06; each task's events written 0.04.
-  - The old lines read again are 0.85 s by the reader's own timing, 360 to 780. Daniel's word.
+  - The old lines read again are 0.85 s by the reader's own timing, 360 to 780. Daniel's word, which was given on 190 to 400, or up to 610 with the grouping and the folds, so this figure is above what they were told.
   - The definitions picked again, 60 to 130, VPS; the items, 25 to 60. Daniel's word.
   - The short programs, 28 `jq` and 14 `awk`, and three of the four starts of `team-tickets`: 70 to 150, VPS. Daniel's word.
   - Bash: 143 shells, 0.09 s, 37 to 80.
