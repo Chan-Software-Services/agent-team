@@ -38,7 +38,7 @@ use team_clock::{Clock, SystemClock};
 use team_core::effects::Claim;
 use team_model::authority::Principal;
 use team_model::chain;
-use team_model::effect::{EffectKey, EffectKind};
+use team_model::effect::{EffectKey, EffectKind, EffectState};
 use team_model::error::Class;
 use team_model::ids::{DoorKind, TaskId};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
@@ -6703,6 +6703,16 @@ fn a_lease_read_that_said_elsewhere_before_a_post_was_cut_off_leaves_its_notice_
     });
 }
 
+const PAST_THE_DOOR_POLL: Duration = Duration::from_millis(300);
+
+fn answer_as_posted(shared: &Shared, job: &team_api::wire::DoorJob) {
+    let result = json!({"messages": [{"door": "discord", "id": "601"}], "attachments": []});
+    shared
+        .doors
+        .answer(DoorKind::Discord, &job.id, door_answer(&result))
+        .expect("the post's result is taken");
+}
+
 struct Looks {
     home: Home,
     shared: Arc<Shared>,
@@ -6715,17 +6725,20 @@ struct Looks {
 
 impl Looks {
     async fn drive<F: Future<Output = ()>>(&mut self, look: &mut Pin<&mut F>) {
+        while let Some(asked) = self.drive_to_its_next_append(look).await {
+            self.append(asked);
+        }
+    }
+
+    async fn drive_to_its_next_append<F: Future<Output = ()>>(
+        &mut self,
+        look: &mut Pin<&mut F>,
+    ) -> Option<Job> {
         loop {
             tokio::select! {
-                () = look.as_mut() => return,
-                Some(job) = self.door.jobs.recv() => {
-                    let posted = json!({"messages": [{"door": "discord", "id": "601"}], "attachments": []});
-                    self.shared
-                        .doors
-                        .answer(DoorKind::Discord, &job.id, door_answer(&posted))
-                        .expect("the post's result is taken");
-                }
-                Some(asked) = self.appends.recv() => self.append(asked),
+                () = look.as_mut() => return None,
+                Some(job) = self.door.jobs.recv() => answer_as_posted(&self.shared, &job),
+                Some(asked) = self.appends.recv() => return Some(asked),
             }
         }
     }
@@ -6818,6 +6831,19 @@ fn a_look_that_read_the_notices_before_another_opened_one_does_not_close_it() {
             platform,
             published,
         };
+        let asked = tokio::time::timeout(START_WAIT, looks.drive_to_its_next_append(&mut owner))
+            .await
+            .expect("the first look asks for an append in time")
+            .expect("the first look asks for an append");
+        tokio::time::sleep(PAST_THE_DOOR_POLL).await;
+        poll_once(&mut beat).await;
+        blocking_work_done().await;
+        poll_once(&mut beat).await;
+        assert!(
+            looks.appends.try_recv().is_err() && looks.door.jobs.try_recv().is_err(),
+            "the second look asks for nothing while the first still judges"
+        );
+        looks.append(asked);
         for look in [&mut owner, &mut beat] {
             tokio::time::timeout(START_WAIT, looks.drive(look))
                 .await
@@ -6831,6 +6857,77 @@ fn a_look_that_read_the_notices_before_another_opened_one_does_not_close_it() {
         .filter_map(|line| line["event"].as_str().map(str::to_owned))
         .collect();
     assert_eq!(of_the_cut_off_post, ["item-opened", "item-surfaced"]);
+}
+
+#[test]
+fn a_cut_off_post_whose_settle_the_ledger_refused_at_a_start_stays_claimed_and_opens_no_notice() {
+    let (home, _token) = asking_home();
+    for key in ["post-0a1b2c3d", "post-1b2c3d4e"] {
+        home.append_outside(&CLAIMED.replace("post-0a1b2c3d", key));
+    }
+    hold_here(&home, FRESH);
+    let platform = fake_platform(&home);
+    fs::create_dir_all(platform.runtime_dir()).expect("the runtime directory");
+    platform.fail_next_append(&home.ledger());
+    let mut parts = support::parts(&platform, home.records(), home.root.clone());
+    parts.identity.started_at = ago(FRESH);
+    let Home {
+        root,
+        _removed_on_drop: directory,
+    } = home;
+    let served = support::Layout {
+        root: directory,
+        platform,
+        home: root.join("records"),
+        code: root,
+    }
+    .serve(parts);
+
+    let mut door = served.shared.doors.connect(DoorKind::Discord);
+    current_thread().block_on(async {
+        let job = tokio::time::timeout(START_WAIT, door.jobs.recv())
+            .await
+            .expect("the start's look posts the notice of the post whose settle was written")
+            .expect("a job");
+        answer_as_posted(&served.shared, &job);
+        let after_the_starts = teamd::notices::own(Arc::clone(&served.shared), Vec::new());
+        tokio::pin!(after_the_starts);
+        tokio::time::timeout(START_WAIT, async {
+            loop {
+                tokio::select! {
+                    () = after_the_starts.as_mut() => return,
+                    Some(job) = door.jobs.recv() => answer_as_posted(&served.shared, &job),
+                }
+            }
+        })
+        .await
+        .expect("the look that waited for the start's ends");
+    });
+
+    let ledger = fs::read_to_string(served.home().join("ledger.jsonl")).expect("the ledger");
+    let post = |key: &str| EffectKey {
+        effect: EffectKind::DoorPost.into(),
+        target: "500".to_owned(),
+        key: key.to_owned(),
+    };
+    let effects = team_core::replay::replay(ledger.as_bytes())
+        .expect("the ledger replays")
+        .effects;
+    assert_eq!(
+        [
+            effects.state(&post("post-0a1b2c3d")),
+            effects.state(&post("post-1b2c3d4e"))
+        ],
+        [Some(EffectState::Claimed), Some(EffectState::Failed)]
+    );
+    let door_notices: Vec<String> = ledger
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("a ledger line"))
+        .filter(|line| line["event"] == "item-opened")
+        .filter_map(|line| line["item"].as_str().map(str::to_owned))
+        .filter(|item| item.starts_with("notice/door/"))
+        .collect();
+    assert_eq!(door_notices, ["notice/door/500/post-1b2c3d4e"]);
 }
 
 #[test]

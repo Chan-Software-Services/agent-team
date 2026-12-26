@@ -23,7 +23,7 @@ End each usage limit park logged by hand whose limit has ended with `team-log T<
 **A usage limit** is no fault, whatever finding named the worker: the end of its log shows a retry waiting for a limit to reset, or `team-quota status` shows the week, the 5-hour window or its model's own week at 100% with the reset ahead and its log shows no other cause.
 Stop nothing, send nothing and climb no further.
 Unless a limit park of the task stands, or the heartbeat has logged one for this stop, as above, log `team-log T<n> paused cause=limit reason="usage limit: <which limit, and when it resets>"` (a ticket builder's with `session=`, as below).
-The sweep names no silent or stalled worker of a parked task, so keep one current item for the reset: `team-current add watch - "see that the usage limit parks <the park ids> ended at <the reset> and their workers write" --where "ledger <a park's UTC time>" --review-by <the reset's date, UTC>`.
+The sweep names no silent or stalled worker of a parked task, so keep one current item for the reset: `team-current add watch - "see that the usage limit parks of <the tasks> ended at <the reset> and their workers write" --where "ledger <a park's UTC time>" --review-by <the reset's date, UTC>`.
 At the reset end those logged by hand, as above, and close the item once their workers write or are relaunched.
 When only one model's limit is out and the rest of the team works on, tell Daniel in the task's thread which model and when it resets, and ask whether to relaunch the worker on another model.
 
