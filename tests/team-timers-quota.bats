@@ -2,8 +2,8 @@
 # shellcheck disable=SC2153 # WEEK_RESETS and HOUR_RESETS are helpers/common.bash's
 # team-timers' quota step: on the holder after the alert step, team-quota status --json, each window
 # past a threshold a notice of the quota source, judged by the test's teamd (team notice judge) and
-# kept for the posted digest, never posted, and closed once its window resets. The heartbeat suite's
-# setup:
+# kept for the posted digest, never posted, and closed once its window resets or a fresh usage read
+# holds it under the threshold. The heartbeat suite's setup:
 # home-pc holds the lease on a bare origin, the stub claude lists the coordinator and the assistant,
 # the service managers are fakes, and the alerts teamd posts go through the test's door to the stub
 # Discord. Then the step logs the week's stop, a paused of cause limit on each open task with
@@ -187,7 +187,7 @@ Claude usage: the week is at 91%, past 90%; it resets $week."
   assert_equal "$(alerts_posted)" ""
 }
 
-@test "a lower reading after a higher one in the same window changes nothing: a crossing kept stays until its window resets" {
+@test "a status line's lower reading after a higher one in the same window changes nothing: a crossing kept stays" {
   quota_reading 91
   run_bin -0 team-timers run
   # A newer reading below 90%, as another machine whose clock runs behind can give.
@@ -460,6 +460,68 @@ digest_warnings() {
   assert_equal "$(quota_notices)" '[]'
 }
 
+@test "a usage fall ends the week's and a model's notice with one line each, and a climb past again tells each once" {
+  usage_fable=90 usage_week 91
+  run_bin -0 team-timers run
+  assert_equal "$(quota_keys)" "[\"model:Fable/90/$WEEK_RESETS\",\"seven_day/90/$WEEK_RESETS\"]"
+
+  # The week falls between its thresholds, Fable's under its one.
+  usage_fable=10 usage_week 75
+  run_bin -0 team-timers run
+  run_bin -0 team-timers run
+  assert_equal "$(quota_keys)" "[\"seven_day/70/$WEEK_RESETS\"]"
+  assert_equal "$(quota_log | grep 'the usage fell' | sort)" "quota: model:Fable/90/$WEEK_RESETS: closed (the usage fell)
+quota: seven_day/90/$WEEK_RESETS: closed (the usage fell)"
+
+  usage_fable=92 usage_week 93
+  run_bin -0 team-timers run
+  run_bin -0 team-timers run
+  local week
+  week=$(local_clock "$WEEK_RESETS")
+  assert_equal "$(quota_texts)" "Claude usage: Fable's week is at 92%, past 90%; it resets $week.
+Claude usage: the week is at 93%, past 90%; it resets $week."
+  # Each opening and close once: the three openings before the climb, and its two.
+  assert_equal "$(quota_log | grep -c 'kept for the digest')" 5
+  assert_equal "$(quota_log | grep -c ': closed')" 3
+  assert_equal "$(alerts_posted)" ""
+}
+
+@test "a usage read that is over 30 minutes old, of another reset date or not there ends no notice" {
+  usage_week 91
+  run_bin -0 team-timers run
+  local text
+  text=$(quota_texts)
+
+  usage_week 28 31
+  run_bin -0 team-timers run
+  assert_equal "$(quota_texts)" "$text"
+
+  week_resets=2036-11-24T09:00:00Z usage_week 28
+  run_bin -0 team-timers run
+  assert_equal "$(quota_texts)" "$text"
+
+  # No usage reading at all: a status line's lower reading alone.
+  usage_read_now
+  quota_reading 28
+  run_bin -0 team-timers run
+  assert_equal "$(quota_texts)" "$text"
+  run grep ' quota: .*closed' "$log"
+  assert_equal "$status" 1
+}
+
+@test "a status line still showing the old usage opens nothing again that a usage fall ended" {
+  quota_reading 91
+  run_bin -0 team-timers run
+  # The usage read is the older of the two readings, so the status's windows show the status line's.
+  usage_week 28 1
+  quota_reading 91
+  run_bin -0 team-timers run
+  run_bin -0 team-timers run
+  assert_equal "$(quota_notices)" '[]'
+  assert_equal "$(quota_log)" "quota: seven_day/90/$WEEK_RESETS: kept for the digest
+quota: seven_day/90/$WEEK_RESETS: closed (the usage fell)"
+}
+
 # The log lines of the week's stop and its end, none included.
 stop_log() {
   quota_log | grep -e 'logged the limit' -e 'the week is back' || true
@@ -472,12 +534,15 @@ week_ending() {
 }
 
 # The usage read's record, holding a reading of the week at <used>, taken <minutes> ago (none:
-# now): usage_week <used> [<minutes>]
+# now), and of Fable's week at $usage_fable when that is set, resetting with the week:
+# usage_week <used> [<minutes>]
 usage_week() {
   jq -cn --arg now "$(date -u +%FT%TZ)" --arg at "$(date -u -d "-${2:-0} minutes" +%FT%TZ)" \
-    --argjson week "$1" --arg resets "${week_resets:-$WEEK_RESETS}" \
+    --argjson week "$1" --arg fable "${usage_fable:-}" --arg resets "${week_resets:-$WEEK_RESETS}" \
     '{at: $now, ok: true, why: null, reading: {at: $at, machine: "home-pc", source: "usage",
-      windows: {seven_day: {used: $week, resets_at: $resets}}, models: []}}' >"$state/quota-usage.json"
+      windows: {seven_day: {used: $week, resets_at: $resets}},
+      models: (if $fable == "" then [] else [{name: "Fable", used: ($fable | tonumber), resets_at: $resets}] end)}}' \
+    >"$state/quota-usage.json"
 }
 
 @test "a usage reading under 100% before the reset ends each stop park" {
