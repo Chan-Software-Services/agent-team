@@ -6,6 +6,7 @@ The paths below are in the task directory, `.scratch/task/`, whose `work/` the t
 
 Use it when one session cannot read everything and still answer with paths and lines, as with 50 questions over 30,000 lines of code, or 173 queued files.
 A sweep a single session can hold needs none of it.
+It is for inputs you can list before you start: a broad question whose evidence is on the web goes to the `research` skill's swarm instead, whose searchers, unlike forks, each write their own findings file.
 
 ## 1. Write the manifest first
 
