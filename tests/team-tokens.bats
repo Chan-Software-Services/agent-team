@@ -587,12 +587,12 @@ long_fixture() {
 
 # The long sessions' threshold is bin/lib/context-mark's: under another, the long sessions table and
 # the builder compactions both name it.
-@test "the long sessions threshold and the builder compactions' mark are bin/lib/context-mark's" {
+@test "the long sessions threshold is bin/lib/context-mark's" {
   long_fixture
   context_mark_is tokens=300000
   report_json
   # a5's largest context is 300k and c6's 260k: neither passes 300k.
-  assert_equal "$(q '[.long_sessions.threshold, .builder_compactions.mark, .long_sessions.tasks]')" '[300000,300000,[]]'
+  assert_equal "$(q '[.long_sessions.threshold, .long_sessions.tasks]')" '[300000,[]]'
   assert_equal "$(q '.long_sessions.roles[] | [.role, .long, .past_w]' | paste -sd ' ')" '["builder",0,0] ["reviewer",0,0]'
   run_bin -0 --separate-stderr team-tokens --until 2026-10-21T16:00Z
   assert_contains "$output" "whose largest context passed 300k,"
@@ -637,11 +637,11 @@ compact_row() {
 }
 
 # The compaction a transcript records at 2026-10-20T<time>, as the export carries it on the reply of
-# compact_row's <request>: compacted_row <request> <time> <pre-tokens>
-compacted_row() {
+# compact_row's <request>: add_compaction <request> <time> <pre-tokens>
+add_compaction() {
   local day=$TEAM_HOME/usage/home-pc/2026-10-20.jsonl
   jq -c --arg request "req_$1" --arg at "2026-10-20T$2.000Z" --argjson before "$3" \
-    'if .request == $request then .compacted[$at] = $before else . end' "$day" >"$day.new"
+    'if .request == $request then .compacted[.session][$at] = $before else . end' "$day" >"$day.new"
   mv "$day.new" "$day"
 }
 
@@ -663,17 +663,25 @@ launch_row() {
 # A builder's transcript on 2026-10-20, as Claude Code writes it around an auto-compaction at the
 # 120k window: a reply at 88k, the compaction's record, then a reply at 48k.
 # builder_transcript <session> <dir>
+# One reply of <session>'s main conversation as its transcript writes it, at 2026-10-20T<time>,
+# request <request>, reading <read> tokens of cache on Opus 5.5: reply_line <session> <time>
+# <request> <read>
+reply_line() {
+  jq -nc --arg s "$1-0000-4000-8000-000000000000" --arg ts "2026-10-20T$2.000Z" --arg request "$3" \
+    --argjson read "$4" \
+    '{type: "assistant", isSidechain: false, sessionId: $s, requestId: $request, timestamp: $ts,
+      message: {model: "claude-opus-5-5", usage: {input_tokens: 0, cache_read_input_tokens: $read, output_tokens: 0}}}'
+}
+
+# <session>'s transcript in the folder <dir>: a reply, a compaction at 88,500 tokens and a reply:
+# builder_transcript <session> <dir>
 builder_transcript() {
   mkdir -p "$2"
-  jq -nc --arg s "$1-0000-4000-8000-000000000000" '
-    def reply($time; $request; $read):
-      {type: "assistant", isSidechain: false, sessionId: $s, requestId: $request,
-        timestamp: "2026-10-20T\($time).000Z",
-        message: {model: "claude-opus-5-5", usage: {input_tokens: 0, cache_read_input_tokens: $read, output_tokens: 0}}};
-    reply("08:00:00"; "req_live_1"; 88000),
-    {type: "system", subtype: "compact_boundary", isSidechain: false, sessionId: $s,
-      timestamp: "2026-10-20T08:01:00.000Z", compactMetadata: {trigger: "auto", preTokens: 88500, postTokens: 9000}},
-    reply("08:02:00"; "req_live_2"; 48000)' >"$2/$1-0000-4000-8000-000000000000.jsonl"
+  {
+    reply_line "$1" 08:00:00 req_live_1 88000
+    compaction_record "$1" 08:01:00 88500
+    reply_line "$1" 08:02:00 req_live_2 48000
+  } >"$2/$1-0000-4000-8000-000000000000.jsonl"
 }
 
 @test "a builder's compaction at about 88k is counted, by the transcript's own compaction record" {
@@ -731,8 +739,46 @@ compaction_record() {
   rm -r "${HOME:?}/.claude/projects"
   report_json
   assert_equal "$(q "$got")" "$expected"
-  run -0 jq -sc '[.[] | select(.compacted) | [.request, [.compacted[]]]] | sort' "$TEAM_HOME"/usage/*/2026-10-20.jsonl
+  run -0 jq -sc '[.[] | select(.compacted) | [.request, [.compacted[][]]]] | sort' "$TEAM_HOME"/usage/*/2026-10-20.jsonl
   assert_equal "$output" '[["req_live_1",[88500]],["req_live_2",[87000,86000]],["req_sub_1",[99000]]]'
+}
+
+@test "a compaction is counted by its record's time: with no reply of its session in the window, and before the first reply of all" {
+  rm -r "${HOME:?}/.claude/projects"
+  ledger_row 07:00:00 T5 opened '{"project":"agent-team"}'
+  launch_row 07:01:00 T5 builder a7a7a7a7 '{"autocompact":"120k"}'
+  local dir=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-1
+  mkdir -p "$dir"
+  {
+    compaction_record a7a7a7a7 07:59:00 90000
+    reply_line a7a7a7a7 08:00:00 req_live_1 88000
+    compaction_record a7a7a7a7 08:10:00 110000
+  } >"$dir/a7a7a7a7-0000-4000-8000-000000000000.jsonl"
+  report_json
+  assert_equal "$(q '[.builder_compactions.sessions[] | .compactions]')" '[2]'
+  report_json --since 2026-10-20T08:05Z
+  assert_equal "$(q '[.builder_compactions.sessions[] | [.task, .session, .compactions, .max_before, .replies_after]]')" \
+    '[["T5","a7a7a7a7",1,110000,0]]'
+  assert_equal "$(q '[.rebuilds.roles[] | [.role, .compactions]]')" '[["builder",1]]'
+  report_json --since 2026-10-20T08:05Z --task T6
+  assert_equal "$(q '.builder_compactions.sessions')" '[]'
+}
+
+@test "a forked session's compaction is its own, not that of the session whose reply it copied" {
+  rm -r "${HOME:?}/.claude/projects"
+  ledger_row 07:00:00 T5 opened '{"project":"agent-team"}'
+  launch_row 07:01:00 T5 builder a7a7a7a7 '{"autocompact":"120k"}'
+  launch_row 07:02:00 T5 builder b8b8b8b8 '{"autocompact":"120k"}'
+  local dir=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-1
+  mkdir -p "$dir"
+  reply_line a7a7a7a7 08:00:00 req_live_1 88000 >"$dir/a7a7a7a7-0000-4000-8000-000000000000.jsonl"
+  {
+    reply_line b8b8b8b8 08:00:00 req_live_1 88000
+    compaction_record b8b8b8b8 09:00:00 90000
+    reply_line b8b8b8b8 09:01:00 req_live_2 48000
+  } >"$dir/b8b8b8b8-0000-4000-8000-000000000000.jsonl"
+  report_json
+  assert_equal "$(q '[.builder_compactions.sessions[] | [.session, .compactions]]')" '[["b8b8b8b8",1]]'
 }
 
 @test "a compaction record with no time is passed over, and one with no token count counts with 0" {
@@ -801,13 +847,13 @@ compaction_fixture() {
   compact_row 09:10:00 e6_2 e6e6e6e6 20000
   compact_row 09:00:00 f0_1 f0f0f0f0 200000
   compact_row 09:10:00 f0_2 f0f0f0f0 20000
-  compacted_row a5_2 08:20:00 215000
-  compacted_row a5_s1 08:12:30 400000
-  compacted_row b5_1 09:05:00 150000
-  compacted_row b5_3 09:25:00 140000
-  compacted_row b5_5 09:45:00 200000
-  compacted_row e6_1 09:05:00 200000
-  compacted_row f0_1 09:05:00 200000
+  add_compaction a5_2 08:20:00 215000
+  add_compaction a5_s1 08:12:30 400000
+  add_compaction b5_1 09:05:00 150000
+  add_compaction b5_3 09:25:00 140000
+  add_compaction b5_5 09:45:00 200000
+  add_compaction e6_1 09:05:00 200000
+  add_compaction f0_1 09:05:00 200000
   ledger_row 08:15:00 T5 'done' '{"role":"builder","session":"a5a5a5a5"}'
   ledger_row 08:20:00 T5 blocked '{"role":"builder","session":"a5a5a5a5","reason":"at the compaction"}'
   ledger_row 08:22:00 T5 question '{"role":"builder","session":"a5a5a5a5","text":"which?"}'
@@ -820,7 +866,6 @@ compaction_fixture() {
 @test "the report names each builder session that compacted, with what came after its first compaction" {
   compaction_fixture
   report_json
-  assert_equal "$(q '.builder_compactions.mark')" 250000
   assert_equal "$(q '.builder_compactions.sessions[]' | paste -sd ' ')" \
     '{"task":"T5","session":"b5b5b5b5","brief":null,"autocompact":"default","compactions":3,"max_before":200000,"replies_after":5,"w_after":0.112,"after":[]} {"task":"T5","session":"a5a5a5a5","brief":"brief-build-01","autocompact":"250k","compactions":1,"max_before":215000,"replies_after":2,"w_after":0.02,"after":[{"event":"paused","cause":"stow"},{"event":"blocked"},{"event":"done"}]}'
   # The cache rebuilds table counts the same compactions: a5's one and b5's three, and e6's.
@@ -846,7 +891,7 @@ compaction_fixture() {
   assert_contains "$output" "## Builder compactions"$'\n\n'"No builder session compacted in the window."
   run_bin -0 team-tokens --help
   assert_contains "$output" "builder compactions"
-  assert_contains "$output" "builder_compactions {mark, sessions"
+  assert_contains "$output" "builder_compactions {sessions"
 }
 
 @test "the builder compactions table shows the top 15 sessions by \$w after the first, and says how many more" {
@@ -862,12 +907,12 @@ compaction_fixture() {
     minute=$((59 - n))
     launch_row 07:00:00 "T$n" builder "$((n + 10000000))"
     compact_row "08:$minute:00" "${n}_1" "$((n + 10000000))" 200000
-    compacted_row "${n}_1" "08:$minute:30" 200000
+    add_compaction "${n}_1" "08:$minute:30" 200000
     compact_row "09:$minute:00" "${n}_2" "$((n + 10000000))" "$(((n < 18 ? n : 17) * 1000))"
   done
   launch_row 07:00:00 T17 builder 20000017
   compact_row 08:00:00 second_1 20000017 200000
-  compacted_row second_1 08:30:00 200000
+  add_compaction second_1 08:30:00 200000
   compact_row 09:00:00 second_2 20000017 17000
   report_json
   assert_equal "$(q '.builder_compactions.sessions | [length, (map(.session) | .[0:5]), .[-1].task]')" \
