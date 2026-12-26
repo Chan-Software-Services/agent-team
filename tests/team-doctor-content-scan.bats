@@ -96,7 +96,7 @@ PASS content scan site: no markers, by choice"
   run_bin -1 team-doctor
   assert_equal "$(line_of "content scan owner's details")" \
     "FAIL content scan owner's details: $shown is not a valid owner's details file (its text value is under 4 characters, entry 2 nick), and every post is refused until it is; fix: fix $shown as $HELP describes"
-  [[ $output != *Zq* && $output != *Quill* ]]
+  [[ ${output//"$CODE_CHECKOUT"/} != *Zq* && $output != *Quill* ]]
   # Not JSON at all, with the restore listed: the fix moves it aside first, since a restore leaves
   # a file in place.
   jq '.secrets += [{id: "owner-details", target: ".config/agent-team/owner-details.json", mode: "600",

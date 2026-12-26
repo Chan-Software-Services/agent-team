@@ -95,6 +95,7 @@ fn around(
             .map(|text| queue::listed(&String::from_utf8_lossy(text)))
             .unwrap_or_default(),
         store: bodies::check(platform, &home)?,
+        steps: Vec::new(),
         now,
     })
 }
