@@ -239,6 +239,25 @@ pub fn write(
                     tracing::info!("a change of the memories answered no one");
                 }
             }
+            Job::Preference(change, reply) => {
+                let ready = match change {
+                    crate::preferences::Change::Reading { .. }
+                    | crate::preferences::Change::List => Ok(()),
+                    crate::preferences::Change::Propose { .. }
+                    | crate::preferences::Change::Again { .. }
+                    | crate::preferences::Change::Settle(_)
+                    | crate::preferences::Change::Write => ready,
+                };
+                let answer = ready
+                    .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))
+                    .and_then(|()| {
+                        crate::preferences::changed(platform.as_ref(), &mut writer, change)
+                    });
+                published.moved(&writer);
+                if reply.send(answer).is_err() {
+                    tracing::info!("a change of the preferences answered no one");
+                }
+            }
             Job::Stop => break,
         }
     }

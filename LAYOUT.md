@@ -147,6 +147,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook of the sessions launched before T1012's first phase, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
     - `src/memory.rs`: `team memory`'s local reads, which need no `teamd`: `regroup --print-map`, `check` (`--json`) and `mark`, over `team-model`'s memory rules and the files on disk, and its verbs' arguments.
     - `src/models.rs`: `team models`, the model config read and checked.
+    - `src/preference.rs`: `team preference`: `list`, which reads the team home's `preferences.md` with no `teamd` unless `--proposed` or `--json` asks it, and `propose` and `settle` as the API's `preference_*` verbs.
     - `src/project.rs`: `team project`, the registry read and checked.
     - `src/proof.rs`: `team proof check` and `team proof packet`: a proof doc's shape and the match of its recorded audit, read through `consult_list`, printed as JSON, and the audit packet's fixed head.
     - `src/queue_review.rs`: the queue review's due rule and line, and the review `team queue review` prints: each proposal's hint, its sections, its clocks, its counts and its JSON.
@@ -162,6 +163,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/consults.rs`: the consults the ledger's `consulted` lines record, folded from the replay: each line's task, time, outcome and record, for `consult_list`.
     - `src/findings.rs`: findings, a review's plain notes held in a review-notes proposal: recording, triage and the expiry 14 days after the review.
     - `src/memory.rs`: memory filing, staged in `.scratch/memory-filing/`, the staged names and the directory reader, over the memory rules of `team-model/src/memory.rs`, which it re-exports.
+    - `src/preferences.rs`: Daniel's preferences folded from the ledger's `preference` lines, and what a reading of their answer makes of each listed entry, with the cap on those set.
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.
     - `src/queue.rs`: the queue: the proposals ranked ready, waiting, opened and unranked, which `tasks/queue.md` projects.
     - `src/queue/waits.rs`: what the queue answer says of an item's waits: an `after` that can never be met, the tasks, dates and proposals its waits text names with their states, the steps and Daniel it names, its expiry and its pending findings' clock.
@@ -178,6 +180,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/machines.rs`: the machines the doc's machines table's States cells are generated from and its Machine cells are checked against.
     - `src/memory.rs`: the memory index's rules, no I/O: memory proposals read as facts and rules, the load rule, topic notes, `regroup`'s map and plan, and the index check, with `src/memory/`: the due rule (`due.rs`) and `revise`'s changes file and its plan (`revise.rs`).
     - `src/models.rs`: the reading and checks of the model config, `models.toml`.
+    - `src/preference.rs`: a preference's proposal file and Daniel's answer, both read and checked, and the text of the list asked, of `preferences.md` and of its lines.
     - `src/proof.rs`: a proof doc's shape and the match of a recorded audit to its blob, the claim and negation worded once, and the audit packet's fixed head.
     - `src/registry.rs`: the reading and checks of the project registry, `projects.toml`.
   - `team-platform-linux/`: Platform's Linux adapter, with the user services `agent-team-teamd` and `agent-team-door-discord` by `systemctl --user` (`systemd`) and its notify socket, the socket's peer credentials and the process primitive; an empty crate on any other OS.
@@ -193,6 +196,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/findings.rs`: `team findings`' verbs, record, triage and list.
     - `src/lease.rs`: the lease verbs and the one reading the lease watch (`src/watch.rs`, which `teamd serve --no-lease-watch` turns off) takes each minute.
     - `src/memory.rs`: `team memory`'s verbs, collect, list, due, approve (`--topic`, `--standalone` or `--replace`), drop, regroup (`--map`), revise (`--dry-run`) and ticket.
+    - `src/preferences.rs`: `team preference propose` and `settle`, Daniel's message read back, and `preferences.md` written from the ledger after each and at a start on the holder.
     - `src/queue.rs`: `team queue list`, and keeping `tasks/queue.md` after each proposal event and at each heartbeat mark.
     - `src/queue_verbs.rs`: `team queue`'s other verbs, `import` among them.
     - `src/service/serve.rs`: `serve_on`, the server and the writer loop that the binary and the tests that serve a home run, with the `Outside` trait for what only the process has: signals, scheduler, watchdog and idle exit.
@@ -266,7 +270,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `topic-sessions.md`: the assistant's steps for a topic session, which `roles/assistant.md` points at: when to offer one, its open, its messages and its close.
   - `worker-events.md`: what a worker or the assistant does on an event few of its sessions meet, which its role points at: a send that finds two coordinators, a STOW, a resume, GitHub unreachable, a HOLD and a RESUME, and a `report` tool missing or not answered ("Report tool").
   - `zone.md`: Daniel's zone: `zone.json`, how scripts and Rust read it, each use of a machine's zone and whether it follows Daniel's, the rule for a new time, how the zone changes and the doctor's line.
-- `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render.
+- `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render; `team-brief` puts Daniel's preferences for the project in for the `{{> preferences}}` line of each brief that has one.
   - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
   - `briefs/invented-examples/rule.md`: the rule that an example in a plan is invented, never copied from the records, and its check, which `team-brief` puts in for the `{{> invented-examples}}` line of `planner-feature`, `planner-interview`, `planner-research` and `builder-fix`.
   - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound, proof and machine-check duties; a path with no file leaves the line out.
@@ -372,6 +376,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/team-memory.bats`: `team memory` against the test's own `teamd serve`: collect, approve (the scan, `--rule`, `--replace`, the `checked` stamp), drop, ticket, revise's rule rows, regroup's print, edit and apply, check's exit statuses, and a start finishing a staged filing.
   - `tests/team-owe.bats`: `team owe` against the test's own `teamd serve`: add, done and renew with `team-current`'s grammar, list in each form, each list's session alone, a met condition closed `done`, and `team-current reconcile --migrate-requests`'s move of the lists' asks and owes.
   - `tests/team-post-worker.bats`: `team post` from a worker session: a planner or a topic session posts only to its own task's interview conversation, `bin/lib/post-checks` running before the content scan, against the stub Discord and the test's door.
+  - `tests/team-preference.bats`: `team preference` through `bin/team` against the test's own `teamd serve`: propose, settle on a message of Daniel's, list with no service and the refusal of a work session.
   - `tests/team-queue-import.bats`: `team queue import` on `tests/fixtures/queue/` against the test's own `teamd serve`: each file's proposal, approval, opening and findings logged once, the files removed, a rerun and a restart logging nothing again, a bad file left and named.
   - `tests/team-queue-review.bats`: `team queue review` and `team queue list` against the test's own `teamd serve` and a stub `team-quota`: the due line after a passed reset and gone after `--done`, the event, a failing quota, the weekly fallback, and the review (hints, clocks, JSON, exit 75).
   - `tests/team-repo-create.bats`: `team-repo-create` with `gh` stubbed and bare repositories on disk: the word it needs, what it makes or refuses, the set-up commit, the rulesets, the clone, the real-data markers, the block it prints, and `--setup-only` on a project registered before it.
@@ -419,6 +424,7 @@ The team home holds:
 | `drills.jsonl` | Each run of a drill, one line per run (`team-drill`): what ran, on which machine, code commit and Claude Code version, and its verdict, appended and never rewritten |
 | `sessions.jsonl` | Each launch of the coordinator and the assistant, one line per launch (`claude-coordinator`, `claude-assistant`): the machine, the session's name, its model category and the model and effort it launched on, with where each came from, as a worker's ledger `launch` event says them |
 | `waiting.md` | What waits on Daniel, every open ask, PR ready to merge, interview and walk, numbered and ranked by what each answer unblocks, then the replies the coordinator and the assistant owe them, the assistant's marked, as `teamd` last wrote it from the ledger (`team inbox`) |
+| `preferences.md` | Daniel's preferences, a section per topic, each entry marked with the projects it covers, as `teamd` writes it from the ledger's `preference` lines after `team preference propose` and `settle` and at its start on the holder; a hand edit is overwritten (`team preference list`) |
 | `waiting.json` | Written no more: a file left from before `teamd` kept the inbox, which the code checkout's follow adopts once (`team inbox --adopt`), its numbers then held in the ledger's `item-numbered` and `inbox-posted` lines |
 | `projects.toml` | The project registry, read only through `team project`, whose `--help=full` documents every key |
 | `models.toml` | The model config, the model and effort each session category launches on, one line per choice, read through `team models` (the doctor's `models` line also counts its keys), whose `--help=full` documents the line form, the categories and the precedence |

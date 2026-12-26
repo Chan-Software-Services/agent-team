@@ -22,11 +22,12 @@ use crate::wire::{
     MemoryReviseRequest, MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer,
     NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer,
     OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
-    PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
-    QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueReadyRequest, QueueSetRequest,
-    QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
-    StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer,
-    ZoneSetRequest,
+    PostInboxRequest, PostRequest, PreferenceListAnswer, PreferenceProposeAnswer,
+    PreferenceProposeRequest, PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest,
+    QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
+    QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
+    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer, UptakeQuery,
+    UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -335,6 +336,34 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::DayDate => (
             Some(generator.subschema_for::<DayDateRequest>().to_value()),
             Some(generator.subschema_for::<DayAnswer>().to_value()),
+        ),
+        Verb::PreferencePropose => (
+            Some(
+                generator
+                    .subschema_for::<PreferenceProposeRequest>()
+                    .to_value(),
+            ),
+            Some(
+                generator
+                    .subschema_for::<PreferenceProposeAnswer>()
+                    .to_value(),
+            ),
+        ),
+        Verb::PreferenceSettle => (
+            Some(
+                generator
+                    .subschema_for::<PreferenceSettleRequest>()
+                    .to_value(),
+            ),
+            Some(
+                generator
+                    .subschema_for::<PreferenceSettleAnswer>()
+                    .to_value(),
+            ),
+        ),
+        Verb::PreferenceList => (
+            None,
+            Some(generator.subschema_for::<PreferenceListAnswer>().to_value()),
         ),
     }
 }

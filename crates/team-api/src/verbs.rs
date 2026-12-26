@@ -70,6 +70,9 @@ const DAY_DONE: &str = "/v1/day/done";
 const DAY_KEEP: &str = "/v1/day/keep";
 const DAY_DROP: &str = "/v1/day/drop";
 const DAY_DATE: &str = "/v1/day/date";
+const PREFERENCES: &str = "/v1/preferences";
+const PREFERENCE_PROPOSE: &str = "/v1/preferences/propose";
+const PREFERENCE_SETTLE: &str = "/v1/preferences/settle";
 
 #[must_use]
 pub fn route(verb: Verb) -> (Method, &'static str) {
@@ -138,6 +141,9 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::DayKeep => (Method::Post, DAY_KEEP),
         Verb::DayDrop => (Method::Post, DAY_DROP),
         Verb::DayDate => (Method::Post, DAY_DATE),
+        Verb::PreferencePropose => (Method::Post, PREFERENCE_PROPOSE),
+        Verb::PreferenceSettle => (Method::Post, PREFERENCE_SETTLE),
+        Verb::PreferenceList => (Method::Get, PREFERENCES),
     }
 }
 
@@ -236,6 +242,9 @@ pub enum Target {
     DayKeep,
     DayDrop,
     DayDate,
+    PreferencePropose,
+    PreferenceSettle,
+    PreferenceList,
 }
 
 impl Target {
@@ -306,6 +315,9 @@ impl Target {
             Target::DayKeep => Verb::DayKeep,
             Target::DayDrop => Verb::DayDrop,
             Target::DayDate => Verb::DayDate,
+            Target::PreferencePropose => Verb::PreferencePropose,
+            Target::PreferenceSettle => Verb::PreferenceSettle,
+            Target::PreferenceList => Verb::PreferenceList,
         }
     }
 
@@ -380,7 +392,10 @@ impl Target {
             | Target::DayDone
             | Target::DayKeep
             | Target::DayDrop
-            | Target::DayDate => route(self.verb()).1.to_owned(),
+            | Target::DayDate
+            | Target::PreferencePropose
+            | Target::PreferenceSettle
+            | Target::PreferenceList => route(self.verb()).1.to_owned(),
         }
     }
 
@@ -449,6 +464,9 @@ impl Target {
             DAY_KEEP => Target::DayKeep,
             DAY_DROP => Target::DayDrop,
             DAY_DATE => Target::DayDate,
+            PREFERENCES => Target::PreferenceList,
+            PREFERENCE_PROPOSE => Target::PreferencePropose,
+            PREFERENCE_SETTLE => Target::PreferenceSettle,
             other => report(other).or_else(|| door_result(other))?,
         };
         (target.method() == method).then_some(target)

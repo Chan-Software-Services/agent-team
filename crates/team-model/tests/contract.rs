@@ -1096,7 +1096,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 89);
+    assert_eq!(table.len(), 90);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }
@@ -1168,6 +1168,7 @@ fn narrow_sample(name: &str, want: FieldType) -> Option<Value> {
         )),
         ("after", FieldType::Array) => Some(json!(["T7 merged", "2026-12-19"])),
         ("from", FieldType::Array) => Some(json!(["T7"])),
+        ("projects", FieldType::Array) => Some(json!(["all"])),
         ("takes", FieldType::Array) => Some(json!(["agent-team-t681-review-notes"])),
         ("messages", FieldType::Array) => Some(json!([{"door": "discord", "id": "1001"}])),
         ("items", FieldType::Array) => Some(json!([
@@ -1725,4 +1726,37 @@ fn a_todo_opens_and_a_dropped_closes_as_teamd_alone_writes_them_with_the_day_ver
         CONTRACT.append_problems(&other, "teamd"),
         ["reason must be one of answered, settled, done, ended, expired, superseded, dropped"]
     );
+}
+
+#[test]
+fn the_preference_kind_is_the_teams_line_written_by_teamd_with_the_specs_fields() {
+    let proposed = json!({"state": ["proposed"]});
+    let answered = json!({"state": ["set", "dropped", "retired"]});
+    assert_eq!(
+        CONTRACT.kind("preference").map(KindSpec::to_json),
+        Some(json!({
+            "writer": "teamd",
+            "about": "a line of an entry of Daniel's preferences record, the team's: a proposed line carries the entry, or retires alone for a proposal to retire one, and the ask that lists it; a later line carries what became of it on Daniel's answer, with that answer's message; written by teamd alone",
+            "required": {"id": "string", "state": ["proposed", "set", "dropped", "retired"]},
+            "optional": {
+                "topic": ["design", "code", "testing", "writing", "ui", "process", "asking", "tools-and-cost", "safety"],
+                "projects": "array",
+                "text": "string",
+                "words": "string",
+                "said": "string",
+                "source": "string",
+                "ask": "string",
+                "replaces": "string",
+                "retires": "string",
+                "message": "id"
+            },
+            "field_when": {
+                "topic": proposed, "projects": proposed, "text": proposed, "words": proposed,
+                "said": proposed, "source": proposed, "ask": proposed, "replaces": proposed,
+                "retires": proposed, "message": answered
+            }
+        }))
+    );
+    assert!(TEAM_KINDS.contains(&"preference"));
+    assert!(TEAMD_KINDS.contains(&"preference"));
 }

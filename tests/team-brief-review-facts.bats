@@ -14,6 +14,8 @@ setup() {
   export TEAM_HOME=$HOME/agent-team-records
   mkdir -p "$TEAM_HOME/tasks"
   : >"$TEAM_HOME/ledger.jsonl"
+  # teamd's preferences record with no preference, without which team-brief warns.
+  preferences_record
   cat >"$TEAM_HOME/projects.toml" <<'TOML'
 [conv]
 repo = "Chan-Software-Services/Conventioner"

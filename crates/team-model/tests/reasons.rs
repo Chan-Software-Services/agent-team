@@ -1547,6 +1547,12 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "memory/proj/one.md is there already: drop the memory or rename it",
         ),
         (
+            Reason::from(ItemReason::PreferenceRefused("P3 is no set entry".to_owned())),
+            "preference_refused",
+            Class::Refused,
+            "P3 is no set entry",
+        ),
+        (
             Reason::from(DoorReason::LinkRefused("example.org has nothing public at this link (404)".to_owned())),
             "link_refused",
             Class::Refused,

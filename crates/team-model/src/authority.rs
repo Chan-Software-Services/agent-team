@@ -293,6 +293,9 @@ pub enum Verb {
     DayKeep,
     DayDrop,
     DayDate,
+    PreferencePropose,
+    PreferenceSettle,
+    PreferenceList,
 }
 
 impl Verb {
@@ -361,6 +364,9 @@ impl Verb {
         Verb::DayKeep,
         Verb::DayDrop,
         Verb::DayDate,
+        Verb::PreferencePropose,
+        Verb::PreferenceSettle,
+        Verb::PreferenceList,
     ];
 
     #[must_use]
@@ -430,6 +436,9 @@ impl Verb {
             Verb::DayKeep => "day_keep",
             Verb::DayDrop => "day_drop",
             Verb::DayDate => "day_date",
+            Verb::PreferencePropose => "preference_propose",
+            Verb::PreferenceSettle => "preference_settle",
+            Verb::PreferenceList => "preference_list",
         }
     }
 
@@ -475,6 +484,8 @@ impl Verb {
             | Verb::DayKeep
             | Verb::DayDrop
             | Verb::DayDate => Some("keeps no day list"),
+            Verb::PreferencePropose => Some("proposes no preference"),
+            Verb::PreferenceSettle => Some("settles no preference"),
             Verb::Hello
             | Verb::Append
             | Verb::Status
@@ -495,6 +506,7 @@ impl Verb {
             | Verb::ConsultRecord
             | Verb::ConsultList
             | Verb::ConsultCheck
+            | Verb::PreferenceList
             | Verb::Events
             | Verb::DoorResult => None,
         }
@@ -571,6 +583,9 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::DayKeep,
     Verb::DayDrop,
     Verb::DayDate,
+    Verb::PreferencePropose,
+    Verb::PreferenceSettle,
+    Verb::PreferenceList,
 ];
 
 const READERS: &[Verb] = &[
@@ -587,6 +602,7 @@ const READERS: &[Verb] = &[
     Verb::ConsultRecord,
     Verb::ConsultList,
     Verb::ConsultCheck,
+    Verb::PreferenceList,
 ];
 
 const WORK: &[Verb] = &[Verb::Post, Verb::ConsultRecord, Verb::ConsultList];

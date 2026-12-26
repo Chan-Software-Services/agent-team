@@ -109,7 +109,7 @@ failures: 0"
   assert_equal "$(git -C "${rw:?}" for-each-ref --format='%(refname)')" "refs/heads/dev
 refs/heads/lease"
   assert_equal "$(git -C "${rw:?}" log --format= --name-only dev | sort -u | grep .)" "$(printf '%s\n' "$S02" \
-    ledger.jsonl projects/conventioner/wayfinding/map.png tasks/T1/plan.md tasks/T1/scratch/notes.md \
+    ledger.jsonl preferences.md projects/conventioner/wayfinding/map.png tasks/T1/plan.md tasks/T1/scratch/notes.md \
     tasks/T49/scratch/evidence/notes.md | sort)"
   assert_equal "$(git -C "${rw:?}" show "dev:$S02")" "From the export: vendor@example.com wrote in.
 The fixture: vendor@example.com"
