@@ -365,7 +365,8 @@ What the setup leaves open:
 
 UI walks and prototyping wait for a host with a screen: `team-ui --capture` and `team-ui --walk start`, the Agent Chrome and the prototyping window all refuse here.
 
-Daniel keeps the VPS set as the home PC is: no `capacity.json`, no disk encryption, and a full `gh` login of theirs as the owner login (in a team account, a sign-in of its own).
+Daniel keeps the VPS set as the home PC is: no disk encryption, and a full `gh` login of theirs as the owner login (in a team account, a sign-in of its own).
+The VPS has a `~/.config/agent-team/capacity.json` of its own, set by Daniel (`sops/resources.md`, "The settings").
 Of the two Docker cleanups the heartbeat can run (`sops/docker.md`, "The heartbeat's steps"), the idle-stack sweep is on there and the janitor is off.
 
 ### Known risks
