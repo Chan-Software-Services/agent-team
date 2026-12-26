@@ -1,0 +1,6 @@
+{
+  "name": "empty",
+  "version": "0.1.0",
+  "description": "A fixture toolkit whose lspServers is empty, so it declares no language server.",
+  "lspServers": {}
+}

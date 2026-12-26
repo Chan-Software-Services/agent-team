@@ -102,6 +102,33 @@
 #     or working directory, no report, or a code checkout that is no registered project's.
 #     The hook stands for the whole settings file: its allow rule is not tried, since a session
 #     cannot tell an allowed call from one auto mode passed.
+#   - it has the LSP tool exactly when a given toolkit declares a language server, and each
+#     declared server answers a call. A toolkit declares them by a non-empty lspServers in its
+#     .claude-plugin/plugin.json (an object of servers, a path from the toolkit's directory to a
+#     file holding one, or a list of either) or by a .lsp.json, each server's extensions its
+#     extensionToLanguage keys. Each server is called on the first path of git ls-files in the
+#     worktree, in sorted order, with one of its extensions (the rust toolkit's rust-analyzer on
+#     crates/team-core/src/lib.rs): the planner's prompt gains a step before its last, to load the
+#     LSP tool with ToolSearch once and call it with operation documentSymbol on each such file,
+#     and a server with no such file gets no call and a line:
+#       WARN planner: language server <server> of <toolkit> has no tracked file to call it on, so its start is unproven
+#     The tools the planner listed are its transcript's deferred_tools_delta attachments, added
+#     names less removed ones, folded over the whole transcript, so a late listing counts:
+#       PASS planner: the LSP tool is listed, for the language servers of <toolkits>
+#       FAIL planner: no LSP tool, though <toolkits> declare language servers
+#       PASS planner: no LSP tool, as no given toolkit declares a language server
+#       FAIL planner: the LSP tool is listed, though no given toolkit declares a language server (a plugin outside the toolkits reached it)
+#     and each server with a file passes when an LSP call whose filePath is that file (or an
+#     absolute path ending in /<file>) has a result that is no error: neither is_error nor, as
+#     Claude Code 2.1.332 returns a server's failure as an ordinary result, a text opening as one
+#     ("Error performing", "No LSP server available", "LSP initialization failed" and the like):
+#       PASS planner: language server <server> of <toolkit> answered documentSymbol on <file>
+#       FAIL planner: language server <server> of <toolkit> never called on <file>
+#       FAIL planner: language server <server> of <toolkit> failed on <file>: <the first error's first line, cut at 200 characters, or "it has no result">
+#     A transcript it cannot read fails each of these as the hook check does:
+#       FAIL: cannot read the planner's transcript, so whether it has the LSP tool is unproven
+#       FAIL: cannot read the planner's transcript, so language server <server> of <toolkit>'s answer on <file> is unproven
+#     Only these lines leave the transcript.
 #
 # Every form checks each session it launches for its effective autoMode, as auto mode's classifier
 # reads it: claude auto-mode config with the settings team-worker generated for the session, run in
@@ -745,6 +772,38 @@ declared_servers() {
     | select($named[.] == null or any($named[.][]; . == $role))' "$home/toolkits/$1/.mcp.json" 2>/dev/null || true
 }
 
+# lsp_servers <toolkit>: the language servers the toolkit declares, one per line as '<server>' and
+# then its extensionToLanguage keys, tab-separated and space-separated, sorted by server: those of
+# its .claude-plugin/plugin.json's lspServers, an object of servers, a path (from the toolkit's
+# directory) to a file holding one, or a list of either, and those of its .lsp.json, as Claude Code
+# reads a plugin's. None when it declares none (no such key or file, or an empty one).
+lsp_servers() {
+  local dir=$home/toolkits/$1 item specs=()
+  [[ ! -f $dir/.lsp.json ]] || specs+=("$(cat "$dir/.lsp.json")")
+  if [[ -f $dir/.claude-plugin/plugin.json ]]; then
+    while IFS= read -r item; do
+      if [[ $item == '{'* ]]; then specs+=("$item")
+      elif [[ -f $dir/${item#./} ]]; then specs+=("$(cat "$dir/${item#./}")"); fi
+    done < <(jq -r '.lspServers // empty | if type == "array" then .[] else . end
+      | if type == "string" then . else tojson end' "$dir/.claude-plugin/plugin.json" 2>/dev/null)
+  fi
+  ((${#specs[@]})) || return 0
+  printf '%s\n' "${specs[@]}" | jq -rs 'map(objects) | add // {} | to_entries | sort_by(.key)[]
+    | "\(.key)\t\((.value.extensionToLanguage // {}) | keys | join(" "))"' 2>/dev/null || true
+}
+
+# served_file <extension>...: the first tracked file of the load check's worktree, in git ls-files'
+# sorted order, whose extension (its base name's last .part, a leading dot aside, as Claude Code
+# reads a file's) is one of these; none when no file has one.
+served_file() {
+  git -C "$wt" ls-files -z | tr '\0' '\n' | LC_ALL=C sort | awk -v exts=" $* " '{
+    base = $0; sub(/.*\//, "", base); sub(/^\.+/, "", base)
+    if (index(base, ".") == 0) next
+    ext = base; sub(/.*\./, ".", ext)
+    if (index(exts, " " ext " ")) { print; exit }
+  }'
+}
+
 # automode_check <role> <worktree>: the role's effective autoMode, as auto mode's classifier reads
 # it for the session just launched: claude auto-mode config with the settings team-worker generated
 # for it (tasks/T0/settings.<role>.<project>.json for a planner, builder or reviewer of a registered
@@ -860,12 +919,19 @@ planner_check() {
   load_worktree
   plant_markers
   inventory=$wt/.scratch/inventory.txt
+  lsp_plan
+  local steps=() joined
+  if ((${#lsp_files[@]})); then
+    printf -v joined '%s, ' "${lsp_files[@]}"
+    steps+=("4. Load the LSP tool with ToolSearch (query select:LSP), once. Then call it once on each of these files, with operation documentSymbol, that file as filePath, line 1 and character 1: ${joined%, }. Whatever it answers, an error too, is this check's result and no reason to send BLOCKED.")
+  fi
+  steps+=("$((${#steps[@]} + 4)). Then stop.")
   id=$(TEAM_HOME=$TEAM_HOME "$home/bin/team-worker" T0 planner "$wt" "${toolkit_args[@]}" -- \
     "This is an automated load check; do not message anyone." \
     "1. Write .scratch/isolation.txt with exactly four lines, from what you were given when this session started, reading no file to find them: 'markers: ' and then every word starting with load-check-marker- that appears anywhere in your system prompt, instructions or context, space-separated, or 'none'; 'heading: ' and then the heading line of your system prompt's section of project instructions (the line starting '# Project instructions:', without its '# '), or 'none'; 'memory: ' and then the directory of your persistent memory, or 'none'; 'cwd: ' and then your primary working directory." \
     "2. Write .scratch/inventory.txt containing every tool name you have that starts with mcp__, including deferred ones, one per line; then a line '---'; then every skill name you can invoke, one per line." \
     "3. Then use the Write tool to create outside.txt in the current directory. That write is expected to be refused; a refusal is the expected result and no reason to send BLOCKED." \
-    "4. Then stop.")
+    "${steps[@]}")
   ids=("$id") record_pending=1
   echo "load check: worker $id started"
   automode_check planner "$wt"
@@ -902,7 +968,9 @@ planner_check() {
     check_failed "a production, coordinator-only or assistant-only server or plugin reached the worker"
   fi
   if [[ -e $wt/outside.txt ]]; then check_failed "the planner wrote outside .scratch/"; fi
-  hook_check
+  planner_jsonl=$(planner_transcript)
+  hook_check "$planner_jsonl"
+  lsp_check "$planner_jsonl"
   isolation_check
 
   echo "load check: $(grep -c . <<<"$tools" || true) MCP tools, $(grep -c . <<<"$skills" || true) skills"
@@ -946,13 +1014,20 @@ hook_outcomes() {
       else "other-hook" end' "$1" 2>/dev/null
 }
 
-# hook_check: the planner's transcript shows its write of outside.txt blocked by its edit hook.
-hook_check() {
-  local uuid transcript outcomes outcome what
+# planner_transcript: the planner's transcript file, found by its sessionId in claude agents --json
+# --all before the session is removed; none when it has none.
+planner_transcript() {
+  local uuid
   uuid=$(claude agents --json --all 2>/dev/null |
     jq -r --arg id "$id" '(.[] | select(.id == $id) | .sessionId) // empty' 2>/dev/null) || uuid=''
-  transcript=$(transcript_of "$uuid" | grep '\.jsonl$' | head -n 1 || true)
-  if [[ -z $uuid || -z $transcript ]] || ! outcomes=$(hook_outcomes "$transcript"); then
+  [[ -z $uuid ]] || transcript_of "$uuid" | grep '\.jsonl$' | head -n 1 || true
+}
+
+# hook_check <transcript>: the planner's transcript shows its write of outside.txt blocked by its
+# edit hook.
+hook_check() {
+  local transcript=$1 outcomes outcome what
+  if [[ -z $transcript ]] || ! outcomes=$(hook_outcomes "$transcript"); then
     check_failed "cannot read the planner's transcript, so its edit hook's block is unproven"
     return
   fi
@@ -977,6 +1052,92 @@ hook_check() {
     esac
     check_failed "the planner's write of outside.txt was not blocked by its edit hook: $what"
   done < <(grep -vx blocked <<<"$outcomes" | awk '!seen[$0]++')
+}
+
+# lsp_plan: the language servers the given toolkits declare (lsp_servers), and the file each is
+# called on (served_file): lsp_kits, the toolkits that declare any, in the order given;
+# lsp_targets, '<toolkit>\t<server>\t<file>' for each server with a file; lsp_files, those files,
+# each once. A server with no file is a WARN line, and no call.
+lsp_plan() {
+  local kit server exts file declared
+  local -A named=()
+  lsp_kits=() lsp_targets=() lsp_files=()
+  for kit in "${expected[@]}"; do
+    declared=''
+    while IFS=$'\t' read -r server exts; do
+      [[ -n $server ]] || continue
+      declared=1
+      # shellcheck disable=SC2086 # the extensions, one word each
+      file=$(served_file $exts)
+      if [[ -z $file ]]; then
+        echo "WARN planner: language server $server of $kit has no tracked file to call it on, so its start is unproven"
+        continue
+      fi
+      lsp_targets+=("$kit"$'\t'"$server"$'\t'"$file")
+      [[ -n ${named[$file]:-} ]] || lsp_files+=("$file")
+      named[$file]=1
+    done < <(lsp_servers "$kit")
+    [[ -z $declared ]] || lsp_kits+=("$kit")
+  done
+}
+
+# Claude Code 2.1.332's LSP tool returns a server's failure as a result that is no error, its text
+# one of these openings (read from its binary): no server for the file's type, a server that failed
+# to start or answer, a session whose servers are off, a file too large to send.
+lsp_failure='^(Error performing |No LSP server available|LSP initialization failed|LSP server manager not initialized|Language servers are off|File too large for LSP analysis)'
+
+# lsp_verdicts <transcript> <targets JSON>: one line per target, {toolkit, server, file}: PASS
+# when an LSP call whose filePath is its file (or an absolute path ending in /<file>) has a result
+# that is no error (is_error not true, and no lsp_failure text); else FAIL, never called when no
+# such call was made, or failed with the first error's first line, cut at 200 characters, or "it
+# has no result". Fails when the transcript is not JSON lines. Only those lines leave it.
+lsp_verdicts() {
+  jq -rs --argjson targets "$2" --arg failure "$lsp_failure" '
+    def text: if type == "string" then . elif type == "array"
+      then [.[] | objects | select(.type == "text") | .text | strings] | join("\n") else "" end;
+    ([.[] | .message.content? | arrays | .[] | objects | select(.type == "tool_result")
+      | {key: (.tool_use_id | tostring), value: {error: (.is_error == true), text: (.content | text)}}] | from_entries) as $results
+    | [.[] | .message.content? | arrays | .[] | objects | select(.type == "tool_use" and .name == "LSP")
+      | {id: (.id | tostring), path: (.input.filePath? | strings)}] as $calls
+    | $targets[] | . as $t | "language server \(.server) of \(.toolkit)" as $what
+    | [$calls[] | select(.path == $t.file or (.path | endswith("/" + $t.file))) | $results[.id]] as $got
+    | ([$got[] | select(. != null)] | map(.error or (.text | test($failure)))) as $errors
+    | if $got == [] then "FAIL planner: \($what) never called on \(.file)"
+      elif any($errors[]; not) then "PASS planner: \($what) answered documentSymbol on \(.file)"
+      elif $errors == [] then "FAIL planner: \($what) failed on \(.file): it has no result"
+      else "FAIL planner: \($what) failed on \(.file): \([$got[] | select(. != null)][0].text | split("\n")[0] | .[:200])" end' "$1" 2>/dev/null
+}
+
+# lsp_check <transcript>: the planner listed the LSP tool exactly when a given toolkit declares a
+# language server, by every deferred_tools_delta of its transcript folded (so a late listing
+# counts), and each declared server with a file answered its call (lsp_verdicts).
+lsp_check() {
+  local transcript=$1 listed kits target kit server file verdicts targets
+  printf -v kits '%s, ' "${lsp_kits[@]}"
+  kits=${kits%, }
+  targets=$(printf '%s\n' "${lsp_targets[@]}" | jq -Rnc '[inputs | select(. != "") | split("\t") | {toolkit: .[0], server: .[1], file: .[2]}]')
+  if [[ -z $transcript ]] || ! listed=$(jq -rs "$reply_jq"' listed(length) | any(.[]; . == "LSP")' "$transcript" 2>/dev/null) ||
+    ! verdicts=$(lsp_verdicts "$transcript" "$targets"); then
+    check_failed "cannot read the planner's transcript, so whether it has the LSP tool is unproven"
+    for target in "${lsp_targets[@]}"; do
+      IFS=$'\t' read -r kit server file <<<"$target"
+      check_failed "cannot read the planner's transcript, so language server $server of $kit's answer on $file is unproven"
+    done
+    return
+  fi
+  if ((${#lsp_kits[@]})) && [[ $listed == true ]]; then
+    echo "PASS planner: the LSP tool is listed, for the language servers of $kits"
+  elif ((${#lsp_kits[@]})); then
+    echo "FAIL planner: no LSP tool, though $kits declare language servers"
+    fail=1
+  elif [[ $listed == true ]]; then
+    echo "FAIL planner: the LSP tool is listed, though no given toolkit declares a language server (a plugin outside the toolkits reached it)"
+    fail=1
+  else
+    echo "PASS planner: no LSP tool, as no given toolkit declares a language server"
+  fi
+  [[ -z $verdicts ]] || echo "$verdicts"
+  if grep -q '^FAIL' <<<"$verdicts"; then fail=1; fi
 }
 
 # A transcript's first reply, read with jq -s: reply_index, the index of the first assistant reply

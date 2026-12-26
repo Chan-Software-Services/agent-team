@@ -41,6 +41,10 @@
 #                                          AGENT_TEAM_ROLE is <role>, none when none is given
 #   as_text_list                           a filter turning a result's string content into the
 #                                          list form
+#   tools_listed <added> [<removed>]       an attachment entry listing deferred tools, as Claude
+#                                          Code 2.1.332 records a change to the session's deferred
+#                                          tools: each a JSON list of names (removed none by
+#                                          default)
 
 tool_call() {
   jq -nc --arg id "$1" --arg name "$2" --argjson input "$3" \
@@ -106,4 +110,9 @@ script_result() {
 as_text_list() {
   jq -c '.message.content |= map(if .type == "tool_result" and (.content | type) == "string"
     then .content |= [{type: "text", text: .}] else . end)'
+}
+
+tools_listed() {
+  jq -nc --argjson added "$1" --argjson removed "${2:-[]}" \
+    '{type: "attachment", attachment: {type: "deferred_tools_delta", addedNames: $added, removedNames: $removed}}'
 }
