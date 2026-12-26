@@ -41,7 +41,7 @@ const copyApp = (dir) => {
 for (const dir of [checkout, slot, emptySlot]) copyApp(dir);
 
 // The line Vite exits with when its server's bind loses the port it picked.
-const LOST_PORT = /^Error: Port \d+ is already in use$/m;
+const LOST_PORT = /^ *Error: Port \d+ is already in use$/m;
 
 // A Vite dev server of the app in `dir`, its Model's app field `name`, with `env` added to its
 // environment: resolves once it serves its page and its relay's record is in the registry, with
