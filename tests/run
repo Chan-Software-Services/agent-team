@@ -205,7 +205,7 @@ source "$root/bin/lib/team.sh" "$@"
 source "$root/bin/lib/shell-files.sh"
 
 usage="usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
-what=${1:-all} shard='' changed='' base='' list='' clock='' tests=''
+what=${1:-all} shard='' changed='' base='' list='' clock='' tests_only=''
 if [[ ($what == bats || $what == shellcheck || $what == rust) && $# -gt 1 && $2 == --changed ]]; then
   changed=1 base=origin/dev
   rest=("${@:3}")
@@ -249,7 +249,7 @@ elif [[ $what == bats && $# -gt 1 ]]; then
   shard=$3
   if [[ $# -eq 4 ]]; then [[ $4 == --list ]] || usage_error "$usage"; list=1; fi
 elif [[ $what == rust && $# -eq 2 && $2 == --tests ]]; then
-  tests=1
+  tests_only=1
 else
   [[ $# -le 1 && $what =~ ^(all|shellcheck|bats|toolkits|rust)$ ]] || usage_error "$usage"
 fi
@@ -693,7 +693,7 @@ run_rust() {
     "$nextest"
     'cargo test --doc --workspace --locked'
     'cargo-deny --locked --config deny.toml check')
-  [[ -z $tests ]] || steps=("$nextest")
+  [[ -z $tests_only ]] || steps=("$nextest")
   for step in "${steps[@]}"; do
     echo "rust: $step"
     # The check reads the advisory database offline, from the copy fetch_advisories took, so a
@@ -710,7 +710,7 @@ run_rust() {
     # shellcheck disable=SC2086
     $cmd || { echo "rust: $step failed"; return 1; }
   done
-  [[ -z $tests ]] || return 0
+  [[ -z $tests_only ]] || return 0
   step="the policy refuses tests/fixtures/rust-deny's refused-license (GPL-3.0-only)"
   echo "rust: $step"
   deny_rc=0
