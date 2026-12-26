@@ -23,8 +23,9 @@
 # (<slot>/target/<profile>, one holding .cargo-lock), least recently built first, down to 80% of
 # the cap, never one built in the last 2 hours, one a process names or one a cargo holds locked,
 # and none of a worktree in use, where a session with a process, or a process of this user but the
-# run's own, has its working directory. It runs after the Go part, and a registry, a free space or
-# a session list that cannot be read fails it alone.
+# run's own, has its working directory. It runs after the Go part, and a registry or a free space
+# that cannot be read fails it alone; a session list that cannot be read, which it asks for only
+# over the cap, fails it as it fails the job part.
 # Each store of capped size (the Go build cache, Rust build output) runs on one policy,
 # disk_trim_store <store>:
 # measure the store, return at or under its cap, pick the oldest entries last used before the keep

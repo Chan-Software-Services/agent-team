@@ -71,7 +71,8 @@
 #   not live  no process of this user names it: its full path, followed by a /, a space, a :, a
 #             line break or the end, is in no process's working directory, open files (a lock,
 #             a pid file), command line or environment (/proc on Linux; lsof and ps on macOS),
-#             this run's own process and its children aside. The processes are read once, and
+#             this run's own process and its children aside (on macOS the children's working
+#             directories and open files are in). The processes are read once, and
 #             only when an entry passed the rules above, one variable of an environment per line
 #             (on macOS each ps line is cut at the start of each " <NAME>=" word), keeping only
 #             the lines that name a path under a root, so no environment's other values reach

@@ -203,10 +203,11 @@ tmp_rooted() {
 
 # Write the process text, what this user's processes name under a root, to $TMP_WORK/processes,
 # one name per line: each process's working directory, open files, command line and environment,
-# but for this run's own process and its children, and only the lines that name a path under a
-# root; the same processes' working directories, every one, to $TMP_WORK/cwds, one per line; and the
-# pids of this user's processes, this run's own among them, to $TMP_WORK/pids, one per line. It
-# fails, saying why on stderr, when they cannot be read.
+# but for this run's own process and its children (on macOS the children's working directories and
+# open files are in), and only the lines that name a path under a root; the same processes' working
+# directories, every one, to $TMP_WORK/cwds, one per line; and the pids of this user's processes,
+# this run's own among them, to $TMP_WORK/pids, one per line. It fails, saying why on stderr, when
+# they cannot be read.
 tmp_read_processes() {
   local tmp_out=$TMP_WORK/processes tmp_failed=$TMP_WORK/processes.failed tmp_self=$$ tmp_rc=0
   local tmp_pids=$TMP_WORK/pids tmp_cwd_file=$TMP_WORK/cwds

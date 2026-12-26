@@ -75,11 +75,11 @@ Worktrees share compiled code through `sccache`'s content-addressed cache, never
   Whole directories, since a half-removed profile only makes cargo rebuild it.
   A directory's last build is the newest mtime at most three levels into it.
 - **The cap**: the larger of 40 GiB and a quarter of the space that would be free with no Rust build output, against a total taken by `du` over every entry; at or under it the run removes only an earlier run's leftovers and prints nothing.
-  That space is `df`'s available column for the file system of the worktree holding the most output, plus the output; when it cannot be read, nothing of Rust is trimmed, the run says so and exits 1.
+  That space is `df`'s available column for the file system of the worktree holding the most output, plus the output; when it cannot be read, no profile directory is removed, the run says so and exits 1.
   `TEAM_RUST_TARGET_CAP_KB` replaces the whole rule, and then no free space is read.
 - **The trim**: over the cap, the entries last built longest ago first, until the total is at or under 80% of the cap (32 GiB of 40).
 - **Kept always**:
-  - every entry of a worktree in use: one where a session with a process, listed by `claude agents --json --all` whatever its kind or state, or any process of this user, has its working directory, at the worktree's root or under it, as a session at work and a test run there do.
+  - every entry of a worktree in use: one where a session with a process, listed by `claude agents --json --all` whatever its kind or state, or any process of this user but the run's own, has its working directory, at the worktree's root or under it, as a session at work and a test run there do.
     The session list is read once more for this, only over the cap; when it cannot be read, no profile directory is removed and the run exits 1.
   - an entry built in the last 2 hours (`TEAM_RUST_TARGET_KEEP_MINUTES`);
   - an entry a process of this user names a path under, read once, with the working directories, by `tmp.sh`'s reader, as the job part reads them; when they cannot be read no profile directory is removed and the run exits 1;
@@ -106,7 +106,7 @@ Why whole profile directories: cargo reads a profile's `deps`, `build` and `incr
   The over-cap line is `the Go build cache <path> holds 12.1 GiB, over its 10.0 GiB cap, the rest used in the last 2 h; kept`.
 - Each Rust trim is one line too, the newest picked directory's mtime in UTC as its "since" and the removed paths last: `trimmed Rust build output from 61.3 GiB to 30.2 GiB: 3 build directories unused since 2026-12-15T01:12Z (/home/d/agent-team/.claude/worktrees/11/target/debug, ...)`.
   Its over-cap line is `Rust build output holds 45.0 GiB in 6 worktrees, over its 40.0 GiB cap, the rest built in the last 2 h or in use; kept`.
-- The job part runs first, the Go part after it and the Rust part last, each whatever the others did, so a session list that cannot be read still lets the trims run, and a Rust part that fails still lets the job tmps be cleared and the Go cache trimmed.
+- The job part runs first, the Go part after it and the Rust part last, each whatever the others did, so a session list that cannot be read still lets the Go trim run, and a Rust part that fails still lets the job tmps be cleared and the Go cache trimmed.
 - Each line is also appended, as `- HH:MM <line>` in local time, to `~/.local/state/agent-team/janitor/disk-<local date>.md`, titled `# Disk cleared on <machine>, <date>`; a day with no clearing, trim or over-cap line has no file.
 - A clearing that fails is said on stderr (`team-janitor: could not clear <path>: <rm's last line>`), the other jobs go on, and the run exits 1.
 - A run that clears and trims nothing prints nothing, but for each store's over-cap line once a local day.
@@ -144,5 +144,5 @@ A test runs the real `team-janitor disk` in the bats sandbox, against a fixture 
 - `TEAM_DISK_JOB_IDLE_MINUTES` replaces the 24 hours (1440 minutes), and a test ages a job by its `state.json`'s `updatedAt` or with `touch -d`;
 - `TEAM_GO_CACHE` names a fixture Go build cache under the test's directory, its entries aged with `touch -d`, `TEAM_GO_CACHE_CAP_KB` replaces the cap (10485760 kilobytes, the target staying 80% of it) and `TEAM_GO_CACHE_KEEP_MINUTES` the 2 hours (120 minutes);
 - the sandbox unsets `GOCACHE` and `GOENV`, so a heartbeat test, whose run has the `disk` step, never reaches a Go build cache the environment names;
-- `TEAM_RUST_TARGET_CAP_KB` replaces the Rust cap (41943040 kilobytes, the target staying 80% of it) and `TEAM_RUST_TARGET_KEEP_MINUTES` the 2 hours (120 minutes); the tests make fixture projects with the `rust` toolkit and pool slots under the sandbox's home, whose profile directories hold files of real bytes aged with `touch -d`, never a real build, and a stub `df` first on the path says how much of the disk is free;
+- `TEAM_RUST_TARGET_CAP_KB` replaces the whole Rust cap rule (the larger of 41943040 kilobytes and a quarter of the space free of builds, the target staying 80% of the cap) and `TEAM_RUST_TARGET_KEEP_MINUTES` the 2 hours (120 minutes); the tests make fixture projects with the `rust` toolkit and pool slots under the sandbox's home, whose profile directories hold files of real bytes aged with `touch -d`, never a real build, and in the tests of the cap that follows the disk a stub `df` first on the path says how much of it is free;
 - `TEAM_TIMERS_DISK_SECONDS` replaces the heartbeat step's 180 s.
