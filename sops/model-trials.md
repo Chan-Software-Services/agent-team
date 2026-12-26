@@ -135,21 +135,12 @@ The coordinator tells Daniel at once when the trial arm's findings share or its 
 - Outcome: dropped, on Daniel's word of 2026-12-23 (H513), for every role and project, with no further comparison; no arm note was written.
 - What was known then: 72 of 213 worker sessions of 2026-12-21 to 2026-12-23 called it, nothing measured showed a gain or a loss, since sessions chose for themselves whether to use it, about 47% of agent-team's code lines were in languages it does not index, and its index step ran out its time limit at launches on a loaded machine (the team home's `assistant/research/2026-12-23-codegraph-keep-or-drop.md`).
 
-## The builders' autocompaction trial
+## The builders' autocompaction trial (closed)
 
-Daniel's word, 2026-12-01: whether builders compact earlier, at 120k, than at the context mark (`bin/lib/context-mark`, 250k), measured by task.
-
-- The arms: `team-worker` gives each task's builders one arm, 120k or the mark, as its header says.
-  A task's first builder launch takes the arm opposite to the latest task's on the same model family (Opus, Sonnet), the mark for a family's first, and every later builder launch of the task keeps it, a ticket's, a fix round's, a resume's and one on another model among them.
-  A task whose first builder launch came before the trial, or while it was off, stays out of it, at the mark.
-  The arm is read from the ledger before the launch and logged after it, with no lock between, so two tasks' first builder launches on one family at once can both take the same arm; the arms may drift by such a pair, which the table's tasks per arm show.
-- Each builder launch in the trial logs its arm as `autocompact_arm`, beside its `autocompact`; the builder role's "Compact instructions" section holds in both arms.
-- The measures: `team-tokens`' builder arms table (`builder_arms` in `--json`, beside `builder_compactions`), per arm its tasks and tickets done, and per ticket its review rounds, CI failures, builder tokens and $w, and compactions.
-  A task that logs no `ticket-done`, its PR carrying its tickets, counts one ticket per PR it merged, as the end's count of tickets does.
-  Quality comes first (review rounds and CI failures per ticket), then cost (tokens and compactions per ticket).
-- The end: at about 30 tickets per arm or on 2026-12-08, whichever comes first, the coordinator reports the table to Daniel, who decides; 120k is adopted only if quality is no worse and cost is lower.
-- The abort: from the third day, if the 120k arm averages a full review round more per ticket than the other, or a builder visibly loses its place after a compaction (redoing finished work, losing its ticket), every builder goes back to the mark.
-  The coordinator writes `trial=off` as the one line of the team home's `autocompact-trial`, commits it as a records commit, and tells Daniel.
-  From the next launch every builder compacts at the mark and logs no arm, and no new task takes one; `trial=on`, or no file, turns the trial back on, each task in its own arm.
-  A file that does not read refuses every task's builder launch, naming the file, until it is fixed.
-- A task's tickets after the switch went off still count in its arm though its builders ran at the mark, so the trial's figures end at the switch: `team-tokens --until <the time of its commit>`.
+- The question, on Daniel's word of 2026-12-01: whether builders compact earlier, at 120k, than at the context mark (`bin/lib/context-mark`, 250k), which was then their window, measured by task, each task's builders in one arm.
+  The launches made during it carry their arm in the ledger as `autocompact_arm`.
+- It ran from 2026-12-01 to 2026-12-25, past its planned end of 2026-12-08, and its figures run to 2026-12-24T00:00Z.
+- The result: cost was a tie, and quality was no worse at 120k, perhaps better on Sonnet, with too few Opus tasks to say.
+  A ticket took longer in the 120k arm, a median of 95 minutes against 74, which is a sign and not a proof.
+- Outcome: every builder compacts at 120k (`bin/lib/context-mark.sh`), on Daniel's word of 2026-12-25, "early for every builder. end the trial".
+- The report: the team home's `projects/agent-team/model-trials/2026-12-01-builder-autocompact.md`.
