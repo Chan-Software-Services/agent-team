@@ -18,6 +18,7 @@ SPEC() {
 
 # The PR is of the team's own project by repo: proj's repo is the origin of the code checkout.
 own_by_repo() {
+  proj_checkout
   code_checkout
   git -C "${CODE_CHECKOUT:?}" remote set-url origin git@github.com:Owner/Proj.git
 }
@@ -213,14 +214,15 @@ discord_has() {
   assert_equal "$(merged_events | jq -r .approval)" default
 }
 
-@test "Daniel's hold on the task refuses its PR, an old merge word at its head or not, until it is lifted" {
+@test "Daniel's hold on the task refuses its PR, an old merge word at its head or not, until it is lifted; an old hold for a shutdown does not" {
   local reason="Daniel holds T14 since 2026-10-22T02:00:00Z: wait for the new export format"
   event T14 held '{reason: "wait for the new export format", cause: "daniel-hold"}'
   refused "$reason" "$(refusal_foot)"
   assert_equal "$refusals" ""
   old_merge_word
   refused "$reason" "$(refusal_foot)"
-  event T14 resumed
+  event T14 resumed '{id: "held-1", message: "1562676874444800000"}'
+  event T14 held '{reason: "shutdown for the machine update"}'
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
 }
@@ -330,6 +332,7 @@ discord_has() {
 
 @test "the team's own project by name is refused, whatever its repo" {
   review_app_off
+  proj_checkout
   approved_plan Daniel
   as_project agent-team
   refused "$OWN_REASON" "$(refusal_foot)"
@@ -445,7 +448,7 @@ TOML
   at=$(jq -r 'select(.event == "review") | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
   refused "the latest review of the head ${head:0:7}, at $at, is findings, not pass" "$(refusal_foot)"
   # The verify pass that sends nothing back merges it.
-  run_bin -0 team-log T14 review verdict=pass head="$head" "$counts" sent_back=none guarded=none
+  run_bin -0 team-log T14 review verdict=pass head="$head" "${counts/correctness:1/correctness:0}" sent_back=none guarded=none
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
 }
@@ -576,6 +579,7 @@ TOML
 }
 
 @test "a Conventioner PR names its auth code and every project's lines; its tests, dependencies, instruction files and views match nothing" {
+  as_project conventioner
   guarded_case conventioner back-end/guards.py:permissions .github/workflows/test.yml:ci back-end/migrations/migrate_roles.py:migrations \
     back-end/vercel.json:deploy back-end/.env.example:secrets \
     back-end/api/applicant_auth.py:permissions back-end/api/permissions.py:permissions \
@@ -738,7 +742,8 @@ CASES
   # Paths that match are named, whatever areas the review named.
   merge_again
   files .github/workflows/deploy.yml src/tooling.py src/migrations/0001.py src/.env
-  event T14 review "{verdict: \"pass\", head: \"$head\", findings: {}, guarded: [\"guardrails\"]}"
+  event T14 review "{verdict: \"pass\", head: \"$head\",
+    findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: [\"guardrails\"]}"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(posted | jq -r .content | sed -n 2p)" \
     "It changes guarded paths: .github/workflows/deploy.yml, src/migrations/0001.py and src/.env (ci, deploy, migrations, secrets)."
@@ -1077,12 +1082,13 @@ app_default() {
 
 @test "with the reviewer App off, an agent-team PR on Daniel's plan has the one not-set-up reason, whatever the check runs show" {
   review_app_off
+  proj_checkout
   as_project agent-team
   approved_plan Daniel
   refused "$OWN_REASON" "$(refusal_foot)"
   assert_equal "$(grep -c '^  ' <<<"$stderr")" 2
   [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/commits/"))') ]]
-  assert_equal "$(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))' | wc -l)" 1
+  assert_equal "$(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))' | wc -l)" 2
 }
 
 # default_proof <audit stronger>: PR #5, its gates holding, which holds the proof
@@ -1408,6 +1414,7 @@ This reverts commit $merged_as." "$(date -u -d '1 day ago' +%FT%TZ)"
 
 @test "a PR the queue landed while the base cannot be fetched, a revert among its commits the checkout lacks, says the breaker cannot be told" {
   breaker_default
+  with_queue
   git -C "${primary:?}" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
   event T14 queued "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"
   pr_field ".state = \"MERGED\" | .mergeCommit = {oid: \"$MERGE_SHA\"}"

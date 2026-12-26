@@ -2165,9 +2165,9 @@ def merge_gates($url; $head; $project; $own; $withdrawals):
            | word_unstood("plan-approved/\($task)/\($plan.message | door_id)")) // null) as $unstood
   | ($withdrawals | default_cover($task; $project)) as $cover
   | (if $cover != null and ($cover | default_off) then $cover else null end) as $withdrawn
-  | (lifecycle | lifecycle_park("held")) as $held
+  | (lifecycle | [.parks[] | select(.cause == "daniel-hold")] | last) as $held
   | [($withdrawn | select(. != null) | merges_stopped_reason),
-     ($held | select(. != null) | "Daniel holds \($task) since \(.ts): \(.reason)"),
+     ($held | select(. != null) | "Daniel holds \($task) since \(.since): \(.reason)"),
      (if $plan == null then "\($task) has no approved plan: no plan-approved is logged"
       elif $plan.state == "withdrawn" then
         "\($task)'s plan approval was withdrawn at \($plan.ts) in Discord message \($plan.message | door_id): approve the plan again"
