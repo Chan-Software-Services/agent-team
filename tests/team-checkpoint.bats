@@ -831,6 +831,83 @@ SH
   [[ $(cut -f2 "$state/checkpoint-first") -le $(date +%s) && $(cut -f2 "$state/checkpoint-first") -ge $before ]]
 }
 
+# An rsync that hangs on the task directory of the home slot <n> and runs as ever for any other,
+# the hung one's process id kept in $BATS_TEST_TMPDIR/rsync.pid: hanging_rsync <n>
+hanging_rsync() {
+  export HANG_SLOT=$1 REAL_RSYNC
+  REAL_RSYNC=$(command -v rsync)
+  ln -f "$(shared hanging-rsync <<'STUB'
+#!/usr/bin/env bash
+[[ "$*" != *"/slots/home/$HANG_SLOT/"* ]] || { echo $$ >"$BATS_TEST_TMPDIR/rsync.pid"; exec sleep 300; }
+exec "$REAL_RSYNC" "$@"
+STUB
+  )" "$BATS_TEST_TMPDIR/stubs/rsync"
+}
+
+@test "a worktree that hangs is stopped at the worktrees' end: the records are pushed and the lease anchored inside the step's limit, and the worktree is named and taken first next time" {
+  local n anchor
+  for n in 1 2; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+    echo "spec $n" >"$HOME/slots/home/$n/.scratch/task/spec.md"
+  done
+  hanging_rsync 1
+  mkdir "$BATS_TEST_TMPDIR/run-tmp"
+
+  # As the heartbeat runs it (bin/team-timers), its limit of 300 s and its deadline of 120 s cut to
+  # 30 s and 12 s: the worktrees end 18 s in. The limit here is 60 s, room for a loaded runner.
+  TMPDIR=$BATS_TEST_TMPDIR/run-tmp run -0 --separate-stderr \
+    timeout --kill-after=5 60 "$REPO_ROOT/bin/team-checkpoint" --force --deadline 12
+  assert_equal "$stderr" ""
+  [[ $output =~ (^|$'\n')"T1 home: stopped in its mirrors after "[0-9]+" s, at the worktrees' end, 18 s into the checkpoint, so the records are committed in time; the next checkpoint takes it first"($'\n'|$) ]]
+  assert_contains "$output" "T2 home: skipped: "
+  anchor=$(ledger_anchor dev)
+  assert_equal "$(lease_json | jq -c .anchor)" "$anchor"
+  assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: checkpoint"
+  # One never begun goes before one cut short.
+  assert_equal "$(cut -f1 "$state/checkpoint-first" | paste -sd ,)" "T2 home,T1 home"
+  # Nothing of the stopped work is left: no process, no lock, no temporary file, no snapshot.
+  process_ended "$(<"$BATS_TEST_TMPDIR/rsync.pid")"
+  flock -n "$state/checkpoint.lock" true
+  assert_equal "$(ls -A "$BATS_TEST_TMPDIR/run-tmp")" ""
+  [[ -z $(git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T1) ]]
+}
+
+@test "a checkpoint signalled alone, not with its process group, takes the worktree's work in hand down with it" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "spec" >"$HOME/slots/home/1/.scratch/task/spec.md"
+  hanging_rsync 1
+  "$REPO_ROOT/bin/team-checkpoint" --deadline 1000 >"$BATS_TEST_TMPDIR/out" 2>&1 &
+  local pid=$! rc=0
+  wait_for_condition 60 "the mirror to hang" test -s "$BATS_TEST_TMPDIR/rsync.pid"
+  kill -TERM "$pid"
+  wait "$pid" || rc=$?
+  ((rc != 0))
+  wait_for_condition 10 "the hung rsync to end" process_ended "$(<"$BATS_TEST_TMPDIR/rsync.pid")"
+  flock -n "$state/checkpoint.lock" true
+}
+
+@test "a usage export that hangs is stopped with a warning, so the records are still pushed and the lease anchored inside the step's limit" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  # A code checkout of the test's own, whose team-tokens hangs with a day file half written.
+  mkdir "$BATS_TEST_TMPDIR/code"
+  copy_bin "$BATS_TEST_TMPDIR/code/bin"
+  ln -f "$(shared hanging-tokens <<'STUB'
+#!/usr/bin/env bash
+mkdir -p "$TEAM_HOME/usage/home-pc/time"
+: >"$TEAM_HOME/usage/home-pc/2026-10-20.jsonl.tmp-1"
+: >"$TEAM_HOME/usage/home-pc/time/2026-10-20.jsonl.tmp-1"
+exec sleep 300
+STUB
+  )" "$BATS_TEST_TMPDIR/code/bin/team-tokens"
+
+  # A deadline so short that the export is given its least, 10 s.
+  run -0 --separate-stderr timeout --kill-after=5 60 "$BATS_TEST_TMPDIR/code/bin/team-checkpoint" --force --deadline 4
+  assert_equal "$stderr" "team-checkpoint: warning: usage: the export was stopped after 10 s; the next checkpoint exports it"
+  assert_equal "$(lease_json | jq -c .anchor)" "$(ledger_anchor dev)"
+  assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: checkpoint"
+  assert_equal "$(find "$TEAM_HOME/usage" -name '*.tmp-*')" ""
+}
+
 @test "an empty or a missing task directory is one line under the worktree's label, archives nothing and is no problem" {
   run_bin -0 team-open home feature feat work "Do the work"
   run_bin -0 --separate-stderr team-checkpoint

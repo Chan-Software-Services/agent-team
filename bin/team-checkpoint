@@ -30,10 +30,18 @@
 # <project>", a ticket worktree's (team-open --ticket) "T<n> <project>--NN", in its lines and in
 # that file, whose lines are "<label>", a tab and the epoch second of the first skip, which counts
 # as this run's start when it is missing or more than a minute ahead of the clock. The heartbeat
-# gives 120, two fifths of its 300 s limit for the checkpoint (bin/team-timers): a worktree begun
-# by then makes at most two origin calls of 60 s each, so the records commit below begins inside
-# that limit, and a slow GitHub costs the worktrees left, never the records. Without it (team-stow,
-# team-handoff, by hand), every worktree is taken, however long they take.
+# gives 120, two fifths of its 300 s limit for the checkpoint (bin/team-timers).
+# With --deadline a worktree begun has a bound too: its archive and snapshot are made in a subshell,
+# stopped with every process below it once the checkpoint has run half as long again as the
+# deadline (180 s for the heartbeat), so the records, their push and the anchor keep the rest of
+# the limit. A worktree stopped so is kept in checkpoint-first, after those never begun, and counted
+# as a skipped one is: a note, "<label>: stopped in its <stage> after <n> s, at the worktrees' end,
+# ...", and from an hour on a failure, "<label>: stopped or skipped at each checkpoint for <n>
+# minutes, ...". Its wip branch keeps the last snapshot pushed whole, and its archive, part new and
+# part old, each file whole, is committed as it stands. The usage export below is stopped too, with
+# a warning, once the checkpoint has run a quarter of the deadline past the worktrees' end (210 s),
+# though it is given 10 s at the least. Without --deadline (team-stow, team-handoff, by hand),
+# every worktree is taken and the export runs, however long they take.
 # Before the first worktree taken, one read of the team home's origin gives the tip of each
 # refs/heads/wip/* branch, which every worktree's step 3 finds its own in; when that read fails
 # nothing is said and each worktree reads its own. With every worktree skipped before it, none is
@@ -245,6 +253,8 @@ say() {
 fail() {
   echo "team-checkpoint: $*" >&2
   failed=1
+  # A worktree's subshell says it in a file too, which stands though it is stopped later.
+  [[ -z ${work_failed:-} ]] || : >"$work_failed"
 }
 
 # A problem that fails nothing, one line on stderr: warn <part> <reason>
@@ -258,7 +268,8 @@ declare -A cpu_ms=()
 cpu_at=0
 
 # With --cpu, give <group>, for the worktree <label> when one is named, <ms> of the CPU time spent
-# since the last call, all of it without <ms>: cpu_to <group> [<label> [<ms>]]
+# since the last call, all of it without <ms>. In a worktree's subshell cpu_carry names a file each
+# figure goes to as well, for the checkpoint to count: cpu_to <group> [<label> [<ms>]]
 cpu_to() {
   local cpu_spent=${3:-}
   [[ -n $cpu ]] || return 0
@@ -268,6 +279,7 @@ cpu_to() {
     cpu_spent=$((TIMES_MS > cpu_at ? TIMES_MS - cpu_at : 0))
   fi
   cpu_at=$((cpu_at + cpu_spent))
+  [[ -z ${cpu_carry:-} ]] || printf '%s\t%s\t%s\n' "$cpu_spent" "$1" "${2:-}" >>"$cpu_carry"
   cpu_ms[$1]=$((${cpu_ms[$1]:-0} + cpu_spent))
   [[ -z ${2:-} ]] || cpu_ms["$1 $2"]=$((${cpu_ms["$1 $2"]:-0} + cpu_spent))
 }
@@ -429,6 +441,102 @@ snapshot() {
   say "$label: pushed $wip ${commit:0:7} ($what)"
 }
 
+# Stop <pid> and every process below it, found in ps, so one in a process group of its own (an
+# origin call's timeout) is reached: TERM, then, a second later, KILL: stop_tree <pid>
+stop_tree() {
+  local -a tree
+  mapfile -t tree < <(ps -A -o pid= -o ppid= | awk -v root="$1" '
+    { below[$2] = below[$2] " " $1 }
+    END {
+      n = 1
+      found[1] = root
+      for (i = 1; i <= n; i++) {
+        print found[i]
+        count = split(below[found[i]], kids)
+        for (j = 1; j <= count; j++) found[++n] = kids[j]
+      }
+    }')
+  ((${#tree[@]})) || tree=("$1")
+  kill -TERM "${tree[@]}" 2>/dev/null || true
+  sleep 1
+  kill -KILL "${tree[@]}" 2>/dev/null || true
+}
+
+# The exit action under --deadline: a checkpoint signalled alone takes the work in hand, and every
+# process of it, along: stop_work
+stop_work() {
+  [[ -n $work_pid ]] || return 0
+  kill "$timer_pid" 2>/dev/null || true
+  ! kill -0 "$work_pid" 2>/dev/null || stop_tree "$work_pid"
+}
+
+# Archive the task directory task_dir of the worktree in hand: archive_worktree
+archive_worktree() {
+  : >"$scratch/list-times"
+  exec {say_fd}>&1
+  notes=$(archive_task_dir "$wt/$task_dir" "$project" "tasks/$task/$archive" "$scratch/list-times" mirrors_stage 2>"$scratch/archive-err") || rc=$?
+  exec {say_fd}>&-
+  times_ms "$scratch/list-times"
+  cpu_to archives "$label" "$TIMES_MS"
+  while IFS= read -r line; do say "$label: $line"; done < <(grep . <<<"$notes")
+  case $rc in
+    0) say "$label: archived $task_dir to tasks/$task/$archive" ;;
+    1) ;;
+    *) fail "$label: $(grep -m1 . "$scratch/archive-err" || echo "cannot archive $task_dir (exit $rc)")" ;;
+  esac
+}
+
+# Keep the worktree in hand: its archive, unless the registry gave no task directory, then its
+# snapshot, either made when the other failed: keep_worktree
+keep_worktree() {
+  if [[ -n $task_dir ]]; then
+    archive_worktree
+    cpu_to mirrors "$label"
+  fi
+  snapshot "$task" "$wip" "$wt" "$label"
+  cpu_to snapshots "$label"
+}
+
+# keep_worktree in a subshell, stopped with every process below it once the checkpoint has run
+# worktrees_end s; stopped then says so (1, else 0) and the stage file names the stage it was in.
+# Its failures, CPU time and stages come back through files. Never called in a condition, which
+# would turn errexit off in the work: keep_bounded
+keep_bounded() {
+  local time_left=$((worktrees_end - SECONDS)) rc=0 began base='' spent='' name cpu_spent cpu_group cpu_label
+  stopped=0
+  # The subshell's own CPU count starts at nothing, so its stages are counted from there.
+  IFS=$'\t' read -r began base name <"$scratch/stage"
+  printf '%s\t0\t%s\n' "$began" "$name" >"$scratch/stage"
+  : >"$scratch/work-cpu"
+  (
+    cpu_at=0 cpu_carry=$scratch/work-cpu work_failed=$scratch/work-failed
+    keep_worktree
+  ) &
+  work_pid=$!
+  sleep "$((time_left > 0 ? time_left : 1))" >/dev/null 2>&1 {lock_fd}>&- &
+  timer_pid=$!
+  # A signal the shell traps ends a wait early, so it waits until one of the two is gone.
+  while kill -0 "$work_pid" 2>/dev/null && kill -0 "$timer_pid" 2>/dev/null; do
+    wait -n "$work_pid" "$timer_pid" || true
+  done
+  if kill -0 "$work_pid" 2>/dev/null; then
+    stopped=1
+    stop_tree "$work_pid"
+  fi
+  kill "$timer_pid" 2>/dev/null || true
+  wait "$work_pid" || rc=$?
+  wait "$timer_pid" 2>/dev/null || true
+  work_pid=''
+  ((stopped || rc == 0)) || fail "$label: its archive and snapshot ended with exit $rc"
+  [[ ! -e $scratch/work-failed ]] || failed=1
+  while IFS=$'\t' read -r cpu_spent cpu_group cpu_label; do
+    cpu_to "$cpu_group" "$cpu_label" "$cpu_spent"
+  done <"$scratch/work-cpu"
+  # Read what it can: a subshell stopped as it wrote the file leaves it short.
+  IFS=$'\t' read -r began spent name <"$scratch/stage" || true
+  printf '%s\t%s\t%s\n' "$began" "$((base + spent))" "$name" >"$scratch/stage"
+}
+
 cpu_to rest
 stage ledger
 # The ledger first, alone, so no worktree, however slow or broken, keeps it from origin.
@@ -466,7 +574,17 @@ if [[ -s $first ]]; then
   done <"$first"
 fi
 
-skipped=()
+# With --deadline, the second of the checkpoint at which a worktree's work in hand is stopped, half
+# as long again as the deadline (180 of the heartbeat's 300 s limit): what is left of the limit is
+# for the usage export, the records' commit and push, and the anchor.
+worktrees_end=$((${deadline:-0} + ${deadline:-0} / 2))
+# The least the usage export is given, in seconds, however late it starts.
+USAGE_LEAST_SECONDS=10
+# The subshell of the worktree in hand while one runs, its timer, and whether it was stopped.
+work_pid='' timer_pid='' stopped=0
+[[ -z $deadline ]] || team_exit_trap stop_work
+
+skipped=() cut_short=()
 for wt_json in "${worktrees[@]}"; do
   IFS=$'\t' read -r task project branch wt archive label wip < <(jq -r '[.task, .project, .branch, .worktree, .archive, .label, .wip] | @tsv' <<<"$wt_json")
   cpu_to rest
@@ -500,35 +618,49 @@ for wt_json in "${worktrees[@]}"; do
   if ((rc)); then
     fail "$label: cannot read $project from the registry: $(reason_in "$scratch/registry-err" "$rc")"
     cpu_to mirrors "$label"
-    snapshot "$task" "$wip" "$wt" "$label"
-    cpu_to snapshots "$label"
+    task_dir='' rc=0
+  fi
+  if [[ -z $deadline ]]; then
+    keep_worktree
     continue
   fi
-  : >"$scratch/list-times"
-  exec {say_fd}>&1
-  notes=$(archive_task_dir "$wt/$task_dir" "$project" "tasks/$task/$archive" "$scratch/list-times" mirrors_stage 2>"$scratch/archive-err") || rc=$?
-  exec {say_fd}>&-
-  times_ms "$scratch/list-times"
-  cpu_to archives "$label" "$TIMES_MS"
-  while IFS= read -r line; do say "$label: $line"; done < <(grep . <<<"$notes")
-  case $rc in
-    0) say "$label: archived $task_dir to tasks/$task/$archive" ;;
-    1) ;;
-    *) fail "$label: $(grep -m1 . "$scratch/archive-err" || echo "cannot archive $task_dir (exit $rc)")" ;;
-  esac
-  cpu_to mirrors "$label"
-  snapshot "$task" "$wip" "$wt" "$label"
-  cpu_to snapshots "$label"
+  begun=$SECONDS
+  keep_bounded
+  ((stopped)) || continue
+  IFS=$'\t' read -r _ _ name <"$scratch/stage" || true
+  since=${skipped_since[$label]:-$start}
+  cut_short+=("$label"$'\t'"$since")
+  late=$(($(date +%s) - since))
+  why="stopped in its ${name#"$label: "} after $((SECONDS - begun)) s, at the worktrees' end, $worktrees_end s into the checkpoint"
+  if ((late >= SNAPSHOT_BOUND_SECONDS)); then
+    fail "$label: stopped or skipped at each checkpoint for $((late / 60)) minutes, so its snapshot is as old: $why"
+  else
+    say "$label: $why, so the records are committed in time; the next checkpoint takes it first"
+  fi
 done
-if ((${#skipped[@]})); then printf '%s\n' "${skipped[@]}" >"$first"; else rm -f "$first"; fi
+# Those never begun before those stopped, so one that always hangs does not stay ahead of them.
+not_kept=("${skipped[@]}" "${cut_short[@]}")
+if ((${#not_kept[@]})); then printf '%s\n' "${not_kept[@]}" >"$first"; else rm -f "$first"; fi
 
 # This machine's usage, each complete day of it, for the commit.
 cpu_to rest
 stage usage
-rc=0
-out=$(TEAM_HOME=$TEAM_HOME "$bin/team-tokens" export 2>"$scratch/tokens-err" {lock_fd}>&-) || rc=$?
+rc=0 usage_bound=()
+if [[ -n $deadline ]]; then
+  # A quarter of the deadline past the worktrees' end (210 of the heartbeat's 300 s limit).
+  usage_left=$((worktrees_end + deadline / 4 - SECONDS))
+  ((usage_left > USAGE_LEAST_SECONDS)) || usage_left=$USAGE_LEAST_SECONDS
+  usage_bound=(timeout --kill-after=5 "$usage_left")
+fi
+out=$(TEAM_HOME=$TEAM_HOME "${usage_bound[@]}" "$bin/team-tokens" export 2>"$scratch/tokens-err" {lock_fd}>&- ) || rc=$?
 while IFS= read -r line; do say "usage: $line"; done < <(grep . <<<"$out")
-((rc == 0)) || warn usage "$(sed -n '1s/^team-tokens: //p' "$scratch/tokens-err"); the next checkpoint exports it"
+if [[ -n $deadline ]] && ((rc == 124 || rc == 137)); then
+  # A file half written when the export was stopped is no record.
+  rm -f "$TEAM_HOME/usage/$machine"/*.tmp-* "$TEAM_HOME/usage/$machine"/time/*.tmp-*
+  warn usage "the export was stopped after $usage_left s; the next checkpoint exports it"
+elif ((rc)); then
+  warn usage "$(sed -n '1s/^team-tokens: //p' "$scratch/tokens-err"); the next checkpoint exports it"
+fi
 cpu_to usage
 
 # The team home's records, every one: commit them, group by group should the one commit fail, then
