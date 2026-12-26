@@ -875,7 +875,7 @@ $wt2 axi"
 
 @test "it refuses a malformed command line" {
   run_bin -2 team-stow
-  assert_equal "$output" "team-stow: usage: team-stow (T<n>... | --all) [--down] [--cause level|handoff] [--json] | team-stow (T<n>... | --all) --begin [--cause level|handoff] | team-stow (T<n>... | --all) --stop-runs"
+  assert_equal "$output" "team-stow: usage: team-stow (T<n>... | --all) [--down] [--cause level|handoff] [--json] | team-stow (T<n>... | --all) --begin [--cause level|handoff] | team-stow (T<n>... | --all) --stop-runs | team-stow (T<n>... | --all) --wait"
   run_bin -2 team-stow T1 --all
   run_bin -2 team-stow 7
   run_bin -2 team-stow T1 --cause shutdown
