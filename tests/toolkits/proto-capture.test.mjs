@@ -80,7 +80,10 @@ const listen = (server, port, host) => new Promise((resolve, reject) => {
 // width it writes an image that never answers, so the page never loads), `slow=<ms>` (its
 // report answers that late, so the page loads that late), `again=<ms>` (its script sends the page off
 // localhost a second time that many ms after the first), `every=<ms>` (its script sends the page
-// off localhost again each time that many ms pass), and `tag`, kept in the report.
+// off localhost again each time that many ms pass, and from the hundredth such time waits a
+// tenth longer before each next one: a navigation takes a pending one's place, and on a loaded
+// runner Firefox handed the guard none of those sent every 15 ms, so a round waiting for its
+// first blocked navigation never ended), and `tag`, kept in the report.
 // /login sets the login cookie; /redirect answers 302 to [::1]'s page; /dot.svg is an image.
 async function fixture(t) {
   const requests = [];
@@ -104,7 +107,15 @@ async function fixture(t) {
           document.write('<img alt="" src="/report?' + new URLSearchParams(fields) + '">');
           if (${JSON.stringify(query.away ?? "")} === cls) location.href = ${JSON.stringify(`${site?.other ?? ""}page`)};
           if (${JSON.stringify(query.again ?? "")}) setTimeout(() => (location.href = ${JSON.stringify(`${site?.other ?? ""}page`)}), ${Number(query.again ?? 0) || 1000});
-          if (${JSON.stringify(query.every ?? "")}) setInterval(() => (location.href = ${JSON.stringify(`${site?.other ?? ""}page`)}), ${Number(query.every ?? 0) || 1000});
+          if (${JSON.stringify(query.every ?? "")}) {
+            let gap = ${Number(query.every ?? 0) || 1000}, sent = 0;
+            const send = () => {
+              location.href = ${JSON.stringify(`${site?.other ?? ""}page`)};
+              if (++sent >= 100) gap *= 1.1;
+              setTimeout(send, gap);
+            };
+            setTimeout(send, gap);
+          }
           if (${JSON.stringify(query.hang ?? "")} === cls) document.write('<img alt="" src="/never">');`;
         return html(`<title>page</title><style>
           html, body { margin: 0 }
