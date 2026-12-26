@@ -160,6 +160,17 @@ $(cat "$REPO_ROOT/templates/plan-rust-core.md")
   run_bin -0 team-log --check
 }
 
+@test "a queue audit opens with the queue-audit path on a research branch, in planning with no plan to approve" {
+  run_bin -0 --separate-stderr team-open proj queue-audit research queue-audit-2026-12-26 "Queue audit 2026-12-26"
+  assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "queue-audit research/T1-queue-audit-2026-12-26"
+  assert_equal "$(events opened | jq -r '[.path, .type, .title] | join(" ")')" "queue-audit research Queue audit 2026-12-26"
+  assert_equal "$(sed -n 5p "$TEAM_HOME/tasks/T1/plan.md")" 'Path: queue-audit.'
+  assert_equal "$(jq -rs -L "$REPO_ROOT/bin/lib" 'include "ledger"; include "upcast"; map(select(.task == "T1")) |
+    [lifecycle.path, phase, lifecycle_table.paths[lifecycle.path].plan] | join(" ")' "$TEAM_HOME/ledger.jsonl")" \
+    "queue-audit planning none"
+  run_bin -0 team-log --check
+}
+
 @test "the plan is filled in one pass, so a title is never read for placeholders itself" {
   run_bin -0 team-open proj small chore q-and-a 'Q&A {{date}} and {{task}}'
   assert_equal "$(sed -n 1p "$TEAM_HOME/tasks/T1/plan.md")" '# T1: Q&A {{date}} and {{task}}'
@@ -284,7 +295,7 @@ TOML
   run_bin -2 team-open --task 13 proj feature feat slug "Title"
   assert_contains "$output" "task must look like T<n>, got '13'"
   run_bin -2 team-open proj hotfix feat slug "Title"
-  assert_contains "$output" "path must be feature, bug, small, research, retro, architecture, memory-review, topic or optimize, got 'hotfix'"
+  assert_contains "$output" "path must be feature, bug, small, research, retro, architecture, memory-review, queue-audit, topic or optimize, got 'hotfix'"
   run_bin -2 team-open proj feature feature slug "Title"
   assert_contains "$output" "type must be feat, fix, docs, chore, build, ci, test, refactor, perf or research, got 'feature'"
   local slug
@@ -808,6 +819,11 @@ EOF
 @test "--help names the memory-review path and what it marks" {
   run_bin -0 team-open --help
   assert_contains "$output" "memory-review marks a memory review's task for team memory due"
+}
+
+@test "--help names the queue-audit path and what it marks" {
+  run_bin -0 team-open --help
+  assert_contains "$output" "queue-audit marks a queue audit's task for team queue audit"
 }
 
 @test "--help says a git pool makes its worktrees on demand, that the level bounds new tasks, and what each exit 75 means" {

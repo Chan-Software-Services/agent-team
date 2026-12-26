@@ -306,6 +306,13 @@ pub static TABLE: Table = Table {
             false,
         ),
         path_row(
+            "queue-audit",
+            Phase::Planning,
+            PlanRule::None,
+            Deliverable::Report,
+            false,
+        ),
+        path_row(
             "topic",
             Phase::Planning,
             PlanRule::None,
