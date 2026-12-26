@@ -7,6 +7,7 @@
 # Usage: team-stow (T<n>... | --all) [--down] [--cause level|handoff] [--json]
 #        team-stow (T<n>... | --all) --begin [--cause level|handoff]
 #        team-stow (T<n>... | --all) --stop-runs
+#        team-stow (T<n>... | --all) --wait
 # --all is every open task; a named task that is not open is refused, and the others still stow.
 # A stow under way is a stowing in the ledger ({machine, cause, roles}: the run's cause, level by
 # default, and the roles the stow records), which stands until the task's stowed or stow-failed (or
@@ -41,7 +42,10 @@
 #               stops the run.
 #   stacks      team-stack stop --worktree <path> (with --down, team-stack down, which saves the
 #               logs) for each of a task's worktrees whose project has a stack block; one that
-#               fails is said on stderr, and the task still stows.
+#               fails is said on stderr, and the task still stows. One that fails with Docker off,
+#               its daemon not to be connected to (docker ps), is no failure: "stacks: T<n>
+#               <project>: Docker is off, so there is nothing to stop", with --down "; no stack
+#               is taken down" after it.
 #   checkpoint  team-checkpoint --force, once per run: task directories archived, wip/<project>/T<n>
 #               and each ticket worktree's wip/<project>/T<n>--NN snapshots pushed, the records
 #               committed and pushed. None when every task left was stowed already and no
@@ -75,6 +79,11 @@
 #               stowing stands and that it did not stow, reason "the run stopped: <its last error
 #               line>". The task then reads as stowed with its stowing's roles, so the plan's
 #               resume list relaunches them, until a launch; a run again logs a new stowing.
+#   stow-step-failed
+#               One as a step fails that leaves its task stowed, so that a run that stops later
+#               keeps it, step stacks (the stop or down above, with its project) or sessions (a
+#               claude rm that failed after its claude stop), reason the last lines the step said
+#               on stderr. team-resume's report names them until the task's next launch.
 # --json prints {tasks: [{task, worktrees, roles, sessions, cause}], refused: [{task, reason}]}
 # instead, tasks each stowed task's latest stowed from this machine (cause handoff when it has
 # none), and the step lines go to stderr.
@@ -84,6 +93,20 @@
 # "stowing: T<n> is stowed from <machine> already"; a task not open is refused on stderr, exit 1,
 # and the others are still logged. The level and handoff skills run it before they send STOW, so a
 # compaction or restart before the run does not plan the same stow again.
+# --wait does only this, reading, with no lock or lease: it waits until each worker asked to stow
+# has answered. It waits for each session named T<n>-<role>, ops apart, in any state but stopped,
+# of each open task named (or every one) whose stowing stands, saying first "wait: waiting for
+# <name>, <name>". A session has answered once the ledger holds, after its task's latest stowing,
+# a paused of cause stow with its id or its name as session, or with no session and its role:
+# "wait: <name> answered, after <n> s". One the session list, read every 30 seconds, no longer
+# holds in such a state is waited for no more: "wait: <name> ended without answering, after <n>
+# s". It ends at the last one, "wait: no worker left to wait for, after <n> s", or after 10
+# minutes, "wait: no answer from <name>, <name> after <n> s", exit 0 either way, since the run
+# that follows stows them as they stand. A task stowed from this machine already is said to be
+# one; one that is not open, or has such a session and no stowing and is not stowed so, is refused
+# on stderr, exit 1, and the others are still waited for. TEAM_STOW_WAIT_SECONDS and
+# TEAM_STOW_LIST_SECONDS set the 10 minutes and the 30 seconds, for tests. The handoff and level
+# skills run it in the background after they send STOW.
 # --stop-runs does only this, for each task, with no lease needed, so a worker blocked in a
 # foreground test or gate returns and reads the STOW already sent: team-heavy stop --task T<n>
 # (every live run of the task, heavy or test, waiting or running), then, in each of the task's
@@ -103,13 +126,14 @@ why=$(assistant_refusal "runs no team-stow") && die "$why"
 # Seconds: the most one call to an origin may take.
 NET_TIMEOUT=60
 
-usage="usage: team-stow (T<n>... | --all) [--down] [--cause level|handoff] [--json] | team-stow (T<n>... | --all) --begin [--cause level|handoff] | team-stow (T<n>... | --all) --stop-runs"
-tasks=() all='' down='' cause=level cause_given='' json='' stop_runs='' begin=''
+usage="usage: team-stow (T<n>... | --all) [--down] [--cause level|handoff] [--json] | team-stow (T<n>... | --all) --begin [--cause level|handoff] | team-stow (T<n>... | --all) --stop-runs | team-stow (T<n>... | --all) --wait"
+tasks=() all='' down='' cause=level cause_given='' json='' stop_runs='' begin='' wait=''
 while (($#)); do
   case $1 in
     T[1-9]*) [[ $1 =~ ^T[1-9][0-9]*$ ]] || usage_error "$usage"; tasks+=("$1") ;;
     --all) all=1 ;;
     --begin) begin=1 ;;
+    --wait) wait=1 ;;
     --down) down=1 ;;
     --cause)
       [[ ${2:-} == level || ${2:-} == handoff ]] || usage_error "$usage"
@@ -127,6 +151,7 @@ if { [[ -n $all ]] && ((${#tasks[@]})); } || { [[ -z $all ]] && ((${#tasks[@]} =
 fi
 if [[ -n $stop_runs && -n $down$cause_given$json$begin ]]; then usage_error "$usage"; fi
 if [[ -n $begin && -n $down$json ]]; then usage_error "$usage"; fi
+if [[ -n $wait && -n $down$cause_given$json$stop_runs$begin ]]; then usage_error "$usage"; fi
 mapfile -t tasks < <(printf '%s\n' "${tasks[@]}" | awk 'NF && !seen[$0]++')
 
 machine=$(machine_name) || exit 1
@@ -176,6 +201,15 @@ prefixed() {
   while IFS= read -r line; do line=${line#team project: }; printf '%s: %s\n' "$1" "${line#team-[a-z]*: }"; done
 }
 
+# Whether Docker is off on this machine: its daemon cannot be connected to at all. One that
+# answers with an error, refuses this user or does not answer in time is not off.
+docker_off() {
+  local said
+  said=$(docker_bounded ps --quiet --no-trunc {lock_fd}>&- 2>&1 >/dev/null) && return 1
+  [[ $said == *"Cannot connect to the Docker daemon"* ]] ||
+    [[ $said == *"failed to connect to the docker API"*@(no such file or directory|connection refused)* ]]
+}
+
 # A sibling command of this checkout, with TEAM_HOME passed and the lock closed for it.
 team() {
   TEAM_HOME=$TEAM_HOME "$bin/$1" "${@:2}" {lock_fd}>&-
@@ -207,6 +241,12 @@ if [[ -n $begin ]]; then
     unset 'STOW_STOWING[$task]'
   done
   exit "$failed"
+fi
+
+# --wait: the workers' answers to their STOW, nothing else, with no lock or lease.
+if [[ -n $wait ]]; then
+  stow_wait "${tasks[@]}"
+  exit
 fi
 
 # --stop-runs: each task's live runs and active gate runs, nothing else, with no lock or lease.
@@ -348,8 +388,13 @@ for entry in "${STOW_OPEN[@]}"; do
     out=$(team team-stack "$([[ -n $down ]] && echo down || echo stop)" --worktree "$wt" </dev/null 2>"$err") || rc=$?
     [[ -z $out ]] || prefixed "stacks: $task $project" <<<"$out"
     if ((rc)); then
-      echo "team-stow: stacks: $task $project: $(first_error); the task still stows" >&2
-      failed=1
+      if docker_off; then
+        echo "stacks: $task $project: Docker is off, so there is nothing to stop${down:+; no stack is taken down}"
+      else
+        echo "team-stow: stacks: $task $project: $(first_error); the task still stows" >&2
+        stow_step_failed "$task" stacks "$(stow_said "$err")" "$project"
+        failed=1
+      fi
     fi
   done < <(jq -r '.worktrees[] | [.project, .worktree] | @tsv' <<<"$entry")
   [[ -n $stacked ]] || echo "stacks: $task: no stack"

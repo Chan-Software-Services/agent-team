@@ -54,7 +54,7 @@ TOML
   # claude: agents --json --all from sessions.json, and agents --json without the rows marked
   # listed false, as Claude Code leaves out a background session whose turn is done once the
   # daemon settles its process; stop marks a session stopped, rm takes it off the list; both fail
-  # once $STUB_FIXTURES/claude-stop-refuse exists.
+  # once $STUB_FIXTURES/claude-stop-refuse exists, and rm alone once claude-rm-refuse does.
   cat >"$BATS_TEST_TMPDIR/sessions.json" <<'JSON'
 [{"id": "3169fcbd", "sessionId": "3169fcbd-1111", "name": "coordinator", "status": "busy", "state": "working"},
  {"id": "a1a1a1a1", "sessionId": "a1a1a1a1-1111", "name": "T1-builder", "status": "busy", "state": "working"},
@@ -69,7 +69,7 @@ case "$*" in
   'agents --json --all') cat "$list" ;;
   'stop '*) [[ ! -e $STUB_FIXTURES/claude-stop-refuse ]] || { echo "cannot stop $2" >&2; exit 1; }
     jq --arg id "$2" 'map(if .id == $id then .status = "stopped" else . end)' "$list" >"$list.next" && mv "$list.next" "$list" ;;
-  'rm '*) [[ ! -e $STUB_FIXTURES/claude-stop-refuse ]] || { echo "cannot remove $2" >&2; exit 1; }
+  'rm '*) [[ ! -e $STUB_FIXTURES/claude-stop-refuse && ! -e $STUB_FIXTURES/claude-rm-refuse ]] || { echo "cannot remove $2" >&2; exit 1; }
     jq --arg id "$2" 'map(select(.id != $id))' "$list" >"$list.next" && mv "$list.next" "$list" ;;
   *) echo "claude stub: unplanned call: $*" >&2; exit 64 ;;
 esac
@@ -77,6 +77,8 @@ SH
 
   local n
   for n in 1 2 3; do
+    # The lease's probe lasts 180 s, which three openings on a busy machine outlast.
+    "$REPO_ROOT/bin/team" lease status >/dev/null
     run_bin -0 team-open home feature "feat" "work$n" "Do the work $n"
     launch "T$n" builder "a${n}a${n}a${n}a${n}" "$HOME/slots/home/$n"
     echo "spec $n" >"$HOME/slots/home/$n/.scratch/task/spec.md"
@@ -126,7 +128,7 @@ stow_kinds() {
 
 # The ledger's stow-step-failed events as "<task> <step> <project>: <message>", one per line.
 step_failures() {
-  jq -r 'select(.event == "stow-step-failed") | "\(.task) \(.step) \(.project): \(.message)"' "$TEAM_HOME/ledger.jsonl"
+  jq -r 'select(.event == "stow-step-failed") | "\(.task) \(.step) \(.project // "-"): \(.reason)"' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The stowed <task> gets on home-pc with its worktree in slot <n> at <head>, the builder's.
@@ -529,6 +531,106 @@ T2 []'
 T2 []'
 }
 
+# A session named <name> added to the list, its turn done: session <id> <name>
+session() {
+  local list=$BATS_TEST_TMPDIR/sessions.json
+  jq --arg id "$1" --arg name "$2" '. + [{id: $id, sessionId: "\($id)-1111", name: $name, status: "idle", state: "done"}]' \
+    "$list" >"$list.next" && mv "$list.next" "$list"
+}
+
+# <task>'s worker of <role> answers its STOW, as teamd logs it from <session>'s report, or as
+# the coordinator logs a topic's: answer <task> <role> [<session>]
+answer() {
+  run_bin -0 team-log "$1" paused cause=stow "role=$2" ${3:+"session=$3"} reason=stowed
+}
+
+# team-stow <args...> --wait in the background, returning once it has said whom it waits for, its
+# process id in WAIT and its output in $BATS_TEST_TMPDIR/wait.out: start_wait <args...>
+start_wait() {
+  TEAM_STOW_WAIT_SECONDS=300 "$REPO_ROOT/bin/team-stow" "$@" --wait >"$BATS_TEST_TMPDIR/wait.out" 2>&1 3>&- &
+  WAIT=$!
+  wait_for_condition --alive "$WAIT" 60 "the wait to say whom it waits for" \
+    grep -q '^wait: waiting for ' "$BATS_TEST_TMPDIR/wait.out"
+}
+
+@test "--wait ends at the last answer, not at the limit, a topic's and a ticket builder's included" {
+  session c1c1c1c1 T2-topic
+  session c2c2c2c2 T1-builder-02
+  run_bin -0 team-stow --begin --all
+  start_wait --all
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+
+  answer T1 builder a1a1a1a1
+  answer T1 builder c2c2c2c2
+  answer T2 builder a2a2a2a2
+  answer T2 topic T2-topic
+  # A line with no session is the role's session.
+  answer T3 builder
+  local rc=0
+  wait "$WAIT" || rc=$?
+  assert_equal "$rc" 0
+  run cat "$BATS_TEST_TMPDIR/wait.out"
+  assert_contains "${lines[0]}" "wait: waiting for "
+  local name
+  for name in T1-builder T1-builder-02 T2-builder T2-topic T3-builder; do
+    assert_contains "$output" "wait: $name answered, after "
+  done
+  assert_contains "$output" "wait: no worker left to wait for, after "
+  # It reads only: nothing logged but the answers, no session or stack stopped.
+  assert_equal "$(jq -r .event "$TEAM_HOME/ledger.jsonl" | tail -n 5 | sort -u)" paused
+  assert_equal "$(jq -r .event "$TEAM_HOME/ledger.jsonl" | wc -l)" "$(($(wc -l <<<"$before") + 5))"
+  assert_equal "$(stops_and_removes)" ""
+}
+
+@test "--wait ends at the limit naming who has not answered, and an answer older than the stowing does not count" {
+  answer T1 builder a1a1a1a1
+  run_bin -0 team-stow --begin T1 T2
+  answer T2 builder a2a2a2a2
+  run_bin -0 team-log T1 paused cause=shutdown role=builder reason=stopped
+
+  TEAM_STOW_WAIT_SECONDS=2 run_bin -0 --separate-stderr team-stow T1 T2 --wait
+  assert_equal "$stderr" ""
+  assert_contains "$output" "wait: T2-builder answered, after "
+  assert_contains "$output" "wait: no answer from T1-builder after "
+  [[ $output != *"from T1-builder, T2-builder"* ]]
+}
+
+@test "--wait waits for no ops session and for none that has ended" {
+  session d0d0d0d0 T1-ops
+  jq 'map(if .name == "T3-builder" then .state = "stopped" else . end)' "$BATS_TEST_TMPDIR/sessions.json" \
+    >"$BATS_TEST_TMPDIR/sessions.next" && mv "$BATS_TEST_TMPDIR/sessions.next" "$BATS_TEST_TMPDIR/sessions.json"
+  run_bin -0 team-stow --begin --all
+  TEAM_STOW_LIST_SECONDS=1 start_wait --all
+  assert_equal "$(head -n 1 "$BATS_TEST_TMPDIR/wait.out")" "wait: waiting for T1-builder, T2-builder"
+
+  answer T1 builder a1a1a1a1
+  claude rm a2a2a2a2
+  local rc=0
+  wait "$WAIT" || rc=$?
+  assert_equal "$rc" 0
+  run cat "$BATS_TEST_TMPDIR/wait.out"
+  assert_contains "$output" "wait: T2-builder ended without answering, after "
+  assert_contains "$output" "wait: no worker left to wait for, after "
+}
+
+@test "--wait refuses a task not open or with a live session and no stowing, and takes no other flag" {
+  run_bin -1 --separate-stderr team-stow T1 T9 --wait
+  assert_contains "$stderr" "team-stow: wait: T9 is not waited for: it is not an open task"
+  assert_contains "$stderr" "team-stow: wait: T1 has no stowing to answer: run team-stow T1 --begin first"
+
+  run_bin -0 team-stow T2
+  run_bin -0 --separate-stderr team-stow T2 --wait
+  assert_contains "$output" "wait: T2 is stowed from home-pc already"
+
+  run_bin -2 team-stow T1 --wait --down
+  run_bin -2 team-stow T1 --wait --begin
+
+  echo nonsense >"$BATS_TEST_TMPDIR/sessions.json"
+  run_bin -1 --separate-stderr team-stow T1 --wait
+  assert_contains "$stderr" "cannot read the session list"
+}
+
 @test "a branch refused after the stowing --begin logged gives its stow-failed, and the others still stow" {
   run_bin -0 team-stow --begin T1 T2
   git -C "${wt1:?}" push -q origin feat/T1-work1
@@ -630,7 +732,7 @@ T1 stow-failed: the run stopped: checkpoint: failed; fix what each line above na
 }
 
 @test "a stack that will not stop is said, and its task still stows (exit 1)" {
-  docker_down
+  docker_fail "compose stop" "Error response from daemon: cannot stop the container"
   run_bin -1 --separate-stderr team-stow T1
   assert_contains "$stderr" "team-stow: stacks: T1 home: "
   assert_contains "$stderr" "; the task still stows"
@@ -654,6 +756,27 @@ rm a1a1a1a1"
   assert_contains "$stderr" "cannot remove the container"
   assert_contains "$(step_failures)" "T1 stacks home: "
   assert_contains "$(step_failures)" "Error response from daemon: cannot remove the container"
+}
+
+@test "Docker is off only when its daemon cannot be connected to" {
+  local denied="permission denied while trying to connect to the docker API at unix:///var/run/docker.sock"
+  local gone="failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory"
+  docker_fail "compose stop" "$denied"
+  docker_fail ps "$denied"
+  run_bin -1 --separate-stderr team-stow T1
+  assert_contains "$stderr" "; the task still stows"
+
+  docker_fail "compose stop" "$gone"
+  docker_fail ps "$gone"
+  run_bin -0 --separate-stderr team-stow T2
+  assert_contains "$output" "stacks: T2 home: Docker is off, so there is nothing to stop"
+}
+
+@test "a session stopped whose removal fails is kept in the ledger, and its task still stows" {
+  touch "$STUB_FIXTURES/claude-rm-refuse"
+  run_bin -0 --separate-stderr team-stow T1
+  assert_contains "$stderr" "but claude rm failed (cannot remove a1a1a1a1); remove it by hand"
+  assert_equal "$(step_failures)" "T1 sessions -: stopped T1-builder (a1a1a1a1), but claude rm failed (cannot remove a1a1a1a1); remove it by hand"
 }
 
 @test "a task that is not open is refused, and the others still stow" {

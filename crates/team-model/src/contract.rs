@@ -1917,6 +1917,25 @@ const KINDS: &[KindSpec] = &[
         one_of: &[],
     },
     KindSpec {
+        name: "stow-step-failed",
+        writer: Writers::One("team-stow"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a step of a stow of the task that failed on machine and did not keep the task from being stowed: step stacks (the stop or down of project's stack) or sessions (a claude rm that failed after its claude stop), reason what the step said; team-resume's report names it until the task's next launch, an ops launch apart",
+        ),
+        required: &[
+            ("machine", FieldType::String),
+            ("step", FieldType::OneOf(&["stacks", "sessions"])),
+            ("reason", FieldType::String),
+        ],
+        optional: &[("project", FieldType::String)],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
         name: "worktree-moved",
         writer: Writers::One("team-open"),
         inbox: false,

@@ -35,9 +35,11 @@ The team's use counts its memory in RAM and in swap against a budget of RAM, so 
 
 ## Stowing tasks
 
-1. **STOW.** First run `team-stow <tasks> --begin`, which logs each task's `stowing`, so a compaction or restart before step 4 does not plan the same stow again; then send `T<n> STOW` to each live worker of the named tasks (`team-state T<n>` lists them), each ticket builder `T<n>-builder-NN` among them, but never to an ops session (`T<n>-ops`), which `team-stow` ends.
+1. **STOW.** First run `team-stow <tasks> --begin`, which logs each task's `stowing`, so a compaction or restart before step 4 does not plan the same stow again; then send `T<n> STOW` to each live worker of the named tasks, each ticket builder `T<n>-builder-NN` among them, but never to an ops session (`T<n>-ops`), which `team-stow` ends.
+   A live worker here is each `T<n>-<role>` session that `claude agents --json --all` lists in any state but stopped: step 3 waits for those.
 2. **Stop runs.** For Daniel's manual change only, run `team-stow <tasks> --stop-runs` right after: it stops each task's heavy and test runs and aborts its active gate run, so a worker blocked in one returns and reads the STOW.
 3. **Wait.** Wait up to 10 minutes for each `paused` `stowed` report, running nothing on it, since `teamd` has logged it, never `team-next`, which would launch a fix round's builder.
+   Do the waiting with `team-stow <tasks> --wait` under Bash's `run_in_background`, so a topic's `PAUSED stowed` still reaches you, to log: it ends once every live worker of the tasks has answered, or after the 10 minutes, naming each that has not.
 4. **Run.** `team-stow <tasks>`: it stops the tasks' sessions and stacks, checkpoints, pushes their branches and logs one `stowed` per task, with cause level.
    A worker that had not answered is stopped as it stands; the checkpoint keeps its uncommitted work.
    Exit 1 names each task it refused (a diverged branch, a session that would not stop), each logged `stow-failed`: fix what it names, then run it again, which stows only what is left.

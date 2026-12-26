@@ -467,6 +467,10 @@ one_of! {
         Level = "level",
         Handoff = "handoff",
     },
+    StowStep {
+        Stacks = "stacks",
+        Sessions = "sessions",
+    },
     RulingOn {
         Question = "question",
         Plan = "plan",
@@ -1008,6 +1012,13 @@ events! {
     StowFailed = "stow-failed" {
         machine: String = "machine",
         reason: String = "reason",
+        note: Option<String> = "note",
+    },
+    StowStepFailed = "stow-step-failed" {
+        machine: String = "machine",
+        step: StowStep = "step",
+        reason: String = "reason",
+        project: Option<String> = "project",
         note: Option<String> = "note",
     },
     WorktreeMoved = "worktree-moved" {

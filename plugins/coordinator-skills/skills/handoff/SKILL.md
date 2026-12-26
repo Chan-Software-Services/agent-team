@@ -52,13 +52,17 @@ The level recorded in `level.jsonl` holds across the restart; `team-resume` then
    Take it only when that hand-off (`team-assistant show H<n>`) is about this restart or handoff; its `H<n>` is the latest in `team-assistant list --to coordinator` whose `show` prints that `daniel_channel`.
    With neither, the release line goes at the bottom of `#assistant`.
 4. **STOW the workers.** First run `team-stow --all --begin --cause handoff`, which logs each open task's `stowing`; then send `T<n> STOW` to each live worker, each ticket builder `T<n>-builder-NN` among them, and run nothing on each `paused` `stowed` report, which `teamd` has logged, never `team-next`, which would launch a fix round's builder here.
-   Wait up to 10 minutes for every answer; a worker that has not answered by then is stopped by the handoff as it stands, before its checkpoint, which keeps its uncommitted work as `wip/<project>/T<n>` on the team home's origin for `team-resume` to apply on the other machine (untracked files that may hold a secret stay here, and the handoff names them).
+   A live worker here is each `T<n>-<role>` session of an open task that `claude agents --json --all` lists in any state but stopped: the wait below waits for those.
+   A worker that has not answered when the wait below ends is stopped by the handoff as it stands, before its checkpoint, which keeps its uncommitted work as `wip/<project>/T<n>` on the team home's origin for `team-resume` to apply on the other machine (untracked files that may hold a secret stay here, and the handoff names them).
    Name each one that did not answer in the final post.
    Never send `STOW` to an ops session (`T<n>-ops`): it is never carried over, and `team-handoff` ends it with `team-ops-end`, deleting its transcript and answer file.
    If its answer had not reached Daniel yet, say so in the final post: Daniel asks again on the other machine.
    After the workers' STOWs, while a session named `assistant` is in any state but stopped (`claude agents --json --all`), send `ASSISTANT STOW` to the assistant and wait for its `ASSISTANT PAUSED stowed` in the same 10 minutes: it writes `assistant/handoff.md`, its stow note, which the handoff commits and the assistant the other machine's `team-resume` starts reads first.
    Send `ASSISTANT STOW` as the only call of its turn: sent in one batch with other calls, it has stalled a shutdown for about 30 minutes.
    When the send raises a permission prompt, skip it and go on to the wait for the workers: do not send it again.
+   **Then wait:** run `team-stow --all --wait` with Bash's `run_in_background`, never in the foreground, where no `PAUSED stowed` of a topic or the assistant could reach you until it ended.
+   It waits up to 10 minutes and ends sooner once every live worker's `paused` `stowed` report is logged, naming each that has not answered.
+   When it has ended and the assistant has not replied, give the assistant what is left of those 10 minutes, with `sleep <seconds>` in the background.
    An assistant that has not answered by then is stopped by the handoff all the same, its note perhaps missing: name it in the final post.
 5. **Run.** `team-handoff`, or `team-handoff --thread <id>` with the Discord id of the thread step 3 found.
    No run records `--thread`, so a run again, below, names the same one.

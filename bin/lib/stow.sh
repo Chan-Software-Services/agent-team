@@ -15,7 +15,9 @@
 #   stow_live [T<n>...]          STOW_LIVE, the worker sessions of those tasks, or of all, in any
 #                                state but stopped.
 #   stow_end_ops                 ends STOW_LIVE's ops sessions with team-ops-end, STOW_ENDED.
-#   stow_stop                    stops and removes STOW_LIVE's other sessions.
+#   stow_wait [T<n>...]          waits for the workers' paused stowed reports, reading only.
+#   stow_stop                    stops and removes STOW_LIVE's other sessions, logging a
+#                                stow-step-failed for each stopped whose removal fails.
 #   stow_stowing <task>          the time of the task's stowing standing (a stow under way), or
 #                                nothing with none.
 #   stowed_here <task> [<worktrees>]
@@ -248,6 +250,100 @@ stow_live() {
       | select($named == [] or IN($named[]; .name | sub("-.*"; "")))]' <<<"$sessions")
 }
 
+# The names of <sessions>, a JSON array, on one line: stow_names <sessions>
+stow_names() {
+  jq -r 'map(.name) | join(", ")' <<<"$1"
+}
+
+# Wait until each worker asked to stow has its paused stowed report logged, or ten minutes: the
+# live worker sessions, ops apart, of the tasks named, or of every open task with none named,
+# whose stowing stands. It only reads. Returns 1 when a task was refused: stow_wait [T<n>...]
+stow_wait() {
+  local limit=${TEAM_STOW_WAIT_SECONDS:-600} list_every=${TEAM_STOW_LIST_SECONDS:-30}
+  local ledger=$TEAM_HOME/ledger.jsonl start=$SECONDS listed=$SECONDS
+  local task refused=0 waiting live ids seen='' stamp lines read='' found unread=''
+  local -a open=() asked=() keep=()
+
+  stow_open "$@"
+  ((${#STOW_OPEN[@]} == 0)) || mapfile -t open < <(printf '%s\n' "${STOW_OPEN[@]}" | jq -r .task)
+  for task in "$@"; do
+    [[ " ${open[*]} " == *" $task "* ]] && continue
+    echo "${0##*/}: wait: $task is not waited for: it is not an open task" >&2
+    refused=1
+  done
+  waiting='[]'
+  if ((${#open[@]})); then
+    stow_live "${open[@]}"
+    waiting=$(jq -c 'map(select(.name | endswith("-ops") | not) | {name, id})' <<<"$STOW_LIVE")
+  fi
+  for task in "${open[@]}"; do
+    if [[ -n $(stow_stowing "$task") ]]; then
+      asked+=("$task")
+    elif stowed_here "$task"; then
+      echo "wait: $task is stowed from $machine already"
+    elif jq -e --arg t "$task-" 'any(.name | startswith($t))' <<<"$waiting" >/dev/null; then
+      echo "${0##*/}: wait: $task has no stowing to answer: run team-stow $task --begin first" >&2
+      refused=1
+    fi
+  done
+  ids=$(jq -cn '$ARGS.positional' --args -- "${asked[@]}")
+  waiting=$(jq -c --argjson asked "$ids" 'map(select(.name | sub("-.*"; "") | IN($asked[])))' <<<"$waiting")
+  if [[ $waiting == '[]' ]]; then
+    echo "wait: no worker to wait for"
+    return "$refused"
+  fi
+  echo "wait: waiting for $(stow_names "$waiting")"
+  # The ledger is 20 MB and more, and grows by the minute: it is read again only once it changed,
+  # and then jq only once a line of a stowing or a pause of a task asked did.
+  for task in "${asked[@]}"; do keep+=(-e "\"$task\""); done
+
+  while :; do
+    live=''
+    if ((SECONDS - listed >= list_every)); then
+      listed=$SECONDS
+      # A list that cannot be read now leaves the last one standing.
+      if ! live=$( (stow_live "${asked[@]}" && printf '%s' "$STOW_LIVE") 2>/dev/null) && [[ -z $unread ]]; then
+        echo "wait: cannot read the session list; waiting on the last one read" >&2
+        unread=1
+      fi
+    fi
+    # The ledger is read after the list: a session that answered and then ended has answered.
+    stamp=$(stat -c '%s %.Y' "$ledger")
+    if [[ $stamp != "$seen" ]]; then
+      seen=$stamp
+      lines=$(LC_ALL=C grep -aF -e stowing -e paused "$ledger" | LC_ALL=C grep -aF "${keep[@]}" || true)
+      if [[ $lines != "$read" ]]; then
+        read=$lines
+        found=$(ledger_jq 'ledger_events($asked) | by_task as $by
+            | [$waiting[] | . as $session | ($session.name | sub("-.*"; "")) as $task
+                | ($by[$task] // []) as $events
+                | select($events[($events | latest_index("stowing")) + 1:]
+                    | any(.event == "paused" and park_cause == "stow"
+                        and (if .session then .session == $session.id or .session == $session.name
+                             else "\($task)-\(.role)" == $session.name end)))]' \
+          -nRc --argjson asked "$ids" --argjson waiting "$waiting" <<<"$lines")
+        jq -r --arg after "$((SECONDS - start))" '.[] | "wait: \(.name) answered, after \($after) s"' <<<"$found"
+        waiting=$(jq -c --argjson found "$found" '. - $found' <<<"$waiting")
+      fi
+    fi
+    if [[ -n $live ]]; then
+      found=$(jq -c --argjson live "$live" 'map(select(.id | IN($live[].id) | not))' <<<"$waiting")
+      jq -r --arg after "$((SECONDS - start))" '.[] | "wait: \(.name) ended without answering, after \($after) s"' <<<"$found"
+      waiting=$(jq -c --argjson found "$found" '. - $found' <<<"$waiting")
+    fi
+    if [[ $waiting == '[]' ]]; then
+      echo "wait: no worker left to wait for, after $((SECONDS - start)) s"
+      break
+    fi
+    if ((SECONDS - start >= limit)); then
+      echo "wait: no answer from $(stow_names "$waiting") after $((SECONDS - start)) s"
+      break
+    fi
+    sleep 2
+  done
+  return "$refused"
+}
+
 # The prefix of a session step's line about the session <name>: "sessions: T<n>: ".
 stow_session_prefix() {
   printf 'sessions: %s: ' "${1%%-*}"
@@ -290,6 +386,7 @@ stow_stop() {
     elif [[ -n $stop_ok ]]; then
       echo "${0##*/}: $(stow_session_prefix "$name")stopped $name ($id), but claude rm failed ($(first_error)); remove it by hand" >&2
       STOW_STOPPED+=("$name")
+      stow_step_failed "$task" sessions "stopped $name ($id), but claude rm failed ($(stow_said "$err")); remove it by hand"
     else
       STOW_REFUSED[$task]="could not stop $name ($id): $(first_error)"
     fi
@@ -345,6 +442,25 @@ stow_fail() {
     echo "${0##*/}: stow-failed: $task: could not log it ($reason)" >&2
   fi
   unset 'STOW_STOWING[$task]'
+}
+
+# The last lines a step said on stderr, the file <file>, as one line, each without its
+# "team-<script>: " prefix: stow_said <file>
+stow_said() {
+  sed -nE 's/^team-[a-z-]+: //; /./p' "$1" | tail -n 5 | paste -sd ';'
+}
+
+# Log a stow-step-failed of <task> from this machine for <step> with <reason>, and <project> of a
+# stack's, in a subshell as stow_fail's, with no input, since it is called within a loop that reads
+# its own: stow_step_failed <task> <step> <reason> [<project>]
+stow_step_failed() {
+  local task=$1 step=$2 reason=$3 project=${4:-} event
+  event=$(jq -cn --arg task "$task" --arg machine "$machine" --arg step "$step" \
+    --arg reason "${reason:-no reason given}" --arg project "$project" \
+    '{ts: (now | todate), task: $task, event: "stow-step-failed", machine: $machine, step: $step,
+      reason: $reason} + if $project == "" then {} else {project: $project} end')
+  (ledger_append "$event") </dev/null ||
+    echo "${0##*/}: stow-step-failed: $task: could not log the $step step ($reason)" >&2
 }
 
 # Log one stowed for <task> from this machine (stow_branches' worktrees and notes for it, roles
