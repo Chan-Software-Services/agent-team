@@ -45,7 +45,8 @@
 //   1. removes what an earlier run left past its expiry;
 //   2. builds the back-end image from `git archive <sha>:back-end` piped to `docker build -` (no
 //      file is written, the directory's own .dockerignore applies), tagged
-//      agent-team-rehearsal:<sha12> with the toolkit's labels, stopped after 15 minutes;
+//      agent-team-rehearsal:<sha12> with the toolkit's labels, no step's container kept when it
+//      fails (--force-rm), stopped after 15 minutes;
 //   3. creates a Docker network with --internal, so no route out of the machine, labelled, and
 //      starts the throwaway on the default bridge (for this script's loopback connection) and on
 //      that network under the alias `mongodb`;
@@ -417,10 +418,12 @@ const brief = scrubber("");
 
 // git archive <sha>:back-end piped to docker build -: the image is built from the commit's own
 // files, none written to disk. Neither child blocks a signal: both are killed by cleanup.
+// Without buildx, docker build keeps a failed step's container, whose random name and missing label
+// hide it from every later removal: --force-rm has the builder remove it.
 function build({ cwd, sha, image, labels, made }) {
   return new Promise((resolve, reject) => {
     const archive = spawn("git", ["archive", "--format=tar", `${sha}:back-end`], { cwd, env: childEnv({ GIT_TERMINAL_PROMPT: "0" }), stdio: ["ignore", "pipe", "pipe"] });
-    const built = spawn("docker", ["build", "--tag", image, ...labels, "-"], { env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    const built = spawn("docker", ["build", "--force-rm", "--tag", image, ...labels, "-"], { env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
     made.children = [archive, built];
     const tail = (child) => {
       let text = "";
