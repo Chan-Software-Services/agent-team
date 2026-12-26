@@ -346,6 +346,10 @@ class Approver:
                 [],
                 max(0, due - time.monotonic()),
             )
+            # The signal's own exception has ended the run by now, unless Python dropped it, as it
+            # does one raised in a finalizer. The byte is the signal's number.
+            if self.woken in ready:
+                raise Ended(128 + os.read(self.woken, 1)[0], "Ending")
             # What the askers did comes before what was typed, which answers no question that
             # has just gone.
             held = False
