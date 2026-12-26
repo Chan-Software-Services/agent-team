@@ -1379,17 +1379,17 @@ line_of() { grep -nF -- "$2" <<<"$1" | head -n 1 | cut -d: -f1; }
   assert_contains "$standing" "the team home's \`CLAUDE.md\` lines go to the assistant in \`#assistant\`"
 }
 
-@test "each command the memory-review skill runs is a form its script takes" {
-  local help
-  help=$("$REPO_ROOT/bin/team" memory due --help)
-  assert_contains "$help" '--list'
-  assert_contains "$help" '--json'
-  help=$("$REPO_ROOT/bin/team" memory revise --help)
-  assert_contains "$help" '--file <'
-  assert_contains "$help" '--dry-run'
+@test "each team memory command of the memory-review skill takes the options the skill gives it, and team-open and team-brief take its path" {
+  local skill=$plugin/skills/memory-review/SKILL.md command options option help
+  # The options of each command, as the skill's code spans give them.
+  for command in 'due:--json --list' 'revise:--dry-run --file'; do
+    options=$(grep -oE "\`team memory ${command%%:*} [^\`]*\`" "$skill" | grep -oE -- '--[a-z-]+' | sort -u | paste -sd ' ')
+    assert_equal "$options" "${command#*:}"
+    help=$("$REPO_ROOT/bin/team" memory "${command%%:*}" --help)
+    for option in $options; do assert_contains "$help" "$option"; done
+  done
   help=$("$REPO_ROOT/bin/team-brief" --help)
   assert_contains "$help" 'memory-review (the memory review'"'"'s planner; --set-file list='
-  # The path is one team-open takes, and its type and slug are in the forms it names.
   jq -e '.paths | has("memory-review")' "$REPO_ROOT/bin/lib/lifecycle.json"
   help=$("$REPO_ROOT/bin/team-open" --help)
   assert_contains "$help" 'architecture | memory-review | topic'
