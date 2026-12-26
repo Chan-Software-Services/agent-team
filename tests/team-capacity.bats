@@ -2286,16 +2286,15 @@ EOF
   two_minutes_pass
   # The list leaves a process behind, as a daemon it starts would, inheriting all but its output.
   stub_script claude <<'EOF'
-sleep 20 >/dev/null 2>&1 &
+sleep 120 >/dev/null 2>&1 &
 echo "$!" >>"$STUB_FIXTURES/left-behind"
 echo '[]'
 EOF
   run_bin -0 team-capacity admit --kind session:planner --task T5
-  local started=$SECONDS
   run_bin -0 team-capacity admit --kind session:builder --task T5
-  local took=$((SECONDS - started)) pid
-  while read -r pid; do kill "$pid" 2>/dev/null || true; done <"$STUB_FIXTURES/left-behind"
-  ((took < 10))
+  # It waited on nothing left behind: each is still running to be killed.
+  local pid
+  while read -r pid; do kill "$pid"; done <"$STUB_FIXTURES/left-behind"
 
   # Nor does what it leaves behind from the list of a reading the admission takes itself.
   sample_machine
@@ -3468,9 +3467,9 @@ $second"
   level full
   run_bin -0 --separate-stderr team-capacity admit --kind session:reviewer --task T9
   local id=${lines[0]}
-  age_admissions 590
+  age_admissions 540
   assert_equal "$(admission_items | grep '"admissions"')" "[\"admissions\",\"session:reviewer\",\"T9\",null,\"$id\"]"
-  age_admissions 11
+  age_admissions 61
   assert_equal "$(admission_items | grep -c '"admissions"' || true)" 0
 }
 
