@@ -1,0 +1,41 @@
+{
+  "name": "lsp",
+  "version": "0.1.0",
+  "description": "For the planner, builder and reviewer of a task in the arm of the language servers' setup trial: a TypeScript and JavaScript language server and a Python one, which give the session the LSP tool for those files and their errors and warnings after each edit, and a session-start hook that prints a two-line banner naming the tool. The servers are the ones servers/install puts in servers/lsp/. No MCP server, no skill.",
+  "author": {
+    "name": "Daniel Chan"
+  },
+  "lspServers": {
+    "typescript": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/lsp-server",
+      "args": ["typescript"],
+      "extensionToLanguage": {
+        ".ts": "typescript",
+        ".tsx": "typescriptreact",
+        ".js": "javascript",
+        ".jsx": "javascriptreact",
+        ".mts": "typescript",
+        ".cts": "typescript",
+        ".mjs": "javascript",
+        ".cjs": "javascript"
+      },
+      "initializationOptions": {
+        "disableAutomaticTypingAcquisition": true
+      },
+      "startupTimeout": 30000,
+      "shutdownTimeout": 5000,
+      "maxRestarts": 2
+    },
+    "pyright": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/lsp-server",
+      "args": ["pyright"],
+      "extensionToLanguage": {
+        ".py": "python",
+        ".pyi": "python"
+      },
+      "startupTimeout": 30000,
+      "shutdownTimeout": 5000,
+      "maxRestarts": 2
+    }
+  }
+}
