@@ -397,7 +397,13 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
   "$CODE_CHECKOUT/bin/team-timers" enable >/dev/null
   run_bin -0 team-doctor
   assert_equal "$(line_of heartbeat)" "PASS heartbeat: enabled, and this machine holds the lease"
-  sed -i 's/ serve$/ serve --old/' "$HOME/.config/systemd/user/agent-team-teamd.service"
+  # teamd writes the job its build's system takes: a launchd plist on a Mac, else a systemd unit.
+  if [[ $(command -p uname) == Darwin ]]; then
+    sed -i 's|<string>serve</string>|&<string>--old</string>|' \
+      "$HOME/Library/LaunchAgents/agent-team-teamd.plist"
+  else
+    sed -i 's/ serve$/ serve --old/' "$HOME/.config/systemd/user/agent-team-teamd.service"
+  fi
   run_bin -0 team-doctor
   assert_equal "$(line_of heartbeat)" "WARN heartbeat: enabled, but the installed job is not the one this checkout defines; fix: team-timers enable"
   "$CODE_CHECKOUT/bin/team-timers" enable >/dev/null
