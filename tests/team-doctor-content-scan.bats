@@ -92,11 +92,12 @@ PASS content scan site: no markers, by choice"
   # shellcheck disable=SC2088 # the path as the line shows it
   local shown='~/.config/agent-team/owner-details.json'
   echo '{"schema": "team-owner-details/1", "details": [{"id": "name", "kind": "text", "value": "Zed Quill"},
-    {"id": "nick", "kind": "text", "value": "Zq"}]}' >"$OWNER_FILE"
+    {"id": "nick", "kind": "text", "value": "Z#q"}]}' >"$OWNER_FILE"
   run_bin -1 team-doctor
   assert_equal "$(line_of "content scan owner's details")" \
     "FAIL content scan owner's details: $shown is not a valid owner's details file (its text value is under 4 characters, entry 2 nick), and every post is refused until it is; fix: fix $shown as $HELP describes"
-  [[ $output != *Zq* && $output != *Quill* ]]
+  # A "#" is in no temporary path, so the output holds the value only if a line shows it.
+  [[ $output != *'Z#q'* && $output != *Quill* ]]
   # Not JSON at all, with the restore listed: the fix moves it aside first, since a restore leaves
   # a file in place.
   jq '.secrets += [{id: "owner-details", target: ".config/agent-team/owner-details.json", mode: "600",
