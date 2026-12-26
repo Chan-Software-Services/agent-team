@@ -45,7 +45,7 @@ The sandbox clears `TEAM_HEAVY_HELD`, `TEAM_RUN_ENTRY`, `AGENT_TEAM_TASK` and `T
 
 ## What runs where
 
-A builder of a project whose `projects.toml` entry has `branch_ci`, as agent-team's has `ci.yml`, runs only `tests/run shellcheck --changed` and the single test files it wrote or changed on the machine, and the suite on GitHub, whose `shellcheck` job checks every script.
+A builder of a project whose `projects.toml` entry has `branch_ci`, as agent-team's has `ci.yml`, runs only `shellcheck -x` on each script it changed and the single test files it wrote or changed on the machine, and the suite on GitHub, whose `shellcheck` job checks every script.
 At its round's end it pushes its branch, a ticket branch too, and runs `team-ci-run <project> <branch> <sha>` in the background, which waits through `team-ci-wait --run` on `ci.yml`'s run of that exact head (one already there, as the PR's own is when a PR is open, else one it starts with `workflow_dispatch`), and it reports `DONE` or `PR` only once that exits 0.
 So a builder's single test files of a routed project run as test runs, and the heavy-run lock queues only what still runs here, a `tests/run` by hand, `team-checks`' local checks of a project that lists them, a builder's local end-to-end run and a gate's, the Mac's nightly suite, and `team-stack`'s steps that make or remove a stack's network (`sops/docker.md`), and `tests/run bats --changed` stays a by-hand tool that no brief or role names.
 
