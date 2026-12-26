@@ -1,6 +1,6 @@
 ---
 kind: proof
-covers: [bin/team-tokens, bin/team-checkpoint, bin/lib/code-follow.sh, bin/lib/disk.sh, bin/lib/team.sh, bin/team-snapshot, bin/team-current, bin/lib/ledger.jq, bin/lib/tmp.sh, bin/lib/ledger-read.sh, bin/lib/ledger-lines.awk, bin/lib/teamd.sh, bin/lib/tool-dirs, bin/team-sweep, bin/lib/inbox-rules, bin/team-thread, bin/lib/reading.sh]
+covers: [bin/team-tokens, bin/team-checkpoint, bin/lib/code-follow.sh, bin/lib/disk.sh, bin/lib/team.sh, bin/team-snapshot, bin/team-current, bin/lib/ledger.jq, bin/lib/tmp.sh, bin/lib/ledger-read.sh, bin/lib/ledger-lines.awk, bin/lib/teamd.sh, bin/lib/tool-dirs, bin/team-sweep, bin/lib/inbox-rules, bin/team-thread, bin/lib/reading.sh, bin/team-quota]
 task: T1016
 verified: 2026-12-26
 ---
@@ -10,10 +10,14 @@ verified: 2026-12-26
 ## Metric
 
 This is the proof for the team's 17 costliest scripts, which T1016 changed in two PRs.
-Each PR has a comparison of its own, of one base and one head, and a script stands in at most two.
+There are three comparisons, each of one base and one head on one machine, and a script stands in at most two.
 
 - **The first comparison** holds the six that the first PR changed: `team-tokens export`, the guards `session-records-guard`, `command-guard` and `team guard fence`, `team-janitor disk`, and `team-checkpoint`'s part of a worktree. It was made on the team's VPS, under Linux.
-- **The second comparison** holds all 17, those too that neither PR changed. It was made on the team's laptop, an Apple M1 under macOS, where the team now runs. Its base is 2a77c6a0f, `dev` with the first PR, T995 and T1017 in it. Its head is 536511203, the second PR's code with that base merged in. Rows 2, 6 and 11 were measured on it; the others on cd2c20e98, from which it differs in the current check alone, which no other row runs.
+- **The second comparison** holds all 17, those too that neither PR changed. It was made on the team's laptop, an Apple M1 under macOS, where the team then ran. Its base is 2a77c6a0f, `dev` with the first PR, T995 and T1017 in it. Its head is 536511203, the second PR's code with that base merged in. Rows 2, 6 and 11 were measured on it; the others on cd2c20e98, from which it differs in the current check alone, which no other row runs.
+- **The third comparison** holds the five that run `team-quota status`, rows 1, 2, 5, 11 and 16, and that status itself. The status was changed after the second comparison, to read its day files once, and the team had moved back to the VPS by then, so both sides were taken again there. Its base is the second's, 2a77c6a0f. Its head is 9dc43798a, the second's head with that one change. What the second comparison says of the five stands for its own head, and the table "All 17" has the third's figures for them.
+
+One change came after all three: 3fb61b85f, in the archive's list, which of the 17 only `team-checkpoint` runs.
+It was measured alone, on one directory, and is in no figure of row 12's sum: "One archive of 104000 entries", below, has it.
 
 The two machines' prices differ, so no figure of one is compared with a figure of the other.
 Where this text says base and head with no more, in "Metric", "Model", "Bound" and "Measurement" up to the heading "The second comparison", it means the first comparison's.
@@ -188,6 +192,13 @@ In the run measured they were **84 different answers**: 15 PRs with 77 between t
 
 This counts an answer as today's calls cut it.
 GitHub can give several in one query, which would be fewer starts, and the gap says how many.
+
+### The third comparison's rows, on the VPS
+
+The terms are those above, at the VPS's prices, for a ledger of 21.31 MB.
+The one ledger question is 1.47 + 1.09 + 21.31 x 0.419 + 2.26 = **13.75 ms**, the bound of the sweep, the plan and the digest.
+The level tick has one Bash more: **15.22 ms**.
+The snapshot there needed **124 different answers**: 21 PRs with 117 between them, and the lists of 7 projects, so 13.75 + 124 x 51.06 = **6345 ms**.
 
 ### The guards and the status line, on the laptop
 
@@ -657,13 +668,118 @@ up-to-date                  113 ms   costliest T1080 agent-team--01 50 ms
 The ledger's commit, the pushes, the export and the records' commit are not in the sum.
 Two rounds before it, whole by the clock, took 38.6 and 32.2 s at the base and 23.2 and 20.7 s at the head.
 
+The two runs of `team-checkpoint --force --cpu` on the VPS on 2026-12-26, whose code was not the second PR's:
+
+```
+11:29Z  real 74.334 user 26.672 sys 24.510
+  cpu: ledger 1.385 s, archives 36.067 s (T1074 28.048 s), mirrors 1.922 s (T1063 0.057 s), snapshots 7.829 s (T215 0.243 s), pushes 0.357 s (T1091 0.068 s), usage 0.540 s, records 2.185 s, rest 0.882 s
+11:34Z  real 67.120 user 24.918 sys 24.538
+  cpu: ledger 0.264 s, archives 36.114 s (T1074 28.040 s), mirrors 1.966 s (T1063 0.059 s), snapshots 7.830 s (T215 0.235 s), pushes 0.315 s (T1088 0.059 s), usage 0.286 s, records 1.784 s, rest 0.882 s
+```
+
+28 of the 36 s of `archives` are one task's directory, T1074's, so they are no usual cost of the script; the others took 8.0 and 8.1 s together.
+
+### One archive of 104000 entries
+
+T1074's task directory held two unpacked checkouts with their build output, 104152 entries and 23 GB.
+Its list alone, by `one-list.sh`, one run a side:
+
+```
+base, 2a77c6a0f                      20.341 user 10.130 sys
+head of the third, 9dc43798a         15.793 user 10.108 sys
+with 3fb61b85f                        4.936 user  7.834 sys
+9dc43798a, begun with the next        15.930 user 10.219 sys
+with 3fb61b85f and one line more      5.007 user  7.976 sys
+```
+
+The last two were begun in the same second and gave the same list.
+Their second side also emptied the array of files after the count, which gained nothing and was taken out again.
+
+By `list-parts.sh`, at 9dc43798a, the walks of the directory were 1.5 s of it and all other programs together under 1 s; the rest was Bash's own.
+For each folder of over 200 files it went through every folder counted, to find those right under it.
+3fb61b85f notes them while the files are counted.
+A test holds it by Bash's own steps: 20 more crowded folders beside 300 others cost 11256 before and 608 after.
+The directory was in use: the first two runs gave one list, of 14 paths, and the three after them another of 14, which `list-parts.sh` had also had from 9dc43798a before them.
+Over the task directories of the 51 other worktrees open there, the two versions gave the same list each time (`lists-same.sh`).
+
 ### The export in real heartbeats
 
-Before the first PR, a day of the VPS's heartbeats, 2026-12-23, logged 186 exports: they read 11 to 846 transcripts each, 280 of 708 at the mean.
-After it, this laptop's log had 11 exports from 02:10Z to 03:08Z on 2026-12-26: they read 1 to 9 transcripts each, 4.1 of 204 at the mean (`export-lines.sh`).
-That is an hour and not a day, and another machine's transcripts.
-A checkpoint's `usage` group, one export each, took 0.42 s at 77de43a06 once the first whole read was done, and 0.15 and 0.16 s at 03ec30fd0.
-Those runs began 2 to 5 minutes after a heartbeat's start, so not each of them had 4 minutes of new lines.
+The export prints how many transcripts it read, and the VPS's journal keeps that line of every heartbeat.
+The first PR was merged there at 14:32Z on 2026-12-24.
+Its lines, by `journalctl --user -g 'read [0-9]+ of [0-9]+ transcripts' -o cat`, each count being of a whole transcript read:
+
+```
+2026-12-23, the day before, 00:00Z to 24:00Z      185 exports, read 11 to 846, median 337, 95th in 100 435, mean 279.4 of 707.4
+2026-12-24 14:35Z to 2026-12-25 14:35Z, the day after  270 exports, read 0 to 596, median 5, 95th in 100 13, mean 7.9 of 1477.1
+2026-12-26 05:55Z to 11:26Z, back on the VPS       64 exports, read 1 to 14, median 5, 95th in 100 11, mean 5.8 of 1932.5
+```
+
+The day before holds the head's own run that read all 846.
+The 596 of the day after are its one export just past midnight, which read each transcript that had held something of the day that ended, wrote that day's files, and left 1 for later; the next one read 3.
+On the laptop the log had 11 exports from 02:10Z to 03:08Z on 2026-12-26: they read 1 to 9 each, 4.1 of 204 at the mean.
+
+The `usage` group of a checkpoint's `--cpu` line is one export each.
+The coordinator ran two for this, `team-checkpoint --force --cpu` on the VPS on 2026-12-26, begun at 11:29:15Z and 11:34:15Z.
+The first began 4 minutes after a heartbeat had, the second 5 minutes after the first, and the two heartbeats between made no checkpoint, so each had some minutes of new lines to read:
+
+```
+11:29Z  usage 0.540 s
+11:34Z  usage 0.286 s
+```
+
+Earlier ones took 0.42 s at 77de43a06, once the first whole read was done, and 0.15 and 0.16 s at 03ec30fd0, begun 2 to 5 minutes after a heartbeat.
+
+### The third comparison
+
+Made on the VPS by `whole-linux.py`, beside `whole.py`, which it follows but for two things: Linux keeps the CPU of what an `exec` replaces, so nothing is added to a plain run, and its stand-in for `teamd` is a Linux one.
+Both sides had one copy of the ledger, 68359 lines and 21.31 MB, whose sha256 is `f4cf0e34d64f44f8a7ade25b987cd0bb8490f810129247c0213165ccb248a498`.
+`quota` is `team-quota status` alone:
+
+```
+python3 whole-linux.py <work> setup 2a77c6a0f 9dc43798a
+python3 whole-linux.py <work> run <out> 5 quota level plan
+python3 whole-linux.py <work> run <out> 3 sweep
+python3 whole-linux.py <work> run <out> 2 digest snapshot
+```
+
+```
+quota     base CPU   0.3106 s (0.3076 to 0.3181), wall   5.5086 s (5.1985 to 7.1723), 5 runs, exit [0], spin 90 to 95 ms
+quota     head CPU   0.1162 s (0.1104 to 0.1304), wall   2.5761 s (2.0067 to 2.7902), 5 runs, exit [0], spin 90 to 95 ms
+quota     the last two answers are the same, 935 and 935 bytes
+level     base CPU   1.1537 s (1.1133 to 1.3421), wall  25.9827 s (19.8025 to 30.6062), 5 runs, exit [0], spin 94 to 111 ms
+level     head CPU   0.9462 s (0.9007 to 1.1473), wall  21.0125 s (18.0055 to 25.4079), 5 runs, exit [0], spin 94 to 111 ms
+level     the last two answers are not the same, 10104 and 10104 bytes
+plan      base CPU   2.1536 s (2.0469 to 2.2404), wall  34.5789 s (31.5195 to 46.9893), 5 runs, exit [0], spin 107 to 119 ms
+plan      head CPU   1.8738 s (1.8376 to 2.0601), wall  35.6230 s (27.9854 to 40.2149), 5 runs, exit [0], spin 107 to 119 ms
+plan      the last two answers are not the same, 783 and 783 bytes
+sweep     base CPU  11.9759 s (11.9430 to 12.1082), wall 140.7923 s (119.7130 to 143.7076), 3 runs, exit [1], spin 89 to 116 ms
+sweep     head CPU   4.8582 s (4.8187 to 4.9372), wall  60.7129 s (56.6893 to 87.2164), 3 runs, exit [1], spin 89 to 116 ms
+sweep     the last two answers are not the same, 15008 and 15008 bytes
+digest    base CPU  16.9965 s (16.7044 to 17.2886), wall 178.1499 s (163.2918 to 193.0080), 2 runs, exit [0], spin 94 to 95 ms
+digest    head CPU   8.9627 s (8.8983 to 9.0271), wall  96.2545 s (94.1071 to 98.4019), 2 runs, exit [0], spin 94 to 95 ms
+digest    the last two answers are not the same, 8754 and 8754 bytes
+snapshot  base CPU  78.9366 s (66.4891 to 91.3840), wall 384.3470 s (238.1923 to 530.5017), 2 runs, exit [0], spin 93 to 94 ms
+snapshot  head CPU  31.7017 s (31.5345 to 31.8689), wall  81.4689 s (81.3239 to 81.6139), 2 runs, exit [0], spin 93 to 94 ms
+snapshot  the last two answers are not the same, 503218 and 503218 bytes
+```
+
+The machine was at work on other things throughout, so its wall times are long and wide, and only their two sides stand beside each other.
+Quiet, its loop takes about 90 ms by the lowest spin of these runs.
+The snapshot's two base runs are 25 s apart, more than any other row's, and the lower one, 66.5 s, is the safer before.
+Where two answers differ, the difference is the machine's load of that minute, the time of the run, the scratch directory's name, and in the snapshot the order in which GitHub gave one PR's checks.
+
+By this one change the status went from 0.311 to 0.116 CPU s.
+Ticket 16's own ten pairs, on the VPS too, against 9d298f5bc, the commit before it, gave 0.265 and 0.097 s.
+
+Every call of `gh` in one snapshot of each side, written down by a stand-in that then calls the real one (`gh-answers.sh`), and what a start of it costs there, by `gh --version`:
+
+```
+base: 142 calls, 124 different
+head: 124 calls, 124 different
+gh --version   median 60.72 ms (51.06 to 77.68), 41 runs
+```
+
+In the same minute a start of `jq` took 2.56 ms and one of `bash` 1.72, against the 2.26 and 1.47 of the unit prices, so the least of the 41 is the price used, 51.06 ms.
 
 ### Where the seconds go
 
@@ -751,23 +867,24 @@ The model takes parsing and matching as nothing, so a ratio is no promise that t
 ### All 17
 
 CPU and wall are seconds a run, medians, on the laptop, from "The second comparison", but where a row says VPS.
+Rows 1, 2, 5, 11 and 16 are from "The third comparison"; what the laptop gave for them, before the quota status was changed, is in "The second comparison" alone.
 A row marked **sum** was not run whole: it is the sum of the parts it names, on both sides, and no whole run.
 "Between the two" is what T995 and T1017 changed, by runs on the VPS: first `dev` on 2026-12-23, or for a script of the first comparison that one's head, then 831e1132c or 03ec30fd0, `dev` with both merged.
 They ran on other days, other ledgers and other open tasks, which is why some rows rose, so that column says how large a run was and compares nothing.
 
 | # | Script | Runs a day | Between the two, CPU, VPS | CPU before | CPU after | Wall before | Wall after | Bound | Ratio before, after |
 | - | - | - | - | - | - | - | - | - | - |
-| 1 | `team-snapshot --json` | 26 | 124.5, 56.4 | 62.81 | 30.04 | 18.48 | 12.37 | 2.837 | 22, 10.6 |
-| 2 | `team-sweep --json` | 288 to 570 | 10.6, 13.9 | 13.10 | 5.28 | 6.59 | 3.89 | 0.0349 | 375, 151 |
+| 1 | `team-snapshot --json`, VPS | 26 | 124.5, 56.4 | 78.94 | 31.70 | 384.3 | 81.5 | 6.345 | 12.4, 5.0 |
+| 2 | `team-sweep --json`, VPS | 288 to 570 | 10.6, 13.9 | 11.98 | 4.86 | 140.8 | 60.7 | 0.01375 | 871, 353 |
 | 3 | `lib/inbox-rules` | 430 to 920 | 3.3, 2.57 | 2.90 | 1.95 | 2.90 | 1.94 | 0.0349 | 83, 56 |
 | 4 | `team-tickets T<n> --json` | 40 a snapshot | 0.67, 0.22 | 0.303 | 0.280 | 0.298 | 0.273 | 0.0349 | 8.7, 8.0 |
-| 5 | `team-capacity plan --json` | 576 to 860 | 1.6, 1.45 | 2.43 | 2.28 | 2.43 | 2.25 | 0.0349 | 70, 65 |
+| 5 | `team-capacity plan --json`, VPS | 576 to 860 | 1.6, 1.45 | 2.15 | 1.87 | 34.6 | 35.6 | 0.01375 | 157, 136 |
 | 6 | `team-current check` | 288 to 570 | 2.1, 4.08 | 4.37 | 0.568 | 4.48 | 0.607 | 0.0349 | 125, 16 |
 | 7 | `team-timers run`, own steps, **sum**: the capacity reading's ledger question, the ledger check and the finished sessions' question | 288 | not taken | 4.11 | 3.19 | 4.17 | 3.12 | 0.0349 | 118, 91 |
 | 8 | `session-records-guard` | 12600 | 0.100, 0.109 | 0.116 | 0.090 | 0.126 | 0.098 | 0.0344 | 3.4, 2.6 |
 | 9 | `team-quota line` | 8400 | 0.055, 0.048 | 0.088 | 0.067 | 0.099 | 0.077 | 0.0149 | 5.9, 4.5 |
 | 10 | `team-tokens export`, VPS, the first comparison | 288 | nothing | 9.52, 9.41 | 0.141, 0.147 | in "Wall time" | in "Wall time" | 0.0128 | 744, 11 |
-| 11 | `team-digest draft` | its slots | 14.6, 17.7 | 18.62 | 10.23 | 9.12 | 5.10 | 0.0349 | 533, 293 |
+| 11 | `team-digest draft`, VPS | its slots | 14.6, 17.7 | 17.00 | 8.96 | 178.1 | 96.3 | 0.01375 | 1236, 652 |
 | 12 | `team-checkpoint --force`, **sum** of the parts in "The checkpoint, whole and by its parts" | 288 | 17.6, 20.9 | 45.6 | 24.7 | 38.6, 32.2 | 23.2, 20.7 | 0.348 | 131, 71 |
 | 12 | The same, whole, VPS, before and after the first PR | 288 | | 30.6, 29.0 | 43.4, 17.6 | 51.8, 49.3 | 78.2, 31.7 | | |
 | 13 | `command-guard`, a command its text check passes | 6200 | 0.114, 0.045, of two commands | 0.078 | 0.050 | 0.087 | 0.057 | 0.0116 | 6.7, 4.3 |
@@ -775,36 +892,38 @@ They ran on other days, other ledgers and other open tasks, which is why some ro
 | 14 | `team guard fence` | 12600 | 0.079, 0.084 | 0.119 | 0.091 | 0.129 | 0.101 | 0.0273 | 4.4, 3.3 |
 | 15 | `team-janitor tmp`, **sum** of one part, its ledger question | 288 | 2.25, 3.18 | 1.67 | 0.325 | 1.71 | 0.314 | 0.0349 | 48, 9.3 |
 | 15 | `team-janitor disk`, **sum** of one part, its ledger question | 288 | 3.14, 3.95 | 1.78 | 0.385 | 1.82 | 0.374 | 0.0349 | 51, 11 |
-| 16 | `team-level tick`, **sum** of a level status and a capacity plan | 288 | 2.7, 2.27 | 3.46 | 3.29 | 3.44 | 3.23 | 0.0418 | 83, 79 |
+| 16 | `team-level tick`, VPS, **sum** of a level status and a capacity plan | 288 | 2.7, 2.27 | 3.31 | 2.82 | 60.6 | 56.6 | 0.01522 | 217, 185 |
 | 17 | `team-thread archive`, **sum** of one part, its ledger question | 288 | 3.5, 2.3 | 1.78 | 0.191 | 1.95 | 0.177 | 0.0349 | 51, 5.5 |
 
-No wall is above its before.
-One part's is, the heartbeat's ledger check inside row 7, 0.690 and 0.708 s: neither PR changed it, and its runs of one code spread by more, 0.654 to 0.835 s of CPU.
+One row's wall is above its before, the capacity plan's, 35.6 for 34.6 s, on the busy VPS: the runs of its one code spread by more, 31.5 to 47.0 s at the base and 28.0 to 40.2 at the head, and its CPU fell.
+One part's is too, the heartbeat's ledger check inside row 7, 0.690 and 0.708 s: neither PR changed it, and its runs of one code spread by more, 0.654 to 0.835 s of CPU.
 
 **What changed nothing of its own.**
 Rows 3, 4, 5, 7, 9, 11, 16 and 17 were changed by the library's start and the ledger's readers alone, or by a script they run.
 The second PR did not touch row 10's script at all, so its two figures are the first comparison's.
 Row 7 runs the export: of a heartbeat's gain, 9.4 CPU s on the VPS in the evening are the first PR's export and in none of the row's figures.
 
-**The spec's targets**, which were set for the VPS and are held here to the laptop's figures, where a start costs two to five times as much:
+**The spec's targets** were set for the VPS.
 
-- **Missed**: the snapshot, 30.0 for 25; the sweep, 5.28 for 5.0; the digest, 10.2 for an estimated 6. Each starts hundreds of programs, and the laptop's figures hold what `exec` loses. Whether the VPS would show them met is not known. The digest's estimate also came before the ledger and the open tasks grew, and its own report was never in it.
-- **Met**: the current check, 0.568 for 1.35; the export, 0.14 for 1.5; the three guards on the VPS, 0.100 for 0.11, 0.114 for 0.12 and 0.079 for 0.09.
-- **The janitor's steps**, 1.4 s less each: `disk` has 1.40 less, met, and `tmp` 1.35, missed by the spread of its runs.
+- **Met there**: the sweep, 4.86 for 5.0; the export, 0.14 for 1.5, and 0.29 and 0.54 in the two checkpoints between heartbeats; the three guards, 0.100 for 0.11, 0.114 for 0.12 and 0.079 for 0.09.
+- **Missed there**: the snapshot, 31.7 for 25, and the digest, 8.96 for an estimated 6. The snapshot's starts of `gh` alone are 6.3 s of it, for the 124 answers that 21 open PRs needed that day. The digest's estimate came before the ledger and the open tasks grew, and its own report was never in it.
+- **Met on the laptop**, where a start costs two to five times as much, and not measured on the VPS: the current check, 0.568 for 1.35.
+- **The janitor's steps**, 1.4 s less each, on the laptop: `disk` has 1.40 less, met, and `tmp` 1.35, missed by the spread of its runs.
 - **The checkpoint**, 14 s after the second PR: **not shown**. The sum of parts on the laptop fell by 46 %, from 45.6 to 24.7 s, and no whole run of the second PR's code was made.
 
 ### What each gap is made of
 
-The seconds a day are the laptop's at the runs above, unless they say VPS; those are the spec's, of 2026-12-25.
-"Daniel's word" is their approval of the plan on 2026-12-25, which named each such part.
+The seconds a day are the laptop's at the runs above, unless they say VPS; those are the spec's, of 2026-12-25, or for the first figure of rows 1, 2, 5, 11 and 16 the third comparison's.
+The parts under those five rows are the second comparison's, on the laptop, where the quota status still read its files four times.
+"Daniel's word" is their approval of the plan on 2026-12-25, which named each such part, but where another day is given.
 
-- **1, the snapshot.** 781 a day. 767 `jq`, 264 `awk`, 151 `find` and 81 `gh` in the run traced, 2422 shells of Bash and 37 starts of the library.
-  - The GitHub reads: 84, all different, where the base asked one base branch's rules again. Six a PR for most; one query a PR would make 77 into 15, which is 2.1 s of `gh`'s starts, 54 a day, and more by its own work: 220 on the VPS. Daniel's word.
+- **1, the snapshot.** 824 a day, VPS. 767 `jq`, 264 `awk`, 151 `find` and 81 `gh` in the run traced, 2422 shells of Bash and 37 starts of the library.
+  - The GitHub reads: 84, all different, where the base asked one base branch's rules again; on the VPS 124, all different, for the base's 142. Six a PR for most; one query a PR would make 77 into 15, which is 2.1 s of `gh`'s starts, 54 a day, and more by its own work: 220 on the VPS. Daniel's word.
   - The small ledger programs, some for each open task: under 130, VPS. Daniel's word: GitHub's answers come between them.
   - The definitions picked again at each of those programs: 100, VPS. Daniel's word.
   - The short `jq` runs that load no library: 549 of 112 shapes, 4.2 s, 108. The dearest shape has 0.41 s, 11 a day, and 2.5 s of all are starts, so no one repeat is at the line.
   - Bash's own work: its shells are 1.5 s, 38 a day, spread over every function of the library.
-- **2, the sweep.** 1520 to 3010 a day. The scripts it runs are 2.2 s of the 5.3: the capacity plan 0.86, the current check 0.57, the quota status 0.45, what is due 0.14, the timers' health 0.10, the two lists 0.05.
+- **2, the sweep.** 1400 to 2770 a day, VPS. The scripts it runs are 2.2 s of the 5.3: the capacity plan 0.86, the current check 0.57, the quota status 0.45, what is due 0.14, the timers' health 0.10, the two lists 0.05.
   - Its own ledger program: every line filtered, 0.69 s, the definitions 0.03, the kept lines parsed 0.10, today's names 0.20, the grouping 0.03 and one fold of each open task 0.19. All but the last two are old lines read again in each run, 1.01 s, 290 to 580. Daniel's word: T1030's store takes it.
   - The second fold, for a task with a `denied` or a `walk-message`: 60 to 115, VPS. Daniel's word.
   - Its questions, VPS: which sessions' work is handed on, 66 to 131, and a task's findings, 60 to 170 with the second fold in it, both Daniel's word; the others 145 to 285 together, each once a run and each alone under 60.
@@ -815,27 +934,27 @@ The seconds a day are the laptop's at the runs above, unless they say VPS; those
   - The short programs, 28 `jq` and 14 `awk`, and three of the four starts of `team-tickets`: 70 to 150, VPS. Daniel's word.
   - Bash: 143 shells, 0.09 s, 37 to 80.
 - **4, the tickets of a task.** 0.28 s, 40 times a snapshot, and its part of row 1. Five `awk` and four `jq`, one question each, the ledger's among them, and the library's start.
-- **5 and 16, the capacity plan and the level tick.** 1310 to 1960 and 950 a day, the tick's plan in both.
+- **5 and 16, the capacity plan and the level tick.** 1080 to 1610 and 810 a day, VPS, the tick's plan in both.
   - The plan's one ledger program is 1.31 s: the filter 0.64, 370 to 550, on macOS's `awk`, which takes 19 ms a MB; the definitions 0.08; the lines parsed and named 0.13; the tasks' questions 0.47, 270 to 400. The filter and the lines are old lines read again, Daniel's word. A trial that folded each task once before those questions gave the same answer and no gain.
   - The other 0.97 s are 37 `jq` runs, their Bash, and the quota status, 0.45.
   - The capacity library compiled again and the stored readings parsed again: 130 to 190, VPS. Daniel's word.
   - The level status is 1.00 s, half of it the quota status, in 34 `jq` runs that each ask another thing.
-- **The quota status, in rows 1, 2, 5, 9's script, 11 and 16.** `team-quota status` is 0.45 s a run and runs 3 to 4 times a heartbeat. It asks for the newest reading four times over the same day files, 16 of its `jq` runs. A trial that read them once gave the same answer in 0.16 s for 0.43, 230 to 300 a day.
+- **The quota status, in rows 1, 2, 5, 11 and 16.** It asked for the newest reading four times over the same day files, and since ticket 16 reads them once, on Daniel's word of 2026-12-26. On the VPS a run went from 0.311 to 0.116 s, and it runs 3 to 4 times a heartbeat: 268 to 358 a day before, 100 to 134 after. What is left was not split. Row 9's own command, `team-quota line`, never read them.
 - **6, the current check.** 160 to 320 a day. The ledger's closings, 0.08 to 0.21 s; Bash, 208 shells, about 0.13 s; the library's start, 0.02 s; and its few programs. An item's place is now looked at by Bash alone, and by a `realpath` only when its path holds a link or a dot part: 14 in the sweep traced, for 68. That was found while this proof was made, at 60 to 130 a day. T1030 replaces the script.
 - **7, the heartbeat's own steps.** 920 a day.
   - The capacity reading's question, 1.05 s, 300: the filter over every byte, the definitions, the kept lines parsed and named, and the question, by the same steps as row 5's. Old lines read again, Daniel's word.
   - The ledger check, 0.70 s, 200: each line parsed for a broken one. Daniel's word: a mark of the lines found whole would hide one damaged later.
-  - Which finished sessions' work is handed on, 1.45 s, 420. No repeat in its own run, but the level tick's plan reads and folds the same open tasks later in the same heartbeat, and the sweep before it. Each asks at its own moment, with the session list read anew, and this step stops sessions by its answer.
+  - Which finished sessions' work is handed on, 1.45 s, 420. No repeat in its own run, but the level tick's plan reads and folds the same open tasks later in the same heartbeat, and the sweep before it. Each asks at its own moment, with the session list read anew, and this step stops sessions by its answer. Daniel's word of 2026-12-26: it stays, since one shared answer could stop a session by an older reading, and T1030 replaces the read.
 - **8, 13 and 14, the guards.** 1140, 970 and 1150 a day.
   - The library loaded three times for one Bash call, once by each: two of the three are 2 x 14.5 ms, 365. Daniel's word, with each guard's own `dirname`, 70, VPS: ADR 0014 holds the guards to security fixes.
   - Python in `session-records-guard`, 47 ms, 590, in the fence, 35 ms, 430, and in `command-guard`, 49 ms, 310 when it starts for half the commands, as the 51 of 101 counted. A bare start is 20 ms of each, so one Python for all three would save 375 at most. Daniel's word.
   - The table files compiled at each call: 3.6, 1.4 and 8.2 ms, 45, 18 and 52, together 115 for the three. Daniel's word.
 - **9, the status line.** 560 a day. Bash 8 ms; the library and the input 20; Daniel's zone 17, 143; its one `jq` 5; the reading recorded 15, 126. The zone is two things, each under the line: the look whether the compiled `team` is current, 7 ms, 59, and the `team` that reads it, under `timeout`, 9 ms, 76. The recording makes its directory, takes its lock and compares by a `jq`: one of each, no repeat.
-- **10, the export.** 41 a day on the VPS in the evening; its parts are below. In real heartbeats it now reads 4 transcripts at the mean, where it read 280.
-- **11, the digest.** It runs the sweep, 5.3 s, and reads the ledger again for its own report, whose programs were not split. Its slots are few a day, so none of it is near the line.
+- **10, the export.** 41 a day on the VPS in the evening; its parts are below. In real heartbeats on the VPS it read 7.9 transcripts at the mean on the day after the first PR, the one export past midnight that read 596 among them, where it had read 279.
+- **11, the digest.** It runs the sweep, 4.9 of its 9.0 s on the VPS, and reads the ledger again for its own report, whose programs were not split. Its slots are few a day, so none of it is near the line.
 - **12, the checkpoint.** 7120 a day by the sum. By the groups of its `--cpu` line, the VPS's seconds being those of 03ec30fd0, before the second PR:
   - `ledger`, 0.16, or 1.15 with a new line: git reads, hashes and packs the whole ledger once, for a commit of its own. 90 to 130. Daniel's word: a worktree that hangs then never keeps the ledger from origin.
-  - `archives`, 8.4: on the laptop 14.97 to 8.27 s. One listing and the looks at the kept files' bytes, by a few programs a worktree.
+  - `archives`, 8.4: on the laptop 14.97 to 8.27 s. One listing and the looks at the kept files' bytes, by a few programs a worktree. On the VPS on 2026-12-26 it was 36, 28 of them T1074's alone, 8080 a day while that directory lies there; 3fb61b85f takes 13.1 s a run of that, 3780 a day. That repeat was found by this run. The 12.8 s left are for a directory of 104000 entries: three walks of it, 1.5 s, one step of Bash for each of its files, and a few forks for each crowded folder, which were not split.
   - `mirrors`, 2.1: one `rsync` a worktree, with its folder. The registry is now asked once a run and not once a worktree, 0.79 to 0.10 s.
   - `snapshots`, 6.6: on the laptop the trees went from 6.76 to 4.29 s, the heads and what is borrowed from 2.27 to 0.69, and the worktrees' records from 1.19 to 0.29. Left are git's calls, a few for each worktree's own tree.
   - `pushes`, 0.10, and `usage`, 0.15 to 0.16, row 10: under the line.
