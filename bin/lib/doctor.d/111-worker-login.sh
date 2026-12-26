@@ -107,11 +107,12 @@ worker_warn() {
 # bypass goes unless the ruleset targets a branch other than <base> and main (~DEFAULT_BRANCH read
 # as <default branch> where that is not empty, the exclude list not read; no conditions in its
 # answer count as these branches alone): sessions push to that one under the bypass, so <branch>
-# gets a ruleset of its own, with the exemption team-merge's plain merge needs. On failure, its
-# reason is the first line of $err:
+# gets a ruleset of its own, Repository admin "Exempt" on <base>, which team-merge's plain merge
+# needs, and "Always" on a main that is not <base>. On failure, its reason is the first line of
+# $err:
 # worker_ruleset_change <repo> <rules> <login> <base> <branch> <default branch>
 worker_ruleset_change() {
-  local repo=$1 login=$3 base=$4 branch=$5 default=$6 rules lowest id deletion ruleset name others add=''
+  local repo=$1 login=$3 base=$4 branch=$5 default=$6 rules lowest id deletion ruleset name others mode add=''
   rules=$(jq -cs 'add // []' <<<"$2" 2>"$err") || return 1
   lowest=$(jq -r 'map(select(.type == "update") | .ruleset_id) | min // empty' <<<"$rules" 2>"$err") || return 1
   [[ -n $lowest ]] || return 0
@@ -127,7 +128,9 @@ worker_ruleset_change() {
       | if . == "~DEFAULT_BRANCH" and $default != "" then $default else . end
       | select(. != $base and . != "refs/heads/main")] | join(", ")' <<<"$ruleset" 2>"$err") || return 1
   if [[ -n $others ]]; then
-    echo "Daniel adds a ruleset on $branch alone with Repository admin Exempt, which $login does not bypass, and the rules \"Restrict updates\", \"Restrict deletions\" and \"Block force pushes\", since ruleset $lowest \"$name\" also targets $others"
+    mode=Always
+    [[ $branch != "$base" ]] || mode=Exempt
+    echo "Daniel adds a ruleset on $branch alone with Repository admin $mode, which $login does not bypass, and the rules \"Restrict updates\", \"Restrict deletions\" and \"Block force pushes\", since ruleset $lowest \"$name\" also targets $others"
     return
   fi
   # The login bypasses every update rule, so a rule added beside its bypass would hold nothing.

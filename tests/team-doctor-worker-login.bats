@@ -452,10 +452,11 @@ deletion_fix() {
   fails_with "$fails" "$adds ~DEFAULT_BRANCH, $HOLDS"
   repo_facts "$CONVENTIONER_REPO" public Organization push trunk
   fails_with "$fails" "$adds refs/heads/trunk, $HOLDS"
-  # An open main under the same ruleset gets a ruleset of its own, named for main.
+  # An open main under the same ruleset gets a ruleset of its own, named for main; only the base
+  # exempts the role, so a main the team never merges into keeps "Always".
   echo '[{"type": "update", "ruleset_id": 11}]' >"$dir/main.rules"
   fails_with "GitHub does not restrict dev and main on $CONVENTIONER_REPO to the owner" \
-    "for dev, $adds refs/heads/trunk, $HOLDS; for main, ${adds/dev alone/main alone} refs/heads/trunk, $HOLDS"
+    "for dev, $adds refs/heads/trunk, $HOLDS; for main, ${adds/dev alone with Repository admin Exempt/main alone with Repository admin Always} refs/heads/trunk, $HOLDS"
 }
 
 @test "the worker login line names a queued base's section for dev and the ruleset for main" {
