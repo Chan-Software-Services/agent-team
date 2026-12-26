@@ -20,7 +20,7 @@ There are four comparisons, each of one base and one head on one machine, and a 
 One change is in none of the four: 3fb61b85f, in the archive's list, which of the 17 only `team-checkpoint` runs.
 It was measured alone, on one directory, and is in no figure of row 12's sum: "One archive of 104000 entries", below, has it.
 
-The two machines' prices differ, so no figure of one is compared with a figure of the other.
+The two machines' prices differ, so no script's figure on one is compared with a script's figure on the other.
 Where this text says base and head with no more, in "Metric", "Model", "Bound" and "Measurement" up to the heading "The second comparison", it means the first comparison's.
 There **base** is 39654ac93, where the branch and `dev` meet.
 **Head** is b46a1f53b, the branch with its four changes, that commit merged in and the check of the export's kept entries.
@@ -846,8 +846,8 @@ The snapshot's two base runs are 25 s apart, more than any other row's, and the 
 The two ranges of the plan meet, and so do those of the level status, so of these two as well it is shown only that they did not get slower.
 Where two answers differ, the difference is the machine's load of that minute, the time of the run, the scratch directory's name, and in the snapshot the order in which GitHub gave one PR's checks.
 
-By this one change the status went from 0.311 to 0.116 CPU s.
-Ticket 16's own ten pairs, on the VPS too, against 9d298f5bc, the commit before it, gave 0.265 and 0.097 s.
+Between these two sides the status went from 0.311 to 0.116 CPU s, by all that the second PR changed, the library's start among it.
+The one change alone is shown by ticket 16's own ten pairs, on the VPS too, against 9d298f5bc, the commit before it: 0.265 and 0.097 s.
 
 Every call of `gh` in one snapshot of each side, written down by a stand-in that then calls the real one (`gh-answers.sh`), and what a start of it costs there, by `gh --version`:
 
@@ -1110,7 +1110,7 @@ The parts under those five rows are the second comparison's, on the laptop, wher
   - The other 0.97 s are 37 `jq` runs, their Bash, and the quota status, 0.45.
   - The capacity library compiled again and the stored readings parsed again: 130 to 190, VPS. Daniel's word.
   - The level status is 1.00 s, half of it the quota status, in 34 `jq` runs that each ask another thing.
-- **The quota status, in rows 1, 2, 5, 11 and 16.** It asked for the newest reading four times over the same day files, and since ticket 16 reads them once, on Daniel's word of 2026-12-26. On the VPS a run went from 0.311 to 0.116 s, and it runs 3 to 4 times a heartbeat: 268 to 358 a day before, 100 to 134 after. What is left was not split. Row 9's own command, `team-quota line`, never read them.
+- **The quota status, in rows 1, 2, 5, 11 and 16.** It asked for the newest reading four times over the same day files, and since ticket 16 reads them once, on Daniel's word of 2026-12-26. That change alone took a run from 0.265 to 0.097 s on the VPS, and the whole second PR from 0.311 to 0.116. It runs 3 to 4 times a heartbeat: by the second pair 268 to 358 a day before, 100 to 134 after. What is left was not split. Row 9's own command, `team-quota line`, never read them.
 - **6, the current check.** 160 to 320 a day. The ledger's closings, 0.08 to 0.21 s; Bash, 208 shells, about 0.13 s; the library's start, 0.02 s; and its few programs. An item's place is now looked at by Bash alone, and by a `realpath` only when its path holds a link or a dot part: 14 in the sweep traced, for 68. That was found while this proof was made, at 60 to 130 a day. T1030 replaces the script.
 - **7, the heartbeat's own steps.** 920 a day.
   - The capacity reading's question, 1.05 s, 300: the filter over every byte, the definitions, the kept lines parsed and named, and the question, by the same steps as row 5's. Old lines read again, Daniel's word.
