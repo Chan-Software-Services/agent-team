@@ -479,6 +479,22 @@ fn an_absent_repository_moves_file_falls_back_to_the_built_in_table() {
 }
 
 #[test]
+fn a_repository_moves_file_that_is_a_link_to_nothing_falls_back_to_the_built_in_table() {
+    let registry = REGISTRY.replace("owner/alpha", "Chan-Software-Services/agent-team");
+    let fixture = Fixture::new(Some(&registry));
+    std::fs::create_dir(fixture.path("lib")).expect("lib");
+    std::os::unix::fs::symlink(fixture.path("nothing"), fixture.path("lib/repo-moves.json"))
+        .expect("a link");
+    assert_eq!(
+        said(&run_under_lib(
+            &fixture,
+            &["--find", "repo", "chanjdaniel/agent-team"]
+        )),
+        (Some(0), "alpha\n".into(), String::new())
+    );
+}
+
+#[test]
 fn a_delete_character_is_printed_escaped() {
     let registry = REGISTRY.replace(
         "required_checks = [\"test\"]",
