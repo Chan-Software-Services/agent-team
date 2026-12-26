@@ -585,8 +585,8 @@ long_fixture() {
   assert_contains "$output" "The 15 of 17 rows with the most \$w; --json gives every one."
 }
 
-# The long sessions' threshold is bin/lib/context-mark's: under another, the long sessions table and
-# the builder compactions both name it.
+# The long sessions' threshold is bin/lib/context-mark's: under another, the long sessions table
+# names that one.
 @test "the long sessions threshold is bin/lib/context-mark's" {
   long_fixture
   context_mark_is tokens=300000
@@ -707,7 +707,7 @@ compaction_record() {
       compactMetadata: {trigger: "auto", preTokens: $before}} + (if $agent == "" then {} else {agentId: $agent} end)'
 }
 
-@test "a compaction recorded after its reply was exported joins that reply's day file, two with no reply between both count, and a subagent's stays its own" {
+@test "a compaction recorded after its reply was exported joins that reply's day file, two with no reply between both count, and a subagent's is not kept" {
   rm -r "${HOME:?}/.claude/projects"
   ledger_row 07:00:00 T5 opened '{"project":"agent-team"}'
   launch_row 07:01:00 T5 builder a7a7a7a7 '{"autocompact":"120k"}'
@@ -737,7 +737,7 @@ compaction_record() {
   report_json
   assert_equal "$(q "$got")" "$expected"
   run -0 jq -sc '[.[] | select(.compacted) | [.request, [.compacted[][]]]] | sort' "$TEAM_HOME"/usage/*/2026-10-20.jsonl
-  assert_equal "$output" '[["req_live_1",[88500]],["req_live_2",[87000,86000]],["req_sub_1",[99000]]]'
+  assert_equal "$output" '[["req_live_1",[88500]],["req_live_2",[87000,86000]]]'
 }
 
 @test "a compaction is counted by its record's time: with no reply of its session in the window, and before the first reply of all" {
@@ -759,6 +759,10 @@ compaction_record() {
   assert_equal "$(q '[.rebuilds.roles[] | [.role, .compactions]]')" '[["builder",1]]'
   report_json --since 2026-10-20T08:05Z --task T6
   assert_equal "$(q '.builder_compactions.sessions')" '[]'
+  report_json --until 2026-10-20T08:05Z
+  assert_equal "$(q '[.builder_compactions.sessions[] | [.compactions, .max_before]]')" '[[1,90000]]'
+  report_json --machine work-mac
+  assert_equal "$(q '.builder_compactions.sessions')" '[]'
 }
 
 @test "a forked session's compaction is its own, not that of the session whose reply it copied" {
@@ -776,6 +780,77 @@ compaction_record() {
   } >"$dir/b8b8b8b8-0000-4000-8000-000000000000.jsonl"
   report_json
   assert_equal "$(q '[.builder_compactions.sessions[] | [.session, .compactions]]')" '[["b8b8b8b8",1]]'
+}
+
+@test "a compaction a fork copies counts once, for the session that compacted" {
+  rm -r "${HOME:?}/.claude/projects"
+  ledger_row 07:00:00 T5 opened '{"project":"agent-team"}'
+  launch_row 07:01:00 T5 builder a7a7a7a7 '{"autocompact":"120k"}'
+  launch_row 07:02:00 T5 builder b8b8b8b8 '{"autocompact":"120k"}'
+  local dir=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-1
+  builder_transcript a7a7a7a7 "$dir"
+  builder_transcript b8b8b8b8 "$dir"
+  reply_line b8b8b8b8 09:00:00 req_live_3 48000 >>"$dir/b8b8b8b8-0000-4000-8000-000000000000.jsonl"
+  local got='[.builder_compactions.sessions[] | [.session, .compactions]]'
+  report_json
+  assert_equal "$(q "$got")" '[["a7a7a7a7",1]]'
+  run_bin -0 team-tokens export
+  rm -r "${HOME:?}/.claude/projects"
+  report_json
+  assert_equal "$(q "$got")" '[["a7a7a7a7",1]]'
+}
+
+@test "a forked session with no reply of its own yet still counts its compaction" {
+  rm -r "${HOME:?}/.claude/projects"
+  ledger_row 07:00:00 T5 opened '{"project":"agent-team"}'
+  launch_row 07:01:00 T5 builder a7a7a7a7 '{"autocompact":"120k"}'
+  launch_row 07:02:00 T5 builder b8b8b8b8 '{"autocompact":"120k"}'
+  local dir=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-1
+  mkdir -p "$dir"
+  reply_line a7a7a7a7 08:00:00 req_live_1 88000 >"$dir/a7a7a7a7-0000-4000-8000-000000000000.jsonl"
+  {
+    reply_line b8b8b8b8 08:00:00 req_live_1 88000
+    compaction_record b8b8b8b8 09:00:00 90000
+  } >"$dir/b8b8b8b8-0000-4000-8000-000000000000.jsonl"
+  report_json
+  assert_equal "$(q '[.builder_compactions.sessions[] | [.task, .session, .compactions]]')" '[["T5","b8b8b8b8",1]]'
+}
+
+@test "a compaction two unlaunched sessions name counts for the one with replies of its own" {
+  rm -r "${HOME:?}/.claude/projects"
+  local projects=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees
+  mkdir -p "$projects-1" "$projects-2"
+  {
+    printf '{"type":"agent-name","agentName":"assistant","sessionId":"b8b8b8b8-0000-4000-8000-000000000000"}\n'
+    reply_line b8b8b8b8 08:00:00 req_live_1 88000
+    compaction_record b8b8b8b8 08:01:00 88500
+  } >"$projects-1/b8b8b8b8-0000-4000-8000-000000000000.jsonl"
+  # The fork holds copies alone, under its own name, which sorts before the original's.
+  {
+    reply_line a7a7a7a7 08:00:00 req_live_1 88000
+    compaction_record a7a7a7a7 08:01:00 88500
+  } >"$projects-2/a7a7a7a7-0000-4000-8000-000000000000.jsonl"
+  report_json
+  assert_equal "$(q '[.rebuilds.roles[] | [.role, .compactions]]')" '[["assistant",1]]'
+}
+
+@test "a subagent's compaction right after a reply copied from its parent is no main conversation's" {
+  rm -r "${HOME:?}/.claude/projects"
+  ledger_row 07:00:00 T5 opened '{"project":"agent-team"}'
+  launch_row 07:01:00 T5 builder a7a7a7a7 '{"autocompact":"120k"}'
+  local dir=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-1
+  mkdir -p "$dir/a7a7a7a7-0000-4000-8000-000000000000/subagents"
+  reply_line a7a7a7a7 08:00:00 req_live_1 88000 >"$dir/a7a7a7a7-0000-4000-8000-000000000000.jsonl"
+  {
+    reply_line a7a7a7a7 08:00:00 req_live_1 88000 | jq -c '.isSidechain = true | .agentId = "x1"'
+    compaction_record a7a7a7a7 08:05:00 99000 x1
+  } >"$dir/a7a7a7a7-0000-4000-8000-000000000000/subagents/agent-x1.jsonl"
+  report_json
+  assert_equal "$(q '.builder_compactions.sessions')" '[]'
+  run_bin -0 team-tokens export
+  rm -r "${HOME:?}/.claude/projects"
+  report_json
+  assert_equal "$(q '.builder_compactions.sessions')" '[]'
 }
 
 @test "a compaction record with no time is passed over, and one with no token count counts with 0" {

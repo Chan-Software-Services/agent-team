@@ -57,18 +57,21 @@
 #   builder compactions
 #                    each builder main conversation with a compaction in the window (the record's
 #                    time up to --until, and from --since when given, whether or not the session
-#                    has a reply there): its task,
-#                    session (8 characters), launch's brief (or none) and auto-compaction window
-#                    (default when its launch logged none), its compactions, the largest context
-#                    before one, its replies after the first and their $w, and, in order, the ledger
-#                    events naming its session after that compaction's time and up to --until: done,
-#                    paused (with its cause) and blocked, or none yet; by that $w, the top 15,
-#                    saying how many more (--json gives every one)
+#                    has a reply there; each counted once, for one session: a forked session's
+#                    transcript repeats its original's records under its own name, so a record that
+#                    several sessions name, at one time with one context before it, counts for the
+#                    one launched first, else for one with replies of its own): its task, session
+#                    (8 characters), launch's brief (or none) and auto-compaction window (default
+#                    when its launch logged none), its compactions, the largest context before one,
+#                    its replies after the first and their $w, and, in order, the ledger events
+#                    naming its session after that compaction's time and up to --until: done, paused
+#                    (with its cause) and blocked, or none yet; by that $w, the top 15, saying how
+#                    many more (--json gives every one)
 #   cache rebuilds   per role, a reply after a session's first writing over half of a context
 #                    above 50k anew, and the extra $w (each write's price minus a read's); its
-#                    compactions in the window, each one a main conversation's transcript records (a
-#                    compact_boundary line), of whatever size, counted for the session the record
-#                    names, by the builder compactions' window; and the gaps before the rebuilds
+#                    compactions in the window, counted as the builder compactions are: each one a
+#                    main conversation's transcript records (a compact_boundary line), of whatever
+#                    size; and the gaps before the rebuilds
 #   cost per outcome each worker role's sessions' $w, subagents included; the window's merges,
 #                    tickets done, reviews and launches; and worker $w per merged PR, per ticket
 #                    and per review over the tasks complete in the data (every launch of theirs
@@ -178,8 +181,9 @@
 #   compacted        only on a reply that carries a compaction: an object from the session each
 #                    compaction record (a compact_boundary line) names to an object from the
 #                    record's time to the context before it (its preTokens, 0 when it names
-#                    none). A record goes on the reply before it in its conversation (the
-#                    session's, or one subagent's), or on the first after it when none is before
+#                    none). A record goes on the session's own reply before it, or on the first
+#                    after it when none is before; one that names an agentId is a subagent's, and
+#                    is not read
 # Claude Code writes one transcript line per content block, each with the reply's usage: a reply
 # is one line per request id, wherever it appears (a forked session's copy included), taking each
 # count's largest value (a subagent's early lines carry a partial output) and the rest from its
@@ -391,15 +395,8 @@ def utc_ts(ts):
     return parsed.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-# The conversation one transcript entry belongs to, as (session, agent), the agent None for the
-# session's own: conversation_of <entry>
-def conversation_of(entry):
-    agent = entry.get("agentId") if entry.get("isSidechain") else None
-    return entry.get("sessionId"), agent if isinstance(agent, str) and agent else None
-
-
-# The compaction one transcript line records, as ((session, agent), time, context before), or None
-# when it is no compaction record with a time and a session: compaction <line>
+# The compaction one transcript line records, as (session, time, context before), or None when it
+# is no record of a main conversation with a time and a session: compaction <line>
 def compaction(line):
     if '"compact_boundary"' not in line:
         return None
@@ -409,12 +406,12 @@ def compaction(line):
         return None
     if not isinstance(entry, dict) or entry.get("type") != "system" or entry.get("subtype") != "compact_boundary":
         return None
-    at, (session, agent) = utc_ts(entry.get("timestamp")), conversation_of(entry)
-    if at is None or not (isinstance(session, str) and session):
+    at, session = utc_ts(entry.get("timestamp")), entry.get("sessionId")
+    if entry.get("agentId") or at is None or not (isinstance(session, str) and session):
         return None
     metadata = entry.get("compactMetadata")
     before = count(metadata.get("preTokens")) if isinstance(metadata, dict) else 0
-    return (session, agent), at, before
+    return session, at, before
 
 
 # The usage line of one transcript line, or None when it is no assistant reply with a request id.
@@ -436,7 +433,7 @@ def reply(line, machine, project_dir):
     ts = utc_ts(ts)
     if ts is None:
         return None
-    agent = conversation_of(entry)[1]
+    agent = entry.get("agentId") if entry.get("isSidechain") else None
     usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
     write = count(usage.get("cache_creation_input_tokens"))
     lifetimes = usage.get("cache_creation")
@@ -448,7 +445,7 @@ def reply(line, machine, project_dir):
     else:
         write_1h, write_5m = write, 0
     row = {"ts": ts, "machine": machine, "session": session}
-    if agent:
+    if isinstance(agent, str) and agent:
         row["agent"] = agent
     model = message.get("model")
     row.update(
@@ -485,25 +482,25 @@ def merge(old, new):
 
 
 # The usage lines of the transcript <path>, those of a session it names assistant carrying the name,
-# each compaction on the reply before its record in the same conversation, or on the first after it
-# when none is before, and whether its replies are settled for the day <last>: a request with no
-# line up to that day's end has one after it, so the requests before it are complete:
+# each compaction on the session's own reply before its record, or on the first after it when none
+# is before, and whether its replies are settled for the day <last>: a request with no line up to
+# that day's end has one after it, so the requests before it are complete:
 # transcript_replies <path> <machine> <project_dir> [<last>]
 def transcript_replies(path, machine, project_dir, last=None):
     rows, named = [], set()
     # The requests with a line up to <last>'s end, and those with one after it.
     begun, later = set(), set()
-    # Each conversation's last reply, and the compactions recorded before its first.
+    # Each session's last reply of its own, and the compactions recorded before its first.
     latest, waiting = {}, {}
     with open(path, encoding="utf-8", errors="replace") as file:
         for line in file:
             record = compaction(line)
             if record is not None:
-                conversation, at, before = record
-                if conversation in latest:
-                    latest[conversation].setdefault("compacted", {}).setdefault(conversation[0], {})[at] = before
+                session, at, before = record
+                if session in latest:
+                    latest[session].setdefault("compacted", {}).setdefault(session, {})[at] = before
                 else:
-                    waiting.setdefault(conversation, {})[at] = before
+                    waiting.setdefault(session, {})[at] = before
                 continue
             if '"agent-name"' in line:
                 try:
@@ -516,10 +513,10 @@ def transcript_replies(path, machine, project_dir, last=None):
                     continue
             row = reply(line, machine, project_dir)
             if row is not None:
-                conversation = (row["session"], row.get("agent"))
-                if conversation in waiting:
-                    row["compacted"] = {row["session"]: waiting.pop(conversation)}
-                latest[conversation] = row
+                if "agent" not in row:
+                    if row["session"] in waiting:
+                        row["compacted"] = {row["session"]: waiting.pop(row["session"])}
+                    latest[row["session"]] = row
                 rows.append(row)
                 if last is not None:
                     (later if row["ts"][:10] > last else begun).add(row["request"])
@@ -1228,14 +1225,21 @@ def total(rows, key="w"):
     return sum(r[key] for r in rows)
 
 
-# Each session's compactions, as (time, context before), oldest first: each one <replies> carry
-# from the transcripts' own records, once however many of them carry it.
-def compactions_of(replies):
-    found = collections.defaultdict(dict)
+# Each session's compactions, as (time, context before), oldest first, from the records <replies>
+# carry. A forked session's transcript repeats its original's records under its own name, so a
+# record that several sessions name counts once, for the one launched first, else for one of
+# <replied>: compactions_of <replies> <launched: each launched prefix's first launch time> <replied>
+def compactions_of(replies, launched, replied):
+    named = collections.defaultdict(set)
     for reply_ in replies:
         for session, records in reply_.get("compacted", {}).items():
-            found[session].update(records)
-    return {session: sorted((when(at), count(before)) for at, before in records.items()) for session, records in found.items()}
+            for at, before in records.items():
+                named[(when(at), count(before))].add(session)
+    found = collections.defaultdict(list)
+    for record, sessions in sorted(named.items()):
+        owner = min(sessions, key=lambda s: (s[:8] not in launched, launched.get(s[:8]), s not in replied, s))
+        found[owner].append(record)
+    return found
 
 
 # The context mark in tokens, from bin/lib/context-mark, past which a session ran long: read by the
@@ -1376,6 +1380,13 @@ def launch_by_session(launches):
     return {e["session"][:8]: e for e in launches}
 
 
+# A launched session's role and task, by its launch: launched_class <launch>
+def launched_class(launch):
+    if launch.get("task") == "T0":
+        return "team-test", None
+    return str(launch.get("role")), launch.get("task")
+
+
 # Each session's role and task, from the ledger, its name and its directory (the header says how),
 # and each launch's machine as its _machine; <places> are the coordinator's working directories on
 # this machine. classify <rows sorted by time> <launches> <places> <home>
@@ -1406,10 +1417,8 @@ def classify(rows, launches, places, home):
     classes = {}
     for session, r in first.items():
         launch = by_prefix.get(session[:8])
-        if launch and launch.get("task") == "T0":
-            classes[session] = ("team-test", None)
-        elif launch:
-            classes[session] = (str(launch.get("role")), launch.get("task"))
+        if launch:
+            classes[session] = launched_class(launch)
         elif session in named:
             classes[session] = (ASSISTANT, None)
         else:
@@ -1959,22 +1968,30 @@ def build_report(opts):
         ),
     }
 
-    # Each main conversation's compactions in the window, read off all the main replies, under the
-    # session each record names: a fork copies replies of the one it came from, and a record can
-    # come before the window's first reply or after its last. With no --since the window has no
-    # start.
+    # Each main conversation's compactions in the window, read off all the main replies: a record
+    # can come before the window's first reply or after its last. A launched session with no reply
+    # of its own, a fork whose replies are all copies, is placed by its launch. With no --since the
+    # window has no start.
+    launch_of = launch_by_session(launches)
+    first_launched = {}
+    for e in launches:
+        first_launched.setdefault(e["session"][:8], e["_t"])
     mains = group([r for r in every if not r["sub"]], lambda r: r["session"])
     window_compactions = {}
-    for session, found in compactions_of(r for r in every if not r["sub"]).items():
-        own = mains.get(session)
-        if not own or (task and own[0]["task"] != task) or (opts["machine"] and own[0]["machine"] != opts["machine"]):
+    for session, found in compactions_of((r for r in every if not r["sub"]), first_launched, mains).items():
+        own, launch = mains.get(session), launch_of.get(session[:8])
+        if not own:
+            if not launch:
+                continue
+            classes[session] = launched_class(launch)
+        machine = own[0]["machine"] if own else launch["_machine"]
+        if (task and classes[session][1] != task) or (opts["machine"] and machine != opts["machine"]):
             continue
         kept = [c for c in found if (not opts["since"] or since <= c[0]) and c[0] <= until]
         if kept:
             window_compactions[session] = kept
 
     # Each builder main conversation that compacted, with what came after its first compaction.
-    launch_of = launch_by_session(launches)
     ends = group(
         [e for e in ledger if e.get("event") in ("done", "paused", "blocked") and isinstance(e.get("session"), str) and e["_t"] <= until],
         lambda e: e["session"][:8],
@@ -1988,7 +2005,7 @@ def build_report(opts):
         after = [r for r in v if r["t"] > at]
         builder_compactions.append(
             {
-                "task": mains[session][0]["task"],
+                "task": classes[session][1],
                 "session": short,
                 "brief": launch_of[short].get("brief"),
                 "autocompact": launch_of[short].get("autocompact", "default"),
