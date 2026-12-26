@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # A follow of the code checkout with the real cargo, on a copy of this repository: what the binaries
-# it installs take for their code directory, which the stub cargo of every other test cannot show.
+# it installs take for their code directory, and what the profile the test helpers build with
+# compiles in, which the stub cargo of every other test cannot show.
 # It builds the workspace from nothing, a minute or more, so it runs only with
 # AGENT_TEAM_REAL_CARGO=1 set, as CI's toolkits job sets it.
 
@@ -48,4 +49,22 @@ ExecStart=$code/target/release/door-discord serve"
     run grep -acF "$code/target/next" "$code/target/release/$binary"
     assert_equal "$binary $output" "$binary 0"
   done
+}
+
+@test "the tests' profile compiles in no debug assertion and panics on an overflow, as release does" {
+  # A package of nothing but this checkout's profiles, below its rust-toolchain.toml.
+  local probe=$code/probe
+  mkdir -p "$probe/src"
+  printf '[package]\nname = "probe"\nversion = "0.0.0"\nedition = "2024"\n[workspace]\n' >"$probe/Cargo.toml"
+  awk '/^\[/ { on = /^\[profile\./ } on' "$code/Cargo.toml" >>"$probe/Cargo.toml"
+  cat >"$probe/src/main.rs" <<'RS'
+fn main() {
+    println!("debug assertions: {}", cfg!(debug_assertions));
+    println!("{}", std::hint::black_box(u8::MAX) + std::hint::black_box(1));
+}
+RS
+  (cd "$probe" && cargo build --profile bats --offline -q)
+  run --separate-stderr "$probe/target/bats/probe"
+  assert_equal "$status $output" "101 debug assertions: false"
+  assert_contains "$stderr" "attempt to add with overflow"
 }

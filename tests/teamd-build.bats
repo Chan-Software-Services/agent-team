@@ -3,8 +3,7 @@
 # built together under one lock when the one asked for is missing or older than its sources, and the
 # build team-merge and team-bootstrap run (teamd_build), on a copied code tree whose cargo is the
 # logging stub: it writes teamd and team where the profile it is given puts them (target/release,
-# target/bats) in the directory it runs in, or fails as a build that does not compile. Then, with
-# the real cargo, what the test helpers' profile compiles in.
+# target/bats) in the directory it runs in, or fails as a build that does not compile.
 
 load helpers/common
 
@@ -192,31 +191,6 @@ cargo_calls() {
   assert_equal "$status" 0
   assert_equal "$(cargo_calls | tail -n 1)" "$release"
   assert_equal "$("$binary"), $("$cli")" "teamd, team"
-}
-
-@test "the tests' profile compiles in no debug assertion and panics on an overflow, as release does" {
-  rm "$BATS_TEST_TMPDIR/stubs/cargo"
-  needs_command cargo "the case builds a package with this checkout's profiles"
-  # The real cargo, on a package of nothing but this checkout's profiles, with whichever toolchain
-  # the machine has by default.
-  local probe=$BATS_TEST_TMPDIR/probe
-  mkdir -p "$probe/src"
-  printf '[package]\nname = "probe"\nversion = "0.0.0"\nedition = "2024"\n' >"$probe/Cargo.toml"
-  awk '/^\[/ { on = /^\[profile\./ } on' "$REPO_ROOT/Cargo.toml" >>"$probe/Cargo.toml"
-  cat >"$probe/src/main.rs" <<'RS'
-fn main() {
-    println!("debug assertions: {}", cfg!(debug_assertions));
-    println!("{}", std::hint::black_box(u8::MAX) + std::hint::black_box(1));
-}
-RS
-  (
-    cd "$probe"
-    export RUSTUP_HOME=${RUSTUP_HOME:-$RUN_HOME/.rustup} CARGO_HOME=${CARGO_HOME:-$RUN_HOME/.cargo}
-    RUSTC_WRAPPER='' cargo build --profile bats --offline -q
-  )
-  run --separate-stderr "$probe/target/bats/probe"
-  assert_equal "$status $output" "101 debug assertions: false"
-  assert_contains "$stderr" "attempt to add with overflow"
 }
 
 @test "a failed build of the tests' profile, or one that cannot be put in place, refuses naming why, and leaves the program there" {
