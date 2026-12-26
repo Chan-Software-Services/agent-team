@@ -209,16 +209,9 @@ esac
 SH
 }
 
-# The stub Discord, through the door, opens thread 1563 under #coordinator, takes each post and
-# answers team word read with the messages daniel_says wrote in it.
+# The stub Discord, through the door, opens thread 1563 under #coordinator, takes each post.
 fake_discord() {
   discord_stub 1563
-}
-
-# Daniel (757) says <text> in the thread now; sets message to its id, which holds the time sent.
-daniel_says() {
-  message=$((($(date +%s%3N) - 1420070400000) << 22 | $(find "$DISCORD_STUB_DIR" -name 'message-*' | wc -l)))
-  daniel_said "$message" 1563 "$1"
 }
 
 # The worker's part: a commit of <file> in <worktree>, pushed to its branch on origin; prints the
@@ -509,30 +502,25 @@ events_from() {
   ok team-brief T1 rereview --project conv --name rereview-conv --set pr="$conv_url" --set head="$conv_head" \
     --set reviewed="$conv_head" --set "since=the gate's run"
   ok team-worker T1 reviewer "$conv_wt" -- "Read your brief at $output"
-  local conv_reviewer=$output
+  local conv_reviewer=$output no_findings='findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0'
   step in-review
   agent_review_passes owner/conv 3
   session_is "$conv_reviewer" idle working
-  ok team-log T1 review verdict=pass head="$conv_head"
+  ok team-log T1 review verdict=pass head="$conv_head" "$no_findings" guarded=none
   # home's PR is still under review.
   step in-review
   agent_review_passes owner/home 7
   session_is "$home_reviewer" idle working
-  ok team-log T1 review verdict=pass head="$home_head"
+  ok team-log T1 review verdict=pass head="$home_head" "$no_findings" guarded=none
   step awaiting-merge
 
-  # 6. Merge on Daniel's word in the thread, one word for each PR; each merges on its own.
-  daniel_says "merge home's"
-  ok team-log T1 merge-approved url="$home_url" message="$message" head="$home_head"
-  local home_message=$message
-  daniel_says "merge conv's"
-  ok team-log T1 merge-approved url="$conv_url" message="$message" head="$conv_head"
-  step awaiting-merge
+  # 6. Merge on the gates alone, with no word of Daniel's; each PR merges on its own.
   ok team-merge T1 --pr "$home_url"
-  local merge
+  local merge approved_at
+  approved_at=$(jq -r 'select(.event == "plan-approved").ts' "$TEAM_HOME/ledger.jsonl")
   merge=$(git --git-dir "${BATS_TEST_TMPDIR:?}/origin/home.git" rev-parse dev)
   assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg url "$home_url" --arg merge "$merge" --arg head "$home_head" \
-    '{task: "T1", pr: $url, merge: $merge, head: $head, by: "Discord message \($message) in the task'"'"'s thread 1563, from daniel (757)"}' --arg message "$home_message")"
+    '{task: "T1", pr: $url, merge: $merge, head: $head, by: "the plan the coordinator approved at \($at)"}' --arg at "$approved_at")"
   # conv's PR still waits for its merge.
   step awaiting-merge
   ok team-merge T1 --pr "$conv_url"
@@ -563,7 +551,7 @@ events_from() {
 
   # Every line came from a script, in the order the life ran, the thread's opening claimed first.
   assert_equal "$(jq -r .event "$TEAM_HOME/ledger.jsonl" | paste -sd ' ')" \
-    "effect-claimed effect-settled conversation opened worktree-added launch done ruling plan-approved launch ticket-done launch ticket-done pr pr launch launch review review merge-approved merge-approved merged merged worktree-returned worktree-returned closed"
+    "effect-claimed effect-settled conversation opened worktree-added launch done ruling plan-approved launch ticket-done launch ticket-done pr pr launch launch review review merged merged worktree-returned worktree-returned closed"
 }
 
 @test "a task driven through team-next alone, from its first ticket's DONE to the merge ask, leaves every turn in the ledger" {

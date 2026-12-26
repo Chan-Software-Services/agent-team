@@ -871,7 +871,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   local stops line header
   stops=$(jq -r '.kinds | to_entries[] | select(.value.retired | not) | .key | select(. == "held" or endswith("-withdrawn"))' \
     "$REPO_ROOT/bin/lib/ledger-contract.json" | sort)
-  assert_contains "$stops" "merge-delegation-withdrawn"
+  assert_contains "$stops" "merge-default-withdrawn"
   line=$(grep -F -- '- A typed "no", hold or withdrawal' "$REPO_ROOT/sops/merging.md")
   assert_equal "$(grep -oE '`(held|[a-z-]+-withdrawn)`' <<<"$line" | tr -d '`' | sort)" "$stops"
   header=$("$REPO_ROOT/bin/team-log" --help | tr '\n' ' ')
