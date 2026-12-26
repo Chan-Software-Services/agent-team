@@ -1599,9 +1599,13 @@ read 1 of 1 transcripts; wrote 2 time files"
   assert_equal "$stderr" "team-tokens: cannot read the time: $TEAM_HOME/$time_day/2026-10-20.jsonl holds a line that is no time row; fix or remove it"
   run_bin -1 --separate-stderr team-tokens export
   assert_equal "$stderr" "team-tokens: cannot export: $TEAM_HOME/$time_day/2026-10-20.jsonl holds a line that is no time row; fix or remove it"
+  # The report reads the ledger strictly, so it gets one with no line that is no event.
+  : >"$TEAM_HOME/ledger.jsonl"
+  run_bin -1 --separate-stderr team-tokens
+  assert_equal "$stderr" "team-tokens: cannot read the time: $TEAM_HOME/$time_day/2026-10-20.jsonl holds a line that is no time row; fix or remove it"
 }
 
-@test "the report never reads a time day file" {
+@test "a time day file's rows count in no usage figure of the report" {
   report_fixture
   report_json
   local without=$json
@@ -1609,4 +1613,149 @@ read 1 of 1 transcripts; wrote 2 time files"
   printf '{"day":"2026-10-20","machine":"home-pc","session":"c0","first":"2026-10-20T08:00:00.000Z","last":"2026-10-20T09:00:00.000Z","keys":{},"waits":[]}\n' >"$TEAM_HOME/usage/home-pc/time/2026-10-20.jsonl"
   report_json
   assert_equal "$json" "$without"
+}
+
+# The language servers table's fixture, fixtures/team-tokens/language-servers/: a ledger, two
+# machines' time day files and this machine's costs.jsonl, with no transcript and no reply, so a
+# report of it names its --since. In the window, agent-team's but for T4 (conventioner):
+# - T1's planner a1 ([lsp]): 5 LSP, 4 Read and 3 search calls, and a second day's row from before
+#   the counts (9 LSP, 90 Read), which counts nothing; its cost line, by its full id, 1.5 GiB;
+# - [lsp] builders: T1's b1 over two days (3 LSP, 6 Read, 1 search, .py and .sh edits, 4 sets, 2
+#   acted on, 2 with an error, 1 acted on; two cost lines, 1 and 2 GiB), T1's b3 (1 LSP, edits of
+#   .sh and of no extension; 4 GiB) and, on the laptop, T3's b2 (3 Read, 2 searches, a .ts edit, no
+#   diagnostic, no cost line);
+# - T2's builders with no toolkit: c1 (10 Read, 8 searches, a .md edit; a cost line whose peak is
+#   no number), c2, whose one row is from before the counts, and c3, with no row;
+# - T4's reviewer d1 ([lsp, browser, lsp], 6 Read, 2 searches); and T0's builder e1 and T1's ops
+#   e2, in no row.
+# costs.jsonl also has a session's line that names none, a gate's, and two that are no cost line.
+servers_fixture() {
+  rm -r "${HOME:?}/.claude/projects"
+  cp -R "$BATS_TEST_DIRNAME/fixtures/team-tokens/language-servers/usage" "$TEAM_HOME/usage"
+  cp "$BATS_TEST_DIRNAME/fixtures/team-tokens/language-servers/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
+  costs=$HOME/.local/state/agent-team/capacity/costs.jsonl
+  mkdir -p "${costs%/*}"
+  cp "$BATS_TEST_DIRNAME/fixtures/team-tokens/language-servers/costs.jsonl" "$costs"
+}
+
+# The rows of the last report_json's language servers list, each as [role, project, toolkits,
+# sessions], one per line.
+servers_rows() {
+  q '.outcomes.language_servers[] | [.role, .project, (.toolkits | join("+")), .sessions]'
+}
+
+@test "the report gives each role, project and toolkits' use of the language servers, its diagnostics and memory" {
+  servers_fixture
+  report_json --since 2026-10-20T00:00Z
+  assert_equal "$(q '.outcomes.language_servers[]')" \
+    '{"role":"builder","project":"agent-team","toolkits":[],"sessions":1,"lsp_sessions":0,"lsp_share":0,"lsp_calls":0,"lsp_calls_per_session":0,"read_calls_per_session":10,"search_calls_per_session":8,"served_edit_sessions":0,"diagnosed_sessions":0,"diagnosed_share":null,"diagnostic_sets":0,"diagnostic_sets_per_session":0,"diagnostic_sets_acted":0,"diagnostic_sets_acted_per_session":0,"error_sets":0,"error_sets_per_session":0,"error_sets_acted":0,"error_sets_acted_per_session":0,"memory_sessions":0,"memory_median_gib":null,"memory_max_gib":null}
+{"role":"builder","project":"agent-team","toolkits":["lsp"],"sessions":3,"lsp_sessions":2,"lsp_share":0.666667,"lsp_calls":4,"lsp_calls_per_session":1.333333,"read_calls_per_session":3,"search_calls_per_session":1,"served_edit_sessions":2,"diagnosed_sessions":1,"diagnosed_share":0.5,"diagnostic_sets":4,"diagnostic_sets_per_session":1.333333,"diagnostic_sets_acted":2,"diagnostic_sets_acted_per_session":0.666667,"error_sets":2,"error_sets_per_session":0.666667,"error_sets_acted":1,"error_sets_acted_per_session":0.333333,"memory_sessions":2,"memory_median_gib":3,"memory_max_gib":4}
+{"role":"planner","project":"agent-team","toolkits":["lsp"],"sessions":1,"lsp_sessions":1,"lsp_share":1,"lsp_calls":5,"lsp_calls_per_session":5,"read_calls_per_session":4,"search_calls_per_session":3,"served_edit_sessions":0,"diagnosed_sessions":0,"diagnosed_share":null,"diagnostic_sets":0,"diagnostic_sets_per_session":0,"diagnostic_sets_acted":0,"diagnostic_sets_acted_per_session":0,"error_sets":0,"error_sets_per_session":0,"error_sets_acted":0,"error_sets_acted_per_session":0,"memory_sessions":1,"memory_median_gib":1.5,"memory_max_gib":1.5}
+{"role":"reviewer","project":"conventioner","toolkits":["browser","lsp"],"sessions":1,"lsp_sessions":0,"lsp_share":0,"lsp_calls":0,"lsp_calls_per_session":0,"read_calls_per_session":6,"search_calls_per_session":2,"served_edit_sessions":0,"diagnosed_sessions":0,"diagnosed_share":null,"diagnostic_sets":0,"diagnostic_sets_per_session":0,"diagnostic_sets_acted":0,"diagnostic_sets_acted_per_session":0,"error_sets":0,"error_sets_per_session":0,"error_sets_acted":0,"error_sets_acted_per_session":0,"memory_sessions":0,"memory_median_gib":null,"memory_max_gib":null}'
+  assert_equal "$(q '.outcomes.language_servers_note')" '{"without_counts":1,"unnamed_costs":1,"costs_error":null}'
+}
+
+@test "the language servers table prints as text after the reviewer toolkits table, its notes under it" {
+  servers_fixture
+  run_bin -0 team-tokens --since 2026-10-20T00:00Z --until 2026-10-21T16:00Z
+  section=${output#*$'\n'"Reviewer launches by toolkits"}
+  section=${section%%$'\n\n'"## Relaunches"$'\n'*}
+  section=${section#*$'\n'"Language servers by toolkits"}
+  assert_equal "${section#*$'\n\n'}" "| Role | Project | Toolkits | Sessions | LSP sessions | LSP share | LSP calls | Per session | Reads per session | Searches per session | Served edits | Diagnosed | Diagnosed share | Sets | Per session | Acted | Per session | Error sets | Per session | Errors acted | Per session | Memory of | Median GiB | Max GiB |
+| - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| builder | agent-team | none | 1 | 0 | 0.0% | 0 | 0.00 | 10.0 | 8.0 | 0 | 0 | - | 0 | 0.00 | 0 | 0.00 | 0 | 0.00 | 0 | 0.00 | 0 | - | - |
+| builder | agent-team | lsp | 3 | 2 | 66.7% | 4 | 1.3 | 3.0 | 1.0 | 2 | 1 | 50.0% | 4 | 1.3 | 2 | 0.67 | 2 | 0.67 | 1 | 0.33 | 2 | 3.0 | 4.0 |
+| planner | agent-team | lsp | 1 | 1 | 100.0% | 5 | 5.0 | 4.0 | 3.0 | 0 | 0 | - | 0 | 0.00 | 0 | 0.00 | 0 | 0.00 | 0 | 0.00 | 1 | 1.5 | 1.5 |
+| reviewer | conventioner | browser+lsp | 1 | 0 | 0.0% | 0 | 0.00 | 6.0 | 2.0 | 0 | 0 | - | 0 | 0.00 | 0 | 0.00 | 0 | 0.00 | 0 | 0.00 | 0 | - | - |
+
+Left out: 1 session whose time rows were exported before they had counts.
+No memory for the sessions of 1 cost line that names no session."
+  # With nothing to leave out and every cost line naming its session, no note.
+  rm "$TEAM_HOME/usage/home-pc/time/2026-10-20.jsonl"
+  sed -i '/"counts":/!d' "$TEAM_HOME/usage/home-pc/time/2026-10-21.jsonl"
+  sed -i '/"kind":"session/!d; /"session":/!d' "$costs"
+  run_bin -0 team-tokens --since 2026-10-20T00:00Z --until 2026-10-21T16:00Z
+  assert_contains "$output" "| builder | agent-team | lsp | 3 |"
+  [[ $output != *"Left out:"* && $output != *"No memory"* ]]
+  run_bin -0 team-tokens --help
+  assert_contains "$output" $'\n'"  Language servers by toolkits"$'\n'
+  assert_contains "$output" "language_servers [{role,"
+}
+
+@test "with costs.jsonl missing or unreadable the language servers table has no memory, and says so" {
+  servers_fixture
+  rm "$costs"
+  report_json --since 2026-10-20T00:00Z
+  assert_equal "$(q '[.outcomes.language_servers[] | .memory_sessions, .memory_median_gib, .memory_max_gib] | unique')" '[null,0]'
+  assert_equal "$(q '.outcomes.language_servers_note')" '{"without_counts":1,"unnamed_costs":0,"costs_error":"No such file or directory"}'
+  run_bin -0 team-tokens --since 2026-10-20T00:00Z --until 2026-10-21T16:00Z
+  assert_contains "$output" $'\n'"No memory: cannot read ~/.local/state/agent-team/capacity/costs.jsonl (No such file or directory)."
+  # A directory in its place cannot be read either, whoever runs the test.
+  mkdir "$costs"
+  report_json --since 2026-10-20T00:00Z
+  assert_equal "$(q '.outcomes.language_servers_note.costs_error')" '"Is a directory"'
+}
+
+@test "--task, --since, --until and --machine narrow the language servers table" {
+  servers_fixture
+  report_json --since 2026-10-20T00:00Z --task T1
+  assert_equal "$(servers_rows)" '["builder","agent-team","lsp",2]
+["planner","agent-team","lsp",1]'
+  assert_equal "$(q '.outcomes.language_servers_note.without_counts')" 0
+  report_json --since 2026-10-20T00:00Z --machine laptop
+  assert_equal "$(servers_rows)" '["builder","agent-team","lsp",1]'
+  # b1 and the planner launched before --since.
+  report_json --since 2026-10-21T00:00Z
+  assert_equal "$(servers_rows)" '["builder","agent-team","lsp",2]
+["reviewer","conventioner","browser+lsp",1]'
+  # b1's second day is after --until, and so are the launches of the 21st.
+  report_json --since 2026-10-20T00:00Z --until 2026-10-20T23:00Z
+  assert_equal "$(servers_rows)" '["builder","agent-team","",1]
+["builder","agent-team","lsp",1]
+["planner","agent-team","lsp",1]'
+  assert_equal "$(q '.outcomes.language_servers[1] | [.lsp_calls, .diagnostic_sets]')" '[2,3]'
+  report_json --since 2026-10-20T00:00Z --task T9
+  assert_equal "$(q '.outcomes.language_servers')" '[]'
+}
+
+@test "the language servers table reads this machine's transcripts from its last time day file on" {
+  # The fixture's replies name no model, which the report warns of on stderr.
+  counts_fixture
+  run_bin -0 --separate-stderr team-tokens --since 2026-10-20T00:00Z --json
+  json=$output
+  # Both days are live: 13 files diagnosed, 6 of them edited after.
+  assert_equal "$(q '.outcomes.language_servers[] | [.role, .toolkits, .sessions, .served_edit_sessions, .diagnosed_share, .diagnostic_sets, .diagnostic_sets_acted, .error_sets, .error_sets_acted]')" \
+    '["builder",["lsp"],1,1,1,13,6,9,5]'
+  run_bin -0 team-tokens export
+  jq -c '.counts.diagnostic_sets = 1' "$TEAM_HOME/$time_day/2026-10-20.jsonl" >"$BATS_TEST_TMPDIR/day"
+  mv "$BATS_TEST_TMPDIR/day" "$TEAM_HOME/$time_day/2026-10-20.jsonl"
+  run_bin -0 --separate-stderr team-tokens --since 2026-10-20T00:00Z --json
+  json=$output
+  assert_equal "$(q '.outcomes.language_servers[].diagnostic_sets')" 3
+}
+
+@test "the served extensions are those of every toolkit of the checkout that declares a language server" {
+  servers_fixture
+  code_checkout
+  local kit
+  # Each form a toolkit declares its servers in; no toolkit of the checkout itself serves these.
+  for kit in file-form path-form array-form empty; do
+    cp -R "$BATS_TEST_DIRNAME/fixtures/load-check-lsp/$kit" "$CODE_CHECKOUT/toolkits/$kit"
+  done
+  mkdir -p "$CODE_CHECKOUT/toolkits/broken/.claude-plugin"
+  echo '{"lspServers":' >"$CODE_CHECKOUT/toolkits/broken/.claude-plugin/plugin.json"
+  served() {
+    jq -c --arg ext "$1" 'if .session[:4] == "c1c1" then .counts.edits = {($ext): 1} else . end' \
+      "$BATS_TEST_DIRNAME/fixtures/team-tokens/language-servers/usage/home-pc/time/2026-10-20.jsonl" >"$TEAM_HOME/usage/home-pc/time/2026-10-20.jsonl"
+    report_json --since 2026-10-20T00:00Z --task T2
+    q '.outcomes.language_servers[].served_edit_sessions'
+  }
+  local ext
+  for ext in .py .tsx .rs .sh .rst .yml .toml; do
+    assert_equal "$ext $(served "$ext")" "$ext 1"
+  done
+  assert_equal "$(served .go)" 0
+  assert_equal "$(served "")" 0
+  rm -r "$CODE_CHECKOUT/toolkits/file-form"
+  assert_equal "$(served .sh)" 0
 }
