@@ -48,7 +48,9 @@
 // again, so the view does not stay on a moving picture.
 //
 // Chromium also gets --remote-debugging-pipe, over which nothing is sent: it quits when that pipe
-// closes, so it ends with this process however that ends.
+// closes, so it ends with this process however that ends. It is given no D-Bus session bus, which
+// on Linux it would use to move itself into a scope of its own, out of the walk view's unit and
+// that unit's memory limit.
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -160,7 +162,7 @@ async function launch(binary, port, profile) {
       "--password-store=basic",
       "about:blank",
     ],
-    { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] },
+    { env: { ...process.env, DBUS_SESSION_BUS_ADDRESS: "disabled:" }, stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] },
   );
   process.once("exit", () => child.kill("SIGKILL"));
   for (const pipe of [child.stdio[3], child.stdio[4]]) pipe.on("error", () => {});
