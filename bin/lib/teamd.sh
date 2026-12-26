@@ -159,10 +159,10 @@ _teamd_put() {
 # Build all three under the lock, for <binary>: _teamd_locked_build <binary> <if-stale|always>
 # [<seconds>]
 _teamd_locked_build() {
-  local target=$TEAM_CODE/target teamd_wait=() fd rc=0 last='' built dir=release profile=(--release)
+  local target=$TEAM_CODE/target teamd_wait=() fd rc=0 last='' built teamd_dir=release teamd_args=(--release)
   local log=$target/teamd-build.log started=$target/teamd-build.started
-  [[ -z $_teamd_profile ]] || dir=$_teamd_profile profile=(--profile "$_teamd_profile")
-  local fix="run cargo build ${profile[*]} --locked --bin $1 in $TEAM_CODE"
+  [[ -z $_teamd_profile ]] || teamd_dir=$_teamd_profile teamd_args=(--profile "$_teamd_profile")
+  local fix="run cargo build ${teamd_args[*]} --locked --bin $1 in $TEAM_CODE"
   [[ -z ${3:-} ]] || teamd_wait=(-w "$3")
   if ! { mkdir -p "$target" && exec {fd}>>"$target/teamd-build.lock"; } 2>/dev/null; then
     echo "cannot build $1: cannot open its lock, $target/teamd-build.lock; $fix" >&2
@@ -182,14 +182,14 @@ _teamd_locked_build() {
   local teamd_build_env=(env -u TEAM_BUILD_CODE_DIR)
   [[ -z $_teamd_serves ]] || teamd_build_env=(env "TEAM_BUILD_CODE_DIR=$_teamd_serves")
   # cargo's children (an sccache server) may outlive it: none of them holds the lock.
-  (cd "$TEAM_CODE" && "${teamd_build_env[@]}" cargo build "${profile[@]}" --locked --bin teamd --bin team --bin door-discord -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
-  if ((rc == 0)) && [[ -x $target/$dir/$1 ]]; then
+  (cd "$TEAM_CODE" && "${teamd_build_env[@]}" cargo build "${teamd_args[@]}" --locked --bin teamd --bin team --bin door-discord -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
+  if ((rc == 0)) && [[ -x $target/$teamd_dir/$1 ]]; then
     for built in teamd team door-discord; do
-      [[ -x $target/$dir/$built ]] || continue
-      if [[ $dir == release ]]; then
+      [[ -x $target/$teamd_dir/$built ]] || continue
+      if [[ $teamd_dir == release ]]; then
         touch -r "$started" "$target/release/$built"
-      elif ! _teamd_put "$target/$dir/$built" "$started" 2>>"$log"; then
-        last="cannot put target/$dir/$built in target/release"
+      elif ! _teamd_put "$target/$teamd_dir/$built" "$started" 2>>"$log"; then
+        last="cannot put target/$teamd_dir/$built in target/release"
         break
       fi
     done
@@ -200,7 +200,7 @@ _teamd_locked_build() {
   fi
   exec {fd}>&-
   last=${last:-$(grep . "$log" | tail -n 1)} || true
-  ((rc)) || last=${last:-cargo built no target/$dir/$1}
+  ((rc)) || last=${last:-cargo built no target/$teamd_dir/$1}
   echo "cannot build $1: ${last:-cargo exited $rc}; the log: $log; $fix" >&2
   return 1
 }
