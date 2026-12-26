@@ -10,13 +10,14 @@ verified: 2026-12-26
 ## Metric
 
 This is the proof for the team's 17 costliest scripts, which T1016 changed in two PRs.
-There are three comparisons, each of one base and one head on one machine, and a script stands in at most two.
+There are four comparisons, each of one base and one head on one machine, and a script stands in at most three.
 
 - **The first comparison** holds the six that the first PR changed: `team-tokens export`, the guards `session-records-guard`, `command-guard` and `team guard fence`, `team-janitor disk`, and `team-checkpoint`'s part of a worktree. It was made on the team's VPS, under Linux.
 - **The second comparison** holds all of them but the export, those too that neither PR changed. It was made on the team's laptop, an Apple M1 under macOS, where the team then ran. Its base is 2a77c6a0f, `dev` with the first PR, T995 and T1017 in it. Its head is 536511203, the second PR's code with that base merged in. Rows 2, 6 and 11 were measured on it; the others on cd2c20e98, from which it differs in the current check alone, which no other row runs.
 - **The third comparison** holds the five that run `team-quota status`, rows 1, 2, 5, 11 and 16, and that status itself. The status was changed after the second comparison, to read its day files once, and the team had moved back to the VPS by then, so both sides were taken again there. Its base is the second's, 2a77c6a0f. Its head is 9dc43798a, the second's head with that one change. What the second comparison says of the five stands for its own head, and the table "All 17" has the third's figures for them.
+- **The fourth comparison** holds the janitor's two steps and the thread archive, rows 15 and 17, each run whole as a dry run on the VPS on 2026-12-26. The one who measured the others may not run them, so the second comparison has their ledger questions alone, and the coordinator made this one, on Daniel's yes. Its base and head are the third's, and the table "All 17" has its figures for the two rows.
 
-One change came after all three: 3fb61b85f, in the archive's list, which of the 17 only `team-checkpoint` runs.
+One change is in none of the four: 3fb61b85f, in the archive's list, which of the 17 only `team-checkpoint` runs.
 It was measured alone, on one directory, and is in no figure of row 12's sum: "One archive of 104000 entries", below, has it.
 
 The two machines' prices differ, so no figure of one is compared with a figure of the other.
@@ -31,6 +32,7 @@ T995's faster ledger read is on both sides, and T1017's changes are on neither, 
 The metric is CPU seconds, user and system, children included, of one run.
 
 - The second comparison: one run of the whole script over a copy of the ledger, 66729 lines and 20.73 MB, and of the team home's other records. A script that writes, posts or removes was not run whole by the one who measured, and stands there as the sum of its parts, marked as a sum.
+- The fourth comparison: one whole dry run on the VPS, on its real directories, ledger and threads. A dry run removes and archives nothing.
 - The export and the disk step: one run on the team's VPS, on its real transcripts, ledger and job directories.
 - A guard: one call, given a Bash call whose command is `git push origin HEAD; rm -f /tmp/x`.
 - The checkpoint: the parts that change, over the archives of the worktrees open on 2026-12-24, one worktree's tree, and one origin.
@@ -55,7 +57,7 @@ What is assumed:
 
 It says nothing of a rewrite that asks other programs or keeps other state.
 
-For the second and the third comparison the model has four points more:
+For the second, the third and the fourth comparison the model has four points more:
 
 - **GitHub's answers are inputs of their own.** `gh` gives one answer a start, so each different answer costs one start of `gh`. What GitHub's own machines spend is no part of it.
 - **One start of `git` answers for one worktree.** A `git` process works on one working tree with one index, and the tree of a worktree is made from its own files through an index of its own. So a run that needs the trees of several worktrees starts `git` once for each at least.
@@ -199,6 +201,13 @@ GitHub can give several in one query, which would be fewer starts, and the gap s
 The terms are those above, at the VPS's prices, for a ledger of 21.31 MB.
 The one ledger question is 1.47 + 1.09 + 21.31 x 0.419 + 2.26 = **13.75 ms**, the bound of the sweep, the plan, the digest and the level tick.
 The snapshot there needed **124 different answers**: 21 PRs with 117 between them, and the lists of 7 projects, so 13.75 + 124 x 51.06 = **6345 ms**.
+
+### The fourth comparison's rows, on the VPS
+
+The ledger held 21.77 MB in its lines dated up to the run's start, so the one ledger question is 1.47 + 1.09 + 21.77 x 0.419 + 2.26 = **13.94 ms**, the bound of `team-janitor tmp` and of `team-thread archive`.
+`team-janitor disk` lists its 121 job directories too: 13.94 + 0.97 + 121 x 0.0023 = **15.19 ms**.
+The other things the three read are not counted here: the names in the temp directories, the processes, the session list, the sizes of the capped stores, the topics' file, the inbox's answer and Discord's.
+Their terms are nothing, so the three bounds are low by them.
 
 ### The guards and the status line, on the laptop
 
@@ -850,6 +859,89 @@ gh --version   median 60.72 ms (51.06 to 77.68), 41 runs
 
 In the same minute a start of `jq` took 2.56 ms and one of `bash` 1.72, against the 2.26 and 1.47 of the unit prices, so the least of the 41 is the price used, 51.06 ms.
 
+### The fourth comparison
+
+The coordinator's one run of `live-dry-runs.sh`, on the VPS, two rounds, the order of the two sides turned round in the second:
+
+```
+2026-12-26T17:24:39Z, before 2a77c6a0f, after 9dc43798a
+== round 1, 2a77c6a0f: team-janitor tmp --dry-run
+  user 3.593 sys 0.508 wall 4.281
+  looked at 9 stale names, 0 held by a process; cpu: ledger 1.818 s, processes 0.161 s, names 0.074 s, rest 2.038 s
+== round 1, 9dc43798a: team-janitor tmp --dry-run
+  user 2.126 sys 0.479 wall 2.750
+  looked at 9 stale names, 0 held by a process; cpu: ledger 0.357 s, processes 0.151 s, names 0.074 s, rest 2.014 s
+== round 1, 2a77c6a0f: team-janitor disk --dry-run
+  user 2.338 sys 1.719 wall 4.291
+  looked at 121 job directories, asked 12 when they last changed, 12 of them for a done or failed session; cpu: ledger 2.063 s, sessions 0.109 s, jobs 0.128 s, stores 1.681 s, rest 0.066 s
+== round 1, 9dc43798a: team-janitor disk --dry-run
+  user 0.887 sys 1.531 wall 2.397
+  looked at 121 job directories, asked 12 when they last changed, 12 of them for a done or failed session; cpu: ledger 0.484 s, sessions 0.113 s, jobs 0.117 s, stores 1.644 s, rest 0.051 s
+== round 1, 2a77c6a0f: team-thread archive --dry-run
+  user 1.910 sys 0.340 wall 5.986
+  would archive 0 threads, keeps 20
+== round 1, 9dc43798a: team-thread archive --dry-run
+  user 0.287 sys 0.237 wall 1.272
+  would archive 0 threads, keeps 20
+== round 1, 2a77c6a0f: team inbox --json
+  user 0.023 sys 0.028 wall 2.504
+  11033 bytes
+== round 1, 9dc43798a: team inbox --json
+  user 0.017 sys 0.021 wall 0.043
+  11033 bytes
+== round 2, 9dc43798a: team-janitor tmp --dry-run
+  user 2.124 sys 0.447 wall 2.908
+  looked at 9 stale names, 0 held by a process; cpu: ledger 0.354 s, processes 0.140 s, names 0.076 s, rest 1.992 s
+== round 2, 2a77c6a0f: team-janitor tmp --dry-run
+  user 3.630 sys 0.485 wall 4.543
+  looked at 9 stale names, 0 held by a process; cpu: ledger 1.842 s, processes 0.146 s, names 0.071 s, rest 2.047 s
+== round 2, 9dc43798a: team-janitor disk --dry-run
+  user 0.886 sys 1.622 wall 2.651
+  looked at 121 job directories, asked 12 when they last changed, 12 of them for a done or failed session; cpu: ledger 0.483 s, sessions 0.125 s, jobs 0.127 s, stores 1.707 s, rest 0.057 s
+== round 2, 2a77c6a0f: team-janitor disk --dry-run
+  user 2.465 sys 1.740 wall 4.555
+  looked at 121 job directories, asked 12 when they last changed, 12 of them for a done or failed session; cpu: ledger 2.135 s, sessions 0.115 s, jobs 0.125 s, stores 1.752 s, rest 0.067 s
+== round 2, 9dc43798a: team-thread archive --dry-run
+  user 0.289 sys 0.226 wall 1.096
+  would archive 0 threads, keeps 20
+== round 2, 2a77c6a0f: team-thread archive --dry-run
+  user 1.997 sys 0.328 wall 3.409
+  would archive 0 threads, keeps 20
+== round 2, 9dc43798a: team inbox --json
+  user 0.014 sys 0.020 wall 0.036
+  11033 bytes
+== round 2, 2a77c6a0f: team inbox --json
+  user 0.020 sys 0.030 wall 0.076
+  11033 bytes
+```
+
+By round, `tmp` took 1.496 and 1.544 CPU s less at the head, `disk` 1.639 and 1.697, and the archive 1.726 and 1.810.
+`team inbox --json` is what the archive asks for the items that wait on Daniel, and is not row 3's script.
+
+The archive prints no split of its seconds.
+So its ledger question was asked alone, by `questions.sh`, on the VPS over the third comparison's two sides, two rounds of three:
+
+```
+== round 1 base
+  threads  CPU/wall 2.112/17.295  2.165/12.694  2.017/8.988   answer 3993427399 23407
+== round 1 head
+  threads  CPU/wall 0.208/0.385  0.195/0.318  0.210/0.573   answer 3993427399 23407
+== round 2 base
+  threads  CPU/wall 2.054/8.099  1.952/6.705  2.011/7.623   answer 3993427399 23407
+== round 2 head
+  threads  CPU/wall 0.219/0.724  0.199/0.806  0.187/0.799   answer 3993427399 23407
+```
+
+Four of its other parts were run at the head by `archive-parts.sh`, CPU s, seven runs each, sorted.
+Each line but the last holds the library's load, and the third asks of 20 made threads whether each must be kept, against a made inbox:
+
+```
+the library and threads.sh loaded           0.013 0.014 0.014 0.014 0.015 0.015 0.017
+and the topics' jq                          0.020 0.020 0.020 0.020 0.022 0.023 0.023
+the library, and the 20 threads' holds      0.194 0.196 0.199 0.201 0.201 0.202 0.203
+one start of curl                           0.006 0.006 0.006 0.006 0.006 0.007 0.008
+```
+
 ### Where the seconds go
 
 By `splits-left.sh`, each step with those before it, CPU s at the head:
@@ -939,6 +1031,7 @@ The model takes parsing and matching as nothing, so a ratio is no promise that t
 
 CPU and wall are seconds a run, medians, on the laptop, from "The second comparison", but where a row says VPS.
 Rows 1, 2, 5, 11 and 16 are from "The third comparison"; what the laptop gave for them, before the quota status was changed, is in "The second comparison" alone.
+Rows 15 and 17 are whole dry runs from "The fourth comparison", the median of its two rounds; the laptop's figures of their ledger questions alone are in "The second comparison".
 A row marked **sum** was not run whole: it is the sum of the parts it names, on both sides, and no whole run.
 "Between the two" is what T995 and T1017 changed, by runs on the VPS: first `dev` on 2026-12-23, or for a script of the first comparison that one's head, then 831e1132c or 03ec30fd0, `dev` with both merged.
 They ran on other days, other ledgers and other open tasks, which is why some rows rose, so that column says how large a run was and compares nothing.
@@ -961,10 +1054,10 @@ They ran on other days, other ledgers and other open tasks, which is why some ro
 | 13 | `command-guard`, a command its text check passes | 6200 | 0.114, 0.045, of two commands | 0.078 | 0.050 | 0.087 | 0.057 | 0.0116 | 6.7, 4.3 |
 | 13 | `command-guard`, one it hands to Python | 6400 | | 0.132 | 0.103 | 0.145 | 0.112 | 0.0347 | 3.8, 3.0 |
 | 14 | `team guard fence` | 12600 | 0.079, 0.084 | 0.119 | 0.091 | 0.129 | 0.101 | 0.0273 | 4.4, 3.3 |
-| 15 | `team-janitor tmp`, **sum** of one part, its ledger question | 288 | 2.25, 3.18 | 1.67 | 0.325 | 1.71 | 0.314 | 0.0349 | 48, 9.3 |
-| 15 | `team-janitor disk`, **sum** of one part, its ledger question | 288 | 3.14, 3.95 | 1.78 | 0.385 | 1.82 | 0.374 | 0.0349 | 51, 11 |
+| 15 | `team-janitor tmp --dry-run`, VPS | 288 | 2.25, 3.18 | 4.11 | 2.59 | 4.41 | 2.83 | 0.01394 | 295, 186 |
+| 15 | `team-janitor disk --dry-run`, VPS | 288 | 3.14, 3.95 | 4.13 | 2.46 | 4.42 | 2.52 | 0.01519 | 272, 162 |
 | 16 | `team-level tick`, VPS, **sum** of a level status and a capacity plan | 288 | 2.7, 2.27 | 3.31 | 2.82 | 60.6 | 56.6 | 0.01375 | 241, 205 |
-| 17 | `team-thread archive`, **sum** of one part, its ledger question | 288 | 3.5, 2.3 | 1.78 | 0.191 | 1.95 | 0.178 | 0.0349 | 51, 5.5 |
+| 17 | `team-thread archive --dry-run`, VPS | 288 | 3.5, 2.3 | 2.29 | 0.52 | 4.70 | 1.18 | 0.01394 | 164, 37 |
 
 Rows 4, 5, 9 and 16 have a lower median after, but the ranges of their two sides meet, so their falls are not shown to be gains.
 
@@ -983,15 +1076,15 @@ Row 7 runs the export: of a heartbeat's gain, 9.4 CPU s on the VPS in the evenin
 
 **The spec's targets** were set for the VPS.
 
-- **Met there**: the sweep, 4.86 for 5.0; the export, 0.14 for 1.5, and 0.29 and 0.54 in the two checkpoints between heartbeats; the three guards, 0.100 for 0.11, 0.114 for 0.12 and 0.079 for 0.09.
+- **Met there**: the sweep, 4.86 for 5.0; the export, 0.14 for 1.5, and 0.29 and 0.54 in the two checkpoints between heartbeats; the three guards, 0.100 for 0.11, 0.114 for 0.12 and 0.079 for 0.09; and the janitor's two steps, for which it was 1.4 s less each: `tmp` has 1.50 and 1.54 less in the two rounds, `disk` 1.64 and 1.70.
 - **Missed there**: the snapshot, 31.7 for 25, and the digest, 8.96 for an estimated 6. The snapshot's starts of `gh` alone are 6.3 s of it, for the 124 answers that 21 open PRs needed that day. The digest's estimate came before the ledger and the open tasks grew, and its own report was never in it.
 - **Met on the laptop**, where every start that it makes costs more, and not measured on the VPS: the current check, 0.568 for 1.35.
-- **The janitor's steps**, 1.4 s less each, on the laptop: `disk` has 1.398 less and `tmp` 1.35, so both miss it, by less than the spread of their runs.
+- **None of its own**: the thread archive, 0.52 s beside an estimate of 0.6.
 - **The checkpoint**, 14 s after the second PR: **not shown**. The sum of parts on the laptop fell by 46 %, from 30.6 to 16.5 s, and no whole run of the second PR's code was made.
 
 ### What each gap is made of
 
-The seconds a day are the laptop's at the runs above, unless they say VPS; those are the spec's, of 2026-12-25, or for the first figure of rows 1, 2, 5, 11 and 16 the third comparison's.
+The seconds a day are the laptop's at the runs above, unless they say VPS; those are the spec's, of 2026-12-25, or for the first figure of rows 1, 2, 5, 11 and 16 the third comparison's, and in rows 15 and 17 the fourth's.
 The parts under those five rows are the second comparison's, on the laptop, where the quota status still read its files four times.
 "Daniel's word" is their yes of 2026-12-25 to `plan-3`, whose list `what-stays.md` in the team home's `tasks/T1016/` names each such part, but where another day or the lack of a word is given.
 
@@ -1040,8 +1133,14 @@ The parts under those five rows are the second comparison's, on the laptop, wher
   - `rest`, 0.85: the ledger question, the library's load, the lease's check, and one `jq` a worktree.
   - **Its three joins**, at 45 worktrees on the VPS: the head and its tree asked by two calls of git, 43; the index and its lock by two, 43; the `jq` a worktree, 48. Each is under the line, and they are 134 together. Daniel's word.
   - **The look at each worktree that has not changed**: a mark that nothing changed would spare its list, its mirror, its tree and its head. On the laptop these are 14.2 s a run for 36 worktrees, 4080 a day if none of them changed; on the VPS it was 1850, the figure `plan-3` gave Daniel. Daniel's word: a wrong mark would leave work out of the backup.
-- **15, the janitor's steps.** 94 and 111 a day for their ledger questions. The rest of each, VPS, at 03ec30fd0: in `tmp` one listing of the temp directories, 1.19 s, 340, and of the processes, 0.12; in `disk` the sizes of the capped stores, 1.31 s, 380, which can change at any time, the 43 finished sessions asked when they last changed, 0.39, 110, which the rule needs, and the session list, 0.12. No repeat is in them.
-- **17, the thread archive.** 55 a day for its ledger question. The rest of a run, 0.4 s on the VPS, 115 a day, was not split: a worker may not run the script, dry or not.
+- **15, the janitor's steps.** 745 and 709 a day, VPS, split by the `cpu:` groups that the two steps print. No repeat within a run is in them.
+  - Their ledger questions: 0.36 s in `tmp`, 102, and 0.48 in `disk`, 139. Each asks once a run, and what it reads is mostly old lines read again in each run, which T1030's store takes.
+  - The rest of `tmp`: 2.00 s, 577, for one listing of the temp directories, whose names are each held against the list of leftovers, 1.19 s at 03ec30fd0; the processes 0.15, 42; the stale names 0.08, 22.
+  - The rest of `disk`: the sizes of the capped stores, 1.68 s, 483, which can change at any time; the looks at the jobs, 0.12, 35, with 12 finished sessions asked when they last changed, which the rule needs; the session list, 0.12, 34; what is left, 0.05, 16.
+- **17, the thread archive.** 150 a day, VPS. No part of it reaches the line.
+  - Its ledger question, 0.20 s, 59, and whether each of the 20 threads must be kept, 0.19 s, 54: a `jq` and a `date` for each.
+  - `team inbox --json`, 0.04 s, 10; the library's load, 0.014, 4; two starts of `curl` for Discord's two answers, 0.012, 3; the topics' `jq`, 0.006, 2.
+  - What is left, about 0.06 s, 18, was not split: what `curl` does past its start, and a few short programs.
 - **Every row's start of the library.** It is 22.5 to 23.4 ms, from 44.7 to 45.8, and at some 62000 starts a day 1400, about the half gone.
   - Bash's own start is 7 to 9 ms of it, 440 to 560, and `uname` 3.8, 230. Daniel's word: 39 test files stand in for macOS by a false `uname`.
   - Parsing the library's six files, 370, running its lines, 185, and one `trap -p` in a subshell, 59, VPS. Daniel's word: Bash keeps no compiled form, and a smaller library was not tried.
