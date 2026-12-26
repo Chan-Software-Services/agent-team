@@ -967,7 +967,9 @@ SH
 judge=("$(dirname "$0")/team" notice judge --source tmp --problems "$JUDGED/problems.json")
 "${judge[@]}" >"$JUDGED/inside" 2>&1
 echo "exit $?" >>"$JUDGED/inside"
-setsid -w "${judge[@]}" >"$JUDGED/left" 2>&1
+# In a kernel session of its own, made by perl, since a Mac has no setsid command.
+perl -MPOSIX -e 'if (my $pid = fork // die) { waitpid $pid, 0; exit $? >> 8 } setsid; exec @ARGV' \
+  "${judge[@]}" >"$JUDGED/left" 2>&1
 echo "exit $?" >>"$JUDGED/left"
 SH
   chmod +x "$CODE_CHECKOUT/bin/team-timers"
