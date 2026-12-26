@@ -301,12 +301,10 @@ build --release"
   door_discord_run_checkout "$fake"
   as_linked_worktree "$fake"
   sed -i "s|\"$fake/target/release/door-discord\"|\"$prebuilt\"|" "$fake.bats"
-  CARGO_LOG=$BATS_TEST_TMPDIR/cargo.log PATH=$fake-cargo:$PATH TEAM_DOOR_DISCORD=$prebuilt \
-    run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$fake.bats"
-  # teamd and team resolve as the helpers load, before any sandbox.
-  printf '%s\n' "load '$fake/tests/helpers/common'" '@test "resolved" {' \
-    "  assert_equal \"\$TEAMD_FOR_TESTS \$TEAM_CLI_FOR_TESTS\" '$prebuilt $prebuilt'" '}' >"$fake.bats"
-  CARGO_LOG=$BATS_TEST_TMPDIR/cargo.log PATH=$fake-cargo:$PATH TEAM_TEAMD=$prebuilt TEAM_CLI=$prebuilt \
+  # teamd and team resolve as the helpers load.
+  printf '%s\n' '@test "resolved" {' \
+    "  assert_equal \"\$TEAMD_FOR_TESTS \$TEAM_CLI_FOR_TESTS\" '$prebuilt $prebuilt'" '}' >>"$fake.bats"
+  CARGO_LOG=$BATS_TEST_TMPDIR/cargo.log PATH=$fake-cargo:$PATH TEAM_TEAMD=$prebuilt TEAM_CLI=$prebuilt TEAM_DOOR_DISCORD=$prebuilt \
     run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$fake.bats"
   [[ ! -e $BATS_TEST_TMPDIR/cargo.log ]]
 }

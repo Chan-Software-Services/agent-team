@@ -195,9 +195,10 @@ cargo_calls() {
 }
 
 @test "the tests' profile compiles in no debug assertion and panics on an overflow, as release does" {
+  rm "$BATS_TEST_TMPDIR/stubs/cargo"
+  needs_command cargo "the case builds a package with this checkout's profiles"
   # The real cargo, on a package of nothing but this checkout's profiles, with whichever toolchain
   # the machine has by default.
-  rm "$BATS_TEST_TMPDIR/stubs/cargo"
   local probe=$BATS_TEST_TMPDIR/probe
   mkdir -p "$probe/src"
   printf '[package]\nname = "probe"\nversion = "0.0.0"\nedition = "2024"\n' >"$probe/Cargo.toml"
