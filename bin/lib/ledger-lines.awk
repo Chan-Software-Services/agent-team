@@ -15,7 +15,10 @@
 # a space, a second "task" key, whose value would be the one that counts, and a \u escape, which may
 # spell any of these.
 
+# One kind, mode open's, is looked for by index, which reads a line faster than an expression does;
+# the sweep's five by one expression, faster than five searches.
 BEGIN {
+  one = kinds ~ / / ? "" : "\"" kinds "\""
   kept = kinds
   gsub(/ /, "|", kept)
   kept = "\"(" kept ")\""
@@ -39,5 +42,5 @@ BEGIN {
   if (task !~ /^T[0-9]+$/ || index(line, "\"task\"") || index($0, "\\u")) { print; next }
   # A line that may close its task stays, so the task never looks open for a line passed on.
   if (task in worded) print
-  else if (mode != "worded" && (!(task in closed) || line ~ kept)) print
+  else if (mode != "worded" && (!(task in closed) || (one != "" ? index(line, one) : line ~ kept))) print
 }
