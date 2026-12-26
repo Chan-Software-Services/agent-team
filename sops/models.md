@@ -107,6 +107,8 @@ Each category falls back through its parent, the part before its last dot, to `d
 - The toolkits' evals: each case's `model`, in its `prompt.md` frontmatter, or in its `case.yaml` for a `spec-review` case, under `toolkits/<name>/evals/`.
 - The `spec-review` toolkit's three reader agents: each is pinned to `model: opus` in its frontmatter under `toolkits/spec-review/agents/`, since each one's reading is a judgment.
   That field wins over a line's `subagent_model`, as above, while an Agent call's own `model`, such as the one the `spec-review` skill's `--model` passes, wins over it; a change of the pin is a change of those files, never a line here.
+- The `research` skill's searchers, in its swarm mode: the skill has each Agent call name `model: sonnet` (the team home's `machine/claude/skills/research/SWARM.md`), since searchers gather and the lead judges.
+  That wins over a line's `subagent_model`, as above; a change of it is a change of that file, never a line here.
 - Auto mode's classifier, which Claude Code chooses itself.
 - The doctor's and `team-quota`'s probes, which make no model request.
 - `team-load-check --startup`'s one turn for each role: `haiku`, named in the script, since only what Claude Code prints at its start is read; a change of it is a change of that script, never a line here.

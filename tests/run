@@ -141,11 +141,12 @@
 # cargo-nextest, cargo-deny and comment-check missing from PATH, and team-doctor, and fails. It sets
 # CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS to TEAM_JOBS, else team-capacity jobs when a team home
 # is found, else neither (cargo's default, the CPU count: CI, a fresh clone), and RUSTC_WRAPPER to
-# sccache when it is unset and sccache is on PATH. With --changed, it runs only when a Rust path
-# changed since <base> (the paths bats --changed starts from), printing those paths first and
-# waiting for no memory when none did: it then prints "rust: no Rust path changed, nothing to check"
-# and passes; --list prints the paths, one per line, and runs nothing. The Rust paths, each group
-# with why it is one:
+# sccache when it is unset and sccache is on PATH; then its steps run with no TMPDIR, unless
+# RUSTC_WRAPPER is set empty (bin/lib/teamd.sh, teamd_unset_cargo_tmpdir). With --changed, it runs
+# only when a Rust path changed since <base> (the paths bats --changed starts from), printing those
+# paths first and waiting for no memory when none did: it then prints "rust: no Rust path changed,
+# nothing to check" and passes; --list prints the paths, one per line, and runs nothing. The Rust
+# paths, each group with why it is one:
 # - Cargo.toml, Cargo.lock, clippy.toml, deny.toml, rust-toolchain.toml, .config/nextest.toml,
 #   comment-check.toml, comment-check-baseline.json and bin/lib/tools.lock (which pins
 #   comment-check): the settings of the check's tools;
@@ -184,10 +185,10 @@
 # what slowed it. TESTS_TIMINGS names the timings file it and tests/shards read (default
 # tests/timings.tsv), and TESTS_SLOWER_BY the margin in seconds (a whole number, default 60, else
 # refused); neither changes the exit code. On CI, TESTS_TIMINGS names shard-plan's timings, the
-# merge queue's latest successful run's seconds, scaled by the committed tests/timings.tsv (a copy
-# of that file only when that job cannot read a run, which it warns of); a run without
-# TESTS_TIMINGS, a local one, reads the committed file, which goes stale, so only then does the
-# advice add refreshing it with tests/shards update if its seconds are stale.
+# seconds of the merge queue's latest successful run that landed, scaled by the committed
+# tests/timings.tsv (a copy of that file only when that job cannot read a run, which it warns of);
+# a run without TESTS_TIMINGS, a local one, reads the committed file, which goes stale, so only
+# then does the advice add refreshing it with tests/shards update if its seconds are stale.
 # Exit 0 when every check passes, 75 when the wait for the heavy-run lock runs out; CI runs each
 # part as its own job. The last line is the wall time, so a slower suite shows, and when the bats
 # ran, how many files at once.
@@ -679,6 +680,7 @@ run_rust() {
   count=$(budget_jobs)
   [[ -z $count ]] || export CARGO_BUILD_JOBS=$count NEXTEST_TEST_THREADS=$count
   if [[ -z ${RUSTC_WRAPPER+set} ]] && command -v sccache >/dev/null; then export RUSTC_WRAPPER=sccache; fi
+  teamd_unset_cargo_tmpdir
   cd "$root"
   # The scripts a Rust test runs read the registry through `team project`, so they run the
   # workspace's own team, which the nextest step builds.

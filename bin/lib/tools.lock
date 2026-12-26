@@ -8,7 +8,7 @@
       "pin": "2.1.354",
       "min": "2.1.295",
       "pin_mismatch": "WARN",
-      "note": "Raised from 2.1.335 to the version Claude Code's auto-updater had already reached, rather than reinstalling the older one, and held there with that updater off (DISABLE_AUTOUPDATER=1 in the shared Claude user settings, which team-config applies).",
+      "note": "Raised from 2.1.335 for the retry watchdog's subagent cap, which needs 2.1.336, to the version Claude Code's auto-updater had already reached, and held there with that updater off (DISABLE_AUTOUPDATER=1 in the shared Claude user settings, which team-config applies).",
       "source": {
         "arch": "curl -fsSL https://claude.ai/install.sh | bash -s 2.1.354",
         "macos": "curl -fsSL https://claude.ai/install.sh | bash -s 2.1.354"

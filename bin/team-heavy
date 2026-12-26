@@ -58,8 +58,9 @@
 #         a terminal (a background group reading one would stop). On Linux it also runs in a
 #         transient scope, agent-team-heavy-<team-heavy's pid>.scope, in the task's slice
 #         (agent-team-T<n>.slice, or agent-team.slice with no task), through `systemd-run --user
-#         --scope --collect`; when systemd's user manager does not answer or systemd-run cannot
-#         start the scope, it says so once on stderr and runs in the process group alone.
+#         --scope --collect`, its words passed as written (--expand-environment=no); when
+#         systemd's user manager does not answer or systemd-run cannot start the scope, it says so
+#         once on stderr and runs in the process group alone.
 #         At its end it appends one cost line {at, kind: "heavy:<kind>", peak_bytes, cpu_seconds,
 #         seconds, measure: "footprint"} to ~/.local/state/agent-team/capacity/costs.jsonl,
 #         which team-capacity costs learns from: the kind is --kind (tests/run gives tests-run,
@@ -817,10 +818,11 @@ execute() {
   if [[ -n $unit ]]; then
     # In the scope, a bash marks that it started, runs the command, then reads the scope's CPU
     # and its working set, the last sample, before it ends; outside it, the scope's working set is
-    # sampled while it runs.
+    # sampled while it runs. With expansion on, systemd-run rewrites each ${name} and $$ in the
+    # words after -- before that bash sees them.
     # shellcheck disable=SC2016 # expanded by the scope's bash
     systemd-run --user --scope --collect --quiet "--unit=$unit" --slice "$SLICE" -p TimeoutStopSec=10 \
-      "--description=team-heavy: $LABEL" -- bash -c ': >"$0"; "${@:5}"; rc=$?
+      "--description=team-heavy: $LABEL" --expand-environment=no -- bash -c ': >"$0"; "${@:5}"; rc=$?
         { systemctl --user show -p CPUUsageNSec "$1"
           printf "scope\t%s\n" "$(systemctl --user show -P ControlGroup "$1")" | awk -F "\t" -v root="$4" -f "$3"
         } >"$2" 2>/dev/null; exit "$rc"' \

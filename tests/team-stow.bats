@@ -213,6 +213,177 @@ stowed: T2 already stowed from home-pc"
   assert_equal "$(untouched_state)" "$before"
 }
 
+# The roles of <task>'s latest stowed: stowed_roles <task>
+stowed_roles() {
+  jq -sc --arg task "$1" 'map(select(.task == $task and .event == "stowed")) | last | .roles' "$TEAM_HOME/ledger.jsonl"
+}
+
+# <task>'s stowing, stowed and stow-failed events as "<event> <machine> <roles>", one per line, a
+# stow-failed's with no roles: stow_lines <task>
+stow_lines() {
+  jq -r --arg task "$1" 'select(.task == $task and (.event | IN("stowing", "stowed", "stow-failed")))
+    | "\(.event) \(.machine)" + if .roles then " \(.roles | tojson)" else "" end' "$TEAM_HOME/ledger.jsonl"
+}
+
+@test "a second stow of a task stowed here, a handoff after the level's, logs nothing of it, so its stowed keeps the role" {
+  run_bin -0 team-stow T1
+  run_bin -0 team-log T1 waiting on=GitHub "reason=a support ticket"
+
+  run_bin -0 --separate-stderr team-stow --all --begin --cause handoff
+  assert_equal "$stderr" ""
+  local begun=$output
+  run_bin -0 team-stow --all --cause handoff
+
+  assert_equal "$(stowed_roles T1)" '["builder"]'
+  assert_equal "$(stow_lines T1)" 'stowing home-pc ["builder"]
+stowed home-pc ["builder"]'
+  assert_contains "$begun" "stowing: T1 is stowed from home-pc already"
+  assert_contains "$output" "stowed: T1 already stowed from home-pc"
+}
+
+# The sandbox goes on as the machine <name>, which takes the lease the one before releases.
+become_machine() {
+  "$REPO_ROOT/bin/team" lease release >/dev/null
+  echo "$1" >"$HOME/.config/agent-team/machine"
+  "$REPO_ROOT/bin/team" lease take >/dev/null
+}
+
+# Commit a new file in the worktree <wt>, so its branch's head changes: commit_in <wt>
+commit_in() {
+  echo "more" >"$1/more.txt"
+  git -C "${1:?}" add more.txt
+  git -C "${1:?}" commit -q -m "feat: more"
+}
+
+# A done of <task>'s builder's session <session>, as team-log writes it: ended <task> <session>
+ended() {
+  jq -cn --arg task "$1" --arg session "$2" '{ts: (now | todate), task: $task, event: "done", role: "builder",
+    session: $session, report: "review-ready the work"}' >>"$TEAM_HOME/ledger.jsonl"
+}
+
+@test "a second stow from another machine names the role that waits, and so does a third from the first" {
+  run_bin -0 team-stow T1
+  become_machine laptop
+  run_bin -0 --separate-stderr team-stow --begin T1
+  assert_contains "$output" "stowing: T1 since "
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$stderr" ""
+  assert_contains "$output" "stowed: T1 roles builder;"
+  become_machine home-pc
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$stderr" ""
+  assert_contains "$output" "stowed: T1 roles builder;"
+
+  assert_equal "$(stow_lines T1)" 'stowing home-pc ["builder"]
+stowed home-pc ["builder"]
+stowing laptop ["builder"]
+stowed laptop ["builder"]
+stowing home-pc ["builder"]
+stowed home-pc ["builder"]'
+}
+
+@test "a task stowed here whose worktree then moved is stowed again, naming its role" {
+  run_bin -0 team-stow T1
+  local moved=$HOME/slots/home/moved
+  git -C "${home:?}" worktree move "$wt1" "$moved"
+  jq -cn --arg from "$wt1" --arg wt "$moved" '{ts: (now | todate), task: "T1", event: "worktree-moved",
+    project: "home", branch: "feat/T1-work1", from: $from, worktree: $wt, machine: "home-pc"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$stderr" ""
+  assert_contains "$output" "stowed: T1 roles builder;"
+  assert_equal "$(stow_lines T1 | sed 1,2d)" 'stowing home-pc ["builder"]
+stowed home-pc ["builder"]'
+}
+
+@test "a task stowed here whose head then changed logs nothing at --begin, and the run stows it again with a stowing of its own" {
+  run_bin -0 team-stow T1
+  commit_in "$wt1"
+  local head
+  head=$(git -C "${wt1:?}" rev-parse HEAD)
+
+  run_bin -0 --separate-stderr team-stow --begin T1
+  assert_equal "$output" "stowing: T1 is stowed from home-pc already"
+  assert_equal "$(stow_lines T1 | wc -l)" 2
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$stderr" ""
+  assert_contains "$output" "stowed: T1 roles builder; home feat/T1-work1 at ${head:0:7}; cause level"
+  assert_equal "$(stow_lines T1 | sed 1,2d)" 'stowing home-pc ["builder"]
+stowed home-pc ["builder"]'
+  assert_equal "$(stowed_events | tail -n 1 | jq -r '.worktrees[0].head')" "$head"
+
+  run_bin -0 --separate-stderr team-stow T1
+  assert_contains "$output" "stowed: T1 already stowed from home-pc"
+  assert_equal "$(stow_lines T1 | wc -l)" 4
+}
+
+@test "a second stow names a role launched since the first only while that launch is unfinished, and once" {
+  run_bin -0 team-stow T1 T2
+  launch T1 builder b1b1b1b1 "$wt1"
+  ended T1 b1b1b1b1
+  launch T2 builder b2b2b2b2 "$wt2"
+
+  run_bin -0 --separate-stderr team-stow T1 T2
+  assert_equal "$stderr" ""
+  assert_contains "$output" "stowed: T1 roles none;"
+  assert_contains "$output" "stowed: T2 roles builder;"
+  assert_equal "$(stowed_roles T1)" '[]'
+  assert_equal "$(stowed_roles T2)" '["builder"]'
+}
+
+@test "a second stow drops a role whose work ended since the first, and an ops session launched between them takes none away" {
+  run_bin -0 team-stow T1 T2
+  ended T1 a1a1a1a1
+  # Its head changed, so T1 is stowed again, with no launch since its first stow.
+  commit_in "$wt1"
+  launch T2 ops c2c2c2c2 "$wt2"
+
+  run_bin -0 --separate-stderr team-stow T1 T2
+  assert_equal "$stderr" ""
+  assert_contains "$output" "stowed: T1 roles none;"
+  assert_contains "$output" "stowed: T2 roles builder;"
+  assert_equal "$(stowed_roles T1)" '[]'
+  assert_equal "$(stowed_roles T2)" '["builder"]'
+}
+
+@test "a task stowed here whose builder a review then brought back is stowed again, naming the builder, and once" {
+  ended T1 a1a1a1a1
+  launch T1 reviewer d4d4d4d4 "$wt1"
+  run_bin -0 team-stow T1
+  jq -cn --arg head "$head1" '{ts: (now | todate), task: "T1", event: "review", verdict: "findings", head: $head,
+    sent_back: [1]}' >>"$TEAM_HOME/ledger.jsonl"
+
+  run_bin -0 --separate-stderr team-stow --begin --cause handoff T1
+  assert_equal "$stderr" ""
+  assert_contains "$output" "stowing: T1 since "
+  run_bin -0 --separate-stderr team-stow --cause handoff T1
+  assert_equal "$stderr" ""
+  assert_contains "$output" "stowed: T1 roles builder;"
+  assert_equal "$(stow_lines T1)" 'stowing home-pc ["reviewer"]
+stowed home-pc ["reviewer"]
+stowing home-pc ["builder"]
+stowed home-pc ["builder"]'
+
+  run_bin -0 --separate-stderr team-stow --cause handoff T1
+  assert_contains "$output" "stowed: T1 already stowed from home-pc"
+  assert_equal "$(stow_lines T1 | wc -l)" 4
+}
+
+@test "a second stow refused after its stowing leaves a stow-failed that keeps the role, which the plan lists to resume" {
+  run_bin -0 team-stow T1
+  become_machine laptop
+  commit_in "$wt1"
+  # Origin refuses every push.
+  ln -s "$(type -P false)" "$home_origin/hooks/pre-receive"
+
+  run_bin -1 --separate-stderr team-stow T1
+  assert_equal "$(stow_lines T1 | sed 1,2d)" 'stowing laptop ["builder"]
+stow-failed laptop'
+  run_bin -0 team-capacity plan --json
+  assert_equal "$(jq -c '[.resume[] | [.task, .roles]]' <<<"$output")" '[["T1",["builder"]]]'
+}
+
 @test "--down downs the stacks, --all stows every open task, and an ops session is ended, never carried" {
   local uuid=6f93fe38-4a6e-4b35-8f39-776a26bc624b transcript
   transcript=$HOME/.claude/projects/-slots-home-3/$uuid.jsonl

@@ -236,12 +236,11 @@ fn an_append_whose_caller_hangs_up_behind_a_next_request_while_it_waits_for_the_
     })
     .to_string();
     let mut caller = UnixStream::connect(served.client().socket()).expect("the socket");
-    write!(
-        caller,
+    let request = format!(
         "POST /v1/ledger/append HTTP/1.1\r\nHost: teamd\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}GET ",
         body.len()
-    )
-    .expect("the request");
+    );
+    caller.write_all(request.as_bytes()).expect("the request");
     let started = Instant::now();
     while ledger_lock_asks(&served) == asked {
         assert!(

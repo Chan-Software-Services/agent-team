@@ -365,15 +365,19 @@ docker_stub_id() {
 }
 
 # compose config --format json: the fixture's config as Compose renders it, web's mem_limit from
-# $DOCKER_STATE/mem-limit (stack_mem_limit) when a test wrote one.
+# $DOCKER_STATE/mem-limit (stack_mem_limit) when a test wrote one, and its one network an external
+# one, shared_default, when $DOCKER_STATE/external-network is there (stack_external_network).
 docker_stub_compose_config() {
   docker_stub_options $# "$@" --format json || docker_stub_unplanned
   local limit=67108864
   [[ ! -f $DOCKER_STATE/mem-limit ]] || limit=$(cat "$DOCKER_STATE/mem-limit")
+  local external=false
+  [[ ! -e $DOCKER_STATE/external-network ]] || external=true
   jq -n --arg project "$(docker_stub_project)" --arg port "${TH_WEB_PORT:-}" --argjson labels "$(docker_stub_team_labels)" \
-    --arg limit "$limit" '
+    --arg limit "$limit" --argjson external "$external" '
     {name: $project,
-     networks: {default: {name: "\($project)_default", ipam: {}, labels: $labels}},
+     networks: {default: (if $external then {name: "shared_default", ipam: {}, external: true}
+       else {name: "\($project)_default", ipam: {}, labels: $labels} end)},
      services: {web: {restart: "no", command: ["httpd", "-f", "-v", "-p", "80", "-h", "/data"], entrypoint: null,
        image: "busybox:1.36", labels: $labels, mem_limit: $limit, networks: {default: null},
        volumes: [{type: "volume", source: "data", target: "/data", volume: {}}, {type: "volume", target: "/cache", volume: {}}],
@@ -382,11 +386,12 @@ docker_stub_compose_config() {
      "x-team-labels": $labels}'
 }
 
-# compose up -d --wait: the project's network and named volume made when missing (an existing
-# one keeps its labels, as Docker's do); its web container made, started when stopped, or
-# recreated with its anonymous volume when its labels changed; started with its port, TH_WEB_PORT
-# or, empty, one Docker picks. compose up --no-start makes them all the same way and starts
-# nothing: a new or recreated container is created, a stopped one stays stopped.
+# compose up -d --wait: the project's network (unless the config's is external,
+# stack_external_network) and named volume made when missing (an existing one keeps its labels, as
+# Docker's do); its web container made, started when stopped, or recreated with its anonymous volume
+# when its labels changed; started with its port, TH_WEB_PORT or, empty, one Docker picks. compose
+# up --no-start makes them all the same way and starts nothing: a new or recreated container is
+# created, a stopped one stays stopped.
 docker_stub_compose_up() {
   local start=true
   if docker_stub_options $# "$@" --no-start; then
@@ -399,7 +404,7 @@ docker_stub_compose_up() {
   labels=$(docker_stub_team_labels)
   now=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
   hash=$(sha256sum <<<"$labels" | cut -d ' ' -f 1)
-  docker_stub_update networks '
+  [[ -e $DOCKER_STATE/external-network ]] || docker_stub_update networks '
     if any(.[]; .Name == "\($p)_default") then . else . + [{Name: "\($p)_default", Id: $id, Created: $now,
       Scope: "local", Driver: "bridge", Labels: ({"com.docker.compose.network": "default",
       "com.docker.compose.project": $p, "com.docker.compose.version": "5.6.1"} + $labels)}] end' \

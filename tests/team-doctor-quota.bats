@@ -98,7 +98,7 @@ status_of() {
   # The status a machine with no reading at all prints (as team-quota.bats holds it), with no
   # problem and with this machine's last read failed.
   local empty='{"schema": "team-quota/1", "reading": null, "age_minutes": null, "fresh": false, "windows": [],
-    "model_reading": null, "model_age_minutes": null, "model_fresh": false, "model_problem": null, "model_note": null}'
+    "model_reading": null, "model_age_minutes": null, "model_fresh": false, "model_problem": null, "model_note": null, "usage_reading": null}'
   fake_status "$empty"
   run_bin -0 team-doctor
   assert_equal "$output" "WARN quota model: no quota reading yet; fix: $FIX"

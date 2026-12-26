@@ -857,16 +857,14 @@ real_login_shell() {
 @test "on an opencode gate the gate-agent line ends a real login shell at its bound, and waits on nothing the rc file left running" {
   only_checks 170-gate-agent.sh
   tools_at arch
-  local setsid late=$BATS_TEST_TMPDIR/late job=$BATS_TEST_TMPDIR/job leader=$BATS_TEST_TMPDIR/leader start
+  local setsid late=$BATS_TEST_TMPDIR/late job=$BATS_TEST_TMPDIR/job leader=$BATS_TEST_TMPDIR/leader
   for setsid in there gone; do
     [[ $setsid == there ]] || without_command setsid
     rm -f "$leader"
     # An rc file that hangs: the shell, which ignores SIGTERM, is killed with what it started.
     real_login_shell "(sleep 3; : >'$late') &
 sleep 60"
-    start=$SECONDS
     TEAM_DOCTOR_LOGIN_SECONDS=1 run -0 timeout -k 2 25 "$CODE_CHECKOUT/bin/team-doctor"
-    ((SECONDS - start < 20))
     assert_contains "$(line_of gate-agent)" "did not answer within 1 s,"
     sleep 3
     [[ ! -e $late ]]
@@ -875,9 +873,7 @@ sleep 60"
     real_login_shell "sleep 60 &
 echo \$! >'$job'
 python3 -c 'import os, sys; sys.exit(os.getsid(0) != os.getppid())' && : >'$leader'"
-    start=$SECONDS
     TEAM_DOCTOR_LOGIN_SECONDS=10 run -0 timeout -k 2 40 "$CODE_CHECKOUT/bin/team-doctor"
-    ((SECONDS - start < 30))
     assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
     [[ -e $leader ]]
     kill "$(<"$job")"

@@ -2,9 +2,11 @@
 #               the team home's machine/claude/, but for a marketplace or plugin missing here, an
 #               unanswered `claude plugin list` and memory. A built-in plugin (<name>@builtin) still
 #               listed in plugins.txt is such a difference, a warning that names its removal. Its
-#               fix names each line of plugins.txt and each skill to remove from machine/claude/,
-#               which neither team-config apply nor capture does, and those two for any other
-#               difference.
+#               fix names, first, each agent to give its model in the team home's models.toml
+#               (an item agent <name> no model), or that file to make readable (agent <name>
+#               models.toml unreadable), as sops/models.md says; then each line of plugins.txt and
+#               each skill to remove from machine/claude/. Neither team-config apply nor capture
+#               does any of these, and those two are the fix for any other difference.
 # plugins       Fails while a marketplace or plugin of machine/claude/plugins.txt is missing here
 #               (`team-config diff`), with the commands that add them. A built-in plugin is never
 #               missing, listed or not, so none is offered an install.
@@ -25,10 +27,12 @@ if ((rc > 1)) || ! jq -e 'type == "array"' <<<"$config" >/dev/null 2>&1; then
 else
   # The config differences (each but a missing marketplace or plugin, an unanswered plugin list
   # and memory); whether claude plugin list answered; the plugins and marketplaces missing; the
-  # commands that add them; the memory differences; the removals the config differences ask for;
-  # and whether any config difference asks for none.
-  mapfile -d '' -t config_parts < <(jq --raw-output0 '
+  # commands that add them; the memory differences; what models.toml is to gain and the removals
+  # the config differences ask for; and whether any config difference asks for neither.
+  mapfile -d '' -t config_parts < <(jq --raw-output0 --arg models "$TEAM_HOME/models.toml" '
     def removal: .state | startswith("is built in: ") or startswith("is the code");
+    def modelless: (.item | startswith("agent "))
+      and (.state == "no model" or .state == "models.toml unreadable");
     [.[] | select(.state != "not installed" and .state != "not added" and .item != "plugins"
       and (.item | startswith("memory ") | not))] as $config |
     ([$config[] | "\(.item) \(.state)"] | join(", ")),
@@ -38,13 +42,18 @@ else
       + [.[] | select(.state == "not installed") | "claude plugin install \(.item | ltrimstr("plugin ")) --scope user"]
       | join("; ")),
     ([.[] | select(.item | startswith("memory ")) | "\(.item) \(.state)"] | join(", ")),
-    ([([$config[] | select(removal and (.item | startswith("plugin "))) | .item] |
+    ([(select(any($config[]; modelless and .state == "models.toml unreadable")) |
+        "make \($models) readable, as sops/models.md says"),
+      ([$config[] | select(modelless and .state == "no model") | .item | ltrimstr("agent ")] |
+        select(length > 0) |
+        "give \(join(" and ")) \(if length > 1 then "each " else "" end)its model in \($models), as sops/models.md says"),
+      ([$config[] | select(removal and (.item | startswith("plugin "))) | .item] |
         select(length > 0) |
         "remove the line\(if length > 1 then "s" else "" end) \(join(", ")) from machine/claude/plugins.txt"),
       ([$config[] | select(removal and (.item | startswith("skill "))) |
         "machine/claude/skills/\(.item | ltrimstr("skill "))/"] |
         select(length > 0) | "remove \(join(", "))")] | join("; ")),
-    (any($config[]; removal | not) | tostring)' <<<"$config")
+    (any($config[]; (removal or modelless) | not) | tostring)' <<<"$config")
   config_others=${config_parts[0]} plugins_missing=${config_parts[2]} memory=${config_parts[4]}
   if [[ -z $config_others ]]; then
     report config PASS "this machine's Claude config is the team home's"

@@ -85,7 +85,7 @@ const TEAM_LOG_KINDS_AFTER_THE_ORIGIN: &[&str] = &["ruling"];
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
 #[test]
-fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_act_key_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_version_2s_names_and_branch_renameds_replaces()
+fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_act_key_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_the_waiting_roles_of_a_second_stow_version_2s_names_and_branch_renameds_replaces()
  {
     let mut origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
     let mut generated = parse(&contract_json());
@@ -474,13 +474,24 @@ fn as_before_reports(generated: &mut Value, origin: &Value) {
 }
 
 fn as_before_rounds(generated: &mut Value, origin: &Value) {
-    let about = &mut generated["kinds"]["stowed"]["about"];
-    assert!(
-        about.as_str().is_some_and(|text| text
-            .contains("and the builder a standing round brought back after its launch ended")),
-        "{about}"
-    );
-    *about = origin["kinds"]["stowed"]["about"].clone();
+    let waiting = "then, while no launch but an ops one has followed its latest stowed, each role of that stowed that nothing has ended since";
+    for (kind, now) in [
+        (
+            "stowed",
+            "and the builder a standing round brought back after its launch ended",
+        ),
+        ("stowed", waiting),
+        ("stowing", waiting),
+    ] {
+        let about = &generated["kinds"][kind]["about"];
+        assert!(
+            about.as_str().is_some_and(|text| text.contains(now)),
+            "{kind}: {about}"
+        );
+    }
+    for kind in ["stowed", "stowing"] {
+        generated["kinds"][kind]["about"] = origin["kinds"][kind]["about"].clone();
+    }
 }
 
 fn without_act_key(contract: &mut Value) {

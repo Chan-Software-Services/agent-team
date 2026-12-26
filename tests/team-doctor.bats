@@ -690,6 +690,31 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   assert_contains "$(line_of plugins)" "FAIL plugins: unknown, since team-config diff did not answer: no machine/claude/"
 }
 
+@test "the config line's fix for an agent that models.toml gives no model names that file, ahead of team-config's commands for any other difference" {
+  only_checks 120-config.sh
+  tools_at arch
+  local name commands
+  commands="team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
+  mkdir -p "$CODE_CHECKOUT/claude/agents"
+  for name in assistant consultant; do
+    printf '%s\n' '---' "name: $name" 'model: @MODEL@' '---' 'Answer.' >"$CODE_CHECKOUT/claude/agents/$name.md"
+  done
+  # Neither apply nor capture gives an agent its model, so they are no fix of these items.
+  echo '"default" = { effort = "high" }' >"$TEAM_HOME/models.toml"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: agent assistant no model, agent consultant no model; fix: give assistant and consultant each its model in $TEAM_HOME/models.toml, as sops/models.md says"
+  rm "$CODE_CHECKOUT/claude/agents/assistant.md"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: agent consultant no model; fix: give consultant its model in $TEAM_HOME/models.toml, as sops/models.md says"
+  echo '{"model": "sonnet"}' >"$HOME/.claude/settings.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: settings.json differs, agent consultant no model; fix: give consultant its model in $TEAM_HOME/models.toml, as sops/models.md says; $commands"
+  # A models.toml that cannot be read gives no agent a model either.
+  echo 'default = [' >"$TEAM_HOME/models.toml"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: settings.json differs, agent consultant models.toml unreadable; fix: make $TEAM_HOME/models.toml readable, as sops/models.md says; $commands"
+}
+
 @test "the plugins line fails on each marketplace or plugin of plugins.txt missing here, with the commands that add them, and never on a built-in one" {
   only_checks 120-config.sh
   tools_at arch
@@ -874,10 +899,10 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   local -A alone=()
   # Each check alone prints lines of the whole run, in its order: its own (none for the Homebrew and
   # power checks on Arch, nor the salvage check with nothing to salvage, nor the Rust and teamd
-  # checks in a code checkout without rust-toolchain.toml) and those it reads state from. A check
-  # that prints nothing without its state (the docker check with no os, say) shows a lost reads line
-  # by printing no line of its own, so each other check must print one beyond those its declared
-  # checks print alone.
+  # checks in a code checkout without rust-toolchain.toml, nor the walk view check on a host with a
+  # screen) and those it reads state from. A check that prints nothing without its state (the docker
+  # check with no os, say) shows a lost reads line by printing no line of its own, so each other
+  # check must print one beyond those its declared checks print alone.
   for check in "$CODE_CHECKOUT"/bin/lib/doctor.d/*.sh; do
     TEAM_DOCTOR_CHECKS=${check##*/} run_bin -0 team-doctor
     output=$(sed -E "$ageless" <<<"$output")
@@ -889,7 +914,7 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
       reads+=${alone[$read]}$'\n'
     done
     own=$(printf '%s' "$output" | grep -cvxFf <(printf '%s' "$reads") || true)
-    [[ ${check##*/} == @(020-homebrew|035-rust|036-teamd|230-salvage|248-power).sh ]] || ((own > 0)) || {
+    [[ ${check##*/} == @(020-homebrew|035-rust|036-teamd|192-walk-view|230-salvage|248-power).sh ]] || ((own > 0)) || {
       echo "${check##*/} alone prints no line of its own: $output" >&2
       return 1
     }

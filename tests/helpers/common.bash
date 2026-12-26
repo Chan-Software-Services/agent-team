@@ -298,6 +298,9 @@ sandbox() {
   # Every script under test and every inner bats makes its temporary files in the test's own
   # directory, which bats removes, never in the TMPDIR the suite was started with.
   export TMPDIR=$root/tmp
+  # Its HOME goes with the test too, so a real cargo in one starts no compiler cache server, which
+  # would keep both.
+  export RUSTC_WRAPPER=
   mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$HOME/.config/agent-team" "$STUB_CALLS" "$STUB_FIXTURES" \
     "$TEAM_CGROUP_ROOT/proc" "$TMPDIR" "$XDG_RUNTIME_DIR"
   : >"$TEAM_HOME/ledger.jsonl"
@@ -337,6 +340,9 @@ sandbox() {
   # A 5-minute load of 6.00, 0.5 per core on the 12: never the cores full, whatever the machine's.
   export TEAM_LOADAVG=$root/loadavg
   echo '6.00 6.00 6.00 1/200 4242' >"$TEAM_LOADAVG"
+  # This boot's start (boot_time): the epoch's, so no launch or job is from before it, whenever
+  # the machine under the tests started; a test of a restart sets its own.
+  export TEAM_BOOT_TIME=0
   export DOCKER_HOST=unix://$root/no-docker.sock
   # The memory pressure signal, a file not written: normal, whatever the machine's is. A test of the
   # signal writes its word there, or unsets this and writes the files under TEAM_CGROUP_ROOT.
@@ -887,7 +893,7 @@ worker_login_on() {
 # Call it after sandbox; worker_login_on then turns the login on in the copy.
 login_off_checkout() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced login_off_checkout; return; }
-  local shared=$BATS_RUN_TMPDIR/shared/login-off new
+  local shared=$BATS_RUN_TMPDIR/shared/login-off new file
   if [[ ! -d $shared ]]; then
     mkdir -p "$BATS_RUN_TMPDIR/shared"
     new=$(mktemp -d "$BATS_RUN_TMPDIR/shared/.new.XXXXXX")

@@ -1630,6 +1630,26 @@ fn the_fence_reads_the_team_home_and_a_marks_time_through_the_port() {
 }
 
 #[test]
+fn the_fence_refuses_as_unread_when_the_team_home_is_not_there() {
+    let world = World::new();
+    let root = world.root.path();
+    let absent = root.join("no-such-home");
+    let environment = Environment {
+        team_home: Some(absent.clone().into_os_string()),
+        ..Environment::inside(root)
+    };
+    let platform = FakePlatform::with_environment(root, environment).expect("the fake platform");
+
+    let refusal = fence::lease_refusal(&platform, "posts nothing").expect("refused");
+
+    let Reason::Lease(LeaseReason::LeaseRefusalUnread { cause, .. }) = &refusal else {
+        panic!("{refusal:?}");
+    };
+    let named = format!("the team home {} is not a directory", absent.display());
+    assert!(cause.contains(&named), "{cause}");
+}
+
+#[test]
 fn the_zone_is_read_from_the_team_home_afresh_at_each_call() {
     let world = World::new();
     let root = world.root.path();
