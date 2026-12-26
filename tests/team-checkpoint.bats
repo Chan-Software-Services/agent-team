@@ -1537,6 +1537,34 @@ $(printf 'over 200 files|many/subs/s%s\n' {101..110})
 over 200 files|turns/s101"
 }
 
+@test "the archive's list looks for a crowded folder's subfolders without going through every folder again" {
+  local dir=$BATS_TEST_TMPDIR/task deep steps=()
+  mkdir -p "$dir/wide/"{101..400}
+  for deep in "$dir/wide/"*; do : >"$deep/one"; done
+  # 201 files under 5 folders one inside the other, then under 25: each of them is crowded.
+  for deep in a/a/a/a/a a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a; do
+    mkdir -p "$dir/$deep"
+    touch "$dir/$deep/"{1..201}
+    # Bash's own steps, a line of its trace each, since the search starts no program.
+    run -0 bash -c 'code=$1 dir=$2 log=$3
+      set --
+      source "$code/bin/lib/team.sh"
+      exec {trace}>"$log"
+      BASH_XTRACEFD=$trace
+      set -x
+      archive_left_out "$dir" >"$log.out"
+      set +x
+      tr "\0\t" "\n|" <"$log.out"' steps "$REPO_ROOT" "$dir" "$BATS_TEST_TMPDIR/trace"
+    assert_equal "$output" "over 200 files|$deep
+over 200 files|wide"
+    steps+=("$(wc -l <"$BATS_TEST_TMPDIR/trace")")
+    rm "$dir/$deep/"*
+  done
+  # 20 more crowded folders beside 300 others: a look at each of the 300 for each would be 6000
+  # steps.
+  ((steps[1] - steps[0] < 3000)) || fail "20 more crowded folders took $((steps[1] - steps[0])) more steps"
+}
+
 # mirror <dir>: mirror <dir> into tasks/T1/scratch by archive_task_dir, as a script does, and set
 # output to its lines, stderr's too, its exit status and how many temporary files it made.
 mirror() {

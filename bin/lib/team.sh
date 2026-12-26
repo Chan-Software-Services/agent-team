@@ -706,17 +706,24 @@ archive_left_out() {
     # skip or a directory rule names, counted in one walk; a directory holding none has no entry,
     # and none has when seen holds at most 200 letters, so at most 200 files (it has a letter or
     # more for each). The walk prints the directory of each file, and a run of the same directory
-    # adds its length once to that one and each above it.
-    local -A crowd_count=()
-    local crowd_dir crowd_i crowd_run=0 crowd_files=()
+    # adds its length once to that one and each above it. crowd_names holds each directory counted
+    # and crowd_subs_of[<dir>] the places there of those right under <dir>, "." being the root,
+    # noted when a directory is first counted, so no later step goes through them all for one.
+    local -A crowd_count=() crowd_subs_of=()
+    local crowd_dir crowd_up crowd_i crowd_run=0 crowd_files=() crowd_names=()
     ((${#seen} <= 200)) || mapfile -d '' -t crowd_files < <(walk . ! -type d -printf '%h\0')
     for crowd_i in "${!crowd_files[@]}"; do
       crowd_dir=${crowd_files[crowd_i]} crowd_run=$((crowd_run + 1))
       [[ $crowd_dir != "${crowd_files[crowd_i + 1]:-}" ]] || continue
       crowd_dir=${crowd_dir#.} crowd_dir=${crowd_dir#/}
       while [[ -n $crowd_dir ]]; do
+        if [[ $crowd_dir == */* ]]; then crowd_up=${crowd_dir%/*}; else crowd_up=''; fi
+        if [[ -z ${crowd_count[$crowd_dir]:-} ]]; then
+          crowd_subs_of[${crowd_up:-.}]+=" ${#crowd_names[@]}"
+          crowd_names+=("$crowd_dir")
+        fi
         crowd_count[$crowd_dir]=$((${crowd_count[$crowd_dir]:-0} + crowd_run))
-        if [[ $crowd_dir == */* ]]; then crowd_dir=${crowd_dir%/*}; else crowd_dir=''; fi
+        crowd_dir=$crowd_up
       done
       crowd_run=0
     done
@@ -742,9 +749,7 @@ archive_left_out() {
     crowded() {
       local crowd_at=$1 crowd_sub crowd_subs=() crowd_most crowd_left crowd_picked=() crowd_cap=10
       ((${crowd_count[$crowd_at]:-0} > 200)) || return 0
-      for crowd_sub in "${!crowd_count[@]}"; do
-        [[ $crowd_sub != "$crowd_at"/* || $crowd_sub == "$crowd_at"/*/* ]] || crowd_subs+=("$crowd_sub")
-      done
+      for crowd_i in ${crowd_subs_of[$crowd_at]:-}; do crowd_subs+=("${crowd_names[crowd_i]}"); done
       ((${#crowd_subs[@]} == 0)) || mapfile -d '' -t crowd_subs < <(printf '%s\0' "${crowd_subs[@]}" | sort -z)
       for crowd_sub in "${crowd_subs[@]}"; do crowded "$crowd_sub"; done
       [[ $crowd_at != work ]] || ((${crowd_count[work/probes]:-0} == 0)) || crowd_cap=${#crowd_subs[@]}
@@ -770,7 +775,7 @@ archive_left_out() {
       fi
     }
     while IFS= read -r -d '' crowd_dir; do crowded "$crowd_dir"; done < <(
-      for crowd_dir in "${!crowd_count[@]}"; do [[ $crowd_dir == */* ]] || printf '%s\0' "$crowd_dir"; done | sort -z
+      for crowd_i in ${crowd_subs_of[.]:-}; do printf '%s\0' "${crowd_names[crowd_i]}"; done | sort -z
     )
     # Each directory left out is named once, never inside another one left out, and no later rule
     # looks inside it.
