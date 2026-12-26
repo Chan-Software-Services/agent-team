@@ -411,14 +411,14 @@ def gib: "\(. / 1073741824 | one_decimal) GiB";
 # oldest first), roles (the worker roles), stack_projects (the registered projects with a stack
 # block), limits (live.json's limits)}: [{kind, estimate_bytes (null with no seed), source
 # ("learned", "seed" or "none"), samples (how many it has), range ({min, max} of the last 20
-# samples, or null), says}], the sessions by role, the stacks by project, the gate, then every other
-# kind the costs have. A sample (cost_class "sample") is a session line's average use (mean_bytes)
-# and any other line's peak. From 5 samples it is the 90th percentile (nearest rank) of the last 20
-# plus 10%; else the seed: session_gib, heavy_gib, test_gib or gate_gib, and for a stack the sum of
-# its services' mem_limits as last seen running; but when the kind's lines from before the working
-# set (cost_class "before") are 5 or more and give, the same way, less than the seed (or there is
-# none), that ("before"), since their peaks count page cache and so bound the work's working set
-# from above.
+# samples, or null), says, recent_test (true, on a test kind of the last 20 test cost lines only)}],
+# the sessions by role, the stacks by project, the gate, then every other kind the costs have. A
+# sample (cost_class "sample") is a session line's average use (mean_bytes) and any other line's
+# peak. From 5 samples it is the 90th percentile (nearest rank) of the last 20 plus 10%; else the
+# seed: session_gib, heavy_gib, test_gib or gate_gib, and for a stack the sum of its services'
+# mem_limits as last seen running; but when the kind's lines from before the working set (cost_class
+# "before") are 5 or more and give, the same way, less than the seed (or there is none), that
+# ("before"), since their peaks count page cache and so bound the work's working set from above.
 def capacity_costs($in):
   $in.settings as $s
   | ([$in.costs[].kind | select(startswith("test:"))][-20:]) as $recent
@@ -751,15 +751,19 @@ def stopped_admissions($sessions; $read_at):
 def largest_test($costs; $s):
   [$costs[] | select(.recent_test) | .estimate_bytes] | max // ($s.test_gib * 1073741824 | round);
 
+# The live runs among the reservations: the runs items but the room kept for them.
+def live_runs: [.[] | select(.part == "runs" and .kind != "room")];
+
 # The room kept for runs beside what the live runs among the reservations <items> hold (R): while a
 # session is among them, what is left above R of the larger of S, each session's estimate less its
 # use and at 0 at least, summed, and <test>, one largest test run (largest_test's); else 0. So
 # sessions and runs together reserve the sessions' use plus max(S, test, R).
 def run_room($test):
-  [.[] | select(.part == "sessions_use")] as $sessions
+  (live_runs | map(.bytes) | add // 0) as $held
+  | [.[] | select(.part == "sessions_use")] as $sessions
   | if $sessions == [] then 0
     else ([([$sessions[] | [.estimate_bytes - (.use_bytes // 0), 0] | max] | add), $test] | max)
-         - ([.[] | select(.part == "runs" and .kind != "room") | .bytes] | add // 0)
+         - $held
          | [., 0] | max
     end;
 
@@ -1079,7 +1083,7 @@ def capacity_pass($in):
       # What the team reserves, the items status --json lists: what is promised to what is not a
       # run, and what each live run holds, never below its use.
       ([$status.reserved.items[] | select(.part | IN("stacks", "gates", "admissions")) | [.bytes - (.use_bytes // 0), 0] | max] | add // 0) as $claims
-      | [$status.reserved.items[] | select(.part == "runs" and .kind != "room")] as $live
+      | ($status.reserved.items | live_runs) as $live
       | ([$live[] | .bytes] | add // 0) as $holds
       | ([$live[] | .bytes - .use_bytes] | add // 0) as $growth
       | ([$r.memory.team + ($r.memory.team_swap // 0) - ([$r.runs[]? | .memory // 0] | add // 0), 0] | max) as $team

@@ -4554,8 +4554,9 @@ LAST="the machine is under critical memory pressure and it was the last admitted
 
 @test "the laptop's worked example: seven sessions using 2.0 GiB and one admission leave room for four more builders, not a fifth" {
   # The laptop's reading of 2026-12-21 04:16, at a budget of 6.2 GiB. Under the old rule it reserved
-  # 4.1 GiB (sessions' use 2.0, 1.7 more for their spikes, one admission of 0.5), so of the 2.1 left
-  # one more builder, at 1.9 GiB, fitted. Every role now on its seed, 4.0 GiB is reserved.
+  # 4.1 GiB (sessions' use 2.0, 1.7 more for their spikes, one admission of 0.5, each rounded), so
+  # of the 2.1 left one more builder, at 1.9 GiB, fitted. Every role now on its seed, 4.0 GiB is
+  # reserved.
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   team_reading 8
   run_bin -0 team-capacity admit --kind session:builder --task T8
