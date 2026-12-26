@@ -124,6 +124,11 @@ stow_kinds() {
     | "\(.task) \(.event)" + if .event == "stow-failed" then ": \(.reason)" else "" end' "$TEAM_HOME/ledger.jsonl"
 }
 
+# The ledger's stow-step-failed events as "<task> <step> <project>: <message>", one per line.
+step_failures() {
+  jq -r 'select(.event == "stow-step-failed") | "\(.task) \(.step) \(.project): \(.message)"' "$TEAM_HOME/ledger.jsonl"
+}
+
 # The stowed <task> gets on home-pc with its worktree in slot <n> at <head>, the builder's.
 stowed_of() {
   jq -cn --arg task "$1" --arg branch "feat/$1-work$2" --arg head "$3" --arg cause "${4:-level}" '{task: $task,
@@ -632,6 +637,23 @@ T1 stow-failed: the run stopped: checkpoint: failed; fix what each line above na
   assert_equal "$(stowed_events)" "$(stowed_of T1 1 "$head1")"
   assert_equal "$(stops_and_removes)" "stop a1a1a1a1
 rm a1a1a1a1"
+}
+
+@test "a handoff's stow with Docker off is no failure, and says there was nothing to stop" {
+  docker_down
+  run_bin -0 --separate-stderr team-stow T1 --down --cause handoff
+  assert_contains "$output" "stacks: T1 home: Docker is off, so there is nothing to stop"
+  assert_equal "$stderr" ""
+  assert_equal "$(stowed_events)" "$(stowed_of T1 1 "$head1" handoff)"
+  assert_equal "$(step_failures)" ""
+}
+
+@test "a stack Docker fails to take down is kept in the ledger with its task, step and message" {
+  docker_fail "compose down" "Error response from daemon: cannot remove the container"
+  run_bin -1 --separate-stderr team-stow T1 --down
+  assert_contains "$stderr" "cannot remove the container"
+  assert_contains "$(step_failures)" "T1 stacks home: "
+  assert_contains "$(step_failures)" "Error response from daemon: cannot remove the container"
 }
 
 @test "a task that is not open is refused, and the others still stow" {
