@@ -328,6 +328,7 @@ Without the steps below it is reached over SSH alone.
 Daniel does these once, in this order.
 
 1. In Tailscale's admin page, under access controls, before this host joins: replace the rule that lets everything reach everything with the two grants below, keeping any other section, and save.
+   Keep a copy of the rule you replace, which the undo puts back.
    Then check, with the PC and the MacBook on, that the remote desktop and SSH between them still work.
 
    ```
@@ -349,7 +350,11 @@ Daniel does these once, in this order.
 5. With the PC, the MacBook and the phone on, the agent runs `~/agent-team/toolkits/frontend/scripts/walk-view check`, which must say `ok` for each of the three; no Tailscale link is printed before that.
    A device added later is tested the same way before a link is printed again, and one no longer used is removed in Tailscale's admin page.
 
-To undo it, on this host: `sudo tailscale serve reset`, then `sudo tailscale logout`.
+To undo it:
+
+- On this host: `sudo tailscale serve reset` (step 3), then `sudo tailscale logout` and `sudo systemctl disable --now tailscaled` (step 2), and `sudo pacman -R tailscale` where step 2 installed it.
+- On the phone: sign out of Tailscale's app and remove it, where step 4 added it.
+- In Tailscale's admin page: put back the rule step 1 replaced, and take out the `tagOwners`, `grants` and `tests` it added.
 
 What the setup leaves open:
 
