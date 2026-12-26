@@ -1,6 +1,10 @@
-# The one Bash reader of bin/lib/context-mark, the builders' context mark, for team-worker and
-# team-next (team-tokens, in Python, reads it by the same rule).
+# The builders' auto-compaction window, for team-worker, and the one Bash reader of
+# bin/lib/context-mark, the context mark, for team-next (team-tokens, in Python, reads it by the
+# same rule).
 # Sourced after team.sh: source "$TEAM_LIB/context-mark.sh"
+#
+# BUILDER_AUTOCOMPACT_WINDOW: the auto-compaction window every builder launches with, on every
+# model, as claude --autocompact takes it.
 #
 # context_mark: prints the mark in tokens from this checkout's bin/lib/context-mark, whose lines
 # but comments (#) and empty ones are one tokens=<n> line, <n> a whole number of tokens of six to
@@ -9,6 +13,9 @@
 # stderr for all of them: that the file is malformed, and what it needs.
 
 # shellcheck shell=bash
+# shellcheck disable=SC2034 # read by team-worker, which sources this
+BUILDER_AUTOCOMPACT_WINDOW=120k
+
 context_mark() {
   local file=$TEAM_LIB/context-mark line marks=()
   if [[ -f $file && -r $file ]]; then
