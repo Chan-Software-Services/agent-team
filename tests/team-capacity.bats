@@ -3370,6 +3370,7 @@ admit_behind_the_lock() {
   local lock=$HOME/.local/state/agent-team/capacity.lock id
   # Every jq leaves a program running behind it, which keeps whatever it was handed.
   shadow jq "sleep 120 </dev/null >/dev/null 2>&1 3>&- & echo \$! >>$(printf %q "$BATS_TEST_TMPDIR/sleepers")"
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   busy_reading
   level full
   run_bin -0 team-capacity admit --kind session:builder

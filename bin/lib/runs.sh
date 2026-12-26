@@ -36,6 +36,18 @@
 #   runs_use <id> <use bytes> <peak bytes>
 #       Write the entry's use; a write that fails leaves the last one.
 
+# holding_privately <descriptor> <command>...: run <command> so that no program it starts is given
+# <descriptor>, one that holds capacity.lock: the descriptor points at /dev/null meanwhile, while
+# Bash keeps a close-on-exec copy of it, so the lock stays held, and puts it back after. Every
+# holder of the lock runs what it does under it through this, since a program that outlives it, a
+# build server above all, would keep the lock. Closing the descriptor for the call instead would
+# free its number for one <command> opens, which would then be lost on return.
+holding_privately() {
+  local lock_descriptor=$1
+  shift
+  eval '"$@"' "$lock_descriptor>/dev/null"
+}
+
 RUNS_DIR=$HOME/.local/state/agent-team/capacity/runs
 # For how long a relief (team-capacity relieve's, in $RUNS_DIR/relief) names its run and nobody new
 # is named.

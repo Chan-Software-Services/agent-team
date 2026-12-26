@@ -334,6 +334,13 @@
 #          then fails the admission with its reason, exit 1. With the load unread the admission goes
 #          by memory, its line (a dry run's too) ending "; the load average could not be read
 #          (<reason>), so memory alone decides".
+#          Nothing is built under the lock: the project registry is read through the team binary,
+#          which team_cli_path (bin/lib/teamd.sh) builds when it is missing or stale, so a stack's
+#          admission, and one with a running stack in a stored reading, reads it before it takes
+#          the lock, and one that finds under the lock that it needs it lets the lock go, reads it,
+#          takes the lock again and reads again what it judges from. A binary that goes stale after
+#          that read is not built by this admission, which the registry already read judges. No
+#          program started under the lock is given its descriptor, so none keeps it past its holder.
 #          The week is Claude Code's seven_day usage window, read as team-quota status --json's
 #          week, before the lock is taken and not at all when quota_reserve is 100. It is held
 #          while a fresh reading of a window that has not reset has its use at or over
@@ -368,9 +375,12 @@
 #          launch does).
 #          With --entry <id>, 12 hex digits, it answers one run of the run table (bin/lib/runs.sh)
 #          instead, by the pass, the one place that decides when a run starts; it takes no other
-#          option and reads no load, a run being work in flight. Under capacity.lock, with a reading
-#          taken first when the newest is over 10 minutes old, it exits 0 when the entry is
-#          admitted, 75 when not now, the reason on stderr, 69 at level none, the reason on stderr,
+#          option and reads no load, a run being work in flight. It reads the registry, with the
+#          lock let go, only when it has a pass to make and a stored reading holds a running stack,
+#          so a waiter answered from the table or the last pass reads none. Under capacity.lock,
+#          with a reading taken first when the newest is over 10 minutes old, it exits 0 when the
+#          entry is admitted, 75 when not now, the reason on stderr, 69 at level none, the reason
+#          on stderr,
 #          and 1 when it cannot judge: above level none with no reading ("no reading of the
 #          machine's load, so no share to admit <kind> by: team-capacity sample says why it takes
 #          none"), or with no live waiting or admitted entry of that id ("the run table holds no
@@ -1287,9 +1297,9 @@ read_runs() {
   mkdir -p "$STATE"
   (
     if { exec {fd}>>"$ADMIT_LOCK"; } 2>/dev/null; then
-      take_admit_lock "$fd" && runs_list
+      take_admit_lock "$fd" && holding_privately "$fd" runs_list
     else
-      exec {fd}<"$ADMIT_LOCK" && take_admit_lock "$fd" && runs_list kept
+      exec {fd}<"$ADMIT_LOCK" && take_admit_lock "$fd" && holding_privately "$fd" runs_list kept
     fi
   ) >"$work/runs.json"
 }
@@ -1443,7 +1453,8 @@ release_stopped_admissions() {
 
 # The worker roles, those in roles/ but the coordinator's, the assistant's and its read session's
 # (claude-assistant-read), which no admission counts, into roles, and with <read> true the registry
-# (read_registry, whose failure leaves out what it could not read) into registry, else [].
+# (read_registry, whose failure leaves out what it could not read) into registry, else []. A
+# registry admission_registry has read is used as it is.
 costs_inputs() {
   local file
   roles=()
@@ -1452,8 +1463,11 @@ costs_inputs() {
     file=${file##*/}
     [[ $file == coordinator.md || $file == assistant.md || $file == assistant-read.md ]] || roles+=("${file%.md}")
   done
-  registry='[]'
-  [[ $1 == false ]] || read_registry || true
+  if [[ $1 == false ]]; then
+    registry='[]'
+  elif [[ -z ${registry_read:-} ]]; then
+    read_registry || true
+  fi
 }
 
 # One jq program over what status --json reads, after read_level_and_admitted:
@@ -1581,6 +1595,32 @@ take_admit_lock() {
   exit 75
 }
 
+# The registry, read for an admission with capacity.lock not held: read_registry takes the team
+# binary, which team_cli_path builds when it is missing or stale, so no holder of the lock may call
+# it, and status_program under the lock uses what this read.
+admission_registry() {
+  read_registry || true
+  registry_read=1
+}
+
+# Whether a stored reading seems to hold a running stack, a look cheap enough to take before the
+# lock, as parsing the readings is not. Wrong one way it costs a registry read nobody needed, the
+# other way the lock is let go for the read (registry_after_all).
+stacks_hinted() {
+  grep -qs '"stacks":\[{' "$READINGS"
+}
+
+# Under capacity.lock, after read_level_and_admitted: when a stored reading holds a running stack
+# and the registry is not read, let the lock go, read it, take the lock again and return 0, for the
+# caller to read again what it judges from; else return 1.
+registry_after_all() {
+  [[ $stacks_seen == true && -z ${registry_read:-} ]] || return 1
+  flock -u "$ADMIT_FD"
+  # Privately too: a program left running with the descriptor would hold the lock taken again below.
+  holding_privately "$ADMIT_FD" admission_registry
+  take_admit_lock "$ADMIT_FD"
+}
+
 # Take capacity.lock for an admission, on the descriptor ADMIT_FD, which stays open to the script's
 # end, with a reading taken first when the newest is over 10 minutes old, the lock let go
 # meanwhile: a reading takes sample.lock and then capacity.lock, to read the run table, so never
@@ -1594,7 +1634,7 @@ lock_for_admission() {
   fi
   exec {ADMIT_FD}>>"$ADMIT_LOCK"
   take_admit_lock "$ADMIT_FD"
-  if ! newest_reading_within 600; then
+  if ! holding_privately "$ADMIT_FD" newest_reading_within 600; then
     flock -u "$ADMIT_FD"
     # Closed for the reading: what its session list leaves running would hold the lock taken again
     # below for as long as it runs.
@@ -1621,8 +1661,16 @@ admit() {
   fi
   WEEK=null
   [[ $kind != session:* ]] || read_week
+  if [[ $kind == stack:* ]] || stacks_hinted; then admission_registry; fi
   lock_for_admission
-  need_level_and_admitted
+  holding_privately "$ADMIT_FD" need_level_and_admitted
+  if registry_after_all; then holding_privately "$ADMIT_FD" need_level_and_admitted; fi
+  holding_privately "$ADMIT_FD" judge_admission
+}
+
+# admit's judging, under capacity.lock with the level and admissions read: it says what it decided
+# and keeps the admission. Its variables are admit's.
+judge_admission() {
   [[ $kind != stack:* && $stacks_seen != true ]] || read=true
   id=''
   [[ $dry_run == true ]] || id=$(new_admission_id)
@@ -1670,6 +1718,24 @@ admit_entry() {
   local read=false avail pressure result says id bytes
   read_settings
   lock_for_admission
+  holding_privately "$ADMIT_FD" entry_answer
+  if [[ ! -s $work/answer ]] && registry_after_all; then
+    holding_privately "$ADMIT_FD" entry_answer
+  fi
+  [[ -s $work/answer ]] || holding_privately "$ADMIT_FD" entry_pass
+  { IFS= read -r result && IFS= read -r says; } <"$work/answer"
+  case $result in
+    admitted) printf '%s\n' "$says" ;;
+    wait) printf '%s\n' "$says" >&2 && return 75 ;;
+    none) printf '%s\n' "$says" >&2 && return 69 ;;
+    *) die "$says" ;;
+  esac
+}
+
+# Under capacity.lock, into $work/answer, the result and the line to say, what the run table or the
+# last pass already answers for entry_id; empty when a pass is to be made, the level and admissions
+# then read for it.
+entry_answer() {
   read_runs || die "could not read the run table"
   { jq -r -L "$TEAM_LIB" --arg id "$entry_id" --rawfile pass <(cat "$RUNS_DIR/pass" 2>/dev/null || true) '
       include "capacity"; include "stack";
@@ -1680,33 +1746,29 @@ admit_entry() {
         elif .exclusive then empty
         else pass_answer($pass | fromjson? // null; $id; now) // empty | .result, .says
         end' "$work/runs.json" || die "could not read the run table"; } >"$work/answer"
-  if [[ ! -s $work/answer ]]; then
-    need_level_and_admitted
-    read -r _ avail < <(memory_now) || exit 1
-    read -r pressure _ < <(memory_pressure)
-    [[ $stacks_seen != true ]] || read=true
-    status_program "$read" '
-      capacity_pass({status: $status, costs: $costs.costs, runs: $runs[0], id: $id, avail: $avail,
-                     pressure: $pressure, now: now})' \
-      -c --arg id "$entry_id" --argjson avail "$avail" --arg pressure "$pressure" >"$work/decided"
-    while read -r id bytes; do
-      # shellcheck disable=SC2016 # jq's variables
-      runs_edit "$id" '.state = "admitted" | .estimate_bytes = $bytes | .admitted = $now' \
-        --argjson bytes "$bytes" --arg now "$(runs_now)"
-    done < <(jq -r '.admitted[] | "\(.id) \(.estimate_bytes)"' "$work/decided")
-    if jq -e '.pass != null' "$work/decided" >/dev/null; then
-      jq -c .pass "$work/decided" >"$RUNS_DIR/pass.$$"
-      mv -f "$RUNS_DIR/pass.$$" "$RUNS_DIR/pass"
-    fi
-    jq -r '.result, .says' "$work/decided" >"$work/answer"
+  [[ -s $work/answer ]] || need_level_and_admitted
+}
+
+# The pass for entry_id, under capacity.lock after entry_answer: it admits whom capacity_pass says
+# to and writes entry_id's answer into $work/answer. Its variables are admit_entry's.
+entry_pass() {
+  read -r _ avail < <(memory_now) || exit 1
+  read -r pressure _ < <(memory_pressure)
+  [[ $stacks_seen != true ]] || read=true
+  status_program "$read" '
+    capacity_pass({status: $status, costs: $costs.costs, runs: $runs[0], id: $id, avail: $avail,
+                   pressure: $pressure, now: now})' \
+    -c --arg id "$entry_id" --argjson avail "$avail" --arg pressure "$pressure" >"$work/decided"
+  while read -r id bytes; do
+    # shellcheck disable=SC2016 # jq's variables
+    runs_edit "$id" '.state = "admitted" | .estimate_bytes = $bytes | .admitted = $now' \
+      --argjson bytes "$bytes" --arg now "$(runs_now)"
+  done < <(jq -r '.admitted[] | "\(.id) \(.estimate_bytes)"' "$work/decided")
+  if jq -e '.pass != null' "$work/decided" >/dev/null; then
+    jq -c .pass "$work/decided" >"$RUNS_DIR/pass.$$"
+    mv -f "$RUNS_DIR/pass.$$" "$RUNS_DIR/pass"
   fi
-  { IFS= read -r result && IFS= read -r says; } <"$work/answer"
-  case $result in
-    admitted) printf '%s\n' "$says" ;;
-    wait) printf '%s\n' "$says" >&2 && return 75 ;;
-    none) printf '%s\n' "$says" >&2 && return 69 ;;
-    *) die "$says" ;;
-  esac
+  jq -r '.result, .says' "$work/decided" >"$work/answer"
 }
 
 # Whether the session admit is asked for is new work, true or false: one for no task is, else as
@@ -1740,10 +1802,16 @@ new_admission_id() {
 # End the admission release_id names at once, as the header's release says: under admit's lock, it
 # removes the entry from admitted.json, reading nothing else, so an exit handler is fast.
 release() {
-  local fd entry
+  local fd
   mkdir -p "$STATE"
   exec {fd}>>"$ADMIT_LOCK"
   take_admit_lock "$fd"
+  holding_privately "$fd" release_admission
+}
+
+# release's removal, under capacity.lock.
+release_admission() {
+  local entry
   entry=$(jq -c --arg id "$release_id" 'select(type == "array") | first(.[] | objects | select(.id == $id)) // empty' \
     "$ADMITTED" 2>/dev/null) || entry=''
   if [[ -z $entry ]]; then
@@ -1757,11 +1825,16 @@ release() {
 
 # Name the run to stop under critical memory pressure, as the header's relieve says.
 relieve() {
-  local pressure figure recent relief
   mkdir -p "$RUNS_DIR"
   exec {ADMIT_FD}>>"$ADMIT_LOCK"
   take_admit_lock "$ADMIT_FD"
   holding_admit_lock=1
+  holding_privately "$ADMIT_FD" name_relief
+}
+
+# relieve's choice, under capacity.lock.
+name_relief() {
+  local pressure figure recent relief
   recent=$(relief_within "$RELIEF_SECONDS")
   if [[ -n $recent ]]; then
     jq -r 'select(.id != null) | "\(.id) \(.why)"' <<<"$recent"
