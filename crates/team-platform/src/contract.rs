@@ -42,7 +42,8 @@ const REPLACE_ROUNDS: usize = 200;
 const CHILD_PATIENCE: Duration = Duration::from_secs(60);
 const SHORT_WAIT: Duration = Duration::from_millis(150);
 const STOP_WITHIN: Duration = Duration::from_secs(3);
-const LONG_CHILD_SECONDS: u64 = 20;
+const LONG_CHILD: Duration = Duration::from_secs(30);
+const START_WITHIN: Duration = Duration::from_secs(15);
 const LONG_STARTERS: usize = 4;
 const LONG_CHILDREN: usize = 60;
 const SHORT_RUNNERS: usize = 8;
@@ -1408,7 +1409,7 @@ pub fn a_finished_child_gives_its_captured_output_and_status<S: Subject>() {
 }
 
 fn long_children<P: Platform>(subject: &P) -> Vec<crate::Child> {
-    let long = shell(&format!("exec sleep {LONG_CHILD_SECONDS}"), &[]);
+    let long = shell(&format!("exec sleep {}", LONG_CHILD.as_secs()), &[]);
     (0..LONG_CHILDREN)
         .map(|_| subject.spawn(&long).expect("a long child spawns"))
         .collect()
@@ -1420,8 +1421,8 @@ fn timed<T>(run: impl FnOnce() -> Result<T, Error>) -> (T, Duration) {
     (value, started.elapsed())
 }
 
-fn slowest_short_run<P: Platform>(subject: &P, short: &ProcessSpec) -> Duration {
-    let mut slowest = Duration::ZERO;
+fn slowest_start_and_finish<P: Platform>(subject: &P, short: &ProcessSpec) -> (Duration, Duration) {
+    let (mut start, mut finish) = (Duration::ZERO, Duration::ZERO);
     for _ in 0..SHORT_ROUNDS {
         let started: Vec<_> = (0..SHORT_AT_ONCE)
             .map(|_| timed(|| subject.spawn(short)))
@@ -1429,10 +1430,11 @@ fn slowest_short_run<P: Platform>(subject: &P, short: &ProcessSpec) -> Duration 
         for (child, to_start) in started {
             let (finished, to_finish) = timed(|| subject.finish(child, Some(CHILD_PATIENCE)));
             assert_eq!(finished.stdout, "out\n");
-            slowest = slowest.max(to_start).max(to_finish);
+            start = start.max(to_start);
+            finish = finish.max(to_finish);
         }
     }
-    slowest
+    (start, finish)
 }
 
 pub fn children_started_at_once_each_finish_when_they_end<S: Subject>() {
@@ -1452,9 +1454,9 @@ pub fn children_started_at_once_each_finish_when_they_end<S: Subject>() {
             .into_iter()
             .cycle()
             .take(SHORT_RUNNERS)
-            .map(|short| scope.spawn(|| slowest_short_run(&subject, short)))
+            .map(|short| scope.spawn(|| slowest_start_and_finish(&subject, short)))
             .collect();
-        let slowest: Vec<Duration> = runners
+        let slowest: Vec<(Duration, Duration)> = runners
             .into_iter()
             .map(|runner| runner.join().expect("the short runs"))
             .collect();
@@ -1474,8 +1476,10 @@ pub fn children_started_at_once_each_finish_when_they_end<S: Subject>() {
         subject.reap(child).expect("the child is reaped");
     }
     assert!(
-        slowest.iter().all(|took| *took < AFTER_TERMINATE),
-        "a short child's start or finish waited on a long child: the slowest of each thread, by path and by name in turn, took {slowest:?}"
+        slowest
+            .iter()
+            .all(|(start, finish)| *start < START_WITHIN && *finish < AFTER_TERMINATE),
+        "a short child waited on a long one: each thread's slowest start and finish, by path and by name in turn, were {slowest:?}"
     );
 }
 
