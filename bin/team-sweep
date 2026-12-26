@@ -14,13 +14,14 @@
 # from the heartbeat's health record, the lease record and the fence file, asked for at most 10 s,
 # and only on a machine with a team name), team queue list --json --plan <its plan> while the ledger
 # holds a proposal (teamd's queue, the registry and team-capacity costs --json), team memory due
-# --json while the team home has a memory/, team-current check --json and team-current due --json
-# --list coordinator while tasks/current.md exists, team-assistant list --open --to coordinator
-# --json while assistant/handoffs.jsonl exists, and, through teamd session activity, the live
-# sessions' transcripts: their modification times, and from a session's quiet past the default limit
-# only its times, tool names, tool call ids, commands and background task marks (never GitHub, never
-# a tool's output or a message's text). It reserves nothing, and takes a new reading of the
-# machine's load only through a dry-run admission, once the newest is over 10 minutes old.
+# --json while the team home has a memory/ (asked for at most 20 s), team-current check --json and
+# team-current due --json --list coordinator while tasks/current.md exists, team-assistant list
+# --open --to coordinator --json while assistant/handoffs.jsonl exists, and, through teamd session
+# activity, the live sessions' transcripts: their modification times, and from a session's quiet
+# past the default limit only its times, tool names, tool call ids, commands and background task
+# marks (never GitHub, never a tool's output or a message's text). It reserves nothing, and takes a
+# new reading of the machine's load only through a dry-run admission, once the newest is over 10
+# minutes old.
 # A task is open when it has events and no closed; it is parked when its phase is held, blocked or
 # awaiting-merge, when it has an ask nothing settled (no answered or merge-preapproved with its id
 # and, unless it carries a script, no merge-approved whose url its text names; one that names
@@ -324,9 +325,10 @@
 #                  due, in team memory due's order, with session the project: "memory review due
 #                  for <project>: <d> due of <n> memories and <w> waiting rules, oldest check <l>
 #                  days late, <reason>: run the memory-review skill"
-#   memory         in their place, with task and session null: team memory due fails or prints no
-#                  team-memory-due/1 view: "memory: <its last line on stderr>: fix what team memory
-#                  names"
+#   memory         in their place, with task and session null: team memory due fails, takes over
+#                  20 s (TEAM_SWEEP_MEMORY_SECONDS replaces its seconds, the tests' seam) or prints
+#                  no team-memory-due/1 view: "memory: <its last line on stderr, or that it timed
+#                  out>: fix what team memory names"
 #   current-stale  after them, with task and session null: the current items whose task closed, and
 #                  the until items on a task T<m> merged that closed with no merge (each by T<m>),
 #                  as team-current check --json names them: "current: <n> item(s) name a closed
@@ -580,17 +582,31 @@ health_view() {
   rm -f "$out" "$err"
 }
 
+# The most team memory due may take, in seconds: well under the 60 s at which the heartbeat stops a
+# sweep, so a slow one costs its own finding and not every other; it takes under 1 s as a rule.
+# TEAM_SWEEP_MEMORY_SECONDS is the tests' seam.
+MEMORY_TIMEOUT=${TEAM_SWEEP_MEMORY_SECONDS:-20}
+
 # The view of one of the scripts whose findings follow health's, as one compact line: its JSON
 # object when it prints one of <schema> (exit 1 with problems is a view all the same), or {error}
 # with the last line it said on stderr (~ for the home directory), naming the script and its
-# subcommand, team's by its first two words: script_view <schema> <script> <args>...
+# subcommand, team's by its first two words. With --within, a script that takes longer than
+# <seconds> is stopped, and {error} says that it timed out:
+# script_view [--within <seconds>] <schema> <script> <args>...
 script_view() {
-  local schema=$1 script=$2 out err rc=0 name="$2 $3"
+  local schema script out err rc=0 name within=''
+  if [[ $1 == --within ]]; then
+    within=$2
+    shift 2
+  fi
+  schema=$1 script=$2 name="$2 $3"
   [[ $script != team ]] || name+=" $4"
   run_file out "$script.out"
   run_file err "$script.err"
-  TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/$script" "${@:3}" >"$out" 2>"$err" </dev/null || rc=$?
-  if ((rc > 1)) || ! jq -ce --arg schema "$schema" 'select(type == "object" and .schema == $schema)' "$out" 2>/dev/null; then
+  TEAM_HOME=$TEAM_HOME ${within:+bounded "$within"} "$(dirname "$TEAM_LIB")/$script" "${@:3}" >"$out" 2>"$err" </dev/null || rc=$?
+  if [[ -n $within ]] && ((rc == 124)); then
+    error_view /dev/null "$name timed out after $within s"
+  elif ((rc > 1)) || ! jq -ce --arg schema "$schema" 'select(type == "object" and .schema == $schema)' "$out" 2>/dev/null; then
     error_view "$err" "$name $(if ((rc)); then echo "exited $rc with no reason given"; else echo "printed no $schema view"; fi)"
   fi
   rm -f "$out" "$err"
@@ -647,7 +663,7 @@ look() {
   health_pid=$!
   # A memory/ that is no directory is asked about too: team memory due says what is wrong with it.
   if [[ -e $TEAM_HOME/memory ]]; then
-    TMPDIR=$run_tmp script_view team-memory-due/1 team memory due --json >"$plan_file.memory" &
+    TMPDIR=$run_tmp script_view --within "$MEMORY_TIMEOUT" team-memory-due/1 team memory due --json >"$plan_file.memory" &
     memory_pid=$!
   fi
   if [[ -f $TEAM_HOME/tasks/current.md ]]; then

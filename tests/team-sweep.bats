@@ -3679,6 +3679,25 @@ memory: team memory due printed no team-memory-due/1 view: fix what team memory 
 current: team-current: the ledger is not JSON: fix what team-current names"
 }
 
+@test "a team memory due slower than its time bound is the memory finding, and the sweep still finds the rest" {
+  memory_room
+  opened T3
+  launch T3 builder 4f2a9c1e
+  queued_ready top 1 "the fix"
+  cat >"$BATS_TEST_TMPDIR/queue.sh" <<'SH'
+echo "team queue: cannot read the queue" >&2
+exit 2
+SH
+  memory_view proj
+  sed -i '1i sleep 6' "$BATS_TEST_TMPDIR/memory.sh"
+  TEAM_SWEEP_MEMORY_SECONDS=1 run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_contains "${lines[0]}" "T3"
+  assert_equal "$(sed -n '2,$p' <<<"$output")" \
+    "queue: team queue: cannot read the queue: fix what team queue names
+memory: team memory due timed out after 1 s: fix what team memory names"
+}
+
 @test "a memory/ that is a file is the memory finding, in team memory due's words" {
   memory_room
   rmdir "$TEAM_HOME/memory"
