@@ -4,7 +4,8 @@
 # the build team-merge and team-bootstrap run (teamd_build), on a copied code tree whose cargo is
 # the logging stub: it writes target/release/teamd and target/release/team in the directory it
 # runs in, or fails as a build that does not compile. Then the store of the primary checkout's
-# builds, on a stub cargo whose binaries print the checkout they serve (slotted_builds).
+# builds, which a linked worktree of the same sources takes from in place of a build, on a stub
+# cargo whose binaries print the checkout they serve (slotted_builds).
 
 # The helpers would build this checkout's teamd and team first; no test here runs either.
 TEAM_TEAMD=${TEAM_TEAMD:-$(type -P false)} TEAM_CLI=${TEAM_CLI:-$(type -P false)}
@@ -103,6 +104,31 @@ stored_builds() {
 # The key a build of the copied tree has now: store_key [<setting>=<value>...]
 store_key() {
   env "$@" bash -c 'source "$1" && _teamd_store_key' _ "$code/bin/lib/teamd.sh"
+}
+
+# A linked worktree of the copied tree at $worktree, with the same sources, beside the copied tree
+# as a primary checkout whose build is stored and whose cargo calls are forgotten.
+stored_and_worktree() {
+  slotted_builds
+  worktree=$BATS_TEST_TMPDIR/worktree
+  cp -R "$code" "$worktree"
+  echo 'gitdir: /nowhere' >"$worktree/.git"
+  mkdir "$code/.git"
+  teamd teamd_build
+  assert_equal "$status $(stored_builds | wc -l)" "0 1"
+  rm "$STUB_CALLS/cargo.log"
+}
+
+# Run a function of the worktree's teamd.sh: in_worktree <function> [<argument>...]
+in_worktree() {
+  run --separate-stderr bash -c 'source "$1"; "${@:2}"' _ "$worktree/bin/lib/teamd.sh" "$@"
+}
+
+# The worktree's binaries were built there by one cargo, and serve it: built_there
+built_there() {
+  assert_equal "$status $stderr" "0 "
+  assert_equal "$(cargo_calls | wc -l)" 1
+  assert_equal "$("$worktree/target/release/teamd")" "teamd serves $worktree"
 }
 
 @test "a fresh teamd is the path, and nothing is built" {
@@ -558,4 +584,89 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   teamd teamd_build
   assert_equal "$status" 0
   assert_equal "$(stored_builds)" "$({ store_key; printf 'old-%s\n' 1 2 3 4 5 6 7 8 9; } | LC_ALL=C sort)"
+}
+
+@test "a linked worktree with the sources of a stored build starts no cargo, and its three binaries serve it" {
+  stored_and_worktree
+  in_worktree teamd_path
+  assert_equal "$status $stderr" "0 "
+  assert_equal "$output" "$worktree/target/release/teamd"
+  local name
+  for name in teamd team door-discord; do
+    assert_equal "$("$worktree/target/release/$name")" "$name serves $worktree"
+    # The primary checkout's own, and the stored one, still serve the primary checkout.
+    assert_equal "$("$code/target/release/$name")" "$name serves $code"
+    assert_equal "$("$store/$(stored_builds)/$name")" "$name serves $code"
+  done
+  in_worktree teamd_current
+  assert_equal "$status" 0
+  in_worktree team_cli_path
+  in_worktree door_discord_path
+  assert_equal "$status $output" "0 $worktree/target/release/door-discord"
+  assert_equal "$(cargo_calls)" ""
+  # Nothing but the three is left in target/release.
+  assert_equal "$(find "$worktree/target/release" -mindepth 1 -printf '%f\n' | LC_ALL=C sort)" "$(printf '%s\n' door-discord team teamd)"
+}
+
+# wall-clock: freshness compares file times, which the kernel writes from the real clock.
+# bats test_tags=wall-clock
+@test "a taken binary is as old as the take, so a source changed after it is newer and builds" {
+  stored_and_worktree
+  in_worktree teamd_path
+  echo '// edited' >>"$worktree/crates/teamd/src/main.rs"
+  in_worktree teamd_path
+  built_there
+}
+
+@test "a worktree whose sources, toolchain or settings are not the stored build's builds as before" {
+  stored_and_worktree
+  local change
+  for change in "printf ' ' >>Cargo.toml" 'echo "fn new() {}" >crates/teamd/src/untracked.rs' \
+    'export STUB_TOOLCHAIN=1.101.0' 'export CARGO_PROFILE_RELEASE_LTO=fat'; do
+    rm -rf "${worktree:?}/target" "${STUB_CALLS:?}/cargo.log"
+    run --separate-stderr bash -c 'cd "$1" && eval "$2" && source bin/lib/teamd.sh && teamd_path' _ "$worktree" "$change"
+    built_there
+    cp "$code/Cargo.toml" "$worktree/Cargo.toml"
+    rm -f "$worktree/crates/teamd/src/untracked.rs"
+  done
+}
+
+@test "a damaged, cut or half-written stored build is never put in place: the worktree builds as before" {
+  stored_and_worktree
+  local entry damage
+  entry=$store/$(stored_builds)
+  cp -R "$entry" "$BATS_TEST_TMPDIR/whole"
+  for damage in 'printf X | dd of=team bs=1 seek=20 conv=notrunc status=none' 'truncate -s 100 door-discord' \
+    'rm door-discord' 'rm sums' ': >sums' 'sed -i "s/code directory slot/code directory gone/" teamd; sha256sum teamd team door-discord >sums' \
+    'tail -n 1 teamd >>teamd; sha256sum teamd team door-discord >sums'; do
+    rm -rf "${entry:?}" "${worktree:?}/target" "${STUB_CALLS:?}/cargo.log"
+    cp -R "$BATS_TEST_TMPDIR/whole" "$entry"
+    (cd "$entry" && eval "$damage")
+    in_worktree teamd_path
+    built_there
+    assert_equal "$(find "$worktree/target/release" -mindepth 1 -printf '%f\n' | LC_ALL=C sort)" "$(printf '%s\n' door-discord team teamd)"
+  done
+}
+
+@test "a store whose lock a fill holds past the wait is left, and the worktree builds" {
+  stored_and_worktree
+  local held
+  exec {held}>>"$store/lock"
+  flock -x "$held"
+  run --separate-stderr bash -c 'source "$1"; _teamd_store_wait=0.2; teamd_path' _ "$worktree/bin/lib/teamd.sh"
+  exec {held}>&-
+  built_there
+}
+
+@test "only a build that would start is looked up in the store: not a wait's refusal, a worktree's teamd_build or the primary checkout" {
+  stored_and_worktree
+  in_worktree teamd_path 1
+  assert_equal "$status" 1
+  assert_contains "$stderr" "teamd is stale: target/release/teamd is not built"
+  [[ ! -e $worktree/target ]]
+  in_worktree teamd_build
+  built_there
+  rm "$binary" "$STUB_CALLS/cargo.log"
+  teamd teamd_path
+  assert_equal "$status $(cargo_calls | wc -l)" "0 1"
 }

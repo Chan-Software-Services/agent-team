@@ -4,7 +4,7 @@ kind: adr
 describes: [Cargo.toml, toolkits/rust/README.md, bin/lib/disk.sh]
 verified: 2026-12-15
 sources: [T859]
-status: accepted
+status: superseded by 2026-12-26-a-worktree-takes-the-primary-checkouts-build-of-the-same-sources
 ---
 
 # Each worktree builds Rust into its own target directory, and worktrees share compiled code only through sccache's cache
