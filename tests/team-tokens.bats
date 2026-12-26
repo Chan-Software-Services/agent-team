@@ -1763,6 +1763,6 @@ No memory for the sessions of 1 cost line that names no session."
   done
   assert_equal "$(served .go)" 0
   assert_equal "$(served "")" 0
-  rm -r "$CODE_CHECKOUT/toolkits/file-form"
+  rm -r "${CODE_CHECKOUT:?}/toolkits/file-form"
   assert_equal "$(served .sh)" 0
 }
