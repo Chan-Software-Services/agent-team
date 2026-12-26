@@ -4448,10 +4448,14 @@ changed_rebase() {
 # changed_checkout with a library, bin/lib/zzlib.sh, the library that sources it by a directive,
 # bin/lib/zzmid.sh, the script that sources that one beside itself, bin/team-zzgamma, the bats file
 # that sources zzlib.sh with ., and bin/team-zzdelta, which only names it; committed as the base.
-# Its shellcheck is a stub, version 9.9.9, which logs its arguments.
+# Its shellcheck is a stub, version 9.9.9, which logs its arguments. CI is set to true, so that each
+# run checks every script it picks, whatever an earlier one passed (tests/shellcheck-passes.bats
+# has the runs that reuse a pass).
 shellcheck_checkout() {
   local copy=$1
+  export CI=true
   changed_checkout "$copy"
+  link_shared tests-shellcheck-passes "$REPO_ROOT/tests/shellcheck-passes" "$copy/tests/shellcheck-passes"
   echo 'zzlib() { true; }' >"$copy/bin/lib/zzlib.sh"
   printf '%s\n' '# shellcheck source=bin/lib/zzlib.sh' 'source "$TEAM_LIB/zzlib.sh"' >"$copy/bin/lib/zzmid.sh"
   printf '%s\n' '#!/usr/bin/env bash' 'source "$(dirname "${BASH_SOURCE[0]}")/lib/zzmid.sh" "$@"' >"$copy/bin/team-zzgamma"
@@ -4681,7 +4685,7 @@ SH
   git -C "${copy:?}" switch -qc work
   git -C "${copy:?}" commit -qam 'change team-zzalpha'
   run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base
-  [[ $(head -n 1 <<<"$output") =~ ^shellcheck\ 9\.9\.9\ --changed\ base:\ 1\ of\ [1-9][0-9]+\ scripts$ ]]
+  [[ $(head -n 1 <<<"$output") =~ ^shellcheck\ 9\.9\.9\ --changed\ base:\ 1\ of\ [1-9][0-9]+\ scripts\ picked,\ 0\ reused,\ 1\ checked$ ]]
   assert_equal "$(sed -n 2p <<<"$output")" "  bin/team-zzalpha"
   [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ shellcheck:\ [0-9]+m\ [0-9]+s$ ]]
   assert_equal "$(grep -v '"--version"' "$STUB_CALLS/shellcheck.log")" '["-x","bin/team-zzalpha"]'
@@ -4689,7 +4693,7 @@ SH
   git -C "${copy:?}" update-ref refs/remotes/origin/dev base
   echo 'exit 1' >>"$STUB_FIXTURES/shellcheck.sh"
   run -1 --separate-stderr "$copy/tests/run" shellcheck --changed
-  [[ $(head -n 1 <<<"$output") =~ ^shellcheck\ 9\.9\.9\ --changed\ origin/dev:\ 1\ of\ [1-9][0-9]+\ scripts$ ]]
+  [[ $(head -n 1 <<<"$output") =~ ^shellcheck\ 9\.9\.9\ --changed\ origin/dev:\ 1\ of\ [1-9][0-9]+\ scripts\ picked,\ 0\ reused,\ 1\ checked$ ]]
 }
 
 # A changed library is checked where it is read: by each script that sources it, with source or .
