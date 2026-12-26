@@ -7,9 +7,11 @@
 # builds, which a linked worktree of the same sources takes from in place of a build, on a stub
 # cargo whose binaries print the checkout they serve (slotted_builds).
 
-# The helpers would build this checkout's teamd and team first; no test here runs either.
+# The helpers would build this checkout's teamd and team first; no test here runs either. The door
+# is named too, as CI names all three, so a test that does not unset it fails here as there.
 TEAM_TEAMD=${TEAM_TEAMD:-$(type -P false)} TEAM_CLI=${TEAM_CLI:-$(type -P false)}
-export TEAM_TEAMD TEAM_CLI
+TEAM_DOOR_DISCORD=${TEAM_DOOR_DISCORD:-$(type -P false)}
+export TEAM_TEAMD TEAM_CLI TEAM_DOOR_DISCORD
 
 load helpers/common
 
@@ -17,7 +19,7 @@ setup() {
   sandbox
   sandbox_teamd=${TEAM_TEAMD:-}
   sandbox_team_cli=${TEAM_CLI:-}
-  unset TEAM_TEAMD TEAM_CLI
+  unset TEAM_TEAMD TEAM_CLI TEAM_DOOR_DISCORD
   code=$BATS_TEST_TMPDIR/code
   mkdir -p "$code/crates/teamd/src"
   copy_bin "$code/bin"
