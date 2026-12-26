@@ -88,14 +88,19 @@
 #                   same-machine resume": team-open finds each of its worktrees where it was,
 #                   and the stacks its stow stopped wait there, their data kept, for a relaunched
 #                   worker's team-stack up.
+#                   Each task then gets a line for each thing that stands on it, as the report
+#                   gives it: "T1: on hold, not relaunched: held: <reason>", "T1: unanswered ask
+#                   <id>: <text> (tickets 01, 02)" and "T1: waiting on <who> since <ts>: <reason>
+#                   (ticket 01)", or blocked or held in waiting's place, "on <who>", the tickets
+#                   and the ticket only when the line names them.
 #  11. report       tasks/resume-<date>-<time>.json (this machine's date and time, HHMMSS, with
 #                   -2, -3 ... after it should a report of that second exist), one per run, so a
 #                   run never overwrites an earlier one: {machine, epoch, stolen_from,
-#                   written_at, tasks}, each task {task, here, stowed, crashed, unstowed,
-#                   worktrees, failures}: here true for a same-machine resume (crashed null and
-#                   stowed's machine this one), stowed the task's latest stowed event ({ts, machine,
-#                   roles, sessions, note}, roles its unfinished work, sessions the sessions the
-#                   handoff stopped) or null,
+#                   written_at, tasks}, each task {task, here, stowed, crashed, unstowed, hold,
+#                   asks, waits, worktrees, failures}: here true for a same-machine resume (crashed
+#                   null and stowed's machine this one), stowed the task's latest stowed event
+#                   ({ts, machine, roles, sessions, note}, roles its unfinished work, sessions the
+#                   sessions the handoff stopped) or null,
 #                   crashed null or {machine, checkpoint, roles}: the machine it crashed on, the
 #                   latest time any of it was saved (its snapshots, its archive's last commit) or
 #                   null, and the roles whose latest launch of a ticket or none since that stowed
@@ -105,7 +110,13 @@
 #                   since; unstowed null unless the task did not crash and a launch, but ops',
 #                   follows its latest stowed (or it was never stowed), then {roles}: its
 #                   unfinished work, to relaunch in place of the stowed's roles, as after a
-#                   restart of this machine with no handoff; worktrees team-open's facts
+#                   restart of this machine with no handoff; hold, asks and waits what stands on
+#                   the task whatever its stow says: hold "held: <reason>" of Daniel's hold, else
+#                   null, asks every open ask, one neither answered nor passed by a launch, {id,
+#                   text, tickets (null for one that holds the whole task)}, and waits every other
+#                   waiting, blocked or held that stands, {id, kind, on, reason, since, ticket},
+#                   on and ticket null when the line names none, but no paused, which every stop
+#                   logs, and no ask's own wait, which asks holds; worktrees team-open's facts
 #                   ({project, branch, worktree, from, moved, head, archive, snapshot}, with
 #                   ticket for a ticket worktree, archive null when no scratch was restored,
 #                   snapshot null unless the worktree resumed from one, after a crash or a
@@ -227,6 +238,18 @@ crash_facts() {
     '.crashed = {machine: (.crashed.machine // $lease.stolen_from),
       checkpoint: ([.worktrees[].snapshot.at // empty] + [$archived | select(. != "") | tonumber | todate] | max),
       roles: .crashed.roles}' <<<"$2"
+}
+
+# A line for each thing that stands on a task, whatever its stow says: its hold, each open ask and
+# each other standing wait: held_back <task json>
+held_back() {
+  jq -r 'def one: tostring | gsub("[\\r\\n]+"; " ");
+    .task as $task
+    | (.hold | values | "\($task): on hold, not relaunched: \(one)"),
+      (.asks[] | "\($task): unanswered ask \(.id): \(.text | one)"
+        + if (.tickets // []) != [] then " (tickets \(.tickets | join(", ")))" else "" end),
+      (.waits[] | "\($task): \(.kind)" + (if .on != null then " on \(.on | one)" else "" end)
+        + " since \(.since): \(.reason | one)" + if .ticket != null then " (ticket \(.ticket))" else "" end)' <<<"$1"
 }
 
 # Step 5 or 6: <checkout>'s branch fast-forwarded to origin's, each line said as <step>, a refusal
@@ -369,6 +392,8 @@ main() {
   local -a open=()
   if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
     mapfile -t open < <(ledger_jq 'ledger_events | by_task | . as $tasks | open_tasks[] | . as $task
+      | ($tasks[$task] | lifecycle) as $state
+      | [$state.asks[] | select(.passed | not) | {id, text, tickets}] as $asks
       | {task: $task,
          stowed: ($tasks[$task] | map(select(.event == "stowed")) | last
            | if . then {ts, machine, roles, sessions} + (if .note then {note} else {} end) else null end),
@@ -377,6 +402,11 @@ main() {
          unstowed: ($tasks[$task] | if (crashed($machine) | not)
              and (.[latest_stowed + 1:] | any(.event == "launch" and .role != "ops"))
            then {roles: unfinished_roles} else null end),
+         hold: ([$state.parks[] | select(.cause == "daniel-hold")] | last | if . then "held: \(.reason)" else null end),
+         asks: $asks,
+         waits: [$state.parks[] | select(.kind != "paused" and .cause != "daniel-hold" and (.passed | not)
+             and ((lifecycle_ask_wait and (.ask | IN($asks[].id))) | not))
+           | {id, kind, on, reason, since, ticket}],
          open: ([$tasks[$task] | open_worktrees(.[]; $home) | {project, branch, ticket}]
            | map(select(.ticket == null)) + map(select(.ticket != null)))}
       | .here = (.crashed == null and .stowed.machine == $machine)' \
@@ -384,7 +414,7 @@ main() {
   fi
   for entry in "${open[@]}"; do
     task=$(jq -r .task <<<"$entry")
-    task_json=$(jq -c '{task, here, stowed, crashed, unstowed, worktrees: [], failures: []}' <<<"$entry")
+    task_json=$(jq -c '{task, here, stowed, crashed, unstowed, hold, asks, waits, worktrees: [], failures: []}' <<<"$entry")
     if [[ $(jq '.open | length' <<<"$entry") == 0 ]]; then echo "$task: no open worktree"; fi
     if [[ $(jq -r .here <<<"$entry") == true ]]; then echo "$task: stowed here on $machine: a same-machine resume"; fi
     while IFS=$'\t' read -r project branch ticket; do
@@ -421,6 +451,7 @@ main() {
         + if .checkpoint then "resuming from the checkpoint of \(.checkpoint)" else "no checkpoint of it was found" end
         + ", to relaunch: " + if .roles == [] then "no role" else (.roles | join(", ")) end' <<<"$task_json")"
     fi
+    held_back "$task_json"
     tasks=$(jq -c --argjson t "$task_json" '. + [$t]' <<<"$tasks")
   done
   ((${#open[@]})) || echo "worktrees: no open task"

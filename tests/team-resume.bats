@@ -129,6 +129,25 @@ doctor_says() {
   printf '%s\n' "$@" | jq -s . >"$BATS_TEST_TMPDIR/doctor.json"
 }
 
+# The refusal of a wait that the relaunch of T1's stopped worker would go past: refused_wait <state>
+refused_wait() {
+  printf '%s' "team-log: T1's worker $1, and a wait logged now would not keep it from being relaunched: log Daniel's word as held message=<their message id>, ask Daniel a question with team ask, and log a wait on anyone else after the task's stowed or its worker's next launch"
+}
+
+# A wait on <who> is refused with <state> and logs nothing: refuses_wait <who> <state>
+refuses_wait() {
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team-log T1 waiting "on=$1" "reason=parked"
+  assert_equal "$stderr" "$(refused_wait "$2")"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
+# The run's lines on what stands on T1: task_lines
+task_lines() {
+  grep -E '^T1: (on hold|unanswered ask|(waiting|blocked|held)( on| since))' <<<"$output" || true
+}
+
 # home-pc hands off, as its coordinator's handoff skill runs it.
 hand_off() {
   "$REPO_ROOT/bin/team-handoff" >/dev/null
@@ -1370,4 +1389,307 @@ open_ticket() {
   assert_equal "$(git -C "${laptop:?}/home/slots/home/2" rev-parse HEAD)" "$thead"
   on_machine laptop run_bin -0 team-state T1 --json
   assert_equal "$(jq -c .rehome_failures <<<"$output")" '[]'
+}
+
+# The ts of T1's latest <event>: ts_of <event>
+ts_of() {
+  jq -r --arg event "$1" 'select(.task == "T1" and .event == $event) | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1
+}
+
+@test "T806's order: a wait on Daniel after the topic's stow pause is refused for held, and the resume lists the hold" {
+  as_topic
+  run_bin -0 team-log T1 paused cause=stow role=topic "reason=stowed"
+  refuses_wait Daniel "has stopped (a stow at $(ts_of paused))"
+  run_bin -0 team-log T1 held message=1563000000000000900 "reason=Daniel parked it"
+  "$REPO_ROOT/bin/team-handoff" --here >/dev/null
+  echo '[]' >"$HOME/sessions.json"
+
+  run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(task_lines)" "T1: on hold, not relaunched: held: Daniel parked it"
+  assert_equal "$(jq -c '.tasks[0] | [.hold, .stowed.roles, [.worktrees[].worktree]]' "$(reported)")" \
+    "[\"held: Daniel parked it\",[\"topic\"],[\"$wt\"]]"
+}
+
+# home-pc ready to restart with no handoff: its config captured, so the resume's apply changes
+# nothing.
+captured() {
+  "$REPO_ROOT/bin/team-config" capture >/dev/null
+  git -C "${TEAM_HOME:?}" add machine
+  git -C "${TEAM_HOME:?}" commit -q -m "chore: capture the config"
+  git -C "${TEAM_HOME:?}" push -q origin dev
+}
+
+# home-pc restarted <seconds> from now, after every line logged by then: every session ended.
+restarted() {
+  TEAM_BOOT_TIME=$(($(date +%s) + ${1:-5}))
+  export TEAM_BOOT_TIME
+  echo '[]' >"$HOME/sessions.json"
+}
+
+# This boot's start, as a refusal names it: boot_at
+boot_at() {
+  jq -rn --argjson boot "$TEAM_BOOT_TIME" '$boot | todate'
+}
+
+# The report's fields on what stands on T1: standing
+standing() {
+  jq -c '.tasks[0] | {hold, asks, waits}' "$(reported)"
+}
+
+# A line of T1's stow: stow_line <stowing|stowed|stow-failed>
+stow_line() {
+  jq -cn --arg event "$1" '{ts: (now | todate), task: "T1", event: $event, machine: "home-pc", cause: "machine"}
+    + {stowing: {roles: ["builder"]}, stowed: {roles: ["builder"], worktrees: []}, "stow-failed": {reason: "no answer"}}[$event]' \
+    >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# A builder of T1's ticket 02, as team-worker logs its launch.
+launch_ticket_builder() {
+  jq -cn --arg wt "$wt" '{ts: (now | todate), task: "T1", event: "launch", role: "builder", ticket: "02",
+    session: "5d5d5d5d", worktree: $wt, toolkits: [], machine: "home-pc"}' >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# What stands on a task, of each kind: Daniel's hold, an ask that names two tickets, two waits
+# (one a ticket's) and a blocked: each_kind
+each_kind() {
+  run_bin -0 team-log T1 held message=1563000000000000900 "reason=Daniel parked it"
+  run_bin -0 team-log T1 asked id=a1 "text=Ship tickets 02 and 03?" 'tickets=["02","03"]'
+  run_bin -0 team-log T1 waiting on=GitHub "reason=an outage"
+  run_bin -0 team-log T1 blocked "reason=no access"
+  run_bin -0 team-log T1 waiting on=T7 "reason=ticket 02 needs its fix" session=5d5d5d5d
+}
+
+# assert_each_kind: the report and the run's lines give what each_kind logged.
+assert_each_kind() {
+  assert_equal "$(standing | jq -c 'del(.waits[].since)')" "$(jq -cn '{hold: "held: Daniel parked it",
+    asks: [{id: "a1", text: "Ship tickets 02 and 03?", tickets: ["02", "03"]}],
+    waits: [{id: "waiting-1", kind: "waiting", on: "GitHub", reason: "an outage", ticket: null},
+      {id: "blocked-1", kind: "blocked", on: null, reason: "no access", ticket: null},
+      {id: "waiting-2", kind: "waiting", on: "T7", reason: "ticket 02 needs its fix", ticket: "02"}]}')"
+  assert_equal "$(task_lines)" "$(printf '%s\n' \
+    "T1: on hold, not relaunched: held: Daniel parked it" \
+    "T1: unanswered ask a1: Ship tickets 02 and 03? (tickets 02, 03)" \
+    "T1: waiting on GitHub since $(standing | jq -r '.waits[0].since'): an outage" \
+    "T1: blocked since $(standing | jq -r '.waits[1].since'): no access" \
+    "T1: waiting on T7 since $(standing | jq -r '.waits[2].since'): ticket 02 needs its fix (ticket 02)")"
+}
+
+@test "a restart's orders: a wait on Daniel is refused with a shutdown's pause and with no park, and every resume lists the hold" {
+  captured
+  restarted
+  refuses_wait Daniel "has stopped (this machine's restart at $(boot_at))"
+  run_bin -0 team-log T1 paused cause=shutdown role=builder "reason=shut down"
+  refuses_wait Daniel "has stopped (this machine's restart at $(boot_at))"
+  run_bin -0 team-log T1 held message=1563000000000000900 "reason=Daniel parked it"
+
+  local boot
+  for boot in 5 100; do
+    restarted "$boot"
+    run_bin -0 --separate-stderr team-resume
+    assert_equal "$(jq -c '.tasks[0] | [.hold, .unstowed.roles]' "$(reported)")" '["held: Daniel parked it",["builder"]]'
+    assert_equal "$(task_lines)" "T1: on hold, not relaunched: held: Daniel parked it"
+  done
+}
+
+@test "a task with only a pause, unstowed or stowed, has nothing standing on it" {
+  captured
+  run_bin -0 team-log T1 paused cause=shutdown role=builder "reason=shut down"
+  restarted
+  run_bin -0 --separate-stderr team-resume
+  assert_equal "$(jq -c '.tasks[0].unstowed.roles' "$(reported)")" '["builder"]'
+  assert_equal "$(standing)" '{"hold":null,"asks":[],"waits":[]}'
+  assert_equal "$(task_lines)" ""
+
+  echo '[]' >"$HOME/sessions.json"
+  "$REPO_ROOT/bin/team-handoff" --here >/dev/null
+  echo '[]' >"$HOME/sessions.json"
+  run_bin -0 --separate-stderr team-resume
+  assert_equal "$(jq -c '.tasks[0].stowed.roles' "$(reported)")" '["builder"]'
+  assert_equal "$(standing)" '{"hold":null,"asks":[],"waits":[]}'
+  assert_equal "$(task_lines)" ""
+}
+
+@test "a stowed task's report lists the hold, the asks and every other wait" {
+  launch_ticket_builder
+  each_kind
+  "$REPO_ROOT/bin/team-handoff" --here >/dev/null
+  echo '[]' >"$HOME/sessions.json"
+
+  run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(jq -r '.tasks[0].stowed != null' "$(reported)")" true
+  assert_each_kind
+}
+
+@test "a task a restart left unstowed lists the same hold, asks and waits" {
+  captured
+  launch_ticket_builder
+  each_kind
+  restarted
+
+  run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(jq -r '.tasks[0].unstowed != null' "$(reported)")" true
+  assert_each_kind
+}
+
+@test "a crashed task lists the same hold, asks and waits" {
+  launch_ticket_builder
+  each_kind
+  "$REPO_ROOT/bin/team-config" capture >/dev/null
+  git -C "${wt:?}" push -q origin HEAD:refs/heads/feat/T1-work
+  git -C "${TEAM_HOME:?}" add ledger.jsonl machine
+  git -C "${TEAM_HOME:?}" commit -q -m "chore: the ledger"
+  git -C "${TEAM_HOME:?}" push -q origin dev
+  on_machine laptop unrenewed 75
+
+  resume_by_stealing
+
+  assert_equal "$(jq -r '.tasks[0].crashed != null' "$(reported)")" true
+  assert_each_kind
+}
+
+@test "an answered ask, a passed one and a wait that ended are in no field" {
+  captured
+  run_bin -0 team-log T1 asked id=a1 "text=Which port?"
+  run_bin -0 team-log T1 answered id=a1 "answer=the first"
+  run_bin -0 team-log T1 asked id=a2 "text=Which colour?"
+  run_bin -0 team-log T1 waiting on=GitHub "reason=an outage"
+  run_bin -0 team-log T1 resumed id=waiting-1
+  run_bin -0 team-log T1 blocked "reason=no access"
+  jq -cn --arg wt "$wt" '{ts: (now | todate), task: "T1", event: "launch", role: "builder", session: "81f08540",
+    worktree: $wt, toolkits: [], machine: "home-pc", past_ask: ["a2"]}' >>"$TEAM_HOME/ledger.jsonl"
+  restarted
+
+  run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(standing)" '{"hold":null,"asks":[],"waits":[]}'
+  assert_equal "$(task_lines)" ""
+}
+
+@test "a planner's own wait on Daniel from before a restart, or before its stow, is in waits" {
+  captured
+  jq -c 'if .event == "launch" then .role = "planner" else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/ledger.next"
+  mv "$TEAM_HOME/ledger.next" "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-log T1 waiting on=Daniel "reason=interviewing Daniel"
+  local waits='{"hold":null,"asks":[],"waits":[{"id":"waiting-1","kind":"waiting","on":"Daniel","reason":"interviewing Daniel","ticket":null}]}'
+  restarted
+
+  run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(standing | jq -c 'del(.waits[].since)')" "$waits"
+  assert_equal "$(standing | jq -r '.waits[0].since')" "$(ts_of waiting)"
+  assert_equal "$(task_lines)" "T1: waiting on Daniel since $(ts_of waiting): interviewing Daniel"
+
+  echo '[]' >"$HOME/sessions.json"
+  "$REPO_ROOT/bin/team-handoff" --here >/dev/null
+  echo '[]' >"$HOME/sessions.json"
+  run_bin -0 --separate-stderr team-resume
+  assert_equal "$(jq -r '.tasks[0].stowed != null' "$(reported)")" true
+  assert_equal "$(standing | jq -c 'del(.waits[].since)')" "$waits"
+}
+
+@test "after a failed stow, the worker's own wait is in waits, and its ask in asks alone" {
+  captured
+  stow_line stowing
+  stow_line stow-failed
+  run_bin -0 team-log T1 resumed all=true
+  run_bin -0 team-log T1 waiting on=GitHub "reason=an outage"
+  run_bin -0 team-log T1 asked id=a1 "text=Which port?"
+  restarted
+
+  run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(standing | jq -c 'del(.waits[].since)')" \
+    '{"hold":null,"asks":[{"id":"a1","text":"Which port?","tickets":null}],"waits":[{"id":"waiting-1","kind":"waiting","on":"GitHub","reason":"an outage","ticket":null}]}'
+  assert_equal "$(task_lines | head -n 1)" "T1: unanswered ask a1: Which port?"
+}
+
+@test "during a second stow and after its stowed, the ask stays in asks and the wait in waits" {
+  captured
+  stow_line stowing
+  stow_line stowed
+  run_bin -0 team-log T1 asked id=a1 "text=Which port?"
+  run_bin -0 team-log T1 waiting on=GitHub "reason=an outage"
+  stow_line stowing
+  echo '[]' >"$HOME/sessions.json"
+  local expected='{"hold":null,"asks":[{"id":"a1","text":"Which port?","tickets":null}],"waits":[{"id":"waiting-1","kind":"waiting","on":"GitHub","reason":"an outage","ticket":null}]}'
+
+  run_bin -0 --separate-stderr team-resume
+  assert_equal "$(standing | jq -c 'del(.waits[].since)')" "$expected"
+
+  stow_line stowed
+  echo '[]' >"$HOME/sessions.json"
+  run_bin -0 --separate-stderr team-resume
+  assert_equal "$(standing | jq -c 'del(.waits[].since)')" "$expected"
+}
+
+@test "past an ops launch, the word and ask before it are listed, and only a wait after it" {
+  captured
+  stow_line stowed
+  run_bin -0 team-log T1 held message=1563000000000000900 "reason=Daniel parked it"
+  run_bin -0 team-log T1 asked id=a1 "text=Which port?"
+  run_bin -0 team-log T1 waiting on=Jira "reason=before the ops session"
+  jq -cn '{ts: (now | todate), task: "T1", event: "launch", role: "ops", session: "0d0d0d0d",
+    toolkits: ["prod-read"], request: "https://discord.com/channels/1/2/3"}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-log T1 waiting on=GitHub "reason=after it"
+  echo '[]' >"$HOME/sessions.json"
+
+  run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(standing | jq -c 'del(.waits[].since, .waits[].id)')" \
+    '{"hold":"held: Daniel parked it","asks":[{"id":"a1","text":"Which port?","tickets":null}],"waits":[{"kind":"waiting","on":"GitHub","reason":"after it","ticket":null}]}'
+}
+
+# held_under_way: Daniel's hold logged between a stowing and its stowed, and the resume lists it.
+held_under_way() {
+  stow_line stowing
+  run_bin -0 team-log T1 held message=1563000000000000900 "reason=Daniel parked it"
+  stow_line stowed
+  echo '[]' >"$HOME/sessions.json"
+  run_bin -0 --separate-stderr team-resume
+  assert_equal "$(jq -r '.tasks[0].hold' "$(reported)")" "held: Daniel parked it"
+}
+
+@test "Daniel's hold logged between a first stowing and its stowed is listed" {
+  captured
+  held_under_way
+}
+
+@test "Daniel's hold logged between a second stowing and its stowed is listed" {
+  captured
+  stow_line stowing
+  stow_line stowed
+  held_under_way
+}
+
+@test "after a stow on home-pc and one from laptop, the report names the role that waits and the hold logged between them" {
+  hand_off
+  on_machine laptop run_bin -0 team-resume
+  on_machine laptop run_bin -0 team-log T1 held message=1563000000000000900 "reason=Daniel parked it"
+  on_machine laptop run_bin -0 team-stow T1
+  assert_contains "$output" "stowed: T1 roles builder;"
+
+  # The first run's coordinator is still live, so this run reports and then refuses a second one.
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_contains "$stderr" "a coordinator is already live"
+
+  assert_equal "$(jq -c '.tasks[0] | [.stowed.machine, .stowed.roles, .hold]' "$(reported)")" \
+    '["laptop",["builder"],"held: Daniel parked it"]'
+}
+
+@test "Daniel's hold logged after a failed stow stands through the next stow" {
+  captured
+  stow_line stowing
+  stow_line stow-failed
+  run_bin -0 team-log T1 held message=1563000000000000900 "reason=Daniel parked it"
+  stow_line stowing
+  stow_line stowed
+  echo '[]' >"$HOME/sessions.json"
+
+  run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(jq -c '.tasks[0] | [.hold, .stowed.roles]' "$(reported)")" '["held: Daniel parked it",["builder"]]'
+  assert_equal "$(task_lines)" "T1: on hold, not relaunched: held: Daniel parked it"
 }

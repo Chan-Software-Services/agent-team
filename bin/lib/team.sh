@@ -14,10 +14,10 @@
 # ledger_append, teamd_run, ledger_push, records_push, task_events, task_event_array,
 # known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files,
 # script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir, times_ms,
-# machine_name, os_release, team_os, host_headless, op_approver_refusal, claude_cache_dir,
-# tool_dirs, team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal,
-# worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under,
-# lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check,
+# machine_name, os_release, team_os, host_headless, boot_time, running_pids, op_approver_refusal,
+# claude_cache_dir, tool_dirs, team_tool_path, fence_reason, offline_since, offline_hold,
+# lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs,
+# path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check,
 # worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded,
 # detached, docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry,
 # pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths,
@@ -946,6 +946,34 @@ host_headless() {
     fi
   fi
   [[ $team_headless == yes ]]
+}
+
+# This boot's start in epoch seconds: on Linux btime in /proc/stat, on macOS the sec of sysctl -n
+# kern.boottime ("{ sec = 1766000000, usec = 0 } ..."). A session launched here before it cannot be
+# running from that launch, whatever ended it. A start it cannot read as a whole number prints
+# nothing and returns 1. Test seams: TEAM_BOOT_TIME, the start itself, and TEAM_PROC, the /proc to
+# read.
+boot_time() {
+  local boot=${TEAM_BOOT_TIME:-}
+  if [[ -z $boot ]]; then
+    case ${TEAM_KERNEL:-$(uname -s)} in
+      Linux) boot=$(awk '$1 == "btime" { print $2; exit }' "${TEAM_PROC:-/proc}/stat" 2>/dev/null) || boot='' ;;
+      Darwin)
+        boot=$(sysctl -n kern.boottime 2>/dev/null) || boot=''
+        [[ $boot =~ ^\{\ sec\ =\ ([0-9]+), ]] && boot=${BASH_REMATCH[1]} || boot=''
+        ;;
+    esac
+  fi
+  [[ $boot =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$boot"
+}
+
+# running_pids <a session list, claude agents --json's>: a JSON array of the pids in it that name
+# a running process this user may signal, as a session's own is.
+running_pids() {
+  local pid
+  jq -r '.[] | objects | .pid | numbers | select(. > 0)' <<<"$1" |
+    while read -r pid; do ! kill -0 "$pid" 2>/dev/null || echo "$pid"; done | jq -cs .
 }
 
 # op_approver_refusal - for a script about to start a production session: where its toolkits read
