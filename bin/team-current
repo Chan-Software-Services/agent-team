@@ -227,7 +227,7 @@ where_problem() {
   # shellcheck disable=SC2088 # a literal ~/, as the coordinator writes it
   [[ $path != '~/'* ]] || path=$HOME/${path#'~/'}
   [[ $path == /* ]] || path=$TEAM_HOME/$path
-  resolved=$(realpath -m -- "$path")
+  if plain_path "$path"; then resolved=$path; else resolved=$(realpath -m -- "$path"); fi
   if [[ $resolved == "$home"/* && -f $resolved ]]; then
     return 0
   elif [[ $resolved != "$home"/* ]] && is_temp "$resolved"; then

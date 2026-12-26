@@ -354,11 +354,11 @@ tasks/current.md:6: not an item line (- <kind> <task or -> <text> | <where> | <e
   assert_equal "$(ledger_reads team-current)" 1
 }
 
-# Put on PATH a logging sha256sum and date that run the machine's own.
-count_hashes_and_dates() {
+# Put on PATH a logging sha256sum, date and realpath that run the machine's own.
+count_programs() {
   local cmd
   export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
-  for cmd in sha256sum date; do
+  for cmd in sha256sum date realpath; do
     stub_script "$cmd" <<<"exec '$(command -v "$cmd")' \"\$@\""
     stub_command "$cmd"
   done
@@ -370,7 +370,7 @@ count_hashes_and_dates() {
   for i in {1..10}; do
     echo "- next - step $i | 1563000000000000045$TAIL" >>"$current"
   done
-  count_hashes_and_dates
+  count_programs
   TEAM_CURRENT_NOW='' run_bin -0 team-current check --json
   assert_equal "$(stub_calls sha256sum | wc -l)" 1
   assert_equal "$(stub_calls date)" '["-u","+%FT%TZ"]'
@@ -379,6 +379,25 @@ count_hashes_and_dates() {
   echo "# Current items" >"$current"
   run_bin -0 team-current check --json
   assert_equal "$(stub_calls sha256sum)" ""
+}
+
+@test "check resolves a where by realpath only when it holds a link or a dot part" {
+  local i
+  TEAM_HOME=$(realpath -- "$TEAM_HOME")
+  ln -s /etc/hosts "$TEAM_HOME/tasks/queued/hosts.md"
+  ln -s node-pin.md "$TEAM_HOME/tasks/queued/pin-link.md"
+  echo "# Current items" >"$current"
+  for i in {1..10}; do
+    echo "- next - step $i | tasks/queued/node-pin.md$TAIL" >>"$current"
+  done
+  count_programs
+  run_bin -0 team-current check
+  [[ $(stub_calls realpath) != *node-pin.md* ]]
+  # A link is followed: one to a file of the team home is a place, one out of it is none.
+  printf '%s\n' "# Current items" "- next - a link | tasks/queued/pin-link.md$TAIL" \
+    "- next - a dot | tasks/../tasks/queued/node-pin.md$TAIL" "- next - out | tasks/queued/hosts.md$TAIL" >"$current"
+  run_bin -1 team-current check
+  assert_equal "$output" "tasks/current.md:4: the where 'tasks/queued/hosts.md' is not a file in the team home"
 }
 
 @test "check takes a review date exactly when date does" {
