@@ -1,7 +1,9 @@
 #![cfg(test)]
 #![cfg(target_os = "macos")]
 
+use std::env;
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::thread;
@@ -11,6 +13,9 @@ use team_model::error::Error;
 use team_platform::contract::Subject;
 use team_platform::{Environment, Platform, ServiceSpec, ServiceStatus};
 use team_platform_macos::MacPlatform;
+
+const NO_PLATFORM: &str = "AGENT_TEAM_LIVE_LAUNCHD=1 asks for the live service case, and this process gives no platform to run it on: set HOME, or unset AGENT_TEAM_LIVE_LAUNCHD";
+const NO_DOMAIN: &str = "AGENT_TEAM_LIVE_LAUNCHD=1 asks for the live service case, and no launchd GUI domain answers launchctl print gui/<uid>: run it in a logged-in desktop session, or unset AGENT_TEAM_LIVE_LAUNCHD";
 
 struct Mac;
 
@@ -22,16 +27,14 @@ impl Subject for Mac {
     }
 
     fn service_platform(_root: &Path) -> Result<MacPlatform, String> {
-        if std::env::var_os("AGENT_TEAM_LIVE_LAUNCHD").is_none_or(|value| value != "1") {
+        if env::var_os("AGENT_TEAM_LIVE_LAUNCHD").is_none_or(|value| value != "1") {
             return Err(
                 "it installs a job in the live launchd GUI domain, so it runs only with AGENT_TEAM_LIVE_LAUNCHD=1"
                     .to_owned(),
             );
         }
-        let platform = MacPlatform::from_process().map_err(|error| error.to_string())?;
-        if !platform.gui_domain_answers() {
-            return Err("no launchd GUI domain answers launchctl print gui/<uid>".to_owned());
-        }
+        let platform = MacPlatform::from_process().expect(NO_PLATFORM);
+        assert!(platform.gui_domain_answers(), "{NO_DOMAIN}");
         Ok(platform)
     }
 }
@@ -45,13 +48,65 @@ fn a_processs_bound_sockets_are_the_paths_it_listens_on() {
 
 #[test]
 fn the_live_service_case_is_skipped_unless_it_is_asked_for() {
-    if std::env::var_os("AGENT_TEAM_LIVE_LAUNCHD").is_some_and(|value| value == "1") {
+    if env::var_os("AGENT_TEAM_LIVE_LAUNCHD").is_some_and(|value| value == "1") {
         return;
     }
     let root = tempfile::tempdir().expect("a temporary directory");
     match Mac::service_platform(root.path()) {
         Ok(_) => panic!("the live service case ran with AGENT_TEAM_LIVE_LAUNCHD unset"),
         Err(reason) => assert!(reason.contains("AGENT_TEAM_LIVE_LAUNCHD=1"), "{reason}"),
+    }
+}
+
+const CHILD: &str = "TEAM_PLATFORM_MACOS_LIVE_CHILD";
+
+fn asked_for_in_a_child(test: &str, home: Option<&Path>) -> Option<String> {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    if env::var_os(CHILD).is_some() {
+        let _ = Mac::service_platform(root.path());
+        return None;
+    }
+    let bin = root.path().join("bin");
+    fs::create_dir(&bin).expect("the stub's directory");
+    symlink("/usr/bin/false", bin.join("launchctl")).expect("the failing stub");
+    let mut child = Command::new(env::current_exe().expect("this test binary"));
+    child
+        .args(["--exact", test])
+        .env(CHILD, "1")
+        .env("AGENT_TEAM_LIVE_LAUNCHD", "1")
+        .env("PATH", &bin);
+    match home {
+        Some(home) => child.env("HOME", home),
+        None => child.env_remove("HOME"),
+    };
+    let output = child.output().expect("the child test runs");
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success(), "{said}");
+    Some(said)
+}
+
+#[test]
+fn an_asked_for_live_case_with_no_gui_domain_fails() {
+    let home = tempfile::tempdir().expect("a temporary directory");
+    if let Some(said) = asked_for_in_a_child(
+        "an_asked_for_live_case_with_no_gui_domain_fails",
+        Some(home.path()),
+    ) {
+        assert!(said.contains(NO_DOMAIN), "{said}");
+    }
+}
+
+#[test]
+fn an_asked_for_live_case_whose_platform_cannot_be_read_fails() {
+    if let Some(said) = asked_for_in_a_child(
+        "an_asked_for_live_case_whose_platform_cannot_be_read_fails",
+        None,
+    ) {
+        assert!(said.contains(NO_PLATFORM), "{said}");
     }
 }
 
