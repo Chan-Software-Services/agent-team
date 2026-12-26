@@ -194,8 +194,9 @@ _ledger_grep() {
 #             the threads of the closed tasks, and those each closing names
 #   T<n>      the lines that name the task
 # Other lines come too, so the program selects its own. An error of jq's names the ledger, by the
-# number the line has among the lines kept. When a step of the filter fails, it says so in one line
-# on stderr and the program reads the ledger itself.
+# number the line has among the lines kept, but when the program ran on the whole ledger.jq, where
+# it names the file of the kept lines. When a step of the filter fails, it says so in one line on
+# stderr and the program reads the ledger itself.
 ledger_read() {
   local mode=$1 ledger=$TEAM_HOME/ledger.jsonl kept='' status=0
   shift

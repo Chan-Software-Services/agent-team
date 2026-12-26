@@ -1313,12 +1313,13 @@ SCRIPT
     "$STATE_DIR/readings.jsonl")" '[["T7",0],["T9",400]]'
 }
 
-# sample_machine with seven more tasks' worktrees that git lists in agent-team's primary checkout,
-# and a ledger of 99 lines. Open T9 has worktree 2, ticket 02 in worktree 3, ticket 04 moved from 9
-# to 5 and ticket 05, returned, whose worktree 6 git still lists, as it does 4, on ticket 03's
-# branch, which the ledger does not hold. T30, in worktree 10, is not in the ledger. Closed T40 and
-# T42 returned their worktrees, 11 and 13, and closed T41 and T43 never did, 12 and 14; T40 and T41
-# have forty notes each, and T42 and T43 withdrew the default merge word.
+# sample_machine with nine more worktrees that git lists in agent-team's primary checkout, four of
+# T9 and one of each of five more tasks, and a ledger of 99 lines. Open T9 has worktree 2, ticket 02
+# in worktree 3, ticket 04 moved from 9 to 5 and ticket 05, returned, whose worktree 6 git still
+# lists, as it does 4, on ticket 03's branch, which the ledger does not hold. T30, in worktree 10,
+# is not in the ledger. Closed T40 and T42 returned their worktrees, 11 and 13, and closed T41 and
+# T43 never did, 12 and 14; T40 and T41 have forty notes each, and T42 and T43 withdrew the default
+# merge word.
 held_machine() {
   sample_machine
   local primary=$HOME/agent-team pool=$HOME/agent-team/.claude/worktrees spec branch number task

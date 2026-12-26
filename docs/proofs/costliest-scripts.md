@@ -164,7 +164,7 @@ It is called the one ledger question below, and it is the bound of nine rows:
 
 ### The current check
 
-It says of each of its items whether its line is well formed, its place exists, its end is still to come, and its id is no other's.
+It says of each of its items whether its line is well formed, its place exists, its review date is at most 7 days after it was added, its task has closed, and an earlier line is the same up to its place.
 
 - **Its list once**, 0.024 MB, and **the ledger once**, since a closing or a merge anywhere in it ends an item.
 - **Each item's place once**: a file not looked at could be gone. The list's items name 50 files of the team home, so 50 entries; the others name a page, a message or a ledger line.
@@ -899,7 +899,8 @@ One row's wall is above its before, the capacity plan's, 35.6 for 34.6 s, on the
 One part's is too, the heartbeat's ledger check inside row 7, 0.690 and 0.708 s: neither PR changed it, and its runs of one code spread by more, 0.654 to 0.835 s of CPU.
 
 **What changed nothing of its own.**
-Rows 3, 4, 5, 7, 9, 11, 16 and 17 were changed by the library's start and the ledger's readers alone, or by a script they run.
+Rows 4, 5, 7, 9, 11, 16 and 17 were changed by the library's start and the ledger's readers alone, or by a script they run.
+Row 3 was too, but for one change of its own: its ledger program folds each open task once.
 The second PR did not touch row 10's script at all, so its two figures are the first comparison's.
 Row 7 runs the export: of a heartbeat's gain, 9.4 CPU s on the VPS in the evening are the first PR's export and in none of the row's figures.
 

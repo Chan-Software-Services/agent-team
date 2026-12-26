@@ -127,8 +127,8 @@ queue_status() {
   team_tmp_rm "$out" "$err"
 }
 
-# The ledger, read once, so every part is of one moment: its facts, then each open task's events,
-# kept in a file of its own for team-tickets.
+# The ledger's facts, then each open task's events, from one read, so these parts are of one moment;
+# each task's events are kept in a file of its own for team-tickets.
 printf '%s\n' "$LIVE_SESSIONS" >"$tmp/sessions"
 ledger_read open '$sessions[0] as $sessions | ledger_events | snapshot_facts($sessions)' -nRr \
   --slurpfile sessions "$tmp/sessions" >"$tmp/read"

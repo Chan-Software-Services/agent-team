@@ -1385,7 +1385,7 @@ address_looks() {
 
 @test "image_magic knows each signature by its bytes alone, from a file or a pipe, and reads no more than 16" {
   # <type> <signature in hex>, a type of - being none. Each is asked for as it stands, and cut one
-  # byte short, which leaves it none.
+  # byte short, gif's two, which leaves it none.
   local signatures="png 89504e47
 jpeg ffd8ff
 gif 4749463837

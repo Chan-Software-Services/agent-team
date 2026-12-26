@@ -1269,14 +1269,14 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-brief` | `team-core` | `vcs` | 5c | Briefs from `templates/` |
 | `bin/team-capacity` | `team-core` | `platform` | 5c | The admission rule of a launch and of a run; the limits are Platform's; its private `--tasks` serves `bin/team-sweep` alone and is not ported |
 | `bin/team-catch-up` | `team-core` | `vcs` | 5d | |
-| `bin/team-checkpoint` | `team-core` | `vcs` | 5d | Pushes the records, then anchors the lease at the pushed commit through `team lease anchor`; reads the origin's `wip` refs once a run, and `--cpu` prints a run's CPU by its parts. Step 5d must keep that a repository in a build or Playwright folder is left out of a task's archive. A project's registry entry and the secret targets are asked for again only when their file has changed, which step 5d need not keep as they are |
+| `bin/team-checkpoint` | `team-core` | `vcs` | 5d | Pushes the records, then anchors the lease at the pushed commit through `team lease anchor`; reads the origin's `wip` refs once a run, and `--cpu` prints a run's CPU by its parts. Step 5d must keep that a repository in a build or Playwright folder is left out of a task's archive. A project's registry entry and the secret targets are asked for again only when their file has changed or the last read of it failed, which step 5d need not keep as they are |
 | `bin/team-checks` | `team-core` | `vcs`, `platform` | 5d | A shared clone at the head, under the heavy-run lock |
 | `bin/team-ci-run` | `team-core` | `vcs` | 5d | |
 | `bin/team-ci-wait` | `team-core` | `vcs` | 5d | |
 | `bin/team-clean-messages` | `team-core` | `vcs` | 5d | |
 | `bin/team-close` | `team-core` | `vcs`, `harness`, `stacks`, `platform` | 5d | |
 | `bin/team-config` | `team-cli` | `harness`, `platform` | 8 | The machine's harness config, through the adapter's render-config |
-| `bin/team-current` | `team-core` | `none` | 4, 5b | Its asks and owes are requests from step 4; its `next` and `watch` retire with step 5b's attention items; `check` starts no process for an item's id or date, cuts each item's line once, and reads only the closings and merges (`ledger_read ends`), of which step 5b has nothing to keep |
+| `bin/team-current` | `team-core` | `none` | 4, 5b | Its asks and owes are requests from step 4; its `next` and `watch` retire with step 5b's attention items; `check` starts one `sha256sum` for all its items' ids and no `date` for their dates, finds the first of each item's lines in one pass, and reads only the closings and merges (`ledger_read ends`), of which step 5b has nothing to keep |
 | `bin/team-digest` | `teamd` | `clock`, `api` | 6 | The posted digest: a timer of the clock port fires once per slot of `assistant/digest.json`'s schedule; its sections are read model queries a door renders |
 | `bin/team-doctor` | `team-cli` | `platform`, `vcs` | 8 | Its checks become probes `teamd` runs |
 | `bin/team-drill` | `team-core` | `none` | 5b | A drill's run becomes a ledger event |
@@ -1304,7 +1304,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-review-status` | `team-cli` | `vcs` | 5d | A reviewer's report |
 | `bin/team-run-approved` | `team-core` | `platform`, `api` | 5d | Bound to the approved bytes, with a single-use `Attestation` |
 | `bin/team-secrets` | `team-platform` | `platform` | 8 | `SecretStore` and the 1Password provider |
-| `bin/team-snapshot` | `team-core` | `api` | 5b | A read model view; no verb returns a task's state today, and `status` is `teamd`'s own health alone; one program parses the ledger once for every part, the held merge locks are found by one look, and each base's rules are asked of GitHub once a run |
+| `bin/team-snapshot` | `team-core` | `api` | 5b | A read model view; no verb returns a task's state today, and `status` is `teamd`'s own health alone; one program parses the ledger once for every part but the queue's, the held merge locks are found by one look, and each base's rules are asked of GitHub once a run |
 | `bin/team-stack` | `team-core` | `stacks`, `vcs` | 5c | |
 | `bin/team-state` | `team-core` | `api` | 5b | A read model view |
 | `bin/team-stow` | `team-core` | `harness`, `vcs` | 5c | |

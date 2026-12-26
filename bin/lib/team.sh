@@ -963,7 +963,7 @@ machine_name() {
 # A value of the os-release file, unquoted, into OS_RELEASE_VALUE: os_release_value <key>. It is
 # empty and 1 is returned for a key the file does not name, 2 for a file that cannot be read.
 # TEAM_OS_RELEASE names the file to read instead of /etc/os-release (the tests' seam).
-# Every script's start runs it (os_name), so it starts no process and no subshell.
+# Every script's start on Linux runs it (os_name), so it starts no process and no subshell.
 os_release_value() {
   local file=${TEAM_OS_RELEASE:-/etc/os-release} line
   OS_RELEASE_VALUE=''
