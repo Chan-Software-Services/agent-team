@@ -157,15 +157,15 @@ The arm:
   The coordinator launches that first builder with the flag, since a builder never takes its planner's toolkits; `team-next` then carries it on to the task's later builders and its reviewers.
 - A task given `rust` at any launch is in neither arm, since rust-analyzer gives its sessions the `LSP` tool anyway.
 - Conventioner joins once Daniel has lifted the hold on its tasks and the coordinator has listed `lsp` in its `toolkits`.
-- After the first arm builder that edited a served file, the coordinator checks that its row's `diagnostic_sets` (`team-tokens --json --task T<n>`, in `outcomes.language_servers`) is the count its transcript gives, since the shape of a diagnostics attachment was read from Claude Code's binary and never seen in a worker's transcript.
-  The first command prints how many attachments of each type the transcript has, and the second how many files with a diagnostic the `diagnostics` ones name:
+- After the first arm builder that edited a served file, the coordinator checks that its row's `diagnostic_sets` (`team-tokens --json --task T<n>`, in `outcomes.language_servers`) is the sum of the counts that the transcripts of the builder sessions in that row give, since the shape of a diagnostics attachment was read from Claude Code's binary and never seen in a worker's transcript.
+  For each transcript, the first command prints how many attachments of each type it has, and the second how many files with a diagnostic its `diagnostics` ones name:
 
   ```bash
-  jq -r '.attachment?.type? // empty' <transcript> | sort | uniq -c
-  jq -s '[.[] | select(.isSidechain != true) | .attachment? | select(.type? == "diagnostics") | [.files[]? | select((.diagnostics | length) > 0) | .uri] | unique | length] | add // 0' <transcript>
+  jq -Rr 'fromjson? | .attachment?.type? // empty' <transcript> | sort | uniq -c
+  jq -nR '[inputs | fromjson? | objects | select(.isSidechain != true) | .attachment? | objects | select(.type == "diagnostics") | [.files | arrays[] | objects | select(any(.diagnostics | arrays[]; type == "object")) | .uri | strings] | unique | length] | add // 0' <transcript>
   ```
 
-  The check fails when the second count is not the row's, when the second command errors or gives 0 though the first lists `diagnostics`, or when the first lists none though the builder's edits left type errors.
+  The check fails when the second command's counts do not add up to the row's, when they are all 0 though the first lists `diagnostics`, or when the first lists none though the builder's edits left type errors.
   Then no diagnostics figure is read until `team-tokens` is fixed.
 
 The pilot:
@@ -182,16 +182,16 @@ The pilot:
 - Either way the coordinator writes the pilot's note to Daniel, the shares first, and keeps it in the team home as `projects/<project>/setup-trials/<YYYY-MM-DD>-pilot-lsp.md`, the date the project's `<start>`'s.
 
 The full trial follows only on Daniel's yes and their size.
-It takes the measures of "The setup trial's measures", weighed by PR size as "The setup trial's baseline" says, over the tasks the pilot's rule on changed files counts, and beside them, for each arm:
+It takes the measures of "The setup trial's measures", weighed by PR size as "The setup trial's baseline" says, and beside them, for each arm:
 
-- From the same `outcomes.language_servers` rows: the Read calls and the Bash search calls per session, a task's `read_calls_per_session` and `search_calls_per_session` each weighed by its `sessions`; the diagnostics acted on, `diagnostic_sets_acted` of `diagnostic_sets`; and the type errors caught before review, the builder rows' `error_sets_acted` of `error_sets`.
+- From the same `outcomes.language_servers` rows, each role apart: the Read calls and the Bash search calls per session, a task's `read_calls_per_session` and `search_calls_per_session` each weighed by its `sessions`; the diagnostics acted on, `diagnostic_sets_acted` of `diagnostic_sets`; and the type errors caught before review, the builder rows' `error_sets_acted` of `error_sets`.
 - A set is one file in one delivery of diagnostics, and it is acted on when the session edits that file again, by an edit tool, before the file's next diagnostics and before the session's end.
   That is an upper bound, since the later edit may have fixed something else, and the note says so.
 - Memory: the median and the largest of its builder sessions' peaks, and for each the difference between the arms times three, the builders the team runs at once at the `minor` level.
   A median cannot be summed from the tasks' `memory_median_gib`, so it is read from this machine's cost lines, with the arm's counted tasks named in `tasks`:
 
   ```bash
-  jq -nR --argjson tasks '["T<n>", "T<m>"]' '[inputs | fromjson? | objects | select(.kind == "session:builder" and .session and (.task | IN($tasks[])))] | group_by(.session[:8]) | map((map(.peak_bytes) | max) / 1073741824) | sort | select(length > 0) | {sessions: length, median_gib: ((.[(length - 1) / 2 | floor] + .[length / 2 | floor]) / 2), largest_gib: last}' ~/.local/state/agent-team/capacity/costs.jsonl
+  jq -nR --argjson tasks '["T<n>", "T<m>"]' '[inputs | fromjson? | objects | select(.kind == "session:builder" and (.session | type) == "string" and (.peak_bytes | type) == "number" and (.task | IN($tasks[])))] | group_by(.session[:8]) | map((map(.peak_bytes) | max) / 1073741824) | sort | select(length > 0) | {sessions: length, median_gib: ((.[(length - 1) / 2 | floor] + .[length / 2 | floor]) / 2), largest_gib: last}' ~/.local/state/agent-team/capacity/costs.jsonl
   ```
 
 Its notes are `projects/<project>/setup-trials/<YYYY-MM-DD>-builder-lsp.md` and `-reviewer-lsp.md`, and it ends as "The end of a setup trial" says.
