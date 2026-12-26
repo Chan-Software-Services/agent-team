@@ -83,6 +83,10 @@ routed() {
   routed agent-team:cargo-test 'cargo test' "$(composed 'A=1 cd crates && B=2 cargo test')"
 }
 
+@test "a composed call that starts with quoted and substituted settings runs under team-heavy test" {
+  routed agent-team:bats bats "$(composed 'PATH="$X/shim:$PATH" TMPDIR=$(cat "$X/dir") bats tests/a.bats')"
+}
+
 @test "a call is the kind of the first pattern it starts with, so a longer one listed first has its own" {
   export TEAM_TEST_COMMANDS=$'cargo nextest run --workspace\ncargo nextest'
   routed agent-team:cargo-nextest-run---workspace 'cargo nextest run --workspace' "$(composed 'cargo nextest run --workspace')"
