@@ -49,8 +49,8 @@ export function pathWithoutTailscale() {
   return tailscaleFree;
 }
 
-// The environment a command under test gets: nothing of the session running the test, whose role
-// and runtime directory are its own.
+// The environment a command under test gets: of the session running the test, its PATH without
+// tailscale and its TEAM_CHROME alone, never its role or runtime directory.
 export function viewEnv(env = {}) {
   const home = env.HOME ?? tempDir("walk-view-home");
   return {

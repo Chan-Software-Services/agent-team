@@ -11,7 +11,8 @@
 //                by, no service worker answers a load, the page's own included, and preloading is
 //                turned off in the profile
 //       onPicture({ kind, width, height, input, jpeg })   a moving (0) or sharp (1) picture, the
-//                page's CSS size, and the number of the last input the browser had taken
+//                page's CSS size, and the number of an input: for a moving picture the last one given
+//                to the browser before it was drawn, for a sharp one the last the browser answered
 //       onState()     state() may answer something new
 //       onNotice(text)    words for the person watching
 //       onGone()      the browser, or its tab, ended without close()
@@ -405,7 +406,8 @@ export async function startBrowser({ binary, port, profile, pages, onPicture, on
     stillTimer = setTimeout(takeStill, ms);
   }
 
-  // A still being captured, and the input the browser is taking: neither begins during the other.
+  // The capture of a still at a scale over 1, and the input the browser is taking: neither begins
+  // during the other.
   let capture = null;
   let sending = null;
 

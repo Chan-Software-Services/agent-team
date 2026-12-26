@@ -24,7 +24,8 @@ import { pathWithoutTailscale, runView } from "./walk-view.mjs";
 
 const tailnetPreload = join(repoRoot, "tests", "toolkits", "helpers", "fake-tailnet.cjs");
 
-// Shared by the stubs: the unit is the file unit.pid beside them, empty while it starts.
+// Shared by the stubs: the unit is the file unit.pid in the directory above theirs, empty while it
+// starts.
 const common = `
 const fs = require("node:fs");
 const path = require("node:path");

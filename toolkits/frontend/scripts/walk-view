@@ -8,7 +8,7 @@
 //           answers, and prints the two ways in with one key: over Tailscale when check passes,
 //           else why not, and over SSH always. Linux with a user manager alone. One view runs at a
 //           time: with one running, a taken port or a view that does not answer within 30 s, it
-//           exits 1 saying which, and leaves no unit.
+//           exits 1 saying which, and leaves no unit of its own.
 //   stop    stops the unit and waits for its end; "walk-view: not running" with none, exit 0.
 //   status  whether a view runs, its mode, how long it has had no input and whether its page has a
 //           question open; --json: {running, mode, task, page, since, idle_seconds, dialog}. Never
@@ -16,14 +16,15 @@
 //   check   whether this host's Tailscale lets Daniel's devices reach the view and this host reach
 //           none of theirs, one line per point (walk-view/tailnet.mjs says which), each device with
 //           the day it was last ok; exits 0 when nothing failed, there is a device and each is ok
-//           now or was before, else 1.
+//           now or was ok when last tried, else 1.
 //   serve   runs the view in the foreground until it is ended (SIGTERM, SIGINT or SIGHUP) or its
 //           Chromium ends: it starts a headless Chromium on <url>, an http page on localhost or
 //           127.0.0.1, serves the view on 127.0.0.1:7979 and prints "walk-view: serving on <its
 //           address>". A document of any other origin is not loaded, and the browser keeps one tab
 //           and downloads nothing. The page it serves needs no key; to see the site, its WebSocket
-//           takes the key this start made, which is in state.json in the runtime directory and
-//           nowhere else (walk-view/server.mjs says what passes over it). It exits 0 when ended,
+//           takes the key this start made, which serve writes to state.json in the runtime
+//           directory and never prints (walk-view/server.mjs says what passes over it). It exits
+//           0 when ended,
 //           1 when its Chromium ended or it could not start: a browser already on 127.0.0.1:9222,
 //           another program on either port, no Chrome, or a runtime directory open to others.
 //           With --try in place of --page, it starts on a try page of its own, served on another

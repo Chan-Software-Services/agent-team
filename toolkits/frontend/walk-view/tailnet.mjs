@@ -4,7 +4,8 @@
 //
 //   const found = await check(env);
 //       found.points   each point as one line, "ok: ...", "FAILED: ..." or "not tested: ..."
-//       found.ok       nothing FAILED, there is a device, and each is ok now or was before
+//       found.ok       nothing FAILED, there is a device, and each is ok now or was ok when last
+//                      tried
 //       found.why      why not, in one line
 //       found.name     this host's name in the tailnet, when `tailscale status` gave one
 //       found.unkept   why checked.json could not be written, when it could not

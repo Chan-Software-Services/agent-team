@@ -582,7 +582,7 @@ test("on the try page the delay line shows a median and a largest, and each conn
   await until(async () => (await page.title()) === "Try the walk view", 20_000, () => "not the try page");
   assert.equal(await delayLine(page).textContent(), "Delay: press the page to measure");
 
-  // The first tile, across the page's middle, changes colour on each press.
+  // The tile, across the page's middle, changes colour on each press.
   const box = await picture(page).boundingBox();
   const tile = { x: box.width / 2 - 200, y: 130 };
   const colour = () => colourAt(page, tile.x / box.width, tile.y / box.height);
@@ -595,7 +595,8 @@ test("on the try page the delay line shows a median and a largest, and each conn
   const shown = /^Delay: (\d+) ms, slowest (\d+) ms$/;
   await until(async () => shown.test(await delayLine(page).textContent()), 20_000, () => "no figures");
 
-  // A phone takes over, which ends the laptop's connection, and the view's end ends the phone's.
+  // A phone takes over, which ends the laptop's connection, and a wrong link opened on the phone
+  // ends the phone's.
   const second = await open(t, link(view), phone);
   await says(page, "moved");
   await second.getByText("Delay: press the page to measure").waitFor();
@@ -709,7 +710,7 @@ test("every control has a name, is reached by Tab with a ring, and is at least 4
       last = next;
     }
     assert.deepEqual(reached.sort(), controls(touch).map(([, name]) => name).sort(), `at ${device.viewport.width}`);
-    // Keys go to the page while the field has the focus, and the way out is said.
+    // With the field focused, the view does not scroll sideways.
     await page.getByRole("textbox", { name: "Type in the page" }).focus();
     const narrowEnough = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     assert.ok(narrowEnough, "the view scrolls sideways");
