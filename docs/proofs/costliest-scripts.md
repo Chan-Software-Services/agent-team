@@ -84,7 +84,7 @@ The same prices on the laptop, for the second comparison alone:
 | Loading a kB of Python | 0.0873 ms compiled at the call, 0.0123 ms from a compiled copy |
 
 Their output is under "The laptop's unit prices", below, but for `grep`'s, whose output was not kept.
-A start costs 1.8 to 6 times what it does on the VPS, but for `gh`'s, which costs less, and reading a MB about as much or twice, so a script of many small programs is dearer here.
+A start costs 1.8 to 6 times what it does on the VPS, but for `gh`'s, which costs less, and reading a MB by lines 1.1 to 2.4 times, so a script of many small programs is dearer here.
 
 ## Bound
 
