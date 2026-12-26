@@ -355,7 +355,17 @@ fn read_source_in_the_assistant_channel_finds_a_message_in_a_thread_under_it() {
     let fixture = Fixture::new();
     let thread = "1006";
     let holding = thread_holding_the_message(&fixture, thread, ASSISTANT);
-    active_threads(&fixture, json!([holding]));
+    let quiet_since = json!({
+        "id": "1007",
+        "parent_id": ASSISTANT,
+        "last_message_id": (MESSAGE - 1).to_string(),
+    });
+    let opened_after = json!({
+        "id": (MESSAGE + 1).to_string(),
+        "parent_id": ASSISTANT,
+        "last_message_id": null,
+    });
+    active_threads(&fixture, json!([quiet_since, opened_after, holding]));
     let answer = fixture.run(
         DoorJobKind::ReadSource,
         json!({"message": discord(MESSAGE), "places": ["assistant"]}),
@@ -365,6 +375,16 @@ fn read_source_in_the_assistant_channel_finds_a_message_in_a_thread_under_it() {
     assert_eq!(
         answer["place"],
         json!({"conversation": discord(thread), "role": "assistant"})
+    );
+    assert_eq!(
+        fixture.discord.lines(),
+        [
+            format!("GET channels/{ASSISTANT}/messages/{MESSAGE}"),
+            format!("GET channels/{ASSISTANT}"),
+            format!("GET guilds/{GUILD}/threads/active"),
+            format!("GET channels/{thread}/messages/{MESSAGE}"),
+            format!("GET channels/{thread}"),
+        ]
     );
 }
 
@@ -404,30 +424,6 @@ fn read_source_in_the_coordinator_channel_looks_in_no_thread_under_it() {
     assert_eq!(
         fixture.discord.lines(),
         [format!("GET channels/{COORDINATOR}/messages/{MESSAGE}")]
-    );
-}
-
-#[test]
-fn read_source_asks_only_the_threads_that_were_open_and_spoken_in_when_the_message_was_sent() {
-    let fixture = Fixture::new();
-    active_threads(
-        &fixture,
-        json!([
-            {"id": "1006", "parent_id": ASSISTANT, "last_message_id": (MESSAGE - 1).to_string()},
-            {"id": (MESSAGE + 1).to_string(), "parent_id": ASSISTANT, "last_message_id": null},
-            {"id": "1007", "parent_id": ASSISTANT, "last_message_id": MESSAGE.to_string()},
-            {"id": "1008", "parent_id": ASSISTANT, "last_message_id": null},
-        ]),
-    );
-    let answer = fixture.run(
-        DoorJobKind::ReadSource,
-        json!({"message": discord(MESSAGE), "places": ["assistant"]}),
-        Duration::from_secs(20),
-    );
-    assert_eq!(Value::Object(answer), json!({"read": "not-found"}));
-    assert_eq!(
-        fixture.discord.lines().split_off(3),
-        ["1007", "1008"].map(|thread| format!("GET channels/{thread}/messages/{MESSAGE}"))
     );
 }
 
