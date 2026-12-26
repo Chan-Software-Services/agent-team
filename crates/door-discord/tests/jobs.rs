@@ -24,6 +24,7 @@ const BOT: &str = "1002";
 const COORDINATOR: &str = "1003";
 const INTERVIEW: &str = "1004";
 const ASSISTANT: &str = "1005";
+const GUILD: &str = "1009";
 const MESSAGE: u64 = message_id(1_462_015_105_796, 131_079);
 const SHORT: Duration = Duration::from_millis(200);
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
@@ -319,9 +320,150 @@ fn read_source_in_a_thread_takes_its_parent_channels_role() {
     );
 }
 
+fn active_threads(fixture: &Fixture, threads: Value) {
+    fixture.discord.on(
+        &format!("GET channels/{ASSISTANT}"),
+        vec![ok(
+            json!({"id": ASSISTANT, "type": 0, "guild_id": GUILD, "parent_id": null}),
+        )],
+    );
+    fixture.discord.on(
+        &format!("GET guilds/{GUILD}/threads/active"),
+        vec![ok(json!({"threads": threads, "members": []}))],
+    );
+}
+
+fn thread_holding_the_message(fixture: &Fixture, thread: &str, parent: &str) -> Value {
+    let channel = json!({
+        "id": thread,
+        "type": 11,
+        "parent_id": parent,
+        "last_message_id": (MESSAGE + 1).to_string(),
+    });
+    fixture.discord.on(
+        &format!("GET channels/{thread}/messages/{MESSAGE}"),
+        vec![ok(message(MESSAGE, DANIEL, json!({})))],
+    );
+    fixture
+        .discord
+        .on(&format!("GET channels/{thread}"), vec![ok(channel.clone())]);
+    channel
+}
+
+#[test]
+fn read_source_in_the_assistant_channel_finds_a_message_in_a_thread_under_it() {
+    let fixture = Fixture::new();
+    let thread = "1006";
+    let holding = thread_holding_the_message(&fixture, thread, ASSISTANT);
+    active_threads(&fixture, json!([holding]));
+    let answer = fixture.run(
+        DoorJobKind::ReadSource,
+        json!({"message": discord(MESSAGE), "places": ["assistant"]}),
+        Duration::from_secs(20),
+    );
+    assert_eq!(answer["read"], json!("found"), "{answer:?}");
+    assert_eq!(
+        answer["place"],
+        json!({"conversation": discord(thread), "role": "assistant"})
+    );
+}
+
+#[test]
+fn read_source_never_looks_in_a_thread_under_another_channel() {
+    let fixture = Fixture::new();
+    let threads = [("1006", COORDINATOR), ("1007", INTERVIEW), ("1008", "1010")]
+        .map(|(thread, parent)| thread_holding_the_message(&fixture, thread, parent));
+    active_threads(&fixture, json!(threads));
+    let answer = fixture.run(
+        DoorJobKind::ReadSource,
+        json!({"message": discord(MESSAGE), "places": ["assistant"]}),
+        Duration::from_secs(20),
+    );
+    assert_eq!(Value::Object(answer), json!({"read": "not-found"}));
+    assert_eq!(
+        fixture.discord.lines(),
+        [
+            format!("GET channels/{ASSISTANT}/messages/{MESSAGE}"),
+            format!("GET channels/{ASSISTANT}"),
+            format!("GET guilds/{GUILD}/threads/active"),
+        ]
+    );
+}
+
+#[test]
+fn read_source_in_the_coordinator_channel_looks_in_no_thread_under_it() {
+    let fixture = Fixture::new();
+    let holding = thread_holding_the_message(&fixture, "1006", COORDINATOR);
+    active_threads(&fixture, json!([holding]));
+    let answer = fixture.run(
+        DoorJobKind::ReadSource,
+        json!({"message": discord(MESSAGE), "places": ["coordinator"]}),
+        Duration::from_secs(20),
+    );
+    assert_eq!(Value::Object(answer), json!({"read": "not-found"}));
+    assert_eq!(
+        fixture.discord.lines(),
+        [format!("GET channels/{COORDINATOR}/messages/{MESSAGE}")]
+    );
+}
+
+#[test]
+fn read_source_asks_only_the_threads_that_were_open_and_spoken_in_when_the_message_was_sent() {
+    let fixture = Fixture::new();
+    active_threads(
+        &fixture,
+        json!([
+            {"id": "1006", "parent_id": ASSISTANT, "last_message_id": (MESSAGE - 1).to_string()},
+            {"id": (MESSAGE + 1).to_string(), "parent_id": ASSISTANT, "last_message_id": null},
+            {"id": "1007", "parent_id": ASSISTANT, "last_message_id": MESSAGE.to_string()},
+            {"id": "1008", "parent_id": ASSISTANT, "last_message_id": null},
+        ]),
+    );
+    let answer = fixture.run(
+        DoorJobKind::ReadSource,
+        json!({"message": discord(MESSAGE), "places": ["assistant"]}),
+        Duration::from_secs(20),
+    );
+    assert_eq!(Value::Object(answer), json!({"read": "not-found"}));
+    assert_eq!(
+        fixture.discord.lines().split_off(3),
+        ["1007", "1008"].map(|thread| format!("GET channels/{thread}/messages/{MESSAGE}"))
+    );
+}
+
+#[test]
+fn read_source_is_unreachable_when_the_assistant_channels_threads_cannot_be_listed() {
+    let fixture = Fixture::new();
+    let job = json!({"message": discord(MESSAGE), "places": ["assistant"]});
+    active_threads(&fixture, json!([]));
+    fixture.discord.on(
+        &format!("GET guilds/{GUILD}/threads/active"),
+        vec![status(502, json!({"message": "Bad Gateway"}))],
+    );
+    let answer = fixture.run(
+        DoorJobKind::ReadSource,
+        job.clone(),
+        Duration::from_secs(20),
+    );
+    assert_eq!(answer["read"], json!("unreachable"), "{answer:?}");
+    fixture.discord.on(
+        &format!("GET channels/{ASSISTANT}"),
+        vec![ok(json!({"id": ASSISTANT}))],
+    );
+    let answer = fixture.run(DoorJobKind::ReadSource, job, Duration::from_secs(20));
+    assert!(
+        answer["reason"]
+            .as_str()
+            .expect("a reason")
+            .contains("names no guild"),
+        "{answer:?}"
+    );
+}
+
 #[test]
 fn read_source_is_not_found_when_every_place_answers_404_and_unreachable_when_one_cannot_be_read() {
     let fixture = Fixture::new();
+    active_threads(&fixture, json!([]));
     let job = json!({"message": discord(MESSAGE), "places": ["coordinator", "assistant"]});
     let answer = fixture.run(
         DoorJobKind::ReadSource,
