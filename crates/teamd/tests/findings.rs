@@ -325,8 +325,11 @@ fn another_projects_findings_are_kept_at_once_and_an_unknown_project_is_refused_
         .findings_record(&recording("T7", "nope"))
         .expect_err("refused");
     assert_eq!(
-        refused.to_string(),
-        "team project: unknown project 'nope'; known: proj, other"
+        (refused.reason_id(), refused.to_string()),
+        (
+            "findings_refused",
+            "unknown project 'nope'; known: proj, other".to_owned()
+        )
     );
     assert_eq!(home.ledger().len(), before);
 }
