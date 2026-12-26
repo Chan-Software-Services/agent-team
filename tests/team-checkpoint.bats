@@ -858,7 +858,7 @@ STUB
   TMPDIR=$BATS_TEST_TMPDIR/run-tmp run -0 --separate-stderr \
     timeout --kill-after=5 60 "$REPO_ROOT/bin/team-checkpoint" --force --deadline 12
   assert_equal "$stderr" ""
-  [[ $output =~ (^|$'\n')"T1 home: stopped in its mirrors after "[0-9]+" s, at the worktrees' end, 18 s into the checkpoint, so the records are committed in time; the next checkpoint takes it first"($'\n'|$) ]]
+  [[ $output =~ (^|$'\n')"T1 home: stopped in its mirrors after "[0-9]+" s, at the worktrees' end, 18 s into the checkpoint, so the records are committed in time; the next checkpoint takes it right after those never begun"($'\n'|$) ]]
   assert_contains "$output" "T2 home: skipped: "
   anchor=$(ledger_anchor dev)
   assert_equal "$(lease_json | jq -c .anchor)" "$anchor"
@@ -896,6 +896,7 @@ STUB
 mkdir -p "$TEAM_HOME/usage/home-pc/time"
 : >"$TEAM_HOME/usage/home-pc/2026-10-20.jsonl.tmp-1"
 : >"$TEAM_HOME/usage/home-pc/time/2026-10-20.jsonl.tmp-1"
+: >"$HOME/.local/state/agent-team/usage-scan.json.tmp-1"
 exec sleep 300
 STUB
   )" "$BATS_TEST_TMPDIR/code/bin/team-tokens"
@@ -905,7 +906,7 @@ STUB
   assert_equal "$stderr" "team-checkpoint: warning: usage: the export was stopped after 10 s; the next checkpoint exports it"
   assert_equal "$(lease_json | jq -c .anchor)" "$(ledger_anchor dev)"
   assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: checkpoint"
-  assert_equal "$(find "$TEAM_HOME/usage" -name '*.tmp-*')" ""
+  assert_equal "$(find "$TEAM_HOME/usage" "$state" -name '*.tmp-*')" ""
 }
 
 @test "an empty or a missing task directory is one line under the worktree's label, archives nothing and is no problem" {

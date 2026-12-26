@@ -32,16 +32,16 @@
 # as this run's start when it is missing or more than a minute ahead of the clock. The heartbeat
 # gives 120, two fifths of its 300 s limit for the checkpoint (bin/team-timers).
 # With --deadline a worktree begun has a bound too: its archive and snapshot are made in a subshell,
-# stopped with every process below it once the checkpoint has run half as long again as the
-# deadline (180 s for the heartbeat), so the records, their push and the anchor keep the rest of
-# the limit. A worktree stopped so is kept in checkpoint-first, after those never begun, and counted
-# as a skipped one is: a note, "<label>: stopped in its <stage> after <n> s, at the worktrees' end,
-# ...", and from an hour on a failure, "<label>: stopped or skipped at each checkpoint for <n>
-# minutes, ...". Its wip branch keeps the last snapshot pushed whole, and its archive, part new and
-# part old, each file whole, is committed as it stands. The usage export below is stopped too, with
-# a warning, once the checkpoint has run a quarter of the deadline past the worktrees' end (210 s),
-# though it is given 10 s at the least. Without --deadline (team-stow, team-handoff, by hand),
-# every worktree is taken and the export runs, however long they take.
+# stopped with every process below it once the checkpoint has run half as long again as the deadline
+# (180 s for the heartbeat), so the usage export, the records, their push and the anchor keep the
+# rest of the limit. A worktree stopped so is kept in checkpoint-first, after those never begun, and
+# counted as a skipped one is: a note, "<label>: stopped in its <stage> after <n> s, at the
+# worktrees' end, ...", and from an hour on a failure, "<label>: stopped or skipped at each
+# checkpoint for <n> minutes, ...". Its wip branch keeps the last snapshot pushed whole, and its
+# archive, part new and part old, each file whole, is committed as it stands. The usage export below
+# is stopped too, with a warning, once the checkpoint has run a quarter of the deadline past the
+# worktrees' end (210 s), though it is given 10 s at the least. Without --deadline (team-stow,
+# team-handoff, by hand), every worktree is taken and the export runs, however long they take.
 # Before the first worktree taken, one read of the team home's origin gives the tip of each
 # refs/heads/wip/* branch, which every worktree's step 3 finds its own in; when that read fails
 # nothing is said and each worktree reads its own. With every worktree skipped before it, none is
@@ -130,8 +130,9 @@
 # checkpoint stopped on the way names the stage it was in and what each before it took: lease check,
 # ledger, worktree list, then each worktree's archives, mirrors, snapshots and pushes, "<label>:
 # <stage>", the one read of the wip refs as "pushes", then usage, records and anchor. The first
-# line's "lock" is the wait for another checkpoint. A run that takes no checkpoint says none, and
-# saying one starts no program.
+# line's "lock" is the wait for another checkpoint. A run that is not due, or that finds another
+# checkpoint running, says none, one the lease check ends has said "lease check" alone, and saying
+# one starts no program.
 # Exit 0 done, 1 refused or a step failed, 2 usage error, 75 the lease is unconfirmed (GitHub
 # unreachable, no teamd serving) or another team-checkpoint running.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
@@ -635,7 +636,7 @@ for wt_json in "${worktrees[@]}"; do
   if ((late >= SNAPSHOT_BOUND_SECONDS)); then
     fail "$label: stopped or skipped at each checkpoint for $((late / 60)) minutes, so its snapshot is as old: $why"
   else
-    say "$label: $why, so the records are committed in time; the next checkpoint takes it first"
+    say "$label: $why, so the records are committed in time; the next checkpoint takes it right after those never begun"
   fi
 done
 # Those never begun before those stopped, so one that always hangs does not stay ahead of them.
@@ -655,8 +656,8 @@ fi
 out=$(TEAM_HOME=$TEAM_HOME "${usage_bound[@]}" "$bin/team-tokens" export 2>"$scratch/tokens-err" {lock_fd}>&- ) || rc=$?
 while IFS= read -r line; do say "usage: $line"; done < <(grep . <<<"$out")
 if [[ -n $deadline ]] && ((rc == 124 || rc == 137)); then
-  # A file half written when the export was stopped is no record.
-  rm -f "$TEAM_HOME/usage/$machine"/*.tmp-* "$TEAM_HOME/usage/$machine"/time/*.tmp-*
+  # What the export had half written when it was stopped goes, as none of it is read.
+  rm -f "$TEAM_HOME/usage/$machine"/*.tmp-* "$TEAM_HOME/usage/$machine"/time/*.tmp-* "$state"/usage-scan.json.tmp-*
   warn usage "the export was stopped after $usage_left s; the next checkpoint exports it"
 elif ((rc)); then
   warn usage "$(sed -n '1s/^team-tokens: //p' "$scratch/tokens-err"); the next checkpoint exports it"
