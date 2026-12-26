@@ -1410,7 +1410,7 @@ SCRIPT
   [[ $(tail -n 1 "$STATE_DIR/costs.jsonl" | jq -r .at) == $(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -r .at) ]]
 }
 
-@test "sample: a session's peak holds the test run one of its readings saw, so its cost line does" {
+@test "sample: a session's peak and average hold the test run a reading saw and no heavy run, so its cost line does" {
   sample_machine
   as_macos
   sessions "a1b2c3d4 T7-builder 100"
@@ -1424,17 +1424,51 @@ SCRIPT
   run_entry 00000000000a test:bats 104 240
   run_bin -0 team-capacity sample
 
+  # The third sees a heavy run of its own instead, 1000 MiB.
   age_by 60
   exec {RUN_FD}>&-
   : >"$TEAM_READING_PROCS"
   proc 100 99 512 60 "$T7_WT"
+  proc 106 100 40 1 "$T7_WT"
+  proc 107 106 960 10 "$T7_WT"
+  run_entry 00000000000b heavy:tests-run 106 1000
   run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '.sessions.a1b2c3d4 | [.peak / $mib, .sum / $mib, .n]' "$STATE_DIR/live.json")" '[752,1776,3]'
+
+  age_by 60
+  exec {RUN_FD}>&-
+  : >"$TEAM_READING_PROCS"
+  sessions
+  run_bin -0 team-capacity sample
+  # The average of 512, 752 and 512 MiB.
+  assert_equal "$(jq -c --argjson mib "$MIB" '[.kind, .peak_bytes / $mib, .mean_bytes / $mib]' "$STATE_DIR/costs.jsonl")" \
+    '["session:builder",752,592]'
+}
+
+@test "sample: a session kept without its sum starts its average at the next reading, and one then gone has none" {
+  sample_machine
+  as_macos
+  sessions "a1b2c3d4 T7-builder 100"
+  proc 100 99 512 60 "$T7_WT"
+  # What a reading kept of a session before its average was: a peak and no sum.
+  mkdir -p "$STATE_DIR"
+  jq -cn --argjson gib "$GIB" '{kind: "session:builder", task: "T7", first: (now | floor | todate),
+    last: (now | floor | todate), peak: (3 * $gib), cpu_seconds: 1, measure: "footprint"} as $kept
+    | {sessions: {a1b2c3d4: $kept, e5f6a7b8: $kept}, stacks: {}, gate: null, limits: {}}' >"$STATE_DIR/live.json"
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c '[.kind, has("mean_bytes")]' "$STATE_DIR/costs.jsonl")" '["session:builder",false]'
+  assert_equal "$(jq -c --argjson mib "$MIB" '.sessions.a1b2c3d4 | [.sum / $mib, .n]' "$STATE_DIR/live.json")" '[512,1]'
 
   age_by 60
   : >"$TEAM_READING_PROCS"
   sessions
   run_bin -0 team-capacity sample
-  assert_equal "$(jq -c --argjson mib "$MIB" '[.kind, .peak_bytes / $mib]' "$STATE_DIR/costs.jsonl")" '["session:builder",752]'
+  assert_equal "$(tail -n 1 "$STATE_DIR/costs.jsonl" | jq -c --argjson mib "$MIB" '[.peak_bytes / $mib, .mean_bytes / $mib]')" \
+    '[3072,512]'
+  # The line with no average is no sample, and fails nothing.
+  run_bin -0 team-capacity costs
+  assert_equal "$(grep '^session:builder:' <<<"$output")" \
+    "session:builder: 0.5 GiB, the seed: session_gib 0.5 GiB, its default (1 session of 5)"
 }
 
 # sleeper_in <directory>: start a real sleep working in <directory>, noted for teardown, and set
@@ -1585,6 +1619,18 @@ working_set_cost() {
   measured_cost working_set "$@"
 }
 
+# mean_cost <kind> <average MiB>...: one session's cost line of <kind> per average, its peak 3000
+# MiB above it.
+mean_cost() {
+  local mean
+  mkdir -p "$STATE_DIR"
+  for mean in "${@:2}"; do
+    jq -cn --arg kind "$1" --argjson mean "$((mean * MIB))" --argjson peak "$(((mean + 3000) * MIB))" \
+      '{at: "2026-11-01T10:00:00Z", kind: $kind, peak_bytes: $peak, mean_bytes: $mean, cpu_seconds: 1, seconds: 60,
+        measure: "footprint"}' >>"$STATE_DIR/costs.jsonl"
+  done
+}
+
 # measured_cost <measure> <kind> <peak MiB>...: one cost line of <kind> per peak, of <measure>.
 measured_cost() {
   local peak
@@ -1596,33 +1642,37 @@ measured_cost() {
   done
 }
 
-@test "costs: the seed until 5 samples, then the 90th percentile of the last 20 peaks plus 10%" {
+@test "costs: the seed until 5 samples, then the 90th percentile of the last 20 plus 10%, a session's its average" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  cost session:builder 400 500 600 700
-  # Lines from before the working set, their peaks counting page cache, or of another measure,
-  # never count.
+  mean_cost session:builder 400 500 600 700
+  # A session's line with no average is never a sample: not one with a peak alone, from before the
+  # working set or since. A line of another measure never counts either.
+  cost session:builder 4000
   local peak
   for peak in 4000 4000 4000 4000 4000; do
     jq -cn --argjson peak "$((peak * MIB))" '{at: "2026-11-01T09:00:00Z", kind: "session:builder", peak_bytes: $peak,
       cpu_seconds: 1, seconds: 60}' >>"$STATE_DIR/costs.jsonl"
   done
-  jq -cn '{at: "2026-11-01T09:00:00Z", kind: "session:builder", peak_bytes: 1, cpu_seconds: 1, seconds: 60, measure: "rss"}' \
+  jq -cn '{at: "2026-11-01T09:00:00Z", kind: "gate", peak_bytes: 1, cpu_seconds: 1, seconds: 60, measure: "rss"}' \
     >>"$STATE_DIR/costs.jsonl"
-  cost session:reviewer 100 200 300 400 500
+  mean_cost session:planner 300 350 400 450 450 450 600
+  mean_cost session:reviewer 100 200 300 400 500
   # 25 samples: five large ones, then 1 to 20 hundred MiB, of which the last 20 count.
   cost heavy:tests-run 9000 9000 9000 9000 9000 100 200 300 400 500 600 700 800 900 1000 1100 1200 1300 1400 1500 1600 1700 1800 1900 2000
   echo '{"at": "broken' >>"$STATE_DIR/costs.jsonl"
   run_bin -0 team-capacity costs --json
   assert_equal "$(jq -c '.schema' <<<"$output")" '"team-capacity-costs/1"'
   assert_equal "$(jq -c '.costs | map([.kind, .source, .samples])' <<<"$output")" \
-    '[["session:builder","seed",4],["session:ops","seed",0],["session:planner","seed",0],["session:reviewer","learned",5],["session:topic","seed",0],["stack:conventioner","none",0],["gate","seed",0],["heavy:tests-run","learned",25]]'
+    '[["session:builder","seed",4],["session:ops","seed",0],["session:planner","learned",7],["session:reviewer","learned",5],["session:topic","seed",0],["stack:conventioner","none",0],["gate","seed",0],["heavy:tests-run","learned",25]]'
   assert_equal "$(jq -c --argjson mib "$MIB" '.costs | map(select(.kind | IN("session:builder", "session:reviewer", "heavy:tests-run", "gate"))
       | [.estimate_bytes, .range])' <<<"$output")" \
     "$(jq -cn --argjson mib "$MIB" '[[536870912, {min: (400 * $mib), max: (700 * $mib)}], [(500 * $mib * 1.1 | round), {min: (100 * $mib), max: (500 * $mib)}],
       [2362232013, null], [(1800 * $mib * 1.1 | round), {min: (100 * $mib), max: (2000 * $mib)}]]')"
   run_bin -0 team-capacity costs
-  assert_equal "$(sed -n 1p <<<"$output")" "session:builder: 0.5 GiB, the seed: session_gib 0.5 GiB, its default (4 samples of 5)"
-  assert_equal "$(sed -n 4p <<<"$output")" "session:reviewer: 0.5 GiB, learned from 5 samples, 0.1 GiB to 0.5 GiB"
+  assert_equal "$(sed -n 1p <<<"$output")" "session:builder: 0.5 GiB, the seed: session_gib 0.5 GiB, its default (4 sessions of 5)"
+  assert_equal "$(sed -n 3p <<<"$output")" \
+    "session:planner: 0.6 GiB, learned from 7 sessions' average use, 0.3 GiB to 0.6 GiB"
+  assert_equal "$(sed -n 4p <<<"$output")" "session:reviewer: 0.5 GiB, learned from 5 sessions' average use, 0.1 GiB to 0.5 GiB"
   assert_equal "$(sed -n 5p <<<"$output")" "session:topic: 0.5 GiB, the seed: session_gib 0.5 GiB, its default"
   assert_equal "$(sed -n 6p <<<"$output")" "stack:conventioner: no estimate, no seed: no stack of it seen running yet"
   assert_equal "$(sed -n 7p <<<"$output")" "gate: 2.2 GiB, the seed: gate_gib 2.2 GiB, its default"
@@ -1631,13 +1681,13 @@ measured_cost() {
 
 @test "costs: lines of the measure written before swap counted still count as samples beside footprint lines" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  working_set_cost session:builder 400 500 600
-  cost session:builder 700 800
+  working_set_cost heavy:tests-run 400 500 600
+  cost heavy:tests-run 700 800
   # A line of neither measure never counts.
-  jq -cn '{at: "2026-11-01T09:00:00Z", kind: "session:builder", peak_bytes: 1, cpu_seconds: 1, seconds: 60, measure: "rss"}' \
+  jq -cn '{at: "2026-11-01T09:00:00Z", kind: "heavy:tests-run", peak_bytes: 1, cpu_seconds: 1, seconds: 60, measure: "rss"}' \
     >>"$STATE_DIR/costs.jsonl"
   run_bin -0 team-capacity costs --json
-  assert_equal "$(jq -c '.costs[] | select(.kind == "session:builder") | [.estimate_bytes, .source, .samples, .range]' <<<"$output")" \
+  assert_equal "$(jq -c '.costs[] | select(.kind == "heavy:tests-run") | [.estimate_bytes, .source, .samples, .range]' <<<"$output")" \
     "[$((800 * MIB * 11 / 10)),\"learned\",5,{\"min\":$((400 * MIB)),\"max\":$((800 * MIB))}]"
 }
 
@@ -1707,9 +1757,9 @@ old_cost() {
   # seed.
   old_cost heavy:tests-run 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000
   cost heavy:tests-run 800 900
-  # Old builders above the 0.5 GiB seed leave the seed; 4 old planners are too few to bound it.
+  # A session is held at its seed whatever its lines from before give: they hold no average.
   old_cost session:builder 4000 4000 4000 4000 4000
-  old_cost session:planner 100 100 100 100
+  old_cost session:planner 100 100 100 100 100
   run_bin -0 team-capacity costs --json
   assert_equal "$(jq -c '.costs | map(select(.kind | IN("heavy:tests-run", "session:builder", "session:planner")) | [.kind, .estimate_bytes, .source, .samples])' <<<"$output")" \
     "[[\"session:builder\",536870912,\"seed\",0],[\"session:planner\",536870912,\"seed\",0],[\"heavy:tests-run\",$((2000 * MIB * 11 / 10)),\"before\",2]]"
@@ -2091,31 +2141,33 @@ EOF
 
 @test "admit admits what fits the level's budget beside what is reserved, refuses a byte more with the numbers, and reserves each admission for 10 minutes" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  # Minor: 30% of 32 GiB, 9.6 GiB. The builder reserves its 1 GiB of use, above its 0.5 GiB seed;
-  # the stack its 3 GiB of mem_limits, above its 2 GiB of use; the gate its 2.2 GiB seed.
+  # Minor: 30% of 32 GiB, 9.6 GiB. The builder reserves its 1 GiB of use; the stack its 3 GiB of
+  # mem_limits, above its 2 GiB of use; the gate its 2.2 GiB seed; and, with a session live and no
+  # test run costed, runs the 1.5 GiB of test_gib.
   busy_reading
   level minor
   assert_equal "$(reserved_items)" '["sessions_use","session:builder","T7",1]
-["spike_allowance","session:builder","T7",0]
 ["stacks","stack:conventioner","T7",3]
-["gates","gate",null,2.2]'
+["gates","gate",null,2.2]
+["runs","room",null,1.5]'
+  local test_bytes=$((3 * GIB / 2))
   run_bin -0 team-capacity status --json
   assert_equal "$(jq -c '.room | del(.bytes)' <<<"$output")" '{"mode":"manual","level":"minor","share":0.3,"budget_bytes":10307921510}'
   local room
   room=$(jq .room.bytes <<<"$output")
-  assert_equal "$room" $((10307921510 - GIB - 3 * GIB - 2362232013))
-  assert_equal "$(jq .reserved.bytes <<<"$output")" $((GIB + 3 * GIB + 2362232013))
+  assert_equal "$room" $((10307921510 - GIB - 3 * GIB - 2362232013 - test_bytes))
+  assert_equal "$(jq .reserved.bytes <<<"$output")" $((GIB + 3 * GIB + 2362232013 + test_bytes))
 
   run_bin -75 --separate-stderr team-capacity admit --kind stack:other --task T9 --seed-bytes $((room + 1))
   assert_equal "$output" ""
-  assert_equal "$stderr" "no room for stack:other at minor (30%): 6.2 GiB of 9.6 GiB reserved, a stack of other needs 3.4 GiB; room comes when the team's work shrinks or the level rises"
+  assert_equal "$stderr" "no room for stack:other at minor (30%): 7.7 GiB of 9.6 GiB reserved, a stack of other needs 1.9 GiB; room comes when the team's work shrinks or the level rises"
   [[ ! -e $STATE_DIR/admitted.json ]]
   run_bin -0 --separate-stderr team-capacity admit --kind stack:other --task T9 --name other-9 --seed-bytes "$room"
-  assert_equal "${lines[1]}" "admitted stack:other at minor (30%): a stack of other needs 3.4 GiB, 6.2 GiB of 9.6 GiB reserved before it"
+  assert_equal "${lines[1]}" "admitted stack:other at minor (30%): a stack of other needs 1.9 GiB, 7.7 GiB of 9.6 GiB reserved before it"
   assert_equal "$(jq -c 'map(del(.at, .id))' "$STATE_DIR/admitted.json")" "[{\"kind\":\"stack:other\",\"task\":\"T9\",\"name\":\"other-9\",\"bytes\":$room}]"
   # The admission is reserved at its estimate, with no use yet, so nothing more fits.
   run_bin -0 team-capacity status --json
-  assert_equal "$(jq -c '.reserved.items[-1] | [.kind, .task, .name, (.admitted | test("Z$")), .estimate_bytes, .use_bytes, .bytes]' <<<"$output")" \
+  assert_equal "$(jq -c '.reserved.items[] | select(.part == "admissions") | [.kind, .task, .name, (.admitted | test("Z$")), .estimate_bytes, .use_bytes, .bytes]' <<<"$output")" \
     "[\"stack:other\",\"T9\",null,true,$room,null,$room]"
   assert_equal "$(jq .room.bytes <<<"$output")" 0
   run_bin -75 --separate-stderr team-capacity admit --kind session:reviewer --task T9
@@ -2293,7 +2345,7 @@ EOF
   assert_equal "$(jq -c 'map([.kind, .task])' "$STATE_DIR/admitted.json")" '[["session:planner","T5"]]'
 }
 
-@test "a stopped session's admission leaves its use and spike allowance out of a stored reading that still holds it" {
+@test "a stopped session's admission leaves its use and share of the room for runs out of a stored reading that still holds it" {
   busy_reading '.tasks += [{task: "T9", memory: 1073741824, cpu: null, cpu_nsec: null, stacks: [],
     sessions: [{id: "c0000009", role: "reviewer", memory: 1073741824, cpu_seconds: 1}]}]'
   level minor
@@ -2368,58 +2420,56 @@ EOF
   assert_equal "$((kept - $(jq .reserved <<<"$output")))" "$(jq '.[0].bytes' "$STATE_DIR/admitted.json")"
 }
 
-@test "status: a session past its admission window reserves its use, the team one spike allowance for the largest gap, and one in its window the larger of its estimate and its use" {
+@test "status: every live session reserves its use, in its admission window or not, and runs the room its sessions' estimates leave over their uses" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   mkdir -p "$HOME/.config/agent-team"
   echo '{"session_gib": 2}' >"$HOME/.config/agent-team/capacity.json"
-  # With no session past its window there is no allowance.
+  # With no session there is no room kept for runs.
   team_reading 8
-  assert_equal "$(reserved_split)" '{"bytes":0,"sessions_use":0,"spike_allowance":0,"admissions":0,"stacks":0,"heavy_runs":0,"gates":0}'
-  # Three sessions never admitted (or long ago): each reserves its use, and the team one allowance,
-  # the largest of their estimates less their use, the reviewer's 2 - 0.5.
+  assert_equal "$(reserved_split)" '{"bytes":0,"sessions_use":0,"runs":0,"admissions":0,"stacks":0,"gates":0}'
+  # Three sessions: each reserves its use, and runs what their estimates leave over their uses,
+  # 1 + 1.5 + 0.5 GiB, above the 1.5 GiB of one test run.
   team_reading 8 "T7 builder a1 1" "T7 reviewer b2 0.5" "T9 builder c3 1.5"
   assert_equal "$(reserved_items)" '["sessions_use","session:builder","T7",1]
 ["sessions_use","session:reviewer","T7",0.5]
 ["sessions_use","session:builder","T9",1.5]
-["spike_allowance","session:reviewer","T7",1.5]'
-  assert_equal "$(reserved_split)" '{"bytes":4.5,"sessions_use":3,"spike_allowance":1.5,"admissions":0,"stacks":0,"heavy_runs":0,"gates":0}'
+["runs","room",null,3]'
+  assert_equal "$(reserved_split)" '{"bytes":6,"sessions_use":3,"runs":3,"admissions":0,"stacks":0,"gates":0}'
   run_bin -0 team-capacity status --json
-  assert_equal "$(jq -c --argjson gib "$GIB" '.reserved.items[-1] | [.name, .estimate_bytes / $gib, .use_bytes / $gib]' <<<"$output")" '["b2",2,0.5]'
+  assert_equal "$(jq -c '.reserved.items[-1] | [.name, .estimate_bytes, .use_bytes]' <<<"$output")" '["kept for runs",null,null]'
 
-  # T9's builder admitted again: the session of its kind and task the reading holds is in its
-  # window, reserved once at the larger of the admission's estimate and its use, never with its
-  # use too; T11's planner, not up yet, at its estimate.
+  # T9's builder admitted again, with no launch logged: the session of its kind and task the reading
+  # holds stands for it, so it makes no item. T11's planner, not up yet, is at its estimate.
   run_bin -0 team-capacity admit --kind session:builder --task T9
   run_bin -0 team-capacity admit --kind session:planner --task T11
-  assert_equal "${lines[1]}" "admitted session:planner at full (90%): a planner needs 2.0 GiB, 5.0 GiB of 20.0 GiB reserved before it"
+  assert_equal "${lines[1]}" "admitted session:planner at full (90%): a planner needs 2.0 GiB, 6.0 GiB of 20.0 GiB reserved before it"
   assert_equal "$(reserved_items)" '["sessions_use","session:builder","T7",1]
 ["sessions_use","session:reviewer","T7",0.5]
-["admissions","session:builder","T9",2]
-["spike_allowance","session:reviewer","T7",1.5]
-["admissions","session:planner","T11",2]'
-  assert_equal "$(reserved_split)" '{"bytes":7,"sessions_use":1.5,"spike_allowance":1.5,"admissions":4,"stacks":0,"heavy_runs":0,"gates":0}'
+["sessions_use","session:builder","T9",1.5]
+["admissions","session:planner","T11",2]
+["runs","room",null,3]'
+  assert_equal "$(reserved_split)" '{"bytes":8,"sessions_use":3,"runs":3,"admissions":2,"stacks":0,"gates":0}'
   run_bin -0 team-capacity status --json
-  assert_equal "$(jq -c --argjson gib "$GIB" '.reserved.items[2] | [.name, (.admitted | test("Z$")), .estimate_bytes / $gib, .use_bytes / $gib]' <<<"$output")" '["c3",true,2,1.5]'
-  assert_equal "$(jq -c '.reserved.items[-1] | [.name, .use_bytes]' <<<"$output")" '[null,null]'
+  assert_equal "$(jq -c --argjson gib "$GIB" '.reserved.items[2] | [.part, .name, .estimate_bytes / $gib, .use_bytes / $gib]' <<<"$output")" '["sessions_use","c3",2,1.5]'
+  assert_equal "$(jq -c '.reserved.items[] | select(.part == "admissions") | [.name, .use_bytes]' <<<"$output")" '[null,null]'
 
-  # One in its window using more than its estimate reserves its use; of two sessions of the
-  # admitted kind and task, the one using less, the newer, is in the window.
+  # One using more than its estimate reserves its use and adds nothing to what runs keep: of 1,
+  # 1.5, 0, 1.75 and 0.75 GiB, 5 GiB. Admissions with no launch logged are held by the sessions of
+  # their kind and task. Ten minutes on, nothing changes.
   team_reading 8 "T7 builder a1 1" "T7 reviewer b2 0.5" "T9 builder c3 3" "T11 planner d4 0.25" "T11 planner e5 1.25"
-  assert_equal "$(reserved_items)" '["admissions","session:planner","T11",2]
+  assert_equal "$(reserved_items)" '["sessions_use","session:planner","T11",0.25]
 ["sessions_use","session:planner","T11",1.25]
 ["sessions_use","session:builder","T7",1]
 ["sessions_use","session:reviewer","T7",0.5]
-["admissions","session:builder","T9",3]
-["spike_allowance","session:reviewer","T7",1.5]'
-  run_bin -0 team-capacity status --json
-  assert_equal "$(jq -c '[.reserved.items[] | select(.part == "admissions") | .name]' <<<"$output")" '["d4","c3"]'
-
-  # Ten minutes on, every session reserves its use, and the allowance is the largest gap again.
+["sessions_use","session:builder","T9",3]
+["runs","room",null,5]'
+  local split='{"bytes":11,"sessions_use":6,"runs":5,"admissions":0,"stacks":0,"gates":0}'
+  assert_equal "$(reserved_split)" "$split"
   age_admissions 601
-  assert_equal "$(reserved_split)" '{"bytes":7.75,"sessions_use":6,"spike_allowance":1.75,"admissions":0,"stacks":0,"heavy_runs":0,"gates":0}'
+  assert_equal "$(reserved_split)" "$split"
 }
 
-@test "status: an admission whose session a reading holds reserves it at the larger of its estimate and its use for 10 minutes, and one no reading holds yet its estimate" {
+@test "status: an admission whose session a reading holds makes no item of its own, and one no reading holds yet is reserved at its estimate" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   mkdir -p "$HOME/.config/agent-team"
   echo '{"session_gib": 2}' >"$HOME/.config/agent-team/capacity.json"
@@ -2429,34 +2479,32 @@ EOF
   launched T9 builder c3c3c3c3 "$(newest_admission)"
   # No reading holds its session yet: at its estimate.
   assert_equal "$(reserved_items)" '["admissions","session:builder","T9",2]'
-  # A reading holds it at 0.25 GiB: its use plus its gap to its estimate, named by its session.
+  # A reading holds it at 0.25 GiB: the session's item stands for it, and runs keep its gap to its
+  # estimate.
   team_reading 8 "T9 builder c3c3c3c3 0.25"
-  assert_equal "$(reserved_items)" '["admissions","session:builder","T9",2]'
-  run_bin -0 team-capacity status --json
-  assert_equal "$(jq -c --argjson gib "$GIB" '[.reserved.items[] | [.part, .name, .estimate_bytes / $gib, .use_bytes / $gib]]' <<<"$output")" \
-    '[["admissions","c3c3c3c3",2,0.25]]'
+  assert_equal "$(reserved_items)" '["sessions_use","session:builder","T9",0.25]
+["runs","room",null,1.75]'
   # A second builder of T9, launched since, is not the session the reading holds: at its estimate,
-  # until a reading holds its own, which takes its own admission, never the first's.
+  # until a reading holds its own.
   run_bin -0 team-capacity admit --kind session:builder --task T9
   launched T9 builder c4c4c4c4 "$(newest_admission)"
-  assert_equal "$(reserved_items)" '["admissions","session:builder","T9",2]
-["admissions","session:builder","T9",2]'
-  team_reading 8 "T9 builder c3c3c3c3 0.25" "T9 builder c4c4c4c4 2.5"
-  run_bin -0 team-capacity status --json
-  assert_equal "$(jq -c --argjson gib "$GIB" '[.reserved.items[] | [.part, .name, .bytes / $gib]]' <<<"$output")" \
-    '[["admissions","c3c3c3c3",2],["admissions","c4c4c4c4",2.5]]'
-  # Ten minutes on, each is at its use, and the team one allowance.
-  age_admissions 601
   assert_equal "$(reserved_items)" '["sessions_use","session:builder","T9",0.25]
+["admissions","session:builder","T9",2]
+["runs","room",null,1.75]'
+  team_reading 8 "T9 builder c3c3c3c3 0.25" "T9 builder c4c4c4c4 2.5"
+  local held='["sessions_use","session:builder","T9",0.25]
 ["sessions_use","session:builder","T9",2.5]
-["spike_allowance","session:builder","T9",1.75]'
+["runs","room",null,1.75]'
+  assert_equal "$(reserved_items)" "$held"
+  age_admissions 601
+  assert_equal "$(reserved_items)" "$held"
   # admitted.json keeps what admit wrote, never the session a status paired it with.
   assert_equal "$(jq -c 'map(keys)' "$STATE_DIR/admitted.json")" '[["at","bytes","id","kind","name","task"],["at","bytes","id","kind","name","task"]]'
   run_bin -0 team-capacity admit --kind session:planner --task T11
   assert_equal "$(jq -c 'map(has("session")) | unique' "$STATE_DIR/admitted.json")" '[false]'
 }
 
-@test "status: five builders a reading holds early are each reserved at their estimate until 10 minutes after their admissions" {
+@test "status: five builders a reading holds early are each reserved at their use, and runs keep what their estimates leave" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   mkdir -p "$HOME/.config/agent-team"
   echo '{"session_gib": 1}' >"$HOME/.config/agent-team/capacity.json"
@@ -2471,25 +2519,24 @@ EOF
   # A reading seconds after their launches holds each at 0.1 GiB, a fraction of what it grows to.
   team_reading 8 "T1 builder b1b1b1b1 0.1" "T2 builder b2b2b2b2 0.1" "T3 builder b3b3b3b3 0.1" \
     "T4 builder b4b4b4b4 0.1" "T5 builder b5b5b5b5 0.1"
-  assert_equal "$(reserved_split)" '{"bytes":5,"sessions_use":0,"spike_allowance":0,"admissions":5,"stacks":0,"heavy_runs":0,"gates":0}'
-  # Ten minutes on, each is at its use, and the team one allowance.
+  local split='{"bytes":5,"sessions_use":0.5,"runs":4.5,"admissions":0,"stacks":0,"gates":0}'
+  assert_equal "$(reserved_split)" "$split"
   age_admissions 601
-  assert_equal "$(reserved_split)" '{"bytes":1.4,"sessions_use":0.5,"spike_allowance":0.9,"admissions":0,"stacks":0,"heavy_runs":0,"gates":0}'
+  assert_equal "$(reserved_split)" "$split"
 }
 
-@test "admit on home-pc's numbers: seven idle builders at their use and one allowance leave room for an eighth builder and a heavy run" {
+@test "admit on home-pc's numbers: seven idle builders at their use and the room for runs leave room for an eighth builder and a heavy run" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  mkdir -p "$HOME/.config/agent-team"
-  # The learned session:builder estimate, 2.4 GiB, and full's 16.4 GiB budget on 2026-11-01, when
-  # seven builders at their estimates reserved 16.8 GiB and nothing more was admitted.
-  echo '{"session_gib": 2.4}' >"$HOME/.config/agent-team/capacity.json"
+  # full's 16.4 GiB budget on 2026-11-01, when builders were estimated at their learned peak,
+  # 2.4 GiB, and seven of them left nothing to admit. At a builder's average, its 0.5 GiB seed
+  # here, their estimates leave 3.5 - 1.5 = 2 GiB over their uses, above one test run's 1.5.
   team_reading 11.6 "T1 builder s1 0.1" "T2 builder s2 0.15" "T3 builder s3 0.2" "T4 builder s4 0.2" \
     "T5 builder s5 0.25" "T6 builder s6 0.3" "T7 builder s7 0.3"
-  assert_equal "$(reserved_split)" '{"bytes":3.8,"sessions_use":1.5,"spike_allowance":2.3,"admissions":0,"stacks":0,"heavy_runs":0,"gates":0}'
+  assert_equal "$(reserved_split)" '{"bytes":3.5,"sessions_use":1.5,"runs":2,"admissions":0,"stacks":0,"gates":0}'
   run_bin -0 team-capacity status --json
   assert_equal "$(jq -r '.room.budget_bytes' <<<"$output")" 17609365914
   run_bin -0 team-capacity admit --kind session:builder --task T8
-  assert_equal "${lines[1]}" "admitted session:builder at full (90%): a builder needs 2.4 GiB, 3.8 GiB of 16.4 GiB reserved before it"
+  assert_equal "${lines[1]}" "admitted session:builder at full (90%): a builder needs 0.5 GiB, 3.5 GiB of 16.4 GiB reserved before it"
   run_waiter aaaaaaaaaaaa heavy:tests-run 5
   ask 0 aaaaaaaaaaaa
   assert_regex "$output" '^admitted heavy:tests-run: it needs 5\.0 GiB, [0-9.]+ GiB free for runs before it$'
@@ -2579,25 +2626,26 @@ team-capacity: no reading of the machine's load, so no budget to admit session:p
   assert_equal "$(reserved_items | grep stack:gate)" '["stacks","stack:gate",null,2.75]'
 }
 
-@test "status reserves each admitted run of the table in heavy_runs, at its kind's estimate or its use once higher" {
+@test "status reserves each admitted run of the table as a runs item, at its kind's estimate or its use once higher" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   # The reading saw the run use 9 GiB: the reservation reads the table, not the reading.
   busy_reading ".runs = [{id: \"r1\", kind: \"heavy:tests-run\", task: \"T7\", exclusive: true, state: \"admitted\",
                           pid: 4242, memory: (9 * $GIB), session: null}]"
   run_entry r1 heavy:tests-run 4242 0
   local run=$RUN_FD
-  # A run not yet admitted reserves nothing.
+  # A run not yet admitted reserves nothing. The live heavy run's 5 GiB is above what the session's
+  # estimate leaves over its use, none, and one test run's 1.5 GiB, so runs reserve it alone.
   run_entry r2 heavy:checks 4300 0 '.state = "waiting" | .admitted = null'
   assert_equal "$(reserved_items)" '["sessions_use","session:builder","T7",1]
-["spike_allowance","session:builder","T7",0]
 ["stacks","stack:conventioner","T7",3]
 ["gates","gate",null,2.2]
-["heavy_runs","heavy:tests-run","T7",5]'
+["runs","heavy:tests-run","T7",5]'
   run_bin -0 team-capacity status --json
   assert_equal "$(jq -c '.reserved.items[-1]' <<<"$output")" \
-    '{"part":"heavy_runs","kind":"heavy:tests-run","task":"T7","name":"tests/run in ~/t7","estimate_bytes":5368709120,"use_bytes":0,"bytes":5368709120}'
+    '{"part":"runs","entry":"r1","kind":"heavy:tests-run","task":"T7","name":"tests/run in ~/t7","estimate_bytes":5368709120,"use_bytes":0,"bytes":5368709120}'
+  assert_equal "$(jq .reserved.runs <<<"$output")" 5368709120
   echo "$((6 * GIB)) $((6 * GIB))" >"$STATE_DIR/runs/r1/use"
-  assert_equal "$(reserved_items | grep heavy)" '["heavy_runs","heavy:tests-run","T7",6]'
+  assert_equal "$(reserved_items | grep heavy)" '["runs","heavy:tests-run","T7",6]'
   run_bin -0 team-capacity admit --kind session:reviewer --task T9
   [[ ${lines[1]} == *", 12.2 GiB of 20.0 GiB reserved before it" ]]
   assert_equal "$(jq -c 'map([.kind, has("pid")])' "$STATE_DIR/admitted.json")" '[["session:reviewer",false]]'
@@ -2613,7 +2661,7 @@ team-capacity: no reading of the machine's load, so no budget to admit session:p
   local heavy=$RUN_FD test
   run_entry t1 test:tests-run 4300 0
   test=$RUN_FD
-  reserved_runs() { reserved_items | jq -r 'select(.[0] == "heavy_runs") | "\(.[1]) \(.[3])"'; }
+  reserved_runs() { reserved_items | jq -r 'select(.[0] == "runs" and .[1] != "room") | "\(.[1]) \(.[3])"'; }
   # Naming none, each is held at the larger of its kind's estimate and its use.
   run_uses r1 1 7
   run_uses t1 2 3
@@ -2652,9 +2700,9 @@ team-capacity: no reading of the machine's load, so no budget to admit session:p
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   busy_reading ".heavy = {pid: 4242, memory: (5 * $GIB)} | del(.runs, .tasks[].sessions[].runs)"
   assert_equal "$(reserved_items)" '["sessions_use","session:builder","T7",1]
-["spike_allowance","session:builder","T7",0]
 ["stacks","stack:conventioner","T7",3]
-["gates","gate",null,2.2]'
+["gates","gate",null,2.2]
+["runs","room",null,1.5]'
   run_bin -0 team-capacity status
   run_bin -0 team-capacity admit --kind session:reviewer --task T9
 }
@@ -2791,7 +2839,7 @@ pass_machine() {
                  entry("b"; "test:tests-run"; "waiting"; $now)],
           status: {room: {level: "full", mode: "manual", share: 0.9}, settings: {reserve_gib: 4, test_gib: 1.5},
                    reading: {memory: {total: (32 * $gib), team: 0}},
-                   reserved: {items: [{part: "heavy_runs", bytes: (10 * $gib), use_bytes: 0}]}}}).result'
+                   reserved: {items: [{part: "runs", kind: "test:other", bytes: (10 * $gib), use_bytes: 0}]}}}).result'
     assert_equal "$waited $output" "$waited $([[ $waited == 119 ]] && echo admitted || echo wait)"
   done
 }
@@ -3002,15 +3050,36 @@ pass_machine() {
   assert_equal "$output" "admitted heavy:tests-run-shellcheck: it needs 3.0 GiB, 4.0 GiB free for runs before it"
 }
 
-@test "the pass keeps the team within its budget: the spike allowance is what live runs do not already hold" {
+@test "the room kept for runs is at least the largest estimate of the last 20 test cost lines' kinds, never a heavy kind's" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  level full
+  # A session at its estimate leaves nothing over, so the room is the largest test run's alone.
+  team_reading 8 "T7 builder a1b2c3d4 0.5"
+  kept_mib() {
+    guard_sandbox
+    "$REPO_ROOT/bin/team-capacity" status --json | jq '.reserved.items[] | select(.kind == "room") | .bytes / 1048576'
+  }
+  assert_equal "$(kept_mib)" 1536
+  # Five samples of 3000 MiB hold a test kind at 3300; a heavy kind's larger estimate never counts,
+  # nor do its lines push the test lines out of the last 20.
+  cost test:tests-run 3000 3000 3000 3000 3000
+  local i
+  for i in {1..20}; do cost heavy:tests-run 8000; done
+  assert_equal "$(kept_mib)" 3300
+  # A kind with no line among the last 20 test lines no longer sets the room.
+  for i in {1..20}; do cost test:node 2000; done
+  assert_equal "$(kept_mib)" 2200
+}
+
+@test "the pass keeps the team within its budget: three test runs admitted take the room kept for runs, and plan stows nobody" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   mkdir -p "$HOME/.config/agent-team"
   echo '{"session_gib": 1.8}' >"$HOME/.config/agent-team/capacity.json"
-  # A budget of 6 GiB: 0.1 GiB of a builder's use and 1.7 GiB of spike allowance leave 4.2.
+  # A budget of 6 GiB: 0.1 GiB of a builder's use and 1.7 GiB of room for runs leave 4.2.
   level full
   team_reading 22 "T7 builder a1b2c3d4 0.1"
   printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 10485760 kB\n' >"$TEAM_MEMINFO"
-  local full='{"bytes":1.8,"sessions_use":0.1,"spike_allowance":1.7,"admissions":0,"stacks":0,"heavy_runs":0,"gates":0}'
+  local full='{"bytes":1.8,"sessions_use":0.1,"runs":1.7,"admissions":0,"stacks":0,"gates":0}'
   assert_equal "$(reserved_split)" "$full"
   local id held=()
   for id in aaaaaaaaaaaa bbbbbbbbbbbb cccccccccccc; do
@@ -3019,10 +3088,10 @@ pass_machine() {
   done
   ask 0 aaaaaaaaaaaa
   assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.5],["bbbbbbbbbbbb","admitted",1.5],["cccccccccccc","admitted",1.5]]'
-  assert_equal "$(reserved_split)" '{"bytes":4.6,"sessions_use":0.1,"spike_allowance":0,"admissions":0,"stacks":0,"heavy_runs":4.5,"gates":0}'
+  assert_equal "$(reserved_split)" '{"bytes":4.6,"sessions_use":0.1,"runs":4.5,"admissions":0,"stacks":0,"gates":0}'
   run_bin -0 team-capacity plan
   assert_equal "$output" "Within budget at full (90%): 4.6 GiB reserved of 6.0 GiB: nothing to stop or stow."
-  # A session's admission counts the same figure, not the 6.3 GiB a full allowance would make.
+  # A session's admission counts the same figure, not the 6.3 GiB the room kept beside them would.
   run_bin -75 --separate-stderr team-capacity admit --kind session:builder --task T8
   assert_contains "$stderr" '4.6 GiB of 6.0 GiB reserved'
   for id in "${held[@]}"; do
@@ -3074,7 +3143,7 @@ admission_items() {
   local id=${lines[0]}
   [[ $id =~ ^[0-9a-f]{12}$ ]]
   assert_equal "${#lines[@]}" 2
-  assert_equal "${lines[1]}" "admitted session:reviewer at full (90%): a reviewer needs 0.5 GiB, 6.2 GiB of 20.0 GiB reserved before it"
+  assert_equal "${lines[1]}" "admitted session:reviewer at full (90%): a reviewer needs 0.5 GiB, 7.7 GiB of 20.0 GiB reserved before it"
   assert_equal "$stderr" ""
   assert_equal "$(admission_ids)" "$id"
   assert_equal "$(jq -c 'map(keys)' "$STATE_DIR/admitted.json")" '[["at","bytes","id","kind","name","task"]]'
@@ -3102,7 +3171,7 @@ $second"
   busy_reading
   level full
   run_bin -0 --separate-stderr team-capacity admit --kind session:builder --dry-run
-  assert_equal "$output" "room for session:builder at full (90%): a builder needs 0.5 GiB, 6.2 GiB of 20.0 GiB reserved"
+  assert_equal "$output" "room for session:builder at full (90%): a builder needs 0.5 GiB, 7.7 GiB of 20.0 GiB reserved"
   assert_equal "$stderr" ""
   [[ ! -e $STATE_DIR/admitted.json ]]
   # Beside a kept admission it leaves admitted.json as it was, and counts that admission.
@@ -3110,7 +3179,7 @@ $second"
   local before
   before=$(cat "$STATE_DIR/admitted.json")
   run_bin -0 --separate-stderr team-capacity admit --kind session:reviewer --task T9 --dry-run
-  assert_equal "$output" "room for session:reviewer at full (90%): a reviewer needs 0.5 GiB, 10.2 GiB of 20.0 GiB reserved"
+  assert_equal "$output" "room for session:reviewer at full (90%): a reviewer needs 0.5 GiB, 11.7 GiB of 20.0 GiB reserved"
   assert_equal "$(cat "$STATE_DIR/admitted.json")" "$before"
   # No room: the refusal a real admit gives, on stderr, nothing on stdout, nothing kept.
   run_bin -75 --separate-stderr team-capacity admit --kind stack:other --task T9 --seed-bytes $((64 * GIB))
@@ -3118,7 +3187,7 @@ $second"
   run_bin -75 --separate-stderr team-capacity admit --kind stack:other --task T9 --seed-bytes $((64 * GIB)) --dry-run
   assert_equal "$output" ""
   assert_equal "$stderr" "$refusal"
-  assert_contains "$stderr" "no room for stack:other at full (90%): 10.2 GiB of 20.0 GiB reserved"
+  assert_contains "$stderr" "no room for stack:other at full (90%): 11.7 GiB of 20.0 GiB reserved"
   level none
   run_bin -75 --separate-stderr team-capacity admit --kind session:builder --dry-run
   assert_equal "$stderr" "no room for session:builder: the team is at level none: nothing starts; room comes when Daniel raises the level"
@@ -3252,7 +3321,7 @@ $second"
   chmod 444 "$lock"
   run_bin -0 --separate-stderr team-capacity status --stored --json
   assert_equal "$stderr" ""
-  assert_equal "$(jq -c '.reserved.heavy_runs' <<<"$output")" 0
+  assert_equal "$(jq -c '.reserved.runs' <<<"$output")" 0
   run_bin -0 --separate-stderr team-capacity plan
   assert_equal "$stderr" ""
   # The ended run's entry is left for a reader that may remove it.
@@ -3267,7 +3336,7 @@ $second"
   assert_contains "$stderr" "capacity.lock: Permission denied"
 }
 
-@test "a session admission pairs with the launch that names its id, so a relaunch's newer admission is its session's and the older one bare (E-admission-double)" {
+@test "a session admission pairs with the launch that names its id, so a relaunch's newer admission is its session's and only the older one keeps an item (E-admission-double)" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   mkdir -p "$HOME/.config/agent-team"
   echo '{"session_gib": 2}' >"$HOME/.config/agent-team/capacity.json"
@@ -3280,12 +3349,13 @@ $second"
   local newer=${lines[0]}
   launched T9 builder c0000002 "$newer"
   team_reading 8 "T9 builder c0000002 0.25"
-  assert_equal "$(admission_items)" "[\"admissions\",\"session:builder\",\"T9\",\"c0000002\",\"$newer\"]
-[\"admissions\",\"session:builder\",\"T9\",null,\"$older\"]"
+  local items="[\"sessions_use\",\"session:builder\",\"T9\",\"c0000002\",\"-\"]
+[\"admissions\",\"session:builder\",\"T9\",null,\"$older\"]
+[\"runs\",\"room\",null,\"kept for runs\",\"-\"]"
+  assert_equal "$(admission_items)" "$items"
   # Past the launch's grace, still each its own: the newer's session runs.
   two_minutes_pass
-  assert_equal "$(admission_items)" "[\"admissions\",\"session:builder\",\"T9\",\"c0000002\",\"$newer\"]
-[\"admissions\",\"session:builder\",\"T9\",null,\"$older\"]"
+  assert_equal "$(admission_items)" "$items"
 }
 
 @test "an admission with no id pairs by order with a launch that names none, and never with one that names an admission" {
@@ -3300,10 +3370,15 @@ $second"
   launched T9 builder c0000001 0123456789ab
   launched T9 builder c0000002
   agents '[{"id": "c0000001", "status": "busy"}, {"id": "c0000002", "status": "busy"}]'
+  # It is the second's: a reading without that session leaves its item, one with it does not.
+  team_reading 8 "T9 builder c0000001 0.25"
+  assert_equal "$(admission_items)" '["sessions_use","session:builder","T9","c0000001","-"]
+["admissions","session:builder","T9",null,null]
+["runs","room",null,"kept for runs","-"]'
   team_reading 8 "T9 builder c0000001 0.25" "T9 builder c0000002 0.5"
   assert_equal "$(admission_items)" '["sessions_use","session:builder","T9","c0000001","-"]
-["admissions","session:builder","T9","c0000002",null]
-["spike_allowance","session:builder","T9","c0000001","-"]'
+["sessions_use","session:builder","T9","c0000002","-"]
+["runs","room",null,"kept for runs","-"]'
 
   # With only the launch that names an admission, it is not this one's: once that session stops,
   # this admission stays.
@@ -3318,7 +3393,7 @@ $second"
   assert_equal "$(admission_items)" '["admissions","session:builder","T9",null,null]'
 }
 
-@test "an admission whose launch names a session the reading does not hold yet is bare at its estimate, never another live session's window" {
+@test "an admission whose launch names a session the reading does not hold yet keeps its item at its estimate, never held by another live session" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   mkdir -p "$HOME/.config/agent-team"
   echo '{"session_gib": 2}' >"$HOME/.config/agent-team/capacity.json"
@@ -3329,15 +3404,14 @@ $second"
   launched T9 builder c0000002 "$id"
   # The reading holds T9's other builder, launched long before, and not yet the one just launched.
   team_reading 8 "T9 builder c0000001 0.25"
-  assert_equal "$(admission_items)" "[\"sessions_use\",\"session:builder\",\"T9\",\"c0000001\",\"-\"]
-[\"spike_allowance\",\"session:builder\",\"T9\",\"c0000001\",\"-\"]
-[\"admissions\",\"session:builder\",\"T9\",null,\"$id\"]"
-  assert_equal "$(reserved_split)" '{"bytes":4,"sessions_use":0.25,"spike_allowance":1.75,"admissions":2,"stacks":0,"heavy_runs":0,"gates":0}'
-  # An admission with no launch logged yet still takes that session's window.
+  local items="[\"sessions_use\",\"session:builder\",\"T9\",\"c0000001\",\"-\"]
+[\"admissions\",\"session:builder\",\"T9\",null,\"$id\"]
+[\"runs\",\"room\",null,\"kept for runs\",\"-\"]"
+  assert_equal "$(admission_items)" "$items"
+  assert_equal "$(reserved_split)" '{"bytes":4,"sessions_use":0.25,"runs":1.75,"admissions":2,"stacks":0,"gates":0}'
+  # An admission with no launch logged yet is held by that session, so it makes no item.
   run_bin -0 team-capacity admit --kind session:builder --task T9
-  local unbound=${lines[0]}
-  assert_equal "$(admission_items)" "[\"admissions\",\"session:builder\",\"T9\",\"c0000001\",\"$unbound\"]
-[\"admissions\",\"session:builder\",\"T9\",null,\"$id\"]"
+  assert_equal "$(admission_items)" "$items"
 }
 
 @test "an admission with an id and no launch stops reserving 10 minutes after its time" {
@@ -3358,10 +3432,9 @@ $second"
   jq -cn --argjson gib "$GIB" '[{id: "0123456789ab", at: (now - 60 | floor | todate), kind: "stack:conventioner", task: "T7",
     name: "conventioner-2", bytes: (3.5 * $gib)}]' >"$STATE_DIR/admitted.json"
   assert_equal "$(admission_items)" "[\"sessions_use\",\"session:builder\",\"T7\",\"a1b2c3d4\",\"-\"]
-[\"spike_allowance\",\"session:builder\",\"T7\",\"a1b2c3d4\",\"-\"]
 [\"stacks\",\"stack:conventioner\",\"T7\",\"conventioner-2\",\"0123456789ab\"]
 [\"gates\",\"gate\",null,\"gate\",\"-\"]
-[\"heavy_runs\",\"heavy:tests-run\",\"T7\",\"tests/run in ~/t7\",\"-\"]"
+[\"runs\",\"heavy:tests-run\",\"T7\",\"tests/run in ~/t7\",\"-\"]"
   # The same stack admission made before admissions had ids.
   jq -c 'map(if .kind == "stack:conventioner" then del(.id) else . end)' "$STATE_DIR/admitted.json" >"$STATE_DIR/admitted.next"
   mv "$STATE_DIR/admitted.next" "$STATE_DIR/admitted.json"
@@ -3456,9 +3529,9 @@ $second"
   rm "$TEAM_LOADAVG"
   local unread="; the load average could not be read ($TEAM_LOADAVG cannot be read), so memory alone decides"
   run_bin -0 team-capacity admit --kind session:builder --dry-run
-  assert_equal "$output" "room for session:builder at full (90%): a builder needs 0.5 GiB, 6.2 GiB of 20.0 GiB reserved$unread"
+  assert_equal "$output" "room for session:builder at full (90%): a builder needs 0.5 GiB, 7.7 GiB of 20.0 GiB reserved$unread"
   run_bin -0 team-capacity admit --kind session:builder
-  assert_equal "${lines[1]}" "admitted session:builder at full (90%): a builder needs 0.5 GiB, 6.2 GiB of 20.0 GiB reserved before it$unread"
+  assert_equal "${lines[1]}" "admitted session:builder at full (90%): a builder needs 0.5 GiB, 7.7 GiB of 20.0 GiB reserved before it$unread"
 }
 
 @test "cpu: the ledger is read only for a task's session while the cores are full, and one that cannot be read fails the admission" {
@@ -3542,7 +3615,8 @@ plan_verdict() {
 # whose review is done; T2 (11:00) a builder busy in its worktree beside its stack; T3 (12:00) a
 # builder and a planner, both idle, and its idle stack; T4 (09:00) only a planner whose plan is
 # done. Two readings five minutes apart of a 32 GiB machine whose other programs use 8 GiB see
-# them reserve 14.5 GiB: 8.5 of sessions' use and two stacks at their 3 GiB of mem_limits.
+# them reserve 16 GiB: 8.5 of sessions' use, 1.5 kept for runs and two stacks at their 3 GiB of
+# mem_limits.
 plan_machine() {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   plan_task T1 10:00 builder:aaaa0011 reviewer:aaaa0012
@@ -3562,7 +3636,7 @@ plan_machine() {
   over_reading
 }
 
-# over_reading: a stored reading, taken now, of plan_machine's work, reserving 14.5 GiB.
+# over_reading: a stored reading, taken now, of plan_machine's work, reserving 16 GiB.
 over_reading() {
   team_reading 8 "T1 builder aaaa0011 1" "T1 reviewer aaaa0012 1" "T2 builder aaaa0021 2" "T3 builder aaaa0031 3" \
     "T3 planner aaaa0032 1" "T4 planner aaaa0041 0.5"
@@ -3636,22 +3710,22 @@ plan_level() {
 
 @test "plan: nothing under budget; over it, the finished sessions and idle stacks first, then tasks newest-opened first until the rest fits" {
   plan_machine
-  # Full leaves the team 20 GiB, above the 14.5 GiB reserved: nothing to stop or stow.
-  assert_equal "$(plan_verdict)" '[false,false,20,14.5]'
+  # Full leaves the team 20 GiB, above the 16 GiB reserved: nothing to stop or stow.
+  assert_equal "$(plan_verdict)" '[false,false,20,16]'
   assert_equal "$(plan_steps)" ''
   run_bin -0 team-capacity plan
-  assert_equal "$output" "Within budget at full (90%): 14.5 GiB reserved of 20.0 GiB: nothing to stop or stow."
+  assert_equal "$output" "Within budget at full (90%): 16.0 GiB reserved of 20.0 GiB: nothing to stop or stow."
 
   # Minor's 9.6 GiB: T1's reviewer and T4's planner are handed on, T3's stack has no busy session
-  # (T2's builder is busy beside its own), and stowing T3, the newest, brings the rest to 6 GiB.
+  # (T2's builder is busy beside its own), and stowing T3, the newest, brings the rest to 7.5 GiB.
   plan_level 60 minor
-  assert_equal "$(plan_verdict)" '[true,true,9.6,14.5]'
+  assert_equal "$(plan_verdict)" '[true,true,9.6,16]'
   assert_equal "$(plan_steps)" "[\"stop\",\"T1\",\"reviewer\",\"aaaa0012\",1]
 [\"stop\",\"T4\",\"planner\",\"aaaa0041\",0.5]
 [\"stop\",\"T3\",\"conventioner-3\",\"$HOME/wt/T3\",3]
 [\"stow\",\"T3\",4]"
   run_bin -0 team-capacity plan
-  assert_equal "$output" "Over budget at minor (30%): 14.5 GiB reserved of 9.6 GiB.
+  assert_equal "$output" "Over budget at minor (30%): 16.0 GiB reserved of 9.6 GiB.
   stop T1-reviewer aaaa0012, its work handed on: frees 1.0 GiB
   stop T4-planner aaaa0041, its work handed on: frees 0.5 GiB
   stop conventioner-3 of T3, no busy session in its worktree: frees 3.0 GiB
@@ -3660,13 +3734,13 @@ plan_level() {
   # None: every task with a live worker or a running stack stows, newest first, but T4, whose one
   # session is finished.
   plan_level 30 none
-  assert_equal "$(plan_verdict)" '[true,true,0,14.5]'
+  assert_equal "$(plan_verdict)" '[true,true,0,16]'
   assert_equal "$(plan_steps)" "[\"stop\",\"T1\",\"reviewer\",\"aaaa0012\",1]
 [\"stop\",\"T4\",\"planner\",\"aaaa0041\",0.5]
 [\"stop\",\"T3\",\"conventioner-3\",\"$HOME/wt/T3\",3]
 [\"stow\",\"T3\",4]
 [\"stow\",\"T2\",5]
-[\"stow\",\"T1\",1]"
+[\"stow\",\"T1\",2.5]"
 }
 
 @test "plan: two readings whose RAM plus swap passes the budget confirm it over, and name the newest task to stow, where their RAM alone would not" {
@@ -3685,15 +3759,15 @@ plan_level() {
     cgroup_memory "agent-team-$task.slice" 3072 0
     cgroup_memory "agent-team-$task-aaaa00${task#T}1.scope" 3072 0 0 "agent-team-$task.slice"
   done
-  # Two builders at 3 GiB each are 6 GiB of minor's 9.6: within the budget, and so over two
-  # readings of RAM alone.
+  # Two builders at 3 GiB each and the 1.5 kept for runs are 7.5 GiB of minor's 9.6: within the
+  # budget, and so over two readings of RAM alone.
   run_bin -0 team-capacity sample
   age_by 300
   run_bin -0 team-capacity sample
-  assert_equal "$(plan_verdict)" '[false,false,9.6,6]'
+  assert_equal "$(plan_verdict)" '[false,false,9.6,7.5]'
   assert_equal "$(plan_steps)" ''
 
-  # Each scope also holds 2 GiB of swap: 5 GiB each, 10 GiB, over the budget in two readings.
+  # Each scope also holds 2 GiB of swap: 5 GiB each, 11.5 GiB, over the budget in two readings.
   for task in T1 T2; do
     cgroup_swap "agent-team-$task.slice" 2048
     cgroup_swap "agent-team-$task-aaaa00${task#T}1.scope" 2048 "agent-team-$task.slice"
@@ -3702,7 +3776,7 @@ plan_level() {
   run_bin -0 team-capacity sample
   age_by 300
   run_bin -0 team-capacity sample
-  assert_equal "$(plan_verdict)" '[true,true,9.6,10]'
+  assert_equal "$(plan_verdict)" '[true,true,9.6,11.5]'
   assert_equal "$(plan_steps)" '["stow","T2",5]'
 }
 
@@ -3716,12 +3790,12 @@ plan_level() {
     roles: ["builder", "planner"], cause: "level"}' >>"$TEAM_HOME/ledger.jsonl"
   jq -c 'map(select(.name | startswith("T3-") | not))' "$STUB_FIXTURES/agents.json" >"$STUB_FIXTURES/agents.json.new"
   mv "$STUB_FIXTURES/agents.json.new" "$STUB_FIXTURES/agents.json"
-  # Without T3's 7 GiB, 7.5 GiB is reserved of 9.6 GiB: within budget, nothing to stop or stow.
-  assert_equal "$(plan_verdict)" '[false,false,9.6,7.5]'
+  # Without T3's 7 GiB, 9 GiB is reserved of 9.6 GiB: within budget, nothing to stop or stow.
+  assert_equal "$(plan_verdict)" '[false,false,9.6,9]'
   assert_equal "$(plan_steps | grep -c '"stow"')" 0
   # A session of T3 still live counts it again: a stow that did not stop it.
   live aaaa0031 T3-builder idle
-  assert_equal "$(plan_verdict)" '[true,true,9.6,14.5]'
+  assert_equal "$(plan_verdict)" '[true,true,9.6,16]'
 }
 
 @test "plan: a task with a stow under way is in neither the stow list nor the resume or launch list, and frees what it holds" {
@@ -3731,12 +3805,12 @@ plan_level() {
   # T3's stow is under way (team-stow --begin), its sessions still live: it is not named again,
   # and its 4 GiB count as freed, so no other task is stowed in its place.
   plan_event T3 13:00 stowing '{machine: "home-pc", cause: "level", roles: ["builder", "planner"]}'
-  assert_equal "$(plan_verdict)" '[true,true,9.6,14.5]'
+  assert_equal "$(plan_verdict)" '[true,true,9.6,16]'
   assert_equal "$(plan_steps | grep -c '"stow"')" 0
   # At none every other task with a live worker stows, never T3.
   plan_level 30 none
   assert_equal "$(plan_steps | grep '"stow"')" '["stow","T2",5]
-["stow","T1",1]'
+["stow","T1",2.5]'
 
   # A stowed task whose next stow is under way (relaunched, then stowing again) is not in the
   # resume list, nor one refused for room in the launch list, until the stow ends.
@@ -3763,28 +3837,28 @@ plan_level() {
 @test "plan: one over-budget reading is not confirmed, two in a row are, and a level change confirms at once" {
   plan_machine
   plan_level 60 minor
-  # The older reading is within minor's budget (T1's builder and the stacks, 7 GiB): the newer one
-  # alone does not count.
+  # The older reading is within minor's budget (T1's builder, the stacks and the room kept for
+  # runs, 8.5 GiB): the newer one alone does not count.
   rm "$STATE_DIR/readings.jsonl"
   team_reading 8 "T1 builder aaaa0011 1"
   with_stacks T2:conventioner-2:2 T3:conventioner-3:2
   age_by 300
   over_reading
-  assert_equal "$(plan_verdict)" '[true,false,9.6,14.5]'
+  assert_equal "$(plan_verdict)" '[true,false,9.6,16]'
   assert_equal "$(plan_steps)" ''
   run_bin -0 team-capacity plan
-  assert_equal "$output" "Over budget at minor (30%) in the newest reading only: 14.5 GiB reserved of 9.6 GiB; nothing stops or stows unless the next reading shows it too."
+  assert_equal "$output" "Over budget at minor (30%) in the newest reading only: 16.0 GiB reserved of 9.6 GiB; nothing stops or stows unless the next reading shows it too."
 
   # A level change after the older reading confirms it at once.
   plan_level 1 minor
-  assert_equal "$(plan_verdict)" '[true,true,9.6,14.5]'
+  assert_equal "$(plan_verdict)" '[true,true,9.6,16]'
   sed -i '$d' "$TEAM_HOME/level.jsonl"
-  assert_equal "$(plan_verdict)" '[true,false,9.6,14.5]'
+  assert_equal "$(plan_verdict)" '[true,false,9.6,16]'
 
   # A second over-budget reading in a row confirms it.
   age_by 300
   over_reading
-  assert_equal "$(plan_verdict)" '[true,true,9.6,14.5]'
+  assert_equal "$(plan_verdict)" '[true,true,9.6,16]'
   assert_equal "$(plan_steps | head -n 1)" '["stop","T1","reviewer","aaaa0012",1]'
 }
 
@@ -3809,9 +3883,9 @@ plan_level() {
   plan_event T9 11:30 closed '{archive: [], returned: [], kept: []}'
   live aaaa0082 T8-builder busy
 
-  # Full leaves 20 GiB and T8's builder uses 19.3: T7's builder and T6's planner (0.5 GiB each)
-  # fit, T5's builder and reviewer (1 GiB) do not.
-  team_reading 8 "T8 builder aaaa0082 19.3"
+  # Full leaves 20 GiB, T8's builder uses 17.8 and 1.5 is kept for runs: T7's builder and T6's
+  # planner (0.5 GiB each) fit, T5's builder and reviewer (1 GiB) do not.
+  team_reading 8 "T8 builder aaaa0082 17.8"
   assert_equal "$(plan_verdict)" '[false,false,20,19.3]'
   assert_equal "$(plan_steps)" '["resume","T7",["builder"],0.5,true]
 ["resume","T6",["planner"],0.5,true]
@@ -3989,7 +4063,7 @@ Refused for room or for the week, waiting to launch, oldest refusal first:
   plan_level 1 none
   assert_equal "$(plan_steps)" '["stop","T1","builder","aaaa0010",1]
 ["stow","T2",1]
-["stow","T1",1]'
+["stow","T1",2.5]'
 }
 
 # The walk of <task> turned on <hours> ago, as team-ui logs it, with a message of Daniel's on it
@@ -4010,6 +4084,21 @@ plan_walk() {
 [\"stow\",\"T2\",5]"
 }
 
+@test "plan: stopping a session frees its use and what its estimate left over it for runs" {
+  plan_machine
+  # Sessions estimated at 2 GiB leave 4.5 GiB over their uses, above one test run: T1's reviewer
+  # frees its 1 GiB of use and 1 GiB of room, T4's planner its 0.5 and 1.5, a stack its 3 alone,
+  # and T3 its 4 of use and the 0.5 of room that was above one test run.
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"session_gib": 2}' >"$HOME/.config/agent-team/capacity.json"
+  plan_level 60 minor
+  assert_equal "$(plan_verdict)" '[true,true,9.6,19]'
+  assert_equal "$(plan_steps)" "[\"stop\",\"T1\",\"reviewer\",\"aaaa0012\",2]
+[\"stop\",\"T4\",\"planner\",\"aaaa0041\",2]
+[\"stop\",\"T3\",\"conventioner-3\",\"$HOME/wt/T3\",3]
+[\"stow\",\"T3\",4.5]"
+}
+
 @test "plan: at none every task stows, a walk's included and last" {
   plan_machine
   plan_walk T2 1
@@ -4019,7 +4108,7 @@ plan_walk() {
 [\"stop\",\"T3\",\"conventioner-3\",\"$HOME/wt/T3\",3]
 [\"stow\",\"T3\",4]
 [\"stow\",\"T1\",1]
-[\"stow\",\"T2\",5]"
+[\"stow\",\"T2\",6.5]"
 }
 
 @test "plan: at none a task whose walk is on with only its stack left still stows, which stops that stack" {
@@ -4100,7 +4189,7 @@ plan_walk() {
   plan_level 60 minor
   # No jq is given the whole ledger.
   fails_on_call jq "$TEAM_HOME/ledger.jsonl"
-  assert_equal "$(plan_verdict)" '[true,true,9.6,14.5]'
+  assert_equal "$(plan_verdict)" '[true,true,9.6,16]'
   assert_equal "$(plan_steps)" "[\"stop\",\"T1\",\"reviewer\",\"aaaa0012\",1]
 [\"stop\",\"T4\",\"planner\",\"aaaa0041\",0.5]
 [\"stop\",\"T3\",\"conventioner-3\",\"$HOME/wt/T3\",3]
@@ -4461,4 +4550,31 @@ LAST="the machine is under critical memory pressure and it was the last admitted
   echo 'critical 40' >"$TEAM_PRESSURE"
   run_bin -0 team-capacity relieve
   assert_contains "$output" "aaaaaaaaaaaa $OVER 1.0 GiB"
+}
+
+@test "the laptop's worked example: seven sessions using 2.0 GiB and one admission leave room for four more builders, not a fifth" {
+  # The laptop's reading of 2026-12-21 04:16, at a budget of 6.2 GiB. Under the old rule it reserved
+  # 4.1 GiB (sessions' use 2.0, 1.7 more for their spikes, one admission of 0.5, each rounded), so
+  # of the 2.1 left one more builder, at 1.9 GiB, fitted. Every role now on its seed, 4.0 GiB is
+  # reserved.
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  team_reading 8
+  run_bin -0 team-capacity admit --kind session:builder --task T8
+  team_reading 21.8 "T1 builder a1 0.25" "T2 builder b2 0.25" "T3 builder c3 0.25" "T4 builder d4 0.25" \
+    "T5 builder e5 0.25" "T6 builder f6 0.25" "T7 builder g7 0.5"
+  run_bin -0 team-capacity status --json
+  assert_equal "$(jq -c --argjson gib "$GIB" '.room.budget_bytes / $gib | . * 10 | round / 10' <<<"$output")" '6.2'
+  assert_equal "$(reserved_split)" '{"bytes":4,"sessions_use":2,"runs":1.5,"admissions":0.5,"stacks":0,"gates":0}'
+  run_bin -0 team-capacity status --json
+  assert_equal "$(jq -c --argjson gib "$GIB" '.reserved.items[] | select(.part == "runs") | [.kind, .task, .name, .bytes / $gib]' <<<"$output")" \
+    '["room",null,"kept for runs",1.5]'
+  run_bin -0 team-level status
+  assert_contains "$output" \
+    "reserved 4.0 GiB: sessions' use 2.0 GiB, runs 1.5 GiB, admissions 0.5 GiB, stacks 0.0 GiB, gates 0.0 GiB"
+  local task
+  for task in T11 T12 T13 T14; do
+    run_bin -0 team-capacity admit --kind session:builder --task "$task"
+  done
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder --task T15
+  assert_equal "$stderr" "no room for session:builder at full (90%): 6.0 GiB of 6.2 GiB reserved, a builder needs 0.5 GiB; room comes when the team's work shrinks or the level rises"
 }

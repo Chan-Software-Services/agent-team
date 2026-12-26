@@ -1678,7 +1678,7 @@ await import(pathToFileURL('$SERVER').href);"
   [[ $status -ne 0 && $stderr == *"Permission denied"* ]]
   run --separate-stderr env -C "$WT" "$PROGRAM" "$REPO_ROOT/bin/team-capacity status --stored --json"
   assert_equal "$status: $stderr" "0: "
-  assert_equal "$(jq -c '[.schema, .reserved.heavy_runs]' <<<"$output")" '["team-capacity/1",0]'
+  assert_equal "$(jq -c '[.schema, .reserved.runs]' <<<"$output")" '["team-capacity/1",0]'
   [[ -f $state/capacity/runs/000000000000/lock ]]
 }
 

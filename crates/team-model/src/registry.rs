@@ -73,6 +73,30 @@ const RETIRED: &[(&str, &str)] = &[
 ];
 const MOST_TEST_COMMANDS: usize = 32;
 const MOST_TEST_WORDS: usize = 4;
+const DEFAULT_TEST_COMMANDS: &[&str] = &[
+    "cargo test",
+    "cargo nextest",
+    "cargo build",
+    "cargo check",
+    "cargo clippy",
+    "bats",
+    "shellcheck",
+    "pytest",
+    "go test",
+    "npm test",
+    "npm run test",
+    "node --test",
+    "vitest",
+    "jest",
+    "tsc",
+    "make test",
+    "npx vitest",
+    "npx jest",
+    "npx tsc",
+    "python -m pytest",
+    "python3 -m pytest",
+    "uv run pytest",
+];
 const UPTIME_KEYS: &[&str] = &["name", "url", "expect"];
 const LOOPBACK: &[&str] = &["127.0.0.1", "localhost", "::1"];
 const VISIBILITIES: &[&str] = &["public", "private"];
@@ -376,6 +400,7 @@ impl Project {
             ("visibility", Value::String("public".to_owned())),
             ("confine", Value::String("off".to_owned())),
             ("design_watch", Value::Bool(false)),
+            ("test_commands", Value::from(self.test_commands.clone())),
         ] {
             if !project.contains_key(key) {
                 project.insert(key.to_owned(), default);
@@ -1185,7 +1210,14 @@ fn build(registry: &Table) -> Registry {
                 },
                 required_checks: list_of(project, "required_checks"),
                 local_checks: list_of(project, "local_checks"),
-                test_commands: list_of(project, "test_commands"),
+                test_commands: if project.contains_key("test_commands") {
+                    list_of(project, "test_commands")
+                } else {
+                    DEFAULT_TEST_COMMANDS
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect()
+                },
                 changed_tests: project
                     .get("changed_tests")
                     .and_then(toml::Value::as_str)

@@ -7,11 +7,16 @@
 
 load helpers/common
 
+# What a builder's tests line ends with when its project routes its test commands.
+WAIT='Run each test command in a call of its own, and it starts once the machine has memory for it: when its call moves to the background, wait for it there and never start it a second time, and when it exits 75, do what its last line says: report paused with that line, or run it again.'
+
 setup() {
   sandbox
   export TEAM_HOME=$HOME/agent-team-records
   mkdir -p "$TEAM_HOME/tasks"
   : >"$TEAM_HOME/ledger.jsonl"
+  # Neither project routes a test command, so a brief's tests line is its form's own; the test of
+  # the wait for memory drops the key.
   cat >"$TEAM_HOME/projects.toml" <<'TOML'
 [conv]
 repo = "Chan-Software-Services/Conventioner"
@@ -23,6 +28,7 @@ required_checks = []
 task_dir = ".scratch/task"
 docs = []
 toolkits = []
+test_commands = []
 
 [conv.pool]
 provider = "treehouse"
@@ -40,6 +46,7 @@ required_checks = []
 task_dir = ".work/task"
 docs = []
 toolkits = []
+test_commands = []
 
 [home.pool]
 provider = "git"
@@ -2886,7 +2893,7 @@ after"
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   open_task T30 conventioner feature feat/T30-badges .treehouse/Conventioner-d4c77a/3/Conventioner "badges"
   run_bin -0 team-brief T30 builder-ticket --set ticket=02 --name build-02
-  grep -qxF '3. Before you report `ticket-done`: Run only the tests your change reaches, never the whole suite, which CI runs on every head you push: back end `cd back-end && python -m pytest <the test files of the modules you changed>` (and `scripts/real-mongo-test.sh` when you changed what its suite covers); front end `cd front-end && npx vitest run --changed origin/dev` and `npm run type-check`; E2E on your worktree'"'"'s stack (`team-stack up`, then `team-stack seed`), `cd front-end && npx playwright test --only-changed=origin/dev` plus the spec files of each page and flow you changed; `python scripts/knowledge_graph.py check` when you changed `docs/`' "$output"
+  grep -qxF '3. Before you report `ticket-done`: Run only the tests your change reaches, never the whole suite, which CI runs on every head you push: back end `cd back-end && python -m pytest <the test files of the modules you changed>` (and `scripts/real-mongo-test.sh` when you changed what its suite covers); front end `cd front-end && npx vitest run --changed origin/dev` and `npm run type-check`; E2E on your worktree'"'"'s stack (`team-stack up`, then `team-stack seed`), `cd front-end && npx playwright test --only-changed=origin/dev` plus the spec files of each page and flow you changed; `python scripts/knowledge_graph.py check` when you changed `docs/`. '"$WAIT" "$output"
 }
 
 # A project with changed_tests and local checks, whose CI is not on, has its whole suite run by
@@ -2894,7 +2901,7 @@ after"
 @test "a no-mistakes builder brief from the registry shaped like the team home's names its local checks as what runs the whole suite" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   open_task T32 no-mistakes small fix/T32-gate-step Documents/projects/personal/no-mistakes/.claude/worktrees/1 "a gate step"
-  local tests='Run only the tests your change reaches, never the whole suite, which the project'"'"'s local checks run at each review and merge: `go test -race` on the packages you changed (`go test -race ./internal/<pkg>/...`), `gofmt -l` on the files you changed and `go vet` on those packages; `bash scripts/e2e.sh` only when you changed the daemon, the pipeline or `internal/e2e/`'
+  local tests='Run only the tests your change reaches, never the whole suite, which the project'"'"'s local checks run at each review and merge: `go test -race` on the packages you changed (`go test -race ./internal/<pkg>/...`), `gofmt -l` on the files you changed and `go vet` on those packages; `bash scripts/e2e.sh` only when you changed the daemon, the pipeline or `internal/e2e/`. '"$WAIT"
   run_bin -0 team-brief T32 builder-ticket --set ticket=02 --name build-02
   grep -qxF "3. Before you report \`ticket-done\`: $tests" "$output"
   run_bin -0 team-brief T32 builder-deliver --set "goal=the goal"
@@ -3024,12 +3031,11 @@ $nothing
   refute_grep -F -e team-ci-run -e "CI's run" "$output"
 }
 
-@test "a builder's tests line ends with what a wait for memory looks like when its project lists test commands, in each of the line's forms" {
-  local wait='Run each test command in a call of its own, and it starts once the machine has memory for it: when its call moves to the background, wait for it there and never start it a second time, and when it exits 75, do what its last line says: report paused with that line, or run it again.'
+@test "a builder's tests line ends with what a wait for memory looks like unless its project's list of test commands is empty, in each of the line's forms" {
   local ran='Run only the tests your change reaches, never the whole suite, which' named='`make test-changed` on the packages you changed'
-  local form keys line name=0
+  local form keys line list name=0
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
-  cp "$TEAM_HOME/projects.toml" "$BATS_TEST_TMPDIR/projects.toml"
+  sed '/^test_commands = \[\]$/d' "$TEAM_HOME/projects.toml" >"$BATS_TEST_TMPDIR/projects.toml"
   for form in whole local-checks ci branch-ci; do
     case $form in
       whole) keys='' line="Nothing but you runs home's whole suite, so run it once at your end, as the project's docs say, beside the tests your change reaches as you go." ;;
@@ -3038,16 +3044,19 @@ $nothing
       branch-ci) keys='branch_ci = "ci.yml"' line="Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch's head: $named" ;;
     esac
     [[ $form == whole ]] || keys+=$'\n''changed_tests = "`make test-changed` on the packages you changed"'
-    # Without the list, the line is the form's own.
-    cp "$BATS_TEST_TMPDIR/projects.toml" "$TEAM_HOME/projects.toml"
-    KEYS=$keys awk '{ print } $0 == "[home]" { print ENVIRON["KEYS"] }' "$BATS_TEST_TMPDIR/projects.toml" >"$TEAM_HOME/projects.toml"
+    # With an empty list, the line is the form's own.
+    KEYS=$keys$'\n''test_commands = []' awk '{ print } $0 == "[home]" { print ENVIRON["KEYS"] }' \
+      "$BATS_TEST_TMPDIR/projects.toml" >"$TEAM_HOME/projects.toml"
     run_bin -0 team-brief T14 builder-ticket --set ticket=03 --name "build-$((++name))"
     grep -qxF "3. Before you report \`ticket-done\`: $line" "$output"
-    refute_grep -F "$wait" "$output"
-    KEYS=$keys$'\n''test_commands = ["cargo test", "bats"]' awk '{ print } $0 == "[home]" { print ENVIRON["KEYS"] }' \
-      "$BATS_TEST_TMPDIR/projects.toml" >"$TEAM_HOME/projects.toml"
-    run_bin -0 team-brief T14 builder-ticket --set ticket=03 --name "build-$((++name))" --force
-    grep -qxF "3. Before you report \`ticket-done\`: ${line%.}. $wait" "$output"
+    refute_grep -F "$WAIT" "$output"
+    # Without the key the default list is in force; a key's own list routes too.
+    for list in '' 'test_commands = ["cargo test", "bats"]'; do
+      KEYS=$keys$'\n'$list awk '{ print } $0 == "[home]" { print ENVIRON["KEYS"] }' \
+        "$BATS_TEST_TMPDIR/projects.toml" >"$TEAM_HOME/projects.toml"
+      run_bin -0 team-brief T14 builder-ticket --set ticket=03 --name "build-$((++name))" --force
+      grep -qxF "3. Before you report \`ticket-done\`: ${line%.}. $WAIT" "$output"
+    done
   done
 }
 
@@ -3055,7 +3064,7 @@ $nothing
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   open_task T31 agent-team feature ci/T31-branch-ci agent-team/.claude/worktrees/1 "CI on the branch"
   run_bin -0 team-brief T31 builder-ticket --set ticket=02 --name build-02
-  assert_equal "$(grep -A2 -F '3. Before you report `ticket-done`: ' "$output")" '3. Before you report `ticket-done`: Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch'"'"'s head: `tests/run shellcheck --changed`, and each test file you wrote or changed, alone: `tests/vendor/bats-core/bin/bats tests/<name>.bats` (add `-f '"'"'<part of its name>'"'"'` for one test) or `node --test tests/toolkits/<name>.test.mjs`
+  assert_equal "$(grep -A2 -F '3. Before you report `ticket-done`: ' "$output")" '3. Before you report `ticket-done`: Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch'"'"'s head: `tests/run shellcheck --changed`, and each test file you wrote or changed, alone: `tests/vendor/bats-core/bin/bats tests/<name>.bats` (add `-f '"'"'<part of its name>'"'"'` for one test) or `node --test tests/toolkits/<name>.test.mjs`. '"$WAIT"'
 '"$(ci_lines agent-team ci/T31-branch-ci)"
 }
 

@@ -2699,13 +2699,14 @@ level_record() {
     roles: ["builder", "reviewer"], cause: "level"}'
   for t in T3 T4; do event "$t" paused '{reason: "stowed"}'; done
   level_record minor
-  # Minor leaves 9.6 GiB and a closed task's session uses 9.3: neither T3's planner (0.5 GiB) nor
-  # T4's two (1 GiB) fit.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:9.3
+  # Minor leaves 9.6 GiB, a closed task's session uses 7.8 and 1.5 is kept for a test run beside
+  # it: neither T3's planner (0.5 GiB) nor T4's two (1 GiB) fit.
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.8
   run_bin -0 --separate-stderr team-sweep
   assert_equal "$output$stderr" ""
-  # At 8.9 GiB T3's planner fits, T4's two still do not: the finding names the first that fits.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  # At 7.4 GiB of use T3's planner fits, T4's two still do not: the finding names the first that
+  # fits.
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.4
   run_bin -1 team-sweep
   assert_equal "$output" "level: T3 fits again: relaunch its planner"
   # With room for both, the oldest stow comes first, after the task findings and before retro-due.
@@ -2951,12 +2952,13 @@ relaunch_t4() {
   ledger_line '{ts: "2026-10-22T04:40:00Z", task: "T5", event: "paused",
     reason: "team-worker: no room for session:reviewer at minor (30%): 9.3 GiB of 9.6 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team'"'"'s work shrinks or the level rises"}'
   level_record minor
-  # A closed task's session leaves 0.3 GiB: no room yet, and T5, paused, finds nothing else.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:9.3
+  # A closed task's session, with the room for a test run, leaves 0.3 GiB: no room yet, and T5,
+  # paused, finds nothing else.
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.8
   run_bin -0 --separate-stderr team-sweep
   assert_equal "$output$stderr" ""
   # Room for a reviewer: the finding names T5's launch.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.4
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c . <<<"$output")" '[{"task":null,"kind":"level-launch","session":null,"name":null,"next":"launch its reviewer","text":"level: T5 has room again: launch its reviewer, refused for room at 2026-10-22T04:40:00Z"}]'
   # At none nothing fits.
@@ -2978,7 +2980,7 @@ relaunch_t4() {
   ledger_line '{ts: "2026-10-22T04:40:00Z", task: "T5", event: "paused", cause: "limit", role: "reviewer",
     reason: "no room for session:reviewer: the week is at 96%, at its 95% reserve; it resets Thu 09:00"}'
   level_record minor
-  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.4
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c . <<<"$output")" '[{"task":null,"kind":"level-launch","session":null,"name":null,"next":"launch its reviewer","text":"level: T5 is under the week'"'"'s reserve again: launch its reviewer, refused for the week at 2026-10-22T04:40:00Z"}]'
   ledger_line '{ts: "2026-10-22T05:00:00Z", task: "T5", event: "launch", role: "reviewer", session: "5e5e5e5e",
@@ -3045,7 +3047,7 @@ refused_t5() {
 @test "level-launch: a refused launch held, or waiting or blocked since its refusal, is never named, until resumed" {
   level_record minor
   # Room for a reviewer.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.4
   local level='.[] | select(.task == null) | .text'
   # Held after the refusal: no level finding.
   refused_t5 -- 'held:{reason: "on hold by Daniel (1500000000000000001)"}'

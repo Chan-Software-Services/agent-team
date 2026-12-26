@@ -357,13 +357,13 @@ events_from() {
   ok team-log T1 plan-approved by=coordinator
   ok team-brief T1 builder-ticket --set ticket=01 --name build-01
   local builder_brief=$output
-  # A builder here has peaked at 10 GiB five times, so its learned estimate is 11 GiB; full's 20
+  # A builder here has averaged 10 GiB five times, so its learned estimate is 11 GiB; full's 20
   # GiB has room for its launch.
   local _
   mkdir -p "$HOME/.local/state/agent-team/capacity"
   for _ in 1 2 3 4 5; do
-    jq -cn '{at: (now | floor | todate), kind: "session:builder", peak_bytes: (10 * 1073741824), cpu_seconds: 60, seconds: 600,
-      measure: "working_set"}' \
+    jq -cn '{at: (now | floor | todate), kind: "session:builder", peak_bytes: (10 * 1073741824),
+      mean_bytes: (10 * 1073741824), cpu_seconds: 60, seconds: 600, measure: "footprint"}' \
       >>"$HOME/.local/state/agent-team/capacity/costs.jsonl"
   done
   level_reading
