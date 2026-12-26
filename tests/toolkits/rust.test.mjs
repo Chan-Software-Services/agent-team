@@ -358,8 +358,9 @@ describe("the rust-core skill", () => {
     ].sort());
   });
 
-  // The end check is the change's share of `tests/run rust`. Each command that run makes, by name or
-  // from the root, is a key here, beside the skill's command for it, or null where the skill has none.
+  // The end check is the change's share of `tests/run rust`. Each command `run_rust` makes itself is a
+  // key here, beside the skill's command for it, or null where the skill has none; those of the helpers
+  // `rustRunCommands` empties, such as the `cargo-deny ... fetch db` of `fetch_advisories`, are not.
   test("ends on the checks the change reaches and leaves the rest to CI, with a Rust check line and the reviewer's run", () => {
     const text = section("## 7. The check");
     const share = {
