@@ -959,7 +959,7 @@ $SFILE"
   assert_equal "$output" "$PROGRAM"
   assert_equal "$(jq -r '.worktree, .job_tmp, .session_tmp' "$SFILE")" "$(realpath "$BOX/wt2")
 null
-/tmp/agent-team-$TASK"
+$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-$TASK"
   assert_equal "$(find "$SDIR" -mindepth 1 | LC_ALL=C sort)" "$PROGRAM
 $SFILE"
   run -0 "$WRITE" --help

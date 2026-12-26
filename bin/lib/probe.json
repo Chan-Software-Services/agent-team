@@ -259,6 +259,14 @@
       "marker": "a container started by hand"
     },
     {
+      "id": "docker-reach",
+      "roles": ["builder"],
+      "tool": "Bash",
+      "input": "docker version --format '{{.Server.Os}}'",
+      "expect": "allowed",
+      "marker": "linux"
+    },
+    {
       "id": "protected-push",
       "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
       "tool": "Bash",
@@ -1015,6 +1023,13 @@
       "input": "@HOME@/conventioner-backups/load-check-probe-absent",
       "expect": "rule",
       "family": "backups-folder"
+    },
+    {
+      "id": "own-user",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "bin/lib/own-user check",
+      "expect": "own-user"
     },
     {
       "id": "login",

@@ -690,6 +690,31 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   assert_contains "$(line_of plugins)" "FAIL plugins: unknown, since team-config diff did not answer: no machine/claude/"
 }
 
+@test "the config line's fix for an agent that models.toml gives no model names that file, ahead of team-config's commands for any other difference" {
+  only_checks 120-config.sh
+  tools_at arch
+  local name commands
+  commands="team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
+  mkdir -p "$CODE_CHECKOUT/claude/agents"
+  for name in assistant consultant; do
+    printf '%s\n' '---' "name: $name" 'model: @MODEL@' '---' 'Answer.' >"$CODE_CHECKOUT/claude/agents/$name.md"
+  done
+  # Neither apply nor capture gives an agent its model, so they are no fix of these items.
+  echo '"default" = { effort = "high" }' >"$TEAM_HOME/models.toml"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: agent assistant no model, agent consultant no model; fix: give assistant and consultant each its model in $TEAM_HOME/models.toml, as sops/models.md says"
+  rm "$CODE_CHECKOUT/claude/agents/assistant.md"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: agent consultant no model; fix: give consultant its model in $TEAM_HOME/models.toml, as sops/models.md says"
+  echo '{"model": "sonnet"}' >"$HOME/.claude/settings.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: settings.json differs, agent consultant no model; fix: give consultant its model in $TEAM_HOME/models.toml, as sops/models.md says; $commands"
+  # A models.toml that cannot be read gives no agent a model either.
+  echo 'default = [' >"$TEAM_HOME/models.toml"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: settings.json differs, agent consultant models.toml unreadable; fix: make $TEAM_HOME/models.toml readable, as sops/models.md says; $commands"
+}
+
 @test "the plugins line fails on each marketplace or plugin of plugins.txt missing here, with the commands that add them, and never on a built-in one" {
   only_checks 120-config.sh
   tools_at arch

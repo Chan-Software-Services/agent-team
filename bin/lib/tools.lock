@@ -8,7 +8,7 @@
       "pin": "2.1.354",
       "min": "2.1.295",
       "pin_mismatch": "WARN",
-      "note": "Raised from 2.1.335 to the version Claude Code's auto-updater had already reached, rather than reinstalling the older one, and held there with that updater off (DISABLE_AUTOUPDATER=1 in the shared Claude user settings, which team-config applies).",
+      "note": "Raised from 2.1.335 for the retry watchdog's subagent cap, which needs 2.1.336, to the version Claude Code's auto-updater had already reached, and held there with that updater off (DISABLE_AUTOUPDATER=1 in the shared Claude user settings, which team-config applies).",
       "source": {
         "arch": "curl -fsSL https://claude.ai/install.sh | bash -s 2.1.354",
         "macos": "curl -fsSL https://claude.ai/install.sh | bash -s 2.1.354"
@@ -476,7 +476,7 @@
       "version_pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)",
       "pin": "2.41.1",
       "source": {
-        "arch": "curl -fsSLo /tmp/op.zip https://cache.agilebits.com/dist/1P/op2/pkg/v2.41.1/op_linux_amd64_v2.41.1.zip && sudo unzip -od /usr/local/bin /tmp/op.zip op && sudo groupadd -f onepassword-cli && sudo chgrp onepassword-cli /usr/local/bin/op && sudo chmod g+s /usr/local/bin/op"
+        "arch": "f=$(mktemp) && curl -fsSLo \"$f\" https://cache.agilebits.com/dist/1P/op2/pkg/v2.41.1/op_linux_amd64_v2.41.1.zip && sudo unzip -od /usr/local/bin \"$f\" op && sudo groupadd -f onepassword-cli && sudo chgrp onepassword-cli /usr/local/bin/op && sudo chmod g+s /usr/local/bin/op && rm -f \"$f\""
       }
     },
     {

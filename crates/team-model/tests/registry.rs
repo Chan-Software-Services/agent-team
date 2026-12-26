@@ -255,6 +255,11 @@ fn a_project_name_that_is_not_lowercase_letters_digits_and_dashes_is_refused() {
         &own,
         &["Alpha: a project name is lowercase letters, digits and dashes"],
     );
+    let dashed = changed("[alpha", "[-alpha").replace("[alpha.", "[-alpha.");
+    refused_with(
+        &dashed,
+        &["-alpha: a project name is lowercase letters, digits and dashes"],
+    );
 }
 
 #[test]
@@ -397,13 +402,18 @@ fn each_string_key_must_be_a_string_and_the_enums_paths_and_repo_are_held() {
         "delivery",
         "merge_method",
         "task_dir",
+        "lease",
     ] {
-        let text = BASE.replacen(&format!("{key} = \"owner/alpha\"\n"), "", 0);
         let line = BASE
             .lines()
             .find(|line| line.starts_with(&format!("{key} = ")))
             .expect("a line");
-        let text = text.replacen(line, &format!("{key} = 3"), 1);
+        let text = BASE.replacen(line, &format!("{key} = 3"), 1);
+        let place = if key == "lease" {
+            "alpha.pool"
+        } else {
+            "alpha"
+        };
         if key == "delivery" {
             refused_with(
                 &text,
@@ -413,7 +423,7 @@ fn each_string_key_must_be_a_string_and_the_enums_paths_and_repo_are_held() {
                 ],
             );
         } else {
-            refused_with(&text, &[&format!("alpha.{key}: must be a string")]);
+            refused_with(&text, &[&format!("{place}.{key}: must be a string")]);
         }
     }
     refused_with(
@@ -744,6 +754,13 @@ fn a_pool_is_held_to_its_provider() {
 
 #[test]
 fn a_stack_is_held_to_its_keys_and_patterns() {
+    refused_with(
+        &changed(
+            "toolkits = []\n\n[beta.pool]",
+            "toolkits = []\nstack = 3\n\n[beta.pool]",
+        ),
+        &["beta.stack: must be a table"],
+    );
     refused_with(
         &changed("compose = \"scripts/compose.sh\"\n", ""),
         &["alpha.stack: missing required key 'compose'"],

@@ -216,8 +216,8 @@
 # the session's roots; the key is the builders' switch. Both are fixed at this launch:
 # bin/lib/confine-session writes the session's directory, ~/.config/agent-team/confine/<task>/<the
 # stem below>/, holding session.json, the roots (the worktree's real path, its common git
-# directory as its repository's record gives it, the session tmp /tmp/agent-team-<task>, the team
-# home among the directories no root may be in), a write-confined session's role, write set and
+# directory as its repository's record gives it, the session tmp /tmp/agent-team-<uid>-<task>, the
+# team home among the directories no root may be in), a write-confined session's role, write set and
 # env, and the program bash, and the settings' env names that program as CLAUDE_CODE_SHELL and
 # CLAUDE_CODE_SHELL_PREFIX, so no shell of the session's runs before the domain (the test route's
 # router, below, runs ahead of it and hands each line only to confine-shell) and no later call asks
@@ -233,6 +233,11 @@
 # "off" or no key has an env holding none of them, but for the test route's below, and no directory
 # written, and ops, which has no shell, never has either. The roles' hooks are in exec form (a
 # command with "args"), which Claude Code runs without the prefix.
+# Every session's env but an ops launch's holds DBUS_SESSION_BUS_ADDRESS "disabled:"
+# (settings/worker.json), so a program that finds the D-Bus session bus by that variable reaches
+# none: Chromium otherwise asks the user's systemd over it to move each browser into a scope
+# outside the team's slice. An ops launch starts no browser and keeps the bus, which its 1Password
+# read may use.
 # Every session's env, confined or not, also holds CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH, the
 # browser team-doctor's chrome line finds (bin/lib/chrome.sh), on Linux when it finds one and
 # /opt/google/chrome/chrome, the one place chrome-devtools-mcp looks, is no executable file.
@@ -330,7 +335,10 @@
 # names it, as its message or at the end of its request (a launch logged before message was), and by
 # a line of ~/.local/state/agent-team/ops-requests, to which T0's ops launch, which logs nothing,
 # appends "<message id> <UTC time> <session>" once its session starts; so a relaunch needs a new
-# message. The launch logs request (the link) and message (its id).
+# message. The launch logs request (the link) and message (its id). Where its toolkits would read
+# 1Password through team-op-approve (a headless host, or one with its place) and nothing answers
+# there, an ops launch is refused the same way (exit 1, nothing started or logged, the message
+# unused), with the commands Daniel runs in their own account (bin/lib/op-ask --listening).
 # Nothing in the worktree configures or instructs a planner, builder, reviewer or topic session:
 # each launches with --setting-sources user, so no project or local settings (the worktree's
 # .claude/ settings, hooks, rules, skills, commands and agents) and no CLAUDE.md or AGENTS.md of the
@@ -818,6 +826,7 @@ if [[ $role == ops ]]; then
   ops_task=$task
   [[ $task != T0 ]] || ops_task=''
   reason=$(daniel_message "$request_message" ops "$ops_task" "$place" 2>&1 >/dev/null) || die "$reason"
+  if why=$(op_approver_refusal); then die "$why"; fi
 fi
 
 # A planner, builder, reviewer or topic session takes its project's instructions from origin/<base>
@@ -1104,7 +1113,7 @@ elif [[ $role == builder ]]; then
   fi
 fi
 shell_program='' session_dir=$HOME/.config/agent-team/confine/$task/$stem
-session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task write_env='{}'
+session_tmp=$(session_tmp_dir "$task") write_env='{}'
 session_args=(write --dir "$session_dir" --task "$task" --worktree "$worktree" --git-dir "$common_dir"
   --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$session_tmp")
 if [[ $confine == writes ]]; then
@@ -1198,6 +1207,7 @@ jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskd
   --argjson login_env "$login_env" --arg login_line "$login_line" 'include "role-settings";
   layered(.[0]; .[1])
   | .worktree.bgIsolation = "none"
+  | if $role == "ops" then del(.env.DBUS_SESSION_BUS_ADDRESS) else . end
   | if $task == "T0" and $role != "ops" then .remoteControlAtStartup = false else . end
   | if $memory != "" then .autoMemoryDirectory = $memory else . end
   | if $shell_program != "" then .env += {CLAUDE_CODE_SHELL: $shell_program, CLAUDE_CODE_SHELL_PREFIX: $shell_program, RUSTUP_AUTO_INSTALL: "0"} else . end

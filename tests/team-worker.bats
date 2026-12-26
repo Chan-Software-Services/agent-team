@@ -5,6 +5,7 @@
 
 load helpers/common
 load helpers/ops-request
+load helpers/approver
 load helpers/signals
 
 setup() {
@@ -478,6 +479,17 @@ prompt_file() {
   assert_equal "$(jq -r .autoMemoryDirectory "$moved/tasks/T7/settings.builder.proj.json")" "~/records/memory/proj"
 }
 
+@test "a worker session is given no D-Bus session bus, so its browsers cannot leave its scope, and an ops launch keeps it" {
+  open_task T7
+  local role
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$(jq -r .env.DBUS_SESSION_BUS_ADDRESS "$TEAM_HOME/tasks/T7/settings.$role.proj.json")" disabled:
+  done
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_equal "$(jq '.env | has("DBUS_SESSION_BUS_ADDRESS")' "$TEAM_HOME/tasks/T7/settings.ops.json")" false
+}
+
 @test "the system prompt is generated in the machine's state directory: the role, then the base branch's CLAUDE.md and AGENTS.md under the project, the ref and its commit" {
   thread T7
   opened T7 proj feat/T7-one "$wt1"
@@ -860,7 +872,7 @@ code_worktree() {
   # A planner is write-confined, so its env adds its session directory's two programs, the
   # session tmp and no rustup install to the files' own.
   assert_equal "$(jq -cS . "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" "$(jq -cnS --arg code "$code" --arg memory "$TEAM_HOME/memory/proj" \
-    --arg dir "$HOME/.config/agent-team/confine/T7/planner.proj" --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7" '{
+    --arg dir "$HOME/.config/agent-team/confine/T7/planner.proj" --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7" '{
     autoMemoryDirectory: $memory, worktree: {bgIsolation: "none"},
     disableClaudeAiConnectors: true, env: {A: "worker", B: "planner", CLAUDE_CODE_SHELL: "\($dir)/bash",
       CLAUDE_CODE_SHELL_PREFIX: "\($dir)/bash", RUSTUP_AUTO_INSTALL: "0", CLAUDE_CODE_TMPDIR: $tmp,
@@ -1996,7 +2008,7 @@ session_written() {
     '[.version, .task, .home, .worktree, .git_dir, .session_tmp, .job_tmp, (.kept | index($team) != null), (.kept | length)]' "$dir/session.json")" \
     "$(jq -cn --arg task "$1" --arg home "$HOME" --arg wt "$(realpath "$3")" \
       --arg git "$(realpath "$(git -C "${3:?}" rev-parse --path-format=absolute --git-common-dir)")" \
-      --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-$1" \
+      --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-$1" \
       --arg id "$4" '[1, $task, $home, $wt, $git, $tmp, "\($home)/.claude/jobs/\($id)/tmp", true, 3]')"
 }
 
@@ -2025,6 +2037,20 @@ session_written() {
   assert_equal "$(ls "$HOME/.config/agent-team/confine/T7")" "builder.proj
 planner.proj
 reviewer.proj"
+}
+
+@test "a launch's shell starts where another set-up holds the same task's session tmp, since the name holds the user id" {
+  (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 2)) || skip "this machine's Landlock ABI has no file rules"
+  registry --first 'confine = "on"' proj other
+  open_task T7
+  # Another user's entry under the name without a user id: a link stands for it, which the shell
+  # refuses by the same check.
+  mkdir -p "$TEAM_SYSTEM_ROOT/tmp" "$BATS_TEST_TMPDIR/theirs"
+  ln -s "$BATS_TEST_TMPDIR/theirs" "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  run "$(session_directory T7 builder.proj)/bash" "touch $wt1/ran"
+  assert_equal "$status $output" "0 "
+  [[ -f $wt1/ran && -d $TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 && -z $(ls -A "$BATS_TEST_TMPDIR/theirs") ]]
 }
 
 @test "a relaunch writes the session directory anew" {
@@ -2216,7 +2242,7 @@ pairs() {
 # resolves for it, with the other task directories given, and its job tmp:
 # role_writes <role> <session> [<task dir>...]
 role_writes() {
-  local wt tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7 state=$HOME/.local/state/agent-team entries dir
+  local wt tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 state=$HOME/.local/state/agent-team entries dir
   wt=$(realpath "$wt1")
   entries=(dir "$wt/.scratch" dir "$tmp" file /dev/null tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$2")
   if [[ $1 == planner ]]; then
@@ -2236,7 +2262,7 @@ role_writes() {
 # <writes> and the role's env, the session tmp as Claude Code's temp directory, and axi's server
 # the session directory's wrapper of the shared settings' one: write_confined <role> <stem> <writes>
 write_confined() {
-  local dir settings=$TEAM_HOME/tasks/T7/settings.$2.json tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7 env='{}'
+  local dir settings=$TEAM_HOME/tasks/T7/settings.$2.json tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 env='{}'
   dir=$(session_directory T7 "$2")
   assert_equal "$(confinement "$settings")" "$(confined_as T7 "$2")"
   session_written T7 "$2" "$wt1" 4f2a9c1e
@@ -2266,7 +2292,7 @@ write_confined() {
   # The places the launch made for the set: the task directory, the session tmp and its caches,
   # axi's session directory and the task's ui/, each mode 700.
   local made
-  for made in "$wt1/.scratch" "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7" "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7/cache" \
+  for made in "$wt1/.scratch" "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7" "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7/cache" \
     "$HOME/.chrome-devtools-axi/sessions/T7-planner" "$TEAM_HOME/tasks/T7/ui"; do
     assert_equal "$(stat -c '%F %a' "$made")" "directory 700"
   done
@@ -2342,7 +2368,7 @@ t0_writes() {
 
 @test "T0, the load check, is always confined but for ops, whatever its project says or with none" {
   ops_stub
-  local role tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T0
+  local role tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T0
   for role in topic planner builder reviewer; do
     run_bin -0 team-worker T0 "$role" "$wt1" -- go
     assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.$role.proj.json")" "$(confined_as T0 "$role.proj")"
@@ -3146,6 +3172,40 @@ assert_prod_write_gated() {
     done < <(jq -r '.permissions.allow[]?' "$1")
   done < <(prod_write_names)
   jq -e '.permissions.ask | index("mcp__*prod-write*") != null' "$1" >/dev/null
+}
+
+@test "an ops launch whose toolkits would ask team-op-approve is refused where nothing answers, naming what Daniel runs, before a session or their message is used" {
+  open_task T7
+  ops_stub
+  local request place=$TEAM_SYSTEM_ROOT/run/agent-team-op
+  request=$(ops_request "$OPS_COORDINATOR")
+  local -a launch=(T7 ops "$wt1" --toolkit prod-read --request "$request" -- go)
+  local run_it="Daniel runs, in their own account and outside tmux, eval \$(op signin) and then ~/.local/bin/team-op-approve"
+
+  # A desktop host asks only where the place is, since the servers then use it.
+  mkdir -p "$place"
+  ops_refused "nothing answers at $place/approve.sock (No such file or directory): $run_it" "${launch[@]}"
+
+  # A headless host asks with the place or without it.
+  rmdir "$place"
+  stub_command uname
+  stub_reply uname Linux
+  stub_reply systemctl multi-user.target
+  ops_refused "nothing answers at $place/approve.sock (there is no directory $place): $run_it" "${launch[@]}"
+}
+
+@test "an ops launch on a headless host starts where something answers at the place, on the message it was refused on" {
+  [[ $(uname -s) == Linux ]] || skip "a socket under a test's directory is over macOS's path limit"
+  open_task T7
+  ops_stub
+  local request
+  request=$(ops_request "$OPS_COORDINATOR")
+  stub_reply systemctl multi-user.target
+  run_bin -1 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  listen_at_the_approvers_place
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  assert_equal "$(launches | jq -r .session)" 5b3c0d2f
+  end_approvers_listener
 }
 
 @test "an ops launch is restricted to the allowlisted tools and logs Daniel's request, its link and its message" {

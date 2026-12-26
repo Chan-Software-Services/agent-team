@@ -23,7 +23,7 @@ End each usage limit park logged by hand whose limit has ended with `team-log T<
 **A usage limit** is no fault, whatever finding named the worker: the end of its log shows a retry waiting for a limit to reset, or `team-quota status` shows the week, the 5-hour window or its model's own week at 100% with the reset ahead and its log shows no other cause.
 Stop nothing, send nothing and climb no further.
 Unless a limit park of the task stands, or the heartbeat has logged one for this stop, as above, log `team-log T<n> paused cause=limit reason="usage limit: <which limit, and when it resets>"` (a ticket builder's with `session=`, as below).
-The sweep names no silent or stalled worker of a parked task, so keep one current item for the reset: `team-current add watch - "see that the usage limit parks <the park ids> ended at <the reset> and their workers write" --where "ledger <a park's UTC time>" --review-by <the reset's date, UTC>`.
+The sweep names no silent or stalled worker of a parked task, so keep one current item for the reset: `team-current add watch - "see that the usage limit parks of <the tasks> ended at <the reset> and their workers write" --where "ledger <a park's UTC time>" --review-by <the reset's date, UTC>`.
 At the reset end those logged by hand, as above, and close the item once their workers write or are relaunched.
 When only one model's limit is out and the rest of the team works on, tell Daniel in the task's thread which model and when it resets, and ask whether to relaunch the worker on another model.
 
@@ -56,7 +56,8 @@ When the worker stays stuck, the ladder goes on from rung 2.
 4. **Escalate.** When a second respawn fails the same way, run `team-log T<n> failed reason="<evidence>"` and send Daniel FAILED in the task's thread: what the task needed, what each attempt did, and the log lines that show it.
 
 A ticket builder of a parallel phase (`T<n>-builder-NN`) is recovered in its own ticket worktree, on its ticket's brief, while the other tickets build on: rung 3 logs `team-log T<n> blocked reason="<what stuck it>" session=<its 8-character session id>`, the id the sweep names it by and `team-state T<n> --json`'s workers carry, which parks its ticket alone, and launches `team-worker T<n> builder <its ticket worktree> -- "Read your brief at <the path of tasks/T<n>/brief-build-NN.md>"`, the worktree the one `team-state T<n> --json` lists with its `ticket` and `returned` false.
-On the sweep's `ticket-gone` (its session is gone with its ticket not done), run `team-next T<n> --fill` first, which relaunches one whose launch was on another machine (a crash) itself and names any other: take rung 3 at once for that one, writing the brief's "Progress so far" from its ticket worktree (`git log` and `git status` there).
+On the sweep's `ticket-gone` (its session is gone with its ticket not done), run `team-next T<n> --fill` first, which relaunches itself one whose launch was on another machine (a crash) or on this one before its last restart, and names one that ended with no restart since, one whose stow failed on another machine, one whose process still runs, or one whose ticket worktree is not on this machine (make it with the `team-open` line it prints, then `--fill` again): take rung 3 at once for one that ended, writing the brief's "Progress so far" from its ticket worktree (`git log` and `git status` there).
+One it names as launched before the restart with its process running is never relaunched, since two builders would write one worktree: start at rung 1, as its session may be alive, or its `pid` another process's now.
 
 A low context reading is not a reason to intervene: a worker compacts and goes on.
 A worker that is busy and logging progress is working, however long it takes.

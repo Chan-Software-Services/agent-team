@@ -5,7 +5,7 @@ description: Rehearses a release's database migrations on a fresh dump of a proj
 
 # Rehearsing production changes
 
-The `prod-mongo` server runs on Daniel's PC, already holding the read user's connection string to Conventioner's production database, `conventioner`.
+The `prod-mongo` server runs on this session's host, already holding the read user's connection string to Conventioner's production database, `conventioner`.
 Its tools are named `mcp__prod-mongo__<tool>` or `mcp__plugin_prod-mongo_prod-mongo__<tool>`, depending on how the session was launched; this skill names them by the last part.
 Taking a backup and drilling it are the `backing-up-production-data` skill's: load it too before calling `backup`, `restore-drill` or `list-backups`.
 What a rehearsal builds and runs: [docs/rehearsing.md](${CLAUDE_PLUGIN_ROOT}/docs/rehearsing.md); how Daniel runs a prepared undo: [docs/restoring.md](${CLAUDE_PLUGIN_ROOT}/docs/restoring.md).
@@ -13,7 +13,7 @@ Those docs are for people: an ops session's file tools cannot open them, so neve
 
 ## The tools
 
-- `rehearse-migrations` (`ref`, a commit sha, a branch or a tag of Conventioner; `migrations`, 1 to 20 script names under `back-end/migrations/`, each as `migrate_to_one_stage.py`, in the order they run; `backup`, a stamp, the newest verified dump when left out): restores the dump into a throwaway MongoDB on Daniel's PC, builds Conventioner's back end at that commit, and runs each migration in order against the throwaway, in a container on a Docker network with no route to production or the internet: its dry run first (`--dry-run`) when its script takes one, then for real.
+- `rehearse-migrations` (`ref`, a commit sha, a branch or a tag of Conventioner; `migrations`, 1 to 20 script names under `back-end/migrations/`, each as `migrate_to_one_stage.py`, in the order they run; `backup`, a stamp, the newest verified dump when left out): restores the dump into a throwaway MongoDB on this session's host, builds Conventioner's back end at that commit, and runs each migration in order against the throwaway, in a container on a Docker network with no route to production or the internet: its dry run first (`--dry-run`) when its script takes one, then for real.
   After each run it compares every collection with the run before, and answers each run's exit code and time and, per collection, the counts before and after and the ids of the documents it added, removed or changed, with the top-level fields it changed, never a document.
   A dry run that changed anything, or a run that exited non-zero or ran past its limit, stops the rehearsal there, and the answer names why and the steps not run.
   Each run's own output goes to a log in the dump's folder, which the answer names by path and line count and never quotes.
