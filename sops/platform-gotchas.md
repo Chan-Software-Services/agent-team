@@ -59,7 +59,7 @@ Seen: T44's builder, whose `rm -rf` of every `bats-run-*` under `$TMPDIR` took o
 
 Why: a hook on planners, topic sessions and reviewers (`scratch-only-edits`) judges where each output redirection and each `tee` lands before the command runs, and it refuses the whole call when it cannot tell, as with a relative target on a line after a `cd` that lands in an allowed place only if the `cd` worked, or with a variable whose value it does not know; it refuses the Write tool outside `.scratch/` too, the job's tmp included.
 
-Seen: 167 refusals from 2026-12-07 to 2026-12-21, 97 of them a relative target, nearly all after a `cd`, and 28 a path from a variable; T835's and T952's reviewers and T939's planner (ledger 2026-12-17T10:16:37Z to 16:20:25Z), and T969's planner (2026-12-21T22:27:18Z).
+Seen: 167 refusals from 2026-12-07 to 2026-12-21, about 97 of them a relative target, nearly all after a `cd`, and about 28 a path from a variable; T835's and T952's reviewers and T939's planner (ledger 2026-12-17T10:16:37Z to 16:20:25Z), and T969's planner (2026-12-21T22:27:18Z).
 
 ## Never read the machine's load, in `/proc/loadavg` or by `uptime`: no task needs it
 
