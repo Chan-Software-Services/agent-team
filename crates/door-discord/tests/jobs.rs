@@ -331,6 +331,33 @@ fn active_threads(fixture: &Fixture, threads: Value) {
         &format!("GET guilds/{GUILD}/threads/active"),
         vec![ok(json!({"threads": threads, "members": []}))],
     );
+    archived_pages(fixture, vec![ok(archived_page(json!([]), false))]);
+}
+
+fn archived_pages(fixture: &Fixture, pages: Vec<Answer>) {
+    fixture.discord.on(&archived_line(), pages);
+}
+
+fn archived_line() -> String {
+    format!("GET channels/{ASSISTANT}/threads/archived/public")
+}
+
+fn archived_page(threads: Value, has_more: bool) -> Value {
+    json!({"threads": threads, "members": [], "has_more": has_more})
+}
+
+fn archived(mut thread: Value, milliseconds_after_the_message: i64) -> Value {
+    let at = jiff::Timestamp::from_millisecond(
+        i64::try_from(MESSAGE >> 22).expect("the message's milliseconds")
+            + DISCORD_EPOCH_MS
+            + milliseconds_after_the_message,
+    )
+    .expect("a time");
+    thread["thread_metadata"] = json!({
+        "archived": true,
+        "archive_timestamp": format!("{}+00:00", at.to_string().trim_end_matches('Z')),
+    });
+    thread
 }
 
 fn thread_holding_the_message(fixture: &Fixture, thread: &str, parent: &str) -> Value {
@@ -406,8 +433,166 @@ fn read_source_never_looks_in_a_thread_under_another_channel() {
             format!("GET channels/{ASSISTANT}/messages/{MESSAGE}"),
             format!("GET channels/{ASSISTANT}"),
             format!("GET guilds/{GUILD}/threads/active"),
+            archived_line(),
         ]
     );
+}
+
+#[test]
+fn read_source_in_the_assistant_channel_finds_the_last_message_of_a_thread_and_one_of_no_known_last()
+ {
+    for last in [json!(MESSAGE.to_string()), Value::Null] {
+        let fixture = Fixture::new();
+        let mut holding = thread_holding_the_message(&fixture, "1006", ASSISTANT);
+        holding["last_message_id"] = last.clone();
+        active_threads(&fixture, json!([holding]));
+        let answer = fixture.run(
+            DoorJobKind::ReadSource,
+            json!({"message": discord(MESSAGE), "places": ["assistant"]}),
+            Duration::from_secs(20),
+        );
+        assert_eq!(answer["read"], json!("found"), "{last}: {answer:?}");
+    }
+}
+
+#[test]
+fn read_source_in_the_assistant_channel_finds_a_message_in_a_thread_archived_since() {
+    let fixture = Fixture::new();
+    let thread = "1006";
+    let mut holding = thread_holding_the_message(&fixture, thread, ASSISTANT);
+    holding["last_message_id"] = json!(MESSAGE.to_string());
+    let quiet_since = json!({
+        "id": "1007",
+        "parent_id": ASSISTANT,
+        "last_message_id": (MESSAGE - 1).to_string(),
+    });
+    active_threads(&fixture, json!([]));
+    archived_pages(
+        &fixture,
+        vec![
+            ok(archived_page(
+                json!([archived(quiet_since, 7_200_000)]),
+                true,
+            )),
+            ok(archived_page(json!([archived(holding, 3_600_000)]), false)),
+        ],
+    );
+    let answer = fixture.run(
+        DoorJobKind::ReadSource,
+        json!({"message": discord(MESSAGE), "places": ["assistant"]}),
+        Duration::from_secs(20),
+    );
+    assert_eq!(answer["read"], json!("found"), "{answer:?}");
+    assert_eq!(
+        answer["place"],
+        json!({"conversation": discord(thread), "role": "assistant"})
+    );
+    let calls = fixture.discord.calls();
+    let queries: Vec<_> = calls
+        .iter()
+        .filter(|call| call.line() == archived_line())
+        .map(|call| call.query.clone().unwrap_or_default())
+        .collect();
+    let (first, second) = (&queries[0], &queries[1]);
+    assert_eq!((queries.len(), first.as_str()), (2, "limit=100"));
+    let before = second
+        .strip_prefix("limit=100&before=")
+        .expect("the second page's bound");
+    assert_eq!(
+        before
+            .parse::<jiff::Timestamp>()
+            .expect("a time")
+            .as_millisecond(),
+        i64::try_from(MESSAGE >> 22).expect("milliseconds") + DISCORD_EPOCH_MS + 7_200_000
+    );
+    assert!(
+        !fixture
+            .discord
+            .lines()
+            .contains(&format!("GET channels/1007/messages/{MESSAGE}"))
+    );
+}
+
+#[test]
+fn read_source_asks_no_archived_thread_or_page_past_one_archived_before_the_message() {
+    let fixture = Fixture::new();
+    let holding = thread_holding_the_message(&fixture, "1006", ASSISTANT);
+    active_threads(&fixture, json!([]));
+    archived_pages(
+        &fixture,
+        vec![ok(archived_page(json!([archived(holding, -60_000)]), true))],
+    );
+    let answer = fixture.run(
+        DoorJobKind::ReadSource,
+        json!({"message": discord(MESSAGE), "places": ["assistant"]}),
+        Duration::from_secs(20),
+    );
+    assert_eq!(Value::Object(answer), json!({"read": "not-found"}));
+    assert_eq!(fixture.discord.lines().split_off(3), [archived_line()]);
+}
+
+#[test]
+fn read_source_is_unreachable_when_the_archived_threads_are_not_read_to_their_needed_end() {
+    let quiet = |thread: &str| {
+        json!({
+            "id": thread,
+            "parent_id": ASSISTANT,
+            "last_message_id": (MESSAGE - 1).to_string(),
+        })
+    };
+    let newer = archived(quiet("1007"), 7_200_000);
+    let failed = || status(502, json!({"message": "Bad Gateway"}));
+    for (pages, what) in [
+        (vec![failed()], "a list that fails"),
+        (
+            vec![status(403, json!({"message": "Missing Access"}))],
+            "a list the bot may not read",
+        ),
+        (
+            vec![ok(archived_page(json!([newer]), true)), failed()],
+            "a second page that fails",
+        ),
+        (
+            vec![ok(json!({"threads": [newer]}))],
+            "a page that does not say whether more follow",
+        ),
+        (
+            vec![ok(archived_page(json!([]), true))],
+            "an empty page that says more follow",
+        ),
+        (
+            vec![ok(archived_page(json!([quiet("1007")]), false))],
+            "a thread with no archive time",
+        ),
+        (vec![ok(json!({"has_more": false}))], "a page of no threads"),
+    ] {
+        let fixture = Fixture::new();
+        active_threads(&fixture, json!([]));
+        archived_pages(&fixture, pages);
+        let answer = fixture.run(
+            DoorJobKind::ReadSource,
+            json!({"message": discord(MESSAGE), "places": ["assistant"]}),
+            Duration::from_secs(20),
+        );
+        assert_eq!(answer["read"], json!("unreachable"), "{what}: {answer:?}");
+    }
+}
+
+#[test]
+fn read_source_never_looks_in_an_archived_thread_under_another_channel() {
+    let fixture = Fixture::new();
+    let holding = thread_holding_the_message(&fixture, "1006", COORDINATOR);
+    active_threads(&fixture, json!([]));
+    archived_pages(
+        &fixture,
+        vec![ok(archived_page(json!([archived(holding, 60_000)]), false))],
+    );
+    let answer = fixture.run(
+        DoorJobKind::ReadSource,
+        json!({"message": discord(MESSAGE), "places": ["assistant"]}),
+        Duration::from_secs(20),
+    );
+    assert_eq!(Value::Object(answer), json!({"read": "not-found"}));
 }
 
 #[test]
