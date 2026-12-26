@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# SessionStart hook of the lsp toolkit: tell the session it has the LSP tool, whose description is
+# deferred, and when to use it.
+#
+# Usage: lsp-banner
+#
+# Prints the same two lines for every role and exits 0. The extensions are those of the servers in
+# .claude-plugin/plugin.json.
+cat <<'BANNER'
+lsp: the LSP tool serves .py .pyi .ts .tsx .mts .cts .js .jsx .mjs .cjs files here; load it with ToolSearch select:LSP.
+lsp: use it before grep to find a symbol's definition, references, callers or a file's symbols; errors and warnings come after each edit of such a file.
+BANNER
+exit 0

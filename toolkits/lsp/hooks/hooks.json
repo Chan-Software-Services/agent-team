@@ -1,0 +1,16 @@
+{
+  "description": "At session start, prints two lines naming the LSP tool, the files it serves and when to use it.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/lsp-banner\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
