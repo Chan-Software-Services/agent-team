@@ -21,7 +21,7 @@ You ask Daniel what the plan leaves open there yourself; the coordinator is out 
    A round holds at most 8 questions; when more are open and ready, ask the 8 whose answers unblock the most and keep the rest for the next round.
    Number the questions across all your rounds, the first round from Q1 and each later one on from the last, each a line `**Q<n>** - **<title>**: <the question>`, then its options, each a line of its own `A. <text>`, then a line `Recommended: <the option's letter and why>`, then, from a consult of that question by the `consult` skill, its `Consult:` line, so Daniel can answer by number.
    The options are those of the question's consult packet, word for word and letter for letter, and `Recommended:` starts with the letter.
-   A question names each thing it would delete, send or make public, and says nothing of deleting, sending or publishing when there is none, since a word such as "deletes" alone sends it to Daniel.
+   A question names each thing it would delete, send or make public, and says nothing of deleting, sending or publishing when there is none.
    Facts are yours to find, never Daniel's: look each one up in the code, the docs and the project's records before the round, and ask only what Daniel must decide; a question that waits on a lookup still running waits for the next round, and the rest go now.
 2. Wait for the answers with `{{team_bin}}/team-thread wait {{task}}`, run with Bash `run_in_background`; when it ends, read its output: one JSON line per message of Daniel's, with its `id`, `sent` time and `text`.
    With no question posted since the last wait, pass `--after <the last id it printed>`, so you never read the same answer twice.

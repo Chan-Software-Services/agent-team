@@ -101,6 +101,21 @@ P2 dropped"
   flock -n "$(teamd_test_instance)" true
 }
 
+@test "list --json leaves out a retirement Daniel said yes to" {
+  asked
+  said_after "all yes"
+  run_bin -0 team preference settle --ask team/preferences-1 --message "$reply"
+  printf '[[preference]]\nretires = "P1"\n' >"$BATS_TEST_TMPDIR/retire.toml"
+  run_bin -0 team preference propose --ask preferences-2 --file "$BATS_TEST_TMPDIR/retire.toml"
+  printf '%s\n' "$output" >"$BATS_TEST_TMPDIR/retire.md"
+  run_bin -0 team ask team preferences-2 --file "$BATS_TEST_TMPDIR/retire.md"
+  reply=$((reply + 1))
+  daniel_said "$reply" 1562486564871995482 "3 yes"
+  run_bin -0 team preference settle --ask team/preferences-2 --message "$reply"
+  run_bin -0 team preference list --json
+  assert_equal "$(jq -c '.preferences | map(.id)' <<<"$output")" '["P2"]'
+}
+
 @test "team answer refuses a preference list and names settle" {
   asked
   said_after "all yes"

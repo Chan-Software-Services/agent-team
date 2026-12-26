@@ -11,9 +11,9 @@ status: accepted
 
 Daniel's standing choices were spread over agents' notes, among working lessons, where no judge and few workers read them.
 They are now one record in the private team home, a section per topic, each entry marked with the projects it covers.
-An agent proposes an entry with the words of Daniel's it rests on, and `teamd` enters it on their answer, read back from the door.
+An agent proposes an entry with the words of Daniel's it rests on, or says it has none, and `teamd` enters it on their answer, read back from the door.
 The ledger holds each entry, and the file is written from it.
-A brief carries the entries of its project, since a record nobody is shown is not followed.
+The planner, builder, reviewer and rereview briefs that hold a `{{> preferences}}` line carry the entries of their project, since a record nobody is shown is not followed.
 
 ## Considered and rejected
 
