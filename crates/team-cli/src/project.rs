@@ -45,7 +45,8 @@ Per project:\n\
 \x20                  \"vitest\", \"jest\", \"tsc\", \"make test\", \"npx vitest\", \"npx jest\", \"npx tsc\",\n\
 \x20                  \"python -m pytest\", \"python3 -m pytest\", \"uv run pytest\". A key replaces the\n\
 \x20                  default, so it names every command the project wants routed; an empty list\n\
-\x20                  leaves the project unrouted, its spikes admitted by nothing\n\
+\x20                  leaves the project unrouted, its spikes admitted only when\n\
+\x20                  a command asks for itself\n\
 \x20 changed_tests    optional: how a builder runs the tests its change reaches, one line of text\n\
 \x20                  team-brief puts in each builder brief, its presence saying CI (or the\n\
 \x20                  local_checks a reviewer and team-merge run) runs the whole suite (default\n\

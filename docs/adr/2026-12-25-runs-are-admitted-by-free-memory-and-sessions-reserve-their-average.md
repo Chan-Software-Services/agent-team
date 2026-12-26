@@ -11,9 +11,9 @@ status: accepted
 
 Until T968 a new session was reserved at its role's learned peak, one shared spike allowance stood for every session's spikes, and only suites were admitted, one at a time, against a budget up to 10 minutes old.
 So a small machine refused builders while its memory sat unused, and nothing held several targeted test commands from spiking together.
-A heavy run, and a worker's call that starts with one of its project's listed test commands, is now a run with an entry in the machine's run table, and it starts when the available memory read at that moment covers its learned spike beside the reserve, beside what the stacks, the gate and new sessions are promised, and beside what the live runs may still grow by, within the level's share.
-Runs share the machine when there is room and wait in line when there is not; a waiter is passed for at most two minutes, and a wait that outlives its Bash call goes on in the background, where Claude Code keeps the call.
-Under memory pressure the runs go one at a time, and under critical pressure none starts and one stops itself, the one furthest over its estimate.
+A heavy run, and a worker's call that starts with one of its project's listed test commands and names no command that asks for itself, is now a run with an entry in the machine's run table, and it starts when the available memory read at that moment covers its learned spike beside the reserve, beside what the stacks, the gate and new sessions are promised, and beside what the live runs may still grow by, within the level's share.
+Runs share the machine when there is room and wait in line when there is not; a waiter short of memory that would fit once the live runs end is passed for at most two minutes, and a wait that outlives its Bash call goes on in the background, where Claude Code keeps the call.
+Under memory pressure the runs go one at a time, and under critical pressure none starts and, unless the pressure has fallen since the last relief, one stops itself: the one furthest over its estimate, or the last admitted when none is over.
 A session reserves its role's average use, the memory of the test runs it starts counted in that average.
 The heavy-run lock stays, as mutual exclusion among suites and nothing more.
 
@@ -24,9 +24,9 @@ The heavy-run lock stays, as mutual exclusion among suites and nothing more.
 - A run's liveness is a lock its `team-heavy` holds, so a crashed run frees its room, and its sampler ends a command whose `team-heavy` was killed.
 - A worker's shell routes a call that starts with one of its project's test commands, and names no command that asks for itself, through the admission, by the project's `test_commands` or, without that key, the team's default list; the route reads the call's words, refuses nothing, and no guarantee rests on it.
 - Every other call runs as before T968: a call that only mentions a command, and a test command behind an unlisted wrapper, after another command or beside a suite in one call, which nothing admits.
-- A command no route names, and every command of a project whose list is empty, is admitted by nothing, as before T968.
+- A command no route names, and every command of a project whose list is empty, is admitted by nothing unless it asks for itself (`team-heavy`, `team-checks` or `tests/run`), as before T968.
 - On Linux the slice's `MemoryHigh` and `MemoryMax` remain the hard limit; macOS has none, and there the admission, the gate and the relief are what hold.
-- CPU is still not admitted.
+- A run's admission still does not look at the CPU.
 
 ## Considered and rejected
 

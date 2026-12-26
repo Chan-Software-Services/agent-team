@@ -333,7 +333,7 @@ fn help_documents_the_test_commands_key() {
         "{out}"
     );
     assert!(
-        words.contains("A key replaces the default, so it names every command the project wants routed; an empty list leaves the project unrouted, its spikes admitted by nothing"),
+        words.contains("A key replaces the default, so it names every command the project wants routed; an empty list leaves the project unrouted, its spikes admitted only when a command asks for itself"),
         "{out}"
     );
 }
