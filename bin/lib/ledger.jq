@@ -340,46 +340,6 @@ def pr_heads($url):
 # $head may be sent.
 def head_logged($url; $head): first(pr_heads($url)[] | select(same_head(.head; $head))) // null;
 
-# The milliseconds since the epoch a Discord id (a snowflake) was made at: its bits above the low
-# 22, counted from 2015-01-01.
-def snowflake_ms: (tonumber / 4194304 | floor) + 1420070400000;
-
-# The lists Daniel may be reading when a word of theirs at $at_ms (milliseconds, from the id of
-# their message) names $url at $head, by number $number (null for a word with no item): over the
-# ledger's events, the latest inbox-posted (any place) posted at least 15 minutes before the word,
-# if any, and each one posted after it and before the word, each {id, ms, ts, numbered, shows} in
-# time order, the id and time those of the list's first message (a snowflake's time, so no clock of
-# the team's enters).
-# numbered: the list numbers an item $number (true of every list for a word with no item); shows:
-# the list has the PR's merge item (request/pr/<url>, and /<UTC second> after it once the item was
-# opened again) with a line naming the head, "at <head7>", under $number, or at any number for a
-# word with no item. A list whose numbered is false is not one the number could have meant.
-def list_shown($url; $head; $number; $at_ms):
-  # An item's id without the one time it was opened again, in the form team-model's opened_again
-  # takes: a real second, written as YYYY-MM-DDTHH:MM:SSZ.
-  def first_id:
-    (split("/") | last // "") as $end
-    | if ($end | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z"))
-        and (try ($end | fromdateiso8601 | todate) catch null) == $end
-      then rtrimstr("/\($end)") else . end;
-  ($url | canonical_url | rtrimstr("/")) as $url
-  | ($head | ascii_downcase | .[0:7]) as $head7
-  | ([.[] | select(.event == "inbox-posted")
-      | ((.messages // [])[0] | door_id | tostring) as $id
-      | select($id | test("^[1-9][0-9]{0,18}$"))
-      | {id: $id, ms: ($id | snowflake_ms), items: (.items // [])}
-      | select(.ms < $at_ms)] | sort_by(.ms)) as $posts
-  | ([$posts[] | select(.ms <= $at_ms - 900000)] | last) as $old
-  | [$posts[] | select($old == null or .ms >= $old.ms)
-      | .items as $items
-      | {id, ms, ts: (.ms / 1000 | floor | todate),
-         numbered: ($number == null or any($items[]; .number == $number)),
-         shows: any($items[]; ($number == null or .number == $number)
-           and ((.item // "") | first_id | ltrimstr("request/pr/") | canonical_url
-             | rtrimstr("/")) == $url
-           and ((.item // "") | startswith("request/pr/"))
-           and ((.line // "") | contains("at \($head7) ")))}];
-
 # Whether this event, logged after the ask $ask (an asked event, or the fold's record of one),
 # settles it: the answered with its id, or for history a merge-preapproved with it (a kind retired
 # by T276), or, for an ask with no script, a merge-approved whose url (a trailing slash aside) the
@@ -1426,11 +1386,12 @@ def breaker_candidates:
 
 # What the breaker reads of the ledger, over every event as an array: "known <sha>" for each revert
 # a merge-breaker-tripped names, then "merge <merge commit> <task> <url> <ts>" for each unattended
-# merge of $project, one whose merged holds delegation or carried, the latest first.
+# merge of $project, the latest first: one whose merged holds approval "default", or, on an older
+# line, delegation or carried.
 def breaker_ledger($project):
   (.[] | select(.event == "merge-breaker-tripped") | "known \(.revert)"),
-  ([.[] | select(.event == "merged" and .project == $project and (.delegation != null or .carried != null)
-       and (.merge | type) == "string")]
+  ([.[] | select(.event == "merged" and .project == $project
+       and (.approval == "default" or .delegation != null or .carried != null) and (.merge | type) == "string")]
    | reverse[] | "merge \(.merge) \(.task) \(.url) \(.ts)");
 
 # Whether the event withdraws the default word for its scope until a merge-default-restored gives it
@@ -1455,6 +1416,15 @@ def default_off_reason:
     "the default word was withdrawn for \(default_scope_text) at \(.ts) in Discord message \(.message | door_id), and not given back since"
   else
     "the circuit breaker tripped for \(default_scope_text) at \(.ts): \(.revert[:7]) reverted \(.url), merged unattended at \(.merged_at), within 7 days; Daniel gives the default word back with merge-default-restored"
+  end;
+
+# Why the covering event (default_cover) of merges that are stopped (default_off) stopped them, as
+# merge_gates words it.
+def merges_stopped_reason:
+  if .event == "merge-default-withdrawn" then
+    "merges were stopped for \(default_scope_text) at \(.ts) in Discord message \(.message | door_id), and not given back since"
+  else
+    "the circuit breaker tripped for \(default_scope_text) at \(.ts): \(.revert[:7]) reverted \(.url), merged unattended at \(.merged_at), within 7 days; merges stay stopped until Daniel gives them back (merge-default-restored)"
   end;
 
 # Each task's projects, over every ledger event as an array: an object mapping each task an opened
@@ -1561,6 +1531,21 @@ def scope_reasons($scope):
   select($scope != null) | .[] | .path as $p
   | select(any($scope[]; . as $entry | if endswith("/") then $p | startswith($entry) else $p == $entry end) | not)
   | "\(name) is outside the approved plan's scope: \($scope | join(", "))";
+
+# How the scope $scope (scope.txt's lines, or null for none) goes past the one Daniel approved, over
+# the task's events: {ts, paths}, ts their latest approval's (a voided one is not theirs) and paths
+# the entries of $scope no entry of that approval's scope covers (itself, or a directory above it),
+# [] when $scope is null, which allows every path. Null when it goes past nothing, their approval
+# recorded no scope, or they approved no plan of the task.
+def scope_past_daniels($scope):
+  . as $events
+  | [.[] | select(.event == "plan-approved" and .by == "Daniel" and .plan != null)
+     | select(.message == null or (word_of as $word | $events | word_state($word)) != "voided")] | last
+  | if (.scope // null) == null then null
+    else .ts as $ts | .scope as $approved
+      | [$scope // [] | .[] | . as $path
+         | select(any($approved[]; . as $entry | $path == $entry or ($entry | endswith("/")) and ($path | startswith($entry))) | not)]
+      | if . == [] and $scope != null then null else {$ts, paths: .} end end;
 
 # The project the review at index $i of the task's events was made in, or null: the project of the
 # launch of the session of its reviewer's done, the one teamd logged from the verdict report the
@@ -2104,6 +2089,105 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
   | [$per_head, $default] | map(.holds = (.applies and .reasons == []))
   | {words: ., word: (first(.[] | select(.holds) | .word) // null)};
 
+# Why the review that stands for the PR's head $head does not let it merge, over the task's events,
+# one string per reason, none when it does: the latest review of reviewed_head($head), so a head
+# team-catch-up made with no review of its own stands on the review of the one it was made from
+# (both named), must be there, be a pass, have logged its guarded list, and have counted no serious
+# finding (serious_kinds). What an earlier review counted is that review's alone.
+def review_gate_reasons($head):
+  reviewed_head($head) as $reviewed_head
+  | "\($reviewed_head[:7])\(if same_head($reviewed_head; $head) then "" else " (caught up to \($head[:7]))" end)" as $named
+  | ([.[] | select(.event == "review" and same_head(.head; $reviewed_head))] | last) as $reviewed
+  | if $reviewed == null then "no review of the head \($named) is logged, so no reviewer has passed it"
+    else
+      "the latest review of the head \($named), at \($reviewed.ts), " as $latest
+      | $reviewed
+      | (select(.verdict != "pass") | "\($latest)is \(.verdict), not pass"),
+        (select(has("guarded") | not) | "\($latest)logged no guarded areas, so no reviewer has said the change touches none"),
+        (if has("findings") | not then "\($latest)logged no finding counts, so whether it found a serious issue is not known"
+         else
+           [.findings | serious_kinds[] as $kind | .[$kind] | select(. != null and . > 0)
+             | "\(.) \($kind) finding\(if . == 1 then "" else "s" end)"]
+           | select(. != [])
+           | "\($latest)counted \(join(" and ")): fix each and have the head reviewed again"
+         end)
+    end;
+
+# The merge-word-refused of the PR $url with word "default" that still stands for the head $head,
+# over the task's events, or null: the latest of the PR, when it names $head (same_head) and nothing
+# logged after it may have ended its cause: a plan-approved or branch-renamed of the task or a
+# passing review of the head (later in the events), or a merge-default-restored covering the PR
+# (default_covers, in $withdrawals, default_events', told apart by its ts, strictly later, since the
+# ledger's order holds only within a task).
+def merge_refusal($url; $head; $project; $withdrawals):
+  . as $events
+  | (first($events[] | .task | strings) // "") as $task
+  | ([to_entries[] | .value + {i: .key}
+      | select(.event == "merge-word-refused" and (.word // "default") == "default" and (.url | strings | rtrimstr("/")) == $url)]
+     | last) as $refused
+  | if $refused == null or (same_head($refused.head; $head) | not) then null
+    elif any($events[$refused.i + 1:][]; .event == "plan-approved" or .event == "branch-renamed"
+          or (.event == "review" and .verdict == "pass" and same_head(.head; $head))) then null
+    elif any($withdrawals[]; .event == "merge-default-restored" and .ts > $refused.ts and default_covers($task; $project)) then null
+    else $refused end;
+
+# The gates PR $url of $project at the head $head must hold to merge, those the ledger shows, from
+# the task's events (as an array): {holds, reasons, stopped, refused, facts}. $own is the bar
+# $project is held to (own_bar in bin/lib/team.sh): {own: true, app} for the team's own project, app
+# the reviewer App's id or null while it is off; {own: false, app} for a project whose agent-review
+# the App posts beside it (bin/lib/review-app-repos), which gets the reasons any other project gets,
+# since what differs for it is GitHub's check, which team-merge reads; else false. $withdrawals is
+# the ledger's default_events, every task's, in ledger order.
+# reasons is a text for each gate that does not hold, and holds whether there is none: merges
+# stopped for the task, $project or every project (the latest of $withdrawals covering the PR,
+# default_cover, is a withdrawal or a trip of the circuit breaker); Daniel's hold on the task, a
+# held park that stands; no approved plan (plan_approval), one withdrawn, or one whose word the
+# re-check voided or deferred; on the team's own project, the reviewer App off; no branch the task
+# logged for $project; and review_gate_reasons($head).
+# stopped is that withdrawal or trip, else the held park, else null.
+# refused is the merge-word-refused that stands for $head (merge_refusal), or null: it tells a
+# reader what team-merge alone could see, and is never a reason, since team-merge judges afresh.
+# facts, null unless the plan is approved, is what team-merge checks the rest with: the approval's
+# by, ts, legacy, plan and scope, branch (task_branch), restored (that latest event when it is a
+# giving back, whose message team-merge reads back, else null), withdrawn (that latest event when it
+# is a withdrawal or a trip, else null), and for Daniel's approval its ask, message, asked (the
+# latest asked of that id before the approval, or null) and unstood.
+# team-merge checks what the ledger cannot show (Discord, git, the plan's files, the proofs'
+# audits and GitHub) before it merges.
+def merge_gates($url; $head; $project; $own; $withdrawals):
+  . as $events
+  | (first(.[] | .task | strings) // "the task") as $task
+  | plan_approval as $plan
+  | ([to_entries[] | select(.value.event == "plan-approved")] | last | .key) as $at
+  | (first(select($plan.state == "approved" and ($plan.word // "logged") != "logged")
+           | word_unstood("plan-approved/\($task)/\($plan.message | door_id)")) // null) as $unstood
+  | ($withdrawals | default_cover(first($events[] | .task | strings) // ""; $project)) as $cover
+  | (if $cover != null and ($cover | default_off) then $cover else null end) as $withdrawn
+  | (lifecycle | lifecycle_park("held")) as $held
+  | [($withdrawn | select(. != null) | merges_stopped_reason),
+     ($held | select(. != null) | "Daniel holds \($task) since \(.ts): \(.reason)"),
+     (if $plan == null then "\($task) has no approved plan: no plan-approved is logged"
+      elif $plan.state == "withdrawn" then
+        "\($task)'s plan approval was withdrawn at \($plan.ts) in Discord message \($plan.message | door_id): approve the plan again"
+      elif $unstood != null then
+        "\($task)'s plan approval, Discord message \($plan.message | door_id), is a word the re-check \($unstood): ask Daniel to approve the plan again"
+      else empty end),
+     (select(($own | own_bar_own) and $own.app == null)
+      | "the team's own project merges unattended only behind the reviewer App's check, which is not set up"),
+     (task_branch($project) | select(. == null)
+      | "\($task) logged no branch for \($project): no opened, worktree-added or branch-renamed event of it"),
+     review_gate_reasons($head)] as $reasons
+  | {holds: ($reasons == []), reasons: $reasons, stopped: ($withdrawn // $held),
+     refused: merge_refusal($url; $head; $project; $withdrawals),
+     facts: (if $plan.state != "approved" then null
+             else {by: $plan.by, ts: $plan.ts, legacy: $plan.legacy, plan: $plan.plan, scope: $plan.scope,
+                   branch: task_branch($project),
+                   restored: (if $cover.event == "merge-default-restored" then $cover else null end),
+                   withdrawn: $withdrawn}
+               + if $plan.by == "Daniel" then
+                   {ask: $plan.ask, message: $plan.message, asked: ($events[:$at] | latest_asked($plan.ask)), unstood: $unstood}
+                 else {} end end)};
+
 # Whether the task's events hold an answered of ask $id read from Discord message $message.
 def answered_from($id; $message):
   any(.[]; .event == "answered" and .id == $id and (.message | door_id | tostring) == $message);
@@ -2313,6 +2397,17 @@ def default_holds($pr; $withdrawals; $own):
     and (merge_authority($pr.url | rtrimstr("/"); pr_heads($pr.url) | last | .head // $pr.head; $project;
           own_in($own; $project); $withdrawals)
          | any(.words[]; .word == "default" and .holds));
+
+# Whether the task's PR $pr (one of task_prs) is ready to merge on the ledger at the latest head the
+# task logged for it (pr_heads, since no pr event logs a fix): merge_gates, over the task's events
+# (the input), $withdrawals (default_events') and $own (own_projects' {projects, listed, app}, read
+# through own_in), holds there with no refusal of team-merge's standing.
+def merge_ready_now($pr; $withdrawals; $own):
+  pr_project($pr.url) as $project
+  | $project != null
+    and (merge_gates($pr.url | rtrimstr("/"); pr_heads($pr.url) | last | .head // $pr.head; $project;
+          own_in($own; $project); $withdrawals)
+         | .holds and .refused == null);
 
 # merge-due's next step for its PRs $due, over the task's events, those of them in $behind dropped
 # by the merge queue for a runner backlog: team-merge, given merge_args, for each other one, then

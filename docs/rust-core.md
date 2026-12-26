@@ -1513,13 +1513,10 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `item-surfaced` | `teamd` | an item's surfaced transition (step 4 for requests and notices, T870 for to-dos, 5b for attention items, 6 for hand-offs) | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
 | `ledger-accepted` | `teamd` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
-| `merge-approved` | `teamd` | `give_merge_word` | `api` |
 | `merge-breaker-tripped` | `team-merge` | `team-core` | `vcs` |
 | `merge-default-restored` | `teamd` | `team-core`, on Daniel's word | `api` |
 | `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `api` |
-| `merge-delegated` | `teamd` | `team-core`, on Daniel's word | `api` |
-| `merge-delegation-withdrawn` | `team-log`, `team-merge` | `withdraw_approval` | `api` |
-| The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired | none: retired, read only | `none` |
+| The seven retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired | none: retired, read only | `none` |
 | `merge-word-refused` | `team-merge` | `team-core` | `vcs` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
 | `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |

@@ -32,7 +32,7 @@
 # assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules,
 # base_merge, host_merge, breaker_trips, clean_base_merges, queue_commit_problems,
 # queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked, merge_lock_held,
-# merge_locks_held, pr_task, review_refusal, pr_part, guarded_path_reasons, pr_file_reasons,
+# merge_locks_held, pr_task, review_refusal, pr_part, guarded_changes, pr_file_reasons,
 # tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size,
 # story_file and findings_file, and sets IMAGE_TYPE, DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER,
 # PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL,
@@ -3497,19 +3497,22 @@ pr_part() {
   fi
 }
 
-# Why the changed paths on stdin (PR_CHANGED's JSON: {path} and, for a rename's old path,
-# {path, renamed}) do not let a change to the registered project <project> merge unasked, one
-# reason a line, none when they allow it: a guarded pattern of bin/lib/guarded cannot be read by
-# grep -E; a path holds a line break; a path a guarded pattern that applies to <project> matches
-# (a line with no @, one whose @ names <project>, or @own when it is the team's own, own_project),
-# named with its areas. Fails when jq does: guarded_path_reasons <project>
-guarded_path_reasons() {
-  local project=$1 changed paths humps field area applies own='' pattern lines form rc found matched guarded=''
+# The changed paths on stdin (PR_CHANGED's JSON: {path} and, for a rename's old path, {path,
+# renamed}) that a pattern of bin/lib/guarded matches, as a JSON list of {path, areas}, each with
+# the areas of its patterns: a pattern applies to the registered project <project> when its line has
+# no @, an @ naming <project>, or @own and the project is the team's own (own_project). When what
+# matches cannot be told, returns 3 and prints why instead, one reason a line: a pattern grep -E
+# cannot read, a path that holds a line break. Fails otherwise when jq does: guarded_changes
+# <project>
+guarded_changes() {
+  local project=$1 changed paths humps field area applies own='' pattern lines form rc found matched guarded='' unread
   changed=$(cat)
   # Each guarded pattern's matches among the changed paths, as {path, area} lines: a path matches
   # as it is, or with each camelCase hump split off by an underscore (applicantSessionExpiry.ts
   # as applicant_Session_Expiry.ts, CSRFToken.ts as CSRF_Token.ts), so a pattern's words match
-  # inside such a name. A path with a line break, which grep would read as two, is refused below.
+  # inside such a name. A path with a line break is refused first, since grep would read it as two.
+  unread=$(jq -r '.[].path | select(test("\n")) | "\(@json) holds a line break, so no guarded pattern can be matched against it"' \
+    <<<"$changed") || return 1
   paths=$(jq -r '.[].path' <<<"$changed") || return 1
   humps=$(sed -E 's/([[:lower:][:digit:]])([[:upper:]])/\1_\2/g; s/([[:upper:]])([[:upper:]][[:lower:]])/\1_\2/g' <<<"$paths")
   if own_project "$project"; then own=1; fi
@@ -3525,7 +3528,7 @@ guarded_path_reasons() {
       rc=0
       found=$(grep -Eixn -e "$pattern" <<<"$form") || rc=$?
       if ((rc > 1)); then
-        echo "the guarded pattern '$pattern' ($area) in bin/lib/guarded cannot be read by grep -E"
+        unread+="${unread:+$'\n'}the guarded pattern '$pattern' ($area) in bin/lib/guarded cannot be read by grep -E"
         break
       fi
       lines+=$(cut -d: -f1 <<<"$found")$'\n'
@@ -3533,27 +3536,29 @@ guarded_path_reasons() {
     matched=$(awk 'NR == FNR { if ($0 != "") hit[$0]; next } FNR in hit' <(printf '%s' "$lines") <(printf '%s\n' "$paths"))
     guarded+=$(jq -cR --arg area "$area" 'select(. != "") | {path: ., area: $area}' <<<"$matched")$'\n'
   done <"$TEAM_LIB/guarded"
-  guarded=$(jq -cs . <<<"$guarded") || return 1
-  jq -r --argjson guarded "$guarded" '
-    def name: if .renamed then "\(.path), renamed to \(.renamed)," else .path end;
-    (.[] | select(.path | test("\n")) | "\(.path | @json) holds a line break, so no guarded pattern can be matched against it"),
-    (.[] | . as $file | [$guarded[] | select(.path == $file.path) | .area]
-      | reduce .[] as $a ([]; if IN(.[]; $a) then . else . + [$a] end) | select(. != [])
-      | "\($file | name) is a guarded path (\(join(", "))): a change there comes back to Daniel")' <<<"$changed"
+  if [[ -n $unread ]]; then
+    printf '%s\n' "$unread"
+    return 3
+  fi
+  jq -cs --argjson changed "$changed" '. as $guarded
+    | [$changed[].path] | reduce .[] as $path ([]; if IN(.[]; $path) then . else . + [$path] end)
+    | map(. as $path | {path: ., areas: ([$guarded[] | select(.path == $path) | .area]
+        | reduce .[] as $area ([]; if IN(.[]; $area) then . else . + [$area] end))} | select(.areas != []))' <<<"$guarded"
 }
 
-# Why the PR's changed files do not let the default word, given on no head, merge it unasked, read
-# from GitHub's paged list of the files of PR <number> in <repo>, of the registered project
-# <project>, using <dir> for gh's answers. The reasons, one per element of PR_FILE_REASONS, none
-# when the files allow it: the list cannot be read; it holds other than <changed files> (the PR's
-# changedFiles) files; or guarded_path_reasons' on its paths. PR_CHANGED is the changed paths as a
-# JSON list of {path} and, for each rename's old path, {path, renamed}, [] when the list cannot be
-# read, which returns 1, and 2 when jq fails:
+# Why the PR's changed files do not let it merge, read from GitHub's paged list of the files of PR
+# <number> in <repo>, of the registered project <project>, using <dir> for gh's answers. The
+# reasons, one per element of PR_FILE_REASONS, none when the files allow it: the list cannot be
+# read; it holds other than <changed files> (the PR's changedFiles) files; or guarded_changes cannot
+# tell which of its paths a guarded pattern matches.
+# PR_CHANGED is the changed paths as a JSON list of {path} and, for each rename's old path,
+# {path, renamed}, and PR_GUARDED is guarded_changes' list of them, each [] when it cannot be told.
+# Returns 1 when GitHub's list cannot be read, and 2 when jq fails:
 # pr_file_reasons <dir> <project> <repo> <number> <changed files>
-# shellcheck disable=SC2034 # PR_CHANGED is the caller's to read
+# shellcheck disable=SC2034 # PR_CHANGED and PR_GUARDED are the caller's to read
 pr_file_reasons() {
-  local dir=$1 project=$2 repo=$3 number=$4 count=$5 listed out
-  PR_FILE_REASONS=() PR_CHANGED='[]'
+  local dir=$1 project=$2 repo=$3 number=$4 count=$5 listed out rc=0
+  PR_FILE_REASONS=() PR_CHANGED='[]' PR_GUARDED='[]'
   if ! github "$dir" files api "repos/$repo/pulls/$number/files" --paginate; then
     PR_FILE_REASONS+=("GitHub cannot be read: $(<"$dir/error")")
     return 1
@@ -3562,8 +3567,12 @@ pr_file_reasons() {
     "$dir/files") && listed=$(jq -s 'add // [] | length' "$dir/files") || return 2
   [[ $listed == "$count" ]] ||
     PR_FILE_REASONS+=("GitHub's list of PR #$number's files holds $listed files, not its $count changed files, so not every file could be checked")
-  out=$(guarded_path_reasons "$project" <<<"$PR_CHANGED") || return 2
-  if [[ -n $out ]]; then mapfile -t -O "${#PR_FILE_REASONS[@]}" PR_FILE_REASONS <<<"$out"; fi
+  out=$(guarded_changes "$project" <<<"$PR_CHANGED") || rc=$?
+  case $rc in
+    0) PR_GUARDED=$out ;;
+    3) mapfile -t -O "${#PR_FILE_REASONS[@]}" PR_FILE_REASONS <<<"$out" ;;
+    *) return 2 ;;
+  esac
 }
 
 # The tokens a session's latest main-conversation reply read (input, cache writes and cache read),
@@ -3801,6 +3810,11 @@ pr_merge_authority() {
       "$(jq -r '.changedFiles // "unknown number of"' "$dir/view")" || rc=$?
     ((rc != 2)) || return 1
     reasons+=("${PR_FILE_REASONS[@]}")
+    out=$(jq -r --argjson guarded "$PR_GUARDED" '
+      def name: if .renamed then "\(.path), renamed to \(.renamed)," else .path end;
+      .[] | . as $file | $guarded[] | select(.path == $file.path)
+      | "\($file | name) is a guarded path (\(.areas | join(", "))): a change there comes back to Daniel"' <<<"$PR_CHANGED") || return 1
+    if [[ -n $out ]]; then mapfile -t -O "${#reasons[@]}" reasons <<<"$out"; fi
     if ((rc == 0)); then
       out=$(ledger_jq 'scope_reasons($scope)' -r \
         --argjson scope "$(jq -c '.words[] | select(.word == "default") | .facts.scope' <<<"$authority")" <<<"$PR_CHANGED") || return 1
