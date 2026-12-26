@@ -794,11 +794,16 @@ impl Table {
                 Effect::Rewrite => {
                     let old_head = get(event, "old_head");
                     let named = state.prs.iter().any(|pr| same_head(old_head, &pr.head));
-                    let verdict = state.verdict(get(event, "head"));
-                    for pr in &mut state.prs {
+                    let head = get(event, "head");
+                    let verdicts: Vec<Value> = state
+                        .prs
+                        .iter()
+                        .map(|pr| state.verdict(head, &pr.url))
+                        .collect();
+                    for (pr, verdict) in state.prs.iter_mut().zip(verdicts) {
                         if !named || same_head(old_head, &pr.head) {
-                            pr.head = get(event, "head").clone();
-                            pr.verdict = verdict.clone();
+                            pr.head = head.clone();
+                            pr.verdict = verdict;
                         }
                     }
                     if !state.prs.is_empty() {
@@ -977,7 +982,11 @@ impl Table {
             | Value::Array(_)
             | Value::Object(_) => Value::Null,
         };
-        let verdict = state.verdict(get(event, "head"));
+        let key = pr_key(url);
+        if state.reviews_before.get(&key).is_none() {
+            state.reviews_before.insert(key, state.reviews.len());
+        }
+        let verdict = state.verdict(get(event, "head"), url);
         state.prs.retain(|pr| !same(&pr.repo, &repo));
         state.prs.push(Pr {
             url: url.clone(),
@@ -1605,6 +1614,7 @@ pub struct LifecycleState {
     pub withdrawal: Option<Withdrawal>,
     pub prs: Vec<Pr>,
     pub reviews: Vec<Review>,
+    pub reviews_before: OrderedMap<usize>,
     pub parks: Vec<Park>,
     pub asks: Vec<Ask>,
     pub stow: Option<Stow>,
@@ -1635,6 +1645,7 @@ impl LifecycleState {
             withdrawal: None,
             prs: Vec::new(),
             reviews: Vec::new(),
+            reviews_before: OrderedMap::default(),
             parks: Vec::new(),
             asks: Vec::new(),
             stow: None,
@@ -1690,9 +1701,11 @@ impl LifecycleState {
             && !self.waits_in_planning()
     }
 
-    fn verdict(&self, head: &Value) -> Value {
+    fn verdict(&self, head: &Value, url: &Value) -> Value {
+        let before = self.reviews_before.get(&pr_key(url));
         self.reviews
             .iter()
+            .skip(before.copied().unwrap_or(0))
             .rev()
             .find(|review| same_head(&review.head, head))
             .map_or(Value::Null, |review| or_null(&review.verdict))
@@ -2012,6 +2025,11 @@ fn settles(moves: &RepoMoves, event: &Value, ask: &Ask) -> bool {
         rest = characters.as_str();
     }
     false
+}
+
+fn pr_key(url: &Value) -> String {
+    let url = to_string(url);
+    url.strip_suffix('/').unwrap_or(&url).to_owned()
 }
 
 #[must_use]
