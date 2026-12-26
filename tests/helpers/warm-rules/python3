@@ -1,0 +1,66 @@
+#!/bin/sh
+# The python3 on the PATH of a test that called warm_rules (tests/helpers/warm-rules.bash, whose
+# header says which input is judged which way). It takes over one call, command-guard's own,
+# python3 -I <WARM_RULES_LIB>/command_rules.py with no more words, and hands any other to the real
+# Python, WARM_RULES_PYTHON, at once. WARM_RULES says how it judges the input, ask (its own call of
+# itself, for the judge's answer alone) and kept (real_rules') among the ways. Each input adds how
+# it was judged to WARM_RULES_DIR/log, and one judged both ways with two answers is written to
+# WARM_RULES_DIR/faults, for which the test's teardown fails.
+# It is sh and starts what it can as builtins, since it runs once for each input.
+[ "$#:$1:${2-}" = "2:-I:$WARM_RULES_LIB/command_rules.py" ] || exec "$WARM_RULES_PYTHON" "$@"
+dir=$WARM_RULES_DIR way=$WARM_RULES
+
+if [ "$way" = warm ]; then
+  if [ ! -e "$dir/first" ]; then
+    : >"$dir/first"
+    way=real
+  elif [ ! -e "$dir/second" ]; then
+    : >"$dir/second"
+    way=both
+  fi
+fi
+[ "$way" = ask ] || echo "$way" >>"$dir/log"
+
+case $way in
+  real | kept) exec "$WARM_RULES_PYTHON" "$@" ;;
+  both)
+    kept=$dir/$$ fresh=0 warm=0
+    cat >"$kept.in"
+    "$WARM_RULES_PYTHON" "$@" <"$kept.in" >"$kept.fresh" 2>"$kept.fresh-err" || fresh=$?
+    WARM_RULES=ask "$0" "$@" <"$kept.in" >"$kept.warm" 2>"$kept.warm-err" || warm=$?
+    if [ "$fresh" != "$warm" ] || ! cmp -s "$kept.fresh" "$kept.warm" || ! cmp -s "$kept.fresh-err" "$kept.warm-err"; then
+      echo differs >>"$dir/log"
+      {
+        echo "warm-rules: the warm judge and a fresh python3 answer this input differently:"
+        cat "$kept.in"
+        echo "fresh, status $fresh:"
+        cat "$kept.fresh" "$kept.fresh-err"
+        echo "warm, status $warm:"
+        cat "$kept.warm" "$kept.warm-err"
+      } >>"$dir/faults"
+    fi
+    cat "$kept.fresh"
+    cat "$kept.fresh-err" >&2
+    exit "$fresh"
+    ;;
+  warm | ask) ;;
+  *)
+    echo "warm-rules: WARM_RULES says no way to judge an input: $way" | tee -a "$dir/faults" >&2
+    exit 2
+    ;;
+esac
+
+# The test's one judge, started by the first input that asks it: of two at once, the one that makes
+# the pipe.
+if [ ! -p "$dir/ask" ] && mkfifo "$dir/ask" 2>/dev/null; then
+  "$WARM_RULES_PYTHON" -I "$WARM_RULES_JUDGE" "$dir" "$WARM_RULES_LIB" </dev/null >/dev/null 2>"$dir/judge.log" 3>&- &
+fi
+mkfifo "$dir/$$" || exit
+# The judge opens this process's input and output from /proc. They are saved on descriptors of
+# their own, since during the echo below 1 is the judge's pipe, and during the read 0 is the
+# answer's. The answer's pipe is held open for both, so the judge never waits for a reader.
+exec 4<>"$dir/$$" 5<&0 6>&1 7>&2
+echo "$$" >"$dir/ask"
+read -r answer <&4
+[ "$answer" != real ] || exec "$WARM_RULES_PYTHON" "$@" 4>&- 5<&- 6>&- 7>&-
+exit "$answer"
