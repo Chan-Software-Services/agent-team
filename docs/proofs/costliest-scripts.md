@@ -48,18 +48,19 @@ A run's CPU is the sum of four things.
 
 What is assumed:
 
-- A run asks the outside programs it asks today, each at least once when its answer needs one. The bound counts each such program once a run, however many files it is given.
+- A run asks the outside programs it asks today, each at least once when its answer needs one. The bound counts each such program once a run, however many files it is given, but for `gh` and `git`, of which one start gives only one of the answers needed, as the second comparison's points below say.
 - What an earlier run kept counts only where today's script keeps it, and reading it costs its price. The export keeps each transcript's size and time, and a transcript whose size and time are those kept is the same transcript. None of these scripts keeps an answer worked out from the ledger, so a run whose answer depends on the ledger reads all of it. A kept thing counts as no more than today's script takes it for: a file in a task's archive tells the mirror what to copy, and is no mark that today's rules judged that file.
 - A MB read has the price of the program that reads it today, and a look at an entry the price `find` pays, the one measured.
 - A term is counted only where the text argues it. Where a count is not known, its term is nothing and the text says so.
 
 It says nothing of a rewrite that asks other programs or keeps other state.
 
-For the second comparison the model has three points more:
+For the second and the third comparison the model has four points more:
 
 - **GitHub's answers are inputs of their own.** `gh` gives one answer a start, so each different answer costs one start of `gh`. What GitHub's own machines spend is no part of it.
+- **One start of `git` answers for one worktree.** A `git` process works on one working tree with one index, and the tree of a worktree is made from its own files through an index of its own. So a run that needs the trees of several worktrees starts `git` once for each at least.
 - **The ledger is read at the cheapest price there is**, that of `grep`, and what a script then parses of it is part of its answer. So the bound does not take the filter that the scripts use today for granted.
-- **A script that runs another has at least the other's reads**, but where both read one input the bound counts it once.
+- **A script that runs another has at least the other's reads**, but where both read one input the bound counts it once. Bash is counted once a run as any program is, also for a script that starts others, so such a script's bound is low by their Bashes.
 
 The unit costs, measured once on that VPS with Python 3.14.10 by the parts `units` and `prices` of the script under "Measurement":
 
@@ -94,7 +95,7 @@ Change that input to the other content.
 The run sees nothing different, so it gives the same answer as before, and that answer is now wrong.
 So a right run reads each such input at least once after it last changed, and the least count of reads is the number of distinct inputs.
 A second read of an unchanged input is never needed.
-In the same way a run whose answer needs a program's answer starts that program at least once.
+In the same way a run whose answer needs a program's answer starts that program at least once, and where one start can give only one of the answers it needs, once for each.
 
 ### The export
 
@@ -160,8 +161,7 @@ It is called the one ledger question below, and it is the bound of nine rows:
 - **`team-digest draft`**: it runs the sweep and asks the ledger for its own report, so the ledger is counted once and no more is argued.
 - **`team-thread archive`**, `team-janitor tmp` and `disk`, each by its question of the ledger: a closing decides each.
 - **`team-timers run`**: a heartbeat asks the ledger at least once. Its steps start other scripts of this list, each with a bound of its own here.
-
-`team-level tick` runs the plan and a level status, two scripts, so it has one Bash more: 34.9 + 6.94 = **41.8 ms**.
+- **`team-level tick`**: it runs the plan, which asks the ledger, and a level status, for which no more is argued.
 
 ### The current check
 
@@ -197,8 +197,7 @@ GitHub can give several in one query, which would be fewer starts, and the gap s
 ### The third comparison's rows, on the VPS
 
 The terms are those above, at the VPS's prices, for a ledger of 21.31 MB.
-The one ledger question is 1.47 + 1.09 + 21.31 x 0.419 + 2.26 = **13.75 ms**, the bound of the sweep, the plan and the digest.
-The level tick has one Bash more: **15.22 ms**.
+The one ledger question is 1.47 + 1.09 + 21.31 x 0.419 + 2.26 = **13.75 ms**, the bound of the sweep, the plan, the digest and the level tick.
 The snapshot there needed **124 different answers**: 21 PRs with 117 between them, and the lists of 7 projects, so 13.75 + 124 x 51.06 = **6345 ms**.
 
 ### The guards and the status line, on the laptop
@@ -216,9 +215,10 @@ For the 36 open worktrees, by the terms of "The checkpoint's part of a worktree"
 
 - the one ledger question, 34.9 ms, for which worktrees are open;
 - the archives' lists: one `find`, one `grep`, 2596 kept files and 321 folders, and 46.578 MB of bytes, 2.23 + 2.55 + 2917 x 0.0007 + 46.578 x 1.001 = 53.4 ms;
-- the trees: one `git` a worktree, since each is a repository's own answer, and one look at each of 66447 tracked files, 36 x 5.92 + 66447 x 0.0007 = 259.6 ms.
+- the trees: one `git` a worktree, by the model's point on `git`, and one look at each of 66447 tracked files, 36 x 5.92 + 66447 x 0.0007 = 259.6 ms.
 
 Together **348 ms**.
+213 ms of it are the 36 starts of `git`: were one start enough for all 36 worktrees, it would be 141 ms, and the row's ratios 217 and 117.
 The four counts were written down from a run of `checkpoint-inputs.sh`, whose output was not kept.
 The mirrors, the pushes, the origin's read and the two commits are in no term, so the bound is low by what they need.
 
@@ -962,7 +962,7 @@ They ran on other days, other ledgers and other open tasks, which is why some ro
 | 14 | `team guard fence` | 12600 | 0.079, 0.084 | 0.119 | 0.091 | 0.129 | 0.101 | 0.0273 | 4.4, 3.3 |
 | 15 | `team-janitor tmp`, **sum** of one part, its ledger question | 288 | 2.25, 3.18 | 1.67 | 0.325 | 1.71 | 0.314 | 0.0349 | 48, 9.3 |
 | 15 | `team-janitor disk`, **sum** of one part, its ledger question | 288 | 3.14, 3.95 | 1.78 | 0.385 | 1.82 | 0.374 | 0.0349 | 51, 11 |
-| 16 | `team-level tick`, VPS, **sum** of a level status and a capacity plan | 288 | 2.7, 2.27 | 3.31 | 2.82 | 60.6 | 56.6 | 0.01522 | 217, 185 |
+| 16 | `team-level tick`, VPS, **sum** of a level status and a capacity plan | 288 | 2.7, 2.27 | 3.31 | 2.82 | 60.6 | 56.6 | 0.01375 | 241, 205 |
 | 17 | `team-thread archive`, **sum** of one part, its ledger question | 288 | 3.5, 2.3 | 1.78 | 0.191 | 1.95 | 0.178 | 0.0349 | 51, 5.5 |
 
 Rows 4, 5, 9 and 16 have a lower median after, but the ranges of their two sides meet, so their falls are not shown to be gains.
