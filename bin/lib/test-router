@@ -15,14 +15,15 @@
 #
 # The call's text is what follows the first `&& eval ` that is not inside quotes, or an eval that
 # starts the line, taken out of its single quotes, or else the whole line. What comes before the
-# command is passed over there: blank lines, settings (a name, = and a value read as the shell
-# reads it, through quotes, backslashes, backticks, ${ } and $( ), none of it run) and one
-# `cd <dir>` ended by &&, ; or a line end. Where another of ; & | < > ( ) # comes before the
-# command, or a line end ends a setting, or a quote or substitution is never closed, the call runs
-# directly. From the command on the text is read as words: every character outside
-# A-Z a-z 0-9 _ . / : = @ % + - is a space. A pattern's words must be the command's first words,
-# its first word also matching a path that ends with it; the first pattern in the list that matches
-# counts.
+# command is passed over there: blank lines, settings (a name, = and a value read through its
+# quotes, backslashes, backticks, ${ } and $( ), none of it run) and one `cd <dir>` ended by &&, ;
+# or a line end. Brackets in a $( ) are only counted, so a lone ) there, as of a case pattern, ends
+# it early. Where another of ; & | < > ( ) # comes before the command, or a line end ends a
+# setting, or the eval's argument, or a quote or substitution in a setting's value or the cd's
+# directory, is never closed, the call runs directly. From the command on the text is read as
+# words: every character outside A-Z a-z 0-9 _ . / : = @ % + - is a space. A pattern's words must
+# be the command's first words, its first word also matching a path that ends with it; the first
+# pattern in the list that matches counts.
 #
 # A routed line runs, by exec, as
 #   team-heavy test --kind <TEAM_TEST_PROJECT>:<pattern, spaces as -> \
@@ -96,9 +97,9 @@ found=''
     }
     return 0
   }
-  # The argument of an eval out of its single quotes, where "\047" and \047\047 after a closing
-  # quote each stand for one quote, as Claude Code writes them; text that starts with no quote is
-  # itself. Sets unclosed when a quote is never closed.
+  # The argument of an eval out of its single quotes, where a closing quote followed by "\047"\047
+  # or by \\047\047 stands for one quote, as Claude Code writes them; text that starts with no
+  # single quote is itself. Sets unclosed when a quote is never closed.
   function unquoted(text,    i, out) {
     sub(/^[ \t]+/, "", text)
     if (substr(text, 1, 1) != "\047") return text
@@ -120,9 +121,10 @@ found=''
   function closed(open) { return substr(open, 1, length(open) - 1) }
   function toggled(open, c) { return substr(open, length(open)) == c ? closed(open) : open c }
   # Passes over the shell word at the start of rest, through its quotes and substitutions; 0 when
-  # one of them is never closed. open holds what is open, the innermost last: a double quote, a
-  # backtick, ( for a $( or a bracket inside one, { for a ${, and [ for a ${ inside double quotes,
-  # where a single quote is only a character.
+  # one of them is never closed. Brackets are only counted, so the lone ) of a case pattern closes
+  # a $( early. open holds what is open, the innermost last: a double quote, a backtick, ( for a $(
+  # or a bracket inside one, { for a ${, and [ for a ${ inside double quotes, where a single quote
+  # is only a character.
   function pass_word(    open, top, c, two, i) {
     while (open == "" ? match(rest, /[\\"\047`$ \t\n;&|<>()]/) : match(rest, /[\\"\047`$(){}]/)) {
       rest = substr(rest, RSTART)
