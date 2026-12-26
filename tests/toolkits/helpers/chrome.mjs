@@ -69,7 +69,13 @@ export async function serveFixture(pages) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
     url: `http://127.0.0.1:${server.address().port}/`,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    // A browser opens sockets ahead of need that may never carry a request, which close() alone
+    // waits out until the header timeout, a minute.
+    close: () =>
+      new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+      }),
   };
 }
 
