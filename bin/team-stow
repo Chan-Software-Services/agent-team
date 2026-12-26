@@ -83,7 +83,8 @@
 #               One as a step fails that leaves its task stowed, so that a run that stops later
 #               keeps it, step stacks (the stop or down above, with its project) or sessions (a
 #               claude rm that failed after its claude stop), reason the last lines the step said
-#               on stderr. team-resume's report names them until the task's next launch.
+#               on stderr. team-resume's report names them until the task's next launch, an ops
+#               launch apart.
 # --json prints {tasks: [{task, worktrees, roles, sessions, cause}], refused: [{task, reason}]}
 # instead, tasks each stowed task's latest stowed from this machine (cause handoff when it has
 # none), and the step lines go to stderr.

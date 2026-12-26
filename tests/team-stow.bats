@@ -126,7 +126,7 @@ stow_kinds() {
     | "\(.task) \(.event)" + if .event == "stow-failed" then ": \(.reason)" else "" end' "$TEAM_HOME/ledger.jsonl"
 }
 
-# The ledger's stow-step-failed events as "<task> <step> <project>: <message>", one per line.
+# The ledger's stow-step-failed events as "<task> <step> <project>: <reason>", one per line.
 step_failures() {
   jq -r 'select(.event == "stow-step-failed") | "\(.task) \(.step) \(.project // "-"): \(.reason)"' "$TEAM_HOME/ledger.jsonl"
 }
@@ -556,6 +556,9 @@ start_wait() {
 @test "--wait ends at the last answer, not at the limit, a topic's and a ticket builder's included" {
   session c1c1c1c1 T2-topic
   session c2c2c2c2 T1-builder-02
+  # A session listed with no id is known by its session id's first eight.
+  local list=$BATS_TEST_TMPDIR/sessions.json
+  jq 'map(if .name == "T2-builder" then del(.id) else . end)' "$list" >"$list.next" && mv "$list.next" "$list"
   run_bin -0 team-stow --begin --all
   start_wait --all
   local before
@@ -581,6 +584,9 @@ start_wait() {
   assert_equal "$(jq -r .event "$TEAM_HOME/ledger.jsonl" | tail -n 5 | sort -u)" paused
   assert_equal "$(jq -r .event "$TEAM_HOME/ledger.jsonl" | wc -l)" "$(($(wc -l <<<"$before") + 5))"
   assert_equal "$(stops_and_removes)" ""
+  # Run again, it finds every answer logged.
+  TEAM_STOW_WAIT_SECONDS=300 run_bin -0 team-stow --all --wait
+  assert_contains "$output" "wait: no worker left to wait for, after "
 }
 
 @test "--wait ends at the limit naming who has not answered, and an answer older than the stowing does not count" {
@@ -736,6 +742,8 @@ T1 stow-failed: the run stopped: checkpoint: failed; fix what each line above na
   run_bin -1 --separate-stderr team-stow T1
   assert_contains "$stderr" "team-stow: stacks: T1 home: "
   assert_contains "$stderr" "; the task still stows"
+  assert_contains "$(step_failures)" "T1 stacks home: "
+  assert_contains "$(step_failures)" "Error response from daemon: cannot stop the container"
   assert_equal "$(stowed_events)" "$(stowed_of T1 1 "$head1")"
   assert_equal "$(stops_and_removes)" "stop a1a1a1a1
 rm a1a1a1a1"

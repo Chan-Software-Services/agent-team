@@ -261,7 +261,7 @@ stow_names() {
 stow_wait() {
   local limit=${TEAM_STOW_WAIT_SECONDS:-600} list_every=${TEAM_STOW_LIST_SECONDS:-30}
   local ledger=$TEAM_HOME/ledger.jsonl start=$SECONDS listed=$SECONDS
-  local task refused=0 waiting live ids seen='' stamp lines read='' found unread=''
+  local task refused=0 waiting live ids seen='' stamp lines known='' found unread=''
   local -a open=() asked=() keep=()
 
   stow_open "$@"
@@ -274,7 +274,8 @@ stow_wait() {
   waiting='[]'
   if ((${#open[@]})); then
     stow_live "${open[@]}"
-    waiting=$(jq -c 'map(select(.name | endswith("-ops") | not) | {name, id})' <<<"$STOW_LIVE")
+    waiting=$(jq -c 'map(select(.name | endswith("-ops") | not)
+        | {name, id: (.id // ((.sessionId // "")[:8]))})' <<<"$STOW_LIVE")
   fi
   for task in "${open[@]}"; do
     if [[ -n $(stow_stowing "$task") ]]; then
@@ -312,8 +313,8 @@ stow_wait() {
     if [[ $stamp != "$seen" ]]; then
       seen=$stamp
       lines=$(LC_ALL=C grep -aF -e stowing -e paused "$ledger" | LC_ALL=C grep -aF "${keep[@]}" || true)
-      if [[ $lines != "$read" ]]; then
-        read=$lines
+      if [[ $lines != "$known" ]]; then
+        known=$lines
         found=$(ledger_jq 'ledger_events($asked) | by_task as $by
             | [$waiting[] | . as $session | ($session.name | sub("-.*"; "")) as $task
                 | ($by[$task] // []) as $events
@@ -327,7 +328,7 @@ stow_wait() {
       fi
     fi
     if [[ -n $live ]]; then
-      found=$(jq -c --argjson live "$live" 'map(select(.id | IN($live[].id) | not))' <<<"$waiting")
+      found=$(jq -c --argjson live "$live" 'map(select(.id | IN($live[] | .id // ((.sessionId // "")[:8])) | not))' <<<"$waiting")
       jq -r --arg after "$((SECONDS - start))" '.[] | "wait: \(.name) ended without answering, after \($after) s"' <<<"$found"
       waiting=$(jq -c --argjson found "$found" '. - $found' <<<"$waiting")
     fi

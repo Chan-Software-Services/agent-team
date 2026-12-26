@@ -52,7 +52,7 @@ The level recorded in `level.jsonl` holds across the restart; `team-resume` then
    Take it only when that hand-off (`team-assistant show H<n>`) is about this restart or handoff; its `H<n>` is the latest in `team-assistant list --to coordinator` whose `show` prints that `daniel_channel`.
    With neither, the release line goes at the bottom of `#assistant`.
 4. **STOW the workers.** First run `team-stow --all --begin --cause handoff`, which logs each open task's `stowing`; then send `T<n> STOW` to each live worker, each ticket builder `T<n>-builder-NN` among them, and run nothing on each `paused` `stowed` report, which `teamd` has logged, never `team-next`, which would launch a fix round's builder here.
-   A live worker here is each `T<n>-<role>` session of an open task that `claude agents --json --all` lists in any state but stopped: the wait below waits for those.
+   A live worker here is each `T<n>-<role>` session of an open task, ops apart, that `claude agents --json --all` lists in any state but stopped: the wait below waits for those.
    A worker that has not answered when the wait below ends is stopped by the handoff as it stands, before its checkpoint, which keeps its uncommitted work as `wip/<project>/T<n>` on the team home's origin for `team-resume` to apply on the other machine (untracked files that may hold a secret stay here, and the handoff names them).
    Name each one that did not answer in the final post.
    Never send `STOW` to an ops session (`T<n>-ops`): it is never carried over, and `team-handoff` ends it with `team-ops-end`, deleting its transcript and answer file.
