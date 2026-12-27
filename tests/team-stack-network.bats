@@ -16,6 +16,7 @@ setup() {
   stack_project shop
   docker_stub "$STACK_WORKTREE"
   capacity_room $((16 * 1073741824))
+  stacks_stand
   HEAVY_LOCK=$HOME/.local/state/agent-team/heavy.lock
   mkdir -p "${HEAVY_LOCK%/*}" "$HOME/.config/agent-team"
   # The sweep reads the live session list while a team stack runs: one busy session in every
@@ -437,10 +438,9 @@ $PROJECT-a $PROJECT-a_default"
   docker_state networks '. + [{Name: "stackfix-old-1_default", Id: ("d" * 64), Created: "2026-10-24T09:00:00.000000000+00:00",
     Scope: "local", Driver: "bridge", Labels: {"com.docker.compose.network": "default", "com.docker.compose.project": "stackfix-old-1",
       "io.github.chanjdaniel.team.owner": "agent-team", "io.github.chanjdaniel.team.task": "T23", "io.github.chanjdaniel.team.kind": "dev"}}]'
-  # With no network left, the sweep asks Docker nothing about networks.
   run_bin -0 --separate-stderr team-stack sweep
   assert_equal "$output$stderr" ""
-  assert_equal "$(docker_calls | grep -c '^network ' || true)" 0
+  assert_equal "$(docker_calls | grep -c '^network rm' || true)" 0
   # The task's stack taken down during a heavy run, then up again on its network.
   open_task T22
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --no-seed
@@ -488,6 +488,39 @@ idle_gate_readings() {
   [[ $output =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z\ removed\ network\ $network\ of\ $gate:\ no\ container\ uses\ it$ ]]
   assert_equal "$(jq -r --arg n "$network" '[.[] | select(.Name == $n)] | length' "$DOCKER_STATE/networks.json")" 0
   assert_equal "$(jq -c . "$HOME/.local/state/agent-team/stacks/networks-left.json")" "[]"
+}
+
+@test "sweep leaves a leftover stack that is down to its network while a heavy run holds the lock, and the next sweep removes it" {
+  local gate=nmtest-1895520 network=nmtest-1895520_conventioner_network
+  docker_state containers 'map(select(.Config.Labels["com.docker.compose.project"] != $p))' --arg p "$gate"
+  docker_state volumes 'map(select(.Labels["com.docker.compose.project"] != $p))' --arg p "$gate"
+  rmdir "$GATE_RUN"
+  hold_heavy
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$output$stderr" ""
+  assert_equal "$(jq -r --arg n "$network" '[.[] | select(.Name == $n)] | length' "$DOCKER_STATE/networks.json")" 1
+  end_heavy
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$stderr" ""
+  assert_contains "$output" "removed gate stack $gate: its worktree $GATE_RUN is gone, its test data removed"
+  assert_equal "$(jq -r --arg n "$network" '[.[] | select(.Name == $n)] | length' "$DOCKER_STATE/networks.json")" 0
+}
+
+@test "sweep removes a leftover stack's containers while a heavy run holds the lock, and its network on the next sweep" {
+  local gate=nmtest-1895520 network=nmtest-1895520_conventioner_network
+  rmdir "$GATE_RUN"
+  hold_heavy
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_contains "$stderr" "network $network is left for team-stack sweep to remove once the heavy-run lock is free"
+  assert_contains "$output" "removed gate stack $gate: its worktree $GATE_RUN is gone, its test data removed"
+  assert_equal "$(jq -r --arg p "$gate" '[.[] | select(.Config.Labels["com.docker.compose.project"] == $p)] | length' \
+    "$DOCKER_STATE/containers.json")" 0
+  assert_equal "$(jq -r --arg n "$network" '[.[] | select(.Name == $n)] | length' "$DOCKER_STATE/networks.json")" 1
+  end_heavy
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$stderr" ""
+  assert_contains "$output" "$network"
+  assert_equal "$(jq -r --arg n "$network" '[.[] | select(.Name == $n)] | length' "$DOCKER_STATE/networks.json")" 0
 }
 
 @test "a network removal the sweep cannot make is named on stderr, and the sweep exits 1" {

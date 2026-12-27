@@ -34,7 +34,7 @@ Two repositories hold the team, each checked out on every machine:
 | Work in flight | each project's origin: the task branch; the team home's origin: `wip/<project>/T<n>` | workers' pushes; `team-checkpoint` |
 | Claude user config (instructions, settings, skills, plugins) | `machine/claude/` | `team-config capture` (in a handoff), `team-config apply` (in a resume) |
 | Auto memory | `memory/<project>/`, which every worktree of the project uses through `autoMemoryDirectory`, and `memory/coordinator/`, the team home's own once it is no project's primary checkout | `team-checkpoint`, `team-handoff` |
-| Each machine's Claude usage (token counts, never content), and where each launched worker session's time went (durations and tool or command names only) | `usage/<machine>/`, the time rows in `usage/<machine>/time/` | `team-tokens export`, in `team-checkpoint` and `team-handoff` |
+| Each machine's Claude usage (token counts, never content), and where each launched worker session's time went and what it did (durations, tool or command names, and counts of searches, edits by file extension and diagnostics only) | `usage/<machine>/`, the time rows in `usage/<machine>/time/` | `team-tokens export`, in `team-checkpoint` and `team-handoff` |
 | Each session category's model and effort, and the coordinator's and the assistant's launches | `models.toml` (`sops/models.md`), `sessions.jsonl` | edited by hand and checked by `team models --check`; `claude-coordinator` and `claude-assistant` append to `sessions.jsonl`; `team-checkpoint`, `team-handoff` |
 | Each drill's runs (what ran, the machine, the code commit, the Claude Code version and the verdict) | `drills.jsonl` | `team-drill` and the drills that record themselves; `team-checkpoint`, `team-handoff` |
 | Tool versions | `bin/lib/tools.lock` | read by `team-doctor` and `team-bootstrap` |
@@ -78,7 +78,7 @@ A post made in an earlier holding of the lease gets no such edit: the first run 
 On a desktop host it never starts or restarts a coordinator itself: its posts name `claude-coordinator`, the command that starts one.
 On a headless holder it also starts what is missing, `team-resume` after a reboot and `claude-coordinator` for a coordinator that ended, by the rules `team-timers --help` gives; `claude-coordinator --stop` keeps it stopped.
 After those it packs the team home (`git gc`) once it has 200 loose objects, so the records' git stays packed on whichever machine holds the lease; `team-doctor`'s `team home pack` line warns at 400.
-Once Daniel turns each on, it also stops idle stacks and runs `team-janitor` daily (`sops/docker.md`, "The heartbeat's steps"); both ship off.
+It also removes leftover stacks and stops idle ones, unless `stack.json` turns that off, and runs `team-janitor` daily once Daniel turns that on (`sops/docker.md`, "The heartbeat's steps").
 It is enabled only on the holder: `team-resume` enables it, `team-handoff` disables it, and a run on a machine that does not hold the lease changes nothing.
 
 ## Checkpoints
