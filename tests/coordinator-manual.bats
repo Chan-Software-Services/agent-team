@@ -219,11 +219,11 @@ manual_task_numbers() {
   assert_equal "${unnamed[*]}" ""
 }
 
-@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, optimize, queue-review, recover-worker, resume, retro, stow, status-report and ui-intake, and the code's consult" {
+@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, optimize, queue-review, recover-worker, resume, retro, stow, status-report, ui-intake and visual-pass, and the code's consult" {
   local skill dir
-  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake"
+  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake visual-pass"
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
-    "architecture-review design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake"
+    "architecture-review design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake visual-pass"
   for skill in $(triggered_skills); do
     # consult is the code's claude/ skill, which team-config apply installs; the rest are the
     # plugin's.
@@ -1323,6 +1323,108 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   assert_contains "$relay" "$proposals"
   # The verdicts come first.
   (($(grep -nF "$verdicts" <<<"$relay" | cut -d: -f1) < $(grep -nF "$proposals" <<<"$relay" | cut -d: -f1)))
+}
+
+# T1115: the visual pass, from Daniel's word or a coming release to the queue.
+
+@test "the visual-pass skill holds its steps in order: decide, open, launch, relay, answer, close" {
+  local skill=$plugin/skills/visual-pass/SKILL.md steps
+  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
+  assert_equal "$steps" "Decide,Open,Launch,Relay,Answer,Close"
+  grep -qF '; Daniel asks for a visual pass or names a coming Conventioner release: the `visual-pass` skill' "$manual"
+}
+
+# The manual made room for the pass's clause: the retro's use of team-time and team-tokens is the
+# retro skill's, in the step that reports to Daniel.
+@test "the retro skill has where time and allowance went since the last retro, in step 3, and the manual does not" {
+  local relay
+  relay=$(awk '/^3\. \*\*Relay\.\*\*/ { on = 1 } /^4\. / { on = 0 } on' "$plugin/skills/retro/SKILL.md")
+  assert_contains "$relay" '`team-time` and `team-tokens` `--since <the last retro>`'
+  run -1 grep -F -e '--since <the last retro>' "$manual"
+}
+
+# The visual-pass skill's step <n>, from its number to the next one's.
+visual_step() { # <n>
+  awk -v n="$1" '$0 ~ "^" n "[.] " { on = 1 } $0 ~ "^" n + 1 "[.] " { on = 0 } on' "$plugin/skills/visual-pass/SKILL.md"
+}
+
+@test "the visual-pass skill opens a pass on Daniel's ask or a release that changed a screen, joins an open one, and opens none for a hotfix" {
+  local decide
+  decide=$(visual_step 1)
+  assert_contains "$decide" "Daniel's own ask opens a pass, whatever has changed."
+  assert_contains "$decide" 'A hotfix never opens one.'
+  assert_contains "$decide" "\`git -C <the project's repository> fetch\`"
+  assert_contains "$decide" "\`git -C <the project's repository> diff --name-only <the last pass's commit> origin/dev -- front-end/\`"
+  assert_contains "$decide" 'less `front-end/e2e/`, `front-end/scripts/`, `front-end/src/__tests__/` and `front-end/src/dev/`'
+  assert_contains "$decide" 'A back-end change alone opens none.'
+  # The last pass is read from the team home, and with none there is nothing to compare.
+  assert_contains "$decide" 'the newest `tasks/T*/visual-triage.md`'
+  assert_contains "$decide" 'with none, a pass runs'
+  # Two releases close together make one pass.
+  assert_contains "$decide" 'With a pass still open and its list not yet sent'
+  assert_contains "$decide" 'open nothing'
+  assert_contains "$decide" 'no release waits'
+}
+
+@test "the visual-pass skill opens a research task and launches its planner with the screens toolkit" {
+  local open launch
+  open=$(visual_step 2)
+  assert_contains "$open" '`team-open conventioner research research visual-pass-<YYYY-MM-DD> "Visual pass <YYYY-MM-DD>"`'
+  assert_contains "$open" "run the screens toolkit's \`judge-screens\` skill on \`origin/dev\` and write its report"
+  assert_contains "$open" 'each past `visual-triage.md`'
+  assert_contains "$open" '`architecture-review` skill'
+  launch=$(visual_step 3)
+  # The research brief has a read list that team-brief refuses to leave unfilled.
+  assert_contains "$launch" '`team-brief T<n> planner-research --set-file read=<file>`'
+  assert_contains "$launch" '`team-worker T<n> planner <worktree> --toolkit screens -- "Read your brief at <path>"`'
+}
+
+@test "the visual-pass skill sends at most ten findings with their pictures and writes every finding's row" {
+  local relay
+  relay=$(visual_step 4)
+  assert_contains "$relay" 'for at most ten'
+  assert_contains "$relay" '`**<n>** - <what is wrong>, <screen>, <desktop or phone>`'
+  assert_contains "$relay" 'how many more there are'
+  assert_contains "$relay" '"more" brings the next ten'
+  assert_contains "$relay" 'what was not looked at'
+  # A release can go out before the list arrives.
+  assert_contains "$relay" 'the commit the pass looked at'
+  assert_contains "$relay" '`team ask T<n> findings --file <file> --attach <picture>`'
+  assert_contains "$relay" "from the pass's worktree"
+  assert_contains "$relay" '`tasks/T<n>/visual-triage.md`'
+  assert_contains "$relay" '`Commit: <sha>`'
+  assert_contains "$relay" 'a row for every finding'
+  # A row nobody answers stays waiting, which the next pass counts and nothing queues.
+  assert_contains "$relay" '`waiting` for a finding sent'
+  assert_contains "$relay" '`not sent` for one past the tenth'
+  assert_contains "$relay" 'its first line alone'
+}
+
+@test "the visual-pass skill takes each answer, sends the next ten on more and queues one proposal of the fixes" {
+  local answer
+  answer=$(visual_step 5)
+  assert_contains "$answer" '`team answer T<n> findings <message id>`'
+  assert_contains "$answer" '`fix <queue id>`'
+  assert_contains "$answer" '`fine`'
+  assert_contains "$answer" '`later`'
+  assert_contains "$answer" 'On "more"'
+  assert_contains "$answer" '`findings-2`'
+  assert_contains "$answer" '`conventioner-visual-fixes-<YYYY-MM-DD>`'
+  assert_contains "$answer" '`team queue propose`'
+  assert_contains "$answer" '`team queue approve <id> --message <their message id>`'
+  # What a builder needs to see the fault again, with no picture.
+  assert_contains "$answer" "each finding's row, its box, its rule, the commit and the command that takes the picture again"
+  assert_contains "$answer" 'the design document'
+  assert_contains "$answer" 'A later answer to a `waiting` or `later` row changes that row.'
+}
+
+@test "the visual-pass skill closes with the pass's cost and never copies a picture into the team home" {
+  local skill=$plugin/skills/visual-pass/SKILL.md close
+  close=$(visual_step 6)
+  assert_contains "$close" '`team-tokens --task T<n>`'
+  assert_contains "$close" '`team-time --task T<n>`'
+  assert_contains "$close" '`team-close T<n>`'
+  grep -qF 'No picture is ever copied into the team home.' "$skill"
 }
 
 # T172 ticket 15: the manual in the team-next era.
