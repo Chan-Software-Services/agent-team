@@ -10,6 +10,14 @@ load helpers/discord-threads
 load helpers/signals
 
 DAY=86400
+# What a dry run prints for the threads of noted_threads, without --all and with it.
+RULE_THREADS="would archive 1563000000000000701 T7's thread: T7
+would archive 1563000000000002001 T20's thread: T20
+would archive 2 threads, keeps 0"
+ALL_THREADS="would archive 1563000000000000701 T7's thread: T7
+would archive 1563000000000001001 T10's thread: T10
+would archive 1563000000000002001 T20's thread: T20
+would archive 3 threads, keeps 0"
 
 setup() {
   sandbox
@@ -228,4 +236,76 @@ channels/1563000000000000801"
   run_bin -0 team-thread archive --all --dry-run
   assert_equal "$output" "would archive 0 threads, keeps 0"
   assert_equal "$(stub_calls curl)" ""
+}
+
+# log_ledger_lines: from here on, each jq that runs a program over the ledger's events logs how many
+# lines it is given, the lines of its last argument, to $STUB_CALLS/ledger-lines.
+log_ledger_lines() {
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  command -v jq >"$STUB_FIXTURES/jq.real"
+  stub_command jq
+  stub_script jq <<'STUB'
+IFS= read -r real <"$STUB_FIXTURES/jq.real"
+[[ "$*" != *'| ledger_events | '* ]] || wc -l <"${!#}" >>"$STUB_CALLS/ledger-lines"
+exec "$real" "$@"
+STUB
+}
+
+# Four tasks with a quiet thread each and forty notes: T7 closed under the rule, T10 before it, T11
+# open, and T20 closed under the rule with its thread, its interview thread and its closing logged
+# under the older kind and field names.
+noted_threads() {
+  local task
+  task_threads T7 rule 1563000000000000701
+  task_threads T10 old 1563000000000001001
+  task_threads T11 open 1563000000000001101
+  event T20 thread '{"discord_thread": "1563000000000002001"}'
+  event T20 interview-thread '{"discord_thread": "1563000000000002002"}'
+  event T20 closed '{"archive": [], "returned": [], "kept": [], "threads": ["1563000000000002001", "1563000000000002002"]}'
+  for task in T7 T10 T11 T20; do
+    thread "156300000000000$(printf %02d "${task#T}")01" "$COORDINATOR" "$task" $((2 * DAY))
+    jq -cn --arg task "$task" 'range(40) | {ts: "2026-11-01T10:00:00Z", task: $task, event: "note", text: "note \(.)"}' \
+      >>"$TEAM_HOME/ledger.jsonl"
+  done
+  waiting '[]'
+}
+
+@test "a pass parses only the ledger's closings and conversations, and names a thread logged under the older names" {
+  noted_threads
+  log_ledger_lines
+  run_bin -0 --separate-stderr team-thread archive --dry-run
+  assert_equal "$output" "$RULE_THREADS"
+  assert_equal "$stderr" ""
+  run_bin -0 --separate-stderr team-thread archive --all --dry-run
+  assert_equal "$output" "$ALL_THREADS"
+  assert_equal "$stderr" ""
+  # The three closings and the five threads, of 168 lines.
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 168
+  assert_equal "$(<"$STUB_CALLS/ledger-lines")" $'8\n8'
+}
+
+@test "a pass reads the whole ledger when the filter of its lines fails, says so, and names the same threads" {
+  noted_threads
+  log_ledger_lines
+  fails_on_call stat %s
+  local said="team-thread: ledger_read: the filter of the ledger's lines failed: reading all of it"
+  run_bin -0 --separate-stderr team-thread archive --dry-run
+  assert_equal "$output" "$RULE_THREADS"
+  assert_equal "$stderr" "$said"
+  run_bin -0 --separate-stderr team-thread archive --all --dry-run
+  assert_equal "$output" "$ALL_THREADS"
+  assert_equal "$stderr" "$said"
+  [[ -s $STUB_CALLS/stat.failed ]]
+  assert_equal "$(<"$STUB_CALLS/ledger-lines")" $'168\n168'
+}
+
+@test "with no ledger a pass fails with jq's error, archiving nothing" {
+  rm -f "$TEAM_HOME/ledger.jsonl"
+  topic_closed 1571000000000000001
+  thread 1571000000000000001 "$ASSISTANT" "Release" $((2 * DAY))
+  waiting '[]'
+  run_bin -2 --separate-stderr team-thread archive
+  assert_equal "$output" ""
+  assert_equal "$stderr" "jq: error: Could not open file $TEAM_HOME/ledger.jsonl: No such file or directory"
+  assert_equal "$(archived_threads)" ""
 }
