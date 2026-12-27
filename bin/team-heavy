@@ -447,7 +447,7 @@ table() {
     echo "${0##*/}: another admission still holds ${TABLE_LOCK/#"$HOME"/\~} after 2 minutes" >&2
     return 1
   }
-  "$@" || rc=$?
+  holding_privately "$lock" "$@" || rc=$?
   exec {lock}>&-
   return "$rc"
 }
