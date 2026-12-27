@@ -415,6 +415,7 @@ cargo-deny() {
   [[ $* != *rust-deny* ]] || { echo 'refused-license GPL-3.0-only'; return 1; }
 }
 budget_jobs() { :; }
+team_sccache_ensure() { :; }
 teamd_unset_cargo_tmpdir() { :; }
 fetch_advisories() { :; }
 run_rust() {
