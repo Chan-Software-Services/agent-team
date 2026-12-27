@@ -36,11 +36,11 @@ No MCP server and no skill.
 - The banner, two lines of 271 characters in all, about 70 tokens, in every session that lists the toolkit.
 - The `LSP` tool is deferred in a worker session: its name alone is in the starting context, and its definition only once the session loads it with `ToolSearch`; `team-load-check --context --toolkit lsp` measures what each role starts with.
 - What each `LSP` call returns, and the errors and warnings that come after an edit.
-- Memory, resident, measured on home-pc on 2026-12-26 with the test's client on a worktree of this repository, after one `documentSymbol` call to each server, and the same 25 s later:
-  - `typescript`, on `bin/lib/opencode-guard.js`: about 485 MB, in three processes (`typescript-language-server` 68 MB, and two `tsserver` of 200 MB and 216 MB).
-  - `pyright`, on `bin/lib/command_rules.py`: about 310 MB, in one process.
-  - So about 800 MB for a session that runs both, and about 2.4 GB for three such builders at once.
-- Time, in the same run, from starting the server to its answer: 10 s for `typescript` and 14 s for `pyright`, both started at once.
+- Memory, resident, measured on home-pc on 2026-12-27 with the test's client on a worktree of this repository, after one `documentSymbol` call to each server, and the same 25 s later:
+  - `typescript`, on `bin/lib/opencode-guard/server.js`: about 485 MB, in three processes (`typescript-language-server` 68 MB, and two `tsserver` of 202 MB and 215 MB).
+  - `pyright`, on `bin/lib/command_rules.py`: about 350 MB, in one process.
+  - So about 840 MB for a session that runs both, and about 2.5 GB for three such builders at once.
+- Time, in the same run, from starting the server to its answer: 3 s for `typescript` and 8 s for `pyright`, both started at once, on a machine busy with other work.
 
 ## What it writes
 

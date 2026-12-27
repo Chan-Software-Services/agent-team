@@ -138,7 +138,7 @@ The coordinator tells Daniel at once when the trial arm's findings share or its 
 ### The second setup trial: language servers
 
 The arm is `--toolkit lsp` (`toolkits/lsp/README.md`): the `LSP` tool over a TypeScript and JavaScript server and a Python server, whose errors and warnings come after each edit of a file they serve, and a two-line banner.
-The trial runs on agent-team now and on Conventioner from 2026-12-19, each with an alternation and a `<start>` of its own, and each project's arms are reported apart.
+The trial runs on agent-team, and on Conventioner once `lsp` is in its `toolkits`, each with an alternation and a `<start>` of its own, and each project's arms are reported apart.
 A small pilot comes first, since cost figures mean nothing until the arm's sessions are seen to use the servers.
 
 Before the arm starts, the coordinator, in this order:
@@ -152,10 +152,11 @@ Before the arm starts, the coordinator, in this order:
 
 The arm:
 
-- Every other agent-team task opened after `<start>` and not given the `rust` toolkit gets `--toolkit lsp` on its planner, when it has one, and on its first builder.
+- Every other agent-team task opened after `<start>`, not given the `rust` toolkit and not in another running trial gets `--toolkit lsp` on its planner, when it has one, and on its first builder.
   The coordinator launches that first builder with the flag, since a builder never takes its planner's toolkits; `team-next` then carries it on to the task's later builders and its reviewers.
 - A task given `rust` at any launch is in neither arm, since rust-analyzer gives its sessions the `LSP` tool anyway.
-- Conventioner joins once Daniel has lifted the hold on its tasks and the coordinator has listed `lsp` in its `toolkits`.
+- A task in another running trial, in either of that trial's arms, is in neither arm, in the pilot and in the full trial, so that no task counts in two trials.
+- Conventioner joins once the coordinator has listed `lsp` in its `toolkits`, and its arm then alternates the same way, from its own `<start>`.
 - After the first arm builder that edited a served file, the coordinator checks that its row's `diagnostic_sets` (`team-tokens --json --task T<n>`, in `outcomes.language_servers`) is the sum of the counts that the transcripts of the builder sessions in that row give, since the shape of a diagnostics attachment was read from Claude Code's binary and never seen in a worker's transcript.
   For each transcript, the first command prints how many attachments of each type it has, and the second how many files with a diagnostic its `diagnostics` ones name:
 
@@ -170,7 +171,7 @@ The arm:
 The pilot:
 
 - It runs to about ten counted tasks per arm in each project.
-- On both arms it counts only the tasks whose PR changes a `.py`, `.pyi`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts` or `.cts` file (`gh pr view <n> --repo <repo> --json files`), so that tasks the servers cannot help do not swamp the shares.
+- On both arms it counts only the tasks in no other running trial whose PR changes a `.py`, `.pyi`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts` or `.cts` file (`gh pr view <n> --repo <repo> --json files`), so that tasks the servers cannot help do not swamp the shares.
 - Its measures are the rows of `outcomes.language_servers` in `team-tokens --json --task T<n>`, their counts summed over each arm's counted tasks and each share taken from the sums, never as a mean of the tasks' shares:
   - by role, the share of sessions that called the `LSP` tool (`lsp_sessions` over `sessions`), and its calls per session (`lsp_calls` over `sessions`);
   - the diagnosed share, over the builder rows: the builder sessions that edited a served file and got a diagnostic (`diagnosed_sessions` over `served_edit_sessions`).
@@ -181,7 +182,7 @@ The pilot:
 - Either way the coordinator writes the pilot's note to Daniel, the shares first, and keeps it in the team home as `projects/<project>/setup-trials/<YYYY-MM-DD>-pilot-lsp.md`, the date the project's `<start>`'s.
 
 The full trial follows only on Daniel's yes and their size.
-It takes the measures of "The setup trial's measures", weighed by PR size as "The setup trial's baseline" says, and beside them, for each arm:
+It takes the measures of "The setup trial's measures", weighed by PR size as "The setup trial's baseline" says, except that a task in another running trial, or given `rust`, is in neither the arm nor the baseline, and beside them, for each arm:
 
 - From the same `outcomes.language_servers` rows, each role apart: the Read calls and the Bash search calls per session, a task's `read_calls_per_session` and `search_calls_per_session` each weighed by its `sessions`; the diagnostics acted on, `diagnostic_sets_acted` of `diagnostic_sets`; and the type errors caught before review, the builder rows' `error_sets_acted` of `error_sets`.
 - A set is one file in one delivery of diagnostics, and it is acted on when the session edits that file again, by an `Edit`, `MultiEdit` or `Write` call, before the file's next diagnostics and before the session's end.
