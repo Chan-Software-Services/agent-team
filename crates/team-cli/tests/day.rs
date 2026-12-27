@@ -224,8 +224,8 @@ fn the_help_names_each_form_its_refusals_and_the_head_post() {
         "**Day: <ddd YYYY-MM-DD>**",
         "-# Open 3 days: <n>, <n>. Keep, drop or a\ndate?",
         "- and <n> more",
-        "the same add sent again after the day has ended prints the to-do with its number on the new list, or with",
-        "none when it is no longer there or was kept or given a date in between",
+        "the same add sent again after the day has ended prints the to-do with the number the new list gave it, or",
+        "with none when it was finished, dropped, kept or given a date before the day ended",
     ] {
         assert!(help.contains(text), "{text}: {help}");
     }

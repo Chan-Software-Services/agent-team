@@ -350,6 +350,22 @@ fn a_citation_right_after_its_items_marker_is_judged_when_it_reads_as_a_link_def
 }
 
 #[test]
+fn a_citation_right_after_an_indented_items_marker_is_judged() {
+    assert_eq!(
+        cited("  - [R:registry.by-symbol]: wrong\n"),
+        [
+            "docs/a.md:1: registry.by-symbol: a line stating the rule is not its sentence, \"A symbol holds.\""
+        ]
+    );
+    assert_eq!(
+        cited("- a\n\t- [R:registry.by-symbol] wrong\n"),
+        [
+            "docs/a.md:2: registry.by-symbol: a line stating the rule is not its sentence, \"A symbol holds.\""
+        ]
+    );
+}
+
+#[test]
 fn a_citation_begins_its_line_after_the_indent_and_its_list_marker_alone() {
     for (text, starts_line) in [
         ("[R:a.b] x\n", true),

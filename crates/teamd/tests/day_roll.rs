@@ -1235,6 +1235,66 @@ fn an_add_sent_again_after_the_day_ended_prints_its_number_on_the_new_list() {
 }
 
 #[test]
+fn an_add_sent_again_after_its_to_do_was_finished_or_dropped_and_the_day_ended_prints_no_number() {
+    let added = "9000000000000001";
+    let word = "9000000000000002";
+    let acts: [fn(&Town, &str) -> Result<DayAnswer, ClientError>; 2] = [
+        |town, word| town.done(3, Some(word)),
+        |town, word| {
+            town.client().day_drop(&DayNumberRequest {
+                n: 3,
+                from: Some(word.to_owned()),
+            })
+        },
+    ];
+    for act in acts {
+        let town = Town::with_assistant(&monday(), &at(MON, "23:57"));
+        town.says(added, &at(MON, "23:55"));
+        town.says(word, &at(MON, "23:58"));
+        town.add(TICKETS, Some(added)).expect("added");
+        town.set(&at(MON, "23:59"));
+        act(&town, word).expect("acted on");
+        town.set(&at(TUE, "00:05"));
+        town.beat();
+
+        let retried = town.add(TICKETS, Some(added)).expect("the retry answers");
+
+        assert_eq!(retried.did.as_deref(), Some("added Book the tickets"));
+    }
+}
+
+#[test]
+fn an_add_sent_again_after_its_to_do_was_acted_on_on_the_new_list_prints_the_number_given_there() {
+    let added = "9000000000000001";
+    let word = "9000000000000002";
+    let acts: [fn(&Town, &str) -> Result<DayAnswer, ClientError>; 4] = [
+        |town, word| town.done(3, Some(word)),
+        |town, word| town.keep(3, Some(word)),
+        |town, word| town.date(3, WED, Some(word)),
+        |town, word| {
+            town.client().day_drop(&DayNumberRequest {
+                n: 3,
+                from: Some(word.to_owned()),
+            })
+        },
+    ];
+    for act in acts {
+        let town = Town::with_assistant(&monday(), &at(MON, "23:57"));
+        town.says(added, &at(MON, "23:55"));
+        town.add(TICKETS, Some(added)).expect("added");
+        town.set(&at(TUE, "00:05"));
+        town.beat();
+        town.says(word, &at(TUE, "00:06"));
+        town.set(&at(TUE, "00:07"));
+        act(&town, word).expect("acted on");
+
+        let retried = town.add(TICKETS, Some(added)).expect("the retry answers");
+
+        assert_eq!(retried.did.as_deref(), Some("added 3. Book the tickets"));
+    }
+}
+
+#[test]
 fn an_add_sent_again_after_its_to_do_was_kept_and_the_day_ended_prints_no_number() {
     let added = "9000000000000001";
     let keep = "9000000000000002";

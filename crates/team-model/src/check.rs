@@ -168,16 +168,14 @@ struct Reading {
 fn reading_of(text: &str) -> Reading {
     let mut code = Vec::new();
     let mut after_marker = BTreeSet::new();
-    let mut item = None;
     for (event, range) in Parser::new_ext(text, Options::ENABLE_TABLES).into_offset_iter() {
-        if let Some(marker) = item.take()
+        if matches!(event, Event::Start(Tag::Item))
+            && let Some(marker) = text
+                .get(range.start..)
+                .map(|rest| text.len() - rest.trim_start().len())
             && begins_its_line(text, marker)
         {
-            after_marker.insert(range.start);
             after_marker.extend(past_marker(text, marker));
-        }
-        if matches!(event, Event::Start(Tag::Item)) {
-            item = Some(range.start);
         }
         if matches!(event, Event::Code(_) | Event::Start(Tag::CodeBlock(_))) {
             code.push(range);
