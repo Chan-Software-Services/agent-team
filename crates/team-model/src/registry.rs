@@ -55,6 +55,7 @@ const PROJECT_OPTIONAL: &[&str] = &[
     "local_checks",
     "test_commands",
     "changed_tests",
+    "docs_check",
     "branch_ci",
     "uptime",
     "visibility",
@@ -191,6 +192,7 @@ pub struct Project {
     pub local_checks: Vec<String>,
     pub test_commands: Vec<String>,
     pub changed_tests: Option<String>,
+    pub docs_check: Option<String>,
     pub branch_ci: Option<String>,
     pub uptime: Vec<Uptime>,
     pub task_dir: String,
@@ -378,6 +380,7 @@ impl Project {
         for (key, default) in [
             ("local_checks", Value::Array(Vec::new())),
             ("changed_tests", Value::String(String::new())),
+            ("docs_check", Value::String(String::new())),
             ("branch_ci", Value::String(String::new())),
             ("uptime", Value::Array(Vec::new())),
             ("visibility", Value::String("public".to_owned())),
@@ -1002,14 +1005,16 @@ fn problems_of(registry: &Table) -> Vec<Problem> {
         if let Some(commands) = project.get("test_commands").and_then(toml::Value::as_array) {
             problems.extend(test_commands_problems(name, commands));
         }
-        if let Some(tests) = project.get("changed_tests")
-            && tests
-                .as_str()
-                .is_none_or(|tests| tests.trim().is_empty() || tests.contains('\n'))
-        {
-            problems.push(hard(format!(
-                "{name}.changed_tests: must be one line of text, not empty"
-            )));
+        for key in ["changed_tests", "docs_check"] {
+            if project.get(key).is_some_and(|value| {
+                value
+                    .as_str()
+                    .is_none_or(|text| text.trim().is_empty() || text.contains('\n'))
+            }) {
+                problems.push(hard(format!(
+                    "{name}.{key}: must be one line of text, not empty"
+                )));
+            }
         }
         if let Some(workflow) = project.get("branch_ci") {
             if workflow
@@ -1195,6 +1200,10 @@ fn build(registry: &Table) -> Registry {
                 test_commands: list_of(project, "test_commands"),
                 changed_tests: project
                     .get("changed_tests")
+                    .and_then(toml::Value::as_str)
+                    .map(str::to_owned),
+                docs_check: project
+                    .get("docs_check")
                     .and_then(toml::Value::as_str)
                     .map(str::to_owned),
                 branch_ci: project

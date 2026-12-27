@@ -9,12 +9,13 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_api::fake::{Fake, Reply, Seen};
 use team_api::wire::{ErrorEnvelope, http_status};
+use team_cli::docs_check;
 use team_cli::mcp::Server;
 use team_cli::resend::{Clock, Sleeper, SystemClock, ThreadSleeper};
 use team_model::error::{Error, LedgerReason, ReportReason};
 use team_model::ids::TaskId;
 use team_model::report::{Outcome, Verdict};
-use team_platform::fake::FakePlatform;
+use team_platform::fake::{FakePlatform, Operation};
 use team_platform::paths::Environment;
 
 type Posts = Seen;
@@ -107,6 +108,7 @@ fn server<'a>(fixture: &'a Fixture, time: &'a Time, resend_for: u64) -> Server<'
         clock: time,
         sleeper: time,
         unanswered: Vec::new(),
+        docs_check: None,
     }
 }
 
@@ -159,6 +161,80 @@ fn recorded(report: &Value) -> (u16, String) {
         problems: Vec::new(),
     };
     (200, serde_json::to_string(&verdict).expect("verdict"))
+}
+
+fn registry(fixture: &Fixture, text: &str) {
+    std::fs::write(fixture.root.path().join("records/projects.toml"), text).expect("registry");
+}
+
+fn project(more: &str) -> String {
+    format!(
+        r#"[proj]
+repo = "owner/proj"
+path = "proj"
+base = "dev"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = []
+{more}
+[proj.pool]
+provider = "git"
+slots = ["proj/.claude/worktrees/1"]
+"#
+    )
+}
+
+fn checked_by(fixture: &Fixture, command: &str) {
+    registry(
+        fixture,
+        &project(&format!("docs_check = {}\n", json!(command))),
+    );
+}
+
+fn docs_check_of(fixture: &Fixture) -> docs_check::Settings {
+    let worktree = fixture.root.path().join("worktree");
+    std::fs::create_dir_all(&worktree).expect("worktree");
+    docs_check::Settings {
+        project: "proj".to_owned(),
+        worktree,
+        limit: Duration::from_secs(30),
+    }
+}
+
+fn head_reports() -> [(&'static str, Value); 3] {
+    [
+        ("review-ready", json!({"sha": "a".repeat(40)})),
+        (
+            "merged-base",
+            json!({"base": "b".repeat(40), "sha": "c".repeat(40), "conflicts": []}),
+        ),
+        ("pr", json!({"url": "https://github.com/owner/proj/pull/7"})),
+    ]
+}
+
+fn proj_server<'a>(fixture: &'a Fixture, time: &'a Time) -> Server<'a> {
+    let mut server = server(fixture, time, 300);
+    server.docs_check = Some(docs_check_of(fixture));
+    server
+}
+
+fn answer_of_today(report: &Value) -> String {
+    format!(
+        "recorded: {{\"kind\":{},\"report_id\":{}}}",
+        report["kind"], report["id"]
+    )
+}
+
+fn spawns(fixture: &Fixture) -> usize {
+    fixture
+        .platform
+        .operations()
+        .iter()
+        .filter(|operation| matches!(operation, Operation::Spawn { .. }))
+        .count()
 }
 
 fn identity(post: &Value) -> (Value, Value) {
@@ -380,6 +456,7 @@ fn no_socket_at_all_is_resent_on_the_schedule_cut_to_the_window_then_given_up() 
         clock: &time,
         sleeper: &time,
         unanswered: Vec::new(),
+        docs_check: None,
     };
 
     let (said, error) = call(&mut server, "paused", json!({"why": "the base moved"}));
@@ -429,6 +506,7 @@ fn a_report_teamd_takes_and_never_answers_ends_by_its_window_and_goes_again_unde
         clock: &SystemClock,
         sleeper: &ThreadSleeper,
         unanswered: Vec::new(),
+        docs_check: None,
     };
     let began = Instant::now();
 
@@ -459,4 +537,285 @@ fn a_report_teamd_takes_and_never_answers_ends_by_its_window_and_goes_again_unde
         )
     );
     assert!(server.unanswered.is_empty());
+}
+
+#[test]
+fn a_failing_docs_check_refuses_the_report_with_its_words_and_sends_nothing() {
+    let fixture = fixture(|_, report| recorded(report));
+    let failing = "echo 'docs/a.md names no such file'; echo 'one doc is wrong' >&2; exit 1";
+    let time = Time::new();
+    let mut server = proj_server(&fixture, &time);
+
+    for (kind, fields) in head_reports() {
+        checked_by(&fixture, failing);
+        let before = posts(&fixture).len();
+
+        let answer = call(&mut server, kind, fields.clone());
+
+        assert_eq!(
+            answer,
+            (
+                format!(
+                    "refused: proj's docs check failed, so nothing was sent; fix what it says, commit, push where your brief has you push, and report again, or report blocked if the check itself is broken. `{failing}` said:\ndocs/a.md names no such file\none doc is wrong"
+                ),
+                true
+            ),
+            "{kind}"
+        );
+        assert_eq!(posts(&fixture).len(), before, "{kind}");
+        assert!(server.unanswered.is_empty(), "{kind}");
+
+        checked_by(
+            &fixture,
+            "test \"$GIT_TERMINAL_PROMPT\" = 0 && ! read -r line",
+        );
+        let answer = call(&mut server, kind, fields);
+
+        let posts = posts(&fixture);
+        assert_eq!(posts.len(), before + 1, "{kind}");
+        assert_eq!(answer, (answer_of_today(&posts[before]), false));
+    }
+}
+
+#[test]
+fn a_docs_check_that_does_not_run_lets_the_report_through_and_says_why() {
+    let fixture = fixture(|_, report| recorded(report));
+    let time = Time::new();
+    let mut server = proj_server(&fixture, &time);
+    let long = "x".repeat(400);
+    let ends = [
+        (
+            "echo first >&2; echo 'no network' >&2; echo >&2; exit 2".to_owned(),
+            "it ended with exit 2: no network".to_owned(),
+        ),
+        ("exit 2".to_owned(), "it ended with exit 2".to_owned()),
+        (
+            format!("echo {long} >&2; exit 3"),
+            format!("it ended with exit 3: {}", "x".repeat(300)),
+        ),
+        (
+            "echo; echo 'it crashed' >&2; exit 1".to_owned(),
+            "it ended with exit 1: it crashed".to_owned(),
+        ),
+        (
+            "echo 'a doc is wrong'; kill -KILL $$".to_owned(),
+            "it was stopped by a signal".to_owned(),
+        ),
+    ];
+
+    for (command, why) in ends {
+        checked_by(&fixture, &command);
+
+        let (said, error) = call(&mut server, "review-ready", json!({"sha": "a".repeat(40)}));
+
+        let post = posts(&fixture).pop().expect("the report was sent");
+        assert_eq!(
+            said,
+            format!(
+                "{}\nthe docs check did not run ({why}): run `{command}` in your worktree, and if it names a fault, fix it and report the new head",
+                answer_of_today(&post)
+            )
+        );
+        assert!(!error, "{command}");
+    }
+    assert_eq!(posts(&fixture).len(), 5);
+}
+
+#[test]
+fn a_docs_check_that_cannot_start_lets_the_report_through_and_says_why() {
+    let fixture = fixture(|_, report| recorded(report));
+    let time = Time::new();
+    let mut server = proj_server(&fixture, &time);
+    let mut said_after = |worktree: &str, text: &str| {
+        registry(&fixture, text);
+        server.docs_check = Some(docs_check::Settings {
+            worktree: fixture.root.path().join(worktree),
+            ..docs_check_of(&fixture)
+        });
+        let (said, error) = call(&mut server, "review-ready", json!({"sha": "a".repeat(40)}));
+        let post = posts(&fixture).pop().expect("the report was sent");
+        assert!(!error, "{said}");
+        said.strip_prefix(&format!(
+            "{}\nthe docs check did not run (",
+            answer_of_today(&post)
+        ))
+        .unwrap_or_else(|| panic!("no line of the check in {said}"))
+        .to_owned()
+    };
+    let remedy = "in your worktree, and if it names a fault, fix it and report the new head";
+
+    let absent = said_after(
+        "worktree",
+        &project("docs_check = \"no-such-program-of-proj\"\n"),
+    );
+    assert!(
+        absent.starts_with("it ended with exit 127: ")
+            && absent.ends_with(&format!(
+                "not found): run `no-such-program-of-proj` {remedy}"
+            )),
+        "{absent}"
+    );
+
+    let unstarted = said_after("gone", &project("docs_check = \"exit 0\"\n"));
+    assert!(
+        unstarted.contains("bash") && unstarted.ends_with(&format!("): run `exit 0` {remedy}")),
+        "{unstarted}"
+    );
+
+    let unread = said_after("worktree", "[proj\n");
+    assert!(
+        unread.starts_with("projects.toml does not read: ")
+            && unread.ends_with(')')
+            && !unread.contains('\n'),
+        "{unread}"
+    );
+
+    let unheld = said_after("worktree", &project("").replace("[proj", "[other"));
+    assert_eq!(unheld, "projects.toml holds no project proj)");
+    assert_eq!(posts(&fixture).len(), 4);
+}
+
+#[test]
+fn a_docs_check_past_its_limit_is_stopped_and_the_report_goes_through() {
+    let fixture = fixture(|_, report| recorded(report));
+    let time = Time::new();
+    let mut server = server(&fixture, &time, 300);
+    server.docs_check = Some(docs_check::Settings {
+        limit: Duration::from_secs(1),
+        ..docs_check_of(&fixture)
+    });
+    checked_by(&fixture, "echo $$ > pid; sleep 60; exit 1");
+
+    let (said, error) = call(&mut server, "review-ready", json!({"sha": "a".repeat(40)}));
+
+    let post = posts(&fixture).pop().expect("the report was sent");
+    assert_eq!(
+        (said, error),
+        (
+            format!(
+                "{}\nthe docs check did not run (it ran past 1 seconds): run `echo $$ > pid; sleep 60; exit 1` in your worktree, and if it names a fault, fix it and report the new head",
+                answer_of_today(&post)
+            ),
+            false
+        )
+    );
+    let pid = std::fs::read_to_string(fixture.root.path().join("worktree/pid"))
+        .expect("the check ran in the worktree");
+    let alive = std::process::Command::new("bash")
+        .args(["-c", "kill -0 \"$1\" 2>/dev/null", "alive", pid.trim()])
+        .status()
+        .expect("bash");
+    assert!(!alive.success(), "{pid}");
+}
+
+#[test]
+fn a_project_with_no_docs_check_or_a_server_with_no_project_sends_as_before() {
+    let fixture = fixture(|_, report| recorded(report));
+    let time = Time::new();
+    let mut unnamed = server(&fixture, &time, 300);
+    let mut unchecked = proj_server(&fixture, &time);
+
+    checked_by(&fixture, "echo wrong; exit 1");
+    let first = call(&mut unnamed, "review-ready", json!({"sha": "a".repeat(40)}));
+    registry(&fixture, &project(""));
+    let second = call(
+        &mut unchecked,
+        "review-ready",
+        json!({"sha": "a".repeat(40)}),
+    );
+
+    let posts = posts(&fixture);
+    assert_eq!(posts.len(), 2);
+    assert_eq!(first, (answer_of_today(&posts[0]), false));
+    assert_eq!(second, (answer_of_today(&posts[1]), false));
+    assert_eq!(spawns(&fixture), 0);
+}
+
+#[test]
+fn a_report_that_gives_no_head_to_review_starts_no_docs_check() {
+    let fixture = fixture(|_, report| recorded(report));
+    let time = Time::new();
+    let mut server = proj_server(&fixture, &time);
+    checked_by(&fixture, "echo wrong; exit 1");
+
+    for (kind, fields) in [
+        (
+            "ticket-done",
+            json!({"ticket": "01", "commits": ["a".repeat(40)]}),
+        ),
+        (
+            "blocked",
+            json!({"what": "01", "why": "the check is broken"}),
+        ),
+        ("question", json!({"text": "which way? | options: a, b"})),
+        ("paused", json!({"why": "the base moved"})),
+    ] {
+        let answer = call(&mut server, kind, fields);
+        let post = posts(&fixture).pop().expect("the report was sent");
+        assert_eq!(answer, (answer_of_today(&post), false), "{kind}");
+    }
+
+    assert_eq!(posts(&fixture).len(), 4);
+    assert_eq!(spawns(&fixture), 0);
+}
+
+#[test]
+fn a_report_kept_unanswered_is_not_checked_again() {
+    let fixture = fixture(|count, report| match count {
+        0 | 1 => envelope(&unavailable()),
+        _ => recorded(report),
+    });
+    let time = Time::new();
+    let mut server = server(&fixture, &time, 1);
+    server.docs_check = Some(docs_check_of(&fixture));
+    let fields = json!({"sha": "a".repeat(40)});
+
+    checked_by(&fixture, "exit 2");
+    let (said, error) = call(&mut server, "review-ready", fields.clone());
+    assert!(
+        said.starts_with("teamd has not answered report ")
+            && said.contains("\nthe docs check did not run (it ended with exit 2): run `exit 2` "),
+        "{said}"
+    );
+    assert!(error);
+    assert_eq!(posts(&fixture).len(), 2);
+
+    checked_by(&fixture, "echo wrong; exit 1");
+    let answer = call(&mut server, "review-ready", fields);
+
+    let posts = posts(&fixture);
+    assert_eq!(posts.len(), 3);
+    assert_eq!(identity(&posts[2]), identity(&posts[0]));
+    assert_eq!(answer, (answer_of_today(&posts[2]), false));
+    assert_eq!(spawns(&fixture), 1);
+}
+
+#[test]
+fn a_docs_check_s_words_over_8000_characters_are_cut_with_a_line_that_says_so() {
+    let fixture = fixture(|_, report| recorded(report));
+    let time = Time::new();
+    let mut server = proj_server(&fixture, &time);
+
+    for (over, cut) in [
+        (0, ""),
+        (1, "\n[cut at 8,000 characters: run it for the rest]"),
+    ] {
+        checked_by(
+            &fixture,
+            &format!("cat words; echo {} >&2; exit 1", "e".repeat(9 + over)),
+        );
+        let stdout = "\u{e9}".repeat(7_990);
+        std::fs::write(
+            fixture.root.path().join("worktree/words"),
+            format!("{stdout}\n"),
+        )
+        .expect("words");
+
+        let (said, error) = call(&mut server, "review-ready", json!({"sha": "a".repeat(40)}));
+
+        let (_, words) = said.split_once("` said:\n").expect("the check's words");
+        assert_eq!(words, format!("{stdout}\n{}{cut}", "e".repeat(9)));
+        assert!(error);
+    }
+    assert!(posts(&fixture).is_empty());
 }
