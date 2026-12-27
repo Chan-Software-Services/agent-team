@@ -54,11 +54,12 @@
 #   teamd_unset_cargo_tmpdir
 #                       unsets TMPDIR, for the shell that is about to run cargo, unless
 #                       RUSTC_WRAPPER is set empty: a build here, and tests/run's Rust check. An
-#                       sccache server keeps the environment of the compile that started it and
-#                       makes every later compile's temporary files, from any session, under that
-#                       TMPDIR, so one that is empty, unwritable or deleted later fails them all
-#                       until the server stops. RUSTC_WRAPPER set empty reaches no server; a
-#                       planner's or reviewer's session, whose writes are confined, sets it so.
+#                       sccache server a compile starts itself (the team's unit takes no TMPDIR)
+#                       keeps that compile's environment and makes every later compile's temporary
+#                       files, from any session, under its TMPDIR, so one that is empty, unwritable
+#                       or deleted later fails them all until the server stops. RUSTC_WRAPPER set
+#                       empty reaches no server; a planner's or reviewer's session, whose writes are
+#                       confined, sets it so.
 #   teamd_current       true when the checkout's teamd, team and door-discord are each current.
 #   teamd_sources_changed <from> <to>
 #                       true when a source differs between the checkout's commits <from> and <to>.
