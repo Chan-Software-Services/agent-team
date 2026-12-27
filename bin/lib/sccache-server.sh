@@ -108,9 +108,9 @@ team_sccache_ensure() {
   processors=$(nproc --all 2>/dev/null) || return 0
   jobs=$(team_sccache_jobs "$percent" "$processors")
   # The caller's own sccache settings, its cache directory among them.
-  local settings=()
+  local setenv_args=()
   while IFS= read -r name; do
-    [[ $name != SCCACHE_* ]] || settings+=("--setenv=$name")
+    [[ $name != SCCACHE_* ]] || setenv_args+=("--setenv=$name")
   done < <(compgen -e)
 
   # CPUAffinity gives the server its job count, and /sys/fs/cgroup hidden from it, in a user
@@ -123,7 +123,7 @@ team_sccache_ensure() {
     -p CPUAffinity="0-$((jobs - 1))" -p PrivateUsers=yes -p TemporaryFileSystem=/sys/fs/cgroup \
     -p CPUWeight="$((100 * jobs))" -p MemoryMax="$((2 * jobs))G" -p MemorySwapMax=0 -p OOMPolicy=continue \
     -p OOMScoreAdjust=1000 -p Restart=on-failure \
-    "${settings[@]}" --setenv=SCCACHE_SERVER_PORT="$port" --setenv=SCCACHE_NO_DAEMON=1 \
+    "${setenv_args[@]}" --setenv=SCCACHE_SERVER_PORT="$port" --setenv=SCCACHE_NO_DAEMON=1 \
     --setenv=SCCACHE_START_SERVER=1 --setenv=SCCACHE_IDLE_TIMEOUT=0 -- "$sccache" 2>&1 </dev/null); then
     # Another caller may have started the unit since it was read: that one is left to run, and so
     # is one whose state is not said, which may be it.
