@@ -124,7 +124,7 @@ The bound is not above the measured cost at any commit of any run.
 ## Measurement
 
 Every run was on 2026-12-27, on the team's server: 2 cores, shellcheck 0.11.0, cargo and compiler 1.100.0, no sccache.
-The scripts that make the runs are whole under "Scripts" below, and all are kept in the team home under `tasks/T1074/`, in its scratch directory's `work/replay/`.
+The scripts that make the two histories and the seven replays are whole under "Scripts" below; they and the others are kept in the team home under `tasks/T1074/`, in its scratch directory's `work/replay/`.
 
 ```sh
 P=<a scratch directory> W=<this branch's checkout> S=$W/.scratch/task/work/replay
@@ -273,6 +273,7 @@ new bats: 92.2 CPU s, 89.9 s wall, 199 hits, 13 misses
 
 The two `prime` lines fill the cache, and the two `new` lines are what a task's first build costs with it.
 So a builder with a full cache pays about 92 CPU seconds for the first build and not the 139 of the bound's first commit, and paid about 270 before.
+Where the machine's store holds that build, neither is paid: see "What dev changed after the replays".
 The bound is of a replay with no sccache and says nothing of these four, each of which is one run.
 
 ## Gap
@@ -319,12 +320,12 @@ Each idea was measured in the plan:
 | Kind | Idea | Result |
 | - | - | - |
 | Compile for tests | No optimisation | Taken: 404 to 152 CPU s from nothing, 242 to between 11 and 13 after an edit of the most shared crate |
-| Compile for tests | No debug information as well | No gain: 11.8 against 12.6 after that edit, 139 against 155 from nothing, and a backtrace would lose its lines |
+| Compile for tests | No debug information as well | No clear gain: 11.8 against 12.6 after that edit, 139 against 155 from nothing, and a backtrace would lose its lines |
 | Compile for tests | The registry's crates optimised, the workspace's own not | Not taken: a start of `team` costs 1 to 3 ms less, an edit stays at 11, and from nothing it goes from 155 to 397, about 80,000 starts to pay for one such build |
 | All Rust builds | A faster linker | Nothing to gain: LLD links already, 93 CPU s against the compiler's 4,183 in the live sample |
 | Rust checks | Test programs with no debug information | Not taken: 126 to 100 CPU s after an edit, nothing from a first build (336 against 305), one run each, and the decision on target directories keeps line tables |
-| Shellcheck | Several scripts in one process | No gain: 9.96 for two together, 10.40 apart |
-| Shellcheck | 0.12.0 with the same checks | No gain: 14.4 against 14.7 over five scripts |
+| Shellcheck | Several scripts in one process | No clear gain: 9.96 for two together, 10.40 apart |
+| Shellcheck | 0.12.0 with the same checks | No clear gain: 14.4 against 14.7 over five scripts |
 | Shellcheck | 0.12.0, analysing only the script and not its libraries | Not taken: 8.7 against 14.7, but it misses 1 of 16 planted mistakes |
 | Shellcheck | A smaller shared library | `team.sh` is about three quarters of a script's price; T1030 replaces it |
 | Tests | A cheaper sandbox | Nothing to gain: 0.05 s over ten tests |
@@ -424,10 +425,28 @@ The test programs start slower without optimisation: `team --help` costs 4.4 ms 
 If tests were 3% slower for it, that would be about 600 CPU s a day.
 A build from nothing is about 45,000 starts' worth.
 
+## What dev changed after the replays
+
+The replays ran at `75f079c19`.
+This branch has since merged `990c7e6fb`, which changes `bin/lib/teamd.sh`: a linked worktree whose build is missing or out of date takes a copy of the main checkout's release build instead, when this machine's store holds one made of the very same sources, compiler and settings.
+Where the store has none, a bats run builds with the `bats` profile as measured here, and only a release build fills the store.
+No replay was run on the merged code, and the figures above stay those of the two commits they name.
+
+- **In the replay nothing could be taken.**
+  The store holds builds of the main checkout's own `dev`, and a replay's sources are older commits with other files laid over them.
+  A build that would start first computes the store's key, about 0.06 CPU seconds (six runs on the merged code: 0.056 to 0.070), so five builds would cost about 0.3 CPU seconds more on either side.
+- **A task's first build is often no build now, before and after alike.**
+  A new worktree at `990c7e6fb` took the stored build for 0.22 CPU seconds and 0.45 s of wall time, in one run, against the 92 and 270 of "A first build with sccache".
+  The store gives three finished programs and none of cargo's own output, so the first edit of a crate there should still pay that first build, 92 or 270; this follows from what is copied and was not timed.
+  So a task that edits no Rust, on a `dev` the main checkout has built, now gains nothing from the quick build.
+- **The day's estimate is therefore too high for the builds.**
+  Their 7,400 CPU seconds a day before were counted when no worktree could take one, and how many of them were first builds of a task with no Rust edit was not counted.
+  What this branch saves on builds, about 5,550 to 7,060 CPU seconds a day by the table, is the most it can save by that count; what it saves on shellcheck is not touched.
+
 ## Scripts
 
 These make the two histories, the replays and the list of files each check opens.
-`analyse.py`, `gap.py` and `paired-table.py`, which turn their output into the tables above, `paired.py`, which times each side with the steps of `replay.py`, `sccache.py` and the scripts that read CI's times are kept beside them.
+`analyse.py`, `gap.py` and `paired-table.py`, which turn their output into the tables above, `opens-count.py`, which counts the inputs `opens.py` saw, `paired.py`, which times each side with the steps of `replay.py`, `sccache.py` and the scripts that read CI's times are kept beside them.
 
 `setup.sh`:
 
