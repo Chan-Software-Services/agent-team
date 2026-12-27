@@ -38,6 +38,16 @@ A build task's spec and tickets, in versions; an approval names a version.
 **Ticket**:
 One unit of building in a plan, with what it waits for.
 
+**Setup**:
+How a build task's builder works in the trial of builder setups: `sonnet`, a Sonnet builder, `opus`, an Opus one, or `lead`, an Opus lead with its helpers.
+Its role is `builder` in all three.
+
+**Draw**:
+The pick that gives a task its setup when it is opened.
+
+**Rescue**:
+The fresh Opus builder that takes a task over after two failed fix rounds.
+
 **Ruling**:
 A decision the team takes on Daniel's behalf, logged with what, why, what it costs if wrong and a level; listed for Daniel in the merge ask, the close post and the digest unless trivial.
 
@@ -59,6 +69,15 @@ What one session is started with.
 **Session**:
 One run of a model in a role, by a brief, of one of three kinds (judgment, work, conversation).
 It has a team session id, and its harness's own id is an attribute.
+
+**Lead**:
+The main session of a `lead` task's builder, which writes no code itself and gives each change to a helper.
+
+**Helper**:
+A Haiku subagent of a lead.
+
+**Hold**:
+A helper's sole claim on a file, from its first write there, by a tool or by its shell, until it and every process its calls left running have ended.
 
 **Report**:
 A work session's typed message to the engine (done, a PR, a question, blocked), which the engine checks before it records the fact.

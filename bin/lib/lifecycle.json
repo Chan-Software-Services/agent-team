@@ -207,6 +207,7 @@
     "dequeued": {},
     "trial-unmarked": {},
     "trial-marked": {},
+    "trial": {},
     "asked": {
       "effect": "ask"
     },

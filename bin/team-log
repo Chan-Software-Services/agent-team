@@ -124,7 +124,12 @@
 # worktree-added or branch-renamed of the project), does not name the task, or is no branch name git
 # takes (git check-ref-format --branch), or when its replaces, the url of a PR the new branch's PR
 # will replace while that PR stays open, is none of the task's PRs (a pass on the branch's head is
-# then a pass with no PR until the task's next pr event of that repository). A review whose
+# then a pass with no PR until the task's next pr event of that repository). A trial, an event of
+# the trial of builder setups, logged on its research task, is refused when its act is started,
+# dropped, extended or ended with no message (Daniel's word for it), dropped or ended with no setup,
+# the one dropped or kept, or cause without bug=T<n>, the bug's task, and
+# cause=<T<n>|T<n>:base|T<n>:production|none|unknown>, the drawn task whose merged work caused the
+# bug (in the form an opened's caused_by takes); a bug's latest cause counts. A review whose
 # sent_back names any finding is logged with verdict findings, a pass's too, since a pass whose
 # findings go back before the merge is not ready to merge. A review's findings, when given, must
 # count exactly blocking, correctness, security, real-data, note-change and note-before, each a
@@ -433,6 +438,20 @@ case $event in
   resumed)
     jq -e '.id != null or .all == true or .brief != null' <<<"$typed" >/dev/null ||
       die "resumed needs id=<a standing park>, all=true or brief=<brief>; team-state $task lists the standing parks"
+    ;;
+  # What each act needs, which the contract cannot say; an act it does not name is left to it.
+  trial)
+    problem=$(jq -r '
+      if (.act | IN("started", "dropped", "extended", "ended")) and .message == null then
+        "a trial'"'"'s \(.act) is Daniel'"'"'s word, and needs message, the id of Daniel'"'"'s message saying so"
+      elif (.act | IN("dropped", "ended")) and .setup == null then
+        "a trial'"'"'s \(.act) needs setup=, one of sonnet, opus, lead"
+      elif .act == "cause" and (.bug // "" | tostring | test("^T[1-9][0-9]*$") | not) then
+        "a trial'"'"'s cause needs bug=T<n>, the bug'"'"'s task"
+      elif .act == "cause" and (.cause // "" | tostring | test("^(T[1-9][0-9]*(:base|:production)?|none|unknown)$") | not) then
+        "a trial'"'"'s cause needs cause=, one of T<n>, T<n>:base, T<n>:production, none, unknown"
+      else empty end' <<<"$typed")
+    [[ -z $problem ]] || die "$problem"
     ;;
 esac
 

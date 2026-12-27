@@ -80,12 +80,12 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
     assert_eq!(kinds, table);
 }
 
-const TEAM_LOG_KINDS_AFTER_THE_ORIGIN: &[&str] = &["ruling"];
+const TEAM_LOG_KINDS_AFTER_THE_ORIGIN: &[&str] = &["trial", "ruling"];
 
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
 #[test]
-fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_act_key_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_the_waiting_roles_of_a_second_stow_version_2s_names_and_branch_renameds_replaces()
+fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_act_key_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_the_waiting_roles_of_a_second_stow_version_2s_names_branch_renameds_replaces_and_a_tasks_setup()
  {
     let mut origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
     let mut generated = parse(&contract_json());
@@ -98,6 +98,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     as_before_rounds(&mut generated, &origin);
     as_before_word_log(&mut generated, &origin);
     as_before_replaces(&mut generated, &origin);
+    as_before_setups(&mut generated, &origin);
     as_before_version_2(&mut generated, &origin);
     as_before_the_door(&mut generated, &origin);
     as_before_requests(&mut generated, &origin);
@@ -234,6 +235,35 @@ fn as_before_replaces(generated: &mut Value, origin: &Value) {
         }
     }
     spec["about"] = origin["kinds"]["branch-renamed"]["about"].clone();
+}
+
+fn as_before_setups(generated: &mut Value, origin: &Value) {
+    let builder = json!({"role": ["builder"]});
+    for (kind, field, typed, when) in [
+        (
+            "opened",
+            "builder_setup",
+            json!(["sonnet", "opus", "lead"]),
+            None,
+        ),
+        ("opened", "caused_by", json!("string"), None),
+        ("launch", "rescue", json!("boolean"), Some(&builder)),
+        ("launch", "tickets", json!("number"), Some(&builder)),
+    ] {
+        let spec = &mut generated["kinds"][kind];
+        for (part, want) in [("optional", Some(&typed)), ("field_when", when)] {
+            let had = spec
+                .get_mut(part)
+                .and_then(Value::as_object_mut)
+                .and_then(|fields| fields.shift_remove(field));
+            assert_eq!(had.as_ref(), want, "{kind}'s {field} in {part}");
+        }
+        let about = spec["about"].as_str().unwrap_or_default();
+        assert!(about.contains(&format!("; {field} is ")), "{about}");
+    }
+    for kind in ["opened", "launch"] {
+        generated["kinds"][kind]["about"] = origin["kinds"][kind]["about"].clone();
+    }
 }
 
 fn as_before_the_launch_role(generated: &mut Value, origin: &Value) {
@@ -1096,7 +1126,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 89);
+    assert_eq!(table.len(), 90);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }

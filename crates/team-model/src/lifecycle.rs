@@ -365,6 +365,7 @@ pub static TABLE: Table = Table {
         row("dequeued", None, None),
         row("trial-unmarked", None, None),
         row("trial-marked", None, None),
+        row("trial", None, None),
         row("asked", None, Some(Effect::Ask)),
         row("answered", None, Some(Effect::Settle)),
         row("merge-approved", None, Some(Effect::Settle)),
