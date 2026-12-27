@@ -83,7 +83,7 @@ Integrity of conventioner on production by back-end/integrity/invariants.json at
 - Each invariant gets one line: `PASS`; `FAIL` with the count and at most 50 ids, sorted, then "and <n> more"; or `ERROR` with the reason above.
 - At 10,001 violations the read stops, and the count is given as `>10,000`, with at most 50 ids "and more".
 - When the whole answer would pass 10,000 characters, each invariant lists fewer ids, down to one, so that Claude Code still shows every verdict and count.
-- An invariant on a collection production does not have passes, and its line says so, since a misspelt collection would otherwise pass in silence.
+- An invariant on a collection production does not have passes when its pipeline outputs nothing, and its line then says so, since a misspelt collection would otherwise pass in silence.
 
 ### Printable ids
 

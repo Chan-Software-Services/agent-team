@@ -146,7 +146,7 @@ export async function startProdMongo({ name, reference, database, root: configur
       description:
         `Run the invariants saved in ${repositories[0]}'s back-end/integrity/invariants.json, read at the ref named (origin/main, what production runs, ` +
         `when left out), against ${database} on production through the read user, read-only: each invariant is an aggregation pipeline whose every ` +
-        "output document is one violation. Answers the commit read and, per invariant, PASS, or FAIL with the count (>10,000 at the cap) and at most 50 " +
+        "output document is one violation. Answers the commit read and, per invariant, PASS, or FAIL with the count (>10,000 past the cap) and at most 50 " +
         "ids of the documents that break it, or the error it ran into; never a document. Refuses, before it connects, a malformed file and any invariant " +
         "that could write or run code on the server. Runs only in a checkout of that repository.",
       inputSchema: integrityInput,

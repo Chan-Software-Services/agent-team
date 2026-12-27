@@ -1618,6 +1618,9 @@ describe("rehearse-migrations", () => {
     repo.git(checkout, "commit", "--quiet", "--allow-empty", "--message", "never pushed");
     const local = repo.git(checkout, "rev-parse", "HEAD");
     repo.git(checkout, "tag", "local-only");
+    // A local branch and tag named like a commit's hex, on a commit origin holds.
+    repo.git(checkout, "branch", "--quiet", "decade1", repo.base);
+    repo.git(checkout, "tag", "facade2", repo.base);
     const repository = "Chan-Software-Services/Conventioner";
     const resolved = (ref) => resolveRef(checkout, ref, repository);
     for (const [ref, sha] of [["release", repo.release], ["origin/release", repo.release], ["main", repo.base], ["v1", repo.release], ["v2", repo.release], [repo.base, repo.base], [repo.base.slice(0, 10), repo.base]]) {
@@ -1626,7 +1629,7 @@ describe("rehearse-migrations", () => {
     const unpushed = (ref) => ({ refusal: `${ref} names ${local.slice(0, 8)}, which no branch of ${repository}'s origin holds in this checkout: only a pushed commit is read` });
     assert.deepEqual(resolved(local), unpushed(local));
     assert.deepEqual(resolved(local.slice(0, 12)), unpushed(local.slice(0, 12)));
-    for (const ref of ["local-only", "no-such-branch"]) {
+    for (const ref of ["local-only", "no-such-branch", "decade1", "facade2"]) {
       assert.deepEqual(resolved(ref), { refusal: `${ref} names no branch or tag of ${repository}'s origin, nor a commit on one of its branches, in this checkout` }, ref);
     }
     // Origin out of reach: a branch is still read as the checkout last fetched it, but a tag, read

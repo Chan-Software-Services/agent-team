@@ -76,11 +76,17 @@ export function resolveRef(cwd, ref, repository) {
     const sha = lines.get(`${tag}^{}`) ?? lines.get(tag);
     return sha && shaPattern.test(sha) ? commit(sha) : undefined;
   };
+  // Git reads a name before an abbreviated sha, so a hex is taken only for a commit whose sha
+  // starts with it, never for a local branch or tag of that name.
+  const hex = () => {
+    const found = hexPattern.test(ref) ? commit(ref) : undefined;
+    return found?.startsWith(ref.toLowerCase()) ? found : undefined;
+  };
   const sha =
     commit(`refs/remotes/origin/${ref}`) ??
     (ref.startsWith("origin/") ? commit(`refs/remotes/${ref}`) : undefined) ??
     originTag() ??
-    (hexPattern.test(ref) ? commit(ref) : undefined);
+    hex();
   if (!sha && unlisted) {
     return { refusal: `${ref} names no branch of ${repository}'s origin, nor a commit on one of its branches, in this checkout, and origin's tags could not be listed (git ls-remote origin failed), so it was not read as a tag` };
   }

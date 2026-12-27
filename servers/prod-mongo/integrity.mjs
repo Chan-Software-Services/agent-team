@@ -37,11 +37,12 @@
 // {$project: {_id: 1, id: 1}} and {$limit: 10001}, maxTimeMS 60,000, read with the driver's raw:
 // true, so each output document, one violation, is never decoded but for its printable id; the
 // answer gives at most 50 of them, sorted, and fewer when it would pass 10,000 characters (fitted,
-// in changes.mjs). A collection production does not have passes, and its line says so. An
-// invariant that errors is named with why (errorText): a fixed line for one past maxTimeMS, the
-// driver's reason when the database could not be reached or refused the read, else the server's
-// name for the error and never its message, which may quote a document's value; the others still
-// run, and the answer is then an error.
+// in changes.mjs). An invariant on a collection production does not have passes when its pipeline
+// outputs nothing, and its line then says so. An invariant that errors is named with why
+// (errorText): a fixed line for one past maxTimeMS, the driver's reason when the database could
+// not be reached or refused the read, else the server's name for the error, its code when it has
+// no name, or a fixed line when it has neither, and never its message, which may quote a
+// document's value; the others still run, and the answer is then an error.
 import { driverReason } from "./backup.mjs";
 import { fitted, idLimit, idList, printableId } from "./changes.mjs";
 import { count, plural } from "./dump.mjs";
@@ -213,7 +214,8 @@ function checkInput(input) {
 
 // An invariant's error as one line: that it ran past its limit when maxTimeMS stopped it, the
 // driver's reason when the database could not be reached or refused the user, else the server's
-// name for the error, never its message, which may quote a document's value.
+// name for the error, its code when it has no name, or that it has no code, never its message,
+// which may quote a document's value.
 function errorText(error, scrubbed) {
   if (error?.code === 50 || error?.codeName === "MaxTimeMSExpired") return `it ran past its ${maxTimeMS / 1000} s limit (maxTimeMS), so it was stopped`;
   if (error?.name === "MongoServerSelectionError" || error?.name === "MongoNetworkError" || error?.code === 18 || error?.code === 13) return driverReason(error, scrubbed);
