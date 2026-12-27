@@ -9,6 +9,9 @@ await startMongodbMcp({
   reference: "op://agent-team/conventioner-prod-read/uri",
   settings: {
     MDB_MCP_READ_ONLY: "true",
+    // The server's default is secondaryPreferred, and a lagging secondary would answer the read
+    // before or after a write with old data. A read preference in the connection string wins.
+    MDB_MCP_READ_PREFERENCE: "primary",
     // By name, operation type or category: no second connection, no Atlas, Atlas Local or
     // assistant tools, no export (it writes files) and no server logs.
     MDB_MCP_DISABLED_TOOLS: "connect,list-connections,export,mongodb-logs,atlas,atlas-local,assistant",

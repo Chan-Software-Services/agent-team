@@ -41,7 +41,7 @@ const copyApp = (dir) => {
 for (const dir of [checkout, slot, emptySlot]) copyApp(dir);
 
 // The line Vite exits with when its server's bind loses the port it picked.
-const LOST_PORT = /^Error: Port \d+ is already in use$/m;
+const LOST_PORT = /^ *Error: Port \d+ is already in use$/m;
 
 // A Vite dev server of the app in `dir`, its Model's app field `name`, with `env` added to its
 // environment: resolves once it serves its page and its relay's record is in the registry, with
@@ -224,14 +224,13 @@ describe("the effect toolkit's Foldkit DevTools MCP server", () => {
     });
   });
 
-  test("runs the @foldkit/devtools-mcp servers/ pins, the version released with foldkit 0.170.0", () => {
+  test("runs the @foldkit/devtools-mcp servers/ pins, released with foldkit 0.170.0, beside foldkit 0.171.1", () => {
     const pins = JSON.parse(readFileSync(join(repoRoot, "servers", "package.json"), "utf8")).dependencies;
     assert.equal(pins["@foldkit/devtools-mcp"], "0.26.0");
-    assert.equal(pins.foldkit, "0.170.0");
-    assert.equal(pins["@foldkit/vite-plugin"], "0.29.0");
+    assert.equal(pins.foldkit, "0.171.1");
+    assert.equal(pins["@foldkit/vite-plugin"], "0.29.1");
     const installed = JSON.parse(readFileSync(join(modules, "@foldkit", "devtools-mcp", "package.json"), "utf8"));
     assert.equal(installed.version, "0.26.0");
-    assert.equal(installed.devDependencies.foldkit, pins.foldkit);
   });
 
   test("lists the server's tools, every one of which its README names", async () => {
