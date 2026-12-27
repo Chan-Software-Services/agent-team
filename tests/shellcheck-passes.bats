@@ -32,7 +32,7 @@ setup() {
 small_repository() {
   local dir=$1
   mkdir -p "$dir/bin/lib" "$dir/tests" "$dir/servers"
-  cp "$REPO_ROOT"/bin/lib/{{team,platform,github-login,temp-files,teamd,ledger-read,shell-files}.sh,tools.jq,tools.lock} "$dir/bin/lib/"
+  cp "$REPO_ROOT"/bin/lib/{{team,platform,github-login,temp-files,teamd,ledger-read,shell-files}.sh,tools.jq,tools.lock,tool-dirs} "$dir/bin/lib/"
   link_programs "$dir"
   echo 'low() { true; }' >"$dir/bin/lib/low.sh"
   echo 'source "$(dirname "${BASH_SOURCE[0]}")/low.sh"' >"$dir/bin/lib/mid.sh"
