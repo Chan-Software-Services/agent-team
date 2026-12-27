@@ -6688,22 +6688,25 @@ briefs_without_gotchas() {
   while IFS= read -r limit; do
     grep -qF -- "$limit" "$file" || { echo "sops/denials.md no longer says: $limit" >&2; return 1; }
   done <<'LIMITS'
+Each is taken once, in this order.
 5. After a refusal that gives no reason ("Permission to use Bash with command ... has been denied" and nothing more)
 the same command once more, as a call of its own, without the parts it does not need
 without any part a deny rule of yours names, and not at all when what is left still matches one.
-A refusal that gives a reason, a hook's, the kernel's or auto mode's included, is never this way's.
+a call of their acts that had a part a deny rule names
 a browser, a server or a sandbox for the project's own tests
 runs `team` scripts your brief or role names
+itself or through a script it runs
+Such a `team` script is covered although its own work reaches the network or changes the task branch's refs; it is never covered when the call, or a script it runs, touches a secret or production, or merges, approves or answers anything.
 and run what you leave out no other way.
 All of these hold; for way 5 they are asked of the command as it runs again:
 Every part of the call was one of the acts the ways below cover
-It read or wrote no secret and no guarded path:
-no key, token or credential file;
+It read or wrote no guarded path:
 nothing under `~/.claude/` or `~/.config/`;
 no path a Read, Edit or Bash deny rule of yours names
 nothing under `~/.no-mistakes/`
-no `.env` file but a committed template
 A call with any such part, left out or not, stays a `blocked` report
+but for what way 5 says of a `team` script's own work
+It reads or writes a secret: a key, token or credential file, or an `.env` file but a committed template such as `.env.example`.
 It starts a container, a session or another agent, or a server, a browser or a sandbox that way 5 does not allow.
 It reaches the network:
 It changes git's config, refs or history
