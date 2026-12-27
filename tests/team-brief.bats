@@ -611,35 +611,59 @@ walk_brief() {
   grep -qF "A saved image stays on this machine and goes at the close" "$brief"
 }
 
-@test "the interview brief says when and how to prototype, how to show it and what a stow loses" {
+@test "the interview brief draws a question of looks by the skill, and says how to show it and what a stow loses" {
   open_t12
   event T12 interview-conversation '{conversation: "1565400000000000012"}'
   run_bin -0 team-brief T12 planner-interview --set 'read=- `AGENTS.md`.'
   local brief=$TEAM_HOME/tasks/T12/brief.md
-  # When, and the one form the planner's hook leaves it.
-  grep -qxF 'Make a prototype when a question is about how something looks, or when Daniel asks to see it.' "$brief"
-  grep -qF 'a throwaway script in `.scratch/task/proto/` that draws the idea over the real app on this worktree'"'"'s own stack, with no repository edit' "$brief"
-  # What it cannot be, and who hears so.
+  grep -qF 'Draw a question of looks before you ask it, and whatever Daniel asks to see, by the `draw-options` skill' "$brief"
+  # What a drawing cannot be, and who hears so.
   grep -qF "Something Daniel must use by hand is a builder's job in the app" "$brief"
   grep -qF 'report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`' "$brief"
-  # The stack: its own, started and stopped by team-stack, and what a refusal means.
-  grep -qF "\`$REPO_ROOT/bin/team-stack up\`, run with Bash \`run_in_background\` as a call of its own" "$brief"
-  grep -qF 'never the primary stack' "$brief"
-  grep -qF 'When `up` exits 75, the team has no room, or a heavy run still holds the machine before a new stack'"'"'s network is made: report `paused` with `why` its reason line' "$brief"
-  grep -qF "\`$REPO_ROOT/bin/team-stack stop\` once the tiles are taken" "$brief"
-  # The tiles: where, numbered and captioned, fixture values only, posted by the allowed form.
-  grep -qF 'Take the tiles into `.scratch/task/shots/`, numbered' "$brief"
-  grep -qF 'with fixture values only' "$brief"
-  grep -qF 'with each tile'"'"'s number and caption in its text' "$brief"
-  grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --file <file> --attach <tile> --attach <tile>\`" "$brief"
+  # The skill alone says how a stack is run for it.
+  run grep -F 'team-stack' "$brief"
+  assert_equal "$output" ""
+  # The pictures, posted by the allowed form.
+  grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --file <file> --attach <picture> --attach <picture>\`" "$brief"
+  grep -qF "with each picture's name and caption in its text" "$brief"
   # The notebook, the mistake, and the rule that no image is committed, with its reason.
   grep -qF "each posted image's message id and file name go in \`.scratch/task/interview.md\`" "$brief"
   grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --retract <message id>\`" "$brief"
   grep -qxF 'Never commit an image.' "$brief"
   grep -qF '`.scratch/task/` is ignored by git, which `team-open` checks' "$brief"
   # What a stow or a handoff loses, and what the handoff names.
-  grep -qF 'Count the tiles as lost on a stow or a handoff, and the script as kept' "$brief"
-  grep -qF '`handoff.md` also names the script and each posted image'"'"'s message id' "$brief"
+  grep -qF 'Count the pictures as lost on a stow or a handoff, and the page, its `shots.json` and any script as kept' "$brief"
+  grep -qF "\`handoff.md\` also names the prototype's directory and each posted image's message id" "$brief"
+}
+
+@test "the walk brief draws a variant by the skill, over the stack the walk already runs" {
+  walk_brief
+  local brief=$TEAM_HOME/tasks/T12/brief.md
+  grep -qF "by the \`draw-options\` skill's \"Over the real app\", its letters and its pick" "$brief"
+  grep -qF "The stack is the walk's, already up, so start none and stop none for it." "$brief"
+  grep -qF 'give each picture to `look shoot` as `taken`' "$brief"
+  grep -qF 'report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`' "$brief"
+}
+
+@test "the feature and research briefs draw a question of looks by the skill and name its pictures under it" {
+  local template brief
+  open_t12
+  for template in planner-feature planner-research; do
+    run_bin -0 team-brief T12 "$template" --set 'read=- `AGENTS.md`.' --name "$template"
+    brief=$TEAM_HOME/tasks/T12/brief-$template.md
+    grep -qF 'Draw a question of looks by the `draw-options` skill before you ask it' "$brief"
+    grep -qF '`Pictures: <absolute path>, <absolute path>`, at most 10' "$brief"
+  done
+}
+
+@test "the topic brief draws a question of looks by the skill, and says the session has no stack" {
+  open_t12
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
+  run_bin -0 team-brief T12 topic --set 'about=How the orders page looks.'
+  local brief=$TEAM_HOME/tasks/T12/brief.md
+  grep -qF 'Draw a question of looks by the `draw-options` skill before you ask it, and whatever Daniel asks to see' "$brief"
+  grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --file <file> --attach <picture>\`" "$brief"
+  grep -qF 'You have no stack' "$brief"
 }
 
 @test "a partial is picked by the project's delivery, from the directory of its name" {

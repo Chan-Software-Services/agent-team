@@ -25,5 +25,6 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git).
 Read `{{team_code}}/sops/platform-gotchas.md` before your first command.
 Fanning a sweep out to forks: read `{{team_code}}/sops/fan-out.md` first.
 A question whose evidence is on the web or in other people's repositories: choose the mode by the `research` skill's test, lead its swarm from this session when the test says swarm, and make its report your `report.md`.
+Draw a question of looks by the `draw-options` skill before you ask it: write it to `{{worktree}}/{{task_dir}}/questions-<round>.md` with its pictures in a line of their own under it, `Pictures: <absolute path>, <absolute path>`, at most 10 to a question, and report a `question` with `text` that path.
 Never read or print secrets (`.env` values, tokens).
 Markdown: one sentence per line; never the em dash, use "-"; refer to Daniel with they/them.
