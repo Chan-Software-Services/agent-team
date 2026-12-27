@@ -154,10 +154,7 @@ enum Group {
         )]
         explore_seconds: u64,
     },
-    #[command(
-        subcommand,
-        about = "Run a PreToolUse guard hook over the hook's JSON on stdin"
-    )]
+    #[command(subcommand, about = "Run a guard hook over the hook's JSON on stdin")]
     Guard(GuardCommand),
     #[command(
         subcommand,
@@ -765,19 +762,33 @@ enum GuardCommand {
         #[arg(long, help = "Judge the assistant's calls")]
         assistant: bool,
     },
+    #[command(
+        about = "Hold a lead's session to helpers that write: exit 2 blocks the tool call",
+        after_long_help = LEAD_HELP
+    )]
+    Lead {
+        #[arg(
+            long,
+            value_name = "DIRECTORY",
+            help = "The launch's confinement directory, which holds session.json and calls/"
+        )]
+        dir: PathBuf,
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "The launch's generated prompt file, which a helper is told to read as it starts"
+        )]
+        prompt: Option<PathBuf>,
+    },
 }
 
-impl GuardCommand {
-    fn role(&self) -> Role {
-        match self {
-            GuardCommand::Fence {
-                coordinator: true, ..
-            } => Role::Coordinator,
-            GuardCommand::Fence {
-                assistant: true, ..
-            } => Role::Assistant,
-            GuardCommand::Fence { .. } => Role::Worker,
-        }
+const LEAD_HELP: &str = "Reads the JSON of a PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart or SubagentStop hook on stdin, and in --dir session.json (the lead's write set), lead.json (which helper is live and what each holds) and the calls not yet settled.\nA helper is a subagent of the type lead:helper; any other caller is judged as the lead.\nRefuses the lead's Edit, Write, MultiEdit or NotebookEdit outside the worktree's .scratch/ with links resolved, its shell command that holds a helper's mark, every caller's Agent call but one for lead:helper with no model and no isolation, and every Monitor call.\nA helper's file write takes a hold on the file, and is refused while another helper holds it or the whole tree, naming the holder, or under --dir.\nA helper's shell call gets a write set of its own: alone and in the foreground the lead's set, the worktree and its git directory, and it holds the whole tree until it ends; beside another helper or in the background the lead's set, the files the helper holds and the directories git ignores; while another has the whole tree the lead's set alone.\nA call ends once its shell returned, or its helper ended, and no process has its lock; a helper then holds each file its whole-tree call changed or deleted, ignored files aside.\nA helper's holds end with its SubagentStop, or the lead's TaskStop that names it; a process it left running keeps them until that process ends, and the refusal names it.\nWrites lead.json under lead.lock, and for each shell call calls/<tool_use_id>.json (session.json with its writes replaced, no calls key and no GH_CONFIG_DIR in env), the empty calls/<tool_use_id>.lock and, for the whole tree, calls/<tool_use_id>.files, all removed once the call is settled.\nPrints on stdout, for a helper's shell call, the call's input with the line \"# team-agent <tool_use_id>\" added to its command and, as a helper starts, the line that names the --prompt file; else nothing.\nExits 0 on a pass; a refusal or a guard that cannot decide says \"Blocked: <why>\" and the line \"team guard lead checks: ...\" on stderr and exits 2, but 1 for a SubagentStop, where 2 would keep the helper from stopping.\nCannot decide on input it cannot read, a session.json or lead.json it cannot read, a lead.lock not free within 10 seconds, git ls-files failing or taking over 10 seconds, a helper's start with no --prompt, and at arguments when the guard itself panics.\nAppends one JSON line to the file TEAM_GUARD_REPORT names, on every run.";
+
+fn fence_role(coordinator: bool, assistant: bool) -> Role {
+    match (coordinator, assistant) {
+        (true, _) => Role::Coordinator,
+        (false, true) => Role::Assistant,
+        (false, false) => Role::Worker,
     }
 }
 
@@ -1424,11 +1435,22 @@ fn run(
             let (text, code) = memory::run(platform.as_ref(), command, out.stderr)?;
             write_out(out, &text).map(|written| written.max(code))
         }
-        Group::Guard(guard) => Ok(guard::fence(
-            guard.role(),
+        Group::Guard(GuardCommand::Fence {
+            coordinator,
+            assistant,
+        }) => Ok(guard::fence(
+            fence_role(coordinator, assistant),
             platform(os),
             &env.guard,
             stdin,
+            out.stderr,
+        )),
+        Group::Guard(GuardCommand::Lead { dir, prompt }) => Ok(guard::lead::lead(
+            &guard::lead::Options::new(dir, prompt),
+            platform(os),
+            &env.guard,
+            stdin,
+            out.stdout,
             out.stderr,
         )),
         Group::Hook(HookCommand::CodegraphReminder) => {
@@ -1493,7 +1515,7 @@ fn answer_line(
     }
     let guarded = guard::named(arguments);
     let informing = hook::named(arguments);
-    let parsed = if guarded || informing {
+    let parsed = if guarded.is_some() || informing {
         parse(arguments, &mut Vec::new())
     } else {
         parse(arguments, out.stderr)
@@ -1501,8 +1523,11 @@ fn answer_line(
     let command = match parsed {
         Ok(command) => command,
         Err(_) if informing => return 0,
-        Err(_) if guarded => return guard::refuse_arguments(&env.guard, out.stderr),
-        Err(code) => return code,
+        Err(code) => {
+            return guarded.map_or(code, |guard| {
+                guard::refuse_arguments(guard, &env.guard, out.stderr)
+            });
+        }
     };
     run(command, os, env, stdin, out).unwrap_or_else(|error| {
         let _ignored = writeln!(out.stderr, "{error}");
@@ -1517,11 +1542,11 @@ fn invoke(
     stdin: &mut dyn Read,
     out: &mut Out<'_>,
 ) -> u8 {
-    if !guard::named(arguments) {
+    let Some(guard) = guard::named(arguments) else {
         return answer_line(arguments, os, env, stdin, out);
-    }
+    };
     let stdout = &mut *out.stdout;
-    guard::held(&env.guard, out.stderr, |stderr| {
+    guard::held(guard, &env.guard, out.stderr, |stderr| {
         answer_line(arguments, os, env, stdin, &mut Out { stdout, stderr })
     })
 }
@@ -1624,6 +1649,7 @@ mod tests {
                 &["team", "codegraph-mcp"],
                 &["team", "guard"],
                 &["team", "guard", "fence"],
+                &["team", "guard", "lead"],
                 &["team", "hook"],
                 &["team", "hook", "codegraph-reminder"],
                 &["team", "hook", "consult-record"],
@@ -1831,6 +1857,8 @@ mod tests {
             &["team", "guard"],
             &["team", "guard", "fence", "--coordinator", "--assistant"],
             &["team", "guard", "fence", "--worker"],
+            &["team", "guard", "lead"],
+            &["team", "guard", "lead", "--dir"],
             &["team", "hook"],
             &["team", "hook", "codegraph-reminder", "--json"],
             &["team", "render-config"],
