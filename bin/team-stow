@@ -98,8 +98,9 @@
 # has answered. It waits for each session named T<n>-<role>, ops apart, in any state but stopped,
 # of each open task named (or every one) whose stowing stands, saying first "wait: waiting for
 # <name>, <name>". A session has answered once the ledger holds, after its task's latest stowing,
-# a paused of cause stow with its id or its name as session, or with no session and its role:
-# "wait: <name> answered, after <n> s". One the session list, read every 30 seconds, no longer
+# a paused of cause stow with its id or its name as session, or with no session and its role, that
+# no resumed has ended: "wait: <name> answered, after <n> s", said once and not taken back by a
+# resumed logged later in the wait. One the session list, read every 30 seconds, no longer
 # holds in such a state is waited for no more: "wait: <name> ended without answering, after <n>
 # s". It ends at the last one, "wait: no worker left to wait for, after <n> s", or after 10
 # minutes, "wait: no answer from <name>, <name> after <n> s", exit 0 either way, since the run

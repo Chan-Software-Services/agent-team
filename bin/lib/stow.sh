@@ -29,6 +29,9 @@
 #                                already with the same worktrees (stowed_here), with a stowing of
 #                                its own first when none stands.
 #   stow_fail <task> <reason>    logs the task's stow-failed, and says it.
+#   stow_step_failed <task> <step> <reason> [<project>]
+#                                logs the task's stow-step-failed.
+#   stow_said <file>             the last lines a step said on stderr, the <reason> of it.
 # A stowing's and a stowed's roles are one rule's (STOW_ROLES): the task's unfinished work, then,
 # while no launch but an ops one has followed its latest stowed, each role of that stowed that
 # nothing has ended since. So a stow of a task that is stowed already, from this machine or another,
@@ -295,7 +298,7 @@ stow_wait() {
   fi
   echo "wait: waiting for $(stow_names "$waiting")"
   # The ledger is 20 MB and more, and grows by the minute: it is read again only once it changed,
-  # and then jq only once a line of a stowing or a pause of a task asked did.
+  # and then jq only once a line of a stowing, a pause or a resumed of a task asked did.
   for task in "${asked[@]}"; do keep+=(-e "\"$task\""); done
 
   while :; do
@@ -312,14 +315,17 @@ stow_wait() {
     stamp=$(stat -c '%s %.Y' "$ledger")
     if [[ $stamp != "$seen" ]]; then
       seen=$stamp
-      lines=$(LC_ALL=C grep -aF -e stowing -e paused "$ledger" | LC_ALL=C grep -aF "${keep[@]}" || true)
+      lines=$(LC_ALL=C grep -aF -e stowing -e paused -e '"resumed"' "$ledger" | LC_ALL=C grep -aF "${keep[@]}" || true)
       if [[ $lines != "$known" ]]; then
         known=$lines
         found=$(ledger_jq 'ledger_events($asked) | by_task as $by
             | [$waiting[] | . as $session | ($session.name | sub("-.*"; "")) as $task
                 | ($by[$task] // []) as $events
-                | select($events[($events | latest_index("stowing")) + 1:]
-                    | any(.event == "paused" and park_cause == "stow"
+                | ($events | latest_index("stowing")) as $stowing
+                # The answer is a pause the fold still holds: a resumed that ended it says the
+                # worker has gone on since, and it is asked again.
+                | select($events | lifecycle
+                    | any(.parks[]; .i > $stowing and .cause == "stow"
                         and (if .session then .session == $session.id or .session == $session.name
                              else "\($task)-\(.role)" == $session.name end)))]' \
           -nRc --argjson asked "$ids" --argjson waiting "$waiting" <<<"$lines")

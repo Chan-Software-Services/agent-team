@@ -477,6 +477,7 @@ While a `stowing` stands, `team-capacity plan` never names the task to stow, res
 A task is stowed, waiting to resume, while its latest `stowed`, for the level or a handoff, or its `stow-failed`, which keeps its `stowing`'s roles, names roles to relaunch and no launch follows it (`stowed_awaiting_resume` in `bin/lib/ledger.jq`); a stowed with no `cause`, as every line before `team-stow` has, is a handoff's.
 
 `team-stow T<n>... --wait`, or `--all`, only reads: it waits until each live worker, ops apart, of the tasks whose stowing stands has logged its `paused` `stowed` after it, a topic's included, ends at the last one or after 10 minutes, and names each that has not answered (its header has the lines it prints as it waits and ends).
+An answer counts only while its pause stands: once a `resumed` ends it, the worker has gone on and is waited for again, however old the `stowing`.
 The level and handoff skills run it in the background after they send STOW, in place of waiting themselves.
 
 `team-stow T<n>... --stop-runs` does only this, on any machine: `team-heavy stop --task T<n>` ends every live run of the task in the run table, heavy or test, waiting or running, and in each of the task's worktrees whose project delivers through no-mistakes, `no-mistakes axi abort` cancels the run `no-mistakes axi` shows active on its branch.
