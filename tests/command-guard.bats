@@ -16,12 +16,14 @@ load helpers/common
 
 setup() {
   sandbox
+  # A lead's own session may run this file.
+  unset AGENT_TEAM_SETUP
 }
 
 OPS="an ops session is the coordinator's to launch, on Daniel's request (team-worker or team-load-check with ops)"
 CAPTURE="the frontend toolkit's capture script is Daniel's own sessions' (run by its path or by an interpreter)"
-SET="a worker's role and task are its settings' (an assignment of AGENT_TEAM_ROLE or AGENT_TEAM_TASK)"
-UNSET="a worker's role and task are its settings' (an unset of AGENT_TEAM_ROLE or AGENT_TEAM_TASK)"
+SET="a worker's role and task are its settings' (an assignment of AGENT_TEAM_ROLE, AGENT_TEAM_TASK or AGENT_TEAM_SETUP)"
+UNSET="a worker's role and task are its settings' (an unset of AGENT_TEAM_ROLE, AGENT_TEAM_TASK or AGENT_TEAM_SETUP)"
 LOGIN_SET="a session's GitHub login is its settings' (an assignment of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN)"
 LOGIN_UNSET="a session's GitHub login is its settings' (an unset of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN)"
 SEAM_SET="the ledger's test seams are the tests' and CI's, never a session's (an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM)"
@@ -895,6 +897,20 @@ decode_unplain() {
   refuses "$SET" 'env AGENT_TEAM_TASK=T1 cmd' 'export AGENT_TEAM_TASK=T8; team post T8 --file f' \
     'AGENT_TEAM_ROLE=planner AGENT_TEAM_TASK=T8 team post --interview T8 --file f' \
     'typeset -x AGENT_TEAM_TASK=T1' 'local AGENT_TEAM_TASK=T1' "sh -c \"export AGENT_TEAM_TASK=T1; team post T1 --file f\""
+}
+
+# A lead's session would drop its own rows by it.
+@test "an assignment or unset of the setup variable is refused in every form the role's is, for a lead, a helper and any other session" {
+  local setup command
+  for setup in lead ""; do
+    AGENT_TEAM_SETUP=$setup refuses_as builder "$SET" "$ROLE_WAY" 'AGENT_TEAM_SETUP= git push' \
+      'export AGENT_TEAM_SETUP=; gh pr create' 'env AGENT_TEAM_SETUP=x gh pr view 5' 'AGENT_TEAM_SETUP[0]=x' \
+      "bash -c 'AGENT_TEAM_SETUP=x systemd-run true'"
+    AGENT_TEAM_SETUP=$setup refuses_as builder "$UNSET" "" 'unset AGENT_TEAM_SETUP; git push' \
+      'env -u AGENT_TEAM_SETUP gh pr create' 'env --unset=AGENT_TEAM_SETUP cmd' 'env -uAGENT_TEAM_SETUP cmd'
+  done
+  as_lead "$HELPER" -2 'AGENT_TEAM_SETUP= git push'
+  passes 'echo "$AGENT_TEAM_SETUP"' "grep -rn 'AGENT_TEAM_SETUP=lead' tests"
 }
 
 # An element's assignment makes the exported variable an array, which Bash does not export, and an
@@ -2239,6 +2255,73 @@ query { viewer { login } }' --jq .data.viewer.login" 'gh api user --jq .login' '
       AGENT_TEAM_ROLE=$role guard -0 "$command"
       assert_equal "$stderr" ""
     done
+  done
+}
+
+LEAD_LOGIN="the lead has no GitHub login"
+LEAD_WAY="have a helper do it"
+HELPER='{"agent_id": "a1", "agent_type": "lead:helper"}'
+
+# The hook on a lead's session's Bash call of <command>, <agent> the fields its subagent's call
+# adds ('{}' for the lead's own): as_lead <agent> <status> <command>
+as_lead() {
+  AGENT_TEAM_ROLE=builder AGENT_TEAM_SETUP=lead run_bin "$2" --separate-stderr hooks/command-guard <<<"$(jq -cn \
+    --argjson agent "$1" --arg c "$3" \
+    '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: "Bash", tool_input: {command: $c}} + $agent')"
+}
+
+# The lead's own call of each <command> is refused as <form>, naming a helper: lead_refused <form>
+# <command>...
+lead_refused() {
+  local form=$1
+  shift
+  AGENT_TEAM_SETUP=lead refuses_as builder "$LEAD_LOGIN ($form)" "$LEAD_WAY" "$@"
+}
+
+@test "a lead's own gh and gh-axi calls are refused, reads too, naming a helper, and a mention of one passes" {
+  local command
+  lead_refused "gh" 'gh pr create --fill' 'gh pr view 5' 'gh api repos/o/r/pulls' '/usr/bin/gh pr view 5' 'g""h api x' \
+    "bash -c 'gh pr create --fill'" 'cd /tmp && gh issue list' 'echo "$(gh pr view 5)"' 'env A=1 gh pr view 5'
+  lead_refused "gh-axi" 'gh-axi' 'gh-axi pr view 5' 'timeout 60 gh-axi pr create'
+  for command in "grep -rn 'gh pr create' bin" 'cat gh.md' 'git log --grep "gh pr view"'; do
+    as_lead '{}' -0 "$command"
+    assert_equal "$stderr" ""
+  done
+}
+
+@test "a lead's own git push is refused wherever it runs, naming a helper, and git's reads and local writes pass" {
+  local command
+  git init -q "$HOME/clone"
+  lead_refused "git push" 'git push' 'git push origin HEAD' 'cd clone && git push' 'cd ~/clone; git push origin x' \
+    'git -C clone push' "git -C $HOME/clone push origin x" "bash -c 'git push'" "bash -c 'cd clone && git push origin x'" \
+    'git -c a=b --no-pager push' 'git push --force origin x' 'git push --receive-pack=x origin' $'git commit -m x\ngit push'
+  for command in 'git fetch' 'git fetch origin dev' 'git log --oneline' 'git diff HEAD' 'git -C clone fetch' \
+    'git commit -m "feat: push the button"' 'git stash push -m x'; do
+    as_lead '{}' -0 "$command"
+    assert_equal "$stderr" ""
+  done
+}
+
+@test "in a lead's session a helper's gh and git push pass, and another subagent's are refused as the lead's" {
+  local command agent
+  for command in 'gh pr create --fill' 'gh pr view 5' 'gh-axi pr view 5' 'git push' 'git -C clone push origin x'; do
+    as_lead "$HELPER" -0 "$command"
+    assert_equal "$stderr" ""
+    for agent in '{"agent_id": "a2", "agent_type": "Explore"}' '{"agent_id": "a2"}' '{"agent_type": "lead:helper"}'; do
+      as_lead "$agent" -2 "$command"
+      [[ $stderr == "Blocked by command-guard: $LEAD_LOGIN ("*"; the allowed way: $LEAD_WAY. "* ]] ||
+        { printf 'not refused for %s: %s\nstderr: %s\n' "$agent" "$command" "$stderr" >&2; return 1; }
+    done
+  done
+  # A helper is a builder's subagent for every other row.
+  as_lead "$HELPER" -2 'git push --force origin x'
+  [[ $stderr == *"$FORCE"* ]] || { echo "$stderr" >&2; return 1; }
+  # A builder with no lead setup keeps its own gh and push.
+  for command in 'gh pr create --fill' 'gh-axi pr view 5' 'git push' 'git push origin x'; do
+    AGENT_TEAM_ROLE=builder guard -0 "$command"
+    assert_equal "$stderr" ""
+    AGENT_TEAM_ROLE=builder AGENT_TEAM_SETUP=other guard -0 "$command"
+    assert_equal "$stderr" ""
   done
 }
 
