@@ -44,8 +44,10 @@ guild=$(jq -r --arg channel "$COORDINATOR_CHANNEL" '
 
 # One read of the ledger gives the items, then the events of each task with one, which team-tickets
 # takes by file.
-ledger_read open 'open_ledger_events | inbox_items as $inbox
-  | {inbox: $inbox}, (events_of([$inbox.items[].task]) | group_by(.task)[] | {task: .[0].task, events: .})' \
+ledger_read open 'open_ledger_events as $events
+  | ($events | with_folds | inbox_items) as $inbox
+  | {inbox: $inbox},
+    ($events | events_of([$inbox.items[].task]) | group_by(.task)[] | {task: .[0].task, events: .})' \
   -nRc >"$scratch/all" || exit 1
 head -n 1 "$scratch/all" >"$scratch/read"
 tail -n +2 "$scratch/all" | jq -r '"\(.task)\t\(.events | tojson)"' >"$scratch/tasks"
