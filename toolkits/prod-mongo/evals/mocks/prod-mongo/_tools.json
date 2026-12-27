@@ -156,6 +156,32 @@
         "idempotentHint": true,
         "openWorldHint": false
       }
+    },
+    {
+      "name": "diff-backups",
+      "description": "Compare two verified dumps under ~/conventioner-backups, reading only their files, no database: per collection the documents in each, the ids added, removed and changed (at most 50 each), the top-level fields that changed and the indexes added and removed, a collection only one of them holds named whole; never a document. Writes every id to diffs/<from>.json in the newer dump's folder. Compares the newest verified dump with the one before it unless told otherwise.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{6}Z$",
+            "description": "The older backup's name, as list-backups gives it (2026-11-08T142305Z). Left out, the verified one before `to`."
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{6}Z$",
+            "description": "The newer backup's name. Left out, the newest verified one."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
     }
   ]
 }

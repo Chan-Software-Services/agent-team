@@ -21,15 +21,18 @@
 // the session's worktree) and prepare-undo (undo.mjs, which reads production and prepares a
 // command for Daniel, never running it), each checking the root against root.mjs's rules before
 // it touches it, and check-integrity (integrity.mjs, which reads the invariants file of the
-// repository's checkout, the working directory, and runs it read-only on production).
+// repository's checkout, the working directory, and runs it read-only on production), and
+// diff-backups (diff.mjs, which reads two of the dumps and no database).
 // One long call runs at a time: a backup, a restore-drill or a rehearse-migrations while any of
-// them runs is refused at once; list-backups, prepare-undo and check-integrity take no such lock. A long tool
-// sends a progress notification per step when the call carries a progressToken. A tool's run gives
-// its answer's text, or { text, isError } for an answer that is an error in its own form.
+// them runs is refused at once; list-backups, prepare-undo, check-integrity and diff-backups take
+// no such lock. A long tool sends a progress notification per step when the call carries a
+// progressToken. A tool's run gives its answer's text, or { text, isError } for an answer that is
+// an error in its own form.
 import { connectionStringRefusal } from "../mongodb-mcp.mjs";
 import { readSecrets } from "../op-secret.mjs";
 import { scrubber, toolVersion } from "./children.mjs";
 import { takeBackup } from "./backup.mjs";
+import { diffBackups, diffInput } from "./diff.mjs";
 import { drillTool } from "./drill.mjs";
 import { checkIntegrity, integrityInput } from "./integrity.mjs";
 import { kept, listing } from "./list.mjs";
@@ -150,6 +153,18 @@ export async function startProdMongo({ name, reference, database, root: configur
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       long: false,
       run: ({ input, progress }) => checkIntegrity({ MongoClient: sdk.MongoClient, BSON: sdk.BSON, value, database, scrubbed, input, progress, repositories }),
+    },
+    {
+      name: "diff-backups",
+      description:
+        `Compare two verified dumps under ${shown(root)}, reading only their files, no database: per collection the documents in each, the ids added, ` +
+        "removed and changed (at most 50 each), the top-level fields that changed and the indexes added and removed, a collection only one of them holds " +
+        "named whole; never a document. Writes every id to diffs/<from>.json in the newer dump's folder. Compares the newest verified dump with the one " +
+        "before it unless told otherwise.",
+      inputSchema: diffInput,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      long: false,
+      run: ({ input }) => diffBackups({ BSON: sdk.BSON, database, root, shown, input }),
     },
   ];
 

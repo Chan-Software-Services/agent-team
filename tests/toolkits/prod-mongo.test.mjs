@@ -212,10 +212,10 @@ test("no file of the toolkit or its server is executable", () => {
   }
 });
 
-test("the tools are backup and list-backups, taking no input, restore-drill, taking a backup's name or nothing, rehearse-migrations, prepare-undo and check-integrity", async () => {
+test("the tools are backup and list-backups, taking no input, restore-drill, taking a backup's name or nothing, rehearse-migrations, prepare-undo, check-integrity and diff-backups", async () => {
   await withServer(async (server) => {
     const tools = await server.listTools();
-    assert.deepEqual(tools.map((tool) => tool.name), ["backup", "list-backups", "restore-drill", "rehearse-migrations", "prepare-undo", "check-integrity"]);
+    assert.deepEqual(tools.map((tool) => tool.name), ["backup", "list-backups", "restore-drill", "rehearse-migrations", "prepare-undo", "check-integrity", "diff-backups"]);
     for (const tool of tools.slice(0, 2)) assert.deepEqual(tool.inputSchema, { type: "object", properties: {}, additionalProperties: false }, tool.name);
     assert.equal(tools[1].annotations.readOnlyHint, true);
     const { inputSchema } = tools[2];
@@ -2326,6 +2326,141 @@ async function connectionCounter() {
     close: () => new Promise((resolve) => listener.close(resolve)),
   };
 }
+
+describe("diff-backups", () => {
+  const { ObjectId } = createRequire(join(repoRoot, "servers", "package.json"))("mongodb");
+  const hashed = (id) => `sha256:${createHash("sha256").update(JSON.stringify(id)).digest("hex").slice(0, 12)}`;
+  const live = () => production.client.db("conventioner");
+  const nextSecond = () => new Promise((resolve) => setTimeout(resolve, 1005 - (Date.now() % 1000)));
+  const shownDump = (stamp) => `~/conventioner-backups/${stamp}`;
+
+  // The tool reads only the dumps, so it is asked with a database no call can reach.
+  async function diff(input = {}) {
+    let answer;
+    await withServer(
+      async (server) => {
+        answer = await server.callTool("diff-backups", input);
+      },
+      { value: unreachable() },
+    );
+    return answer;
+  }
+
+  // A dump under another stamp: a copy of one the backup tool took.
+  const copy = (taken, stamp, changes = {}) => {
+    cpSync(join(root, taken), join(root, stamp), { recursive: true });
+    const path = join(root, stamp, "manifest.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), ...changes }), { mode: 0o600 });
+  };
+
+  test("between two dumps, it answers each collection's counts, the ids added, removed and changed, the fields and the indexes, and writes the full lists", async () => {
+    await live().createCollection("drafts");
+    await live().collection("drafts").insertMany([{ title: "a" }, { title: "b" }, { title: "c" }]);
+    const from = await takeBackup();
+    await nextSecond();
+
+    const [removedMarket, changedMarket] = await Promise.all(
+      [marketIds[0], marketIds[1]].map((id) => live().collection("markets").findOne({ id })),
+    );
+    const addedMarket = randomUUID();
+    await live().collection("markets").insertOne({ id: addedMarket, name: "Orchard Market", city: "Penticton", stalls: 10 });
+    await live().collection("markets").deleteOne({ _id: removedMarket._id });
+    await live().collection("markets").updateOne({ _id: changedMarket._id }, { $set: { stalls: 26 } });
+    await live().collection("markets").dropIndex("name_unique");
+    await live().collection("accounts").updateOne({ _id: email }, { $set: { role: "organizer" } });
+    const applications = Array.from({ length: 52 }, () => ({ _id: new ObjectId(), booths: [] }));
+    await live().collection("applications").insertMany(applications);
+    const addedApplications = applications.map(({ _id }) => _id.toHexString()).sort();
+    await live().collection("audit_log").insertMany([{ event: "one" }, { event: "two" }]);
+    await live().collection("drafts").drop();
+    const to = await takeBackup();
+
+    const result = await diff({ from, to });
+    assert.ok(!result.isError, result.text);
+    assert.equal(
+      result.text,
+      [
+        `${shownDump(to)} compared with ${shownDump(from)}, the older: 5 of 7 collections differ.`,
+        `- accounts: 2 -> 2, 1 changed (role: 1): ${hashed(email)}`,
+        `- applications: 5 -> 57, 52 added: ${addedApplications.slice(0, 50).join(", ")} and 2 more`,
+        "- audit_log: added whole (a collection of 2 documents)",
+        "- drafts: removed whole (a collection of 3 documents)",
+        `- markets: 3 -> 3, 1 added: ${addedMarket}; 1 removed: ${removedMarket.id}; 1 changed (stalls: 1): ${changedMarket.id}; indexes removed: name_unique`,
+        "The same in both: archived (0 documents), open_markets (a view).",
+        `Every id: ${shownDump(to)}/diffs/${from}.json`,
+      ].join("\n"),
+    );
+
+    const path = join(root, to, "diffs", `${from}.json`);
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+    assert.equal(statSync(join(root, to, "diffs")).mode & 0o777, 0o700);
+    const text = readFileSync(path, "utf8");
+    assert.ok(!text.includes(email) && !text.includes("organizer") && !text.includes("Orchard"), text);
+    const written = JSON.parse(text);
+    assert.deepEqual([written.from, written.to, written.database], [from, to, "conventioner"]);
+    assert.deepEqual(
+      written.collections.map(({ collection }) => collection),
+      ["accounts", "applications", "archived", "audit_log", "drafts", "markets", "open_markets"],
+    );
+    const of = (name) => written.collections.find(({ collection }) => collection === name);
+    assert.deepEqual(of("applications").added, addedApplications);
+    assert.equal(of("audit_log").added.length, 2);
+    assert.equal(of("drafts").removed.length, 3);
+    assert.deepEqual(of("markets").indexesRemoved, ["name_unique"]);
+
+    await withServer(async (server) => {
+      const listed = await server.callTool("list-backups", {});
+      assert.match(listed.text.split("\n").find((line) => line.includes(to)), /\b1 diff\b/);
+    });
+  });
+
+  test("left out, to is the newest verified dump and from the verified one before to", async () => {
+    const newest = await takeBackup();
+    copy(newest, "2025-01-01T000000Z");
+    copy(newest, "2025-01-02T000000Z");
+    copy(newest, "2025-01-03T000000Z", { verified: false });
+    copy(newest, "2099-01-01T000000Z", { verified: false });
+
+    for (const [input, to, from] of [
+      [{}, newest, "2025-01-02T000000Z"],
+      [{ from: "2025-01-01T000000Z" }, newest, "2025-01-01T000000Z"],
+      [{ to: "2025-01-02T000000Z" }, "2025-01-02T000000Z", "2025-01-01T000000Z"],
+    ]) {
+      const result = await diff(input);
+      assert.ok(!result.isError, result.text);
+      assert.equal(result.text.split("\n")[0], `${shownDump(to)} compared with ${shownDump(from)}, the older: no collection differs.`);
+      assert.ok(existsSync(join(root, to, "diffs", `${from}.json`)));
+    }
+  });
+
+  test("a from that is not older than to, an unverified or missing dump, and a root with no two dumps are refused", async () => {
+    const refused = async (input, reason) => {
+      const result = await diff(input);
+      assert.ok(result.isError, result.text);
+      assert.equal(result.text, `diff-backups: failed: ${reason}`);
+    };
+    const shownRoot = "~/conventioner-backups";
+    await refused({}, `${shownRoot} holds no verified backup: a diff needs two`);
+    const taken = await takeBackup();
+    await refused({}, `${shownRoot} holds no verified backup older than ${taken}: a diff needs two`);
+
+    copy(taken, "2025-01-01T000000Z");
+    copy(taken, "2025-01-02T000000Z", { verified: false });
+    copy(taken, "2025-01-03T000000Z", { database: "other" });
+    await refused({ from: taken, to: "2025-01-01T000000Z" }, `from (${taken}) must be older than to (2025-01-01T000000Z)`);
+    await refused({ from: taken, to: taken }, `from (${taken}) must be older than to (${taken})`);
+    const unverified = `${shownRoot}/2025-01-02T000000Z has no verified manifest.json, so it is not a dump this toolkit took`;
+    await refused({ from: "2025-01-02T000000Z" }, unverified);
+    await refused({ to: "2025-01-02T000000Z" }, unverified);
+    await refused({ from: "2024-01-01T000000Z" }, `${shownRoot} holds no backup 2024-01-01T000000Z`);
+    await refused(
+      { from: "../2025-01-01T000000Z" },
+      '"../2025-01-01T000000Z" is not a backup\'s name, which is its UTC start, as 2026-11-08T142305Z',
+    );
+    await refused({ from: "2025-01-03T000000Z" }, `${shownRoot}/2025-01-03T000000Z is a dump of "other", not of conventioner`);
+    assert.ok(!existsSync(join(root, taken, "diffs")));
+  });
+});
 
 describe("check-integrity", () => {
   const { BSON } = createRequire(join(repoRoot, "servers", "package.json"))("mongodb");
