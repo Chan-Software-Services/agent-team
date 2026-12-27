@@ -3,7 +3,7 @@
 The reference for writing or changing a test, a test helper or a CI job.
 It holds every rule a test, a test helper or a CI job keeps, with the reasons behind the sandbox, path variable, `wait`, jq include, macOS and hook entry rules, and says how the suite runs, what CI runs and what the sandbox gives a test; `CLAUDE.md` keeps only the conventions every change keeps.
 The repo invariants, the byte caps among them, are tests in `tests/repo.bats` and `tests/coordinator-manual.bats`.
-Exact commands are in each script's header (`tests/run --help`), and a builder's brief gives the commands that run one test file, and one bats test, from the registry's `changed_tests`.
+Exact commands are in each script's header (`tests/run --help`), and a builder's brief gives the commands that run its tests, from the registry's `changed_tests`.
 
 ## How `tests/run` runs
 
@@ -44,14 +44,27 @@ A run of `tests/run` is a heavy run or a test run (`sops/resources.md`, "Admissi
 A heavy run holds the machine's heavy-run lock (`bin/team-heavy`, which `team-checks` takes for the local checks too), so two suites on one machine queue instead of overlapping: the whole of `tests/run`, `bats` in each form, `toolkits`, and `shellcheck` alone of more than 2 scripts to check, the reused ones not counted.
 A test run takes no lock and shares the machine: `rust` alone and `shellcheck` alone of one or two scripts.
 A `--list` is neither and asks for no memory.
-A single test file run by itself (`tests/vendor/bats-core/bin/bats tests/<name>.bats`, `node --test tests/toolkits/<name>.test.mjs`) is no run of `tests/run`: in a worker's shell of a project whose `test_commands` routes it, it runs as a test run, and elsewhere unadmitted.
+Tests of one file run by themselves ("Tests by name", below) are no run of `tests/run`: in a worker's shell of a project whose `test_commands` routes it, it runs as a test run, and elsewhere unadmitted.
 The sandbox clears `TEAM_HEAVY_HELD`, `TEAM_RUN_ENTRY`, `AGENT_TEAM_TASK` and `TEAM_JOBS` so the tests take their own.
+
+## Tests by name
+
+On the machine a worker runs the tests its change reaches by their names, and CI runs the rest (`docs/adr/`'s [a worker runs the tests its change reaches by name](../docs/adr/2026-12-26-a-worker-runs-the-tests-its-change-reaches-by-name.md)).
+Each runner names a test its own way:
+
+- bats: `tests/vendor/bats-core/bin/bats -f '<part of one name>|<part of another>' tests/<name>.bats`
+- node: `node --test --test-name-pattern '<part of its name>' tests/toolkits/<name>.test.mjs`
+- cargo: `cargo test -p <crate> --test <file> <name>`
+
+A whole file runs only when the worker wrote or changed every test in it, or its ticket asks for that run.
+`team-heavy test` refuses a run that names no test, by a runner with a row in `bin/lib/test-names.json`, unless `--whole-file` gives the reason, one line, which the run's cost line keeps: `team-heavy test --whole-file "<why>" -- <command>`.
+Only `team-heavy test` judges a command, which a worker's routed call runs through: a run inside a test run, a `team-heavy run` and a run started outside `team-heavy` are not judged.
 
 ## What runs where
 
 A builder of a project whose `projects.toml` entry has `branch_ci`, as agent-team's has `ci.yml`, runs only `shellcheck -x` on each script it changed and the tests it wrote or changed, by their names, on the machine, and the suite on GitHub, whose `shellcheck` job checks every script.
 At its round's end it pushes its branch, a ticket branch too, and runs `team-ci-run <project> <branch> <sha>` in the background, which waits through `team-ci-wait --run` on `ci.yml`'s run of that exact head (one already there, as the PR's own is when a PR is open, else one it starts with `workflow_dispatch`), and it reports `DONE` or `PR` only once that exits 0.
-So a builder's single test files of a routed project run as test runs, and the heavy-run lock queues only what still runs here, a `tests/run` by hand, `team-checks`' local checks of a project that lists them, a builder's local end-to-end run and a gate's, the Mac's nightly suite, and `team-stack`'s steps that make or remove a stack's network (`sops/docker.md`), and `tests/run bats --changed` stays a by-hand tool that no brief or role names.
+So a builder's tests by name of a routed project run as test runs, and the heavy-run lock queues only what still runs here, a `tests/run` by hand, `team-checks`' local checks of a project that lists them, a builder's local end-to-end run and a gate's, the Mac's nightly suite, and `team-stack`'s steps that make or remove a stack's network (`sops/docker.md`), and `tests/run bats --changed` stays a by-hand tool that no brief or role names.
 
 ## CI
 

@@ -78,7 +78,7 @@ A post made in an earlier holding of the lease gets no such edit: the first run 
 On a desktop host it never starts or restarts a coordinator itself: its posts name `claude-coordinator`, the command that starts one.
 On a headless holder it also starts what is missing, `team-resume` after a reboot and `claude-coordinator` for a coordinator that ended, by the rules `team-timers --help` gives; `claude-coordinator --stop` keeps it stopped.
 After those it packs the team home (`git gc`) once it has 200 loose objects, so the records' git stays packed on whichever machine holds the lease; `team-doctor`'s `team home pack` line warns at 400.
-Once Daniel turns each on, it also stops idle stacks and runs `team-janitor` daily (`sops/docker.md`, "The heartbeat's steps"); both ship off.
+It also removes leftover stacks and stops idle ones, unless `stack.json` turns that off, and runs `team-janitor` daily once Daniel turns that on (`sops/docker.md`, "The heartbeat's steps").
 It is enabled only on the holder: `team-resume` enables it, `team-handoff` disables it, and a run on a machine that does not hold the lease changes nothing.
 
 ## Checkpoints

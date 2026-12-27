@@ -5,9 +5,9 @@
 # two only read (ls, and the fixture wrapper's compose config, which starts nothing); the others
 # start and remove stacks of the fixture project's one busybox service, under project names of
 # their own, which teardown removes whatever happened. The sweep's test shows every other team
-# stack running on the machine as busy in the stub session list, so it stops only its own, and
-# the reaper's test limits it to its own projects with TEAM_STACK_REAP_PROJECTS. The instances'
-# test runs the worktree's stack and two instances of it at once.
+# stack running on the machine as busy in the stub session list, so it stops only its own. It
+# and the reaper's test limit removals to their own projects with TEAM_STACK_REAP_PROJECTS. The
+# instances' test runs the worktree's stack and two instances of it at once.
 
 load helpers/common
 load helpers/docker
@@ -193,6 +193,8 @@ live_busy() {
   local name=lsw$RANDOM$$
   stack_project "$name"
   LIVE_PROJECT=stackfix-$name-1
+  # The sweep removes no other project's leftover stack.
+  export TEAM_STACK_REAP_PROJECTS=$LIVE_PROJECT
   jq -cn --arg wt "$STACK_WORKTREE" '{ts: "2026-10-24T09:00:00Z", task: "T22", event: "opened", project: "'"$name"'",
     path: "feature", type: "feature", title: "Live", branch: "work", base: "main", base_sha: "0000000", worktree: $wt}' \
     >>"$TEAM_HOME/ledger.jsonl"
