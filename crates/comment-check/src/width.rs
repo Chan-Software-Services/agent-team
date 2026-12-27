@@ -220,9 +220,8 @@ fn narrowed(project: &Project, rev: &str) -> Result<Vec<Finding>, Error> {
 
 fn of_file(path: &str, bytes: &[u8]) -> Vec<Finding> {
     match runs_of(path, bytes) {
-        Ok(found) => found
-            .iter()
-            .flat_map(|run| findings_of(path, run))
+        Ok(found) => with_next_line(&found)
+            .flat_map(|(run, next)| findings_of(path, run, next))
             .collect(),
         Err(findings) => findings,
     }
@@ -541,6 +540,15 @@ fn runs(lines: Vec<Line>) -> Vec<Vec<Line>> {
     found
 }
 
+fn with_next_line(found: &[Vec<Line>]) -> impl Iterator<Item = (&[Line], Option<&Line>)> {
+    let next_lines = found
+        .iter()
+        .skip(1)
+        .map(|run| run.first())
+        .chain(std::iter::once(None));
+    found.iter().map(Vec::as_slice).zip(next_lines)
+}
+
 fn continues_after(previous: &Line, line: &Line) -> bool {
     line.number == previous.number + 1
         && line.docstring == previous.docstring
@@ -626,15 +634,18 @@ fn plain(line: &Line) -> bool {
         && !is_list_item(&line.text)
 }
 
-fn fills(run: &[Line]) -> bool {
-    rewrapped(run).is_some()
+fn fills(run: &[Line], next: Option<&Line>) -> bool {
+    rewrapped(run, next).is_some()
 }
 
-fn rewrapped(run: &[Line]) -> Option<Vec<String>> {
+fn rewrapped(run: &[Line], next: Option<&Line>) -> Option<Vec<String>> {
     if !run.iter().all(plain) {
         return None;
     }
-    let first = run.first()?;
+    let (first, last) = (run.first()?, run.last()?);
+    let lone_line_below = next.filter(|next| {
+        next.number == last.number + 1 && next.prefix == last.prefix && stands_alone(&next.text)
+    });
     let prefix = first.prefix.as_str();
     let mut lines: Vec<String> = Vec::new();
     let mut current = String::new();
@@ -670,6 +681,14 @@ fn rewrapped(run: &[Line]) -> Option<Vec<String>> {
             docstring: false,
         })
         .collect();
+    let stops_mid_sentence = lone_line_below
+        .zip(relined.last())
+        .is_some_and(|(next, filled)| {
+            !ends_a_sentence(&filled.text) && fits_before(filled.width, &next.text)
+        });
+    if stops_mid_sentence {
+        return None;
+    }
     runs(relined)
         .iter()
         .all(|again| again.iter().all(plain) && flags(again).is_empty())
@@ -699,8 +718,8 @@ fn flags(run: &[Line]) -> Vec<(usize, String)> {
         .collect()
 }
 
-fn findings_of(file: &str, run: &[Line]) -> Vec<Finding> {
-    let ending = if fills(run) {
+fn findings_of(file: &str, run: &[Line], next: Option<&Line>) -> Vec<Finding> {
+    let ending = if fills(run, next) {
         format!("; comment-check width --fix {file} rewraps it")
     } else {
         "; rewrap it by hand, as comment-check width --fix rewraps no indented, directive, code-shaped, heading or docstring line".to_owned()
@@ -744,11 +763,11 @@ fn rewrap_file(path: &str, bytes: &[u8]) -> Option<Vec<u8>> {
 
 fn rewrap_once(path: &str, bytes: &[u8]) -> Option<Vec<u8>> {
     let found = runs_of(path, bytes).ok()?;
-    let mut replacements = found.iter().filter_map(|run| {
+    let mut replacements = with_next_line(&found).filter_map(|(run, next)| {
         if flags(run).is_empty() {
             return None;
         }
-        Some((run.first()?.number - 1, run.len(), rewrapped(run)?))
+        Some((run.first()?.number - 1, run.len(), rewrapped(run, next)?))
     });
     let text = std::str::from_utf8(bytes).ok()?;
     let physical: Vec<&str> = text.split_inclusive('\n').collect();
