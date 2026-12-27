@@ -407,6 +407,75 @@ fn the_answer_carries_each_waits_facts_on_an_item() {
     }
 }
 
+fn steps_table(home: &Home, rows: &str) {
+    let docs = home.root.join("code/docs");
+    fs::create_dir_all(&docs).expect("the docs directory");
+    fs::write(
+        docs.join("rust-core.md"),
+        format!(
+            "<!-- data: steps -->\n\n| Step | Done by |\n| - | - |\n{rows}\n<!-- /data: steps -->\n"
+        ),
+    )
+    .expect("the steps table");
+}
+
+fn health_of(served: &Served) -> Value {
+    let answer = serde_json::to_value(served.queue()).expect("the answer");
+    json!({"findings": answer["findings"], "roots": answer["roots"]})
+}
+
+#[test]
+fn the_answer_names_the_roots_and_findings_with_the_steps_table_of_its_code() {
+    let home = Home::new();
+    steps_table(&home, "| 7 | - |\n| 8 | T9 |\n");
+    home.ledger(&[
+        proposed("a-undone", &json!({"waits": "step 7"})),
+        approved("a-undone"),
+        proposed("b-landed", &json!({"waits": "step 8"})),
+        approved("b-landed"),
+        proposed("c-asked", &json!({})),
+    ]);
+    for proposal in ["a-undone", "b-landed", "c-asked"] {
+        home.body(proposal, &body_of(proposal));
+    }
+    let served = home.serve();
+    assert_eq!(
+        health_of(&served),
+        json!({
+            "findings": [{
+                "kind": "approvals-waiting", "owner": "daniel", "proposals": ["c-asked"],
+                "next": "ask Daniel about each",
+                "text": "queue: 1 proposal waits on Daniel's approval: c-asked; next: ask Daniel about each",
+            }],
+            "roots": [
+                {"target": "step 7", "proposals": ["a-undone"], "since": START},
+                {"target": "\"step 8\"", "proposals": ["b-landed"], "since": START},
+            ],
+        })
+    );
+}
+
+#[test]
+fn a_steps_table_that_cannot_be_read_is_named_in_the_log_and_leaves_each_step_undone() {
+    let home = Home::new();
+    home.ledger(&[
+        proposed("b-landed", &json!({"waits": "step 8"})),
+        approved("b-landed"),
+    ]);
+    home.body("b-landed", &body_of("b-landed"));
+    let served = home.serve();
+    assert_eq!(
+        health_of(&served),
+        json!({
+            "findings": [],
+            "roots": [{"target": "step 8", "proposals": ["b-landed"], "since": START}],
+        })
+    );
+    until("the log names the steps table", || {
+        home.log().contains("the steps table was not read")
+    });
+}
+
 #[test]
 fn a_registry_that_cannot_be_read_is_a_problem_of_no_proposal() {
     let home = Home::new();
@@ -583,6 +652,7 @@ impl Local {
     fn read(&self, pass: Pass) -> Seen {
         let reading = Reading {
             projects: Ok(vec!["proj".to_owned()]),
+            steps: Vec::new(),
             pass,
             now: SystemTime::now(),
         };

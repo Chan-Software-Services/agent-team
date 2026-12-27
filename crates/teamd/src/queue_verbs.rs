@@ -296,6 +296,7 @@ pub async fn tidy(shared: Arc<Shared>) -> Result<QueueChangeAnswer, Error> {
     lease_refusal(&shared, QUEUE).await?;
     let reading = Reading {
         projects: queue::projects(&shared).await,
+        steps: Vec::new(),
         pass: Pass::Read,
         now: SystemTime::now(),
     };
