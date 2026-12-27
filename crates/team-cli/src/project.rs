@@ -232,12 +232,7 @@ fn read(
             found.iter().map(|name| format!("{name}\n")).collect()
         }
         Form::Project(name, key) => {
-            let Some(project) = registry.get(name) else {
-                return Err(Error::from(ConfigReason::ProjectUnknown {
-                    name: (*name).to_owned(),
-                    known: registry.names().into_iter().map(str::to_owned).collect(),
-                }));
-            };
+            let project = registry.project(name)?;
             match key {
                 None => printed(project.resolved(&home)),
                 Some("test_commands") => project

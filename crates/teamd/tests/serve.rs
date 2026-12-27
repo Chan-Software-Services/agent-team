@@ -4282,6 +4282,31 @@ fn a_plan_ask_needs_an_audit_consult_as_new_as_its_files_and_a_question_needs_no
 }
 
 #[test]
+fn a_plan_ask_of_a_task_whose_project_the_registry_lacks_is_refused_with_the_lookups_words() {
+    let (home, _token) = door_home();
+    let worktree = home.root.join("work/T1");
+    fs::create_dir_all(&worktree).expect("the worktree");
+    home.append_outside(
+        &OPENED
+            .replace("/work/T1", worktree.to_str().expect("a path"))
+            .replace(r#""project":"proj""#, r#""project":"gone""#),
+    );
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let before = home.text();
+    let refused = refusal_of(ask_text_in_thread(&home, "plan", "The plan is ready.\n"));
+    assert_eq!(
+        refused,
+        (
+            "ask_refused".to_owned(),
+            "unknown project 'gone'; known: proj".to_owned()
+        )
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
 fn a_plan_ask_checked_by_consult_check_meets_the_same_newer_files_rule() {
     let (home, _token, task_dir) = plan_home();
     let mut service = serve_on_path(&home);

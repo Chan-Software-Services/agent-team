@@ -883,6 +883,7 @@ T763 confirms `comment-check`, and the dependencies `tree-sitter` with the gramm
 Step 5a confirms `toml` for `team-model`, which reads `projects.toml` and `models.toml` and embeds the rule registry's files, and gives `team-cli` its three commands that read the config and the checkout themselves, `team project`, `team models` and `team check`, which take `team-model`, `team-vcs`, `vcs-github` and `comment-check` among the dependencies the table names.
 T782 confirms `team-fetch` and its adapter crate `fetch-sites`, built ahead of the core, and the dependency `url`, with which `team-fetch` reads a link (T782 spec).
 T812 confirms the dependency `png`, with which `fetch-sites` writes an image ([ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md)).
+`team-model` also takes `pulldown-cmark`, with which it tells the code in a Markdown file from the rest, since `team check` reads no rule citation in code.
 `team-api` holds the help levels every command answers, so `teamd` and `team` print the same brief and full help in text or JSON.
 
 A port's trait, its types, its fake and its contract suite live in the port's own crate, which names no outside system.

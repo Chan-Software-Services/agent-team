@@ -270,6 +270,13 @@ impl Registry {
         self.projects.iter().find(|project| project.name == name)
     }
 
+    pub fn project(&self, name: &str) -> Result<&Project, ConfigReason> {
+        self.get(name).ok_or_else(|| ConfigReason::ProjectUnknown {
+            name: name.to_owned(),
+            known: self.names().into_iter().map(str::to_owned).collect(),
+        })
+    }
+
     #[must_use]
     pub fn own(
         &self,
