@@ -978,9 +978,11 @@ brief $TEAM_HOME/tasks/T7/brief-round-1.md
 launched T7-builder c0000001"
 }
 
-@test "team-next never runs team post, team-merge or Discord but the design pause's one team ask, and the manual's steps 5 and 6 name the verdicts and the stow" {
-  if grep -En 'sibling team-(post|merge|answer|inbox|thread)|sibling team (post|answer|conversation)|/team-(post|merge|ask|answer|inbox|thread)\b|discord_api|\bcurl\b' \
+@test "team-next never runs team post or Discord, team-merge but at a passed checks wait, nor team ask but at the design pause, and the manual's steps 5 and 6 name the verdicts and the stow" {
+  if grep -En 'sibling team-(post|answer|inbox|thread)|sibling team (post|answer|conversation)|/team-(post|merge|ask|answer|inbox|thread)\b|discord_api|\bcurl\b' \
     "$REPO_ROOT/bin/team-next"; then return 1; fi
+  # Its one team-merge is a passed checks wait's.
+  assert_equal "$(grep -c 'sibling team-merge' "$REPO_ROOT/bin/team-next")" 1
   # Its one team ask is the design pause's, under its own design-<head8> id.
   assert_equal "$(grep -c 'sibling team ask' "$REPO_ROOT/bin/team-next")" 1
   grep -qF 'sibling team ask "$task" "$id" --file "$question"' "$REPO_ROOT/bin/team-next"
