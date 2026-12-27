@@ -1,6 +1,6 @@
 # One reading of the machine's load, as team-capacity sample takes it: the memory, the processes
-# with their working directories, the team's processes by directory and descent, and the team's
-# stacks (team-capacity --help says what it reads and writes).
+# with their working directories, the team's processes by directory, descent and, on Linux, the
+# team's slice, and the team's stacks (team-capacity --help says what it reads and writes).
 # Sourced after the library: source "$TEAM_LIB/reading.sh". It provides:
 #   read_registry     sets projects (the registered projects, one per line, team project --list's)
 #                     and registry (each one's facts, team project <name>'s, as a JSON array of

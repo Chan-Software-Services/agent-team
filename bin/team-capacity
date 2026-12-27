@@ -144,7 +144,8 @@
 #          the line is absent and on macOS, which has no per-process swap, and a process's use,
 #          in a session's, a task's, a run's or the gate's tree, is its memory plus its
 #          swap. The team's processes are each one whose directory is a
-#          team path or below one, and every descendant of one by parent pid. The team
+#          team path or below one, every descendant of one by parent pid, and on Linux each one in
+#          agent-team.slice, wherever it runs, as the compile server does. The team
 #          paths: the team home, the code checkout, every registered project's slots (a treehouse
 #          pool's numbered ones beside them too), each held worktree, and ~/.no-mistakes (the
 #          gate's). The team's memory is its processes' memory and the team and gate stacks'
