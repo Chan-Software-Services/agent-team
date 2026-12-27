@@ -1,17 +1,57 @@
 use std::env;
 use std::ffi::OsString;
 use std::fs;
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use team_model::error::{Error, FileAction, PlatformReason};
 
-#[must_use]
-pub fn code_dir() -> PathBuf {
-    let built = Path::new(match option_env!("TEAM_BUILD_CODE_DIR") {
+const CODE_DIR_MARK: &[u8] = b"agent-team code directory slot: ";
+const CODE_DIR_BYTES: usize = 4096;
+const CODE_DIR_SLOT_BYTES: usize = CODE_DIR_MARK.len() + CODE_DIR_BYTES + CODE_DIR_MARK.len();
+
+#[used]
+static CODE_DIR_SLOT: [AtomicU8; CODE_DIR_SLOT_BYTES] =
+    code_dir_slot(match option_env!("TEAM_BUILD_CODE_DIR") {
         Some(checkout) => checkout,
         None => concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
     });
-    built.canonicalize().unwrap_or_else(|_| built.to_path_buf())
+
+const fn code_dir_slot(built: &str) -> [AtomicU8; CODE_DIR_SLOT_BYTES] {
+    assert!(
+        built.len() < CODE_DIR_BYTES,
+        "the code directory's path is longer than its slot"
+    );
+    let mut slot = [const { AtomicU8::new(0) }; CODE_DIR_SLOT_BYTES];
+    let (opening, rest) = slot.split_at_mut(CODE_DIR_MARK.len());
+    let (path, closing) = rest.split_at_mut(CODE_DIR_BYTES);
+    fill(opening, CODE_DIR_MARK);
+    fill(path, built.as_bytes());
+    fill(closing, CODE_DIR_MARK);
+    slot
+}
+
+const fn fill(mut places: &mut [AtomicU8], mut bytes: &[u8]) {
+    while let (Some((place, places_left)), Some((byte, bytes_left))) =
+        (places.split_first_mut(), bytes.split_first())
+    {
+        *place = AtomicU8::new(*byte);
+        places = places_left;
+        bytes = bytes_left;
+    }
+}
+
+#[must_use]
+pub fn code_dir() -> PathBuf {
+    let bytes = CODE_DIR_SLOT
+        .iter()
+        .skip(CODE_DIR_MARK.len())
+        .map(|byte| byte.load(Ordering::Relaxed))
+        .take_while(|byte| *byte != 0)
+        .collect();
+    let built = PathBuf::from(OsString::from_vec(bytes));
+    built.canonicalize().unwrap_or(built)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

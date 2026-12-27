@@ -801,6 +801,8 @@ it changes'
 
 @test "each build-path planner brief asks for the failure modes section, right after the decisions line, and, on the team's own project alone, the Rust core and Standing text sections" {
   mkdir -p "$TEAM_HOME/tasks/T172"
+  # teamd's preferences record with no preference, without which team-brief warns.
+  preferences_record
   event T172 conversation '{conversation: "1563000000000000012"}'
   event T172 interview-conversation '{conversation: "1565400000000000012"}'
   local template decisions failure rust standing
