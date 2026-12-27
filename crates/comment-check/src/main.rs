@@ -111,9 +111,9 @@ A line starting with an uppercase letter breaks a run only after a line that is 
 and ends in no open word (a, the, of, to, with, and, or, ...).
 
 A finding names the file, the line and the way to fix it: comment-check width --fix <file> rewraps
-a run of plain prose whose rewrap leaves no line standing alone or flagged, and no last line that
-ends mid-sentence with room for the first word of a line that stands alone right after it under the
-same prefix.
+a run of plain prose whose rewrap leaves no line standing alone, starting as a list item or flagged,
+and no last line that ends mid-sentence with room for the first word of a line that stands alone
+right after it under the same prefix.
 Any other run (one with an indented, list, directive, code-shaped, heading or docstring line among
 them) is rewrapped by hand.
 --fix [<path>...] fills each run of the first kind that holds a finding, greedily to at most
