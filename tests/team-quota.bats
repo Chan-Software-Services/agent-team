@@ -313,6 +313,21 @@ error text>" "[redacted]" \
   assert_equal "${lines[3]}" "model:Fable 96% (resets $fable), past 90%; read 4 min ago"
 }
 
+@test "status gives as usage_reading the newest usage reading, never a status line's, and null once it is over 30 minutes old" {
+  usage_reading home-pc "$(ago 30)"
+  # A newer status line reading, even one holding a model window, is not the usage read.
+  reading home-pc "$(ago 1)" 61 25 40
+  run_bin -0 team-quota status --json
+  assert_equal "$(jq -c '.usage_reading | {source, week: .windows.seven_day.used, models: (.models | map(.used))}' <<<"$output")" \
+    '{"source":"usage","week":77,"models":[96]}'
+
+  rm -r "${TEAM_HOME:?}/usage"
+  usage_reading home-pc "$(ago 31)"
+  reading home-pc "$(ago 1)" 61
+  run_bin -0 team-quota status --json
+  assert_equal "$(jq -c .usage_reading <<<"$output")" null
+}
+
 @test "status leaves out a model reading over 30 minutes old, and finds one in a machine's previous day file" {
   usage_reading home-pc "$(ago 40)"
   reading home-pc "$(ago 1)" 61
@@ -779,7 +794,7 @@ resets $fable UTC"
   run_bin -0 team-quota status
   assert_equal "$output" "no quota reading yet: no session has shown a status line since team-quota was set up"
   run_bin -0 team-quota status --json
-  assert_equal "$(jq -c . <<<"$output")" '{"schema":"team-quota/1","reading":null,"age_minutes":null,"fresh":false,"windows":[],"week":null,"model_reading":null,"model_age_minutes":null,"model_fresh":false,"model_problem":null,"model_note":null}'
+  assert_equal "$(jq -c . <<<"$output")" '{"schema":"team-quota/1","reading":null,"age_minutes":null,"fresh":false,"windows":[],"week":null,"model_reading":null,"model_age_minutes":null,"model_fresh":false,"model_problem":null,"model_note":null,"usage_reading":null}'
 }
 
 @test "status gives the newest reading across machines' day files and the state file" {

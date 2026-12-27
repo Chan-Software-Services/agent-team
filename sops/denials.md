@@ -26,7 +26,7 @@ All of these hold:
 - The refusal's words do not say that it would expose or send data or touch a secret, a credential or production.
   A fixture literal a test needs (a fake credential) is no secret.
 
-A guard that timed out (`[command hook <n>]: timed out; blocking because onFailure is "block"`) judged nothing, so it is no refusal.
+A guard that timed out (`[command hook <n>]: timed out; blocking because onFailure is "block"`, or `fence_rules.py gave no answer within <n> seconds` from `team guard fence`) judged nothing, so it is no refusal.
 Once your own heavy run has ended, make the same call once more, whatever it is, since the guard then judges it; a second timeout is a `blocked` report.
 
 ## The ways
