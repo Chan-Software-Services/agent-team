@@ -1419,6 +1419,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/inbox-rules` | `team-model` | `none` | 5b | The inbox's derived items, the jq oracle's reading until step 5b ports the fold; it reads the ledger once and hands `team-tickets` each task's events |
 | `bin/lib/kill_rules.py` | `retires` | `harness` | 8 | On Linux, where the kernel is to hold a signal; macOS keeps it until its confinement is decided |
 | `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5c | |
+| `bin/lib/lead-check/` | `team-cli` | `harness` | 8 | With `team-load-check` |
 | `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Generated from team-model's contract table (`teamd generate contract`), held by a drift test |
 | `bin/lib/ledger-lines.awk` | `team-model` | `none` | 5b | Picks the ledger's lines `ledger_read` reads; deleted with the last jq reader |
 | `bin/lib/ledger-push` | `team-core` | `vcs` | 5d | `ledger_push` for the `team` commands, until the records' push moves into the engine |
