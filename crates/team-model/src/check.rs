@@ -151,6 +151,15 @@ fn begins_its_line(text: &str, at: usize) -> bool {
     })
 }
 
+fn past_marker(text: &str, marker: usize) -> Option<usize> {
+    let mut rest = text
+        .get(marker..)?
+        .trim_start_matches(|next: char| next.is_ascii_digit())
+        .chars();
+    rest.next()?;
+    Some(text.len() - rest.as_str().trim_start_matches([' ', '\t']).len())
+}
+
 struct Reading {
     code: Vec<Range<usize>>,
     after_marker: BTreeSet<usize>,
@@ -165,6 +174,7 @@ fn reading_of(text: &str) -> Reading {
             && begins_its_line(text, marker)
         {
             after_marker.insert(range.start);
+            after_marker.extend(past_marker(text, marker));
         }
         if matches!(event, Event::Start(Tag::Item)) {
             item = Some(range.start);
