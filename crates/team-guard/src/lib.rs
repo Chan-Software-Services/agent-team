@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+pub mod lead;
+
 use std::fmt;
 use std::path::PathBuf;
 
@@ -10,10 +12,34 @@ use team_model::lease::{
 };
 use team_model::zone::Shown;
 
-pub const NAME: &str = "team guard fence";
-pub const USAGE: &str = "usage: team guard fence [--coordinator | --assistant]";
 pub const CANNOT: &str =
     "a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.";
+
+const FENCE: Guard = Guard::Fence;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Guard {
+    Fence,
+    Lead,
+}
+
+impl Guard {
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Guard::Fence => "team guard fence",
+            Guard::Lead => "team guard lead",
+        }
+    }
+
+    #[must_use]
+    pub fn usage(self) -> &'static str {
+        match self {
+            Guard::Fence => "usage: team guard fence [--coordinator | --assistant]",
+            Guard::Lead => "usage: team guard lead --dir <directory> [--prompt <file>]",
+        }
+    }
+}
 
 const CLASSES: [(&str, Act); 9] = [
     ("push", Act::Push),
@@ -88,6 +114,7 @@ impl Decision {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
+    pub guard: Guard,
     pub checks: Vec<&'static str>,
     pub decision: Decision,
     pub at: Option<String>,
@@ -95,8 +122,10 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    fn pass(checks: Vec<&'static str>) -> Self {
+    #[must_use]
+    pub fn pass(guard: Guard, checks: Vec<&'static str>) -> Self {
         Self {
+            guard,
             checks,
             decision: Decision::Pass,
             at: None,
@@ -104,11 +133,29 @@ impl Outcome {
         }
     }
 
-    fn undecided(mut checks: Vec<&'static str>, at: &'static str, why: &str) -> Self {
+    #[must_use]
+    pub fn refused(guard: Guard, checks: Vec<&'static str>, at: String, said: String) -> Self {
+        Self {
+            guard,
+            checks,
+            decision: Decision::Refused,
+            at: Some(at),
+            said: Some(said),
+        }
+    }
+
+    #[must_use]
+    pub fn undecided(
+        guard: Guard,
+        mut checks: Vec<&'static str>,
+        at: &'static str,
+        why: &str,
+    ) -> Self {
         if !checks.contains(&at) {
             checks.push(at);
         }
         Self {
+            guard,
             checks,
             decision: Decision::Undecided,
             at: Some(at.to_owned()),
@@ -117,18 +164,19 @@ impl Outcome {
     }
 
     #[must_use]
-    pub fn arguments_refused() -> Self {
+    pub fn arguments_refused(guard: Guard) -> Self {
         Self {
+            guard,
             checks: vec!["arguments"],
             decision: Decision::Undecided,
             at: Some("arguments".to_owned()),
-            said: Some(format!("{NAME}: {USAGE}")),
+            said: Some(format!("{}: {}", guard.name(), guard.usage())),
         }
     }
 
     #[must_use]
-    pub fn unable(why: &str) -> Self {
-        Self::undecided(vec!["arguments"], "arguments", why)
+    pub fn unable(guard: Guard, why: &str) -> Self {
+        Self::undecided(guard, vec!["arguments"], "arguments", why)
     }
 
     #[must_use]
@@ -142,7 +190,8 @@ impl Outcome {
             Decision::Undecided => "could not decide at",
         };
         format!(
-            "{said}\n{NAME} checks: {}; {words} {at}.\n",
+            "{said}\n{} checks: {}; {words} {at}.\n",
+            self.guard.name(),
             self.checks.join(", ")
         )
     }
@@ -163,7 +212,8 @@ impl Outcome {
             .as_deref()
             .map_or_else(|| "null".to_owned(), |at| Value::from(at).to_string());
         Some(format!(
-            "{{\"guard\": \"{NAME}\", \"verdict\": \"{}\", \"checks\": [{checks}], \"at\": {at}}}\n",
+            "{{\"guard\": \"{}\", \"verdict\": \"{}\", \"checks\": [{checks}], \"at\": {at}}}\n",
+            self.guard.name(),
             self.decision.word()
         ))
     }
@@ -188,16 +238,20 @@ pub fn fence(role: Role, input: &[u8], world: &mut impl World) -> Outcome {
         .and_then(Value::as_str)
     else {
         return Outcome::undecided(
+            FENCE,
             checks,
             "input",
-            &format!("{NAME} could not read the hook's input (JSON with a tool_name); {CANNOT}"),
+            &format!(
+                "{} could not read the hook's input (JSON with a tool_name); {CANNOT}",
+                FENCE.name()
+            ),
         );
     };
     if DISCORD.contains(&tool) {
         return judge(checks, role, Call::DoorPost, world);
     }
     if tool != "Bash" {
-        return Outcome::pass(checks);
+        return Outcome::pass(FENCE, checks);
     }
     checks.push("command");
     let Some(command) = value
@@ -206,16 +260,18 @@ pub fn fence(role: Role, input: &[u8], world: &mut impl World) -> Outcome {
         .and_then(Value::as_str)
     else {
         return Outcome::undecided(
+            FENCE,
             checks,
             "command",
             &format!(
-                "{NAME} could not read the Bash call's command (a string at tool_input.command); {CANNOT}"
+                "{} could not read the Bash call's command (a string at tool_input.command); {CANNOT}",
+                FENCE.name()
             ),
         );
     };
     checks.push("triggers");
     if !triggers(command) {
-        return Outcome::pass(checks);
+        return Outcome::pass(FENCE, checks);
     }
     checks.push("classes");
     let read = world
@@ -224,9 +280,13 @@ pub fn fence(role: Role, input: &[u8], world: &mut impl World) -> Outcome {
     match read {
         Ok(acts) => judge(checks, role, Call::Bash(&acts), world),
         Err(why) => Outcome::undecided(
+            FENCE,
             checks,
             "classes",
-            &format!("{NAME} could not read the command ({why}); {CANNOT}"),
+            &format!(
+                "{} could not read the command ({why}); {CANNOT}",
+                FENCE.name()
+            ),
         ),
     }
 }
@@ -241,14 +301,12 @@ fn judge(
     let judged = fence_verdict(&records.input(), role, call);
     checks.extend(judged.checks.iter().map(|check| check.name()));
     match judged.verdict {
-        Verdict::Pass => Outcome::pass(checks),
-        Verdict::Refuse { at, reason } => Outcome {
-            checks,
-            decision: Decision::Refused,
-            at: Some(at),
-            said: Some(format!("Blocked: {reason}")),
-        },
+        Verdict::Pass => Outcome::pass(FENCE, checks),
+        Verdict::Refuse { at, reason } => {
+            Outcome::refused(FENCE, checks, at, format!("Blocked: {reason}"))
+        }
         Verdict::CannotDecide { at, reason, .. } => Outcome {
+            guard: FENCE,
             checks,
             decision: Decision::Undecided,
             at: Some(at.name().to_owned()),

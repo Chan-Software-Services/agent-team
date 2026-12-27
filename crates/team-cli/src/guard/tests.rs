@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use team_guard::World;
+use team_guard::{Guard, World};
 use team_model::error::{Error, PlatformReason};
 use team_model::lease::{Reading, Role};
 use team_platform::Environment;
@@ -61,12 +61,21 @@ fn report(home: &Path) -> String {
 }
 
 #[test]
-fn only_guard_fence_names_the_guard() {
+fn a_line_names_the_guard_it_runs() {
     let words = |line: &[&str]| line.iter().map(Into::into).collect::<Vec<_>>();
-    assert!(named(&words(&["team", "guard", "fence"])));
-    assert!(named(&words(&["team", "guard", "fence", "--coordinator"])));
-    assert!(!named(&words(&["team", "guard"])));
-    assert!(!named(&words(&["team", "lease", "fence"])));
+    for (line, guard) in [
+        (&["team", "guard", "fence"][..], Some(Guard::Fence)),
+        (
+            &["team", "guard", "fence", "--coordinator"],
+            Some(Guard::Fence),
+        ),
+        (&["team", "guard", "lead"], Some(Guard::Lead)),
+        (&["team", "guard"], None),
+        (&["team", "guard", "other"], None),
+        (&["team", "lease", "fence"], None),
+    ] {
+        assert_eq!(named(&words(line)), guard, "{line:?}");
+    }
 }
 
 #[test]
@@ -77,7 +86,7 @@ fn refused_arguments_print_the_usage_and_refuse_at_arguments() {
         report: Some(home.path().join("report.jsonl")),
     };
     let mut stderr = Vec::new();
-    assert_eq!(refuse_arguments(&settings, &mut stderr), 2);
+    assert_eq!(refuse_arguments(Guard::Fence, &settings, &mut stderr), 2);
     assert_eq!(
         String::from_utf8(stderr).expect("text"),
         "team guard fence: usage: team guard fence [--coordinator | --assistant]\n\
@@ -103,7 +112,10 @@ fn a_held_panic_is_named_by_the_first_line_of_its_message_or_as_having_none() {
     ];
     for (call, why) in calls {
         let mut stderr = Vec::new();
-        assert_eq!(held(&Settings::default(), &mut stderr, |_| call()), 2);
+        assert_eq!(
+            held(Guard::Fence, &Settings::default(), &mut stderr, |_| call()),
+            2
+        );
         let said = String::from_utf8(stderr).expect("text");
         assert!(
             said.starts_with(&format!(
