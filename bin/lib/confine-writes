@@ -67,7 +67,7 @@ planner,reviewer env CARGO_HOME @SESSION_TMP@/cache/cargo
 planner,reviewer env PIP_CACHE_DIR @SESSION_TMP@/cache/pip
 planner,reviewer env UV_CACHE_DIR @SESSION_TMP@/cache/uv
 # Empty, so neither tests/run rust (which sets sccache only when it is unset) nor cargo hands a
-# compile to an sccache server a builder started outside the domain, which would write the shared
+# compile to the machine's sccache server, which runs outside the domain and would write the shared
 # ~/.cache/sccache for the session.
 planner,reviewer env RUSTC_WRAPPER
 # A by-hand sccache call that starts a server (a compile through it, or --start-server) runs it on
