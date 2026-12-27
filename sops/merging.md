@@ -16,7 +16,7 @@ A step `team-merge`, `team-next` or `team-sweep` prints that says to run `team-m
 
 The per-head word is Daniel's word on one head; the default word is the task's approved plan, which needs no word at merge time.
 Daniel's standing merge word is no third word for a PR: it only says that on agent-team the default word takes a plan the coordinator approved ("The standing word").
-`merge_authority` in `bin/lib/ledger.jq` derives both from the ledger, once, for `team-merge` and for every reader that says what `team-merge` would do: `team-next`, `team-state`, `team-sweep` and `bin/lib/inbox-rules`.
+`merge_gates` in `bin/lib/ledger.jq` derives the gates the ledger shows, once, for `team-merge` and for every reader that says what `team-merge` would do: `team-next`, `team-state` and `team-sweep`.
 
 ## The order `team-merge` tries them
 
@@ -160,7 +160,7 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
     Each `rules` failure carries its `source`: `rules` when the base's rules require the check, else `required_checks`, the project's alone.
     A wait that ends with any `rules` failure, whatever else failed, has `team-land` take the PR out of the queue at once, rather than leave it to the check's timeout, and end it `dequeued` with the reason "<names> never reported on the trial commit, which <base>'s rules require" (or "which the project's required_checks require", a clause for each source), never enqueuing it again.
     A drop whose failures are all infrastructure is enqueued once more by `team-land` before it counts as dropped.
-    A drop of any class leaves Daniel's per-head word and the default word standing on the same head, since `merge_authority` in `bin/lib/ledger.jq` reads no queue event: what the drop changes is the next step, never the word.
+    A drop of any class leaves Daniel's per-head word and the default word standing on the same head, since `merge_gates` in `bin/lib/ledger.jq` reads no queue event: what the drop changes is the next step, never the word.
     The coordinator learns of a drop from `team-merge`'s exit and `team-sweep`'s finding, and tells Daniel of a `rules` one whose check the base's rules require, since its fix is their ruleset or a workflow, and of a runner backlog, since they may raise the queue's check timeout and say when the runners are back.
   - Still queued at `team-land`'s deadline of 4 hours, or with the team holding offline: it exits 75; run it again to go on waiting.
     Nothing more is logged while the PR, read again, is in the queue; one in no queue and not merged is logged `dequeued`, as it is after a `team-land` that refused or gave no result, so a `queued` never stands for a PR known to be in no queue.
@@ -233,7 +233,6 @@ It changes nothing on another project, or while the reviewer App is off.
 - `team-merge` reads the message back at each merge that rests on it.
   A word that does not read back (not Daniel's, edited, deleted, out of place) refuses the default word, and `team-merge` appends `merge-delegation-withdrawn` itself, with the word's own message and `reason` why, so every reader stops counting it; Daniel gives it again with a new message.
   A door that cannot be reached logs nothing: the merge cannot be told now, and the word stands.
-- While it stands, `team-snapshot` gives at session start "Standing merge word for the team's own project since <ts> (Discord message <id>, <task>)".
 - A merge on it logs `delegation`, the word's message, on its `merged` event, whose `by` names the word, and the thread's merge post says so with a link to the word.
 
 ## A word typed in the coordinator's session
@@ -268,7 +267,7 @@ One landing is counted all the same: a queued PR the queue lands with no `team-m
 - A trip withdraws the default word for agent-team, as a `merge-default-withdrawn` of the project does, Daniel's own plan approvals included, and ends every carry there; a per-head word at its own head merges as ever.
 - A fetch that fails leaves the default word and a carry unable to be told now, and a trip that could not be appended refuses the default word and a carry, saying to run `team-merge` again.
 - Daniel lifts it by giving the default word back for the project or every project (`merge-default-restored`); the standing word is untouched, and the same revert trips nothing again.
-- The waiting list shows "Default merge word off for project <p> since <ts>: the circuit breaker, <revert7> reverted", linking the reverted PR, and `team-snapshot` "Default merge word off for project <p> since <ts>: the circuit breaker (<revert7> reverted <url>, <task>)".
+- The waiting list shows "Merges stopped for project <p> since <ts>: the circuit breaker, <revert7> reverted", linking the reverted PR, and `team-snapshot` "Merges stopped for project <p> since <ts>: the circuit breaker (<revert7> reverted <url>, <task>)".
 - A PR the queue landed on the standing word or a carried word while no `team-merge` waited still logs `delegation` or `carried`, so the breaker watches it.
 - A revert with no "This reverts commit" line, such as a fix by hand, trips nothing, so Daniel withdraws the default word by hand then.
 
@@ -289,7 +288,7 @@ One landing is counted all the same: a queued PR the queue lands with no `team-m
 
 ## What the coordinator does
 
-- On a reviewer's pass on a PR, `team-next` says to arm the checks wait, `team-next T<n> --ci` with Bash `run_in_background`; once the checks pass, that wait prints "merge on Daniel's carried word: run team-merge T<n> for ..." when Daniel's word on an earlier head carries on the ledger to the reviewed one, or "merge on the default word: run team-merge T<n> for ..." when the default word holds on the ledger for it, or the carried word's line again when it does not and Daniel's word on an earlier head still stands on the ledger though it cannot carry there, which `team-merge` then merges on or refuses and lists, else the merge ask's facts, naming each of the six areas the review found and each review of the task that counted a security or real-data finding or logged no counts, with ", so the default word does not hold" while the plan stands approved on a project not the team's own, or on agent-team with the reviewer App on.
+- On a reviewer's pass on a PR, `team-next` says to arm the checks wait, `team-next T<n> --ci` with Bash `run_in_background`; once the checks pass, that wait prints "merge: <facts>" and runs `team-merge T<n>` itself, when the gates the ledger shows hold; else it prints "merge held: <facts>; <each reason>", and "merge waits: <what stands>; the sweep names it once that clears" while an ask of the task is open or a park stands.
   Either line also ends with the task's rulings since its latest `merged` (any project), or since it opened with none: "; rulings: (1) <level>: <what>; why: <why>; if wrong: <cost> ...", at most 10 listed and the trivial ones counted, and a flag, "; with no ruling: questions ...; launches past asks ...", naming each worker question that no `ruling` answers and that was not put to Daniel with `team ask --from`, and each launch past an ask that no `ruling` answers; the coordinator passes both on to Daniel, in the ask on a merge ask and, on the default or a carried word's line, which has no ask, in its post to the task's thread with `team post T<n> --file <text>`.
 - A failure of the PR's own goes back to the builder from that wait as a fix round, and an infrastructure failure is rerun once (a check with no runner for 20 minutes never), then named in a `blocked:` line.
   A round that reruns the failed check green on the same head ends with the builder's report, after which the checks wait waits on that head again, so arm `team-next T<n> --ci` once more.
@@ -303,7 +302,7 @@ One landing is counted all the same: a queued PR the queue lands with no `team-m
 - When a builder moves a task's work to a new branch for a new PR while its old PR stays open, log it before the reviewer passes the new head: `team-log T<n> branch-renamed project=<project> branch=<new branch> replaces=<old PR url>`.
   Until the builder's `pr` report names the new PR, a pass on the new branch's head is taken as a pass with no PR, which the old PR's head does not hold up, and the builder is told to go on; `team-next` on that `pr` report closes the old PR with a comment linking the new one (or prints the `gh pr close` command), and the new PR is the task's PR for `team-state`, the checks wait and `team-merge` from then on.
 - With the review passed and every check green, it names the review notes `team-next` queued, then:
-  - when `team-next` says to merge on the default word or on Daniel's carried word, or `team-state T<n>` says `default word covers it`, runs `team-merge T<n>` with no ask and tells Daniel those notes;
+  - when `team-sweep` names a `merge-due`, or `team-state T<n>` says `gates hold`, runs `team-merge T<n>` with no ask and tells Daniel those notes;
   - otherwise posts the merge line's notes in the task's thread with `team post`, asking nothing there, since the waiting list asks Daniel for the head.
 - Every head that needs Daniel's per-head word reaches them in one list, the waiting list's merge items, each "<task> <title>: ready to merge at <head7>".
   A head whose pre-merge check failed in the cleaned environment under a per-head word is the exception: `team-merge` says to ask for its word in the task's thread.
@@ -315,7 +314,7 @@ One landing is counted all the same: a queued PR the queue lands with no `team-m
   So `team-log` holds a word in `#coordinator` to every list Daniel may be reading, the latest posted at least 15 minutes before the message and each posted after it: a word by number to the item that number names in each list that numbers it, and a word with no number to a head that each of them shows.
   It refuses one that fails this, and the coordinator says in `#coordinator` which items were held back, which stay on the list for Daniel's next answer.
   A word given in a task's thread is not held to the lists, and takes no `item`.
-- `team-state`'s line, shown while the task awaits merge with its plan approved, says `default word covers it`, `default word withdrawn` or `default word does not cover it: <the first reason>`; it adds GitHub's branch and files to the ledger's reasons, but reads neither the plan's files nor Daniel's message nor the checks, so it is the cue to try, never the merge's guarantee.
+- `team-state`'s line, shown while the task awaits merge with its plan approved, says `gates hold`, `merges stopped` or `gates do not hold: <the first reason>`; it adds GitHub's branch and files to the ledger's reasons, but reads neither the plan's files nor Daniel's message nor the checks, so it is the cue to try, never the merge's guarantee.
 - `team-sweep`'s `merge-due` finding wakes the coordinator for a task awaiting merge with no ask open, no pause and no wait, the checks of its latest pass logged passed by the checks wait, no merge-base round in flight (a builder launch or `resumed` naming a merge-base brief, with no review since and a worker on it live), and a PR not merged whose default word holds on the ledger at the latest head the task logged; it reads no GitHub, so a short-list path no reviewer named, a changed plan or a message that does not read back is `team-merge`'s to find.
 - Its `ci-due` finding names a pass whose checks no wait has ended, and none of them was rerun, for 100 minutes, to arm `team-next T<n> --ci` again unless it is running.
   A second `--ci` armed beside a running one says the wait is already running and ends, waiting on nothing (`team-next`'s per-task lock).
@@ -329,11 +328,10 @@ One landing is counted all the same: a queued PR the queue lands with no `team-m
   A refusal for attribution lines is fixed first: `team-clean-messages <worktree>` strips them, its push, which the coordinator's settings deny it by hand, is the one line of a script it puts to Daniel with `team ask --script` and runs on their yes with `team-run-approved`, and the new head is reviewed again.
   On a branch the gate's mirror holds, it prints a second step after the push, `team-clean-messages <worktree> --clear-gate-lane`, which runs with the same OK once the push has landed, since the gate's next run would otherwise refuse the old commits.
   That step and the mirrors under `~/.no-mistakes/repos` are the coordinator's: `settings/worker.json` denies every worker the flag and any Bash call naming that path, and `coordinator.settings.json` denies neither.
-- After a merge word, a refused word, a plan approval, the standing word, a trip, or a withdrawal or giving back is logged, `teamd` rewrites the team home's `waiting.md`, and the list `team inbox --post` posts with it: it shows each withdrawal of the default word that stands ("-# Default merge word withdrawn for <T<n>, project <name> or every project> since <link>"), a trip in its own words, and leaves out of its PRs ready to merge a PR the default word covers on the ledger, which a logged refusal of `team-merge` lists again.
-  It also leaves out a PR whose per-head word stands on the ledger (`word_stands` in `bin/lib/ledger.jq`: the latest `merge-approved` naming its URL names a head the ledger logged for it, and no review logged since found something, or the word may carry, its conditions that the ledger holds are met, and no refused carry stands), so the word is not asked for again after a merge of the base or a fix whose re-review passed.
+- After a merge word, a refused word, a plan approval, the standing word, a trip, or a withdrawal or giving back is logged, `teamd` rewrites the team home's `waiting.md`, and the list `team inbox --post` posts with it: it shows each stop of merges that stands ("-# Merges stopped for <T<n>, project <name> or every project> since <link>") and a trip in its own words, and lists no PR.
   What the ledger cannot show, the new head's commits and paths, stays `team-merge`'s to check, and `team-time` stops counting Daniel's wait on the same rule.
-- `team-snapshot` gives at session start one line per withdrawal of the default word that stands: "Default merge word withdrawn for <T<n>, project <name> or every project> since <ts> (Discord message <id>, <task>)".
-- While the reviewer App is off, no reader offers the default word for agent-team: `merge_authority` gives it the one reason above, so `team-next` prints the merge ask for its PRs, the sweep raises no `merge-due` for them, and `waiting.md` lists them.
+- `team-snapshot` gives at session start one line per stop of merges that stands: "Merges stopped for <T<n>, project <name> or every project> since <ts> (Discord message <id>, <task>)".
+- While the reviewer App is off, no reader says the gates of a PR of agent-team hold: `merge_gates` gives it the one reason above, so `team-next` prints `merge held` for its PRs and the sweep raises `merge-held` for them.
   With the App on, the readers offer it on a plan Daniel approved, or on the coordinator's while the standing word stands, and `team-merge` alone reads the App's check, the pin and the standing word's message.
 
 ## agent-team behind the reviewer App
