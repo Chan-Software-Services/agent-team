@@ -52,14 +52,15 @@ FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 # copy of bin/ looks for a target/: each variable as the suite was started with, when it names an
 # executable (CI's shard-plan job's binaries), else teamd_path or team_cli_path in this checkout
 # with the real home, building both under their lock when the one asked for is missing or stale
-# (bin/lib/teamd.sh): unoptimised, by Cargo.toml's profile bats, in a linked worktree, whose .git is
-# a file, and as released in any other checkout. Each is resolved once per bats run, by the first
-# file to load this one, and kept in the run's directory. door-discord is resolved at the first
-# discord_stub, which resolves it as teamd and team are, in the checkout these helpers are in
-# (RUN_CHECKOUT) with the home bats was started with (RUN_HOME), never a test's copy of the checkout
-# (login_off_checkout) or its sandbox's home, so no test builds one in its copy and the run builds
-# it at most once. When one cannot be, its TEAMD_FOR_TESTS or TEAM_CLI_FOR_TESTS is a stand-in that
-# fails naming why, so only the tests that run it fail.
+# (bin/lib/teamd.sh): in a linked worktree, whose .git is a file, unoptimised, by Cargo.toml's
+# profile bats, where the machine's store has no build of the same sources to take, and as released
+# in any other checkout. Each is resolved once per bats run, by the first file to load this one, and
+# kept in the run's directory. door-discord is resolved at the first discord_stub, which resolves it
+# as teamd and team are, in the checkout these helpers are in (RUN_CHECKOUT) with the home bats was
+# started with (RUN_HOME), never a test's copy of the checkout (login_off_checkout) or its sandbox's
+# home, so no test builds one in its copy and the run builds it at most once. When one cannot be,
+# its TEAMD_FOR_TESTS or TEAM_CLI_FOR_TESTS is a stand-in that fails naming why, so only the tests
+# that run it fail.
 # prebuilt_for_tests <binary> <variable> <path function>: prints the path.
 prebuilt_for_tests() {
   local kept=$BATS_RUN_TMPDIR/$1-for-tests prebuilt=${!2:-} path new
@@ -1977,14 +1978,25 @@ other_spelling() {
   echo "$other"
 }
 
+# preferences_record [<line>...]: the record of Daniel's preferences in the sandbox's team home, as
+# teamd writes it, with these lines.
+# shellcheck disable=SC2120 # the test files pass the lines
+preferences_record() {
+  printf '%s\n' '`teamd` writes this file from the ledger, and a hand edit is overwritten.' "$@" \
+    >"${TEAM_HOME:?}/preferences.md"
+}
+
 # Make the sandbox's team home a clone of a bare origin standing in for GitHub (at
 # $BATS_TEST_TMPDIR/origin/agent-team.git), fetching only dev and lease as SETUP.md clones it,
 # with its files committed on dev and pushed, and name this machine <name> (default home-pc);
 # prints the origin's path.
+# preferences.md is among the files, as teamd writes it with no preference: a teamd that starts
+# on the holder writes it, so without it a test would see the file appear whenever one started.
 make_team_home() {
   local origin
   origin=$BATS_TEST_TMPDIR/origin/agent-team.git
   git init -q --bare -b dev "$origin"
+  preferences_record
   git -C "${TEAM_HOME:?}" init -q -b dev
   git -C "${TEAM_HOME:?}" remote add origin "$origin"
   git -C "${TEAM_HOME:?}" remote set-branches origin dev lease

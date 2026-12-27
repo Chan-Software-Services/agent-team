@@ -50,6 +50,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
   Post nothing to GitHub: there is no PR yet, and the re-review of the PR, once the builder opens it, posts the comment and sets the status.
 - Report a `verdict`: `verdict` `pass` with `target` `{{head}}`, or `findings` with `target` `{{task_dir}}/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, `guarded` the areas and `widening` the widening findings' numbers, each list empty for none; the counts, numbers and areas as `{{task_dir}}/rereview.md` gives them.
 {{> path}}
+{{> preferences}}
 
 ## Rules
 

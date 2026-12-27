@@ -11,10 +11,11 @@
 #   cargo build --release --locked --bin teamd --bin team --bin door-discord -q
 #
 # under an exclusive flock on target/teamd-build.lock, cargo's output in target/teamd-build.log.
-# A bats run in a linked worktree builds them with Cargo.toml's profile bats instead, unoptimised
-# (_teamd_profile, which tests/helpers/common.bash alone sets): into target/bats, then each put in
-# target/release by a rename, where every other caller there finds it current and runs it. So
-# measure a program's speed only after teamd_build, which puts the optimised ones back.
+# A bats run in a linked worktree that can take no stored build (below) builds them with
+# Cargo.toml's profile bats instead, unoptimised (_teamd_profile, which tests/helpers/common.bash
+# alone sets): into target/bats, then each put in target/release by a rename, where every other
+# caller there finds it current and runs it. So measure a program's speed only after teamd_build,
+# which puts the optimised ones back.
 # A binary is current when no source is newer than it: no file or directory under crates/, nor
 # Cargo.toml, Cargo.lock, rust-toolchain.toml or bin/lib/repo-moves.json. A build that succeeds
 # gives each binary the time the build started, so a build cargo found nothing to do for still
@@ -24,7 +25,22 @@
 # target/, and puts them in place as it moves the checkout, under the same lock.
 # A binary's code directory, whose bin/ it runs and reads, is compiled into it: the checkout it
 # was built in, but the checkout itself for one built in target/next (TEAM_BUILD_CODE_DIR, which
-# the build here sets or unsets, whatever the caller's environment holds).
+# the build here sets or unsets, whatever the caller's environment holds), and the worktree for one
+# taken from the store below, which writes the worktree's path over the compiled one.
+# The store, ~/.local/state/agent-team/rust-builds/, keeps this machine's newest 10 builds, each in
+# a directory named by its key: teamd, team, door-discord and sums, their sha256. The key is the
+# hash of what they were built from: the path and content of each file under the sources above,
+# committed or not, rustc -vV, the cargo, rustc and C compiler settings in the environment that
+# _teamd_build_settings lists, the content of each cargo config file cargo reads, and the profile;
+# never a branch, a commit or a time. Where one of those cannot be read, or a cargo config includes
+# another file, there is no key, and nothing is stored or taken.
+# Only teamd_build in a primary checkout, whose .git is a directory, or in the target/next of one,
+# fills the store, with optimised binaries alone, and not when a source changed while it built, so
+# no worktree's build reaches another session. Only a linked worktree, whose .git is a file, takes
+# from it, and only where a build would start: a copy that does not match its sums or does not hold
+# the one slot for its code directory is not used, and the worktree builds. The primary checkout
+# always builds its own.
+# Nothing runs from the store, so a build dropped from it is one no process runs.
 # A build runs cargo with no TMPDIR, unless RUSTC_WRAPPER is set empty (teamd_unset_cargo_tmpdir).
 # It sets TEAM_CODE, the code checkout: the directory above this file's bin/, or, when that
 # directory is a copy of a checkout's bin/ that a team-merge runs from (code_snapshot in
@@ -111,6 +127,11 @@ _teamd_serves=''
 _teamd_profile=''
 # What the binaries are built from, relative to it.
 _teamd_sources=(crates Cargo.toml Cargo.lock rust-toolchain.toml bin/lib/repo-moves.json)
+# The binaries a stored build holds, how many builds the store keeps, and the seconds a fill or a
+# taker waits for its lock.
+_teamd_stored=(teamd team door-discord)
+_teamd_store_keeps=10
+_teamd_store_wait=60
 
 # Why the checkout's <binary> is missing or stale, true when it is: _teamd_binary_stale <binary>
 _teamd_binary_stale() {
@@ -169,10 +190,149 @@ teamd_unset_cargo_tmpdir() {
   [[ -z ${RUSTC_WRAPPER-unset} ]] || unset TMPDIR
 }
 
+# The cargo, rustc and C compiler settings in the environment that the key holds, NUL-ended and
+# sorted. The first branches leave out an sccache wrapper, settings of where and how cargo runs, and
+# rustup's, since rustc -vV names the toolchain they pick.
+_teamd_build_settings() {
+  local setting
+  while IFS= read -r -d '' setting; do
+    case ${setting%%=*} in
+      CARGO_HOME | CARGO_BUILD_JOBS | CARGO_TERM_* | CARGO_NET_* | CARGO_HTTP_*) ;;
+      RUSTUP_* | RUST_BACKTRACE | RUST_LOG | RUST_TEST_*) ;;
+      RUSTC_WRAPPER | CARGO_BUILD_RUSTC_WRAPPER)
+        [[ ${setting#*=} == '' || ${setting##*[=/]} == sccache ]] || printf '%s\0' "$setting"
+        ;;
+      CARGO* | RUST* | CC | CC_* | CXX | CXX_* | AR | AR_* | HOST_* | TARGET_* | CRATE_CC_* | \
+        CFLAGS* | CXXFLAGS* | CPPFLAGS | LDFLAGS | CPATH | C_INCLUDE_PATH | CPLUS_INCLUDE_PATH | LIBRARY_PATH | \
+        SDKROOT | MACOSX_DEPLOYMENT_TARGET)
+        printf '%s\0' "$setting"
+        ;;
+    esac
+  done < <(env -0 | sort -z)
+}
+
+# The key of what the checkout's binaries are built from, as the header says; false, printing
+# no key, when a part of it cannot be read.
+_teamd_store_key() (
+  local rustc key_sources=() source cargo_configs=() cargo_config config_sums='' source_sums settings key dir=$TEAM_CODE
+  set -o pipefail
+  export LC_ALL=C
+  cd "$TEAM_CODE" || exit 1
+  rustc=$(RUSTUP_AUTO_INSTALL=0 "${RUSTC:-rustc}" -vV 2>/dev/null </dev/null) && [[ -n $rustc ]] || exit 1
+  for source in "${_teamd_sources[@]}"; do
+    [[ ! -e $source ]] || key_sources+=("$source")
+  done
+  ((${#key_sources[@]})) || exit 1
+  # The config files cargo reads: each directory's from the checkout up, then the user's own.
+  while :; do
+    cargo_configs+=("$dir/.cargo/config" "$dir/.cargo/config.toml")
+    [[ -n $dir ]] || break
+    dir=${dir%/*}
+  done
+  cargo_configs+=("${CARGO_HOME:-${HOME:-}/.cargo}"/config{,.toml})
+  for cargo_config in "${cargo_configs[@]}"; do
+    [[ -e $cargo_config ]] || continue
+    # One that includes another file is not followed.
+    grep -q '^[[:space:]"]*include' "$cargo_config" && exit 1
+    config_sums+=$(sha256sum <"$cargo_config") || exit 1
+  done
+  source_sums=$(find "${key_sources[@]}" ! -type d -print0 | sort -z | xargs -0 sha256sum) || exit 1
+  settings=$(_teamd_build_settings | sha256sum) || exit 1
+  key=$(printf '%s\n' 'profile release' "${_teamd_stored[*]}" "$rustc" "$settings" "$config_sums" \
+    "$source_sums" | sha256sum) || exit 1
+  printf '%s\n' "${key%% *}"
+)
+
+# Keep the build in target/release in the store, under <key>, read before the build, unless a
+# source changed since: _teamd_store_put <key>
+_teamd_store_put() {
+  local store=${HOME:?}/.local/state/agent-team/rust-builds new fd rc=0
+  [[ $(_teamd_store_key) == "$1" ]] || return 1
+  mkdir -p "$store" && { exec {fd}>>"$store/lock"; } 2>/dev/null || return 1
+  new=$store/.new.$BASHPID
+  flock -x -w "$_teamd_store_wait" "$fd" && _teamd_store_fill "$store" "$1" "$new" || rc=1
+  exec {fd}>&-
+  return "$rc"
+}
+
+# _teamd_store_put's work under the store's exclusive lock: _teamd_store_fill <store> <key> <new>
+_teamd_store_fill() {
+  local entry kept=0
+  # What a fill that was killed left.
+  rm -rf "$1"/.new.* && mkdir "$3" || return 1
+  if ! {
+    (cd "$TEAM_CODE/target/release" && cp "${_teamd_stored[@]}" "$3/") &&
+      (cd "$3" && sha256sum "${_teamd_stored[@]}" >sums) && rm -rf "${1:?}/${2:?}" && mv -T "$3" "$1/$2"
+  }; then
+    rm -rf "$3"
+    return 1
+  fi
+  while IFS= read -r entry; do
+    ((++kept <= _teamd_store_keeps)) || rm -rf "${1:?}/${entry:?}"
+  done < <(cd "$1" && ls -td -- */)
+}
+
+# Put the stored build of what this linked worktree's sources now are in its target/release, serving
+# this worktree and dated as <started> is; false, changing no binary, when there is none that is
+# whole. It runs under the build lock: _teamd_store_take <started>
+_teamd_store_take() {
+  local store=${HOME:?}/.local/state/agent-team/rust-builds release=$TEAM_CODE/target/release key fd name rc=0
+  [[ -f $TEAM_CODE/.git && -e $store/lock ]] || return 1
+  key=$(_teamd_store_key) && [[ -d $store/$key ]] && mkdir -p "$release" || return 1
+  { exec {fd}<"$store/lock"; } 2>/dev/null || return 1
+  if flock -s -w "$_teamd_store_wait" "$fd"; then
+    for name in "${_teamd_stored[@]}" sums; do
+      cp "$store/$key/$name" "$release/.$name.next" || { rc=1 && break; }
+    done
+  else
+    rc=1
+  fi
+  exec {fd}>&-
+  # Every one is checked and ready before the first is put in place.
+  if ((rc == 0)) && _teamd_ready "$release" "$1"; then
+    for name in "${_teamd_stored[@]}"; do
+      mv -f "$release/.$name.next" "$release/$name" || { rc=1 && break; }
+    done
+  else
+    rc=1
+  fi
+  for name in "${_teamd_stored[@]}" sums; do rm -f "$release/.$name.next"; done
+  ((rc)) || echo "taken from $store/$key"
+  return "$rc"
+}
+
+# Check each .<binary>.next in <release> against the .sums.next beside it, make it serve this
+# worktree and date it as <started> is: _teamd_ready <release> <started>
+_teamd_ready() {
+  local name sum next
+  for name in "${_teamd_stored[@]}"; do
+    next=$1/.$name.next
+    sum=$(sha256sum <"$next") && grep -qxF "${sum%% *}  $name" "$1/.sums.next" || return 1
+    _teamd_repoint "$next" "$TEAM_CODE" && touch -r "$2" "$next" || return 1
+  done
+}
+
+# Write <directory> in the slot that holds <file>'s code directory (CODE_DIR_SLOT,
+# crates/team-api/src/paths.rs): the mark, the path in 4096 bytes padded with NUL, and the mark
+# again. False when <file> does not hold the mark exactly twice, 4096 bytes apart:
+# _teamd_repoint <file> <directory>
+_teamd_repoint() {
+  local LC_ALL=C mark='agent-team code directory slot: ' bytes=4096 slot_marks at
+  ((${#2} < bytes)) || return 1
+  mapfile -t slot_marks < <(grep -aboF "$mark" "$1")
+  ((${#slot_marks[@]} == 2)) || return 1
+  at=$((${slot_marks[0]%%:*} + ${#mark}))
+  ((${slot_marks[1]%%:*} == at + bytes)) || return 1
+  { printf '%s' "$2" && head -c "$((bytes - ${#2}))" /dev/zero; } |
+    dd of="$1" bs="$bytes" iflag=fullblock oflag=seek_bytes seek="$at" conv=notrunc status=none || return 1
+  # The write ends the signature a Mac's linker gave the file, without which it does not run.
+  [[ $OSTYPE != darwin* ]] || codesign --force --sign - "$1"
+}
+
 # Build all three under the lock, for <binary>: _teamd_locked_build <binary> <if-stale|always>
 # [<seconds>]
 _teamd_locked_build() {
-  local target=$TEAM_CODE/target teamd_wait=() fd rc=0 last='' built teamd_dir=release teamd_args=(--release)
+  local target=$TEAM_CODE/target teamd_wait=() fd rc=0 last='' built key='' teamd_dir=release teamd_args=(--release)
   local log=$target/teamd-build.log started=$target/teamd-build.started
   [[ -z $_teamd_profile ]] || teamd_dir=$_teamd_profile teamd_args=(--profile "$_teamd_profile")
   local fix="run cargo build ${teamd_args[*]} --locked --bin $1 in $TEAM_CODE"
@@ -191,6 +351,13 @@ _teamd_locked_build() {
     return 0
   fi
   touch "$started"
+  if [[ $2 == if-stale ]] && _teamd_store_take "$started" >"$log" 2>&1; then
+    exec {fd}>&-
+    return 0
+  fi
+  if [[ $2 == always && -z $_teamd_profile && -d ${_teamd_serves:-$TEAM_CODE}/.git ]]; then
+    key=$(_teamd_store_key 2>/dev/null) || key=''
+  fi
   # The crates compile their code directory in (team_api::paths::code_dir).
   local teamd_build_env=(env -u TEAM_BUILD_CODE_DIR)
   [[ -z $_teamd_serves ]] || teamd_build_env=(env "TEAM_BUILD_CODE_DIR=$_teamd_serves")
@@ -207,6 +374,7 @@ _teamd_locked_build() {
       fi
     done
     if [[ -z $last ]]; then
+      [[ -z $key ]] || _teamd_store_put "$key" >>"$log" 2>&1 || true
       exec {fd}>&-
       return 0
     fi

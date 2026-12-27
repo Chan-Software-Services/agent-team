@@ -138,6 +138,11 @@
 # line is left out. Each of its lines that starts "- " starts "- `<id>`: ", the id in kebab case,
 # and names an id neither the section nor the bullets just above the line name already, or it is
 # refused naming it.
+# A {{> preferences}} line, in the planner, builder, reviewer and rereview templates that take it,
+# is Daniel's preferences for the project (team preference list --project), a section of its own
+# under ## Daniel's preferences; with no entry, the line is left out; with no record
+# (preferences.md), the section says it is missing and stderr warns; any other failure of the list
+# is refused.
 # Derived: a template's reviewed, pr and head the caller does not --set are filled from the ledger
 # and GitHub. The task's latest review is, here and below, the latest made in the brief's project
 # (project_reviews in bin/lib/ledger.jq: a review is of the project its reviewer was launched in,
@@ -556,7 +561,7 @@ fi
 template_file=$briefs/$template.md
 [[ -z $before_pr || ! -f $briefs/before-pr/$template.md ]] || template_file=$briefs/before-pr/$template.md
 text=$(<"$template_file")
-mapfile -t partials < <(grep -oE '\{\{> [a-z]+\}\}' <<<"$text" | sed 's/^{{> //; s/}}$//' | grep -vx path | sort -u || true)
+mapfile -t partials < <(grep -oE '\{\{> [a-z]+\}\}' <<<"$text" | sed 's/^{{> //; s/}}$//' | grep -vxE 'path|preferences' | sort -u || true)
 if ((${#partials[@]})); then
   for partial in "${partials[@]}"; do
     partial_delivery=$delivery
@@ -1085,7 +1090,31 @@ if deriving since; then
   values[since]=$(printf '%s\n' "${lines[@]}")
 fi
 
-args=() record_args=()
+# Daniel's preferences in place of a {{> preferences}} line: a section of the lines team preference
+# list gives for the project. It goes in by the rendering below, which never reads a value again,
+# so an entry stands as written.
+preferences='' preferences_line='{{> preferences}}'
+if grep -qxF -- "$preferences_line" <<<"$text"; then
+  list_status=0 body=''
+  entries=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" preference list --project "$project" </dev/null) || list_status=$?
+  case $list_status in
+    0) [[ -z $entries ]] || body="Follow these where they bear on your work; the brief, the plan and an ADR win over them, and a conflict is a \`question\`."$'\n\n'"$entries" ;;
+    3)
+      echo "${0##*/}: warning: the brief is written without Daniel's preferences, whose record is missing" >&2
+      body="The record of Daniel's preferences is missing: report it as a \`question\` if your work turns on a preference."
+      ;;
+    *) die "cannot list Daniel's preferences for $project" ;;
+  esac
+  # A section of its own; with no entry, the line is left out.
+  replacement=''
+  if [[ -n $body ]]; then
+    preferences="## Daniel's preferences"$'\n\n'"$body"
+    replacement=$'\n\n{{preferences}}'
+  fi
+  text=${text//$'\n'"$preferences_line"/"$replacement"}
+fi
+
+args=(--arg preferences "$preferences") record_args=()
 for key in "${used[@]}"; do
   args+=(--arg "$key" "${values[$key]}")
   [[ " ${fact_keys[*]} " == *" $key "* ]] || record_args+=(--arg "$key" "${values[$key]}")

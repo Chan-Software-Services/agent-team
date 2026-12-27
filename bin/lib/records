@@ -9,6 +9,7 @@ sessions.jsonl
 waiting.md
 waiting.json
 manual-steps.md
+preferences.md
 assistant/**
 projects.toml
 models.toml
