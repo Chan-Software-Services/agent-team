@@ -34,14 +34,19 @@
 # With --deadline a worktree begun has a bound too: its archive and snapshot are made in a subshell,
 # stopped with every process below it once the checkpoint has run half as long again as the deadline
 # (180 s for the heartbeat), so the usage export, the records, their push and the anchor keep the
-# rest of the limit. A worktree stopped so is kept in checkpoint-first, after those never begun, and
-# counted as a skipped one is: a note, "<label>: stopped in its <stage> after <n> s, at the
-# worktrees' end, ...", and from an hour on a failure, "<label>: stopped or skipped at each
-# checkpoint for <n> minutes, ...". Its wip branch keeps the last snapshot pushed whole, and its
-# archive, part new and part old, each file whole, is committed as it stands. The usage export below
-# is stopped too, with a warning, once the checkpoint has run a quarter of the deadline past the
-# worktrees' end (210 s), though it is given 10 s at the least. Without --deadline (team-stow,
-# team-handoff, by hand), every worktree is taken and the export runs, however long they take.
+# rest of the limit. The git calls of step 1, which look at it before that, have no bound. A
+# worktree stopped so is kept in checkpoint-first, after those never begun, and counted as a skipped
+# one is: a note, "<label>: stopped in its <stage> after <n> s, at the worktrees' end, ...", and
+# from an hour on a failure, "<label>: stopped or skipped at each checkpoint for <n> minutes, ...".
+# Its wip branch keeps the last snapshot pushed whole, and its archive, part new and part old, each
+# file whole, is committed as it stands, with nothing to say so:
+# a crash resume (bin/team-resume) takes the archive's last commit as a checkpoint's time, so it
+# cannot tell this archive from a whole one, and some of its files may be older than that time. The
+# usage export below is stopped too, with a warning, once the checkpoint has run a quarter of the
+# deadline past the worktrees' end (210 s), though it is given 10 s at the least; it stays in the
+# checkpoint's process group, so a stop of the checkpoint's group reaches it. Without --deadline
+# (team-stow, team-handoff, by hand), every worktree is taken and the export runs, however long they
+# take.
 # Before the first worktree taken, one read of the team home's origin gives the tip of each
 # refs/heads/wip/* branch, which every worktree's step 3 finds its own in; when that read fails
 # nothing is said and each worktree reads its own. With every worktree skipped before it, none is
@@ -128,11 +133,11 @@
 # With --deadline, each stage is said on stdout as it begins, "stage: <name>, <t> s in (<name
 # before> took <wall> s, cpu <cpu> s)", and "stage: done, ..." as the run ends, so the output of a
 # checkpoint stopped on the way names the stage it was in and what each before it took: lease check,
-# ledger, worktree list, then each worktree's archives, mirrors, snapshots and pushes, "<label>:
-# <stage>", the one read of the wip refs as "pushes", then usage, records and anchor. The first
-# line's "lock" is the wait for another checkpoint. A run that is not due, or that finds another
-# checkpoint running, says none, one the lease check ends has said "lease check" alone, and saying
-# one starts no program.
+# ledger, worktree list, then each worktree's snapshots (step 1's looks), archives, mirrors,
+# snapshots and pushes, "<label>: <stage>", the one read of the wip refs as "pushes", then usage,
+# records and anchor. The first line's "lock" is the wait for another checkpoint. A run that is not
+# due, or that finds another checkpoint running, says none, one the lease check ends has said "lease
+# check" alone, and saying one starts no program.
 # Exit 0 done, 1 refused or a step failed, 2 usage error, 75 the lease is unconfirmed (GitHub
 # unreachable, no teamd serving) or another team-checkpoint running.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
@@ -443,22 +448,35 @@ snapshot() {
 }
 
 # Stop <pid> and every process below it, found in ps, so one in a process group of its own (an
-# origin call's timeout) is reached: TERM, then, a second later, KILL: stop_tree <pid>
+# origin call's timeout) is reached. Each one found is held (STOP), so it starts no more, and ps is
+# read again until it shows none new, so one started as it was read is found too. Then TERM, each
+# let go (CONT), and, a second later, KILL: stop_tree <pid>
 stop_tree() {
-  local -a tree
-  mapfile -t tree < <(ps -A -o pid= -o ppid= | awk -v root="$1" '
-    { below[$2] = below[$2] " " $1 }
-    END {
-      n = 1
-      found[1] = root
-      for (i = 1; i <= n; i++) {
-        print found[i]
-        count = split(below[found[i]], kids)
-        for (j = 1; j <= count; j++) found[++n] = kids[j]
-      }
-    }')
-  ((${#tree[@]})) || tree=("$1")
+  local -a tree=("$1") found
+  local pid more=1
+  kill -STOP "$1" 2>/dev/null || true
+  while ((more)); do
+    more=0
+    mapfile -t found < <(ps -A -o pid= -o ppid= | awk -v root="$1" '
+      { below[$2] = below[$2] " " $1 }
+      END {
+        n = 1
+        found[1] = root
+        for (i = 1; i <= n; i++) {
+          print found[i]
+          count = split(below[found[i]], kids)
+          for (j = 1; j <= count; j++) found[++n] = kids[j]
+        }
+      }')
+    for pid in "${found[@]}"; do
+      [[ " ${tree[*]} " != *" $pid "* ]] || continue
+      kill -STOP "$pid" 2>/dev/null || true
+      tree+=("$pid")
+      more=1
+    done
+  done
   kill -TERM "${tree[@]}" 2>/dev/null || true
+  kill -CONT "${tree[@]}" 2>/dev/null || true
   sleep 1
   kill -KILL "${tree[@]}" 2>/dev/null || true
 }
@@ -592,6 +610,7 @@ for wt_json in "${worktrees[@]}"; do
   # The one read of the wip refs may itself pass the deadline, so it is looked at after it too, and
   # a worktree begun by it still makes two origin calls at most.
   if ! past_deadline; then
+    stage "$label: snapshots"
     skip_reason "$wt" "$branch"
     cpu_to snapshots "$label"
     if [[ -n $why ]]; then
@@ -651,13 +670,21 @@ if [[ -n $deadline ]]; then
   # A quarter of the deadline past the worktrees' end (210 of the heartbeat's 300 s limit).
   usage_left=$((worktrees_end + deadline / 4 - SECONDS))
   ((usage_left > USAGE_LEAST_SECONDS)) || usage_left=$USAGE_LEAST_SECONDS
-  usage_bound=(timeout --kill-after=5 "$usage_left")
+  # --foreground keeps the export in the checkpoint's process group, which the heartbeat's stop
+  # signals. Its process id, that of its temporary files' names, is kept for a stop at the bound.
+  # shellcheck disable=SC2016 # expanded by the bash that becomes the export
+  usage_bound=(timeout --foreground --kill-after=5 "$usage_left" "$BASH" -c 'echo "$$" >"$0"; exec "$@"'
+    "$scratch/usage-pid")
 fi
 out=$(TEAM_HOME=$TEAM_HOME "${usage_bound[@]}" "$bin/team-tokens" export 2>"$scratch/tokens-err" {lock_fd}>&- ) || rc=$?
 while IFS= read -r line; do say "usage: $line"; done < <(grep . <<<"$out")
 if [[ -n $deadline ]] && ((rc == 124 || rc == 137)); then
-  # What the export had half written when it was stopped goes, as none of it is read.
-  rm -f "$TEAM_HOME/usage/$machine"/*.tmp-* "$TEAM_HOME/usage/$machine"/time/*.tmp-* "$state"/usage-scan.json.tmp-*
+  # What the export had half written when it was stopped goes, as none of it is read; another
+  # export's files stay.
+  usage_pid=''
+  [[ ! -s $scratch/usage-pid ]] || read -r usage_pid <"$scratch/usage-pid"
+  [[ -z $usage_pid ]] || rm -f "$TEAM_HOME/usage/$machine"/*.tmp-"$usage_pid" \
+    "$TEAM_HOME/usage/$machine"/time/*.tmp-"$usage_pid" "$state/usage-scan.json.tmp-$usage_pid"
   warn usage "the export was stopped after $usage_left s; the next checkpoint exports it"
 elif ((rc)); then
   warn usage "$(sed -n '1s/^team-tokens: //p' "$scratch/tokens-err"); the next checkpoint exports it"
