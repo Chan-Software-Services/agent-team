@@ -301,8 +301,8 @@ Who asks:
 | `team-heavy test` | `test:<kind>`, by `admit --entry` with its run table entry and no lock | waits ("A test run's wait" below); under a test run already (`TEAM_RUN_ENTRY`), and with no team home, it asks nothing |
 | a worker's call through the router (`bin/lib/test-router`) | `test:<project>:<command>`, as a `team-heavy test` run of the whole call | as `team-heavy test` |
 
-The router routes only a call that starts with one of its project's test commands, `NAME=value` settings, quoted or not, and one leading `cd <dir>` aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
-It reads the call by the rule `bin/lib/test-router`'s header states, runs none of a setting's value, and refuses nothing, so every other call runs as it did.
+The router routes only a call that starts with one of its project's test commands, `NAME=value` settings, quoted or not, one leading `cd <dir>` and one leading load of the stack's environment (`eval "$(<path>/team-stack env)"`, ended by `&&`, `;` or a line end) aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
+It reads the call by the rule `bin/lib/test-router`'s header states, runs none of a setting's value, and refuses nothing of its own, so every other call runs as it did; the `team-heavy test` run it makes of a call refuses one that runs a whole test file, as any test run does ("A whole test file" below).
 The coordinator turns it on for a project with the key `test_commands` of its entry in the project registry (`team project --help=full`), each command 1 to 4 words, a longer one listed before a shorter one it starts with, since the first that matches names the kind.
 A list names every command the project wants routed, an empty list turns the route off, and a project without the key has none.
 `team-worker` gives the route to a builder's, planner's and reviewer's session at its launch, so a session keeps what it was launched with.
@@ -367,6 +367,16 @@ The first time it is not admitted it says `team-heavy: waiting up to <n> minutes
 A wait that outlives its Bash call therefore goes on in the background, and the worker waits for it there.
 At the wait's end it exits 75 with `team-heavy: no room after <n> minutes: <reason>; report paused with this line`, and at level none at once.
 When the asking itself fails, or no entry can be made, it says `team-heavy: warning: could not ask for memory (<reason>); running without admission` and runs the command: its entry, when it has one, is admitted with the kind's estimate, so later passes count it.
+
+### A whole test file
+
+`team-heavy test`, which a worker's routed call runs through, refuses a command that runs a whole test file or more, before it asks, makes or starts anything, and exits 77:
+
+`team-heavy: this runs every test of <files>: name the ones your change reaches, for example <the runner's way>; for the whole file run: team-heavy test --whole-file "<why>" -- <command>`
+
+A command that names no file says `this runs every test <runner words> finds`, and more than 3 files print as `<first> and <n> more`.
+The run needs either a name, the way its runner takes one (`-f '<part of one name>|<part of another>'` for bats), or `--whole-file` with the reason, one line of text, which goes on the run's cost line as `whole_file`.
+What names a test, runner by runner, is the data of `bin/lib/test-names.json`, judged by `bin/lib/test-names.jq`: a runner with no row is not judged, nor is a command under a test run already or with `--whole-file`, and data of the wrong shape fails a run that is judged, with its reason (exit 1).
 
 ### Memory pressure
 
