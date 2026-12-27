@@ -437,7 +437,8 @@
 #                     the file changes between the two steps. Like every step on the
 #                     holder, it makes no read on a run that is offline, fenced or off the lease.
 #              tmp    On the holder, after the github step, every run, with no setting: team-janitor
-#                     tmp, which removes the team's stale leftovers from /tmp and /var/tmp and keeps
+#                     tmp, which removes the team's stale leftovers from /tmp and /var/tmp and
+#                     closed tasks' tool caches from ~/.cache/agent-team/sessions, and keeps
 #                     a notice for the posted digest while a memory /tmp stands past half full
 #                     (bin/team-janitor's header says how). Each line it prints is
 #                     logged ("tmp: removed /tmp/nm-cli-home-123 (373 MB, untouched 5 h;

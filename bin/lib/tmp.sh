@@ -1,5 +1,6 @@
-# team-janitor tmp: the sweep of the team's stale leftovers in /tmp and /var/tmp, sourced after
-# team.sh by team-janitor, whose header is its usage:
+# team-janitor tmp: the sweep of the team's stale leftovers in /tmp and /var/tmp, and of closed
+# tasks' tool caches in ~/.cache/agent-team/sessions, sourced after team.sh by team-janitor, whose
+# header is its usage:
 #
 #   # shellcheck source=bin/lib/tmp.sh
 #   source "$TEAM_LIB/tmp.sh"
@@ -8,7 +9,8 @@
 # run's exit code, and tmp_cpu and tmp_cpu_say, a dry run's CPU split, which disk.sh uses too.
 # The names it may remove are the lines of bin/lib/tmp-leftovers, read from this checkout, a
 # task's session tmp and scratch once the ledger says the task is not open, and a gate session's
-# tmp a day old; inside a session tmp under /tmp, only the list's. A run's list of its temporary
+# tmp a day old; inside a session tmp under /tmp, only the list's; and in
+# ~/.cache/agent-team/sessions only a closed task's folder, T<n>. A run's list of its temporary
 # paths (team-temp.<pid>.<random>, a line of the list) goes alone, as a regular file whose pid is
 # no live process of this user's, never the paths it names.
 # After the sweep, a run reads the /tmp root's file system and judges the notice of the tmp source
@@ -90,18 +92,25 @@ tmp_read_list() {
 
 # Whether a rule names the entry <name>: sets tmp_why, the last part of its line, tmp_minutes,
 # the minutes it must have gone unmodified, and tmp_task, the task whose closing it waits on
-# (empty for the list's and the gate's). Inside a session tmp only the list names an entry:
-# tmp_named <name> [inside]
+# (empty for the list's and the gate's). Inside a session tmp only the list names an entry, and
+# among the sessions' tool caches only a task's number does, as its folder there is named:
+# tmp_named <name> [sessions | inside | caches]
 tmp_named() {
   local tmp_i
   tmp_minutes=${TEAM_TMP_AGE_MINUTES:-60} tmp_task=''
+  if [[ ${2:-} == caches ]]; then
+    [[ $1 =~ ^T[0-9]+$ ]] || return 1
+    tmp_task=$1
+    tmp_why="$1 is closed"
+    return 0
+  fi
   for tmp_i in "${!TMP_NAMES[@]}"; do
     if [[ $1 =~ ^(${TMP_NAMES[tmp_i]})$ ]]; then
       tmp_why=${TMP_MAKERS[tmp_i]}
       return 0
     fi
   done
-  [[ -z ${2:-} ]] || return 1
+  [[ ${2:-} != inside ]] || return 1
   # The task rule: a session tmp, with its user's id in its name or without, or a worker's scratch
   # named for its task. The task's number is the second group of either expression.
   if [[ $1 =~ ^agent-team-([0-9]+-)?T([0-9]+)$ || $1 =~ ^([tT])([0-9]+)[-._]. ]]; then
@@ -154,8 +163,9 @@ tmp_removable() {
 # Add the candidates directly under <dir>, each entry there that passes every rule but the live
 # one; <named> is <dir> as named before it was resolved. With "sessions", the /tmp root's scan, it
 # notes each session tmp there, a real directory of this user's, in TMP_SESSIONS; with "inside",
-# <dir> is a session tmp, whose entries only the list names:
-# tmp_scan <dir> <named> [sessions | inside]
+# <dir> is a session tmp, whose entries only the list names; with "caches", it holds the sessions'
+# tool caches, where only a closed task's directory is one:
+# tmp_scan <dir> <named> [sessions | inside | caches]
 tmp_scan() {
   local tmp_dir=$1 tmp_named_dir=$2 tmp_mode=${3:-} tmp_record tmp_type tmp_owner tmp_modified tmp_name
   local tmp_why tmp_minutes tmp_task tmp_parent=''
@@ -177,7 +187,8 @@ tmp_scan() {
       $tmp_name =~ ^agent-team-(([0-9]+-)?T[0-9]+|gate-[A-Za-z0-9-]{8})$ ]]; then
       TMP_SESSIONS+=("$tmp_name")
     fi
-    tmp_named "$tmp_name" ${tmp_parent:+inside} || continue
+    [[ $tmp_mode != caches || $tmp_type == d ]] || continue
+    tmp_named "$tmp_name" "$tmp_mode" || continue
     tmp_removable "$tmp_type" "$tmp_owner" "${tmp_modified%%.*}" "$tmp_minutes" || continue
     if [[ -n $tmp_task ]]; then tmp_task_closed "$tmp_task" || continue; fi
     TMP_PATHS+=("$tmp_dir/$tmp_name")
@@ -622,6 +633,13 @@ tmp_main() {
       tmp_scan "$tmp_root/$tmp_session" "$tmp_named_root/$tmp_session" inside
     done
   done
+  # The tool caches of the tasks' confined sessions, a folder for each task.
+  tmp_named_root=$(session_cache_dir "$HOME" T0)
+  tmp_named_root=${tmp_named_root%/*}
+  if [[ -d $tmp_named_root ]] && tmp_root=$(realpath -- "$tmp_named_root"); then
+    TMP_ROOTS+=("$tmp_root" "$tmp_named_root")
+    tmp_scan "$tmp_root" "$tmp_named_root" caches
+  fi
 
   if ((${#TMP_PATHS[@]})); then
     tmp_cpu rest

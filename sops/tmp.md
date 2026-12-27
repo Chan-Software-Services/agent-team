@@ -1,13 +1,13 @@
 # SOP: the team's temporary files
 
-How the team keeps what its test runs and sessions leave in `/tmp` and `/var/tmp` from filling them.
+How the team keeps what its test runs and sessions leave in `/tmp` and `/var/tmp` from filling them, and removes the tool caches a closed task's sessions left on disk.
 On Linux `/tmp` is often a memory file system (tmpfs), and on home-pc systemd holds each user to 80% of it, so a few gigabytes of leftovers fail every merge check and test run with "disk quota exceeded".
 `team-janitor tmp` is the net: it removes the team's stale leftovers and warns when a memory `/tmp` passes half full.
 `~/agent-team/bin/team-janitor --help` is its exact reference, and `bin/lib/tmp.sh` holds its logic.
 
 ## The roots
 
-- The sweep reads two roots, `/tmp` and `/var/tmp`, each resolved once with `realpath` (on macOS `/tmp` is a link to `/private/tmp`); a root that is missing is skipped.
+- The sweep reads three roots, `/tmp`, `/var/tmp` and `~/.cache/agent-team/sessions` (the tool caches, below), each resolved once with `realpath` (on macOS `/tmp` is a link to `/private/tmp`); a root that is missing is skipped.
 - Nothing outside them is ever removed: on macOS the per-user `TMPDIR` under `/var/folders` is left to macOS, which clears it itself.
 - A candidate is an entry directly under a root, or directly inside a session tmp (below); the sweep reads no deeper.
 
@@ -18,11 +18,12 @@ An entry is removed only when every rule holds, each checked again on the entry 
 - **Type**: a real directory or a regular file; a symbolic link, a socket, a device or a pipe never is, whatever it points at.
 - **Owner**: the user running the sweep.
   Two set-ups on one machine, one of them in a team account (`sops/own-user.md`), share `/tmp`, so each sweeps only its own.
-- **Name**: one of three rules names it whole.
+- **Name**: one of four rules names it whole; under `~/.cache/agent-team/sessions` only the cache rule does, and it does nowhere else.
   - The list: a line of `bin/lib/tmp-leftovers` (below).
   - The task rule: `agent-team-<uid>-T<n>` or `agent-team-T<n>`, or `t<n>` or `T<n>` followed by `-`, `.` or `_` and at least one more character, when the ledger knows task `T<n>` and it is not open.
     A number the ledger does not know is kept, and so is every such entry when the ledger cannot be read, which the run says once on stderr and which fails nothing.
   - The gate rule: `agent-team-gate-<8 letters, digits or dashes>`, a gate session's tmp.
+  - The cache rule: `T<n>`, a real directory, when the ledger knows task `T<n>` and it is not open, as in the task rule.
 - **Age**: last modified at least 60 minutes ago, or 24 hours for the gate rule.
   `tests/run` stops a bats file at 40 minutes, and the next rule covers a longer run.
 - **Not live**: no process of this user names it, by its full path followed by `/`, a space, a `:`, a line break or the end, in its working directory, its open files (a lock, a pid file), its command line or its environment (`/proc` on Linux, `lsof` and `ps` on macOS).
@@ -56,9 +57,14 @@ To add a source, add one line to that file in a PR on this repository:
 - On a machine with no confinement (no Landlock, or macOS with its Seatbelt switch off) such scratch is made as `mktemp -d /tmp/T<n>-<what>.XXXXXX`, which the task rule removes once the task is closed, though the worker itself cannot, since `command-guard` refuses its recursive delete outside its worktree and job tmp.
   While the task is open it is kept, so a resumed session finds its files.
 
+## The sessions' tool caches
+
+- A planner's and a reviewer's tools (Cargo, npm, pnpm, Go, pip, uv) keep their caches in `~/.cache/agent-team/sessions/<task>/<session>`, not in the session tmp: `/tmp` is memory where it is a tmpfs, and one copy of the Cargo registry is 188 MB.
+- A task's folder there goes when its session tmp does: `team-close` removes it at the close, `team-load-check` removes `T0`'s once it launched a session, and the sweep removes a closed task's that is left.
+
 ## What a run says, and where
 
-- Each removal is one line on stdout, with its size and age and why: `removed /tmp/nm-cli-home-123 (373 MB, untouched 5 h; no-mistakes)`; the last part is the list line's maker, `T367 is closed` for the task rule, or `a gate session's tmp`.
+- Each removal is one line on stdout, with its size and age and why: `removed /tmp/nm-cli-home-123 (373 MB, untouched 5 h; no-mistakes)`; the last part is the list line's maker, `T367 is closed` for the task and cache rules, or `a gate session's tmp`.
 - Each such line is also appended, as `- HH:MM <line>` in local time, to `~/.local/state/agent-team/janitor/tmp-<local date>.md`, whose title names the machine and the date; a day with no removal has no file.
 - A run that removes nothing and opens no warning prints nothing.
 - One run at a time, by a lock on `~/.local/state/agent-team/tmp.lock`: a second run says it skipped and exits 0.

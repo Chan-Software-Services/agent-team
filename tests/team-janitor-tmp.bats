@@ -1,11 +1,12 @@
 #!/usr/bin/env bats
 # team-janitor tmp: the sweep of the team's stale leftovers, run for real against the two roots
-# under the sandbox's TEAM_SYSTEM_ROOT ($TMP_ROOT and $VAR_ROOT), never the machine's /tmp. Each
-# test asserts on what is left on disk and on what the run printed; an entry is aged with touch
-# -d, and a live one is held by a real background sleep, stopped by its pid. The /tmp root's file
-# system is the reading TEAM_TMP_DF names, 10% of 16 GiB unless a test writes another. The warning
-# is the tmp notice the test's teamd keeps, read through team notice list, and teamd claims every
-# post in the ledger before it makes it, so a test shows by that the warning is never posted.
+# under the sandbox's TEAM_SYSTEM_ROOT ($TMP_ROOT and $VAR_ROOT), never the machine's /tmp, and the
+# tool caches' folder in the sandbox's home. Each test asserts on what is left on disk and on what
+# the run printed; an entry is aged with touch -d, and a live one is held by a real background
+# sleep, stopped by its pid. The /tmp root's file system is the reading TEAM_TMP_DF names, 10% of 16
+# GiB unless a test writes another. The warning is the tmp notice the test's teamd keeps, read
+# through team notice list, and teamd claims every post in the ledger before it makes it, so a test
+# shows by that the warning is never posted.
 
 load helpers/common
 load helpers/inbox
