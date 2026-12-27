@@ -50,8 +50,8 @@ FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 # The one teamd and the one team every test runs, which the sandbox exports as TEAMD_FOR_TESTS and
 # TEAM_CLI_FOR_TESTS (behind TEAM_TEAMD's and TEAM_CLI's launchers), so no test builds them and no
 # copy of bin/ looks for a target/: each variable as the suite was started with, when it names an
-# executable (CI's teamd job's binaries), else teamd_path or team_cli_path in this checkout with the
-# real home, building both under their lock when the one asked for is missing or stale
+# executable (CI's shard-plan job's binaries), else teamd_path or team_cli_path in this checkout
+# with the real home, building both under their lock when the one asked for is missing or stale
 # (bin/lib/teamd.sh): unoptimised, by Cargo.toml's profile bats, in a linked worktree, whose .git is
 # a file, and as released in any other checkout. Each is resolved once per bats run, by the first
 # file to load this one, and kept in the run's directory. door-discord is resolved at the first
