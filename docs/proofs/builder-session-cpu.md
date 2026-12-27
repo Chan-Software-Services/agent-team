@@ -274,7 +274,7 @@ new bats: 92.2 CPU s, 89.9 s wall, 199 hits, 13 misses
 
 The two `prime` lines fill the cache, and the two `new` lines are what a task's first build costs with it.
 So a builder with a full cache pays about 92 CPU seconds for the first build and not the 139 of the bound's first commit, and paid about 270 before.
-Where the machine's store holds that build, neither is paid: see "What dev changed after the replays".
+Where the machine's store holds that build, neither is paid: see "What changed after the replays".
 The bound is of a replay with no sccache and says nothing of these four, each of which is one run.
 
 ## Gap
@@ -445,13 +445,47 @@ The test programs start slower without optimisation: `team --help` costs 4.4 ms 
 If tests were 3% slower for it, that would be about 600 CPU s a day.
 The replay's first build costs at least 206 CPU seconds less than before (371.1 against 164.5), which is what about 39,000 starts of `team project --list` add, or 94,000 of `team --help`.
 
-## What dev changed after the replays
+## What changed after the replays
 
 The replays ran at `75f079c19`.
+
+**The rule for shellcheck's passes.**
+A review found forms of `source` and `.` that shellcheck follows and the rule of `75f079c19` missed.
+The rule now reads those forms, and a script with a source command or trap that it cannot read to its end, or that follows a file with one, is always checked.
+It also lets a check be picked and not reused where the old rule gave a pass, so it moves the figures of the checks, and these alone were measured again: the replayed side after against the same with only `tests/shellcheck-passes` replaced by that of `4e4ff066e`, one right after the other at each commit, in two rounds, the side that goes first changing at each commit and each round.
+Four rounds were asked of the script, and it was stopped after two, which was settled before the second began, since the run holds the machine's lock for heavy work and was slow by the clock.
+
+CPU seconds of the nine checks, the replayed rule and then the new one:
+
+| Commit | Round 1: replayed, new | Round 2: replayed, new |
+| - | - | - |
+| 1 | 2.38 and 2.42 | 2.22 and 2.56 |
+| 2 | 9.79 and 9.83 | 9.49 and 9.42 |
+| 3 | 18.42 and 19.92 | 16.57 and 18.27 |
+| 4 | 22.30 and 24.20 | 22.02 and 22.94 |
+| 5 | 18.14 and 19.30 | 16.51 and 18.31 |
+| 6 | 11.06 and 12.69 | 11.21 and 12.08 |
+| 7 | 2.93 and 4.07 | 2.67 and 3.77 |
+| 8 | 2.65 and 3.85 | 2.68 and 3.90 |
+| 9 | 2.63 and 3.88 | 2.43 and 3.88 |
+| All | 90.29 and 100.16 | 85.82 and 95.12 |
+
+So the new rule costs 9.9 and 9.3 CPU seconds more over the nine checks, 11%.
+In both rounds the replayed rule picked 60 scripts, reused 32 passes and ran 28 checks, and the new one picked 67, reused 32 and ran 35.
+The seven more are `tests/team-thread-interview.bats` at commits 3 to 9, a file whose test data holds words the rule cannot tell from a source command, so it is picked and never kept.
+None of the seven was needed: by the access times, `shellcheck` opens only the script itself and `.shellcheckrc` for it, and at each of these commits both are byte for byte those of `<dev>`, so the bound, which is over the 60 picks both sides share, leaves them out.
+Added to the replays' totals, which is a sum of two measurements and not a run, the median would go from 317.2 to about 327 CPU seconds and its ratio from 1.14 to about 1.18, and the highest from 340.4 to about 350, 1.26.
+The checks here cost more than in the replays under the replayed rule too, 86 to 90 against 72 to 79, on a machine with other work, so only the differences are used.
+In the day's estimate the repeats left would be about 23% and not 12%, so its higher figure for them would be about 2,300 CPU seconds a day in place of 1,200, and the day would still fall by about 9 to 11%.
+The builds were not measured again, since no build reads this rule, and every other figure in this proof stays that of the replayed rule.
+The bound does not move: it counts the inputs shellcheck opened and not those a rule picks.
+
+**What `dev` brought.**
 This branch has since merged `990c7e6fb`, which changes `bin/lib/teamd.sh`: a linked worktree whose build is missing or out of date takes a copy of the main checkout's release build instead, when this machine's store holds one made of the very same sources, compiler and settings.
 Where the store has none, a bats run builds with the `bats` profile as measured here, and only a release build fills the store.
 No replay was run on the merged code, and the figures above stay those of the two commits they name.
-It has also merged `2133eaa72`, which changes no file this proof covers and nothing under `.github`.
+It has also merged `2133eaa72`, which changes no file this proof covers and nothing under `.github`, `552024180` and `2b46054bf`.
+The last changes neither, and `552024180` changes under `.github` only the time limit of the toolkits job, from 35 to 70 minutes, and three of the covered files, none in a way that moves a figure of one side alone: `bin/lib/teamd.sh` finds its checkout without starting a process, `tests/run` leaves one more directory of installed packages out of a list and words its header anew, and `tests/helpers/common.bash` gains helpers for other tests.
 
 - **In the replay nothing could be taken.**
   The store holds builds of the main checkout's own `dev`, and a replay's sources are older commits with other files laid over them.
@@ -467,7 +501,7 @@ It has also merged `2133eaa72`, which changes no file this proof covers and noth
 ## Scripts
 
 These make the two histories, the replays and the list of files each check opens.
-`analyse.py`, `gap.py` and `paired-table.py`, which turn their output into the tables above, `opens-count.py`, which counts the inputs `opens.py` saw, `paired.py`, which times each side with the steps of `replay.py`, `sccache.py` and the scripts that read CI's times are not in this repository, but kept with the task's records.
+`analyse.py`, `gap.py` and `paired-table.py`, which turn their output into the tables above, `opens-count.py`, which counts the inputs `opens.py` saw, `one-opens.py`, which does as `opens.py` for one script, `paired.py`, which times each side with the steps of `replay.py`, `paired-rule.py`, `rule.sh` and `paired-rule-table.py`, which do so for the replayed rule and the new one, `sccache.py` and the scripts that read CI's times are not in this repository, but kept with the task's records.
 
 `setup.sh`:
 
