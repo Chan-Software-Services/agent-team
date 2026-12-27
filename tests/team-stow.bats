@@ -602,6 +602,26 @@ start_wait() {
   [[ $output != *"from T1-builder, T2-builder"* ]]
 }
 
+@test "--wait counts an answer only while its worker has not been resumed since" {
+  run_bin -0 team-stow --begin T1 T2
+  answer T1 builder a1a1a1a1
+  run_bin -0 team-log T1 resumed all=true
+  answer T2 builder a2a2a2a2
+  run_bin -0 team-stow --begin T1 T2
+  assert_contains "$output" "stowing: T1 already since "
+
+  TEAM_STOW_WAIT_SECONDS=2 run_bin -0 team-stow T1 T2 --wait
+  assert_contains "$output" "wait: T2-builder answered, after "
+  assert_contains "$output" "wait: no answer from T1-builder after "
+
+  # A resumed that ends another park of the task leaves the answer standing.
+  answer T1 builder a1a1a1a1
+  run_bin -0 team-log T1 paused cause=shutdown role=builder reason=stopped
+  run_bin -0 team-log T1 resumed id=paused-3
+  TEAM_STOW_WAIT_SECONDS=2 run_bin -0 team-stow T1 T2 --wait
+  assert_contains "$output" "wait: T1-builder answered, after "
+}
+
 @test "--wait waits for no ops session and for none that has ended" {
   session d0d0d0d0 T1-ops
   jq 'map(if .name == "T3-builder" then .state = "stopped" else . end)' "$BATS_TEST_TMPDIR/sessions.json" \
