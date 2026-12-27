@@ -28,8 +28,9 @@ them, given the context of that text. It prints one JSON line, {"rule": <id>, "r
 after "Blocked by command-guard: ", and the allowed way the row's, or one a delete row's refusal
 names of its own (a relative path read from a cd's directory) or team-home-write's for a git push it
 cannot read plainly, null for every row but redirection-unread, repo-create, force-push,
-docker-run, team-home-git, team-home-write, gate-delete, decode-unread, env-unread and the kill and
-delete rows;
+docker-run, team-home-git, team-home-write, gate-delete, decode-unread, env-unread,
+assistant-browser-env, assistant-browser (but for its upload and setup) and the kill and delete
+rows;
 where, for a call of more than one line, "It stands on line <n> of the call: <the line>", for a call
 row the line it names of its own, for any other the first line whose own walk runs the refused
 command, else the first holding each of its words (one outside a heredoc's body first), and, after a
@@ -177,6 +178,20 @@ The rows, in order:
     and gh-axi's same, so its clones, downloads, gh pr checks, gh browse and gh status are refused
     too, by any path or wrapper its settings' gh deny rules never matched. Reason: a GitHub write,
     which a topic session never makes (<what it read, as the assistant's row says it>).
+  assistant-browser-env, for the assistant alone: an assignment or an unset, in every form the
+    role-assigned and role-unset rows read, of a chrome-devtools-axi variable its settings hold
+    (BROWSER_VARIABLES: every one but CHROME_DEVTOOLS_AXI_HEADED, a visible window). Reason: a
+    change to the assistant's browser, which is its settings'.
+  assistant-browser, for the assistant alone: a chrome-devtools-axi whose first word that is no
+    option is run, upload or setup, its --help among them; or, but for a call with --help or with
+    -h as its one word, is open or newpage with an address that is not http:// or https:// or
+    holds a $ or a backquote, or writes a file outside ~/.local/state/agent-team/assistant-files/
+    or by a path the guard cannot read ($, a backquote, a glob, ~user, a relative one after a cd
+    it cannot follow): each word screenshot and heap may take as their path, and the value of
+    perf-start's and perf-stop's --file, lighthouse's --output-dir and network-get's
+    --response-file and --request-file. Every other subcommand passes. Reason: chrome-devtools-axi
+    <subcommand>, which an assistant session never runs; an address that is not http:// or
+    https:// (<the word>); or a browser file outside that folder (<the word>).
   upload: a curl or wget sending a file or body to a literal host outside the team's own,
     directly or through a proxy, as bin/lib/outbound.py decides each command (its header says
     which flags and hosts); a host held in a variable is not seen.
@@ -402,7 +417,9 @@ link or a move the same command makes before it (ln -s /tmp l && rm -rf l/x). No
 delete, the four families of spellings chosen to hide one: a name or option built at run time; a
 shell option or variable that changes what a path means; a program's own decoding of what it runs;
 and an interpreter's own delete or kill (python3 -c "os.kill(...)", perl -e 'unlink ...'). Some of
-those the rows read still, but none is promised.
+those the rows read still, but none is promised. Of the assistant's browser, not seen: a page's own
+navigation after a click, a page script's fetch, a CDP client of the assistant's own bridge port,
+chrome-devtools-mcp run by another name, and chrome-devtools-axi run through npx or node.
 It is a speed bump, as a deny rule is, which the role's rule against reaching a refused thing
 another way holds.
 """
@@ -433,6 +450,13 @@ ROLE_VARIABLES = ("AGENT_TEAM_ROLE", "AGENT_TEAM_TASK")
 LOGIN_VARIABLES = ("GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN")
 # The ledger's test seams: the teamd bash runs (bin/lib/teamd.sh) and teamd's lifecycle_from.
 SEAM_VARIABLES = ("TEAM_TEAMD", "TEAM_LIFECYCLE_FROM")
+# The chrome-devtools-axi variables the assistant's settings hold: each one the pinned client's
+# --help names but CHROME_DEVTOOLS_AXI_HEADED, as tests/toolkits/browser.test.mjs checks.
+BROWSER_VARIABLES = tuple(
+    "CHROME_DEVTOOLS_AXI_" + name
+    for name in """AUTO_CONNECT BRIDGE_TIMEOUT_MS BROWSER_URL CHANNEL CHROME_ARGS EXECUTABLE_PATH
+    IDLE_TIMEOUT_MS MCP_PATH MCP_SERVER_URL PORT SESSION USER_DATA_DIR WS_HEADERS""".split()
+)
 DECLARERS = frozenset("export declare typeset local readonly let read mapfile readarray".split())
 # What runs a script by its path, with its options before it.
 INTERPRETERS = frozenset(("node", "deno", "bun", "npx", "source", "."))
@@ -1087,6 +1111,121 @@ def _topic_github_write(command, context):
     if context is None or context.role != "topic":
         return None
     return _gh_write(command, TOPIC_GITHUB_READS, TOPIC_GITHUB_REASON)
+
+
+BROWSER_ENV_REASON = (
+    "a change to the assistant's browser, which is its settings' (an assignment or unset of a"
+    " chrome-devtools-axi variable but CHROME_DEVTOOLS_AXI_HEADED)"
+)
+BROWSER_ENV_WAY = "CHROME_DEVTOOLS_AXI_HEADED=1 before chrome-devtools-axi, for a visible window"
+# The subcommands the assistant never runs: why, and the allowed way when there is one.
+BROWSER_ACTS = {
+    "run": ("a script the guard cannot read", "one chrome-devtools-axi command per step"),
+    "upload": ("a file of this machine into a page", None),
+    "setup": ("the user's agent hooks", None),
+}
+BROWSER_ACT_REASON = "chrome-devtools-axi {0}, which an assistant session never runs ({0}: {1})"
+BROWSER_ADDRESS = re.compile(r"https?://[^$`]*", re.IGNORECASE)
+BROWSER_ADDRESS_REASON = (
+    "an address that is not http:// or https:// ({}), which the assistant's browser never opens"
+)
+BROWSER_ADDRESS_WAY = "an http:// or https:// address"
+BROWSER_FOLDER = ".local/state/agent-team/assistant-files"
+BROWSER_FILE_REASON = (
+    f"a browser file outside ~/{BROWSER_FOLDER}/ ({{}}), where the assistant keeps what it attaches"
+)
+BROWSER_FILE_WAY = f"a path under ~/{BROWSER_FOLDER}/"
+# The subcommands whose plain words are the path they write, each with its options that take the
+# next word, and those that write to an option's value, each with those options.
+BROWSER_PATH_WORDS = {"screenshot": ("--uid", "--format"), "heap": ()}
+BROWSER_PATH_OPTIONS = {
+    "perf-start": ("--file",),
+    "perf-stop": ("--file",),
+    "lighthouse": ("--output-dir",),
+    "network-get": ("--response-file", "--request-file"),
+}
+_browser_assigned, _browser_unset = _assigned(BROWSER_VARIABLES), _unset(BROWSER_VARIABLES)
+
+
+def _browser_env(command, context):
+    """The assistant's assignment or unset of one of BROWSER_VARIABLES."""
+    if context is None or context.role != "assistant":
+        return False
+    return _browser_assigned(command, context) or _browser_unset(command, context)
+
+
+def _browser_paths(act, args):
+    """Each path a chrome-devtools-axi subcommand's words may have it write to. The client takes
+    the last of several, so every one is read, and a path that starts with one dash."""
+    valued, options = BROWSER_PATH_WORDS.get(act), BROWSER_PATH_OPTIONS.get(act, ())
+    words = iter(args)
+    for word in words:
+        name, joined, value = word.partition("=")
+        if valued is not None and word in valued:
+            next(words, None)
+        elif valued is not None and not word.startswith("--"):
+            yield word
+        elif name in options:
+            value = value if joined else next(words, None)
+            if value is not None:
+                yield value
+
+
+def _in_browser_folder(word, command, context):
+    """Whether a path a browser command writes to is the assistant's files folder or below it; a
+    path the guard cannot read is not."""
+    home = context.environ.get("HOME")
+    if not home or re.search(r"[$`*?[]", word):
+        return False
+    if word == "~" or word.startswith("~/"):
+        paths = [home + word[1:]]
+    elif word.startswith("~"):
+        return False
+    elif word.startswith("/"):
+        paths = [word]
+    else:
+        try:
+            bases = delete_rules.bases_at(context, command)
+        except delete_rules.Unread:
+            return False
+        paths = [os.path.join(base.path, word) for base in bases]
+    # A relative path's directory is resolved, so the folder is read both ways.
+    folder = os.path.normpath(os.path.join(home, BROWSER_FOLDER))
+    folders = (folder, os.path.realpath(folder))
+    return bool(paths) and all(
+        any(delete_rules.within(os.path.normpath(path), root) for root in folders) for path in paths
+    )
+
+
+def _browser(command, context):
+    """The assistant's chrome-devtools-axi call of a subcommand it never runs, to an address that
+    is not http or https, or writing a file outside its files folder; any other role's call is not
+    this row's."""
+    if context is None or context.role != "assistant":
+        return None
+    for words in heads(command):
+        if not words or command_name(words[0]) != "chrome-devtools-axi":
+            continue
+        # The client drops --full wherever it stands before it reads a subcommand's words.
+        args = [word for word in words[1:] if word != "--full"]
+        at = next((k for k, word in enumerate(args) if not word.startswith("-")), None)
+        if at is None:
+            continue
+        act, rest = args[at], args[at + 1 :]
+        if act in BROWSER_ACTS:
+            why, way = BROWSER_ACTS[act]
+            return BROWSER_ACT_REASON.format(act, why), way
+        # -h beside another word is no help to the client: screenshot -h /tmp/x.png writes the file.
+        if "--help" in args or rest == ["-h"]:
+            continue
+        if act in ("open", "newpage"):
+            address = next((word for word in rest if not word.startswith("-")), None)
+            if address is not None and not BROWSER_ADDRESS.fullmatch(address):
+                return BROWSER_ADDRESS_REASON.format(address), BROWSER_ADDRESS_WAY
+        for path in _browser_paths(act, rest):
+            if not _in_browser_folder(path, command, context):
+                return BROWSER_FILE_REASON.format(path), BROWSER_FILE_WAY
+    return None
 
 
 def _gh_write(command, table, reason):
@@ -1966,6 +2105,8 @@ ROWS = (
     Row("assistant-acts", _assistant_act, None),
     Row("assistant-github-write", _github_write, None),
     Row("topic-github-write", _topic_github_write, None),
+    Row("assistant-browser-env", _browser_env, BROWSER_ENV_REASON, BROWSER_ENV_WAY),
+    Row("assistant-browser", _browser, None),
     Row("upload", _upload, outbound.REASON),
     Row("force-push", _force_push, FORCE_REASON, FORCE_WAY),
     Row("cd-secrets", _cd_into, None),

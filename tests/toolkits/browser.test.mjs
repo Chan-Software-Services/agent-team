@@ -12,6 +12,8 @@
 // The skill's matrix too: a frame tile after hover, the focus eval, an emulate that names Offline
 // and the one after it, the trace at the design width, and the keyboard pass (keyboard-pass.js) on
 // fixture pages, which end it closed, open and in an error.
+// And that client's --help against the variables the command guard keeps for the assistant's browser
+// (BROWSER_VARIABLES, bin/lib/command_rules.py), so a pin that adds one fails here.
 // And the skill's two rule lists, vendored under skills/ui-check/rules/: each file held to its pinned
 // SHA-256, the rules README to the pins, the skill to naming them with no fetch, and the skill's sed
 // and jq lines run on the files as written.
@@ -572,6 +574,16 @@ async function startBridge(env, start) {
 
 const axiBin = join(repoRoot, "servers", "node_modules", ".bin", "chrome-devtools-axi");
 const axiServer = join(repoRoot, "servers", "node_modules", "chrome-devtools-mcp", "build", "src", "bin", "chrome-devtools-mcp.js");
+
+test("the command guard names every variable the pinned client reads, but the headed one", () => {
+  const help = execFileSync(axiBin, ["--help"], { encoding: "utf8" });
+  const read = "import sys; sys.path.insert(0, sys.argv[1]); import command_rules; print(*command_rules.BROWSER_VARIABLES)";
+  const held = execFileSync("python3", ["-I", "-B", "-c", read, join(repoRoot, "bin", "lib")], { encoding: "utf8" });
+  assert.deepEqual(
+    [...held.trim().split(" "), "CHROME_DEVTOOLS_AXI_HEADED"].sort(),
+    [...new Set(help.match(/CHROME_DEVTOOLS_AXI_[A-Z_]+/g))].sort(),
+  );
+});
 
 describe("every chrome-devtools-axi command ui-check names, run headless on a fixture site", () => {
   const ran = new Set();
