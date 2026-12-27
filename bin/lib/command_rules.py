@@ -27,10 +27,10 @@ them, given the context of that text. It prints one JSON line, {"rule": <id>, "r
 "allowed": <text or null>, "where": <text or null>}, the reason being the text command-guard puts
 after "Blocked by command-guard: ", and the allowed way the row's, or one a delete row's refusal
 names of its own (a relative path read from a cd's directory) or team-home-write's for a git push it
-cannot read plainly, null for every row but redirection-unread, repo-create, force-push,
-docker-run, team-home-git, team-home-write, gate-delete, decode-unread, env-unread,
-assistant-browser-env, assistant-browser (but for its upload and setup) and the kill and delete
-rows;
+cannot read plainly, null for every row but redirection-unread, role-assigned, seam-assigned,
+coordinator-commands (for the assistant's team inbox), repo-create, assistant-browser-env,
+assistant-browser, force-push, docker-run, team-home-git, team-home-write, gate-delete,
+decode-unread, env-unread and the kill and delete rows;
 where, for a call of more than one line, "It stands on line <n> of the call: <the line>", for a call
 row the line it names of its own, for any other the first line whose own walk runs the refused
 command, else the first holding each of its words (one outside a heredoc's body first), and, after a
@@ -180,9 +180,10 @@ The rows, in order:
     which a topic session never makes (<what it read, as the assistant's row says it>).
   assistant-browser-env, for the assistant alone, a call row: unread, any call whose text, as
     written or unquoted as repo-create reads it, names a CHROME_DEVTOOLS_AXI_ variable, a search
-    among them, but for two plain forms: CHROME_DEVTOOLS_AXI_HEADED=1 right before
+    among them, but for two plain forms, each a command of its own, at the call's start or right
+    after a newline, ;, &, | or ( and any blanks: CHROME_DEVTOOLS_AXI_HEADED=1 right before
     chrome-devtools-axi, a visible window, and printenv and the one name. Reason: a call naming a
-    chrome-devtools-axi variable, each of which the assistant's settings hold.
+    chrome-devtools-axi variable in neither of its two plain forms.
   assistant-browser, for the assistant alone: a chrome-devtools-axi in none of its plain forms,
     unread. It passes only when not run by xargs or parallel, with no assignment before it but
     CHROME_DEVTOOLS_AXI_HEADED=1, and as one of these: alone, or with --help or a version flag
@@ -1110,14 +1111,15 @@ def _topic_github_write(command, context):
     return _gh_write(command, TOPIC_GITHUB_READS, TOPIC_GITHUB_REASON)
 
 
-BROWSER_ENV_REASON = "a call naming a chrome-devtools-axi variable, each of which the assistant's settings hold"
+BROWSER_ENV_REASON = "a call naming a chrome-devtools-axi variable in neither of its two plain forms"
 BROWSER_ENV_WAY = (
     "CHROME_DEVTOOLS_AXI_HEADED=1 right before chrome-devtools-axi, for a visible window, or printenv and the one"
     " name, to read it"
 )
-# The two plain forms a call may name one of the client's variables in, each a command of its own.
+# The two plain forms a call may name one of the client's variables in, each a command of its own:
+# at the call's start or after a newline or an operator, but an escaped one or a redirection's.
 BROWSER_ENV_FORMS = re.compile(
-    r"(?<![^\s;&|(])(?:CHROME_DEVTOOLS_AXI_HEADED=1[ \t]+chrome-devtools-axi(?![^\s;&|)])"
+    r"(?:\A|(?<![\\<>])[\n;&|(])[ \t]*(?:CHROME_DEVTOOLS_AXI_HEADED=1[ \t]+chrome-devtools-axi(?![^\s;&|)])"
     r"|printenv[ \t]+CHROME_DEVTOOLS_AXI_[A-Z_]+(?=[ \t]*(?:[\n;&|)]|\Z)))"
 )
 BROWSER_REASON = "a chrome-devtools-axi call in none of the plain forms the assistant's browser takes"
@@ -1126,8 +1128,9 @@ BROWSER_WAY = (
     "chrome-devtools-axi, its subcommand and its words written out in the call, not run by xargs or parallel, with"
     " no assignment before it but CHROME_DEVTOOLS_AXI_HEADED=1: open or newpage with one http:// or https:// address;"
     " screenshot, heap, perf-start, perf-stop, lighthouse or network-get with each file it writes named as"
-    f" ~/{BROWSER_FOLDER}/<name>, unquoted; a subcommand that opens no address and writes no file, such as snapshot,"
-    " click or stop; or <subcommand> --help"
+    f" ~/{BROWSER_FOLDER}/<name>, unquoted, or by the home directory's own path; a subcommand that"
+    " opens no address and writes no file, such as snapshot, click or stop; <subcommand> --help; or"
+    " no word but --help or a version flag"
 )
 # The client's subcommands the assistant runs. Those that open an address, each with its flags:
 BROWSER_OPEN = {"open": ("--full",), "newpage": ("--background", "--full", "--no-snapshot")}

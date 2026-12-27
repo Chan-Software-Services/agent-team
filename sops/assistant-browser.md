@@ -7,7 +7,7 @@ The commands the assistant drives its browser with, `chrome-devtools-axi` in an 
 
 - `chrome-devtools-axi open <url>`, the address written out in the call: it starts the browser when none runs, headless and signed in nowhere.
 - `chrome-devtools-axi snapshot` lists the page's elements with their uids, which `click @<uid>` and `fill @<uid> <text>` take.
-- Run one command per step, its words written out in the call: the command guard passes only the plain forms its refusal names, so no `run`, `upload`, `setup` or `update`, and no address but `http://` and `https://`.
+- Run one command per step, its words written out in the call: the command guard passes only the plain forms its refusal names, so no `run`, `upload`, `setup` or `update`, and no address for `open` or `newpage` but `http://` and `https://`.
 - `chrome-devtools-axi --help` lists the rest.
 
 ## Screenshots

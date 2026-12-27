@@ -1944,7 +1944,7 @@ COMMANDS
   AGENT_TEAM_ROLE=assistant guard -0 'git status && team-state T7'
 }
 
-BROWSER_ENV="a call naming a chrome-devtools-axi variable, each of which the assistant's settings hold"
+BROWSER_ENV="a call naming a chrome-devtools-axi variable in neither of its two plain forms"
 BROWSER_ENV_WAY='CHROME_DEVTOOLS_AXI_HEADED=1 right before chrome-devtools-axi, for a visible window, or printenv and the one name, to read it'
 @test "the assistant's call naming a browser variable is refused, but HEADED=1 right before its command and a printenv" {
   local command
@@ -1954,7 +1954,10 @@ BROWSER_ENV_WAY='CHROME_DEVTOOLS_AXI_HEADED=1 right before chrome-devtools-axi, 
     'CHROME_DEVTOOLS_AXI_NEW_NAME=x chrome-devtools-axi snapshot' 'export "CHROME_DEVTOOLS_"AXI_PORT=1' \
     'unset CHROME_DEVTOOLS_AXI_HEADED' 'export CHROME_DEVTOOLS_AXI_HEADED=1' 'CHROME_DEVTOOLS_AXI_HEADED=0 chrome-devtools-axi snapshot' \
     'CHROME_DEVTOOLS_AXI_HEADED=1 chrome-devtools-axi stop; CHROME_DEVTOOLS_AXI_PORT=1 chrome-devtools-axi start' \
-    'printenv CHROME_DEVTOOLS_AXI_SESSION CHROME_DEVTOOLS_AXI_PORT' 'grep -rn CHROME_DEVTOOLS_AXI_PORT docs'
+    'printenv CHROME_DEVTOOLS_AXI_SESSION CHROME_DEVTOOLS_AXI_PORT' 'grep -rn CHROME_DEVTOOLS_AXI_PORT docs' \
+    'unset printenv CHROME_DEVTOOLS_AXI_SESSION' $'unset \\\nprintenv CHROME_DEVTOOLS_AXI_SESSION' \
+    'unset \; printenv CHROME_DEVTOOLS_AXI_SESSION' 'unset >&printenv CHROME_DEVTOOLS_AXI_SESSION' \
+    'echo CHROME_DEVTOOLS_AXI_HEADED=1 chrome-devtools-axi'
   for command in 'CHROME_DEVTOOLS_AXI_HEADED=1 chrome-devtools-axi open http://127.0.0.1:8080/' \
     'chrome-devtools-axi stop && CHROME_DEVTOOLS_AXI_HEADED=1 chrome-devtools-axi start' 'printenv CHROME_DEVTOOLS_AXI_SESSION' \
     'printenv CHROME_DEVTOOLS_AXI_PORT; printenv CHROME_DEVTOOLS_AXI_HEADED | head -1'; do
@@ -1964,7 +1967,7 @@ BROWSER_ENV_WAY='CHROME_DEVTOOLS_AXI_HEADED=1 right before chrome-devtools-axi, 
 }
 
 BROWSER="a chrome-devtools-axi call in none of the plain forms the assistant's browser takes"
-BROWSER_WAY="chrome-devtools-axi, its subcommand and its words written out in the call, not run by xargs or parallel, with no assignment before it but CHROME_DEVTOOLS_AXI_HEADED=1: open or newpage with one http:// or https:// address; screenshot, heap, perf-start, perf-stop, lighthouse or network-get with each file it writes named as ~/.local/state/agent-team/assistant-files/<name>, unquoted; a subcommand that opens no address and writes no file, such as snapshot, click or stop; or <subcommand> --help"
+BROWSER_WAY="chrome-devtools-axi, its subcommand and its words written out in the call, not run by xargs or parallel, with no assignment before it but CHROME_DEVTOOLS_AXI_HEADED=1: open or newpage with one http:// or https:// address; screenshot, heap, perf-start, perf-stop, lighthouse or network-get with each file it writes named as ~/.local/state/agent-team/assistant-files/<name>, unquoted, or by the home directory's own path; a subcommand that opens no address and writes no file, such as snapshot, click or stop; <subcommand> --help; or no word but --help or a version flag"
 @test "the assistant's browser opens no address but http or https" {
   local word
   # shellcheck disable=SC2016 # the command as an agent types it
