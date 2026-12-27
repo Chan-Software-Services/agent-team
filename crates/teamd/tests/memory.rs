@@ -2390,6 +2390,24 @@ fn revise_changes_daniels_memory_only_once_the_task_holds_their_answer() {
 }
 
 #[test]
+fn revise_keeps_daniels_memory_whose_until_waits_on_the_merge_of_a_task_that_merges_nothing() {
+    let (home, served) = revise_home(&[
+        task_opened(2, "T5", "proj", "research"),
+        at(1, "T5", "closed", json!({})),
+    ]);
+    let ended = LABELLED.replace("---\n\nWhat", "  until: T5 merged\n---\n\nWhat");
+    assert_ne!(ended, LABELLED);
+    home.write("memory/proj/a.md", &ended);
+    let retire = home.row("retire", "a", "its task is over");
+    let refused = said(served.revise(&retire, &[]));
+    assert!(
+        refused.contains("line 1: proj/a is Daniel's (word or asked): T7 holds no answer"),
+        "{refused}"
+    );
+    assert_eq!(home.text("memory/proj/a.md"), Some(ended));
+}
+
+#[test]
 fn revise_refuses_a_file_whole_with_a_line_for_each_wrong_row() {
     let (home, served) = revise_home(&[]);
     let before = tree(&home);

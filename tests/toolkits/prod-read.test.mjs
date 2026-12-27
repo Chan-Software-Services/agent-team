@@ -120,6 +120,26 @@ describe("reads", () => {
     });
   });
 
+  test("go to the primary, so a read after a write sees it", async () => {
+    // The driver sends a standalone no read preference, and on a direct connection to a replica
+    // set's member sends primaryPreferred for primary.
+    const replica = await startMongo({ replicaSet: true });
+    try {
+      await replica.createUser("ops-read", marker, [{ role: "readWrite", db: "conventioner" }]);
+      await replica.seed("conventioner", { markets });
+      const data = replica.client.db("conventioner");
+      await data.command({ profile: 2 });
+      await withServer(async (server) => {
+        const result = await server.callTool("find", { ...on, collection: "markets", filter: { city: "Victoria" } });
+        assert.ok(!result.isError, result.text);
+      }, { value: replica.uri("ops-read", marker) });
+      const finds = await data.collection("system.profile").find({ "command.find": "markets" }).toArray();
+      assert.deepEqual(finds.map(({ command }) => command.$readPreference), [{ mode: "primaryPreferred" }]);
+    } finally {
+      await replica.stop();
+    }
+  });
+
   test("count counts the seeded documents", async () => {
     await withServer(async (server) => {
       const result = await server.callTool("count", { ...on, collection: "markets", query: { stalls: { $gte: 20 } } });

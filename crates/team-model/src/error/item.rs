@@ -106,6 +106,9 @@ reasons! {
         MemoryRefused(String) as (why) => "memory_refused", Refused, |formatter| {
             formatter.write_str(why)
         };
+        PreferenceRefused(String) as (why) => "preference_refused", Refused, |formatter| {
+            formatter.write_str(why)
+        };
         FindingsRefused(String) as (why) => "findings_refused", Refused, |formatter| {
             formatter.write_str(why)
         };

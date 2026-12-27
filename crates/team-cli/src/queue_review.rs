@@ -8,7 +8,8 @@ use serde_json::{Number, Value};
 use team_api::wire::{
     QueueAfter, QueueAnswer, QueueFindingsClock, QueueItem, QueueNamed, QueueReviewed, QueueWait,
 };
-use team_model::check::doc::{StepRow, step_rows};
+use team_core::queue::steps::step_state;
+use team_model::check::doc::{DOC, StepRow, step_rows};
 use team_platform::Platform;
 
 use crate::queue_list::{self, Finding};
@@ -19,7 +20,6 @@ const QUOTA_LIMIT: Duration = Duration::from_secs(30);
 const DAY: i64 = 24 * 60 * 60;
 const WEEK: i64 = 7 * DAY;
 const WINDOW_DAYS: i64 = 8;
-const DOC: &str = "docs/rust-core.md";
 pub const NEXT: &str = "run the queue-review skill";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -92,50 +92,6 @@ pub enum Hint {
     Daniel,
     Team,
     Stale,
-}
-
-fn names_a_task(cell: &str) -> bool {
-    let bytes = cell.as_bytes();
-    bytes.iter().enumerate().any(|(at, byte)| {
-        *byte == b'T'
-            && bytes.get(at + 1).is_some_and(u8::is_ascii_digit)
-            && at
-                .checked_sub(1)
-                .and_then(|before| bytes.get(before))
-                .is_none_or(|before| !before.is_ascii_alphanumeric())
-    })
-}
-
-fn step_state(rows: &[StepRow], text: &str) -> &'static str {
-    let key = text
-        .split_whitespace()
-        .last()
-        .unwrap_or_default()
-        .to_lowercase();
-    let landed = |row: &StepRow| names_a_task(&row.done_by);
-    let whole = key.chars().all(|letter| letter.is_ascii_digit());
-    let lettered: Vec<&StepRow> = rows
-        .iter()
-        .filter(|row| {
-            let step = row.step.to_lowercase();
-            whole
-                && step.len() == key.len() + 1
-                && step.starts_with(&key)
-                && step.ends_with(|letter: char| letter.is_ascii_alphabetic())
-        })
-        .collect();
-    if !lettered.is_empty() {
-        return if lettered.iter().all(|row| landed(row)) {
-            "landed"
-        } else {
-            "not landed"
-        };
-    }
-    match rows.iter().find(|row| row.step.to_lowercase() == key) {
-        Some(row) if landed(row) => "landed",
-        Some(_) => "not landed",
-        None => "unknown",
-    }
 }
 
 #[must_use]
@@ -846,35 +802,6 @@ mod tests {
     }
 
     #[test]
-    fn a_step_is_landed_when_its_done_by_cell_names_a_task() {
-        let rows = vec![row("5a", "T768"), row("5b", "-"), row("7a", "T716, T800")];
-        assert_eq!(step_state(&rows, "step 5b"), "not landed");
-        assert_eq!(step_state(&rows, "Step 5A"), "landed");
-        assert_eq!(step_state(&rows, "step 7a"), "landed");
-        assert_eq!(step_state(&rows, "step 9"), "unknown");
-        let words = vec![row("8a", "PT8"), row("8b", "(T8)")];
-        assert_eq!(step_state(&words, "step 8a"), "not landed");
-        assert_eq!(step_state(&words, "step 8b"), "landed");
-    }
-
-    #[test]
-    fn a_bare_step_is_landed_when_every_lettered_row_is() {
-        let some = vec![row("5a", "T768"), row("5b", "-"), row("6", "-")];
-        assert_eq!(step_state(&some, "step 5"), "not landed");
-        let all = vec![row("5a", "T768"), row("5b", "T770"), row("6", "-")];
-        assert_eq!(step_state(&all, "step 5"), "landed");
-        assert_eq!(step_state(&all, "step 6"), "not landed");
-    }
-
-    #[test]
-    fn a_bare_step_with_no_lettered_row_reads_its_own_row() {
-        let rows = vec![row("4", "T400"), row("5a", "T768")];
-        assert_eq!(step_state(&rows, "step 4"), "landed");
-        assert_eq!(step_state(&rows, "step 5"), "landed");
-        assert_eq!(step_state(&[], "step 4"), "unknown");
-    }
-
-    #[test]
     fn a_step_landed_by_its_done_by_cell_makes_the_item_ready() {
         let mut got = approved(vec![named("step 5a", "step", None)]);
         assert_eq!(hint(&filled(&got, &[row("5a", "-")])), Hint::Team);
@@ -906,6 +833,8 @@ mod tests {
             text: String::new(),
             tasks: Vec::new(),
             reviewed: None,
+            findings: Vec::new(),
+            roots: Vec::new(),
         }
     }
 
