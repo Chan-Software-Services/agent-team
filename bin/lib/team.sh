@@ -680,7 +680,7 @@ pick_check() {
   local pick pick_missing pick_c8 pick_pairs pick_unposted pick_open pick_list pick_id pick_answered pick_words
   # shellcheck disable=SC2034 # as above
   local pick_fix pick_dir pick_path pick_lists
-  local -a problems=()
+  local -a pick_wants=()
   found=$(plan_task_dir "$task") || return 1
   dir=${found%%$'\t'*}
   line=''
@@ -691,7 +691,7 @@ pick_check() {
   fi
   [[ ! -f $dir/pick/pick.json ]] || hash=$(sha256sum <"$dir/pick/pick.json") || return 1
   if [[ ${hash%% *} != "${line%%;*}" ]]; then
-    problems+=("the pick is not the one the plan names: put ${found#*$'\t'}/pick back as the plan's approval had it, or write the line team-tickets $task --check names in spec.md and have the plan approved again")
+    pick_wants+=("the pick is not the one the plan names: put ${found#*$'\t'}/pick back as the plan's approval had it, or write the line team-tickets $task --check names in spec.md and have the plan approved again")
   else
     events=$(task_event_array "$task") || return 1
     reviewed=$(ledger_jq 'reviewed_head($head)' -r --arg head "$head" <<<"$events") || return 1
@@ -708,13 +708,13 @@ pick_check() {
       reviewed=''
     elif [[ -n $pick_missing ]]; then
       reviewed=''
-      problems+=("no comparison of ${head:0:8} with Daniel's pick: render team-brief $task rereview --set since=\"$pick_missing\"")
+      pick_wants+=("no comparison of ${head:0:8} with Daniel's pick: render team-brief $task rereview --set since=\"$pick_missing\"")
     else
       if [[ $pick_unposted != '[]' ]]; then
-        problems+=("the comparison of ${head:0:8} is not in the thread: $again$posts")
+        pick_wants+=("the comparison of ${head:0:8} is not in the thread: $again$posts")
       fi
       if [[ $pick_open != '[]' && $pick_answered == [23] ]]; then
-        problems+=("Daniel asked for fixes in $pick_id: $again$fixes")
+        pick_wants+=("Daniel asked for fixes in $pick_id: $again$fixes")
       elif [[ $pick_open != '[]' ]]; then
         count=$(jq -rn --argjson list "$pick_list" --argjson open "$pick_open" \
           '($list // $open | length) as $n | "\($n) difference\(if $n == 1 then "" else "s" end)"') || return 1
@@ -723,16 +723,16 @@ pick_check() {
         else
           again+=$asks
         fi
-        problems+=("Daniel has not answered ${pick_id:-pick-$pick_c8}, which lists $count: $again")
+        pick_wants+=("Daniel has not answered ${pick_id:-pick-$pick_c8}, which lists $count: $again")
       else
         waits=$(ledger_jq 'lifecycle.asks[] | select(.passed | not) | .id | select(is_pick_ask)' -r <<<"$events") || return 1
         for id in $waits; do
-          problems+=("Daniel has not answered $id, asked about another comparison: take their answer with team answer $task $id <message id>")
+          pick_wants+=("Daniel has not answered $id, asked about another comparison: take their answer with team answer $task $id <message id>")
         done
       fi
     fi
   fi
-  jq -cn '{problems: $ARGS.positional, head: ($reviewed | select(. != "") // null)}' --arg reviewed "$reviewed" --args "${problems[@]}"
+  jq -cn '{problems: $ARGS.positional, head: ($reviewed | select(. != "") // null)}' --arg reviewed "$reviewed" --args "${pick_wants[@]}"
 }
 
 # Why team-run-approved would never run the script at <path>, a file, for <task>, or fail when it
