@@ -85,6 +85,23 @@ CASES
   assert_contains "$call" "\"--\",\"$BATS_TEST_TMPDIR/stubs/sccache\"]"
 }
 
+@test "the unit on the machine's own port gets none of its starter's sccache settings" {
+  user_unit_shows agent-team-sccache.service ActiveState inactive
+  # Nothing here may connect to the machine's own port, where a real server may listen.
+  # shellcheck disable=SC2016 # expands in the inner shell
+  SCCACHE_SERVER_PORT=4226 SCCACHE_DIR=$HOME/cache SCCACHE_CACHE_SIZE=1G run -0 bash -c 'set -euo pipefail
+    source "$1/bin/lib/sccache-server.sh"
+    team_sccache_listening() { false; }
+    team_sccache_ensure' _ "$REPO_ROOT"
+  local call
+  call=$(starts)
+  assert_contains "$call" '"--unit=agent-team-sccache.service"'
+  assert_contains "$call" '"--setenv=SCCACHE_SERVER_PORT=4226"'
+  # The unit's own settings are the only ones: each names a value, where a caller's is a name alone.
+  [[ $call != *'"--setenv=SCCACHE_DIR"'* && $call != *'"--setenv=SCCACHE_CACHE_SIZE"'* &&
+    $call != *'"--setenv=SCCACHE_SERVER_PORT"'* ]]
+}
+
 @test "the machine's own port has the unit without a port in its name" {
   SCCACHE_SERVER_PORT='' lib team_sccache_unit
   assert_equal "$output" agent-team-sccache.service

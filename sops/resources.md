@@ -155,6 +155,7 @@ On Linux that server runs in the user unit `agent-team-sccache.service`, in `age
 `bin/lib/sccache-server.sh` starts it before `tests/run rust`, at the start of a session with the rust toolkit and before a `teamd` build whose `RUSTC_WRAPPER` names sccache, and does nothing where the unit already runs, without a user manager, or in a planner's or a reviewer's environment, whose server is its own.
 A client that finds no server starts one in its own session, so the unit never idles out; while a unit that died waits to be started again, such a client's server holds the port until it idles out or is stopped, and `team-capacity check` names it.
 The start never stops or replaces a server it did not start.
+The unit on the machine's port gets none of its starter's `SCCACHE_*` variables: a setting it is to have goes in sccache's config file or in the user manager's environment.
 
 sccache counts its compile jobs once, at its start, from the processors it may use, and reads no setting or `MAKEFLAGS` for them.
 It caps that count at the whole cores of a CPU quota above it, which for a slice of under two cores is one compile at a time for the whole machine.

@@ -17,7 +17,9 @@
 #       is stopped where the user manager says its state, and the build goes on as sccache does by
 #       itself. Where a server takes the port between the look and the unit's start, the unit
 #       cannot bind it and is restarted until systemd's start limit ends it. Notes go to stderr;
-#       it always returns 0.
+#       it always returns 0. The unit of a port other than 4226 gets the caller's SCCACHE_*
+#       settings; the one on 4226 gets none of them, and has sccache's config file and the user
+#       manager's environment.
 #   team_sccache_jobs <quota percent|none> <processors>
 #       prints the jobs the server gets: twice the quota's cores, rounded up, at least 4 and at most
 #       the processors; with no quota, the processors.
@@ -107,10 +109,12 @@ team_sccache_ensure() {
   percent=$(team_unit_cpu_quota "$slice") || percent=none
   processors=$(nproc --all 2>/dev/null) || return 0
   jobs=$(team_sccache_jobs "$percent" "$processors")
-  # The caller's own sccache settings, its cache directory among them.
+  # A server of a port of its own gets its caller's sccache settings, its cache directory among
+  # them. The one on the machine's port serves every task and does not idle out, so no caller's
+  # settings reach it: it has the machine's, sccache's config file and the user manager's own.
   local setenv_args=()
   while IFS= read -r name; do
-    [[ $name != SCCACHE_* ]] || setenv_args+=("--setenv=$name")
+    [[ $port == 4226 || $name != SCCACHE_* ]] || setenv_args+=("--setenv=$name")
   done < <(compgen -e)
 
   # CPUAffinity gives the server its job count, and /sys/fs/cgroup hidden from it, in a user
