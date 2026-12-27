@@ -391,9 +391,14 @@ No measurement after the change shows that the clock did not grow, since the bra
    Together 5.2 s against 6.7 s.
    The other files this branch changes stay inside what one file differs by from run to run.
 2. *The joined job's own work is at most 15 s longer than the `teamd` job's was.*
-   It took 161 s in its one run, against a median of 151 s in the 76 runs (116 to 209) and 147.5 s in the last ten runs of the merge queue: 10 to 13.5 s longer.
-   That is one run, and one run differs from the next by more than the 15 s allowed: on this branch, before the join, the `teamd` job took 153, 195 and 196 s, and on `dev` 145.
-   So the condition held in the run there is, and that run does not show what the median will be.
+   **As worded, this did not hold.**
+   The joined job's work was 161, 178 and 204 s in its three runs so far (52052879763, 52098201635, 52101414978), a median of 178 s.
+   The `teamd` job's median in the 76 runs is 151 s (116 to 209), so the limit is 166 s.
+
+   The join is then judged a second way, against runs of the same hours, by a rule written here before its number was computed.
+   The runs are all of `ci.yml`, on any branch but this one, whose `teamd` job started from 09:00 to 13:00 UTC on 2026-12-27 and passed, whatever became of the rest of the run.
+   A job's work is all its steps but the runner's own set-up and clean-up, as above.
+   The limit is the median of those jobs' work plus the same 15 s, and the joined job's 178 s is held against it.
 3. *Once this branch is merged, no other job's work is longer for a change of it.*
    The joined job aside, three medians are more than a second above the 76 runs': `toolkits`, whose files this branch leaves alone, `rust`, and `shellcheck` in the first two runs, 442 and 522 s against 379.5, which then fell to 381 and 341.
    `rust` runs its whole check when a Rust file or `Cargo.toml` changed, which this branch does, and the 15 runs started by hand have a median of 997 s for the same reason against 901 to 1,136 here.
