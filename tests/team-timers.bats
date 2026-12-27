@@ -992,6 +992,8 @@ SH
   local hung=$BATS_TEST_TMPDIR/hung
   fake_checkpoint <<SH
 trap '' TERM
+echo "stage: ledger, 0.1 s in (lease check took 0.100 s, cpu 0.010 s)"
+echo "stage: T1 home: pushes, 0.2 s in (T1 home: snapshots took 0.100 s, cpu 0.010 s)"
 echo "a line before it hangs"
 command -p sleep 30 &
 echo "\$!" >>'$hung'
@@ -1002,8 +1004,14 @@ SH
   assert_equal "$output" "$(cat "$log")"
   # With no good checkpoint yet, its first failure alerts, before the later steps.
   assert_equal "$(steps "$output")" "lease checkpoint alert pack janitor"
-  assert_equal "$(grep -E '^[^ ]+ checkpoint: ' <<<"$output" | cut -d' ' -f2-)" "checkpoint: a line before it hangs
+  assert_equal "$(grep -E '^[^ ]+ checkpoint: ' <<<"$output" | cut -d' ' -f2-)" "checkpoint: stage: ledger, 0.1 s in (lease check took 0.100 s, cpu 0.010 s)
+checkpoint: stage: T1 home: pushes, 0.2 s in (T1 home: snapshots took 0.100 s, cpu 0.010 s)
+checkpoint: a line before it hangs
+checkpoint: failed: its last stage: T1 home: pushes, 0.2 s in (T1 home: snapshots took 0.100 s, cpu 0.010 s)
 checkpoint: failed: timed out after 1 s"
+  # The failures log, kept when the heartbeat log's trimming has dropped the stage lines, has the
+  # last.
+  assert_contains "$(problems)" "checkpoint: failed: its last stage: T1 home: pushes, 0.2 s in"
   [[ -s $(day_report) ]]
   assert_equal "$(grep -c . "$hung")" 2
   assert_equal "$(still_running "$hung")" ""

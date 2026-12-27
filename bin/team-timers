@@ -1463,7 +1463,9 @@ lease_step() {
 # line is logged, then each stderr line, which holds problems only: a warning as "checkpoint:
 # warning: <part>: <reason>", any other line as "checkpoint: failed: <line>", each without its
 # "team-checkpoint: " prefix, at most CHECKPOINT_PROBLEM_LINES of them and a count of the rest. A
-# checkpoint that fails, times out or exits 75 is a failed step: the steps after it still run.
+# checkpoint that fails, times out or exits 75 is a failed step: the steps after it still run. One
+# that times out has the last stage line it said on a problem line too, "checkpoint: failed: its
+# last stage: ...", which the failures log keeps after the heartbeat log's trimming drops the rest.
 checkpoint_step() {
   local rc=0 out line kind shown=0 total=0 first='' fails=0 usage=''
   out=$(TEAM_HOME=$TEAM_HOME timeout --kill-after="$KILL_SECONDS" "$CHECKPOINT_TIMEOUT" "$bin/team-checkpoint" \
@@ -1492,7 +1494,11 @@ checkpoint_step() {
   fi
   case $rc in
     0) step_ok checkpoint ;;
-    124 | 137) step_failed checkpoint "timed out after $CHECKPOINT_TIMEOUT s" ;;
+    124 | 137)
+      line=$(grep '^stage: ' <<<"$out" | tail -n 1) || true
+      [[ -z $line ]] || problem checkpoint "failed: its last $line"
+      step_failed checkpoint "timed out after $CHECKPOINT_TIMEOUT s"
+      ;;
     *)
       failed=1
       ((total)) || problem checkpoint "failed: team-checkpoint exited $rc with no reason on stderr"
