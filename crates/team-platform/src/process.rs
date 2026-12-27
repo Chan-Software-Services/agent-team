@@ -11,7 +11,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, kill_process_group};
-use team_model::error::{Class, Error, FileAction, PlatformReason};
+use team_model::error::{Error, FileAction, PlatformReason};
 
 use crate::Platform;
 use crate::files::unavailable;
@@ -350,14 +350,10 @@ fn left(first: Option<&Error>, pid: u32) -> Error {
         "it did not end within {} s of KILL, so it is left",
         AFTER_TERMINATE.as_secs()
     );
-    Error {
-        class: first.map_or(Class::Unavailable, |first| first.class),
-        reason: PlatformReason::WaitFailed {
-            pid,
-            cause: first.map_or(unended.clone(), |first| format!("{first}; {unended}")),
-        }
-        .into(),
-    }
+    Error::from(PlatformReason::WaitFailed {
+        pid,
+        cause: first.map_or(unended.clone(), |first| format!("{first}; {unended}")),
+    })
 }
 
 fn stopped<P: Platform + ?Sized>(platform: &P, mut child: Child, first: Error) -> Error {

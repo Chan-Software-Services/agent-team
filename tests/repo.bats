@@ -3049,7 +3049,7 @@ YAML
 @test "tests/run, the team-heavy lock it runs under, and servers/install, which its toolkit tests run, need no team home" {
   unset TEAM_HOME
   run -2 --separate-stderr "$REPO_ROOT/tests/run" nothing
-  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
   run -0 --separate-stderr "$REPO_ROOT/bin/team-heavy" run -- echo ran
   assert_equal "$output" ran
   run -2 --separate-stderr "$REPO_ROOT/servers/install" nothing
@@ -3427,9 +3427,10 @@ installs_comment_check() {
         run: tests/run rust"
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
   # Bubblewrap, and the runner's leave to start it, before the checks that run the link fetcher's
-  # sandbox tests, and only for a change that has any to run.
+  # sandbox tests, and only for a change that has any to run, or on a trial commit, which runs
+  # them whatever it changes.
   assert_equal "$(sed -n '/^      - name: Install bubblewrap /,/^      - name: Start the runner/p' <<<"$block" | sed '1,2d;$d')" \
-    '          if [[ -n ${RUST_BASE:-} ]]; then
+    '          if [[ -n ${RUST_BASE:-} && $GITHUB_EVENT_NAME != merge_group ]]; then
             paths=$(tests/run rust --changed "$RUST_BASE" --list)
             [[ -n $paths ]] || exit 0
           fi
@@ -3438,9 +3439,10 @@ installs_comment_check() {
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --version'
   # Then the runner user's systemd manager, for the Linux adapter's live service case, waited on
-  # for at most 30 seconds and failing when it never answers, and only for a change that runs it.
+  # for at most 30 seconds and failing when it never answers, and only for a change that runs it,
+  # or on a trial commit.
   assert_equal "$(sed -n "/^      - name: Start the runner user's systemd manager /,/^      - name: Check what/p" <<<"$block" | sed '1,2d;$d')" \
-    '          if [[ -n ${RUST_BASE:-} ]]; then
+    '          if [[ -n ${RUST_BASE:-} && $GITHUB_EVENT_NAME != merge_group ]]; then
             paths=$(tests/run rust --changed "$RUST_BASE" --list)
             [[ -n $paths ]] || exit 0
           fi
@@ -3460,6 +3462,37 @@ installs_comment_check() {
           exit 1'
   # No cache action and no sccache: the workspace builds in well under the limit.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the rust job caches" >&2; return 1; fi
+}
+
+# A crate's test may read a file that no Rust path names, so a trial commit runs the crates' tests
+# when the check of what its change reaches ran nothing.
+@test "CI's rust job runs the crates' tests on a trial commit that reaches no Rust path, right after its check" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block step dir=$BATS_TEST_TMPDIR/head label list asked
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  step=$(awk '/^      - /{step++} $0 == "      - name: Check what the change reaches" {base = step} base && step == base + 1' <<<"$block")
+  assert_equal "$step" "      - name: Test the crates on a trial commit that reaches no Rust path
+        if: github.event_name == 'merge_group'
+        run: |
+          paths=\$(tests/run rust --changed \"\$RUST_BASE\" --list)
+          [[ -n \$paths ]] || tests/run rust --tests"
+  # The script, as GitHub runs a run: step, over a stand-in tests/run that logs its arguments and
+  # lists <list>.
+  mkdir -p "$dir/tests"
+  run_block <<<"$step" >"$dir/step.sh"
+  shared_make rust-job-tests-run <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>asked
+[[ $* != *--list ]] || printf '%s' "$STAND_IN_LIST"
+EOF
+  ln -f "$BATS_RUN_TMPDIR/shared/rust-job-tests-run" "$dir/tests/run"
+  while IFS='|' read -r label list asked; do
+    : >"$dir/asked"
+    STAND_IN_LIST=$list RUST_BASE=aaa111 run -0 bash -c 'cd "$1" && bash -e step.sh' _ "$dir"
+    assert_equal "$label: $(paste -sd, "$dir/asked")" "$label: $asked"
+  done <<'CASES'
+a change that reaches no Rust path||rust --changed aaa111 --list,rust --tests
+a change that reaches a Rust path|Cargo.lock|rust --changed aaa111 --list
+CASES
 }
 
 # The rust job holds the comment lines of bin/ and tests/ to the width on every event: with the
@@ -4049,7 +4082,7 @@ CASES
   for k in '--shard 0/3' '--shard 4/3' '--shard 1/0' '--shard 1/3x' '--list' '--shard' '--shard 1/3 --list x'; do
     # shellcheck disable=SC2086 # each form splits into its words
     run -2 --separate-stderr "$REPO_ROOT/tests/run" bats $k
-    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
   done
   run -2 --separate-stderr "$REPO_ROOT/tests/run" toolkits --shard 1/3
   for k in '' 0 3x '3 4' 'update x' 'update 1 2' plan 'plan 0' 'plan x' 'plan 4 4' 'plan 4 --files' 'plan 4 --files a b' 'plan 4 --list a'; do
@@ -4511,7 +4544,7 @@ tests/repo.bats"
     run -2 --separate-stderr "$copy/tests/run" bats --changed $k
   done
   run -2 --separate-stderr "$copy/tests/run" bats --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
   run -2 --separate-stderr "$copy/tests/run" bats --shard 1/3 --changed
   run -1 --separate-stderr "$copy/tests/run" bats --changed --list
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run bats --changed <base>)"
@@ -4870,7 +4903,7 @@ SH
     run -2 --separate-stderr "$copy/tests/run" shellcheck $k
   done
   run -2 --separate-stderr "$copy/tests/run" shellcheck --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
   run -1 --separate-stderr "$copy/tests/run" shellcheck --changed
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run shellcheck --changed <base>)"
   [[ ! -e $STUB_CALLS/shellcheck.log ]]

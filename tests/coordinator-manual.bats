@@ -65,7 +65,7 @@ manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
 # Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills"
 # alone.
-manual_bytes=29743
+manual_bytes=29742
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -539,7 +539,7 @@ $WORKER_INSTRUCTIONS"
 
 @test "the manual's ops lines say each ops launch, the load check's included, needs a message of Daniel's of its own, at most an hour old" {
   grep -qF '`<link>` is Daniel'"'"'s message in `#coordinator` or the thread, at most an hour old, one per launch, so a relaunch needs a new one' "$manual"
-  grep -qF 'its `--role ops` form only with Daniel at the PC and on a message of theirs (`--request <link>`)' "$manual"
+  grep -qF 'its `--role ops` form only with Daniel at hand and on a message of theirs (`--request <link>`)' "$manual"
   # The hour is the library's limit.
   grep -qx 'OPS_REQUEST_MAX_AGE=3600' "$REPO_ROOT/bin/lib/team.sh"
 }

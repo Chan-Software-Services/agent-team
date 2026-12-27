@@ -426,6 +426,7 @@ impl From<ConfigReason> for Reason {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Error {
     pub class: Class,
     pub reason: Reason,

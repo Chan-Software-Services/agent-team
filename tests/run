@@ -35,15 +35,15 @@
 # of checks, so the fan-outs of several workers' runs together would pass the team's share of cores,
 # where no systemd slice holds them (macOS), and one or two scripts are never more than two checks,
 # which the lock's wait, up to hours behind a suite, would cost more than.
-# Rust alone, with or without --changed, and a shellcheck of one or two scripts are test runs
-# (team-heavy test, kinds agent-team:tests-run-rust and agent-team:shellcheck): they take no lock
-# and share the machine, but wait for memory; under a run already (TEAM_RUN_ENTRY set) they run at
-# once. When team-heavy exits 75 (a wait for the lock or for room ran out, or it stopped the run to
-# free memory), tests/run ends with that exit and team-heavy's line.
+# Rust alone, with --changed, --tests or neither, and a shellcheck of one or two scripts are test
+# runs (team-heavy test, kinds agent-team:tests-run-rust and agent-team:shellcheck): they take no
+# lock and share the machine, but wait for memory; under a run already (TEAM_RUN_ENTRY set) they run
+# at once. When team-heavy exits 75 (a wait for the lock or for room ran out, or it stopped the run
+# to free memory), tests/run ends with that exit and team-heavy's line.
 #
 # Usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n>
 #          [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base>
-#          [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]
+#          [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]
 #        (default: all four)
 # With --changed, shellcheck checks only the shell scripts a change touches, the check itself
 # taking seconds (for more than 2 scripts, after any wait for the heavy-run lock, above), as a
@@ -146,11 +146,13 @@
 # CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS to TEAM_JOBS, else team-capacity jobs when a team home
 # is found, else neither (cargo's default, the CPU count: CI, a fresh clone), and RUSTC_WRAPPER to
 # sccache when it is unset and sccache is on PATH; then its steps run with no TMPDIR, unless
-# RUSTC_WRAPPER is set empty (bin/lib/teamd.sh, teamd_unset_cargo_tmpdir). With --changed, it runs
-# only when a Rust path changed since <base> (the paths bats --changed starts from), printing those
-# paths first and waiting for no memory when none did: it then prints "rust: no Rust path changed,
-# nothing to check" and passes; --list prints the paths, one per line, and runs nothing. The Rust
-# paths, each group with why it is one:
+# RUSTC_WRAPPER is set empty (bin/lib/teamd.sh, teamd_unset_cargo_tmpdir). With --tests, it runs the
+# third step alone, cargo nextest run, with the same tool check, job counts, TEAM_CLI and lines, as
+# CI's rust job does on a trial commit that reaches no Rust path; it takes no --changed. With
+# --changed, it runs only when a Rust path changed since <base> (the paths bats --changed starts
+# from), printing those paths first and waiting for no memory when none did: it then prints "rust:
+# no Rust path changed, nothing to check" and passes; --list prints the paths, one per line, and
+# runs nothing. The Rust paths, each group with why it is one:
 # - Cargo.toml, Cargo.lock, clippy.toml, deny.toml, rust-toolchain.toml, .config/nextest.toml,
 #   comment-check.toml, comment-check-baseline.json and bin/lib/tools.lock (which pins
 #   comment-check): the settings of the check's tools;
@@ -207,8 +209,8 @@ source "$root/bin/lib/team.sh" "$@"
 # shellcheck source=bin/lib/shell-files.sh
 source "$root/bin/lib/shell-files.sh"
 
-usage="usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
-what=${1:-all} shard='' changed='' base='' list='' clock=''
+usage="usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
+what=${1:-all} shard='' changed='' base='' list='' clock='' tests_only=''
 if [[ ($what == bats || $what == shellcheck || $what == rust) && $# -gt 1 && $2 == --changed ]]; then
   changed=1 base=origin/dev
   rest=("${@:3}")
@@ -251,6 +253,8 @@ elif [[ $what == bats && $# -gt 1 ]]; then
   fi
   shard=$3
   if [[ $# -eq 4 ]]; then [[ $4 == --list ]] || usage_error "$usage"; list=1; fi
+elif [[ $what == rust && $# -eq 2 && $2 == --tests ]]; then
+  tests_only=1
 else
   [[ $# -le 1 && $what =~ ^(all|shellcheck|bats|toolkits|rust)$ ]] || usage_error "$usage"
 fi
@@ -630,10 +634,11 @@ fetch_advisories() {
   done
 }
 
-# The Rust check's ten steps in the root, each named on a line of its own first, stopping at the
-# first that fails, naming it (see the header).
+# The Rust check's ten steps in the root, or under --tests its nextest step alone, each named on a
+# line of its own first, stopping at the first that fails, naming it (see the header).
 run_rust() {
-  local tool missing=() count step cmd deny_out deny_rc
+  local tool missing=() count step steps cmd deny_out deny_rc
+  local nextest='cargo nextest run --workspace --locked --no-tests=pass'
   for tool in cargo cargo-nextest cargo-deny comment-check; do
     command -v "$tool" >/dev/null || missing+=("$tool")
   done
@@ -654,11 +659,13 @@ run_rust() {
   # The scripts a Rust test runs read the registry through `team project`, so they run the
   # workspace's own team, which the nextest step builds.
   export TEAM_CLI=${TEAM_CLI:-$root/target/debug/team}
-  for step in 'cargo fmt --all --check' \
-    'cargo clippy --workspace --all-targets --locked -- -D warnings' \
-    'cargo nextest run --workspace --locked --no-tests=pass' \
-    'cargo test --doc --workspace --locked' \
-    'cargo-deny --locked --config deny.toml check'; do
+  steps=('cargo fmt --all --check'
+    'cargo clippy --workspace --all-targets --locked -- -D warnings'
+    "$nextest"
+    'cargo test --doc --workspace --locked'
+    'cargo-deny --locked --config deny.toml check')
+  [[ -z $tests_only ]] || steps=("$nextest")
+  for step in "${steps[@]}"; do
     echo "rust: $step"
     # The check reads the advisory database offline, from the copy fetch_advisories took, so a
     # network that fails once costs a retry and one that stays down is named for what it is.
@@ -674,6 +681,7 @@ run_rust() {
     # shellcheck disable=SC2086
     $cmd || { echo "rust: $step failed"; return 1; }
   done
+  [[ -z $tests_only ]] || return 0
   step="the policy refuses tests/fixtures/rust-deny's refused-license (GPL-3.0-only)"
   echo "rust: $step"
   deny_rc=0

@@ -133,16 +133,10 @@ pub(crate) async fn plan_files(
             let registry = posts::registry(shared)
                 .await?
                 .map_err(|why| Error::from(ItemReason::AskRefused(why)))?;
-            let task_dir = registry
-                .get(project)
-                .map(|found| found.task_dir.trim_end_matches('/').to_owned())
-                .ok_or_else(|| {
-                    Error::from(ItemReason::AskRefused(format!(
-                        "team project: unknown project '{project}'; known: {}",
-                        registry.names().join(", ")
-                    )))
-                })?;
-            let dir = Path::new(&worktree).join(&task_dir);
+            let found = registry
+                .project(project)
+                .map_err(|reason| Error::from(ItemReason::AskRefused(reason.to_string())))?;
+            let dir = Path::new(&worktree).join(found.task_dir.trim_end_matches('/'));
             files.push(dir.join("spec.md"));
             files.push(dir.join("scope.txt"));
         }
