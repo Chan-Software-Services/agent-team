@@ -206,6 +206,37 @@ profile = "minimal"
 components = ["rustfmt", "clippy", "rust-analyzer", "rust-src"]'
 }
 
+# Print where bin/lib/tool-dirs differs from what bin/lib/tools.jq writes from bin/lib/tools.lock in
+# <checkout>, and the command that writes it, or nothing: tool_dirs_breaks <checkout>
+tool_dirs_breaks() {
+  local lines
+  lines=$(jq -L "$1/bin/lib" -r 'include "tools"; tool_dir_lines' "$1/bin/lib/tools.lock")
+  diff "$1/bin/lib/tool-dirs" - <<<"$lines" && return 0
+  echo "bin/lib/tool-dirs is not what bin/lib/tools.lock gives; in the checkout run:"
+  echo "jq -L bin/lib -r 'include \"tools\"; tool_dir_lines' bin/lib/tools.lock >bin/lib/tool-dirs"
+}
+
+# The library reads the tool directories from bin/lib/tool-dirs at every script's start, so the file
+# is held to the lock: each OS's directories in the lock's order, unresolved.
+@test "bin/lib/tool-dirs is what tools.jq writes from tools.lock, and a lock with one directory more fails with the command that writes it" {
+  assert_equal "$(tool_dirs_breaks "$REPO_ROOT")" ""
+  local copy=$BATS_TEST_TMPDIR/copy os
+  mkdir -p "$copy/bin/lib"
+  cp "$REPO_ROOT/bin/lib/tools.jq" "$REPO_ROOT/bin/lib/tool-dirs" "$copy/bin/lib/"
+  for os in arch macos; do
+    assert_equal "$(sed -n "s/^$os //p" "$REPO_ROOT/bin/lib/tool-dirs")" \
+      "$(jq -L "$REPO_ROOT/bin/lib" -r --arg os "$os" \
+        'include "tools"; tool_dirs($os; "~"; "@NVM_DIR@"; "@HOMEBREW_PREFIX@"; "")' "$REPO_ROOT/bin/lib/tools.lock")"
+  done
+  jq '.tools += [{name: "new", path: {macos: "~/.new/bin"}}]' "$REPO_ROOT/bin/lib/tools.lock" >"$copy/bin/lib/tools.lock"
+  run -0 tool_dirs_breaks "$copy"
+  assert_contains "$output" '> macos ~/.new/bin'
+  # The command it prints, run there, mends the file.
+  (cd "$copy" && bash -c "$(tail -n 1 <<<"$output")")
+  assert_equal "$(tool_dirs_breaks "$copy")" ""
+  assert_equal "$(tail -n 1 "$copy/bin/lib/tool-dirs")" 'macos ~/.new/bin'
+}
+
 # The dependency policy's sources rule, which needs a fetch to show live, so it is held here:
 # crates come from crates.io alone, no other registry and no git source.
 @test "deny.toml's [sources] refuses every registry but crates.io and every git source" {
@@ -833,10 +864,11 @@ help_breaks() {
 # loads a module before the ones it includes, unless the program loaded them first, and so frees
 # the definitions only another module calls, which the calls then read after they are freed
 # (jqlang/jq#3620, fixed after 1.8.2); a program's includes load last first, so a dependency
-# listed after its module loads before it. A ledger_jq line's --include <module> is read as that
-# include, with the ledger and upcast ledger_jq loads after them: jq_include_breaks <root>
+# listed after its module loads before it. An --include <module> of a ledger_jq line, or of a
+# ledger_read <mode> one, which hands it to ledger_jq, is read as that include, with the ledger and
+# upcast ledger_jq loads after them: jq_include_breaks <root>
 jq_include_breaks() {
-  local root=$1 file m d e hit path line text rest changed=1
+  local root=$1 file m d e hit path line text rest changed=1 runs='ledger_(jq|read [^ ]+) --include '
   local -A deps=()
   for file in "$root"/bin/lib/*.jq; do
     m=$(basename "$file" .jq)
@@ -862,8 +894,8 @@ jq_include_breaks() {
         [[ $rest == *"include \"$d\""* ]] || echo "$path:$line: $m needs $d"
       done
     done
-  done < <(cd "$root" && grep -rn --exclude='*.jq' --exclude-dir=node_modules -e 'include "' -e 'ledger_jq --include ' bin tests toolkits 2>/dev/null |
-    sed -E '/ledger_jq --include /{ s/--include ([a-z_]+)/include "\1"/g; s/$/ include "ledger"; include "upcast"/; }' | sort)
+  done < <(cd "$root" && grep -rnE --exclude='*.jq' --exclude-dir=node_modules -e 'include "' -e "$runs" bin tests toolkits 2>/dev/null |
+    sed -E "/$runs/"'{ s/--include ([a-z_]+)/include "\1"/g; s/$/ include "ledger"; include "upcast"/; }' | sort)
 }
 
 @test "every jq program that includes a module of bin/lib includes the modules it includes after it, for jq 1.8.2" {
@@ -883,6 +915,8 @@ jq -n -L lib 'include "b"; b'
 jq -n -L lib 'include "c"; c'
 ledger_jq --include b --include c 'b'
 ledger_jq --include a --include c 'a'
+ledger_read sweep --include b --include c 'b'
+ledger_read T3 --include a --include b 'a'
 EOF
   mkdir -p "$root/tests/helpers" "$root/toolkits/x/scripts" "$root/toolkits/x/node_modules/y"
   printf '%s\n' "jq -n -L \"\$lib\" 'include \"b\"; b'" >"$root/tests/helpers/x.bash"
@@ -893,6 +927,8 @@ bin/tool:2: a needs c
 bin/tool:2: b needs c
 bin/tool:3: b needs c
 bin/tool:6: a needs b
+bin/tool:8: a needs c
+bin/tool:8: b needs c
 tests/helpers/x.bash:1: b needs c
 toolkits/x/scripts/run:1: a needs b"
 }
@@ -4333,11 +4369,35 @@ changed_rebase() {
   ln "$(shared changed-records <<<$'#!/usr/bin/env bash\nsource "$(dirname "$0")/lib/team.sh"\ncommit_records x')" "$copy/bin/team-zzrecords"
   echo '@test "team-zzrecords" { true; }' >"$copy/tests/team-zzrecords.bats"
   changed_rebase "$copy"
-  for path in bin/lib/team.sh bin/lib/tools.jq bin/lib/tools.lock bin/lib/records bin/lib/guarded bin/team; do
+  for path in bin/lib/team.sh bin/lib/tool-dirs bin/lib/records bin/lib/guarded bin/team; do
     cp --remove-destination "$REPO_ROOT/$path" "$copy/$path"
     echo '# changed' >>"$copy/$path"
     run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
     assert_equal "$output" "$(cd "$copy" && printf '%s\n' tests/*.bats | LC_ALL=C sort)"
+    git -C "${copy:?}" checkout -q -- "$path"
+  done
+}
+
+# The tools' lock and its jq module, which the library does not read, reach the files naming them
+# and those of the files under bin/ that do, not every file. Each of the two names the other, so
+# either reaches the files naming one of them.
+@test "tests/run bats --changed reaches the files naming tools.lock or tools.jq from either, not every file" {
+  local copy=$BATS_TEST_TMPDIR/copy path
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  echo '@test "the pins" { grep -q pin "$REPO_ROOT/bin/lib/tools.lock"; }' >"$copy/tests/names-lock.bats"
+  echo '@test "the module" { grep -q def "$REPO_ROOT/bin/lib/tools.jq"; }' >"$copy/tests/names-module.bats"
+  echo '@test "the doctor" { team-doctor --json; }' >"$copy/tests/crash.bats"
+  changed_rebase "$copy"
+  for path in bin/lib/tools.lock bin/lib/tools.jq; do
+    cp --remove-destination "$REPO_ROOT/$path" "$copy/$path"
+    echo >>"$copy/$path"
+    run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
+    assert_equal "$output" "tests/coordinator-manual.bats
+tests/crash.bats
+tests/names-lock.bats
+tests/names-module.bats
+tests/repo.bats"
     git -C "${copy:?}" checkout -q -- "$path"
   done
 }
