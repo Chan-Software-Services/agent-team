@@ -67,7 +67,8 @@ A replay that keeps something from an earlier commit can use it only where what 
 Take a commit whose input differs from every input the replay has worked on, and a replay that does no run on it.
 All it can have looked at is that the bytes differ, and the model has no other tool that says what the difference does.
 Put in place of the differing bytes others that change the answer, a source that no longer compiles or a script with a fault that shellcheck names.
-The replay has done the same work in both cases, so it gives one answer for both and is wrong on one.
+The change is one that alters this input's answer and no other's, as one in a library's variable that only this script uses, so a run on another input that read the same bytes answers as before.
+The replay has then learned the same in both cases, so it gives one answer for both and is wrong on one.
 So each new input costs a run of its own.
 
 **The builds: five.**
@@ -386,7 +387,8 @@ The second failed.
 
 1. *What the tests add is no more than what the join saves.*
    One job's set-up, checkout and clean-up was 6.7 s of a runner on average over the 76 runs (median 6, 4 to 12).
-   `tests/shellcheck-passes.bats` takes 16 to 17 s of file time on a runner as it is now.
+   `tests/shellcheck-passes.bats` took 17 s of file time on a runner at `3a179727d` and 16 s at `75f079c19`.
+   Its tests have more cases since the rule was widened, and no runner's time of it with them is given here: the condition would fail if they added more than about 5 s.
    The three cases new in `tests/teamd-build.bats` and the one new in `tests/harness.bats` take 1.6 CPU s on the machine of the replays, less bats' own start, where that whole file takes 12.1, so about 2.2 s on a runner (medians of five runs of each case and three of the file).
    A shard runs four files at once, so a quarter of those 19.2 s, 4.8 s, is what they hold a runner for.
    The one case new in `tests/code-follow-cargo.bats` runs in `toolkits`, where it took 0.2 s in run 52114632991.
@@ -413,7 +415,7 @@ The second failed.
 
    The join is kept with the condition failed, by a decision of the task's coordinator and not by this measurement: the plan had accepted that a run's shards may start up to 205 s later, for 3 to 4 minutes sooner on average.
 3. *Once this branch is merged, no other job's work is longer for a change of it.*
-   The joined job aside, three medians are more than a second above the 76 runs': `toolkits`, `rust`, and `shellcheck` in the first two runs, 442 and 522 s against 379.5, which then fell to 381 and 341.
+   The joined job aside, and the `teamd` job it takes the place of, three medians are more than a second above the 76 runs': `toolkits`, `rust`, and `shellcheck` in the first two runs, 442 and 522 s against 379.5, which then fell to 381 and 341.
    `toolkits` runs one new case of this branch for every later run too, in `tests/code-follow-cargo.bats`, the 0.2 s of the first condition; `dev`'s own run, without it, took 24.8 minutes against 21.4 to 33.4 here.
    `rust` runs its whole check when a Rust file or `Cargo.toml` changed, which this branch does, and the 15 runs started by hand have a median of 997 s for the same reason against 901 to 1,136 here.
    `future-clock` runs the test files a pull request changes a second time, so here it runs the new file too, 14 to 24 s.
@@ -478,14 +480,14 @@ Added to the replays' totals, which is a sum of two measurements and not a run, 
 The checks here cost more than in the replays under the replayed rule too, 86 to 90 against 72 to 79, on a machine with other work, so only the differences are used.
 In the day's estimate the repeats left would be about 23% and not 12%, so its higher figure for them would be about 2,300 CPU seconds a day in place of 1,200, and the day would still fall by about 9 to 11%.
 The builds were not measured again, since no build reads this rule, and every other figure in this proof stays that of the replayed rule.
-The bound does not move: it counts the inputs shellcheck opened and not those a rule picks.
+The bound does not move: it counts the different inputs, by the files shellcheck opened, of the 60 picks both sides share.
 
 **What `dev` brought.**
 This branch has since merged `990c7e6fb`, which changes `bin/lib/teamd.sh`: a linked worktree whose build is missing or out of date takes a copy of the main checkout's release build instead, when this machine's store holds one made of the very same sources, compiler and settings.
 Where the store has none, a bats run builds with the `bats` profile as measured here, and only a release build fills the store.
 No replay was run on the merged code, and the figures above stay those of the two commits they name.
 It has also merged `2133eaa72`, which changes no file this proof covers and nothing under `.github`, `552024180` and `2b46054bf`.
-The last changes neither, and `552024180` changes under `.github` only the time limit of the toolkits job, from 35 to 70 minutes, and three of the covered files, none in a way that moves a figure of one side alone: `bin/lib/teamd.sh` finds its checkout without starting a process, `tests/run` leaves one more directory of installed packages out of a list and words its header anew, and `tests/helpers/common.bash` gains helpers for other tests.
+The last changes neither, and `552024180` changes under `.github` only the time limit of the toolkits job, from 35 to 70 minutes, and three of the covered files, none in a way that moves a figure of one side alone: `bin/lib/teamd.sh` finds its checkout without starting a process when the library sources it, `tests/run` leaves one more directory of installed packages out of a list and words its header anew, and `tests/helpers/common.bash` gains helpers for other tests.
 
 - **In the replay nothing could be taken.**
   The store holds builds of the main checkout's own `dev`, and a replay's sources are older commits with other files laid over them.
