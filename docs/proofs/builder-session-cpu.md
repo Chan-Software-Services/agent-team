@@ -343,7 +343,7 @@ None of these is said to be the least a build or a check could cost: they are wh
 Runner minutes are the time all jobs of a run hold a runner.
 Clock minutes run from a run's creation to the end of `test`.
 **Before** is the 76 successful runs among the last 100 of `ci.yml`, created between 2026-12-24 14:03 and 2026-12-25 08:51 UTC.
-**After** is each successful run of this branch so far: 51939102210 (`858140136`, the quick build), 52025626159 (`63c446c54`, the reused passes), 52038020388 (`3a179727d`, the same with cheaper tests) and 52052879763 (`75f079c19`, the joined job).
+**After** is each run of this branch that had succeeded by 2026-12-27 13:15 UTC: 51939102210 (`858140136`, the quick build), 52025626159 (`63c446c54`, the reused passes), 52038020388 (`3a179727d`, the same with cheaper tests) and 52052879763 (`75f079c19`, the joined job).
 Beside them is `dev`'s own run on `317a42b69`, 52038323914, which has none of this branch's changes.
 
 Runner minutes by job:
@@ -374,7 +374,7 @@ The clock, in minutes:
 | from there to the end of `test` | 4.9 | 12.0 | 8.6 | 15.8 | 4.0 | 10.5 |
 
 **These clocks show nothing about the joined job.**
-One run has it, and among these five runs alone the last shard's wait goes from 18 to 78 minutes, by what else GitHub's runners were given.
+One of these five runs has it, and among the five the last shard's wait goes from 18 to 78 minutes, by what else GitHub's runners were given.
 The clock with its waits is judged by the 76 past runs, each against itself: what each would have taken had its plan and its build been one job, by the waits it really had.
 Which of the two runners the one job would have got is not known, so both are worked out.
 On the build's, a run is 4.1 minutes sooner on average, over a minute sooner in 29 runs and later in 42 by at most 13 s.
@@ -382,6 +382,7 @@ On the plan's, it is 3.3 minutes sooner on average, over a minute sooner in 28 a
 No measurement after the change shows that the clock did not grow, since the branch's own runs are too few, and this proof does not claim one.
 
 **The three conditions set for CI.**
+The second failed.
 
 1. *What the tests add is no more than what the join saves.*
    One job's set-up, checkout and clean-up was 6.7 s of a runner on average over the 76 runs (median 6, 4 to 12).
@@ -391,14 +392,24 @@ No measurement after the change shows that the clock did not grow, since the bra
    Together 5.2 s against 6.7 s.
    The other files this branch changes stay inside what one file differs by from run to run.
 2. *The joined job's own work is at most 15 s longer than the `teamd` job's was.*
-   **As worded, this did not hold.**
-   The joined job's work was 161, 178 and 204 s in its three runs so far (52052879763, 52098201635, 52101414978), a median of 178 s.
-   The `teamd` job's median in the 76 runs is 151 s (116 to 209), so the limit is 166 s.
+   **This failed, both ways it was judged.**
+   The joined job's work was 161, 178 and 204 s in its first three runs (52052879763, 52098201635, 52101414978), a median of 178 s.
+   The last two of those runs were on later commits and had not succeeded as a whole by then, so they are not in the tables above; the job itself passed in each.
+   The `teamd` job's median in the 76 runs is 151 s (116 to 209), so the limit is 166 s, and the joined job is 12 s over it.
 
-   The join is then judged a second way, against runs of the same hours, by a rule written here before its number was computed.
+   The join was then judged a second way, against runs of the same hours, by a rule written here before its number was computed.
    The runs are all of `ci.yml`, on any branch but this one, whose `teamd` job started from 09:00 to 13:00 UTC on 2026-12-27 and passed, whatever became of the rest of the run.
    A job's work is all its steps but the runner's own set-up and clean-up, as above.
    The limit is the median of those jobs' work plus the same 15 s, and the joined job's 178 s is held against it.
+   There are 27 such jobs, with a median of 158 s (119 to 205), so the limit is 173 s, and the joined job is 5 s over it.
+   The first of its three readings, the lowest, is from before those hours.
+
+   What follows explains the readings and is no third way to judge them: it was worked out after the second reading was seen.
+   The steps other than the compile took 29, 29 and 25 s in the joined job, against a median of 15 s in the `teamd` jobs, so the join adds 10 to 14 s of steps.
+   The compile, whose command the join leaves as it was, took 132, 149 and 179 s, against a median of 140 s (107 to 189) in those 27 jobs.
+   One runner's compile differs from another's by more than the 15 s allowed, so three readings do not tell the join's cost from the runner's.
+
+   The join is kept with the condition failed, by a decision of the task's coordinator and not by this measurement: the plan had accepted that a run's shards may start up to 205 s later, for 3 to 4 minutes sooner on average.
 3. *Once this branch is merged, no other job's work is longer for a change of it.*
    The joined job aside, three medians are more than a second above the 76 runs': `toolkits`, whose files this branch leaves alone, `rust`, and `shellcheck` in the first two runs, 442 and 522 s against 379.5, which then fell to 381 and 341.
    `rust` runs its whole check when a Rust file or `Cargo.toml` changed, which this branch does, and the 15 runs started by hand have a median of 997 s for the same reason against 901 to 1,136 here.
@@ -437,6 +448,7 @@ The replays ran at `75f079c19`.
 This branch has since merged `990c7e6fb`, which changes `bin/lib/teamd.sh`: a linked worktree whose build is missing or out of date takes a copy of the main checkout's release build instead, when this machine's store holds one made of the very same sources, compiler and settings.
 Where the store has none, a bats run builds with the `bats` profile as measured here, and only a release build fills the store.
 No replay was run on the merged code, and the figures above stay those of the two commits they name.
+It has also merged `2133eaa72`, which changes no file this proof covers and nothing under `.github`.
 
 - **In the replay nothing could be taken.**
   The store holds builds of the main checkout's own `dev`, and a replay's sources are older commits with other files laid over them.
