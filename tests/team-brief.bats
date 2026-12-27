@@ -943,6 +943,7 @@ $(checked)
   assert_contains "$brief" "$(verdict "${heads[T12]}" .scratch/task .scratch/task/rereview.md widening)"
   assert_contains "$brief" "then write the same result alone to \`.scratch/task/rereview.md\`.
   $(design_section "\`.scratch/task/rereview.md\`")
+  $(user_rule)
   $(not_verified .scratch/task/rereview.md)
   $(marks "${revs[T12]}")
 $(checked)
@@ -986,11 +987,13 @@ $(names_fix)
   run_bin -0 team-brief T14 rereview --name rereview --set pr=$pr --set head="${heads[T14]}" --set "since=the fix"
   assert_contains "$(<"$output")" "$written \`.work/task/rereview.md\`.
   $(design_section "\`.work/task/rereview.md\`")
+  $(user_rule)
   $(not_verified .work/task/rereview.md posts)
   Mark a new finding"
   run_bin -0 team-brief T14 verify --name verify --set pr=$pr --set head="${heads[T14]}" --set findings=5
   assert_contains "$(<"$output")" "$written \`.work/task/rereview.md\`.
   $(design_section "\`.work/task/rereview.md\`" verify)
+  $(user_rule)
   $(not_verified .work/task/rereview.md posts)
   A fix you name and a test plan's expected result are one you have checked as you check the change; where you have not, name only the behaviour that must hold.
   Give in it the count"
@@ -998,11 +1001,13 @@ $(names_fix)
   run_bin -0 team-brief T12 rereview --name rereview --set head="${heads[T12]}" --set "since=the fix"
   assert_contains "$(<"$output")" "$written \`.scratch/task/rereview.md\`.
   $(design_section "\`.scratch/task/rereview.md\`")
+  $(user_rule)
   $(not_verified .scratch/task/rereview.md)
   Mark a new finding"
   run_bin -0 team-brief T12 verify --name verify --set head="${heads[T12]}" --set findings=5
   assert_contains "$(<"$output")" "$written \`.scratch/task/rereview.md\`.
   $(design_section "\`.scratch/task/rereview.md\`" verify)
+  $(user_rule)
   $(not_verified .scratch/task/rereview.md)
   A fix you name and a test plan's expected result are one you have checked as you check the change; where you have not, name only the behaviour that must hold.
   Give in it the count"
