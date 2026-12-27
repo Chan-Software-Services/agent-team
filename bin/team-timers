@@ -449,15 +449,15 @@
 #              disk   On the holder, after the tmp step, every run, with no setting: team-janitor
 #                     disk, which empties the job tmp of each team session nothing will wake again
 #                     or that has been quiet for a day, trims the Go build cache to 8 GiB once it
-#                     passes 10 GiB, and trims the worktrees' Rust build output to 32 GiB once it
-#                     passes 40 GiB (bin/team-janitor's header and sops/disk.md say how). Each line
-#                     it prints is logged ("disk: cleared the job tmp of T422's builder 0f178ea8
-#                     (9.5 GiB; done and idle 26 h)"), and a quiet run logs nothing. A team-janitor
-#                     disk that fails (a clearing or a trim, a session list or ledger it cannot
-#                     read, a Go cache with no Go README) fails the step with its first line on
-#                     stderr ("disk: failed: could not clear <path>: <why>"), so 12 runs in a row
-#                     are the step-disk alert. It is stopped after 180 s, killed 10 s later ("disk:
-#                     failed: timed out after 180 s").
+#                     passes 10 GiB, and trims the worktrees' Rust build output once it passes a
+#                     cap that follows the disk (bin/team-janitor's header and sops/disk.md say
+#                     how). Each line it prints is logged ("disk: cleared the job tmp of T422's
+#                     builder 0f178ea8 (9.5 GiB; done and idle 26 h)"), and a quiet run logs
+#                     nothing. A team-janitor disk that fails (a clearing or a trim, a session
+#                     list, ledger or free space it cannot read, a Go cache with no Go README)
+#                     fails the step with its first line on stderr ("disk: failed: could not clear
+#                     <path>: <why>"), so 12 runs in a row are the step-disk alert. It is stopped
+#                     after 180 s, killed 10 s later ("disk: failed: timed out after 180 s").
 #              threads  On the holder, after the disk step: team-thread archive, which archives
 #                     each Discord thread of a task closed under the rule (team-close names its
 #                     threads on closed) and of each topic the assistant closed, once teamd's
