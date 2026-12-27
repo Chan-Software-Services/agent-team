@@ -6699,6 +6699,8 @@ itself or through a script it runs
 Such a `team` script is covered although its own work reaches the network or changes the task branch's refs; it is never covered when the call, or a script it runs, touches a secret or production, or merges, approves or answers anything.
 and run what you leave out no other way.
 All of these hold; for way 5 they are asked of the command as it runs again:
+A kernel refusal is never covered
+Every file it wrote is in your write set
 Every part of the call was one of the acts the ways below cover
 It read or wrote no guarded path:
 nothing under `~/.claude/` or `~/.config/`;
