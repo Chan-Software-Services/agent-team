@@ -153,7 +153,9 @@ column() {
   audit_ago 1 T7
   run_bin -0 team queue take T7 b-opened
   propose a-dated --after 2099-01-01
-  rm "$TEAM_HOME/$(jq -r 'select(.proposal == "a-dated").body' "$TEAM_HOME/ledger.jsonl" | sed 's|^\(proposals/\)\{0,1\}|proposals/|; s|\(\.md\)\{0,1\}$|.md|')"
+  local hash
+  hash=$(jq -r 'select(.proposal == "a-dated") | .body' "$TEAM_HOME/ledger.jsonl")
+  rm "$TEAM_HOME/proposals/$hash.md"
   local before
   before=$(cat "$TEAM_HOME/ledger.jsonl")
 

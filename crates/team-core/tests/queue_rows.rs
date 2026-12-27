@@ -289,6 +289,9 @@ fn evidence_names_something_a_reader_can_check() {
         "crates/one/src/a.rs:38",
         "see `a.rs:38-40`, which holds it",
         "bin/tool:7",
+        "Makefile:12",
+        "`team-open:45`",
+        ".gitignore:3",
         "a.rs:38:5",
         "https://example.com/a",
         "<http://example.com>",
@@ -317,10 +320,12 @@ fn evidence_names_something_a_reader_can_check() {
         "PR",
         "PRs 12",
         "12:30",
-        "note:3",
+        "Makefile",
+        "Makefile:",
         "https://",
         "2026-11-13",
         "2026-11-13T12:00:00",
+        "2026-11-13T12:30:00",
         "a-item",
         "ab-item",
         "z-item",
@@ -383,6 +388,14 @@ fn a_dup_names_an_item_it_can_be_folded_into() {
         ),
         (
             "a-item\tDUP\tcoordinator\tb-item\tDrop it".to_owned(),
+            "line 1: a DUP whose action is a drop takes the who `daniel`",
+        ),
+        (
+            "a-item\tDUP\tcoordinator\tb-item\t`drop` it".to_owned(),
+            "line 1: a DUP whose action is a drop takes the who `daniel`",
+        ),
+        (
+            "a-item\tDUP\tcoordinator\tb-item\t drop it".to_owned(),
             "line 1: a DUP whose action is a drop takes the who `daniel`",
         ),
         (

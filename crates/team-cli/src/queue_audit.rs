@@ -198,11 +198,11 @@ pub fn check(rows: &Path, against: &Path) -> Result<(String, u8), ClientError> {
     })?;
     Ok(match rows::check(&list, &read_file(rows)?) {
         Ok(counts) => (format!("{counts}\n"), 0),
-        Err(problems) => (said(&problems), 1),
+        Err(problems) => (problem_lines(&problems), 1),
     })
 }
 
-fn said(problems: &[Problem]) -> String {
+fn problem_lines(problems: &[Problem]) -> String {
     problems
         .iter()
         .map(|problem| format!("{problem}\n"))

@@ -113,10 +113,11 @@ fn is_line_of_a_file(token: &str) -> bool {
 
 fn is_file(file: &str) -> bool {
     let name = file.rsplit('/').next().unwrap_or(file);
-    let named = name.ends_with(|c: char| c.is_ascii_alphanumeric());
-    named
+    let is_bare = name.len() == file.len() && !name.trim_start_matches('.').contains('.');
+    let start = name.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
+    name.ends_with(|c: char| c.is_ascii_alphanumeric())
         && file.contains(|c: char| c.is_ascii_alphabetic())
-        && (name.len() < file.len() || name.trim_start_matches('.').contains('.'))
+        && (!is_bare || start.starts_with(|c: char| c.is_ascii_alphabetic()))
 }
 
 fn starts_with_a_line(text: &str) -> bool {

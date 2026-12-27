@@ -565,7 +565,7 @@ fn is_drop(action: &str) -> bool {
     action.contains("team queue drop")
         || action
             .split(|c: char| !c.is_ascii_alphabetic())
-            .next()
+            .find(|word| !word.is_empty())
             .is_some_and(|word| word.eq_ignore_ascii_case("drop"))
 }
 
