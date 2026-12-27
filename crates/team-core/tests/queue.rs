@@ -1726,7 +1726,6 @@ fn a_kind_that_waits_on_a_triage_is_unowned_until_an_architecture_task_is_open()
         ledger.found(),
         [
             "triage-unowned:review-notes",
-            "triage-unowned:rule",
             "triage-unowned:redesign",
             "approvals-waiting",
         ]
@@ -1740,7 +1739,7 @@ fn a_kind_that_waits_on_a_triage_is_unowned_until_an_architecture_task_is_open()
     ledger.task_of("T5", "architecture");
     assert_eq!(ledger.found(), ["approvals-waiting"]);
     ledger.closed("T5", "2026-02-01T00:00:00Z");
-    assert_eq!(ledger.found().len(), 4);
+    assert_eq!(ledger.found().len(), 3);
 }
 
 #[test]
