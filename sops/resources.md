@@ -152,7 +152,7 @@ The walk view's unit, `agent-team-walk-view`, is started with the user manager's
 
 A compile that goes through sccache runs under sccache's one server on the machine, which every task's builds share.
 On Linux that server runs in the user unit `agent-team-sccache.service`, in `agent-team.slice` and in no session's scope, so a session's end does not end it and the level's limits hold its compiles.
-`bin/lib/sccache-server.sh` starts it before a `teamd` build, before `tests/run rust` and at the start of a session with the rust toolkit, and does nothing where the unit already runs, without a user manager, or in a planner's or a reviewer's environment, whose server is its own.
+`bin/lib/sccache-server.sh` starts it before `tests/run rust`, at the start of a session with the rust toolkit and before a `teamd` build whose `RUSTC_WRAPPER` names sccache, and does nothing where the unit already runs, without a user manager, or in a planner's or a reviewer's environment, whose server is its own.
 A client that finds no server starts one in its own session, so the unit never idles out; while a unit that died waits to be started again, such a client's server holds the port until it idles out or is stopped, and `team-capacity check` names it.
 The start never stops or replaces a server it did not start.
 

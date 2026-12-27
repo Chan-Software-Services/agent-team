@@ -381,7 +381,7 @@ reloaded the user manager"
   user_unit_shows "$unit" ActiveState inactive
   run_bin -1 team-capacity check
   assert_contains "$output" "WARN "
-  assert_contains "$output" "a compile server that is not the team's listens on port $SCCACHE_SERVER_PORT, under the limits of whoever started it; fix: once no build runs, sccache --stop-server; the next tests/run rust, teamd build or Rust session starts the team's"
+  assert_contains "$output" "a compile server that is not the team's listens on port $SCCACHE_SERVER_PORT, under the limits of whoever started it; fix: once no build runs, sccache --stop-server; the next tests/run rust or Rust session starts the team's"
 
   # A port nothing listens on: nothing to say.
   kill "$LISTENER"

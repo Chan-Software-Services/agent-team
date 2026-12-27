@@ -1140,7 +1140,7 @@ check() {
     if ((manager)) && command -v sccache >/dev/null && team_sccache_listening &&
       [[ $(unit_property "$(team_sccache_unit)" ActiveState) != active ]]; then
       problem WARN "a compile server that is not the team's listens on port $(team_sccache_port), under the limits of whoever started it" \
-        "once no build runs, sccache --stop-server; the next tests/run rust, teamd build or Rust session starts the team's"
+        "once no build runs, sccache --stop-server; the next tests/run rust or Rust session starts the team's"
     fi
   fi
   level_problems "$manager"
