@@ -297,7 +297,7 @@ async function rehearsal({ rest, database, root, shown, repositories, state }) {
       before = after;
       const record = { n, script: migration, mode, exit: ran.code, signal: ran.signal, timedOut: ran.timedOut, seconds, log, lines: await lineCount(join(dir, log)) };
       fullSteps.push({ ...record, collections });
-      briefSteps.push({ ...record, collections: collections.filter(differs).map(capped) });
+      briefSteps.push({ ...record, collections: collections.filter(differs).map((comparison) => capped(comparison)) });
       const wrote = dryRun && collections.some(differs);
       if (ran.code !== 0 || ran.timedOut || wrote) {
         stopped = { n, script: migration, mode, exit: ran.code, signal: ran.signal, timedOut: ran.timedOut, wrote };

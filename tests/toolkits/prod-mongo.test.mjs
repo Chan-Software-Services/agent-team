@@ -2414,6 +2414,33 @@ describe("diff-backups", () => {
     });
   });
 
+  test("an answer of many ids is cut to 10,000 characters by listing fewer ids, with every collection's counts, and the file holds every id", async () => {
+    const names = Array.from({ length: 6 }, (_, n) => `ledger_${n + 1}`);
+    const rows = () => Array.from({ length: 60 }, () => ({ id: randomUUID() }));
+    for (const name of names) await live().collection(name).insertMany(rows());
+    const from = await takeBackup();
+    await nextSecond();
+    for (const name of names) {
+      await live().collection(name).deleteMany({});
+      await live().collection(name).insertMany(rows());
+    }
+    const to = await takeBackup();
+
+    const result = await diff({ from, to });
+    assert.ok(!result.isError, result.text);
+    const lines = result.text.split("\n");
+    assert.equal(lines[0], `${shownDump(to)} compared with ${shownDump(from)}, the older: 6 of 11 collections differ.`);
+    const [, listed] = lines[1].match(/added: (.*?) and \d+ more; /);
+    const most = listed.split(", ").length;
+    const cut = `(?:[0-9a-f-]{36}, ){${most - 1}}[0-9a-f-]{36} and ${60 - most} more`;
+    for (const [n, name] of names.entries()) assert.match(lines[n + 1], new RegExp(`^- ${name}: 60 -> 60, 60 added: ${cut}; 60 removed: ${cut}$`));
+    assert.equal(lines.at(-1), `Every id: ${shownDump(to)}/diffs/${from}.json`);
+    // Twelve lists give up one id of 38 characters each to fit, and no more than that.
+    assert.ok(result.text.length <= 10_000 && result.text.length + 12 * 38 > 10_000, `${result.text.length} characters, ${most} ids a list`);
+    const written = JSON.parse(readFileSync(join(root, to, "diffs", `${from}.json`), "utf8"));
+    for (const name of names) assert.equal(written.collections.find(({ collection }) => collection === name).added.length, 60);
+  });
+
   test("left out, to is the newest verified dump and from the verified one before to", async () => {
     const newest = await takeBackup();
     copy(newest, "2025-01-01T000000Z");
@@ -2431,6 +2458,20 @@ describe("diff-backups", () => {
       assert.equal(result.text.split("\n")[0], `${shownDump(to)} compared with ${shownDump(from)}, the older: no collection differs.`);
       assert.ok(existsSync(join(root, to, "diffs", `${from}.json`)));
     }
+  });
+
+  test("sets a looser root to 0700 and says so once", async () => {
+    const taken = await takeBackup();
+    copy(taken, "2025-01-01T000000Z");
+    chmodSync(root, 0o755);
+    const note = "~/conventioner-backups was mode 0755, open to others, so it is now 0700, yours alone.";
+    const first = await diff();
+    assert.ok(!first.isError, first.text);
+    assert.equal(first.text.split("\n").at(-1), note);
+    assert.equal(statSync(root).mode & 0o777, 0o700);
+    const again = await diff();
+    assert.ok(!again.isError, again.text);
+    assert.doesNotMatch(again.text, /was mode/);
   });
 
   test("a from that is not older than to, an unverified or missing dump, and a root with no two dumps are refused", async () => {
@@ -2562,6 +2603,46 @@ describe("check-integrity", () => {
     });
   });
 
+  test("sends each invariant to production bounded by maxTimeMS 60,000, keeping only a violation's _id and id", async () => {
+    const db = production.client.db("conventioner");
+    await db.command({ profile: 2 });
+    try {
+      await integrityServer(async (server) => {
+        const result = await server.callTool("check-integrity", {});
+        assert.ok(!result.isError, result.text);
+      });
+    } finally {
+      await db.command({ profile: 0 });
+    }
+    const sent = await db.collection("system.profile").find({ appName: "prod-mongo", "command.aggregate": { $exists: true } }).toArray();
+    await db.collection("system.profile").drop();
+    assert.equal(sent.length, fixtureInvariants.invariants.length);
+    for (const { command } of sent) {
+      assert.equal(command.maxTimeMS, 60_000);
+      assert.deepEqual(command.pipeline.slice(-2), [{ $project: { _id: 1, id: 1 } }, { $limit: 10_001 }]);
+    }
+  });
+
+  test("an answer of many ids is cut to 10,000 characters by listing fewer ids, with every invariant's verdict and count", async () => {
+    await production.client.db("conventioner").collection("rows").insertMany(Array.from({ length: 60 }, () => ({ id: randomUUID(), name: "Corner Market" })));
+    const failing = Array.from({ length: 49 }, (_, n) => ({ name: `rows-${n + 1}`, description: "Every row fails.", collection: "rows", pipeline: [{ $match: {} }] }));
+    const erroring = { name: "rows-number", description: "Errors.", collection: "rows", pipeline: [{ $addFields: { n: { $toInt: "$name" } } }] };
+    const { branch, sha } = pushed({ version: 1, invariants: [...failing, erroring] });
+    await integrityServer(async (server) => {
+      const result = await server.callTool("check-integrity", { ref: branch });
+      assert.equal(result.isError, true, result.text);
+      const lines = result.text.split("\n");
+      assert.equal(lines.length, 51);
+      assert.equal(lines[0], header(sha, branch, "49 of 50 invariants failed, 1 could not run"));
+      const most = lines[1].split(", ").length;
+      const cut = `(?:[0-9a-f-]{36}, ){${most - 1}}[0-9a-f-]{36} and ${60 - most} more`;
+      for (const [n, { name }] of failing.entries()) assert.match(lines[n + 1], new RegExp(`^- ${name}: FAIL: 60 documents: ${cut}$`));
+      assert.equal(lines.at(-1), "- rows-number: ERROR: ConversionFailure");
+      // 49 lists give up one id of 38 characters each to fit, and no more than that.
+      assert.ok(result.text.length <= 10_000 && result.text.length + 49 * 38 > 10_000, `${result.text.length} characters, ${most} ids a list`);
+    });
+  });
+
   test("counts up to 10,000 violations and reports more as >10,000, with 50 ids", async () => {
     const seats = production.client.db("conventioner").collection("seats");
     await seats.insertMany(Array.from({ length: 10_000 }, (_, n) => ({ _id: n + 1, assigned: false })));
@@ -2579,17 +2660,21 @@ describe("check-integrity", () => {
     });
   });
 
-  test("names an invariant that errors by the server's code name, quoting no value, and still runs the others", async () => {
-    const throws = { name: "market-name-number", description: "Every market's name is a number.", collection: "markets", pipeline: [{ $addFields: { n: { $toInt: "$name" } } }, { $match: { n: { $lt: 0 } } }] };
-    const { branch, sha } = pushed({ version: 1, invariants: [...named("market-has-stalls"), throws, ...named("account-role-known")] });
+  test("names an invariant that errors by the server's code name alone, holding none of the value the server quotes, and still runs the others", async () => {
+    // Each value makes $toInt fail, in a message of the server's that quotes it.
+    const read = [...["O'Brien Market", "x".repeat(300), "Stall {A} Market", "0xZed Market"].map((name) => ({ name })), { name: "Phone Market", phone: 16_045_550_100 }];
+    await production.client.db("conventioner").collection("markets").insertMany(read.map((market, probe) => ({ id: randomUUID(), probe, stalls: 1, ...market })));
+    const throws = read.map((market, probe) => ({ name: `market-number-${probe}`, description: "The value read is a number.", collection: "markets", pipeline: [{ $match: { probe } }, { $addFields: { n: { $toInt: "phone" in market ? "$phone" : "$name" } } }] }));
+    const { branch, sha } = pushed({ version: 1, invariants: [...named("market-has-stalls"), ...throws, ...named("account-role-known")] });
     await integrityServer(async (server) => {
       const result = await server.callTool("check-integrity", { ref: branch });
       assert.ok(result.isError, result.text);
-      const lines = result.text.split("\n");
-      assert.deepEqual([lines[0], lines[1], lines[3]], [header(sha, branch, "1 of 3 invariants failed, 1 could not run"), "- market-has-stalls: PASS", `- account-role-known: FAIL: 1 document: ${hashed(email)}`]);
-      assert.match(lines[2], /^- market-name-number: ERROR: ConversionFailure: \S/);
-      for (const value of ["Riverside", "Harbour", "Lakeside", "Night Market"]) assert.ok(!lines[2].includes(value), lines[2]);
-      assert.equal(lines.length, 4);
+      assert.equal(result.text, [
+        header(sha, branch, "1 of 7 invariants failed, 5 could not run"),
+        "- market-has-stalls: PASS",
+        ...throws.map(({ name }) => `- ${name}: ERROR: ConversionFailure`),
+        `- account-role-known: FAIL: 1 document: ${hashed(email)}`,
+      ].join("\n"));
     });
   });
 
@@ -2649,7 +2734,8 @@ describe("check-integrity", () => {
     const invariant = (pipeline, extra = {}) => ({ name: "an-invariant", description: "An invariant.", collection: "markets", pipeline, ...extra });
     const refusalOf = (...invariants) => readInvariants(file(...invariants), EJSON).refusal;
 
-    test("the read-only rule refuses what writes or runs code anywhere, and any stage off the allowlist, naming the stage", () => {
+    test("the read-only rule refuses what writes or runs code anywhere, any stage off the allowlist and a joined collection a check may not read, naming the stage", () => {
+      const notACollection = "is not a collection's name, of letters, digits and . _ - only, and not system.*";
       const cases = [
         [[{ $out: "copy" }], "its stage 1 is $out, which writes a collection"],
         [[{ $match: {} }, { $facet: { a: [{ $match: {} }], b: [{ $merge: { into: "x" } }] } }], 'its stage 2 ($facet), its facet "b"\'s stage 1 is $merge, which writes a collection'],
@@ -2660,14 +2746,24 @@ describe("check-integrity", () => {
         [[{ $unionWith: { coll: "applications", pipeline: [{ $out: "x" }] } }], "its stage 1 ($unionWith), its pipeline's stage 1 is $out, which writes a collection"],
         [[{ $match: {}, $limit: 1 }], "its stage 1 is not one stage, an object of one key"],
         [[{ $indexStats: {} }], "its stage 1 is $indexStats, which is not on the read-only allowlist of the prod-mongo toolkit's docs/integrity.md"],
+        [[{ $project: { x: { $_internalJsEmit: { this: "$$ROOT", eval: "function() {}" } } } }], "its stage 1 ($project) holds $_internalJsEmit, which is internal to the server"],
+        [[{ $group: { _id: null, x: { $_internalJsReduce: { data: "$x", eval: "function() {}" } } } }], "its stage 1 ($group) holds $_internalJsReduce, which is internal to the server"],
+        [[{ $_internalInhibitOptimization: {} }], "its stage 1 is $_internalInhibitOptimization, which is internal to the server"],
+        [[{ $lookup: { from: { db: "local", coll: "oplog.rs" }, as: "a" } }], `its stage 1 ($lookup) reads what ${notACollection}`],
+        [[{ $lookup: { from: "system.profile", as: "a" } }], `its stage 1 ($lookup) reads what ${notACollection}`],
+        [[{ $unionWith: "system.profile" }], `its stage 1 ($unionWith) reads what ${notACollection}`],
+        [[{ $unionWith: { coll: "system.profile" } }], `its stage 1 ($unionWith) reads what ${notACollection}`],
+        [[{ $facet: { a: [{ $lookup: { from: { db: "local", coll: "oplog.rs" }, as: "a" } }] } }], `its stage 1 ($facet), its facet "a"'s stage 1 ($lookup) reads what ${notACollection}`],
       ];
       for (const [pipeline, expected] of cases) assert.equal(readOnlyRefusal(pipeline), expected, JSON.stringify(pipeline));
-      const every = allowedStages.map((stage) => ({ [stage]: stage === "$unionWith" ? { coll: "markets", pipeline: [{ $match: {} }] } : {} }));
+      const bodies = { $lookup: { from: "markets" }, $unionWith: { coll: "markets", pipeline: [{ $match: {} }] } };
+      const every = allowedStages.map((stage) => ({ [stage]: bodies[stage] ?? {} }));
       assert.equal(readOnlyRefusal(every), undefined);
+      assert.equal(readOnlyRefusal([{ $unionWith: "markets" }, { $facet: { a: [{ $lookup: { from: "applications", as: "a" } }] } }]), undefined);
       assert.equal(readOnlyRefusal(fixtureInvariants.invariants.flatMap(({ pipeline }) => pipeline)), undefined);
     });
 
-    test("the format: version 1, the keys, unique names, a one-line description, a collection, 1 to 100 stages of Extended JSON v2, at most 50 invariants", () => {
+    test("the format: version 1, the keys, unique names, a one-line description, a collection, 1 to 48 stages of Extended JSON v2, at most 50 invariants", () => {
       const { invariants } = readInvariants(JSON.stringify(fixtureInvariants), EJSON);
       assert.deepEqual(invariants.map(({ name }) => name), fixtureInvariants.invariants.map(({ name }) => name));
       assert.ok(invariants[5].pipeline[0].$match.applied.$lt instanceof Date, "the $date was not read as a date");
@@ -2685,11 +2781,12 @@ describe("check-integrity", () => {
         [file(invariant([{ $match: {} }], { description: "x".repeat(201) })), "the invariant an-invariant's description is not one line of 1 to 200 characters"],
         [file(invariant([{ $match: {} }], { collection: "system.users" })), "the invariant an-invariant's collection is not a collection's name, of letters, digits and . _ - only, and not system.*"],
         [file(invariant([{ $match: {} }], { collection: "../markets" })), "the invariant an-invariant's collection is not a collection's name, of letters, digits and . _ - only, and not system.*"],
-        [file(invariant([])), "the invariant an-invariant's pipeline is not a list of 1 to 100 stages"],
-        [file(invariant(Array.from({ length: 101 }, () => ({ $match: {} })))), "the invariant an-invariant's pipeline is not a list of 1 to 100 stages"],
+        [file(invariant([])), "the invariant an-invariant's pipeline is not a list of 1 to 48 stages"],
+        [file(invariant(Array.from({ length: 49 }, () => ({ $match: {} })))), "the invariant an-invariant's pipeline is not a list of 1 to 48 stages"],
         [file(invariant([{ $out: "x" }])), "the invariant an-invariant: its stage 1 is $out, which writes a collection; an invariant only reads"],
       ];
       for (const [text, expected] of cases) assert.equal(readInvariants(text, EJSON).refusal, expected, text.slice(0, 200));
+      assert.equal(refusalOf(invariant(Array.from({ length: 48 }, () => ({ $match: {} })))), undefined);
       assert.match(refusalOf(invariant([{ $match: { _id: { $oid: "not-hex" } } }])), /^the invariant an-invariant's pipeline is not Extended JSON v2 \(.+\)$/);
       assert.match(readInvariants('{"version": 1,', EJSON).refusal, /^it is not JSON \(.+\)$/);
       assert.deepEqual(readInvariants(JSON.stringify({ version: 1, invariants: [] }), EJSON), { invariants: [] });

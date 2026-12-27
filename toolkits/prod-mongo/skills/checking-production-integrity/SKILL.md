@@ -19,7 +19,7 @@ Both inputs are optional:
 - `ref`: the commit, branch or tag whose file is run; `origin/main`, what production runs, when left out.
 - `invariants`: the names of the invariants to run; every one in the file when left out.
 
-It answers the database, the commit it read, a verdict, and per invariant `PASS`, `FAIL` with the count of documents and at most 50 of their ids (`>10,000` when there are more than that), or `ERROR` with the reason.
+It answers the database, the commit it read, a verdict, and per invariant `PASS`, `FAIL` with the count of documents and at most 50 of their ids, fewer when the answer is long, (`>10,000` when there are more than that), or `ERROR` with the reason.
 It never answers a document, takes no lock and writes nothing to production.
 
 ## When to check

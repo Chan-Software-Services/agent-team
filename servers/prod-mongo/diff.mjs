@@ -10,7 +10,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { compareDatabases, changeLine, differs, snapshotDump } from "./changes.mjs";
+import { compareDatabases, changeLine, differs, fitted, snapshotDump } from "./changes.mjs";
 import { count, plural } from "./dump.mjs";
 import { listRoot } from "./list.mjs";
 import { Refusal } from "./refusal.mjs";
@@ -48,15 +48,15 @@ const documents = (n) => plural(n, "document");
 // A collection (or view) only one dump holds, named whole.
 const whole = (how, type, held) => `${how} whole (a ${type}${held === null ? "" : ` of ${documents(held)}`})`;
 
-function line(comparison) {
+function line(comparison, most) {
   const { collection, before, after, created, dropped } = comparison;
   if (created && !dropped) return `- ${collection}: ${whole("added", created, after)}`;
   if (dropped && !created) return `- ${collection}: ${whole("removed", dropped, before)}`;
-  return changeLine(comparison);
+  return changeLine(comparison, most);
 }
 
 export async function diffBackups({ BSON, database, root, shown, input }) {
-  const { real, missing } = checkRoot(root, { shown });
+  const { real, note, missing } = checkRoot(root, { shown });
   const shownRoot = shown(root);
   if (missing) throw new Refusal(`${shownRoot} holds no verified backup: a diff needs two`);
   const to = pick({ real, shownRoot, database, given: input.to });
@@ -72,12 +72,15 @@ export async function diffBackups({ BSON, database, root, shown, input }) {
   const changed = collections.filter(differs);
   const same = collections.filter((comparison) => !differs(comparison));
   const heading = changed.length ? `${count(changed.length)} of ${plural(collections.length, "collection")} differ` : "no collection differs";
-  return [
-    `${shownRoot}/${to.stamp} compared with ${shownRoot}/${from.stamp}, the older: ${heading}.`,
-    ...changed.map(line),
-    ...(same.length
-      ? [`The same in both: ${same.map(({ collection, after }) => `${collection} (${after === null ? "a view" : documents(after)})`).join(", ")}.`]
-      : []),
-    `Every id: ${shownRoot}/${to.stamp}/diffs/${from.stamp}.json`,
-  ].join("\n");
+  return fitted((most) =>
+    [
+      `${shownRoot}/${to.stamp} compared with ${shownRoot}/${from.stamp}, the older: ${heading}.`,
+      ...changed.map((comparison) => line(comparison, most)),
+      ...(same.length
+        ? [`The same in both: ${same.map(({ collection, after }) => `${collection} (${after === null ? "a view" : documents(after)})`).join(", ")}.`]
+        : []),
+      `Every id: ${shownRoot}/${to.stamp}/diffs/${from.stamp}.json`,
+      ...(note ? [note] : []),
+    ].join("\n"),
+  );
 }

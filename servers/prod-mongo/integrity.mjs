@@ -14,10 +14,11 @@
 //                            read-only rule (readOnlyRefusal) for each invariant, by name
 //   readOnlyRefusal(pipeline)
 //                            why a parsed pipeline could write or run code, naming the stage, or
-//                            undefined: the stages $out and $merge, and the operators $function,
-//                            $accumulator and $where, anywhere in it, a JavaScript value ($code)
-//                            anywhere, and any stage, at the top or in a $lookup's, $unionWith's or
-//                            $facet's pipeline, not on `allowedStages`
+//                            undefined: the stages $out and $merge, the operators $function,
+//                            $accumulator and $where, a JavaScript value ($code) and any
+//                            `$_internal` name, anywhere in it, and any stage, at the top or in a
+//                            $lookup's, $unionWith's or $facet's pipeline, not on `allowedStages`,
+//                            or a $lookup or $unionWith that reads what is not a collection's name
 //   allowedStages, invariantsPath, violationCap
 //                            the stages an invariant may use, back-end/integrity/invariants.json,
 //                            and 10,000, past which a count is ">10,000"
@@ -29,20 +30,20 @@
 // invariants", not an error. Its format:
 //   { "version": 1, "invariants": [{ "name", "description", "collection", "pipeline" }] }
 // a name `^[a-z0-9-]{1,64}$` and unique, a description one line of 1 to 200 characters, a collection
-// a name of letters, digits and . _ - (not system.*), a pipeline 1 to 100 stages of Extended JSON v2,
+// a name of letters, digits and . _ - (not system.*), a pipeline 1 to 48 stages of Extended JSON v2,
 // and at most 50 invariants; no other key. Every check of the file and the input comes before any
 // connection.
 // Each invariant runs on production through the read user, one client per call: its pipeline plus
 // {$project: {_id: 1, id: 1}} and {$limit: 10001}, maxTimeMS 60,000, read with the driver's raw:
 // true, so each output document, one violation, is never decoded but for its printable id; the
-// answer gives at most 50 of them, sorted. A collection production does not have passes, and its
-// line says so. An invariant that errors is named with why (errorText): a fixed line for one past
-// maxTimeMS, the driver's reason when the database could not be reached or refused the read, else
-// the error's code name and its scrubbed message, each quoted value in it blanked but an
-// operator's name, since a server error may quote a document's value; the others still run, and
-// the answer is then an error.
+// answer gives at most 50 of them, sorted, and fewer when it would pass 10,000 characters (fitted,
+// in changes.mjs). A collection production does not have passes, and its line says so. An
+// invariant that errors is named with why (errorText): a fixed line for one past maxTimeMS, the
+// driver's reason when the database could not be reached or refused the read, else the server's
+// name for the error and never its message, which may quote a document's value; the others still
+// run, and the answer is then an error.
 import { driverReason } from "./backup.mjs";
-import { idLimit, idList, printableId } from "./changes.mjs";
+import { fitted, idLimit, idList, printableId } from "./changes.mjs";
 import { count, plural } from "./dump.mjs";
 import { Refusal } from "./refusal.mjs";
 import { commitOf, git, refPattern } from "./repository.mjs";
@@ -57,11 +58,13 @@ export const allowedStages = [
 const namePattern = /^[a-z0-9-]{1,64}$/;
 const collectionPattern = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,119}$/;
 const mostInvariants = 50;
-const mostStages = 100;
+// The tool adds two stages to a pipeline, and production's Flex cluster takes 50.
+const mostStages = 48;
 const mostBytes = 1024 * 1024;
 const maxTimeMS = 60_000;
 const allowed = new Set(allowedStages);
-// What an invariant may hold nowhere: what writes, and what runs JavaScript on the server.
+// What an invariant may hold nowhere: what writes, and what runs JavaScript on the server, with
+// every `$_internal` name, the server's own, two of which run JavaScript.
 const refusedAnywhere = new Map([
   ["$out", "writes a collection"],
   ["$merge", "writes a collection"],
@@ -91,8 +94,17 @@ export const integrityInput = {
 };
 
 const isPlain = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const whyRefused = (key) => refusedAnywhere.get(key) ?? (key.startsWith("$_internal") ? "is internal to the server" : undefined);
+const shownKey = (key) => JSON.stringify(key).slice(1, -1).slice(0, 64);
+const isCollectionName = (name) => typeof name === "string" && collectionPattern.test(name) && !name.startsWith("system.");
+const notACollectionName = "is not a collection's name, of letters, digits and . _ - only, and not system.*";
+// The stages that read another collection, each with where its body names it.
+const joins = new Map([
+  ["$lookup", (body) => body?.from],
+  ["$unionWith", (body) => (typeof body === "string" ? body : body?.coll)],
+]);
 
-// The first key anywhere in `value` that refusedAnywhere names, or undefined.
+// The first key anywhere in `value` that whyRefused refuses, or undefined.
 function refusedKey(value) {
   if (Array.isArray(value)) {
     for (const item of value) {
@@ -103,7 +115,7 @@ function refusedKey(value) {
   }
   if (!isPlain(value)) return undefined;
   for (const [key, inner] of Object.entries(value)) {
-    if (refusedAnywhere.has(key)) return key;
+    if (whyRefused(key)) return key;
     const found = refusedKey(inner);
     if (found) return found;
   }
@@ -124,16 +136,17 @@ function pipelineRefusal(pipeline, where) {
     const at = `${where} stage ${index + 1}`;
     if (!isPlain(stage) || Object.keys(stage).length !== 1) return `${at} is not one stage, an object of one key`;
     const [name] = Object.keys(stage);
-    const shownName = JSON.stringify(name).slice(1, -1).slice(0, 64);
-    if (refusedAnywhere.has(name)) return `${at} is ${shownName}, which ${refusedAnywhere.get(name)}`;
+    const shownName = shownKey(name);
+    if (whyRefused(name)) return `${at} is ${shownName}, which ${whyRefused(name)}`;
     if (!allowed.has(name)) return `${at} is ${shownName}, which is not on the read-only allowlist of the prod-mongo toolkit's docs/integrity.md`;
     const here = `${at} (${name})`;
+    if (joins.has(name) && !isCollectionName(joins.get(name)(stage[name]))) return `${here} reads what ${notACollectionName}`;
     for (const [words, inner] of innerPipelines(name, stage[name])) {
       const refusal = pipelineRefusal(inner, `${here}, ${words}'s`);
       if (refusal) return refusal;
     }
     const key = refusedKey(stage[name]);
-    if (key) return `${here} holds ${key}, which ${refusedAnywhere.get(key)}`;
+    if (key) return `${here} holds ${shownKey(key)}, which ${whyRefused(key)}`;
   }
   return undefined;
 }
@@ -172,9 +185,7 @@ export function readInvariants(text, EJSON) {
     const unknown = Object.keys(invariant).filter((key) => !["name", "description", "collection", "pipeline"].includes(key));
     if (unknown.length) return { refusal: `${named} holds ${listed(unknown)}, which is not a key of an invariant (name, description, collection and pipeline)` };
     if (!oneLine(description)) return { refusal: `${named}'s description is not one line of 1 to 200 characters` };
-    if (typeof collection !== "string" || !collectionPattern.test(collection) || collection.startsWith("system.")) {
-      return { refusal: `${named}'s collection is not a collection's name, of letters, digits and . _ - only, and not system.*` };
-    }
+    if (!isCollectionName(collection)) return { refusal: `${named}'s collection ${notACollectionName}` };
     if (!Array.isArray(pipeline) || pipeline.length < 1 || pipeline.length > mostStages) return { refusal: `${named}'s pipeline is not a list of 1 to ${mostStages} stages` };
     const readOnly = readOnlyRefusal(pipeline);
     if (readOnly) return { refusal: `${named}: ${readOnly}; an invariant only reads` };
@@ -202,12 +213,12 @@ function checkInput(input) {
 
 // An invariant's error as one line: that it ran past its limit when maxTimeMS stopped it, the
 // driver's reason when the database could not be reached or refused the user, else the server's
-// code name and its message, scrubbed, each quoted value in it blanked but an operator's name.
+// name for the error, never its message, which may quote a document's value.
 function errorText(error, scrubbed) {
   if (error?.code === 50 || error?.codeName === "MaxTimeMSExpired") return `it ran past its ${maxTimeMS / 1000} s limit (maxTimeMS), so it was stopped`;
   if (error?.name === "MongoServerSelectionError" || error?.name === "MongoNetworkError" || error?.code === 18 || error?.code === 13) return driverReason(error, scrubbed);
-  const message = scrubbed(error?.message ?? error).replace(/'[^']*'|"[^"]*"/g, (quoted) => (/^.\$[A-Za-z]+.$/.test(quoted) ? quoted : `${quoted[0]}...${quoted[0]}`));
-  return error?.codeName ? `${error.codeName}: ${message}` : message;
+  if (error?.codeName) return error.codeName;
+  return typeof error?.code === "number" ? `error code ${error.code}` : "it failed with no error code";
 }
 
 export async function checkIntegrity({ MongoClient, BSON, value, database, scrubbed, input, progress, repositories }) {
@@ -244,6 +255,7 @@ export async function checkIntegrity({ MongoClient, BSON, value, database, scrub
     } catch (error) {
       throw new Refusal(driverReason(error, scrubbed));
     }
+    // Each invariant's line, at the most ids it may list.
     const lines = [];
     let failed = 0;
     let errored = 0;
@@ -255,18 +267,23 @@ export async function checkIntegrity({ MongoClient, BSON, value, database, scrub
         found = await cursor.toArray();
       } catch (error) {
         errored += 1;
-        lines.push(`- ${name}: ERROR: ${errorText(error, scrubbed)}`);
+        const why = errorText(error, scrubbed);
+        lines.push(() => `- ${name}: ERROR: ${why}`);
         continue;
       }
       if (!found.length) {
-        lines.push(`- ${name}: PASS${collections.has(collection) ? "" : ` (production has no collection ${collection})`}`);
+        lines.push(() => `- ${name}: PASS${collections.has(collection) ? "" : ` (production has no collection ${collection})`}`);
         continue;
       }
       failed += 1;
       const ids = found.map((doc) => printableId(Buffer.isBuffer(doc) ? doc : Buffer.from(doc), BSON)).sort().slice(0, idLimit);
-      const capped = found.length > violationCap;
-      const documents = capped ? `>${count(violationCap)} documents` : plural(found.length, "document");
-      lines.push(`- ${name}: FAIL: ${documents}: ${capped ? `${ids.join(", ")} and more` : idList({ count: found.length, ids })}`);
+      const total = found.length;
+      const capped = total > violationCap;
+      const documents = capped ? `>${count(violationCap)} documents` : plural(total, "document");
+      lines.push((most) => {
+        const listed = ids.slice(0, most);
+        return `- ${name}: FAIL: ${documents}: ${capped ? `${listed.join(", ")} and more` : idList({ count: total, ids: listed })}`;
+      });
     }
     const of = plural(chosen.length, "invariant");
     let verdict;
@@ -274,7 +291,7 @@ export async function checkIntegrity({ MongoClient, BSON, value, database, scrub
     else if (!failed) verdict = `${count(errored)} of ${of} could not run`;
     else verdict = `${count(failed)} of ${of} failed${errored ? `, ${count(errored)} could not run` : ""}`;
     const header = `Integrity of ${database} on production by ${invariantsPath} at ${read}: ${verdict}`;
-    return { text: end([header, ...lines]), ...(errored ? { isError: true } : {}) };
+    return { text: fitted((most) => end([header, ...lines.map((line) => line(most))])), ...(errored ? { isError: true } : {}) };
   } finally {
     await client.close().catch(() => {});
   }

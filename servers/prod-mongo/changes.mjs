@@ -30,10 +30,14 @@
 //   compareDatabases(before, after)         [{ collection, ...comparison }] for every collection of
 //                            either Map, by name
 //   differs(comparison)      whether a comparison holds any change
-//   capped(comparison)       the comparison with each id list as { count, ids }, at most idLimit ids
-//   changeLine(comparison)   an answer's line for one collection that changed, capped or not
+//   capped(comparison, most) the comparison with each id list as { count, ids }, at most `most` ids,
+//                            idLimit when left out
+//   changeLine(comparison, most)
+//                            an answer's line for one collection that changed, capped or not
 //   changeCounts(comparison) the same line's counts alone, with no id and no leading "- "
 //   idList({ count, ids })   a capped id list as an answer prints it: `<ids>` and "and <n> more"
+//   fitted(render)           `render(most)`'s answer at the largest `most`, up to idLimit, that
+//                            keeps it within 10,000 characters, or at 1 when none does
 //   printableId(key, BSON)   the one id any tool prints for a document, from `key`, the BSON bytes
 //                            of a document holding only its _id and its top-level id
 //   fieldName, idLimit       the pattern a field's name is reported by, and 50
@@ -335,10 +339,20 @@ export const differs = ({ added, removed, changed, indexesAdded, indexesRemoved,
   Boolean(added.length || removed.length || changed.length || indexesAdded.length || indexesRemoved.length || created || dropped);
 
 // An id list as { count, ids }, with at most idLimit ids; one already so is kept.
-const cap = (ids) => (Array.isArray(ids) ? { count: ids.length, ids: ids.slice(0, idLimit) } : ids);
+const cap = (ids, most) => (Array.isArray(ids) ? { count: ids.length, ids: ids.slice(0, most) } : ids);
 
-export function capped(comparison) {
-  return { ...comparison, added: cap(comparison.added), removed: cap(comparison.removed), changed: cap(comparison.changed) };
+export function capped(comparison, most = idLimit) {
+  return { ...comparison, added: cap(comparison.added, most), removed: cap(comparison.removed, most), changed: cap(comparison.changed, most) };
+}
+
+// Claude Code shows only the start and end of a tool's error past about 11,000 characters.
+const answerChars = 10_000;
+
+export function fitted(render) {
+  let most = idLimit;
+  let text = render(most);
+  while (text.length > answerChars && most > 1) text = render((most -= 1));
+  return text;
 }
 
 export function idList({ count: total, ids }) {
@@ -347,8 +361,8 @@ export function idList({ count: total, ids }) {
 }
 
 // `- markets: 12 -> 12, 4 changed (phase: 4): <ids>`, each kind of change after a "; ".
-export function changeLine(comparison) {
-  return `- ${described(capped(comparison), true)}`;
+export function changeLine(comparison, most) {
+  return `- ${described(capped(comparison, most), true)}`;
 }
 
 // `markets: 12 -> 12, 4 changed (phase: 4)`: changeLine's counts, with no id.

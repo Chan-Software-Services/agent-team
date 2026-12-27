@@ -241,7 +241,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `vue`: the Vue version of the fixture Vue app.
     - `vue-router`: that app's router, whose current route the `vue` adapter reads.
     - `ws`: the walk view's WebSocket server.
-  - `prod-mongo/`: the prod-mongo toolkit's server body: its tools, the backups root's rules, `childEnv` and `scrubbed`, a dump's counts, the throwaway MongoDB, the snapshots that say what changed, by ids, the undo for Daniel, the diff of two dumps and the integrity check's read-only rule.
+  - `prod-mongo/`: the prod-mongo toolkit's server body: its tools, backups root rules, `childEnv`, `scrubbed`, dump counts, throwaway MongoDB, snapshots that say what changed, the undo for Daniel, the diff of two dumps, the project repository's reads and the integrity check's read-only rule.
 - `settings/`: worker settings: `worker.json` shared, one file per role layered on it; with the user settings, all a planner, builder, reviewer or topic session loads (`--setting-sources user`), none of its worktree's `.claude/`; `team-worker` fills in `@TEAM_CODE@`, `@TASK_DIR@` and `@WORKTREE@`.
   - `planner.json`, `reviewer.json`: each sets `promptCacheTtl` `"5m"` over `worker.json`'s `"1h"`, which the builder, ops and topic sessions keep, since a reviewer's or planner's cache is rarely read after five minutes (team home: `assistant/research/2026-12-16-prompt-cache-ttl-by-role.md`).
 - `sops/`: standing procedures.

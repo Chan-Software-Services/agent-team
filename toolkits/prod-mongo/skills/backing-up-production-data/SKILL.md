@@ -21,7 +21,7 @@ Those docs are for people: an ops session's file tools cannot open them, so neve
 - `list-backups` (no input): the dumps the folder holds, newest first, each with its counts, size, whether it was verified, its newest drill's verdict and what was derived from it; any other entry by name and size; the total; and the dumps past the retention rule (the 5 newest verified dumps are kept), named for Daniel to delete by hand.
   It reads only the folder, never the database.
 - `diff-backups` (`from` and `to`, two stamps; left out, the newest verified dump and the verified one before it): compares two verified dumps from their files alone.
-  It answers the two dumps, then per collection that differs its count in each, the ids added, removed and changed (at most 50 of each), the top-level fields that changed and the indexes added or removed, a collection only one dump holds named whole, the collections that are the same, and the file in the newer dump's folder that holds every id.
+  It answers the two dumps, then per collection that differs its count in each, the ids added, removed and changed (at most 50 of each, fewer when the answer is long), the top-level fields that changed and the indexes added or removed, a collection only one dump holds named whole, the collections that are the same, and the file in the newer dump's folder that holds every id.
   It never answers a document and never reaches production.
 
 `backup` and `restore-drill` are long: a backup takes minutes, and a drill may wait up to 20 minutes for the machine's heavy-run lock first.
