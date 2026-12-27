@@ -2191,6 +2191,7 @@ servers_rows() {
   section=${output#*$'\n'"Reviewer launches by toolkits"}
   section=${section%%$'\n\n'"## Relaunches"$'\n'*}
   section=${section#*$'\n'"Language servers by toolkits"}
+  assert_contains "${section%%$'\n\n'*}" "acted on when edited after, an upper bound, since that edit may have been for something else; a diagnostic's shape was read from Claude Code's binary and never seen in a real transcript;"
   assert_equal "${section#*$'\n\n'}" "| Role | Project | Toolkits | Sessions | LSP sessions | LSP share | LSP calls | Per session | Reads per session | Searches per session | Served edits | Diagnosed | Diagnosed share | Sets | Per session | Acted | Per session | Error sets | Per session | Errors acted | Per session | Memory of | Median GiB | Max GiB |
 | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
 | builder | agent-team | none | 1 | 0 | 0.0% | 0 | 0.00 | 10.0 | 8.0 | 0 | 0 | - | 2 | 2.0 | 0 | 0.00 | 0 | 0.00 | 0 | 0.00 | 0 | - | - |
@@ -2214,6 +2215,10 @@ No memory for the sessions of 1 cost line that names no session."
   run_bin -0 team-tokens --help
   assert_contains "$output" $'\n'"  Language servers by toolkits"$'\n'
   assert_contains "$output" "language_servers [{role,"
+  # The header wraps its lines.
+  output=$(tr -s '# \n' ' ' <<<"$output")
+  assert_contains "$output" "those acted on (edited again after, an upper bound, since that edit may have been for something else)"
+  assert_contains "$output" "A diagnostic's shape was read from Claude Code's binary and never seen in a real transcript"
 }
 
 @test "with costs.jsonl missing or unreadable the language servers table has no memory, and says so" {

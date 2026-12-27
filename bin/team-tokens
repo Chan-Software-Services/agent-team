@@ -103,13 +103,16 @@
 #                    edited a served file, one whose extension a language server of any toolkit of
 #                    this checkout declares (in .lsp.json, or plugin.json's lspServers), those of
 #                    them that got a diagnostic, and their share; the files diagnosed (sets), those
-#                    acted on, and the same of those with an error, each in all and a session; and
-#                    the sessions with a memory peak, with its median and largest, from the cost
-#                    lines of this machine's ~/.local/state/agent-team/capacity/costs.jsonl that
-#                    name them (the first 8 characters of both ids the same, a session's largest
-#                    peak). Notes under it: the sessions left out, whose rows all lack counts, and,
-#                    while a session has no peak, that costs.jsonl could not be read or how many
-#                    of these roles' lines in it since --since name no session
+#                    acted on (edited again after, an upper bound, since that edit may have been
+#                    for something else), and the same of those with an error, each in all and a
+#                    session; and the sessions with a memory peak, with its median and largest, from
+#                    the cost lines of this machine's
+#                    ~/.local/state/agent-team/capacity/costs.jsonl that name them (the first 8
+#                    characters of both ids the same, a session's largest peak). A diagnostic's
+#                    shape was read from Claude Code's binary and never seen in a real transcript.
+#                    Notes under it: the sessions left out, whose rows all lack counts, and, while a
+#                    session has no peak, that costs.jsonl could not be read or how many of these
+#                    roles' lines in it since --since name no session
 #   relaunches       a launch of a role for a task while that role's previous session there
 #                    finished nothing (no done; for a builder no ticket-done, for a reviewer no
 #                    review), by what came between, with the new session's warm-up (its first 10
@@ -2728,7 +2731,8 @@ def render(report):
             [[x["project"], "+".join(x["toolkits"]) or "none", x["launches"], x["with_replies"], x["reviews"], x["findings"], fd(x["w"]),
               fd(x["w_per_review"])] for x in o["reviewer_toolkits"]]))
     P("\nLanguage servers by toolkits, planner, builder and reviewer launches over those whose sessions' time rows have counts (a set is a file "
-      "with a diagnostic, acted on when edited after; memory is this machine's sessions' peaks):\n")
+      "with a diagnostic, acted on when edited after, an upper bound, since that edit may have been for something else; a diagnostic's "
+      "shape was read from Claude Code's binary and never seen in a real transcript; memory is this machine's sessions' peaks):\n")
     P(table(["Role", "Project", "Toolkits", "Sessions", "LSP sessions", "LSP share", "LSP calls", "Per session", "Reads per session",
              "Searches per session", "Served edits", "Diagnosed", "Diagnosed share", "Sets", "Per session", "Acted", "Per session",
              "Error sets", "Per session", "Errors acted", "Per session", "Memory of", "Median GiB", "Max GiB"],
