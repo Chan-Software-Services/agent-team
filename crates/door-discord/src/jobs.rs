@@ -23,6 +23,7 @@ pub const PUBLIC_THREAD: u64 = 11;
 const THREAD_EXISTS: u64 = 160_004;
 pub const DISCORD_EPOCH_MS: i64 = 1_420_070_400_000;
 const NONCE_ID_CHARACTERS: usize = 20;
+const ARCHIVED_PAGE: usize = 100;
 const THREAD_TYPES: [u64; 3] = [10, 11, 12];
 const NO_OWNER: &str = "no Discord user id in allowFrom of ~/.claude/channels/discord/access.json, so the ping cannot name Daniel";
 
@@ -31,6 +32,12 @@ struct Reading<'a> {
     owners: &'a [String],
     since: Option<&'a str>,
     deadline: Timestamp,
+}
+
+#[derive(Clone, Copy)]
+enum Listed {
+    Open,
+    Archived,
 }
 
 pub struct Door {
@@ -185,7 +192,14 @@ impl Door {
             Ok(owners) => owners,
             Err(reason) => return unreachable(reason),
         };
+        let reading = Reading {
+            token: &token,
+            owners: &owners,
+            since: since.as_deref(),
+            deadline,
+        };
         let mut misses = Vec::new();
+        let mut assistant = None;
         for place in &job.places {
             let channel = match self.place_id(place) {
                 Ok(channel) => channel,
@@ -194,26 +208,30 @@ impl Door {
                     continue;
                 }
             };
-            let path = format!("channels/{channel}/messages/{message}");
-            match self
-                .api
-                .call(&token, &Method::GET, &path, &Body::Empty, deadline)
-            {
-                Ok(found) => {
-                    let reading = Reading {
-                        token: &token,
-                        owners: &owners,
-                        since: since.as_deref(),
-                        deadline,
-                    };
-                    return Ok(self
-                        .found(&found, &message, place, &channel, &reading)
-                        .unwrap_or_else(|failure| SourceAnswer::Unreachable {
-                            reason: failure.reason,
-                        }));
+            match self.look(&message, place, &channel, &reading) {
+                Ok(Some(answer)) => return Ok(answer),
+                Ok(None) if *place == DoorPlace::Channel(DoorChannel::Assistant) => {
+                    assistant = Some(channel);
                 }
-                Err(failure) if failure.class == DoorFailureClass::NotFound => {}
+                Ok(None) => {}
                 Err(failure) => misses.push(failure.reason),
+            }
+        }
+        if let Some(channel) = assistant {
+            for listed in [Listed::Open, Listed::Archived] {
+                match self.threads_that_may_hold(listed, &message, &channel, &reading) {
+                    Ok(threads) => {
+                        for thread in threads {
+                            let place = DoorPlace::Conversation(discord_ref(&thread)?);
+                            match self.look(&message, &place, &thread, &reading) {
+                                Ok(Some(answer)) => return Ok(answer),
+                                Ok(None) => {}
+                                Err(failure) => misses.push(failure.reason),
+                            }
+                        }
+                    }
+                    Err(failure) => misses.push(failure.reason),
+                }
             }
         }
         Ok(if misses.is_empty() {
@@ -223,6 +241,117 @@ impl Door {
                 reason: misses.join("; "),
             }
         })
+    }
+
+    fn look(
+        &self,
+        message: &str,
+        place: &DoorPlace,
+        channel: &str,
+        reading: &Reading<'_>,
+    ) -> Result<Option<SourceAnswer>, DoorFailure> {
+        let path = format!("channels/{channel}/messages/{message}");
+        match self.get(&path, reading) {
+            Ok(found) => Ok(Some(
+                self.found(&found, message, place, channel, reading)
+                    .unwrap_or_else(|failure| SourceAnswer::Unreachable {
+                        reason: failure.reason,
+                    }),
+            )),
+            Err(failure) if failure.class == DoorFailureClass::NotFound => Ok(None),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    fn get(&self, path: &str, reading: &Reading<'_>) -> Result<Value, DoorFailure> {
+        self.api.call(
+            reading.token,
+            &Method::GET,
+            path,
+            &Body::Empty,
+            reading.deadline,
+        )
+    }
+
+    fn threads_that_may_hold(
+        &self,
+        listed: Listed,
+        message: &str,
+        channel: &str,
+        reading: &Reading<'_>,
+    ) -> Result<Vec<String>, DoorFailure> {
+        let (Ok(sent), Some(sent_at)) = (message.parse::<u64>(), sent_at(message)) else {
+            return Ok(Vec::new());
+        };
+        let threads = match listed {
+            Listed::Open => self.open_threads(channel, reading)?,
+            Listed::Archived => self.threads_archived_since(sent_at, channel, reading)?,
+        };
+        let number = |thread: &Value, field: &str| {
+            thread
+                .get(field)
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse::<u64>().ok())
+        };
+        Ok(threads
+            .iter()
+            .filter(|thread| thread.get("parent_id").and_then(Value::as_str) == Some(channel))
+            .filter(|thread| number(thread, "id").is_some_and(|id| id < sent))
+            .filter(|thread| number(thread, "last_message_id").is_none_or(|last| sent <= last))
+            .filter_map(|thread| thread.get("id").and_then(Value::as_str))
+            .filter(|thread| snowflake(thread))
+            .map(str::to_owned)
+            .collect())
+    }
+
+    fn open_threads(
+        &self,
+        channel: &str,
+        reading: &Reading<'_>,
+    ) -> Result<Vec<Value>, DoorFailure> {
+        let read = self.get(&format!("channels/{channel}"), reading)?;
+        let guild = read
+            .get("guild_id")
+            .and_then(Value::as_str)
+            .filter(|guild| snowflake(guild))
+            .ok_or_else(|| unlisted(channel, "guild"))?;
+        threads_of(
+            self.get(&format!("guilds/{guild}/threads/active"), reading)?,
+            channel,
+        )
+    }
+
+    fn threads_archived_since(
+        &self,
+        sent_at: Timestamp,
+        channel: &str,
+        reading: &Reading<'_>,
+    ) -> Result<Vec<Value>, DoorFailure> {
+        let newest = format!("channels/{channel}/threads/archived/public?limit={ARCHIVED_PAGE}");
+        let mut path = newest.clone();
+        let mut since = Vec::new();
+        loop {
+            let page = self.get(&path, reading)?;
+            let more = page
+                .get("has_more")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| unlisted(channel, "end of the list"))?;
+            let mut oldest = None;
+            for thread in threads_of(page, channel)? {
+                let archived_at =
+                    archived_at(&thread).ok_or_else(|| unlisted(channel, "archive time"))?;
+                if archived_at.as_second() < sent_at.as_second() {
+                    return Ok(since);
+                }
+                oldest = Some(archived_at);
+                since.push(thread);
+            }
+            if !more {
+                return Ok(since);
+            }
+            let oldest = oldest.ok_or_else(|| unlisted(channel, "thread to read on from"))?;
+            path = format!("{newest}&before={oldest}");
+        }
     }
 
     fn found(
@@ -701,12 +830,41 @@ fn discord_ref(id: &str) -> Result<DoorRef, DoorFailure> {
 
 #[must_use]
 pub fn created(id: &str) -> Option<String> {
+    sent_at(id).map(|at| format!("{at:.0}"))
+}
+
+fn sent_at(id: &str) -> Option<Timestamp> {
     let id: u64 = id.parse().ok()?;
     let milliseconds = i64::try_from(id >> 22)
         .ok()?
         .checked_add(DISCORD_EPOCH_MS)?;
-    let at = Timestamp::from_millisecond(milliseconds).ok()?;
-    Some(format!("{at:.0}"))
+    Timestamp::from_millisecond(milliseconds).ok()
+}
+
+fn archived_at(thread: &Value) -> Option<Timestamp> {
+    thread
+        .get("thread_metadata")?
+        .get("archive_timestamp")?
+        .as_str()?
+        .parse()
+        .ok()
+}
+
+fn threads_of(mut answer: Value, channel: &str) -> Result<Vec<Value>, DoorFailure> {
+    match answer.get_mut("threads").map(Value::take) {
+        Some(Value::Array(threads)) => Ok(threads),
+        Some(
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_),
+        )
+        | None => Err(unlisted(channel, "threads")),
+    }
+}
+
+fn unlisted(channel: &str, what: &str) -> DoorFailure {
+    DoorFailure::new(
+        DoorFailureClass::Unavailable,
+        format!("Discord's answer names no {what}, so the threads under {channel} are not known"),
+    )
 }
 
 struct Planned {
