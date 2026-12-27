@@ -486,8 +486,8 @@ The bound does not move: it counts the different inputs, by the files shellcheck
 This branch has since merged `990c7e6fb`, which changes `bin/lib/teamd.sh`: a linked worktree whose build is missing or out of date takes a copy of the main checkout's release build instead, when this machine's store holds one made of the very same sources, compiler and settings.
 Where the store has none, a bats run builds with the `bats` profile as measured here, and only a release build fills the store.
 No replay was run on the merged code, and the figures above stay those of the two commits they name.
-It has also merged `2133eaa72`, which changes no file this proof covers and nothing under `.github`, `552024180` and `2b46054bf`.
-The last changes neither, and `552024180` changes under `.github` only the time limit of the toolkits job, from 35 to 70 minutes, and three of the covered files, none in a way that moves a figure of one side alone: `bin/lib/teamd.sh` finds its checkout without starting a process when the library sources it, `tests/run` leaves one more directory of installed packages out of a list and words its header anew, and `tests/helpers/common.bash` gains helpers for other tests.
+It has also merged `2133eaa72`, which changes no file this proof covers and nothing under `.github`, `552024180`, `2b46054bf` and `896632822`.
+The last two change neither, and `552024180` changes under `.github` only the time limit of the toolkits job, from 35 to 70 minutes, and three of the covered files, none in a way that moves a figure of one side alone: `bin/lib/teamd.sh` finds its checkout without starting a process when the library sources it, `tests/run` leaves one more directory of installed packages out of a list and words its header anew, and `tests/helpers/common.bash` gains helpers for other tests.
 
 - **In the replay nothing could be taken.**
   The store holds builds of the main checkout's own `dev`, and a replay's sources are older commits with other files laid over them.
