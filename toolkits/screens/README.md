@@ -44,7 +44,7 @@ A change to the judge's prompt or model asks for a new run.
 
 Four faults were found whole and one in half, of nine, and every other finding but four of 105 was real, five of those only in part.
 The numbers are the judge's alone.
-The spec holds the first pass back when fewer than half of the visible faults are found, and by the coordinator's ruling this run counts as under half, so the first pass does not run until Daniel has said to go on.
+The spec of T1115, the task that added this toolkit, holds the first pass back when fewer than half of the visible faults are found, and by the coordinator's ruling this run counts as under half, so the first pass does not run until Daniel has said to go on.
 
 What ran:
 

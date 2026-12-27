@@ -1359,7 +1359,7 @@ skill_step() { # <skill> <n>
   assert_contains "$decide" 'A back-end change alone opens none.'
   # The last pass is read from the team home, and with none there is nothing to compare.
   assert_contains "$decide" 'the newest `tasks/T*/visual-triage.md`'
-  assert_contains "$decide" 'with none, a release that is no hotfix opens one'
+  assert_contains "$decide" "with none, only Daniel's own ask opens one, and a release opens none."
   # Two releases close together make one pass.
   assert_contains "$decide" 'With a pass still open and its list not yet sent'
   assert_contains "$decide" 'open nothing'
@@ -1403,12 +1403,18 @@ skill_step() { # <skill> <n>
 @test "the visual-pass skill takes each answer, sends the next ten on more and queues one proposal of the fixes" {
   local answer
   answer=$(skill_step visual-pass 5)
-  assert_contains "$answer" '`team answer T<n> findings <message id>`'
+  # Each list is its own ask, so an answer is logged on the one it answers.
+  assert_contains "$answer" '`team answer T<n> <subject> <message id>`, the subject that of the list the message answers: `findings`, `findings-2` and on.'
   assert_contains "$answer" '`fix <queue id>`'
   assert_contains "$answer" '`fine`'
   assert_contains "$answer" '`later`'
   assert_contains "$answer" 'On "more"'
-  assert_contains "$answer" '`findings-2`'
+  # Ten findings answered "1 fix, 2 fine": number 1 is queued at once, 3 to 10 wait with nothing
+  # opened for them, and the task closes.
+  assert_contains "$answer" "A list counts as answered once a message of Daniel's has answered any of its numbers."
+  assert_contains "$answer" 'Its accepted fixes go into the queue then, without waiting for another list or for its other numbers'
+  assert_contains "$answer" 'The numbers Daniel left out stay `waiting`: name them once in the thread and open nothing for them, and the next pass counts them.'
+  assert_contains "$answer" 'until every list sent is answered in this sense, and step 6 then closes it.'
   assert_contains "$answer" '`conventioner-visual-fixes-<YYYY-MM-DD>`'
   assert_contains "$answer" '`team queue propose`'
   # The approval is the coordinator's on Daniel's answers: teamd refuses an answer given before the
@@ -1420,7 +1426,13 @@ skill_step() { # <skill> <n>
   # What a builder needs to see the fault again, with no picture.
   assert_contains "$answer" "each finding's row, its box, its rule, the commit and the command that takes the picture again"
   assert_contains "$answer" 'the design document'
-  assert_contains "$answer" 'A later answer to a `waiting` or `later` row changes that row.'
+  # A later answer is still read back as Daniel's, and a later fix is a proposal of its own, which
+  # `--message` approves from #coordinator alone.
+  assert_contains "$answer" 'A later answer to a `waiting` or `later` row changes that row once it is read back as Daniel'\''s'
+  assert_contains "$answer" 'with the task closed by `team word read <message id> --kind answer --task T<n>`'
+  assert_contains "$answer" 'A later "fix" becomes a proposal of its own'
+  assert_contains "$answer" 'ask Daniel to write their word for it in #coordinator'
+  assert_contains "$answer" '`team queue approve <id> --message <that message'\''s id>`'
 }
 
 @test "the visual-pass skill closes with the pass's cost and never copies a picture into the team home" {

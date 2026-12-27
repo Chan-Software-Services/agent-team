@@ -49,6 +49,7 @@ awk 'NR == 1 && $0 == "---" {front = 1; next} front {if ($0 == "---") front = 0;
 ## 3. Judge
 
 Run `<walk> batches --out <task>/tiles`, which puts the pictures into batches of 40 and prints each batch's ids.
+When it exits 1, as it does when every state was missed and there is nothing to judge, report `blocked` with its sentence.
 
 Give each batch to a new agent, `subagent_type` `screens:screen-judge`, with no `model` override.
 Its prompt is these three lines and nothing else, so no past finding, no name of a state and no hint:
@@ -82,9 +83,9 @@ For each finding of `findings.json`, and of `findings-first.json` where step 3 m
 Some findings are too small to settle at the picture's size.
 For all of those together, bring the stack up once as in step 1, seeding it when `up` says it did not.
 Take their states again with `<walk> capture --out <task>/retakes --only '^(<state>|<state>)$' --scale 2`, in one call with the stack's `env` as in step 1.
-`--only` is a regular expression on the state's name, so escape what a state's name holds that one reads.
+`--only` is a regular expression on the state's name, so escape what a state's name holds that one reads, and write `.` for each apostrophe, which would end the single quotes.
 The retake numbers its pictures anew: find a finding's picture in `<task>/retakes/manifest.json` by its state, size and window.
-Multiply the box by the new picture's width over the old one's, cut the part out with `<walk> mark --out <task>/retakes --tile <id> --box <x>,<y>,<w>,<h> --to <file>`, and look at that.
+Multiply the box by the new picture's width over the old one's and round each of the four numbers down, since `mark` takes whole pixels only, cut the part out with `<walk> mark --out <task>/retakes --tile <id> --box <x>,<y>,<w>,<h> --to <file>`, and look at that.
 What is still open is marked "not sure".
 
 Then run `~/agent-team/bin/team-stack down`.
@@ -108,7 +109,7 @@ Then write `<task>/report.md`, in this order:
 2. What was not looked at, each with the manifest's reason: the states in `missed`, the routes in `unreachedRoutes`, the files in `undrawnFiles`, which no state drew, the 1440 wide window, which the walk leaves out, the states in `below`, which went on past their pictures, and the pictures not judged.
 3. The numbered findings, each with its state, size, box, rule, "not sure" where step 4 marked it, what a person sees, its picture's absolute path and the commands that take it again.
    Those are `~/agent-team/bin/team-stack up`, then in one call `eval "$(~/agent-team/bin/team-stack env)"`, the walk's directory and `<walk> capture --out <new folder> --only '^<state>$'`, then `~/agent-team/bin/team-stack down`.
-   What a state's name holds that a regular expression reads is escaped.
+   What a state's name holds that a regular expression reads is escaped, and write `.` for each apostrophe in it.
 4. The findings dropped, one line each with the reason.
 5. The tokens and minutes: the judges' tokens as their results give them, the walk's `minutes` from the manifest and the minutes of the whole pass.
 

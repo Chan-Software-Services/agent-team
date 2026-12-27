@@ -4,6 +4,7 @@
 // The answer block's five lines are written here as the reply check of a project's scripted walk
 // reads them (Conventioner's `npm run tiles -- check`), which this repository cannot run.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -172,6 +173,8 @@ describe("the judge-screens skill", () => {
   test("gives each batch to a new judge in three lines, and checks the replies", () => {
     const judge = stepOf("Judge");
     inOrder(judge, ["batches --out <task>/tiles", "screens:screen-judge", "<task>/tiles/replies/<n>.md", "check --out <task>/tiles"], "Judge");
+    // With every state missed, step 1 goes on and there is no picture to put into a batch.
+    inOrder(judge, ["batches --out <task>/tiles", "When it exits 1", "report `blocked` with its sentence", "screens:screen-judge"], "Judge");
     assert.ok(judge.includes("\n```\nRubric: <task>/rubric.md\nPictures: <task>/tiles\nBatch: <ids>\n```\n"), "Judge does not show the prompt's three lines alone");
     holds(judge, ["nothing else", "unchanged", "two at once", "~/agent-team/bin/team-capacity jobs", "new judge once"], "Judge");
   });
@@ -199,6 +202,8 @@ describe("the judge-screens skill", () => {
   test("takes a finding too small to settle again at twice the size", () => {
     const look = stepOf("Second look");
     inOrder(look, ["capture --out <task>/retakes --only", "--scale 2", "mark --out <task>/retakes", '"not sure"'], "Second look");
+    // A desktop picture grows by 8/3 at that scale, and `mark` takes whole pixels only.
+    inOrder(look, ["Multiply the box", "round each of the four numbers down", "mark --out <task>/retakes"], "Second look");
   });
 
   test("merges one cause into one finding and orders them breaks, rough, small", () => {
@@ -226,6 +231,26 @@ describe("the judge-screens skill", () => {
       "Report's findings",
     );
     holds(findings, ["escaped"], "Report's findings");
+  });
+
+  // A state's name stands between single quotes in the command, and names hold apostrophes.
+  test("writes a state's name so that a shell and the walk both read it", () => {
+    const states = ["the manage-market dialog's history, an entry open", "the vendor's drawer"];
+    const commands = [...skill().matchAll(/`<walk> (capture [^`]*--only '[^`]*)`/g)].map(([, command]) => command);
+    assert.equal(commands.length, 2, "the skill writes a retake command in Second look and in Report");
+    for (const where of ["Second look", "Report"]) holds(stepOf(where), ["write `.` for each apostrophe"], where);
+    for (const command of commands) {
+      const names = states.map((state) => state.replaceAll("'", "."));
+      let at = 0;
+      const line = command
+        .replaceAll("<task>", "/task")
+        .replaceAll("<new folder>", "/new")
+        .replaceAll("<state>", () => names[at++]);
+      const args = execFileSync("bash", ["-c", `printf '%s\\0' ${line}`], { encoding: "utf8" }).split("\0").slice(0, -1);
+      assert.equal(args.filter((arg) => arg === "--only").length, 1, command);
+      const only = new RegExp(args[args.indexOf("--only") + 1]);
+      for (const state of states.slice(0, at)) assert.match(state, only, command);
+    }
   });
 
   // The check of a project's walk refuses a reply in any other block, and the report reads its fields.
