@@ -170,7 +170,7 @@ JSON
   echo '{"mcpServers": {"alpha": {"command": "a"}}}' >"$code/toolkits/kit-a/.mcp.json"
   echo '{"mcpServers": {"beta": {"command": "b"}, "gamma": {"command": "c"}}}' >"$code/toolkits/kit-c/.mcp.json"
   # The toolkit every planner's launch gets, skills-only as the real one is.
-  mkdir "$code/toolkits/look"
+  mkdir -p "$code/toolkits/look"
   echo "# look" >"$code/toolkits/look/README.md"
 }
 
