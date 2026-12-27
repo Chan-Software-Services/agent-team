@@ -1141,6 +1141,22 @@ pub struct QueueReviewed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueFinding {
+    pub kind: String,
+    pub owner: String,
+    pub proposals: Vec<String>,
+    pub next: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueRoot {
+    pub target: String,
+    pub proposals: Vec<String>,
+    pub since: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct QueueAnswer {
     pub items: Vec<QueueItem>,
     pub left: Vec<QueueLeft>,
@@ -1150,6 +1166,10 @@ pub struct QueueAnswer {
     pub tasks: Vec<QueueTask>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewed: Option<QueueReviewed>,
+    #[serde(default)]
+    pub findings: Vec<QueueFinding>,
+    #[serde(default)]
+    pub roots: Vec<QueueRoot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

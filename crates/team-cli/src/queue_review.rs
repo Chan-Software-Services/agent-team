@@ -834,6 +834,8 @@ mod tests {
             text: String::new(),
             tasks: Vec::new(),
             reviewed: None,
+            findings: Vec::new(),
+            roots: Vec::new(),
         }
     }
 

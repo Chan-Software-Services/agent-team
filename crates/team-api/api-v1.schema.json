@@ -4678,6 +4678,20 @@
               "type": "null"
             }
           ]
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueFinding"
+          },
+          "default": []
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueRoot"
+          },
+          "default": []
         }
       },
       "required": [
@@ -5007,6 +5021,60 @@
       },
       "required": [
         "ts"
+      ]
+    },
+    "QueueFinding": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "next": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "owner",
+        "proposals",
+        "next",
+        "text"
+      ]
+    },
+    "QueueRoot": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string"
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "target",
+        "proposals"
       ]
     },
     "QueueProposeRequest": {
