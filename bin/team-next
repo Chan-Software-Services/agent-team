@@ -1666,16 +1666,6 @@ hand_off() {
   echo "launched $task-$role $id"
 }
 
-# project_worktree <project>: the task's own open worktree in <project> (never a ticket worktree),
-# or a refusal.
-project_worktree() {
-  local worktree
-  worktree=$(ledger_jq '[open_worktrees(.[]; $home) | select(.project == $p and .ticket == null)] | last
-      | select(. != null) | .worktree | tostring' -r --arg p "$1" <<<"$events")
-  [[ -n $worktree ]] || die "$task has no open worktree in $1"
-  echo "$worktree"
-}
-
 # A ticket's state with what it waits on, as the hand-offs name it: "02 blocked on 01".
 waits='def waits: .ticket + " " + .state + ({blocked: " on \(.on | join(", "))", running: " in session \(.session)", waiting: ": \(.waits_for)",
   built: ", not on the task branch", held: " by the unanswered ask \(.held_by)"}[.state] // "");'
@@ -1714,7 +1704,7 @@ launch_ticket() {
   brief_force "$name"
   kits=$(launch_kits builder "$project") || exit 1
   if ((cap == 1)); then
-    worktree=$(project_worktree "$project") || exit
+    worktree=$(project_worktree "$task" "$project" <<<"$events") || exit
     brief=$(sibling team-brief "$task" builder-ticket --project "$project" --name "$name" --set "ticket=$n" "${force[@]}") || exit
   else
     # Its reason, the last line it starts with its name (a failed treehouse lease's list of slots
@@ -2048,7 +2038,7 @@ task_worktree_held() {
   local why wt
   why=$(phase_busy "$@") || exit
   [[ -n $why ]] || return 0
-  wt=$(project_worktree "$1") || exit
+  wt=$(project_worktree "$task" "$1" <<<"$events") || exit
   echo "phase $2 waits: $why; the task worktree $wt is on that branch, so no ticket of phase $2 is launched there: once it has merged, run team-next $task --fill again"
 }
 
@@ -2184,94 +2174,6 @@ if [[ $handoff == round ]]; then
   if [[ -n $round_project ]]; then round_repo=$(team_project "$round_project" repo) || exit 1; fi
 fi
 
-# pick_place <project>: sets pick_dir, where the comparison in <project>'s worktree is, pick_path,
-# the same from the worktree's root, and pick_lists, the lists asked about beside it
-# (asked-<c8>.json), as pick_accepted takes them.
-pick_place() {
-  local worktree
-  local -a files=()
-  worktree=$(project_worktree "$1") || exit 1
-  pick_path=$(team_project "$1" task_dir) || exit 1
-  pick_path=${pick_path%/}/pick
-  pick_dir=$worktree/$pick_path
-  pick_lists='{}'
-  files=("$pick_dir"/asked-*.json)
-  [[ -e ${files[0]} ]] || return 0
-  pick_lists=$(jq -nc '[inputs | {key: (input_filename | capture("asked-(?<c8>[^/]*)[.]json$").c8), value: .}] | from_entries' "${files[@]}") ||
-    die "cannot read the differences asked about in $pick_dir"
-}
-
-# pick_state <project> <head>: how the built screen of the PR in <project> stands beside Daniel's
-# pick, as $pick, null with no option due there (pick_due), else an object read from compare.json,
-# the comparison `look compare` left in <project>'s worktree, the lists asked about beside it
-# (asked-<c8>.json) and the ledger, with its parts in variables of their own:
-# pick_missing, what a comparison of <head> lacks, "" when it is whole: every picture the plan's
-# pick has of a due option is paired, and every pair is on disk; with something missing no other is
-# set.
-# pick_c8, the first 8 characters of compare.json's sha256; pick_pairs, the file names of its pairs,
-# and pick_unposted, those no attachment-posted of the task names, JSON lists.
-# pick_open, the differences Daniel has not accepted (pick_accepted), and pick_list, the list
-# asked about, null with none, JSON lists of {option, view, words, reason}.
-# pick_id, the latest ask of this comparison, "" with none; pick_answered, 1, 2, 3 or ? as
-# pick_answer reads its answer, ? too when its list is gone, "" while there is none, with
-# pick_words, Daniel's words.
-# pick_fix, on a 2 or a 3, the differences to fix and Daniel's words, as a round names them.
-pick_state() {
-  local project=$1 head=$2 due plan part shots compare='null' found
-  local -a files=()
-  pick=null pick_missing='' pick_c8='' pick_pairs='[]' pick_unposted='[]' pick_open='[]' pick_list='null'
-  pick_id='' pick_answered='' pick_words='' pick_fix=''
-  due=$(pick_due "$task" "$project") || die "cannot tell which options of Daniel's pick are due in $project"
-  [[ -n $due ]] || return 0
-  plan=$(plan_task_dir "$task") || die "cannot tell where $task's plan is"
-  plan=${plan%%$'\t'*}/pick
-  while IFS= read -r part; do
-    [[ ! -f $plan/$part/shots.json ]] || files+=("$plan/$part/shots.json")
-  done < <(jq -r '.parts | keys[]' "$plan/pick.json")
-  shots=$(jq -sc 'add // []' "${files[@]}" </dev/null) || die "cannot read the pictures of $task's pick in $plan"
-  pick_place "$project"
-  if [[ -f $pick_dir/compare.json ]]; then
-    compare=$(jq -ce 'select((.head | type) == "string" and (.pairs | type) == "array" and (.differences | type) == "array")' \
-      "$pick_dir/compare.json" 2>/dev/null) || die "$pick_dir/compare.json is no comparison look compare wrote"
-    pick_c8=$(sha256sum <"$pick_dir/compare.json" | cut -c 1-8)
-  fi
-  found=$(find "$pick_dir" -maxdepth 1 -type f -name 'pair-*.png' -printf '%f\n' 2>/dev/null) || found=''
-  pick=$(ledger_jq '. as $events
-    | ($due | split("\n")) as $due | ($found | split("\n")) as $found
-    | # A title or a name goes in a command the coordinator copies.
-      def plain: gsub("[^A-Za-z0-9._ -]"; "");
-    if $compare == null then {missing: "there is no comparison of \($due | and_text | plain) with the pick yet"}
-    elif same_head($compare.head; $head) | not then
-      {missing: "the comparison of \($due | and_text | plain) with the pick is of \($compare.head[:8] | plain), an earlier head"}
-    else
-      [$compare.pairs[] | select(.file | IN($found[]))] as $whole
-      | [($shots[] | select(.option | IN($due[])) | {option, view}),
-         ($due[] | select(. as $option | any($shots[]; .option == $option) | not) | {option: ., view: null}),
-         ($compare.pairs[] | {option, view})
-         | . as $want | select(any($whole[]; .option == $want.option and ($want.view == null or .view == $want.view)) | not)
-         | "\(.option) \(.view // "")" | one_line | plain] as $lacks
-      | if $lacks != [] then
-          {missing: "the comparison has no pair of \(reduce $lacks[] as $l ([]; if IN(.[]; $l) then . else . + [$l] end) | and_text)"}
-        else
-          [$compare.pairs[].file] as $pairs
-          | [$events[] | select(.event == "attachment-posted") | .file] as $posted
-          | ($events | pick_accepted($lists)) as $accepted
-          | ($events | pick_ask($c8)) as $id
-          | $lists[$c8] as $list
-          | (if $id == "" or ($events | latest_answer($id)) == null then {n: ""}
-             elif $list == null then {n: "?", words: ""}
-             else $events | pick_answer($id; $list | length) end) as $answer
-          | {missing: "", pairs: $pairs, unposted: ($pairs - $posted),
-             open: [$compare.differences[] | select({option, view, words} | IN($accepted[]) | not)],
-             list: $list, id: $id, n: $answer.n, words: ($answer.words // ""),
-             fix: pick_fix($answer; $list; $id)}
-        end
-    end' -c --arg due "$due" --arg found "$found" --arg head "$head" --arg c8 "$pick_c8" --argjson shots "$shots" \
-    --argjson compare "$compare" --argjson lists "$pick_lists" <<<"$events") || die "cannot compare $task's build with Daniel's pick"
-  json_vars pick_missing=.missing pick_pairs=.pairs pick_unposted=.unposted pick_open=.open pick_list='.list | tojson' \
-    pick_id=.id pick_answered=.n pick_words=.words pick_fix=.fix <<<"$pick" || exit 1
-}
-
 # pick_round <project>: whether a round Daniel asked for in <project> still waits: their answer to
 # the last ask of a comparison made there since its latest review, a pass that sent nothing back,
 # is a 2 or a 3, and no launch took it since (round_untaken). The list asked about tells it, never
@@ -2285,7 +2187,7 @@ pick_round() {
     | select(any(.[$r:][]; .event == "asked" and (.id | is_pick_ask))) | $r' \
     -r --arg project "$project" <<<"$events") || exit 1
   [[ -n $since ]] || return 1
-  pick_place "$project"
+  pick_place "$task" "$project" <<<"$events"
   found=$(ledger_jq '. as $events
     | [.[$since:][] | select(.event == "asked") | .id | select(is_pick_ask) | {id: ., c8: .[5:13]}
        | select($lists[.c8] != null)] | last
@@ -2571,7 +2473,7 @@ ask_pick() {
 # pass go on, with the pairs posted; else prints what is handed on in its place, and exits.
 show_comparison() {
   local project=$1 list next waits
-  pick_state "$project" "$reviewed"
+  pick_state "$task" "$project" "$reviewed" <<<"$events"
   [[ $pick != null ]] || return 0
   if [[ -n $pick_missing ]]; then
     echo "merge pick: no comparison of $short with Daniel's pick: render team-brief $task rereview --set since=\"$pick_missing\""
@@ -2797,7 +2699,7 @@ if [[ $handoff == round ]]; then
   # The stowed builder's round goes to a fresh builder in the round's project.
   project=$round_project
   [[ -n $project ]] || die "$task has no builder launch naming a project, so the round has none"
-  worktree=$(project_worktree "$project") || exit
+  worktree=$(project_worktree "$task" "$project" <<<"$events") || exit
   # round-<k>: the lowest k from 1 whose brief no launch read.
   k=1
   while [[ -e $TEAM_HOME/tasks/$task/brief-round-$k.md ]] &&
@@ -2847,7 +2749,7 @@ if [[ $handoff == review ]]; then
   sets=()
   worktree=''
   if [[ $kind == PR ]]; then
-    worktree=$(project_worktree "$project") || exit
+    worktree=$(project_worktree "$task" "$project" <<<"$events") || exit
     sets=(--set "pr=$url" --set "head=$head")
   else
     # The reported head must be the HEAD of the sending builder's worktree.
@@ -3179,5 +3081,5 @@ while [[ -e $TEAM_HOME/tasks/$task/brief-$name.md ]] &&
 done
 project=$launch_project
 [[ -n $project ]] || die "the sending builder's launch names no project, so the deliverer has none"
-worktree=$(project_worktree "$project") || exit
+worktree=$(project_worktree "$task" "$project" <<<"$events") || exit
 hand_off builder "$template" "$name" "$project" "$worktree" "${sets[@]}"

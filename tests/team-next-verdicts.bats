@@ -8,6 +8,7 @@
 load helpers/common
 load helpers/github-api
 load helpers/team-next
+load helpers/ask-stub
 load helpers/pick
 
 setup() {
@@ -984,40 +985,6 @@ launched T7-builder c0000001"
   assert_equal "$output" "already logged paused reason=stowed, handoff.md written cause=stow role=builder session=b0000001
 brief $TEAM_HOME/tasks/T7/brief-round-1.md
 launched T7-builder c0000001"
-}
-
-# picked <option>...: Daniel's pick of T7, each option with a phone and a desktop picture.
-picked() {
-  make_pick "$wt/.scratch/task" "$@"
-  jq -n '[$ARGS.positional[] | {round: 1, option: ., view: ("phone", "desktop")}]' --args "$@" \
-    >"$wt/.scratch/task/pick/proto/shots.json"
-}
-
-# compared <head> <differences as JSON> <option>/<view>...: the comparison look compare leaves for
-# <head>, each pair's picture made of its title and the head; c8 is the first 8 characters of its
-# hash.
-compared() {
-  local dir=$wt/.scratch/task/pick pair name pairs='[]'
-  rm -f "$dir"/pair-*.png
-  for pair in "${@:3}"; do
-    name=pair-${pair%/*}-${pair#*/}-$(sha256sum <<<"$pair $1" | cut -c 1-8).png
-    echo "$pair" >"$dir/$name"
-    pairs=$(jq -c --arg o "${pair%/*}" --arg v "${pair#*/}" --arg f "$name" '. + [{option: $o, view: $v, file: $f, sha256: "0"}]' <<<"$pairs")
-  done
-  echo "Your pick beside the built screen at ${1:0:8}." >"$dir/compare.md"
-  jq -n --arg h "$1" --argjson p "$pairs" --argjson d "$2" '{head: $h, options: ($p | map(.option) | unique), pairs: $p, differences: $d}' \
-    >"$dir/compare.json"
-  c8=$(sha256sum <"$dir/compare.json" | cut -c 1-8)
-}
-
-# differ <option>/<view>/<words>[/<reason>]...: those differences, as compare.json has them.
-differ() {
-  jq -nc '[$ARGS.positional[] | split("/") | {option: .[0], view: .[1], words: .[2], reason: .[3]}]' --args "$@"
-}
-
-# pair_names: the names of the comparison's pairs, a JSON list.
-pair_names() {
-  jq -c '[.pairs[].file]' "$wt/.scratch/task/pick/compare.json"
 }
 
 # attached <call as JSON>: the names of the pictures a team ask or team post call attaches, in
