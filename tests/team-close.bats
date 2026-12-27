@@ -567,6 +567,33 @@ T2"
   assert_equal "$after" "$before"
 }
 
+# The planner's and the reviewer's tool caches, each session's in a folder of its own on disk,
+# ~/.cache/agent-team/sessions/T<n>/<launch>, go with the session tmp. Go's module cache is
+# read-only.
+@test "the task's tool caches are removed and named, a read-only tree in them included, another task's kept, and a link in their place left" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} caches=$HOME/.cache/agent-team/sessions outside=$BATS_TEST_TMPDIR/outside
+  mkdir -p "$slot/.scratch/task" "$caches/T1/planner.home/cargo/registry" "$caches/T1/reviewer.home/go-mod/dep" "$caches/T10/planner.home" "$outside"
+  echo "spec" >"$slot/.scratch/task/spec.md"
+  : >"$outside/kept"
+  : >"$caches/T1/reviewer.home/go-mod/dep/go.mod"
+  ln -s "$outside" "$caches/T1/planner.home/link"
+  ln -s "$outside" "$caches/T2"
+  chmod -R a-w "$caches/T1/reviewer.home/go-mod"
+  work_and_push "$slot" feature.txt
+  run_bin --separate-stderr team-close T1
+  [[ ! -d $caches/T1 ]] || chmod -R u+w "$caches/T1"
+  assert_equal "$status" 0
+  [[ ! -e $caches/T1 && -d $caches/T10/planner.home && -f $outside/kept ]]
+  assert_contains "$stderr" "team-close: removed $caches/T1/, the tool caches of the task's confined sessions"
+
+  run_bin -0 team-open home feature feat more "Do more work"
+  work_and_push "${home_slots[0]}" more.txt
+  run_bin -0 --separate-stderr team-close T2
+  [[ -L $caches/T2 && -f $outside/kept ]]
+  assert_contains "$stderr" "team-close: left $caches/T2, which is no directory of this user's, where the task's tool caches would be"
+}
+
 @test "a session tmp or session directories the close cannot remove are one warning line each, with rm's last error, and the task still closes" {
   [[ $(id -u) != 0 ]] || skip "root removes from a read-only directory"
   run_bin -0 team-open home feature feat work "Do the work"

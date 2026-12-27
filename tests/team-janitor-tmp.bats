@@ -654,6 +654,42 @@ closed_task() {
 2 t394_x.md"
 }
 
+@test "team-janitor tmp removes a closed task's tool caches on disk, and leaves an open task's, a live one, a link and any other name" {
+  closed_task T367
+  closed_task T368
+  closed_task T369
+  opened_task T394
+  local caches=$HOME/.cache/agent-team/sessions name
+  # A read-only tree, as the module cache Go writes is.
+  stale_dir "$caches/T367/planner.x/go-mod"
+  chmod -R a-w "$caches/T367/planner.x/go-mod"
+  touch -d '125 minutes ago' "$caches/T367"
+  stale_dir "$caches/T368"
+  CARGO_HOME=$caches/T368/planner.x/cargo sleep 300 >/dev/null 2>&1 3>&- &
+  started
+  running "$!" "sleep 300"
+  ln -s "$OUTSIDE" "$caches/T369"
+  touch -h -d '2 days ago' "$caches/T369"
+  # An open task's, one the ledger does not know, and names the rules of the other roots take.
+  for name in T394 T6 T367-review.x t367.x agent-team-T367 nm-cli-home-1; do stale_dir "$caches/$name" 600; done
+  stale_file "$HOME/.cache/agent-team/T367"
+
+  run_bin --separate-stderr team-janitor tmp
+  [[ ! -d $caches/T367 ]] || chmod -R u+w "$caches/T367"
+  assert_equal "$status" 0
+  assert_equal "$stderr" ""
+  assert_equal "$output" "removed $caches/T367 (0 MB, untouched 2 h; T367 is closed)"
+  assert_equal "$(find "$caches" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)" "T367-review.x
+T368
+T369
+T394
+T6
+agent-team-T367
+nm-cli-home-1
+t367.x"
+  [[ -f $OUTSIDE/file && -f $HOME/.cache/agent-team/T367 ]]
+}
+
 @test "team-janitor tmp treats a session tmp named for its user's id as the task's, and leaves another owner's" {
   closed_task T367
   opened_task T394

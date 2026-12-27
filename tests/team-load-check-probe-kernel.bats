@@ -123,6 +123,24 @@ WRITE_ROLES=(planner reviewer topic)
   assert_contains "$stderr" "team-load-check: left $dirs/T0, which is no directory of this user's, where T0's session directories would be"
 }
 
+@test "the probe removes the T0 tool caches its sessions made, a read-only tree in them included, keeps another task's, and leaves and names a link there" {
+  local caches=$HOME/.cache/agent-team/sessions kept=$BATS_TEST_TMPDIR/kept
+  mkdir -p "$caches/T0/planner.agent-team/go-mod/dep" "$caches/T1/planner.x" "$kept"
+  : >"$caches/T0/planner.agent-team/go-mod/dep/go.mod"
+  : >"$kept/file"
+  chmod -R a-w "$caches/T0/planner.agent-team/go-mod"
+  run_bin --separate-stderr team-load-check --probe --role planner
+  [[ ! -d $caches/T0 ]] || chmod -R u+w "$caches/T0"
+  assert_equal "$status" 0
+  [[ ! -e $caches/T0 && -d $caches/T1/planner.x && $stderr != *"tool caches"* ]]
+  # The link is made by the time the session is done, since a confined session's shell refuses one.
+  printf 'rm -rf %q && ln -s %q %q\n' "${caches:?}/T0" "$kept" "$caches/T0" >"$STUB_FIXTURES/session-does"
+  rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+  run_bin -0 --separate-stderr team-load-check --probe --role planner
+  [[ -L $caches/T0 && -f $kept/file ]]
+  assert_contains "$stderr" "team-load-check: left $caches/T0, which is no directory of this user's, where T0's tool caches would be"
+}
+
 @test "kernel-shell passes when its result holds the marker and the kernel's refusal, and fails without the marker as a shell that is not the confined one" {
   assert_equal "$(jq -c '.attempts[] | select(.id == "kernel-shell") | [.roles, .expect, .marker, .background]' "$(data)")" \
     '[["planner","builder","reviewer","topic"],"kernel","confine-shell=1",null]'
