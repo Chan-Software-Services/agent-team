@@ -6680,8 +6680,9 @@ briefs_without_gotchas() {
 }
 
 # A refusal that gives no reason has a standing way of its own, the same command once more, so a
-# worker whose browser test or team script is refused so asks nobody (T1133). Each limit on it is
-# a phrase of the SOP, so taking one out fails here.
+# worker whose browser test, or team script its brief or role names, is refused so runs it once
+# more before it asks (T1133). Each limit on it is a phrase of the SOP, so taking one out fails
+# here.
 @test "sops/denials.md's fifth way runs a command refused with no reason once more, within each of its limits" {
   local file=$REPO_ROOT/sops/denials.md limit
   while IFS= read -r limit; do
@@ -6693,8 +6694,15 @@ without any part a deny rule of yours names, and not at all when what is left st
 A refusal that gives a reason, a hook's, the kernel's or auto mode's included, is never this way's.
 a browser, a server or a sandbox for the project's own tests
 runs `team` scripts your brief or role names
+and run what you leave out no other way.
 All of these hold; for way 5 they are asked of the command as it runs again:
+Every part of the call was one of the acts the ways below cover
 It read or wrote no secret and no guarded path:
+no key, token or credential file;
+nothing under `~/.claude/` or `~/.config/`;
+no path a Read, Edit or Bash deny rule of yours names
+nothing under `~/.no-mistakes/`
+no `.env` file but a committed template
 A call with any such part, left out or not, stays a `blocked` report
 It starts a container, a session or another agent, or a server, a browser or a sandbox that way 5 does not allow.
 It reaches the network:
