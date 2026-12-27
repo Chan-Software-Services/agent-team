@@ -64,12 +64,14 @@ Save each reply unchanged to `<task>/tiles/replies/<n>.md`, `<n>` the batch's nu
 
 Then run `<walk> check --out <task>/tiles`.
 It reads each block's `What`, `Where`, `Rule`, `Severity` and `Sure`, and writes the findings of every reply it accepts to `<task>/tiles/findings.json`.
-A batch whose reply it refuses, or whose judge failed, goes to a new judge once, and you run `check` again.
+It exits 3 while a picture is not judged, and names those pictures in its `not judged` lines.
+A new judge's reply takes the first one's place, so before you replace one, copy `findings.json` to `<task>/tiles/findings-first.json`, unless that file is there.
+A batch with a refused reply, a failed judge or a `not judged` line goes to a new judge once, and you run `check` again.
 Name in the report the pictures still not judged.
 
 ## 4. Second look
 
-For each finding of `findings.json`, open its picture yourself, and drop it when one of these holds, noting which:
+For each finding of `findings.json`, and of `findings-first.json` where step 3 made one, open its picture yourself, and drop it when one of these holds, noting which:
 
 - it is not there;
 - the project's design document asks for it (`docs/design-system.md` where it has one, else `DESIGN.md`, searched for the part's name);
@@ -104,7 +106,9 @@ Then write `<task>/report.md`, in this order:
 
 1. The commit and time: `commit` and `startedAt` of `<task>/tiles/manifest.json`, and that the worktree had changes when `dirty` is true.
 2. What was not looked at, each with the manifest's reason: the states in `missed`, the routes in `unreachedRoutes`, the files in `undrawnFiles`, which no state drew, the 1440 wide window, which the walk leaves out, the states in `below`, which went on past their pictures, and the pictures not judged.
-3. The numbered findings, each with its state, size, box, rule, what a person sees, its picture's absolute path and the command that takes it again, `<walk> capture --out <new folder> --only '^<state>$'`.
+3. The numbered findings, each with its state, size, box, rule, "not sure" where step 4 marked it, what a person sees, its picture's absolute path and the commands that take it again.
+   Those are `~/agent-team/bin/team-stack up`, then in one call `eval "$(~/agent-team/bin/team-stack env)"`, the walk's directory and `<walk> capture --out <new folder> --only '^<state>$'`, then `~/agent-team/bin/team-stack down`.
+   What a state's name holds that a regular expression reads is escaped.
 4. The findings dropped, one line each with the reason.
 5. The tokens and minutes: the judges' tokens as their results give them, the walk's `minutes` from the manifest and the minutes of the whole pass.
 

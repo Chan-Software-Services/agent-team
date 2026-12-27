@@ -16,15 +16,18 @@ Before the first launch that loads a new or changed skill or agent of it, the co
 ## What loads
 
 - The skill `skills/judge-screens/SKILL.md`: its description in the session's starting context, its body only when the session invokes it.
-- The agent `agents/screen-judge.md`: its description in the session's starting context. Its one tool is `Read`, it runs on opus, and it gets no `CLAUDE.md`, so it knows only its own prompt, the rubric and its pictures.
+- The agent `agents/screen-judge.md`: its description in the session's starting context.
+  Its one tool is `Read`, it runs on opus, and it gets no `CLAUDE.md`, so it knows only its own prompt, the rubric and its pictures.
 - No MCP server, hook or script.
 
 ## What it costs
 
 - The two descriptions, about 140 tokens, in the starting context of every session that lists the toolkit.
 - The skill's body, about 1,600 tokens, once, in the pass's planner.
-- One opus judge for each 40 pictures, at most two at once. The blind run below records their tokens and minutes.
-- A stack for as long as the walk and the second look take. It is stopped while the judges read.
+- One opus judge for each 40 pictures, at most two at once.
+  The blind run's record below has a place for their tokens and minutes.
+- A stack for as long as the walk and the second look take.
+  It is stopped while the judges read.
 
 ## Tests
 

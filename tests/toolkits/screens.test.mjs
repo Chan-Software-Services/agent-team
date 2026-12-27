@@ -176,6 +176,15 @@ describe("the judge-screens skill", () => {
     holds(judge, ["nothing else", "unchanged", "two at once", "~/agent-team/bin/team-capacity jobs", "new judge once"], "Judge");
   });
 
+  // The check of a project's walk accepts a reply whose last line leaves a picture out, and reports
+  // that picture as not judged. The new judge's reply takes the first one's file.
+  test("sends a batch with a picture not judged to a new judge too, and keeps the first findings", () => {
+    const judge = stepOf("Judge");
+    inOrder(judge, ["check --out <task>/tiles", "`not judged`", "<task>/tiles/findings-first.json", "new judge once"], "Judge");
+    holds(judge, ["exits 3"], "Judge");
+    holds(stepOf("Second look"), ["findings.json", "findings-first.json"], "Second look");
+  });
+
   test("drops a finding for the five reasons and no other", () => {
     const look = stepOf("Second look");
     const reasons = look.split(/drop it when one of these holds.*\n\n/i)[1]?.split("\n\n")[0].split("\n").filter((line) => line.startsWith("- "));
@@ -205,6 +214,18 @@ describe("the judge-screens skill", () => {
       "Report",
     );
     holds(report, ["no state drew", "mark --out <task>/tiles", "<task>/findings/<n>.png", "recommends nothing"], "Report");
+  });
+
+  // A reader of the report takes a picture again after the pass has taken its stack down.
+  test("gives each finding its doubt, and a command that takes its picture again with the stack down", () => {
+    const findings = stepOf("Report").split(/\n\d+\. /).find((item) => item.startsWith("The numbered findings"));
+    assert.ok(findings, "Report does not list the numbered findings");
+    inOrder(
+      findings,
+      ['"not sure"', "~/agent-team/bin/team-stack up", 'eval "$(~/agent-team/bin/team-stack env)"', "capture --out <new folder> --only '^<state>$'", "~/agent-team/bin/team-stack down"],
+      "Report's findings",
+    );
+    holds(findings, ["escaped"], "Report's findings");
   });
 
   // The check of a project's walk refuses a reply in any other block, and the report reads its fields.
