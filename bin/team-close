@@ -786,7 +786,7 @@ if ((${#problems[@]})); then
   {
     echo "team-close: $task cannot close, so nothing changed:"
     printf '  %s\n' "${problems[@]}"
-    ((unlanded_count == 0)) || echo "  (--keep-worktree closes the task and keeps unlanded worktrees as they are)"
+    ((unlanded_count == 0)) || echo "  (--keep-worktree closes the task and keeps unlanded worktrees as they are, but the next team-stack sweep removes their stacks with their data)"
     ((busy_count == 0)) || echo "  (--stop-busy stops busy sessions)"
     [[ -n $drop ]] || ((${#undelivered[@]} == 0)) || echo "  (--drop <reason> closes the task anyway, for work that is dropped; the reason goes into closed's note)"
   } >&2
