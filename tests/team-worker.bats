@@ -388,7 +388,7 @@ EOF2
   open_task T7
   run_fake T7 planner "$wt1" -- go
   assert_equal "$status" 1
-  assert_equal "$output" "team-worker: could not render the launch's built-in MCP servers: the launcher is not an absolute path"
+  assert_equal "$(without_no_proc "$output")" "team-worker: could not render the launch's built-in MCP servers: the launcher is not an absolute path"
   assert_equal "$(stub_calls claude)" ""
   assert_equal "$(launches)" ""
 }
@@ -432,10 +432,20 @@ fetch_failed() {
   echo "^team-worker: could not fetch origin/main in $wt1's repository \\(${2:-[^[:cntrl:]]+}\\), so T7-$1 gets proj's instructions as origin/main last stood here\$"
 }
 
-# A launch's stderr <stderr> but the lines for the earlier sessions it leaves running: notes
-# <stderr>
+# <text> without confine-session's word that it left /proc out of a write set, which it says on a
+# system with no /proc, as a Mac; where there is one, <text> whole: without_no_proc <text>
+without_no_proc() {
+  if [[ -d /proc ]]; then
+    printf '%s\n' "$1"
+  else
+    grep -vx "confine-session: left /proc out of the .* write set, since it is missing" <<<"$1" || true
+  fi
+}
+
+# A launch's stderr <stderr> but the lines for the earlier sessions it leaves running, and the one
+# without_no_proc drops: notes <stderr>
 notes() {
-  grep -v '^team-worker: left T7-' <<<"$1" || true
+  grep -v '^team-worker: left T7-' <<<"$(without_no_proc "$1")" || true
 }
 
 # The system prompt file a launch passed, by its last claude --bg call.
@@ -684,7 +694,7 @@ base_link() {
   # Origin still answers, so the fetch brings a deleted ref back and the launch goes.
   git -C "${primary:?}" update-ref -d refs/remotes/origin/main
   run_bin -0 --separate-stderr team-worker T7 reviewer "$wt1" -- go
-  assert_equal "$stderr" ""
+  assert_equal "$(without_no_proc "$stderr")" ""
   git -C "${primary:?}" rev-parse --verify --quiet refs/remotes/origin/main >/dev/null
 
   rm -r -- "${TEAM_HOME:?}/tasks/T7" "${HOME:?}/.local/state/agent-team/prompts/T7"
@@ -731,7 +741,7 @@ code_worktree() {
   code_worktree
   base_files "$CODE_CHECKOUT" CLAUDE.md "LOOSE-MARKER"
   run_bin -0 --separate-stderr team-worker T0 planner "$HOME/slots/loose/1" -- go
-  assert_equal "$stderr" "team-worker: $HOME/slots/loose/1 is a worktree of $CODE_CHECKOUT, which is no registered project's primary checkout in projects.toml, so T0-planner gets no project instructions and no memory directory"
+  assert_equal "$(without_no_proc "$stderr")" "team-worker: $HOME/slots/loose/1 is a worktree of $CODE_CHECKOUT, which is no registered project's primary checkout in projects.toml, so T0-planner gets no project instructions and no memory directory"
   assert_equal "$(jq -c 'has("autoMemoryDirectory")' "$TEAM_HOME/tasks/T0/settings.planner.json")" false
   assert_equal "$(jq -c .worktree "$TEAM_HOME/tasks/T0/settings.planner.json")" '{"bgIsolation":"none"}'
   assert_equal "$(prompt_file)" "$HOME/.local/state/agent-team/prompts/T0/planner.md"
@@ -773,7 +783,7 @@ code_worktree() {
   mkdir -p "$TEAM_HOME/tasks/T7"
   echo "the brief" >"$TEAM_HOME/tasks/T7/brief-rereview-3.md"
   run_bin -0 team-worker T7 reviewer "$wt1" -- "Read your brief at $TEAM_HOME/tasks/T7/brief-rereview-3.md"
-  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(without_no_proc "$output")" "4f2a9c1e"
   assert_equal "$(bg_calls | jq -r last)" "Read your brief at $TEAM_HOME/tasks/T7/brief-rereview-3.md"
   assert_equal "$(launches)" "$(jq -cn --arg wt "$wt1" --arg a "$(admitted_id)" '{task: "T7", event: "launch", role: "reviewer",
     session: "4f2a9c1e", worktree: $wt, toolkits: [], project: "proj", branch: "feat/T7-task", machine: "home-pc", admission: $a,
@@ -1277,7 +1287,7 @@ SH
   open_task T7
   run_bin -0 --separate-stderr team-worker T7 reviewer "$wt1" -- go
   assert_equal "$output" "4f2a9c1e"
-  assert_equal "$stderr" "team-worker: warning: could not place T7-reviewer 4f2a9c1e (pid 4242) in agent-team-T7.slice: Call failed: Access denied; the launch stands"
+  assert_equal "$(without_no_proc "$stderr")" "team-worker: warning: could not place T7-reviewer 4f2a9c1e (pid 4242) in agent-team-T7.slice: Call failed: Access denied; the launch stands"
   # Its admission, bound by the logged launch, stays: the failed placement releases nothing.
   assert_equal "$(jq length "$HOME/.local/state/agent-team/capacity/admitted.json")" 2
   assert_equal "$(launches | jq -r .admission)" "$(admitted_id)"
@@ -1289,7 +1299,7 @@ SH
   git -C "${TEAM_HOME:?}" remote remove origin
   rm "$HOME/.config/agent-team/machine"
   run_bin -0 team-worker T0 planner "$wt1" -- go
-  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(without_no_proc "$output")" "4f2a9c1e"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 
@@ -1504,7 +1514,7 @@ logged_choices() {
   brief_record "$t/brief-rereview-2.md" rereview
   brief_record "$t/brief-resume-review.md" resume "$(jq -cn --arg b "$t/brief-rereview-2.md" '{role: "reviewer", brief: $b}')"
   run_bin -0 --separate-stderr team-worker T7 reviewer "$wt1" -- "Read your brief at $t/brief-resume-review.md"
-  assert_equal "$stderr" ""
+  assert_equal "$(without_no_proc "$stderr")" ""
   # A crash's resume of a brief named from the home directory, as team-brief names it.
   brief_record "$HOME/briefs/brief-rereview-5.md" rereview
   brief_record "$t/brief-resume-crash.md" resume-crash '{"role": "reviewer", "brief": "~/briefs/brief-rereview-5.md"}'
@@ -1857,9 +1867,13 @@ logged_choices() {
   thread T7
   opened T7 proj feat/T7-one "$wt1"
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
-  make_machine laptop
   run_bin -0 team lease release
-  on_machine laptop run_bin -0 team lease take
+  # laptop's hold is written to origin's lease branch with no second machine made: its teamd socket
+  # would be over macOS's path limit.
+  local origin=$BATS_TEST_TMPDIR/origin/agent-team.git blob tree
+  blob=$(lease_json | jq -c '.holder = "laptop" | .epoch = 2 | .state = "held"' | git -C "${origin:?}" hash-object -w --stdin)
+  tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
+  git -C "${origin:?}" update-ref refs/heads/lease "$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: laptop takes the lease")"
   : >"$STUB_CALLS/claude.log"
   run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
   assert_equal "$output" ""
@@ -2225,7 +2239,10 @@ pairs() {
 role_writes() {
   local wt tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 state=$HOME/.local/state/agent-team entries dir
   wt=$(realpath "$wt1")
-  entries=(dir "$wt/.scratch" dir "$tmp" file /dev/null tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$2")
+  entries=(dir "$wt/.scratch" dir "$tmp" file /dev/null)
+  # A Mac has no /proc, and confine-session leaves it out of the set.
+  [[ ! -d /proc ]] || entries+=(tree /proc)
+  entries+=(dir "$HOME/.chrome-devtools-axi/sessions/$2")
   if [[ $1 == planner ]]; then
     for dir in "${@:3}"; do entries+=(dir "$dir"); done
   fi
@@ -2770,11 +2787,11 @@ skills_only_kit() {
     # agent file whose name is not lowercase letters, digits and dashes.
     'printf "%s\n" "id" "\`\`\`" >>skills/look/SKILL.md && mv skills/look "skills/\`\`\`!"'
     'mv skills/look "skills/a !\`id\`"'
-    'mv skills/look skills/Look'
+    'mv skills/look skills/aside && mv skills/aside skills/Look'
     'mv skills/look skills/look_up'
     'mv skills/look skills/look.v2'
     'mv skills/look "skills/look up"'
-    'mv agents/reader.md agents/Reader.md'
+    'mv agents/reader.md agents/aside.md && mv agents/aside.md agents/Reader.md'
     'mv agents/reader.md agents/reader_two.md'
     'mv agents/reader.md agents/reader.v2.md'
     'mv agents/reader.md "agents/read er.md"'
@@ -4459,6 +4476,8 @@ worker_browsers() {
 
 @test "on Linux with a Chromium and no Google Chrome, every worker's axi is given the Chromium" {
   chromium_alone
+  # A Mac is given no browser, so the launch is told it runs on Linux.
+  stub_command uname && stub_reply uname Linux
   open_task T7
   local browser=$TEAM_CHROME
   assert_equal "$(worker_browsers)" "$browser"$'\n'"$browser"$'\n'"$browser"
@@ -4713,7 +4732,7 @@ open_topic() {
   refused_launch "T7 is a topic with no thread; team-topic open opens it" T7 topic "$wt1" -- go
   ledger_line '{ts: (now | todate), task: "T7", event: "interview-conversation", conversation: "1564"}'
   run_bin -0 team-worker T7 topic "$wt1" -- go
-  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(without_no_proc "$output")" "4f2a9c1e"
   assert_equal "$(launches | jq -c '[.role, .session, .project, .branch]')" '["topic","4f2a9c1e","proj","research/T7-a-topic"]'
   assert_equal "$(bg_calls | jq -r 'index("--name") as $i | .[$i + 1]')" "T7-topic"
   run_bin -0 team-log --check
@@ -4772,7 +4791,7 @@ Bash($code/bin/team-thread history T7)"
 
 @test "T0, the load check, takes the topic role with no thread" {
   run_bin -0 team-worker T0 topic "$wt1" -- go
-  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(without_no_proc "$output")" "4f2a9c1e"
   assert_equal "$(jq -r .env.AGENT_TEAM_ROLE "$TEAM_HOME/tasks/T0/settings.topic.proj.json")" topic
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
