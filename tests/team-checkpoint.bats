@@ -831,6 +831,230 @@ SH
   [[ $(cut -f2 "$state/checkpoint-first") -le $(date +%s) && $(cut -f2 "$state/checkpoint-first") -ge $before ]]
 }
 
+# An rsync that hangs on the task directory of the home slot <n> and runs as ever for any other,
+# the hung one's process id kept in $BATS_TEST_TMPDIR/rsync.pid: hanging_rsync <n>
+hanging_rsync() {
+  export HANG_SLOT=$1 REAL_RSYNC
+  REAL_RSYNC=$(command -v rsync)
+  ln -f "$(shared hanging-rsync <<'STUB'
+#!/usr/bin/env bash
+[[ "$*" != *"/slots/home/$HANG_SLOT/"* ]] || { echo $$ >"$BATS_TEST_TMPDIR/rsync.pid"; exec sleep 300; }
+exec "$REAL_RSYNC" "$@"
+STUB
+  )" "$BATS_TEST_TMPDIR/stubs/rsync"
+}
+
+# For a checkpoint under --deadline 1000: a BASH_ENV file, $BATS_TEST_TMPDIR/stopped-once, after
+# which the worktree's timer, its only wait over 1000 s, ends once <marker> is written, so no
+# machine's speed decides when the work is stopped: stopped_once <marker>
+stopped_once() {
+  cat >"$BATS_TEST_TMPDIR/stopped-once" <<SH
+[[ \$0 != */team-checkpoint ]] || sleep() {
+  [[ \$1 =~ ^[0-9]+\$ ]] && ((\$1 > 1000)) || { command sleep "\$@"; return; }
+  local tries=0
+  until [[ -s '$1' ]] || ((++tries > 600)); do command sleep 0.1; done
+}
+SH
+}
+
+@test "a worktree that hangs is stopped at the worktrees' end: the records are pushed and the lease anchored inside the step's limit, and the worktree is named and taken first next time" {
+  local n anchor bound first_at
+  for n in 1 2; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+    echo "spec $n" >"$HOME/slots/home/$n/.scratch/task/spec.md"
+  done
+  hanging_rsync 1
+  mkdir "$BATS_TEST_TMPDIR/run-tmp"
+  # The deadline is 1000 s, so no machine's speed decides which worktrees are begun or when one is
+  # stopped: while T1 is mirrored the checkpoint's clock, SECONDS, is set to 1000, and T1's timer
+  # ends once the mirror hangs. The bound the usage export is given is kept in usage.bound.
+  stopped_once "$BATS_TEST_TMPDIR/rsync.pid"
+  cat >>"$BATS_TEST_TMPDIR/stopped-once" <<'SH'
+[[ $0 != */team-checkpoint ]] || {
+  trap 'SECONDS=1000' USR1
+  rsync() {
+    [[ $* != *"/slots/home/1/"* ]] || kill -USR1 "$$"
+    command rsync "$@"
+  }
+  timeout() {
+    [[ ! " $* " =~ " --kill-after=5 "([0-9]+)" " ]] || echo "${BASH_REMATCH[1]}" >"$BATS_TEST_TMPDIR/usage.bound"
+    command timeout "$@"
+  }
+}
+SH
+
+  # As the heartbeat runs it (bin/team-timers), under a limit, here one that only turns a hang into
+  # a failure.
+  BASH_ENV=$BATS_TEST_TMPDIR/stopped-once TMPDIR=$BATS_TEST_TMPDIR/run-tmp run -0 --separate-stderr \
+    timeout --kill-after=5 60 "$REPO_ROOT/bin/team-checkpoint" --force --deadline 1000
+  assert_equal "$stderr" ""
+  [[ $output =~ (^|$'\n')"T1 home: stopped in its mirrors after "[0-9]+" s, at the worktrees' end, 1500 s into the checkpoint, so the records are committed in time; the next checkpoint takes it right after those never begun"($'\n'|$) ]]
+  assert_contains "$output" "T2 home: skipped: "
+  anchor=$(ledger_anchor dev)
+  assert_equal "$(lease_json | jq -c .anchor)" "$anchor"
+  assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: checkpoint"
+  # The export may run to a quarter of the deadline past the worktrees' end, 1750 s, and it began
+  # a little after 1000 s.
+  bound=$(<"$BATS_TEST_TMPDIR/usage.bound")
+  ((bound > 650 && bound <= 750))
+  # One never begun goes before one cut short.
+  assert_equal "$(cut -f1 "$state/checkpoint-first" | paste -sd ,)" "T2 home,T1 home"
+  # Nothing of the stopped work is left: no process, no lock, no temporary file, no snapshot.
+  process_ended "$(<"$BATS_TEST_TMPDIR/rsync.pid")"
+  flock -n "$state/checkpoint.lock" true
+  assert_equal "$(ls -A "$BATS_TEST_TMPDIR/run-tmp")" ""
+  [[ -z $(git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T1) ]]
+
+  # An hour on, the one stopped is a failure with its age, keeps its first skip's time, and the
+  # records are pushed all the same.
+  first_at=$(($(date +%s) - 3601))
+  printf 'T1 home\t%s\n' "$first_at" >"$state/checkpoint-first"
+  echo steps >"$TEAM_HOME/manual-steps.md"
+  rm "$BATS_TEST_TMPDIR/rsync.pid"
+  BASH_ENV=$BATS_TEST_TMPDIR/stopped-once run -1 --separate-stderr \
+    timeout --kill-after=5 60 "$REPO_ROOT/bin/team-checkpoint" --force --deadline 1000
+  [[ $stderr =~ ^"team-checkpoint: T1 home: stopped or skipped at each checkpoint for "[0-9]+" minutes, so its snapshot is as old: stopped in its mirrors after "[0-9]+" s, at the worktrees' end, 1500 s into the checkpoint"$ ]]
+  assert_equal "$(grep '^T1 home' "$state/checkpoint-first" | cut -f2)" "$first_at"
+  assert_equal "$(git -C "${team_origin:?}" show dev:manual-steps.md)" "steps"
+}
+
+@test "a push that hangs is stopped with the timeout it runs under, in a process group of its own, and the wip branch keeps the last snapshot pushed whole" {
+  local whole
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo one >"$HOME/slots/home/1/work.txt"
+  run_bin -0 team-checkpoint --force
+  whole=$(git -C "${team_origin:?}" rev-parse refs/heads/wip/home/T1)
+  echo two >"$HOME/slots/home/1/work.txt"
+  # git, whose push of the wip branch hangs. The real one's path is written in, since teamd, whose
+  # environment lacks what this test exports after teamd started, finds this stub too.
+  ln -f "$(shared hanging-push <<STUB
+#!/usr/bin/env bash
+[[ "\$*" != *" push "*"refs/heads/wip/home/T1" ]] || { echo \$\$ >"\$BATS_TEST_TMPDIR/push.pid"; exec sleep 300; }
+exec "$(command -v git)" "\$@"
+STUB
+  )" "$BATS_TEST_TMPDIR/stubs/git"
+  stopped_once "$BATS_TEST_TMPDIR/push.pid"
+
+  BASH_ENV=$BATS_TEST_TMPDIR/stopped-once run -0 --separate-stderr \
+    timeout --kill-after=5 60 "$REPO_ROOT/bin/team-checkpoint" --force --deadline 1000
+  assert_equal "$stderr" ""
+  [[ $output =~ (^|$'\n')"T1 home: stopped in its pushes after "[0-9]+" s, at the worktrees' end, "* ]]
+  process_ended "$(<"$BATS_TEST_TMPDIR/push.pid")"
+  flock -n "$state/checkpoint.lock" true
+  assert_equal "$(git -C "${team_origin:?}" rev-parse refs/heads/wip/home/T1)" "$whole"
+  assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: checkpoint"
+}
+
+@test "a process started while the stopped work is read in ps is stopped with it, and holds no lock" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo spec >"$HOME/slots/home/1/.scratch/task/spec.md"
+  # An rsync that hangs, and starts a process of its own when the file spawn is made.
+  ln -f "$(shared spawning-rsync <<'STUB'
+#!/usr/bin/env bash
+echo $$ >"$BATS_TEST_TMPDIR/rsync.pid"
+tries=0
+until [[ -e $BATS_TEST_TMPDIR/spawn ]] || ((++tries > 600)); do sleep 0.1; done
+sleep 300 >/dev/null 2>&1 3>&- &
+echo $! >"$BATS_TEST_TMPDIR/child.pid"
+wait
+STUB
+  )" "$BATS_TEST_TMPDIR/stubs/rsync"
+  # The first read of ps that stops the work is followed, before it is used, by that process.
+  stopped_once "$BATS_TEST_TMPDIR/rsync.pid"
+  cat >>"$BATS_TEST_TMPDIR/stopped-once" <<'SH'
+[[ $0 != */team-checkpoint ]] || ps() {
+  local ps_read
+  ps_read=$(command ps "$@")
+  [[ -e $BATS_TEST_TMPDIR/spawn ]] || {
+    : >"$BATS_TEST_TMPDIR/spawn"
+    local tries=0
+    until [[ -s $BATS_TEST_TMPDIR/child.pid ]] || ((++tries > 600)); do command sleep 0.1; done
+  }
+  printf '%s\n' "$ps_read"
+}
+SH
+
+  # Its output to a file: a process left over would hold a pipe open.
+  BASH_ENV=$BATS_TEST_TMPDIR/stopped-once timeout --kill-after=5 60 \
+    "$REPO_ROOT/bin/team-checkpoint" --force --deadline 1000 >"$BATS_TEST_TMPDIR/out" 2>&1 3>&-
+  process_ended "$(<"$BATS_TEST_TMPDIR/child.pid")"
+  process_ended "$(<"$BATS_TEST_TMPDIR/rsync.pid")"
+  flock -n "$state/checkpoint.lock" true
+}
+
+@test "a checkpoint stopped while it looks at a worktree names that worktree" {
+  local n pid
+  for n in 1 2; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+  done
+  # git, whose look at T2's branch hangs; the real one's path written in, as above.
+  ln -f "$(shared hanging-look <<STUB
+#!/usr/bin/env bash
+[[ "\$*" != *"/slots/home/2 symbolic-ref"* ]] || { echo \$\$ >"\$BATS_TEST_TMPDIR/look.pid"; exec sleep 300; }
+exec "$(command -v git)" "\$@"
+STUB
+  )" "$BATS_TEST_TMPDIR/stubs/git"
+  # Stopped as the heartbeat stops it, its process group with it.
+  timeout 300 "$REPO_ROOT/bin/team-checkpoint" --force --deadline 1000 >"$BATS_TEST_TMPDIR/out" 2>&1 3>&- &
+  pid=$!
+  wait_for_condition 60 "the look at T2 to hang" test -s "$BATS_TEST_TMPDIR/look.pid"
+  kill "$pid"
+  wait "$pid" || true
+  [[ $(grep '^stage: ' "$BATS_TEST_TMPDIR/out" | tail -n 1) == "stage: T2 home: snapshots, "* ]]
+}
+
+@test "a checkpoint signalled alone, not with its process group, takes the worktree's work in hand down with it" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "spec" >"$HOME/slots/home/1/.scratch/task/spec.md"
+  hanging_rsync 1
+  "$REPO_ROOT/bin/team-checkpoint" --deadline 1000 >"$BATS_TEST_TMPDIR/out" 2>&1 &
+  local pid=$! rc=0
+  wait_for_condition 60 "the mirror to hang" test -s "$BATS_TEST_TMPDIR/rsync.pid"
+  kill -TERM "$pid"
+  wait "$pid" || rc=$?
+  ((rc != 0))
+  wait_for_condition 10 "the hung rsync to end" process_ended "$(<"$BATS_TEST_TMPDIR/rsync.pid")"
+  flock -n "$state/checkpoint.lock" true
+}
+
+@test "a usage export that hangs is stopped with a warning, so the records are still pushed and the lease anchored inside the step's limit" {
+  local pid
+  run_bin -0 team-open home feature feat work "Do the work"
+  # A code checkout of the test's own, whose team-tokens hangs with a day file half written.
+  mkdir "$BATS_TEST_TMPDIR/code"
+  copy_bin "$BATS_TEST_TMPDIR/code/bin"
+  ln -f "$(shared hanging-tokens <<'STUB'
+#!/usr/bin/env bash
+: >"$TEAM_HOME/usage/home-pc/2026-10-20.jsonl.tmp-$$"
+: >"$TEAM_HOME/usage/home-pc/time/2026-10-20.jsonl.tmp-$$"
+: >"$HOME/.local/state/agent-team/usage-scan.json.tmp-$$"
+echo $$ >"$BATS_TEST_TMPDIR/tokens.pid"
+exec sleep 300
+STUB
+  )" "$BATS_TEST_TMPDIR/code/bin/team-tokens"
+  # Another export's files, one running by hand or a handoff's.
+  mkdir -p "$TEAM_HOME/usage/home-pc/time" "$state"
+  : >"$TEAM_HOME/usage/home-pc/2026-10-19.jsonl.tmp-0"
+  : >"$state/usage-scan.json.tmp-0"
+
+  # A deadline so short that the export is given its least, 10 s.
+  run -0 --separate-stderr timeout --kill-after=5 60 "$BATS_TEST_TMPDIR/code/bin/team-checkpoint" --force --deadline 4
+  assert_equal "$stderr" "team-checkpoint: warning: usage: the export was stopped after 10 s; the next checkpoint exports it"
+  assert_equal "$(lease_json | jq -c .anchor)" "$(ledger_anchor dev)"
+  assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: checkpoint"
+  assert_equal "$(find "$TEAM_HOME/usage" "$state" -name '*.tmp-*' | sort)" "$(printf '%s\n' \
+    "$TEAM_HOME/usage/home-pc/2026-10-19.jsonl.tmp-0" "$state/usage-scan.json.tmp-0" | sort)"
+
+  # The heartbeat's stop of the checkpoint, its process group with it, takes the export along.
+  rm "$BATS_TEST_TMPDIR/tokens.pid"
+  timeout 300 "$BATS_TEST_TMPDIR/code/bin/team-checkpoint" --force --deadline 1000 >"$BATS_TEST_TMPDIR/out" 2>&1 3>&- &
+  pid=$!
+  wait_for_condition 60 "the export to hang" test -s "$BATS_TEST_TMPDIR/tokens.pid"
+  kill "$pid"
+  wait "$pid" || true
+  wait_for_condition 10 "the hung export to end" process_ended "$(<"$BATS_TEST_TMPDIR/tokens.pid")"
+}
+
 @test "an empty or a missing task directory is one line under the worktree's label, archives nothing and is no problem" {
   run_bin -0 team-open home feature feat work "Do the work"
   run_bin -0 --separate-stderr team-checkpoint
@@ -1965,16 +2189,17 @@ server.pem"
   [[ ${lines[-1]} =~ $line ]]
 }
 
-@test "the checkpoint's CPU split adds up to the whole run's time and starts no process" {
+@test "the checkpoint's CPU split and its stage lines add up to the whole run's time and start no process" {
   [[ $(id -u) != 0 ]] || skip "root has no process limit"
-  # Its two functions alone, with no process allowed, so a fork or a command fails.
+  # Its three functions alone, with no process allowed, so a fork or a command fails.
   run -0 bash -c '
     code=$1 scratch=$2
     set --
     set -euo pipefail
     source "$code/bin/lib/team.sh"
-    eval "$(sed -n "/^declare -A cpu_ms=/p; /^cpu_at=/p; /^cpu_to() {/,/^}/p; /^cpu_say() {/,/^}/p" "$code/bin/team-checkpoint")"
-    cpu=1
+    eval "$(sed -n "/^declare -A cpu_ms=/p; /^cpu_at=/p; /^cpu_to() {/,/^}/p; /^cpu_say() {/,/^}/p; /^stage() {/,/^}/p" "$code/bin/team-checkpoint")"
+    cpu=1 deadline=1 stage_zero=0
+    printf "0\t0\tlock\n" >"$scratch/stage"
     ulimit -u 0
     for ((i = 0; i < 200000; i++)); do :; done
     cpu_to archives "T7 home" 5
@@ -1983,8 +2208,10 @@ server.pem"
     ((cpu_ms[mirrors] > 0))
     cpu_say
     ((14 + cpu_ms[mirrors] + cpu_ms[rest] == cpu_at))
+    stage ledger
+    stage records
   ' split "$REPO_ROOT" "$BATS_TEST_TMPDIR"
-  [[ $output =~ ^"cpu: ledger 0.000 s, archives 0.014 s (T8 0.009 s), mirrors "[0-9.]+" s (T7 "[0-9.]+" s), snapshots 0.000 s, pushes 0.000 s, usage 0.000 s, records 0.000 s, rest "[0-9.]+" s"$ ]]
+  [[ $output =~ ^"cpu: ledger 0.000 s, archives 0.014 s (T8 0.009 s), mirrors "[0-9.]+" s (T7 "[0-9.]+" s), snapshots 0.000 s, pushes 0.000 s, usage 0.000 s, records 0.000 s, rest "[0-9.]+" s"$'\n'"stage: ledger, "[0-9.]+" s in (lock took "[0-9.]+" s, cpu "[0-9.]+" s)"$'\n'"stage: records, "[0-9.]+" s in (ledger took "[0-9.]+" s, cpu "[0-9.]+" s)"$ ]]
 }
 
 @test "the team-home commits hold every records path, the ledger files in their own, never another path staged or ignored" {
@@ -2089,7 +2316,7 @@ done
 STUB
   chmod +x "$BATS_TEST_TMPDIR/stubs/rsync"
 
-  timeout 60 "$REPO_ROOT/bin/team-checkpoint" >"$BATS_TEST_TMPDIR/out" 2>&1 &
+  timeout 60 "$REPO_ROOT/bin/team-checkpoint" --deadline 1000 >"$BATS_TEST_TMPDIR/out" 2>&1 &
   pid=$!
   for ((n = 0; n < 600; n++)); do [[ ! -e $BATS_TEST_TMPDIR/rsync.started ]] || break; sleep 0.1; done
   [[ -e $BATS_TEST_TMPDIR/rsync.started ]]
@@ -2105,6 +2332,15 @@ STUB
   ((rc != 0))
   assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: checkpoint ledger"
   [[ ! -e $state/last-checkpoint ]]
+  # Its output names the stage it was stopped in, and what each before it took.
+  assert_equal "$(grep '^stage: ' "$BATS_TEST_TMPDIR/out" | sed -E 's/[0-9]+\.[0-9]+ s/_ s/g')" \
+    "stage: lease check, _ s in (lock took _ s, cpu _ s)
+stage: ledger, _ s in (lease check took _ s, cpu _ s)
+stage: worktree list, _ s in (ledger took _ s, cpu _ s)
+stage: T1 home: snapshots, _ s in (worktree list took _ s, cpu _ s)
+stage: pushes, _ s in (T1 home: snapshots took _ s, cpu _ s)
+stage: T1 home: archives, _ s in (pushes took _ s, cpu _ s)
+stage: T1 home: mirrors, _ s in (T1 home: archives took _ s, cpu _ s)"
 }
 
 @test "a file the records hook refuses keeps only its task's group out: the ledger and the other task are pushed, and it goes in once fixed" {

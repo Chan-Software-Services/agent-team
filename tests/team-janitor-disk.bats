@@ -91,10 +91,11 @@ closed() {
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# listed <id> <state> [<pid>]: Claude Code lists job <id> in <state>, with <pid> when given.
+# listed <id> <state> [<pid> [<cwd>]]: Claude Code lists job <id> in <state>, with <pid> when
+# given, working in <cwd> (/w).
 listed() {
-  jq --arg id "$1" --arg state "$2" --arg pid "${3:-}" \
-    '. + [{id: $id, cwd: "/w", kind: "background", startedAt: 1761100000000, sessionId: "\($id)-0000-0000-0000-000000000000",
+  jq --arg id "$1" --arg state "$2" --arg pid "${3:-}" --arg cwd "${4:-/w}" \
+    '. + [{id: $id, cwd: $cwd, kind: "background", startedAt: 1761100000000, sessionId: "\($id)-0000-0000-0000-000000000000",
       state: $state} + (if $pid == "" then {} else {pid: ($pid | tonumber)} end)]' \
     "$BATS_TEST_TMPDIR/sessions.json" >"$BATS_TEST_TMPDIR/sessions.new"
   mv "$BATS_TEST_TMPDIR/sessions.new" "$BATS_TEST_TMPDIR/sessions.json"
@@ -1149,6 +1150,29 @@ rust_cap() {
   export TEAM_RUST_TARGET_CAP_KB=$1
 }
 
+# rust_readlink_killed <link>: builds of worktrees 1 and 2 over their cap, a test run working in
+# worktree 1, and a readlink that is killed once it is given a /proc/<pid>/<link>.
+rust_readlink_killed() {
+  local real
+  rust_registry
+  rust_dir 1 release 400 $((5 * 1440))
+  rust_dir 2 release 400 $((4 * 1440))
+  rust_cap $(($(rust_kb) * 3 / 4))
+  # A test run at the worktree's root: no session lists it and it names no path under target/.
+  (cd "$RUSTY/.claude/worktrees/1" && exec sleep 304) >/dev/null 2>&1 3>&- &
+  started
+  running "$!" 'sleep 304'
+  real=$(command -v readlink)
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command readlink
+  stub_script readlink <<EOF
+for arg in "\$@"; do
+  [[ \$arg != /proc/*/$1 ]] || kill -KILL \$\$
+done
+exec '$real' "\$@"
+EOF
+}
+
 # The UTC minute profile directory <path> was last built, as the trim line names it.
 built_at() {
   date -u -d "@$(find "$1" -maxdepth 3 -printf '%T@\n' | sort -n | tail -n 1 | cut -d . -f 1)" +%FT%H:%MZ
@@ -1231,8 +1255,9 @@ seven_dirs() {
   TEAM_RUST_TARGET_CAP_KB=1024 run_bin -0 team-janitor disk status --json
   assert_equal "$(jq -c '.rust | {kb, cap_kb, over_cap}' <<<"$output")" "{\"kb\":$kb,\"cap_kb\":1024,\"over_cap\":true}"
 
-  # With its default cap, the line says 40.0 GiB.
+  # With its default cap, on a disk with little free, the line says 40.0 GiB.
   unset TEAM_RUST_TARGET_CAP_KB
+  disk_free 1048576 1
   run_bin -0 team-janitor disk status
   assert_equal "$output" "no Go build cache at $GC; Rust build output $(mb "$kb") of its 40.0 GiB cap in 2 worktrees; 0 job tmps cleared today (0 MB)"
 }
@@ -1313,6 +1338,192 @@ Rust build output holds $(mb "$after") in 1 worktree, over its $(mb "$cap") cap,
   assert_contains "$output" "trimmed Rust build output from $(mb "$before") to "
   assert_contains "$output" "3 build directories"
   assert_contains "$output" "the rest built in the last 2 h or in use; kept"
+}
+
+@test "over its cap, team-janitor disk keeps a worktree's old Rust build while a live session works there" {
+  rust_registry
+  rust_dir 1 release 400 $((5 * 1440))
+  rust_dir 2 release 400 $((4 * 1440))
+  local before
+  before=$(rust_kb)
+  rust_cap $((before * 3 / 4))
+  # The session's process names no path in the worktree: only the session list says where it works.
+  sleep 302 >/dev/null 2>&1 3>&- &
+  started
+  listed aaaa1111 working "$!" "$RUSTY/.claude/worktrees/1"
+
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$stderr" ""
+  [[ -f $(rust_path 1 release)/.cargo-lock ]]
+  [[ ! -e $(rust_path 2 release) ]]
+}
+
+@test "over its cap, team-janitor disk keeps the Rust builds of a worktree where a test runs, and trims the least recently built of the rest" {
+  rust_registry
+  rust_dir 1 release 400 $((5 * 1440))
+  rust_dir 2 release 400 $((4 * 1440))
+  rust_dir 3 release 400 $((3 * 1440))
+  local before
+  before=$(rust_kb)
+  rust_cap $((before * 9 / 10))
+  # A test run at the worktree's root: no session lists it and it names no path under target/.
+  (cd "$RUSTY/.claude/worktrees/1" && exec sleep 303) >/dev/null 2>&1 3>&- &
+  started
+  running "$!" 'sleep 303'
+
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$stderr" ""
+  [[ -f $(rust_path 1 release)/.cargo-lock ]]
+  [[ ! -e $(rust_path 2 release) ]]
+  [[ -f $(rust_path 3 release)/.cargo-lock ]]
+}
+
+@test "over its cap, team-janitor disk trims no Rust build output when the readlink of the working directories is killed, and says so" {
+  [[ $(uname -s) == Linux ]] || skip "Linux reads them with readlink; macOS with lsof"
+  rust_readlink_killed cwd
+  local before
+  before=$(rust_kb)
+  run_bin -1 --separate-stderr team-janitor disk
+  assert_contains "$stderr" "team-janitor: could not read this user's processes, so no Rust build output was trimmed: the processes' working directories could not be read"
+  assert_equal "$(rust_kb)" "$before"
+  assert_equal "$(jq .ok "$RECORD")" false
+}
+
+@test "over its cap, team-janitor disk trims no Rust build output when the readlink of the open files is killed, and says so" {
+  [[ $(uname -s) == Linux ]] || skip "Linux reads them with readlink; macOS with lsof"
+  rust_readlink_killed 'fd/*'
+  local before
+  before=$(rust_kb)
+  run_bin -1 --separate-stderr team-janitor disk
+  assert_contains "$stderr" "team-janitor: could not read this user's processes, so no Rust build output was trimmed: the processes' open files could not be read"
+  assert_equal "$(rust_kb)" "$before"
+  assert_equal "$(jq .ok "$RECORD")" false
+}
+
+@test "on macOS, over its cap, team-janitor disk keeps the Rust builds of a worktree lsof gives as a working directory" {
+  rust_registry
+  rust_dir 1 release 400 $((5 * 1440))
+  rust_dir 2 release 400 $((4 * 1440))
+  local before
+  before=$(rust_kb)
+  rust_cap $((before * 3 / 4))
+  as_macos
+  # One process works at worktree 1's root; it holds worktree 2's root open, not as its
+  # working directory.
+  stub_command lsof ps
+  stub_reply lsof "p500
+fcwd
+n$RUSTY/.claude/worktrees/1
+f3
+n$RUSTY/.claude/worktrees/2"
+  stub_reply ps "  500     1 sleep 300"
+  # platform.sh reads uname with TEAM_PATH_FIRST off PATH, which would miss uname's stub.
+  unset TEAM_PATH_FIRST
+
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$stderr" ""
+  [[ -f $(rust_path 1 release)/.cargo-lock ]]
+  [[ ! -e $(rust_path 2 release) ]]
+}
+
+@test "over its cap, team-janitor disk trims no Rust build output when the session list cannot be read, says so and fails" {
+  rust_registry
+  rust_dir 1 release 400 $((5 * 1440))
+  rust_dir 2 release 400 $((4 * 1440))
+  local before
+  before=$(rust_kb)
+  rust_cap $((before * 3 / 4))
+  touch "$BATS_TEST_TMPDIR/agents.fail"
+
+  run_bin -1 --separate-stderr team-janitor disk
+  assert_contains "$stderr" "team-janitor: could not read the session list, so no Rust build output was trimmed: claude agents --json --all failed: agents: the background service did not answer"
+  assert_equal "$(rust_kb)" "$before"
+  assert_equal "$(jq .ok "$RECORD")" false
+}
+
+# rust_sizes <kb in worktree 1> <kb in worktree 2>: from here on du says that many kilobytes for
+# each profile directory of rusty's worktree, so a few real bytes stand for a large build.
+rust_sizes() {
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command du
+  stub_script du <<EOF
+[[ \$* == '-sk --files0-from=-' ]] || exit 2
+while IFS= read -r -d '' dir; do
+  case \$dir in
+    */worktrees/1/*) printf '%s\t%s\n' $1 "\$dir" ;;
+    */worktrees/2/*) printf '%s\t%s\n' $2 "\$dir" ;;
+  esac
+done
+EOF
+}
+
+# disk_free <kb> <worktree>: from here on df says <kb> kilobytes are free on the file system of
+# rusty's worktree <worktree>, and none on any other.
+disk_free() {
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command df
+  stub_script df <<EOF
+free=0
+[[ \${!#} != '$RUSTY/.claude/worktrees/$2' ]] || free=$1
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 999999999 0 %s 0%% /\n' "\$free"
+EOF
+}
+
+@test "the Rust cap is a quarter of the disk free of builds, or 40 GiB when that is more: the same builds stay on a large disk and are trimmed on a small one" {
+  rust_registry
+  rust_dir 2 release 400 $((5 * 1440))
+  rust_dir 1 release 400 $((4 * 1440))
+  # 60 GiB of builds, 40 GiB of them in worktree 2, whose file system is the one asked about.
+  rust_sizes $((20 * 1048576)) $((40 * 1048576))
+  # 340 GiB free: 400 GiB without the builds, a quarter of it 100 GiB.
+  disk_free $((340 * 1048576)) 2
+
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$stderr" ""
+  assert_equal "$output" ""
+  [[ -f $(rust_path 1 release)/.cargo-lock && -f $(rust_path 2 release)/.cargo-lock ]]
+  assert_equal "$(jq .rust.cap_kb "$RECORD")" 104857600
+  run_bin -0 team-janitor disk status
+  assert_contains "$output" "Rust build output 60.0 GiB of its 100.0 GiB cap in 2 worktrees"
+  run_bin -0 team-janitor disk status --json
+  assert_equal "$(jq -c '.rust | {cap_kb, over_cap}' <<<"$output")" '{"cap_kb":104857600,"over_cap":false}'
+
+  # 40 GiB free: a quarter of the 100 GiB without the builds is under the 40 GiB every disk gets,
+  # so the oldest goes and the 20 GiB left are under 80% of it.
+  disk_free $((40 * 1048576)) 2
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$stderr" ""
+  assert_contains "$output" "trimmed Rust build output from 60.0 GiB to 20.0 GiB: 1 build directories unused since "
+  [[ -f $(rust_path 1 release)/.cargo-lock && ! -e $(rust_path 2 release) ]]
+  assert_equal "$(jq .rust.cap_kb "$RECORD")" 41943040
+}
+
+@test "when the free space cannot be read, team-janitor disk trims no Rust build output, says so and fails, and status shows the 40 GiB every disk gets" {
+  rust_registry
+  rust_dir 1 release 400 $((5 * 1440))
+  rust_dir 2 release 400 $((4 * 1440))
+  rust_sizes $((30 * 1048576)) $((30 * 1048576))
+  stub_command df
+  stub_script df <<'EOF'
+echo 'df: the file system did not answer' >&2
+exit 1
+EOF
+  local said="team-janitor: could not read the free space of $RUSTY/.claude/worktrees/1"
+
+  run_bin -1 --separate-stderr team-janitor disk
+  assert_contains "$stderr" "$said, so no Rust build output was trimmed: df: the file system did not answer"
+  assert_equal "$output" ""
+  [[ -f $(rust_path 1 release)/.cargo-lock && -f $(rust_path 2 release)/.cargo-lock ]]
+  assert_equal "$(jq .ok "$RECORD")" false
+
+  run_bin -0 --separate-stderr team-janitor disk status
+  assert_contains "$stderr" "$said: df: the file system did not answer"
+  assert_contains "$output" "Rust build output 60.0 GiB of its 40.0 GiB cap in 2 worktrees"
+
+  # A cap set by TEAM_RUST_TARGET_CAP_KB needs no free space.
+  rust_cap $((100 * 1048576))
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$stderr" ""
 }
 
 @test "Rust build output of a project without the rust toolkit, of a primary checkout, of a link and through a link is never touched" {

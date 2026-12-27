@@ -894,8 +894,9 @@ rsync_rule() {
 # there was nothing to archive, and 2 when the mirror failed, with one line on stderr, "cannot
 # mirror <dir> into <archive>: <rsync's first error line>"; it never exits the caller. Given a
 # file, it writes there what its own shell's times say once the list of what is left out is made,
-# for a caller that runs it in a $(...) and splits its CPU time (times_ms):
-# archive_task_dir <dir> <project> <archive> [<times file>]
+# for a caller that runs it in a $(...) and splits its CPU time (times_ms), and then runs
+# <listed>, when named, in that shell, so the caller learns that the copy begins:
+# archive_task_dir <dir> <project> <archive> [<times file> [<listed>]]
 archive_task_dir() {
   local dir=$1 why path archive_rules=() reason rc=0
   if [[ ! -d $dir ]]; then
@@ -913,6 +914,7 @@ archive_task_dir() {
     # Bash counts a process's time once it has waited for it.
     wait "$!" || true
     times >"$4"
+    [[ -z ${5:-} ]] || "$5"
   fi
   # rsync reads the rules on its stdin. It may fail before it has read them all, so what writes
   # them says nothing: reason holds only what mkdir and rsync say on stderr.

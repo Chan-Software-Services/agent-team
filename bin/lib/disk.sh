@@ -19,17 +19,21 @@
 # <hash>-d under its two-hex directories) down to 8 GiB, never one used in the last 2 hours, and
 # only in a directory whose README is Go's.
 # The Rust part holds the Rust build output of the worktrees of the projects whose toolkits hold
-# rust to its cap: once it passes 40 GiB, a run removes whole cargo profile directories
-# (<slot>/target/<profile>, one holding .cargo-lock), least recently built first, down to 32 GiB,
-# never one built in the last 2 hours, one a process names or one a cargo holds locked. It runs
-# after the Go part, and a registry that cannot be read fails it alone.
+# rust to its cap, the larger of 40 GiB and a quarter of the space that would be free with no Rust
+# build output: once it passes that, a run removes whole cargo profile directories
+# (<slot>/target/<profile>, one holding .cargo-lock), least recently built first, down to 80% of
+# the cap, never one built in the last 2 hours, one a process names or one a cargo holds locked,
+# and none of a worktree in use, where a session with a process, or a process of this user but the
+# run's own (on macOS the run's children count too), has its working directory. It runs after the
+# Go part, and a registry or a free space that cannot be read fails it alone; a session list that
+# cannot be read, which it asks for only over the cap, fails it as it fails the job part.
 # Each store of capped size (the Go build cache, Rust build output) runs on one policy,
 # disk_trim_store <store>:
 # measure the store, return at or under its cap, pick the oldest entries last used before the keep
 # window's cutoff until 80% of the cap is reached, remove them (or say it would), measure again,
 # print and record the trim line, and say the over-cap line once a local day. A store is the
-# functions named after it, disk_<store>_settings, _open, _size, _entries, _recheck, _remove and
-# _say, listed above disk_trim_store; DISK_STORES names the stores, and the over-cap day and the
+# functions named after it, disk_<store>_settings, _open, _size, _cap, _entries, _recheck, _remove
+# and _say, listed above disk_trim_store; DISK_STORES names the stores, and the over-cap day and the
 # day's totals are kept for each in the record.
 # It reuses tmp.sh's process reader (tmp_read_processes, tmp_live) and its sizes and ages
 # (tmp_size, tmp_age), and its split of a dry run's CPU time (tmp_cpu, tmp_cpu_say), never a copy
@@ -37,8 +41,9 @@
 # Test seams: TEAM_DISK_JOB_IDLE_MINUTES for the 24 hours (1440) a done or failed session must
 # have been unchanged; TEAM_GO_CACHE for the cache's path, TEAM_GO_CACHE_CAP_KB for its cap
 # (10485760, 10 GiB; the trim goes down to 80% of it) and TEAM_GO_CACHE_KEEP_MINUTES for the 2
-# hours (120) an entry used since is kept; TEAM_RUST_TARGET_CAP_KB for the Rust cap (41943040,
-# 40 GiB; the trim goes down to 80% of it) and TEAM_RUST_TARGET_KEEP_MINUTES for its 2 hours (120).
+# hours (120) an entry used since is kept; TEAM_RUST_TARGET_CAP_KB in place of the whole Rust cap
+# rule (no free space is read; the trim goes down to 80% of it) and TEAM_RUST_TARGET_KEEP_MINUTES
+# for its 2 hours (120).
 # shellcheck shell=bash
 
 # Set when the run ends with exit 1.
@@ -161,10 +166,12 @@ disk_read_ledger() {
 }
 
 # The sessions Claude Code keeps, from claude agents --json --all: DISK_LISTED[<id>] its state,
-# DISK_PIDS[<id>] its pid when it has one. Fails, saying why on stderr, when the list cannot be
-# read. The call runs with disk_main's lock closed, so a process it leaves running (a background
-# service it starts) never holds the lock and skips every later run.
+# DISK_PIDS[<id>] its pid when it has one, and DISK_CWDS the working directory of each entry that
+# has a pid. Fails, saying why on stderr, when the list cannot be read. The call runs with
+# disk_main's lock closed, so a process it leaves running (a background service it starts) never
+# holds the lock and skips every later run.
 declare -gA DISK_LISTED=() DISK_PIDS=()
+DISK_CWDS=()
 disk_agents() {
   if [[ -n ${disk_lock:-} ]]; then
     bounded 30 claude agents --json --all {disk_lock}>&-
@@ -173,18 +180,25 @@ disk_agents() {
   fi
 }
 disk_read_sessions() {
-  local disk_json disk_lines disk_id disk_state disk_pid
+  local disk_json disk_lines disk_kind disk_rest disk_id disk_state disk_pid
+  DISK_CWDS=()
   if ! disk_json=$(disk_agents 2>"$TMP_WORK/agents.err"); then
     echo "claude agents --json --all failed: $(tmp_last_line "$TMP_WORK/agents.err")" >&2
     return 1
   fi
   if ! disk_lines=$(jq -r 'if type == "array" then .[] else error("not a list") end
-      | select((.id | type) == "string") | "\(.id) \(.state // "unknown" | tostring) \(.pid // "" | tostring)"' \
+      | (select((.id | type) == "string") | "id \(.id) \(.state // "unknown" | tostring) \(.pid // "" | tostring)"),
+        (select(.pid != null and (.cwd | type) == "string") | "cwd \(.cwd)")' \
     <<<"$disk_json" 2>/dev/null); then
     echo "claude agents --json --all printed no list of sessions" >&2
     return 1
   fi
-  while read -r disk_id disk_state disk_pid; do
+  while read -r disk_kind disk_rest; do
+    if [[ $disk_kind == cwd ]]; then
+      DISK_CWDS+=("$disk_rest")
+      continue
+    fi
+    read -r disk_id disk_state disk_pid <<<"$disk_rest"
     [[ -n $disk_id ]] || continue
     DISK_LISTED[$disk_id]=$disk_state
     [[ -z $disk_pid ]] || DISK_PIDS[$disk_id]=$disk_pid
@@ -438,8 +452,9 @@ disk_go_say() {
   esac
 }
 
-# The Rust store's settings, checked whole numbers: its cap in kilobytes and its keep window in
-# minutes, into DISK_STORE_CAP[rust] and DISK_STORE_KEEP[rust].
+# The Rust store's settings, checked whole numbers: its cap in kilobytes (the 40 GiB every disk
+# gets, which disk_rust_cap raises on a large one) and its keep window in minutes, into
+# DISK_STORE_CAP[rust] and DISK_STORE_KEEP[rust].
 disk_rust_settings() {
   local disk_cap=${TEAM_RUST_TARGET_CAP_KB:-41943040} disk_keep=${TEAM_RUST_TARGET_KEEP_MINUTES:-120}
   [[ $disk_cap =~ ^[0-9]+$ ]] ||
@@ -575,6 +590,28 @@ disk_rust_size() {
   disk_rust_stat total
 }
 
+# The cap a store of <kb> kilobytes of Rust build output gets, disk_rust_cap <kb> [<so>], after
+# disk_rust_size: DISK_STORE_CAP[rust] raised to a quarter of the space that would be free with no
+# build output, when that is more. That space is <kb> and what is free on the file system of the
+# worktree holding most (of the first worktree, with none). TEAM_RUST_TARGET_CAP_KB keeps the cap
+# it set, and then nothing is read. Fails, keeping the cap, when the free space cannot be read,
+# saying why on stderr, <so> in the middle of the line.
+disk_rust_cap() {
+  local disk_at disk_free disk_share disk_err=$TMP_WORK/rust-df.err
+  [[ -z ${TEAM_RUST_TARGET_CAP_KB:-} ]] || return 0
+  disk_at=$(disk_rust_stat largest)
+  disk_at=${disk_at#* }
+  disk_at=${disk_at:-${DISK_RUST_SLOTS[0]}}
+  if ! disk_free=$(df -Pk -- "$disk_at" 2>"$disk_err" | awk 'NR == 2 && $4 ~ /^[0-9]+$/ { print $4 }') ||
+    [[ -z $disk_free ]]; then
+    disk_free=$(tmp_last_line "$disk_err")
+    echo "${0##*/}: could not read the free space of $disk_at${2-}: ${disk_free:-df gave none}" >&2
+    return 1
+  fi
+  disk_share=$(((disk_free + $1) / 4))
+  ((disk_share <= DISK_STORE_CAP[rust])) || DISK_STORE_CAP[rust]=$disk_share
+}
+
 # Whether a cargo may be working in profile directory <dir>: a process names it (tmp_live, which
 # the process reading disk_rust_entries made has fed), or one of cargo's lock files in it is held.
 disk_rust_held() {
@@ -588,14 +625,22 @@ disk_rust_held() {
   return 1
 }
 
-# The profile directories no cargo holds, oldest build first, each `<mtime epoch> d <path>`, a
-# directory's time being the newest of everything at most three levels into it. Reads the
-# processes once, naming the worktrees' target/ directories; fails, saying why on stderr, when
-# they cannot be read, so nothing is removed on a guess.
+# The profile directories of the worktrees not in use that no cargo holds, oldest build first,
+# each `<mtime epoch> d <path>`, a directory's time being the newest of everything at most three
+# levels into it. A worktree is in use when a session with a process, or a process of this user
+# but this run's own (on macOS its children count too), a test run say, has its working directory
+# in it. Reads the sessions and the processes once, the latter naming the worktrees' target/
+# directories; fails, saying why on stderr, when either cannot be read, so nothing is removed on a
+# guess.
 disk_rust_entries() {
-  local disk_dir disk_slot disk_real disk_reason disk_dirs=()
+  local disk_dir disk_slot disk_real disk_reason disk_at disk_cwds disk_dirs=()
+  local -A disk_used=()
   while IFS= read -r -d '' disk_dir; do disk_dirs+=("$disk_dir"); done < <(disk_rust_dirs)
   ((${#disk_dirs[@]})) || return 0
+  if ! disk_read_sessions 2>"$TMP_WORK/rust-sessions.err"; then
+    echo "${0##*/}: could not read the session list, so no Rust build output was trimmed: $(tmp_last_line "$TMP_WORK/rust-sessions.err")" >&2
+    return 1
+  fi
   TMP_ROOTS=()
   for disk_slot in "${DISK_RUST_SLOTS[@]}"; do
     TMP_ROOTS+=("$disk_slot/target")
@@ -607,8 +652,20 @@ disk_rust_entries() {
     echo "${0##*/}: could not read this user's processes, so no Rust build output was trimmed: $disk_reason" >&2
     return 1
   fi
+  # Each working directory on a line of its own, matched as the worktree is spelled and resolved.
+  disk_cwds=$'\n'$(
+    printf '%s\n' "${DISK_CWDS[@]}"
+    cat -- "$TMP_WORK/cwds"
+  )$'\n'
+  for disk_slot in "${DISK_RUST_SLOTS[@]}"; do
+    disk_real=$(realpath -- "$disk_slot" 2>/dev/null) || disk_real=$disk_slot
+    for disk_at in "$disk_slot" "$disk_real"; do
+      [[ $disk_cwds == *$'\n'"$disk_at"$'\n'* || $disk_cwds == *$'\n'"$disk_at"/* ]] && disk_used[$disk_slot]=1
+    done
+  done
   {
     for disk_dir in "${disk_dirs[@]}"; do
+      [[ -z ${disk_used[${disk_dir%/target/*}]:-} ]] || continue
       if disk_rust_held "$disk_dir"; then continue; fi
       find "$disk_dir" -maxdepth 3 -printf '%T@\n' 2>/dev/null |
         awk -v dir="$disk_dir" '$1 + 0 > max + 0 { max = $1 } END { if (max != "") print max " d " dir }'
@@ -684,6 +741,9 @@ disk_rust_say() {
 #   disk_<store>_open      find the store; fails, saying why on stderr and setting DISK_FAILED if
 #                          that is a failure, when there is nothing to trim
 #   disk_<store>_size      print the store's size in kilobytes
+#   disk_<store>_cap       optional, for a cap that follows the store's size, <kb> <so>: set
+#                          DISK_STORE_CAP[<store>]; fails, saying why on stderr with <so> in it,
+#                          when nothing is to be trimmed
 #   disk_<store>_entries   print its entries, one line each, `<mtime epoch> <kind> <path>` (kind f
 #                          a file, d a directory, the path whole and holding no line break),
 #                          oldest first, each a real file or directory reached through no link
@@ -706,6 +766,13 @@ disk_trim_store() {
   disk_own=$("disk_${disk_s}_say" own)
   disk_kb=$("disk_${disk_s}_size")
   DISK_STORE_KB[$disk_s]=$disk_kb
+  if declare -F "disk_${disk_s}_cap" >/dev/null; then
+    if ! "disk_${disk_s}_cap" "$disk_kb" ", so no $disk_name was trimmed"; then
+      DISK_FAILED=1
+      return 0
+    fi
+    disk_cap=${DISK_STORE_CAP[$disk_s]}
+  fi
   ((disk_kb > disk_cap)) || return 0
 
   disk_target=$((disk_cap * 80 / 100))
@@ -910,6 +977,8 @@ disk_status() {
     if ((${#DISK_RUST_SLOTS[@]})); then
       disk_rust_kb=$(disk_rust_size)
       disk_rust_worktrees=$(disk_rust_stat worktrees)
+      # A free space that cannot be read is said, and the status shows the cap every disk gets.
+      disk_rust_cap "$disk_rust_kb" || true
     fi
   else
     echo "${0##*/}: cannot read the project registry: $DISK_RUST_ERR" >&2

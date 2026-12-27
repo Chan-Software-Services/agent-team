@@ -23,7 +23,7 @@ const modules = join(repoRoot, "servers", "node_modules");
 
 // The line Vite exits with when its server's bind loses the port it picked: it picks one by
 // binding probes to port 0 and closing them, and another listener can take it in between.
-const lostPort = /^Error: Port \d+ is already in use$/m;
+const lostPort = /^ *Error: Port \d+ is already in use$/m;
 const startMs = 60_000;
 
 export async function viteApp(t, name, env = {}) {

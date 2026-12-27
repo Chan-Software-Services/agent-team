@@ -647,7 +647,9 @@ fn the_assistant_sets_the_zone_on_daniels_own_unedited_recent_message() {
 }
 
 #[test]
-fn the_assistant_is_refused_on_a_message_that_is_not_daniels_edited_or_too_old() {
+fn the_assistant_is_refused_on_a_message_not_daniels_edited_too_old_or_under_another_channel() {
+    let mut under_another_channel = found(true, false, &hours_ago(1));
+    under_another_channel["place"]["role"] = json!("other");
     let home = Home::new(&Session::Named("assistant"));
     home.write(THE_FILE, OLD_ZONE);
     home.write(THE_DIGEST, OLD_DIGEST);
@@ -671,6 +673,13 @@ fn the_assistant_is_refused_on_a_message_that_is_not_daniels_edited_or_too_old()
         (
             found(true, false, &hours_ago(30)),
             "was sent before".to_owned(),
+        ),
+        (
+            under_another_channel,
+            format!(
+                "message {} is in conversation 900 (another channel), and Daniel's word to the assistant counts only in #assistant or a conversation under it, or a topic's conversation",
+                message()
+            ),
         ),
     ] {
         let refused = set_on_message(&home, &token, "Asia/Taipei", &read)
