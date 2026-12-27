@@ -1158,8 +1158,30 @@ Reply with the number of one:
 Reply with the number of one:"
 }
 
+@test "in a task of two projects each pass is held to the comparison in its own project's worktree" {
+  local line
+  second_repo
+  live b0000001 120000 b0000002 80000
+  ask_stub
+  picked B2
+  mkdir -p "$wt_other/.scratch/task/pick"
+  wt=$wt_other compared "$head_other" "$(differ "B2/phone/no shadow")" B2/phone B2/desktop
+  pass_reported "$sha"
+  hands_on "$(missing_line "$sha" "there is no comparison of B2 with the pick yet")"
+  jq -cn --arg h "$head_other" '{template: "reviewer", project: "other", values: {head: $h}}' >"$TEAM_HOME/tasks/T7/brief-review-2.json"
+  launched_in other r0000003 brief-review-2 reviewer
+  sends_verdict r0000003 pass "$head_other"
+  hands_on "$(pick_asked "pick-$c8" "1 place")"
+  assert_equal "$(attached "$(ask_calls)")" "$(wt=$wt_other pair_names)"
+  assert_equal "$(sed -n 2p "$STUB_FIXTURES/question-1")" "No PR yet: feat/T7-toil, reviewed at ${head_other:0:8}."
+  answered_ask "pick-$c8" "3 d1"
+  line=$(pick_fix_line "d1 (B2 phone: no shadow)" "pick-$c8" "3 d1" | sed 's/(b0000001, 120k)/(b0000002, 80k)/')
+  # With no PR there is no branch to bring up to date first.
+  hands_on "${line%"$(ff_step)"}"
+}
+
 @test "a 2 hands the builder every difference, and 3 d1 d3 those two, the third accepted at that head and later ones" {
-  local later d1="d1 (B2 phone: the button is lower)" d2="d2 (B2 phone: the title is blue)" d3="d3 (B2 desktop: no shadow)"
+  local later first d1="d1 (B2 phone: the button is lower)" d2="d2 (B2 phone: the title is blue)" d3="d3 (B2 desktop: no shadow)"
   local -a all=("B2/phone/the button is lower" "B2/phone/the title is blue" "B2/desktop/no shadow")
   live b0000001 120000
   ask_stub
@@ -1180,11 +1202,23 @@ Reply with the number of one:"
   pass_reported "$later" 2
   hands_on "$(pick_asked "pick-$c8" "1 place")"
   assert_equal "$(sed -n 3p "$STUB_FIXTURES/question-2")" "**d1** B2 desktop: no shadow (no reason was given)"
-  # With d3 fixed too, the pass goes on.
-  compared "$later" "$(differ "${all[1]}")" B2/phone B2/desktop
+  # Made again with d3 fixed too, while that ask is open: the comparison is posted, and the pass
+  # waits for the answer, since an open ask refuses what comes after it.
+  first=$c8
+  compared "$later" "$(differ "${all[1]}")" B2/phone B2/desktop B2/wide
+  hands_on "$(pick_awaited "pick-$first")"
+  assert_equal "$(attached "$(post_calls | tail -n 1)")" "$(pair_names | jq -c '.[2:]')"
+  answered_ask "pick-$first" 1
   hands_on "$(arm_line "$later")"
+  assert_equal "$(post_calls | wc -l)" 1
+  # The rest is accepted at the head after too, whose pairs are posted.
+  later=$(commit later.txt "fix: d3")
+  compared "$later" "$(differ "${all[1]}")" B2/phone B2/desktop
+  pass_reported "$later" 3
+  hands_on "$(arm_line "$later")"
+  assert_equal "$(attached "$(post_calls | tail -n 1)")" "$(pair_names)"
   # A holder with little room left is stowed.
-  compared "$later" "$(differ "${all[2]}")" B2/phone B2/desktop
+  compared "$later" "$(differ "B2/desktop/the page scrolls")" B2/phone B2/desktop
   hands_on "$(pick_asked "pick-$c8" "1 place")"
   answered_ask "pick-$c8" 2
   live b0000001 250000
@@ -1201,7 +1235,7 @@ Reply with the number of one:"
   pass_reported "$sha"
   hands_on "$(pick_asked "pick-$c8" "3 places")"
   ask=pick-$c8
-  for answer in "1, but fix d2" "2, not d1" 3 "3 d1 d9" "looks good to me"; do
+  for answer in "1, but fix d2" "2, not d1" 3 "3 d1 d9" "3 d2 can stay" "looks good to me"; do
     answered_ask "$ask" "$answer"
     n=$((n + 1)) ask=pick-$c8-$n
     hands_on "$(pick_asked "$ask" "3 places")"
@@ -1211,7 +1245,7 @@ Reply with the number of one:"
     [[ $output != *"checks: arm"* && $output != *"send to"* ]]
     hands_on "$(pick_awaited "$ask")"
   done
-  assert_equal "$(ask_calls | wc -l)" 6
+  assert_equal "$(ask_calls | wc -l)" 7
   # The pairs went with the first ask alone.
   assert_equal "$(ask_calls | tail -n +2 | grep -c -- --attach)" 0
   answered_ask "$ask" 1
@@ -1250,7 +1284,8 @@ Reply with the number of one:"
   hands_on "send to T7-builder (b0000001, 90k): T7 the review of ${sha:0:8} passed: go on with your delivery"
 }
 
-@test "a PAUSED stowed after Daniel's 3 on the differences launches the round's builder with those to fix, once" {
+@test "a PAUSED stowed after Daniel's 3 on the differences launches the round's builder with those to fix, once, though the holder compared again" {
+  local asked
   live b0000001 250000
   ask_stub
   picked B2
@@ -1260,9 +1295,12 @@ Reply with the number of one:"
   answered_ask "pick-$c8" "3 d2"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_contains "$(tail -n 1 <<<"$output")" "T7 STOW"
+  # The holder began the fix: its own look compare replaced the comparison Daniel answered.
+  asked=$c8
+  compared 1234567890123456789012345678901234567890 '[]' B2/phone
   sends builder paused "why=stowed"
   hands_on "launched T7-builder c0000001"
-  assert_equal "$(record round-1 | jq -c '[.template, .values.findings, .values.findings_file]')" "$(jq -cn --arg c8 "$c8" '["builder-round",
+  assert_equal "$(record round-1 | jq -c '[.template, .values.findings, .values.findings_file]')" "$(jq -cn --arg c8 "$asked" '["builder-round",
     "d2 (B2 desktop: no shadow), the differences from Daniel'\''s pick they want fixed (their answer to pick-\($c8): 3 d2)",
     ".scratch/task/pick/asked-\($c8).json"]')"
   sends builder paused "why=stowed"

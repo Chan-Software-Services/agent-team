@@ -2123,6 +2123,9 @@ def answered_from($id; $message):
 # A list of strings as text, its last two joined by "and" and the rest by commas: "1, 2 and 4".
 def and_text: if length < 2 then join("") else (.[:-1] | join(", ")) + " and " + .[-1] end;
 
+# A text on one line, each run of white space one space and none at its ends.
+def one_line: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
+
 # The numbered parts of a reply's text, as Daniel answers several items of the waiting list in one
 # message ("3 yes, 5 no"), an array of {n, text} in the order they come. Each line (a trailing \r
 # dropped) loses a leading bullet (- or * and spaces), and is split before each separator (a
@@ -2183,14 +2186,14 @@ def numbered_answer($id; $most):
 # differences to fix; at, the answered's index; words, the answer on one line.
 # A word misread here would merge against Daniel's, so beside the number (numbered_answer) the rest
 # of the answer must bear it out: a 1 stands alone or with "Keep it as built"; a 2 names no
-# difference; a 3 names one or more of the list, each a word of its own, with no range, other number
-# or word that may turn a name round ("not d1", "all but d2"), but for the choice's own "the rest
-# stay as built". An answer by the waiting list's number is unread, too, when a line of it is
-# no part of that list, or a part of it could go with this one: a second one with the same number,
-# one with no text or one that starts with a difference's name.
+# difference; a 3 names one or more of the list, each a word of its own, and beside them and the
+# choice's own "the rest stay as built" holds only and, fix, only, some, just and please, since any
+# other word may turn a name round ("d2 can stay", "d1 to d3"). An answer by the waiting list's
+# number is unread, too, when a line of it is no part of that list, or a part of it could go with
+# this one: a second one with the same number, one with no text or one that starts with a
+# difference's name.
 # Over the events.
 def pick_answer($id; $most):
-  def line: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
   def read($n):
     if $n == "1" then
       if test("^[ .):,;!-]*(?:keep it as built)?[ .!]*$"; "i") then [] else null end
@@ -2201,10 +2204,7 @@ def pick_answer($id; $most):
       | "(?<![a-z0-9])d(?<k>[0-9]+)(?![a-z0-9])" as $name
       | [match($name; "gi").captures[0].string | tonumber] as $named
       | if $named == [] or any($named[]; . < 1 or . > $most)
-          or test("d[0-9]+ ?(?:-|\u2013|\u2014|\\.\\.+|…|\\bto\\b|\\bthrough\\b|\\buntil\\b) ?d?[0-9]"; "i")
-          or (gsub($name; " "; "gi")
-              | test("d ?[0-9]|\\b[0-9]+\\b|\\?|n['’]t\\b"; "i")
-                or test("\\b(?:not?|nor|never|cannot|but|except|without|besides|unless|instead|or|if|keep|leave|skip|ignore|drop|accept|fine|ok|okay|good|rest|others?|all)\\b"; "i"))
+          or (gsub($name; " "; "gi") | test("^(?:[ ,;:&+()]|[.](?= |$)|\\b(?:and|fix|only|some|just|please)\\b)*$"; "i") | not)
         then null else $named | unique end
     end;
   numbered_answer($id; 3) as $n
@@ -2217,12 +2217,15 @@ def pick_answer($id; $most):
               | all($lines[]; . != [])
                 and ([$parts[] | select(.n == $answer.item)] | length) == 1
                 and all($parts[] | select(.n != $answer.item) | .text; . != "" and (test("^\\W*d ?[0-9]"; "i") | not)))) as $whole
-      | (.text | gsub("\\*"; "") | line | sub("^- "; "")
+      | (.text | gsub("\\*"; "") | one_line | sub("^- "; "")
           | capture("^(?:\($answer.task) )?(?<n>[1-3])(?<rest>(?:[^0-9a-z].*)?)$"; "i") // null) as $said
       | (if $n == "?" or ($whole | not) or $said == null or $said.n != $n then null
          else $said.rest | read($n) end) as $fix
-      | {n: (if $fix == null then "?" else $n end), at, fix: ($fix // []), words: (.text | line)}
+      | {n: (if $fix == null then "?" else $n end), at, fix: ($fix // []), words: (.text | one_line)}
     end;
+
+# Whether an ask's id is one of a comparison with Daniel's pick: pick-<c8>, or pick-<c8>-2 and on.
+def is_pick_ask: type == "string" and test("^pick-[0-9a-f]{8}(-[0-9]+)?$");
 
 # The id of the latest ask of the comparison $c8 (the first 8 characters of compare.json's sha256):
 # pick-<c8>, or pick-<c8>-2 and on, asked after an answer that could not be read; "" with none.
@@ -2241,6 +2244,15 @@ def pick_accepted($lists):
      | ($events | pick_answer($id; $list | length)) | select(.n | IN("1", "2", "3"))
      | . as $answer | {at, fix: [$list[$answer.fix[] - 1]], list: $list}]
   | reduce sort_by(.at)[] as $answer ([]; . - $answer.list + ($answer.list - $answer.fix));
+
+# The differences of $list, the list asked about, that Daniel's answer $answer (pick_answer) to the
+# ask $id has fixed, with their words, as a round names them; "" when it asks for no fix.
+def pick_fix($answer; $list; $id):
+  if $answer.n | IN("2", "3") | not then ""
+  else
+    ([$answer.fix[] as $d | $list[$d - 1] | "d\($d) (\(.option) \(.view): \(.words | one_line))"] | and_text)
+      + ", the differences from Daniel\u0027s pick they want fixed (their answer to \($id): \($answer.words))"
+  end;
 
 # A task's state from its events and the session list, its worktrees as paths on this machine,
 # whose home directory is $home (local_worktree); team-state adds the pr part.
