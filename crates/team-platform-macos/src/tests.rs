@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -697,13 +697,27 @@ fn a_failing_lsof_leaves_the_program_unknown() {
 }
 
 #[test]
+#[ignore = "the lsof test runs it in a copy of this test binary, as the process it looks up"]
+fn a_process_that_sleeps_until_it_is_killed() {
+    thread::sleep(Duration::from_secs(30));
+}
+
+#[test]
 fn the_real_lsof_names_the_file_a_process_runs() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let copy = root.path().join("sleeper");
-    fs::copy("/bin/sleep", &copy).expect("a copy of sleep");
-    fs::set_permissions(&copy, fs::Permissions::from_mode(0o755)).expect("the copy runs");
+    let this_binary = std::env::current_exe().expect("this test binary");
+    fs::copy(this_binary, &copy).expect("a copy of the test binary");
     let mut child = loop {
-        match Command::new(&copy).arg("30").spawn() {
+        match Command::new(&copy)
+            .args([
+                "--exact",
+                "tests::a_process_that_sleeps_until_it_is_killed",
+                "--ignored",
+            ])
+            .stdout(Stdio::null())
+            .spawn()
+        {
             Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
                 thread::sleep(Duration::from_millis(10));
             }
@@ -713,6 +727,9 @@ fn the_real_lsof_names_the_file_a_process_runs() {
     let platform = MacPlatform::new(Environment::inside(root.path()));
     let mut found = None;
     for _ in 0..500 {
+        if let Some(ended) = child.try_wait().expect("the child is asked") {
+            panic!("the copy ended before lsof named it: {ended}");
+        }
         found = platform.running_program(child.id());
         if found.is_some() {
             break;
