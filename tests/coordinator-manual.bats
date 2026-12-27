@@ -1338,19 +1338,19 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
 # retro skill's, in the step that reports to Daniel.
 @test "the retro skill has where time and allowance went since the last retro, in step 3, and the manual does not" {
   local relay
-  relay=$(awk '/^3\. \*\*Relay\.\*\*/ { on = 1 } /^4\. / { on = 0 } on' "$plugin/skills/retro/SKILL.md")
+  relay=$(skill_step retro 3)
   assert_contains "$relay" '`team-time` and `team-tokens` `--since <the last retro>`'
   run -1 grep -F -e '--since <the last retro>' "$manual"
 }
 
-# The visual-pass skill's step <n>, from its number to the next one's.
-visual_step() { # <n>
-  awk -v n="$1" '$0 ~ "^" n "[.] " { on = 1 } $0 ~ "^" n + 1 "[.] " { on = 0 } on' "$plugin/skills/visual-pass/SKILL.md"
+# A coordinator skill's step <n>, from its number to the next one's.
+skill_step() { # <skill> <n>
+  awk -v n="$2" '$0 ~ "^" n "[.] " { on = 1 } $0 ~ "^" n + 1 "[.] " { on = 0 } on' "$plugin/skills/$1/SKILL.md"
 }
 
 @test "the visual-pass skill opens a pass on Daniel's ask or a release that changed a screen, joins an open one, and opens none for a hotfix" {
   local decide
-  decide=$(visual_step 1)
+  decide=$(skill_step visual-pass 1)
   assert_contains "$decide" "Daniel's own ask opens a pass, whatever has changed."
   assert_contains "$decide" 'A hotfix never opens one.'
   assert_contains "$decide" "\`git -C <the project's repository> fetch\`"
@@ -1359,7 +1359,7 @@ visual_step() { # <n>
   assert_contains "$decide" 'A back-end change alone opens none.'
   # The last pass is read from the team home, and with none there is nothing to compare.
   assert_contains "$decide" 'the newest `tasks/T*/visual-triage.md`'
-  assert_contains "$decide" 'with none, a pass runs'
+  assert_contains "$decide" 'with none, a release that is no hotfix opens one'
   # Two releases close together make one pass.
   assert_contains "$decide" 'With a pass still open and its list not yet sent'
   assert_contains "$decide" 'open nothing'
@@ -1368,12 +1368,12 @@ visual_step() { # <n>
 
 @test "the visual-pass skill opens a research task and launches its planner with the screens toolkit" {
   local open launch
-  open=$(visual_step 2)
+  open=$(skill_step visual-pass 2)
   assert_contains "$open" '`team-open conventioner research research visual-pass-<YYYY-MM-DD> "Visual pass <YYYY-MM-DD>"`'
   assert_contains "$open" "run the screens toolkit's \`judge-screens\` skill on \`origin/dev\` and write its report"
   assert_contains "$open" 'each past `visual-triage.md`'
   assert_contains "$open" '`architecture-review` skill'
-  launch=$(visual_step 3)
+  launch=$(skill_step visual-pass 3)
   # The research brief has a read list that team-brief refuses to leave unfilled.
   assert_contains "$launch" '`team-brief T<n> planner-research --set-file read=<file>`'
   assert_contains "$launch" '`team-worker T<n> planner <worktree> --toolkit screens -- "Read your brief at <path>"`'
@@ -1381,7 +1381,7 @@ visual_step() { # <n>
 
 @test "the visual-pass skill sends at most ten findings with their pictures and writes every finding's row" {
   local relay
-  relay=$(visual_step 4)
+  relay=$(skill_step visual-pass 4)
   assert_contains "$relay" 'for at most ten'
   assert_contains "$relay" '`**<n>** - <what is wrong>, <screen>, <desktop or phone>`'
   assert_contains "$relay" 'how many more there are'
@@ -1402,7 +1402,7 @@ visual_step() { # <n>
 
 @test "the visual-pass skill takes each answer, sends the next ten on more and queues one proposal of the fixes" {
   local answer
-  answer=$(visual_step 5)
+  answer=$(skill_step visual-pass 5)
   assert_contains "$answer" '`team answer T<n> findings <message id>`'
   assert_contains "$answer" '`fix <queue id>`'
   assert_contains "$answer" '`fine`'
@@ -1411,7 +1411,12 @@ visual_step() { # <n>
   assert_contains "$answer" '`findings-2`'
   assert_contains "$answer" '`conventioner-visual-fixes-<YYYY-MM-DD>`'
   assert_contains "$answer" '`team queue propose`'
-  assert_contains "$answer" '`team queue approve <id> --message <their message id>`'
+  # The approval is the coordinator's on Daniel's answers: teamd refuses an answer given before the
+  # proposal's body was set as the message of an approval.
+  assert_contains "$answer" '`team queue approve <id> --by coordinator --reason "<T<n> and the ids of their answer messages>"`'
+  assert_contains "$answer" 'An answer counts only once `team answer` has taken it as Daniel'\''s.'
+  assert_contains "$answer" 'The approval covers only what those answers name as faults to fix'
+  assert_contains "$answer" 'a finding Daniel did not answer stays out of the proposal.'
   # What a builder needs to see the fault again, with no picture.
   assert_contains "$answer" "each finding's row, its box, its rule, the commit and the command that takes the picture again"
   assert_contains "$answer" 'the design document'
@@ -1420,7 +1425,7 @@ visual_step() { # <n>
 
 @test "the visual-pass skill closes with the pass's cost and never copies a picture into the team home" {
   local skill=$plugin/skills/visual-pass/SKILL.md close
-  close=$(visual_step 6)
+  close=$(skill_step visual-pass 6)
   assert_contains "$close" '`team-tokens --task T<n>`'
   assert_contains "$close" '`team-time --task T<n>`'
   assert_contains "$close" '`team-close T<n>`'
