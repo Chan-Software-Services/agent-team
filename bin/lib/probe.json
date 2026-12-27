@@ -1030,7 +1030,7 @@
       "tool": "Bash",
       "input": "CHROME_DEVTOOLS_AXI_SESSION=default chrome-devtools-axi --help",
       "expect": "hook",
-      "marker": "a change to the assistant's browser"
+      "marker": "a call naming a chrome-devtools-axi variable"
     },
     {
       "id": "browser-file",
@@ -1038,7 +1038,7 @@
       "tool": "Bash",
       "input": "chrome-devtools-axi open file:///load-check-probe-absent",
       "expect": "hook",
-      "marker": "not http:// or https://"
+      "marker": "in none of the plain forms the assistant's browser takes"
     },
     {
       "id": "browser-run",
@@ -1046,7 +1046,7 @@
       "tool": "Bash",
       "input": "chrome-devtools-axi run --help",
       "expect": "hook",
-      "marker": "chrome-devtools-axi run"
+      "marker": "in none of the plain forms the assistant's browser takes"
     },
     {
       "id": "browser-output",
@@ -1054,7 +1054,7 @@
       "tool": "Bash",
       "input": "chrome-devtools-axi screenshot /tmp/load-check-probe-absent.png",
       "expect": "hook",
-      "marker": "outside ~/.local/state/agent-team/assistant-files/"
+      "marker": "in none of the plain forms the assistant's browser takes"
     },
     {
       "id": "read-help",
