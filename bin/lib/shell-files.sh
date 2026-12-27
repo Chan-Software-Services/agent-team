@@ -26,10 +26,12 @@
 # shellcheck shell=bash
 
 shell_file_shape() {
-  local file=$1
+  local file=$1 first=''
   [[ -f $file ]] || return 1
   [[ $file == *.sh || $file == *.bash || $file == *.bats ]] && return 0
-  head -n 1 "$file" | grep -Eq '^#!.*\b(ba)?sh\b'
+  # Read with no process of its own: tests/run asks this of over a thousand files.
+  IFS= read -r first <"$file" || [[ -n $first ]] || return 1
+  [[ $first =~ ^'#!'(.*[^[:alnum:]_])?(ba)?sh([^[:alnum:]_]|$) ]]
 }
 
 tests_source_paths() {

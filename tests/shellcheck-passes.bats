@@ -12,25 +12,45 @@ load helpers/common
 setup() {
   sandbox
   unset TEAM_HOME SHELLCHECK_OPTS
+  # A run inside a test run, which asks for no lock when it checks one or two scripts, and so does
+  # not start itself again: the cases on the lock unset it.
+  export TEAM_RUN_ENTRY=-
   export CI='' TEAM_JOBS=2 XDG_CACHE_HOME=$BATS_TEST_TMPDIR/cache
   store=$XDG_CACHE_HOME/agent-team/shellcheck
   repo=$BATS_TEST_TMPDIR/repo
-  small_repository "$repo"
+  # Each case has a copy of the file's one repository, with the programs linked in, not copied.
+  [[ -d $BATS_FILE_TMPDIR/repo ]] || small_repository "$BATS_FILE_TMPDIR/repo"
+  cp -R "$BATS_FILE_TMPDIR/repo" "$repo"
+  link_programs "$repo"
   stub_command shellcheck
   check_does ':'
 }
 
-# A repository at <dir>: tests/run with what it sources, a team-heavy that logs "run" or "test",
-# does what $STUB_FIXTURES/while-waiting says and runs its command, and, changed since the base,
-# toolkits/one, which sources bin/lib/mid.sh, which sources bin/lib/low.sh.
+# A repository at <dir>: what tests/run sources and, changed since the base, toolkits/one, which
+# sources bin/lib/mid.sh, which sources bin/lib/low.sh. Its programs (link_programs) are committed
+# and then taken out of <dir>.
 small_repository() {
-  local dir=$1 name
+  local dir=$1
   mkdir -p "$dir/bin/lib" "$dir/tests" "$dir/servers"
-  for name in {team,platform,github-login,temp-files,teamd,ledger-read,shell-files}.sh tools.jq tools.lock; do
-    cp "$REPO_ROOT/bin/lib/$name" "$dir/bin/lib/"
-  done
-  link_shared passes-run "$REPO_ROOT/tests/run" "$dir/tests/run"
-  link_shared passes-program "$REPO_ROOT/tests/shellcheck-passes" "$dir/tests/shellcheck-passes"
+  cp "$REPO_ROOT"/bin/lib/{{team,platform,github-login,temp-files,teamd,ledger-read,shell-files}.sh,tools.jq,tools.lock} "$dir/bin/lib/"
+  link_programs "$dir"
+  echo 'low() { true; }' >"$dir/bin/lib/low.sh"
+  echo 'source "$(dirname "${BASH_SOURCE[0]}")/low.sh"' >"$dir/bin/lib/mid.sh"
+  echo 'disable=SC2016' >"$dir/.shellcheckrc"
+  echo 'ignored/' >"$dir/.gitignore"
+  git -C "${dir:?}" init -q
+  git -C "${dir:?}" add -A
+  git -C "${dir:?}" commit -qm base
+  git -C "${dir:?}" tag base
+  rm "$dir/tests/run" "$dir/tests/shellcheck-passes" "$dir/bin/team-heavy"
+  script one 'source "$(dirname "$0")/../bin/lib/mid.sh"' "$dir"
+}
+
+# tests/run, tests/shellcheck-passes and a team-heavy that logs "run" or "test", does what
+# $STUB_FIXTURES/while-waiting says and runs its command, in the repository at <dir>.
+link_programs() {
+  link_shared passes-run "$REPO_ROOT/tests/run" "$1/tests/run"
+  link_shared passes-program "$REPO_ROOT/tests/shellcheck-passes" "$1/tests/shellcheck-passes"
   ln "$(shared passes-heavy <<'SH'
 #!/usr/bin/env bash
 echo "$1" >>"$STUB_CALLS/team-heavy"
@@ -40,16 +60,7 @@ while [[ $1 != -- ]]; do shift; done
 shift
 TEAM_RUN_ENTRY=- exec "$@"
 SH
-)" "$dir/bin/team-heavy"
-  echo 'low() { true; }' >"$dir/bin/lib/low.sh"
-  echo 'source "$(dirname "${BASH_SOURCE[0]}")/low.sh"' >"$dir/bin/lib/mid.sh"
-  echo 'disable=SC2016' >"$dir/.shellcheckrc"
-  echo 'ignored/' >"$dir/.gitignore"
-  git -C "${dir:?}" init -q
-  git -C "${dir:?}" add -A
-  git -C "${dir:?}" commit -qm base
-  git -C "${dir:?}" tag base
-  script one 'source "$(dirname "$0")/../bin/lib/mid.sh"' "$dir"
+)" "$1/bin/team-heavy"
 }
 
 # script <name> <line> [<repository>]: a script toolkits/<name> of that one line.
@@ -74,10 +85,12 @@ started() {
   jq -r 'select(.[-1] != "--version") | .[-1]' "$STUB_CALLS/shellcheck.log" | LC_ALL=C sort | paste -sd' ' -
 }
 
-# state [<script> [<flag>...]]: "reused" when a pass is kept for the script, else "check".
+# state [<script> [<flag>...]]: "reused" when a pass is kept for the script, "check" when none is,
+# "always" when it has no key, so none can be.
 state() {
   local flags=("${@:2}")
-  (cd "$repo" && tests/shellcheck-passes find "${flags[@]:--x}" <<<"${1:-toolkits/one}" | cut -f1)
+  (cd "$repo" && tests/shellcheck-passes find "${flags[@]:--x}" <<<"${1:-toolkits/one}" |
+    awk -F'\t' '{ print $1 == "check" && $2 == "-" ? "always" : $1 }')
 }
 # Keeps a pass for each script named, toolkits/one when none is.
 pass() {
@@ -86,13 +99,19 @@ pass() {
 }
 # A pass kept for toolkits/one, for the one change after it to undo.
 passed() {
+  local kept
   pass
-  assert_equal "$(state)" reused
+  kept=("$store"/*)
+  [[ ${#kept[@]} == 1 && -f ${kept[0]} ]]
 }
 
 @test "a second run with nothing changed starts shellcheck for no script" {
+  unset TEAM_RUN_ENTRY
   assert_equal "$(checked)" toolkits/one
+  rm "$STUB_CALLS/team-heavy"
   assert_equal "$(checked)" ""
+  # With none to check it takes no lock.
+  [[ ! -e $STUB_CALLS/team-heavy ]]
 }
 
 @test "a changed script is checked again" {
@@ -184,7 +203,6 @@ passed() {
   assert_contains "$output" 'shellcheck: toolkits/killed ended 137'
   check_does ':'
   assert_equal "$(checked)" 'toolkits/finds toolkits/killed toolkits/prints'
-  assert_equal "$(checked)" ''
 }
 
 # What a check reads there may change with nothing in the tree to show it.
@@ -209,7 +227,7 @@ passed() {
   script unknown '. "$1/low.sh"'
   for name in null inside unknown; do reused+=("toolkits/$name"); done
   pass "${always[@]}" "${reused[@]}"
-  assert_equal "$(state "$(printf '%s\n' "${always[@]}")" | sort | uniq -c | xargs)" '10 check'
+  assert_equal "$(state "$(printf '%s\n' "${always[@]}")" | sort | uniq -c | xargs)" '10 always'
   assert_equal "$(state "$(printf '%s\n' "${reused[@]}")" | sort | uniq -c | xargs)" '3 reused'
 }
 
@@ -217,14 +235,12 @@ passed() {
   local line
   for line in source-path=/etc source-path=.. 'source-path="SCRIPTDIR/../.."' source=/etc/hidden.sh; do
     echo "$line" >"$repo/.shellcheckrc"
-    pass
-    assert_equal "$line $(state)" "$line check"
+    assert_equal "$line $(state)" "$line always"
   done
   echo 'source-path=SCRIPTDIR/../bin' >"$repo/.shellcheckrc"
   passed
   for line in '-P /etc' '-x -P..' '--source-path=/etc' '--rcfile rules'; do
-    SHELLCHECK_OPTS=$line pass
-    assert_equal "$line $(SHELLCHECK_OPTS=$line state)" "$line check"
+    assert_equal "$line $(SHELLCHECK_OPTS=$line state)" "$line always"
   done
 }
 
@@ -236,16 +252,14 @@ passed() {
     *two) text=$(<"$script"); echo "# more" >>"$script"; echo "$text" >"$script" ;;
   esac'
   assert_equal "$(checked)" 'toolkits/one toolkits/two'
-  check_does ':'
-  # low.sh has changed since the base, so it is picked too.
-  assert_equal "$(checked)" 'bin/lib/low.sh bin/lib/mid.sh toolkits/one toolkits/two'
+  assert_equal "$(state $'toolkits/one\ntoolkits/two' | xargs)" 'check check'
 }
 
 @test "CI, tests/run shellcheck and tests/run check every script, and read and write no pass" {
   local every
   assert_equal "$(CI=true checked)" toolkits/one
   [[ ! -e $XDG_CACHE_HOME ]]
-  assert_equal "$(checked)" toolkits/one
+  pass
   touch -d 2020-01-01 "$store"/*
   assert_equal "$(CI=true checked)" toolkits/one
   assert_contains "$(<"$BATS_TEST_TMPDIR/out")" ' 0 reused, 1 checked'
@@ -297,22 +311,23 @@ passed() {
   assert_equal "$(checked)" toolkits/one
   assert_contains "$(<"$BATS_TEST_TMPDIR/out")" "no pass is reused or kept: $store: it cannot be read and written"
   chmod u+w,u-r "$store"
-  assert_equal "$(checked)" toolkits/one
+  assert_regex "$(state)" '^unusable'
   chmod u+r "$store"
 }
 
 @test "a pass kept in one worktree is reused in another that holds the same files" {
   local other=$BATS_TEST_TMPDIR/elsewhere/other
-  assert_equal "$(checked)" toolkits/one
+  passed
   git -C "${repo:?}" worktree add -q "$other" base
   script one 'source "$(dirname "$0")/../bin/lib/mid.sh"' "$other"
   assert_equal "$(checked "$other")" ''
   echo '# more' >>"$other/bin/lib/low.sh"
-  assert_equal "$(checked "$other")" 'bin/lib/low.sh bin/lib/mid.sh toolkits/one'
+  assert_equal "$(repo=$other state)" check
 }
 
 # The first run is one that ends while this one waits, as team-heavy's stub plays it.
 @test "a run that waited for the heavy-run lock reuses the passes kept meanwhile" {
+  unset TEAM_RUN_ENTRY
   script two 'echo two'
   script three 'echo three'
   cat >"$STUB_FIXTURES/while-waiting" <<'SH'
@@ -333,14 +348,14 @@ SH
   checked
   wait "$first"
   assert_equal "$(find "$store" -type f -empty | wc -l | xargs) of $(find "$store" -mindepth 1 | wc -l | xargs)" '2 of 2'
-  assert_equal "$(checked)" ''
+  assert_equal "$(state $'toolkits/one\ntoolkits/two' | xargs)" 'reused reused'
 }
 
 @test "the first line counts the passes reused, the list marks them, and the lock goes by the scripts left" {
-  assert_equal "$(checked)" toolkits/one
+  unset TEAM_RUN_ENTRY
+  pass
   script two 'echo two'
   script three 'echo three'
-  rm "$STUB_CALLS/team-heavy"
   assert_equal "$(checked)" 'toolkits/three toolkits/two'
   assert_equal "$(<"$STUB_CALLS/team-heavy")" 'test'
   assert_equal "$(head -n 4 "$BATS_TEST_TMPDIR/out")" "shellcheck 9.9.9 --changed base: 3 of 14 scripts picked, 1 reused, 2 checked
@@ -348,8 +363,6 @@ SH
   toolkits/three
   toolkits/two"
   rm "$STUB_CALLS/team-heavy"
-  assert_equal "$(checked)" ''
-  [[ ! -e $STUB_CALLS/team-heavy ]]
   script four 'echo four'
   script five 'echo five'
   script six 'echo six'

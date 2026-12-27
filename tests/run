@@ -312,15 +312,15 @@ bats_files() {
     $1 == k && (changed == "" || $3 in chosen) { print root "/" $3 }'
 }
 
-# The shell scripts shellcheck --changed picks (see the header), one path per line, sorted.
+# The shell scripts of $every that shellcheck --changed picks (see the header), one path per line,
+# sorted.
 changed_scripts() {
-  local paths scripts
+  local paths
   paths=$(changed_paths | sort -u) || return 1
-  scripts=$(shell_scripts)
   if grep -qxF .shellcheckrc <<<"$paths"; then
-    echo "$scripts"
+    echo "$every"
   else
-    printf '%s\n\n%s\n' "$paths" "$scripts" | shellcheck_passes pick
+    printf '%s\n\n%s\n' "$paths" "$every" | shellcheck_passes pick
   fi
 }
 
@@ -854,6 +854,8 @@ run_bats() {
 
 selected=''
 if [[ -n $changed && $what == shellcheck ]]; then
+  # In a checkout without one of the directories find says so, and lists the others.
+  every=$(shell_scripts) || true
   selected=$(changed_scripts) || die "could not read the paths changed since $base"
 elif [[ -n $changed && $what == rust ]]; then
   selected=$(changed_rust_paths) || die "could not read the paths changed since $base"
@@ -893,7 +895,7 @@ elif [[ -n $changed && $what == shellcheck ]]; then
   # The run this may start instead looks for passes again, so it reuses those kept while it waited.
   ((${#left[@]} == 0)) || shellcheck_admission "${#left[@]}"
   picked=$(wc -l <<<"$found")
-  echo "shellcheck $(shellcheck --version | sed -n 's/^version: //p') --changed $base: $picked of $(shell_scripts | wc -l) scripts picked, $((picked - ${#left[@]})) reused, ${#left[@]} checked"
+  echo "shellcheck $(shellcheck --version | sed -n 's/^version: //p') --changed $base: $picked of $(wc -l <<<"$every") scripts picked, $((picked - ${#left[@]})) reused, ${#left[@]} checked"
   sed -E $'s/^check\t[^\t]*\t(.*)/  \\1/; s/^reused\t[^\t]*\t(.*)/  \\1 (reused)/' <<<"$found"
   [[ -z $unusable ]] || echo "shellcheck: no pass is reused or kept: $unusable"
   if ((${#left[@]} > 0)); then
