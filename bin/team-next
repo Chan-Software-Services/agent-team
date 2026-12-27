@@ -512,6 +512,30 @@
 # file with each such line naming its options alone (Pictures: B1, B2), and one --attach is there
 # for each picture. A picture that is missing, or more than 10 under one question (the most one
 # Discord message takes), is named, with no ask printed, and exit 1.
+# Daniel's pick beside the build: a pass of a task with a pick (pick/pick.json in its plan's task
+# directory) that has an option due in the verdict's project (pick_due in bin/lib/team.sh) first
+# puts the comparison look compare left in that project's worktree, pick/compare.json, in the task's
+# thread. A pass that sends findings back is a fix round, and compares nothing.
+# With no comparison of the reviewed head, or a due option's picture of the pick without its pair,
+# the last line is "merge pick: no comparison of <head8> with Daniel's pick: render team-brief T<n>
+# rereview --set since="<what is missing>"", and nothing else is handed on.
+# With no difference listed that Daniel has not accepted, it runs team post T<n> --file <compare.md>
+# with an --attach for each pair the thread does not hold (an attachment-posted of the task names
+# its file), 10 a message, and the pass goes on as without a pick.
+# Else it keeps those differences as pick/asked-<c8>.json (<c8> the first 8 characters of
+# compare.json's sha256, so a comparison made again is another ask), posts all but the last 10 pairs
+# and runs team ask T<n> pick-<c8> --file <the question> with those 10 attached: each difference as
+# **d1**, **d2** and on, with its option, view, words and reason, then **1** keep it as built, **2**
+# fix them all and **3** fix only some, written as 3 and their names. The last line is "paused:
+# asked Daniel pick-<c8> (the build differs from their pick in <n> places); take their answer with
+# team answer T<n> pick-<c8> <message id>, then run this same command again", and until they answer,
+# a rerun's is "paused: Daniel's answer to pick-<c8> is awaited; nothing is handed on until then".
+# The rerun after the answer (pick_answer in bin/lib/ledger.jq reads the latest): on 1 the
+# differences are accepted, here and at later heads whatever their reason, and the pass goes on; on
+# 2 or 3 the last line is the round line of a fix round with the differences to fix and Daniel's
+# words, those a 3 does not name being accepted; on an answer that is not plainly one of these,
+# nothing is accepted, and it asks once more as pick-<c8>-2, -3 and on, quoting it. An open pick ask
+# parks the task, but for this pass's own rerun.
 # The design pause: in a project whose design_watch is true (team project; the verdict's project,
 # else the task's opened one), a findings round's hand-off asks Daniel instead of sending the round
 # when the PR's reviews with findings come to 3, 6, 9 or a higher multiple of 3, or the churn rule
@@ -549,12 +573,13 @@
 # write the assumption, the test and what it showed in .scratch/task/build-notes/design-pause.md,
 # which the next review reads first" (a fresh builder's builder-round brief carries it too, and the
 # next rereview's since says to read the note); an answer of Daniel's that holds no one number from
-# 1 to 5 (design_answer in bin/lib/ledger.jq reads it by its item, or from each line after a list
+# 1 to 5 (numbered_answer in bin/lib/ledger.jq reads it by its item, or from each line after a list
 # marker and this task's id) ends the line, whoever the round goes to, with that said and the step.
-# A team ask that exits 75 makes it exit 75, "team-next: asking Daniel design-<head8> waits on
-# Discord: <its last line>; run the same command again"; any other failure exit 1 with team ask's
-# last stderr line; either way the review stays logged, and the rerun logs nothing twice and asks
-# again, since no asked was logged. Nothing is launched either way.
+# A team ask or team post, the design pause's or the comparison's, that exits 75 makes it exit 75,
+# "team-next: asking Daniel design-<head8> waits on Discord: <its last line>; run the same command
+# again"; any other failure exit 1 with its last stderr line; either way the review stays logged,
+# and the rerun logs nothing twice and goes on from there, since what failed logged no asked and no
+# attachment-posted. Nothing is launched either way.
 # In a project without design_watch nothing pauses: when the churn rule holds, the last line is
 # instead "churn: findings <W> of the review of <head8> sit in what the fix since the last review
 # added, as findings <P> of the review of <previous head8> did: decide whether to narrow them (the
@@ -569,12 +594,14 @@
 # (project_reviews) sent findings back, or a ci of outcome failed on a PR of its repo, or naming
 # none (--ci's round on a pass's checks), was logged after it, with no launch in that project
 # (launch_in) since that review or that ci but an ops session's or a ticket builder's
-# (round_wait in bin/lib/ledger.jq), it launches the fix round: team-brief T<n> builder-round
-# --name round-<k>, the lowest k from 1 whose brief no launch read, every fact derived (the
-# findings, the newest findings file, or the failed checks and their report, the PR and the
-# plan's goal), in that project's worktree, as a builder with the toolkits of the task's latest
-# builder launch there; so another repository's review, ci or launch never starts or takes the
-# round. Any other PAUSED stowed has no hand-off. The builder's next PR after a round on
+# (round_wait in bin/lib/ledger.jq), or while that review is a pass on whose comparison with their
+# pick Daniel answered 2 or 3 with no such launch since the answer, it launches the fix round:
+# team-brief T<n> builder-round --name round-<k>, the lowest k from 1 whose brief no launch read,
+# every fact derived (the findings, the newest findings file, or the failed checks and their
+# report, the PR and the plan's goal; for Daniel's pick, --set gives the differences to fix and
+# pick/asked-<c8>.json), in that project's worktree, as a builder with the toolkits of the task's
+# latest builder launch there; so another repository's review, ci or launch never starts or takes
+# the round. Any other PAUSED stowed has no hand-off. The builder's next PR after a round on
 # failed checks gets a rereview, since the latest review is a pass that sent nothing back, whose
 # derived since says those checks failed on the pass.
 # A ticket's brief is refused when a launch already read it (the deliverer, round and rereview names
@@ -585,9 +612,10 @@
 # Any other report is logged, and the last line says it has no hand-off: an ops session's done
 # among them, which teamd logs as its length and never its text, as it does the ops session's
 # question.
-# It never posts to Discord but through the design pause's one team ask, and never sends a message,
-# merges, approves a plan or answers a question;
-# its writes to GitHub are the reviewer App's check at a verdict and --ci's reruns.
+# It never posts to Discord but through the design pause's team ask and the team post and team ask
+# of the comparison with Daniel's pick, and never sends a message, merges, approves a plan or
+# answers a question; its writes to GitHub are the reviewer App's check at a verdict and --ci's
+# reruns.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers. Refused
 # the same way, before any report is read or any event logged: a context mark that is missing or
@@ -1445,10 +1473,13 @@ design_id=''
 if [[ $handoff == verdict && $review != null ]]; then
   design_id=design-$(jq -r '.head[:8] // empty' <<<"$review")
 fi
+# Nor is a pass's own open ask of its comparison with Daniel's pick (show_comparison).
+pick_ids='^$'
+[[ $kind != "DONE pass" ]] || pick_ids='^pick-[0-9a-f]{8}(-[0-9]+)?$'
 refusal=''
-json_vars --ledger refusal='[lifecycle.asks[] | select(.id == $design and (.passed | not)) | .id] as $past
+json_vars --ledger refusal='[lifecycle.asks[] | select((.id == $design or (.id | test($picks))) and (.passed | not)) | .id] as $past
   | [launch_refusal($task; $role; $past)] | join("; ")' \
-  -- --arg task "$task" --arg role "$launch_role" --arg design "$design_id" <<<"$events"
+  -- --arg task "$task" --arg role "$launch_role" --arg design "$design_id" --arg picks "$pick_ids" <<<"$events"
 [[ -z $refusal ]] || die "$refusal"
 # A pass that counts a finding which goes back before the merge (a blocking, correctness, security
 # or real-data one) takes --sent-back with them, never a merge. One that counts only plain notes
@@ -2152,12 +2183,115 @@ if [[ $handoff == round ]]; then
   if [[ -n $round_project ]]; then round_repo=$(team_project "$round_project" repo) || exit 1; fi
 fi
 
+# pick_state <project> <head>: how the built screen of the PR in <project> stands beside Daniel's
+# pick, as $pick, null with no option due there (pick_due), else an object read from compare.json,
+# the comparison `look compare` left in <project>'s worktree, the lists asked about beside it
+# (asked-<c8>.json) and the ledger, with its parts in variables of their own:
+# pick_missing, what a comparison of <head> lacks, "" when it is whole: every picture the plan's
+# pick has of a due option is paired, and every pair is on disk; with something missing no other is
+# set.
+# pick_c8, the first 8 characters of compare.json's sha256; pick_pairs, the file names of its pairs,
+# and pick_unposted, those no attachment-posted of the task names, JSON lists.
+# pick_open, the differences Daniel has not accepted (pick_accepted), and pick_list, the list
+# asked about, null with none, JSON lists of {option, view, words, reason}.
+# pick_id, the latest ask of this comparison, "" with none; pick_answered, 1, 2, 3 or ? as
+# pick_answer reads its answer, ? too when its list is gone, "" while there is none, with
+# pick_words, Daniel's words, and pick_at, the answer's index in the events.
+# pick_fix, on a 2 or a 3, the differences to fix, as a round names them.
+# pick_dir is where compare.json is, and pick_path the same from the worktree's root.
+pick_state() {
+  local project=$1 head=$2 due plan part shots worktree compare='null' found lists='{}'
+  local -a files=()
+  pick=null pick_missing='' pick_c8='' pick_pairs='[]' pick_unposted='[]' pick_open='[]' pick_list='null'
+  pick_id='' pick_answered='' pick_words='' pick_at='' pick_fix='' pick_dir='' pick_path=''
+  due=$(pick_due "$task" "$project") || die "cannot tell which options of Daniel's pick are due in $project"
+  [[ -n $due ]] || return 0
+  plan=$(plan_task_dir "$task") || die "cannot tell where $task's plan is"
+  plan=${plan%%$'\t'*}/pick
+  while IFS= read -r part; do
+    [[ ! -f $plan/$part/shots.json ]] || files+=("$plan/$part/shots.json")
+  done < <(jq -r '.parts | keys[]' "$plan/pick.json")
+  shots=$(jq -sc 'add // []' "${files[@]}" </dev/null) || die "cannot read the pictures of $task's pick in $plan"
+  worktree=$(project_worktree "$project") || exit 1
+  pick_path=$(team_project "$project" task_dir) || exit 1
+  pick_path=${pick_path%/}/pick
+  pick_dir=$worktree/$pick_path
+  if [[ -f $pick_dir/compare.json ]]; then
+    compare=$(jq -ce 'select((.head | type) == "string" and (.pairs | type) == "array" and (.differences | type) == "array")' \
+      "$pick_dir/compare.json" 2>/dev/null) || die "$pick_dir/compare.json is no comparison look compare wrote"
+    pick_c8=$(sha256sum <"$pick_dir/compare.json" | cut -c 1-8)
+  fi
+  found=$(find "$pick_dir" -maxdepth 1 -type f -name 'pair-*.png' -printf '%f\n' 2>/dev/null) || found=''
+  files=("$pick_dir"/asked-*.json)
+  if [[ -e ${files[0]} ]]; then
+    lists=$(jq -nc '[inputs | {key: (input_filename | capture("asked-(?<c8>[^/]*)[.]json$").c8), value: .}] | from_entries' "${files[@]}") ||
+      die "cannot read the differences asked about in $pick_dir"
+  fi
+  pick=$(ledger_jq '. as $events
+    | ($due | split("\n")) as $due | ($found | split("\n")) as $found
+    | def and_list: if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end;
+      def line: tostring | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
+      # A title or a name goes in a command the coordinator copies.
+      def plain: gsub("[^A-Za-z0-9._ -]"; "");
+    if $compare == null then {missing: "there is no comparison of \($due | and_list | plain) with the pick yet"}
+    elif same_head($compare.head; $head) | not then
+      {missing: "the comparison of \($due | and_list | plain) with the pick is of \($compare.head[:8] | plain), an earlier head"}
+    else
+      [$compare.pairs[] | select(.file | IN($found[]))] as $whole
+      | [($shots[] | select(.option | IN($due[])) | {option, view}),
+         ($due[] | select(. as $option | any($shots[]; .option == $option) | not) | {option: ., view: null}),
+         ($compare.pairs[] | {option, view})
+         | . as $want | select(any($whole[]; .option == $want.option and ($want.view == null or .view == $want.view)) | not)
+         | "\(.option) \(.view // "")" | line | plain] as $lacks
+      | if $lacks != [] then
+          {missing: "the comparison has no pair of \(reduce $lacks[] as $l ([]; if IN(.[]; $l) then . else . + [$l] end) | and_list)"}
+        else
+          [$compare.pairs[].file] as $pairs
+          | [$events[] | select(.event == "attachment-posted") | .file] as $posted
+          | ($events | pick_accepted($lists)) as $accepted
+          | ($events | pick_ask($c8)) as $id
+          | $lists[$c8] as $list
+          | (if $id == "" or ($events | latest_answer($id)) == null then {n: ""}
+             elif $list == null then {n: "?", words: ""}
+             else $events | pick_answer($id; $list | length) end) as $answer
+          | {missing: "", pairs: $pairs, unposted: ($pairs - $posted),
+             open: [$compare.differences[] | select({option, view, words} | IN($accepted[]) | not)],
+             list: $list, id: $id, n: $answer.n, words: ($answer.words // ""), at: $answer.at,
+             fix: (if $answer.n | IN("2", "3") then
+                 [$answer.fix[] as $d | $list[$d - 1] | "d\($d) (\(.option) \(.view): \(.words | line))"] | and_list
+               else "" end)}
+        end
+    end' -c --arg due "$due" --arg found "$found" --arg head "$head" --arg c8 "$pick_c8" --argjson shots "$shots" \
+    --argjson compare "$compare" --argjson lists "$lists" <<<"$events") || die "cannot compare $task's build with Daniel's pick"
+  json_vars pick_missing=.missing pick_pairs=.pairs pick_unposted=.unposted pick_open=.open pick_list='.list | tojson' \
+    pick_id=.id pick_answered=.n pick_words=.words pick_at=.at pick_fix=.fix <<<"$pick" || exit 1
+}
+
+# pick_round <project>: whether a round Daniel asked for in <project>, by their answer to the
+# comparison of its latest review's head, a pass that sent nothing back, still waits: no launch took
+# it since (round_untaken). Sets round_opts to what its builder-round brief is given of it.
+pick_round() {
+  local project=$1 head
+  [[ -n $project ]] || return 1
+  head=$(ledger_jq '(project_reviews($project) | last) as $r | select($r != null) | .[$r]
+    | select(.verdict == "pass" and (.sent_back // []) == []) | .head // empty' -r --arg project "$project" <<<"$events") || exit 1
+  [[ -n $head ]] || return 1
+  pick_state "$project" "$head"
+  [[ $pick != null && -z $pick_missing && $pick_open != '[]' && $pick_answered == [23] ]] || return 1
+  ledger_jq 'round_untaken($at; $project)' -e --argjson at "$pick_at" --arg project "$project" <<<"$events" >/dev/null || return 1
+  round_opts=(--set "findings=$pick_fix, the differences from Daniel's pick they want fixed (their answer to $pick_id: $pick_words)"
+    --set "findings_file=$pick_path/asked-$pick_c8.json")
+}
+
 # A stow hands a round on only while the latest review made in the round's project (findings, or
 # a pass logged before team-log made it so) sent findings back, or a ci of outcome failed on a PR
 # of its repo was logged after it (a pass's checks that --ci handed back), and no launch in that
 # project (an ops session's aside) has taken them since (round_wait in bin/lib/ledger.jq).
+# Else it hands on the round Daniel's answer to the comparison with their pick asks for
+# (pick_round).
+round_opts=()
 if [[ $handoff == round ]] && ! ledger_jq 'round_wait($project; $repo) != null' -e \
-  --arg project "$round_project" --arg repo "$round_repo" <<<"$events" >/dev/null; then
+  --arg project "$round_project" --arg repo "$round_repo" <<<"$events" >/dev/null && ! pick_round "$round_project"; then
   log_events
   echo "no hand-off for $kind: no review's sent-back findings or failed checks wait for a round"
   exit 0
@@ -2337,11 +2471,130 @@ findings_look() {
   esac
 }
 
+# to_discord <what> <ask|post> <argument>...: runs that team command, its last stderr line the
+# reason when it fails: exit 75 while it waits on Discord, else exit 1, <what> naming it.
+to_discord() {
+  local what=$1 errors last rc=0
+  shift
+  errors=$(team_mktemp)
+  sibling team "$@" >/dev/null 2>"$errors" || rc=$?
+  last=$(grep . "$errors" | tail -n 1) || last="team $1 exited $rc"
+  team_tmp_rm "$errors"
+  if ((rc == 75)); then
+    echo "${0##*/}: $what waits on Discord: $last; run the same command again" >&2
+    exit 75
+  elif ((rc != 0)); then
+    {
+      echo "${0##*/}: $task's review of $short is logged, but $what failed; run the same command again, which logs nothing twice and goes on from there:"
+      echo "$last"
+    } >&2
+    exit 1
+  fi
+}
+
+# post_pairs <JSON list of pairs' file names>: posts them in the task's thread, 10 in a message, the
+# most Discord takes, the first with compare.md's words; nothing for an empty list.
+post_pairs() {
+  local text=$pick_dir/compare.md i j
+  local -a names=() pictures=()
+  mapfile -t names < <(jq -r '.[]' <<<"$1")
+  for ((i = 0; i < ${#names[@]}; i += 10)); do
+    pictures=()
+    for j in "${names[@]:i:10}"; do pictures+=(--attach "$pick_dir/$j"); done
+    to_discord "posting the comparison with Daniel's pick" post "$task" --file "$text" "${pictures[@]}"
+    [[ $text == "$pick_dir/compare.md" ]] || continue
+    text=$(team_mktemp)
+    echo "$task beside your pick at $short, continued." >"$text"
+  done
+  [[ $text == "$pick_dir/compare.md" ]] || team_tmp_rm "$text"
+}
+
+# review_place <project>: where the reviewed head is, as a question to Daniel says it: "PR: <url>",
+# or "No PR yet: <branch>", the latest builder launch's in <project> naming no ticket.
+review_place() {
+  local branch
+  if [[ $pr != null && -n $pr_url ]]; then
+    echo "PR: $pr_url"
+    return
+  fi
+  branch=$(jq -r --arg project "$1" '[.[] | select(.event == "launch" and .role == "builder" and (.ticket | type) != "string"
+    and (.project == null or .project == $project))] | last | .branch // "its branch"' <<<"$events") || return
+  echo "No PR yet: $branch"
+}
+
+# ask_pick <id> <list> <project>: asks Daniel, as <id>, about the differences of the JSON <list>,
+# its first line quoting the answer to the ask before that could not be read, when there is one. The
+# first ask of a comparison has its last 10 pairs attached, the others posted before it.
+ask_pick() {
+  local id=$1 list=$2 question name count place
+  local -a pictures=()
+  if [[ -z $pick_id ]]; then
+    post_pairs "$(jq -c --argjson all "$pick_pairs" '. - $all[-10:]' <<<"$pick_unposted")"
+    while IFS= read -r name; do pictures+=(--attach "$pick_dir/$name"); done < <(jq -r '.[-10:][]' <<<"$pick_pairs")
+  fi
+  count=$(jq 'length' <<<"$list")
+  place=$(review_place "$3") || exit 1
+  question=$(team_mktemp)
+  jq -r --arg task "$task" --arg short "$short" --arg place "$place" --arg unread "$pick_words" '
+    def line: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
+    "\(if length == 1 then "one place" else "\(length) places" end)" as $places
+    | (if $unread == "" then "\($task) is built, and differs from your pick in \($places)."
+       else "I could not read \"\($unread | if length > 200 then "\(.[:200])…" else . end)\", so nothing is accepted yet: \($task) differs from your pick in \($places)." end),
+      "\($place), reviewed at \($short).",
+      (to_entries[] | "**d\(.key + 1)** \(.value.option) \(.value.view): \(.value.words | line) (\(if .value.reason then "the reason: \(.value.reason | line)" else "no reason was given" end))"),
+      "Reply with the number of one:",
+      "**1** Keep it as built.",
+      "**2** Fix them all.",
+      "**3** Fix only some: write 3 and their names, such as `3 \(if length > 2 then "d1 d3" else "d1" end)`, and the rest stay as built."' \
+    <<<"$list" >"$question" || exit 1
+  to_discord "asking Daniel $id" ask "$task" "$id" --file "$question" "${pictures[@]}"
+  team_tmp_rm "$question"
+  echo "paused: asked Daniel $id (the build differs from their pick in $count place$( ((count == 1)) || echo s)); take their answer with team answer $task $id <message id>, then run this same command again"
+}
+
+# show_comparison <project>: a pass's step for Daniel's pick (see the header). Returns to let the
+# pass go on, with the pairs posted; else prints what is handed on in its place, and exits.
+show_comparison() {
+  local project=$1 list next
+  pick_state "$project" "$reviewed"
+  [[ $pick != null ]] || return 0
+  if [[ -n $pick_missing ]]; then
+    echo "merge pick: no comparison of $short with Daniel's pick: render team-brief $task rereview --set since=\"$pick_missing\""
+    exit 0
+  fi
+  if [[ $pick_open == '[]' ]]; then
+    post_pairs "$pick_unposted"
+    return 0
+  fi
+  if [[ -n $pick_id && -z $pick_answered ]]; then
+    echo "paused: Daniel's answer to $pick_id is awaited; nothing is handed on until then"
+    exit 0
+  fi
+  if [[ $pick_answered == [23] ]]; then
+    [[ $holds != holds ]] || holder_refusal
+    round_line "$pick_fix, the differences from Daniel's pick they want fixed (their answer to $pick_id: $pick_words), listed in $pick_path/asked-$pick_c8.json"
+    exit 0
+  fi
+  # The first ask, or one more after an answer that accepted nothing: the list kept once an ask
+  # names it stays, since its answer is read by it.
+  list=$pick_list
+  if [[ -z $pick_id || $list == null ]]; then
+    list=$pick_open
+    jq . <<<"$list" >"$pick_dir/asked-$pick_c8.json.new"
+    mv "$pick_dir/asked-$pick_c8.json.new" "$pick_dir/asked-$pick_c8.json"
+  fi
+  [[ $pick_answered == '?' ]] || pick_words=''
+  next=pick-$pick_c8
+  if [[ $pick_id == "$next" ]]; then next+=-2; elif [[ -n $pick_id ]]; then next+=-$((${pick_id##*-} + 1)); fi
+  ask_pick "$next" "$list" "$project"
+  exit 0
+}
+
 # design_pause <where>: a findings round's hand-off once the review is logged, the design pause (see
 # the header): the round line in fix, or, with the pause due, the ask to Daniel, or what it waits
 # on; <where> is the findings file, or "the review of <head8>", as the question names it.
 design_pause() {
-  local where=$1 pause k='' id='' churn='' asked='' open='' answer='' step='' holder_branch='' areas='' project='' watch reason='' place question errors rc=0 last whom
+  local where=$1 pause k='' id='' churn='' asked='' open='' answer='' step='' areas='' project='' watch reason='' place question whom
   local -a reasons=()
   # Over the ledger as it was before this run logged anything, the reviews before the index that
   # holds this one on a rerun: the count of the PR's findings reviews in the verdict's project
@@ -2364,13 +2617,11 @@ design_pause() {
          else "" end),
        asked: any($events[]; .event == "asked" and .id == $id),
        open: any($events | lifecycle.asks[]; .id == $id and (.passed | not)),
-       answer: ($events | design_answer($id)),
-       branch: ([$events[] | select(.event == "launch" and .role == "builder" and (.ticket | type) != "string"
-         and (.project == null or .project == $project))] | last | .branch // ""),
+       answer: ($events | numbered_answer($id; 5)),
        areas: [($review.guarded // [])[] | select(IN("guardrails", "permissions", "secrets"))],
        project: (if $project != "" then $project else [$events[] | select(.event == "opened")] | first | .project // "" end)}' \
     -c --argjson review "$review" --argjson held "$held" --arg project "$launch_project" <<<"$events") || exit 1
-  json_vars k=.k id=.id churn=.churn asked=.asked open=.open answer=.answer holder_branch=.branch areas='.areas | tojson' \
+  json_vars k=.k id=.id churn=.churn asked=.asked open=.open answer=.answer areas='.areas | tojson' \
     project=.project <<<"$pause" || exit 1
   # A project without design_watch keeps the churn line, which leaves the decision to the
   # coordinator, or to Daniel when the review found guarded areas, and never pauses.
@@ -2415,8 +2666,7 @@ design_pause() {
   fi
   reason=${reasons[0]}
   [[ -z ${reasons[1]:-} ]] || reason+="; and ${reasons[1]}"
-  place="No PR yet: ${holder_branch:-its branch}"
-  [[ $pr == null || -z $pr_url ]] || place="PR: $pr_url"
+  place=$(review_place "$launch_project") || exit 1
   question=$(team_mktemp)
   {
     echo "$task is paused for a design look: $reason."
@@ -2429,20 +2679,8 @@ design_pause() {
     [[ -z $churn ]] || echo "**4** - Revert the fix that widened."
     echo "**5** - One more round."
   } >"$question"
-  errors=$(team_mktemp)
-  sibling team ask "$task" "$id" --file "$question" >/dev/null 2>"$errors" || rc=$?
-  last=$(grep . "$errors" | tail -n 1) || last=''
-  team_tmp_rm "$question" "$errors"
-  if ((rc == 75)); then
-    echo "${0##*/}: asking Daniel $id waits on Discord: ${last:-team ask exited 75}; run the same command again" >&2
-    exit 75
-  elif ((rc != 0)); then
-    {
-      echo "${0##*/}: $task's review of $short is logged, but asking Daniel $id failed; run the same command again, which logs nothing twice and asks again:"
-      echo "${last:-team ask exited $rc}"
-    } >&2
-    exit 1
-  fi
+  to_discord "asking Daniel $id" ask "$task" "$id" --file "$question"
+  team_tmp_rm "$question"
   echo "paused: asked Daniel $id ($reason); take their answer with team answer $task $id <message id>, then the design-pause skill"
 }
 
@@ -2523,6 +2761,8 @@ if [[ $handoff == verdict ]]; then
     exit 0
   fi
 
+  # The verdict's project, else the task's first one, as the design pause takes it.
+  show_comparison "${launch_project:-$(jq -r 'first(.[] | select(.event == "opened")) | .project // empty' <<<"$events")}"
   if [[ $pr == null ]]; then
     # No PR yet: a gated project's builder waits for the pass to run its gate, a Disclosure task's
     # to push and open its PR.
@@ -2545,7 +2785,7 @@ if [[ $handoff == round ]]; then
     brief_launched "round-$k"; do
     k=$((k + 1))
   done
-  hand_off builder builder-round "round-$k" "$project" "$worktree"
+  hand_off builder builder-round "round-$k" "$project" "$worktree" "${round_opts[@]}"
   exit 0
 fi
 

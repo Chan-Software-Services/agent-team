@@ -1923,22 +1923,25 @@ def failed_ci_after($r; $repo):
       and ($repo == "" or .url == null or (.url | canonical_url | ascii_downcase | startswith($prs))))]
   | last;
 
+# Whether no launch took the round event $at of the task's events started in $project: none there
+# (launch_in) followed it but an ops session's aside or a ticket builder's, which works in a
+# worktree of its own, not the PR's.
+def round_untaken($at; $project):
+  any(.[$at + 1:][]; .event == "launch" and .role != "ops" and (.ticket | type) != "string" and launch_in($project)) | not;
+
 # What waits on a fix round in $project, whose repo is $repo, over the task's events, or null: the
-# latest review made in $project (project_reviews) when it sent findings back and no launch in
-# $project (launch_in) followed it but an ops session's aside or a ticket builder's, which works in
-# a worktree of its own, not the PR's, {review: <its index>, ci: null}; else the latest ci of
-# outcome failed after that review on a PR of $repo (failed_ci_after) when no such launch followed
-# the ci, {review, ci: <its index>}. So a review, a ci or a launch of one repository never starts or
-# takes another's round; with $project "" or null, every review, ci and launch counts, as it did
-# before reviews ran beside each other in two repositories.
+# latest review made in $project (project_reviews) when it sent findings back and no launch took
+# them (round_untaken), {review: <its index>, ci: null}; else the latest ci of outcome failed after
+# that review on a PR of $repo (failed_ci_after) when no launch took it, {review, ci: <its index>}.
+# So a review, a ci or a launch of one repository never starts or takes another's round; with
+# $project "" or null, every review, ci and launch counts, as it did before reviews ran beside each
+# other in two repositories.
 def round_wait($project; $repo):
-  . as $events
-  | def untaken($at): any($events[$at + 1:][]; .event == "launch" and .role != "ops" and (.ticket | type) != "string"
-      and launch_in($project)) | not;
-    (project_reviews($project) | last) as $r
+  (project_reviews($project) | last) as $r
   | if $r == null then null
-    elif ($events[$r].sent_back // []) != [] and untaken($r) then {review: $r, ci: null}
-    else failed_ci_after($r; $repo) as $c | if $c != null and untaken($c) then {review: $r, ci: $c} else null end end;
+    elif (.[$r].sent_back // []) != [] and round_untaken($r; $project) then {review: $r, ci: null}
+    else failed_ci_after($r; $repo) as $c
+      | if $c != null and round_untaken($c; $project) then {review: $r, ci: $c} else null end end;
 
 # Why the task's reviews do not let the default word, given on no head, merge the PR's head $head
 # unasked, one string per reason, none when they do, judged on the latest review of
@@ -2143,25 +2146,101 @@ def numbered_parts:
     | range($parts | length) as $i
     | $parts[$i] | if .text == "" then .text = (first($parts[$i + 1:][] | .text | select(. != "")) // "") else . end];
 
-# The number of Daniel's answer to the design pause <id>, as the design-pause skill's step 1 reads
-# it:
-# "" while the ask is unanswered, "?" when the latest answered holds no one number from 1 to 5. An
-# answer by the waiting list's number (item) is read from its own part (numbered_parts); any answer,
-# from each of its lines after a bullet, bold marks, a list marker (1. or 2)) and this task's id
-# (T14); another item's number or an answer in words is none, so two lines naming two numbers is
-# "?".
+# The latest answered of ask $id as {at: <its index>, item, task, whole, text}, or null with none:
+# whole its answer, text the same, or, of an answer by the waiting list's number (item), its own
+# part of it (numbered_parts).
 # Over the events.
-def design_answer($id):
+def latest_answer($id):
+  [to_entries[] | select(.value.event == "answered" and .value.id == $id)] | last
+  | if . == null then null
+    else .key as $at | .value | .item as $item | (.answer // "" | tostring) as $whole
+      | {at: $at, item: $item, task: .task, whole: $whole,
+         text: (if $item == null then $whole
+                else ([$whole | numbered_parts[] | select(.n == $item)] | first | .text // "") end)}
+    end;
+
+# The number of Daniel's answer to the ask <id>, whose choices are numbered 1 to $most (9 at the
+# most), as the design-pause skill's step 1 reads it:
+# "" while the ask is unanswered, "?" when the latest answered holds no one number from 1 to $most.
+# Its text (latest_answer) is read from each of its lines after a bullet, bold marks, a list marker
+# (1. or 2)) and this task's id (T14); another item's number or an answer in words is none, so two
+# lines naming two numbers is "?".
+# Over the events.
+def numbered_answer($id; $most):
   def number:
     sub("^\\s*[-*]\\s+"; "") | gsub("\\*"; "") | sub("^\\s+"; "")
-    | (capture("^#?[0-9]+[.)]\\s+(?<n>[1-5])(?:[.):,]|\\s|$)") // capture("^(?:T[1-9][0-9]*\\s+)?(?<n>[1-5])(?:[.):,]|\\s|$)")).n?;
-  [.[] | select(.event == "answered" and .id == $id)] | last
+    | "(?<n>[1-\($most)])(?:[.):,]|\\s|$)" as $choice
+    | (capture("^#?[0-9]+[.)]\\s+" + $choice) // capture("^(?:T[1-9][0-9]*\\s+)?" + $choice)).n?;
+  latest_answer($id)
   | if . == null then ""
-    else (.item as $item | .answer // "" | tostring
-        | if $item == null then . else ([numbered_parts[] | select(.n == $item)] | first | .text // "") end)
-      | [split("\n")[] | rtrimstr("\r") | number] | unique
+    else [.text | split("\n")[] | rtrimstr("\r") | number] | unique
       | if length == 1 then .[0] else "?" end
     end;
+
+# Daniel's answer to an ask of the comparison with their pick, whose $most differences are named d1
+# to d<$most>, as {n, at, fix, words}: n "" while it is unanswered, "1" keep it as built, "2" fix
+# them all, "3" fix those in fix alone, "?" when it is none of these; fix, the numbers of the
+# differences to fix; at, the answered's index; words, the answer on one line.
+# A word misread here would merge against Daniel's, so beside the number (numbered_answer) the rest
+# of the answer must bear it out: a 1 stands alone or with "Keep it as built"; a 2 names no
+# difference; a 3 names one or more of the list, each a word of its own, with no range, other number
+# or word that may turn a name round ("not d1", "all but d2"), but for the choice's own "the rest
+# stay as built". An answer by the waiting list's number is unread, too, when a line of it is
+# no part of that list, or a part of it could go with this one: a second one with the same number,
+# one with no text or one that starts with a difference's name.
+# Over the events.
+def pick_answer($id; $most):
+  def line: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
+  def read($n):
+    if $n == "1" then
+      if test("^[ .):,;!-]*(?:keep it as built)?[ .!]*$"; "i") then [] else null end
+    elif $n == "2" then
+      if test("\\bd ?[0-9]"; "i") then null else [range(1; $most + 1)] end
+    else
+      sub("[ ,;.]*(?:\\band )?the rest stays? as built[ .!]*$"; ""; "i")
+      | "(?<![a-z0-9])d(?<k>[0-9]+)(?![a-z0-9])" as $name
+      | [match($name; "gi").captures[0].string | tonumber] as $named
+      | if $named == [] or any($named[]; . < 1 or . > $most)
+          or test("d[0-9]+ ?(?:-|\u2013|\u2014|\\.\\.+|…|\\bto\\b|\\bthrough\\b|\\buntil\\b) ?d?[0-9]"; "i")
+          or (gsub($name; " "; "gi")
+              | test("d ?[0-9]|\\b[0-9]+\\b|\\?|n['’]t\\b"; "i")
+                or test("\\b(?:not?|nor|never|cannot|but|except|without|besides|unless|instead|or|if|keep|leave|skip|ignore|drop|accept|fine|ok|okay|good|rest|others?|all)\\b"; "i"))
+        then null else $named | unique end
+    end;
+  numbered_answer($id; 3) as $n
+  | latest_answer($id)
+  | if . == null then {n: "", at: null, fix: [], words: ""}
+    else . as $answer
+      | ($answer.item == null
+          or ([$answer.whole | split("\n")[] | select(test("\\S")) | numbered_parts] as $lines
+              | [$lines[][]] as $parts
+              | all($lines[]; . != [])
+                and ([$parts[] | select(.n == $answer.item)] | length) == 1
+                and all($parts[] | select(.n != $answer.item) | .text; . != "" and (test("^\\W*d ?[0-9]"; "i") | not)))) as $whole
+      | (.text | gsub("\\*"; "") | line | sub("^- "; "")
+          | capture("^(?:\($answer.task) )?(?<n>[1-3])(?<rest>(?:[^0-9a-z].*)?)$"; "i") // null) as $said
+      | (if $n == "?" or ($whole | not) or $said == null or $said.n != $n then null
+         else $said.rest | read($n) end) as $fix
+      | {n: (if $fix == null then "?" else $n end), at, fix: ($fix // []), words: (.text | line)}
+    end;
+
+# The id of the latest ask of the comparison $c8 (the first 8 characters of compare.json's sha256):
+# pick-<c8>, or pick-<c8>-2 and on, asked after an answer that could not be read; "" with none.
+# Over the events.
+def pick_ask($c8):
+  [.[] | select(.event == "asked") | .id | strings | select(test("^pick-\($c8)(?:-[0-9]+)?$"))] | last // "";
+
+# The differences Daniel accepted, each {option, view, words}, from $lists, the lists asked about,
+# {<c8>: [{option, view, words, reason}]} (pick/asked-<c8>.json): of each the answer of its latest
+# ask counts, and a later answer settles again what it lists.
+# Over the events.
+def pick_accepted($lists):
+  . as $events
+  | [$lists | to_entries[] | (.value | map({option, view, words})) as $list | .key as $c8
+     | ($events | pick_ask($c8)) as $id | select($id != "")
+     | ($events | pick_answer($id; $list | length)) | select(.n | IN("1", "2", "3"))
+     | . as $answer | {at, fix: [$list[$answer.fix[] - 1]], list: $list}]
+  | reduce sort_by(.at)[] as $answer ([]; . - $answer.list + ($answer.list - $answer.fix));
 
 # A task's state from its events and the session list, its worktrees as paths on this machine,
 # whose home directory is $home (local_worktree); team-state adds the pr part.

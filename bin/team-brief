@@ -376,7 +376,7 @@ json_vars --ledger review='. as $events | project_reviews($project) | last | if 
   sent_list='. as $events | project_reviews($project) | last | select(. != null) | $events[.].sent_back // [] | map(tostring)
     | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end' \
   pause_answer='. as $events | project_reviews($project) | last | select(. != null) | $events[.].head[:8] as $h
-    | $events | design_answer("design-\($h)")' \
+    | $events | numbered_answer("design-\($h)"; 5)' \
   ci_round='(project_reviews($project) | last) as $r | select($r != null)
     | failed_ci_after($r; $repo) as $c | select($c != null) | .[$c]
     | {head, names: [(.failed // [])[] | select(.class == "pr") | .name]} | tojson' \
