@@ -2449,18 +2449,20 @@ t0_writes() {
 # The language servers are declared in the plugin's manifest, as rust's is. The user-level installs
 # of Anthropic's two language server plugins are off for each role, with the toolkit or without it.
 @test "the lsp toolkit adds its plugin directory alone and no MCP server, and the settings turn Anthropic's LSP plugins off, for the planner, the builder and the reviewer" {
-  local role off='[false,false]'
+  local role kits off='[false,false]'
   local plugins='[.enabledPlugins["typescript-lsp@claude-plugins-official", "pyright-lsp@claude-plugins-official"]]'
   open_task T7
   for role in planner builder reviewer; do
     echo "role: $role" >&2
+    kits='["lsp"]'
+    [[ $role != planner ]] || kits='["lsp","look"]'
     run_bin -0 team-worker T7 "$role" "$wt1" -- go
     assert_equal "$(jq -c "$plugins" "$(generated settings "$role")")" "$off"
     run_bin -0 team-worker T7 "$role" "$wt1" --toolkit lsp -- go
     assert_equal "$(bg_calls | tail -n 1 | jq -c '[.[indices("--plugin-dir")[] + 1]]')" \
-      "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/lsp"]')"
+      "$(jq -cn --arg k "$REPO_ROOT/toolkits" --argjson kits "$kits" '$kits | map("\($k)/\(.)")')"
     assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.$role.proj.json")" '{"mcpServers":{}}'
-    assert_equal "$(launches | tail -n 1 | jq -c .toolkits)" '["lsp"]'
+    assert_equal "$(launches | tail -n 1 | jq -c .toolkits)" "$kits"
     assert_equal "$(jq -c "$plugins" "$(generated settings "$role")")" "$off"
   done
 }
