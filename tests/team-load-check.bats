@@ -1519,27 +1519,27 @@ blobbed() {
 }
 
 @test "the ops form reads each toolkit's tools from its eval mocks and its skills from its skills directory" {
-  # A checkout whose prod-mongo lists one more tool and one more skill: the session must then show
-  # both.
+  # A checkout whose prod-mongo lists one more tool and one more skill, under names the toolkit
+  # has not: the session must then show both.
   local checkout=$BATS_TEST_TMPDIR/checkout
   mkdir -p "$checkout"
   cp -R "$REPO_ROOT/bin" "$REPO_ROOT/settings" "$REPO_ROOT/roles" "$REPO_ROOT/templates" "$checkout/"
   mkdir -p "$checkout/toolkits"
   cp -R "$REPO_ROOT/toolkits/prod-mongo" "$checkout/toolkits/"
-  jq '.tools += [{name: "check-integrity"}]' "$REPO_ROOT/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json" \
+  jq '.tools += [{name: "count-nothing"}]' "$REPO_ROOT/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json" \
     >"$checkout/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json"
-  mkdir -p "$checkout/toolkits/prod-mongo/skills/checking-production-integrity"
-  echo '---' >"$checkout/toolkits/prod-mongo/skills/checking-production-integrity/SKILL.md"
+  mkdir -p "$checkout/toolkits/prod-mongo/skills/counting-nothing"
+  echo '---' >"$checkout/toolkits/prod-mongo/skills/counting-nothing/SKILL.md"
   ops_setup
   mongo_session
   run "$checkout/bin/team-load-check" --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-mongo
   assert_equal "$status" 1
-  assert_contains "$output" "FAIL: the MCP tools are not exactly the toolkits' sets, once each:"$'\n'"  < mcp__prod-mongo__check-integrity"
-  assert_contains "$output" "FAIL: the session cannot invoke checking-production-integrity"
+  assert_contains "$output" "FAIL: the MCP tools are not exactly the toolkits' sets, once each:"$'\n'"  < mcp__prod-mongo__count-nothing"
+  assert_contains "$output" "FAIL: the session cannot invoke counting-nothing"
 
   relaunch
-  echo mcp__prod-mongo__check-integrity >>"$STUB_FIXTURES/session/tools.txt"
-  echo prod-mongo:checking-production-integrity >>"$STUB_FIXTURES/session/skills.txt"
+  echo mcp__prod-mongo__count-nothing >>"$STUB_FIXTURES/session/tools.txt"
+  echo prod-mongo:counting-nothing >>"$STUB_FIXTURES/session/skills.txt"
   run "$checkout/bin/team-load-check" --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-mongo
   assert_equal "$status" 0
   assert_equal "${lines[-1]}" "PASS"
