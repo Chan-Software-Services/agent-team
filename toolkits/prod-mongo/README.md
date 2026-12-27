@@ -1,7 +1,7 @@
 # prod-mongo
 
 Verified backups of Conventioner's production database, drills that prove they restore, diffs that say what changed between two of them, rehearsals of a release's migrations on a dump, integrity checks of production against Conventioner's saved invariants, and undos of one document or one collection prepared for Daniel to run, for the `ops` role only.
-The backups, and everything derived from them, land in `~/conventioner-backups` on Daniel's machine, and every answer is counts, sizes, ids, field names and paths, never a document.
+The backups, and everything derived from them, land in `~/conventioner-backups` on Daniel's machine, and no answer holds a document: a tool answers with counts, sizes, ids, field names and paths, and `check-integrity` with its verdicts, invariant names and error lines too.
 `team-worker` refuses it, the ops load check's launch included, in a worktree of a project whose `toolkits` in `projects.toml` do not list it, so it runs in a worktree of Conventioner, whose database it backs up, once Daniel's yes has put it in that project's line.
 
 ## What loads
