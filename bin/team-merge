@@ -166,10 +166,10 @@
 #   (bin/lib/team.sh) finds nothing wanting: pick/ is the pick that line names, and, when an option
 #   of it is due in this PR, the comparison of the built screen with it is of the reviewed head (a
 #   clean merge of the base that team-catch-up made on top keeps it), holds a pair for each picture
-#   and is in the task's thread, Daniel accepted each difference it lists, and no ask about another
-#   comparison is still open, each reason followed by the command that clears it or, for a pick that
-#   is not the one the line names, by what to put right. A task whose plan is not on this machine
-#   has no pick to check.
+#   and is in the task's thread, Daniel accepted each difference it lists, no ask about another
+#   comparison is still open and no answer of theirs asks for fixes at that head, each reason
+#   followed by the command that clears it or by what is wrong. A task whose plan is not on this
+#   machine has no pick to check.
 #   No Markdown is read in that body: no heading, fenced block or HTML block ends what follows the
 #   line ## Before the merge word, and that line counts also where such a block quotes it.
 # Then, for a project with local_checks, team-checks runs them on the PR's head (fetched from

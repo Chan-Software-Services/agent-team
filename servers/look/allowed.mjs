@@ -3,7 +3,7 @@
 // a page.json holds; server.mjs puts both into that script.
 //
 // Nothing here is a list of what is forbidden: an element or attribute that is not named cannot be
-// written, a <link>, a frame, a script, a handler and an address among them.
+// written, a <link>, a frame, a script and a handler among them, nor an address in src or href.
 const words = (text) => text.trim().split(/\s+/);
 
 export const LISTS = {
@@ -27,7 +27,7 @@ export const LISTS = {
     gradientTransform text-anchor dominant-baseline font-family font-size font-weight`),
   // An app's own names for its styles and for a screen reader; no browser acts on a data- one.
   named: "^(aria|data)-[a-z0-9-]+$",
-  // The only two attributes whose value the browser may follow, each with its element and value.
+  // The only two attributes whose value is checked, each with its element and value.
   image: "^data:image/",
   nowhere: "#_",
 };

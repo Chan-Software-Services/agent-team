@@ -12,8 +12,8 @@ const IMAGE = /^look:image:(.*)$/s;
 const spelled = (list, name) =>
   list.find((listed) => listed.toLowerCase() === name.toLowerCase()) ?? name;
 
-// `image` gives a named image's data URL. Every element and attribute off the list
-// is named at once, with its line.
+// `image` gives a named image's data URL. Every element with something off the
+// list is named at once, with its line: the element itself, or else its first refused attribute.
 export async function readMarkup(source, image) {
   const { parseHTML } = await pinned("linkedom");
   const { document } = parseHTML("<!doctype html><html><body></body></html>");

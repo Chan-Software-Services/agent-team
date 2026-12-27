@@ -286,8 +286,8 @@ One landing is counted all the same: a queued PR the queue lands with no `team-m
 - On any word, a PR of a task whose deliverable is `pr-with-proof`, or that changes a `docs/proofs/*.md` file, with a proof `proof_check` finds wanting: missing, misshapen, covering a path the head lacks, or with no audit, a stale one or one bound to another blob.
   `team-next T<n> --ci` prints `merge proof:` with the remedy in place of the merge line, and `team-merge` refuses before any effect.
   The per-head word merges past a split or reversed audit at its own head, since it is Daniel's own reading of the proof, but never past a missing or stale one; with `teamd` not answering, `team-merge --holds` exits 75.
-- On any word, a PR that builds a screen Daniel picked (the `Pick:` line in `spec.md`) with something `pick_check` finds wanting: a pick that is not the one the line names, no comparison at the reviewed head, a picture without its pair, a pair not in the task's thread, a difference Daniel has not accepted, or an ask about an earlier comparison still open.
-  Each reason `team-merge` gives ends with the command that clears it or, for a pick that is not the one the line names, with what to put right.
+- On any word, a PR that builds a screen Daniel picked (the `Pick:` line in `spec.md`) with something `pick_check` finds wanting: a pick that is not the one the line names, no comparison at the reviewed head, a picture without its pair as it was compared, a pair not in the task's thread, a difference Daniel has not accepted, an ask about an earlier comparison still open, or an answer of Daniel's that asks for fixes at that head.
+  Each reason `team-merge` gives ends with the command that clears it or, for a pick that is not the one the line names, with what to put right; a check that could not be made (the head not fetched, the pick not read) gives only why.
   A clean merge of the base by `team-catch-up` keeps the comparison; any other new head needs its own.
   Daniel is asked about the differences, never about the merge: once they keep it as built, the PR merges by itself when the other gates pass, except where the merge needs their word anyway.
 
