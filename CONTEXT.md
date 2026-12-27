@@ -41,6 +41,9 @@ One unit of building in a plan, with what it waits for.
 **Ruling**:
 A decision the team takes on Daniel's behalf, logged with what, why, what it costs if wrong and a level; listed for Daniel in the merge ask, the close post and the digest unless trivial.
 
+**Preference**:
+A standing choice of Daniel's, entered in the record only on their yes, that later decisions follow.
+
 **Toolkit**:
 A collection of docs, skills, scripts and servers a session is given or asks for to do its work; it carries no authority.
 
@@ -149,7 +152,8 @@ A check run before a tool call or a git operation, which can refuse it.
 The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold.
 
 **Standing way**:
-The same act, refused in one form, taken in a form the guards read structurally, which Daniel approved in advance in `sops/denials.md`; a worker takes it once and reports it.
+The same act, refused in one form, taken in a form the guards read structurally, or, after a refusal that gives no reason, once more without what it does not need.
+Daniel approved each in advance in `sops/denials.md`; a worker takes it once and reports it.
 
 **Pre-merge check**:
 A check of a PR's own code that its body lists before the merge word, which the word that merges the head runs in a fresh checkout of that head, when the review that stands for that head listed it.

@@ -340,12 +340,13 @@ jobs:
           TEAMD_RESULT: ${{ needs.teamd.result }}
         run: '[[ $RESULT == success && $CLOCK_RESULT == success && $TEAMD_RESULT == success ]]'
 
-  # The toolkits' servers over stdio, against a throwaway MongoDB in Docker. Its limit, about twice
-  # its longest healthy run, also holds a run whose first two fetches of the browsers' system
-  # libraries ran out their limits (tests/playwright-deps).
+  # The toolkits' servers over stdio, against a throwaway MongoDB in Docker. Its limit, twice its
+  # longest healthy run (35.0 minutes on 2026-12-26, every step passed, then cancelled at the limit
+  # of that day), also holds a run whose first two fetches of the browsers' system libraries ran out
+  # their limits (tests/playwright-deps).
   toolkits:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 70
     env:
       JQ_VERSION: 1.8.1
       JQ_SHA256: 020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d
@@ -354,7 +355,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.1
       # The prototyping host's tests (tests/toolkits/proto-*.test.mjs) run all three of

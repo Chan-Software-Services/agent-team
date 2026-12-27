@@ -374,6 +374,14 @@ content-scan checks: arguments, input, secrets; refused at secrets:slack-token."
   assert_equal "$(checks_line)" "content-scan checks: arguments, input, secrets; could not decide at secrets."
 }
 
+@test "a preference proposal's surface is taken, and its refusal is a denied event under it" {
+  run_bin -0 --separate-stderr lib/content-scan --what team-preference <<<"Ask before a new dependency."
+  AGENT_TEAM_ROLE=coordinator run_bin -2 --separate-stderr lib/content-scan --what team-preference \
+    --task T12 <<<"$(secret_for github-token)"
+  assert_equal "$(denied_lines)" \
+    '{"task":"T12","event":"denied","role":"coordinator","what":"team-preference","why":"content-scan refused at secrets:github-token"}'
+}
+
 @test "a malformed command line could not decide at arguments, and an unreadable file at input" {
   local args
   for args in "" "--what" "--what team-posts" "--what team-post --task 12" "--what team-post --task T0" \

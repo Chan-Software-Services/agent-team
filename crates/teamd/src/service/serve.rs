@@ -28,7 +28,9 @@ use crate::lease::{LeaseService, PortsFactory};
 use crate::notices::{self, Interrupted};
 use crate::staged;
 use crate::words::{Recheck, Rechecks};
-use crate::{findings, memory, queue, queue_verbs, reports, uptime, watch as lease_watch};
+use crate::{
+    findings, memory, preferences, queue, queue_verbs, reports, uptime, watch as lease_watch,
+};
 
 const QUEUED_APPENDS: usize = 64;
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
@@ -284,6 +286,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
         stopping.clone(),
     ));
     let filing = tokio::spawn(memory::finish(Arc::clone(&shared)));
+    let recording = tokio::spawn(preferences::finish(Arc::clone(&shared)));
     #[cfg(feature = "fake")]
     let wanted = outside.rechecks(wanted);
     #[cfg(not(feature = "fake"))]
@@ -361,6 +364,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     loops.extend(merging.map(|merging| ("the merge list's keeping", merging)));
     loops.push(("the queue's keeping", queueing));
     loops.push(("the filing of staged memories", filing));
+    loops.push(("the writing of the preferences record", recording));
     loops.push(("the notices to the coordinator", notifying));
     if !owning.is_finished() {
         owning.abort();

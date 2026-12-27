@@ -4,7 +4,7 @@ use std::io::{self, Read};
 use std::mem;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{self, Command, ExitStatus};
+use std::process::{self, Command, ExitStatus, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -229,7 +229,32 @@ fn stdio(stdio: &Stdio, action: FileAction) -> Result<process::Stdio, Error> {
     }
 }
 
+fn start_alone(command: &mut Command) -> io::Result<process::Child> {
+    static STARTING: Mutex<()> = Mutex::new(());
+    let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    command.spawn()
+}
+
+pub(crate) fn output_alone(command: &mut Command) -> io::Result<Output> {
+    command
+        .stdin(process::Stdio::null())
+        .stdout(process::Stdio::piped())
+        .stderr(process::Stdio::piped());
+    start_alone(command)?.wait_with_output()
+}
+
 pub fn spawn(spec: &ProcessSpec) -> Result<Child, Error> {
+    spawn_by(spec, Command::spawn)
+}
+
+pub fn spawn_alone(spec: &ProcessSpec) -> Result<Child, Error> {
+    spawn_by(spec, start_alone)
+}
+
+fn spawn_by(
+    spec: &ProcessSpec,
+    start: impl FnOnce(&mut Command) -> io::Result<process::Child>,
+) -> Result<Child, Error> {
     if spec.stdin == Stdio::Capture {
         return Err(Error::from(PlatformReason::SpawnFailed {
             program: spec.program.clone(),
@@ -250,7 +275,7 @@ pub fn spawn(spec: &ProcessSpec) -> Result<Child, Error> {
     if let Some(directory) = &spec.directory {
         command.current_dir(directory);
     }
-    let mut child = command.spawn().map_err(|error| {
+    let mut child = start(&mut command).map_err(|error| {
         Error::from(PlatformReason::SpawnFailed {
             program: spec.program.clone(),
             cause: error.to_string(),
@@ -438,11 +463,12 @@ pub fn sockets_unreadable(pid: u32, cause: &str) -> Error {
 }
 
 pub fn parent_listed_by(ps: &Path, pid: u32) -> Result<Option<u32>, Error> {
-    let output = Command::new(ps)
-        .args(["-o", "ppid=", "-p", &pid.to_string()])
-        .env("LC_ALL", "C")
-        .output()
-        .map_err(|error| ancestry_unreadable(pid, &error.to_string()))?;
+    let output = output_alone(
+        Command::new(ps)
+            .args(["-o", "ppid=", "-p", &pid.to_string()])
+            .env("LC_ALL", "C"),
+    )
+    .map_err(|error| ancestry_unreadable(pid, &error.to_string()))?;
     if !output.status.success() {
         return Err(ancestry_unreadable(pid, "ps lists no such process"));
     }
@@ -459,7 +485,7 @@ pub fn start_listed_by(ps: &Path, pid: u32, limit: Duration) -> Result<Option<St
     spec.environment = vec![("LC_ALL".into(), "C".into()), ("TZ".into(), "UTC0".into())];
     spec.stdout = Stdio::Capture;
     spec.stderr = Stdio::Capture;
-    let mut child = spawn(&spec).map_err(|error| unread(error.to_string()))?;
+    let mut child = spawn_alone(&spec).map_err(|error| unread(error.to_string()))?;
     let waited = wait(&mut child, limit);
     if !matches!(waited, Ok(Some(_))) {
         kill_itself(&mut child);

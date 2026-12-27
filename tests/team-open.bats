@@ -684,6 +684,62 @@ holding() {
   assert_equal "$(jq -r .task <<<"$output")" T1
 }
 
+@test "with room for a topic and none for a builder, a feature is refused and a topic opens" {
+  topic_discord
+  local word
+  word=$(topic_word "$TOPIC_THREAD")
+  # A builder's learned cost, its sessions' average use, is 2.1 GiB, a topic's its seed, 0.5 GiB.
+  capacity_room $((768 * 1048576)) full
+  for _ in 1 2 3 4 5; do
+    jq -cn '{at: "2026-11-01T09:00:00Z", kind: "session:builder", peak_bytes: (3000 * 1048576),
+      mean_bytes: (2000 * 1048576), cpu_seconds: 1, seconds: 60, measure: "footprint"}' \
+      >>"$HOME/.local/state/agent-team/capacity/costs.jsonl"
+  done
+  run_bin -75 --separate-stderr team-open proj feature feat crowded "Crowded"
+  assert_equal "$stderr" "team-open: no room to open a task: no room for session:builder at full (90%): 0.0 GiB of 0.8 GiB reserved, a builder needs 2.1 GiB; room comes when the team's work shrinks or the level rises"
+  run_bin -0 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
+  assert_equal "$(jq -r '"\(.task) \(.path)"' <<<"$output")" "T1 topic"
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+}
+
+@test "with no room for a topic, a topic exits 75 naming session:topic, taking nothing" {
+  topic_discord
+  local word before
+  word=$(topic_word "$TOPIC_THREAD")
+  capacity_room $((256 * 1048576)) full
+  before=$(taken_state)
+  run_bin -75 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-open: no room to open a task: no room for session:topic at full (90%): 0.0 GiB of 0.3 GiB reserved, a topic needs 0.5 GiB; room comes when the team's work shrinks or the level rises"
+  assert_equal "$(taken_state)" "$before"
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+}
+
+@test "each path of the lifecycle table asks for the room of its own kind of session" {
+  optimize_discord
+  local word path word_args asked=''
+  word=$(topic_word "$TOPIC_THREAD")
+  # At level none every kind is refused, by its name.
+  capacity_room $((16 * 1073741824)) none
+  while read -r path; do
+    word_args=()
+    [[ $path != topic && $path != optimize ]] || word_args=(--daniel "$word" --channel "$TOPIC_THREAD")
+    run_bin -75 --separate-stderr team-open "${word_args[@]}" proj "$path" research crowded "Crowded"
+    asked+="$path $(sed -nE 's/^team-open: no room to open a task: no room for (session:[a-z]+): .*/\1/p' <<<"$stderr")"$'\n'
+  done < <(jq -r '.paths | keys_unsorted[]' "$REPO_ROOT/bin/lib/lifecycle.json")
+  # A path the table gains fails here until it is listed with the kind it asks for.
+  assert_equal "$asked" "feature session:builder
+bug session:builder
+small session:builder
+research session:planner
+retro session:planner
+architecture session:planner
+memory-review session:planner
+topic session:topic
+optimize session:planner
+"
+}
+
 @test "when team-capacity cannot tell whether a task fits, a new task is refused, exit 1, claiming nothing" {
   capacity_room $((16 * 1073741824)) full
   rm "$HOME/.local/state/agent-team/capacity/readings.jsonl"
@@ -816,7 +872,7 @@ EOF
   local help=${output//$'\n'/ }
   assert_contains "$help" "made on demand"
   assert_contains "$help" "a git pool's only exit 75 is its lock"
-  assert_contains "$help" "team-capacity admit --kind session:builder --dry-run"
+  assert_contains "$help" "team-capacity admit --kind session:<role> --dry-run"
   assert_contains "$help" "no room to open a task"
   assert_contains "$help" "cannot tell yet whether a task fits"
   [[ $help != *"never refuses an open"* ]]

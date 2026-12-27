@@ -3365,8 +3365,8 @@ ROOM="room for one more task at full (90%): 11.7 GiB of 16.9 GiB free, a builder
   queued_ready low 3 "the polish"
   queued_ready top 1 "the fix that matters most"
   queued_ready mid 2 "the approved work"
-  # Priority 1 and first by name, but it waits for T3's merge.
-  queued_ready a-waits 1 "the work after T3" --after "T3 merged"
+  # Priority 1 and first by name, but it waits for a date.
+  queued_ready a-waits 1 "the work after a date" --after 2999-01-01
   local no_worker="T3 no-worker: no live session among its 1 launch (latest T3-builder 4f2a9c1e); next: read claude logs 4f2a9c1e for how it ended, then launch the next worker with team-worker or log what is known with team-log"
   local ready="queue: $ROOM: open top (proj, priority 1, S): the fix that matters most; next: team-open --queued top"
   run_bin -1 --separate-stderr team-sweep
@@ -3388,6 +3388,30 @@ $ready"
   queue_room '.level = "none" | .share = 0 | .budget = 0'
   run_bin -1 team-sweep
   assert_equal "$output" "$no_worker"
+  no_github
+}
+
+@test "a finding of the queue's check is printed as team queue list gives it, and work waiting on Daniel's approval never wakes the watch" {
+  queue_room '.level = "none" | .share = 0 | .budget = 0'
+  queued_ready a-waits 1 "the work after T3" --after "T3 merged"
+  opened T3
+  ledger_line '{ts: "2026-11-02T01:31:49Z", task: "T3", event: "closed", archive: [], returned: [], kept: []}'
+  run_bin -0 team queue list --json
+  local broken
+  broken=$(jq -c '.findings[] | select(.kind == "wait-broken:T3")' <<<"$output")
+  assert_contains "$broken" "T3 closed and its whole plan never merged; 1 proposal waits on it: a-waits"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c '.[] | select(.kind == "wait-broken:T3")' <<<"$output")" "$broken"
+  # With that wait gone, a proposal of work that only Daniel approves comes in at the second look.
+  run_bin -0 team queue drop a-waits --reason "a test's"
+  printf '%q queue propose asked --project proj --priority 1 --summary asked --size S --body %q >/dev/null\n' \
+    "$CODE_CHECKOUT/bin/team" "$BATS_TEST_TMPDIR/body.md" >"$BATS_TEST_TMPDIR/at-look.1"
+  LOOK_LIMIT=6 looks '[]'
+  run_bin -99 --separate-stderr team-sweep --wait
+  assert_equal "$output" ""
+  run_bin -0 team queue list --json
+  assert_equal "$(jq -c '[.summary, .findings]' <<<"$output")" \
+    '["nothing ready; 1 proposal waits on Daniel'"'"'s approval",[]]'
   no_github
 }
 
@@ -3460,12 +3484,14 @@ $ready"
   assert_equal "$stderr" ""
   assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: $ROOM: open top (proj, priority 2, S): the approved work; next: team-open --queued top
 queue: 3 problems in the queue: $problems; next: fix each proposal team queue check names
+queue: the queue cannot see the wait on gone met: gone was dropped or expired; 1 proposal waits on it: worst; next: change the wait with team queue amend or team queue ready
 current: 2 items name a closed task: $seven (T7, closed 2026-11-02), $eight (T8, closed 2026-11-03); next: team-current done <id> for each that is done, or add it again under an open task"
   assert_contains "$problems" "bad: after names never-was, which was never proposed"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c '.[1:][] | del(.text)' <<<"$output")" \
     '{"task":null,"kind":"queue-ready","session":null,"name":null,"next":"team-open --queued top"}
 {"task":null,"kind":"queue","session":null,"name":null,"next":"fix each proposal team queue check names"}
+{"task":null,"kind":"wait-broken:gone","session":null,"name":null,"next":"change the wait with team queue amend or team queue ready"}
 {"task":null,"kind":"current-stale","session":null,"name":null,"next":"team-current done <id> for each that is done, or add it again under an open task"}'
   # One of each is said in the singular.
   run_bin -0 team queue drop worse --reason "a test's"
@@ -3773,15 +3799,21 @@ assistant-handoff: team-assistant list printed no list: fix what team-assistant 
 # log is there, so the look starts that view. Before it hangs it makes a directory in its TMPDIR
 # with no trap to remove it, as a script that TERM ends before its trap is set leaves its mktemp,
 # and starts a writer, its pid in $STUB_FIXTURES/writer.pid, that makes a file in its TMPDIR
-# later, as a script's own background read goes on once TERM has ended the script.
+# later, as a script's own background read goes on once TERM has ended the script. The writer's
+# sleep is started before either pid is there: one started after the look's end has listed the
+# processes below its views would get no TERM and outlive the writer.
 hanging_handoffs() {
   queue_room
   handoff_sent H1 task assistant coordinator 45
   ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-assistant"
   stub_script team-assistant <<'SH'
 mktemp -d >/dev/null
-("$(command -pv sleep)" 900; : >"${TMPDIR:-/tmp}/late") &
-echo "$!" >"$STUB_FIXTURES/writer.pid"
+("$(command -pv sleep)" 900 &
+  echo "$BASHPID" >"$STUB_FIXTURES/writer.pid"
+  wait "$!"
+  : >"${TMPDIR:-/tmp}/late") &
+tries=0
+until [[ -s $STUB_FIXTURES/writer.pid ]] || ((++tries > 500)); do "$(command -pv sleep)" 0.02; done
 echo "$$" >"$STUB_FIXTURES/assistant.pid.new"
 mv "$STUB_FIXTURES/assistant.pid.new" "$STUB_FIXTURES/assistant.pid"
 exec "$(command -pv sleep)" 900

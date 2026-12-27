@@ -461,7 +461,7 @@ EOF
   tools_at arch
   local config=$HOME/.no-mistakes/config.yaml file=$CODE_CHECKOUT/bin/lib/gate-models.json
   local claude_args="agent_args_override: {claude: [--setting-sources, \"project,local\", --strict-mcp-config, --settings, $CODE_CHECKOUT/bin/lib/gate-claude-settings.json]}"
-  local models="agent_config: {claude: {model: claude-haiku-5-5}} and review_agents: {reviewer: {agent: claude, model: claude-opus-5-5}, fixer: {agent: claude, model: claude-opus-5-5}}"
+  local models="agent_config: {claude: {model: claude-haiku-5-5}} and review_agents: {reviewer: {agent: claude, model: claude-opus-5-6}, fixer: {agent: claude, model: claude-opus-5-6}}"
   local fix="fix: Daniel sets agent: claude in ~/.no-mistakes/config.yaml, with $claude_args, $models"
   # The machine's config.yaml runs the gate on opencode, complete: the wrapper installed and named,
   # opencode installed, the probe passing. The code, as shipped, names claude.
@@ -519,7 +519,7 @@ EOF
   local config=$HOME/.no-mistakes/config.yaml file=$CODE_CHECKOUT/bin/lib/gate-models.json
   local steps review
   steps=$(jq -r .steps_model "$file") review=$(jq -r .review_model "$file")
-  assert_equal "$(jq -r .agent "$file") $steps $review" "claude claude-haiku-5-5 claude-opus-5-5"
+  assert_equal "$(jq -r .agent "$file") $steps $review" "claude claude-haiku-5-5 claude-opus-5-6"
   local args="agent_args_override: {claude: [--setting-sources, \"project,local\", --strict-mcp-config, --settings, $CODE_CHECKOUT/bin/lib/gate-claude-settings.json]}"
   local roles="review_agents: {reviewer: {agent: claude, model: $review}, fixer: {agent: claude, model: $review}}"
   local keys="agent_config: {claude: {model: $steps}} and $roles"
@@ -600,7 +600,7 @@ EOF
   rm "$HOME/.no-mistakes/bin/opencode-gate"
   gate_runs_on
   local config=$HOME/.no-mistakes/config.yaml file=$CODE_CHECKOUT/bin/lib/gate-models.json
-  local steps=claude-haiku-5-5 review=claude-opus-5-5
+  local steps=claude-haiku-5-5 review=claude-opus-5-6
   local args="agent_args_override: {claude: [--setting-sources, \"project,local\", --strict-mcp-config, --settings, $CODE_CHECKOUT/bin/lib/gate-claude-settings.json]}"
   local roles="review_agents: {reviewer: {agent: claude, model: $review}, fixer: {agent: claude, model: $review}}"
   local found="config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed, and both a login shell's PATH and the daemon's find that claude"
@@ -656,7 +656,7 @@ EOF
   run_bin -0 team-doctor
   assert_equal "$(line_of gate-agent)" "WARN gate-agent: $found, but agent_config.opencode.model is deepseek/other, not deepseek/steps ($CODE_CHECKOUT/bin/lib/gate-models.json names what the gate runs on); fix: Daniel sets agent_config: {opencode: {model: deepseek/steps}} and $roles in ~/.no-mistakes/config.yaml"
   printf '%s\n' 'agent: opencode' "agent_path_override: {opencode: $wrapper}" 'agent_config:' '  opencode:' '    model: deepseek/steps' \
-    'review_agents:' '  reviewer:' '    agent: claude' '    model: claude-opus-5-5' >"$config"
+    'review_agents:' '  reviewer:' '    agent: claude' '    model: claude-opus-5-6' >"$config"
   run_bin -1 team-doctor
   assert_contains "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/config.yaml's agent is opencode, but review_agents.reviewer.agent is claude, and the gate's reviewer and fixer run on opencode too "
 }
@@ -1312,20 +1312,41 @@ EOF
   assert_equal "$(line_of 'gate uv')" "WARN gate uv: unknown, since uv is not installed; fix: the tool uv line's fix"
 }
 
-@test "the servers line fails while servers/node_modules is missing or not the install of servers/package-lock.json" {
+@test "the servers line fails while servers/node_modules or servers/lsp/node_modules is missing or not the install of the four package files" {
   only_checks 060-servers.sh
   local fix="$CODE_CHECKOUT/servers/install"
+  local pass="PASS servers: servers/node_modules and servers/lsp/node_modules are the install of servers/package-lock.json and servers/lsp/package-lock.json"
+  local stale="FAIL servers: servers/node_modules and servers/lsp/node_modules are not the install of servers/package-lock.json and servers/lsp/package-lock.json, so a toolkit, chrome-devtools-axi or a language server may run another version; fix: $fix"
+  local missing="so the toolkits' servers, the sessions' chrome-devtools-mcp and the lsp toolkit's language servers cannot start; fix: $fix"
   tools_at arch
   run_bin -0 team-doctor
-  assert_equal "$(line_of servers)" "PASS servers: servers/node_modules is the install of servers/package-lock.json"
+  assert_equal "$(line_of servers)" "$pass"
+  # A changed lock of either package makes the install stale.
+  cp "$CODE_CHECKOUT/servers/package-lock.json" "$BATS_TEST_TMPDIR/lock"
   echo '{"lockfileVersion": 3}' >"$CODE_CHECKOUT/servers/package-lock.json"
   run_bin -1 team-doctor
-  assert_equal "$(line_of servers)" "FAIL servers: servers/node_modules is not the install of servers/package-lock.json, so a toolkit or chrome-devtools-axi may run another server; fix: $fix"
+  assert_equal "$(line_of servers)" "$stale"
+  cp "$BATS_TEST_TMPDIR/lock" "$CODE_CHECKOUT/servers/package-lock.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of servers)" "$pass"
+  echo ' ' >>"$CODE_CHECKOUT/servers/lsp/package-lock.json"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of servers)" "$stale"
+  bash "$CODE_CHECKOUT/servers/install"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of servers)" "$pass"
+  # The language servers' install missing, though the stamp matches.
+  rm -r "${CODE_CHECKOUT:?}/servers/lsp/node_modules"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of servers)" "FAIL servers: servers/lsp/node_modules is missing, $missing"
   rm -r "${CODE_CHECKOUT:?}/servers/node_modules"
   # The whole doctor, since the last assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(line_of servers)" "FAIL servers: servers/node_modules is missing, so the toolkits' servers and the sessions' chrome-devtools-mcp cannot start; fix: $fix"
+  assert_equal "$(line_of servers)" "FAIL servers: servers/node_modules and servers/lsp/node_modules are missing, $missing"
   assert_equal "$(unpassed)" "$(line_of servers)"
+  mkdir "$CODE_CHECKOUT/servers/lsp/node_modules"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of servers)" "FAIL servers: servers/node_modules is missing, $missing"
 }
 
 # The records line's fix, after the problems it names.

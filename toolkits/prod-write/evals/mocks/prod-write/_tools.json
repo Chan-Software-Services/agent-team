@@ -24,6 +24,8 @@
             "type": "string"
           },
           "definition": {
+            "minItems": 1,
+            "maxItems": 1,
             "type": "array",
             "items": {
               "oneOf": [
@@ -110,7 +112,7 @@
                               "path"
                             ],
                             "additionalProperties": false,
-                            "description": "Definition for a field that will be used for pre-filtering results."
+                            "description": "Definition for a field that will be used for pre-filtering results. Only add fields the user asked to filter on."
                           },
                           {
                             "type": "object",
@@ -177,7 +179,7 @@
                                   "voyage-4-lite",
                                   "voyage-code-3"
                                 ],
-                                "description": "Voyage embedding model to use for automatically generating embeddings from the source text in the indexed field."
+                                "description": "Voyage embedding model to use for automatically generating embeddings from the source text in the indexed field. voyage-4-large: most accurate; voyage-4: balanced; voyage-4-lite: cheapest and fastest; voyage-code-3: source code."
                               },
                               "modality": {
                                 "type": "string",
@@ -194,11 +196,11 @@
                               "modality"
                             ],
                             "additionalProperties": false,
-                            "description": "Definition for a field containing source text from which embeddings will be automatically generated and managed by MongoDB at indexing time. Use this type when you want MongoDB to handle all embedding generation and storage internally. If the user specifies a dedicated field name for storing embeddings, use 'vector' type instead."
+                            "description": "Definition for a field containing source text from which embeddings will be automatically generated and managed by MongoDB at indexing time. Use this type when you want MongoDB to handle all embedding generation and storage internally. If the user specifies a dedicated field name for storing embeddings, use 'vector' type instead.\n\nAuto-embedding facts (cover every point when answering):\n- Availability: every Atlas tier (M0, Flex, dedicated), coupled or decoupled architecture, on AWS, GCP and Azure; no dedicated cluster needed. Inference runs on GCP in the US, so AWS and Azure clusters pay cross-cloud transfer, even within free tokens.\n- Billing: free tokens are per Atlas Organization, shared by indexing and queries across all indexes and models; then billed per token.\n- Query rate limits (separate from the free-token pool; indexing limits are internal and unrelated): per cluster and per model, in RPM and TPM, shared by that model's indexes; not per index or project, no auto-scaling. An M0 without a payment method is Tier 0 (lowest); adding one moves it to Tier 1 (voyage-4 ~8M TPM / 2k RPM, voyage-4-lite ~16M TPM / 2k RPM). On errors: backoff and retry, check the Atlas auto-embedding dashboard, request more via a support ticket. Never suggest bring-your-own embeddings.\n- Shrinking: (1) quantization lowers precision per number: float (default, full precision, largest), scalar (smaller, some loss), binary (much smaller, rescored), binaryNoRescore (no rescoring, lower ranking quality); (2) numDimensions shortens each vector: only 256, 512, 1024 (default) or 2048; fewer means less storage and relevance; (3) both combine; test on real queries; (4) either change rebuilds the index with per-token re-embedding, though queries stay the same; (5) later changes need the user's agreement on settings and cost.\n- Atlas supports quantization and numDimensions on autoEmbed fields, but this tool and MongoDB Community reject them: never drop an index to try them; leave it and show the Atlas definition.\n- Changing the model or fields also rebuilds and re-embeds, billed per token.\n"
                           }
                         ]
                       },
-                      "description": "Definitions for the vector, autoEmbed and filter fields to index, one definition per document. Use 'vector' when user specifies a dedicated field that could contain vector embeddings. Use 'autoEmbed' when user wants MongoDB to automatically generate and manage embeddings internally from a text field (no separate embeddings field). Use 'filter' for additional fields to filter on. At least one 'vector' or 'autoEmbed' type field definition is required."
+                      "description": "Definitions for the vector, autoEmbed and filter fields to index, one definition per document. Use 'vector' when user specifies a dedicated field that could contain vector embeddings. Use 'autoEmbed' when user wants MongoDB to automatically generate and manage embeddings internally from a text field (no separate embeddings field). Use 'filter' for additional fields to filter on. At least one 'vector' or 'autoEmbed' type field definition is required. If the user asks only for semantic search without saying who produces the embeddings (MongoDB: 'autoEmbed'; they: 'vector'), don't create the index: explain both and ask. For keyword plus semantic (hybrid) setup, use 'autoEmbed' without asking."
                     }
                   },
                   "required": [
@@ -252,11 +254,26 @@
                             "description": "The field name"
                           },
                           "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {},
+                                "additionalProperties": true
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {},
+                                  "additionalProperties": true
+                                }
+                              }
+                            ],
                             "description": "The field index definition. It must contain the field type (e.g. `{ type: 'string' }`), as well as any additional options for that field type (e.g. `analyzer`). Field types include `autocomplete`, `boolean`, `date`, `dateFacet`, `document`, `embeddedDocuments`, `geo`, `number`, `numberFacet`, `objectId`, `string`, `stringFacet`, `token`, `uuid`. Provide an array of field definitions instead of a single object to index the same field as multiple types, e.g. `[{ type: 'string' }, { type: 'autocomplete' }]`."
                           }
                         }
                       },
-                      "additionalProperties": {},
+                      "additionalProperties": true,
                       "description": "Document describing the index to create. `fields` is required and must define at least one field when `dynamic` is `false` (the default). When `dynamic` is `true` or a typeSet object, `fields` may still be provided to index additional fields explicitly."
                     },
                     "numPartitions": {
@@ -282,7 +299,7 @@
                     "type",
                     "mappings"
                   ],
-                  "additionalProperties": {},
+                  "additionalProperties": true,
                   "description": "Definition for an Atlas Search (lexical) index. Use this only if user explicitly asked for creating an Atlas search index or simply a search index.\n\nThis definition also accepts the following top-level fields, which are forwarded as-is and are not exhaustively typed here:\n- `analyzers`: array of custom analyzer definitions, e.g. `{ name: 'myAnalyzer', tokenizer: { type: 'standard' }, tokenFilters: [{ type: 'lowercase' }], charFilters: [{ type: 'htmlStrip' }] }`. Reference a custom analyzer by its `name` from a field's `analyzer`/`searchAnalyzer` option, instead of a built-in `lucene.*` analyzer. Tokenizer types include `standard`, `keyword`, `whitespace`, `nGram`, `edgeGram`, `regexSplit`, `regexCaptureGroup`, `uaxUrlEmail`. Token filter types include `lowercase`, `stopword`, `snowballStemming`, `asciiFolding`, `nGram`, `shingle`, `trim`, among others.\n- `synonyms`: array of synonym mappings, e.g. `{ name: 'mySynonyms', source: { collection: 'synonymsCollectionName' }, analyzer: 'lucene.standard' }`. The `analyzer` should match the analyzer used on the field(s) being searched.\n- `storedSource`: controls which fields are stored on search nodes for fast retrieval without a round trip to the database. `true` stores all fields, `false` (default) stores none, `{ include: ['fieldA', 'fieldB'] }` stores only the listed fields, `{ exclude: ['fieldC'] }` stores all except the listed fields.\n- `typeSets`: array of named field-type sets for use with `mappings.dynamic`, e.g. `{ name: 'myTypeSet', types: [{ type: 'string' }, { type: 'number' }] }`, to restrict dynamic mapping to only the listed types instead of every dynamically indexable type.\n"
                 }
               ]
@@ -362,7 +379,7 @@
             "description": "The query filter, specifying the deletion criteria. Matches the syntax of the filter argument of db.collection.deleteMany()",
             "type": "object",
             "properties": {},
-            "additionalProperties": {}
+            "additionalProperties": true
           }
         },
         "required": [
@@ -502,12 +519,13 @@
             "description": "Collection name"
           },
           "documents": {
+            "minItems": 1,
             "type": "array",
             "items": {
               "description": "An individual MongoDB document",
               "type": "object",
               "properties": {},
-              "additionalProperties": {}
+              "additionalProperties": true
             },
             "description": "The array of documents to insert, matching the syntax of the document argument of db.collection.insertMany()."
           }
@@ -544,8 +562,7 @@
             "type": "number"
           },
           "insertedIds": {
-            "type": "array",
-            "items": {}
+            "type": "array"
           }
         },
         "required": [
@@ -580,13 +597,13 @@
             "description": "The selection criteria for the update, matching the syntax of the filter argument of db.collection.updateOne()",
             "type": "object",
             "properties": {},
-            "additionalProperties": {}
+            "additionalProperties": true
           },
           "update": {
             "description": "An update document describing the modifications to apply using update operator expressions",
             "type": "object",
             "properties": {},
-            "additionalProperties": {}
+            "additionalProperties": true
           },
           "upsert": {
             "description": "Controls whether to insert a new document if no documents match the filter",
