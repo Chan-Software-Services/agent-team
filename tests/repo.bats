@@ -227,7 +227,7 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]'
     [[ $line =~ $rust_pattern ]] && version=${BASH_REMATCH[1]}
     assert_equal "$name $version" "$name $pin"
   done <<'LINES'
-rustup	rustup 1.29.3 (0000000000 2026-11-04)
+rustup	rustup 1.29.4 (0000000000 2026-12-15)
 cargo-nextest	cargo-nextest 0.9.152 (26ebeda79 2026-11-13)
 sccache	sccache 0.19.0
 cargo-deny	cargo-deny 0.20.2
