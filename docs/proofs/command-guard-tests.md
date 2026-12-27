@@ -126,9 +126,236 @@ timing: warm-rules: 1 inputs judged both ways, 1 of them distinct, 0 answered di
 The judges' own count went from 0.13 to 4.13, which is the 4.0.
 The CPU waited for rose by 0.5 too: the test's teardown asks again and again whether the judge has ended, and this judge ends late.
 
+**The counts**, from a run of each file in a checkout whose judge and helpers also log what they do, which changes no answer:
+
+```sh
+for file in command-guard-kill command-guard-delete command-guard-broker command-guard; do
+  rm -f probe/probe.log
+  python3 -I whole.py probe "$file"
+  mv probe/probe.log "out/$file.probe-log"
+done
+```
+
+**The prices**, each the lowest of its runs, with nothing else measured beside them:
+
+```sh
+python3 -I prices.py "$scratch" | tee prices.txt
+python3 -I shell.py "$scratch" | tee -a prices.txt
+```
+
+```
+CPU ms                                               lowest median
+a python3 that only starts                              0.5    0.6
+the guard, its python3 only starting: passes           39.5   44.3
+the guard, its python3 only starting: refuses          56.8   60.8
+a fresh python3 on the rule table                      91.0  100.6
+one load of the modules, compiled before               47.8   51.4
+one load of the modules, none compiled                 88.4   96.2
+the judge's first input, by the stand-in                2.7    3.4
+the stand-in, warm, the judge's own part aside          2.9    3.5
+the stand-in, both, the judge's own part aside        108.3  121.5
+the stand-in, real, the judge's own part aside         92.4   99.9
+the tests' own jq for an input                          2.1    2.3
+CPU s, the lowest of 2 runs
+command-guard: 103 empty tests 8.19
+command-guard-broker: 11 empty tests 1.11
+command-guard-delete: 37 empty tests 3.10
+command-guard-kill: 23 empty tests 1.99
+one check against the deny rules 0.0638
+the tests' own shell for an input, its jq in it: 17.5 ms of CPU
+```
+
+The price of `main()` is no line of these: the counting run takes each input's own `main()` by its process's CPU clock.
+
+**The bounds, and the parts of the gap**, in CPU seconds, from the counts, the prices and the runs above, whose lines are kept in `whole.txt`:
+
+```sh
+python3 -I bound.py command-guard command-guard-broker command-guard-delete command-guard-kill
+```
+
+```
+                                            command-guard         broker         delete           kill       all
+tests                                                 103             11             37             23       174
+inputs                                               4079           2150            802            371      7402
+refusals the judge saw                               3250           2047            493            279      6069
+other calls of the guard                              395             53              7              4       459
+deny-rule checks                                      421              0            270             62       753
+judges                                                 81             10             36             16       143
+B the guard's own run                               215.3          119.3           39.8           19.3     393.7
+B main() of the table                                12.5            4.8            5.0            0.8      23.2
+B one load                                            0.0            0.0            0.0            0.0       0.2
+B sandboxes and bats                                  8.2            1.1            3.1            2.0      14.4
+BOUND                                               236.1          125.3           48.0           22.1     431.4
+before                                              789.2          385.5          175.0           72.1    1421.8
+after                                               474.1          203.6          117.1           48.7     843.5
+G the forks                                          20.1           10.0            3.4            1.7      35.2
+G the stand-in and its pipe                          11.3            6.2            2.1            0.9      20.5
+G a load a test, not one a file                       8.0            1.0            3.5            1.5      13.9
+G first and second inputs' fresh starts              16.6            2.0            7.3            3.2      29.0
+G the tests that keep the real start                  0.0            0.0            0.0            2.5       2.5
+G the tests' own jq                                   8.6            4.5            1.7            0.8      15.5
+G the tests' own shell                               60.8           32.0           11.9            5.5     110.3
+G the check against the deny rules                   26.9            0.0           17.2            4.0      48.0
+G rest                                               85.7           22.6           22.0            6.5     136.9
+before / BOUND                                       3.34           3.08           3.65           3.26      3.30
+after / BOUND                                        2.01           1.63           2.44           2.20      1.96
+```
+
+`B` marks a part of the bound and `G` a part of the gap.
+"The tests' own shell" is the price of 17.5 ms less the `jq` in it, which has its own line, and less the start that both hold.
+"The rest" is what no price accounts for.
+
+**What the guard's calls took**, to see where the rest sits, in one more run of two of the files, whose helper also logs its shell's `times` around each call:
+
+```sh
+bash calls.sh
+for file in command-guard-kill command-guard-delete; do
+  rm -f calls/calls.log
+  python3 -I whole.py calls "$file"
+  mv calls/calls.log "out/$file.calls-log"
+  python3 -I calls.py "out/$file.calls-log"
+done
+```
+
+The lines of `calls.py`:
+
+```
+out/command-guard-kill.calls-log: exit 0: 62 calls, CPU ms lowest 45.0, median 51.0, mean 68.8, sum 4.3 s
+out/command-guard-kill.calls-log: exit 2: 313 calls, CPU ms lowest 58.0, median 69.0, mean 83.1, sum 26.0 s
+out/command-guard-delete.calls-log: exit 0: 284 calls, CPU ms lowest 43.0, median 51.0, mean 54.7, sum 15.5 s
+out/command-guard-delete.calls-log: exit 2: 525 calls, CPU ms lowest 58.0, median 69.0, mean 80.2, sum 42.1 s
+```
+
+**CI's clock**, in file-seconds: the seconds a file takes on its shard, by the clock, as `tests/shards update` reads a run, each shard job's scaled to its run's median job since the runners differ in speed.
+"Before" is the last three runs of the merge queue before this work.
+"After" is runs of this branch by `workflow_dispatch`, at commits that touch no file the answers rest on, so in the mode `warm` as a run of any other change is.
+
+```sh
+for run in 51929685428 51926741495 51922449640; do bash scaled.sh "$run"; done   # before
+for run in 52056868311 52085805675; do bash scaled.sh "$run"; done               # after
+bash scaled.sh 52042845179                                                       # after, every input both ways
+```
+
+```
+51929685428 tests/command-guard-broker.bats 422
+51929685428 tests/command-guard-delete.bats 237
+51929685428 tests/command-guard-kill.bats 94
+51929685428 tests/command-guard.bats 978
+51929685428 the four files 1731
+51929685428 every other file 24038
+51926741495 tests/command-guard-broker.bats 473
+51926741495 tests/command-guard-delete.bats 199
+51926741495 tests/command-guard-kill.bats 87
+51926741495 tests/command-guard.bats 954
+51926741495 the four files 1713
+51926741495 every other file 21525
+51922449640 tests/command-guard-broker.bats 405
+51922449640 tests/command-guard-delete.bats 178
+51922449640 tests/command-guard-kill.bats 71
+51922449640 tests/command-guard.bats 801
+51922449640 the four files 1455
+51922449640 every other file 20915
+
+52056868311 tests/command-guard-broker.bats 221
+52056868311 tests/command-guard-delete.bats 137
+52056868311 tests/command-guard-kill.bats 56
+52056868311 tests/command-guard.bats 474
+52056868311 tests/warm-rules.bats 18
+52056868311 the four files 888
+52056868311 every other file 23119
+52085805675 tests/command-guard-broker.bats 215
+52085805675 tests/command-guard-delete.bats 151
+52085805675 tests/command-guard-kill.bats 55
+52085805675 tests/command-guard.bats 580
+52085805675 tests/warm-rules.bats 20
+52085805675 the four files 1001
+52085805675 every other file 24402
+
+52042845179 tests/command-guard-broker.bats 531
+52042845179 tests/command-guard-delete.bats 218
+52042845179 tests/command-guard-kill.bats 94
+52042845179 tests/command-guard.bats 1093
+52042845179 tests/warm-rules.bats 22
+52042845179 the four files 1936
+52042845179 every other file 23298
+```
+
+```sh
+python3 -I means.py 51929685428,51926741495,51922449640 52056868311,52085805675
+```
+
+```
+mean file-seconds        before    after  less
+command-guard               911      527  384, 42%
+command-guard-broker        433      218  215, 50%
+command-guard-delete        205      144  61, 30%
+command-guard-kill           84       56  28, 34%
+the four files             1633      944  688, 42%
+warm-rules                    0       19  -
+with warm-rules            1633      964  670, 41%
+before, the four files in each run: 1731 1713 1455
+after, the four files in each run: 888 1001
+```
+
+Third run after: pending.
+
+What makes a figure doubtful:
+
+- Each whole run is one run a side, while a price is the lowest of 2 to 40 runs, so a file's figure holds whatever made that run dearer than its cheapest.
+  The median price of the guard's run is about a tenth above its lowest.
+- The prices are of one short command that passes and one that is refused.
+  A longer input, or one refused after more of the guard's steps, costs more, and that sits in the gap.
+- `main()` is counted by each input's own single run in a fork, so it is not a lowest.
+  It is a small part of every bound.
+- The inputs the judge did not see, a test's first and those of the tests that keep the real start, are priced as the cheapest that passed, which can only lower the bound.
+- The bound counts calls and not texts: of the 7,402 inputs, many share their words with another.
+  A run that kept answers by text would go under this bound, and the model rules that out.
+- The clock in the lines above is of a machine that other work shares, and is no evidence of which side is quicker.
+
 ## Gap
 
-Still being measured.
+In CPU seconds of one whole run, and each as a multiple of the bound:
+
+| File | Bound | Before | After | Before / bound | After / bound |
+| - | - | - | - | - | - |
+| `command-guard` | 236.1 | 789.2 | 474.1 | 3.3 | 2.0 |
+| `command-guard-broker` | 125.3 | 385.5 | 203.6 | 3.1 | 1.6 |
+| `command-guard-delete` | 48.0 | 175.0 | 117.1 | 3.6 | 2.4 |
+| `command-guard-kill` | 22.1 | 72.1 | 48.7 | 3.3 | 2.2 |
+| all four | 431.4 | 1421.8 | 843.5 | 3.3 | 2.0 |
+
+No file is at its bound, and none is under it.
+The four together went from 3.3 times the bound to 2.0, which is 41% less CPU.
+
+**What the gap is made of**, in CPU seconds after:
+
+| Part | `command-guard` | broker | delete | kill | all four |
+| - | - | - | - | - | - |
+| the forks: one for each input judged warm, beyond `main()` itself | 20.1 | 10.0 | 3.4 | 1.7 | 35.2 |
+| the stand-in `python3` and its pipe to the judge | 11.3 | 6.2 | 2.1 | 0.9 | 20.5 |
+| a load of the modules a test, not one a file | 8.0 | 1.0 | 3.5 | 1.5 | 13.9 |
+| the fresh starts of each test's first and second input | 16.6 | 2.0 | 7.3 | 3.2 | 29.0 |
+| the tests that keep the real start | 0.0 | 0.0 | 0.0 | 2.5 | 2.5 |
+| the tests' own `jq` for each input | 8.6 | 4.5 | 1.7 | 0.8 | 15.5 |
+| the check against the deny rules | 26.9 | 0.0 | 17.2 | 4.0 | 48.0 |
+| the tests' own shell for each input | 60.8 | 32.0 | 11.9 | 5.5 | 110.3 |
+| the rest | 85.7 | 22.6 | 22.0 | 6.5 | 136.9 |
+| **the gap** | 238.0 | 78.3 | 69.1 | 26.6 | 412.1 |
+
+- **What the judge itself costs is the first four rows**, 98.6 seconds, a quarter of the gap.
+  The fresh starts are the price of the check that the judge answers as a new Python does, and a load a test is the price of no test resting on another's judge.
+- **The check against the deny rules** reads its settings file anew for each input it is asked about, at 64 ms each.
+- **The tests' own shell** is bats' `run` with the two streams apart, and the forks that build an input and hand it over.
+- **The rest is a third of the gap, and only its place is measured, for two files.**
+  The calls of the guard took 30.3 seconds in the kill file and 57.6 in the delete file.
+  The parts priced inside a call come to 25.9 and 49.2: the guard's own run, the stand-in, the fresh starts and the real ones.
+  So 4.4 and 8.4 seconds more are spent inside the calls than those prices say, about 11 ms a call.
+  The cheapest calls cost about what the prices say, 43 ms for a pass and 58 for a refusal, and the middle ones 8 and 11 ms more, so that is mostly a price at its lowest beside a run at its usual.
+  The other 7.6 and 25.5 seconds of the last two rows lie outside the calls, in the tests' own work: making the files and repositories an input is about, writing its forms, and comparing the answer.
+  That these are what fills it is read from the tests and not timed.
+- For `command-guard` and the broker file the rest was not split so.
+- **Nearly half of what is left is the guard itself**, 393.7 of 843.5 seconds, its Bash and its `jq` calls.
+  No change to the tests can go under that while each input starts the guard.
 
 ## Scripts
 
@@ -507,6 +734,7 @@ for file in sys.argv[1:]:
     }
     row["BOUND"] = sum(value for name, value in row.items() if name.startswith("B "))
     row["before"], row["after"] = cpu["base"], cpu["head"]
+    assert row["BOUND"] <= min(cpu.values()), (file, row["BOUND"], cpu)
     row["G the forks"] = judges - sum(loads) - sum(cost for cost, _ in mains)
     row["G the stand-in and its pipe"] = warm * WARM
     row["G a load a test, not one a file"] = sum(loads) - LOAD
@@ -526,4 +754,103 @@ for name in ("before", "after"):
     values = [row[name] / row["BOUND"] for row in rows]
     print(f"{name + ' / BOUND':42}" + "".join(f"{value:15.2f}" for value in values)
           + f"{sum(row[name] for row in rows) / sum(row['BOUND'] for row in rows):10.2f}")
+```
+
+`calls.sh`, the checkout that logs each call of the guard:
+
+```bash
+#!/bin/bash
+# One more checkout of the head, `calls`, which logs the CPU of each call of the guard by a test, by
+# the test's own `times` around it: `call <CPU s> <exit code>` in calls.log. The judge's is not in it.
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir calls
+cp -r head/. calls
+python3 -I - <<'PYTHON'
+path = "calls/tests/helpers/common.bash"
+with open(path, encoding="utf-8") as file:
+    text = file.read()
+old = '  run "${opts[@]}" "${CODE_CHECKOUT:-$REPO_ROOT}/bin/$1" "${@:2}"\n}\n'
+assert text.count(old) == 1
+text = text.replace(old, '''  [[ $1 != hooks/command-guard ]] || times >"$BATS_TEST_TMPDIR.times"
+  run "${opts[@]}" "${CODE_CHECKOUT:-$REPO_ROOT}/bin/$1" "${@:2}"
+  if [[ $1 == hooks/command-guard ]]; then
+    times >>"$BATS_TEST_TMPDIR.times"
+    tr '\\n' ' ' <"$BATS_TEST_TMPDIR.times" >>"$REPO_ROOT/calls.log"
+    echo "$status" >>"$REPO_ROOT/calls.log"
+  fi
+}
+''')
+with open(path, "w", encoding="utf-8") as file:
+    file.write(text)
+PYTHON
+```
+
+`calls.py`, what those calls took:
+
+```python
+"""What the guard's calls took in a run: python3 -I calls.py <calls.log>, by exit code."""
+import statistics
+import sys
+
+
+def seconds(word):
+    minutes, rest = word.rstrip("s").split("m")
+    return 60 * int(minutes) + float(rest)
+
+
+calls = {}
+for line in open(sys.argv[1], encoding="ascii"):
+    *words, status = line.split()
+    assert len(words) == 8, line
+    times = list(map(seconds, words))
+    # The second line of each `times` is the shell's children, whom `run` starts the guard among.
+    calls.setdefault(status, []).append(1000 * (sum(times[6:8]) - sum(times[2:4])))
+for status, costs in sorted(calls.items()):
+    print(f"{sys.argv[1]}: exit {status}: {len(costs)} calls, CPU ms lowest {min(costs):.1f}, median "
+          f"{statistics.median(costs):.1f}, mean {statistics.mean(costs):.1f}, sum {sum(costs) / 1000:.1f} s")
+```
+
+`scaled.sh`, CI's seconds, a run a time:
+
+```bash
+#!/bin/bash
+# The same files' seconds by the repository's own reading of a run, each shard job's scaled to the
+# run's median job: bash scaled.sh <run>... Then all the other bats files' together.
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p ci
+for run; do
+  ../../../../tests/shards update --to "$PWD/ci/$run.tsv" "$run" >&2
+  awk -F'\t' -v run="$run" '
+    $1 ~ /\/(command-guard(-broker|-delete|-kill)?|warm-rules)\.bats$/ { print run, $1, $2; four += $1 !~ /warm/ ? $2 : 0; next }
+    $2 ~ /^[0-9]+$/ { rest += $2 }
+    END { print run, "the four files", four; print run, "every other file", rest }' "ci/$run.tsv"
+done
+```
+
+`means.py`, their means:
+
+```python
+# The means over CI's runs, from the readings scaled.sh keeps: python3 -I means.py <before,...> <after,...>
+import sys
+FILES = ['command-guard', 'command-guard-broker', 'command-guard-delete', 'command-guard-kill', 'warm-rules']
+
+
+def read(run):
+    rows = (line.rstrip('\n').split('\t') for line in open(f'ci/{run}.tsv', encoding='utf-8'))
+    seconds = {row[0].split('/')[-1].removesuffix('.bats'): row[1] for row in rows if len(row) > 1}
+    return [int(seconds.get(name, 0)) for name in FILES]
+
+
+sides = [[read(run) for run in side.split(',')] for side in sys.argv[1:3]]
+print(f'{"mean file-seconds":22} {"before":>8} {"after":>8}  less')
+means = [[sum(column) / len(side) for column in zip(*side)] for side in sides]
+rows = [(name, b, a) for name, b, a in zip(FILES, *means)]
+rows.insert(4, ('the four files', *(sum(side[:4]) for side in means)))
+rows.append(('with warm-rules', *(sum(side) for side in means)))
+for name, b, a in rows:
+    print(f'{name:22} {b:8.0f} {a:8.0f}  ' + (f'{b - a:.0f}, {1 - a / b:.0%}' if b else '-'))
+for name, side in zip(('before', 'after'), sides):
+    print(f'{name}, the four files in each run:', *(sum(run[:4]) for run in side))
 ```
