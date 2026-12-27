@@ -685,10 +685,11 @@ method=$(team_project "$project" merge_method)
 head_reasons=() default_reasons=() merge_reasons=()
 # The reasons that cannot be told now, a set keyed by each such reason, which later puts it in where
 # it is made, never by reading its text: GitHub unread, a conflict GitHub has not worked out for a
-# PR in no queue or whose queue entry could not be read, the plan's files unread, a head that cannot
-# be fetched for the local checks, and local checks that could not start (team-checks exit 75). A
-# run again may find each gone, so a refusal on these alone leaves a queued PR in the queue; every
-# other reason is a refusal that stands.
+# PR in no queue or whose queue entry could not be read, the plan's files unread, Daniel's pick
+# unread, a head that cannot be fetched for the local checks or for the comparison with that pick,
+# and local checks that could not start (team-checks exit 75). A run again may find each gone, so a
+# refusal on these alone leaves a queued PR in the queue; every other reason is a refusal that
+# stands.
 declare -A untold_reasons=()
 # One reason more of the list <name> that cannot be told now: later <name> <reason>
 later() {
@@ -1350,7 +1351,7 @@ if [[ ${state:-} == open && -n $head ]]; then
       fi
     fi
   else
-    merge_reasons+=("the built screen cannot be checked against Daniel's pick: $(grep -m 1 . "$scratch/pick" || echo "pick_check failed")")
+    later merge_reasons "the built screen cannot be checked against Daniel's pick: $(grep -m 1 . "$scratch/pick" || echo "pick_check failed")"
   fi
 fi
 
