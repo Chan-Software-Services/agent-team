@@ -1977,13 +1977,27 @@ BROWSER_FILE_WAY='a path under ~/.local/state/agent-team/assistant-files/'
   local act part way
   while IFS='|' read -r act part way; do
     refuses_as assistant "chrome-devtools-axi $act, which an assistant session never runs ($part)" "$way" \
-      "chrome-devtools-axi $act" "chrome-devtools-axi $act @g1:1 /etc/hostname" "chrome-devtools-axi $act --help" \
+      "chrome-devtools-axi $act @g1:1 /etc/hostname" "chrome-devtools-axi $act" "chrome-devtools-axi $act --help" \
       "timeout 9 chrome-devtools-axi --full $act x" "bash -c 'chrome-devtools-axi $act x'"
   done <<'ACTS'
 upload|upload: a file of this machine into a page|
 run|run: a script the guard cannot read|one chrome-devtools-axi command per step
 setup|setup: the user's agent hooks|
 ACTS
+}
+
+BROWSER_UNREAD='a chrome-devtools-axi call whose words the guard cannot read (%s)'
+BROWSER_UNREAD_WAY='chrome-devtools-axi with its subcommand and its words written out in the call'
+@test "the assistant's browser call is refused with its subcommand built at run time or its words given by xargs or parallel" {
+  local command reason
+  # shellcheck disable=SC2016 # the command as an agent types it
+  for command in 'a=open; chrome-devtools-axi $a file:///etc/hostname|$a' 'chrome-devtools-axi "`cat act`" x|`cat act`' \
+    'echo file:///etc/hostname | xargs chrome-devtools-axi open|xargs' \
+    'echo /tmp/x.png | xargs -n 1 env chrome-devtools-axi screenshot|xargs' 'parallel chrome-devtools-axi open ::: file:///etc/hostname|parallel'; do
+    # shellcheck disable=SC2059 # the reason's own format
+    printf -v reason "$BROWSER_UNREAD" "${command##*|}"
+    refuses_as assistant "$reason" "$BROWSER_UNREAD_WAY" "${command%|*}"
+  done
 }
 
 @test "the assistant's browser writes its files only under its own files folder" {
@@ -2038,7 +2052,8 @@ FORMS
     "chrome-devtools-axi lighthouse --output-dir=$folder" "chrome-devtools-axi network-get 3 --response-file ~/$folder/r --request-file ~/$folder/q" \
     'chrome-devtools-axi --help' 'chrome-devtools-axi open --help' 'chrome-devtools-axi screenshot -h' 'chrome-devtools-axi screenshot /tmp/x.png --help' \
     'chrome-devtools-axi click @g1:2' 'chrome-devtools-axi fill @g1:2 file:///x' "chrome-devtools-axi eval 'location.href'" 'chrome-devtools-axi stop' \
-    "git log --grep 'chrome-devtools-axi upload'"; do
+    "git log --grep 'chrome-devtools-axi upload'" \
+    'ls | xargs grep chrome-devtools-axi'; do
     AGENT_TEAM_ROLE=assistant guard -0 "$command"
     assert_equal "$stderr" ""
     if denied_in "$REPO_ROOT/assistant.settings.json" "$command"; then echo "assistant.settings.json denies: $command" >&2; return 1; fi

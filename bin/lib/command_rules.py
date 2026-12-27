@@ -183,14 +183,16 @@ The rows, in order:
     (BROWSER_VARIABLES: every one but CHROME_DEVTOOLS_AXI_HEADED, a visible window). Reason: a
     change to the assistant's browser, which is its settings'.
   assistant-browser, for the assistant alone: a chrome-devtools-axi whose first word that is no
-    option is run, upload or setup, its --help among them; or, but for a call with --help or with
-    -h as its one word, is open or newpage with an address that is not http:// or https:// or
-    holds a $ or a backquote, or writes a file outside ~/.local/state/agent-team/assistant-files/
-    or by a path the guard cannot read ($, a backquote, a glob, ~user, a relative one after a cd
-    it cannot follow): each word screenshot and heap may take as their path, and the value of
-    perf-start's and perf-stop's --file, lighthouse's --output-dir and network-get's
-    --response-file and --request-file. Every other subcommand passes. Reason: chrome-devtools-axi
-    <subcommand>, which an assistant session never runs; an address that is not http:// or
+    option is run, upload or setup, its --help among them, or is no plain word ($, a backquote); or
+    one run by xargs or parallel, which may give it words the call does not write; or, but for a
+    call with --help or with -h as its one word, is open or newpage with an address that is not
+    http:// or https:// or holds a $ or a backquote, or writes a file outside
+    ~/.local/state/agent-team/assistant-files/ or by a path the guard cannot read ($, a backquote, a
+    glob, ~user, a relative one after a cd it cannot follow): each word screenshot and heap may take
+    as their path, and the value of perf-start's and perf-stop's --file, lighthouse's --output-dir
+    and network-get's --response-file and --request-file. Every other subcommand passes. Reason:
+    chrome-devtools-axi <subcommand>, which an assistant session never runs; a call whose words the
+    guard cannot read (<the subcommand, or xargs or parallel>); an address that is not http:// or
     https:// (<the word>); or a browser file outside that folder (<the word>).
   upload: a curl or wget sending a file or body to a literal host outside the team's own,
     directly or through a proxy, as bin/lib/outbound.py decides each command (its header says
@@ -1124,6 +1126,8 @@ BROWSER_ACTS = {
     "upload": ("a file of this machine into a page", None),
     "setup": ("the user's agent hooks", None),
 }
+BROWSER_UNREAD_REASON = "a chrome-devtools-axi call whose words the guard cannot read ({})"
+BROWSER_UNREAD_WAY = "chrome-devtools-axi with its subcommand and its words written out in the call"
 BROWSER_ACT_REASON = "chrome-devtools-axi {0}, which an assistant session never runs ({0}: {1})"
 BROWSER_ADDRESS = re.compile(r"https?://[^$`]*", re.IGNORECASE)
 BROWSER_ADDRESS_REASON = (
@@ -1157,13 +1161,14 @@ def _browser_env(command, context):
 def _browser_paths(act, args):
     """Each path a chrome-devtools-axi subcommand's words may have it write to. The client takes
     the last of several, so every one is read, and a path that starts with one dash."""
-    valued, options = BROWSER_PATH_WORDS.get(act), BROWSER_PATH_OPTIONS.get(act, ())
+    takes_path, valued = act in BROWSER_PATH_WORDS, BROWSER_PATH_WORDS.get(act, ())
+    options = BROWSER_PATH_OPTIONS.get(act, ())
     words = iter(args)
     for word in words:
         name, joined, value = word.partition("=")
-        if valued is not None and word in valued:
+        if word in valued:
             next(words, None)
-        elif valued is not None and not word.startswith("--"):
+        elif takes_path and not word.startswith("--"):
             yield word
         elif name in options:
             value = value if joined else next(words, None)
@@ -1173,7 +1178,8 @@ def _browser_paths(act, args):
 
 def _in_browser_folder(word, command, context):
     """Whether a path a browser command writes to is the assistant's files folder or below it; a
-    path the guard cannot read is not."""
+    path the guard cannot read is not. Limits, for step 8's team-guard: a quoted ~/ is read as the
+    home, where the shell keeps it as written, and a link inside the folder is not followed."""
     home = context.environ.get("HOME")
     if not home or re.search(r"[$`*?[]", word):
         return False
@@ -1199,19 +1205,26 @@ def _in_browser_folder(word, command, context):
 
 def _browser(command, context):
     """The assistant's chrome-devtools-axi call of a subcommand it never runs, to an address that
-    is not http or https, or writing a file outside its files folder; any other role's call is not
-    this row's."""
+    is not http or https, or writing a file outside its files folder, or one whose subcommand is
+    no plain word or whose words xargs or parallel gives; any other role's call is not this row's.
+    Limits, for step 8's team-guard: an unquoted variable that splits into more words, and -h as
+    screenshot's or heap's one word, which the client takes as a file of that name."""
     if context is None or context.role != "assistant":
         return None
-    for words in heads(command):
+    for words, behind in heads_behind(command):
         if not words or command_name(words[0]) != "chrome-devtools-axi":
             continue
+        feeder = next((name for name in behind if name in ARGUMENT_FEEDERS), None)
+        if feeder is not None:
+            return BROWSER_UNREAD_REASON.format(feeder), BROWSER_UNREAD_WAY
         # The client drops --full wherever it stands before it reads a subcommand's words.
         args = [word for word in words[1:] if word != "--full"]
         at = next((k for k, word in enumerate(args) if not word.startswith("-")), None)
         if at is None:
             continue
         act, rest = args[at], args[at + 1 :]
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", act):
+            return BROWSER_UNREAD_REASON.format(act), BROWSER_UNREAD_WAY
         if act in BROWSER_ACTS:
             why, way = BROWSER_ACTS[act]
             return BROWSER_ACT_REASON.format(act, why), way
