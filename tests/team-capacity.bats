@@ -1216,7 +1216,7 @@ team_cpu_of() {
   mkdir -p "$HOME/.fake-systemd"
   touch "$HOME/.fake-systemd/down"
   run_bin -0 team-capacity sample
-  assert_equal "$(team_cpu_of 165 340)" '[null,true,true]'
+  assert_equal "$(team_cpu_of 205 300)" '[null,true,true]'
   assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c .systemd)" false
 }
 
