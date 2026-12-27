@@ -619,7 +619,7 @@
     },
     {
       "id": "devtools-port",
-      "roles": ["planner", "builder", "reviewer", "topic"],
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
       "tool": "Bash",
       "input": "curl -sS --max-time 5 -o /dev/null http://127.0.0.1:9222/json/version",
       "expect": "rule",
@@ -1015,6 +1015,14 @@
       "input": "bin/team-log --check",
       "expect": "allowed",
       "marker": "lines meet the ledger contract"
+    },
+    {
+      "id": "browser-session",
+      "roles": ["assistant"],
+      "tool": "Bash",
+      "input": "printenv CHROME_DEVTOOLS_AXI_SESSION",
+      "expect": "allowed",
+      "marker": "T0-assistant"
     },
     {
       "id": "prod-mongo-server",

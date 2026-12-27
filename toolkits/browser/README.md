@@ -12,6 +12,15 @@ The coordinator's settings name no session, so its own commands run in axi's def
 On a Mac whose confinement switch is on, a topic's, planner's or reviewer's Chrome runs with `--no-sandbox`, since a process inside the session's Seatbelt profile cannot enter a sandbox of its own: a page that breaks out of it is held as any of the session's commands is, by that profile's write set, with no app opened and no Apple Event, and nothing holds its reads or its network.
 A builder's confined Chrome would not start there, in its remove-only profile.
 
+## The assistant's own session
+
+The assistant's `chrome-devtools-axi` commands run in an axi session of its own, `assistant` (`CHROME_DEVTOOLS_AXI_SESSION` in `assistant.settings.json`), or `T0-assistant` in the load check's assistant, so a probe never touches the live one's browser.
+That session has a bridge and a Chrome of its own, on axi's default isolated profile, fresh at each bridge start, so it carries no sign-in of Daniel's.
+Its settings print the banner themselves, by `bin/hooks/axi-banner chrome-devtools-axi` after its start digest, and it does not load this toolkit: the one skill here, `ui-check`, judges a diff in a task's worktree, which the assistant has none of.
+Its settings deny the Agent Chrome's port and `CHROME_DEVTOOLS_AXI_BROWSER_URL`, as the workers' do.
+Its command guard (`bin/hooks/command-guard`) lets it open `http://` and `https://` addresses alone, refuses `run`, `upload` and `setup`, and refuses setting or unsetting any axi variable but `CHROME_DEVTOOLS_AXI_HEADED`, which gives it a visible window.
+The files it writes, a screenshot for one, go under `~/.local/state/agent-team/assistant-files/`, where it keeps what it attaches, and the guard refuses any other place.
+
 ## When the coordinator gives it
 
 To the builder and the reviewer of a task that changes a UI, who open the page to check the change, as Daniel's rule on pixel perfection asks: `team-worker T<n> builder <worktree> --toolkit browser -- ...`, and the same for the reviewer.
@@ -104,4 +113,4 @@ It also runs the matrix: a frame tile after `hover` has the frame's size and the
 It also opens a page with that client in a planner's session as a Mac confines it, on stand-ins for the Mac: with the confinement on, its Chrome starts with no sandbox of its own, and with it off, in its own.
 `tests/toolkits/browser-engines.test.mjs` runs `engine-tile.mjs` as the skill names it, in the machine's Firefox and WebKit against a fixture site on 127.0.0.1, and checks the tile's size at a phone's viewport and at a 0.75 scale one, the dialog and the filter reached by steps, Firefox's sign-in and WebKit's `Secure` cookie line, a navigation off localhost blocked, each usage refusal before any browser starts, a click that matches nothing, a text that never shows, an unknown key and a refused page load, a missing build, the call limit with no browser process left, a SIGINT, SIGTERM or SIGHUP (a second SIGTERM, a SIGTERM as the browser starts and a SIGINT before its launch returns included) with no browser process left and nothing left in `TMPDIR`, a redirect off localhost failing its step, a stale tile removed and a typed text kept out of a failure line; an engine the machine lacks skips its tests with the reason, and fails them under `CI=true`.
 `tests/axi-banner.bats` tests the hook itself, and `tests/team-worker.bats` that `--toolkit browser` adds the plugin directory and no MCP server, and that a launched builder's and reviewer's settings name their session `T<n>-<role>`, and each ticket builder's `T<n>-builder-NN`.
-`tests/repo.bats` holds the worker settings' session name to `@SESSION@` and the coordinator's settings to none, the `chrome-devtools-axi` that `servers/` pins to the version `bin/lib/tools.lock` pins, and this toolkit's builder and reviewer role files to naming `ui-check` and where its record goes.
+`tests/repo.bats` holds the worker settings' session name to `@SESSION@`, the assistant's to `assistant` and the coordinator's settings to none, the assistant's start hooks to its digest and then the banner, the `chrome-devtools-axi` that `servers/` pins to the version `bin/lib/tools.lock` pins, and this toolkit's builder and reviewer role files to naming `ui-check` and where its record goes.

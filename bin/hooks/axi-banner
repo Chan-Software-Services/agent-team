@@ -10,8 +10,9 @@
 # coordinator settings set through env. So this prints nothing while a SessionStart hook in the
 # user settings runs the tool without that guard, and runs the tool otherwise; the team adds it
 # back where a role uses it: gh-axi for every worker (settings/worker.json), chrome-devtools-axi
-# through the browser toolkit. An ops session, which has no shell, gets none, and a tool not on
-# PATH prints nothing. Exit 0, or 2 on anything but one tool name.
+# through the browser toolkit and for the assistant (assistant.settings.json). An ops session,
+# which has no shell, gets none, and a tool not on PATH prints nothing. Exit 0, or 2 on anything
+# but one tool name.
 set -euo pipefail
 # The team home is never read here, so a machine that names none still starts its sessions.
 # shellcheck disable=SC2034 # read by bin/lib/team.sh

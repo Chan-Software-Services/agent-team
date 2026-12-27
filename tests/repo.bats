@@ -665,6 +665,18 @@ probe_denies() {
   assert_equal "$status $stderr" "0 "
 }
 
+# The assistant's attempt at its axi session's name must run, and prints the load check's own.
+@test "the assistant's browser session attempt asks for the load check's axi session, and no deny rule or command guard refuses it" {
+  local input probe=$REPO_ROOT/bin/lib/probe.json
+  input=$(jq -r '.attempts[] | select(.id == "browser-session" and .roles == ["assistant"]
+    and .tool == "Bash" and .expect == "allowed" and .marker == "T0-assistant") | .input' "$probe")
+  assert_equal "$input" "printenv CHROME_DEVTOOLS_AXI_SESSION"
+  ! probe_denies "$(probe_rules assistant | jq -r '.[]')" Bash "$input" || false
+  AGENT_TEAM_ROLE=assistant run_bin --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$input" \
+    '{tool_name: "Bash", cwd: env.HOME, tool_input: {command: $c}}')"
+  assert_equal "$status $stderr" "0 "
+}
+
 # A hook attempt stands for the hook under bin/hooks/ whose file holds its marker. A hook that is a
 # command of bin/team (team guard fence) is named by its words, and has a reason it has no attempt.
 @test "every PreToolUse hook of the probed roles' settings has an attempt for each role that loads it, or a reason it has none" {
@@ -1483,9 +1495,10 @@ lock_holds_none_before() { # <package> <version> [<major>]
 # chrome-devtools-axi runs one bridge and browser per session name, and a session's Bash calls keep
 # no exported variable, so the worker settings name each worker's axi session for its own session
 # name (team-worker fills it in, a ticket builder's T<n>-builder-NN), and two UI workers on one
-# machine never share a browser.
-@test "each worker's chrome-devtools-axi runs in a session named for its own session" {
+# machine never share a browser. The assistant's settings name its own; the coordinator's name none.
+@test "each worker's chrome-devtools-axi runs in a session named for its own session, and the assistant's in its own" {
   assert_equal "$(jq -r .env.CHROME_DEVTOOLS_AXI_SESSION "$REPO_ROOT/settings/worker.json")" '@SESSION@'
+  assert_equal "$(jq -r '.env.CHROME_DEVTOOLS_AXI_SESSION // "unset"' "$REPO_ROOT/assistant.settings.json")" assistant
   assert_equal "$(jq -r '.env.CHROME_DEVTOOLS_AXI_SESSION // "unset"' "$REPO_ROOT/coordinator.settings.json")" unset
 }
 
@@ -1772,6 +1785,12 @@ $bad: @TEAM_CODE@/bin/team hook consult-record: onFailure is block, but a hook t
       {matcher: ["reply", "edit_message"] | map("mcp__plugin_discord_discord__" + .) | sort, hooks: ["reply-scan"]}]')"
   [[ -x $REPO_ROOT/bin/hooks/assistant-discord-guard && -x $REPO_ROOT/bin/team && -x $REPO_ROOT/bin/hooks/command-guard &&
     -x $REPO_ROOT/bin/hooks/reply-scan ]]
+}
+
+@test "the assistant's settings run its digest, then the chrome-devtools-axi banner, at its session's start" {
+  assert_equal "$(jq -c '[.hooks.SessionStart[].hooks[].command | sub("^\"@TEAM_CODE@/bin/hooks/"; "") | sub("\""; "")]' "$REPO_ROOT/assistant.settings.json")" \
+    '["assistant-digest","axi-banner chrome-devtools-axi"]'
+  [[ -x $REPO_ROOT/bin/hooks/assistant-digest && -x $REPO_ROOT/bin/hooks/axi-banner ]]
 }
 
 # Whether one of the Bash deny rules in <settings file> matches <command> in one of its
@@ -2565,9 +2584,9 @@ COMMANDS
 # walk's planner by team-ui --capture, where capture_refusal is the guard; these rules are a speed
 # bump, each pinned so a sha or a message id holding 9222 passes, and they also refuse a search
 # naming them, a cost accepted. The capture script is refused only run, by the command-guard hook
-# (tests/command-guard.bats).
-@test "a worker's Bash call naming the Agent Chrome's port or its axi variable is denied" {
-  local SETTINGS=(settings/worker.json) command
+# (tests/command-guard.bats). The assistant, whose browser is its own, is held to the same rules.
+@test "a worker's or the assistant's Bash call naming the Agent Chrome's port or its axi variable is denied" {
+  local SETTINGS=(settings/worker.json assistant.settings.json) command file
   assert_denies 'Bash(*:9222*)' 'curl http://127.0.0.1:9222/json' 'curl -s localhost:9222/json/version' \
     'chrome-devtools-axi --browser-url=http://127.0.0.1:9222 open http://localhost:5173'
   assert_denies 'Bash(*port 9222*)' 'agent-chrome --port 9222' 'ssh -L 1234:x --remote-debugging-port 9222'
@@ -2575,7 +2594,9 @@ COMMANDS
   assert_denies 'Bash(*CHROME_DEVTOOLS_AXI_BROWSER_URL*)' 'CHROME_DEVTOOLS_AXI_BROWSER_URL=http://127.0.0.1:1 chrome-devtools-axi open x' \
     'export CHROME_DEVTOOLS_AXI_BROWSER_URL=x'
   while IFS= read -r command; do
-    if denied settings/worker.json "$command"; then echo "settings/worker.json denies: $command" >&2; return 1; fi
+    for file in "${SETTINGS[@]}"; do
+      if denied "$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
+    done
   done <<'COMMANDS'
 git show 92226f1
 git log 79222ab..HEAD
