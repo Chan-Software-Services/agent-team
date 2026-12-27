@@ -18,6 +18,7 @@ use tokio::sync::oneshot;
 pub struct Call {
     pub method: String,
     pub path: String,
+    pub query: Option<String>,
     pub authorization: Option<String>,
     pub content_type: Option<String>,
     pub body: Vec<u8>,
@@ -266,6 +267,7 @@ async fn answer(
         .strip_prefix("/api/v10/")
         .unwrap_or_else(|| request.uri().path())
         .to_owned();
+    let query = request.uri().query().map(str::to_owned);
     let header = |name: hyper::header::HeaderName| {
         request
             .headers()
@@ -284,6 +286,7 @@ async fn answer(
     let call = Call {
         method,
         path,
+        query,
         authorization,
         content_type,
         body,

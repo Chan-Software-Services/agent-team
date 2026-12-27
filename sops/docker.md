@@ -33,7 +33,7 @@ Every Docker object the team makes says whose it is, in labels under `io.github.
 | `kind` | `dev`, `e2e`, `gate` or `drill` | `team-stack` (`dev`, or `e2e` for an extra instance); a session's environment `dev`; a gate run always `gate`; the `prod-mongo` toolkit always `drill` |
 | `toolkit` | `prod-mongo`, or empty | the `prod-mongo` toolkit, on every object it makes |
 | `worktree` | the worktree's absolute path | `team-stack`; a session's environment, the worktree's root as the repository's record names it, which is what `team-stack` labels a new stack with; a gate run its repository root; the `prod-mongo` toolkit leaves it empty |
-| `expires` | ISO 8601 UTC time after which the reaper may remove the stack, or empty | a gate run: its start plus 2 hours; the `prod-mongo` toolkit: its start plus 1 hour; `team-stack` and a session's environment leave it empty |
+| `expires` | ISO 8601 UTC time after which the reaper and the sweep may remove a gate stack, or empty | a gate run: its start plus 2 hours; the `prod-mongo` toolkit: its start plus 1 hour; `team-stack` and a session's environment leave it empty |
 
 - The labels are on every container, named volume and network of a stack, and fixed for the object's life: a named volume keeps the labels it was created with even when a later `up` passes others.
   So a stack of another task is removed before a new task's starts, never relabelled.
@@ -49,7 +49,7 @@ Every Docker object the team makes says whose it is, in labels under `io.github.
 `team-stack ls` sorts every object into one class, from its own labels and its Compose project (Docker's `com.docker.compose.project` label):
 
 - **gate**: `kind=gate`, whatever its `owner` (a gate run from a shell with `team-stack env`'s exports is labelled `owner=agent-team` too); or, with no team label set to a value, a Compose project that Compose started inside the gate's worktrees, `~/.no-mistakes/worktrees/` (any of its containers' `com.docker.compose.project.working_dir` there or below it), or whose name matches a project's `legacy_gate` (gate runs from before the labels).
-  So a stack started inside a gate worktree outside `nm-test.sh`, by hand or by the gate's test agent, with every team label empty, is the gate's, and the reaper removes it once its newest object is over 2 hours old; an unlabelled stack anywhere else stays unowned.
+  So a stack started inside a gate worktree outside `nm-test.sh`, by hand or by the gate's test agent, with every team label empty, is the gate's: the sweep removes it once that worktree is gone, and the reaper once its newest object is over 2 hours old; an unlabelled stack anywhere else stays unowned.
 - **team**: `owner=agent-team`, and not `kind=gate`; the `prod-mongo` toolkit's `kind=drill` objects are of this class.
 - **unowned**: everything else, Daniel's primary stack and stacks started by hand included.
   A slot stack started with `th-compose.sh up` and no `TEAM_*` variables has every team label empty, so it is unowned.
@@ -171,7 +171,7 @@ How the seed moves:
   Two `up`s never seed one stack at once: each moves the record to `running` only while it is still the seed it read.
 - An `up` leaves a seed a live `team-stack` is running ("not seeded: its seed is running in team-stack <pid>"), one that is `done` or `unknown` ("not seeded: its database was there"), and one that is `skipped`, which only `team-stack seed` seeds ("not seeded: it was started with --no-seed at <at> and never seeded; team-stack seed seeds it").
 - `up --no-seed` never seeds, and on an owed stack says what is owed: "not seeded: --no-seed, though <the owed words>; team-stack seed seeds it".
-- `stop`, the sweep and `team-level`'s stop leave the seed as it is; `down`, the reaper's removal and `up`'s takedown of another task's stack remove it.
+- `stop`, the sweep's stop and `team-level`'s stop leave the seed as it is; `down`, the reaper's and the sweep's removal and `up`'s takedown of another task's stack remove it.
 
 `env` warns when the seed is not done, one line on stderr before its exports: "team-stack: warning: <name> is not seeded: <the owed words, or 'it was started with --no-seed at <at> and never seeded'>; team-stack seed seeds it", or "...: its seed is running in team-stack <pid>"; `done` and `unknown` print nothing.
 
@@ -234,7 +234,7 @@ The machine's settings live in `~/.config/agent-team/stack.json`, a JSON object 
 | `wait_minutes` | 15 | how long `up` waits for room; 0 does not wait |
 | `idle_minutes` | 30 | how long a team stack may go without a busy session before the sweep stops it |
 | `gate_idle_minutes` | 30 | how long the stored readings must show a running gate stack with no process in use before the sweep removes it |
-| `heartbeat_sweep` | false | whether the heartbeat runs the sweep |
+| `heartbeat_sweep` | true | whether the heartbeat runs the sweep |
 | `heartbeat_janitor` | false | whether the heartbeat runs the janitor |
 
 A file that is not one JSON object, a key of the wrong type or an unknown key is refused with the reason (exit 1), so a typo never silently keeps a default.
@@ -245,10 +245,25 @@ On macOS, Docker runs in Docker Desktop's VM, whose disk image lives on the file
 
 ## Stopping idle stacks
 
-`team-stack sweep` removes the gate stacks no gate run is using and stops the team stacks nobody is using, so a finished gate run's stack, or a crashed or finished worker's, does not hold memory for hours.
-The heartbeat runs it once Daniel turns `heartbeat_sweep` on ("The heartbeat's steps"); anyone may run it by hand.
+`team-stack sweep` removes the stacks that are over and the gate stacks no gate run is using, and stops the team stacks nobody is using, so a finished gate run's or task's stack, or a crashed or finished worker's, does not hold memory for hours.
+The heartbeat runs it every 5 minutes unless `stack.json` sets `heartbeat_sweep` to `false` ("The heartbeat's steps"); anyone may run it by hand.
 
-First, whether or not a team stack runs and before it reads the session list, it removes each idle gate stack:
+First it removes the networks a takedown left while a heavy run held the heavy-run lock, once the lock is free ("Network changes and the heavy-run lock").
+Then, whether or not a team stack runs and before it reads the session list, it removes each leftover stack, running or stopped:
+
+- A gate stack whose worktree is gone, at once.
+  Its worktrees are the directories its `worktree` labels name and, for a container with no such label, the one Compose started it in (`com.docker.compose.project.working_dir`), so a stack with every team label empty goes too.
+  It is gone only when every one of them is.
+- A gate stack past its `expires`.
+- A team stack whose tasks are all closed or whose worktrees are all gone, by the reaper's one rule and one removal ("Removing what is left behind"), its logs saved.
+
+It never takes a gate stack for its age alone (the reaper's 2 hours), and no image, volume or network that is part of no stack.
+It holds the admission lock while it removes, so no `up` starts a stack under it; while an `up` or a `reap --apply` holds that lock it removes no leftover, and the next sweep does.
+Before each removal it reads the stack again and leaves it when its class or the reason has changed.
+A stack with no container and no volume left is networks only, which go only with the heavy-run lock, so it waits, saying nothing, while a heavy run holds that.
+Each removal is one line, printed and added to `~/.local/state/agent-team/stacks/sweep.log`, which says why, for example `2026-11-11T10:00:00Z removed gate stack nmtest-1895520: its worktree /home/daniel/.no-mistakes/worktrees/01KQ3V2M8Z/Conventioner is gone, its test data removed` or `2026-11-11T10:00:00Z removed team stack conventioner-4: its task T5 is closed, its logs in <directory>`.
+
+Then it removes each idle gate stack:
 
 - It looks only at running gate stacks: every container of the Compose project of class gate, one running.
 - It judges one by the stored readings of the machine (`~/.local/state/agent-team/capacity/readings.jsonl`, which the heartbeat's capacity step writes each run, right before its level and stacks steps), each of which says whether a process works in each running gate stack (`in_use`, "Readings" in `sops/resources.md`).
@@ -259,9 +274,7 @@ First, whether or not a team stack runs and before it reads the session list, it
   Whether the gate needs its stack after such a step is the gate's behaviour, which the team has not checked, so the 30 minutes are a guess at the gate's longest quiet step: lengthen `gate_idle_minutes` on a machine where a gate run loses its stack that way.
 - When no reading is from the last 10 minutes, it removes nothing and says nothing, so a heartbeat that has not read the machine for a while never acts on old evidence.
 - Idle for at least `gate_idle_minutes` ("Admission" has the settings), it is removed as the reaper removes a gate stack (`docker compose -p <project> down -v --remove-orphans`, then its anonymous volumes, no logs), and one line is printed and added to `~/.local/state/agent-team/stacks/sweep.log`, for example `2026-11-11T10:00:00Z removed gate stack nmtest-1895520: no process in use in it since 2026-11-11T09:30:00Z (gate_idle_minutes 30), its test data removed`.
-- The daily reap's gate rule ("Removing what is left behind") still removes the gate stacks the readings never saw idle: a machine whose sweep is off, a stopped gate stack.
-
-Then it removes the networks a takedown left while a heavy run held the heavy-run lock, once the lock is free ("Network changes and the heavy-run lock").
+- The daily reap's gate rule ("Removing what is left behind") still removes by age the gate stacks the sweep does not take, those whose worktree stands and that have no `expires`: a stopped one, or one the readings never saw idle.
 
 Then it stops each idle team stack:
 
@@ -275,7 +288,7 @@ Then it stops each idle team stack:
 - A stack that is not busy is idle since its `last_busy` or its running containers' latest start, whichever is later, so one never seen busy counts from its start and one started again after its last busy time counts from that start; a missing or unreadable record is never seen busy.
 - Idle for more than `idle_minutes` ("Admission" has the settings), it is stopped with `docker compose -p <project> stop`, its data kept, and one line is printed and added to `~/.local/state/agent-team/stacks/sweep.log`, for example `2026-10-25T10:00:00Z stopped conventioner-2 of T7 in /home/daniel/.treehouse/Conventioner-d4c77a/2/Conventioner: last busy at 2026-10-25T09:20:00Z (idle_minutes 30), its data kept`.
   `~/agent-team/bin/team-stack up` starts it again with its data, without seeding unless its seed is owed.
-- Docker not answering means no stack runs: it says so on stderr and exits 0, so the heartbeat logs nothing for it; a session list that cannot be read exits 1 and stops nothing; a gate stack's or a network's removal or a stop that fails is named on stderr, the other stacks are still swept, and it exits 1.
+- Docker not answering means there is nothing to sweep: it says so on stderr and exits 0, so the heartbeat logs nothing for it; a session list that cannot be read exits 1 and stops nothing; a stack's or a network's removal or a stop that fails is named on stderr, the other stacks are still swept, and it exits 1.
 - Unowned stacks are never touched.
 - `down` removes the stack's record with the stack.
 - Instances (`--instance`) are team stacks labelled with their worktree, so they are swept the same way, but for the walk: no walk runs on one, so only a `dev` stack is held.
@@ -284,11 +297,12 @@ Then it stops each idle team stack:
 
 `team-stack reap` removes the Docker objects the team's work leaves behind, by the rules below and nothing else.
 The janitor runs it daily with `--apply` ("The daily report and its alerts") once Daniel turns `heartbeat_janitor` on; anyone may run its dry run by hand at any time, since it only reads.
+The sweep takes the leftover stacks of its first two rules within minutes ("Stopping idle stacks").
 
 | What | Rule | Action |
 | - | - | - |
 | team stack: a Compose project all of whose containers, volumes and networks are of class team | its tasks are all closed in the ledger, or its worktrees are all gone | logs saved, then removed as `down` removes it |
-| gate stack: one all of whose objects are of class gate | past its `expires`, or, with no `expires`, its newest object created more than 2 hours ago | `docker compose -p <project> down -v --remove-orphans`, then its anonymous volumes as `down` removes them; no logs |
+| gate stack: one all of whose objects are of class gate | its worktree is gone; or past its `expires`; or, with no `expires`, its newest object created more than 2 hours ago | `docker compose -p <project> down -v --remove-orphans`, then its anonymous volumes as `down` removes them; no logs |
 | shared image (a repository in a project's `images`) | no container uses it, created more than 7 days ago, and not among the 2 newest of its repository | `docker image rm <repository>:<tag>` |
 | legacy image (matching `legacy_images`) | `--legacy` only, and no container uses it | `docker image rm <repository>:<tag>` |
 | dangling image | no container uses it, created more than 24 hours ago | `docker image rm <id>` |
@@ -303,7 +317,8 @@ The janitor runs it daily with `--apply` ("The daily report and its alerts") onc
 - It never runs `docker system prune`, `docker volume prune`, `docker image prune`, `docker network prune`, `docker builder prune` or `docker container prune`: every removal names its object, so this table is the whole of what it can do, and a test checks that `bin/team-stack` holds none of them.
 - "No container uses it" counts containers in every state: a stopped container is on no network's list of containers, but its own settings still name its networks, and Docker would remove such a network under it.
 - A team stack's logs, the last 1 MiB of each service's, go to its worktree's task directory as `stack-logs/<task>-<project>-<service>.log` for the project's `log_services` while the worktree is still a project's linked worktree, and otherwise to `~/.local/state/agent-team/stacks/logs/<project>-<local date>/`, for every service it has, since no `stack` block can be found for a worktree that is gone.
-- A gate run's stack is past `expires` only 2 hours after its start, longer than any gate run takes (its end-to-end lock waits at most 45 minutes), so the reaper never races a live run.
+- A worktree is gone when its directory is not there under a directory this account can search, so another account's worktree is never taken for a removed one.
+- A live gate run's worktree stands, and its stack is past `expires` only 2 hours after its start, longer than any gate run takes (its end-to-end lock waits at most 45 minutes), so neither the reaper nor the sweep races a live run.
 - Without `--apply` (or with `--dry-run`, the default) it only reads, and prints `would remove <type> <name> (<class>, <size>): <why the rule matches>` for each action.
   With `--apply` it holds the admission lock (`~/.local/state/agent-team/stacks.lock`) while it reads and removes, so no `up` starts a stack under it, and prints `removed ...` for each removal, a team stack's line ending with where its logs went, or `already gone ...` for an object that went before its turn, or `left network ...` for a network while a heavy run holds the heavy-run lock ("Network changes and the heavy-run lock").
 - Then it prints `kept <type> <name> (<class>, <size>, <age> old)` for every object no rule matched that is not the team's (stacks, containers of no stack, volumes, images, and networks but Docker's own `bridge`, `host` and `none`), Daniel's primary stack and its volumes always among them, and one summary line with the totals by rule.
@@ -337,16 +352,16 @@ The heartbeat runs it once a day once Daniel turns `heartbeat_janitor` on ("The 
 
 ## The heartbeat's steps
 
-The heartbeat (`team-timers run`, every 5 minutes on the lease holder) can run the sweep and the janitor, each only once Daniel turns it on; both ship off, so nothing new runs on a machine until then.
+The heartbeat (`team-timers run`, every 5 minutes on the lease holder) runs the sweep unless it is turned off, and the janitor only once Daniel turns it on.
 
 | Step | Key in `~/.config/agent-team/stack.json` | What it runs | When |
 | - | - | - | - |
 | `stacks` | `heartbeat_sweep` | `team-stack sweep` | every run, after the checkpoint and the level step |
 | `janitor` | `heartbeat_janitor` | `team-janitor` | last, after the pack step, while no report of today's local date is there yet (a dry run's is none) |
 
-- To turn a step on, Daniel sets its key to `true` in `stack.json`, keeping any other key there, for example `{"heartbeat_sweep": true}`; turning the sweep on first and the janitor a day later lets each be checked on its own.
-  The next run picks it up: there is nothing to restart.
-- To turn it off, they set the key to `false` or remove it; a missing file is every key off.
+- The sweep needs nothing turned on: a missing `stack.json`, or one without the key, leaves it on, and `{"heartbeat_sweep": false}` turns it off.
+- To turn the janitor on, Daniel sets `heartbeat_janitor` to `true` in `stack.json`, keeping any other key there, for example `{"heartbeat_janitor": true}`; to turn it off, they set the key to `false` or remove it.
+- The next run picks a change up: there is nothing to restart.
 - Both run only where the checkpoint runs: on the lease holder, after the lease step (or the back step, after an outage), never on a fenced machine, while GitHub is unreachable, on a machine that does not hold the lease, or while another run holds the heartbeat's lock.
   The checkpoint is the first step after the lease step, so no slower step widens the window of records not yet on origin; the ledger, current, queue, coordinator, alert, quota, github, tmp, disk, threads, digest, finished, capacity, level, stacks, pack and janitor steps, and on macOS the suite step, follow it in that order.
 - Each logs one line in `~/.local/state/agent-team/heartbeat.log` per line its command prints, and nothing while it is off.
@@ -370,7 +385,7 @@ The heartbeat (`team-timers run`, every 5 minutes on the lease holder) can run t
 
 - For each worktree it is about to return whose project has a `stack` block, it runs `team-stack down --worktree <path>`, which saves the logs into the worktree's task directory; the archive leaves them out.
 - That includes the worktree's own stack when it was started outside `team-stack` with no team labels: `down` takes it down as the open task's ("Running a worktree's stack"), so the close leaves it nothing, and a second close after a failed one finds no stack and goes on.
-- A worktree kept with `--keep-worktree` keeps its stack, and a project without a `stack` block is never asked of Docker.
+- A worktree kept with `--keep-worktree` is not asked to take its stack down, but its task is closed, so the next sweep removes a team stack there, its logs saved, and leaves an unowned one; a project without a `stack` block is never asked of Docker.
 - A teardown that fails stops the close with `team-stack`'s reason, the task half closed: fix the cause and run `team-close T<n>` again.
 - A project's own return command may tear its stack down as a second line (Conventioner's `th-return.sh` does).
   For a project with a `stack` block, whose stack `team-stack down` has just taken down, `team-close` runs it with `TEAM_STACK_DOWN=1` in its environment, so it can skip that second teardown: during a heavy run `team-stack down` leaves the stack's network for the sweep ("Network changes and the heavy-run lock"), and a return command's own `compose down` would remove it under that run's browser.
@@ -403,8 +418,8 @@ These are a speed bump, as every deny rule is; the guarantee is that no script t
 - The bats tests never reach the machine's Docker: `tests/helpers/docker.bash` installs a stub `docker` that answers from fixtures recorded on this machine (`tests/fixtures/docker/`) and logs every call.
 - The stub also models the fixture project's stack (`tests/fixtures/stack/`), so `up`, `env`, `seed`, `stop` and `down` are tested through the wrapper contract rather than Conventioner.
 - The stub also stands in for the machine's memory and disk: `TEAM_MEMINFO` names a file read in place of `/proc/meminfo`, a stub `df` answers from the test's numbers, and `TEAM_STACK_RECHECK_SECONDS` shortens the 30 seconds between admission checks.
-- The sweep's tests stub `claude agents --json` (the sandbox's `claude` stub) with sessions in and around the worktree, and write the stored readings its gate rule reads.
+- The sweep's tests stub `claude agents --json` (the sandbox's `claude` stub) with sessions in and around the worktree, write the stored readings its idle gate rule reads, and make or leave missing the worktree directories the fixtures' labels name, which its leftover rules read.
 - The reaper's tests age the stub's objects with `docker_created` and refuse one removal with `docker_refuse`, and every test of `tests/team-stack.bats` and `tests/team-janitor.bats` fails when a Docker call it made pruned.
 - The janitor's tests add `oom` events with `docker_event`, set the free disk through the stub `df`, and stub Discord's answers to its posts (the sandbox's `curl` stub).
 - `tests/team-stack-network.bats` holds the sandbox's heavy-run lock with a process of its own, as a heavy run does, and reads from the stub's log of each compose call whether the lock was held then and by whom.
-- `tests/team-stack-live.bats` runs against the real Docker only with `TEAM_LIVE_DOCKER=1`, since a test that creates a network can break a gate run's end to end; it starts and removes the fixture's one-service stack under a project name of its own, races two `up` calls for the last room in the budget (a stored reading leaving room for one), has the sweep stop an idle stack that `up` then brings back with its data, runs the worktree's stack and two instances at once on ports of their own, and has `reap --apply` remove a closed task's stack and an expired gate stack and keep an unowned one, limited by the test seam `TEAM_STACK_REAP_PROJECTS` to its own projects, so it never reaps the machine.
+- `tests/team-stack-live.bats` runs against the real Docker only with `TEAM_LIVE_DOCKER=1`, since a test that creates a network can break a gate run's end to end; it starts and removes the fixture's one-service stack under a project name of its own, races two `up` calls for the last room in the budget (a stored reading leaving room for one), has the sweep stop an idle stack that `up` then brings back with its data, runs the worktree's stack and two instances at once on ports of their own, and has `reap --apply` remove a closed task's stack and an expired gate stack and keep an unowned one; the test seam `TEAM_STACK_REAP_PROJECTS` limits its reap and its sweep's leftover removals to its own projects, so neither reaps the machine.

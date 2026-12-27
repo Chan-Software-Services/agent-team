@@ -152,6 +152,23 @@ builder_launch() {
   assert_equal "$(fold_read 'phase + " " + (lifecycle.prs[0].verdict)')" "in-review findings"
 }
 
+@test "a pass logged before a PR's first pr event is no review of that PR, at its pr or at a rewrite to it" {
+  opened feature
+  on review '{verdict: "pass", head: "1111111"}'
+  on review '{verdict: "pass", head: "2222222"}'
+  on pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
+  assert_equal "$(fold_read 'phase + " " + (lifecycle.prs[0].verdict | tojson)')" "in-review null"
+  on history-rewritten '{project: "proj", branch: "feat/T1-tooling", old_head: "1111111", head: "2222222"}'
+  assert_equal "$(fold_read 'phase + " " + (lifecycle.prs[0].verdict | tojson)')" "in-review null"
+  on review '{verdict: "pass", head: "2222222"}'
+  assert_equal "$(fold_read phase)" awaiting-merge
+  # Its reviews are still its own once it is logged again after another PR took its place.
+  on pr '{url: "https://github.com/owner/proj/pull/6", head: "3333333"}'
+  assert_equal "$(fold_read phase)" in-review
+  on pr '{url: "https://github.com/owner/proj/pull/5/", head: "2222222"}'
+  assert_equal "$(fold_read 'phase + " " + (lifecycle.prs[0].verdict)')" "awaiting-merge pass"
+}
+
 @test "a rewrite with no PR logged moves no phase, while a review puts a building task in review" {
   opened small
   on history-rewritten '{project: "proj", branch: "feat/T1-tooling", old_head: "1111111", head: "2222222"}'

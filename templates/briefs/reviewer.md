@@ -42,6 +42,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 - A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold.
 {{> review}}
 {{> path}}
+{{> preferences}}
 
 ## Rules
 

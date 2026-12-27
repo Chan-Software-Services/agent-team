@@ -251,9 +251,9 @@ small_task_with_own_ticket() {
   assert_equal "$(jq -r .phase <<<"$output")" merged
 }
 
-# team queue list's sections, past its room line and the blank line after it, run from a copy of
-# the code whose team-capacity has no plan to read, which is no room and no failure, as
-# tests/team-queue.bats does: queue_sections
+# team queue list's sections, past its room and summary lines and the blank line after them, run
+# from a copy of the code whose team-capacity has no plan to read, which is no room and no failure,
+# as tests/team-queue.bats does: queue_sections
 queue_sections() {
   local code=$BATS_TEST_TMPDIR/queue-code
   if [[ ! -d $code ]]; then
@@ -268,7 +268,7 @@ exit 1
 SH
   fi
   teamd_test_stop
-  "$code/bin/team" queue list | sed '1,2d'
+  "$code/bin/team" queue list | sed '1,/^$/d'
 }
 
 @test "a queue item waiting on a small task's merge is ready once it merges whole, whatever ticket its builder wrote" {

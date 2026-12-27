@@ -213,10 +213,11 @@ Measured by hand on 2026-12-17 with CodeGraph 1.6.5: a stand-in's two calls took
 
 So that admission can rest on what work costs on this machine, each reading also keeps what it saw running in `capacity/live.json`, and each item that ended adds one line to `capacity/costs.jsonl`: `{at, kind, peak_bytes, cpu_seconds, seconds, measure}`, its `measure` `docker` for a stack (`docker stats`' use) and `footprint` for the rest, the working set plus the swap.
 A line from before T883 has the measure `working_set`, the working set without the swap: it stays a sample of its kind beside the `footprint` lines, and a peak kept in `live.json` under `working_set` ends as a `footprint` line.
+A session's line also has `session`, the id `capacity/live.json` kept it under, and `task`, the task the readings placed it in, so a session's peak can be joined to its launch and its task; no other kind's line has them, no estimate reads them, and a session's line from before them is a sample as before.
 
 | Kind | Ends when | Its peak |
 | - | - | - |
-| `session:<role>` | the session list no longer has the session | the highest, over the readings, of its use (its scope's footprint on Linux, its tree's memory elsewhere) plus its `runs`, so it holds the test runs it starts and never a heavy run |
+| `session:<role>` | the session list no longer has the session | the highest, over the readings, of its use (its scope's footprint on Linux, its tree's memory elsewhere) plus its `runs`, so it holds the test runs it starts and never a heavy run; its line also names its `session` and `task` |
 | `stack:<project>` | Docker no longer runs the stack | the highest memory the readings saw it use |
 | `gate` | no gate pipeline runs | the highest memory its daemon used while one ran |
 | `heavy:<kind>`, `test:<kind>` | `team-heavy run` or `test` ends | the highest of its scope's footprint, sampled every 2 seconds from the first look that reads any and once more inside the scope as the command ends (elsewhere its process tree's resident memory, its process group and every descendant of the command, one GNU `timeout` moved to a group of its own included, sampled the same way) |
@@ -251,6 +252,14 @@ No launch reserves CPU: the slice's quota holds what the team uses, and new work
 `team-capacity admit --kind <kind> [--task T<n>]` decides, under an exclusive lock, `~/.local/state/agent-team/capacity.lock`, around its read and its decision, so two launches never both take the last room.
 It takes a reading first when the newest is over 10 minutes old, as `status` does.
 It reads the load before it takes the lock, and reads the ledger to judge new work only when the cores are full and the kind is a session with a `--task`.
+
+Nothing is built under the lock, and nothing a holder starts keeps it.
+The project registry is read through the `team` binary, which `team_cli_path` builds when it is missing or stale, so an admission that needs the registry (a stack's, or one with a running stack in a stored reading) reads it before it takes the lock, and one that learns under the lock that it needs it lets the lock go, reads it, takes the lock again and judges from a fresh look.
+An admission that needs the registry and whose checkout has no current binary therefore builds it while the others go on.
+A binary that goes stale after that read is not built again to judge the admission: the registry already read does that, though a reading the admission takes, with the lock let go, may still build it.
+`admit --entry` answered from the run table reads no registry, unless the newest reading is over 10 minutes old and it takes one first.
+Every script that holds the lock hides its descriptor from the programs its work under the lock starts (`holding_privately` in `bin/lib/runs.sh`; only `flock` and the exit's removal of temporary files get it), so one of them that outlives the holder, a build server above all, never keeps the lock.
+
 What is reserved, in the parts `team-capacity status --json` splits it into:
 
 - `sessions_use`: each live team session of the newest reading past its admission window, at its use, its scope's working set plus swap;
@@ -292,8 +301,8 @@ Who asks:
 | `team-heavy test` | `test:<kind>`, by `admit --entry` with its run table entry and no lock | waits ("A test run's wait" below); under a test run already (`TEAM_RUN_ENTRY`), and with no team home, it asks nothing |
 | a worker's call through the router (`bin/lib/test-router`) | `test:<project>:<command>`, as a `team-heavy test` run of the whole call | as `team-heavy test` |
 
-The router routes only a call that starts with one of its project's test commands, `NAME=value` settings, quoted or not, and one leading `cd <dir>` aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
-It reads the call by the rule `bin/lib/test-router`'s header states, runs none of a setting's value, and refuses nothing, so every other call runs as it did.
+The router routes only a call that starts with one of its project's test commands, `NAME=value` settings, quoted or not, one leading `cd <dir>` and one leading load of the stack's environment (`eval "$(<path>/team-stack env)"`, ended by `&&`, `;` or a line end) aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
+It reads the call by the rule `bin/lib/test-router`'s header states, runs none of a setting's value, and refuses nothing of its own, so every other call runs as it did; the `team-heavy test` run it makes of a call refuses one that runs a whole test file, as any test run does ("A whole test file" below).
 The coordinator turns it on for a project with the key `test_commands` of its entry in the project registry (`team project --help=full`), each command 1 to 4 words, a longer one listed before a shorter one it starts with, since the first that matches names the kind.
 A list names every command the project wants routed, an empty list turns the route off, and a project without the key has none.
 `team-worker` gives the route to a builder's, planner's and reviewer's session at its launch, so a session keeps what it was launched with.
@@ -358,6 +367,16 @@ The first time it is not admitted it says `team-heavy: waiting up to <n> minutes
 A wait that outlives its Bash call therefore goes on in the background, and the worker waits for it there.
 At the wait's end it exits 75 with `team-heavy: no room after <n> minutes: <reason>; report paused with this line`, and at level none at once.
 When the asking itself fails, or no entry can be made, it says `team-heavy: warning: could not ask for memory (<reason>); running without admission` and runs the command: its entry, when it has one, is admitted with the kind's estimate, so later passes count it.
+
+### A whole test file
+
+`team-heavy test`, which a worker's routed call runs through, refuses a command that runs a whole test file or more, before it asks, makes or starts anything, and exits 77:
+
+`team-heavy: this runs every test of <files>: name the ones your change reaches, for example <the runner's way>; for the whole file run: team-heavy test --whole-file "<why>" -- <command>`
+
+A command that names no file says `this runs every test <runner words> finds`, and more than 3 files print as `<first> and <n> more`.
+The run needs either a name, the way its runner takes one (`-f '<part of one name>|<part of another>'` for bats), or `--whole-file` with the reason, one line of text, which goes on the run's cost line as `whole_file`.
+What names a test, runner by runner, is the data of `bin/lib/test-names.json`, judged by `bin/lib/test-names.jq`: a runner with no row is not judged, nor is a command under a test run already or with `--whole-file`, and data of the wrong shape fails a run that is judged, with its reason (exit 1).
 
 ### Memory pressure
 

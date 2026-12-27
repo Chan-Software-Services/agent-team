@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use team_guard::{Guard, World};
+use team_guard::{Guard, ReaderFailure, World};
 use team_model::error::{Error, PlatformReason};
 use team_model::lease::{Reading, Role};
 use team_platform::Environment;
@@ -229,7 +229,10 @@ fn a_silent_failing_reader_names_its_exit() {
         platform: &platform,
         settings: &settings,
     };
-    let said = host.classes(GH.as_bytes()).expect_err("a failed reader");
+    let said = match host.classes(GH.as_bytes()) {
+        Err(ReaderFailure::Failed(said)) => said,
+        other => panic!("not a failed reader: {other:?}"),
+    };
     assert!(said.starts_with("fence_rules.py exited "), "{said}");
     assert!(said.contains('4'), "{said}");
 }
@@ -268,7 +271,9 @@ fn an_answer_without_its_end_line_is_refused_and_the_classes_before_it_are_hande
         };
         assert_eq!(
             host.classes(GH.as_bytes()),
-            expected.map(str::to_owned).map_err(str::to_owned),
+            expected
+                .map(str::to_owned)
+                .map_err(|why: &str| ReaderFailure::Failed(why.to_owned())),
             "{body:?}"
         );
     }
