@@ -840,6 +840,7 @@ events! {
         change: Option<Vec<u64>> = "change",
         before: Option<Vec<u64>> = "before",
         design: Option<Vec<u64>> = "design",
+        user: Option<Vec<u64>> = "user",
         guarded: Option<Vec<Value>> = "guarded",
         widening: Option<Vec<u64>> = "widening",
         checks: Option<Vec<Value>> = "checks",

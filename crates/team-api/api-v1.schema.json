@@ -1885,6 +1885,15 @@
           },
           "default": []
         },
+        "user": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "default": []
+        },
         "guarded": {
           "type": "array",
           "items": {

@@ -124,6 +124,7 @@ pub fn verdict(
         ("change", &report.change),
         ("before", &report.before),
         ("design", &report.design),
+        ("user", &report.user),
     ];
     fields.extend(
         lists
@@ -413,25 +414,27 @@ fn review_problems(
             sender.task
         ));
     }
-    let design = number_problems(&report.design);
-    if design.is_empty() {
-        let unlisted: BTreeSet<u32> = report
-            .design
-            .iter()
-            .copied()
-            .filter(|number| !report.change.contains(number) && !report.before.contains(number))
-            .collect();
-        if !unlisted.is_empty() {
-            problems.push(format!(
-                "design names {} {}, which neither change nor before lists: a design note is a plain note of one scope",
-                if unlisted.len() == 1 { "note" } else { "notes" },
-                numbered(&unlisted)
-            ));
-        }
-    } else {
+    for (name, list, which) in [
+        ("design", &report.design, "that name a design smell"),
+        (
+            "user",
+            &report.user,
+            "about a fault a user of the product would hit",
+        ),
+    ] {
+        marked_problems(name, list, which, report, &mut problems);
+    }
+    let both: BTreeSet<u32> = report
+        .user
+        .iter()
+        .copied()
+        .filter(|number| report.design.contains(number))
+        .collect();
+    if !both.is_empty() {
         problems.push(format!(
-            "design lists the numbers of the plain notes that name a design smell, each a whole number above 0, once:{}",
-            lines(&design)
+            "user names {} {}, which design lists: a note is a design note or a user note, never both",
+            if both.len() == 1 { "note" } else { "notes" },
+            numbered(&both)
         ));
     }
     let widening = number_problems(&report.widening);
@@ -478,6 +481,35 @@ fn distinct_commands(checks: &[String]) -> bool {
     checks.iter().all(|command| {
         !command.is_empty() && !command.contains(['\n', '\r', '`']) && seen.insert(command)
     })
+}
+
+fn marked_problems(
+    name: &str,
+    list: &[u32],
+    which: &str,
+    report: &ReviewVerdict,
+    problems: &mut Vec<String>,
+) {
+    let numbers = number_problems(list);
+    if !numbers.is_empty() {
+        problems.push(format!(
+            "{name} lists the numbers of the plain notes {which}, each a whole number above 0, once:{}",
+            lines(&numbers)
+        ));
+        return;
+    }
+    let unlisted: BTreeSet<u32> = list
+        .iter()
+        .copied()
+        .filter(|number| !report.change.contains(number) && !report.before.contains(number))
+        .collect();
+    if !unlisted.is_empty() {
+        problems.push(format!(
+            "{name} names {} {}, which neither change nor before lists: a {name} note is a plain note of one scope",
+            if unlisted.len() == 1 { "note" } else { "notes" },
+            numbered(&unlisted)
+        ));
+    }
 }
 
 fn number_problems(list: &[u32]) -> Vec<String> {

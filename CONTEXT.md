@@ -247,6 +247,9 @@ A memory file, `topic-<name>.md`, that lists the memories of one area, one line 
 **Architecture review**:
 The weekly task that surfaces design candidates for Daniel to pick.
 
+**User note**:
+A plain note about a fault a user of the product would hit, marked by the reviewer, so it waits for no notes look.
+
 **Candidate**:
 One proposed design change of an architecture review, picked or rejected by Daniel.
 
