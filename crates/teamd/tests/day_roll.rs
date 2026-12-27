@@ -1234,11 +1234,13 @@ fn an_add_sent_again_after_the_day_ended_prints_its_number_on_the_new_list() {
     assert_eq!(retried.did.as_deref(), Some("added 3. Book the tickets"));
 }
 
+type Act = fn(&Town, &str) -> Result<DayAnswer, ClientError>;
+
 #[test]
 fn an_add_sent_again_after_its_to_do_was_finished_or_dropped_and_the_day_ended_prints_no_number() {
     let added = "9000000000000001";
     let word = "9000000000000002";
-    let acts: [fn(&Town, &str) -> Result<DayAnswer, ClientError>; 2] = [
+    let acts: [Act; 2] = [
         |town, word| town.done(3, Some(word)),
         |town, word| {
             town.client().day_drop(&DayNumberRequest {
@@ -1267,7 +1269,7 @@ fn an_add_sent_again_after_its_to_do_was_finished_or_dropped_and_the_day_ended_p
 fn an_add_sent_again_after_its_to_do_was_acted_on_on_the_new_list_prints_the_number_given_there() {
     let added = "9000000000000001";
     let word = "9000000000000002";
-    let acts: [fn(&Town, &str) -> Result<DayAnswer, ClientError>; 4] = [
+    let acts: [Act; 4] = [
         |town, word| town.done(3, Some(word)),
         |town, word| town.keep(3, Some(word)),
         |town, word| town.date(3, WED, Some(word)),
