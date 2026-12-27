@@ -3,7 +3,7 @@ use std::path::Path;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use team_model::error::{ConfigReason, Error};
+use team_model::error::Error;
 use team_model::event::ProposalKind;
 use team_model::memory::due::{End, Found, Judged, Project, Rule, judge};
 use team_model::memory::{DIRECTORY, INDEX, Keys, is_topic_file, valid_name};
@@ -44,17 +44,7 @@ impl Facts<'_> {
     }
 
     pub fn gather(&self, project: &str) -> Result<Gathered, Error> {
-        if self.registry.get(project).is_none() {
-            return Err(Error::from(ConfigReason::ProjectUnknown {
-                name: project.to_owned(),
-                known: self
-                    .registry
-                    .names()
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect(),
-            }));
-        }
+        self.registry.project(project)?;
         let directories = self.directories(project)?;
         let mut memories = Vec::new();
         for directory in &directories {

@@ -713,7 +713,7 @@ The plan's usage windows are the provider port's, not the harness's.
 The guard input contract is the team's own documented format: `tool_name`, `tool_input`, `cwd`, `session_id` and `hook_event_name`, with the role and the task in the environment.
 Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard/` already renders an OpenCode 2 shell call into its `tool_name`, `tool_input` and `cwd`, with no role or task.
 
-The launch's built-in MCP servers are one table in `team-model`, which holds `team mcp` for every work session, rendered by the adapter's render-config.
+The launch's built-in MCP servers are one table in `team-model`, which holds `team mcp` for every work session, rendered by the adapter's render-config; the table also gives a builder's `team mcp`, and no other role's, the launch's project and worktree.
 The search reminder is the adapter's hook `team hook codegraph-reminder`, which adds a line to a recursive search of an indexed worktree, refuses nothing, and passes on any failure, a stale binary included.
 The consultant's SubagentStop hook is `team hook consult-record`: it reads the hook input and the agent transcript through the adapter, sends `consult_record`, and always exits 0 with nothing on stdout, a failure being one `consult not recorded: <why>` line on stderr.
 The adapter's transcript reader hides the harness's hand-back call, which a background subagent ends by: it is no tool use, and its message is the verdict ahead of the stop event's last message.
@@ -725,6 +725,9 @@ Messaging is a team MCP server every session has, `team mcp`, written in Rust (T
 Its delivery is the adapter's send, so the model's habit of reporting to the coordinator holds on every harness.
 Its one tool, `report`, is built: `team mcp` sends the report over `teamd`'s socket, and `teamd` takes the socket's peer pid, walks its parents through Platform's ancestry to the nearest that is a launch's Claude process in the session list, and takes the report as that launch's.
 For the load check's `T0`, which is no task, `team mcp` lists `report` and refuses every report, sending `teamd` nothing.
+For a report a review follows (`review-ready`, `merged-base`, `pr`), a builder's `team mcp` first runs the project's `docs_check` in the worktree, for at most 60 seconds.
+A check that fails refuses the report, and `teamd` is sent nothing; one that does not run lets the report through, and the answer says so.
+`teamd` runs no project's code for a report.
 `teamd` refuses a report whose sender runs under no launch's Claude process, and one whose `session`, `session_id` or `task` is not that launch's, so a session cannot report through the socket as another launch.
 Every process a session starts runs under its Claude process and counts as that session, so code a session runs, such as a PR's local checks a reviewer runs under `team-checks`, can report as it.
 It refuses a report whose id is not the shape `team mcp` makes, `<YYYYMMDD>T<HHMMSS>Z-` and six lowercase hex digits, and one from a launch that has ended, naming the live launch that replaced it when there is one.
@@ -880,6 +883,7 @@ T763 confirms `comment-check`, and the dependencies `tree-sitter` with the gramm
 Step 5a confirms `toml` for `team-model`, which reads `projects.toml` and `models.toml` and embeds the rule registry's files, and gives `team-cli` its three commands that read the config and the checkout themselves, `team project`, `team models` and `team check`, which take `team-model`, `team-vcs`, `vcs-github` and `comment-check` among the dependencies the table names.
 T782 confirms `team-fetch` and its adapter crate `fetch-sites`, built ahead of the core, and the dependency `url`, with which `team-fetch` reads a link (T782 spec).
 T812 confirms the dependency `png`, with which `fetch-sites` writes an image ([ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md)).
+`team-model` also takes `pulldown-cmark`, with which it tells the code in a Markdown file from the rest, since `team check` reads no rule citation in code.
 `team-api` holds the help levels every command answers, so `teamd` and `team` print the same brief and full help in text or JSON.
 
 A port's trait, its types, its fake and its contract suite live in the port's own crate, which names no outside system.
@@ -1155,6 +1159,9 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | A new task is admitted by a kind of session its path sets: a topic as a topic session; `optimize`, `research`, `retro`, `architecture` and `memory-review` as a planner, a `research` task opened for an ops session too, since its path does not tell the two apart; a feature as a builder, since one soon follows its planner; and any other path as a builder | Kept: T1114, in `bin/team-open`'s room check, tested by `tests/team-open.bats` |
 | 5c | A fill relaunches a ticket's builder launched on this machine before its present boot and not running since, its work left in its worktree, and one that ended with no boot since is named for recovery | Kept, in `bin/team-next`, tested by `tests/team-next-tickets.bats` |
 | 5c | A stow of a task that is stowed and waits to resume with no launch but an ops one since that stow, names its roles that nothing ended since, from any machine, and one already stowed from this machine is stowed again only when its worktrees changed or it has unfinished work, as a builder a review brought back is | Kept, in `bin/lib/stow.sh`, tested by `tests/team-stow.bats` |
+| 5c | A handoff's and a level's stow wait for the `paused` `stowed` of each live worker of the tasks stowing, a topic's included, at most 10 minutes, and name each that did not answer | Kept, in `bin/team-stow --wait`, tested by `tests/team-stow.bats` |
+| 5c | A step of a stow that fails and still leaves its task stowed is logged with its task, step and reason, and the resume report names it | Kept, as `stow-step-failed`, tested by `tests/team-stow.bats` and `tests/team-resume.bats` |
+| 5c | Stopping a task's stacks where Docker is off is no failure of the stow | Kept, in `bin/team-stow`, tested by `tests/team-stow.bats` |
 | 5c | A worktree where a session with a process, or a process of this user, has its working directory keeps its Rust builds; the cap on Rust build output is the larger of 40 GiB and a quarter of the space free with no build output; a session list, processes or free space that cannot be read trims nothing | Kept: T1090, in `bin/lib/disk.sh` and `bin/lib/tmp.sh`, tested by `tests/team-janitor-disk.bats` |
 | 5c, 5d | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 5d | Several merges land at once, each from its own snapshot of the code's scripts, and the code checkout follows the base as each that merged its project ends | Kept: T729, changed: T933 |
@@ -1459,7 +1466,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5c | |
 | `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does; held merge locks are found by one look at the processes, however many lock files there are, which step 5d keeps |
 | `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included, and keeps the store linked worktrees take a build from; goes with the bash |
-| `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | Its temporary files need no successor; `session_tmp_dir`, the name of a task's session tmp, is ported with its callers, `bin/lib/confine-session` the first, at 5c |
+| `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | Its temporary files need no successor; `session_tmp_dir`, the name of a task's session tmp, and `session_cache_dir`, the name of the folder of its sessions' tool caches, are ported with their callers, `bin/lib/confine-session` the first, at 5c |
 | `bin/lib/test-names.jq` | `team-platform` | `none` | 5d | Whether a test command runs a whole test file or more, by the data of `test-names.json`, for `team-heavy test` |
 | `bin/lib/test-names.json` | `team-platform` | `none` | 5d | Config: a row per test runner of how its command names tests |
 | `bin/lib/test-router` | `harness-claude-code` | `harness`, `platform` | 5c | Sends a call that starts with one of its project's test commands through `team-heavy test` |
@@ -1561,6 +1568,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `review` | `team-log` | a reviewer's report (step 5c) | `none` |
 | `ruling` | `team-log` | `team-core`, on the coordinator's call | `none` |
 | `stow-failed` | `team-stow` | `team-core` | `harness` |
+| `stow-step-failed` | `team-stow` | `team-core` | `harness` |
 | `stowed` | `team-stow` | `team-core` | `harness` |
 | `stowing` | `team-stow` | `team-core` | `harness` |
 | `ticket-done` | `team-log`, `teamd` | a worker's report, the first kind (step 3), and one for each ticket a builder's PR report carried, built with no report of its own | `none` |

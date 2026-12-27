@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # tests/run rust, the Rust part of the code's checks: its ten steps in order with their flags, the
 # stop at a failing step, the missing tool's line, the jobs and compiler wrapper it sets, that it
-# runs as a test run and takes no heavy-run lock, its --changed and --list forms, and plain
-# tests/run running all four parts. Every Rust tool is a logging stub in a checkout of its own;
-# tests/run rust itself runs the real ones on the repository, on a builder's machine.
+# runs as a test run and takes no heavy-run lock, its --tests, --changed and --list forms, and
+# plain tests/run running all four parts. Every Rust tool is a logging stub in a checkout of its
+# own; tests/run rust itself runs the real ones on the repository, on a builder's machine.
 
 load helpers/common
 
@@ -328,6 +328,55 @@ error: failed to read Cargo.lock"
   assert_equal "$(cut -d' ' -f3,4 "$STUB_CALLS/rust-env" | sort -u)" "jobs=unset threads=unset"
   TEAM_JOBS=0 run -1 --separate-stderr "$copy/tests/run" rust
   assert_contains "$stderr" "TEAM_JOBS is the count of scripts, bats files or cargo jobs to run at once, a whole number above 0, not '0'"
+}
+
+# tests/run rust --tests is the crates' tests alone, which CI's rust job runs on a trial commit that
+# reaches no Rust path.
+@test "tests/run rust --tests runs the nextest step alone, set up as in the whole check, as a test run" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  stub_command sccache
+  echo 'echo "${0##*/} $1 TEAM_CLI=${TEAM_CLI-unset}" >>"$STUB_CALLS/team-cli"' >>"$STUB_FIXTURES/cargo.sh"
+  unset RUSTC_WRAPPER
+  run -0 --separate-stderr env -u TEAM_CLI "$copy/tests/run" rust --tests
+  assert_equal "$(grep '^rust: ' <<<"$output")" "rust: cargo nextest run --workspace --locked --no-tests=pass"
+  assert_equal "$(cat "$STUB_CALLS/cargo.log")" '["nextest","run","--workspace","--locked","--no-tests=pass"]'
+  [[ ! -e $STUB_CALLS/cargo-deny.log && ! -e $STUB_CALLS/comment-check.log ]]
+  assert_equal "$(cat "$STUB_CALLS/rust-env")" "cargo nextest jobs=2 threads=2 wrapper=sccache"
+  assert_equal "$(cat "$STUB_CALLS/rust-tmpdir")" unset
+  assert_equal "$(cat "$STUB_CALLS/team-cli")" "cargo nextest TEAM_CLI=$copy/target/debug/team"
+  [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ rust:\ 0m\ [0-9]{2}s$ ]]
+  assert_equal "$(<"$STUB_CALLS/team-heavy")" "test --label tests/run rust --tests in ${copy/#"$HOME"/\~} --kind agent-team:tests-run-rust -- $copy/tests/run rust --tests"
+}
+
+@test "tests/run rust --tests fails when the crates' tests fail, naming the step" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  echo '[[ $1 != nextest ]] || { echo "error: a test failed"; exit 100; }' >>"$STUB_FIXTURES/cargo.sh"
+  run -1 --separate-stderr "$copy/tests/run" rust --tests
+  assert_contains "$output" "error: a test failed
+rust: cargo nextest run --workspace --locked --no-tests=pass failed"
+}
+
+@test "tests/run rust --tests names a missing tool and team-doctor, and runs no test" {
+  local copy=$BATS_TEST_TMPDIR/copy links
+  rust_checkout "$copy"
+  rm "$BATS_TEST_TMPDIR/stubs/cargo-nextest"
+  links=$(path_without cargo-nextest)
+  PATH=$links run -1 --separate-stderr "$copy/tests/run" rust --tests
+  assert_equal "$(grep '^rust' <<<"$output")" "rust: cargo-nextest is not on PATH: run team-doctor, whose tool lines name each fix"
+  [[ ! -e $STUB_CALLS/cargo.log ]]
+}
+
+@test "tests/run rust --tests with another word, or --tests with another part, is a usage error" {
+  local copy=$BATS_TEST_TMPDIR/copy words
+  rust_checkout "$copy"
+  for words in 'rust --tests more' 'rust --tests --list' 'rust --tests --changed base' 'rust --changed base --tests' 'bats --tests' '--tests'; do
+    # shellcheck disable=SC2086 # the words are arguments
+    run -2 --separate-stderr "$copy/tests/run" $words
+    assert_contains "$stderr" "run: usage: tests/run "
+  done
+  [[ ! -e $STUB_CALLS/cargo.log ]]
 }
 
 # The scripts a Rust test runs read the registry through `team project`, so the step that runs them

@@ -327,11 +327,13 @@ run_fake() {
   assert_equal "$(jq -c "del(.mcpServers.team)" "$t/mcp.builder.proj.json")" '{"mcpServers":{}}'
 }
 
-@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session and is allowed its report tool" {
+@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session, a builder's alone told its project and worktree, and is allowed its report tool" {
   open_task T7
   ops_stub
-  local role t=$TEAM_HOME/tasks/T7 stem
+  local role t=$TEAM_HOME/tasks/T7 stem place
   for role in planner builder reviewer ops; do
+    place='[]'
+    [[ $role != builder ]] || place=$(jq -cn --arg wt "$(realpath "$wt1")" '["--project", "proj", "--worktree", $wt]')
     if [[ $role == ops ]]; then
       run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
       stem=ops
@@ -339,14 +341,15 @@ run_fake() {
       run_bin -0 team-worker T7 "$role" "$wt1" -- go
       stem=$role.proj
     fi
-    assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" \
-      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-\($role)"]}')"
+    assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" --argjson place "$place" \
+      '{command: "\($code)/bin/team", args: (["mcp", "--task", "T7", "--session", "T7-\($role)"] + $place)}')"
     jq -e '.permissions.allow | index("mcp__team__report")' "$t/settings.$stem.json" >/dev/null
   done
-  # A ticket's builder reports as its own session.
+  # A ticket's builder reports as its own session, from its own worktree.
   ticket_worktree 03
   run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
-  assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" '["mcp","--task","T7","--session","T7-builder-03"]'
+  assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" \
+    "$(jq -cn --arg wt "$(realpath "$twt")" '["mcp", "--task", "T7", "--session", "T7-builder-03", "--project", "proj", "--worktree", $wt]')"
 }
 
 @test "a planner, builder or reviewer has the team's server alone, no codegraph call and no word of CodeGraph, though codegraph is on PATH and its index in the worktree" {
@@ -374,7 +377,8 @@ run_fake() {
   assert_equal "$status" 0
   local mcp=$TEAM_HOME/tasks/T7/mcp.planner.proj.json
   assert_equal "$(jq -c .mcpServers.team "$mcp")" \
-    "$(jq -cn --arg code "$code" '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-planner"]}')"
+    "$(jq -cn --arg code "$code" \
+      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-planner"]}')"
   assert_equal "$(jq -c .mcpServers.beta "$mcp")" '{"command":"b"}'
 }
 
@@ -743,13 +747,14 @@ code_worktree() {
   assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse origin/main)" "$old"
 }
 
-@test "a launch with no project gets no memory directory and no project instructions, said on stderr" {
+@test "a launch with no project gets no memory directory and no project instructions, said on stderr, and a team server told no project or worktree" {
   code_worktree
   base_files "$CODE_CHECKOUT" CLAUDE.md "LOOSE-MARKER"
   run_bin -0 --separate-stderr team-worker T0 planner "$HOME/slots/loose/1" -- go
   assert_equal "$(without_no_proc "$stderr")" "team-worker: $HOME/slots/loose/1 is a worktree of $CODE_CHECKOUT, which is no registered project's primary checkout in projects.toml, so T0-planner gets no project instructions and no memory directory"
   assert_equal "$(jq -c 'has("autoMemoryDirectory")' "$TEAM_HOME/tasks/T0/settings.planner.json")" false
   assert_equal "$(jq -c .worktree "$TEAM_HOME/tasks/T0/settings.planner.json")" '{"bgIsolation":"none"}'
+  assert_equal "$(jq -c .mcpServers.team.args "$TEAM_HOME/tasks/T0/mcp.planner.json")" '["mcp","--task","T0","--session","T0-planner"]'
   assert_equal "$(prompt_file)" "$HOME/.local/state/agent-team/prompts/T0/planner.md"
   assert_equal "$(cat "$(prompt_file)")" "$(cat "$REPO_ROOT/roles/planner.md")"
 }
@@ -2266,7 +2271,7 @@ role_writes() {
   fi
   [[ $1 == reviewer ]] || entries+=(dir "$TEAM_HOME/tasks/T7/ui")
   [[ $1 == topic ]] || entries+=(dir "$wt" dir "$state/stacks" dir "$state/capacity" file "$state/stacks.lock"
-    file "$state/capacity.lock" file "$state/heavy.lock")
+    file "$state/capacity.lock" file "$state/heavy.lock" dir "$HOME/.cache/agent-team/sessions/T7/$1.proj")
   # The job tmp the stub claude makes, as a running session has, which the launch adds once it has
   # the session's id.
   entries+=(dir "$HOME/.claude/jobs/4f2a9c1e/tmp")
@@ -2282,9 +2287,9 @@ write_confined() {
   dir=$(session_directory T7 "$2")
   assert_equal "$(confinement "$settings")" "$(confined_as T7 "$2")"
   session_written T7 "$2" "$wt1" 4f2a9c1e
-  [[ $1 == topic ]] || env=$(jq -cn --arg tmp "$tmp" --arg home "$HOME" '{XDG_CACHE_HOME: "\($tmp)/cache",
-    npm_config_cache: "\($tmp)/cache/npm", npm_config_store_dir: "\($tmp)/cache/pnpm-store", GOMODCACHE: "\($tmp)/cache/go-mod",
-    CARGO_HOME: "\($tmp)/cache/cargo", PIP_CACHE_DIR: "\($tmp)/cache/pip", UV_CACHE_DIR: "\($tmp)/cache/uv", RUSTC_WRAPPER: "",
+  [[ $1 == topic ]] || env=$(jq -cn --arg tmp "$tmp" --arg cache "$HOME/.cache/agent-team/sessions/T7/$2" --arg home "$HOME" '{XDG_CACHE_HOME: $cache,
+    npm_config_cache: "\($cache)/npm", npm_config_store_dir: "\($cache)/pnpm-store", GOMODCACHE: "\($cache)/go-mod",
+    CARGO_HOME: "\($cache)/cargo", PIP_CACHE_DIR: "\($cache)/pip", UV_CACHE_DIR: "\($cache)/uv", RUSTC_WRAPPER: "",
     SCCACHE_SERVER_UDS: "\($tmp)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($home)/.cache/ms-playwright",
     RUSTUP_HOME: "\($home)/.rustup"}')
   assert_equal "$(jq -c '[.role, .writes, .env // {}]' "$dir/session.json")" "$(jq -cn --arg role "$1" --argjson writes "$3" \
@@ -2305,10 +2310,10 @@ write_confined() {
     assert_equal "$(notes "$stderr")" ""
     write_confined "$role" "$role.proj" "$(role_writes "$role" "T7-$role")"
   done
-  # The places the launch made for the set: the task directory, the session tmp and its caches,
-  # axi's session directory and the task's ui/, each mode 700.
+  # The places the launch made for the set: the task directory, the session tmp, the folder of its
+  # caches, axi's session directory and the task's ui/, each mode 700.
   local made
-  for made in "$wt1/.scratch" "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7" "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7/cache" \
+  for made in "$wt1/.scratch" "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7" "$HOME/.cache/agent-team/sessions/T7/planner.proj" \
     "$HOME/.chrome-devtools-axi/sessions/T7-planner" "$TEAM_HOME/tasks/T7/ui"; do
     assert_equal "$(stat -c '%F %a' "$made")" "directory 700"
   done

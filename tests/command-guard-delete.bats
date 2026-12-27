@@ -8,17 +8,23 @@
 # runs are refused; and git rm, a single file's rm, rmdir and text that only names a delete pass.
 
 load helpers/common
+load helpers/warm-rules
 
 # Each test's worktree (CLAUDE_PROJECT_DIR, the input's cwd), its job tmp ($CLAUDE_JOB_DIR/tmp),
 # a directory outside both, and a link in the worktree to that directory.
 setup() {
   sandbox
+  warm_rules
   WT=$BATS_TEST_TMPDIR/worktree JOB=$BATS_TEST_TMPDIR/job OUT=$BATS_TEST_TMPDIR/outside
   mkdir -p "$WT/src/sub" "$WT/build" "$WT/.scratch/task/work/old" "$JOB/tmp/check" "$OUT"
   ln -s "$OUT" "$WT/link"
   export CLAUDE_PROJECT_DIR=$WT CLAUDE_JOB_DIR=$JOB
   CWD=$WT
   TMP=$(cd -P /tmp && pwd)
+}
+
+teardown() {
+  warm_rules_end
 }
 
 OUTSIDE="which is outside your worktree and your job's tmp"
