@@ -2394,8 +2394,9 @@ stack_json() {
 }
 
 # The stub docker's fixture machine (tests/helpers/docker.bash) with no live session, so the
-# sweep stops its running team stack conventioner-2 of T7, and both the sweep and the reaper
-# remove the three stacks that are over.
+# sweep stops its running team stack conventioner-2 of T7 and removes the two stacks that are
+# over, conventioner-4 and nmtest-1895520, and the reaper removes those two and nmtest-12822,
+# for its age.
 docker_machine() {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   stack_project shop
@@ -2515,7 +2516,7 @@ LINES
 
 @test "with heartbeat_janitor on, the janitor step runs team-janitor after the checkpoint, once a local day" {
   docker_machine
-  # The sweep, on by default, would remove the stacks the janitor is to remove.
+  # The sweep, on by default, would remove two of the three stacks the janitor is to remove.
   stack_json '{"heartbeat_janitor": true, "heartbeat_sweep": false}'
   local report
   report=$(day_report)

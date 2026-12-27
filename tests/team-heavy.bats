@@ -1942,11 +1942,11 @@ data() {
   [[ ! -e $BATS_TEST_TMPDIR/ran ]]
 }
 
-@test "every command of the registry's default test list has a runner's row or a reason it is not judged" {
+@test "every common test command has a runner's row or a reason it is not judged" {
   runner_stubs
   local names=$REPO_ROOT/bin/lib/test-names.json command
   local -a words
-  # The default list of the registry's test_commands.
+  # Commands a project's test_commands may list.
   for command in "cargo test" "cargo nextest" "cargo build" "cargo check" "cargo clippy" bats shellcheck pytest \
     "go test" "npm test" "npm run test" "node --test" vitest jest tsc "make test" "npx vitest" "npx jest" \
     "npx tsc" "python -m pytest" "python3 -m pytest" "uv run pytest"; do

@@ -375,7 +375,7 @@ When the asking itself fails, or no entry can be made, it says `team-heavy: warn
 
 A command that names no file says `this runs every test <runner words> finds`, and more than 3 files print as `<first> and <n> more`.
 The run needs either a name, the way its runner takes one (`-f '<part of one name>|<part of another>'` for bats), or `--whole-file` with the reason, one line of text, which goes on the run's cost line as `whole_file`.
-What names a test, runner by runner, is the data of `bin/lib/test-names.json`, judged by `bin/lib/test-names.jq`: a runner with no row is not judged, nor is a command under a test run already, and data of the wrong shape fails the run with its reason (exit 1).
+What names a test, runner by runner, is the data of `bin/lib/test-names.json`, judged by `bin/lib/test-names.jq`: a runner with no row is not judged, nor is a command under a test run already or with `--whole-file`, and data of the wrong shape fails a run that is judged, with its reason (exit 1).
 
 ### Memory pressure
 

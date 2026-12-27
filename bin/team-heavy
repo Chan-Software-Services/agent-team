@@ -111,10 +111,10 @@
 #         --whole-file "<why>" -- <command>". --whole-file runs it all the same: why is one line of
 #         text, which goes on the cost line as whole_file. What names a test, runner by runner, is
 #         the data of bin/lib/test-names.json, judged by bin/lib/test-names.jq: a command no row
-#         knows is not judged, nor any command under a run already, and data of the wrong shape
-#         fails the run with its reason (exit 1). bin/lib/test-router, which wraps a call in a
-#         shell, gives the words of that call as --call-words, one blank between words, judged in
-#         place of the command.
+#         knows is not judged, nor any command under a run already or with --whole-file, and data
+#         of the wrong shape fails a run that is judged, with its reason (exit 1).
+#         bin/lib/test-router, which wraps a call in a shell, gives the words of that call as
+#         --call-words, one blank between words, judged in place of the command.
 #         It waits up to --wait minutes (default 30, or TEAM_TEST_WAIT_MINUTES, a number of 0 or
 #         more), reading its entry every second. When no pass over the run table has named it for
 #         TEAM_HEAVY_RECHECK_SECONDS (a whole number of 1 or more, default 5) it asks team-capacity

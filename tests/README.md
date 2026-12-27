@@ -3,7 +3,7 @@
 The reference for writing or changing a test, a test helper or a CI job.
 It holds every rule a test, a test helper or a CI job keeps, with the reasons behind the sandbox, path variable, `wait`, jq include, macOS and hook entry rules, and says how the suite runs, what CI runs and what the sandbox gives a test; `CLAUDE.md` keeps only the conventions every change keeps.
 The repo invariants, the byte caps among them, are tests in `tests/repo.bats` and `tests/coordinator-manual.bats`.
-Exact commands are in each script's header (`tests/run --help`), and a builder's brief gives the commands that run tests by their names, from the registry's `changed_tests`.
+Exact commands are in each script's header (`tests/run --help`), and a builder's brief gives the commands that run its tests, from the registry's `changed_tests`.
 
 ## How `tests/run` runs
 
@@ -53,7 +53,7 @@ Each runner names a test its own way:
 - cargo: `cargo test -p <crate> --test <file> <name>`
 
 A whole file runs only when the worker wrote or changed every test in it, or its ticket asks for that run.
-`team-heavy test` refuses a run that names no test unless `--whole-file` gives the reason, one line, which the run's cost line keeps: `team-heavy test --whole-file "<why>" -- <command>`.
+`team-heavy test` refuses a run that names no test, by a runner with a row in `bin/lib/test-names.json`, unless `--whole-file` gives the reason, one line, which the run's cost line keeps: `team-heavy test --whole-file "<why>" -- <command>`.
 Only `team-heavy test` judges a command, which a worker's routed call runs through: a run inside a test run, a `team-heavy run` and a run started outside `team-heavy` are not judged.
 
 ## What runs where
