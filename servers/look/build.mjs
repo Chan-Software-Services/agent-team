@@ -115,7 +115,7 @@ function appAt(worktree, at) {
 
 // The prototype directory's own files, which only its proto.css can name.
 function directory(dir) {
-  const inside = (path) => 
+  const inside = (path) =>
     (posix.normalize(path).startsWith("../") ? undefined : readIf(join(dir, path)));
   return {
     has: (path) => inside(path) !== undefined,
