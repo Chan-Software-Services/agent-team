@@ -2035,6 +2035,7 @@ pub const WAITS: &str =
 pub const ARCHIVES: &str = "archives no thread; the coordinator on the holder does.";
 pub const OWES: &str = "keeps no owe; the coordinator and the assistant on the holder keep them.";
 pub const MEMORIES: &str = "files, drops or tickets no memory; the coordinator on the holder does.";
+pub const PREFERENCES: &str = "changes no preference; the coordinator on the holder does.";
 pub const FINDINGS: &str =
     "records and triages no finding; the coordinator on the holder keeps them.";
 pub const QUEUE: &str = "keeps no queue; the coordinator on the holder keeps it.";

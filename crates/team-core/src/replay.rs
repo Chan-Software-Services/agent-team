@@ -26,6 +26,7 @@ use crate::items::notices::Notices;
 use crate::items::owes::Owes;
 use crate::items::todos::Todos;
 use crate::ledger::{Appended, not_newer, read_ledger, reader_problem, torn};
+use crate::preferences::Preferences;
 use crate::queue::Queue;
 use crate::reports::recorded::{self, Recorded};
 use crate::words::Words;
@@ -100,6 +101,7 @@ pub struct Replay {
     pub queue: Queue,
     pub findings: Findings,
     pub consults: Consults,
+    pub preferences: Preferences,
 }
 
 impl Replay {
@@ -140,6 +142,7 @@ impl Replay {
             queue: Queue::new(),
             findings: Findings::new(),
             consults: Consults::new(),
+            preferences: Preferences::new(),
         }
     }
 
@@ -269,6 +272,7 @@ impl Replay {
                     refusal(Machine::Finding, vec![error.to_string()]);
                 }
                 self.consults.apply(&event);
+                self.preferences.apply(&event);
             }
             Err(error) => self.note_unreadable(number, reader_problem(&error)),
         }
