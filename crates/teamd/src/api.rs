@@ -59,7 +59,9 @@ use crate::uptake;
 use crate::uptime;
 use crate::words::{self, Recheck, Rechecks};
 use crate::zone;
-use crate::{consults, findings, inbox, inbox_post, memory, notices, owes, queue, queue_verbs};
+use crate::{
+    consults, findings, inbox, inbox_post, memory, notices, owes, preferences, queue, queue_verbs,
+};
 
 const BODY_LIMIT: usize = 1024 * 1024;
 const JSON: &str = "application/json";
@@ -97,6 +99,10 @@ pub enum Job {
     Memory(
         memory::Change,
         oneshot::Sender<Result<memory::Changed, Error>>,
+    ),
+    Preference(
+        preferences::Change,
+        oneshot::Sender<Result<preferences::Changed, Error>>,
     ),
     Findings(
         findings::Change,
@@ -504,6 +510,15 @@ async fn answer(
             json(&detached(shared, |shared| words::log(shared, request)).await?)
         }
         Target::ListInbox => json(&detached(shared, inbox::list).await?),
+        Target::PreferenceList => json(&detached(shared, preferences::list).await?),
+        Target::PreferencePropose => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| preferences::propose(shared, request)).await?)
+        }
+        Target::PreferenceSettle => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| preferences::settle(shared, request)).await?)
+        }
         Target::AdoptInbox => json(&detached(shared, inbox::adopt).await?),
         Target::PostInbox => {
             let request = read(request.into_body()).await?;

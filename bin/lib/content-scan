@@ -5,17 +5,19 @@
 # team-review-comment, team-review-check and team-review-status (the caller's summary or
 # description), team-merge (the PR body it sends back with a check box ticked), teamd's inbox post
 # (team inbox --post, surface team-inbox) and teamd's conversation open (team conversation open,
-# team-assistant thread's among them) and teamd's memory writers (team memory approve and revise,
-# surface team-memory, before a memory is filed or replaced in the team home) refuse a text that
-# does not pass; teamd's notices (the heartbeat's alerts and the production checks' posts, surface
-# team-timers) are never dropped, and teamd posts a fixed line in place of one. bin/hooks/reply-scan
-# runs the same checks (bin/lib/content-scan.sh) on the Discord plugin's reply and edit_message.
+# team-assistant thread's among them), teamd's memory writers (team memory approve and revise,
+# surface team-memory, before a memory is filed or replaced in the team home) and teamd's preference
+# proposal (team preference propose, surface team-preference, before an entry is logged) refuse a
+# text that does not pass; teamd's notices (the heartbeat's alerts and the production checks'
+# posts, surface team-timers) are never dropped, and teamd posts a fixed line in place of one.
+# bin/hooks/reply-scan runs the same checks (bin/lib/content-scan.sh) on the Discord plugin's reply
+# and edit_message.
 #
 # Usage: content-scan --what <surface> [--task T<n>] [--file <path>]...
 #   --what <surface>  the surface the text leaves through, the denied event's what: team-post,
 #                     team-ask, team-review-comment, team-review-check, team-review-status,
-#                     team-merge, team-inbox, team-thread, team-assistant, team-timers or
-#                     team-memory
+#                     team-merge, team-inbox, team-thread, team-assistant, team-timers, team-memory
+#                     or team-preference
 #   --task T<n>       the task the post is on, for the denied event; without it the session's
 #                     AGENT_TEAM_TASK
 #   --file <path>     a file whose bytes are the text, repeatable, the files scanned as one text in
@@ -105,8 +107,8 @@ while (($#)); do
   esac
 done
 case $what in
-  team-post | team-ask | team-review-comment | team-review-check | team-review-status | team-merge | team-inbox | team-thread | team-assistant | team-timers | team-memory) ;;
-  *) usage_error "--what names the surface, one of team-post, team-ask, team-review-comment, team-review-check, team-review-status, team-merge, team-inbox, team-thread, team-assistant, team-timers and team-memory, not ${what:-nothing}" ;;
+  team-post | team-ask | team-review-comment | team-review-check | team-review-status | team-merge | team-inbox | team-thread | team-assistant | team-timers | team-memory | team-preference) ;;
+  *) usage_error "--what names the surface, one of team-post, team-ask, team-review-comment, team-review-check, team-review-status, team-merge, team-inbox, team-thread, team-assistant, team-timers, team-memory and team-preference, not ${what:-nothing}" ;;
 esac
 content_denial "$what" "$task"
 

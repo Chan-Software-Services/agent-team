@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::de::DeserializeOwned;
-use team_guard::{CANNOT, NAME, Outcome, Records, World};
+use team_guard::{CANNOT, NAME, Outcome, ReaderFailure, Records, World};
 use team_model::error::Error;
 use team_model::lease::{FENCE, Fenced, OFFLINE, Offline, PROBE, RECORD, Reading, Role, Time};
 use team_platform::{Platform, ProcessSpec, Stdio};
@@ -20,7 +20,7 @@ compile_error!(
     "team guard fence must catch a panic and refuse the call: build with panic = \"unwind\""
 );
 
-pub(crate) const CLASSES_LIMIT: Duration = Duration::from_secs(10);
+pub(crate) const CLASSES_LIMIT: Duration = Duration::from_secs(45);
 const READER: &str = "fence_rules.py";
 const END_LINE: &str = "end\n";
 
@@ -120,12 +120,15 @@ fn finish(outcome: &Outcome, settings: &Settings, stderr: &mut dyn Write) -> u8 
 }
 
 impl World for Host<'_> {
-    fn classes(&mut self, input: &[u8]) -> Result<String, String> {
+    fn classes(&mut self, input: &[u8]) -> Result<String, ReaderFailure> {
+        let failed = |why: String| ReaderFailure::Failed(why);
         let Some(lib) = &self.settings.lib else {
-            return Err(format!("TEAM_LIB names no directory to find {READER} in"));
+            return Err(failed(format!(
+                "TEAM_LIB names no directory to find {READER} in"
+            )));
         };
         let staged = Staged::write(&self.platform.temp_dir(), input)
-            .map_err(|error| format!("cannot stage the hook's input: {error}"))?;
+            .map_err(|error| failed(format!("cannot stage the hook's input: {error}")))?;
         let mut spec = ProcessSpec::new("python3")
             .args([OsString::from("-I"), lib.join(READER).into_os_string()]);
         spec.stdin = Stdio::File(staged.path.clone());
@@ -134,21 +137,25 @@ impl World for Host<'_> {
         let child = self
             .platform
             .spawn(&spec)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| failed(error.to_string()))?;
         let finished = self
             .platform
             .finish(child, Some(CLASSES_LIMIT))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| failed(error.to_string()))?;
         drop(staged);
         match finished.status {
-            None => Err(format!(
+            None => Err(ReaderFailure::TimedOut(format!(
                 "{READER} gave no answer within {} seconds",
                 CLASSES_LIMIT.as_secs()
+            ))),
+            Some(status) if status.success() => {
+                answer_without_its_end(&finished.stdout).map_err(failed)
+            }
+            Some(status) => Err(failed(
+                last_line(&finished.stderr)
+                    .or_else(|| last_line(&finished.stdout))
+                    .map_or_else(|| format!("{READER} exited {status}"), str::to_owned),
             )),
-            Some(status) if status.success() => answer_without_its_end(&finished.stdout),
-            Some(status) => Err(last_line(&finished.stderr)
-                .or_else(|| last_line(&finished.stdout))
-                .map_or_else(|| format!("{READER} exited {status}"), str::to_owned)),
         }
     }
 

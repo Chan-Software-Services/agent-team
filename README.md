@@ -56,7 +56,7 @@ All but `tests/run rust`, `tests/run shellcheck` of two scripts or fewer and a `
 `tests/run rust` and that short `shellcheck` take no lock: each is a test run, which starts once the machine's free memory admits it (`sops/resources.md`, "Admission").
 The suite runs the real scripts in a sandbox with a temporary home, stubs for every outside service and a team home of fixtures, so it needs no records and reaches no real service.
 
-Each worktree builds Rust into its own `target/`, which the dev profile keeps small and `team-janitor disk` trims past a cap (`sops/disk.md`).
+Each worktree builds Rust into its own `target/`, which the dev profile keeps small and `team-janitor disk` trims past a cap (`sops/disk.md`), but takes `teamd`, `team` and `door-discord` ready built when the machine's store holds the primary checkout's build of the same sources, toolchain and settings (`bin/lib/teamd.sh`).
 
 ## License
 
