@@ -148,6 +148,22 @@ The coordinator and Daniel's own sessions are never in the slice.
 A browser a worker starts stays in the scope it was started in, its session's or its `team-heavy` run's, because the session's environment names no D-Bus session bus (`DBUS_SESSION_BUS_ADDRESS` is `disabled:` in every worker's settings but an ops launch's, which starts no browser): Chromium otherwise asks the user manager to move it into an `app-*.scope` in `app.slice`, which has no limit.
 The walk view's unit, `agent-team-walk-view`, is started with the user manager's own environment, bus included, so `walk-view` gives its Chromium none, and it stays in the unit, under its `MemoryMax`.
 
+## The compile server
+
+A compile that goes through sccache runs under sccache's one server on the machine, which every task's builds share.
+On Linux that server runs in the user unit `agent-team-sccache.service`, in `agent-team.slice` and in no session's scope, so a session's end does not end it and the level's limits hold its compiles.
+`bin/lib/sccache-server.sh` starts it before a `teamd` build, before `tests/run rust` and at the start of a session with the rust toolkit, and does nothing where the unit already runs, without a user manager, or in a planner's or a reviewer's environment, whose server is its own.
+A client that finds no server starts one in its own session, so the unit never idles out; while a unit that died waits to be started again, such a client's server holds the port until it idles out or is stopped, and `team-capacity check` names it.
+The start never stops or replaces a server it did not start.
+
+sccache counts its compile jobs once, at its start, from the processors it may use, and reads no setting or `MAKEFLAGS` for them.
+It caps that count at the whole cores of a CPU quota above it, which for a slice of under two cores is one compile at a time for the whole machine.
+So the unit is bound to as many processors as twice the cores the slice's quota allows, rounded up, at least 4 and at most all of them, and the slice's cgroup is hidden from it; the kernel holds the slice's quota all the same.
+The count and the `sccache` binary are read when the unit starts, so a level change or a new `sccache` reaches it at its next start (`systemctl --user stop agent-team-sccache.service` while no build runs, then any of the three starts).
+
+A compile the server runs, and its memory, count to `agent-team.slice` and to no task's own slice.
+The unit's `MemoryMax` is 2 GiB a job and it gets no swap; a compile that meets the limit is killed, its build fails saying "Compiler killed by signal 9", nothing goes in the cache, and the server goes on.
+
 ## Placement
 
 A worker session is the claude daemon's child (the daemon, then the session's `bg-pty-host`, then the session), never `team-worker`'s, so it cannot be started inside the slice.
@@ -534,6 +550,7 @@ It fails when the user's systemd does not answer or its cgroup does not delegate
 It fails on a `capacity.json` or a `level.jsonl` line that is malformed, naming it.
 It warns when the slice or a gate daemon's drop-in is not installed as `install` writes it (`team-capacity install`, Daniel's yes), when the gate's daemon still runs outside the slice or on another GitHub login than its drop-in names (its restart waits on a pipeline), when a live team session runs outside its task's slice (`team-capacity place`, or the heartbeat's next run), and on the lease holder when no reading is under 15 minutes old (the `capacity` step's lines in the heartbeat log say why).
 It warns, naming `team-capacity place`, when a process in `agent-team.slice` runs below the team's OOM priority 1000 ("<n> team process(es) in agent-team.slice run below the team's OOM priority 1000 (the lowest at <value>)"), on Linux only.
+On Linux it warns when a server listens on the compile server's port while the team's unit is not active ("a compile server that is not the team's listens on port <n>, under the limits of whoever started it"; "The compile server").
 It warns on what the task slots left, which nothing reads since levels replaced them: `~/.config/agent-team/slots.json`, `~/.local/state/agent-team/slots/` (their readings) and `~/.local/state/agent-team/slots.lock`, naming whichever are present, its fix `rm -r` of them.
 On Linux with the slice installed it warns, naming `team-level apply`, when the limits last applied are missing or another mode and level's than the record's, or the slice's CPU quota is not theirs, as after a reboot.
 On Linux the passing reason, after the level's words, is "systemd backend: agent-team.slice holds the team, <n> live team session(s) in it".

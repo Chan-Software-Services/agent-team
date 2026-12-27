@@ -115,6 +115,13 @@ unset
 unset"
 }
 
+@test "a build through sccache has the team's compile server started" {
+  compile_server_stubs
+  RUSTC_WRAPPER=sccache teamd teamd_build
+  assert_equal "$status" 0
+  assert_contains "$(stub_calls systemd-run)" "--unit=agent-team-sccache-$SCCACHE_SERVER_PORT.service"
+}
+
 # wall-clock: freshness compares file times, which a test sets through touch -d from the moved
 # clock while the kernel writes a new file's, and the build's stamp, from the real one.
 # bats test_tags=wall-clock

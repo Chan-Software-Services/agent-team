@@ -363,6 +363,33 @@ reloaded the user manager"
   run_bin -0 team-capacity check
 }
 
+@test "a compile server that is not the team's is named" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  run_bin -0 team-capacity install
+  level_applied manual full 1080
+  stub_command sccache
+  listen_on_a_port
+  export SCCACHE_SERVER_PORT=$PORT
+  local unit=agent-team-sccache-$SCCACHE_SERVER_PORT.service
+
+  # The team's own unit holds the port: nothing to say.
+  user_unit_shows "$unit" ActiveState active
+  run_bin -0 team-capacity check
+  [[ $output != *"compile server"* ]]
+
+  # The port is another's.
+  user_unit_shows "$unit" ActiveState inactive
+  run_bin -1 team-capacity check
+  assert_contains "$output" "WARN "
+  assert_contains "$output" "a compile server that is not the team's listens on port $SCCACHE_SERVER_PORT, under the limits of whoever started it; fix: once no build runs, sccache --stop-server; the next tests/run rust, teamd build or Rust session starts the team's"
+
+  # A port nothing listens on: nothing to say.
+  kill "$LISTENER"
+  wait "$LISTENER" || true
+  run_bin -0 team-capacity check
+  [[ $output != *"compile server"* ]]
+}
+
 @test "with the worker login on but not usable, install writes today's drop-in and check passes, each naming why the daemon stays on the machine's own login" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   worker_login_on

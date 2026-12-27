@@ -487,6 +487,23 @@ jobs:
             sleep 0.5
           done
           node --test --test-timeout=300000 tests/toolkits/browser-scope.test.mjs
+      # The team's compile server (bin/lib/sccache-server.sh) in a unit of its own, with the pinned
+      # sccache and toolchain above, in the runner user's systemd manager. The unit runs in a user
+      # namespace, which this runner's AppArmor refuses an unprivileged user, so the step allows it
+      # first. AGENT_TEAM_LIVE_SYSTEMD runs the cases, which skip without it.
+      - name: Hold the team's compile server to a unit of its own
+        timeout-minutes: 10
+        env:
+          AGENT_TEAM_LIVE_SYSTEMD: "1"
+        run: |
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo loginctl enable-linger "$(id -un)"
+          for _ in $(seq 60); do
+            ! systemctl --user show -p Version >/dev/null 2>&1 || break
+            sleep 0.5
+          done
+          tests/vendor/bats-core/bin/bats tests/sccache-server-live.bats
 
   # The Cargo workspace, by tests/run rust's ten steps (fmt, clippy, nextest, doc tests, cargo-deny,
   # the policy's refusal of tests/fixtures/rust-deny, the crate rules, the comment checker, the

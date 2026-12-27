@@ -369,6 +369,14 @@ error: failed to read Cargo.lock"
   assert_equal "$(sort -u "$STUB_CALLS/rust-tmpdir")" unset
 }
 
+@test "tests/run rust has the team's compile server started before its steps" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  compile_server_stubs
+  RUSTC_WRAPPER=sccache run -0 --separate-stderr "$copy/tests/run" rust
+  assert_contains "$(stub_calls systemd-run)" "--unit=agent-team-sccache-$SCCACHE_SERVER_PORT.service"
+}
+
 @test "tests/run rust --changed runs nothing on a change to no Rust path, the steps on one, and --list prints the Rust paths" {
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"
@@ -538,7 +546,7 @@ rust: cargo fmt --all --check"
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
     tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
     bin/lib/repo-moves.json bin/lib/fence_rules.py tests/crate-rules tests/rust-tree-rules tests/rust-tree-exceptions tests/rust-reads \
-    bin/lib/time.jq bin/lib/ledger.jq bin/lib/stall-limits.json bin/lib/command_text.py bin/lib/team.sh bin/lib/platform.sh bin/lib/github-login.sh bin/lib/temp-files.sh bin/lib/teamd.sh bin/lib/inbox-rules bin/team-timers servers/fetch-extract.mjs tests/fixtures/ledger-2026-10-23.jsonl \
+    bin/lib/time.jq bin/lib/ledger.jq bin/lib/stall-limits.json bin/lib/command_text.py bin/lib/team.sh bin/lib/platform.sh bin/lib/github-login.sh bin/lib/temp-files.sh bin/lib/teamd.sh bin/lib/sccache-server.sh bin/lib/inbox-rules bin/team-timers servers/fetch-extract.mjs tests/fixtures/ledger-2026-10-23.jsonl \
     tests/fixtures/ledger-shapes/v0-v1.jsonl tests/fixtures/reports/builder/one.json \
     tests/fixtures/comment-check/baseline/src/lib.rs tests/fixtures/fold/ledger.jsonl \
     comment-check.toml comment-check-baseline.json CONTEXT.md docs/rust-core.md docs/adr/0001-x.md tests/run \
@@ -595,6 +603,7 @@ bin/lib/lifecycle.json
 bin/lib/platform.sh
 bin/lib/post-checks
 bin/lib/repo-moves.json
+bin/lib/sccache-server.sh
 bin/lib/stall-limits.json
 bin/lib/team.sh
 bin/lib/teamd.sh
