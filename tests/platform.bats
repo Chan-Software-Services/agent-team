@@ -1,10 +1,11 @@
 #!/usr/bin/env bats
 # bin/lib/platform.sh, through the library: Bash 5, Python 3.11 for the Python scripts that still
-# need it, and on macOS Homebrew's GNU tools first on PATH; and the library's tool directories from
-# bin/lib/tools.lock, first on PATH after them. A stubbed uname drives the macOS branch on Linux,
-# and $HOMEBREW_PREFIX points it at a fake Homebrew. The old-interpreter tests need a real one:
-# macOS has Bash 3.2 at /bin/bash and Python 3.9 at /usr/bin/python3, so they run on a Mac, and CI,
-# which runs no bats on macOS, skips them.
+# need it, and on macOS Homebrew's GNU tools first on PATH; and the library's tool directories,
+# those of bin/lib/tools.lock as bin/lib/tool-dirs holds them, first on PATH after them; and how the
+# library finds its own directory and the code checkout. A stubbed uname drives the macOS branch on
+# Linux, and $HOMEBREW_PREFIX points it at a fake Homebrew. The old-interpreter tests need a real
+# one: macOS has Bash 3.2 at /bin/bash and Python 3.9 at /usr/bin/python3, so they run on a Mac, and
+# CI, which runs no bats on macOS, skips them.
 
 load helpers/common
 
@@ -55,6 +56,80 @@ library_path() {
   bash -c 'source "$1/bin/lib/team.sh"; printf "%s\n" "$PATH"' library_path "$REPO_ROOT"
 }
 
+# library_places <directory> <path>: where the library sourced as <path> in <directory> says it is,
+# its TEAM_LIB, TEAM_CODE and TEAM_SNAPSHOT, one per line.
+library_places() {
+  bash -c 'cd "$1" && source "$2" && printf "%s\n" "$TEAM_LIB" "$TEAM_CODE" "$TEAM_SNAPSHOT"' library_places "$1" "$2"
+}
+
+@test "the library, sourced by an absolute path, starts no dirname and no jq, on Linux and on macOS" {
+  local os cmd
+  for cmd in dirname jq; do
+    printf 'exec %q "$@"\n' "$(command -v "$cmd")" >"$STUB_FIXTURES/$cmd.sh"
+  done
+  stub_command dirname jq
+  for os in Linux Darwin; do
+    stub_reply uname "$os"
+    run -0 --separate-stderr library_places / "$REPO_ROOT/bin/lib/team.sh"
+    assert_equal "$output" "$REPO_ROOT/bin/lib
+$REPO_ROOT"
+    assert_equal "$stderr" ""
+  done
+  assert_equal "$(stub_calls dirname)" ""
+  assert_equal "$(stub_calls jq)" ""
+}
+
+@test "the library finds its directory and the code checkout however it is named: relative, from its own directory, with .. or an empty part, and through a link" {
+  stub_reply uname Linux
+  local copy=$BATS_TEST_TMPDIR/a..copy/.code link=$BATS_TEST_TMPDIR/link from path
+  mkdir -p "$copy"
+  copy_bin "$copy/bin"
+  ln -s "$copy" "$link"
+  while read -r from path; do
+    run -0 library_places "$from" "$path"
+    assert_equal "$path: $output" "$path: $copy/bin/lib
+$copy"
+  done <<PATHS
+/ $copy/bin/lib/team.sh
+$copy bin/lib/team.sh
+$copy/bin ./lib/team.sh
+$copy/bin/lib team.sh
+$copy/bin/lib ./team.sh
+$copy/bin/hooks ../lib/team.sh
+/ $copy/bin/../bin/lib/team.sh
+/ $copy/./bin/lib/team.sh
+/ $copy//bin/lib/team.sh
+/ $copy/bin/lib//team.sh
+PATHS
+  # The link's own name stays, as the shell's logical directory keeps it.
+  run -0 library_places / "$link/bin/lib/team.sh"
+  assert_equal "$output" "$link/bin/lib
+$link"
+  run -0 library_places "$link/bin" lib/team.sh
+  assert_equal "$output" "$link/bin/lib
+$link"
+  # A link to the library's directory alone, which no bin/ is above.
+  ln -s "$copy/bin/lib" "$BATS_TEST_TMPDIR/library"
+  run -0 library_places / "$BATS_TEST_TMPDIR/library/team.sh"
+  assert_equal "$output" "$BATS_TEST_TMPDIR/library
+$(dirname "$BATS_TEST_TMPDIR")"
+}
+
+@test "from a copy of bin/ that names its checkout, the library is the copy's and the code checkout the one named" {
+  stub_reply uname Linux
+  local snap=$BATS_TEST_TMPDIR/snap
+  mkdir "$snap"
+  copy_bin "$snap/bin"
+  echo /some/checkout >"$snap/snapshot-of"
+  local path
+  for path in "$snap/bin/lib/team.sh" "$snap/bin/../bin/lib/team.sh"; do
+    run -0 library_places / "$path"
+    assert_equal "$output" "$snap/bin/lib
+/some/checkout
+$snap"
+  done
+}
+
 @test "on Linux the library leaves PATH as it is" {
   stub_reply uname Linux
   run -0 library_path
@@ -92,6 +167,79 @@ $brew/opt/python@3.12/libexec/bin"
   printf '%s\n' 'ID=ubuntu' >"$TEAM_OS_RELEASE"
   run -0 library_tool_dirs
   assert_equal "$output" ""
+}
+
+@test "a tool directory is found by the os-release file's first ID and ID_LIKE, quoted or not, and none is without jq, on another OS or without that file" {
+  stub_reply uname Linux
+  local release arch="$HOME/.local/bin
+$HOME/.nvm/$node_dir
+$HOME/.bun/bin
+$TEAM_SYSTEM_ROOT/usr/local/bin
+$HOME/.no-mistakes/bin
+$HOME/.cargo/bin"
+  for release in 'ID="arch"' "ID='arch'" $'ID=arch\nID=ubuntu' $'NAME=x\nID=endeavouros\nID_LIKE="other arch"'; do
+    printf '%s\n' "$release" >"$TEAM_OS_RELEASE"
+    run -0 library_tool_dirs
+    assert_equal "$release: $output" "$release: $arch"
+  done
+  # The last line has no line break.
+  printf 'ID=arch' >"$TEAM_OS_RELEASE"
+  run -0 library_tool_dirs
+  assert_equal "$output" "$arch"
+  for release in $'ID=ubuntu\nID=arch' $'ID=ubuntu\nID_LIKE=debian' 'ID=archer' 'ID_LIKE=archer' 'VERSION_ID=arch' ''; do
+    printf '%s\n' "$release" >"$TEAM_OS_RELEASE"
+    run -0 library_tool_dirs
+    assert_equal "$release: $output" "$release: "
+  done
+  rm "$TEAM_OS_RELEASE"
+  run -0 library_tool_dirs
+  assert_equal "$output" ""
+  echo ID=arch >"$TEAM_OS_RELEASE"
+  stub_reply uname FreeBSD
+  run -0 library_tool_dirs
+  assert_equal "$output" ""
+  stub_reply uname Linux
+  without_command jq
+  run -0 library_tool_dirs
+  assert_equal "$output" ""
+}
+
+@test "without TEAM_SYSTEM_ROOT a system tool directory is the machine's, and on macOS without Homebrew none is under its prefix" {
+  stub_reply uname Linux
+  unset TEAM_SYSTEM_ROOT
+  run -0 library_tool_dirs
+  assert_equal "$output" "$HOME/.local/bin
+$HOME/.nvm/$node_dir
+$HOME/.bun/bin
+/usr/local/bin
+$HOME/.no-mistakes/bin
+$HOME/.cargo/bin"
+  [[ ! -x /opt/homebrew/bin/brew && ! -x /usr/local/bin/brew ]] ||
+    skip "a standard Homebrew prefix holds brew here"
+  stub_reply uname Darwin
+  unset HOMEBREW_PREFIX
+  without_command brew
+  # A script that reports the missing Homebrew itself is not refused, as team-doctor is not.
+  run -0 bash -c 'platform_report=1; source "$1/bin/lib/team.sh"; tool_dirs' report "$REPO_ROOT"
+  assert_equal "$output" "$HOME/.local/bin
+$HOME/.nvm/$node_dir
+$HOME/.bun/bin
+$HOME/.no-mistakes/bin
+$HOME/.cargo/bin"
+}
+
+@test "a checkout without bin/lib/tool-dirs puts no tool directory on PATH, and says so in one line" {
+  stub_reply uname Linux
+  local copy=$BATS_TEST_TMPDIR/copy
+  mkdir -p "$copy" "$HOME/.bun/bin"
+  copy_bin "$copy/bin"
+  run -0 --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; printf "%s\n" "$PATH"' script "$copy"
+  assert_equal "$output" "$HOME/.bun/bin:$PATH"
+  assert_equal "$stderr" ""
+  rm "$copy/bin/lib/tool-dirs"
+  run -0 --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; printf "%s\n" "$PATH"' script "$copy"
+  assert_equal "$output" "$PATH"
+  assert_equal "$stderr" "script: cannot read $copy/bin/lib/tool-dirs, so no tool directory is put on PATH"
 }
 
 @test "the lock's Python formula on macOS is the one whose directory goes on PATH" {
