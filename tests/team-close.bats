@@ -996,7 +996,8 @@ assert_unchanged() {
   run_bin -1 team-close T1
   assert_contains "$output" "team-close: T1 cannot close, so nothing changed:"
   assert_contains "$output" "$wt (home, feat/T1-work) has not landed: head $(git -C "${wt:?}" rev-parse --short=7 HEAD) is on no branch of origin (2 commits not pushed) and is not the head of a merged PR"
-  assert_contains "$output" "--keep-worktree"
+  # The task is closed after it, so the sweep takes a kept worktree's stack: the hint says so.
+  assert_contains "$output" "  (--keep-worktree closes the task and keeps unlanded worktrees as they are, but the next team-stack sweep removes their team stacks with their data)"
   assert_equal "$(stub_calls gh)" '["pr","list","--repo","owner/home","--head","feat/T1-work","--state","merged","--json","number,headRefOid"]'
   assert_unchanged
 
