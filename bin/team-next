@@ -509,27 +509,32 @@
 # --from <role>".
 # One whose text is the path of a file with "Pictures: <path>, <path>" lines, as a planner writes a
 # question of looks, has that ask in full: --file is questions-<round>-ask.md, written beside the
-# file with each such line naming its options alone (Pictures: B1, B2), and one --attach is there
-# for each picture. A picture that is missing, or more than 10 under one question (the most one
+# file with each such line, a "- " list item too, naming its options alone (Pictures: B1, B2), and
+# one --attach is there for each picture. No link is followed to write it (write_unlinked): one is
+# refused, with exit 1. A picture that is missing, or more than 10 under one question (the most one
 # Discord message takes), is named, with no ask printed, and exit 1.
 # Daniel's pick beside the build: a pass of a task with a pick (pick/pick.json in its plan's task
 # directory) that has an option due in the verdict's project (pick_due in bin/lib/team.sh) first
 # puts the comparison look compare left in that project's worktree, pick/compare.json, in the task's
 # thread. A pass that sends findings back is a fix round, and compares nothing.
-# With no comparison of the reviewed head, or a due option's picture of the pick without its pair,
-# the last line is "merge pick: no comparison of <head8> with Daniel's pick: render team-brief T<n>
-# rereview --set since="<what is missing>"", and nothing else is handed on.
+# While an answer of Daniel's asks for fixes at the reviewed head, the last line is the round line
+# of that fix round, whatever the comparison says once it is made again there.
+# With no comparison of the reviewed head, or a due option's picture of the pick without its pair (a
+# pair whose file is no longer the one compared counts as none), the last line is "merge pick: no
+# comparison of <head8> with Daniel's pick: render team-brief T<n> rereview --set
+# since="<what is missing>"", and nothing else is handed on.
 # With no difference listed that Daniel has not accepted, it runs team post T<n> --file <compare.md>
 # with an --attach for each pair the thread does not hold (an attachment-posted of the task names
 # its file), 10 a message, and the pass goes on as without a pick.
 # Else it keeps those differences as pick/asked-<c8>.json (<c8> the first 8 characters of
-# compare.json's sha256, so a comparison made again is another ask), posts all but the last 10 pairs
-# and runs team ask T<n> pick-<c8> --file <the question> with those 10 attached: each difference as
-# **d1**, **d2** and on, with its option, view, words and reason, then **1** keep it as built, **2**
-# fix them all and **3** fix only some, written as 3 and their names. The last line is "paused:
-# asked Daniel pick-<c8> (the build differs from their pick in <n> places); take their answer with
-# team answer T<n> pick-<c8> <message id>, then run this same command again", and until they answer,
-# a rerun's is "paused: Daniel's answer to pick-<c8> is awaited; nothing is handed on until then".
+# compare.json's sha256, so a comparison made again is another ask; a link there is refused, as
+# above), posts all but the last 10 pairs and runs team ask T<n> pick-<c8> --file <the question>
+# with those 10 attached: each difference as **d1**, **d2** and on, with its option, view, words and
+# reason, then **1** keep it as built, **2** fix them all and **3** fix only some, written as 3 and
+# their names. The last line is "paused: asked Daniel pick-<c8> (the build differs from their pick
+# in <n> places); take their answer with team answer T<n> pick-<c8> <message id>, then run this same
+# command again", and until they answer, a rerun's is "paused: Daniel's answer to pick-<c8> is
+# awaited; nothing is handed on until then".
 # The rerun after the answer (pick_answer in bin/lib/ledger.jq reads the latest): on 1 the
 # differences are accepted, here and at later heads whatever their reason, and the pass goes on; on
 # 2 or 3 the last line is the round line of a fix round with the differences to fix and Daniel's
@@ -2215,13 +2220,34 @@ if [[ $handoff == round ]] && ! ledger_jq 'round_wait($project; $repo) != null' 
   exit 0
 fi
 
+# Writes <text> to <file>, following no link: one in a directory of its path below <root>, or in the
+# file's own name, is refused with nothing written: write_unlinked <root> <file> <text>
+write_unlinked() (
+  root=$(realpath -e -- "$1") || exit 1
+  dir=$(realpath -ms --relative-to="$1" -- "${2%/*}") name=${2##*/}
+  # What is written goes by the directory entered here, so one swapped for a link later is not
+  # followed either.
+  cd -- "${2%/*}" || exit 1
+  [[ $(pwd -P) == "$(realpath -ms -- "$root/$dir")" ]] ||
+    die "$2 is reached through a link, and nothing is written there: put a directory in the link's place, then run this again"
+  for at in "$name" "$name.new"; do
+    [[ ! -L $at ]] || die "${2%/*}/$at is a link, and nothing is written there: remove it, then run this again"
+  done
+  rm -f -- "$name.new"
+  # noclobber creates the file or fails, and the rename replaces a name without following it.
+  set -o noclobber
+  printf '%s' "$3" >"$name.new" || exit 1
+  mv -fT -- "$name.new" "$name"
+)
+
 # picture_ask: for a question report whose text is the path of a file with a Pictures: line, writes
 # the ask's own file and sets asked_file, asked_role and attached (the --attach options) to what
 # the ask takes (see the header); any other report leaves them as they are.
 picture_ask() {
-  # The label may be indented or bold: a line left unread would drop its pictures unsaid.
-  local label='^[[:space:]]*(\*\*Pictures:\*\*|Pictures:)'
-  local file role line question='the round' picture option options text='' n=0
+  # The label may be indented, bold or a list item: a line left unread would drop its pictures
+  # unsaid.
+  local label='^[[:space:]]*(-[[:space:]]+)?(\*\*Pictures:\*\*|Pictures:)'
+  local file role line question='the round' picture option options text='' n=0 worktree root=/
   local -a pictures problems=()
   local -A seen attach=()
   json_vars file='map(select(.event == "question")) | last | .text // empty' \
@@ -2258,7 +2284,10 @@ picture_ask() {
     die "no ask for $task's QUESTION in $file: ${line#; }; have its sender set that right, then run this again"
   fi
   asked_file=${file%.md}-ask.md asked_role=$role
-  printf '%s' "$text" >"$asked_file"
+  while IFS= read -r worktree; do
+    [[ $asked_file != "$worktree"/* ]] || root=$worktree
+  done < <(task_worktrees "$task" | jq -r .worktree)
+  write_unlinked "$root" "$asked_file" "$text" || exit 1
   asked_file=$(printf '%q' "$asked_file")
 }
 
@@ -2475,6 +2504,11 @@ show_comparison() {
   local project=$1 list next waits
   pick_state "$task" "$project" "$reviewed" <<<"$events"
   [[ $pick != null ]] || return 0
+  if [[ -n $pick_held ]]; then
+    [[ $holds != holds ]] || holder_refusal
+    round_line "$pick_fix, listed in $pick_path/asked-${pick_held:5:8}.json"
+    exit 0
+  fi
   if [[ -n $pick_missing ]]; then
     echo "merge pick: no comparison of $short with Daniel's pick: render team-brief $task rereview --set since=\"$pick_missing\""
     exit 0
@@ -2491,18 +2525,12 @@ show_comparison() {
     echo "paused: Daniel's answer to $pick_id is awaited; nothing is handed on until then"
     exit 0
   fi
-  if [[ $pick_answered == [23] ]]; then
-    [[ $holds != holds ]] || holder_refusal
-    round_line "$pick_fix, listed in $pick_path/asked-$pick_c8.json"
-    exit 0
-  fi
   # The first ask, or one more after an answer that accepted nothing: the list kept once an ask
   # names it stays, since its answer is read by it.
   list=$pick_list
   if [[ -z $pick_id || $list == null ]]; then
     list=$pick_open
-    jq . <<<"$list" >"$pick_dir/asked-$pick_c8.json.new"
-    mv "$pick_dir/asked-$pick_c8.json.new" "$pick_dir/asked-$pick_c8.json"
+    write_unlinked "${pick_dir%"/$pick_path"}" "$pick_dir/asked-$pick_c8.json" "$(jq . <<<"$list")"$'\n' || exit 1
   fi
   [[ $pick_answered == '?' ]] || pick_words=''
   next=pick-$pick_c8

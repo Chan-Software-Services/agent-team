@@ -612,9 +612,12 @@ pick_place() {
 # due there (pick_due), else an object read from compare.json, the comparison `look compare` left in
 # <project>'s worktree, the lists asked about beside it (asked-<c8>.json) and the ledger, with its
 # parts in variables of their own:
+# pick_held, the latest ask whose answer still asks for fixes at <head>, "" with none, and pick_fix,
+# those differences and Daniel's words, as a round names them (pick_held in ledger.jq): both hold
+# whatever compare.json now says.
 # pick_missing, what a comparison of <head> lacks, "" when it is whole: every picture the plan's
-# pick has of a due option is paired, and every pair is on disk; with something missing no other but
-# pick_c8 is set.
+# pick has of a due option is paired, and every pair is on disk with the sha256 compare.json has of
+# it; with something missing only pick_c8, pick_held and pick_fix are set beside it.
 # pick_c8, the first 8 characters of compare.json's sha256; pick_pairs, the file names of its pairs,
 # and pick_unposted, those no attachment-posted of the task names, JSON lists.
 # pick_open, the differences Daniel has not accepted (pick_accepted), and pick_list, the list
@@ -622,13 +625,12 @@ pick_place() {
 # pick_id, the latest ask of this comparison, "" with none; pick_answered, 1, 2, 3 or ? as
 # pick_answer reads its answer, ? too when its list is gone, "" while there is none, with
 # pick_words, Daniel's words.
-# pick_fix, on a 2 or a 3, the differences to fix and Daniel's words, as a round names them.
 # shellcheck disable=SC2034 # what it sets is the caller's to read
 pick_state() {
   local task=$1 project=$2 head=$3 events due plan part shots compare='null' found
   local -a shot_lists=()
   pick=null pick_missing='' pick_c8='' pick_pairs='[]' pick_unposted='[]' pick_open='[]' pick_list='null'
-  pick_id='' pick_answered='' pick_words='' pick_fix=''
+  pick_id='' pick_answered='' pick_words='' pick_held='' pick_fix=''
   events=$(cat)
   due=$(pick_due "$task" "$project") || die "cannot tell which options of Daniel's pick are due in $project"
   [[ -n $due ]] || return 0
@@ -644,16 +646,18 @@ pick_state() {
       "$pick_dir/compare.json" 2>/dev/null) || die "$pick_dir/compare.json is no comparison look compare wrote"
     pick_c8=$(sha256sum <"$pick_dir/compare.json" | cut -c 1-8)
   fi
-  found=$(find "$pick_dir" -maxdepth 1 -type f -name 'pair-*.png' -printf '%f\n' 2>/dev/null) || found=''
+  found=$(cd -- "$pick_dir" 2>/dev/null && find . -maxdepth 1 -type f -name 'pair-*.png' -exec sha256sum {} +) || found=''
   pick=$(ledger_jq '. as $events
-    | ($due | split("\n")) as $due | ($found | split("\n")) as $found
+    | ($due | split("\n")) as $due
+    | [$found | split("\n")[] | capture("^(?<sha256>[0-9a-f]{64}) [ *][.]/(?<file>.*)$")] as $found
     | # A title or a name goes in a command the coordinator copies.
       def plain: gsub("[^A-Za-z0-9._ -]"; "");
-    if $compare == null then {missing: "there is no comparison of \($due | and_text | plain) with the pick yet"}
+    (pick_held($lists; $project; $head; $compare; $c8) // {id: "", fix: ""}) as $held
+    | if $compare == null then {missing: "there is no comparison of \($due | and_text | plain) with the pick yet"}
     elif same_head($compare.head; $head) | not then
       {missing: "the comparison of \($due | and_text | plain) with the pick is of \($compare.head[:8] | plain), an earlier head"}
     else
-      [$compare.pairs[] | select(.file | IN($found[]))] as $whole
+      [$compare.pairs[] | select({sha256, file} | IN($found[]))] as $whole
       | [($shots[] | select(.option | IN($due[])) | {option, view}),
          ($due[] | select(. as $option | any($shots[]; .option == $option) | not) | {option: ., view: null}),
          ($compare.pairs[] | {option, view})
@@ -672,13 +676,13 @@ pick_state() {
              else $events | pick_answer($id; $list | length) end) as $answer
           | {missing: "", pairs: $pairs, unposted: ($pairs - $posted),
              open: [$compare.differences[] | select({option, view, words} | IN($accepted[]) | not)],
-             list: $list, id: $id, n: $answer.n, words: ($answer.words // ""),
-             fix: pick_fix($answer; $list; $id)}
+             list: $list, id: $id, n: $answer.n, words: ($answer.words // "")}
         end
-    end' -c --arg due "$due" --arg found "$found" --arg head "$head" --arg c8 "$pick_c8" --argjson shots "$shots" \
+    end
+    | . + {held: $held.id, fix: $held.fix}' -c --arg project "$project" --arg due "$due" --arg found "$found" --arg head "$head" --arg c8 "$pick_c8" --argjson shots "$shots" \
     --argjson compare "$compare" --argjson lists "$pick_lists" <<<"$events") || die "cannot compare $task's build with Daniel's pick"
   json_vars pick_missing=.missing pick_pairs=.pairs pick_unposted=.unposted pick_open=.open pick_list='.list | tojson' \
-    pick_id=.id pick_answered=.n pick_words=.words pick_fix=.fix <<<"$pick" || exit 1
+    pick_id=.id pick_answered=.n pick_words=.words pick_held=.held pick_fix=.fix <<<"$pick" || exit 1
 }
 
 # How the PR of <project> at <head> stands beside Daniel's pick, for team-merge: one JSON object,
@@ -689,15 +693,16 @@ pick_state() {
 # With an option due in <project> (pick_due), the comparison must be of the reviewed head
 # (reviewed_head, so a head team-catch-up made keeps its review's: the caller checks with git that
 # it did), hold every pair, be in the task's thread, and list no difference Daniel has not accepted
-# (pick_state), with no ask about another comparison still open. Fails, the reason on stderr, when
-# any of it cannot be read:
+# (pick_state), with no ask about another comparison still open; an answer that asks for fixes at
+# that head is the one problem named, whatever the comparison says. Fails, the reason on stderr,
+# when any of it cannot be read:
 # pick_check T<n> <project> <head>
 pick_check() {
   local task=$1 project=$2 head=$3 found dir line hash='' events reviewed='' count again posts='' fixes='' asks='' waits id
   # shellcheck disable=SC2034 # pick_state sets each, and not every one is read here
   local pick pick_missing pick_c8 pick_pairs pick_unposted pick_open pick_list pick_id pick_answered pick_words
   # shellcheck disable=SC2034 # as above
-  local pick_fix pick_dir pick_path pick_lists
+  local pick_held pick_fix pick_dir pick_path pick_lists
   local -a pick_wants=()
   found=$(plan_task_dir "$task") || return 1
   dir=${found%%$'\t'*}
@@ -724,6 +729,9 @@ pick_check() {
     fi
     if [[ $pick == null ]]; then
       reviewed=''
+    elif [[ -n $pick_held ]]; then
+      [[ -z $pick_missing ]] || reviewed=''
+      pick_wants+=("Daniel asked for fixes in $pick_held: $again$fixes")
     elif [[ -n $pick_missing ]]; then
       reviewed=''
       pick_wants+=("no comparison of ${head:0:8} with Daniel's pick: render team-brief $task rereview --set since=\"$pick_missing\"")
@@ -731,9 +739,7 @@ pick_check() {
       if [[ $pick_unposted != '[]' ]]; then
         pick_wants+=("the comparison of ${head:0:8} is not in the thread: $again$posts")
       fi
-      if [[ $pick_open != '[]' && $pick_answered == [23] ]]; then
-        pick_wants+=("Daniel asked for fixes in $pick_id: $again$fixes")
-      elif [[ $pick_open != '[]' ]]; then
+      if [[ $pick_open != '[]' ]]; then
         count=$(jq -rn --argjson list "$pick_list" --argjson open "$pick_open" \
           '($list // $open | length) as $n | "\($n) difference\(if $n == 1 then "" else "s" end)"') || return 1
         if [[ -n $pick_id && -z $pick_answered ]]; then

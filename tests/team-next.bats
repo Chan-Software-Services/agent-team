@@ -385,27 +385,55 @@ question_line() {
   local dir=$wt/.scratch/task round shots
   round=$dir/questions-2.md shots=$dir/looks/list/shots
   mkdir -p "$shots"
-  touch "$shots"/{B1-phone,B1-desktop,B2-phone,C1-phone}.png
-  printf '%s\n' "2 questions." "" "**Q3** - **List**: which?" \
+  touch "$shots"/{B1-phone,B1-desktop,B2-phone,C1-phone,D1-phone}.png
+  printf '%s\n' "3 questions." "" "**Q3** - **List**: which?" \
     "Pictures: $shots/B1-phone.png, $shots/B1-desktop.png, $shots/B2-phone.png" "Recommended: B1" "" \
-    "**Q4** - **Head**: which?" "  **Pictures:** $shots/C1-phone.png, $shots/B2-phone.png" >"$round"
+    "**Q4** - **Head**: which?" "  **Pictures:** $shots/C1-phone.png, $shots/B2-phone.png" "" \
+    "**Q5** - **Foot**: which?" "- Pictures: $shots/D1-phone.png" >"$round"
   sends planner question "text=$round"
   run_bin -0 team-next T7 --report "$id"
   assert_equal "${lines[-1]}" "$(question_line "$dir/questions-2-ask.md" planner \
-    " --attach $shots/B1-phone.png --attach $shots/B1-desktop.png --attach $shots/B2-phone.png --attach $shots/C1-phone.png")"
-  assert_equal "$(cat "$dir/questions-2-ask.md")" "2 questions.
+    " --attach $shots/B1-phone.png --attach $shots/B1-desktop.png --attach $shots/B2-phone.png --attach $shots/C1-phone.png --attach $shots/D1-phone.png")"
+  assert_equal "$(cat "$dir/questions-2-ask.md")" "3 questions.
 
 **Q3** - **List**: which?
 Pictures: B1, B2
 Recommended: B1
 
 **Q4** - **Head**: which?
-Pictures: C1, B2"
+Pictures: C1, B2
+
+**Q5** - **Foot**: which?
+Pictures: D1"
   # A brief names the round from ~, and a rerun prints the same.
   local ask=${lines[-1]} first=$id
   sends planner question "text=~${round#"$HOME"}"
   run_bin -0 team-next T7 --report "$id"
   assert_equal "${lines[-1]}" "${ask/"$first"/"$id"}"
+}
+
+@test "a question's own file of its ask is never written through a link, in its name or in a directory above it" {
+  launched f0000001 "" '[]' planner
+  local dir=$wt/.scratch/task outside=$BATS_TEST_TMPDIR/outside
+  mkdir -p "$dir/shots"
+  touch "$dir/shots/B1-phone.png"
+  printf '%s\n' "**Q1** - **List**: which?" "Pictures: $dir/shots/B1-phone.png" >"$dir/questions-2.md"
+  echo "a known line" >"$outside"
+  ln -s "$outside" "$dir/questions-2-ask.md"
+  sends planner question "text=$dir/questions-2.md"
+  run_bin -1 team-next T7 --report "$id"
+  assert_contains "$output" "is a link"
+  assert_equal "$(<"$outside")" "a known line"
+  run -1 grep -F 'team ask' <<<"$output"
+  # The same file named through a linked directory, inside the worktree and out of it.
+  rm "$dir/questions-2-ask.md"
+  mkdir "$BATS_TEST_TMPDIR/away"
+  cp "$dir/questions-2.md" "$BATS_TEST_TMPDIR/away/"
+  ln -s "$BATS_TEST_TMPDIR/away" "$dir/linked"
+  sends planner question "text=$dir/linked/questions-2.md"
+  run_bin -1 team-next T7 --report "$id"
+  assert_contains "$output" "is reached through a link"
+  run -1 test -e "$BATS_TEST_TMPDIR/away/questions-2-ask.md"
 }
 
 @test "a question's missing picture or 11th one is named with no ask printed, and a file with no pictures line asks as before" {

@@ -30,7 +30,8 @@ compared() {
   for pair in "${@:3}"; do
     name=pair-${pair%/*}-${pair#*/}-$(sha256sum <<<"$pair $1" | cut -c 1-8).png
     echo "$pair" >"$dir/$name"
-    pairs=$(jq -c --arg o "${pair%/*}" --arg v "${pair#*/}" --arg f "$name" '. + [{option: $o, view: $v, file: $f, sha256: "0"}]' <<<"$pairs")
+    pairs=$(jq -c --arg o "${pair%/*}" --arg v "${pair#*/}" --arg f "$name" \
+      --arg s "$(sha256sum <"$dir/$name" | cut -c 1-64)" '. + [{option: $o, view: $v, file: $f, sha256: $s}]' <<<"$pairs")
   done
   echo "Your pick beside the built screen at ${1:0:8}." >"$dir/compare.md"
   jq -n --arg h "$1" --argjson p "$pairs" --argjson d "$2" '{head: $h, options: ($p | map(.option) | unique), pairs: $p, differences: $d}' \

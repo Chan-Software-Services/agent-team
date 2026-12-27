@@ -1022,6 +1022,14 @@ merges_by_itself() {
   refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"the comparison has no pair of B2 phone\""
 }
 
+@test "a pair's picture changed since the comparison refuses the merge" {
+  picked_default B2
+  compared "$head" '[]' B2/phone B2/desktop
+  pairs_posted
+  echo "another picture" | tee "${wt:?}"/.scratch/task/pick/pair-B2-phone-*.png >/dev/null
+  refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"the comparison has no pair of B2 phone\""
+}
+
 @test "a comparison with no difference merges by itself once each of its pairs is in the thread" {
   picked_default B2
   compared "$head" '[]' B2/phone B2/desktop
@@ -1053,6 +1061,32 @@ merges_by_itself() {
   answers 2
   refused "Daniel asked for fixes in pick-$c8: run team-next T14 --report <the passing review's report id>, which hands them to the builder"
   answers 1
+  merges_by_itself
+}
+
+@test "an answer that asks for fixes holds the merge at its head whatever the comparison says once made again" {
+  local answer asked
+  local -a differences
+  picked_default B2
+  for answer in 2 "3 d2"; do
+    differences=('B2/desktop/no shadow')
+    [[ $answer == 2 ]] || differences=('B2/phone/the header is taller' 'B2/desktop/no border')
+    compared "$head" "$(differ "${differences[@]}")" B2/phone B2/desktop
+    pairs_posted
+    asked_about
+    asked=pick-$c8
+    answers "$answer"
+    compared "$head" '[]' B2/phone B2/desktop
+    pairs_posted
+    refused "Daniel asked for fixes in $asked: run team-next T14 --report <the passing review's report id>, which hands them to the builder"
+    # Nor does another difference listed in its place, or no comparison at all, let it go.
+    compared "$head" "$(differ 'B2/phone/the title is blue')" B2/phone B2/desktop
+    refused "Daniel asked for fixes in $asked: run team-next T14 --report <the passing review's report id>, which hands them to the builder"
+    rm "${wt:?}/.scratch/task/pick/compare.json"
+    refused "Daniel asked for fixes in $asked: run team-next T14 --report <the passing review's report id>, which hands them to the builder"
+    answers 1 "$asked"
+  done
+  compared "$head" '[]' B2/phone B2/desktop
   merges_by_itself
 }
 

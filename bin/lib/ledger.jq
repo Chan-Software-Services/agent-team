@@ -2281,6 +2281,27 @@ def pick_fix($answer; $list; $id):
       + ", the differences from Daniel\u0027s pick they want fixed (their answer to \($id): \($answer.words))"
   end;
 
+# The latest ask whose answer still asks for fixes at the head $head of $project, as {id, fix}, fix
+# as pick_fix writes it; null with none. An ask counts when $lists has its comparison's list, no
+# later ask of that comparison follows it, it was made at $head, and its answer has a difference
+# fixed that no other answer accepts. The head it was made at is $compare.head for one of $compare,
+# the comparison on disk (<c8> $c8), else that of the project's latest review before it.
+# Over the events.
+def pick_held($lists; $project; $head; $compare; $c8):
+  . as $events
+  | pick_accepted($lists) as $accepted
+  | project_reviews($project) as $reviews
+  | [range(length) as $i | $events[$i] | select(.event == "asked" and (.id | is_pick_ask)) | .id as $id
+     | $id[5:13] as $of | $lists[$of] as $list
+     | select($list != null and ($events | pick_ask($of)) == $id)
+     | (if $of == $c8 then $compare.head else $events[[$reviews[] | select(. < $i)] | last // empty].head end) as $at
+     | select(same_head($at; $head))
+     | ($events | pick_answer($id; $list | length)) as $answer
+     | select($answer.n | IN("2", "3"))
+     | select(any($answer.fix[]; $list[. - 1] | {option, view, words} | IN($accepted[]) | not))
+     | {id: $id, fix: pick_fix($answer; $list; $id)}]
+  | last;
+
 # A task's state from its events and the session list, its worktrees as paths on this machine,
 # whose home directory is $home (local_worktree); team-state adds the pr part.
 def task_state($sessions; $home):

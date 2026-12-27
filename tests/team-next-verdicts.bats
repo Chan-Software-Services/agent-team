@@ -1193,6 +1193,58 @@ Reply with the number of one:"
   assert_contains "$(tail -n 1 <<<"$output")" "T7 STOW; its paused stowed report goes to team-next --report, which launches the round"
 }
 
+@test "a 2 or a 3 hands the builder its fixes at its head whatever the comparison says once made again" {
+  local answer asked line
+  local -a differences
+  live b0000001 120000
+  ask_stub
+  picked B2
+  for answer in 2 "3 d2"; do
+    differences=("B2/desktop/no shadow")
+    [[ $answer == 2 ]] || differences=("B2/phone/the button is lower" "B2/desktop/no border")
+    compared "$sha" "$(differ "${differences[@]}")" B2/phone B2/desktop
+    [[ -n ${asked:-} ]] || pass_reported "$sha"
+    hands_on "$(pick_asked "pick-$c8" "$([[ $answer == 2 ]] && echo "1 place" || echo "2 places")")"
+    asked=pick-$c8
+    answered_ask "$asked" "$answer"
+    line=$(pick_fix_line "$([[ $answer == 2 ]] && echo "d1 (B2 desktop: no shadow)" || echo "d2 (B2 desktop: no border)")" "$asked" "$answer")
+    compared "$sha" '[]' B2/phone B2/desktop
+    hands_on "$line"
+    # Nor does another difference listed in its place, or no comparison at all, let it go.
+    compared "$sha" "$(differ "B2/phone/the title is blue")" B2/phone B2/desktop
+    hands_on "$line"
+    rm "$wt/.scratch/task/pick/compare.json"
+    hands_on "$line"
+    answered_ask "$asked" 1
+  done
+  compared "$sha" '[]' B2/phone B2/desktop
+  hands_on "$(arm_line "$sha")"
+}
+
+@test "the list asked about is never written through a link, in its name or in a directory above it" {
+  local pick=$wt/.scratch/task/pick outside=$BATS_TEST_TMPDIR/outside name
+  live b0000001 120000
+  ask_stub
+  picked B2
+  compared "$sha" "$(differ "B2/phone/no shadow")" B2/phone B2/desktop
+  pass_reported "$sha"
+  # A list team-next can read, so that it comes as far as writing its own.
+  echo "[]" >"$outside"
+  for name in "asked-$c8.json.new" "asked-$c8.json"; do
+    ln -s "$outside" "$pick/$name"
+    run_bin -1 --separate-stderr team-next T7 --report "$id"
+    assert_contains "$stderr" "is a link"
+    assert_equal "$(<"$outside")" "[]"
+    rm "$pick/$name"
+  done
+  mv "$pick" "$BATS_TEST_TMPDIR/pick"
+  ln -s "$BATS_TEST_TMPDIR/pick" "$pick"
+  run_bin -1 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$stderr" "is reached through a link"
+  run -1 compgen -G "$BATS_TEST_TMPDIR/pick/asked-*"
+  assert_equal "$(ask_calls)" ""
+}
+
 @test "an answer about the differences that is not plainly one choice accepts nothing and is asked once more under the next id, quoting it" {
   local answer n=1 ask
   live b0000001 120000
