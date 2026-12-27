@@ -507,7 +507,7 @@ impl Platform for MacPlatform {
     }
 
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
-        process::spawn(spec)
+        process::spawn_alone(spec)
     }
 
     fn signal(&self, child: &Child, signal: Signal) -> Result<(), Error> {
