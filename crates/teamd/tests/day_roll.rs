@@ -1254,6 +1254,24 @@ fn an_add_sent_again_after_its_to_do_was_kept_and_the_day_ended_prints_no_number
 }
 
 #[test]
+fn an_add_sent_again_after_its_to_do_was_given_a_date_and_the_day_ended_prints_no_number() {
+    let added = "9000000000000001";
+    let date = "9000000000000002";
+    let town = Town::with_assistant(&monday(), &at(MON, "23:57"));
+    town.says(added, &at(MON, "23:55"));
+    town.says(date, &at(MON, "23:58"));
+    town.add(TICKETS, Some(added)).expect("added");
+    town.set(&at(MON, "23:59"));
+    town.date(3, TUE, Some(date)).expect("put off");
+
+    town.set(&at(TUE, "00:05"));
+    town.beat();
+    let retried = town.add(TICKETS, Some(added)).expect("the retry answers");
+
+    assert_eq!(retried.did.as_deref(), Some("added Book the tickets"));
+}
+
+#[test]
 fn a_keep_and_a_done_both_sent_before_midnight_and_run_after_it_close_the_kept_to_do() {
     let keep = "9000000000000001";
     let done = "9000000000000002";
