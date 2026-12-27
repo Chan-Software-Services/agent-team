@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Install the pinned MCP servers the toolkits run, exactly as servers/package-lock.json pins them.
+# Install the pinned MCP servers the toolkits run, exactly as servers/package-lock.json pins them,
+# and the lsp toolkit's language servers, exactly as servers/lsp/package-lock.json pins them.
 #
 # Usage: servers/install [--force]
-# Runs npm ci --ignore-scripts into servers/node_modules (gitignored), staging the install beside
-# it and swapping it in only once npm ci succeeds, so a failed run leaves the last install alone.
-# Does nothing when the install already matches package.json and the lock; --force reinstalls.
+# Runs npm ci --ignore-scripts into servers/node_modules and servers/lsp/node_modules (both
+# gitignored), each in a staging copy beside them, and swaps both in only once both npm ci runs
+# succeeded, so a failed run leaves the last install of each alone. Nothing goes on PATH.
+# The install's stamp, servers/node_modules/.installed-from, is the sha256 of servers/package.json,
+# servers/package-lock.json, servers/lsp/package.json and servers/lsp/package-lock.json, read in
+# that order; the install is up to date when the stamp matches and servers/lsp/node_modules is a
+# directory, and then the script does nothing; --force reinstalls.
 # Safe to re-run, and two runs at once take turns.
 set -euo pipefail
 # The team home is never read here, so a fresh clone or CI installs with none named.
@@ -26,10 +31,11 @@ command -v npm >/dev/null || die "npm is not on PATH"
 exec 9>"$dir/.install.lock"
 flock -x 9
 
-# The install records the package.json and lock it came from; a match means nothing to do.
-want=$(cat "$dir/package.json" "$dir/package-lock.json" | sha256sum | cut -d' ' -f1)
+# The install records the four package files it came from; a match means nothing to do.
+want=$(cat "$dir/package.json" "$dir/package-lock.json" "$dir/lsp/package.json" "$dir/lsp/package-lock.json" |
+  sha256sum | cut -d' ' -f1)
 stamp=$dir/node_modules/.installed-from
-if [[ $force == 0 && -f $stamp && $(cat "$stamp") == "$want" ]]; then
+if [[ $force == 0 && -f $stamp && $(cat "$stamp") == "$want" && -d $dir/lsp/node_modules ]]; then
   echo "servers: up to date"
   exit 0
 fi
@@ -38,12 +44,20 @@ fi
 staging=$(team_mktemp -d "$dir/.staging.XXXXXX")
 old=$dir/.old.$$
 team_tmp_add "$old"
+mkdir "$staging/lsp"
 cp "$dir/package.json" "$dir/package-lock.json" "$staging/"
-(cd "$staging" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error) ||
-  die "npm ci failed; the previous install, if any, is unchanged"
+cp "$dir/lsp/package.json" "$dir/lsp/package-lock.json" "$staging/lsp/"
+# Each package's directory under servers/, as its messages name it.
+for package in '' lsp/; do
+  (cd "$staging/$package" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error) ||
+    die "npm ci failed for servers/${package}package-lock.json; the previous installs, if any, are unchanged"
+done
 echo "$want" >"$staging/node_modules/.installed-from"
 
 # Running servers keep the files they opened, so swapping under them is safe.
-if [[ -d $dir/node_modules ]]; then mv "$dir/node_modules" "$old"; fi
+mkdir "$old"
+if [[ -d $dir/node_modules ]]; then mv "$dir/node_modules" "$old/node_modules"; fi
+if [[ -d $dir/lsp/node_modules ]]; then mv "$dir/lsp/node_modules" "$old/lsp"; fi
 mv "$staging/node_modules" "$dir/node_modules"
-echo "servers: installed from package-lock.json"
+mv "$staging/lsp/node_modules" "$dir/lsp/node_modules"
+echo "servers: installed from package-lock.json and lsp/package-lock.json"

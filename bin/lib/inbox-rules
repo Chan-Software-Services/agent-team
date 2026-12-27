@@ -49,10 +49,12 @@ guild=$(jq -r --arg channel "$COORDINATOR_CHANNEL" '
 # ledger shows it was needed. That read gives the items, then the events of each task with one,
 # which team-tickets takes by file.
 own=$(own_projects 2>"$scratch/registry") || own=null
-ledger_read open 'open_ledger_events | (default_may_hold or carry_may_hold) as $needed
+ledger_read open 'open_ledger_events as $events
+  | $events | with_folds
+  | (default_may_hold or carry_may_hold) as $needed
   | inbox_items(if $needed then $own else {projects: [], app: null} end) as $inbox
   | {needed: $needed, inbox: $inbox},
-    (events_of([$inbox.items[].task]) | group_by(.task)[] | {task: .[0].task, events: .})' \
+    ($events | events_of([$inbox.items[].task]) | group_by(.task)[] | {task: .[0].task, events: .})' \
   -nRc --argjson own "$own" >"$scratch/all" || exit 1
 head -n 1 "$scratch/all" >"$scratch/read"
 tail -n +2 "$scratch/all" | jq -r '"\(.task)\t\(.events | tojson)"' >"$scratch/tasks"

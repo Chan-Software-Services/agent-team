@@ -2,6 +2,8 @@
   "enabledPlugins": {
     "discord@claude-plugins-official": false,
     "mongodb-atlas@claude-plugins-official": false,
+    "typescript-lsp@claude-plugins-official": false,
+    "pyright-lsp@claude-plugins-official": false,
     "cc-plugin-plugin-authoring@builtin": false,
     "cc-plugin-easel@builtin": false
   },

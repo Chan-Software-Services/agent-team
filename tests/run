@@ -80,10 +80,10 @@
 # bin/lib/platform.sh, bin/lib/ledger.jq, bin/lib/ledger-contract.json, tests/helpers/common.bash,
 # tests/run, tests/shards, tests/fixtures/ or tests/vendor/, and each file under bin/ that team.sh
 # or platform.sh reads or runs in its code ($TEAM_LIB/<file>, a bin/ script, a jq include:
-# tools.jq, tools.lock, records, guarded, team and others), which every test runs through. The
-# library's and the harness's own files listed above are never followed as a caller or user of a
-# changed file, or most of bin/lib would reach the whole suite; a file the library reads or runs is,
-# like any other. A named base that is no commit is a usage error; a missing origin/dev is refused.
+# tool-dirs, records, guarded, team and others), which every test runs through. The library's and
+# the harness's own files listed above are never followed as a caller or user of a changed file, or
+# most of bin/lib would reach the whole suite; a file the library reads or runs is, like any other.
+# A named base that is no commit is a usage error; a missing origin/dev is refused.
 # With --clock-ahead <days> --touched <base>, bats runs the files a change touches with the wall
 # clock <days> days ahead (a whole number from 1 to 99999), as CI's future-clock job does, so a test
 # that will fail on a later date fails in the change that writes it: each tests/<name>.bats file the
@@ -291,9 +291,10 @@ fi
 # Every shell file (bin/lib/shell-files.sh's shape: *.sh, *.bash, *.bats or a sh or bash shebang)
 # under bin/, tests/, servers/ and toolkits/. This scope is shellcheck's own, wider than the tests'
 # source files the pre-commit hook and tests/helpers/shell_source.py read: it keeps tests/fixtures/,
-# whose scripts run in tests, and leaves out tests/vendor, servers/node_modules and servers/.*.
+# whose scripts run in tests, and leaves out tests/vendor, servers/node_modules,
+# servers/lsp/node_modules and servers/.*.
 shell_scripts() {
-  (cd "$root" && find bin tests servers toolkits \( -path tests/vendor -o -path servers/node_modules -o -path 'servers/.*' \) -prune -o -type f -print0 | sort -z) |
+  (cd "$root" && find bin tests servers toolkits \( -path tests/vendor -o -path servers/node_modules -o -path servers/lsp/node_modules -o -path 'servers/.*' \) -prune -o -type f -print0 | sort -z) |
     shell_files_among "$root" | tr '\0' '\n'
 }
 
