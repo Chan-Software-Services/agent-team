@@ -323,7 +323,7 @@ stow_wait() {
                 | ($by[$task] // []) as $events
                 | ($events | latest_index("stowing")) as $stowing
                 # The answer is a pause the fold still holds: a resumed that ended it says the
-                # worker has gone on since, and it is asked again.
+                # worker has gone on since, and it is still waited for.
                 | select($events | lifecycle
                     | any(.parks[]; .i > $stowing and .cause == "stow"
                         and (if .session then .session == $session.id or .session == $session.name
