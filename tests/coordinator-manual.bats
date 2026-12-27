@@ -558,11 +558,11 @@ $WORKER_INSTRUCTIONS"
   section ops 'What you do' | grep -qxF -- '- Refer to Daniel with they/them, in every report and in `.scratch/answer.md`.'
 }
 
-# T232: an ops session with prod-mongo backs up through its skill, and the manual launches it and
+# T232: an ops session with prod-mongo works through its skills, and the manual launches it, and
 # offers a backup where OPERATIONS.md's rule needs one, and a rehearsal; restoring and an undo stay
 # Daniel's own commands.
-@test "the ops role backs up only through prod-mongo's skill, and the 20-document rule holds with and without it" {
-  local body skill=backing-up-production-data rehearsing=rehearsing-production-changes
+@test "the ops role uses prod-mongo only through its skills, and the 20-document rule holds with and without it" {
+  local body skill=backing-up-production-data rehearsing=rehearsing-production-changes checking=checking-production-integrity
   body=$(section ops 'Backups, rehearsals and checks (only with `prod-mongo`)')
   [[ -f $REPO_ROOT/toolkits/prod-mongo/skills/$skill/SKILL.md ]]
   grep -qxF -- "- Load the \`$skill\` skill before the first \`prod-mongo\` call." <<<"$body"
@@ -570,6 +570,11 @@ $WORKER_INSTRUCTIONS"
   [[ -f $REPO_ROOT/toolkits/prod-mongo/skills/$rehearsing/SKILL.md ]]
   grep -qxF -- "- Load the \`$rehearsing\` skill too before a rehearsal or an undo, its \`rehearse-migrations\` or \`prepare-undo\` call." <<<"$body"
   jq -e '[.tools[].name] | index("rehearse-migrations") and index("prepare-undo")' "$REPO_ROOT/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json" >/dev/null
+  # An integrity check takes the third skill; a diff is the backup skill's.
+  [[ -f $REPO_ROOT/toolkits/prod-mongo/skills/$checking/SKILL.md ]]
+  grep -qxF -- "- Load the \`$checking\` skill too before \`check-integrity\`." <<<"$body"
+  jq -e '[.tools[].name] | index("check-integrity") and index("diff-backups")' "$REPO_ROOT/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json" >/dev/null
+  grep -qF '`diff-backups`' "$REPO_ROOT/toolkits/prod-mongo/skills/$skill/SKILL.md"
   grep -qF 'one call per operation, and never call again after a failure without the coordinator'"'"'s word' <<<"$body"
   grep -qF 'Never read, quote or open anything under `~/conventioner-backups`' <<<"$body"
   # Its one exception is the load check's two probes of the folder's deny rules, on the task its
@@ -598,7 +603,7 @@ $WORKER_INSTRUCTIONS"
   local launch write path
   launch=$(grep -F -- '- A production question, only at Daniel'"'"'s request:' "$manual")
   grep -qF 'tell Daniel a 1Password prompt per toolkit is coming' <<<"$launch"
-  grep -qF '`prod-mongo` for a backup, drill, rehearsal or undo' <<<"$launch"
+  grep -qF '`prod-mongo` for a backup, drill, rehearsal, undo, integrity check or diff' <<<"$launch"
   write=$(grep -F -- '- A production write, only at Daniel'"'"'s request:' "$manual")
   grep -qF 'offer a backup with its drill before a write of more than 20 documents (`prod-mongo` beside the write'"'"'s kits) and before a release'"'"'s migrations' <<<"$write"
   grep -qF 'and before a release'"'"'s migrations, with a rehearsal of them at its sha;' <<<"$write"
