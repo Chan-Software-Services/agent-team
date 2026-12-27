@@ -334,12 +334,13 @@ jobs:
           CLOCK_RESULT: ${{ needs.future-clock.result }}
         run: '[[ $PLAN_RESULT == success && $RESULT == success && $CLOCK_RESULT == success ]]'
 
-  # The toolkits' servers over stdio, against a throwaway MongoDB in Docker. Its limit, about twice
-  # its longest healthy run, also holds a run whose first two fetches of the browsers' system
-  # libraries ran out their limits (tests/playwright-deps).
+  # The toolkits' servers over stdio, against a throwaway MongoDB in Docker. Its limit, twice its
+  # longest healthy run (35.0 minutes on 2026-12-26, every step passed, then cancelled at the limit
+  # of that day), also holds a run whose first two fetches of the browsers' system libraries ran out
+  # their limits (tests/playwright-deps).
   toolkits:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 70
     env:
       JQ_VERSION: 1.8.1
       JQ_SHA256: 020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d
