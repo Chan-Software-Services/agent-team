@@ -71,7 +71,8 @@
 #   not live  no process of this user names it: its full path, followed by a /, a space, a :, a
 #             line break or the end, is in no process's working directory, open files (a lock,
 #             a pid file), command line or environment (/proc on Linux; lsof and ps on macOS),
-#             this run's own process and its children aside. The processes are read once, and
+#             this run's own process and its children aside (on macOS the children's working
+#             directories and open files are in). The processes are read once, and
 #             only when an entry passed the rules above, one variable of an environment per line
 #             (on macOS each ps line is cut at the start of each " <NAME>=" word), keeping only
 #             the lines that name a path under a root, so no environment's other values reach
@@ -210,14 +211,23 @@
 # never read. Its entries are the profile directories, each a real directory directly under a real
 # <slot>/target/ and holding .cargo-lock (<slot>/target/debug, <slot>/target/release), whole, since
 # a half-removed profile only makes cargo rebuild. A directory's last build is the newest mtime
-# at most three levels into it, and the store's size is what du gives for them all. At or under its
-# cap of 40 GiB the run removes only what an earlier run left (below) and prints nothing. Over it,
-# the run removes the profile directories last built longest ago first, until the total is at or
-# under 32 GiB, 80% of the cap. It never removes a directory built in the last 2 hours, one a
-# process of this user names a path under (read once as the job part reads them; when they cannot
-# be read, no profile directory is removed and the run exits 1, saying "team-janitor: could not
-# read this user's processes, so no Rust build output was trimmed: <why>"), or one a cargo holds,
-# which is one whose .cargo-lock, .cargo-build-lock or .cargo-artifact-lock a flock -n cannot take.
+# at most three levels into it, and the store's size is what du gives for them all. Its cap is the
+# larger of 40 GiB and a quarter of the space that would be free with no Rust build output: that
+# size plus what df says is free on the file system of the worktree holding most of it. A free
+# space that cannot be read trims no profile directory and the run exits 1, saying
+# "team-janitor: could not read the free space of <worktree>, so no Rust build output was trimmed:
+# <why>". At or under the cap the run removes only what an earlier run left (below) and prints
+# nothing. Over it, the run removes the profile directories last built longest ago first, until the
+# total is at or under 80% of the cap. It never removes a directory of a worktree in use (the slot,
+# or a directory under it, is the working directory of a session with a process, or of a process of
+# this user but the run's own, though on macOS the run's children count too; the session list is
+# read once more for this, only over the cap, and when it cannot be read no profile directory is
+# removed and the run exits 1, saying "team-janitor: could not read the session list, so no Rust
+# build output was trimmed: <why>"), one built in the last 2 hours, one a process of this user names
+# a path under (read once as the job part reads them; when they cannot be read, no profile directory
+# is removed and the run exits 1, saying "team-janitor: could not read this user's processes, so no
+# Rust build output was trimmed: <why>"), or one a cargo holds, which is one whose .cargo-lock,
+# .cargo-build-lock or .cargo-artifact-lock a flock -n cannot take.
 # A removal takes those locks, renames the directory to
 # <slot>/target/.team-janitor-trim.<pid>.<name>, drops the locks, makes it writable (chmod -R) and
 # removes it with rm -rf --one-file-system, so a cargo that starts meanwhile finds no half-removed
@@ -275,19 +285,23 @@
 # team-disk-status/1: {schema, go: {path (null with none), kb, cap_kb, over_cap, trimmed_today:
 # {entries, kb}, none (the Go part's words when there is none, else null)}, jobs: {cleared_today:
 # {count, kb}}, last_run (the record's at, or null)}, with rust: {kb, cap_kb, over_cap, worktrees,
-# largest, trimmed_today: {dirs, kb}} as the record's, measured now.
+# largest, trimmed_today: {dirs, kb}} as the record's, measured now. A free space that cannot be
+# read is said on stderr ("team-janitor: could not read the free space of <worktree>: <why>"), the
+# Rust cap shown is then 40 GiB, and status still exits 0.
 #
 # Test seams: TEAM_DISK_JOB_IDLE_MINUTES for the 24 hours (1440) a done or failed session must have
 # gone unchanged; TEAM_GO_CACHE for the Go build cache's path, TEAM_GO_CACHE_CAP_KB for its cap
 # (10485760 kilobytes, the target staying 80% of it) and TEAM_GO_CACHE_KEEP_MINUTES for the 2
-# hours (120) an entry used since is kept; TEAM_RUST_TARGET_CAP_KB for the Rust cap (41943040
-# kilobytes, the target staying 80% of it) and TEAM_RUST_TARGET_KEEP_MINUTES for the 2 hours (120)
-# a built profile directory is kept, each a whole number or the run dies saying so.
+# hours (120) an entry used since is kept; TEAM_RUST_TARGET_CAP_KB in place of the whole Rust cap
+# rule (no free space is read; the target stays 80% of it) and TEAM_RUST_TARGET_KEEP_MINUTES for
+# the 2 hours (120) a built profile directory is kept, each a whole number or the run dies saying
+# so.
 #
 # Exit 0 done, nothing to clear or trim included, 1 the ledger, the session list or the processes
 # could not be read, a clearing or a removal of the trim failed, the Go build cache could not be
-# listed or holds no Go README, the project registry could not be read, a profile directory could
-# not be listed or trimmed, or the day's file or the record could not be written, 2 usage error.
+# listed or holds no Go README, the project registry or the free space could not be read, a
+# profile directory could not be listed or trimmed, or the day's file or the record could not be
+# written, 2 usage error.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 

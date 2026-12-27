@@ -227,7 +227,7 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]'
     [[ $line =~ $rust_pattern ]] && version=${BASH_REMATCH[1]}
     assert_equal "$name $version" "$name $pin"
   done <<'LINES'
-rustup	rustup 1.29.3 (0000000000 2026-11-04)
+rustup	rustup 1.29.4 (0000000000 2026-12-15)
 cargo-nextest	cargo-nextest 0.9.152 (26ebeda79 2026-11-13)
 sccache	sccache 0.19.0
 cargo-deny	cargo-deny 0.20.2
@@ -1583,10 +1583,10 @@ toolkit_role() {
   line=$(toolkit_role rust planner)
   grep -qF 'On a project with Rust code' <<<"$line"
   grep -qF 'before you spec Rust code' <<<"$line"
-  grep -qF "toolchain's version and the check command" <<<"$line"
+  grep -qF "toolchain's version and the check commands" <<<"$line"
   line=$(toolkit_role rust builder)
   grep -qF 'before you write Rust code' <<<"$line"
-  grep -qF 'run its check before you report `ticket-done` or `pr`' <<<"$line"
+  grep -qF 'run its checks before you report `ticket-done` or `pr`' <<<"$line"
   grep -qF '"Rust check" line in the PR body' <<<"$line"
   line=$(toolkit_role rust reviewer)
   grep -qF 'on the head under review' <<<"$line"

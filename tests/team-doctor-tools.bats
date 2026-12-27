@@ -375,8 +375,8 @@ MACHINES
     done
   done
   # rustup-init installs only when it is named so, and the toolchain is rust-toolchain.toml's.
-  assert_contains "$(lock_of rustup .source.arch)" '/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init && '
-  assert_contains "$(lock_of rustup .source.macos)" '/rustup/archive/1.29.3/aarch64-apple-darwin/rustup-init && '
+  assert_contains "$(lock_of rustup .source.arch)" '/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init && '
+  assert_contains "$(lock_of rustup .source.macos)" '/rustup/archive/1.29.4/aarch64-apple-darwin/rustup-init && '
   # The library puts ~/.cargo/bin on PATH, before the system's /usr/bin/cargo.
   jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg home "$HOME" --arg nvm "$HOME/.nvm" --arg brew '' --arg root '' \
     'include "tools"; tool_dirs($os; $home; $nvm; $brew; $root)' "$LOCK" | grep -qxF "$HOME/.cargo/bin"
