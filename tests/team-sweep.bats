@@ -3402,7 +3402,7 @@ $ready"
   assert_equal "$(jq -c '.[] | select(.kind == "wait-broken:T3")' <<<"$output")" "$broken"
   # With that wait gone, a proposal of work that only Daniel approves comes in at the second look.
   run_bin -0 team queue drop a-waits --reason "a test's"
-  printf '%q queue propose asked --project proj --priority 1 --summary asked --size S --body %q\n' \
+  printf '%q queue propose asked --project proj --priority 1 --summary asked --size S --body %q >/dev/null\n' \
     "$CODE_CHECKOUT/bin/team" "$BATS_TEST_TMPDIR/body.md" >"$BATS_TEST_TMPDIR/at-look.1"
   LOOK_LIMIT=6 looks '[]'
   run_bin -99 --separate-stderr team-sweep --wait
