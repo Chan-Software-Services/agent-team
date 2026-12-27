@@ -119,6 +119,19 @@ names_fix() {
   echo "- A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold."
 }
 
+# The review and rereview briefs' bullet on the guarded areas, for the task directory <dir>, which
+# follows a first review's names_fix: guards <dir>.
+guards() {
+  echo "- For a change that touches a guarded area, \`$1/review.md\` holds a \`## Guards\` section that says, for each area, what the change lets through that was refused before, who could use it, and what still stops them, or \"nothing\"; for a change with none, no section.
+  An answer that is a hole is a finding of the usual kind."
+}
+
+# The review and rereview briefs' line on a role prompt that grows, which ends their section on the
+# instruction files; a verify brief has none.
+role_growth() {
+  echo "On agent-team, a role prompt under \`roles/\` that the change grows by anything but a line Daniel approved for that prompt in a plan is \`blocking\` (\`$REPO_ROOT/sops/coordinator-manual.md\`, \"What holds a cap down\")."
+}
+
 # The verdict report's clause for the check boxes a PR's review passed, and the rule's line after
 # it.
 checks_clause() {
@@ -969,12 +982,14 @@ $(checked)
   assert_contains "$(<"$output")" "they set no GitHub status.
 - $(not_verified .scratch/task/review.md)
 $(names_fix)
+$(guards .scratch/task)
 - There is no PR yet:"
   run_bin -0 team-brief T14 reviewer --name review --set pr=$pr --set head="${heads[T14]}" --set "checks=the checks"
   brief=$(<"$output")
   assert_contains "$brief" "they set no GitHub status.
 - $(not_verified .work/task/review.md)
 $(names_fix)
+$(guards .work/task)
 - Write your findings to"
   # Only its posting line, which a first review before its PR never renders, names the refusal.
   assert_contains "$brief" "\`$REPO_ROOT/bin/team-review-comment $pr .work/task/review.md\`, which refuses a file with no \`## Not verified\` section."
@@ -1897,7 +1912,7 @@ instruction_branch() {
 @test "each review brief lists the instruction and settings files the head changes against the base, at any depth and in any case, a rename by both names" {
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
-  local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 task base template expected prs
+  local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 task base expected prs
   for task in T12:dev T14:main; do
     base=${task#*:} task=${task%:*}
     instruction_branch "$task" "$base"
@@ -1918,12 +1933,12 @@ LIST
     prs=()
     [[ $task == T12 ]] || prs=(--set "pr=$pr")
     run_bin -0 team-brief "$task" reviewer --name review "${prs[@]}" --set head="$head" --set checks=c
-    assert_equal "$(instruction_section "$output")" "$expected"
+    assert_equal "$(instruction_section "$output")" "$expected"$'\n\n'"$(role_growth)"
     assert_equal "$(jq -r .values.instruction_files "${output%.md}.json")" "$expected"
-    for template in rereview verify; do
-      run_bin -0 team-brief "$task" "$template" --name "$template" "${prs[@]}" --set head="$head"
-      assert_equal "$(instruction_section "$output")" "$expected"
-    done
+    run_bin -0 team-brief "$task" rereview --name rereview "${prs[@]}" --set head="$head"
+    assert_equal "$(instruction_section "$output")" "$expected"$'\n\n'"$(role_growth)"
+    run_bin -0 team-brief "$task" verify --name verify "${prs[@]}" --set head="$head"
+    assert_equal "$(instruction_section "$output")" "$expected"
     if [[ $task == T12 ]]; then
       assert_contains "$(<"$TEAM_HOME/tasks/T12/brief-rereview.md")" "No PR yet: reviewed at \`$reviewed\`, now at the local head \`$head\`."
       assert_contains "$(<"$TEAM_HOME/tasks/T12/brief-verify.md")" "No PR yet: reviewed at \`$reviewed\`, now at the local head \`$head\`."
@@ -1950,7 +1965,9 @@ LIST
   git -C "${wt:?}" checkout -q feat/T14-team-tooling
   run_bin -0 team-brief T14 reviewer --set pr=https://github.com/Chan-Software-Services/agent-team/pull/9 --set head="$head" --set checks=c
   assert_equal "$(instruction_section "$output")" \
-    "\`origin/main...$head\` changes no instruction or session-settings file: no \`CLAUDE.md\`, \`AGENTS.md\` or \`CLAUDE.local.md\` at any depth, and no path under a \`.claude/\` directory."
+    "\`origin/main...$head\` changes no instruction or session-settings file: no \`CLAUDE.md\`, \`AGENTS.md\` or \`CLAUDE.local.md\` at any depth, and no path under a \`.claude/\` directory.
+
+$(role_growth)"
 }
 
 # odd_names_branch: task_repo T14 main, and a commit adding .claude/a`b.md and a file under
@@ -2758,7 +2775,6 @@ after"
   reviewed_branch T14 main
   heads[T14]=$head
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 run task template rest n=0
-  local role="On agent-team, a role prompt under \`roles/\` that the change grows by anything but a line Daniel approved for that prompt in a plan is \`blocking\` (\`$REPO_ROOT/sops/coordinator-manual.md\`, \"What holds a cap down\")."
   for run in "T12 reviewer --set checks=c" "T14 reviewer --set pr=$pr --set checks=c" \
     "T12 rereview --set since=s" "T12 rereview --set pr=$pr --set since=s" "T14 rereview --set pr=$pr --set since=s" \
     "T12 verify --set findings=5" "T14 verify --set pr=$pr --set findings=5"; do
@@ -2769,9 +2785,8 @@ after"
       refute_grep -e '## Guards' -e 'a role prompt under' "$output"
       continue
     fi
-    grep -qxF -- "$role" "$output"
-    grep -qF -- "- For a change that touches a guarded area, \`${dirs[$task]}/review.md\` holds a \`## Guards\` section that says, for each area, what the change lets through that was refused before, who could use it, and what still stops them, or \"nothing\"; for a change with none, no section." "$output"
-    grep -qxF -- "  An answer that is a hole is a finding of the usual kind." "$output"
+    grep -qxF -- "$(role_growth)" "$output"
+    assert_contains "$(<"$output")" "$(guards "${dirs[$task]}")"
   done
 }
 

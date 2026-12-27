@@ -1080,7 +1080,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   approve=$(grep '^3\. \*\*Approve\.\*\*' "$manual")
   build=$(awk '/^4\. \*\*Build\.\*\*/ { on = 1 } /^5\. / { on = 0 } on' "$manual")
   # Step 3: the ask names the caps, and either approval logs them as parallel=.
-  grep -qF 'the merge word, naming the `Parallel:` line'"'"'s caps' <<<"$approve"
+  grep -qF 'the task'"'"'s PRs then merge by themselves, naming the `Parallel:` line'"'"'s caps' <<<"$approve"
   grep -qF '`parallel=<caps>`' <<<"$approve"
   # Step 4: the spec's one line on a parallel phase.
   grep -qF '`team-next T<n> --fill` starts a later phase, fast-forwarding the task branch to its base after a merged part and asking for its `built` tickets, and a phase of cap above 1 in ticket worktrees; run it with the Bash timeout at 600000, and again after a room refusal clears or a resume.' <<<"$build"
@@ -1432,14 +1432,11 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qxF -- "- Every task has its thread under \`#coordinator\`; the task's updates go there, and cross-task news in the assistant's digest." <<<"$discord"
   # Pings narrow to what needs Daniel; the rest waits for the posted digest, which the assistant
   # answers from.
-  grep -qxF -- "- What reaches Daniel at once: asks, plans, merges ready, interviews, a worker stuck on Daniel, production down, the health alerts, and GitHub offline or refusing the login; everything else waits for your next reply or the digest." <<<"$discord"
+  grep -qxF -- "- What reaches Daniel at once: asks, plans, interviews, a worker stuck on Daniel, production down, the health alerts, and GitHub offline or refusing the login; everything else waits for your next reply or the digest." <<<"$discord"
   section assistant 'What you do' | grep -qxF -- "- The heartbeat posts the digest in \`#assistant\`; when Daniel asks what waits or replies to a digest, answer from \`team-digest draft\` and the records, and a numbered answer goes to \`#coordinator\`, which you tell them."
-  grep -qxF -- "  What waits on Daniel, every open ask, PR ready to merge, interview and walk, is numbered in the team home's \`waiting.md\`, which \`teamd\` writes from the ledger whenever an event changes the list." <<<"$discord"
+  grep -qxF -- "  What waits on Daniel, every open ask, interview and walk, is numbered in the team home's \`waiting.md\`, which \`teamd\` writes from the ledger whenever an event changes the list." <<<"$discord"
   grep -qxF -- "  When Daniel asks what waits, \`team inbox --post\` posts it as a new message at the bottom of \`#coordinator\`; nothing edits an old one." <<<"$discord"
-  grep -qxF -- "- A reply that answers by number (\"3 yes, 5 no\") goes to each number's item, which \`team inbox --item <n>\` names: an ask's answer is \`team answer --item <n> <message id>\`, a PR's merge word its \`merge-approved\` as step 6 says, and an interview is answered in its thread; tell Daniel of a number that no longer waits, as \`--item\` says." <<<"$discord"
-  # Step 6 is the one that logs the merge word, as the routing line points.
-  grep -qE '^6\. \*\*Merge\.\*\*' "$manual"
-  grep -qF 'On Daniel'"'"'s "merge <n>" or "merge all", log it with `team-log T<n> merge-approved url=<PR url> message=<id> head=<listed head> item=<n>` (no `item` for all; `team word` reads it back)' "$manual"
+  grep -qxF -- "- A reply that answers by number (\"3 yes, 5 no\") goes to each number's item, which \`team inbox --item <n>\` names: an ask's answer is \`team answer --item <n> <message id>\`, and an interview is answered in its thread; tell Daniel of a number that no longer waits, as \`--item\` says." <<<"$discord"
   # The status-report skill leads with the count and the item that unblocks the most, and posts the
   # ranked list once the answer is sent.
   grep -qxF -- "- Lead with what waits on Daniel: say in the answer's first line how many items wait, or that nothing does, and name the first item of \`waiting.md\`, the one whose answer unblocks the most; once the answer is sent run \`team inbox --post\`, which posts the numbered list as the newest message in \`#coordinator\`, ranked by how much work each answer unblocks with the count on each line, so Daniel answers right under it; never repeat its list, and in a task's thread name that task's items by their numbers in the team home's \`waiting.md\`; when it fails, list them yourself from the snapshot, the ones holding the most work first." "$skill"
