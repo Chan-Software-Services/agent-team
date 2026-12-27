@@ -270,7 +270,7 @@ $tail"
   grep -qxF -- "- Run quick research spikes yourself, read-only: the web, the code, the records, and production only as Production below says." "$role"
   body=$(awk '/^## /{on = ($0 == "## Production")} on' "$role")
   grep -qF "only on a message of Daniel's own in \`#assistant\` or a thread of it" <<<"$body"
-  grep -qF "a 1Password prompt is coming on the PC for each toolkit" <<<"$body"
+  grep -qF "a 1Password approval is coming for each toolkit" <<<"$body"
   grep -qF "\`claude-assistant-read start --request <the link to their message> --toolkit <kit> --file <question>\`" <<<"$body"
   grep -qF "Wait for the read session's \`READ DONE\`, \`READ BLOCKED\` or \`READ FAILED\`" <<<"$body"
   grep -qF "Relay the answer verbatim in the topic's thread alone, never in \`#coordinator\`" <<<"$body"
