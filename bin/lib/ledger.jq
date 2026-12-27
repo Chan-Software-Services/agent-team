@@ -789,8 +789,21 @@ def lifecycle_step($e):
       end
   end;
 
-# The task's state: its events, in ledger order, folded from lifecycle_start.
-def lifecycle: reduce .[] as $e (lifecycle_start; lifecycle_step($e));
+# The task's state worked out afresh: its events, in ledger order, folded from lifecycle_start.
+def lifecycle_fold: reduce .[] as $e (lifecycle_start; lifecycle_step($e));
+
+# The task's state: the fold kept on its first event (with_fold), {of, state}, while the array has
+# the "of" events that fold was made of, else a fold afresh. So a caller cuts an array from a
+# task's events by leaving events out, and never changes, adds or reorders one and keeps the count,
+# without dropping the "kept fold" key, which no event of the ledger contract has.
+def lifecycle:
+  (.[0]["kept fold"]? // null) as $kept
+  | if $kept != null and $kept.of == length then $kept.state else lifecycle_fold end;
+
+# A task's events with their state kept on the first, for a program that asks for it more than
+# once. The events are then for the program alone: the kept fold is never printed.
+def with_fold:
+  if . == [] then . else {of: length, state: lifecycle} as $kept | .[0]["kept fold"] = $kept end;
 
 # Why a launch of $role in the task $task (the state is the input) is refused, one string each,
 # none when it may go; $past the ask ids the launch names (team-worker --past-ask), $hint whether
@@ -2479,7 +2492,8 @@ def merge_due_finding($withdrawals; $sessions; $own; $landing):
 # The queued events among $lines, lines of the ledger as one text, one {task, url, since} each:
 # team-sweep takes the lines before it reads the merge locks, for queue_wait_findings.
 def queued_logged($lines):
-  $lines | split("\n")[] | fromjson? | objects | select(.event == "queued") | canonical_event
+  repo_ends as $ends
+  | $lines | split("\n")[] | fromjson? | objects | select(.event == "queued") | canonical_event($ends)
   | {task, url: (.url | strings | rtrimstr("/")), since: .ts};
 
 # team-sweep's queue-wait findings, over a task's events, one for each of its PRs that stands in
@@ -2702,6 +2716,7 @@ def waiting_on:
 def task_findings($sessions; $activity):
   .[0].task as $task
   | map(select(.event | IN("denied", "walk-message") | not))
+  | with_fold
   | . as $events
   | length as $count
   | ([lifecycle.parks[] | select(.passed | not) | .ticket | strings] | unique) as $parked_tickets
@@ -2849,6 +2864,13 @@ def is_open: . != null and (task_status | IN("open", "legacy"));
 # folds a task's lifecycle once for each of its events, a time that grows with the square of an
 # open task's events.
 def open_task_events: (by_task | map_values(is_open)) as $open | map(select($open[.task]));
+
+# Ledger events as one array, with each open task's state kept on its first event (with_fold), for a
+# program whose defs each ask for the state of the same tasks: a fold costs more than any of them.
+def with_folds:
+  (by_task | map_values(select(is_open) | with_fold | .[0])) as $firsts
+  | [.[].task] as $names
+  | reduce ($firsts | keys_unsorted[]) as $task (.; .[$names | index($task)] = $firsts[$task]);
 
 # The live sessions named like team workers (T<n>-<role>, or T<n>-<role>-NN for ticket NN's, a
 # builder in a ticket worktree), from the session list and every task's events by id: {task, role,
@@ -3268,29 +3290,47 @@ def snapshot_denials:
      | {task, ts, role, what, why}]
   | sort_by(.ts) | reverse;
 
-# team-snapshot's JSON from every task's events by id ($tasks), the open tasks' team-state JSON in
-# task number order ($states; {task, error} for a task whose state could not be told), the team's
-# resource level ($level, team-level status --json's object or {error}), the withdrawals of the
-# default merge word that stand ($withdrawn, default_withdrawals' list), the session list, each
+# All that team-snapshot takes from the ledger, over its events as an array, printed with -r: first
+# its facts, one JSON object, then "T<n> <its events, one JSON array>" for each open task, in task
+# number order. The facts are default_withdrawn (the withdrawals of the default merge word that
+# stand, default_withdrawals' list), merge_delegated (Daniel's standing merge word, delegation's),
+# default_events (default_events' list), team (team_sessions of the session list $sessions),
+# awaiting_resume (the open tasks stowed, waiting to resume) and denials (snapshot_denials). The
+# lines ledger_read's open mode keeps give the whole ledger's answer: it keeps each open task's,
+# each task's that logged an event of the default word, whose projects default_withdrawals looks up,
+# and the closing line of any other, which tells a closed task from one not in the ledger.
+def snapshot_facts($sessions):
+  by_task as $tasks
+  | default_events as $defaults
+  | ({default_withdrawn: (task_projects as $projects | $defaults | default_withdrawals($projects)),
+      merge_delegated: ($defaults | delegation),
+      default_events: $defaults,
+      team: team_sessions($tasks; $sessions),
+      awaiting_resume: ($tasks | awaiting_resume),
+      denials: ($tasks | snapshot_denials)} | tojson),
+    ($tasks | open_tasks[] as $task | "\($task) \(.[$task] | tojson)");
+
+# team-snapshot's JSON from the ledger's facts ($facts, snapshot_facts' object), the open tasks'
+# team-state JSON in task number order ($states; {task, error} for a task whose state could not be
+# told), the team's resource level ($level, team-level status --json's object or {error}), each
 # registered project's open PRs ($prs), the current items ($items) and the production checks' last
 # results ($production, team uptime --json's object or {error}). A topic's state carries
 # "topic" in place of its phase, since no event moves a topic's. It carries $level as level,
-# the open tasks stowed, waiting to resume, as awaiting_resume, the resources_line as resources
-# (null when $level is {error}), $production as production, the open tasks' denials of the last
-# day (snapshot_denials) as denials, and $queue (team queue list --json's object, {error}, or null
-# with no proposal) as queue, less its findings.
-def snapshot($tasks; $states; $level; $withdrawn; $delegated; $sessions; $prs; $items; $production; $waiting; $queue):
-  team_sessions($tasks; $sessions) as $team
-  | ($tasks | awaiting_resume) as $stowed
+# the resources_line as resources (null when $level is {error}), $production as production, and
+# $queue (team queue list --json's object, {error}, or null with no proposal) as queue, less its
+# findings.
+def snapshot($facts; $states; $level; $prs; $items; $production; $waiting; $queue):
+  $facts.team as $team
+  | $facts.awaiting_resume as $stowed
   | {schema: "team-snapshot/1",
      tasks: [$states[] | if .path == "topic" then .phase = "topic" else . end],
      level: $level,
      awaiting_resume: $stowed,
      resources: resources_line($level; $stowed),
-     default_withdrawn: $withdrawn,
-     merge_delegated: $delegated,
+     default_withdrawn: $facts.default_withdrawn,
+     merge_delegated: $facts.merge_delegated,
      production: $production,
-     denials: ($tasks | snapshot_denials),
+     denials: $facts.denials,
      sessions: [$team[] | select(.task_state == "open") | del(.task_state)],
      strays: [$team[] | select(.task_state != "open") | del(.logged)],
      prs: $prs,
