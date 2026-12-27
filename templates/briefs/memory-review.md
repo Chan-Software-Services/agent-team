@@ -21,7 +21,7 @@ The third line says whether this review also reads the project's standing text, 
 2. Each row's memory, whole, and its line in its directory's `MEMORY.md` or topic note; each rule's text, whole.
    For a row whose reason ends `; asked in T<m>`: that review's question about the memory, in `{{team_home}}/tasks/T<m>/scratch/report.md`, and Daniel's answer, the `answered` event of `T<m>` with `id` `memory` in the ledger.
 3. What the memory is about, as it stands now: the code in your worktree at `origin/{{base}}`, a script's header or `--help`, the ledger (`{{team_home}}/ledger.jsonl`), the records under `{{team_home}}/tasks/`.
-4. What the sessions that load the memory are already told: the role prompts in `{{team_code}}/roles/`, this project's `CLAUDE.md` and `AGENTS.md`, the SOPs a role points at, a skill's own text.
+4. What the sessions that load the memory are already told: the role prompts in `{{team_code}}/roles/`, this project's `CLAUDE.md` and `AGENTS.md`, the SOPs a role points at, a skill's own text, and the entries of `{{team_home}}/preferences.md` tagged `all` or `{{project}}`, which a planner's, a builder's and a reviewer's brief carry.
 5. When the list's third line says `standing text due`: each file it names, whole.
    `CLAUDE.md`, `AGENTS.md` and the files of `roles/` are your worktree's, at `origin/{{base}}`, one that is not there being skipped; `team home CLAUDE.md` is `{{team_home}}/CLAUDE.md`.
 
