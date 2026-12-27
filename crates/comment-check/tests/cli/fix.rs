@@ -261,6 +261,67 @@ fn a_run_whose_rewrap_would_start_a_line_that_stands_alone_is_left_for_hand() {
 }
 
 #[test]
+fn a_run_whose_rewrap_would_stop_mid_sentence_before_a_line_that_stands_alone_is_left_for_hand() {
+    let wide = format!("# {}\n", words(1, 11));
+    let ragged = format!("# {}\n# {}\n", words(1, 2), words(3, 1));
+    let files = [
+        ("bin/code.sh", format!("{wide}# run $(date)\n")),
+        (
+            "bin/directive.sh",
+            format!("{wide}# shellcheck shell=bash\n"),
+        ),
+        ("bin/heading.sh", format!("{wide}# ---- Setup\n")),
+        ("bin/ragged.sh", format!("{ragged}# a=b\n")),
+    ];
+    let repository = repository(
+        &files
+            .iter()
+            .map(|(path, before)| (*path, before.as_str()))
+            .collect::<Vec<_>>(),
+    );
+
+    let run = repository.run(&["width", "--fix"]);
+
+    let over = "111 characters, over the 100 a comment line may hold";
+    let short = "cut short mid-sentence: \"w00000003\" from the next line fits on it";
+    assert_eq!(run.code, 1, "{run:?}");
+    assert_eq!(
+        run.stdout,
+        format!(
+            "bin/code.sh:1: {over}{HAND}\n\
+             bin/directive.sh:1: {over}{HAND}\n\
+             bin/heading.sh:1: {over}{HAND}\n\
+             bin/ragged.sh:1: {short}{HAND}\n"
+        )
+    );
+    for (path, before) in &files {
+        assert_eq!(repository.read(path), *before, "{path}");
+    }
+    assert_eq!(repository.run(&["width"]), run);
+}
+
+#[test]
+fn a_run_before_a_line_that_stands_alone_is_rewrapped_when_no_line_is_left_cut_short() {
+    let wide = format!("# {}", words(1, 11));
+    let filled = format!("# {}\n# {}", words(1, 9), words(10, 2));
+    let long_rule = "-".repeat(80);
+    for (path, after_it) in [
+        ("bin/code-below.sh", "true\n".to_owned()),
+        ("bin/blank-between.sh", "\n# a=b\n".to_owned()),
+        ("bin/other-indent.sh", "  # a=b\n".to_owned()),
+        ("bin/no-room-for-its-word.sh", format!("# {long_rule}\n")),
+    ] {
+        let after = rewrapped(path, &format!("{wide}\n{after_it}"));
+
+        assert_eq!(after, format!("{filled}\n{after_it}"), "{path}");
+    }
+
+    let after = rewrapped("bin/sentence.sh", &format!("{wide}.\n# a=b\n"));
+
+    assert_eq!(after, format!("{filled}.\n# a=b\n"));
+}
+
+#[test]
 fn the_files_mode_its_line_endings_and_its_missing_last_newline_are_kept() {
     let before = format!(
         "#!/usr/bin/env bash\r\n# {}\r\ntrue\r\n# {} end",

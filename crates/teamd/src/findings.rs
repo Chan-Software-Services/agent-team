@@ -56,13 +56,9 @@ pub async fn record(
     let review = Ts::new(&request.review)?;
     lease_refusal(&shared, FINDINGS).await?;
     let registry = posts::registry(&shared).await?.map_err(refused)?;
-    let Some(project) = registry.get(&request.project) else {
-        return Err(refused(format!(
-            "team project: unknown project '{}'; known: {}",
-            request.project,
-            registry.names().join(", ")
-        )));
-    };
+    let project = registry
+        .project(&request.project)
+        .map_err(|reason| refused(reason.to_string()))?;
     let recording = Recording {
         task,
         project: request.project,

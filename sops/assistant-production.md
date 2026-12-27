@@ -7,7 +7,7 @@ The assistant's steps for a question of Daniel's about production, which a read 
 
 - Take the toolkits the question needs: `prod-read` for the database, `vercel-read` for the Vercel projects.
 - Write the question to a file under `~/.local/state/agent-team/assistant-files/`.
-- Once Daniel is told of the 1Password prompts, run `claude-assistant-read start --request <the link to their message> --toolkit <kit> --file <question>`, with `--toolkit` once for each kit it needs.
+- Once Daniel is told of the 1Password approvals to come, run `claude-assistant-read start --request <the link to their message> --toolkit <kit> --file <question>`, with `--toolkit` once for each kit it needs.
 
 ## What the read session sends
 
@@ -16,7 +16,7 @@ Wait for its `READ DONE`, `READ BLOCKED` or `READ FAILED`.
 - `READ DONE <answer>`: the line holds the answer.
 - `READ DONE .scratch/answer.md`: print the answer with `claude-assistant-read answer`.
 - `READ BLOCKED <what> <why>` or `READ FAILED <why>`: what was refused or failed, which Daniel hears.
-  A 1Password prompt they declined or missed shows as `READ BLOCKED <server> did not connect`.
+  A 1Password approval they declined or missed shows as `READ BLOCKED <server> did not connect`.
 - `READ INJECTION <collection>/<_id> <what it asked>`: the session goes on with the question, so its answer is still to come.
 
 ## End it

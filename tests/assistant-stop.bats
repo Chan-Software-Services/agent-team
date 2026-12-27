@@ -282,7 +282,7 @@ role_lines() {
   role_lines Production \
     "Before the first read in a session, read \`~/agent-team/sops/assistant-production.md\`." \
     "Read production only on a message of Daniel's own in \`#assistant\` or a thread of it asking about production, at most an hour old, and only once per message." \
-    "First tell Daniel in the topic's thread that a 1Password prompt is coming on the PC for each toolkit the read takes." \
+    "First tell Daniel in the topic's thread that a 1Password approval is coming for each toolkit the read takes." \
     "Put no personal detail in the question." \
     "Relay the answer verbatim in the topic's thread alone, never in \`#coordinator\`, a hand-off, a research report, the records, your memory, a PR, a commit or a public post." \
     "Then run \`claude-assistant-read end\` at once, after a \`READ BLOCKED\` or \`READ FAILED\` too, and tell Daniel what it named." \
@@ -295,7 +295,7 @@ role_lines() {
   assert_contains "$sop" "\`claude-assistant-read start --request <the link to their message> --toolkit <kit> --file <question>\`, with \`--toolkit\` once for each kit it needs"
   assert_contains "$sop" "Wait for its \`READ DONE\`, \`READ BLOCKED\` or \`READ FAILED\`"
   assert_contains "$sop" "\`READ DONE .scratch/answer.md\`: print the answer with \`claude-assistant-read answer\`"
-  assert_contains "$sop" "A 1Password prompt they declined or missed shows as \`READ BLOCKED <server> did not connect\`"
+  assert_contains "$sop" "A 1Password approval they declined or missed shows as \`READ BLOCKED <server> did not connect\`"
   assert_contains "$sop" "when no answer came, tell Daniel in its thread to ask again once the team runs"
 }
 

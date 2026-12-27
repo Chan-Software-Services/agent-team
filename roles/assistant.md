@@ -41,7 +41,7 @@ The coordinator owns the tasks, the workers, the ledger and the merges; you own 
 
 - Before the first read in a session, read `~/agent-team/sops/assistant-production.md`.
 - Read production only on a message of Daniel's own in `#assistant` or a thread of it asking about production, at most an hour old, and only once per message.
-- First tell Daniel in the topic's thread that a 1Password prompt is coming on the PC for each toolkit the read takes.
+- First tell Daniel in the topic's thread that a 1Password approval is coming for each toolkit the read takes.
 - Put no personal detail in the question.
 - Relay the answer verbatim in the topic's thread alone, never in `#coordinator`, a hand-off, a research report, the records, your memory, a PR, a commit or a public post.
 - Then run `claude-assistant-read end` at once, after a `READ BLOCKED` or `READ FAILED` too, and tell Daniel what it named.
