@@ -346,16 +346,16 @@ $REPO_ROOT/bin/team-time"
   assert_equal "$answers" 17
 }
 
-@test "the filter drops the lines of closed tasks, of tasks no default word names, and of other tasks" {
+@test "the filter drops the lines of closed tasks, those a retired merge word names too, and of other tasks" {
   breaking_ledger
   # The seconds of each line's time, and the line that is not JSON as it is.
   seconds() {
     kept "$1" | sed -E 's/.*2026-12-01T00:00:([0-9]+)Z.*/\1/' | paste -sd ' '
   }
   run -0 --separate-stderr seconds open
-  assert_equal "$output" "00 01 02 03 04 06 08 09 10 11 12 13 14 15 16 17 18 18 not json 19 21 24 25 26 27 28 29 30"
+  assert_equal "$output" "00 01 02 03 04 06 08 09 10 11 12 13 14 15 16 17 18 18 not json 19 21 24 25 27 28 29 30"
   run -0 --separate-stderr seconds worded
-  assert_equal "$output" "04 06 08 09 10 13 14 15 16 17 18 not json 19 24 25 26 27 28 29 30"
+  assert_equal "$output" "04 06 08 09 10 13 14 15 16 17 18 not json 19 24 25 28 29 30"
   run -0 --separate-stderr seconds T11
   assert_equal "$output" "06 08 19 20 21 22 24 25 29"
   # The program reads the ledger itself for a name that JSON may spell in more than one way.

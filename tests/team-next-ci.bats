@@ -550,7 +550,7 @@ proposed_by_hand() {
   assert_contains "$output" "sent findings back, or a ci of outcome failed on a PR of its repo, or naming"
   assert_contains "$output" "with infrastructure and roll-up failures alone: reruns each never-started,"
   assert_contains "$output" "so once a check and head until Daniel's word re-arms it after the blocked"
-  assert_contains "$output" "writes to GitHub are the reviewer App's check at a verdict and --ci's reruns."
+  assert_contains "$output" "writes to GitHub are the reviewer App's check at a verdict, --ci's reruns, and the merge"
 }
 
 @test "after the new PR's report, a pass on it and --ci read the new PR, not the one it replaced" {

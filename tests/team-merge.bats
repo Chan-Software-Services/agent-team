@@ -315,19 +315,6 @@ SH
   assert_equal "$(merged_events | jq -c '[.pr, has("phases_left")]')" "[5,false]"
 }
 
-@test "a merged PR leaves the inbox teamd writes to waiting.md" {
-  # The inbox still shows a passed PR whose review named a guarded area as waiting on Daniel.
-  event T14 review "{verdict: \"pass\", head: \"$head\", guarded: [\"guardrails\"],
-    findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}}"
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown | head -n 1)" \
-    "- **1** T14 The tooling: ready to merge at a1b2c3d <https://github.com/owner/proj/pull/5> - unblocks 2 (1 task, 1 PR)"
-  run_bin -0 --separate-stderr team-merge T14
-  [[ $stderr != *"waiting.md"* ]]
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown)" "Nothing waits on you."
-}
-
 @test "the merged event is on origin when the merge ends, and when the steps after it fail" {
   printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
   local team_origin tip

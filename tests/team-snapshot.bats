@@ -256,7 +256,7 @@ ci() {
   ci T6 8 failed
   run_bin -0 team-snapshot
   [[ $output != *"Checks waits"* ]]
-  assert_equal "$(sed -n 4p <<<"$output")" "  T6 proj feature awaiting-merge | no live worker | review 1 pass | PR #8 a1b2c3d checks 0/0 agent-review missing | checks failed"
+  assert_equal "$(sed -n 4p <<<"$output")" "  T6 proj feature awaiting-merge | no live worker | review 1 pass | PR #8 a1b2c3d checks 0/0 agent-review missing | checks failed | gates do not hold: T6 has no approved plan: no plan-approved is l..."
   assert_contains "$(sed -n 5p <<<"$output")" "Resources: "
 
   # T3's pass waits with no wait ended, and T4's wait ended at its deadline: both are to arm, in

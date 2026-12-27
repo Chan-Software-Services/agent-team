@@ -824,7 +824,7 @@ EOF
     '[{"name": "test", "bucket": "fail", "state": "FAILURE"}, {"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}]' '[]'
   run_bin -0 team-state T14
   assert_equal "$output" \
-    "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 merged a1b2c3d (head moved) checks 1/2 agent-review success | checks waiting"
+    "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 merged a1b2c3d (head moved) checks 1/2 agent-review success | checks waiting | gates do not hold: T14 has no approved plan: no plan-approved is logged (and 1 more)"
 }
 
 @test "a head team-catch-up made from the ledger head is caught up cleanly, not moved" {
@@ -840,7 +840,7 @@ EOF
     '["feat/T14-tooling","1111111",true,true]'
   run_bin -0 team-state T14
   assert_equal "$output" \
-    "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d (caught up cleanly with main) checks 1/1 agent-review success | checks waiting"
+    "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d (caught up cleanly with main) checks 1/1 agent-review success | checks waiting | gates do not hold: T14 has no approved plan: no plan-approved is logged (and 2 more)"
 }
 
 @test "a moved head that no latest caught-up event of the PR made from the ledger head is moved, not caught up" {
@@ -1234,13 +1234,14 @@ files_read() {
 }
 
 @test "checks_wait is what the latest pass waits on, null with none, and the line says checks <state> while one stands" {
+  local gates="gates do not hold: T14 has no approved plan: no plan-approved is logged"
   awaiting_merge
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .checks_wait <<<"$output")" \
     "$(jq -cn --arg head "$head" '{url: "https://github.com/owner/proj/pull/5", reviewed: $head[:8], head: $head[:8],
       since: "2026-10-22T02:00:00Z", state: "waiting", reruns: []}')"
   run_bin -0 team-state T14
-  assert_equal "$output" "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks waiting"
+  assert_equal "$output" "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks waiting | $gates"
 
   # The checks wait's ends, as team-next T14 --ci logs them, each the state shown.
   local outcome
@@ -1250,7 +1251,7 @@ files_read() {
     run_bin -0 team-state T14 --json
     assert_equal "$(jq -c '.checks_wait | [.state, .since]' <<<"$output")" "[\"$outcome\",\"2026-10-22T03:00:00Z\"]"
     run_bin -0 team-state T14
-    assert_equal "$output" "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks $outcome"
+    assert_equal "$output" "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks $outcome | $gates"
   done
 
   # A review that is not a pass stands no wait: null, and nothing on the line.
@@ -1263,6 +1264,7 @@ files_read() {
 
 @test "a PR in the merge queue shows since when, and whether a team-merge holds the task's lock, until its dequeued or merged" {
   local url=https://github.com/owner/proj/pull/5 line pid lock
+  local gates="gates do not hold: T14 has no approved plan: no plan-approved is logged"
   awaiting_merge
   line="T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks waiting"
   run_bin -0 team-state T14 --json
@@ -1272,31 +1274,31 @@ files_read() {
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .pr.queued <<<"$output")" "{\"since\":\"2026-10-22T03:00:00Z\",\"head\":\"$head\",\"waited_on\":false}"
   run_bin -0 team-state T14
-  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14"
+  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14 | $gates"
   # The lock file a team-merge that ended left, which nobody holds, is no wait.
   lock=$HOME/.local/state/agent-team/merge/T14.lock
   mkdir -p "${lock%/*}"
   echo 4242 >"$lock"
   run_bin -0 team-state T14
-  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14"
+  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14 | $gates"
   # Held, a team-merge is waiting; the read takes no lock, so one more holder could not have it
   # while the first does, and can the moment it ends.
   pid=$(hold_merge_lock T14)
   run_bin -0 team-state T14
-  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, team-merge is waiting"
+  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, team-merge is waiting | $gates"
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .pr.queued.waited_on <<<"$output")" true
   run ! flock -n "$lock" true
   release_merge_lock "$pid"
   flock -n "$lock" true
   run_bin -0 team-state T14
-  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14"
+  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14 | $gates"
   # A URL under the repo's old owner or with a trailing slash is the same PR; dropped, it is in no
   # queue.
   ledger_line --arg url "$url/" --arg head "$head" \
     '{ts: "2026-10-22T03:30:00Z", task: "T14", event: "dequeued", url: $url, head: $head, reason: "GitHub gives no reason"}'
   run_bin -0 team-state T14
-  assert_equal "$output" "$line"
+  assert_equal "$output" "$line | $gates"
   # Queued again, then merged: in no queue.
   ledger_line --arg url "$url" --arg head "$head" \
     '{ts: "2026-10-22T04:00:00Z", task: "T14", event: "queued", url: $url, head: $head, project: "proj"}'

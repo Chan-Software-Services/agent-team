@@ -1958,13 +1958,18 @@ passed_at() {
   run_bin -1 team-sweep
   assert_equal "$output" "$(ci_due 1h40m)"
 
-  # A wait that ended green, red or as infrastructure leaves none to arm.
+  # A wait that ended red or as infrastructure leaves none to arm, nor does one that ended green,
+  # whose PR the task's missing plan holds.
   local outcome
-  for outcome in passed failed infrastructure; do
+  for outcome in failed infrastructure; do
     passed_at 300
     ci T3 "$outcome" a1b2c3d4e5 "$(minutes_ago 200)"
     run_bin -0 team-sweep
   done
+  passed_at 300
+  ci T3 passed a1b2c3d4e5 "$(minutes_ago 200)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind])' <<<"$output")" '[["T3","merge-held"]]'
 
   # After a catch-up, the wait on the merge dates from it.
   passed_at 300
