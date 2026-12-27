@@ -104,7 +104,10 @@
 # makes its pictures again and which differences Daniel would notice; in a builder's brief, that the
 # pick is the target and the note in build-notes/ for each difference left, <NN>-pick.md for a
 # ticket's builder and pick.md for any other; in a reviewer's, only when an option is due in the
-# project's PR (pick_due in bin/lib/team.sh), the due options and the look compare to run.
+# project's PR (pick_due in bin/lib/team.sh), the due options and the look compare to run. A
+# builder's or reviewer's brief for a worktree other than the plan's is refused, with the copy to
+# make, when its project finishes a picked option (pick_due --ever) and its pick/pick.json is
+# missing or not the one the spec's Pick: line names.
 # In a template, {{> <name>}} stands for the partial of the project's delivery,
 # templates/briefs/<name>/<delivery>.md:
 # delivery (how a builder delivers), review and rereview (what a reviewer reads and posts, verify
@@ -521,8 +524,34 @@ elif ((${#ui_files[@]})); then
 fi
 # What Daniel picked of how the screens look (look pick), as the target: a builder's item, with the
 # note its differences go in, a ticket's own by its number, since only that is copied back from a
-# ticket worktree; and a reviewer's, once an option is due (pick_due).
+# ticket worktree; and a reviewer's, once an option is due (pick_due). A worktree other than the
+# plan's has only a copy of the pick, so a brief that needs one stops until the copy is right; what
+# look compare wrote is each project's own, and is not copied.
 values[pick]='' pick_dir=${values[task_dir]}/pick
+case $template in
+  builder-* | reviewer | rereview | verify)
+    plan_dir=$(plan_task_dir "$task") || die "cannot tell where $task's plan is"
+    plan_dir=${plan_dir%%$'\t'*} own_pick=$chosen_wt/$pick_dir
+    if [[ -n $plan_dir && -f $plan_dir/pick/pick.json && ! $plan_dir/pick -ef $own_pick ]]; then
+      finishes=$(pick_due "$task" "$project" --ever) || die "cannot tell which picked options $project finishes"
+      if [[ -n $finishes ]]; then
+        line_hash=$(pick_line "$plan_dir") && line_hash=${line_hash%%;*}
+        plan_hash=$(sha256sum <"$plan_dir/pick/pick.json") && plan_hash=${plan_hash%% *}
+        [[ -z $line_hash || $line_hash == "$plan_hash" ]] ||
+          die "the Pick: line of $plan_dir/spec.md names another pick than $plan_dir/pick/pick.json: mend it as team-tickets $task --check says"
+        own_hash=''
+        [[ ! -f $own_pick/pick.json ]] || own_hash=$(sha256sum <"$own_pick/pick.json")
+        if [[ ${own_hash%% *} != "$plan_hash" ]]; then
+          why="is not there"
+          [[ -z $own_hash ]] || why="is not the pick the spec's Pick: line names"
+          printf -v copy 'mkdir -p %q && rsync -a --delete --exclude=/compare.json --exclude=/compare.md --exclude=/asked-\*.json --exclude=/pair-\*.png -- %q %q' \
+            "$own_pick" "$plan_dir/pick/" "$own_pick/"
+          die "$project finishes ${finishes//$'\n'/, }, which Daniel picked, and $own_pick/pick.json $why; copy the pick with: $copy"
+        fi
+      fi
+    fi
+    ;;
+esac
 if [[ -f $chosen_wt/$pick_dir/pick.json ]]; then
   would_notice="Daniel would notice another place, order, size, colour, wording or missing part seen at arm's length on the picture, never a pixel of spacing or a font's smoothing; in doubt, list it."
   look="node $code/servers/look.mjs"

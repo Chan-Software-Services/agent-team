@@ -3670,6 +3670,57 @@ due_options() {
   assert_equal "$(due_options "${review[@]}")" "B2, C1, D1"
 }
 
+# team-open --add copies no pick, so a second project's worktree has one only when it is copied
+# there.
+@test "a brief for a project that finishes a picked option stops until its worktree has the plan's pick" {
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  branch_head T14 main
+  local home=$wt/.work/task conv=$HOME/.treehouse/Conventioner-d4c77a/4/Conventioner pick_hash='' copy
+  event T14 worktree-added "$(jq -cn --arg wt "$conv" '{project: "conv", branch: "feat/T14-conv", base: "dev", base_sha: "644a76b", worktree: $wt}')"
+  make_pick "$home" B2 C1
+  mkdir -p "$home/tickets" "$conv/.scratch/task/tickets"
+  printf '%s\n' "# 01: a screen" "" "Blocked by: None" "" "- [ ] it works" >"$home/tickets/01-screen.md"
+  printf '%s\n' "# 02: a screen" "" "Blocked by: None" "" "- [ ] it works" >"$conv/.scratch/task/tickets/02-screen.md"
+  local -a fix=(team-brief T14 builder-fix --project conv --force --set read=r --set commits=feat --set goal=g)
+  local brief=$TEAM_HOME/tasks/T14/brief.md
+
+  # Its tickets finish no picked option.
+  printf '%s\n' "# spec" "" "Pick: $pick_hash; B2 by 01, C1 by 01" >"$home/spec.md"
+  run_bin -0 "${fix[@]}"
+  refute_grep -F 'look.mjs' "$brief"
+
+  # Ticket 02 finishes one, not done yet: the builder needs the pick before that.
+  printf '%s\n' "# spec" "" "Pick: $pick_hash; B2 by 01, C1 by 02" >"$home/spec.md"
+  rm "$brief"
+  run_bin -1 "${fix[@]}"
+  assert_contains "$output" "conv finishes C1, which Daniel picked, and $conv/.scratch/task/pick/pick.json is not there"
+  [[ ! -e $brief ]]
+  run_bin -1 team-brief T14 reviewer --project conv --set head="$head" --set checks=c
+  assert_contains "$output" "conv finishes C1, which Daniel picked"
+  copy=$(sed -n 's/^.*copy the pick with: //p' <<<"$output")
+  # What look compare wrote for the plan's own project is not the other's.
+  echo '{"head": "home"}' >"$home/pick/compare.json"
+  bash -c "$copy"
+  [[ ! -e $conv/.scratch/task/pick/compare.json ]]
+  run_bin -0 "${fix[@]}"
+  assert_equal "$(grep -c '^- Daniel picked how the screens look' "$brief")" 1
+
+  # An older copy stops it too, and the copy keeps the project's own comparison.
+  echo '{"head": "conv"}' >"$conv/.scratch/task/pick/compare.json"
+  echo '{"parts": {}}' >"$conv/.scratch/task/pick/pick.json"
+  run_bin -1 "${fix[@]}"
+  assert_contains "$output" "$conv/.scratch/task/pick/pick.json is not the pick the spec's Pick: line names"
+  bash -c "$(sed -n 's/^.*copy the pick with: //p' <<<"$output")"
+  assert_equal "$(jq -r .head "$conv/.scratch/task/pick/compare.json")" conv
+  run_bin -0 "${fix[@]}"
+
+  # No copy mends a line that names another pick than the plan's own.
+  printf '%s\n' "# spec" "" "Pick: ${pick_hash//[0-9]/a}; B2 by 01, C1 by 02" >"$home/spec.md"
+  run_bin -1 "${fix[@]}"
+  assert_contains "$output" "team-tickets T14 --check"
+  [[ $output != *"copy the pick with"* ]]
+}
+
 @test "a small task's reviewer briefs have every picked option due, before the PR and on it, each with its item once" {
   open_t12
   reviewed_branch T12 dev

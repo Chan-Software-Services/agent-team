@@ -13,12 +13,12 @@
 # daniel_zone_strict, daniel_clock, rust_core_steps, json_vars, email_kind, refused_emails,
 # ledger_append, teamd_run, ledger_push, records_push, task_events, task_event_array,
 # known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files,
-# pick_due, script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir,
-# times_ms, machine_name, os_release, team_os, host_headless, boot_time, running_pids,
-# op_approver_refusal, claude_cache_dir, tool_dirs, team_tool_path, fence_reason, offline_since,
-# offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal,
-# task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git,
-# proof_wanted, proof_check, worktree_git_mismatch, worktree_git_refusal, worktree_changes,
+# pick_line, pick_due, script_place_refusal, local_path, archive_left_out, rsync_rule,
+# archive_task_dir, times_ms, machine_name, os_release, team_os, host_headless, boot_time,
+# running_pids, op_approver_refusal, claude_cache_dir, tool_dirs, team_tool_path, fence_reason,
+# offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal,
+# toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run,
+# wt_git, proof_wanted, proof_check, worktree_git_mismatch, worktree_git_refusal, worktree_changes,
 # memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree,
 # slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message,
@@ -518,25 +518,32 @@ plan_files() {
   jq -nc '$ARGS.positional as $p | reduce range(0; $p | length; 2) as $i ({}; .[$p[$i]] = $p[$i + 1])' --args "${pairs[@]}"
 }
 
+# The spec's Pick: line in the plan's <task dir>, without its label and trailing space, as
+# "<sha256>; B2 by 06, C1 by 08", outside a fenced code block, as team-tickets reads it; nothing
+# with none: pick_line <task dir>
+pick_line() {
+  [[ ! -f $1/spec.md ]] || awk '{ sub(/[[:space:]]+$/, "") }
+    /^[[:space:]]*(```|~~~)/ { fence = !fence; next }
+    !fence && sub(/^(\*\*Pick:\*\*|Pick:) +/, "") && /^[0-9a-f]+(; .*)?$/ { print; exit }' "$1/spec.md"
+}
+
 # The options Daniel picked (pick/pick.json in the plan's task directory, plan_task_dir) that are
 # due in <project>'s PR now, one per line in the pick's order, nothing with no pick: each whose
-# ticket, by the spec's Pick: line (team-tickets), is of <project>, done, and done since <project>'s
+# ticket, by the spec's Pick: line (pick_line), is of <project>, done, and done since <project>'s
 # latest merged part (phase_start in bin/lib/ledger.jq); and every one the line gives no ticket, and
-# for a small task whose PR is all of it (whole_by_its_pr). Fails when the pick, the task directory
-# or the tickets cannot be read: pick_due T<n> <project>
+# for a small task whose PR is all of it (whole_by_its_pr). With --ever, each one a PR of <project>
+# is ever to finish, its ticket done or not. Fails when the pick, the task directory or the tickets
+# cannot be read: pick_due T<n> <project> [--ever]
 pick_due() {
-  local task=$1 project=$2 found options by events tickets='[]'
+  local task=$1 project=$2 ever=${3:-} found options by events tickets='[]'
   found=$(plan_task_dir "$task") || return 1
   found=${found%%$'\t'*}
   [[ -n $found && -f $found/pick/pick.json ]] || return 0
   options=$(jq -c '[.parts[].options[]]' "$found/pick/pick.json") || return 1
   events=$(task_event_array "$task") || return 1
-  # The line's "B2 by 06, C1 by 08", outside a fenced code block, as team-tickets reads it.
-  by=$(awk '{ sub(/[[:space:]]+$/, "") }
-    /^[[:space:]]*(```|~~~)/ { fence = !fence; next }
-    !fence && /^(\*\*Pick:\*\*|Pick:) +[0-9a-f]+(; .*)?$/ { sub(/^[^;]*(; )?/, ""); print; exit }' \
-    "$found/spec.md" 2>/dev/null) || by=''
-  if [[ -n $by ]] && ! ledger_jq whole_by_its_pr -e <<<"$events" >/dev/null; then
+  by=$(pick_line "$found") || return 1
+  if [[ $by == *'; '* ]] && ! ledger_jq whole_by_its_pr -e <<<"$events" >/dev/null; then
+    by=${by#*; }
     tickets=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json) || return 1
   else
     by=''
@@ -546,9 +553,10 @@ pick_due() {
        | from_entries) as $by
     | $options[] | . as $option | $by[$option] as $ticket
     | select($ticket == null or (
-        any($tickets[]; .ticket == $ticket and .project == $project and .state == "done")
-        and any($events[$start:][]; .event == "ticket-done" and .ticket == $ticket)))' \
-    -r --arg project "$project" --arg by "$by" --argjson options "$options" --argjson tickets "$tickets" <<<"$events"
+        any($tickets[]; .ticket == $ticket and .project == $project and ($ever != "" or .state == "done"))
+        and ($ever != "" or any($events[$start:][]; .event == "ticket-done" and .ticket == $ticket))))' \
+    -r --arg project "$project" --arg by "$by" --arg ever "$ever" \
+    --argjson options "$options" --argjson tickets "$tickets" <<<"$events"
 }
 
 # Why team-run-approved would never run the script at <path>, a file, for <task>, or fail when it
