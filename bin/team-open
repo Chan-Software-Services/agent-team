@@ -142,7 +142,8 @@
 # own checkout's team-capacity admit --kind session:<role> --dry-run, after the arguments and the
 # registry are read and before the number is claimed or anything is taken, for the kind of session
 # its path sets: session:topic for a topic, session:planner for optimize, research, retro,
-# architecture and memory-review, and session:builder for bug, small and any path not named here.
+# architecture, memory-review and queue-audit, and session:builder for bug, small and any path not
+# named here.
 # A feature asks for session:builder too, since a builder soon follows its planner, and a research
 # task opened for an ops session asks for session:planner, since its path does not tell the two
 # apart. With no room it exits 75, "team-open: no room to open a task: <team-capacity's reason>",
@@ -466,7 +467,7 @@ room_to_open() {
   fi
   case $path in
     topic) kind=session:topic ;;
-    optimize | research | retro | architecture | memory-review) kind=session:planner ;;
+    optimize | research | retro | architecture | memory-review | queue-audit) kind=session:planner ;;
     *) kind=session:builder ;;
   esac
   err=$(TEAM_HOME=$TEAM_HOME "$bin/team-capacity" admit --kind "$kind" --dry-run 2>&1 >/dev/null) || rc=$?

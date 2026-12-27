@@ -745,6 +745,7 @@ research session:planner
 retro session:planner
 architecture session:planner
 memory-review session:planner
+queue-audit session:planner
 topic session:topic
 optimize session:planner
 "
