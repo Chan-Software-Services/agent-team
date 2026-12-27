@@ -64,6 +64,34 @@ audit_ago() {
 PLANNER_DONE='{ts: $ts, task: $task, event: "done", role: "planner"}'
 CLOSED='{ts: $ts, task: $task, event: "closed", worktree: "/w/\($task)"}'
 
+# Propose an item of the project proj, its body its own name: propose <id> [<option>...]
+propose() {
+  printf 'The body of %s.\n' "$1" >"$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 --separate-stderr team queue propose "$1" --project proj --summary "the summary of $1" \
+    --body "$BATS_TEST_TMPDIR/body.md" "${@:2}"
+}
+
+# Write the rows an audit left, each argument a row, its columns parted by "|":
+# rows <file> <row>...
+rows() {
+  mkdir -p "$(dirname "$1")"
+  printf '%s\n' "${@:2}" | tr '|' '\t' >"$1"
+}
+
+# A column of the list in $output, as <item>=<value> words: column <name>
+column() {
+  awk -F '\t' -v name="$1" '
+    $1 == "# columns" { for (i = 2; i <= NF; i++) if ($i == name) at = i - 1; next }
+    /^#/ { next }
+    { printf "%s%s=%s", sep, $1, $at; sep = " " }' <<<"$output"
+}
+
+# Stop teamd, and have team run with none to start: no_teamd
+no_teamd() {
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  teamd_test_stop
+}
+
 @test "a passed reset with no audit gives the due line, and the finding just before the review's" {
   quota_reset_ago 10
   run_bin -0 --separate-stderr team queue audit
@@ -115,32 +143,9 @@ CLOSED='{ts: $ts, task: $task, event: "closed", worktree: "/w/\($task)"}'
 }
 
 @test "with teamd down, audit exits 75" {
-  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
-  teamd_test_stop
+  no_teamd
   run_bin -75 --separate-stderr team queue audit
   assert_equal "$output" ""
-}
-
-# Propose an item of the project proj, its body its own name: propose <id> [<option>...]
-propose() {
-  printf 'The body of %s.\n' "$1" >"$BATS_TEST_TMPDIR/body.md"
-  run_bin -0 --separate-stderr team queue propose "$1" --project proj --summary "the summary of $1" \
-    --body "$BATS_TEST_TMPDIR/body.md" "${@:2}"
-}
-
-# Write the rows an audit left, each argument a row, its columns parted by "|":
-# rows <file> <row>...
-rows() {
-  mkdir -p "$(dirname "$1")"
-  printf '%s\n' "${@:2}" | tr '|' '\t' >"$1"
-}
-
-# A column of the list in $output, as <item>=<value> words: column <name>
-column() {
-  awk -F '\t' -v name="$1" '
-    $1 == "# columns" { for (i = 2; i <= NF; i++) if ($i == name) at = i - 1; next }
-    /^#/ { next }
-    { printf "%s%s=%s", sep, $1, $at; sep = " " }' <<<"$output"
 }
 
 @test "--list prints every item of the queue whatever its readiness, and writes nothing" {
@@ -222,8 +227,7 @@ column() {
   local list=$BATS_TEST_TMPDIR/list.tsv rows=$BATS_TEST_TMPDIR/rows.tsv
   run_bin -0 --separate-stderr team queue audit --list
   printf '%s\n' "$output" >"$list"
-  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
-  teamd_test_stop
+  no_teamd
 
   rows "$rows" 'a-item|OK|-|bin/team:12|-' 'b-item|FIX|coordinator|PR 12|mend its text' \
     'c-item|UNREAD|-|its body is gone|-'
