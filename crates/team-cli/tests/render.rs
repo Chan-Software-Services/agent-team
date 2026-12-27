@@ -12,10 +12,15 @@ use serde_json::{Value, json};
 const LAUNCHER: &str = "/code/bin/team";
 
 fn render(role: &str, launcher: &str) -> Output {
+    render_with(role, launcher, &[])
+}
+
+fn render_with(role: &str, launcher: &str, place: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_team"))
         .args(["render-config", "mcp", "--role", role])
         .args(["--task", "T7", "--session", "T7-builder-04"])
         .args(["--launcher", launcher])
+        .args(place)
         .env_clear()
         .output()
         .expect("team runs")
@@ -62,7 +67,22 @@ fn every_launched_role_but_topic_gets_the_team_server_alone() {
 }
 
 #[test]
-fn an_unknown_role_or_a_relative_launcher_is_refused_with_one_line() {
+fn a_project_and_its_worktree_follow_the_session_in_the_team_servers_arguments() {
+    let place = ["--project", "proj", "--worktree", "/work/a tree"];
+    assert_eq!(
+        printed(&render_with("builder", LAUNCHER, &place), "both"),
+        json!({"mcpServers": {"team": {
+            "command": LAUNCHER,
+            "args": [
+                "mcp", "--task", "T7", "--session", "T7-builder-04",
+                "--project", "proj", "--worktree", "/work/a tree"
+            ]
+        }}})
+    );
+}
+
+#[test]
+fn an_unknown_role_a_relative_launcher_or_a_relative_worktree_is_refused_with_one_line() {
     for word in [
         "coordinator",
         "assistant",
@@ -81,6 +101,15 @@ fn an_unknown_role_or_a_relative_launcher_is_refused_with_one_line() {
         &render("builder", "bin/team"),
         "--launcher names bin/team, which is not an absolute path",
         "a relative launcher",
+    );
+    refused(
+        &render_with(
+            "builder",
+            LAUNCHER,
+            &["--project", "proj", "--worktree", "work/tree"],
+        ),
+        "--worktree names work/tree, which is not an absolute path",
+        "a relative worktree",
     );
 }
 
@@ -101,6 +130,20 @@ fn a_malformed_line_exits_2() {
             "T7-builder",
             "--worktree",
             "/work/tree",
+            "--launcher",
+            LAUNCHER,
+        ],
+        &[
+            "render-config",
+            "mcp",
+            "--role",
+            "builder",
+            "--task",
+            "T7",
+            "--session",
+            "T7-builder",
+            "--project",
+            "proj",
             "--launcher",
             LAUNCHER,
         ],

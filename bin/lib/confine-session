@@ -42,21 +42,22 @@
 # write --role <role> writes a write-confined session's directory, for a topic, planner or reviewer:
 # it reads bin/lib/confine-writes beside this file, keeps the rows naming <role>, and resolves each
 # row's ~/ (the home) and placeholders: @SCRATCH@ the worktree's .scratch, @TASK_DIRS@ each
-# --task-dir (one entry each, none with none), @SESSION_TMP@, @WORKTREE@ (the resolved worktree),
+# --task-dir (one entry each, none with none), @SESSION_TMP@, @SESSION_CACHE@
+# <home>/.cache/agent-team/sessions/<task>/<the launch's stem>, @WORKTREE@ (the resolved worktree),
 # @UI@ --ui, @AXI@ <home>/.chrome-devtools-axi/sessions/<--axi-session>, and @JOB_TMP@, which job
-# resolves. It makes, each missing directory mode 700, the rows' @SCRATCH@, @SESSION_TMP@, @UI@
-# and @AXI@, the session tmp's cache/ when an env row names it, the rows' directories under
-# ~/.local/state/agent-team, and an empty lock file there; then it leaves out of the write set
-# each row whose path is still missing (the /proc row on macOS, which has no /proc), saying on
-# stderr "confine-session: left <path> out of the <role>'s write set, since it is missing", and
-# adds to session.json, version 1 still, role, writes (a list of {kind, path}) and env (an object
-# of the env rows' names and values), which bin/lib/confine.py enters its write domain from. It
-# also writes, beside the program, chrome-devtools-mcp.mjs, mode 400: it sets process.env.TMPDIR
-# to the session tmp, makes <session tmp>/chrome-crashes and sets process.env.BREAKPAD_DUMP_LOCATION
-# to it, then imports the server --chrome-mcp names, so chrome-devtools-axi's server, which its
-# bridge starts with few of the session's variables, keeps its temporary files in the session tmp,
-# and its Chromium or Chrome keeps its crash database there, inside the write set. Without
-# --role it writes neither key nor that file, and takes away a file an earlier write left;
+# resolves. It makes, each missing directory mode 700, the rows' @SCRATCH@, @SESSION_TMP@,
+# @SESSION_CACHE@, @UI@ and @AXI@, the rows' directories under ~/.local/state/agent-team, and an
+# empty lock file there; then it leaves out of the write set each row whose path is still missing
+# (the /proc row on macOS, which has no /proc), saying on stderr "confine-session: left <path> out
+# of the <role>'s write set, since it is missing", and adds to session.json, version 1 still, role,
+# writes (a list of {kind, path}) and env (an object of the env rows' names and values), which
+# bin/lib/confine.py enters its write domain from. It also writes, beside the program,
+# chrome-devtools-mcp.mjs, mode 400: it sets process.env.TMPDIR to the session tmp, makes <session
+# tmp>/chrome-crashes and sets process.env.BREAKPAD_DUMP_LOCATION to it, then imports the server
+# --chrome-mcp names, so chrome-devtools-axi's server, which its bridge starts with few of the
+# session's variables, keeps its temporary files in the session tmp, and its Chromium or Chrome
+# keeps its crash database there, inside the write set. Without --role it writes neither key nor
+# that file, and takes away a file an earlier write left;
 # --axi-session, --ui, --task-dir and --chrome-mcp are taken only with --role (exit 2),
 # --chrome-mcp always, and each of the first two when a kept row names its placeholder.
 #
@@ -78,7 +79,10 @@
 #     for the role <role>"), a resolved path that is not absolute or holds a .. part ("the write
 #     path <path> is not an absolute path", "holds a .. part"), and a session tmp or --chrome-mcp
 #     path holding a single quote, a backslash or a newline ("<path> holds <what>, which the Chrome
-#     server's wrapper may not"), each before it makes anything.
+#     server's wrapper may not"), each before it makes anything;
+#   - with a --role whose rows name @SESSION_CACHE@, the task's folder there,
+#     <home>/.cache/agent-team/sessions/<task>, that is a link, no directory or another user's,
+#     before it makes anything.
 #
 # job records the job tmp of the session, <home>/.claude/jobs/<id>/tmp, in <directory>'s
 # session.json, by a temporary file and a rename, once the session has an id; until then the
@@ -189,7 +193,7 @@ readable_row() {
   while [[ $text =~ @([A-Za-z_]*)@ ]]; do
     placeholder=${BASH_REMATCH[1]}
     case $placeholder in
-    SCRATCH | TASK_DIRS | SESSION_TMP | JOB_TMP | WORKTREE | UI | AXI) ;;
+    SCRATCH | TASK_DIRS | SESSION_TMP | SESSION_CACHE | JOB_TMP | WORKTREE | UI | AXI) ;;
     *) return 1 ;;
     esac
     text=${text/"@$placeholder@"/}
@@ -209,6 +213,7 @@ resolved() {
   [[ $text != '~/'* ]] || text=$home/${text#'~/'}
   text=${text//@SCRATCH@/"$worktree/.scratch"}
   text=${text//@SESSION_TMP@/"$session_tmp"}
+  text=${text//@SESSION_CACHE@/"$session_cache"}
   text=${text//@WORKTREE@/"$worktree"}
   text=${text//@UI@/"$ui"}
   text=${text//@AXI@/"$home/.chrome-devtools-axi/sessions/$axi_session"}
@@ -267,7 +272,7 @@ write | job) ;;
 *) usage_error "takes write or job" ;;
 esac
 
-dir='' task='' worktree='' git_dir='' team_home='' home='' session_tmp='' session_id=''
+dir='' task='' worktree='' git_dir='' team_home='' home='' session_tmp='' session_cache='' session_id=''
 role='' has_role='' role_options='' axi_session='' ui='' chrome_mcp='' task_dirs=() router=''
 while (($# > 0)); do
   (($# > 1)) || usage_error "$1 takes a value"
@@ -342,6 +347,7 @@ home=${home%/}
 kept=$home/.config/agent-team
 [[ $dir == "$kept"/* && /$dir/ != */../* && /$dir/ != */./* ]] ||
   refuse "$dir is not under $kept, where no root may be"
+session_cache=$(session_cache_dir "$home" "$task")/${dir##*/}
 
 shell=''
 for candidate in /opt/homebrew/bin/bash /usr/local/bin/bash /usr/bin/bash /bin/bash; do
@@ -370,6 +376,8 @@ if [[ -n $has_role ]]; then
   for ((i = 0; i < ${#ROWS[@]}; i += 2)); do
     template=${ROWS[i + 1]}
     [[ $template != *@JOB_TMP@* ]] || continue
+    # mkdir -p would follow a link there, and make the caches where no remover looks.
+    [[ $template != *@SESSION_CACHE@* ]] || own_directory "${session_cache%/*}" || :
     for needed in AXI:--axi-session:$axi_session UI:--ui:$ui; do
       IFS=: read -r placeholder option value <<<"$needed"
       [[ $template != *"@$placeholder@"* || -n $value ]] || usage_error "the $role's rows take $option"
@@ -379,13 +387,12 @@ if [[ -n $has_role ]]; then
       write_path "$path"
       WRITES+=("${ROWS[i]}" "$path")
       case ${ROWS[i]}:$template in
-      dir:@SCRATCH@ | dir:@SESSION_TMP@ | dir:@UI@ | dir:@AXI@ | dir:"~/.local/state/agent-team/"*) make_dirs+=("$path") ;;
+      dir:@SCRATCH@ | dir:@SESSION_TMP@ | dir:@SESSION_CACHE@ | dir:@UI@ | dir:@AXI@ | dir:"~/.local/state/agent-team/"*) make_dirs+=("$path") ;;
       file:"~/.local/state/agent-team/"*) make_files+=("$path") ;;
       esac
     done
   done
   for ((i = 0; i < ${#ENVS[@]}; i += 2)); do
-    [[ ${ENVS[i + 1]} != *@SESSION_TMP@/cache* ]] || make_dirs+=("$session_tmp/cache")
     resolved "${ENVS[i + 1]}"
     ENV_PAIRS+=("${ENVS[i]}" "${RESOLVED[0]}")
   done

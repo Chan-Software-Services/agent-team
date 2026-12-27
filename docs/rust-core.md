@@ -713,7 +713,7 @@ The plan's usage windows are the provider port's, not the harness's.
 The guard input contract is the team's own documented format: `tool_name`, `tool_input`, `cwd`, `session_id` and `hook_event_name`, with the role and the task in the environment.
 Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard/` already renders an OpenCode 2 shell call into its `tool_name`, `tool_input` and `cwd`, with no role or task.
 
-The launch's built-in MCP servers are one table in `team-model`, which holds `team mcp` for every work session, rendered by the adapter's render-config.
+The launch's built-in MCP servers are one table in `team-model`, which holds `team mcp` for every work session, rendered by the adapter's render-config; the table also gives a builder's `team mcp`, and no other role's, the launch's project and worktree.
 The search reminder is the adapter's hook `team hook codegraph-reminder`, which adds a line to a recursive search of an indexed worktree, refuses nothing, and passes on any failure, a stale binary included.
 The consultant's SubagentStop hook is `team hook consult-record`: it reads the hook input and the agent transcript through the adapter, sends `consult_record`, and always exits 0 with nothing on stdout, a failure being one `consult not recorded: <why>` line on stderr.
 The adapter's transcript reader hides the harness's hand-back call, which a background subagent ends by: it is no tool use, and its message is the verdict ahead of the stop event's last message.
@@ -725,6 +725,9 @@ Messaging is a team MCP server every session has, `team mcp`, written in Rust (T
 Its delivery is the adapter's send, so the model's habit of reporting to the coordinator holds on every harness.
 Its one tool, `report`, is built: `team mcp` sends the report over `teamd`'s socket, and `teamd` takes the socket's peer pid, walks its parents through Platform's ancestry to the nearest that is a launch's Claude process in the session list, and takes the report as that launch's.
 For the load check's `T0`, which is no task, `team mcp` lists `report` and refuses every report, sending `teamd` nothing.
+For a report a review follows (`review-ready`, `merged-base`, `pr`), a builder's `team mcp` first runs the project's `docs_check` in the worktree, for at most 60 seconds.
+A check that fails refuses the report, and `teamd` is sent nothing; one that does not run lets the report through, and the answer says so.
+`teamd` runs no project's code for a report.
 `teamd` refuses a report whose sender runs under no launch's Claude process, and one whose `session`, `session_id` or `task` is not that launch's, so a session cannot report through the socket as another launch.
 Every process a session starts runs under its Claude process and counts as that session, so code a session runs, such as a PR's local checks a reviewer runs under `team-checks`, can report as it.
 It refuses a report whose id is not the shape `team mcp` makes, `<YYYYMMDD>T<HHMMSS>Z-` and six lowercase hex digits, and one from a launch that has ended, naming the live launch that replaced it when there is one.
@@ -1463,7 +1466,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5c | |
 | `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does; held merge locks are found by one look at the processes, however many lock files there are, which step 5d keeps |
 | `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included, with the profile the test helpers name for their own runs, and keeps the store linked worktrees take a build from; goes with the bash |
-| `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | Its temporary files need no successor; `session_tmp_dir`, the name of a task's session tmp, is ported with its callers, `bin/lib/confine-session` the first, at 5c |
+| `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | Its temporary files need no successor; `session_tmp_dir`, the name of a task's session tmp, and `session_cache_dir`, the name of the folder of its sessions' tool caches, are ported with their callers, `bin/lib/confine-session` the first, at 5c |
 | `bin/lib/test-names.jq` | `team-platform` | `none` | 5d | Whether a test command runs a whole test file or more, by the data of `test-names.json`, for `team-heavy test` |
 | `bin/lib/test-names.json` | `team-platform` | `none` | 5d | Config: a row per test runner of how its command names tests |
 | `bin/lib/test-router` | `harness-claude-code` | `harness`, `platform` | 5c | Sends a call that starts with one of its project's test commands through `team-heavy test` |

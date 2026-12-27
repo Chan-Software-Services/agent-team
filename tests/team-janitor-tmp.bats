@@ -1,11 +1,12 @@
 #!/usr/bin/env bats
 # team-janitor tmp: the sweep of the team's stale leftovers, run for real against the two roots
-# under the sandbox's TEAM_SYSTEM_ROOT ($TMP_ROOT and $VAR_ROOT), never the machine's /tmp. Each
-# test asserts on what is left on disk and on what the run printed; an entry is aged with touch
-# -d, and a live one is held by a real background sleep, stopped by its pid. The /tmp root's file
-# system is the reading TEAM_TMP_DF names, 10% of 16 GiB unless a test writes another. The warning
-# is the tmp notice the test's teamd keeps, read through team notice list, and teamd claims every
-# post in the ledger before it makes it, so a test shows by that the warning is never posted.
+# under the sandbox's TEAM_SYSTEM_ROOT ($TMP_ROOT and $VAR_ROOT), never the machine's /tmp, and the
+# tool caches' folder in the sandbox's home. Each test asserts on what is left on disk and on what
+# the run printed; an entry is aged with touch -d, and a live one is held by a real background
+# sleep, stopped by its pid. The /tmp root's file system is the reading TEAM_TMP_DF names, 10% of 16
+# GiB unless a test writes another. The warning is the tmp notice the test's teamd keeps, read
+# through team notice list, and teamd claims every post in the ledger before it makes it, so a test
+# shows by that the warning is never posted.
 
 load helpers/common
 load helpers/inbox
@@ -714,6 +715,52 @@ removed $TMP_ROOT/agent-team-T22 (0 MB, untouched 2 h; T22 is closed)"
 2 agent-team-T394
 2 t394.x
 2 t394_x.md"
+}
+
+@test "team-janitor tmp removes a closed task's tool caches on disk, and leaves an open task's, a live one, a link and any other name" {
+  closed_task T367
+  closed_task T368
+  closed_task T369
+  opened_task T394
+  local caches=$HOME/.cache/agent-team/sessions name
+  # A read-only tree, as the module cache Go writes is.
+  stale_dir "$caches/T367/planner.x/go-mod"
+  chmod -R a-w "$caches/T367/planner.x/go-mod"
+  touch -d '125 minutes ago' "$caches/T367"
+  stale_dir "$caches/T368"
+  CARGO_HOME=$caches/T368/planner.x/cargo sleep 300 >/dev/null 2>&1 3>&- &
+  started
+  running "$!" "sleep 300"
+  ln -s "$OUTSIDE" "$caches/T369"
+  touch -h -d '2 days ago' "$caches/T369"
+  # An open task's, one the ledger does not know, and names the rules of the other roots take.
+  for name in T394 T6 T367-review.x t367.x agent-team-T367 nm-cli-home-1; do stale_dir "$caches/$name" 600; done
+  stale_file "$HOME/.cache/agent-team/T367"
+  # A closed task's, changed within the hour.
+  closed_task T370
+  stale_dir "$caches/T370/planner.x"
+  touch -d '10 minutes ago' "$caches/T370"
+
+  # Another owner's are left, however stale.
+  TEAM_TMP_UID=$(($(id -u) + 1)) run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr$output" ""
+  [[ -d $caches/T367/planner.x/go-mod ]]
+
+  run_bin --separate-stderr team-janitor tmp
+  [[ ! -d $caches/T367 ]] || chmod -R u+w "$caches/T367"
+  assert_equal "$status" 0
+  assert_equal "$stderr" ""
+  assert_equal "$output" "removed $caches/T367 (0 MB, untouched 2 h; T367 is closed)"
+  assert_equal "$(find "$caches" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)" "T367-review.x
+T368
+T369
+T370
+T394
+T6
+agent-team-T367
+nm-cli-home-1
+t367.x"
+  [[ -f $OUTSIDE/file && -f $HOME/.cache/agent-team/T367 ]]
 }
 
 @test "team-janitor tmp treats a session tmp named for its user's id as the task's, and leaves another owner's" {
