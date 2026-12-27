@@ -437,7 +437,7 @@ else
   elif ((gate_probe_rc == 3)); then
     # The probe's own status for a proven guard whose tool list misses a tool opencode offers.
     report gate-agent FAIL "config.yaml runs the gate on opencode through $(tilde "$wrapper") and its command-guard plugin refused a probe's denied shell call, but $(grep -m1 . <<<"$gate_probe" || echo "opencode offers its agents a tool the gate's tool list has no row for")" \
-      "judge each tool named and give it a row in bin/lib/opencode-guard/tools.js, a guarded path whose PR Daniel merges, then run team-doctor again"
+      "judge each tool named and give it a row in bin/lib/opencode-guard/tools.js, a guarded path changed by a reviewed PR, then run team-doctor again"
   else
     ((gate_probe_rc != 124)) || gate_probe="it did not end within 120 s"
     report gate-agent FAIL "config.yaml runs the gate on opencode through $(tilde "$wrapper"), but a probe of its command-guard plugin on a fake model failed: $(grep -m1 . <<<"$gate_probe" || echo "it exited $gate_probe_rc and said nothing"), so the gate's agents may run unguarded" \

@@ -93,6 +93,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     without_report_id(&mut generated);
     without_act_key(&mut generated);
     as_before_the_week_stop(&mut generated);
+    as_before_the_gates(&mut generated, &origin);
     as_before_the_standing_word(&mut generated, &origin);
     as_before_reports(&mut generated, &origin);
     as_before_rounds(&mut generated, &origin);
@@ -175,6 +176,31 @@ fn names_version_1(text: &str) -> bool {
     ]
     .iter()
     .any(|name| text.contains(name))
+}
+
+fn as_before_the_gates(generated: &mut Value, origin: &Value) {
+    for (kind, field) in [
+        ("merge-preapproved", "retired"),
+        ("merge-preapproval-withdrawn", "retired"),
+        ("merge-standing", "retired"),
+        ("merge-standing-withdrawn", "retired"),
+        ("pre-merge-check", "about"),
+        ("merge-default-withdrawn", "about"),
+    ] {
+        let text = &mut generated["kinds"][kind][field];
+        assert_ne!(*text, origin["kinds"][kind][field], "{kind}'s {field}");
+        *text = origin["kinds"][kind][field].clone();
+    }
+    let inbox = |about: &Value| {
+        about.as_array().into_iter().flatten().position(|line| {
+            line.as_str()
+                .is_some_and(|text| text.starts_with("A kind marked inbox"))
+        })
+    };
+    let (Some(now), Some(before)) = (inbox(&generated["about"]), inbox(&origin["about"])) else {
+        unreachable!("the about says what marks a kind inbox");
+    };
+    generated["about"][now] = origin["about"][before].clone();
 }
 
 fn as_before_the_standing_word(generated: &mut Value, origin: &Value) {

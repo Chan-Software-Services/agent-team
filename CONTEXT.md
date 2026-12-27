@@ -39,7 +39,7 @@ A build task's spec and tickets, in versions; an approval names a version.
 One unit of building in a plan, with what it waits for.
 
 **Ruling**:
-A decision the team takes on Daniel's behalf, logged with what, why, what it costs if wrong and a level; listed for Daniel in the merge ask, the close post and the digest unless trivial.
+A decision the team takes on Daniel's behalf, logged with what, why, what it costs if wrong and a level; listed for Daniel in the post on the task's merge, the close post and the digest unless trivial.
 
 **Toolkit**:
 A collection of docs, skills, scripts and servers a session is given or asks for to do its work; it carries no authority.
@@ -121,17 +121,18 @@ A message of Daniel's, as written, with its source; it answers a request or gran
 **Attestation**:
 What a word carries so the core can verify it: its target, its validity rule and a reference to its source.
 
-**Standing merge word**:
-Daniel's word, given once in `#coordinator`, that lets the coordinator's plan approval count as the default merge word on the team's own project, until they withdraw it.
+**Merge gates**:
+What a PR must pass to merge, on every project and path, read by one derivation that every reader shares.
+_Avoid_: standing merge word, carried word
+
+**Merge stop**:
+Daniel's withdrawal of merges for a task, a project or all, until they give them back.
 
 **Unattended merge**:
-A merge on a plan the coordinator approved under the standing merge word, or on a per-head word carried through commits Daniel did not see.
-
-**Carried word**:
-Daniel's per-head merge word as it holds for a later head of the team's own project, reached by the branch's own commits under the carry's conditions.
+A merge that no word of Daniel's named, which every merge now is.
 
 **Circuit breaker**:
-The withdrawal of a project's default merge word that `team-merge` logs when a revert of an unattended merge lands within 7 days of it; Daniel's giving back lifts it.
+The merge stop `team-merge` logs for the team's own project when a revert of an unattended merge lands within 7 days of it; Daniel's giving back lifts it.
 
 **Grant**:
 Access a session is given for one launch by Daniel's word, apart from any toolkit.
@@ -152,7 +153,7 @@ The paths a session may write, by its role within its task, which its confinemen
 The same act, refused in one form, taken in a form the guards read structurally, which Daniel approved in advance in `sops/denials.md`; a worker takes it once and reports it.
 
 **Pre-merge check**:
-A check of a PR's own code that its body lists before the merge word, which the word that merges the head runs in a fresh checkout of that head, when the review that stands for that head listed it.
+A check of a PR's own code that its body lists before the merge, which `team-merge` runs in a fresh checkout of the head with no login, when the review that stands for that head listed it.
 
 **Lease**:
 The record that says which machine holds the team, with its **epoch**.

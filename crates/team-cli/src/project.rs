@@ -105,10 +105,9 @@ group such as a lookaround.\n\
 Paths in the file are relative to $HOME, except pool.lease and pool.return (relative to the\n\
 primary checkout) and task_dir, docs, stack.compose and stack.seed (relative to a worktree, so\n\
 they stay relative).\n\
-A new key goes in this list and in the reader's key lists. A retired key is refused by --check alone: merge_with_plan, retired by T276, since the\n\
-approved plan is every project's merge word; models, which moved to the team home's\n\
-models.toml (sops/models.md), where every session category's model and effort is chosen\n\
-(team models).\n\
+A new key goes in this list and in the reader's key lists. A retired key is refused by --check alone: merge_with_plan, retired by T276, since a PR\n\
+merges once its gates pass; models, which moved to the team home's models.toml\n\
+(sops/models.md), where every session category's model and effort is chosen (team models).\n\
 \n\
 Every command refuses a registry that fails --check, but for an unknown key, a retired key and a repo that moved owner, which only --check refuses.\n\
 Exit 0 done, 1 refused or a check failed, 2 usage error.";

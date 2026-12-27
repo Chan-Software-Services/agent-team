@@ -417,7 +417,7 @@ merge_ready_rounds() {
     '05:00 merged {pr: 30, merge: "m", head: "aaaaaaa", by: "team-merge"}')" '{"building":1,"review":1,"merging":1,"unattributed":2,"wait:daniel":1}'
 }
 
-@test "a PR ready to merge while the default word stands is merging, and one sent back is building" {
+@test "a PR ready to merge while no stop stands is merging, and one sent back is building" {
   local rounds
   mapfile -t rounds < <(merge_ready_rounds)
   assert_equal "$(t90_hours 06:00 '00:00 plan-approved {by: "coordinator", plan: {"tasks/T90/plan.md": "0000"}}' "${rounds[@]}" \
@@ -537,18 +537,18 @@ preapproved_rounds() {
 }
 
 # The lines of a task whose plan was approved with the plan's files (as since T276), with the review
-# rounds of preapproved_rounds after it: the default word stands for the passing review at 03:00.
+# rounds of preapproved_rounds after it: no stop stands at the passing review at 03:00.
 default_rounds() {
   printf '%s\n' '00:00 plan-approved {by: "coordinator", plan: {"tasks/T90/plan.md": "0000"}}'
   preapproved_rounds | sed 1,2d
 }
 
-@test "a passing review while the default word stands starts merging, which runs to the merged" {
+@test "a passing review while no stop stands starts merging, which runs to the merged" {
   local rounds
   mapfile -t rounds < <(default_rounds)
   assert_equal "$(t90_hours 06:00 "${rounds[@]}")" '{"building":1.5,"review":1,"merging":2,"unattributed":1.5}'
 
-  # A plan-approved logged before T276, with no plan, was no merge word: the review leaves the
+  # A plan-approved logged before T276, with no plan, let nothing merge: the review leaves the
   # coordinator's turn.
   assert_equal "$(t90_hours 06:00 '00:00 plan-approved {by: "Daniel"}' "${rounds[@]:1}")" \
     '{"building":1.5,"review":1,"unattributed":3.5}'

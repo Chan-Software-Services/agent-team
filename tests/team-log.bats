@@ -300,8 +300,8 @@ TABLE
   for retired in merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn; do
     grep -Eq "^  $retired +team-log +.*; pushed at once  \\(Retired \\(T276\\): .*team-log refuses a new one.*\\)$" <<<"$output"
   done
-  grep -Eq '^  merge-default-withdrawn +team-log +scope, message \(id\), channel \(id\); pushed at once  \(Daniel withdrew the default merge word.*task, the task the line is logged under.*the latest of the two whose scope covers it .*decides.*\)$' <<<"$output"
-  grep -Eq '^  merge-default-restored +teamd +scope, message \(id\), channel \(id\); optional act_key; pushed at once  \(Daniel gave the default merge word back.*teamd appends it for team word log once its verifier reads the message there as Daniel.s, unedited, and so does team-merge before it acts.*\)$' <<<"$output"
+  grep -Eq '^  merge-default-withdrawn +team-log +scope, message \(id\), channel \(id\); pushed at once  \(Daniel stopped merges for scope.*task, the task the line is logged under.*the latest of the two whose scope covers it .*decides.*\)$' <<<"$output"
+  grep -Eq '^  merge-default-restored +teamd +scope, message \(id\), channel \(id\); optional act_key; pushed at once  \(Daniel gave merges back.*teamd appends it for team word log once its verifier reads the message there as Daniel.s, unedited, and so does team-merge before it acts.*\)$' <<<"$output"
   grep -Eq '^  merged +team-merge +pr \(number\), merge, head, by; optional .*approval \(head\|default\|plan\|standing\), carried, delegation \(id\), phases_left \(list of whole numbers\), check_run \(number\); pushed at once  \(approval: .*\)$' <<<"$output"
   grep -Eq '^  gate-run +team-log, teamd +run, head, outcome \(pushed\|red\|aborted\|stopped-green\); optional cause \(review\|notes\|gate-finding\|load\|tooling\|base-merge\|other\), minutes \(object\), approved \(list\), report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*approved the ids of the parks the builder approved itself.*\)$' <<<"$output"
   grep -Eq '^  closed +team-close +archive \(list\), returned \(list\), kept \(list\); optional conversations \(list\); pushed at once  \(.*legacy.*conversations: door.s references to the task.s conversations .*bin/lib/threads\.sh.*\)$' <<<"$output"
@@ -321,7 +321,7 @@ TABLE
   grep -Eq '^  retro-schedule +teamd +every_hours \(number\), message \(id\); optional act_key; pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
   grep -Eq '^  architecture-schedule +teamd +every_hours \(number\), message \(id\); optional act_key; pushed at once  \(Daniel.s word on how often an architecture review runs, .*read by bin/lib/architecture .*every_hours 0 stops the architecture reviews, the Rust steps. included\)$' <<<"$output"
   grep -Eq '^  retro-change +team-log +retro, proposals  \(the task it is logged on builds those proposals of retro T<m>, or, logged on T<m> itself, records were changed in place for them; .*team-retro digest.*\)$' <<<"$output"
-  grep -Eq '^  ruling +team-log +on \(question\|plan\|past-ask\|other\), what, why, cost, level \(trivial\|minor\|major\); optional ref  \(a decision the team takes on Daniel.s behalf, .*trivial: if wrong, it is undone inside the task before its merge, by a fix round or the review, and nothing outside the PR changes; minor: if wrong, it costs a follow-up task, a fix after the merge or some of Daniel.s time, and can be undone; major: if wrong, it costs more than a day.s work, or reaches production, users. data, money, security or another project; .*listed for Daniel in the merge ask, the close post and the digest unless trivial.*\)$' <<<"$output"
+  grep -Eq '^  ruling +team-log +on \(question\|plan\|past-ask\|other\), what, why, cost, level \(trivial\|minor\|major\); optional ref  \(a decision the team takes on Daniel.s behalf, .*trivial: if wrong, it is undone inside the task before its merge, by a fix round or the review, and nothing outside the PR changes; minor: if wrong, it costs a follow-up task, a fix after the merge or some of Daniel.s time, and can be undone; major: if wrong, it costs more than a day.s work, or reaches production, users. data, money, security or another project; .*listed for Daniel in the post on the task.s merge, the close post and the digest unless trivial.*\)$' <<<"$output"
   grep -Eq '^  injection +team-log, teamd +role, source, text; optional report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*never the personal details.*\)$' <<<"$output"
   grep -Eq '^  stowed +team-stow +machine, worktrees \(list\), roles \(list\); optional sessions \(list\), cause \(level\|handoff\)  \(one per task team-stow stows, every open task at a handoff .*unfinished_roles.*\)$' <<<"$output"
   grep -Eq '^  stowing +team-stow +machine, cause \(level\|handoff\), roles \(list\)  \(a stow of the task under way on machine, logged by team-stow --begin .*stands until the task.s stowed or stow-failed, or a launch.*\)$' <<<"$output"
@@ -1498,7 +1498,7 @@ coordinator_approves() {
   assert_equal "$output" "$BATS_TEST_TMPDIR/fixtures.jsonl: 16 lines meet the ledger contract"
 }
 
-@test "the retired plan-time and standing words are refused, logging nothing, naming the default word in their place" {
+@test "the retired plan-time and standing words are refused, logging nothing, naming the gates in their place" {
   plan_registry
   opened T14 proj
   local before kind
@@ -1512,9 +1512,9 @@ coordinator_approves() {
   for kind in merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn; do
     # shellcheck disable=SC2086 # each kind's pairs, split on blanks
     run_bin -1 team-log T14 "$kind" ${args[$kind]}
-    assert_equal "$output" "team-log: $kind is retired by T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn"
+    assert_equal "$output" "team-log: $kind is retired by T276: a PR merges once its gates pass; Daniel stops merges with merge-default-withdrawn"
     run_bin -1 team-log T14 "$kind" 'not a pair'
-    assert_equal "$output" "team-log: $kind is retired by T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn"
+    assert_equal "$output" "team-log: $kind is retired by T276: a PR merges once its gates pass; Daniel stops merges with merge-default-withdrawn"
   done
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
   # The contract keeps the four kinds, so the ledgers that hold them still check.
@@ -1667,7 +1667,7 @@ merge-default-restored T14 all"
   local said=(message="$(soon)" channel="$COORDINATOR") scope
   for scope in task proj all; do
     run_bin -1 team-log T14 merge-default-restored scope=$scope "${said[@]}"
-    assert_equal "$output" "team-log: no withdrawal of the default word stands that scope=$scope of T14 covers, so merge-default-restored gives nothing back"
+    assert_equal "$output" "team-log: no stop of the merges stands that scope=$scope of T14 covers, so merge-default-restored gives nothing back"
   done
   # A task's withdrawal: given back for that task, its project or all, never another task's or
   # project's.
@@ -1696,7 +1696,7 @@ merge-default-restored T14 all"
     run_bin -1 team-log T15 merge-default-restored scope=$scope "${said[@]}"
   done
   run_bin -1 team-log T15 merge-default-restored scope=task "${said[@]}"
-  assert_equal "$output" "team-log: no withdrawal of the default word stands that scope=task of T15 covers, so merge-default-restored gives nothing back"
+  assert_equal "$output" "team-log: no stop of the merges stands that scope=task of T15 covers, so merge-default-restored gives nothing back"
   assert_equal "$(default_events)" "merge-default-withdrawn T14 task
 merge-default-restored T15 proj
 merge-default-withdrawn T14 proj
@@ -1718,7 +1718,7 @@ merge-default-restored T14 all"
     revert: "abcdef0123456789abcdef0123456789abcdef01", reverted_at: "2026-10-22T04:00:00Z"}' >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 team-log T14 merge-default-restored scope=proj "${said[@]}"
   run_bin -1 team-log T14 merge-default-restored scope=proj "${said[@]}"
-  assert_equal "$output" "team-log: no withdrawal of the default word stands that scope=proj of T14 covers, so merge-default-restored gives nothing back"
+  assert_equal "$output" "team-log: no stop of the merges stands that scope=proj of T14 covers, so merge-default-restored gives nothing back"
 }
 
 @test "branch-renamed records the task's new branch for one of its projects, which names the task and is not its branch now" {

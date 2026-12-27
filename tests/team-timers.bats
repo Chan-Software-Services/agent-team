@@ -1523,7 +1523,7 @@ finished: stopped T9-builder 44444444: its work is handed on"
 @test "the finished step reads the lines of the open tasks alone, and stops no closed task's session, whatever its closed is followed by" {
   local wt1=$HOME/slots/proj/1
   # T3 is open, and each closed task has a reviewer whose work is handed on: T4's closed is its last
-  # event, T5's is followed by events, an opened among them, and T6 withdrew the default merge word.
+  # event, T5's is followed by events, an opened among them, and T6 logged Daniel's merge stop.
   log_events <<LINES
 T3 {event: "opened", project: "proj"}
 launch T3 reviewer 33330000 $wt1

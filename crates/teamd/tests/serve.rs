@@ -5635,6 +5635,41 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
         }
     }
 
+    let caller = read_word_in_thread(
+        &home,
+        ReadWordRequest {
+            kind: "answer".to_owned(),
+            task: None,
+            ..merge_word_request()
+        },
+    );
+    let read = door_job(&door, &mut jobs);
+    assert_eq!(
+        Value::Object(read.work.fields().expect("its fields")),
+        json!({
+            "message": {"door": "discord", "id": MERGE_WORD.to_string()},
+            "places": ["coordinator"],
+        })
+    );
+    door.door_result(&read.id, &door_answer(&found_in("coordinator", "600")))
+        .expect("the read's result is taken");
+    assert_eq!(
+        caller
+            .join()
+            .expect("the caller ends")
+            .expect("the message in #coordinator, with no task named"),
+        ReadWordAnswer {
+            place: "#coordinator 600".to_owned(),
+            channel: "600".to_owned(),
+            who: "daniel (111)".to_owned(),
+            message: WordMessage {
+                id: MERGE_WORD.to_string(),
+                content: "The new one.".to_owned(),
+                created: at.to_owned(),
+            },
+        }
+    );
+
     let unknown = Client::connect(&home.agent_runtime(), &home.records())
         .expect("a client")
         .read_word(&ReadWordRequest {

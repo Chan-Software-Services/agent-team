@@ -83,15 +83,15 @@
 # merge-preapproval-withdrawn, merge-standing and merge-standing-withdrawn, retired by T276, and
 # merge-approved, merge-delegated and merge-delegation-withdrawn, retired by T1093, since a PR
 # merges once its gates pass; --check still passes the lines logged before. A
-# merge-default-withdrawn, Daniel's withdrawal of the default merge word, or a
-# merge-default-restored, its giving back (scope=<task|project|all> message=<id> channel=<id>; the
-# withdrawal's is a stop's message, as above), is refused when its scope is neither task (the task
-# it is logged under), all (every project) nor a project team project --list names, when it is task
-# on a closed task, when its message or channel is no Discord id, and when its channel is neither
-# #coordinator's channel nor the task's latest thread, naming both; a merge-default-restored is
-# refused too when no PR it covers has a withdrawal, or a trip of the circuit breaker
-# (merge-breaker-tripped), as the latest of these covering it, over the whole ledger (a task's PRs
-# in each project of its opened and worktree-added events;
+# merge-default-withdrawn, Daniel's stop of the merges, or a merge-default-restored, their giving
+# back (scope=<task|project|all> message=<id> channel=<id>; the withdrawal's is a stop's message,
+# as above), is refused when its scope is neither task (the task it is logged under), all (every
+# project) nor a project team project --list names, when it is task on a closed task, when its
+# message or channel is no Discord id, and when its channel is neither #coordinator's channel nor
+# the task's latest thread, naming both; a merge-default-restored is refused too when no PR it
+# covers has a withdrawal, or a trip of the circuit breaker (merge-breaker-tripped), as the latest
+# of these covering it, over the whole ledger (a task's PRs in each project of its opened and
+# worktree-added events;
 # default_restore_withdrawn in bin/lib/ledger.jq). A branch-renamed, the task's new branch in a
 # project after the gate rewrote the remote one, is refused when its project is not one of the
 # task's opened or worktree-added events, its branch is the task's there now (the latest opened,
@@ -528,11 +528,11 @@ task_project() {
   [[ -z $problem ]] || die "$problem"
 }
 
-# Daniel's withdrawal of the default word, and its giving back, name a scope (task, the task they
-# are logged under, which must be open; all; or a project the registry names) and a message
-# team-merge can read back: Discord ids, in #coordinator's channel or the task's latest thread. A
-# giving back needs a withdrawal standing that it covers (default_restore_withdrawn in
-# bin/lib/ledger.jq, over the whole ledger).
+# Daniel's stop of the merges, and their giving back, name a scope (task, the task they are logged
+# under, which must be open; all; or a project the registry names) and a message team-merge can read
+# back: Discord ids, in #coordinator's channel or the task's latest thread. A giving back needs a
+# withdrawal standing that it covers (default_restore_withdrawn in bin/lib/ledger.jq, over the whole
+# ledger).
 if [[ $event == merge-default-withdrawn || $event == merge-default-restored ]]; then
   scope=${seen[scope]:-}
   registered=$(team_project --list) || exit 1
@@ -560,7 +560,7 @@ if [[ $event == merge-default-withdrawn || $event == merge-default-restored ]]; 
     ledger_jq '[inputs | fromjson? | objects] | task_projects as $projects | default_events
       | default_restore_withdrawn({task: $task, scope: $scope}; $projects)' \
       -nRe --arg task "$task" --arg scope "$scope" <"$ledger" >/dev/null ||
-      die "no withdrawal of the default word stands that scope=$scope of $task covers, so merge-default-restored gives nothing back"
+      die "no stop of the merges stands that scope=$scope of $task covers, so merge-default-restored gives nothing back"
   fi
 fi
 

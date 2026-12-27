@@ -260,14 +260,14 @@
 # cannot be marked (no such file, no front matter, a pr: line that is no [...] list) is said on
 # stderr with why; the merge stands and the exit stays 0. Then team post (bin/team) posts one
 # message to the task's thread and none to #coordinator (the posted digest, bin/team-digest, lists
-# the merge in #assistant): the task and its title, the PR's URL; the PR's paths that match the
-# short list (bin/lib/guarded), at most five and how many more, with their areas, or, when none
-# does, the guarded areas its review named, if any; the merge commit; and how to revert: the PR
-# page's Revert button, or on the base git revert -m 1 <merge> for a merge, git revert <merge> for a
-# squash, and for a rebase git revert <merge>~<n>..<merge>, the PR's n commits less its merges. With
-# no thread, it posts nothing, saying so on stderr. A post that fails (teamd refuses it on a fenced
-# machine, or door-discord is down or Discord refuses it) is said on stderr with its full text, for
-# the coordinator to post with team post; the merge stands and the exit stays 0.
+# the merge in #assistant): the task and its title, the PR's URL; the PR's paths that match
+# bin/lib/guarded, at most five and how many more, with their areas, or, when none does, the guarded
+# areas its review named, if any; the merge commit; and how to revert: the PR page's Revert button,
+# or on the base git revert -m 1 <merge> for a merge, git revert <merge> for a squash, and for a
+# rebase git revert <merge>~<n>..<merge>, the PR's n commits less its merges. With no thread, it
+# posts nothing, saying so on stderr. A post that fails (teamd refuses it on a fenced machine, or
+# door-discord is down or Discord refuses it) is said on stderr with its full text, for the
+# coordinator to post with team post; the merge stands and the exit stays 0.
 # Then, when the project's primary checkout is the code checkout, that checkout follows the base, so
 # merged code reaches the scripts, whatever other team-merge is landing. Every run holds
 # ~/.local/state/agent-team/merge/code-follow.lock shared from its start, after the worker check,

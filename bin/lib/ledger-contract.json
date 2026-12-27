@@ -4,7 +4,7 @@
     "The ledger contract: every event kind in ledger.jsonl, the script that writes it (or the list of scripts that do), and its fields.",
     "Each field's type is string, number, array (a list), numbers (a list of whole numbers, 0 or more), object, boolean, id (a door's reference: the object {\"door\": <its door's name, discord>, \"id\": <its id, for discord a string of digits>}, which teamd reads from a version 0 or 1 line's string of digits or whole number) or digits (any other whole number kept as a string of digits, as a GitHub run or job id is), or a list of the strings it may be.",
     "Every line has ts (UTC, like 2026-10-22T01:00:00Z), task (T<n>) and event; note (a string) is allowed on every kind, and other fields are allowed.",
-    "A kind marked inbox changes what waits on Daniel or how it ranks (an ask, an answer, a merge word or its withdrawal, a plan's approval, a PR, its review or merge, a close, a worker's done, a ticket done, an interview conversation, a walk's start or stop, a park or its end), so teamd runs bin/lib/inbox-rules again after one is appended, before it next answers list_inbox, and writes waiting.md; bin/lib/inbox-rules' header names the kinds it runs again on, a launch among them, since a launch also moves the counts (past an ask, onto a ready ticket, ending a park on another task) though it is not marked.",
+    "A kind marked inbox changes what waits on Daniel or how it ranks (an ask, an answer, a stop of merges or its giving back, a plan's approval, a PR, its review or merge, a close, a worker's done, a ticket done, an interview conversation, a walk's start or stop, a park or its end), so teamd runs bin/lib/inbox-rules again after one is appended, before it next answers list_inbox, and writes waiting.md; bin/lib/inbox-rules' header names the kinds it runs again on, a launch among them, since a launch also moves the counts (past an ask, onto a ready ticket, ending a park on another task) though it is not marked.",
     "A kind's field_writers names the one script that may append a line holding each field it lists, among the kind's writers; the others append the kind without it.",
     "A kind with push true records Daniel's word or an outside fact, so the script that appends it commits the ledger and pushes it to the team home's origin at once (ledger_push), not at the next checkpoint.",
     "A kind's field_when names, for each field it lists, the values another field must hold for a line to carry it, as {\"message\": {\"role\": [\"ops\"]}}: a line holding the field with any other value there is refused.",
@@ -531,7 +531,7 @@
     },
     "pre-merge-check": {
       "writer": "team-merge",
-      "about": "a PR's own check, listed in its body before the merge word, run by team-merge in a fresh detached worktree of head on the word that merges that head: exit its exit code, 124 a timeout that TERM ended; its log is in the machine's ${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/, never in the records",
+      "about": "a PR's own check, listed in its body, run by team-merge in a fresh detached worktree of head before it merges that head: exit its exit code, 124 a timeout that TERM ended; its log is in the machine's ${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/, never in the records",
       "required": {
         "url": "string",
         "head": "string",
@@ -948,7 +948,7 @@
     "merge-preapproved": {
       "writer": "team-log",
       "push": true,
-      "retired": "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
+      "retired": "T276: a PR merges once its gates pass; Daniel stops merges with merge-default-withdrawn",
       "about": "Retired (T276): Daniel's plan-time word on the task's PR in project, an answer to the task's asked of id ask, over scope, the paths the plan might change; team-log refuses a new one, and the lines logged before are read only for history: each still settles the ask of its id (settles in bin/lib/ledger.jq) and puts a passing review in merging in team-time",
       "required": {
         "project": "string",
@@ -960,7 +960,7 @@
     "merge-preapproval-withdrawn": {
       "writer": "team-log",
       "push": true,
-      "retired": "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
+      "retired": "T276: a PR merges once its gates pass; Daniel stops merges with merge-default-withdrawn",
       "about": "Retired (T276): Daniel withdrew the task's latest merge-preapproved of project, in message; team-log refuses a new one, and only team-time reads the lines logged before, for history",
       "required": {
         "project": "string",
@@ -970,7 +970,7 @@
     "merge-standing": {
       "writer": "team-log",
       "push": true,
-      "retired": "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
+      "retired": "T276: a PR merges once its gates pass; Daniel stops merges with merge-default-withdrawn",
       "about": "Retired (T276): Daniel's standing word that the team might merge a ready PR of project, or of every project but the team's own when project is all, said in message in channel; team-log refuses a new one, and no script reads the lines logged before, which --check still passes",
       "required": {
         "project": "string",
@@ -981,7 +981,7 @@
     "merge-standing-withdrawn": {
       "writer": "team-log",
       "push": true,
-      "retired": "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
+      "retired": "T276: a PR merges once its gates pass; Daniel stops merges with merge-default-withdrawn",
       "about": "Retired (T276): Daniel withdrew the standing word on project, or on every project when project is all, in message in channel; team-log refuses a new one, and no script reads the lines logged before, which --check still passes",
       "required": {
         "project": "string",
@@ -993,7 +993,7 @@
       "writer": "team-log",
       "inbox": true,
       "push": true,
-      "about": "Daniel withdrew the default merge word, the approved plan, for scope: task, the task the line is logged under, a registered project's name, every task's PRs in it, or all, every project; said in message in channel, door's references to the message and to #coordinator's channel or the task's conversation, a message team-merge never reads back, since a withdrawal only stops merges; read across the whole ledger with merge-default-restored: for a PR, the latest of the two whose scope covers it (its task's, its project's or all) decides, and the default stands unless that is a withdrawal (merge_authority in bin/lib/ledger.jq)",
+      "about": "Daniel stopped merges for scope: task, the task the line is logged under, a registered project's name, every task's PRs in it, or all, every project; said in message in channel, door's references to the message and to #coordinator's channel or the task's conversation, a message team-merge never reads back, since a stop only holds merges back; read across the whole ledger with merge-default-restored: for a PR, the latest of the two whose scope covers it (its task's, its project's or all) decides, and its merge is stopped while that is a merge-default-withdrawn (merge_gates in bin/lib/ledger.jq)",
       "required": {
         "scope": "string",
         "message": "id",
@@ -1004,7 +1004,7 @@
       "writer": "teamd",
       "inbox": true,
       "push": true,
-      "about": "Daniel gave the default merge word back for scope (task, a registered project or all, as a merge-default-withdrawn's) in message in channel, door's references to the message and to #coordinator's channel or the conversation of the task the line is logged under; team-log refuses one when no withdrawal stands that it covers, and teamd appends it for team word log once its verifier reads the message there as Daniel's, unedited, and so does team-merge before it acts, so a giving back of all gives back a project or task withdrawn by name before it",
+      "about": "Daniel gave merges back for scope (task, a registered project or all, as a merge-default-withdrawn's) in message in channel, door's references to the message and to #coordinator's channel or the conversation of the task the line is logged under; team-log refuses one when no stop stands that it covers, and teamd appends it for team word log once its verifier reads the message there as Daniel's, unedited, and so does team-merge before it acts, so a giving back of all gives back a project or task stopped by name before it",
       "required": {
         "scope": "string",
         "message": "id",
@@ -1203,7 +1203,7 @@
     },
     "ruling": {
       "writer": "team-log",
-      "about": "a decision the team takes on Daniel's behalf, logged by the coordinator with team-log T<n> ruling: on what it rules on (question: an answer to a worker's question, ref its report id; plan: the coordinator's own plan approval; past-ask: a launch past an open ask, ref the ask's id; other: a default it takes), what it decided, why, and cost, what it costs if wrong, each one line of at most 150 characters, and level, the ruler's own judgment by these tests: trivial: if wrong, it is undone inside the task before its merge, by a fix round or the review, and nothing outside the PR changes; minor: if wrong, it costs a follow-up task, a fix after the merge or some of Daniel's time, and can be undone; major: if wrong, it costs more than a day's work, or reaches production, users' data, money, security or another project; a ruling is listed for Daniel in the merge ask, the close post and the digest unless trivial, which are only counted; the coordinator logs one for each decision it takes on Daniel's behalf (an answer to a worker's question, its own plan approval, a launch past an open ask, a default it takes)",
+      "about": "a decision the team takes on Daniel's behalf, logged by the coordinator with team-log T<n> ruling: on what it rules on (question: an answer to a worker's question, ref its report id; plan: the coordinator's own plan approval; past-ask: a launch past an open ask, ref the ask's id; other: a default it takes), what it decided, why, and cost, what it costs if wrong, each one line of at most 150 characters, and level, the ruler's own judgment by these tests: trivial: if wrong, it is undone inside the task before its merge, by a fix round or the review, and nothing outside the PR changes; minor: if wrong, it costs a follow-up task, a fix after the merge or some of Daniel's time, and can be undone; major: if wrong, it costs more than a day's work, or reaches production, users' data, money, security or another project; a ruling is listed for Daniel in the post on the task's merge, the close post and the digest unless trivial, which are only counted; the coordinator logs one for each decision it takes on Daniel's behalf (an answer to a worker's question, its own plan approval, a launch past an open ask, a default it takes)",
       "required": {
         "on": [
           "question",

@@ -57,7 +57,7 @@ impl WordKind {
     pub fn name(self) -> &'static str {
         match self {
             WordKind::MergeForHead => "a merge word",
-            WordKind::DefaultMerge => "the default merge word",
+            WordKind::DefaultMerge => "the approved plan a PR merges on",
             WordKind::PlanApproval => "a plan approval",
             WordKind::ScriptYes => "a script's yes",
             WordKind::LeaseHandoffOrSteal => "a lease hand-off or steal",
@@ -66,7 +66,7 @@ impl WordKind {
             WordKind::RequestAnswer => "an answer",
             WordKind::HoldLift => "a hold's lift",
             WordKind::DefaultRestore => "a default merge word's restore",
-            WordKind::MergeDelegation => "Daniel's standing merge word",
+            WordKind::MergeDelegation => "Daniel's merge delegation",
             WordKind::Schedule => "a schedule word",
             WordKind::ProposalApproval => "a proposal approval",
         }
