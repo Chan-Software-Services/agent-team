@@ -1651,6 +1651,44 @@ fn the_48_hours_start_again_when_a_blocker_is_let_go_mended_or_its_task_closes()
 }
 
 #[test]
+fn an_amend_that_mends_what_a_proposal_names_leaves_the_48_hours_as_they_were() {
+    let late = "2026-11-11T12:00:01Z";
+    for (broken, mended, wanted) in [
+        (
+            json!({"from": ["T404"]}),
+            json!({"from": []}),
+            &["blocker-unowned:root"][..],
+        ),
+        (
+            json!({"takes": ["gone"]}),
+            json!({"takes": []}),
+            &["blocker-unowned:root"],
+        ),
+        (
+            json!({"project": "nowhere"}),
+            json!({"project": "proj"}),
+            &["blocker-unowned:root"],
+        ),
+        (
+            json!({"summary": "two\nlines"}),
+            json!({"summary": "one line"}),
+            &[],
+        ),
+        (
+            json!({"guarded": "two\nlines"}),
+            json!({"guarded": "one line"}),
+            &[],
+        ),
+    ] {
+        let mut ledger = Ledger::new();
+        ledger.queued("root", &broken);
+        ledger.queued("behind", &json!({"after": ["root"]}));
+        ledger.amend("root", late, &mended);
+        assert_eq!(ledger.found(), wanted, "{broken}");
+    }
+}
+
+#[test]
 fn a_blocker_is_idle_after_72_hours_with_no_event_of_its_own() {
     for (last, found) in [
         ("2026-11-10T12:00:00Z", true),

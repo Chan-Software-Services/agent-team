@@ -81,6 +81,16 @@ pub enum Owner {
     Coordinator,
 }
 
+impl Owner {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Owner::Daniel => "daniel",
+            Owner::Coordinator => "coordinator",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
     pub kind: FindingKind,

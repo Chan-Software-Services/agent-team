@@ -366,7 +366,7 @@ These have no home at step 8, and are known gaps:
 - A planner's or a reviewer's shell can change the worktree's code, since the app and its tests write there; a launch is to refuse a worktree left with uncommitted changes.
 - A session can tell that a file exists outside its read set, since `stat` is no Landlock right.
 - A kernel refusal says "Permission denied" and, unlike a text guard's, names no allowed way; a hook that only informs may add one ([ADR 0022](adr/0022-only-a-guards-shell-reading-waits-for-step-8.md)).
-- A deny rule's and auto mode's refusals name none either, so `sops/denials.md` lists the standing ways a worker takes in their place, each the same act in a form the guards read structurally (T955 Q1).
+- A deny rule's and auto mode's refusals name none either, so `sops/denials.md` lists the standing ways a worker takes in their place: the same act in a form the guards read structurally (T955 Q1), or, after a refusal that gives no reason, the same command once more.
 
 On macOS the text guards, with what they run on, stay until how its workers are confined is decided ([Open](#open)).
 

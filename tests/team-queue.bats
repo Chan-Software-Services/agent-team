@@ -73,9 +73,9 @@ merged() {
   verbs_event "$1" merged "{url: \"https://github.com/owner/proj/pull/1\"}$([[ -z ${2:-} ]] || echo " + {phases_left: $2}")" "${3:-}"
 }
 
-# list's sections, past its room line and the blank line after it.
+# list's sections, past its room and summary lines and the blank line after them.
 sections() {
-  guard_sandbox && "$CODE_CHECKOUT/bin/team" queue list | sed '1,2d'
+  guard_sandbox && "$CODE_CHECKOUT/bin/team" queue list | sed '1,/^$/d'
 }
 
 # The proposal events in the ledger, one compact line each, [task, event, proposal].
