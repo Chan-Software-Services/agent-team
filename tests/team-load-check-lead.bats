@@ -119,8 +119,8 @@ echo 1 >"$at/lead-login"
 touch "$at/waited-limit"
 for name in python limit stopped; do
   echo '4194999 1' >"$at/started-$name"
-  touch -d '10 seconds ago' "$at/beat-$name"
   touch "$at/try-$name"
+  touch -r "$at/try-$name" -d '10 seconds ago' "$at/beat-$name"
   echo freed >"$at/ended-$name"
 done
 SH
