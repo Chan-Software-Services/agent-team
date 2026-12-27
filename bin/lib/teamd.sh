@@ -238,11 +238,11 @@ _teamd_store_put() {
 
 # _teamd_store_put's work under the store's exclusive lock: _teamd_store_fill <store> <key> <new>
 _teamd_store_fill() {
-  local name entry kept=0
+  local entry kept=0
   # What a fill that was killed left.
   rm -rf "$1"/.new.* && mkdir "$3" || return 1
   if ! {
-    for name in "${_teamd_stored[@]}"; do cp "$TEAM_CODE/target/release/$name" "$3/$name" || break; done &&
+    (cd "$TEAM_CODE/target/release" && cp "${_teamd_stored[@]}" "$3/") &&
       (cd "$3" && sha256sum "${_teamd_stored[@]}" >sums) && rm -rf "${1:?}/${2:?}" && mv -T "$3" "$1/$2"
   }; then
     rm -rf "$3"

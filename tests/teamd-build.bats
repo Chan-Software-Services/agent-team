@@ -578,6 +578,28 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   [[ -x $binary && ! -s $store ]]
 }
 
+@test "a copy into the store that fails on its last binary stores nothing, and fails no build" {
+  slotted_builds
+  mkdir "$code/.git"
+  REAL_CP=$(type -P cp)
+  export REAL_CP
+  stub_command cp
+  # The disk fills on the last binary, which is left a byte short.
+  stub_script cp <<'SH'
+"$REAL_CP" "$@" || exit
+into=${!#}
+[[ $into == */.new.* ]] || exit 0
+[[ -d $into ]] || into=${into%/*}
+[[ -e $into/door-discord ]] || exit 0
+truncate -s -1 "$into/door-discord"
+echo cut >>"$STUB_CALLS/cp.cut"
+exit 1
+SH
+  teamd teamd_build
+  assert_equal "$status $stderr $(stored_builds)" "0  "
+  assert_equal "$(cat "$STUB_CALLS/cp.cut")" cut
+}
+
 # wall-clock: the store orders its builds by their directories' times, which the test sets through
 # touch -d from the moved clock while the kernel writes a new one's from the real one.
 # bats test_tags=wall-clock
