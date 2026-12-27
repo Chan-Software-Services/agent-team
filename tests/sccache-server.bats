@@ -167,7 +167,7 @@ CASES
   user_unit_shows "$other" ActiveState inactive
   SCCACHE_SERVER_PORT=$PORT lib team_sccache_ensure
   assert_equal "$output" \
-    "sccache: a server $other did not start holds port $PORT and is left as is; the unit takes its place once that server has ended"
+    "sccache: a server $other did not start holds port $PORT and is left as is; the next start after that server has ended takes its place"
   assert_equal "$(starts)" ''
   assert_equal "$(stops)" ''
   kill -0 "$LISTENER"

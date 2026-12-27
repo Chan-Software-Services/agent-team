@@ -1444,7 +1444,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/role-settings.jq` | `harness-claude-code` | `harness` | 5c | The launch's settings rendering, which the load check's start-up form takes too |
 | `bin/lib/rootless-docker` | `team-cli` | `platform` | 8 | The team account's own Docker on Linux |
 | `bin/lib/runs.sh` | `team-platform` | `platform` | 5d | The run table: an entry per heavy or test run, live while its lock is held |
-| `bin/lib/sccache-server.sh` | `retires` | `platform` | 8 | The compile server's user unit, which every build of bash that goes through sccache starts first; a build `teamd` runs itself is to start it the same way |
+| `bin/lib/sccache-server.sh` | `retires` | `platform` | 8 | The compile server's user unit, which `tests/run rust` and bash's `teamd` build start first when they go through sccache, and a Rust session at its start; a build `teamd` runs itself is to start it the same way |
 | `bin/lib/session-purge.sh` | `harness-claude-code` | `harness` | 5c | The records operation |
 | `bin/lib/session_records.py` | `harness-claude-code` | `harness` | 8 | The table is the adapter's records operation; the rule on it is `team-guard`'s, for a file tool's path; its reading of a shell command retires on Linux, and macOS keeps it until its confinement is decided |
 | `bin/lib/shell-files.sh` | `team-guard` | `vcs` | 8 | The rule of which files are shell files, which the pre-commit hook's port keeps; `tests/run` and `tests/helpers/shell_source.py` read it from bash |

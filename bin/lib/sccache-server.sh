@@ -101,7 +101,7 @@ team_sccache_ensure() {
     state=$(_team_sccache_show ActiveState)
     [[ $state != inactive && $state != failed ]] ||
       echo "sccache: a server $unit did not start holds port $port and is left as is;" \
-        "the unit takes its place once that server has ended" >&2
+        "the next start after that server has ended takes its place" >&2
     return 0
   fi
 
