@@ -926,7 +926,7 @@ SH
   whole=$(git -C "${team_origin:?}" rev-parse refs/heads/wip/home/T1)
   echo two >"$HOME/slots/home/1/work.txt"
   # git, whose push of the wip branch hangs. The real one's path is written in, since teamd, whose
-  # environment has none of this test's, finds this stub too.
+  # environment lacks what this test exports after teamd started, finds this stub too.
   ln -f "$(shared hanging-push <<STUB
 #!/usr/bin/env bash
 [[ "\$*" != *" push "*"refs/heads/wip/home/T1" ]] || { echo \$\$ >"\$BATS_TEST_TMPDIR/push.pid"; exec sleep 300; }
