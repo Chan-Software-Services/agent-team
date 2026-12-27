@@ -389,6 +389,8 @@ The list lands in the PR that commits it; these steps hold Conventioner's `dev` 
 - T276 retired the plan-time word (`merge-preapproved`, withdrawn by `merge-preapproval-withdrawn`, for a project that opted in with the registry's `merge_with_plan`) and the old standing word (`merge-standing`, withdrawn by `merge-standing-withdrawn`, for one project or all), and the merge gates stand in their place.
 - T1093 retired the word for one PR's head (`merge-approved`) and Daniel's standing merge word of T938 (`merge-delegated`, withdrawn by `merge-delegation-withdrawn`), since a PR merges once its gates pass.
 - `team-log` refuses a new line of any of the seven kinds, saying what stands in its place; the contract keeps them, so `--check` still passes the lines logged before.
-- Those lines are history: `team-merge` reads none of them and no reader takes one for a merge word; a `merge-preapproved` still settles the ask of its id (`settles` in `bin/lib/ledger.jq`, read wherever an ask's state is), and `team-time` still reads the plan-time word's two kinds.
+- Those lines are history: `team-merge` reads none of them and no reader takes one for a merge word.
+- Two kinds still settle an ask (`settles` in `bin/lib/ledger.jq`, read wherever an ask's state is): a `merge-preapproved` the ask of its id, and a `merge-approved` an ask with no script whose text names its URL.
+- `team-time` still reads the plan-time word's two kinds, and a `merge-approved` as the end of a wait for Daniel's word and the start of the merging phase.
 - `team project --check` refuses `merge_with_plan` as retired, naming T276.
 - A `merged` event's `approval` of `plan` or `standing` names one of them.
