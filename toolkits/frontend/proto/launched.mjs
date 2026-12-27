@@ -90,8 +90,12 @@
 // What the guard does not hold: a page its user closes, or a browser its user quits
 // (closeBrowser), either torn down with its way out still open. And open WebKit windows have been
 // seen to send main-frame navigations off localhost past the route, with nothing shut or closed:
-// they reached their server in CI (runs 51678479518 and 51763927993), and it is not explained. The
-// way out is open while a window is, so it does not hold that either.
+// they reached their server in CI (runs 51678479518 and 51763927993). Traced once, in pages sending
+// navigations in quick succession (run 51955640365), each of the 11 such requests covered by
+// Playwright's protocol log left just after Playwright resumed the page WebKit had made for a
+// navigation, as a newer one took its place, and the guard was not handed it; whether the first two
+// runs saw the same is not known. The way out is open while a window is, so it does not hold that
+// either.
 // Chromium runs Playwright's "chromium" channel, the full browser headed or headless, so one
 // executable serves both and its availability is that file's.
 import { existsSync } from "node:fs";

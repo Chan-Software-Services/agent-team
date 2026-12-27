@@ -15,7 +15,7 @@ It runs as a feature task does, with four differences: it opens only on Daniel's
    A message that only mentions speed or cost is a question to put to Daniel, not an optimize task.
 2. Name the project from their words (`team project --list`; ask when it fits several).
 3. Run `team-open --daniel <message id> --channel <channel id> <project> optimize perf <slug> <title>`, with `--task T<n>` for a number Daniel knows.
-   It reads the word back from Discord and refuses, with its reason, a message that is not Daniel's, is edited, is in another place, or already opened a task; exit 75 says teamd or Discord did not answer, so run it again.
+   It reads the word back from Discord and refuses, with its reason, a message that is not Daniel's, is edited, is in another place, or already opened a task; on exit 75, open the task once there is room when the line says "no room to open a task", and for any other reason run it again.
    Nothing it refuses has taken a worktree or a number.
 
 ## 2. Fill the plan's sections

@@ -15,7 +15,7 @@
 #      `export NEXTEST_TEST_THREADS=<n>` when there is a count, and `export RUSTC_WRAPPER=sccache`
 #      when sccache is on PATH, so the session's Bash calls take them;
 #   3. it prints the banner
-#      `rust: toolchain <channel>; cargo jobs <n|default>; sccache <on|off>; end on tests/run rust (skill rust-core)`,
+#      `rust: toolchain <channel>; cargo jobs <n|default>; sccache <on|off>; end on the checks your change reaches, CI runs the rest (skill rust-core)`,
 #      the channel read from rust-toolchain.toml.
 # The count is read once per session: a level change after it reaches tests/run rust, which reads
 # it per run, and not the session's own cargo calls.
@@ -54,5 +54,5 @@ if [[ -n ${CLAUDE_ENV_FILE:-} ]]; then
 fi
 
 channel=$(sed -n 's/^channel *= *"\(.*\)" *$/\1/p' "$dir/rust-toolchain.toml" 2>/dev/null | head -n 1)
-echo "rust: toolchain ${channel:-unknown}; cargo jobs ${count:-default}; sccache $sccache; end on tests/run rust (skill rust-core)"
+echo "rust: toolchain ${channel:-unknown}; cargo jobs ${count:-default}; sccache $sccache; end on the checks your change reaches, CI runs the rest (skill rust-core)"
 exit 0

@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # What the stub cargo of the other bats tests cannot show, with the real cargo: the code directory
 # the binaries a follow of the code checkout installs take, on a copy of this repository, whose
-# workspace it builds from nothing, a minute or more; and a build under an empty TMPDIR followed by
-# a normal one, on a crate of one function and an sccache server of the test's own.
+# workspace it builds from nothing, a minute or more, and the one they have in a linked worktree
+# that takes them from the store the follow fills; and a build under an empty TMPDIR followed by a
+# normal one, on a crate of one function and an sccache server of the test's own.
 # They run only with AGENT_TEAM_REAL_CARGO=1 set, as CI's toolkits job sets it.
 
 # The helpers would build this checkout's teamd and team for the other tests; this one runs only
@@ -56,7 +57,19 @@ probe_workspace() {
   echo 'pub fn probe() {}' >"$code/crates/lib.rs"
 }
 
-@test "binaries a follow installs take the checkout for their code directory, not the copy they were built in" {
+# The programs of the two services teamd's units, systemd's or on a Mac launchd's, start.
+unit_programs() {
+  local units=$HOME/.config/systemd/user agents=$HOME/Library/LaunchAgents
+  if [[ $(uname) == Darwin ]]; then
+    sed -n '/<key>ProgramArguments<\/key>/{n;n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' \
+      "$agents/agent-team-teamd.plist" "$agents/agent-team-door-discord.plist"
+  else
+    sed -n 's/^ExecStart=\(.*\) serve$/\1/p' \
+      "$units/agent-team-teamd.service" "$units/agent-team-door-discord.service"
+  fi
+}
+
+@test "binaries a follow installs take the checkout for their code directory, not the copy they were built in, and a linked worktree of the same sources takes them for its own with no cargo" {
   fake_service_managers
   repository_copy
   run -0 bash -c 'source "$1/bin/lib/teamd.sh" && teamd_prebuild "$2" && teamd_move "$2" 1' _ "$code" "$to_come"
@@ -65,15 +78,7 @@ probe_workspace() {
   # The units the ensure writes name the checkout's own binaries: systemd's units, or on a Mac,
   # which the real binary is built for, launchd's plists.
   env -u TEAM_TEAMD "$code/target/release/teamd" service ensure
-  local units=$HOME/.config/systemd/user agents=$HOME/Library/LaunchAgents programs
-  if [[ $(uname) == Darwin ]]; then
-    programs=$(sed -n '/<key>ProgramArguments<\/key>/{n;n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' \
-      "$agents/agent-team-teamd.plist" "$agents/agent-team-door-discord.plist")
-  else
-    programs=$(sed -n 's/^ExecStart=\(.*\) serve$/\1/p' \
-      "$units/agent-team-teamd.service" "$units/agent-team-door-discord.service")
-  fi
-  assert_equal "$programs" "$code/target/release/teamd
+  assert_equal "$(unit_programs)" "$code/target/release/teamd
 $code/target/release/door-discord"
 
   # No binary holds the copy's path: teamd's scripts and worker login, door-discord's channels and
@@ -83,6 +88,30 @@ $code/target/release/door-discord"
     run grep -acF "$code/target/next" "$code/target/release/$binary"
     assert_equal "$binary $output" "$binary 0"
   done
+
+  # The follow stored what it built, and a worktree of its commit takes that, cargo failing.
+  local worktree=$HOME/worktree
+  git -C "${code:?}" worktree add -q --detach "$worktree" "$to_come"
+  stub_command cargo
+  stub_script cargo <<<'exit 1'
+  run -0 --separate-stderr env -u TEAM_TEAMD bash -c 'source "$1/bin/lib/teamd.sh" && teamd_path && teamd_current' _ "$worktree"
+  assert_equal "$output" "$worktree/target/release/teamd"
+  assert_equal "$(stub_calls cargo)" ""
+  # Each one runs on the worktree's files, and holds no path of the checkout it was built for.
+  for binary in teamd team door-discord; do
+    run grep -acF "$code" "$worktree/target/release/$binary"
+    assert_equal "$binary $output" "$binary 0"
+  done
+  "$worktree/target/release/teamd" service ensure
+  assert_equal "$(unit_programs)" "$worktree/target/release/teamd
+$worktree/target/release/door-discord"
+  echo '{' >"$worktree/bin/lib/repo-moves.json"
+  scan_registry
+  run ! env -u TEAM_LIB "$worktree/target/release/team" project --check
+  assert_contains "$output" "$worktree/bin/lib/repo-moves.json"
+  rm "$worktree/bin/lib/discord-channels"
+  run ! env TEAM_RUNTIME_DIR="$BATS_TEST_TMPDIR" "$worktree/target/release/door-discord" serve
+  assert_contains "$output" "cannot read the channels from $worktree/bin/lib/discord-channels"
 }
 
 # sccache makes each compile's temporary files under the TMPDIR its server was started with,
