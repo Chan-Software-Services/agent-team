@@ -580,11 +580,18 @@ test("a service worker another origin left in the profile serves no document", a
   first.child.kill("SIGTERM");
   await first.exited;
 
-  const site = await fixture(t, { "/": shell(`<a href="${foreign.url}link">away</a><iframe src="${foreign.url}frame"></iframe>`) });
+  const site = await fixture(t, {
+    "/": shell(""),
+    "/framed": shell(`<a href="${foreign.url}link">away</a><iframe src="${foreign.url}frame"></iframe>`),
+  });
   const view = await startView(t, { page: site.url, env: { HOME: home } });
   const viewer = await watch(view);
   const refused = async (what) => assert.equal((await viewer.next("notice")).text, "That page is not part of this walk.", what);
+  // A notice reaches only a viewer already there, so the frame loads once this one is watching.
+  await viewer.next("state", (s) => s.title === "start" && !s.loading);
+  viewer.send({ type: "go", url: "/framed" });
   await refused("the frame");
+  await viewer.next("state", (s) => s.url === `${site.url}framed` && !s.loading);
   press(viewer, 20);
   await refused("the link");
   assert.ok(!viewer.messages.some((m) => m.title === "outside"), "a document of another origin was shown");
