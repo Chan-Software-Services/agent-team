@@ -2,13 +2,15 @@
 host.
 
 bin/lib/command_rules.py puts ROWS in its table after the cd-secrets row, before the docker-run
-row, so a docker run that binds a host path is refused as a broker's write. A topic, planner or
-reviewer session's shell is write-confined by the kernel (bin/lib/confine-writes), but the systemd
-user manager and the Docker daemon run outside it and write wherever they are asked, since
-connecting to their sockets is no Landlock file right; these forms are the direct ways to ask
-them. The row's test takes one command_text.Command and the call's context, and returns its reason
-when it refuses, else None; it names no allowed way, so a refusal is a BLOCKED. It holds only for
-AGENT_TEAM_ROLE topic, planner or reviewer: a builder, ops, the assistant and a gate agent pass.
+row, so a docker run that binds a host path is refused as a broker's write. The shell of a topic,
+planner or reviewer session, and of a lead's (AGENT_TEAM_SETUP lead), its helpers' calls among it,
+is write-confined by the kernel (bin/lib/confine-writes), but the systemd user manager and the
+Docker daemon run outside it and write wherever they are asked, since connecting to their sockets is
+no Landlock file right; these forms are the direct ways to ask them. The row's test takes one
+command_text.Command and the call's context, and returns its reason when it refuses, else None; it
+names no allowed way, so a refusal is a BLOCKED. It holds only for AGENT_TEAM_ROLE topic, planner or
+reviewer and, whatever the role, for every call of a session with AGENT_TEAM_SETUP lead, a
+subagent's too: any other builder, ops, the assistant and a gate agent pass.
 A command's name is its first word's basename, read past its wrappers as command_text.heads reads
 it, so a path, a quoted name, sudo, env, nohup, bash -c and the rest are no way around it.
 The forms, each its reason's parenthesis:
@@ -43,8 +45,10 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from command_text import command_name, heads, short_cluster  # noqa: E402
 
-# The roles whose shell is write-confined, which the row holds.
+# The roles whose shell is write-confined, which the row holds beside a lead's session.
 ROLES = frozenset(("topic", "planner", "reviewer"))
+# AGENT_TEAM_SETUP's value in a lead's session.
+LEAD_SETUP = "lead"
 REASON = "a broker outside this session's confinement would write the host for it ({})"
 
 SYSTEMCTL_WRITES = frozenset((
@@ -284,7 +288,7 @@ def _form(words):
 
 
 def _broker(command, context):
-    if context.role not in ROLES:
+    if context.role not in ROLES and context.setup != LEAD_SETUP:
         return None
     for words in heads(command):
         if not words:
