@@ -3,13 +3,15 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use team_api::wire::{
-    QueueAfter, QueueAnswer, QueueFindingsClock, QueueItem, QueueLeft, QueueNamed, QueueProblem,
-    QueueReviewed, QueueTask, QueueWait,
+    QueueAfter, QueueAnswer, QueueFinding, QueueFindingsClock, QueueItem, QueueLeft, QueueNamed,
+    QueueProblem, QueueReviewed, QueueRoot, QueueTask, QueueWait,
 };
 use team_core::bodies::{self, Changed, STORE};
 use team_core::fence::{self, Holds};
+use team_core::queue::health::health;
 use team_core::queue::{self, FILE, Item, OpenTask, Outside, View};
 use team_core::replay::Replay;
+use team_model::check::doc::{DOC, StepRow, step_rows};
 use team_model::error::{Error, TeamdReason};
 use team_model::event::{
     ProposalAmended, ProposalApproved, ProposalDropped, ProposalExpired, ProposalOpened,
@@ -42,6 +44,7 @@ pub enum Pass {
 #[derive(Debug)]
 pub struct Reading {
     pub projects: Result<Vec<String>, String>,
+    pub steps: Vec<StepRow>,
     pub pass: Pass,
     pub now: SystemTime,
 }
@@ -77,13 +80,21 @@ pub fn outside(
     now: SystemTime,
 ) -> Result<Outside, Error> {
     let written = platform.read(&platform.team_home()?.join(FILE))?;
-    around(platform, replay, projects, now, written.as_deref())
+    around(
+        platform,
+        replay,
+        projects,
+        Vec::new(),
+        now,
+        written.as_deref(),
+    )
 }
 
 fn around(
     platform: &dyn Platform,
     replay: &Replay,
     projects: Result<Vec<String>, String>,
+    steps: Vec<StepRow>,
     now: SystemTime,
     written: Option<&[u8]>,
 ) -> Result<Outside, Error> {
@@ -95,6 +106,7 @@ fn around(
             .map(|text| queue::listed(&String::from_utf8_lossy(text)))
             .unwrap_or_default(),
         store: bodies::check(platform, &home)?,
+        steps,
         now,
     })
 }
@@ -103,6 +115,7 @@ pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Resul
     let home = platform.team_home()?;
     let Reading {
         projects,
+        steps,
         pass,
         now,
     } = reading;
@@ -117,7 +130,7 @@ pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Resul
     }
     let file = home.join(FILE);
     let written = platform.read(&file)?;
-    let outside = around(platform, replay, projects, now, written.as_deref())?;
+    let outside = around(platform, replay, projects, steps, now, written.as_deref())?;
     let view = queue::view(replay, &outside);
     let text = view.text();
     let wanted = written.is_some() || !replay.queue.proposals().proposals().is_empty();
@@ -189,6 +202,11 @@ async fn seen(shared: &Arc<Shared>, pass: Pass) -> Result<Seen, Error> {
         } else {
             Ok(Vec::new())
         },
+        steps: if proposed && pass == Pass::Read {
+            steps(shared).await
+        } else {
+            Vec::new()
+        },
         pass,
         now: SystemTime::now(),
     };
@@ -213,6 +231,22 @@ pub(crate) async fn projects(shared: &Arc<Shared>) -> Result<Vec<String>, String
     Ok(registry.names().into_iter().map(str::to_owned).collect())
 }
 
+async fn steps(shared: &Arc<Shared>) -> Vec<StepRow> {
+    let running = Arc::clone(&shared.platform);
+    let doc = shared.code.join(DOC);
+    let read = tokio::task::spawn_blocking(move || match running.read(&doc) {
+        Ok(Some(text)) => step_rows(&String::from_utf8_lossy(&text)),
+        Ok(None) => Err(format!("{} is missing", doc.display())),
+        Err(error) => Err(error.to_string()),
+    })
+    .await
+    .unwrap_or_else(|error| Err(error.to_string()));
+    read.unwrap_or_else(|why| {
+        tracing::warn!("the steps table was not read, so each step reads as undone: {why}");
+        Vec::new()
+    })
+}
+
 pub async fn list(shared: Arc<Shared>) -> Result<QueueAnswer, Error> {
     let seen = seen(&shared, Pass::Read).await?;
     Ok(answer(
@@ -229,8 +263,29 @@ fn answer(
     reviewed: Option<QueueReviewed>,
     now: SystemTime,
 ) -> QueueAnswer {
+    let health = health(view, now);
     QueueAnswer {
         reviewed,
+        findings: health
+            .findings
+            .iter()
+            .map(|finding| QueueFinding {
+                kind: finding.name(),
+                owner: finding.owner.as_str().to_owned(),
+                proposals: texts(&finding.proposals),
+                next: finding.next.clone(),
+                text: finding.text.clone(),
+            })
+            .collect(),
+        roots: health
+            .roots
+            .iter()
+            .map(|root| QueueRoot {
+                target: root.target.to_string(),
+                proposals: texts(&root.proposals),
+                since: root.since.as_ref().map(|since| since.as_str().to_owned()),
+            })
+            .collect(),
         tasks: tasks
             .iter()
             .map(|open| QueueTask {

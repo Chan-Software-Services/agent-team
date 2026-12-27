@@ -19,6 +19,7 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git).
 3. Audit your report's verdict by the `consult` skill, and put its `Consult:` line after the verdict.
 {{> invented-examples}}
 4. Report `done` with `report` `{{task_dir}}/report.md`.
+{{> preferences}}
 
 ## Rules
 

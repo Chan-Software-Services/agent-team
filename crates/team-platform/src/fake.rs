@@ -863,7 +863,7 @@ impl Platform for FakePlatform {
                 tables.next_pid += 1;
                 Child::exited(pid, ExitStatus::from_raw(code << 8))
             }
-            None => process::spawn(spec)?,
+            None => process::spawn_alone(spec)?,
         };
         self.tables().processes.push((child.id(), spec.clone()));
         Ok(child)
@@ -891,11 +891,12 @@ impl Platform for FakePlatform {
                 cause,
             })
         };
-        let output = Command::new("kill")
-            .args(["-s", signal.name(), "--", &format!("-{group}")])
-            .env("LC_ALL", "C")
-            .output()
-            .map_err(|error| failed(error.to_string()))?;
+        let output = process::output_alone(
+            Command::new("kill")
+                .args(["-s", signal.name(), "--", &format!("-{group}")])
+                .env("LC_ALL", "C"),
+        )
+        .map_err(|error| failed(error.to_string()))?;
         let stderr = String::from_utf8_lossy(&output.stderr);
         if output.status.success() || group_has_ended(&stderr) {
             Ok(())

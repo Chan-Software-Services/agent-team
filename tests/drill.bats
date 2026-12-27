@@ -574,10 +574,13 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
 }
 
 @test "outage: home-pc's heartbeat holds the team offline, posting once and changing nothing on origin; when GitHub is back it renews, clears the hold and posts the window" {
-  # The probe's 60-second wait returns at once; the uname stub keeps the sandbox's stubs ahead
-  # of Homebrew's GNU sleep on macOS (as in tests/team-timers.bats).
+  # The probe's 60-second wait returns at once, and every other wait runs its time, the
+  # checkpoint's bound on a worktree among them; the uname stub keeps the sandbox's stubs ahead of
+  # Homebrew's GNU sleep on macOS (as in tests/team-timers.bats).
+  local real_sleep
+  real_sleep=$(command -v sleep)
   stub_command sleep
-  stub_script sleep </dev/null
+  stub_script sleep <<<"[[ \$1 == 60 ]] || exec '$real_sleep' \"\$@\""
   stub_command uname
   stub_reply uname Linux
   # A renewal and a checkpoint are both due: the builder has uncommitted work.
