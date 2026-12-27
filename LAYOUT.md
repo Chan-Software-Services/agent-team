@@ -354,6 +354,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `teamd-for-tests`: the sandbox's `TEAM_TEAMD`, the run's prebuilt `teamd`, which for `teamd ledger append` first starts the test's own `teamd serve --no-heartbeat --no-lease-watch --no-inbox` for its team home, ending once idle.
     - `teamd-paths.bash`: the key, instance lock and socket paths of a home's test `teamd serve`, which `teamd-start.bash` and `common.bash` source.
     - `teamd-start.bash`: the start of a test's own `teamd serve` that both launchers source.
+    - `warm-rules.bash`: the inputs of `command-guard`'s tests judged in forks of one Python a test that has the rule table loaded, on Linux alone: `warm_rules`, `real_rules` and `warm_rules_end`, and `WARM_RULES`, which says what a fresh `python3` judges too.
+    - `warm-rules/`: the stand-in `python3` that hands the judge the guard's call and the real Python any other, and `judge.py`, the judge.
   - `tests/lease-spec`: checks `team-core`'s lease spec with `quint typecheck` and Apalache, each invariant in a run of its own at 6 steps, as CI's `rust` job does when a lease path changed, `writer.rs` among them; `--changed` checks only then.
   - `tests/lease-spec.bats`: runs `tests/lease-spec` on stub `quint`, `java` and `cargo`.
   - `tests/leftovers.bats`: what a bats file's tests leave running is ended before bats removes the run directory, and a test that left a process no helper starts is named.
@@ -393,11 +395,12 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/teamd-service.bats`: `tests/helpers/teamd-for-tests` and `team-for-tests`: a test's first append or `team status` starts its own `teamd serve`, later ones reuse it, and it ends when stopped or idle; `teamd service` on the fake systemd, both units.
   - `tests/test-executables`: names each line a change adds to the tests' source that makes an executable (a `chmod +x`, an `install`, a `cp` of a program, a stub written), but a move, which macOS assesses on its first run.
   - `tests/tests-run-clock.bats`: `tests/run bats --clock-ahead` on a checkout of its own: a date 30 days ahead fails a year ahead, a `wall-clock` test is not run, the files a change, a fixture or the clock run's own code touches, and the refusals.
-  - `tests/tests-run-rust.bats`: `tests/run rust` on stub Rust tools: its steps, their stop, the missing tool, the jobs and wrapper it sets, `--changed` and `--list`.
+  - `tests/tests-run-rust.bats`: `tests/run rust` on stub Rust tools: its steps, their stop, the missing tool, the jobs and wrapper it sets, `--tests`, `--changed` and `--list`.
   - `tests/timings.tsv`: each bats file's seconds on Linux in one CI run, and on macOS as the last CI run with macOS bats jobs had them, which `tests/shards` weighs it by on a local run, and on CI only when `shard-plan` cannot read the merge queue's latest successful run that landed.
   - `tests/toolkits/`: the toolkits' Node tests.
   - `tests/vendor/`: bats-core, vendored, with the two patches its `VENDOR.md` describes.
   - `tests/wait-for-condition.bats`: `wait_for_condition` (`tests/helpers/common.bash`), the tests' shared bounded wait: its asks and pauses counted, its message when a wait runs out, `!`, `--alive` and its usage errors.
+  - `tests/warm-rules.bats`: `tests/helpers/warm-rules.bash` through the unchanged `command-guard`: a warm answer is a fresh start's, one that differs fails its test, and no judge outlives its test.
   - `tests/worktree-git.bats`: `bin/lib/team.sh`'s worktree git runners (`worktree_git_dir`, `wt_run`, `wt_git`, `worktree_git_mismatch`, `worktree_git_refusal`) and the library's own worktree reads through them, on worktrees whose `.git` file names another git directory.
 - `toolkits/`: a worker's plugin directories (`team-worker --toolkit <name>`): MCP config (`.mcp.json`, and `mcp-roles.json` for a server only some roles start), skills, hooks (`hooks/hooks.json`), role duties (`roles/<role>.md`), docs, scripts, and skill evals (`claude plugin eval`, on MCP mocks).
   - `browser/`: its session-start hook prints a banner for a UI task's builder and reviewer, whose `ui-check` skill (and `keyboard-pass.js`) captures and judges a change's states, sizes and keyboard stops against Vercel's and Impeccable's rule lists vendored under it (`rules/`) with their licences.
