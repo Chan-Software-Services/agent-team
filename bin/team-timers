@@ -678,8 +678,10 @@ RETRY_SECONDS=60
 # RUN_TIMEOUT, 72 minutes, stops a run that outlasts all of that (a hang before the steps, or in a
 # command no step's limit reaches), so one hang never ends the renewals and checkpoints for good.
 CHECKPOINT_TIMEOUT=${TEAM_TIMERS_CHECKPOINT_SECONDS:-300}
-# Seconds past which the checkpoint begins no worktree, two fifths of its limit (120 of 300): one
-# begun by then makes at most two origin calls of 60 s, so its records commit begins in the limit.
+# Seconds past which the checkpoint begins no worktree, two fifths of its limit (120 of 300): the
+# archive and snapshot of one begun by then are stopped half as long again in (180), which leaves
+# the rest of the limit to the usage export, the records' commit, their push and the anchor, unless
+# a git call that looks at the worktree first hangs (team-checkpoint's header, --deadline).
 CHECKPOINT_DEADLINE=$((CHECKPOINT_TIMEOUT * 2 / 5))
 QUEUE_TIMEOUT=${TEAM_TIMERS_QUEUE_SECONDS:-60}
 CURRENT_TIMEOUT=${TEAM_TIMERS_CURRENT_SECONDS:-120}
@@ -1462,7 +1464,9 @@ lease_step() {
 # line is logged, then each stderr line, which holds problems only: a warning as "checkpoint:
 # warning: <part>: <reason>", any other line as "checkpoint: failed: <line>", each without its
 # "team-checkpoint: " prefix, at most CHECKPOINT_PROBLEM_LINES of them and a count of the rest. A
-# checkpoint that fails, times out or exits 75 is a failed step: the steps after it still run.
+# checkpoint that fails, times out or exits 75 is a failed step: the steps after it still run. One
+# that times out has the last stage line it said on a problem line too, "checkpoint: failed: its
+# last stage: ...", which the failures log keeps after the heartbeat log's trimming drops the rest.
 checkpoint_step() {
   local rc=0 out line kind shown=0 total=0 first='' fails=0 usage=''
   out=$(TEAM_HOME=$TEAM_HOME timeout --kill-after="$KILL_SECONDS" "$CHECKPOINT_TIMEOUT" "$bin/team-checkpoint" \
@@ -1491,7 +1495,11 @@ checkpoint_step() {
   fi
   case $rc in
     0) step_ok checkpoint ;;
-    124 | 137) step_failed checkpoint "timed out after $CHECKPOINT_TIMEOUT s" ;;
+    124 | 137)
+      line=$(grep '^stage: ' <<<"$out" | tail -n 1) || true
+      [[ -z $line ]] || problem checkpoint "failed: its last $line"
+      step_failed checkpoint "timed out after $CHECKPOINT_TIMEOUT s"
+      ;;
     *)
       failed=1
       ((total)) || problem checkpoint "failed: team-checkpoint exited $rc with no reason on stderr"
