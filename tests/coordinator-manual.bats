@@ -821,7 +821,7 @@ $WORKER_INSTRUCTIONS"
   grep -qxF -- "- You change projects only through the scripts' sanctioned actions: making and returning worktrees, fetching, merging through \`team-merge\` and \`team-catch-up\`, the checks wait's reruns of an infrastructure failure, and a new repository by \`team-repo-create\` on Daniel's word." "$manual"
   assert_contains "$merge" "On a reviewer's pass on a PR, \`team-next\` logs the pass, refusing a pass whose PR head moved, and says to arm the checks wait, \`team-next T<n> --ci\` with Bash \`run_in_background\`, which once the checks end runs \`team-merge T<n>\` itself when the gates hold, and else prints the next step (a gate to clear, a fix round or a \`blocked:\` line; on exit 75, arm it again)"
   assert_contains "$merge" "\`team-catch-up T<n>\` when the merge is clean, which needs no rereview and says to arm \`team-next T<n> --ci\` again"
-  section coordinator 'Branches and merging' | grep -qF "and every required check, the project's local checks (which \`team-merge\` runs through \`team-checks\`) and \`agent-review\` green on that head; the checks wait of step 6 waits on them with \`team-ci-wait\`, which always ends."
+  section coordinator 'Branches and merging' | grep -qF "and every required check, the project's local checks (run by \`team-merge\` through \`team-checks\`) and \`agent-review\` green on that head; the checks wait of step 6 waits on them with \`team-ci-wait\`, which always ends."
   # The lines the manual names are the scripts' own.
   grep -qF '"checks: arm team-next $task --ci with Bash run_in_background unless it is already running' "$REPO_ROOT/bin/team-next"
   grep -qF 'next: arm team-next $task --ci with Bash run_in_background' "$REPO_ROOT/bin/team-catch-up"

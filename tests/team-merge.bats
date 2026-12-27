@@ -55,6 +55,11 @@ load helpers/proof
   # GitHub answers for PR 6 alone, so a call naming PR 5 is one it did not plan for.
   pr_field '.number = 6 | .headRefName = "feat/T14-fresh"'
   sed -i 's/^  "pr \(view\|checks\|edit\|merge\) 5 /  "pr \1 6 /; s#/pulls/5/#/pulls/6/#' "$STUB_FIXTURES/gh.sh"
+  # The old PR's pass is none of the new one's, though both are at one head.
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "no review of the head ${head:0:7} is logged since its PR opened, so no reviewer has passed it"
+  assert_equal "$(merged_events)" ""
+  passed
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(stub_calls gh | jq -c 'select(.[0:2] == ["pr", "merge"])')" \
     "[\"pr\",\"merge\",\"6\",\"--repo\",\"owner/proj\",\"--squash\",\"--match-head-commit\",\"$head\"]"
