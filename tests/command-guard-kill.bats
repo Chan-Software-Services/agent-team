@@ -10,11 +10,13 @@
 # job's tmp, each proven on real processes.
 
 load helpers/common
+load helpers/warm-rules
 
 # Each test's worktree (CLAUDE_PROJECT_DIR), job tmp ($CLAUDE_JOB_DIR/tmp), a directory outside
 # both and a sibling of the worktree whose name starts with the worktree's, and the PIDs it started.
 setup() {
   sandbox
+  warm_rules
   WT=$BATS_TEST_TMPDIR/worktree JOB=$BATS_TEST_TMPDIR/job OUT=$BATS_TEST_TMPDIR/outside
   mkdir -p "$WT/src" "$JOB/tmp" "$OUT" "$WT-other"
   export CLAUDE_PROJECT_DIR=$WT CLAUDE_JOB_DIR=$JOB
@@ -25,6 +27,7 @@ setup() {
 teardown() {
   local pid
   for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
+  warm_rules_end
 }
 
 # Start <program> (sleep by default) for 300 seconds with <dir> as its working directory, its
@@ -223,6 +226,7 @@ LITERAL_WAY="kill only a process you started whose working directory is inside y
 UNPROVEN="its owner or working directory cannot be read, so it is not proven yours"
 
 @test "a literal PID passes when its process works inside the worktree or the job's tmp, or has ended" {
+  real_rules "a live PID is judged by the guard's own ancestors"
   started "$WT"
   local root=$STARTED
   started "$WT/src"
@@ -235,6 +239,7 @@ UNPROVEN="its owner or working directory cannot be read, so it is not proven you
 }
 
 @test "a literal PID whose process works outside the worktree and the job's tmp is refused, naming its directory" {
+  real_rules "a live PID is judged by the guard's own ancestors"
   started "$OUT"
   local out=$STARTED
   started "$WT-other"
@@ -251,6 +256,7 @@ UNPROVEN="its owner or working directory cannot be read, so it is not proven you
 }
 
 @test "with no worktree and no job tmp, a live literal PID of the user's is refused as outside" {
+  real_rules "a live PID is judged by the guard's own ancestors"
   unset CLAUDE_PROJECT_DIR CLAUDE_JOB_DIR
   started "$WT"
   refuses "a kill of PID $STARTED, $NOT_YOURS: its working directory, $WT, is outside your worktree and your job's tmp" \
@@ -258,6 +264,7 @@ UNPROVEN="its owner or working directory cannot be read, so it is not proven you
 }
 
 @test "the hook's own session and the shells it runs in are refused, wherever they work" {
+  real_rules "a live PID is judged by the guard's own ancestors"
   cd -- "$WT"
   refuses "a kill of PID $$, $NOT_YOURS: your own session or its shell" "$LITERAL_WAY" "kill $$" "kill -9 $$"
   refuses "a kill of PID $BASHPID, $NOT_YOURS: your own session or its shell" "$LITERAL_WAY" "kill $BASHPID"
@@ -281,6 +288,7 @@ UNPROVEN="its owner or working directory cannot be read, so it is not proven you
 }
 
 @test "on Linux, a process whose working directory cannot be read is refused as unproven" {
+  real_rules "a live PID is judged by the guard's own ancestors"
   [[ $(uname) == Linux ]] || skip "Linux reads /proc; the macOS case is lsof's"
   # A program the user may run but not read makes its process undumpable, so its /proc/<pid>/cwd
   # is the kernel's to read, not the user's.
