@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # team queue list: the room for one more task, read from team-capacity plan --json (the file
 # --plan names, else its own run) and team-capacity costs --json, both a stub here, then the
-# view's ranked sections; --json's team-queue/2 object, its problems and its queue-ready and
-# queue findings, which the sweep appends.
+# summary with each root the queue waits on, then the view's ranked sections; --json's team-queue/2
+# object, its roots, its problems and its queue-ready, queue and queue check findings, which the
+# sweep appends.
 
 load helpers/common
 
@@ -314,11 +315,22 @@ says() {
   assert_equal "${lines[0]}" "no room: the plan cannot be read: team-capacity: no reading"
 }
 
-@test "the text is the room's line, then the view's sections, each wait's age beside it" {
+# approval <id>: the time of the ledger line that approved the proposal.
+approval() {
+  jq -r --arg id "$1" 'select(.event == "proposal-approved" and .proposal == $id).ts' "$TEAM_HOME/ledger.jsonl"
+}
+
+# approved_at <id>: that time as the summary gives it: UTC, no label, with no zone in the team home.
+approved_at() {
+  date -u -d "$(approval "$1")" +'%F %H:%M'
+}
+
+@test "the text is the room's line and the summary, then the view's sections, each wait's age beside it" {
   local room="room for one more task at full (90%): 11.7 GiB of 16.9 GiB free, a builder needs 1.7 GiB"
-  # An empty queue is the room's line alone.
+  # An empty queue is the room's line and the summary alone.
   run_bin -0 team queue list
-  assert_equal "$output" "$room"
+  assert_equal "$output" "$room
+nothing ready"
   opened_task T5
   opened_task T7
   list_event T5 launch 2026-01-01T00:01:00Z '{role: "planner", session: "aaaa0005"}'
@@ -334,6 +346,7 @@ says() {
   run_bin -0 --separate-stderr team queue list
   assert_equal "$stderr" ""
   assert_equal "$output" "$room
+2 ready; 3 approved proposals wait: 1 on T7 since $(approved_at e-wait), 1 on T99 since $(approved_at g-bad), 1 on Daniel since $(approved_at h-held)
 
 ## Ready, ranked
 
@@ -369,7 +382,7 @@ says() {
   run_bin -0 --separate-stderr team queue list --json
   assert_equal "$stderr" ""
   assert_equal "$(jq -r '.schema, (keys_unsorted | join(" "))' <<<"$output")" "team-queue/2
-schema room ready waiting opened unranked problems findings"
+schema room summary roots ready waiting opened unranked problems findings"
   assert_equal "$(jq -c '.ready[] | {proposal, kind, state, readiness, rank, project, summary, priority, size, from, takes, guarded, unblocks}' <<<"$output")" \
     '{"proposal":"b-one","kind":"work","state":"approved","readiness":"ready","rank":1,"project":"proj","summary":"the first","priority":1,"size":"M","from":["T5"],"takes":["c-taken"],"guarded":"ci","unblocks":1}'
   assert_equal "$(jq -c '.waiting[] | {proposal, readiness, rank, after, alone, waits: (.waits | {text, days})}' <<<"$output")" \
@@ -391,8 +404,9 @@ findings() {
 }
 
 @test "queue-ready names the top ready proposal while the room fits, and never one still waiting" {
+  # T7 has just had an event, so the wait on it is no finding of the queue's check.
   opened_task T7
-  list_event T7 launch 2026-01-01T00:01:00Z '{role: "planner", session: "aaaa0007"}'
+  list_event T7 launch "$(date -u +%FT%TZ)" '{role: "planner", session: "aaaa0007"}'
   ready c-three 3 S "the third"
   ready a-one 1 M "the first"
   ready b-two 2 L "the second"
@@ -418,6 +432,50 @@ findings() {
   run_bin -0 team queue drop b-two --reason "not wanted"
   run_bin -0 team queue drop c-three --reason "not wanted"
   assert_equal "$(findings)" ""
+}
+
+@test "the summary and the roots say how many approved proposals wait on each root and since when" {
+  opened_task T7
+  list_event T7 launch "$(date -u +%FT%TZ)" '{role: "planner", session: "aaaa0007"}'
+  ready e-first 1 S "the first to wait" --after "T7 merged"
+  ready e-second 1 S "the second to wait" --after "T7 merged"
+  ready h-held 4 L "held" --waits "Daniel's word"
+  local first
+  first=$(approval e-first)
+  run_bin -0 team queue list --json
+  assert_equal "$(jq -c '.roots[0]' <<<"$output")" \
+    "{\"target\":\"T7\",\"proposals\":[\"e-first\",\"e-second\"],\"since\":\"$first\"}"
+  assert_equal "$(jq -c '[.roots[] | [.target, (.proposals | length)]]' <<<"$output")" '[["T7",2],["Daniel",1]]'
+  local summary
+  summary="nothing ready; 3 approved proposals wait: 2 on T7 since $(approved_at e-first), 1 on Daniel since $(approved_at h-held)"
+  assert_equal "$(jq -r .summary <<<"$output")" "$summary"
+  run_bin -0 team queue list
+  assert_equal "${lines[1]}" "$summary"
+  # In Daniel's zone once the team home names it.
+  printf '{"zone": "America/Vancouver"}\n' >"$TEAM_HOME/zone.json"
+  assert_equal "$(listed | jq -r .summary)" \
+    "nothing ready; 3 approved proposals wait: 2 on T7 since $(TZ=America/Vancouver date -d "$first" +'%F %H:%M'), 1 on Daniel since $(TZ=America/Vancouver date -d "$(approval h-held)" +'%F %H:%M')"
+}
+
+@test "the queue check's findings follow queue-ready in the sweep's shape, and what waits on Daniel's approval is in the summary alone" {
+  opened_task T7
+  ready a-one 1 M "the first"
+  ready e-wait 2 S "after T7" --after "T7 merged"
+  list_event T7 closed "$(date -u +%FT%TZ)" '{archive: [], returned: [], kept: []}'
+  printf '# d-zero\n' >"$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 team queue propose d-zero --project proj --summary "not approved" --body "$BATS_TEST_TMPDIR/body.md" --priority 1
+  assert_equal "$(findings | jq -r .kind)" "queue-ready
+wait-broken:T7"
+  assert_equal "$(findings | tail -n 1)" \
+    '{"task":null,"kind":"wait-broken:T7","session":null,"name":null,"next":"change the wait with team queue amend or team queue ready","text":"queue: the queue cannot see the wait on T7 met: T7 closed and its whole plan never merged; 1 proposal waits on it: e-wait; next: change the wait with team queue amend or team queue ready"}'
+  assert_equal "$(listed | jq -r .summary)" \
+    "1 ready; 1 approved proposal waits: 1 on T7 since $(approved_at e-wait); 1 proposal waits on Daniel's approval"
+  # What waits on the coordinator's approval is a finding.
+  teamd_test_stop
+  queue_proposal "$(date -u +%FT%TZ)" e-fact '{kind: "fact"}'
+  assert_equal "$(findings | tail -n 1 | jq -r '.kind, .next')" "approvals-waiting
+team queue approve or team queue drop"
+  assert_equal "$(listed | jq -r '.summary | split("; ") | last')" "1 proposal waits on Daniel's approval"
 }
 
 @test "queue-ready for a proposal that runs alone names the project's other open tasks to hold first" {
