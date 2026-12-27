@@ -121,7 +121,7 @@ def epoch:
 # and memory_floor_gib keep their kinds, so a file that still sets them is accepted, and have no
 # default: nothing reads them since the level's budget admits a stack (no_longer_read).
 def settings_defaults:
-  {disk_floor_gb: 30, wait_minutes: 15, idle_minutes: 30, gate_idle_minutes: 30, heartbeat_sweep: false,
+  {disk_floor_gb: 30, wait_minutes: 15, idle_minutes: 30, gate_idle_minutes: 30, heartbeat_sweep: true,
    heartbeat_janitor: false};
 def no_longer_read: ["stack_cap", "memory_floor_gib"];
 def settings_kinds:
@@ -167,17 +167,19 @@ def table:
     | .[] | [to_entries[] | .value + " " * ($widths[.key] - (.value | length) + 2)] | join("") | sub(" +$"; "")
   end;
 
-# The reaper's plan (team-stack reap, sops/docker.md "Removing what is left behind"): {actions,
-# kept} from $in: {containers, volumes, networks (docker inspect's arrays), images (docker system
-# df -v's Images), sizes (each volume's bytes by name), stacks (the registry's stack blocks),
-# closed (the tasks the ledger has closed), gone (the worktree labels whose directory is gone),
-# gate_root (the gate's worktrees root), now (seconds since the epoch), legacy (--legacy), scope
-# (a Compose project pattern, or null)}.
+# The reaper's plan (team-stack reap, sops/docker.md "Removing what is left behind"), whose
+# stacks that are over team-stack sweep removes too: {actions, kept} from $in: {containers,
+# volumes, networks (docker inspect's arrays), images (docker system df -v's Images), sizes
+# (each volume's bytes by name), stacks (the registry's stack blocks), closed (the tasks the
+# ledger has closed), gone (the worktree labels and Compose working directories whose directory
+# is gone), gate_root (the gate's worktrees root), now (seconds since the epoch), legacy
+# (--legacy), scope (a Compose project pattern, or null)}.
 # Each action is {rule, type, name, ref (what docker <type> rm or compose -p takes), class,
-# size_bytes, why, tasks, worktrees}, in the rules' order; each kept object {type, name, class,
-# size_bytes, created}, every object no rule matched that is not the team's but Docker's own
-# networks, a stack's containers listed as their stack. With a scope, only the Compose projects
-# it matches and their objects are looked at.
+# size_bytes, why, tasks, worktrees, over (a stack whose gate run or task is over: not one taken
+# for its age alone)}, in the rules' order; each kept object {type, name, class, size_bytes,
+# created}, every object no rule matched that is not the team's but Docker's own networks, a
+# stack's containers listed as their stack. With a scope, only the Compose projects it matches
+# and their objects are looked at.
 def reap_plan($in):
   $in.stacks as $stacks | $in.now as $now | gate_worktree_projects($in.containers; $in.gate_root) as $gated
   | def in_scope: $in.scope == null or (. != null and test("^(?:" + $in.scope + ")$"));
@@ -214,6 +216,9 @@ def reap_plan($in):
     | {type: "stack", name: $p, ref: $p, classes: (map(.class) | unique),
        tasks: ([.[] | team_label(.labels; "task") // empty] | unique),
        worktrees: ([.[] | team_label(.labels; "worktree") // empty] | unique),
+       # Of the containers with no worktree label, the directories Compose started them in.
+       working_dirs: ([.[] | select(.type == "container" and team_label(.labels; "worktree") == null)
+         | .labels["com.docker.compose.project.working_dir"] // empty | select(. != "")] | unique),
        expires: ([.[] | team_label(.labels; "expires") // empty | epoch // empty] | max),
        created: (map(.created // empty) | min), newest: (map(.created // empty) | max),
        size_bytes: ([$volumes[] | select(.project == $p) | .size_bytes // 0] | add // 0)}) as $projects
@@ -221,15 +226,21 @@ def reap_plan($in):
   | [$projects[] | select(.classes == ["team"])
     | (.tasks != [] and all(.tasks[]; IN($in.closed[]))) as $closed
     | select($closed or (.worktrees != [] and all(.worktrees[]; IN($in.gone[]))))
-    | . + {rule: "team stack", class: "team",
+    | . + {rule: "team stack", class: "team", over: true,
            why: (if $closed then its("task"; .tasks; "closed") else its("worktree"; .worktrees; "gone") end)}]
     as $team_stacks
   | [$projects[] | select(.classes == ["gate"])
+    # Its worktrees: the labels', and for a container with none the directory Compose started it
+    # in. Gone only when every one is.
+    | (.worktrees + .working_dirs | unique) as $dirs
+    | ($dirs != [] and all($dirs[]; IN($in.gone[]))) as $gone
+    | (.expires != null and .expires < $now) as $expired
     # Without expires, its newest object's age, so a live run's stack is never taken for an
     # aborted run's of the same name whose objects it left behind.
-    | select(if .expires != null then .expires < $now else .newest != null and .newest < $now - 7200 end)
-    | . + {rule: "gate stack", class: "gate",
-           why: (if .expires != null then "it expired at \(.expires | todate)"
+    | select($gone or $expired or (.expires == null and .newest != null and .newest < $now - 7200))
+    | . + {rule: "gate stack", class: "gate", over: ($gone or $expired),
+           why: (if $expired then "it expired at \(.expires | todate)"
+                 elif $gone then its("worktree"; $dirs; "gone")
                  else "it has no expires and its newest object was created at \(.newest | todate), over 2 hours ago" end)}] as $gate_stacks
   | ([$team_stacks[], $gate_stacks[] | {key: .name, value: true}] | from_entries) as $removed
 
@@ -266,7 +277,7 @@ def reap_plan($in):
   | ($team_stacks + $gate_stacks + $shared + $legacy + $dangling + $anonymous + $team_volumes + $team_networks) as $actions
   | ([$actions[] | {key: "\(.type) \(.ref)", value: true}] | from_entries) as $acted
   | def unacted: select((.class != "team") and ($acted["\(.type) \(.ref)"] | not) and ($removed[.project // ""] | not));
-  {actions: [$actions[] | {rule, type, name, ref, class, size_bytes, why, tasks, worktrees}],
+  {actions: [$actions[] | {rule, type, name, ref, class, size_bytes, why, tasks, worktrees, over}],
    kept: ([$projects[] | . + {class: (.classes | join("+"))} | unacted]
      + [$containers[] | select(.project == null) | unacted]
      + [$volumes[] | unacted] + [$images[] | unacted] + [$networks[] | select(.predefined | not) | unacted]

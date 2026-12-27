@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 # bin/lib/test-router (its header says what it routes), run as a session's shell prefix runs it: a
-# copy of it beside a stub team-heavy and a stub shell that record what they are given, and two
+# copy of it beside a stub team-heavy and a stub shell that record what they are given, and some
 # cases with the checkout's own router and the real team-heavy test. The composed lines are Claude
 # Code's Bash calls, as seen on 2.1.354.
 
@@ -54,13 +54,18 @@ real_team_heavy() {
   stub_command cargo
 }
 
+# handed_over: team-heavy's arguments as recorded, without --call-words and its value.
+handed_over() {
+  stub_calls team-heavy | jq -c 'index("--call-words") as $at | del(.[$at, $at + 1])'
+}
+
 # routed <kind> <pattern> <line>: the router runs <line> under team-heavy test, as that kind, and
 # the command reaches the shell through it alone.
 routed() {
   rm -f "$STUB_CALLS"/*.log
   run "$ROUTER" "$3"
   [ "$status" -eq 0 ]
-  [ "$(stub_calls team-heavy)" = "$(jq -cn --arg kind "$1" --arg label "$2 in ~" --arg shell "$TEAM_TEST_SHELL" --arg line "$3" \
+  [ "$(handed_over)" = "$(jq -cn --arg kind "$1" --arg label "$2 in ~" --arg shell "$TEAM_TEST_SHELL" --arg line "$3" \
     '["test", "--kind", $kind, "--label", $label, "--", $shell, "-c", $line]')" ]
   [ -z "$(stub_calls test-shell)" ]
 }
@@ -170,7 +175,7 @@ routed() {
   routed agent-team:bats bats "$line"
   [ ! -e "$mark" ]
   # A team-heavy that runs what it is given, and fails if the value ran before it got here.
-  stub_script team-heavy <<<"[ ! -e '$mark' ] || exit 9; shift 6; exec \"\$@\""
+  stub_script team-heavy <<<"[ ! -e '$mark' ] || exit 9; shift 8; exec \"\$@\""
   export TEAM_TEST_SHELL=bash
   stub_command bats
   stub_reply bats ''
@@ -226,6 +231,124 @@ direct() {
   [ "$(stub_calls test-shell)" = "$(jq -cn --arg line "$1" '["-c", $line]')" ]
 }
 
+# words <line> <words>: the router hands team-heavy test <words> as the words of <line>'s call.
+words() {
+  rm -f "${STUB_CALLS:?}"/*.log
+  run "$ROUTER" "$1"
+  [ "$status" -eq 0 ]
+  assert_equal "$(stub_calls team-heavy | jq -r '.[index("--call-words") + 1]')" "$2"
+}
+
+@test "a routed call hands team-heavy test the words of its first command, out of their quotes" {
+  words "$(composed 'bats tests/a.bats')" 'bats tests/a.bats'
+  words "$(composed 'cd crates && CI=1 cargo test -p team-model')" 'cargo test -p team-model'
+  words "$(composed "bats -f 'one name|another' \"tests/a b.bats\"")" 'bats -f one_name|another tests/a_b.bats'
+  words "$(composed_backslash "bats -f \"it's\" tests/*.bats")" 'bats -f its tests/*.bats'
+  words "$(composed $'cargo test \\\n  -p team-model \\\n  orders')" 'cargo test -p team-model orders'
+  words 'bats "" $(ls "a b") x' 'bats _ $(ls_a_b) x'
+  words "$(composed 'eval "$(team-stack env)" && cargo test orders 2>&1 | tail')" 'cargo test orders'
+}
+
+@test "the words of a call leave out redirections, and end where its first command does" {
+  local after
+  for after in ' 2>&1 | tail -20' ' >log.txt; git status' ' &>>log && git add -A' ' < /dev/null &' \
+    ' || true' ' # -f in a comment' $'\ngit status' ' >| "a log" 2> err'; do
+    words "$(composed "cargo test$after")" 'cargo test'
+  done
+  words "$(composed 'cargo test > log.txt orders 2>&1')" 'cargo test orders'
+  words 'cargo test 12 2>/dev/null' 'cargo test 12'
+}
+
+@test "behind the router a call that runs a whole test file is refused and starts nothing, and one that names a test runs" {
+  real_team_heavy
+  stub_reply cargo ''
+  run -77 --separate-stderr "$ROUTER" "$(composed 'cargo test -p orders --test totals 2>&1 | cat')"
+  [[ $stderr == "team-heavy: this runs every test cargo test finds: "* ]]
+  [ -z "$(stub_calls cargo)" ]
+  run -0 "$ROUTER" "$(composed 'cargo test -p orders --test totals rounds_up 2>&1 | cat')"
+  [ "$(stub_calls cargo)" = '["test","-p","orders","--test","totals","rounds_up"]' ]
+}
+
+@test "a load of the stack's environment before the test command is passed over, and the line runs unchanged" {
+  export TEAM_TEST_COMMANDS='npx playwright'
+  local call='eval "$(/code/bin/team-stack env)" && npx playwright test a.ts:12'
+  routed agent-team:npx-playwright 'npx playwright' "$(composed "$call")"
+  routed agent-team:npx-playwright 'npx playwright' "$call"
+}
+
+@test "the load is passed over with either end, however the script's path is written, with env's own options" {
+  local load end
+  local -a loads=(
+    'eval "$(/code/bin/team-stack env)"'
+    'eval "$(~/agent-team/bin/team-stack env)"'
+    'eval "$("/a dir/bin/team-stack" env)"'
+    "eval \"\$('/a dir/bin/team-stack' env)\""
+    'eval "$("$HOME/agent-team/bin/team-stack" env)"'
+    'eval "$(team-stack env --instance browser)"'
+    'eval "$(team-stack env --worktree "$(pwd)")"'
+    'eval "$(team-stack env --worktree ~/wt --instance a)"'
+  )
+  for load in "${loads[@]}"; do
+    for end in ' && ' '; ' $'\n'; do
+      routed agent-team:cargo-test 'cargo test' "$(composed "$load${end}cargo test orders")"
+      routed agent-team:cargo-test 'cargo test' "$load${end}cargo test orders"
+    done
+  done
+}
+
+@test "a cd <dir> and settings are passed over before and after the load" {
+  local call load='eval "$(/code/bin/team-stack env)"'
+  for call in "cd web && $load && cargo test" "$load && cd web && cargo test" \
+    "cd web; $load; CI=1 cargo test" "A=1 $load && B=\"c d\" cargo test"; do
+    routed agent-team:cargo-test 'cargo test' "$(composed "$call")"
+    routed agent-team:cargo-test 'cargo test' "$call"
+  done
+}
+
+@test "an eval of anything else is no load of the stack's environment, and its call runs directly" {
+  local call load='eval "$(team-stack env)"'
+  for call in \
+    'eval "$(ssh-agent -s)" && cargo test' \
+    'eval "$(bats y)" && cargo test' \
+    'eval $(bats y) && cargo test' \
+    'eval "$(/code/bin/team-stack ls)" && cargo test' \
+    'eval "$(/code/bin/team-stack-x env)" && cargo test' \
+    'eval "$(team-stack env --json)" && cargo test' \
+    'eval "$(team-stack env --instance)" && cargo test' \
+    'eval "$(team-stack env; true)" && cargo test' \
+    'eval "$(team-stack env) x" && cargo test' \
+    'eval "$(team-stack env" && cargo test' \
+    "$load || cargo test" "$load | cargo test" "$load & cargo test" \
+    "$load && eval \"\$(ssh-agent)\" && cargo test" \
+    "eval \"\$(ssh-agent)\" && eval 'cargo test a'" 'eval $(ssh-agent) && eval "cargo test a"' \
+    "cd web && $load && eval 'cargo test a'"; do
+    direct "$(composed "$call")"
+    direct "$call"
+  done
+}
+
+@test "a load of the stack's environment with no test command after it runs directly" {
+  local call load='eval "$(team-stack env)"'
+  for call in "$load" "$load && " "$load && git status" "$load && echo cargo test" \
+    "$load && git pull && cargo test"; do
+    direct "$(composed "$call")"
+    direct "$call"
+  done
+}
+
+@test "behind the router a named test after the load gets the stack's environment, and a whole file is refused" {
+  real_team_heavy
+  stub_command team-stack
+  stub_reply team-stack 'export TH_API_PORT=4100'
+  stub_script cargo <<<'echo "port $TH_API_PORT"'
+  local load="eval \"\$($BATS_TEST_TMPDIR/stubs/team-stack env)\""
+  run -77 --separate-stderr "$ROUTER" "$(composed "$load && cargo test -p orders --test totals")"
+  [[ $stderr == "team-heavy: this runs every test cargo test finds: "* ]]
+  run -0 "$ROUTER" "$(composed "$load && cargo test -p orders --test totals rounds_up")"
+  [ "$output" = 'port 4100' ]
+  [ "$(jq -r .kind "$HOME/.local/state/agent-team/capacity/costs.jsonl")" = test:agent-team:cargo-test ]
+}
+
 @test "a call with no listed command runs directly" {
   direct "$(composed 'git status')"
   direct "$(composed 'cargo fmt')"
@@ -255,7 +378,7 @@ direct() {
   direct "$(composed 'bats tests/x.bats; team-heavy status')"
 }
 
-@test "under mawk, Ubuntu's awk, a setting reads as it does under the machine's own" {
+@test "under mawk, Ubuntu's awk, a setting and a load read as they do under the machine's own" {
   needs_command mawk 'the router runs on Ubuntu, whose awk it is'
   ln -s "$(command -v mawk)" "$BATS_TEST_TMPDIR/stubs/awk"
   routed agent-team:bats bats "$(composed 'PATH="$X/shim:$PATH" TMPDIR=$(cat "$X/dir") bats tests/a.bats')"
@@ -263,6 +386,8 @@ direct() {
   direct "$(composed 'A="x=1 bats y" git status')"
   direct "$(composed $'A=1\nbats x')"
   direct "$(composed 'A=$(x bats x')"
+  routed agent-team:bats bats "$(composed 'eval "$("/a b/team-stack" env --instance e2e)" && bats x')"
+  direct "$(composed 'eval "$(team-stack ls)" && bats x')"
 }
 
 @test "a call already part of a run runs directly" {
@@ -297,8 +422,8 @@ argv() {
   rm -f "$STUB_CALLS"/*.log
   run "$ROUTER" "$shell" --session /tmp/session -- 'cargo test'
   [ "$status" -eq 0 ]
-  [ "$(stub_calls team-heavy)" = "$(argv test --kind agent-team:cargo-test --label 'cargo test in ~' -- \
-    "$shell" --session /tmp/session 'cargo test')" ]
+  [ "$(stub_calls team-heavy)" = "$(argv test --kind agent-team:cargo-test --label 'cargo test in ~' \
+    --call-words 'cargo test' -- "$shell" --session /tmp/session 'cargo test')" ]
 }
 
 @test "several words that are neither form run joined by spaces, so no call is stopped" {
@@ -358,9 +483,9 @@ argv() {
 @test "behind the router the real team-heavy test gives back the command's output and status, and writes its cost line" {
   real_team_heavy
   stub_reply cargo $'test result: FAILED' 3
-  run -3 --separate-stderr "$ROUTER" "$(composed 'cargo test')"
+  run -3 --separate-stderr "$ROUTER" "$(composed 'cargo test orders')"
   [ "$output" = 'test result: FAILED' ]
-  [ "$(stub_calls cargo)" = '["test"]' ]
+  [ "$(stub_calls cargo)" = '["test","orders"]' ]
   [ "$(jq -c '[.kind, .peak_bytes, .cpu_seconds]' "$HOME/.local/state/agent-team/capacity/costs.jsonl")" = \
     '["test:agent-team:cargo-test",3221225472,12.5]' ]
 }
@@ -369,7 +494,7 @@ argv() {
   real_team_heavy
   stub_reply cargo ''
   mkdir "$HOME/crates"
-  run "$ROUTER" "$(composed 'cd crates && cargo test')"
+  run "$ROUTER" "$(composed 'cd crates && cargo test orders')"
   [ "$status" -eq 0 ]
   [ "$(<"$BATS_TEST_TMPDIR/cwd")" = "$(cd "$HOME/crates" && pwd -P)" ]
   [ "$(jq -r .kind "$HOME/.local/state/agent-team/capacity/costs.jsonl")" = test:agent-team:cargo-test ]

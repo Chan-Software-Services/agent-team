@@ -1,12 +1,16 @@
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
-use team_api::wire::{QueueAnswer, QueueItem, QueueProblem, QueueTask, QueueWait};
+use team_api::wire::{QueueAnswer, QueueItem, QueueProblem, QueueRoot, QueueTask, QueueWait};
+use team_core::queue::health::Owner;
 use team_model::error::{Error, TeamdReason};
 use team_model::registry::Provider;
+use team_model::zone::Shown;
 use team_platform::{Platform, ProcessSpec, Stdio};
 
 pub const SCHEMA: &str = "team-queue/2";
@@ -45,6 +49,8 @@ pub struct Finding {
 pub struct Listed {
     pub schema: &'static str,
     pub room: Room,
+    pub summary: String,
+    pub roots: Vec<QueueRoot>,
     pub ready: Vec<QueueItem>,
     pub waiting: Vec<QueueItem>,
     pub opened: Vec<QueueItem>,
@@ -284,11 +290,75 @@ fn findings(room: &Room, answer: &QueueAnswer, pools: &[Pool]) -> Vec<Finding> {
             next,
         });
     }
+    let coordinators = answer
+        .findings
+        .iter()
+        .filter(|finding| finding.owner != Owner::Daniel.as_str());
+    found.extend(coordinators.map(|finding| Finding {
+        task: None,
+        kind: finding.kind.clone(),
+        session: None,
+        name: None,
+        next: finding.next.clone(),
+        text: finding.text.clone(),
+    }));
     found
 }
 
+fn waits(n: usize, what: &str) -> String {
+    format!("{} wait{}", count(n, what), if n == 1 { "s" } else { "" })
+}
+
+fn summary(answer: &QueueAnswer, zone: &Shown) -> String {
+    let ready = of("ready", answer).len();
+    let mut said = vec![if ready == 0 {
+        "nothing ready".to_owned()
+    } else {
+        format!("{ready} ready")
+    }];
+    let behind: BTreeSet<&String> = answer
+        .roots
+        .iter()
+        .flat_map(|root| &root.proposals)
+        .collect();
+    if !behind.is_empty() {
+        let roots: Vec<String> = answer
+            .roots
+            .iter()
+            .map(|root| {
+                let since = root.since.as_deref().map_or_else(String::new, |at| {
+                    let shown = at.parse::<Timestamp>().map_or_else(
+                        |_| at.to_owned(),
+                        |at| format!("{} {}", zone.day(at), zone.clock(at)),
+                    );
+                    format!(" since {shown}")
+                });
+                format!("{} on {}{since}", root.proposals.len(), root.target)
+            })
+            .collect();
+        said.push(format!(
+            "{}: {}",
+            waits(behind.len(), "approved proposal"),
+            roots.join(", ")
+        ));
+    }
+    let daniels: usize = answer
+        .findings
+        .iter()
+        .filter(|finding| finding.owner == Owner::Daniel.as_str())
+        .map(|finding| finding.proposals.len())
+        .sum();
+    if daniels > 0 {
+        said.push(format!(
+            "{} on Daniel's approval",
+            waits(daniels, "proposal")
+        ));
+    }
+    said.join("; ")
+}
+
 #[must_use]
-pub fn listed(answer: &QueueAnswer, room: Room, pools: &[Pool]) -> Listed {
+pub fn listed(answer: &QueueAnswer, room: Room, pools: &[Pool], zone: &Shown) -> Listed {
     let mut room = room;
     if room.fits && !pools.is_empty() {
         let said: Vec<&str> = pools.iter().map(|pool| pool.says.as_str()).collect();
@@ -298,6 +368,8 @@ pub fn listed(answer: &QueueAnswer, room: Room, pools: &[Pool]) -> Listed {
         schema: SCHEMA,
         findings: findings(&room, answer, pools),
         room,
+        summary: summary(answer, zone),
+        roots: answer.roots.clone(),
         ready: of("ready", answer),
         waiting: of("waiting", answer),
         opened: of("opened", answer),
@@ -350,7 +422,7 @@ pub fn reasons_of(reasons: &[String], waits: Option<&QueueWait>) -> String {
 
 #[must_use]
 pub fn text(listed: &Listed, answer: &QueueAnswer) -> String {
-    let mut lines = vec![listed.room.says.clone()];
+    let mut lines = vec![listed.room.says.clone(), listed.summary.clone()];
     let taken = |item: &QueueItem, lines: &mut Vec<String>| {
         for id in &item.takes {
             if let Some(taken) = answer.items.iter().find(|known| known.proposal == *id) {
