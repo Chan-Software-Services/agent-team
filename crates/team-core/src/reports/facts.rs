@@ -175,12 +175,7 @@ impl Reader<'_> {
             return Ok(capabilities.reviewer_app.is_some());
         }
         let registry = self.registry()?;
-        let Some(held) = registry.get(project) else {
-            return Err(Error::from(ConfigReason::ProjectUnknown {
-                name: project.to_owned(),
-                known: registry.names().into_iter().map(str::to_owned).collect(),
-            }));
-        };
+        let held = registry.project(project)?;
         if capabilities.reviewer_app.is_none() {
             return Ok(false);
         }

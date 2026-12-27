@@ -14,7 +14,8 @@ use team_model::lease::{FENCE, LocalRecords, OFFLINE, PROBE, RECORD, Time};
 use team_platform::Platform;
 
 const DEFAULT_TTY: &str = "/dev/tty";
-const GITHUB_UNCONFIRMED: &str = "UNCONFIRMED: GitHub is unreachable; this is the last known lease";
+const GITHUB_UNCONFIRMED: &str =
+    "UNCONFIRMED: the lease could not be read from GitHub; this is the last known lease";
 const LOGIN_UNCONFIRMED: &str =
     "UNCONFIRMED: the records login was refused; this is the last known lease";
 const TEAMD_UNCONFIRMED: &str = "UNCONFIRMED: teamd does not answer; this is the last known lease";
