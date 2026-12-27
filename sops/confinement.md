@@ -1,6 +1,6 @@
 # SOP: a write-confined session's writes
 
-What holds the writes of a topic, planner or reviewer session's shell, and what does not.
+What holds the writes of a topic, planner, reviewer or lead session's shell, and what does not.
 Such a session reads it when a write is refused, by the kernel or by `command-guard`, as its role's "When something is denied" says, and before it runs anything that writes outside its task directory.
 `python3 ~/agent-team/bin/lib/confine.py --help` and `~/agent-team/bin/lib/broker_rules.py`'s header are the exact references.
 

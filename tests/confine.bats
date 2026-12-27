@@ -212,6 +212,35 @@ claude_quoted() {
   printf "'%s'" "${1//\'/"$quote"}"
 }
 
+# The guard's answer to a hook event of the lead's session, on the box's own directories:
+# guard_event <event> <caller's agent_id, empty for the lead> <tool> <tool_use_id> <tool_input>
+guard_event() {
+  run --separate-stderr "$TEAM_CLI" guard lead --dir "$SDIR" --prompt "$BOX/helper.md" < <(
+    jq -n --arg event "$1" --arg agent "$2" --arg tool "$3" --arg id "$4" --argjson input "$5" --arg cwd "$WT" \
+      '{session_id: "s", hook_event_name: $event, cwd: $cwd, tool_name: $tool, tool_use_id: $id, tool_input: $input}
+      + if $agent == "" then {} else {agent_id: $agent, agent_type: "lead:helper"} end'
+  )
+}
+
+# A shell call as a session makes it: the guard's answer to it, the session's shell program on the
+# command it gave, then the event that ends the call; status and output are the shell's:
+# guarded_call <agent_id> <tool_use_id> <command>
+guarded_call() {
+  local command=$3 input event=PostToolUse shell_status shell_output shell_stderr
+  input=$(jq -n --arg command "$3" '{command: $command}')
+  guard_event PreToolUse "$1" Bash "$2" "$input"
+  assert_equal "$status: $stderr" "0: "
+  if [[ -n $output ]]; then
+    command=$(jq -r .hookSpecificOutput.updatedInput.command <<<"$output")
+  fi
+  bash_call "$command"
+  shell_status=$status shell_output=$output shell_stderr=$stderr
+  ((shell_status == 0)) || event=PostToolUseFailure
+  guard_event "$event" "$1" Bash "$2" "$input"
+  assert_equal "$status: $stderr" "0: "
+  status=$shell_status output=$shell_output stderr=$shell_stderr
+}
+
 # The same call through the real bash, with no program of the session's: plain_call [-l] <command>
 plain_call() {
   local login=() line
@@ -1864,6 +1893,27 @@ marked_call() {
   assert_contains "$output" "$(git -C "${WT:?}" log --format=%s -1)"
   bash_call 'echo kept >.scratch/kept'
   assert_equal "$status: $(<"$WT/.scratch/kept")" "0: kept"
+}
+
+@test "calls: under the real guard a helper's shell call writes the tree, the lead's does not, and no helper's writes a file another holds" {
+  needs_writes
+  lead_box
+  echo "You are a helper." >"$BOX/helper.md"
+  echo other >"$WT/other"
+  guard_event SubagentStart a1 "" "" '{}'
+  assert_equal "$status: $stderr" "0: "
+  guarded_call a1 toolu_01 'echo helper >README.md'
+  assert_equal "$status: $stderr: $(<"$WT/README.md")" "0: : helper"
+  guarded_call "" toolu_02 'echo lead >README.md'
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && $(<"$WT/README.md") == helper ]]
+  guard_event SubagentStart a2 "" "" '{}'
+  assert_equal "$status: $stderr" "0: "
+  guard_event PreToolUse a2 Edit toolu_03 "$(jq -n --arg path "$WT/other" '{file_path: $path, old_string: "other", new_string: "two"}')"
+  assert_equal "$status: $stderr" "0: "
+  guarded_call a2 toolu_04 'echo two >other'
+  assert_equal "$status: $stderr: $(<"$WT/other")" "0: : two"
+  guarded_call a1 toolu_05 'echo one >other'
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && $(<"$WT/other") == two ]]
 }
 
 @test "calls: a mark picks its call file for both forms, so a call writes the file and the directory it names and no other" {

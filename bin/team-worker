@@ -196,14 +196,15 @@
 # mcp__team__report, its role's settings allow, and through which it reports to the coordinator over
 # teamd's socket, teamd taking each report as its sender's launch's (on T0, which is no task, the
 # tool is listed and every report refused); a topic session's holds none.
-# Every topic, planner and reviewer session, T0's included, runs write-confined whatever its
-# project's confine key says: every shell command runs where the kernel refuses any write outside
-# the role's write set, which bin/lib/confine-writes names and this launch fixes, resolving the
-# session's name for chrome-devtools-axi's session directory, the team home's tasks/<task>/ui, and
-# each other open worktree's task directory as the ledger names them now, so one opened later is
-# not in a running planner's set. A builder of a project whose registry entry says confine = "on",
-# and each of T0's, runs every shell command where the kernel refuses a delete or rename outside
-# the session's roots; the key is the builders' switch. Both are fixed at this launch:
+# Every topic, planner and reviewer session and every lead's (the lead toolkit, below), T0's
+# included, runs write-confined whatever its project's confine key says: every shell command runs
+# where the kernel refuses any write outside the role's write set (a lead's is the role lead's),
+# which bin/lib/confine-writes names and this launch fixes, resolving the session's name for
+# chrome-devtools-axi's session directory, the team home's tasks/<task>/ui, and each other open
+# worktree's task directory as the ledger names them now, so one opened later is not in a running
+# planner's set. Any other builder of a project whose registry entry says confine = "on", and each
+# other of T0's, runs every shell command where the kernel refuses a delete or rename outside the
+# session's roots; the key is the builders' switch. Both are fixed at this launch:
 # bin/lib/confine-session writes the session's directory, ~/.config/agent-team/confine/<task>/<the
 # stem below>/, holding session.json, the roots (the worktree's real path, its common git
 # directory as its repository's record gives it, the session tmp /tmp/agent-team-<uid>-<task>, the
@@ -286,6 +287,15 @@
 # registered project whose primary checkout is the worktree's main checkout; a worktree of no
 # registered project gets no toolkit. T0, the load check, measures a toolkit before any project
 # lists it, so it takes any toolkit unlisted but a production one.
+# The lead toolkit is the launch's to give, never the caller's: a builder of a task drawn for the
+# lead setup (its opened event's builder_setup) gets it, in any project, and every other launch of
+# a task loses it if it was passed, a builder's after a launch logged as a rescue included. T0's
+# builder has it when it is given. Its settings.json is layered over the role's, with the
+# placeholders @CONFINE_DIR@, the session's directory in ~/.config/agent-team/confine, and
+# @PROMPT_FILE@, its system prompt's file. A lead is held to writing no code by the kernel, so a
+# machine other than Linux with Landlock ABI 3 or later refuses its launch (exit 1, nothing started
+# or logged). The builder of a task with a builder_setup takes no lsp toolkit (exit 1), since a
+# second trial's difference between builders would confound the draw's.
 # A toolkit is named by the plain name of its directory in toolkits/: a name that is empty, holds a
 # slash or is . or .. is a usage error (exit 2), as an unknown one is.
 # A skills-only toolkit needs no line in its project's toolkits list, on any launch, whether given
@@ -595,6 +605,29 @@ if [[ $task != T0 ]]; then
   fi
 fi
 
+# The task's drawn setup decides the lead toolkit, whatever was passed (see the header).
+lead='' setup='' rescued=''
+if [[ $task != T0 ]]; then
+  json_vars --ledger setup='map(select(.event == "opened") | .builder_setup | strings) | last // ""' \
+    rescued='any(.[]; .event == "launch" and .rescue == true)' <<<"$events"
+  given=("${toolkits[@]}") toolkits=()
+  for kit in "${given[@]}"; do
+    [[ $kit == lead ]] || toolkits+=("$kit")
+  done
+  if [[ $role == builder && -n $setup ]]; then
+    [[ " ${toolkits[*]} " != *" lsp "* ]] ||
+      die "$task has a builder setup, $setup, so its builder takes no lsp toolkit: a second trial would confound the setups'"
+    [[ $setup != lead || $rescued == true ]] || toolkits+=(lead)
+  fi
+fi
+if [[ $role == builder && " ${toolkits[*]} " == *" lead "* ]]; then
+  lead=1
+  lead_abi=0
+  [[ $TEAM_KERNEL != Linux ]] || lead_abi=$(python3 -I "$TEAM_LIB/confine.py" --abi) || lead_abi=0
+  ((lead_abi >= 3)) ||
+    die "this machine cannot hold a lead to writing no code: it takes Linux with Landlock ABI 3 or later"
+fi
+
 # The launch's project: the one its open worktree names in the ledger, else (T0) the registered
 # project whose primary checkout is the worktree's main checkout, or none. It is read for a launch
 # with a toolkit and for every role but ops, and kept apart from $project, so T0's model and
@@ -705,8 +738,9 @@ skills_only_toolkit() (
 )
 
 # A worker gets only the toolkits its worktree's project lists in the registry, but a skills-only
-# one, which needs no line there. T0, the load check, measures a toolkit before any project lists
-# it, so it may take unlisted any but a production one, which toolkit_refusal holds to the ops role.
+# one, which needs no line there, and lead, which the task's setup gives. T0, the load check,
+# measures a toolkit before any project lists it, so it may take unlisted any but a production one,
+# which toolkit_refusal holds to the ops role.
 if ((${#toolkits[@]})); then
   kit_project=$launch_project
   [[ -n $kit_project ]] ||
@@ -714,6 +748,7 @@ if ((${#toolkits[@]})); then
   kit_list=$(team_project "$kit_project" toolkits) || exit 1
   for kit in "${toolkits[@]}"; do
     [[ $task != T0 ]] || toolkit_refusal "$kit" builder >/dev/null || continue
+    [[ $kit != lead ]] || continue
     ! skills_only_toolkit "$code/toolkits/$kit" || continue
     jq -e --arg kit "$kit" 'index([$kit])' <<<"$kit_list" >/dev/null ||
       die "toolkit '$kit' is not one of $kit_project's toolkits in projects.toml ($(jq -r 'if . == [] then "it lists none" else join(", ") end' <<<"$kit_list")): a new toolkit for a project takes Daniel's yes, then its name in that project's toolkits line in projects.toml"
@@ -1075,15 +1110,15 @@ facts=$(while IFS= read -r name; do team_project "$name" || exit 1; done <<<"$re
 name=$task-$role${ticket:+-$ticket}
 substitute='filled(launch_values($code; $task; $taskdir; $worktree; $role; $session; $facts))'
 
-# Each topic, planner and reviewer session, T0's included, runs write-confined whatever its
-# project's confine key says: bin/lib/confine-session writes the session's directory here with the
-# role's write set from bin/lib/confine-writes, resolved at this launch, so the kernel refuses its
-# shell any write outside it. A builder of a project whose registry entry says confine = "on", and
-# each of T0's, runs confined to the roots alone, the worktree's real path and its common git
-# directory, read above at this launch. The settings' env names the program as the session's shell
-# and shell prefix. Ops has no shell, and is never confined.
+# Each topic, planner and reviewer session and each lead's, T0's included, runs write-confined
+# whatever its project's confine key says: bin/lib/confine-session writes the session's directory
+# here with the role's write set from bin/lib/confine-writes, resolved at this launch, so the kernel
+# refuses its shell any write outside it. Any other builder of a project whose registry entry says
+# confine = "on", and each other of T0's, runs confined to the roots alone, the worktree's real path
+# and its common git directory, read above at this launch. The settings' env names the program as
+# the session's shell and shell prefix. Ops has no shell, and is never confined.
 confine=''
-if [[ $role == topic || $role == planner || $role == reviewer ]]; then
+if [[ -n $lead || $role == topic || $role == planner || $role == reviewer ]]; then
   confine=writes
 elif [[ $role == builder ]]; then
   if [[ $task == T0 ]]; then
@@ -1101,6 +1136,8 @@ session_tmp=$(session_tmp_dir "$task") write_env='{}'
 session_args=(write --dir "$session_dir" --task "$task" --worktree "$worktree" --git-dir "$common_dir"
   --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$session_tmp")
 if [[ $confine == writes ]]; then
+  write_role=$role
+  [[ -z $lead ]] || write_role=lead
   # The write set's places this launch knows: the session's name for chrome-devtools-axi's session
   # directory, the team home's tasks/<task>/ui, each other open worktree's task directory as the
   # ledger names them now (so one opened later is not in a running planner's set), and the Chrome
@@ -1110,7 +1147,7 @@ if [[ $confine == writes ]]; then
     "$code/settings/worker.json") || exit 1
   [[ -n $chrome_mcp ]] ||
     die "$code/settings/worker.json names no CHROME_DEVTOOLS_AXI_MCP_PATH, the server a write-confined session's wrapper starts"
-  session_args+=(--role "$role" --axi-session "$name" --ui "$TEAM_HOME/tasks/$task/ui"
+  session_args+=(--role "$write_role" --axi-session "$name" --ui "$TEAM_HOME/tasks/$task/ui"
     --chrome-mcp "$chrome_mcp")
   task_own_dirs "$task"
   for own_dir in "${TASK_OWN_DIRS[@]}"; do
@@ -1182,14 +1219,21 @@ fi
 # Role settings layered on the shared worker settings (layered in bin/lib/role-settings.jq). On
 # the worker login, env gains its variables and autoMode.environment its line, after the
 # placeholders are filled. T0's planner, builder and reviewer get Remote Control off (see the
-# header).
+# header). A lead's toolkit's settings go over both, with the two paths its guard is given.
 settings=$taskdir/settings.$stem.json
+prompts=$HOME/.local/state/agent-team/prompts/$task
+lead_settings='{}'
+if [[ -n $lead ]]; then
+  lead_settings=$(jq -c -L "$TEAM_LIB" --arg dir "$session_dir" --arg prompt "$prompts/$stem.md" \
+    'include "role-settings"; filled({CONFINE_DIR: $dir, PROMPT_FILE: $prompt})' "$code/toolkits/lead/settings.json") || exit 1
+fi
 jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskdir" --arg worktree "$worktree" --arg role "$role" --arg session "$name" --argjson facts "$facts" \
   --arg memory "$memory" --arg shell_program "$shell_program" --argjson write_env "$write_env" --argjson stack_env "$stack_env" --argjson browser_env "$browser_env" \
-  --argjson route_env "$route_env" \
+  --argjson route_env "$route_env" --argjson lead_settings "$lead_settings" \
   --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" \
   --argjson login_env "$login_env" --arg login_line "$login_line" 'include "role-settings";
   layered(.[0]; .[1])
+  | if $lead_settings != {} then layered(.; $lead_settings) else . end
   | .worktree.bgIsolation = "none"
   | if $role == "ops" then del(.env.DBUS_SESSION_BUS_ADDRESS) else . end
   | if $task == "T0" and $role != "ops" then .remoteControlAtStartup = false else . end
@@ -1352,7 +1396,6 @@ if [[ $role == ops ]]; then
   restricted=(--restricted --tools "Read,Glob,Grep,Edit,Write,ToolSearch,SendMessage,ListAgents,Skill")
 else
   sources=(--setting-sources user)
-  prompts=$HOME/.local/state/agent-team/prompts/$task
   mkdir -p "$prompts"
   system_prompt=$prompts/$stem.md
   tmp=$(team_mktemp "$system_prompt.XXXXXX")

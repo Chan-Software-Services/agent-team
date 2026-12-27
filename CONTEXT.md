@@ -165,7 +165,7 @@ A mark on a session that has read outside text, which narrows what it may do.
 A check run before a tool call or a git operation, which can refuse it.
 
 **Write set**:
-The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold.
+The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold; in a lead's session a shell call has its own, by who makes it.
 
 **Standing way**:
 The same act, refused in one form, taken in a form the guards read structurally, which Daniel approved in advance in `sops/denials.md`; a worker takes it once and reports it.

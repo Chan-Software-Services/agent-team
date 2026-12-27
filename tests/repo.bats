@@ -1499,6 +1499,38 @@ toolkit_role() {
   awk 'NR > 1 && NF' "$file"
 }
 
+# The builder setups' trial measures Haiku helpers under an Opus lead, so what the helper runs on is
+# the trial's own and no default's: a change here changes what the week measures.
+@test "the lead toolkit's one agent is a helper on Haiku at high effort, compacting at 100000 tokens, with the file tools, Bash and Skill" {
+  local file=$REPO_ROOT/toolkits/lead/agents/helper.md
+  assert_equal "$(ls "$REPO_ROOT/toolkits/lead/agents")" helper.md
+  assert_equal "$(jq -r .name "$REPO_ROOT/toolkits/lead/.claude-plugin/plugin.json")" lead
+  assert_equal "$(awk '/^---$/ { n++; next } n == 1 && !/^description: /' "$file")" "name: helper
+tools: [Read, Grep, Glob, Edit, Write, Bash, Skill]
+model: haiku
+effort: high
+autoCompactWindow: 100000"
+}
+
+@test "a lead is sent to its manual, which in at most 60 lines says how a wave ends, who tests, commits and pushes, that nothing is left running and that a prompt holds no code" {
+  local manual=$REPO_ROOT/sops/builder-lead.md phrase
+  assert_contains "$(toolkit_role lead builder)" 'read `~/agent-team/sops/builder-lead.md` before anything else'
+  (($(wc -l <"$manual") <= 60)) || { echo "$manual is longer than 60 lines" >&2; return 1; }
+  for phrase in 'A prompt describes a change and holds no code.' '**End each wave with one helper alone.**' \
+    'Where your role, your brief or a skill says to edit, run a build, format, test, commit, merge or push, a helper does that step.' \
+    'runs the tests your brief names on the whole of the wave, and commits' \
+    'Merging the base, pushing and opening the PR are each such a helper'"'"'s step too.' \
+    'no helper is live and nothing they started runs.'; do
+    grep -qF -- "$phrase" "$manual" || { echo "$manual does not say: $phrase" >&2; return 1; }
+  done
+}
+
+# The lead's guard rewrites each shell call to name its write set, and Claude Code keeps one hook's
+# updatedInput alone, so a second hook that rewrote a call would drop the set.
+@test "no script, settings file or toolkit but the lead's guard answers a hook with updatedInput" {
+  run -1 git -C "${REPO_ROOT:?}" grep -l updatedInput -- bin settings toolkits '*.settings.json' ':!toolkits/lead/README.md'
+}
+
 # Every agent-team change keeps docs/rust-core.md true, which the builder makes so and the reviewer
 # checks, so the rule is a convention of agent-team's own CLAUDE.md, which reaches every agent-team
 # planner, builder, reviewer and topic session and no other project's, and no role carries it.
@@ -1728,7 +1760,9 @@ pretooluse_problems() {
 # soon, and the hook that only informs (team hook) fails open, soon.
 @test "every PreToolUse guard hook blocks on its failure, team hook never does, and each has a timeout, in every settings and toolkit hooks file" {
   local files=() bad=$BATS_TEST_TMPDIR/bad.json
-  mapfile -t files < <(guard_settings_files "$REPO_ROOT")
+  # The lead toolkit's settings are a layer team-worker adds to a lead's own, no file a session
+  # loads.
+  mapfile -t files < <(guard_settings_files "$REPO_ROOT" && echo toolkits/lead/settings.json)
   assert_equal "$(cd "$REPO_ROOT" && pretooluse_problems "${files[@]}")" ""
   # Each of the guards, at its timeout, and the gate's command-guard, which names the code
   # checkout by $HOME, since no-mistakes fills in no @TEAM_CODE@.
@@ -1743,7 +1777,8 @@ scratch-only-edits 30
 session-records-guard 60
 team guard fence --assistant 60
 team guard fence --coordinator 60
-team guard fence 60"
+team guard fence 60
+team guard lead --dir @CONFINE_DIR@ --prompt @PROMPT_FILE@ 120"
   # The check names the file and the hook of each entry left open, or of team hook's set to block.
   jq -n '{hooks: {PreToolUse: [{matcher: "Bash", hooks: [
       {type: "command", command: "a-guard", timeout: 10},
@@ -6657,6 +6692,18 @@ briefs_without_gotchas() {
   for path in bin/claude-assistant-read assistant-read.settings.json roles/assistant-read.md; do
     [[ -e $REPO_ROOT/$path ]] || { echo "$path is missing" >&2; return 1; }
     grep -Eiqx -f <(printf '%s\n' "$patterns") <<<"$path" || { echo "bin/lib/guarded holds no guardrails@own line for $path" >&2; return 1; }
+  done
+}
+
+# What holds a lead to writing no code is its toolkit's settings and definition, so a change to
+# either comes back for Daniel's per-head word.
+@test "each file of the lead toolkit is a guardrail" {
+  local path patterns
+  patterns=$(sed -n 's/^guardrails@own //p' "$REPO_ROOT/bin/lib/guarded")
+  for path in settings.json agents/helper.md roles/builder.md .claude-plugin/plugin.json; do
+    [[ -e $REPO_ROOT/toolkits/lead/$path ]] || { echo "toolkits/lead/$path is missing" >&2; return 1; }
+    grep -Eiqx -f <(printf '%s\n' "$patterns") <<<"toolkits/lead/$path" ||
+      { echo "bin/lib/guarded holds no guardrails@own line for toolkits/lead/$path" >&2; return 1; }
   done
 }
 
