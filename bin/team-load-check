@@ -164,8 +164,8 @@
 #       plugin outside the toolkits reached it)
 #     With no such toolkit, a transcript that lists no tool at all proves no absence:
 #       FAIL: the planner's transcript lists no tool, so whether it has the LSP tool is unproven
-#     and each server with a file passes when an LSP call whose filePath is that file (or an
-#     absolute path ending in /<file>) has a result that is no error: neither is_error nor, as
+#     and each server with a file passes when a documentSymbol call whose filePath is that file (or
+#     an absolute path ending in /<file>) has a result that is no error: neither is_error nor, as
 #     Claude Code 2.1.332 returns a server's failure as an ordinary result, a text opening as one
 #     ("Error performing", "No LSP server available", "LSP initialization failed" and the like):
 #       PASS planner: language server <server> of <toolkit> answered documentSymbol on <file>
@@ -1400,11 +1400,12 @@ lsp_failure='^(Error performing |No LSP server available|LSP initialization fail
 # Claude Code 2.1.354's answer to documentSymbol when the server gives no symbol opens with this.
 lsp_empty='^No symbols found in document'
 
-# lsp_verdicts <transcript> <targets JSON>: one line per target, {toolkit, server, file}: PASS
-# when an LSP call whose filePath is its file (or an absolute path ending in /<file>) has a result
-# that is no error (is_error not true, and no lsp_failure text) and has a symbol (no lsp_empty
-# text); WARN when the only such results have none; else FAIL, never called when no such call was
-# made, or failed with the first error's first line, cut at 200 characters, or "it has no result".
+# lsp_verdicts <transcript> <targets JSON>: one line per target, {toolkit, server, file}: PASS when
+# an LSP call with operation documentSymbol, whose filePath is its file (or an absolute path ending
+# in /<file>), has a result that is no error (is_error not true, and no lsp_failure text) and has a
+# symbol (no lsp_empty text); WARN when the only such results have none; else FAIL, never called
+# when no such call was made, or failed with the first error's first line, cut at 200 characters, or
+# "it has no result".
 # Fails when the transcript is not JSON lines. Only those lines leave it.
 lsp_verdicts() {
   jq -rs --argjson targets "$2" --arg failure "$lsp_failure" --arg empty "$lsp_empty" '
@@ -1413,6 +1414,7 @@ lsp_verdicts() {
     ([.[] | .message.content? | arrays | .[] | objects | select(.type == "tool_result")
       | {key: (.tool_use_id | tostring), value: {error: (.is_error == true), text: (.content | text)}}] | from_entries) as $results
     | [.[] | .message.content? | arrays | .[] | objects | select(.type == "tool_use" and .name == "LSP")
+      | select(.input.operation? == "documentSymbol")
       | {id: (.id | tostring), path: (.input.filePath? | strings)}] as $calls
     | $targets[] | . as $t | "language server \(.server) of \(.toolkit)" as $what
     | [$calls[] | select(.path == $t.file or (.path | endswith("/" + $t.file))) | $results[.id]] as $got

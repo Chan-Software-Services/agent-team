@@ -95,7 +95,8 @@ class LspClient {
     this.child.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
   }
 
-  // Resolves by `start(resolve)`, or fails naming `what` when the server ends or the time is up.
+  // Resolves by `start(resolve)`, or fails with the server's own end, or naming `what` when the
+  // time is up.
   wait(what, start) {
     if (this.ended) return Promise.reject(this.ended);
     const key = Symbol(what);

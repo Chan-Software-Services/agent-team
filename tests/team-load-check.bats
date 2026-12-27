@@ -641,6 +641,11 @@ no_lsp="PASS planner: no LSP tool, as no given toolkit declares a language serve
   assert_contains "$output" "FAIL planner: language server python of typed failed on a/z.pyi: it has no result"
   assert_contains "$output" "PASS planner: language server typescript of typed answered documentSymbol on web/app.tsx"
 
+  # Another operation's answer on the file is no documentSymbol answer.
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi | sed 's/documentSymbol/hover/')" "$(lsp_call toolu_l2 web/app.tsx)"
+  run_bin -1 team-load-check --toolkit typed
+  assert_contains "$output" "FAIL planner: language server python of typed never called on a/z.pyi"
+
   # In the list content shape too.
   lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi | as_text_list)" "$(lsp_call toolu_l2 web/app.tsx failed 'Exit 1' | as_text_list)"
   run_bin -1 team-load-check --toolkit typed
