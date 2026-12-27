@@ -578,6 +578,22 @@ no_lsp="PASS planner: no LSP tool, as no given toolkit declares a language serve
   left_nothing
 }
 
+@test "each language server's first file is found in a repository whose file list is longer than a pipe holds" {
+  lsp_checkout typed
+  # About 120 kB of names, all sorting after the files the servers are called on.
+  local i pad
+  pad=$(printf 'n%.0s' {1..200})
+  mkdir "$code/zz"
+  for i in {1..600}; do : >"$code/zz/$pad$i"; done
+  git -C "${code:?}" add -A
+  git -C "${code:?}" commit -q -m "test: a long file list"
+  inventory --- tdd
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi)" "$(lsp_call toolu_l2 web/app.tsx)"
+  run_bin -0 team-load-check --toolkit typed
+  assert_contains "$(lsp_prompt)" "line 1 and character 1: a/z.pyi, web/app.tsx."
+  assert_equal "${lines[-1]}" PASS
+}
+
 @test "the planner's listing is every deferred_tools_delta of its transcript folded, so a late listing counts and a removal ends one" {
   lsp_checkout typed
   inventory --- tdd
