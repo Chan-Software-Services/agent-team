@@ -522,7 +522,7 @@ enum UptimeCommand {
 enum RenderCommand {
     #[command(
         about = "Print the launch's built-in MCP servers in Claude Code's format",
-        after_long_help = "Needs no team home and no teamd, reads no file and runs nothing.\nPrints one JSON object and a newline: mcpServers holds team, the team's messaging server run as --launcher mcp, for every role but topic.\nWith --project and --worktree, given together or not at all, that server is told both, so it runs the project's docs_check in the worktree before a report that gives a head to review; without them it runs no check.\nRefuses, exiting 1 with one line on stderr, an unknown role, a relative --launcher and a relative --worktree; one of --project and --worktree without the other is a malformed command line, exit 2."
+        after_long_help = "Needs no team home and no teamd, reads no file and runs nothing.\nPrints one JSON object and a newline: mcpServers holds team, the team's messaging server run as --launcher mcp, for every role but topic.\nWith --project and --worktree, given together or not at all, a builder's server is told both, so it runs the project's docs_check in the worktree before a report that gives a head to review; without them, and for every other role, it is told neither and runs no check.\nRefuses, exiting 1 with one line on stderr, an unknown role, a relative --launcher and a relative --worktree; one of --project and --worktree without the other is a malformed command line, exit 2."
     )]
     Mcp {
         #[arg(
@@ -545,7 +545,7 @@ enum RenderCommand {
             long,
             value_name = "NAME",
             requires = "worktree",
-            help = "The launch's project, whose docs_check the team server runs"
+            help = "The launch's project, whose docs_check a builder's team server runs"
         )]
         project: Option<String>,
         #[arg(

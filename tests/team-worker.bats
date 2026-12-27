@@ -321,11 +321,13 @@ run_fake() {
   assert_equal "$(jq -c "del(.mcpServers.team)" "$t/mcp.builder.proj.json")" '{"mcpServers":{}}'
 }
 
-@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session, told its project and worktree, and is allowed its report tool" {
+@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session, a builder's alone told its project and worktree, and is allowed its report tool" {
   open_task T7
   ops_stub
-  local role t=$TEAM_HOME/tasks/T7 stem
+  local role t=$TEAM_HOME/tasks/T7 stem place
   for role in planner builder reviewer ops; do
+    place='[]'
+    [[ $role != builder ]] || place=$(jq -cn --arg wt "$(realpath "$wt1")" '["--project", "proj", "--worktree", $wt]')
     if [[ $role == ops ]]; then
       run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
       stem=ops
@@ -333,8 +335,8 @@ run_fake() {
       run_bin -0 team-worker T7 "$role" "$wt1" -- go
       stem=$role.proj
     fi
-    assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" --arg wt "$(realpath "$wt1")" \
-      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-\($role)", "--project", "proj", "--worktree", $wt]}')"
+    assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" --argjson place "$place" \
+      '{command: "\($code)/bin/team", args: (["mcp", "--task", "T7", "--session", "T7-\($role)"] + $place)}')"
     jq -e '.permissions.allow | index("mcp__team__report")' "$t/settings.$stem.json" >/dev/null
   done
   # A ticket's builder reports as its own session, from its own worktree.
@@ -369,8 +371,8 @@ run_fake() {
   assert_equal "$status" 0
   local mcp=$TEAM_HOME/tasks/T7/mcp.planner.proj.json
   assert_equal "$(jq -c .mcpServers.team "$mcp")" \
-    "$(jq -cn --arg code "$code" --arg wt "$(realpath "$wt1")" \
-      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-planner", "--project", "proj", "--worktree", $wt]}')"
+    "$(jq -cn --arg code "$code" \
+      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-planner"]}')"
   assert_equal "$(jq -c .mcpServers.beta "$mcp")" '{"command":"b"}'
 }
 

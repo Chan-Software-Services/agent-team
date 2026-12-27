@@ -39,13 +39,20 @@ impl BuiltinServer {
 
 #[must_use]
 pub fn builtin_servers(role: Role, facts: &LaunchFacts) -> Vec<BuiltinServer> {
-    if role == Role::Topic {
-        return Vec::new();
-    }
+    let place = match role {
+        Role::Topic => return Vec::new(),
+        Role::Builder => facts.place.clone(),
+        Role::Coordinator
+        | Role::Assistant
+        | Role::AssistantRead
+        | Role::Planner
+        | Role::Reviewer
+        | Role::Ops => None,
+    };
     vec![BuiltinServer::Team {
         launcher: facts.launcher.clone(),
         task: facts.task.clone(),
         session: facts.session.clone(),
-        place: facts.place.clone(),
+        place,
     }]
 }

@@ -711,7 +711,7 @@ The plan's usage windows are the provider port's, not the harness's.
 The guard input contract is the team's own documented format: `tool_name`, `tool_input`, `cwd`, `session_id` and `hook_event_name`, with the role and the task in the environment.
 Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard/` already renders an OpenCode 2 shell call into its `tool_name`, `tool_input` and `cwd`, with no role or task.
 
-The launch's built-in MCP servers are one table in `team-model`, which holds `team mcp` for every work session, rendered by the adapter's render-config; the table also gives `team mcp` the launch's project and worktree.
+The launch's built-in MCP servers are one table in `team-model`, which holds `team mcp` for every work session, rendered by the adapter's render-config; the table also gives a builder's `team mcp`, and no other role's, the launch's project and worktree.
 The search reminder is the adapter's hook `team hook codegraph-reminder`, which adds a line to a recursive search of an indexed worktree, refuses nothing, and passes on any failure, a stale binary included.
 The consultant's SubagentStop hook is `team hook consult-record`: it reads the hook input and the agent transcript through the adapter, sends `consult_record`, and always exits 0 with nothing on stdout, a failure being one `consult not recorded: <why>` line on stderr.
 The adapter's transcript reader hides the harness's hand-back call, which a background subagent ends by: it is no tool use, and its message is the verdict ahead of the stop event's last message.
@@ -723,7 +723,7 @@ Messaging is a team MCP server every session has, `team mcp`, written in Rust (T
 Its delivery is the adapter's send, so the model's habit of reporting to the coordinator holds on every harness.
 Its one tool, `report`, is built: `team mcp` sends the report over `teamd`'s socket, and `teamd` takes the socket's peer pid, walks its parents through Platform's ancestry to the nearest that is a launch's Claude process in the session list, and takes the report as that launch's.
 For the load check's `T0`, which is no task, `team mcp` lists `report` and refuses every report, sending `teamd` nothing.
-For a report a review follows (`review-ready`, `merged-base`, `pr`), `team mcp` first runs the project's `docs_check` in the worktree, for at most 60 seconds.
+For a report a review follows (`review-ready`, `merged-base`, `pr`), a builder's `team mcp` first runs the project's `docs_check` in the worktree, for at most 60 seconds.
 A check that fails refuses the report, and `teamd` is sent nothing; one that does not run lets the report through, and the answer says so.
 `teamd` runs no project's code for a report.
 `teamd` refuses a report whose sender runs under no launch's Claude process, and one whose `session`, `session_id` or `task` is not that launch's, so a session cannot report through the socket as another launch.

@@ -192,12 +192,12 @@
 # each replacing a toolkit's server of the same name; a render that fails dies with "could not
 # render the launch's built-in MCP servers: <its last stderr line>" before anything is launched. A
 # planner, builder, reviewer or ops session's config holds the team's own server, "team":
-# <code>/bin/team mcp --task <task> --session <the session's name> [--project <the launch's project>
-# --worktree <worktree>], whose report tool, mcp__team__report, its role's settings allow, and
-# through which it reports to the coordinator over teamd's socket, teamd taking each report as its
-# sender's launch's (on T0, which is no task, the tool is listed and every report refused); the
-# project and the worktree, left out when the launch has no project, are where it runs the project's
-# docs_check before a report that a review follows; a topic session's holds none.
+# <code>/bin/team mcp --task <task> --session <the session's name>, whose report tool,
+# mcp__team__report, its role's settings allow, and through which it reports to the coordinator over
+# teamd's socket, teamd taking each report as its sender's launch's (on T0, which is no task, the
+# tool is listed and every report refused); a topic session's holds none. A builder's server alone
+# is also given --project <the launch's project> --worktree <worktree>, unless the launch has no
+# project: there it runs the project's docs_check before a report that a review follows.
 # Every topic, planner and reviewer session, T0's included, runs write-confined whatever its
 # project's confine key says: every shell command runs where the kernel refuses any write outside
 # the role's write set, which bin/lib/confine-writes names and this launch fixes, resolving the
