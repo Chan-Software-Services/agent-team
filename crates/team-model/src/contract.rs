@@ -1,5 +1,6 @@
 use serde_json::{Map, Value};
 
+use crate::event::{PreferenceState, PreferenceTopic};
 use crate::ids::{DoorRef, TEAM_TASK};
 use crate::role::Role;
 
@@ -223,6 +224,7 @@ pub const TEAMD_KINDS: &[&str] = &[
     "consulted",
     "consult-cited",
     "ledger-accepted",
+    "preference",
 ];
 
 pub const TEAM_KINDS: &[&str] = &[
@@ -235,6 +237,7 @@ pub const TEAM_KINDS: &[&str] = &[
     "proposal-expired",
     "queue-reviewed",
     "ledger-accepted",
+    "preference",
 ];
 
 pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
@@ -271,7 +274,7 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "consult-cited",
 ];
 
-pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed, ledger-accepted and preference are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -2622,4 +2625,46 @@ const KINDS: &[KindSpec] = &[
         field_when: &[],
         one_of: &[],
     },
+    KindSpec {
+        name: "preference",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a line of an entry of Daniel's preferences record, the team's: a proposed line carries the entry, or retires alone for a proposal to retire one, and the ask that lists it; a later line carries what became of it on Daniel's answer, with that answer's message; written by teamd alone",
+        ),
+        required: &[
+            ("id", FieldType::String),
+            ("state", FieldType::OneOf(PreferenceState::CHOICES)),
+        ],
+        optional: &[
+            ("topic", FieldType::OneOf(PreferenceTopic::CHOICES)),
+            ("projects", FieldType::Array),
+            ("text", FieldType::String),
+            ("words", FieldType::String),
+            ("said", FieldType::String),
+            ("source", FieldType::String),
+            ("ask", FieldType::String),
+            ("replaces", FieldType::String),
+            ("retires", FieldType::String),
+            ("message", FieldType::Id),
+        ],
+        field_writers: &[],
+        field_when: &[
+            ("topic", ON_PROPOSED),
+            ("projects", ON_PROPOSED),
+            ("text", ON_PROPOSED),
+            ("words", ON_PROPOSED),
+            ("said", ON_PROPOSED),
+            ("source", ON_PROPOSED),
+            ("ask", ON_PROPOSED),
+            ("replaces", ON_PROPOSED),
+            ("retires", ON_PROPOSED),
+            ("message", &[("state", &["set", "dropped", "retired"])]),
+        ],
+        one_of: &[],
+    },
 ];
+
+const ON_PROPOSED: &[(&str, &[&str])] = &[("state", &["proposed"])];

@@ -21,6 +21,7 @@ use team_model::error::{DoorReason, Error, ItemReason, TeamdReason, WordReason};
 use team_model::ids::{ActKey, AskId, CallId, DoorRef, ItemId, TEAM_TASK, TaskId, Ts, WordId};
 use team_model::lease::{ANSWERS, POSTS};
 use team_model::lifecycle::{Status, TABLE};
+use team_model::preference::ASK_PREFIX;
 use team_model::verify::{self, Bound, ReadKind, Role, Since, SourceRead, Stage, WordContext};
 
 use crate::api::Shared;
@@ -679,6 +680,7 @@ pub async fn answer(
             ask_id(request.id.as_deref().unwrap_or_default(), answer_refused)?,
         ),
     };
+    unlisted(&task, &id, message)?;
     let reference = DoorRef::discord(message)?;
     let act = ActKey::answer(&task, &AskId::new(&id)?, &reference);
     let events = events_of(&shared, &task).await?;
@@ -686,15 +688,7 @@ pub async fn answer(
         return Ok(answer);
     }
     open(&task, &events, answer_refused)?;
-    let Some(asked) = items::latest_asked(&events, &id).cloned() else {
-        let ids = items::asked_ids(&events);
-        let asks = if ids.is_empty() {
-            "it has asked nothing".to_owned()
-        } else {
-            format!("its asks: {}", ids.join(", "))
-        };
-        return Err(answer_refused(&format!("{task} never asked {id}; {asks}")));
-    };
+    let asked = asked_of(&task, &id, &events)?.clone();
     if items::answered_from(&events, &id, message) {
         return Err(answer_refused(&format!(
             "{task} already logged answered id={id} from Discord message {message}"
@@ -735,26 +729,23 @@ pub async fn answer(
             target: format!("{task} ask {id}"),
         },
     )
-    .await?;
+    .await?
+    .content;
     let text = answer_text(&verified, request.item, (&task, &id, &reference))?;
-    let ts = now();
-    let mut answered = Map::new();
-    answered.insert("ts".to_owned(), json!(ts));
-    answered.insert("task".to_owned(), json!(task.as_str()));
-    answered.insert("event".to_owned(), json!("answered"));
-    answered.insert("id".to_owned(), json!(id));
-    answered.insert("answer".to_owned(), json!(verified));
-    answered.insert("message".to_owned(), json!(reference));
-    answered.insert(ACT_KEY_FIELD.0.to_owned(), json!(act.as_str()));
-    if let Some(number) = request.item {
-        answered.insert("item".to_owned(), json!(number));
+    let lines = Answered {
+        ts: &now(),
+        task: &task,
+        id: &id,
+        answer: &verified,
+        message: &reference,
+        act: &act,
+        item: request.item,
+        waits: &items::old_waits(&events, &id),
     }
-    let mut lines = vec![Value::Object(answered).to_string()];
-    for park in items::old_waits(&events, &id) {
-        lines.push(
-            json!({"ts": ts, "task": task.as_str(), "event": "resumed", "id": park}).to_string(),
-        );
-    }
+    .lines()
+    .iter()
+    .map(Value::to_string)
+    .collect();
     let batched = append_all(&shared, lines, Some(act.as_str())).await?;
     if batched.already {
         let events = events_of(&shared, &task).await?;
@@ -858,15 +849,88 @@ async fn answered_by_number(
     )))
 }
 
+pub(crate) struct Answered<'a> {
+    pub(crate) ts: &'a str,
+    pub(crate) task: &'a TaskId,
+    pub(crate) id: &'a str,
+    pub(crate) answer: &'a str,
+    pub(crate) message: &'a DoorRef,
+    pub(crate) act: &'a ActKey,
+    pub(crate) item: Option<u32>,
+    pub(crate) waits: &'a [String],
+}
+
+impl Answered<'_> {
+    pub(crate) fn lines(&self) -> Vec<Value> {
+        let mut answered = Map::new();
+        answered.insert("ts".to_owned(), json!(self.ts));
+        answered.insert("task".to_owned(), json!(self.task.as_str()));
+        answered.insert("event".to_owned(), json!("answered"));
+        answered.insert("id".to_owned(), json!(self.id));
+        answered.insert("answer".to_owned(), json!(self.answer));
+        answered.insert("message".to_owned(), json!(self.message));
+        answered.insert(ACT_KEY_FIELD.0.to_owned(), json!(self.act.as_str()));
+        if let Some(number) = self.item {
+            answered.insert("item".to_owned(), json!(number));
+        }
+        let resumed = self.waits.iter().map(|park| {
+            json!({"ts": self.ts, "task": self.task.as_str(), "event": "resumed", "id": park})
+        });
+        std::iter::once(Value::Object(answered))
+            .chain(resumed)
+            .collect()
+    }
+}
+
 async fn team_answer(
     shared: &Arc<Shared>,
     id: &str,
     request: AnswerAskRequest,
 ) -> Result<AnswerAskAnswer, Error> {
     let message = request.message.as_str();
+    unlisted(&TaskId::team(), id, message)?;
     let reference = DoorRef::discord(message)?;
+    let TeamAsked { since, open: logs } = team_asked(shared, id, &reference).await?;
+    lease_refusal(shared, ANSWERS).await?;
+    let verified = heard(
+        shared,
+        Heard {
+            reference: &reference,
+            channel: request.channel.as_deref(),
+            conversations: Vec::new(),
+            kind: ReadKind::Answer,
+            since,
+            target: format!("team ask {id}"),
+        },
+    )
+    .await?
+    .content;
+    if let Some(number) = request.item {
+        answer_text(&verified, Some(number), (&TaskId::team(), id, &reference))?;
+    }
+    if logs {
+        owes::answered(shared, id, reference, &verified).await?;
+    }
+    Ok(AnswerAskAnswer {
+        task: TEAM_TASK.to_owned(),
+        id: id.to_owned(),
+        text: vec![verified],
+        push: None,
+    })
+}
+
+pub(crate) struct TeamAsked {
+    pub(crate) since: SinceAsked,
+    pub(crate) open: bool,
+}
+
+pub(crate) async fn team_asked(
+    shared: &Arc<Shared>,
+    id: &str,
+    message: &DoorRef,
+) -> Result<TeamAsked, Error> {
     let events = events_of(shared, &TaskId::team()).await?;
-    let (place, added, logs) = match team_answered_from(&events, id, &reference) {
+    let (place, added, open) = match team_answered_from(&events, id, message) {
         Some((place, added)) => (place, added, false),
         None => {
             let (found, ids) = owes::team_ask(shared, id).await?;
@@ -883,7 +947,6 @@ async fn team_answer(
             (asked.place, asked.added, true)
         }
     };
-    lease_refusal(shared, ANSWERS).await?;
     let question = place
         .strip_prefix("Discord ")
         .filter(|question| discord_id(question));
@@ -897,42 +960,48 @@ async fn team_answer(
             what: format!("the team asked {id} at {added}"),
         }),
     };
-    let verified = heard(
-        shared,
-        Heard {
-            reference: &reference,
-            channel: request.channel.as_deref(),
-            conversations: Vec::new(),
-            kind: ReadKind::Answer,
-            since,
-            target: format!("team ask {id}"),
-        },
-    )
-    .await?;
-    if let Some(number) = request.item {
-        answer_text(&verified, Some(number), (&TaskId::team(), id, &reference))?;
-    }
-    if logs {
-        owes::answered(shared, id, reference, &verified).await?;
-    }
-    Ok(AnswerAskAnswer {
-        task: TEAM_TASK.to_owned(),
-        id: id.to_owned(),
-        text: vec![verified],
-        push: None,
-    })
+    Ok(TeamAsked { since, open })
 }
 
-struct Heard<'a> {
-    reference: &'a DoorRef,
-    channel: Option<&'a str>,
-    conversations: Vec<DoorRef>,
-    kind: ReadKind,
-    since: SinceAsked,
-    target: String,
+pub(crate) fn asked_of<'a>(
+    task: &TaskId,
+    id: &str,
+    events: &'a [Value],
+) -> Result<&'a Value, Error> {
+    if let Some(asked) = items::latest_asked(events, id) {
+        return Ok(asked);
+    }
+    let ids = items::asked_ids(events);
+    let asks = if ids.is_empty() {
+        "it has asked nothing".to_owned()
+    } else {
+        format!("its asks: {}", ids.join(", "))
+    };
+    Err(answer_refused(&format!("{task} never asked {id}; {asks}")))
 }
 
-async fn heard(shared: &Arc<Shared>, heard: Heard<'_>) -> Result<String, Error> {
+fn unlisted(task: &TaskId, id: &str, message: &str) -> Result<(), Error> {
+    if id.starts_with(ASK_PREFIX) {
+        return Err(answer_refused(&format!(
+            "{task} ask {id} lists preferences, whose numbers are read from the message itself: team preference settle --ask {task}/{id} --message {message}"
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) struct Heard<'a> {
+    pub(crate) reference: &'a DoorRef,
+    pub(crate) channel: Option<&'a str>,
+    pub(crate) conversations: Vec<DoorRef>,
+    pub(crate) kind: ReadKind,
+    pub(crate) since: SinceAsked,
+    pub(crate) target: String,
+}
+
+pub(crate) async fn heard(
+    shared: &Arc<Shared>,
+    heard: Heard<'_>,
+) -> Result<verify::Verified, Error> {
     let (places, named) = match heard.channel {
         Some(channel) => {
             if !discord_id(channel) {
@@ -975,7 +1044,7 @@ async fn heard(shared: &Arc<Shared>, heard: Heard<'_>) -> Result<String, Error> 
             heard.reference.id().to_owned(),
         )));
     }
-    Ok(verified.content)
+    Ok(verified)
 }
 
 fn team_answered_from(events: &[Value], id: &str, message: &DoorRef) -> Option<(String, String)> {
