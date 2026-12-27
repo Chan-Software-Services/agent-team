@@ -20,6 +20,7 @@ mod preference;
 mod project;
 mod proof;
 mod queue;
+mod queue_audit;
 mod queue_list;
 mod queue_review;
 mod render;
