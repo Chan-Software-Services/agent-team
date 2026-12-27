@@ -63,8 +63,9 @@ Either way nothing is checked, and the file is Conventioner's to fix.
 - Input: `ref` (`origin/main` when left out) and `invariants`, the names of the ones to run (every one in the file when left out); a name the file lacks is refused, naming the ones it has.
 - It connects to production once per call, with the read user's connection string, and runs each invariant in the file's order: its pipeline, then the two stages above, with `maxTimeMS` 60,000, so one invariant is stopped after a minute.
 - It reads each violation with the driver's raw form and decodes only its printable id, so no document is ever turned into text.
-- An invariant that errors (a pipeline the server rejects, a value that cannot be converted, one that runs past its minute) is named with the server's code name and its message, with every connection string and everything from its first `{` removed and every quoted value blanked but an operator's name, since such a message may quote a document's value; the other invariants still run, and the answer is then an error.
-- It takes no lock, writes no file, and the backups folder is never touched.
+- An invariant that errors is named with why: one that runs past its minute with a fixed line saying so, one whose database could not be reached or refused the read with the driver's reason, and any other (a pipeline the server rejects, a value that cannot be converted) with the server's code name, when it has one, and its message, with every connection string and everything from its first `{` removed and every quoted value blanked but an operator's name, since such a message may quote a document's value.
+  The other invariants still run, and the answer is then an error.
+- It takes no lock, writes no file but what its `git fetch` updates in the checkout's `.git`, and the backups folder is never touched.
 
 ## The answer
 

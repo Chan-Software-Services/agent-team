@@ -36,9 +36,11 @@
 // {$project: {_id: 1, id: 1}} and {$limit: 10001}, maxTimeMS 60,000, read with the driver's raw:
 // true, so each output document, one violation, is never decoded but for its printable id; the
 // answer gives at most 50 of them, sorted. A collection production does not have passes, and its
-// line says so. An invariant that errors is named with the error's code name and its scrubbed
-// message, each quoted value in it blanked, since a server error may quote a document's value;
-// the others still run, and the answer is then an error.
+// line says so. An invariant that errors is named with why (errorText): a fixed line for one past
+// maxTimeMS, the driver's reason when the database could not be reached or refused the read, else
+// the error's code name and its scrubbed message, each quoted value in it blanked but an
+// operator's name, since a server error may quote a document's value; the others still run, and
+// the answer is then an error.
 import { driverReason } from "./backup.mjs";
 import { idLimit, idList, printableId } from "./changes.mjs";
 import { count, plural } from "./dump.mjs";
@@ -198,9 +200,9 @@ function checkInput(input) {
   if (twice) throw new Refusal(`invariants names ${twice} twice`);
 }
 
-// An invariant's error as one line: the driver's reason when the database could not be reached or
-// refused the user, else the server's code name and its message, scrubbed, each quoted value in it
-// blanked but an operator's name.
+// An invariant's error as one line: that it ran past its limit when maxTimeMS stopped it, the
+// driver's reason when the database could not be reached or refused the user, else the server's
+// code name and its message, scrubbed, each quoted value in it blanked but an operator's name.
 function errorText(error, scrubbed) {
   if (error?.code === 50 || error?.codeName === "MaxTimeMSExpired") return `it ran past its ${maxTimeMS / 1000} s limit (maxTimeMS), so it was stopped`;
   if (error?.name === "MongoServerSelectionError" || error?.name === "MongoNetworkError" || error?.code === 18 || error?.code === 13) return driverReason(error, scrubbed);
