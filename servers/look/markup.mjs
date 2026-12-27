@@ -12,7 +12,8 @@ const IMAGE = /^look:image:(.*)$/s;
 const spelled = (list, name) =>
   list.find((listed) => listed.toLowerCase() === name.toLowerCase()) ?? name;
 
-// `image` gives a named image's data URL. Everything refused is named at once, with its line.
+// `image` gives a named image's data URL. Every element and attribute off the list
+// is named at once, with its line.
 export async function readMarkup(source, image) {
   const { parseHTML } = await pinned("linkedom");
   const { document } = parseHTML("<!doctype html><html><body></body></html>");
@@ -21,7 +22,7 @@ export async function readMarkup(source, image) {
   const problems = [];
   const lineOf = lines(source);
 
-  // An element's data; `seen` counts it even when it is refused, so later lines stay right.
+  // An element's data; `lineOf` counts it even when it is refused, so later lines stay right.
   const element = (node, inSvg) => {
     const written = node.localName;
     const at = lineOf(written);

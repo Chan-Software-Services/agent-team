@@ -22,8 +22,8 @@ picked() {
 }
 
 # compared <head> <differences as JSON> <option>/<view>...: the comparison look compare leaves in
-# $wt for <head>, each pair's picture made of its title and the head; c8 is the first 8 characters
-# of its hash.
+# $wt for <head>, each pair's picture named by its title and a hash of the title and the head; c8 is
+# the first 8 characters of compare.json's hash.
 compared() {
   local dir=$wt/.scratch/task/pick pair name pairs='[]'
   rm -f "$dir"/pair-*.png

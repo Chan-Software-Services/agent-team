@@ -4,8 +4,8 @@
 // Usage: node servers/look.mjs <subcommand> [--dir <directory>] ...
 //
 //   page --worktree <path> --at <commit> [--recipe <file>]...
-//     Builds <directory>/page.json from page.html, proto.css (optional) and the app's styles, all
-//     read at the commit. A recipe is JSON: "sheets", the app's entry style sheets; "public", the
+//     Builds <directory>/page.json from page.html, proto.css (optional) and the app's styles, which
+//     are read at the commit. A recipe is JSON: "sheets", the app's entry style sheets; "public", the
 //     directory "/" means in a url(); "scoped", the .vue files whose <style> blocks are taken;
 //     "images", a name to a path, used in page.html as look:image:<name>. Several add up.
 //     A class word no rule matches is printed.
@@ -34,7 +34,7 @@
 // data-toggle="drawer", data-when="tab=two" and data-class="tab=two:is-active".
 //
 // Exits 0 when done, 1 with each problem named on stderr (shoot still writes a picture that has
-// one, to look at), and 2 for a malformed command line.
+// one, to look at, but no "taken" one over 700 KB), and 2 for a malformed command line.
 import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
 

@@ -30,8 +30,9 @@ export async function pinned(name) {
   }
 }
 
-// The file whole or as it was, never a part of it. The unfinished one is beside the directory
-// `beside` names, so a run killed here leaves nothing in the file's own.
+// The file whole or as it was, never a part of it. The unfinished one is in the directory
+// `beside` names, the file's own by default; with another, a run killed here leaves nothing in the
+// file's own.
 export function writeWhole(path, data, beside = dirname(path)) {
   mkdirSync(dirname(path), { recursive: true });
   const unfinished = join(beside, `.unfinished-${randomBytes(6).toString("hex")}`);

@@ -92,7 +92,7 @@ export function drop(name) {
   sayLine();
 }
 
-// The parts of the pick as { name, part, page, entries }, each file read once and still the one
+// The parts of the pick as { name, part, page, entries }, each file checked to be the one
 // pick.json names.
 export function verifiedPick() {
   const parts = readPick() ?? refuse(`no pick in ${PICK}: run look pick`);

@@ -42,7 +42,7 @@ One unit of building in a plan, with what it waits for.
 A standalone page drawn during planning to ask Daniel how something should look; it is never merged.
 
 **Option**:
-One look a prototype offers, named by a letter and a number that never change their meaning.
+One look a prototype offers, named by a letter, or a letter and a number, that never changes its meaning.
 
 **Pick**:
 The option Daniel chose, kept with the plan as the target of the build.

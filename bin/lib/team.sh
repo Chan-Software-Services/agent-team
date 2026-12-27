@@ -596,8 +596,8 @@ pick_place() {
 # <project>'s worktree, the lists asked about beside it (asked-<c8>.json) and the ledger, with its
 # parts in variables of their own:
 # pick_missing, what a comparison of <head> lacks, "" when it is whole: every picture the plan's
-# pick has of a due option is paired, and every pair is on disk; with something missing no other is
-# set.
+# pick has of a due option is paired, and every pair is on disk; with something missing no other but
+# pick_c8 is set.
 # pick_c8, the first 8 characters of compare.json's sha256; pick_pairs, the file names of its pairs,
 # and pick_unposted, those no attachment-posted of the task names, JSON lists.
 # pick_open, the differences Daniel has not accepted (pick_accepted), and pick_list, the list
@@ -666,13 +666,14 @@ pick_state() {
 
 # How the PR of <project> at <head> stands beside Daniel's pick, for team-merge: one JSON object,
 # {"problems": [...], "head": <the head the comparison is of, null when nothing is compared>}, each
-# problem a reason not to merge that ends with the command that clears it. No problem while the
-# plan's spec.md has no Pick: line, or no plan of the task is on this machine. The pick on disk must
-# be the one the line names. With an option due in <project> (pick_due), the comparison must be of
-# the reviewed head (reviewed_head, so a head team-catch-up made keeps its review's: the caller
-# checks with git that it did), hold every pair, be in the task's thread, and list no difference
-# Daniel has not accepted (pick_state), with no ask about another comparison still open. Fails, the
-# reason on stderr, when any of it cannot be read:
+# problem a reason not to merge that ends with the command that clears it or, for a pick that is not
+# the one the line names, with what to put right. No problem while the plan's spec.md has no Pick:
+# line, or no plan of the task is on this machine. The pick on disk must be the one the line names.
+# With an option due in <project> (pick_due), the comparison must be of the reviewed head
+# (reviewed_head, so a head team-catch-up made keeps its review's: the caller checks with git that
+# it did), hold every pair, be in the task's thread, and list no difference Daniel has not accepted
+# (pick_state), with no ask about another comparison still open. Fails, the reason on stderr, when
+# any of it cannot be read:
 # pick_check T<n> <project> <head>
 pick_check() {
   local task=$1 project=$2 head=$3 found dir line hash='' events reviewed='' count again posts='' fixes='' asks='' waits id

@@ -287,7 +287,7 @@ One landing is counted all the same: a queued PR the queue lands with no `team-m
   `team-next T<n> --ci` prints `merge proof:` with the remedy in place of the merge line, and `team-merge` refuses before any effect.
   The per-head word merges past a split or reversed audit at its own head, since it is Daniel's own reading of the proof, but never past a missing or stale one; with `teamd` not answering, `team-merge --holds` exits 75.
 - On any word, a PR that builds a screen Daniel picked (the `Pick:` line in `spec.md`) with something `pick_check` finds wanting: a pick that is not the one the line names, no comparison at the reviewed head, a picture without its pair, a pair not in the task's thread, a difference Daniel has not accepted, or an ask about an earlier comparison still open.
-  Each reason `team-merge` gives ends with the command that clears it.
+  Each reason `team-merge` gives ends with the command that clears it or, for a pick that is not the one the line names, with what to put right.
   A clean merge of the base by `team-catch-up` keeps the comparison; any other new head needs its own.
   Daniel is asked about the differences, never about the merge: once they keep it as built, the PR merges by itself when the other gates pass, except where the merge needs their word anyway.
 
