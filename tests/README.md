@@ -3,11 +3,11 @@
 The reference for writing or changing a test, a test helper or a CI job.
 It holds every rule a test, a test helper or a CI job keeps, with the reasons behind the sandbox, path variable, `wait`, jq include, macOS and hook entry rules, and says how the suite runs, what CI runs and what the sandbox gives a test; `CLAUDE.md` keeps only the conventions every change keeps.
 The repo invariants, the byte caps among them, are tests in `tests/repo.bats` and `tests/coordinator-manual.bats`.
-Exact commands are in each script's header (`tests/run --help`), and a builder's brief gives the commands that run one test file, and one bats test, from the registry's `changed_tests`.
+Exact commands are in each script's header (`tests/run --help`), and a builder's brief gives the commands that run its tests, from the registry's `changed_tests`.
 
 ## How `tests/run` runs
 
-`tests/run` runs shellcheck (CI installs the one `bin/lib/tools.lock` pins) on every shell script in `bin/`, `tests/`, `servers/` and `toolkits/` but the vendored and installed ones (`tests/vendor`, `servers/node_modules`, `servers/.*`), then the whole bats suite, then the toolkit tests, then the Rust check; `tests/run shellcheck`, `tests/run bats`, `tests/run toolkits` and `tests/run rust` run one part each, as the CI jobs do; `tests/run bats --shard <k>/<n>` runs one shard of the bats files, as CI's `test-shards` jobs do, whose `test` job keeps the required id.
+`tests/run` runs shellcheck (CI installs the one `bin/lib/tools.lock` pins) on every shell script in `bin/`, `tests/`, `servers/` and `toolkits/` but the vendored and installed ones (`tests/vendor`, `servers/node_modules`, `servers/lsp/node_modules`, `servers/.*`), then the whole bats suite, then the toolkit tests, then the Rust check; `tests/run shellcheck`, `tests/run bats`, `tests/run toolkits` and `tests/run rust` run one part each, as the CI jobs do; `tests/run bats --shard <k>/<n>` runs one shard of the bats files, as CI's `test-shards` jobs do, whose `test` job keeps the required id.
 `tests/run bats --changed [<base>]` runs only the bats files a change reaches, by the repository's naming, from the paths changed since `<base>` (default `origin/dev`) and in the working tree; its header says which files each path reaches.
 `tests/run bats --clock-ahead <days> --touched <base> [--shard <k>/<n>]` runs the bats files changed since `<base>`, those naming a fixture it changed, and `tests/tests-run-clock.bats` when it changed `tests/run`, `tests/shards` or the shim, with the wall clock `<days>` days ahead through `tests/helpers/clockshift.c`, on Linux with `cc`, as CI's `future-clock` job does a year ahead, in as many shards as those files need (`tests/shards plan --files`), each running its share of those files that `tests/shards` gives it (with `--shard`, which `--list` follows; a shard with none says so and passes), so a test that will fail on a later date fails in the PR that writes it; a test whose result rests on a clock the shim does not move, such as a file's times, is tagged `# bats test_tags=wall-clock` and not run there.
 `tests/run shellcheck --changed [<base>]` checks only the shell scripts among those paths and each script that sources one of them, directly or through another, so a changed library is checked where it is read; it checks nothing, and says so, when the change reaches no shell script, and `--list` prints the scripts and checks none.
@@ -40,14 +40,27 @@ A run of `tests/run` is a heavy run or a test run (`sops/resources.md`, "Admissi
 A heavy run holds the machine's heavy-run lock (`bin/team-heavy`, which `team-checks` takes for the local checks too), so two suites on one machine queue instead of overlapping: the whole of `tests/run`, `bats` in each form, `toolkits`, and `shellcheck` alone of more than 2 scripts.
 A test run takes no lock and shares the machine: `rust` alone and `shellcheck` alone of one or two scripts.
 A `--list` is neither and asks for no memory.
-A single test file run by itself (`tests/vendor/bats-core/bin/bats tests/<name>.bats`, `node --test tests/toolkits/<name>.test.mjs`) is no run of `tests/run`: in a worker's shell of a project whose `test_commands` routes it, it runs as a test run, and elsewhere unadmitted.
+Tests of one file run by themselves ("Tests by name", below) are no run of `tests/run`: in a worker's shell of a project whose `test_commands` routes it, it runs as a test run, and elsewhere unadmitted.
 The sandbox clears `TEAM_HEAVY_HELD`, `TEAM_RUN_ENTRY`, `AGENT_TEAM_TASK` and `TEAM_JOBS` so the tests take their own.
+
+## Tests by name
+
+On the machine a worker runs the tests its change reaches by their names, and CI runs the rest (`docs/adr/`'s [a worker runs the tests its change reaches by name](../docs/adr/2026-12-26-a-worker-runs-the-tests-its-change-reaches-by-name.md)).
+Each runner names a test its own way:
+
+- bats: `tests/vendor/bats-core/bin/bats -f '<part of one name>|<part of another>' tests/<name>.bats`
+- node: `node --test --test-name-pattern '<part of its name>' tests/toolkits/<name>.test.mjs`
+- cargo: `cargo test -p <crate> --test <file> <name>`
+
+A whole file runs only when the worker wrote or changed every test in it, or its ticket asks for that run.
+`team-heavy test` refuses a run that names no test, by a runner with a row in `bin/lib/test-names.json`, unless `--whole-file` gives the reason, one line, which the run's cost line keeps: `team-heavy test --whole-file "<why>" -- <command>`.
+Only `team-heavy test` judges a command, which a worker's routed call runs through: a run inside a test run, a `team-heavy run` and a run started outside `team-heavy` are not judged.
 
 ## What runs where
 
 A builder of a project whose `projects.toml` entry has `branch_ci`, as agent-team's has `ci.yml`, runs only `shellcheck -x` on each script it changed and the tests it wrote or changed, by their names, on the machine, and the suite on GitHub, whose `shellcheck` job checks every script.
 At its round's end it pushes its branch, a ticket branch too, and runs `team-ci-run <project> <branch> <sha>` in the background, which waits through `team-ci-wait --run` on `ci.yml`'s run of that exact head (one already there, as the PR's own is when a PR is open, else one it starts with `workflow_dispatch`), and it reports `DONE` or `PR` only once that exits 0.
-So a builder's single test files of a routed project run as test runs, and the heavy-run lock queues only what still runs here, a `tests/run` by hand, `team-checks`' local checks of a project that lists them, a builder's local end-to-end run and a gate's, the Mac's nightly suite, and `team-stack`'s steps that make or remove a stack's network (`sops/docker.md`), and `tests/run bats --changed` stays a by-hand tool that no brief or role names.
+So a builder's tests by name of a routed project run as test runs, and the heavy-run lock queues only what still runs here, a `tests/run` by hand, `team-checks`' local checks of a project that lists them, a builder's local end-to-end run and a gate's, the Mac's nightly suite, and `team-stack`'s steps that make or remove a stack's network (`sops/docker.md`), and `tests/run bats --changed` stays a by-hand tool that no brief or role names.
 
 ## CI
 
@@ -86,7 +99,7 @@ Its publishing job, `release-publish`, alone has `contents: write`; it deletes a
 
 ## The toolkit tests
 
-The toolkit tests are `node --test` files in `tests/toolkits/`, run after `servers/install`: each starts a toolkit's server exactly as its `.mcp.json` declares, with `op` stubbed and a throwaway MongoDB in Docker (for `vercel-read`, a fake of Vercel's API on the loopback instead), and speaks MCP to it over stdio (`tests/toolkits/helpers/` documents the helpers); the rust toolkit has no server, and its test runs its hooks on stub cargo and, where the pinned toolchain is installed, on real cargo, skipping those cases otherwise unless `RUST_TOOLKIT_TESTS=require`.
+The toolkit tests are `node --test` files in `tests/toolkits/`, run after `servers/install`: each starts a toolkit's server exactly as its `.mcp.json` declares, with `op` stubbed and a throwaway MongoDB in Docker (for `vercel-read`, a fake of Vercel's API on the loopback instead), and speaks MCP to it over stdio (`tests/toolkits/helpers/` documents the helpers); the rust toolkit has no server, and its test runs its hooks on stub cargo and, where the pinned toolchain is installed, on real cargo, skipping those cases otherwise unless `RUST_TOOLKIT_TESTS=require`; and the lsp toolkit's starts its two language servers as its `plugin.json` declares and speaks LSP to them, skipping those cases with no `servers/install` but failing under `CI=true`.
 The learning-media toolkit has no server either: its video test runs `media` on a stub `manim` that writes `ffmpeg` test clips, and two cases on the real Manim, skipping the `ffmpeg` cases without `ffmpeg` and the real ones without `manim`, each saying why, unless `LEARNING_MEDIA_TESTS=require`.
 `fetch-extract.test.mjs` is of no toolkit: it runs the link fetcher's page reader, `servers/fetch-extract.mjs`, on pages it writes, and is there for the packages `servers/install` brings.
 `op-ask.test.mjs` is of no one toolkit either: it starts a toolkit's server where `bin/team-op-approve` listens on a pseudo-terminal, under a temporary `TEAM_SYSTEM_ROOT`, and skips the listening cases off Linux.
@@ -165,6 +178,17 @@ Any other process is given 10 seconds (`TESTS_LEFTOVER_SECONDS`) to end by itsel
 A process is found by the environment bats gave it, so one started with an emptied environment is missed.
 So is a background shell of the test itself, a `( ... ) &` or a `{ ...; } &`, which `ps` shows without that environment: it is seen only through the programs it runs.
 No bats file or helper defines a `teardown_file` of its own, which would replace that one, as `tests/repo.bats` holds.
+
+## The command guard's warm Python
+
+`command-guard` starts a Python on its rule table for each command it judges, so the four `tests/command-guard*.bats` files call `warm_rules` (`tests/helpers/warm-rules.bash`), which has one Python a test judge most of its inputs with the guard unchanged; the helper's header says how, and which input goes which way.
+`WARM_RULES` names the mode: `warm`, the default, rests on the warm Python but for a test's first inputs, `both` judges every input by a fresh Python too and fails the test on any difference, and `real` starts a fresh Python for each input, as the guard does in use.
+CI judges every input both ways when the commit it runs differs from its first parent, on a pull request the base, in the guard's script, a rule module, the helper or one of the four files (`warm_rules_watched`), or when git cannot tell.
+A change of any of those is checked the same way by hand with `WARM_RULES=both` before the `bats` command, on the tests it touches.
+A module the rule table newly imports, or a test file that newly calls `warm_rules`, is added to `warm_rules_watched`, which `tests/warm-rules.bats` holds.
+A test that judges the literal PID of a live process of the user's own keeps the real start by calling `real_rules <reason>` before its first such input: the rules walk the guard's own ancestors there, and the warm Python's are others.
+On macOS, which has no `/proc`, the helper does nothing and each input always starts a real Python.
+The helper, its directory and `tests/warm-rules.bats` go when the guard does on Linux.
 
 ## macOS
 

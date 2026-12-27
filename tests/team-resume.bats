@@ -1450,6 +1450,13 @@ launch_ticket_builder() {
     session: "5d5d5d5d", worktree: $wt, toolkits: [], machine: "home-pc"}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
+# A failed step of T1's stow, as team-stow logs it: step_failed <step> <reason> [<project>]
+step_failed() {
+  jq -cn --arg step "$1" --arg reason "$2" --arg project "${3:-}" \
+    '{ts: (now | todate), task: "T1", event: "stow-step-failed", machine: "home-pc", step: $step, reason: $reason}
+    + if $project == "" then {} else {project: $project} end' >>"$TEAM_HOME/ledger.jsonl"
+}
+
 # What stands on a task, of each kind: Daniel's hold, an ask that names two tickets, two waits
 # (one a ticket's) and a blocked: each_kind
 each_kind() {
@@ -1508,6 +1515,29 @@ assert_each_kind() {
   assert_equal "$(jq -c '.tasks[0].stowed.roles' "$(reported)")" '["builder"]'
   assert_equal "$(standing)" '{"hold":null,"asks":[],"waits":[]}'
   assert_equal "$(task_lines)" ""
+}
+
+@test "the report and the run name each failed step of a task's stow since its latest launch, an ops launch apart, once" {
+  step_failed stacks "an earlier launch's failure" home
+  launch_ticket_builder
+  step_failed stacks "docker compose down failed: no such network" home
+  step_failed sessions "claude rm failed"
+  step_failed stacks "docker compose down failed: no such network" home
+  jq -cn '{ts: (now | todate), task: "T1", event: "launch", role: "ops", session: "0d0d0d0d", toolkits: ["prod-read"],
+    request: "https://discord.com/channels/1/2/3", machine: "home-pc"}' >>"$TEAM_HOME/ledger.jsonl"
+  "$REPO_ROOT/bin/team-handoff" --here >/dev/null
+  echo '[]' >"$HOME/sessions.json"
+
+  run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(jq -c '.tasks[0].stow_failures | map([.machine, .step, .project, .reason])' "$(reported)")" \
+    '[["home-pc","stacks","home","docker compose down failed: no such network"],["home-pc","sessions",null,"claude rm failed"]]'
+  local at
+  at=$(jq -r '.tasks[0].stow_failures[0].ts' "$(reported)")
+  assert_contains "$output" "T1: a step of its stow failed on home-pc at $at: stacks of home: docker compose down failed: no such network"
+  assert_contains "$output" "T1: a step of its stow failed on home-pc at "
+  assert_contains "$output" ": sessions: claude rm failed"
+  assert_equal "$(grep -c "a step of its stow failed" <<<"$output")" 2
 }
 
 @test "a stowed task's report lists the hold, the asks and every other wait" {

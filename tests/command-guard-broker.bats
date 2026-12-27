@@ -9,9 +9,15 @@
 # a copy into a container and systemctl's reads pass.
 
 load helpers/common
+load helpers/warm-rules
 
 setup() {
   sandbox
+  warm_rules
+}
+
+teardown() {
+  warm_rules_end
 }
 
 ROLES=(topic planner reviewer)

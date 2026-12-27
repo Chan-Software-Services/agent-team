@@ -508,10 +508,11 @@
 #                     it), and in either mode applies the level's limits again and, once the team
 #                     is over its budget, stops its finished sessions and idle stacks; it logs
 #                     only a change, a stale reading and each stop.
-#              stacks On the holder, after the level step, when heartbeat_sweep is true in
-#                     ~/.config/agent-team/stack.json (team-stack's settings, off by default):
-#                     team-stack sweep, which removes each gate stack the stored readings have
-#                     shown idle for gate_idle_minutes (30) and stops the team's idle stacks.
+#              stacks On the holder, after the level step, unless heartbeat_sweep is false in
+#                     ~/.config/agent-team/stack.json (team-stack's settings, on by default):
+#                     team-stack sweep, which removes each leftover stack and each gate stack
+#                     the stored readings have shown idle for gate_idle_minutes (30), and stops
+#                     the team's idle stacks.
 #              pack   On the holder, after the stacks step, once the team home has PACK_LOOSE (200,
 #                     bin/lib/team.sh) loose objects: git gc in it, then one line, "packed 213
 #                     loose objects; 0 left loose, 38.40 MiB in packs". So the team home stays

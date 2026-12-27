@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Run one of the lsp toolkit's language servers over stdio, as Claude Code starts it from
+# .claude-plugin/plugin.json's lspServers.
+#
+# Usage: lsp-server typescript|pyright
+#
+# Runs typescript-language-server or pyright-langserver, with --stdio, from this checkout's own
+# install, servers/lsp/node_modules/.bin/, which servers/install makes and nothing puts on PATH.
+# Prints nothing on stdout itself, the protocol's channel. Exits 2 on any other arguments, and 1
+# when the server is not installed, each with one line on stderr.
+set -euo pipefail
+
+case "$#:${1:-}" in
+  1:typescript) binary=typescript-language-server ;;
+  1:pyright) binary=pyright-langserver ;;
+  *) echo "lsp-server: usage: lsp-server typescript|pyright" >&2; exit 2 ;;
+esac
+
+checkout=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+dir=$checkout/servers/lsp/node_modules/.bin
+if [[ ! -x $dir/$binary ]]; then
+  echo "lsp-server: $binary is not installed in $dir: run $checkout/servers/install (team-doctor's servers line)" >&2
+  exit 1
+fi
+exec "$dir/$binary" --stdio
