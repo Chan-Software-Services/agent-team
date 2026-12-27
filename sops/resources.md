@@ -213,10 +213,11 @@ Measured by hand on 2026-12-17 with CodeGraph 1.6.5: a stand-in's two calls took
 
 So that admission can rest on what work costs on this machine, each reading also keeps what it saw running in `capacity/live.json`, and each item that ended adds one line to `capacity/costs.jsonl`: `{at, kind, peak_bytes, cpu_seconds, seconds, measure}`, its `measure` `docker` for a stack (`docker stats`' use) and `footprint` for the rest, the working set plus the swap.
 A line from before T883 has the measure `working_set`, the working set without the swap: it stays a sample of its kind beside the `footprint` lines, and a peak kept in `live.json` under `working_set` ends as a `footprint` line.
+A session's line also has `session`, the id `capacity/live.json` kept it under, and `task`, the task the readings placed it in, so a session's peak can be joined to its launch and its task; no other kind's line has them, no estimate reads them, and a session's line from before them is a sample as before.
 
 | Kind | Ends when | Its peak |
 | - | - | - |
-| `session:<role>` | the session list no longer has the session | the highest, over the readings, of its use (its scope's footprint on Linux, its tree's memory elsewhere) plus its `runs`, so it holds the test runs it starts and never a heavy run |
+| `session:<role>` | the session list no longer has the session | the highest, over the readings, of its use (its scope's footprint on Linux, its tree's memory elsewhere) plus its `runs`, so it holds the test runs it starts and never a heavy run; its line also names its `session` and `task` |
 | `stack:<project>` | Docker no longer runs the stack | the highest memory the readings saw it use |
 | `gate` | no gate pipeline runs | the highest memory its daemon used while one ran |
 | `heavy:<kind>`, `test:<kind>` | `team-heavy run` or `test` ends | the highest of its scope's footprint, sampled every 2 seconds from the first look that reads any and once more inside the scope as the command ends (elsewhere its process tree's resident memory, its process group and every descendant of the command, one GNU `timeout` moved to a group of its own included, sampled the same way) |

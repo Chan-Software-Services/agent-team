@@ -6695,6 +6695,48 @@ briefs_without_gotchas() {
     { echo "bin/lib/guarded holds no guardrails@own line for sops/denials.md" >&2; return 1; }
 }
 
+# A refusal that gives no reason has a standing way of its own, the same command once more, so a
+# worker whose browser test, or team script its brief or role names, is refused so runs it once
+# more before it asks (T1133). Each limit on it is a phrase of the SOP, so taking one out fails
+# here.
+@test "sops/denials.md's fifth way runs a command refused with no reason once more, within each of its limits" {
+  local file=$REPO_ROOT/sops/denials.md limit
+  while IFS= read -r limit; do
+    grep -qF -- "$limit" "$file" || { echo "sops/denials.md no longer says: $limit" >&2; return 1; }
+  done <<'LIMITS'
+Each is taken once, in this order.
+5. After a refusal that gives no reason ("Permission to use Bash with command ... has been denied" and nothing more)
+the same command once more, as a call of its own, without the parts it does not need
+without any part a deny rule of yours names, and not at all when what is left still matches one.
+a call of their acts that had a part a deny rule names
+a browser, a server or a sandbox for the project's own tests
+runs `team` scripts your brief or role names
+itself or through a script it runs
+Such a `team` script is covered although its own work reaches the network or changes the task branch's refs; it is never covered when the call, or a script it runs, touches a secret or production, or merges, approves or answers anything.
+and run what you leave out no other way.
+All of these hold; for way 5 they are asked of the command as it runs again:
+A kernel refusal is never covered
+Every file it wrote is in your write set
+Every part of the call was one of the acts the ways below cover
+It read or wrote no guarded path:
+nothing under `~/.claude/` or `~/.config/`;
+no path a Read, Edit or Bash deny rule of yours names
+nothing under `~/.no-mistakes/`
+A call with any such part, left out or not, stays a `blocked` report
+but for what way 5 says of a `team` script's own work
+It reads or writes a secret: a key, token or credential file, or an `.env` file but a committed template such as `.env.example`.
+It starts a container, a session or another agent, or a server, a browser or a sandbox that way 5 does not allow.
+It reaches the network:
+It changes git's config, refs or history
+It kills or deletes anything.
+It touches production, or merges, approves or answers anything
+It runs `sudo`, `docker`, `systemctl`, `op` or `claude`, or a `team` script that way 5 does not allow.
+It writes outside your write set.
+never a redo of a redo
+A redo refused again is a `blocked` report with both refusals, and no further way.
+LIMITS
+}
+
 # The names team-janitor tmp may remove (bin/lib/tmp-leftovers): each line a maker, a project of
 # the registry fixture or bats, and an expression that begins with at least 6 literal characters
 # and holds no |, so no alternation widens it past that beginning, and none is a name another
