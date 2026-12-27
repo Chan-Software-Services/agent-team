@@ -862,7 +862,8 @@ test("no document of another origin is loaded, and the browser keeps one tab", a
   });
   const foreign = `http://localhost:${other}/`;
   const pages = {
-    "/": shell(`<a href="${foreign}link">away</a><a href="/redirect">on</a><a href="${foreign}tab" target=_blank>tab</a>
+    "/": shell(""),
+    "/framed": shell(`<a href="${foreign}link">away</a><a href="/redirect">on</a><a href="${foreign}tab" target=_blank>tab</a>
 <a href="/next" target=_blank>own tab</a><iframe src="${foreign}frame"></iframe>`),
   };
   const port = await listen(t, (request, response) => {
@@ -876,7 +877,10 @@ test("no document of another origin is loaded, and the browser keeps one tab", a
   await viewer.next("state", (s) => s.title === "start" && !s.loading);
   const tabs = async () => (await (await fetch(`http://127.0.0.1:${browserPort}/json/list`)).json()).filter((target) => target.type === "page").map((target) => target.url);
   const refused = async () => assert.equal((await viewer.next("notice")).text, "That page is not part of this walk.");
+  // A notice reaches only a viewer already there, so the frame loads once this one is watching.
+  viewer.send({ type: "go", url: "/framed" });
   await refused(); // the frame
+  await viewer.next("state", (s) => s.url === `${url}framed` && !s.loading);
 
   let n = 0;
   const press = (y) => {
@@ -903,7 +907,7 @@ test("no document of another origin is loaded, and the browser keeps one tab", a
     20_000,
     () => "a second tab stayed open",
   );
-  assert.deepEqual(await tabs(), [url]);
+  assert.deepEqual(await tabs(), [`${url}framed`]);
   // Still watched.
   viewer.send({ type: "go", url: "/next" });
   await viewer.next("state", (s) => s.title === "next" && s.url === `${url}next` && !s.loading);
