@@ -765,14 +765,14 @@ EOF
   # The heartbeat's next run, 5 minutes on, makes one, and so does the one after.
   touch -d '-5 minutes' "$state/last-checkpoint"
   run_bin -0 team-timers run
-  [[ $(tail -n 2 <<<"$output") =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$'\n'[0-9T:Z-]+" checkpoint: lease: the lease is already anchored at line 0"$ ]]
+  [[ $(grep -v ' checkpoint: stage: ' <<<"$output" | tail -n 2) =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$'\n'[0-9T:Z-]+" checkpoint: lease: the lease is already anchored at line 0"$ ]]
   assert_equal "$(git -C "${origin:?}" diff-tree -r --no-commit-id --name-only dev)" "memory/home/MEMORY.md"
   assert_equal "$(tail -n 1 "$log")" "$(tail -n 1 <<<"$output")"
   # The memory note, which did not change, is not committed again.
   echo "steps" >"$TEAM_HOME/manual-steps.md"
   touch -d '-5 minutes' "$state/last-checkpoint"
   run_bin -0 team-timers run
-  [[ $(tail -n 2 <<<"$output") =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$'\n'[0-9T:Z-]+" checkpoint: lease: the lease is already anchored at line 0"$ ]]
+  [[ $(grep -v ' checkpoint: stage: ' <<<"$output" | tail -n 2) =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$'\n'[0-9T:Z-]+" checkpoint: lease: the lease is already anchored at line 0"$ ]]
   assert_equal "$(git -C "${origin:?}" diff-tree -r --no-commit-id --name-only dev)" "manual-steps.md"
 
   # A machine that does not hold the lease never checkpoints, however old the last one.
@@ -986,12 +986,14 @@ SH
 
 @test "a checkpoint still running at its time limit is stopped with what it started, logged, and the later steps still run" {
   docker_machine
-  stack_json '{"heartbeat_janitor": true}'
+  stack_json '{"heartbeat_janitor": true, "heartbeat_sweep": false}'
   add_loose 200
   # A checkpoint deaf to SIGTERM, as a hung git under it may be, with a child of its own.
   local hung=$BATS_TEST_TMPDIR/hung
   fake_checkpoint <<SH
 trap '' TERM
+echo "stage: ledger, 0.1 s in (lease check took 0.100 s, cpu 0.010 s)"
+echo "stage: T1 home: pushes, 0.2 s in (T1 home: snapshots took 0.100 s, cpu 0.010 s)"
 echo "a line before it hangs"
 command -p sleep 30 &
 echo "\$!" >>'$hung'
@@ -1002,8 +1004,14 @@ SH
   assert_equal "$output" "$(cat "$log")"
   # With no good checkpoint yet, its first failure alerts, before the later steps.
   assert_equal "$(steps "$output")" "lease checkpoint alert pack janitor"
-  assert_equal "$(grep -E '^[^ ]+ checkpoint: ' <<<"$output" | cut -d' ' -f2-)" "checkpoint: a line before it hangs
+  assert_equal "$(grep -E '^[^ ]+ checkpoint: ' <<<"$output" | cut -d' ' -f2-)" "checkpoint: stage: ledger, 0.1 s in (lease check took 0.100 s, cpu 0.010 s)
+checkpoint: stage: T1 home: pushes, 0.2 s in (T1 home: snapshots took 0.100 s, cpu 0.010 s)
+checkpoint: a line before it hangs
+checkpoint: failed: its last stage: T1 home: pushes, 0.2 s in (T1 home: snapshots took 0.100 s, cpu 0.010 s)
 checkpoint: failed: timed out after 1 s"
+  # The failures log, kept when the heartbeat log's trimming has dropped the stage lines, has the
+  # last.
+  assert_contains "$(problems)" "checkpoint: failed: its last stage: T1 home: pushes, 0.2 s in"
   [[ -s $(day_report) ]]
   assert_equal "$(grep -c . "$hung")" 2
   assert_equal "$(still_running "$hung")" ""
@@ -1012,7 +1020,7 @@ checkpoint: failed: timed out after 1 s"
 
 @test "a checkpoint that fails, and one that exits 75, are each a failed step: the pack and the janitor still run, and the run exits 1" {
   docker_machine
-  stack_json '{"heartbeat_janitor": true}'
+  stack_json '{"heartbeat_janitor": true, "heartbeat_sweep": false}'
   add_loose 200
   mkdir -p "$TEAM_HOME/memory/home"
   echo "- a note" >"$TEAM_HOME/memory/home/MEMORY.md"
@@ -2191,8 +2199,8 @@ SH
   seq 1 2500 | sed 's/^/2020-01-01T00:00:00Z old line /' >"$log"
   run_bin -0 team-timers run
   # The kept lines, then the run's lease and checkpoint lines (its ledger commit, its usage export
-  # and its last commit): kept by lines, never by age.
-  assert_equal "$(wc -l <"$log")" 1004
+  # and its last commit), the checkpoint's stage lines aside: kept by lines, never by age.
+  assert_equal "$(grep -vc ' checkpoint: stage: ' "$log")" 1004
   assert_equal "$(head -n 1 "$log")" "2020-01-01T00:00:00Z old line 1501"
   [[ ! -e $failures ]]
 
@@ -2394,7 +2402,9 @@ stack_json() {
 }
 
 # The stub docker's fixture machine (tests/helpers/docker.bash) with no live session, so the
-# sweep stops its running team stack conventioner-2 of T7 and the reaper removes three stacks.
+# sweep stops its running team stack conventioner-2 of T7 and removes the two stacks that are
+# over, conventioner-4 and nmtest-1895520, and the reaper removes those two and nmtest-12822,
+# for its age.
 docker_machine() {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   stack_project shop
@@ -2473,20 +2483,26 @@ LINES
   assert_equal "$(steps "$output")" "lease checkpoint coordinator tmp finished capacity level stacks pack janitor"
 }
 
-@test "the stacks and janitor steps are off without stack.json, without their keys and while they are false: no line, no call" {
+@test "the stacks step is on without stack.json and without its key, and off while heartbeat_sweep is false; the janitor step stays off" {
   docker_machine
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint"
-  # A file holding only other keys, as a machine that set its memory floor has.
-  stack_json '{"memory_floor_gib": 1}'
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint"
-  stack_json '{"heartbeat_sweep": false, "heartbeat_janitor": false, "idle_minutes": 0}'
+  stack_json '{"heartbeat_sweep": false, "idle_minutes": 0}'
   run_bin -0 team-timers run
   assert_equal "$(steps "$output")" "lease checkpoint"
   assert_equal "$(docker_acts)" ""
-  assert_equal "$(janitor_files)" ""
   [[ ! -e $HOME/.local/state/agent-team/stacks ]]
+  # A file holding only other keys, as a machine that set its memory floor has.
+  stack_json '{"memory_floor_gib": 1}'
+  run_bin -0 team-timers run
+  assert_equal "$(steps "$output")" "lease checkpoint stacks"
+  assert_equal "$(docker_calls | sed -n 's/^compose -p \(.*\) stop$/\1/p')" conventioner-2
+  # No file at all: the stopped stack runs again, and the sweep stops it again.
+  rm "$HOME/.config/agent-team/stack.json"
+  docker_state containers 'map(if .Config.Labels["com.docker.compose.project"] == "conventioner-2"
+    then .State |= . + {Running: true, Status: "running"} else . end)'
+  run_bin -0 team-timers run
+  assert_equal "$(steps "$output")" "lease checkpoint stacks"
+  assert_equal "$(docker_calls | grep -c '^compose -p conventioner-2 stop$')" 2
+  assert_equal "$(janitor_files)" ""
 }
 
 @test "with heartbeat_sweep on, the stacks step sweeps after the level step, a log line per line the sweep prints" {
@@ -2495,9 +2511,12 @@ LINES
   run_bin -0 team-timers run
   assert_equal "$output" "$(cat "$log")"
   assert_equal "$(steps "$output")" "lease checkpoint stacks"
-  [[ $(grep ' stacks: ' <<<"$output") =~ ^[0-9T:Z-]+" stacks: "[0-9T:Z-]+" stopped conventioner-2 of T7 in $STACK_WORKTREE: not seen busy since its start at "[0-9T:Z-]+" (idle_minutes 30), its data kept"$ ]]
+  assert_equal "$(grep ' stacks: ' <<<"$output" | cut -d ' ' -f 3-)" "$(cat "$HOME/.local/state/agent-team/stacks/sweep.log")"
+  [[ $(grep ' stopped ' <<<"$output") =~ ^[0-9T:Z-]+" stacks: "[0-9T:Z-]+" stopped conventioner-2 of T7 in $STACK_WORKTREE: not seen busy since its start at "[0-9T:Z-]+" (idle_minutes 30), its data kept"$ ]]
+  assert_contains "$output" " removed team stack conventioner-4: its worktree "
   assert_equal "$(docker_calls | sed -n 's/^compose -p \(.*\) stop$/\1/p')" conventioner-2
-  # A sweep that stops nothing prints nothing, so the step logs nothing; the janitor stays off.
+  # A sweep that stops and removes nothing prints nothing, so the step logs nothing; the janitor
+  # stays off.
   run_bin -0 team-timers run
   assert_equal "$(steps "$output")" "lease checkpoint"
   assert_equal "$(janitor_files)" ""
@@ -2505,7 +2524,8 @@ LINES
 
 @test "with heartbeat_janitor on, the janitor step runs team-janitor after the checkpoint, once a local day" {
   docker_machine
-  stack_json '{"heartbeat_janitor": true}'
+  # The sweep, on by default, would remove two of the three stacks the janitor is to remove.
+  stack_json '{"heartbeat_janitor": true, "heartbeat_sweep": false}'
   local report
   report=$(day_report)
   # A dry run's report is no run of the day.
@@ -2548,7 +2568,7 @@ EOF
   assert_equal "$(grep ' level: ' <<<"$output" | cut -d ' ' -f 2-)" \
     "level: failed: the stow plan failed: team-capacity: cannot read the live session list (claude agents --json)"
   assert_equal "$(jq -c .sessions "$HOME/.local/state/agent-team/capacity/readings.jsonl")" false
-  [[ $(grep ' stacks: ' <<<"$output") =~ ^[0-9T:Z-]+" stacks: failed: ".*"the session list is down" ]]
+  [[ $(grep ' stacks: failed: ' <<<"$output") =~ ^[0-9T:Z-]+" stacks: failed: ".*"the session list is down" ]]
   assert_contains "$(grep ' janitor: ' <<<"$output")" "No alerts."
   # teamd names team notice judge's caller from the same list, so no step judges its notices.
   assert_equal "$(grep -cE ' (alert: cannot judge the alerts|(quota|github): failed: cannot judge the [a-z]+ notices): claude agents --json failed: ' <<<"$output")" 4
@@ -2597,7 +2617,7 @@ EOF
 # bats test_tags=wall-clock
 @test "a pack that fails is logged with git's reason, the steps after it still run, and the run exits 1" {
   docker_machine
-  stack_json '{"heartbeat_janitor": true}'
+  stack_json '{"heartbeat_janitor": true, "heartbeat_sweep": false}'
   add_loose 200
   # Another gc running, as git records it: a live process on this host.
   echo "$$ $(command -p uname -n)" >"$TEAM_HOME/.git/gc.pid"

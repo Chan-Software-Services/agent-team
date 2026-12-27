@@ -47,7 +47,11 @@
 #                                          api-request-blob entries Claude Code adds (shape read
 #                                          from 2.1.336), which repeat the calls and the results in
 #                                          one message each, with none of a result entry's refusal
-#                                          fields
+#                                          fields; an entry that is no message comes first
+#   tools_listed <added> [<removed>]       an attachment entry listing deferred tools, as Claude
+#                                          Code 2.1.332 records a change to the session's deferred
+#                                          tools: each a JSON list of names (removed none by
+#                                          default)
 
 # The jq definitions of tool_call(id; name; input) and tool_result(id; outcome; text), the lines
 # the functions of those names print, for a program that renders many lines at once.
@@ -118,8 +122,8 @@ script_result() {
 }
 
 as_text_list() {
-  jq -c '.message.content |= map(if .type == "tool_result" and (.content | type) == "string"
-    then .content |= [{type: "text", text: .}] else . end)'
+  jq -c 'if .message then .message.content |= map(if .type == "tool_result" and (.content | type) == "string"
+    then .content |= [{type: "text", text: .}] else . end) else . end'
 }
 
 as_one_message() {
@@ -127,8 +131,13 @@ as_one_message() {
   together=$(jq -sc 'def blocks($type): [.[] | .message.content[] | select(.type == $type)];
     map(select(.type == "assistant") | .message.id = "msg_1") as $calls
     | map(select(.type == "user")) as $results
-    | $calls[], $results[],
+    | (.[] | select(.message == null)), $calls[], $results[],
       ({assistant: ($calls | blocks("tool_use")), user: ($results | blocks("tool_result"))} | to_entries[]
         | {type: "api-request-blob", hash: .key, sessionId: "s", message: {role: .key, content: .value}})' "$1") &&
     printf '%s\n' "$together" >"$1"
+}
+
+tools_listed() {
+  jq -nc --argjson added "$1" --argjson removed "${2:-[]}" \
+    '{type: "attachment", attachment: {type: "deferred_tools_delta", addedNames: $added, removedNames: $removed}}'
 }

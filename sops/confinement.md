@@ -13,8 +13,9 @@ Such a session reads it when a write is refused, by the kernel or by `command-gu
   Chrome has no sandbox of its own inside it, since a macOS process cannot enter a second one, so a page that breaks out of Chrome there is held as any of your commands is, by that profile: your write set, and no app opened and no Apple Event; nothing holds its reads or its network.
 - Your write set is fixed at your launch from `~/agent-team/bin/lib/confine-writes`, one row per place under the comment that says why:
   - a topic session: its task directory, its session and job tmps, the task's `ui/` and Chrome's session state;
-  - a planner: its task directory and those of its task's other worktrees, the worktree, its session and job tmps, what `team-stack` writes, the task's `ui/` and Chrome's session state;
-  - a reviewer: its task directory, the worktree, its session and job tmps, what `team-stack` writes, and Chrome's session state.
+  - a planner: its task directory and those of its task's other worktrees, the worktree, its session and job tmps, its tools' caches, what `team-stack` writes, the task's `ui/` and Chrome's session state;
+  - a reviewer: its task directory, the worktree, its session and job tmps, its tools' caches, what `team-stack` writes, and Chrome's session state.
+- A planner's and a reviewer's tools (Cargo, npm, pnpm, Go, pip, uv, and what reads `XDG_CACHE_HOME`) keep their caches in a folder of the session's own, `~/.cache/agent-team/sessions/<task>/<session>`, on disk rather than in the session tmp, which is memory where `/tmp` is a tmpfs; it goes with the session tmp, once the task is closed.
 - No session writes in the shared git directory: not its objects, its remote-tracking refs, its tags, nor the worktree's `FETCH_HEAD`.
 - A worktree your task opens after your launch is outside your set until you are relaunched.
 - The file tools are held by the scratch hook, not by the kernel.

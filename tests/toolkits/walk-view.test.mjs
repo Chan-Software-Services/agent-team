@@ -571,6 +571,17 @@ test("a page's preloads of another origin fetch nothing, and its links to them s
   assert.ok(!viewer.messages.some((m) => m.title === "outside"), "a document of another origin was shown");
 });
 
+test("a frame of another origin in the first page the browser opens is never fetched", async (t) => {
+  const foreign = await foreignOrigin(t);
+  const site = await fixture(t, { "/": shell(`<iframe src="${foreign.url}frame"></iframe>`) });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view);
+  // The refusal's notice may come before this viewer does, so only the fetch is looked for.
+  await viewer.next("state", (s) => s.title === "start" && !s.loading);
+  await sleep(1500);
+  assert.deepEqual(foreign.asked, []);
+});
+
 test("a service worker another origin left in the profile serves no document", async (t) => {
   const foreign = await foreignOrigin(t);
   const home = tempDir("walk-view-worker");
@@ -580,11 +591,18 @@ test("a service worker another origin left in the profile serves no document", a
   first.child.kill("SIGTERM");
   await first.exited;
 
-  const site = await fixture(t, { "/": shell(`<a href="${foreign.url}link">away</a><iframe src="${foreign.url}frame"></iframe>`) });
+  const site = await fixture(t, {
+    "/": shell(""),
+    "/framed": shell(`<a href="${foreign.url}link">away</a><iframe src="${foreign.url}frame"></iframe>`),
+  });
   const view = await startView(t, { page: site.url, env: { HOME: home } });
   const viewer = await watch(view);
   const refused = async (what) => assert.equal((await viewer.next("notice")).text, "That page is not part of this walk.", what);
+  // A notice reaches only a viewer already there, so the frame loads once this one is watching.
+  await viewer.next("state", (s) => s.title === "start" && !s.loading);
+  viewer.send({ type: "go", url: "/framed" });
   await refused("the frame");
+  await viewer.next("state", (s) => s.url === `${site.url}framed` && !s.loading);
   press(viewer, 20);
   await refused("the link");
   assert.ok(!viewer.messages.some((m) => m.title === "outside"), "a document of another origin was shown");
@@ -855,7 +873,8 @@ test("no document of another origin is loaded, and the browser keeps one tab", a
   });
   const foreign = `http://localhost:${other}/`;
   const pages = {
-    "/": shell(`<a href="${foreign}link">away</a><a href="/redirect">on</a><a href="${foreign}tab" target=_blank>tab</a>
+    "/": shell(""),
+    "/framed": shell(`<a href="${foreign}link">away</a><a href="/redirect">on</a><a href="${foreign}tab" target=_blank>tab</a>
 <a href="/next" target=_blank>own tab</a><iframe src="${foreign}frame"></iframe>`),
   };
   const port = await listen(t, (request, response) => {
@@ -869,7 +888,10 @@ test("no document of another origin is loaded, and the browser keeps one tab", a
   await viewer.next("state", (s) => s.title === "start" && !s.loading);
   const tabs = async () => (await (await fetch(`http://127.0.0.1:${browserPort}/json/list`)).json()).filter((target) => target.type === "page").map((target) => target.url);
   const refused = async () => assert.equal((await viewer.next("notice")).text, "That page is not part of this walk.");
+  // A notice reaches only a viewer already there, so the frame loads once this one is watching.
+  viewer.send({ type: "go", url: "/framed" });
   await refused(); // the frame
+  await viewer.next("state", (s) => s.url === `${url}framed` && !s.loading);
 
   let n = 0;
   const press = (y) => {
@@ -896,7 +918,7 @@ test("no document of another origin is loaded, and the browser keeps one tab", a
     20_000,
     () => "a second tab stayed open",
   );
-  assert.deepEqual(await tabs(), [url]);
+  assert.deepEqual(await tabs(), [`${url}framed`]);
   // Still watched.
   viewer.send({ type: "go", url: "/next" });
   await viewer.next("state", (s) => s.title === "next" && s.url === `${url}next` && !s.loading);

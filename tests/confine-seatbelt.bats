@@ -144,7 +144,7 @@ UNCONFINED="confine: this machine has no Landlock (ABI 0), so this command runs 
   touch "$SWITCH"
   run --separate-stderr "$PROGRAM" 'echo "$AGENT_TEAM_CONFINE_WRITES|$AGENT_TEAM_LEDGER_RELAY|$TMPDIR|$MAC_CHROMIUM_TMPDIR|$CARGO_HOME|$PLAYWRIGHT_BROWSERS_PATH|$RUSTUP_HOME"'
   assert_equal "$status: $stderr" "0: "
-  assert_equal "$output" "1|$STMP/ledger-relay.jsonl|$STMP|$STMP|$STMP/cache/cargo|$HOME/Library/Caches/ms-playwright|$HOME/.rustup"
+  assert_equal "$output" "1|$STMP/ledger-relay.jsonl|$STMP|$STMP|$HOME/.cache/agent-team/sessions/T7/${SDIR##*/}/cargo|$HOME/Library/Caches/ms-playwright|$HOME/.rustup"
   # A topic's env object names no browsers, so it gets none.
   session topic
   run --separate-stderr "$PROGRAM" 'echo "$AGENT_TEAM_CONFINE_WRITES|$TMPDIR|${PLAYWRIGHT_BROWSERS_PATH-none}"'
@@ -206,12 +206,14 @@ DEVICES_AND_BROKERS='(allow file-write-data (literal "/dev/zero") (literal "/dev
 (allow file-write* (subpath \"$WT\"))
 (allow file-write* (subpath \"$HOME/.local/state/agent-team/stacks\"))
 (allow file-write* (subpath \"$HOME/.local/state/agent-team/capacity\"))
+(allow file-write* (subpath \"$HOME/.cache/agent-team/sessions/T7/${SDIR##*/}\"))
 (allow file-write* (subpath \"$HOME/.claude/jobs/0badc0de/tmp\"))
 (deny file-write-unlink (literal \"$STMP\"))
 (deny file-write-unlink (literal \"$HOME/.chrome-devtools-axi/sessions/T7-$role\"))${ui/allow file-write\* (subpath/deny file-write-unlink (literal}
 (deny file-write-unlink (literal \"$WT\"))
 (deny file-write-unlink (literal \"$HOME/.local/state/agent-team/stacks\"))
 (deny file-write-unlink (literal \"$HOME/.local/state/agent-team/capacity\"))
+(deny file-write-unlink (literal \"$HOME/.cache/agent-team/sessions/T7/${SDIR##*/}\"))
 (deny file-write-unlink (literal \"$HOME/.claude/jobs/0badc0de/tmp\"))
 (allow file-write-data (literal \"/dev/null\"))
 (allow file-write-data (literal \"$HOME/.local/state/agent-team/stacks.lock\"))

@@ -206,6 +206,37 @@ profile = "minimal"
 components = ["rustfmt", "clippy", "rust-analyzer", "rust-src"]'
 }
 
+# Print where bin/lib/tool-dirs differs from what bin/lib/tools.jq writes from bin/lib/tools.lock in
+# <checkout>, and the command that writes it, or nothing: tool_dirs_breaks <checkout>
+tool_dirs_breaks() {
+  local lines
+  lines=$(jq -L "$1/bin/lib" -r 'include "tools"; tool_dir_lines' "$1/bin/lib/tools.lock")
+  diff "$1/bin/lib/tool-dirs" - <<<"$lines" && return 0
+  echo "bin/lib/tool-dirs is not what bin/lib/tools.lock gives; in the checkout run:"
+  echo "jq -L bin/lib -r 'include \"tools\"; tool_dir_lines' bin/lib/tools.lock >bin/lib/tool-dirs"
+}
+
+# The library reads the tool directories from bin/lib/tool-dirs at every script's start, so the file
+# is held to the lock: each OS's directories in the lock's order, unresolved.
+@test "bin/lib/tool-dirs is what tools.jq writes from tools.lock, and a lock with one directory more fails with the command that writes it" {
+  assert_equal "$(tool_dirs_breaks "$REPO_ROOT")" ""
+  local copy=$BATS_TEST_TMPDIR/copy os
+  mkdir -p "$copy/bin/lib"
+  cp "$REPO_ROOT/bin/lib/tools.jq" "$REPO_ROOT/bin/lib/tool-dirs" "$copy/bin/lib/"
+  for os in arch macos; do
+    assert_equal "$(sed -n "s/^$os //p" "$REPO_ROOT/bin/lib/tool-dirs")" \
+      "$(jq -L "$REPO_ROOT/bin/lib" -r --arg os "$os" \
+        'include "tools"; tool_dirs($os; "~"; "@NVM_DIR@"; "@HOMEBREW_PREFIX@"; "")' "$REPO_ROOT/bin/lib/tools.lock")"
+  done
+  jq '.tools += [{name: "new", path: {macos: "~/.new/bin"}}]' "$REPO_ROOT/bin/lib/tools.lock" >"$copy/bin/lib/tools.lock"
+  run -0 tool_dirs_breaks "$copy"
+  assert_contains "$output" '> macos ~/.new/bin'
+  # The command it prints, run there, mends the file.
+  (cd "$copy" && bash -c "$(tail -n 1 <<<"$output")")
+  assert_equal "$(tool_dirs_breaks "$copy")" ""
+  assert_equal "$(tail -n 1 "$copy/bin/lib/tool-dirs")" 'macos ~/.new/bin'
+}
+
 # The dependency policy's sources rule, which needs a fetch to show live, so it is held here:
 # crates come from crates.io alone, no other registry and no git source.
 @test "deny.toml's [sources] refuses every registry but crates.io and every git source" {
@@ -833,10 +864,11 @@ help_breaks() {
 # loads a module before the ones it includes, unless the program loaded them first, and so frees
 # the definitions only another module calls, which the calls then read after they are freed
 # (jqlang/jq#3620, fixed after 1.8.2); a program's includes load last first, so a dependency
-# listed after its module loads before it. A ledger_jq line's --include <module> is read as that
-# include, with the ledger and upcast ledger_jq loads after them: jq_include_breaks <root>
+# listed after its module loads before it. An --include <module> of a ledger_jq line, or of a
+# ledger_read <mode> one, which hands it to ledger_jq, is read as that include, with the ledger and
+# upcast ledger_jq loads after them: jq_include_breaks <root>
 jq_include_breaks() {
-  local root=$1 file m d e hit path line text rest changed=1
+  local root=$1 file m d e hit path line text rest changed=1 runs='ledger_(jq|read [^ ]+) --include '
   local -A deps=()
   for file in "$root"/bin/lib/*.jq; do
     m=$(basename "$file" .jq)
@@ -862,8 +894,8 @@ jq_include_breaks() {
         [[ $rest == *"include \"$d\""* ]] || echo "$path:$line: $m needs $d"
       done
     done
-  done < <(cd "$root" && grep -rn --exclude='*.jq' --exclude-dir=node_modules -e 'include "' -e 'ledger_jq --include ' bin tests toolkits 2>/dev/null |
-    sed -E '/ledger_jq --include /{ s/--include ([a-z_]+)/include "\1"/g; s/$/ include "ledger"; include "upcast"/; }' | sort)
+  done < <(cd "$root" && grep -rnE --exclude='*.jq' --exclude-dir=node_modules -e 'include "' -e "$runs" bin tests toolkits 2>/dev/null |
+    sed -E "/$runs/"'{ s/--include ([a-z_]+)/include "\1"/g; s/$/ include "ledger"; include "upcast"/; }' | sort)
 }
 
 @test "every jq program that includes a module of bin/lib includes the modules it includes after it, for jq 1.8.2" {
@@ -883,6 +915,8 @@ jq -n -L lib 'include "b"; b'
 jq -n -L lib 'include "c"; c'
 ledger_jq --include b --include c 'b'
 ledger_jq --include a --include c 'a'
+ledger_read sweep --include b --include c 'b'
+ledger_read T3 --include a --include b 'a'
 EOF
   mkdir -p "$root/tests/helpers" "$root/toolkits/x/scripts" "$root/toolkits/x/node_modules/y"
   printf '%s\n' "jq -n -L \"\$lib\" 'include \"b\"; b'" >"$root/tests/helpers/x.bash"
@@ -893,6 +927,8 @@ bin/tool:2: a needs c
 bin/tool:2: b needs c
 bin/tool:3: b needs c
 bin/tool:6: a needs b
+bin/tool:8: a needs c
+bin/tool:8: b needs c
 tests/helpers/x.bash:1: b needs c
 toolkits/x/scripts/run:1: a needs b"
 }
@@ -3013,7 +3049,7 @@ YAML
 @test "tests/run, the team-heavy lock it runs under, and servers/install, which its toolkit tests run, need no team home" {
   unset TEAM_HOME
   run -2 --separate-stderr "$REPO_ROOT/tests/run" nothing
-  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
   run -0 --separate-stderr "$REPO_ROOT/bin/team-heavy" run -- echo ran
   assert_equal "$output" ran
   run -2 --separate-stderr "$REPO_ROOT/servers/install" nothing
@@ -3379,9 +3415,10 @@ installs_comment_check() {
         run: tests/run rust"
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
   # Bubblewrap, and the runner's leave to start it, before the checks that run the link fetcher's
-  # sandbox tests, and only for a change that has any to run.
+  # sandbox tests, and only for a change that has any to run, or on a trial commit, which runs
+  # them whatever it changes.
   assert_equal "$(sed -n '/^      - name: Install bubblewrap /,/^      - name: Start the runner/p' <<<"$block" | sed '1,2d;$d')" \
-    '          if [[ -n ${RUST_BASE:-} ]]; then
+    '          if [[ -n ${RUST_BASE:-} && $GITHUB_EVENT_NAME != merge_group ]]; then
             paths=$(tests/run rust --changed "$RUST_BASE" --list)
             [[ -n $paths ]] || exit 0
           fi
@@ -3390,9 +3427,10 @@ installs_comment_check() {
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --version'
   # Then the runner user's systemd manager, for the Linux adapter's live service case, waited on
-  # for at most 30 seconds and failing when it never answers, and only for a change that runs it.
+  # for at most 30 seconds and failing when it never answers, and only for a change that runs it,
+  # or on a trial commit.
   assert_equal "$(sed -n "/^      - name: Start the runner user's systemd manager /,/^      - name: Check what/p" <<<"$block" | sed '1,2d;$d')" \
-    '          if [[ -n ${RUST_BASE:-} ]]; then
+    '          if [[ -n ${RUST_BASE:-} && $GITHUB_EVENT_NAME != merge_group ]]; then
             paths=$(tests/run rust --changed "$RUST_BASE" --list)
             [[ -n $paths ]] || exit 0
           fi
@@ -3412,6 +3450,37 @@ installs_comment_check() {
           exit 1'
   # No cache action and no sccache: the workspace builds in well under the limit.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the rust job caches" >&2; return 1; fi
+}
+
+# A crate's test may read a file that no Rust path names, so a trial commit runs the crates' tests
+# when the check of what its change reaches ran nothing.
+@test "CI's rust job runs the crates' tests on a trial commit that reaches no Rust path, right after its check" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block step dir=$BATS_TEST_TMPDIR/head label list asked
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  step=$(awk '/^      - /{step++} $0 == "      - name: Check what the change reaches" {base = step} base && step == base + 1' <<<"$block")
+  assert_equal "$step" "      - name: Test the crates on a trial commit that reaches no Rust path
+        if: github.event_name == 'merge_group'
+        run: |
+          paths=\$(tests/run rust --changed \"\$RUST_BASE\" --list)
+          [[ -n \$paths ]] || tests/run rust --tests"
+  # The script, as GitHub runs a run: step, over a stand-in tests/run that logs its arguments and
+  # lists <list>.
+  mkdir -p "$dir/tests"
+  run_block <<<"$step" >"$dir/step.sh"
+  shared_make rust-job-tests-run <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>asked
+[[ $* != *--list ]] || printf '%s' "$STAND_IN_LIST"
+EOF
+  ln -f "$BATS_RUN_TMPDIR/shared/rust-job-tests-run" "$dir/tests/run"
+  while IFS='|' read -r label list asked; do
+    : >"$dir/asked"
+    STAND_IN_LIST=$list RUST_BASE=aaa111 run -0 bash -c 'cd "$1" && bash -e step.sh' _ "$dir"
+    assert_equal "$label: $(paste -sd, "$dir/asked")" "$label: $asked"
+  done <<'CASES'
+a change that reaches no Rust path||rust --changed aaa111 --list,rust --tests
+a change that reaches a Rust path|Cargo.lock|rust --changed aaa111 --list
+CASES
 }
 
 # The rust job holds the comment lines of bin/ and tests/ to the width on every event: with the
@@ -4016,7 +4085,7 @@ CASES
   for k in '--shard 0/3' '--shard 4/3' '--shard 1/0' '--shard 1/3x' '--list' '--shard' '--shard 1/3 --list x'; do
     # shellcheck disable=SC2086 # each form splits into its words
     run -2 --separate-stderr "$REPO_ROOT/tests/run" bats $k
-    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
   done
   run -2 --separate-stderr "$REPO_ROOT/tests/run" toolkits --shard 1/3
   for k in '' 0 3x '3 4' 'update x' 'update 1 2' plan 'plan 0' 'plan x' 'plan 4 4' 'plan 4 --files' 'plan 4 --files a b' 'plan 4 --list a'; do
@@ -4336,11 +4405,35 @@ changed_rebase() {
   ln "$(shared changed-records <<<$'#!/usr/bin/env bash\nsource "$(dirname "$0")/lib/team.sh"\ncommit_records x')" "$copy/bin/team-zzrecords"
   echo '@test "team-zzrecords" { true; }' >"$copy/tests/team-zzrecords.bats"
   changed_rebase "$copy"
-  for path in bin/lib/team.sh bin/lib/tools.jq bin/lib/tools.lock bin/lib/records bin/lib/guarded bin/team; do
+  for path in bin/lib/team.sh bin/lib/tool-dirs bin/lib/records bin/lib/guarded bin/team; do
     cp --remove-destination "$REPO_ROOT/$path" "$copy/$path"
     echo '# changed' >>"$copy/$path"
     run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
     assert_equal "$output" "$(cd "$copy" && printf '%s\n' tests/*.bats | LC_ALL=C sort)"
+    git -C "${copy:?}" checkout -q -- "$path"
+  done
+}
+
+# The tools' lock and its jq module, which the library does not read, reach the files naming them
+# and those of the files under bin/ that do, not every file. Each of the two names the other, so
+# either reaches the files naming one of them.
+@test "tests/run bats --changed reaches the files naming tools.lock or tools.jq from either, not every file" {
+  local copy=$BATS_TEST_TMPDIR/copy path
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  echo '@test "the pins" { grep -q pin "$REPO_ROOT/bin/lib/tools.lock"; }' >"$copy/tests/names-lock.bats"
+  echo '@test "the module" { grep -q def "$REPO_ROOT/bin/lib/tools.jq"; }' >"$copy/tests/names-module.bats"
+  echo '@test "the doctor" { team-doctor --json; }' >"$copy/tests/crash.bats"
+  changed_rebase "$copy"
+  for path in bin/lib/tools.lock bin/lib/tools.jq; do
+    cp --remove-destination "$REPO_ROOT/$path" "$copy/$path"
+    echo >>"$copy/$path"
+    run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
+    assert_equal "$output" "tests/coordinator-manual.bats
+tests/crash.bats
+tests/names-lock.bats
+tests/names-module.bats
+tests/repo.bats"
     git -C "${copy:?}" checkout -q -- "$path"
   done
 }
@@ -4454,7 +4547,7 @@ changed_rebase() {
     run -2 --separate-stderr "$copy/tests/run" bats --changed $k
   done
   run -2 --separate-stderr "$copy/tests/run" bats --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
   run -2 --separate-stderr "$copy/tests/run" bats --shard 1/3 --changed
   run -1 --separate-stderr "$copy/tests/run" bats --changed --list
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run bats --changed <base>)"
@@ -4809,7 +4902,7 @@ SH
     run -2 --separate-stderr "$copy/tests/run" shellcheck $k
   done
   run -2 --separate-stderr "$copy/tests/run" shellcheck --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
   run -1 --separate-stderr "$copy/tests/run" shellcheck --changed
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run shellcheck --changed <base>)"
   [[ ! -e $STUB_CALLS/shellcheck.log ]]
@@ -6692,6 +6785,48 @@ briefs_without_gotchas() {
   patterns=$(sed -n 's/^guardrails@own //p' "$REPO_ROOT/bin/lib/guarded")
   grep -Eiqx -f <(printf '%s\n' "$patterns") <<<sops/denials.md ||
     { echo "bin/lib/guarded holds no guardrails@own line for sops/denials.md" >&2; return 1; }
+}
+
+# A refusal that gives no reason has a standing way of its own, the same command once more, so a
+# worker whose browser test, or team script its brief or role names, is refused so runs it once
+# more before it asks (T1133). Each limit on it is a phrase of the SOP, so taking one out fails
+# here.
+@test "sops/denials.md's fifth way runs a command refused with no reason once more, within each of its limits" {
+  local file=$REPO_ROOT/sops/denials.md limit
+  while IFS= read -r limit; do
+    grep -qF -- "$limit" "$file" || { echo "sops/denials.md no longer says: $limit" >&2; return 1; }
+  done <<'LIMITS'
+Each is taken once, in this order.
+5. After a refusal that gives no reason ("Permission to use Bash with command ... has been denied" and nothing more)
+the same command once more, as a call of its own, without the parts it does not need
+without any part a deny rule of yours names, and not at all when what is left still matches one.
+a call of their acts that had a part a deny rule names
+a browser, a server or a sandbox for the project's own tests
+runs `team` scripts your brief or role names
+itself or through a script it runs
+Such a `team` script is covered although its own work reaches the network or changes the task branch's refs; it is never covered when the call, or a script it runs, touches a secret or production, or merges, approves or answers anything.
+and run what you leave out no other way.
+All of these hold; for way 5 they are asked of the command as it runs again:
+A kernel refusal is never covered
+Every file it wrote is in your write set
+Every part of the call was one of the acts the ways below cover
+It read or wrote no guarded path:
+nothing under `~/.claude/` or `~/.config/`;
+no path a Read, Edit or Bash deny rule of yours names
+nothing under `~/.no-mistakes/`
+A call with any such part, left out or not, stays a `blocked` report
+but for what way 5 says of a `team` script's own work
+It reads or writes a secret: a key, token or credential file, or an `.env` file but a committed template such as `.env.example`.
+It starts a container, a session or another agent, or a server, a browser or a sandbox that way 5 does not allow.
+It reaches the network:
+It changes git's config, refs or history
+It kills or deletes anything.
+It touches production, or merges, approves or answers anything
+It runs `sudo`, `docker`, `systemctl`, `op` or `claude`, or a `team` script that way 5 does not allow.
+It writes outside your write set.
+never a redo of a redo
+A redo refused again is a `blocked` report with both refusals, and no further way.
+LIMITS
 }
 
 # The names team-janitor tmp may remove (bin/lib/tmp-leftovers): each line a maker, a project of

@@ -41,7 +41,7 @@
 #   team queue propose <id> --project <project> --summary <text> --body <file> [--kind <kind>]
 #     [--priority <1-4>] [--size S|M|L] [--path feature|bug|small|research] [--after <conditions>]
 #     [--waits <text>] [--from <tasks>] [--guarded <text>] [--alone yes|no] [--takes <ids>]
-#   team queue amend <id> [a field's option]... [--body <file>]
+#   team queue amend <id> [a field's option]... [--body <file>] | ready <id>
 #   team queue approve <id> (--message <message id> | --by coordinator --reason <text>) | drop <id>
 #     --reason <text>
 #   team queue take T<n> <id>... [--part] | set <table> | tidy | import
@@ -65,6 +65,7 @@
 #   team guard fence [--coordinator | --assistant]
 #   team hook codegraph-reminder | consult-record
 #   team render-config mcp --role <role> --task <task> --session <name> --launcher <path>
+#     [--project <name> --worktree <path>]
 #   team uptake codegraph [--project <name>] [--since <time>] [--until <time>] [--split <time>]
 #     [--json]
 #   team fetch <link> [(--at <times> | --changes) [--video <n>]] [--json]

@@ -230,10 +230,11 @@ Measured by hand on 2026-12-17 with CodeGraph 1.6.5: a stand-in's two calls took
 
 So that admission can rest on what work costs on this machine, each reading also keeps what it saw running in `capacity/live.json`, and each item that ended adds one line to `capacity/costs.jsonl`: `{at, kind, peak_bytes, cpu_seconds, seconds, measure}`, its `measure` `docker` for a stack (`docker stats`' use) and `footprint` for the rest, the working set plus the swap.
 A line from before T883 has the measure `working_set`, the working set without the swap: it stays a sample of its kind beside the `footprint` lines, and a peak kept in `live.json` under `working_set` ends as a `footprint` line.
+A session's line also has `session`, the id `capacity/live.json` kept it under, and `task`, the task the readings placed it in, so a session's peak can be joined to its launch and its task; no other kind's line has them, no estimate reads them, and a session's line from before them is a sample as before.
 
 | Kind | Ends when | Its peak |
 | - | - | - |
-| `session:<role>` | the session list no longer has the session | the highest, over the readings, of its use (its scope's footprint on Linux, its tree's memory elsewhere) plus its `runs`, so it holds the test runs it starts and never a heavy run |
+| `session:<role>` | the session list no longer has the session | the highest, over the readings, of its use (its scope's footprint on Linux, its tree's memory elsewhere) plus its `runs`, so it holds the test runs it starts and never a heavy run; its line also names its `session` and `task` |
 | `stack:<project>` | Docker no longer runs the stack | the highest memory the readings saw it use |
 | `gate` | no gate pipeline runs | the highest memory its daemon used while one ran |
 | `heavy:<kind>`, `test:<kind>` | `team-heavy run` or `test` ends | the highest of its scope's footprint, sampled every 2 seconds from the first look that reads any and once more inside the scope as the command ends (elsewhere its process tree's resident memory, its process group and every descendant of the command, one GNU `timeout` moved to a group of its own included, sampled the same way) |
@@ -317,8 +318,8 @@ Who asks:
 | `team-heavy test` | `test:<kind>`, by `admit --entry` with its run table entry and no lock | waits ("A test run's wait" below); under a test run already (`TEAM_RUN_ENTRY`), and with no team home, it asks nothing |
 | a worker's call through the router (`bin/lib/test-router`) | `test:<project>:<command>`, as a `team-heavy test` run of the whole call | as `team-heavy test` |
 
-The router routes only a call that starts with one of its project's test commands, `NAME=value` settings, quoted or not, and one leading `cd <dir>` aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
-It reads the call by the rule `bin/lib/test-router`'s header states, runs none of a setting's value, and refuses nothing, so every other call runs as it did.
+The router routes only a call that starts with one of its project's test commands, `NAME=value` settings, quoted or not, one leading `cd <dir>` and one leading load of the stack's environment (`eval "$(<path>/team-stack env)"`, ended by `&&`, `;` or a line end) aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
+It reads the call by the rule `bin/lib/test-router`'s header states, runs none of a setting's value, and refuses nothing of its own, so every other call runs as it did; the `team-heavy test` run it makes of a call refuses one that runs a whole test file, as any test run does ("A whole test file" below).
 The coordinator turns it on for a project with the key `test_commands` of its entry in the project registry (`team project --help=full`), each command 1 to 4 words, a longer one listed before a shorter one it starts with, since the first that matches names the kind.
 A list names every command the project wants routed, an empty list turns the route off, and a project without the key has none.
 `team-worker` gives the route to a builder's, planner's and reviewer's session at its launch, so a session keeps what it was launched with.
@@ -383,6 +384,16 @@ The first time it is not admitted it says `team-heavy: waiting up to <n> minutes
 A wait that outlives its Bash call therefore goes on in the background, and the worker waits for it there.
 At the wait's end it exits 75 with `team-heavy: no room after <n> minutes: <reason>; report paused with this line`, and at level none at once.
 When the asking itself fails, or no entry can be made, it says `team-heavy: warning: could not ask for memory (<reason>); running without admission` and runs the command: its entry, when it has one, is admitted with the kind's estimate, so later passes count it.
+
+### A whole test file
+
+`team-heavy test`, which a worker's routed call runs through, refuses a command that runs a whole test file or more, before it asks, makes or starts anything, and exits 77:
+
+`team-heavy: this runs every test of <files>: name the ones your change reaches, for example <the runner's way>; for the whole file run: team-heavy test --whole-file "<why>" -- <command>`
+
+A command that names no file says `this runs every test <runner words> finds`, and more than 3 files print as `<first> and <n> more`.
+The run needs either a name, the way its runner takes one (`-f '<part of one name>|<part of another>'` for bats), or `--whole-file` with the reason, one line of text, which goes on the run's cost line as `whole_file`.
+What names a test, runner by runner, is the data of `bin/lib/test-names.json`, judged by `bin/lib/test-names.jq`: a runner with no row is not judged, nor is a command under a test run already or with `--whole-file`, and data of the wrong shape fails a run that is judged, with its reason (exit 1).
 
 ### Memory pressure
 
@@ -484,6 +495,7 @@ It runs on the lease holder, once each task's live workers have answered the coo
    its `roles`, and the `stowed`'s, are the task's unfinished work, then, while no launch but an ops one has followed its latest `stowed`, each role of that `stowed` that nothing has ended since, so a second stow with no such launch before it keeps the names of the workers that wait;
 2. sessions: `claude stop` then `claude rm` for each `T<n>-<role>` session in any state but stopped (`claude agents --json --all`, which also lists one whose turn is done), a ticket builder's `T<n>-builder-NN` among them; an ops session is ended with `team-ops-end`, never carried; one that will not stop refuses its task;
 3. stacks: `team-stack stop --worktree <path>` for each worktree whose project has a stack block, its data kept (`team-stack down`, saving the logs, with `--down`); one that fails is said, and the task still stows;
+   one that fails with Docker off, its daemon not to be connected to, is no failure: the step says there is nothing to stop;
 4. checkpoint: `team-checkpoint --force`, once per run, none when every task left was stowed already and no session was stopped;
 5. branches: each task branch pushed to its origin when strictly ahead, checked again first; a ticket worktree is kept only when the checkpoint's `wip/<project>/T<n>--NN` holds its head and uncommitted changes, else it refuses its task;
 6. stowed: one `stowed` per task, with `cause` `level` (the default) or `handoff`; none when the task is stowed from this machine already, as step 1 has it, with the same worktrees.
@@ -494,10 +506,15 @@ It runs on the lease holder, once each task's live workers have answered the coo
 A refused task is said on stderr with its reason, the others still stow, and the exit is 1; `--json` prints `{tasks: [{task, worktrees, roles, sessions, cause}], refused: [{task, reason}]}`.
 
 A stow under way is recorded, so a compaction or a restart between the STOW and the run never plans the same stow again: the level and handoff skills run `team-stow <tasks> --begin` (or `--all --begin --cause handoff`) before they send STOW, which only logs each open task's `stowing` with none standing, saying "stowing: T<n> since <ts>" (or "already since <ts>"), and for a task stowed from this machine already logs none, saying "stowing: T<n> is stowed from <machine> already".
+A step that fails and still leaves its task stowed, a stack's stop or down or a `claude rm` after its `claude stop`, is logged at once as `stow-step-failed` (`{machine, step, reason}`, with `project` for a stack), which `team-resume`'s report names until the task's next launch, an ops launch apart.
 A task refused after its `stowing` gets a `stow-failed` with the refusal as its `reason`, and a run that stops on a step (a checkpoint that fails, exit 1 or 75) logs, from its exit trap, a `stow-failed` with "the run stopped: <its last error line>" for each task whose `stowing` stands and that it did not stow.
 While a `stowing` stands, `team-capacity plan` never names the task to stow, resume or launch, and counts what it holds as freed already, so no other task stows in its place; `team-state` shows "stowing since <ts>", and `team-sweep` names one standing 30 minutes with no `stowed` or `stow-failed` ("T<n> stowing: stowing since <ts> (<cause>), with no stowed; next: run team-stow T<n>, which finishes the stow or logs stow-failed").
 
 A task is stowed, waiting to resume, while its latest `stowed`, for the level or a handoff, or its `stow-failed`, which keeps its `stowing`'s roles, names roles to relaunch and no launch follows it (`stowed_awaiting_resume` in `bin/lib/ledger.jq`); a stowed with no `cause`, as every line before `team-stow` has, is a handoff's.
+
+`team-stow T<n>... --wait`, or `--all`, only reads: it waits until each live worker, ops apart, of the tasks whose stowing stands has logged its `paused` `stowed` after it, a topic's included, ends at the last one or after 10 minutes, and names each that has not answered (its header has the lines it prints as it waits and ends).
+An answer counts only if its pause still stands when the wait reads it: a worker whose pause a `resumed` had already ended has gone on and is still waited for, however old the `stowing`; an answer the wait has counted is not taken back by a later `resumed`.
+The level and handoff skills run it in the background after they send STOW, in place of waiting themselves.
 
 `team-stow T<n>... --stop-runs` does only this, on any machine: `team-heavy stop --task T<n>` ends every live run of the task in the run table, heavy or test, waiting or running, and in each of the task's worktrees whose project delivers through no-mistakes, `no-mistakes axi abort` cancels the run `no-mistakes axi` shows active on its branch.
 A worker blocked in a foreground test or gate then returns and reads the STOW already sent; a manual drop runs it right after the STOWs, and an automatic one does not, so a running test or gate finishes.

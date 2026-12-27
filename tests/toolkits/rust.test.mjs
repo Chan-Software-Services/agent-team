@@ -421,7 +421,7 @@ fetch_advisories() { :; }
 run_rust() {
 ${body}
 }
-root=$PWD base=origin/dev changed=1 PATH=$PWD/none
+root=$PWD base=origin/dev changed=1 tests_only='' PATH=$PWD/none
 run_rust
 `;
   const env = { PATH: testPath({ withOp: false }), LOG: log };
