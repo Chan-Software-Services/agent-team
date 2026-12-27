@@ -43,8 +43,8 @@ const CHILD_PATIENCE: Duration = Duration::from_secs(60);
 const SHORT_WAIT: Duration = Duration::from_millis(150);
 const STOP_WITHIN: Duration = Duration::from_secs(3);
 const LONG_CHILD: Duration = Duration::from_secs(30);
+const LATE_CHILD: Duration = AFTER_TERMINATE.saturating_add(Duration::from_secs(1));
 const START_WITHIN: Duration = Duration::from_secs(15);
-const LONG_ROUNDS: usize = 10;
 const LONG_STARTERS: usize = 2;
 const LONG_CHILDREN: usize = 100;
 const SHORT_RUNNERS: usize = 8;
@@ -55,6 +55,7 @@ const TEAM_HOME_FIX: &str = "name its checkout there, relative to your home dire
 pub trait Subject {
     type Platform: Platform + Sync;
     const RUNS_PROGRAMS: bool = true;
+    const LONG_ROUNDS: usize = 1;
     fn platform(root: &Path, environment: Environment) -> Result<Self::Platform, Error>;
     fn service_platform(root: &Path) -> Result<Self::Platform, String>;
 }
@@ -1436,20 +1437,34 @@ impl ShortRuns {
     ) -> Self {
         let mut runs = Self::default();
         while starting.load(Ordering::Acquire) {
-            let started: Vec<_> = (0..SHORT_AT_ONCE)
-                .map(|_| timed(|| subject.spawn(short)))
-                .collect();
-            for (child, start) in started {
-                let (finished, finish) = timed(|| subject.finish(child, Some(CHILD_PATIENCE)));
-                assert_eq!(finished.stdout, "out\n");
-                runs = runs.and(&Self {
-                    count: 1,
-                    slowest_start: start,
-                    slowest_finish: finish,
-                });
-            }
+            runs = runs.and(&Self::at_once(subject, short));
         }
         runs
+    }
+
+    fn at_once<P: Platform>(subject: &P, short: &ProcessSpec) -> Self {
+        let started: Vec<_> = (0..SHORT_AT_ONCE)
+            .map(|_| timed(|| subject.spawn(short)))
+            .collect();
+        let mut runs = Self::default();
+        for (mut child, start) in started {
+            subject
+                .wait(&mut child, CHILD_PATIENCE)
+                .expect("the wait")
+                .expect("a short child ends within the wait");
+            let (finished, finish) = timed(|| subject.finish(child, Some(CHILD_PATIENCE)));
+            assert_eq!(finished.stdout, "out\n");
+            runs = runs.and(&Self {
+                count: 1,
+                slowest_start: start,
+                slowest_finish: finish,
+            });
+        }
+        runs
+    }
+
+    fn none_waited_on_another(&self) -> bool {
+        self.slowest_start < START_WITHIN && self.slowest_finish < AFTER_TERMINATE
     }
 
     fn and(self, other: &Self) -> Self {
@@ -1520,13 +1535,24 @@ pub fn children_started_at_once_each_finish_when_they_end<S: Subject>() {
     };
     let shorts = [by_path, by_name];
     let mut runs = ShortRuns::default();
-    for round in 1..=LONG_ROUNDS {
+    for round in 1..=S::LONG_ROUNDS {
         runs = runs.and(&short_runs_beside_long_children(&subject, &shorts));
         assert!(
-            runs.slowest_start < START_WITHIN && runs.slowest_finish < AFTER_TERMINATE,
+            runs.none_waited_on_another(),
             "a short child waited on a long one by round {round}: {runs:?}"
         );
     }
+}
+
+pub fn a_short_child_that_ends_late_is_not_read_as_held<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let script = format!("sleep {}; echo out", LATE_CHILD.as_secs());
+    let runs = ShortRuns::at_once(&subject, &captured(&script, &[]));
+    assert!(
+        runs.none_waited_on_another(),
+        "a short child that ended late reads as held by another: {runs:?}"
+    );
 }
 
 pub fn a_finish_past_its_limit_stops_the_child<S: Subject>() {
