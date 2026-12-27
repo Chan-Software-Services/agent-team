@@ -1,10 +1,11 @@
 # The guarded paths: the changes a merge is named to Daniel for. No merge is refused for them:
-# team-merge's post to the task's thread names each path the PR changes (each rename's old path
-# too) that matches a line that applies to the PR's project, with the line's area, and the review
-# says what a change to them lets through. The list is kept short on purpose: what it leaves out
-# (test configs, scripts, dependencies, the agents' instruction files, names that merely hold an
-# auth word) is not named, and a reviewer still names an area by what the code does, so a change
-# the list misses, an auth check in a file of any name say, is named by its area.
+# team-merge's post to the task's thread names the paths the PR changes (each rename's old path
+# too) that match a line that applies to the PR's project, at most five and how many more, with
+# their areas, and the review says what a change to them lets through. The list is kept short on
+# purpose: what it leaves out (test configs, scripts, dependencies, the agents' instruction files,
+# names that merely hold an auth word) is not named, and a reviewer still names an area by what the
+# code does, so a change the list misses, an auth check in a file of any name say, is named by its
+# area.
 # One pattern per line: its area, optionally followed by @<project>, the registry name of the one
 # project the line applies to, or @own, the team's own project (own_project in bin/lib/team.sh);
 # a line with no @ applies to every project. Then one space, then an extended regular expression

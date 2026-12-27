@@ -102,8 +102,8 @@ def walk_parks: .unparked as $unparked | [.fold.parks[] | select(IN(.id; $unpark
 # Whether a walk state's task waited for Daniel's merge word, as tasks did until merges asked
 # nobody: the fold's phase is awaiting-merge, and of the task's events still to come ($all from the
 # fold's place on), the next that ends such a wait, a merge-approved, a merged, a pr or a review, is
-# a merge-approved. A merge with no such word waited on nobody, and a wait still open at the walk's
-# end is none.
+# a merge-approved. A merge with no such word waited on nobody, and a wait that no later event ends
+# is none.
 def awaited_merge_word($all):
   (.fold | lifecycle_phase) == "awaiting-merge"
   and (first($all[.fold.seen:][] | .event | select(IN("merge-approved", "merged", "pr", "review"))) // null) == "merge-approved";

@@ -646,7 +646,7 @@ launched T1-reviewer 6c7d8e9f"
   # nothing asked of Daniel.
   reports "$rereviewer" verdict verdict=pass target="$url" findings="$zero" guarded='[]'
   ok team-next T1 --report "$id"
-  assert_equal "$(tail -n 1 <<<"$output")" "checks: arm team-next T1 --ci with Bash run_in_background unless it is already running: it waits on the checks of $url at ${fix:0:8}, then merges the PR or hands a red check back as a round"
+  assert_equal "$(tail -n 1 <<<"$output")" "checks: arm team-next T1 --ci with Bash run_in_background unless it is already running: it waits on the checks of $url at ${fix:0:8}, then merges the PR when its gates hold, says what holds it, or hands a red check back as a round"
   ci_wait_ends passed "$fix"
   ok team-next T1 --ci
   assert_equal "$(tail -n 1 <<<"$output")" "merge: $url at $fix, agent-review success, checks green; rulings: (1) minor: Approve the plan; why: It is small; if wrong: A fix round; tell Daniel of them when you tell them of the merge, in your post to the task's thread with team post T1 --file <text>"

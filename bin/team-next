@@ -304,8 +304,8 @@
 # under it or none, and gone when its session is not live. For a pass on a PR, whatever its
 # checks show, the last line arms the checks wait and no merge line is printed:
 # "checks: arm team-next T<n> --ci with Bash run_in_background unless it is already running: it
-# waits on the checks of <url> at <short>, then merges the PR or hands a red check back as a
-# round".
+# waits on the checks of <url> at <short>, then merges the PR when its gates hold, says what
+# holds it, or hands a red check back as a round".
 # For a pass with no PR (a review-ready, a gated or Disclosure task's, a later phase's whose earlier
 # PR GitHub says is merged, or one on the head of a branch replacing the task's open PR, which a
 # branch-renamed's replaces names and the new PR's report ends), the message telling the holder to
@@ -774,7 +774,7 @@ round_line() {
 
 # arm_line <url> <short head>: the line that arms the checks wait of a pass on that PR and head.
 arm_line() {
-  echo "checks: arm team-next $task --ci with Bash run_in_background unless it is already running: it waits on the checks of $1 at $2, then merges the PR or hands a red check back as a round"
+  echo "checks: arm team-next $task --ci with Bash run_in_background unless it is already running: it waits on the checks of $1 at $2, then merges the PR when its gates hold, says what holds it, or hands a red check back as a round"
 }
 
 # notes_clause: the merge line's clause on the task's queued review notes (see the header), from

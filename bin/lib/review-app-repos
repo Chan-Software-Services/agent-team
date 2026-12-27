@@ -1,7 +1,7 @@
 # The repositories beside the team's own whose agent-review the reviewer App (bin/lib/review-app)
 # posts, one <owner>/<name> line each; blank lines and lines starting with # are skipped.
 # A committed constant, never a record: it changes only through a PR to dev, and bin/lib/guarded
-# holds it, so the merge's post names each change of it to Daniel. It is read (review_app_repos in
-# bin/lib/team.sh) only while bin/lib/review-app names the App: with the App off, a listed project's
-# agent-review is the commit status its reviewer sets.
+# holds it, so the merge's post tells Daniel that a guarded path changed. It is read
+# (review_app_repos in bin/lib/team.sh) only while bin/lib/review-app names the App: with the App
+# off, a listed project's agent-review is the commit status its reviewer sets.
 Chan-Software-Services/Conventioner

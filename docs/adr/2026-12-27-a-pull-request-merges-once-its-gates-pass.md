@@ -13,7 +13,7 @@ The team waited on Daniel's word for most of its merges, a median of an hour eac
 Daniel decided that no merge needs a word: a pull request merges by itself once its gates pass.
 That decision is the standing grant for every merge, and each gate only narrows it, as [ADR 0004](0004-authority-is-verified-never-granted.md) requires.
 
-The gates are an approved plan that has not changed since, a change inside that plan's scope and from the task's branch, a passed review of the exact head with no blocking, correctness, security or real-data finding open, every required check and the project's local checks, the reviewer App's check where the App posts it, a holding audit of each proof the change carries, and no merge stop.
+The gates are an approved plan that has not changed since, a change inside that plan's scope and from the task's branch, a passed review of the exact head, or of the head a clean catch-up of the base was made from, with no blocking, correctness, security or real-data finding open, every required check and the project's local checks, the reviewer App's check where the App posts it, a holding audit of each proof the change carries, and no merge stop.
 The coordinator may approve a changed plan again, but never with a path that Daniel's own approval did not cover.
 A gate that does not hold goes to the coordinator as work to do, never to Daniel as a question whether to merge anyway, since a word that gets past a gate would bring back the wait and the list.
 
@@ -23,7 +23,7 @@ A revert of a merge on the team's own project within 7 days stops merges there u
 
 ## Consequences
 
-- A change to a guarded path, the team's own merge rules included, is live before Daniel has seen it; they are told in the task's thread, with the paths named and how to revert.
+- A change to a guarded path, the team's own merge rules included, is live before Daniel has seen it; they are told in the task's thread, when it has one, with at most five of the paths named and how to revert.
 - A pull request is judged by the rules in force before it, so none loosens its own check.
 - A gate that cannot be passed, as when the reviewer App is off, leaves only a merge by hand on GitHub, which is Daniel's.
 - The development loop is otherwise as before: `team-next` decides each next step from the ledger, a step that needs Daniel parks its task, and the rest of the team goes on.

@@ -28,7 +28,7 @@ Every gate holds, or the PR does not merge:
 - **The project's local checks pass** on the head, through `team-checks`.
 - **No running session loses a hook**, for the team's own code ("A hooked file that moves").
 
-A guarded path or a guarded area the review names is no gate: the merge's post names it to Daniel ("The paths a merge post names").
+A guarded path or a guarded area the review names is no gate: the merge's post names the guarded paths to Daniel, at most five and how many more, or else the review's areas ("The paths a merge post names").
 
 `merge_gates` in `bin/lib/ledger.jq` derives the gates the ledger shows, once, for `team-merge` and for every reader that says what `team-merge` would do: `team-next`, `team-state` and `team-sweep`.
 The readers judge on the ledger (`team-state` adding GitHub's branch and files, `team-next` the proofs' audits), so they can offer a merge that `team-merge` then refuses for what only it can see.
@@ -51,7 +51,7 @@ A check box is a check of the PR's own code, which `team-merge` runs: once every
 Its form is a line reading ``- [ ] check: `<command>` ``, or ticked, with any text after the closing backtick, and a tick is no proof of a run: the box is done only when the ledger holds a passing `pre-merge-check` of that command at that head.
 The command is words joined by single spaces, each matching `^[A-Za-z0-9_./:=,@+%?&#~-]+$`, the first a relative path with no `..` part and no leading `/` or `-`, naming a file of the head's tree with mode `100755`: no environment assignment, quote, redirection or other shell syntax, and it runs through no shell.
 It runs only when the review that stands for the head lists that exact command in its verdict's `checks`; else the merge is refused, and a `rereview` or a `verify` that lists it covers it.
-It always runs with a cleaned environment and a fresh home, where it finds no login (`team-merge --help` says what that environment does not hold), so a check that needs a login is written as a step done by hand.
+It always runs with a cleaned environment and a fresh home, which pass it no login (`team-merge --help` says what that environment does not hold), so a check that needs a login is written as a step done by hand.
 Its log is under `${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/<task>/<head>/`, and a pass removes it.
 
 Every other open box in that section is a step to do before the merge: once it is done, whoever runs `team-merge` ticks it in the body and runs it again, and the builder who wrote it never ticks it.
@@ -67,7 +67,7 @@ Once the code checkout has followed a merge that changed a settings file's hooks
 
 ## When a gate does not hold
 
-`team-merge` names every reason it cannot merge, each once, and merges nothing; `team-next T<n> --ci`'s `merge held:` line, `team-state` and `team-sweep`'s `merge-held` name those the ledger shows.
+`team-merge` names every reason it cannot merge, each once, and merges nothing; `team-next T<n> --ci`'s `merge held:` line names those the ledger shows, and `team-state` and `team-sweep`'s `merge-held` the first of them and how many more.
 Nobody asks Daniel to merge the PR anyway: the coordinator clears each reason, then runs `team-merge T<n>` again.
 
 | What does not hold | The step |
@@ -361,7 +361,7 @@ These steps set the App up once, in T276, when a PR of agent-team still merged o
 
 A project beside agent-team can have its `agent-review` posted by the reviewer App too, so that its base can require a check no session's token can post, and a queued base be held by its own rules with no update ruleset (`sops/machine-setup.md`, "What holds each base and `main`") (T687).
 
-- `bin/lib/review-app-repos` names those projects' repositories, one `<owner>/<name>` line each, beside `bin/lib/review-app`: a committed constant read by `review_app_repos` and `review_app_repo_lines` in `bin/lib/team.sh`, never a registry key, and a guarded path, so the post of a merge that changes it names it to Daniel.
+- `bin/lib/review-app-repos` names those projects' repositories, one `<owner>/<name>` line each, beside `bin/lib/review-app`: a committed constant read by `review_app_repos` and `review_app_repo_lines` in `bin/lib/team.sh`, never a registry key, and a guarded path, so the merge's post tells Daniel that a guarded path changed.
   It names `Chan-Software-Services/Conventioner`.
 - It is read only while the App is on: with the App off, a listed project is held as before, and a malformed list is not read, so it can never stop the App being turned off.
   While the App is on, a malformed list (a line that is not `<owner>/<name>`, a directory in its place) stops every script that takes the bar, naming the file.

@@ -144,7 +144,7 @@ bg_calls() {
 
 # arm_line <head>: the line a pass on PR 9 ($url, below) ends on, arming the checks wait on <head>.
 arm_line() {
-  echo "checks: arm team-next T7 --ci with Bash run_in_background unless it is already running: it waits on the checks of $url at ${1:0:8}, then merges the PR or hands a red check back as a round"
+  echo "checks: arm team-next T7 --ci with Bash run_in_background unless it is already running: it waits on the checks of $url at ${1:0:8}, then merges the PR when its gates hold, says what holds it, or hands a red check back as a round"
 }
 
 # passed <team-next arguments>...: team-next takes the reviewer's pass, which ends on the arm line

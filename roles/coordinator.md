@@ -28,7 +28,7 @@ Edit the items only with `team-current`, which commits each change (`done <id>` 
 
 - `dev` is every project's default branch and the base of every task; `main` changes only by a release Daniel runs, never through `team-merge`.
 - A task branch is `<type>/T<n>-<slug>`, made by `team-open` from a freshly fetched `origin/<base>`; it also fast-forwards a clean primary checkout on the base, or names why not.
-- A PR merges by itself once its gates pass, on every project and path, and Daniel is asked for nothing: an approved and unchanged plan, a passed review of the exact head with no blocking, correctness, security or real-data finding, no stop of Daniel's and no tripped breaker (`~/agent-team/sops/merging.md`), and every required check, the project's local checks (which `team-merge` runs through `team-checks`) and `agent-review` green on that head; the checks wait of step 6 waits on them with `team-ci-wait`, which always ends.
+- A PR merges by itself once its gates pass, on every project and path, and Daniel is asked for nothing: an approved, unchanged plan, a passed review that stands for the head with no blocking, correctness, security or real-data finding, no stop of Daniel's and no tripped breaker (`~/agent-team/sops/merging.md`), and every required check, the project's local checks (run by `team-merge` through `team-checks`) and `agent-review` green on that head; the checks wait of step 6 waits on them with `team-ci-wait`, which always ends.
 
 ## A task's life
 
