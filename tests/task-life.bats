@@ -7,7 +7,7 @@
 # After each step, team-state says the phase and team-sweep finds exactly what the coordinator
 # would have to act on.
 # The last life takes each worker's report through team-next alone, from the first ticket's
-# DONE to the merge ask, as the manual's steps 4 to 6 do.
+# DONE to its merge, as the manual's steps 4 to 6 do.
 
 load helpers/common
 load helpers/treehouse
@@ -556,7 +556,7 @@ events_from() {
     "effect-claimed effect-settled conversation opened worktree-added launch done ruling plan-approved launch ticket-done launch ticket-done pr pr launch launch review review merged effect-claimed effect-settled merged effect-claimed effect-settled worktree-returned worktree-returned closed"
 }
 
-@test "a task driven through team-next alone, from its first ticket's DONE to the merge ask, leaves every turn in the ledger" {
+@test "a task driven through team-next alone, from its first ticket's DONE to its merge, leaves every turn in the ledger" {
   ok team-open home feature feat tooling "The tooling"
   local wt plan
   wt=$(jq -r .worktree <<<"$output") plan=$(jq -r .plan <<<"$output")
@@ -642,15 +642,16 @@ launched T1-reviewer 6c7d8e9f"
   agent_review_passes owner/home 7
   session_is "$rereviewer" idle working
 
-  # The pass arms the checks wait, which on green prints the default word's merge line, the plan
-  # being approved, and nothing posted or merged.
+  # The pass arms the checks wait, which on green prints its merge line and runs team-merge, with
+  # nothing asked of Daniel.
   reports "$rereviewer" verdict verdict=pass target="$url" findings="$zero" guarded='[]'
   ok team-next T1 --report "$id"
-  assert_equal "$(tail -n 1 <<<"$output")" "checks: arm team-next T1 --ci with Bash run_in_background unless it is already running: it waits on the checks of $url at ${fix:0:8}, then prints the merge ask or hands a red check back as a round"
+  assert_equal "$(tail -n 1 <<<"$output")" "checks: arm team-next T1 --ci with Bash run_in_background unless it is already running: it waits on the checks of $url at ${fix:0:8}, then merges the PR or hands a red check back as a round"
   ci_wait_ends passed "$fix"
   ok team-next T1 --ci
-  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T1 for $url at $fix, agent-review success, checks green; rulings: (1) minor: Approve the plan; why: It is small; if wrong: A fix round; tell Daniel of them when you tell them of the merge, in your post to the task's thread with team post T1 --file <text>"
-  # The sweep sends the coordinator to that merge.
+  assert_equal "$(tail -n 1 <<<"$output")" "merge: $url at $fix, agent-review success, checks green; rulings: (1) minor: Approve the plan; why: It is small; if wrong: A fix round; tell Daniel of them when you tell them of the merge, in your post to the task's thread with team post T1 --file <text>"
+  assert_equal "$(stub_calls team-merge)" '["T1"]'
+  # A merge that wait did not make, as its stub made none, is the sweep's to name.
   step awaiting-merge merge-due:-
   [[ $(git --git-dir "${BATS_TEST_TMPDIR:?}/origin/home.git" rev-parse dev) != "$fix" ]]
 

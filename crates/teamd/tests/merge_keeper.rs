@@ -220,13 +220,28 @@ impl World {
         self.served.shared.inbox.beat();
     }
 
-    fn posted(&self) -> Vec<Value> {
+    fn logged(&self, kind: &str) -> Vec<Value> {
         fs::read_to_string(ledger_path(self.served.home()))
             .unwrap_or_default()
             .lines()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .filter(|event| event["event"] == "inbox-posted")
+            .filter(|event| event["event"] == kind)
             .collect()
+    }
+
+    fn posted(&self) -> Vec<Value> {
+        self.logged("inbox-posted")
+    }
+
+    fn until_closed(&self) -> Value {
+        let until = Instant::now() + WAIT;
+        loop {
+            if let Some(closed) = self.logged("item-closed").pop() {
+                return closed;
+            }
+            assert!(Instant::now() < until, "no item closed in the ledger");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     fn until_posted(&self, count: usize) {
@@ -367,6 +382,36 @@ fn a_new_head_of_a_listed_pr_is_posted_again_and_the_same_head_is_not() {
     );
     world.went(&again, "7005");
     world.until_posted(2);
+}
+
+#[test]
+fn a_held_pr_item_the_rules_no_longer_give_closes_at_the_next_read_and_no_list_is_posted_for_it() {
+    let mut world = world(
+        Setup {
+            ledger: vec![old_post()],
+            spacing: Spacing {
+                hour: HOUR * 3,
+                retry: RETRY,
+            },
+            ..Setup::default()
+        },
+        &json!([candidate("abc1234")]),
+    );
+    let until = Instant::now() + WAIT;
+    while world.logged("item-opened").is_empty() {
+        assert!(Instant::now() < until, "the item is never held");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    world.rules(&json!([]));
+    let closed = world.until_closed();
+    assert_eq!(closed["item"], json!(format!("request/pr/{URL}")));
+    assert_eq!(closed["reason"], json!("settled"));
+    assert!(
+        world.job_within(HOUR * 3 + QUIET).is_none(),
+        "the hour passed with no PR to name"
+    );
+    assert_eq!(world.posted().len(), 1);
 }
 
 #[test]

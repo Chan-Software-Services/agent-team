@@ -45,7 +45,7 @@ filtered_programs() {
   cat <<'ROWS'
 open|open_ledger_events
 worded|ledger_events | default_events
-worded|ledger_events | default_events | delegation
+worded|ledger_events | default_events | map(.scope)
 ROWS
   for n in {1..14}; do
     echo "T$n|[inputs | fromjson? | select(type == \"object\" and .task == \"T$n\") | canonical_event | wire_upcast]"
@@ -386,11 +386,11 @@ table_kinds() {
   local kinds
   run -0 --separate-stderr filter_kinds
   kinds=$output
-  assert_contains "$kinds" merge-delegated
+  assert_contains "$kinds" merge-breaker-tripped
   run -0 --separate-stderr table_kinds "$lib"
   assert_equal "$output" "$kinds"
 
-  # A wire that renames a default word's kind gives a word the filter does not look for.
+  # A wire that renames a kind that stops merges gives a word the filter does not look for.
   copy=$BATS_TEST_TMPDIR/copy
   mkdir "$copy"
   copy_bin "$copy/bin"

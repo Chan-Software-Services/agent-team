@@ -8,10 +8,9 @@
 #
 # jq also parses every line it is given, and most of the ledger is closed tasks' events, so
 # ledger_read drops lines as text first. Only a read of one task's events, of every open task's
-# events, or of the default merge word's may use it. A read that needs a closed task's lines may
+# events, or of the stops of merges may use it. A read that needs a closed task's lines may
 # not, and passes the ledger to ledger_jq itself:
-#   the standing withdrawals of the default word (default_withdrawals), which count the projects of
-#     every task;
+#   the standing stops of merges (default_withdrawals), which count the projects of every task;
 #   the sweep, team-merge's snapshot, the thread archive, the digest, the retro and team-current
 #     check.
 # team-time gives the ledger to jq programs of its own.
@@ -96,11 +95,11 @@ ledger_jq() {
 }
 
 # The words ledger_read's filter looks for: the kind that closes a task (the lifecycle table's
-# "close" effect) and the default merge word's kinds (default_kinds in ledger.jq). A kind the wire
-# renames to one of them goes here too; tests/ledger-read.bats holds the list to the tables.
+# "close" effect) and the kinds that stop merges or give them back (default_kinds in ledger.jq). A
+# kind the wire renames to one of them goes here too; tests/ledger-read.bats holds the list to the
+# tables.
 LEDGER_CLOSE_KIND=closed
-LEDGER_DEFAULT_KINDS=(merge-default-withdrawn merge-default-restored merge-delegated
-  merge-delegation-withdrawn merge-breaker-tripped)
+LEDGER_DEFAULT_KINDS=(merge-default-withdrawn merge-default-restored merge-breaker-tripped)
 
 # The ledger's lines that <mode>, as ledger_read takes it, needs, or 1 when a step failed:
 # _ledger_lines <mode> <ledger>

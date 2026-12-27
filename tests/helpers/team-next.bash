@@ -144,7 +144,7 @@ bg_calls() {
 
 # arm_line <head>: the line a pass on PR 9 ($url, below) ends on, arming the checks wait on <head>.
 arm_line() {
-  echo "checks: arm team-next T7 --ci with Bash run_in_background unless it is already running: it waits on the checks of $url at ${1:0:8}, then prints the merge ask or hands a red check back as a round"
+  echo "checks: arm team-next T7 --ci with Bash run_in_background unless it is already running: it waits on the checks of $url at ${1:0:8}, then merges the PR or hands a red check back as a round"
 }
 
 # passed <team-next arguments>...: team-next takes the reviewer's pass, which ends on the arm line
@@ -262,8 +262,9 @@ checks() {
 # state and head, its checks as the head's commit statuses with no check run, no workflow run of the
 # head and none of the repository in progress), so a findings round's look ends on its first look,
 # and, read only with the reviewer App on, the head's agent-review check runs and commit statuses
-# (none). With GH_QUEUE set, it answers the reads of main's rules too, a ruleset with a merge queue;
-# else those fail, as a base whose rules cannot be read.
+# (none, or with GH_APP_CHECK set the App's own check run with that conclusion). With GH_QUEUE set,
+# it answers the reads of main's rules too, a ruleset with a merge queue; else those fail, as a base
+# whose rules cannot be read.
 pr_on_github() {
   export GH_HEAD=$1 GH_BEHIND=${2:-0}
   export GH_CHECKS=${3:-'[{"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}]'}
@@ -301,7 +302,8 @@ case "$*" in
     [[ -z ${GH_FILES_DOWN:-} ]] || { echo "gh: HTTP 502: Bad Gateway" >&2; exit 1; }
     echo "${GH_FILES:-$one_file}" ;;
   "api repos/owner/proj/commits/$GH_HEAD/check-runs?check_name=agent-review&filter=latest&per_page=100")
-    echo '{"total_count": 0, "check_runs": []}' ;;
+    jq -cn --arg h "$GH_HEAD" --arg c "${GH_APP_CHECK:-}" '[{id: 4242, name: "agent-review", head_sha: $h, status: "completed",
+      conclusion: $c, app: {id: 123456, slug: "team-reviewer"}} | select($c != "")] | {total_count: length, check_runs: .}' ;;
   "api repos/owner/proj/commits/$GH_HEAD/status") echo '{"state": "pending", "statuses": []}' ;;
   "api repos/owner/proj/branches/main") [[ -n ${GH_QUEUE:-} ]] && echo '{"name": "main", "protected": true}' ;;
   "api repos/owner/proj/rules/branches/main --paginate")

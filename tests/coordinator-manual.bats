@@ -804,9 +804,6 @@ $WORKER_INSTRUCTIONS"
   grep -qF 'on a logged refusal of a word, the PR joins the list for Daniel'"'"'s per-head word (never ask in the thread), or approve a changed plan again as step 3 says;' <<<"$merge"
   grep -qF 'and on agent-team through own commits under the carry'"'"'s rules (`sops/merging.md`);' <<<"$merge"
   grep -qF 'after a merge on the default word, post with `team post` the text of any post it says failed' <<<"$merge"
-  # The texts the manual quotes are the scripts' own.
-  grep -qF '"merge on the default word: run team-merge' "$REPO_ROOT/bin/team-next"
-  grep -qF '" | default word covers it"' "$REPO_ROOT/bin/lib/ledger.jq"
   # The reviewer's verdict report goes to team-next, with the numbers sent back.
   grep -E '^\| `ticket-done`, `review-ready`, `merged-base`, `verdict`, `gate`, `done` \| `team-next` \|' "$manual"
   # A PR from a branch the gate moved the builder to is logged as the task's branch.
@@ -885,8 +882,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   local sop=$REPO_ROOT/sops/merging.md contract=$REPO_ROOT/bin/lib/ledger-contract.json kind areas
   [[ -f $sop ]]
   grep -qF '`team-merge --help` is the exact reference' "$sop"
-  grep -qF '`merge_authority` in `bin/lib/ledger.jq`' "$sop"
-  grep -qF 'def merge_authority($url; $head; $project; $own; $withdrawals):' "$REPO_ROOT/bin/lib/ledger.jq"
+  grep -qF '`merge_gates` in `bin/lib/ledger.jq`' "$sop"
+  grep -qF 'def merge_gates($url; $head; $project; $own; $withdrawals):' "$REPO_ROOT/bin/lib/ledger.jq"
   # The words' and the withdrawals' events, each written by team-log, and the commands that log
   # them.
   for kind in merge-approved plan-approved plan-approval-withdrawn merge-default-withdrawn merge-default-restored \
@@ -925,19 +922,22 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   # The texts the scripts print, as the SOP quotes them.
   grep -qF '"(clear each reason, then run team-merge <target> again)"' "$sop"
   grep -qF 'foot="clear each reason, then run team-merge $(merge_target) again"' "$REPO_ROOT/bin/team-merge"
-  grep -qF '"merge on the default word: run team-merge T<n> for ..."' "$sop"
-  grep -qF '"merge on the default word: run team-merge \($merge) for \($facts)"' "$REPO_ROOT/bin/team-next"
-  for line in 'default word covers it' 'default word withdrawn' 'default word does not cover it: '; do
+  grep -qF '"merge: <facts>"' "$sop"
+  grep -qF '"merge held: <facts>; <each reason>"' "$sop"
+  grep -qF 'then "merge: \($facts)" else "merge held: \($facts); \($held | join("; "))" end' "$REPO_ROOT/bin/team-next"
+  grep -qF '"merge waits: <what stands>; the sweep names it once that clears"' "$sop"
+  grep -qF '"merge waits: $stands; the sweep names it once that clears"' "$REPO_ROOT/bin/team-next"
+  for line in 'gates hold' 'merges stopped' 'gates do not hold: '; do
     grep -qF "\`$line" "$sop"
     grep -qF "\" | $line" "$REPO_ROOT/bin/lib/ledger.jq"
   done
-  grep -qF '("-# Default merge word withdrawn for <T<n>, project <name> or every project> since <link>")' "$sop"
+  grep -qF '("-# Merges stopped for <T<n>, project <name> or every project> since <link>")' "$sop"
   # The inbox's rules give the withdrawal's text, and team-core's withdrawal_line marks it -# before
   # its link.
-  grep -qF 'text: ("Default merge word withdrawn for \(default_scope_text) since"' "$REPO_ROOT/bin/lib/ledger.jq"
+  grep -qF 'text: ("Merges stopped for \(default_scope_text) since"' "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF 'format!("-# {}", candidate.shown())' "$REPO_ROOT/crates/team-core/src/items/inbox.rs"
-  grep -qF '"Default merge word withdrawn for <T<n>, project <name> or every project> since <ts> (Discord message <id>, <task>)"' "$sop"
-  grep -qF '"Default merge word withdrawn for \(default_scope_text) since \(.ts) (Discord message \(.message | door_id), \(.task))"' "$REPO_ROOT/bin/lib/ledger.jq"
+  grep -qF '"Merges stopped for <T<n>, project <name> or every project> since <ts> (Discord message <id>, <task>)"' "$sop"
+  grep -qF '"Merges stopped for \(default_scope_text) since \(.ts) (Discord message \(.message | door_id), \(.task))"' "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF '"It changes guarded paths: <paths> (<areas>)."' "$sop"
   grep -qF 'It changes guarded paths: \($paths) (' "$REPO_ROOT/bin/team-merge"
   grep -qF '"Its review names guarded areas: <areas>."' "$sop"
@@ -945,28 +945,25 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qF "the team's own project merges unattended only behind the reviewer App's check, which is not set up" "$sop"
   grep -qF "the team's own project merges unattended only behind the reviewer App's check, which is not set up" "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF 'A release to `main`: it stays Daniel'"'"'s own' "$sop"
-  # The standing word, the carry, the breaker and the one list, each text the scripts print.
-  grep -qF '"merge on Daniel'"'"'s carried word: run team-merge T<n> for ..."' "$sop"
-  grep -qF 'merge on Daniel\u0027s carried word: run team-merge \($merge) for \($facts)' "$REPO_ROOT/bin/team-next"
-  grep -qF '"Standing merge word for the team'"'"'s own project since <ts> (Discord message <id>, <task>)"' "$sop"
-  grep -qF '"Standing merge word for the team'"'"'s own project since \(.ts) (Discord message \(.message | door_id), \(.task))"' "$REPO_ROOT/bin/lib/ledger.jq"
-  grep -qF '"Default merge word off for project <p> since <ts>: the circuit breaker, <revert7> reverted"' "$sop"
-  grep -qF '"Default merge word off for \(default_scope_text) since \(.ts): the circuit breaker, \(.revert[:7]) reverted"' "$REPO_ROOT/bin/lib/ledger.jq"
-  grep -qF '"Default merge word off for project <p> since <ts>: the circuit breaker (<revert7> reverted <url>, <task>)"' "$sop"
-  grep -qF '"Default merge word off for \(default_scope_text) since \(.ts): the circuit breaker (\(.revert[:7]) reverted \(.url), \(.task))"' "$REPO_ROOT/bin/lib/ledger.jq"
+  # The breaker and the one list, each text the scripts print.
+  grep -qF '"Merges stopped for project <p> since <ts>: the circuit breaker, <revert7> reverted"' "$sop"
+  grep -qF '"Merges stopped for \(default_scope_text) since \(.ts): the circuit breaker, \(.revert[:7]) reverted"' "$REPO_ROOT/bin/lib/ledger.jq"
+  grep -qF '"Merges stopped for project <p> since <ts>: the circuit breaker (<revert7> reverted <url>, <task>)"' "$sop"
+  grep -qF '"Merges stopped for \(default_scope_text) since \(.ts): the circuit breaker (\(.revert[:7]) reverted \(.url), \(.task))"' "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF '"merge all"' "$sop"
   grep -qF 'pub const HOUR: Duration = Duration::from_secs(3600);' "$REPO_ROOT/crates/teamd/src/merge_list.rs"
   grep -qF 'at most once an hour' "$sop"
   # Each merge kind the manual and the SOP name is a kind of the contract, written by team-log, or
   # by teamd for the words team-log logs through team word log, but the two team-merge alone writes
-  # and merge-due, team-sweep's finding.
+  # and merge-due and merge-held, team-sweep's findings.
   for kind in merge-breaker-tripped merge-word-refused; do
     assert_equal "$(jq -r --arg k "$kind" '[.kinds[$k].writer] | flatten | join(",")' "$contract")" team-merge
   done
   grep -qF '`merge-due` finding' "$sop"
   grep -qF '"merge-due"' "$REPO_ROOT/bin/lib/ledger.jq"
+  grep -qF '"merge-held"' "$REPO_ROOT/bin/lib/ledger.jq"
   for kind in $(grep -ohE '`(merge|plan)-[a-z-]+`' "$manual" "$sop" | tr -d '`' |
-    grep -vxE 'merge-due|merge-breaker-tripped|merge-word-refused' | sort -u); do
+    grep -vxE 'merge-due|merge-held|merge-breaker-tripped|merge-word-refused' | sort -u); do
     assert_equal "$(jq -r --arg k "$kind" '[.kinds[$k].writer // empty] | flatten | (index("team-log") != null or index("teamd") != null)' "$contract")" true
   done
   # The review briefs' guarded areas and the stow skill's row of Daniel's decisions.

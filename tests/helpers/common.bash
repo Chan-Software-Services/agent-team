@@ -779,6 +779,9 @@ state_but_teamd() {
 # and exiting <status> (default 0) on every call, for a test of a script that waits with it
 # (team-next T<n> --ci). It is CODE_CHECKOUT when a test made one (code_checkout first), else a
 # copy of bin/ made here, as with_lifecycle_from's; its calls are stub_calls team-ci-wait.
+# The checkout's team-merge, which a passed end runs, is the logging stub too, silent with exit 0
+# until the test gives it a reply (stub_reply or stub_script team-merge), its calls stub_calls
+# team-merge; REAL_TEAM_MERGE=1 leaves the checkout its own.
 ci_wait_ends() {
   if [[ -z ${CODE_CHECKOUT:-} ]]; then
     export CODE_CHECKOUT=$BATS_TEST_TMPDIR/ci-wait-code
@@ -787,6 +790,10 @@ ci_wait_ends() {
   fi
   shared_make stub "$REPO_ROOT/tests/helpers/stub"
   ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-ci-wait"
+  if [[ -z ${REAL_TEAM_MERGE:-} ]]; then
+    ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-merge"
+    [[ -e $STUB_FIXTURES/team-merge.status || -e $STUB_FIXTURES/team-merge.sh ]] || echo 0 >"$STUB_FIXTURES/team-merge.status"
+  fi
   stub_reply team-ci-wait "$(jq -cn --arg o "$1" --arg h "$2" --arg t "${4:-team-ci-wait: $1}" --argjson f "${5:-[]}" \
     '{schema: "team-ci-wait/1", outcome: $o, head: (if $h == "" then null else $h end), text: $t, failures: $f}')" "${3:-0}"
 }
@@ -2120,17 +2127,22 @@ ledger_anchor() {
     '{lines: $lines, head: $head}'
 }
 
+# lease_commit <filter>: a commit after the lease branch's head on the team home's origin, with the
+# jq <filter> applied to lease.json, which the branch does not yet point at.
+lease_commit() {
+  local origin=$BATS_TEST_TMPDIR/origin/agent-team.git blob tree
+  blob=$(lease_json | jq -c "$1" | git -C "${origin:?}" hash-object -w --stdin)
+  tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
+  git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: rewrite the lease"
+}
+
 # Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago, or, for
 # `null`, with no renewal time at all, as a lease edited by hand may be: a new commit on the
 # branch, so a renewal, which makes the lease stale on no machine (unrenewed does).
 age_lease() {
-  local origin blob tree commit
-  origin=$BATS_TEST_TMPDIR/origin/agent-team.git
-  blob=$(lease_json | jq -c --argjson m "$1" '.renewed_at = if $m == null then null else (now - $m * 60 | floor | todate) end' |
-    git -C "${origin:?}" hash-object -w --stdin)
-  tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
-  commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: age the lease")
-  git -C "${origin:?}" update-ref refs/heads/lease "$commit"
+  local commit
+  commit=$(lease_commit "$1 as \$m | .renewed_at = if \$m == null then null else (now - \$m * 60 | floor | todate) end")
+  git -C "${BATS_TEST_TMPDIR:?}/origin/agent-team.git" update-ref refs/heads/lease "$commit"
 }
 
 # Make this machine have seen the lease on the team home's origin unrenewed for <minutes>: it reads
