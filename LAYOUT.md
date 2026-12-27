@@ -228,12 +228,12 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `chrome-devtools-mcp`: the sessions' MCP server, which their settings name by `CHROME_DEVTOOLS_AXI_MCP_PATH`.
     - `code-inspector-plugin`: the build plugin whose source attributes the fixture Vue app also writes, for the host's `attr` adapter.
     - `effect`: the Effect version whose exports the effect toolkit's test holds the `effect-v4` skill's trap table to.
-    - `foldkit`: the Foldkit version that app pins, the framework of the effect toolkit's fixture app.
+    - `foldkit`: the framework of the effect toolkit's fixture app, which may run ahead of the one the Foldkit app the team builds pins.
     - `linkedom`: the document `fetch-extract.mjs` reads a page into, which runs none of its scripts.
     - `mongodb`: the driver the prod-mongo server counts and checks its dumps with, at the version the pinned MongoDB MCP server installs.
     - `playwright-core`: the engine API of the frontend toolkit's prototyping host and the browser toolkit's engine tiles, whose own installer fetches its pinned Chromium, Firefox and WebKit, never `servers/install`.
     - `typescript`: TypeScript 7, which `effect-tsgo diagnostics` needs installed beside it, though `@effect/tsgo` declares no peer.
-    - `vite`: the Vite that runs both fixture apps' dev servers, on the minor version that Foldkit app pins.
+    - `vite`: the Vite that runs both fixture apps' dev servers, moved with an eye on the one that Foldkit app pins, which it may run ahead of.
     - `vite-plugin-vue-devtools`: the plugin that brings the Vue inspector to the fixture Vue app, the one Conventioner runs.
     - `vue`: the Vue version of the fixture Vue app.
     - `vue-router`: that app's router, whose current route the `vue` adapter reads.

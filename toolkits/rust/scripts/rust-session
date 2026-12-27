@@ -17,7 +17,7 @@
 #   3. when sccache is on PATH, it has the team's compile server started
 #      (team_sccache_ensure of that checkout's bin/lib/sccache-server.sh);
 #   4. it prints the banner
-#      `rust: toolchain <channel>; cargo jobs <n|default>; sccache <on|off>; end on tests/run rust (skill rust-core)`,
+#      `rust: toolchain <channel>; cargo jobs <n|default>; sccache <on|off>; end on the checks your change reaches, CI runs the rest (skill rust-core)`,
 #      the channel read from rust-toolchain.toml, and under it what step 3 said, when it said
 #      anything.
 # The count is read once per session: a level change after it reaches tests/run rust, which reads
@@ -64,6 +64,6 @@ if [[ $sccache == on && -n $root && -f $root/bin/lib/sccache-server.sh ]]; then
 fi
 
 channel=$(sed -n 's/^channel *= *"\(.*\)" *$/\1/p' "$dir/rust-toolchain.toml" 2>/dev/null | head -n 1)
-echo "rust: toolchain ${channel:-unknown}; cargo jobs ${count:-default}; sccache $sccache; end on tests/run rust (skill rust-core)"
+echo "rust: toolchain ${channel:-unknown}; cargo jobs ${count:-default}; sccache $sccache; end on the checks your change reaches, CI runs the rest (skill rust-core)"
 [[ -z $note ]] || echo "$note"
 exit 0
