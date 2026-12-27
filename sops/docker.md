@@ -385,7 +385,7 @@ The heartbeat (`team-timers run`, every 5 minutes on the lease holder) runs the 
 
 - For each worktree it is about to return whose project has a `stack` block, it runs `team-stack down --worktree <path>`, which saves the logs into the worktree's task directory; the archive leaves them out.
 - That includes the worktree's own stack when it was started outside `team-stack` with no team labels: `down` takes it down as the open task's ("Running a worktree's stack"), so the close leaves it nothing, and a second close after a failed one finds no stack and goes on.
-- A worktree kept with `--keep-worktree` is not asked to take its stack down, but its task is closed, so the next sweep removes it, its logs saved; a project without a `stack` block is never asked of Docker.
+- A worktree kept with `--keep-worktree` is not asked to take its stack down, but its task is closed, so the next sweep removes a team stack there, its logs saved, and leaves an unowned one; a project without a `stack` block is never asked of Docker.
 - A teardown that fails stops the close with `team-stack`'s reason, the task half closed: fix the cause and run `team-close T<n>` again.
 - A project's own return command may tear its stack down as a second line (Conventioner's `th-return.sh` does).
   For a project with a `stack` block, whose stack `team-stack down` has just taken down, `team-close` runs it with `TEAM_STACK_DOWN=1` in its environment, so it can skip that second teardown: during a heavy run `team-stack down` leaves the stack's network for the sweep ("Network changes and the heavy-run lock"), and a return command's own `compose down` would remove it under that run's browser.
