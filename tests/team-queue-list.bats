@@ -320,9 +320,9 @@ approval() {
   jq -r --arg id "$1" 'select(.event == "proposal-approved" and .proposal == $id).ts' "$TEAM_HOME/ledger.jsonl"
 }
 
-# approved_at <id>: that time as the summary gives it, in UTC where the team home names no zone.
+# approved_at <id>: that time as the summary gives it: UTC, no label, with no zone in the team home.
 approved_at() {
-  date -u -d "$(approval "$1")" +'%F %H:%M UTC'
+  date -u -d "$(approval "$1")" +'%F %H:%M'
 }
 
 @test "the text is the room's line and the summary, then the view's sections, each wait's age beside it" {

@@ -9,7 +9,7 @@ use team_api::wire::{
     QueueAfter, QueueAnswer, QueueFindingsClock, QueueItem, QueueNamed, QueueReviewed, QueueWait,
 };
 use team_core::queue::steps::step_state;
-use team_model::check::doc::{StepRow, step_rows};
+use team_model::check::doc::{DOC, StepRow, step_rows};
 use team_platform::Platform;
 
 use crate::queue_list::{self, Finding};
@@ -20,7 +20,6 @@ const QUOTA_LIMIT: Duration = Duration::from_secs(30);
 const DAY: i64 = 24 * 60 * 60;
 const WEEK: i64 = 7 * DAY;
 const WINDOW_DAYS: i64 = 8;
-const DOC: &str = "docs/rust-core.md";
 pub const NEXT: &str = "run the queue-review skill";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

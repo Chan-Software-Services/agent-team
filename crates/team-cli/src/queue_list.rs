@@ -7,6 +7,7 @@ use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
 use team_api::wire::{QueueAnswer, QueueItem, QueueProblem, QueueRoot, QueueTask, QueueWait};
+use team_core::queue::health::Owner;
 use team_model::error::{Error, TeamdReason};
 use team_model::registry::Provider;
 use team_model::zone::Shown;
@@ -20,7 +21,6 @@ const PROGRAM_LIMIT: Duration = Duration::from_secs(30);
 const MAX_TREES: u64 = 16;
 const GIB: f64 = 1_073_741_824.0;
 const SUMMARY_CUT: usize = 80;
-const DANIELS: &str = "daniel";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Room {
@@ -293,7 +293,7 @@ fn findings(room: &Room, answer: &QueueAnswer, pools: &[Pool]) -> Vec<Finding> {
     let coordinators = answer
         .findings
         .iter()
-        .filter(|finding| finding.owner != DANIELS);
+        .filter(|finding| finding.owner != Owner::Daniel.as_str());
     found.extend(coordinators.map(|finding| Finding {
         task: None,
         kind: finding.kind.clone(),
@@ -345,7 +345,7 @@ fn summary(answer: &QueueAnswer, zone: &Shown) -> String {
     let daniels: usize = answer
         .findings
         .iter()
-        .filter(|finding| finding.owner == DANIELS)
+        .filter(|finding| finding.owner == Owner::Daniel.as_str())
         .map(|finding| finding.proposals.len())
         .sum();
     if daniels > 0 {
