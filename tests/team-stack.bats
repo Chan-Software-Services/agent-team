@@ -1961,6 +1961,22 @@ closed_stack() {
   assert_contains "$(cat "$logs/T5-conventioner-4-backend.log")" "conventioner-4's backend started"
 }
 
+@test "sweep reads no ledger when no container, volume or network has a task label" {
+  docker_state containers 'map(.State.Running = false
+    | if .Config.Labels["io.github.chanjdaniel.team.task"] then .Config.Labels["io.github.chanjdaniel.team.task"] = "" else . end)'
+  local file
+  for file in volumes networks; do
+    docker_state "$file" 'map(if .Labels["io.github.chanjdaniel.team.task"] then .Labels["io.github.chanjdaniel.team.task"] = "" else . end)'
+  done
+  rmdir "$SLOT_4"
+  # A directory in the ledger's place fails any read of it.
+  rm -f "$TEAM_HOME/ledger.jsonl"
+  mkdir "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-stack sweep
+  assert_equal "$stderr" ""
+  assert_equal "$(swept)" "removed team stack conventioner-4: its worktree $SLOT_4 is gone, its logs in $HOME/.local/state/agent-team/stacks/logs/conventioner-4-$(date +%F)"
+}
+
 @test "sweep keeps every stack that is not over: a gate stack in use however old, one of an open task and an unowned one of a closed task" {
   sessions "$(session "$STACK_WORKTREE" busy)"
   relabel nmtest-1895520 expires ''

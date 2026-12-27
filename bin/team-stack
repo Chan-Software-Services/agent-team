@@ -1631,8 +1631,11 @@ dir_gone() {
 make_plan() {
   local legacy=$1 scope=$2 dir
   # The tasks the ledger has closed, and the directories the stacks' labels name that are gone.
+  # Only a task label is judged against the closed tasks, so with none the ledger is not read.
   echo '[]' >"$WORK/closed.json"
-  if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
+  if [[ -e $TEAM_HOME/ledger.jsonl ]] &&
+    jq -ne -L "$TEAM_LIB" 'include "stack"; any(inputs[]; team_label(.Config.Labels // .Labels; "task") != null)' \
+      "$WORK/containers.json" "$WORK/volumes.json" "$WORK/networks.json" >/dev/null; then
     ledger_jq '[inputs | fromjson? | select(type == "object" and (.task | type) == "string")]
       | [group_by(.task)[] | select(task_status == "closed") | .[0].task]' -nR "$TEAM_HOME/ledger.jsonl" >"$WORK/closed.json"
   fi
