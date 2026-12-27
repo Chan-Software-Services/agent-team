@@ -18,7 +18,7 @@ The files have 174 tests: `tests/command-guard.bats` 103, `tests/command-guard-b
 "Before" is commit `d973846454f82b5c03f4361bc919a83806713a89`, where the guard starts a Python on its rule table for each input.
 "After" is commit `856a4fc26a53ebd3ce3c8b977c773a4894a446b5`, where a stand-in `python3` hands most inputs to one Python a test, the judge, which has the table loaded and judges each input in a fork of itself (`tests/helpers/warm-rules.bash`).
 The guard and its rules are the same bytes in both.
-"After" is measured in the mode `warm`, the one a run uses unless a file that the answers rest on has changed: a test's first input goes to a fresh Python alone, its second to both, and the rest to the judge alone.
+"After" is measured in the mode `warm`, the one a run uses unless, in CI, a file that the answers rest on has changed: a test's first input goes to a fresh Python alone, its second to both, and the rest to the judge alone.
 
 A judge is detached from the test that starts it, so no child's time holds what it uses.
 Each judge therefore counts itself and its forks, and that count is added to the CPU of "after".
@@ -545,7 +545,8 @@ int main(void) {
 """The price of each part, CPU ms, user plus system with the children waited for:
 python3 -I prices.py <a scratch directory>, beside the `head` checkout and free_python.c.
 
-Each is the lowest and the median of 40 runs, one after another."""
+Each price in CPU ms is the lowest and the median of 40 runs, one after another; those in CPU s are
+the lowest of 2."""
 import json
 import os
 import re
@@ -659,8 +660,8 @@ print(f"one check against the deny rules {(costs[40] - costs[0]) / 40:.4f}")
 ```python
 """What the tests' own shell costs for an input: python3 -I shell.py <prices.py's scratch directory>.
 
-A test that hands 100 inputs to a guard that only starts, by the files' own guard helper, against the
-same test with none. The input's own jq is in it."""
+A test that hands 100 inputs to a guard that only starts, by the same run_bin and jq call as the
+files' own guard helper, against the same test with none. The input's own jq is in it."""
 import os
 import resource
 import subprocess
@@ -695,9 +696,9 @@ print(f"the tests' own shell for an input, its jq in it: {1000 * (costs[100] - c
 ```python
 """The bound and the gap's parts of each file: python3 -I bound.py <file>...
 
-Reads what this directory's other scripts left: out/<file>.base, .head and .probe-log, the CPU
-seconds in whole.txt and the prices in prices.txt. The counts are the head's own timing: line and the
-probe's log. An input the probe's judge did not see is priced as the cheapest one it passed."""
+Reads what this directory's other scripts left: out/<file>.head and .probe-log, the CPU seconds in
+whole.txt and the prices in prices.txt. The counts are the head's own timing: line and the probe's
+log. An input the probe's judge did not see is priced as the cheapest one it passed."""
 import os
 import re
 import sys
@@ -779,8 +780,9 @@ for name in ("before", "after"):
 
 ```bash
 #!/bin/bash
-# One more checkout of the head, `calls`, which logs the CPU of each call of the guard by a test, by
-# the test's own `times` around it: `call <CPU s> <exit code>` in calls.log. The judge's is not in it.
+# One more checkout of the head, `calls`, which logs each call of the guard by a test, by the test's
+# own `times` around it: a line a call in calls.log, the eight times of the two `times`, then the
+# exit code. The judge's is not in it.
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir calls

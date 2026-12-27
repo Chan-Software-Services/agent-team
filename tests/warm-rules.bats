@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
 # tests/helpers/warm-rules.bash: command-guard's inputs judged in forks of one warm Python answer as
 # a fresh python3 does, through the unchanged guard: nothing carries from one input to the next, a
-# different answer or a literal PID judged warm fails its test, what is not the guard's own call
-# reaches the real Python, each WARM_RULES judges as it says, warm by default and, in CI, both ways
-# for a change of what the answers rest on, and no judge outlives its test.
+# different answer, or the literal PID of a live process of the user's own judged warm, fails its
+# test, what is not the guard's own call reaches the real Python, each WARM_RULES judges as it says,
+# warm by default and, in CI, both ways for a change of what the answers rest on, and no judge
+# outlives its test.
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 
 load helpers/common

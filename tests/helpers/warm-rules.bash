@@ -55,7 +55,8 @@ warm_rules_default() {
 }
 
 # warm_rules_watched: the files the judge's answers rest on, a line each: the guard's own script,
-# each module of its rule table, this helper, and the test files that call warm_rules.
+# each module of its rule table, this helper, and the test files that call warm_rules, but for the
+# helper's own, tests/warm-rules.bats.
 warm_rules_watched() {
   printf '%s\n' bin/hooks/command-guard \
     bin/lib/{command_rules,command_text,broker_rules,delete_rules,fence_rules,kill_rules,outbound}.py \
@@ -71,7 +72,7 @@ real_rules() {
 }
 
 # warm_rules_end: end the test's judge, if it has one, and fail when an input's answers differed or
-# the judge could not judge it, naming each such input.
+# judging it warm needed the guard's own ancestors, naming each such input.
 warm_rules_end() {
   [[ -d ${WARM_RULES_DIR:-} ]] || return 0
   local dir=$WARM_RULES_DIR failed=0 judge

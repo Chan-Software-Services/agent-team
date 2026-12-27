@@ -173,7 +173,7 @@ No bats file or helper defines a `teardown_file` of its own, which would replace
 CI judges every input both ways when the commit it runs differs from its first parent, on a pull request the base, in the guard's script, a rule module, the helper or one of the four files (`warm_rules_watched`), or when git cannot tell.
 A change of any of those is checked the same way by hand with `WARM_RULES=both` before the `bats` command, on the tests it touches.
 A module the rule table newly imports, or a test file that newly calls `warm_rules`, is added to `warm_rules_watched`, which `tests/warm-rules.bats` holds.
-A test that judges the literal PID of a live process keeps the real start by calling `real_rules <reason>` before its first such input: the rules walk the guard's own ancestors there, and the warm Python's are others.
+A test that judges the literal PID of a live process of the user's own keeps the real start by calling `real_rules <reason>` before its first such input: the rules walk the guard's own ancestors there, and the warm Python's are others.
 On macOS, which has no `/proc`, the helper does nothing and each input always starts a real Python.
 The helper, its directory and `tests/warm-rules.bats` go when the guard does on Linux.
 
