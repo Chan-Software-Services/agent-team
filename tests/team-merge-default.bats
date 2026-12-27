@@ -1347,7 +1347,7 @@ revert_merge() {
 
 # The breaker's trips as logged, without their ts, one per line.
 trips() {
-  jq -c 'select(.event == "merge-breaker-tripped") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "merge-breaker-tripped") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The trip of the unattended merge by $reverting, as logged without its ts: trip [<project>]

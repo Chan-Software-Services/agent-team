@@ -1344,12 +1344,12 @@ if [[ -n $report_pr_url ]]; then report_pr_project=$(pr_url_project "$report_pr_
 
 # same($p): whether the event is the parsed event $p, as the ledger holds it: one teamd appended
 # for a report, by its report_id; else (a pending one, which team-log logs) by its kind's keys. A
-# logged line's ts, v and prev, which the append adds, and a report line's report_kind and
+# logged line's ts, v, writer and prev, which the append adds, and a report line's report_kind and
 # report_session, which teamd adds beside its report_id, are no part of the event.
 same_def='def same($p): .event == $p.event and
-  if $p.report_id then .report_id == $p.report_id and del(.ts, .v, .prev, .report_kind, .report_session) == ($p | del(.ts))
+  if $p.report_id then .report_id == $p.report_id and del(.ts, .v, .writer, .prev, .report_kind, .report_session) == ($p | del(.ts))
   elif $p.event == "review" then .verdict == $p.verdict and same_head(.head; $p.head)
-  else del(.ts, .v, .prev) == ($p | del(.ts)) end;'
+  else del(.ts, .v, .writer, .prev) == ($p | del(.ts)) end;'
 
 # In one jq run over the task's events and the report's:
 # - kind: the report's kind as the hand-off reads it, for what is printed: DONE <NN> (ticket-done),
@@ -2531,7 +2531,7 @@ if [[ $handoff == review ]]; then
   # body), that launch: another repository's launch or review is none of this hand-off's.
   after=''
   json_vars --ledger after='. as $events | ($parsed | map(select(.event == $k)) | first) as $key
-    | first(to_entries[] | select(.value | del(.ts, .v, .prev, .report_id, .report_kind, .report_session) == ($key | del(.ts, .report_id))) | .key
+    | first(to_entries[] | select(.value | del(.ts, .v, .writer, .prev, .report_id, .report_kind, .report_session) == ($key | del(.ts, .report_id))) | .key
       | . as $at | select(any($events | project_reviews($project)[]; . > $at) | not)
       | first($events[$at + 1:][] | select(.event == "launch" and .role == "reviewer" and launch_in($project)))) // null
     | select(. != null) | "\($task)-\(.role) \(.session) was launched at \(.ts) after its \($key.event)"' \

@@ -2695,8 +2695,9 @@ def dialog_findings($sessions):
 # The following defs read the whole ledger.
 
 # A raw line's object as the event every reader takes: its url canonical (canonical_event), then in
-# version 2's names (wire_upcast, bin/lib/upcast.jq), which a line of version 2 already is.
-def read_event($ends): canonical_event($ends) | if .v == 2 then . else wire_upcast end;
+# version 2's names (wire_upcast, bin/lib/upcast.jq), which a line of version 2 or later already
+# has.
+def read_event($ends): canonical_event($ends) | if (.v | type) == "number" and .v >= 2 then . else wire_upcast end;
 
 # The strings a stream gives, as an object of each to true.
 def set_of(strings): reduce strings as $string ({}; .[$string] = true);

@@ -111,7 +111,7 @@ TOML
 }
 
 launches() {
-  jq -c 'select(.event == "launch") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "launch") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The id of the admission team-capacity admit made last, as admitted.json keeps it.
@@ -4073,7 +4073,7 @@ LINES
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
   # T278's A4b: the refusal is logged here, the task's room park, with the admission's line and
   # the refused launch's brief, which the coordinator no longer logs.
-  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T7","event":"paused","cause":"room","role":"reviewer","reason":"no room for session:reviewer at full (90%): 0.0 GiB of 0.3 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team'"'"'s work shrinks or the level rises","brief":"brief-review"}'
   run_bin -0 team-log --check
 
@@ -4137,7 +4137,7 @@ LINES
   assert_equal "$stderr" "team-worker: $says"
   assert_equal "$(bg_calls)" ""
   assert_equal "$(launches)" ""
-  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     "$(jq -cn --arg says "$says" '{task: "T7", event: "paused", cause: "limit", role: "reviewer", reason: $says, brief: "brief-review"}')"
   run_bin -0 team-log --check
 

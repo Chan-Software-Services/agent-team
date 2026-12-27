@@ -203,6 +203,9 @@ Something the core does outside itself: a push, a merge, a post, a launch.
 **Claim**:
 The event that says an effect is about to be tried; its **settle** says how it ended.
 
+**Recorded fact**:
+A field an event carries so that no reader infers it, answered "not recorded" for a line from before the field.
+
 **Act key**:
 What names one act, so that a retry of it is known: a word's or an answer's, made from the act and recorded on its ledger line.
 

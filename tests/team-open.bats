@@ -69,7 +69,7 @@ advance_origin() {
   assert_equal "$(thread_opens | jq -r .name)" \
     "T1 · proj · The team's own tooling"
   assert_equal "$(events conversation | jq -r .conversation.id)" "1563000000000000001"
-  assert_equal "$(events opened | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg wt "$worktree" --arg sha "$base_sha" '{
+  assert_equal "$(events opened | jq -c 'del(.ts, .v, .writer, .prev)')" "$(jq -cn --arg wt "$worktree" --arg sha "$base_sha" '{
     task: "T1", event: "opened", project: "proj", path: "feature", type: "feat",
     title: "The team'"'"'s own tooling", branch: "feat/T1-team-tooling", base: "main",
     base_sha: $sha, worktree: $wt}')"

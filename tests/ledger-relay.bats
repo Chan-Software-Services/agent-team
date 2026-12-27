@@ -54,7 +54,7 @@ relay() {
 
 # The ledger's lines of <kind>, with no ts and no chain, one per line: logged <kind>
 logged() {
-  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The relay's files beside the spool, one name per line.
@@ -119,8 +119,8 @@ release_lock() {
   relay -0 --separate-stderr
   assert_equal "$output$stderr" ""
   # The ledger's new line is the spooled event exactly, its time included, then teamd's chain.
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.v, .prev)')" "$spooled"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[keys_unsorted[-2:], .v]')" '[["v","prev"],2]'
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.v, .writer, .prev)')" "$spooled"
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[keys_unsorted[-3:], .writer, .v]')" '[["writer","v","prev"],"team-thread",3]'
   assert_equal "$(relay_files)" ""
 
   confined_log -0 team-ui "$(line x T7 walk-message 902 | jq -c .event)"

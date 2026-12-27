@@ -12,7 +12,7 @@ use team_core::fence::{self, Holds};
 use team_core::findings::{self, Recorded, Recording, Shown};
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, ItemReason, TeamdReason};
-use team_model::event::FindingFate;
+use team_model::event::{FindingFate, ProposalDropped};
 use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
 use team_model::lease::FINDINGS;
 use team_platform::Platform;
@@ -218,7 +218,7 @@ fn batch(events: &[Value]) -> Batch {
 
 fn expired(event: &Value) -> String {
     let text = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
-    if text("event") == "proposal-dropped" {
+    if text("event") == ProposalDropped::KIND {
         format!(
             "proposal {} was dropped: {}",
             text("proposal"),

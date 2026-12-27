@@ -79,7 +79,7 @@ reviewed() {
 
 # The ledger's proposal and finding events, one per line, with no ts or chain fields.
 recorded() {
-  jq -c 'select(.event | test("^(proposal|finding)-")) | del(.ts, .v, .prev, .writer, .machine)' \
+  jq -c 'select(.event | test("^(proposal|finding)-")) | del(.ts, .v, .writer, .prev, .writer, .machine)' \
     "$TEAM_HOME/ledger.jsonl"
 }
 

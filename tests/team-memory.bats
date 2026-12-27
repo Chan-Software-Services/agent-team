@@ -56,7 +56,7 @@ assert_stamped() {
 
 # The ledger's lines of the kind given, with no ts or chain, one per line.
 logged() {
-  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .prev, .writer, .machine)' "$TEAM_HOME/ledger.jsonl"
+  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .writer, .prev, .writer, .machine)' "$TEAM_HOME/ledger.jsonl"
 }
 
 @test "collect opens one proposal per memory, a rule for feedback, and a rerun opens none twice" {

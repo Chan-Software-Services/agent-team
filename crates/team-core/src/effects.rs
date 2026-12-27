@@ -3,6 +3,7 @@ use std::cell::OnceCell;
 use serde_json::{Map, Value};
 use team_model::effect::{EffectInput, EffectKey, EffectKind, Effects};
 use team_model::error::Error;
+use team_model::event::{EffectClaimed, EffectSettled};
 use team_model::ids::DoorRef;
 use team_vcs::vcs::Vcs;
 
@@ -124,8 +125,8 @@ pub fn sent(events: &[Value], key: &str) -> Option<Sent> {
             && event.get("key").and_then(Value::as_str) == Some(key)
     };
     let mut rest = events.iter();
-    let claim = rest.find(|event| posted(event, "effect-claimed"))?;
-    let Some(settle) = rest.find(|event| posted(event, "effect-settled")) else {
+    let claim = rest.find(|event| posted(event, EffectClaimed::KIND))?;
+    let Some(settle) = rest.find(|event| posted(event, EffectSettled::KIND)) else {
         return Some(Sent::Standing(EffectKey {
             effect: EffectKind::DoorPost.into(),
             target: text(claim, "target").to_owned(),

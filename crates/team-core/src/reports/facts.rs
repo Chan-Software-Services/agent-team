@@ -3,6 +3,7 @@ use std::cell::OnceCell;
 use serde_json::Value;
 use team_model::canonical::RepoMoves;
 use team_model::error::{ConfigReason, Error};
+use team_model::event::{Launch, Pr};
 use team_model::ids::TaskId;
 use team_model::registry::{CodeCheckout, OWN, Registry};
 use team_model::report::ReviewWord;
@@ -64,7 +65,7 @@ enum Reviewed {
 fn reviewed_in(events: &[Value], pr_project: &str) -> Vec<Reviewed> {
     let prs = events
         .iter()
-        .filter(|event| event["event"] == "pr")
+        .filter(|event| event["event"] == Pr::KIND)
         .filter_map(|event| match event.get("project") {
             Some(Value::String(project)) => Some(Reviewed::Project(project.clone())),
             Some(Value::Null | Value::Bool(false)) | None => event
@@ -76,7 +77,7 @@ fn reviewed_in(events: &[Value], pr_project: &str) -> Vec<Reviewed> {
         });
     let reviewers = events
         .iter()
-        .filter(|event| event["event"] == "launch" && event["role"] == "reviewer")
+        .filter(|event| event["event"] == Launch::KIND && event["role"] == "reviewer")
         .filter_map(|event| event.get("project").and_then(Value::as_str))
         .map(|project| Reviewed::Project(project.to_owned()));
     prs.chain(reviewers)
@@ -154,7 +155,7 @@ impl Reader<'_> {
     fn named_by(&self, events: &[Value], url: &str, repo: &str) -> Result<String, Error> {
         let named = events
             .iter()
-            .filter(|event| event["event"] == "pr")
+            .filter(|event| event["event"] == Pr::KIND)
             .filter(|event| {
                 event["url"]
                     .as_str()

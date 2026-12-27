@@ -7,6 +7,7 @@ use serde_json::Value;
 use team_core::items;
 use team_model::consult::{self, Checked, Cited, PlanFile, Purpose, Request, is_plan_ask};
 use team_model::error::{Error, ItemReason, TeamdReason};
+use team_model::event::Opened;
 use team_model::ids::{TaskId, Ts};
 use team_model::lease::POSTS;
 use team_platform::files::FileKind;
@@ -112,7 +113,7 @@ pub(crate) async fn plan_files(
     let mut files = vec![home.join("tasks").join(task.as_str()).join("plan.md")];
     let project = events
         .iter()
-        .find(|event| event.get("event").and_then(Value::as_str) == Some("opened"))
+        .find(|event| event.get("event").and_then(Value::as_str) == Some(Opened::KIND))
         .and_then(|opened| opened.get("project").and_then(Value::as_str));
     if let Some(project) = project {
         let login = std::env::var("HOME").unwrap_or_default();
