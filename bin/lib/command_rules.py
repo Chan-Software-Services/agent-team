@@ -181,10 +181,10 @@ The rows, in order:
   assistant-browser-env, for the assistant alone, a call row: unread, any call whose text, as
     written or unquoted as repo-create reads it, names a CHROME_DEVTOOLS_AXI_ variable, a search
     among them, but for two plain forms, told by the characters around them, in quoted text and a
-    heredoc's body too: at the call's start or right after a newline, ;, &, | or ( and any blanks,
-    CHROME_DEVTOOLS_AXI_HEADED=1 right before chrome-devtools-axi, a visible window, and printenv
-    and the one name. Reason: a call naming a chrome-devtools-axi variable in neither of its two
-    plain forms.
+    heredoc's body too: at the call's start or right after a newline, ;, &, | or ( (but an escaped
+    one or a redirection's) and any blanks, CHROME_DEVTOOLS_AXI_HEADED=1 right before
+    chrome-devtools-axi, a visible window, and printenv and the one name. Reason: a call naming a
+    chrome-devtools-axi variable in neither of its two plain forms.
   assistant-browser, for the assistant alone: a chrome-devtools-axi in none of its plain forms,
     unread, but for what Not seen lists below. It passes only when not run by xargs or parallel,
     with no assignment before it but CHROME_DEVTOOLS_AXI_HEADED=1, and as one of these: alone, or
