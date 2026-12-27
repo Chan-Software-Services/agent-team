@@ -1007,6 +1007,8 @@ merges_by_itself() {
   compared 1234567890123456789012345678901234567890 '[]' B2/phone B2/desktop
   pairs_posted
   refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"the comparison of B2 with the pick is of 12345678, an earlier head\""
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1562661774950400000"}'
+  refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"the comparison of B2 with the pick is of 12345678, an earlier head\""
 }
 
 @test "a comparison that lacks a pair, or whose pair is no longer on disk, refuses the merge" {
@@ -1054,6 +1056,19 @@ merges_by_itself() {
   merges_by_itself
 }
 
+@test "an ask about an earlier comparison holds the merge until Daniel answers it" {
+  local asked
+  picked_default B2
+  compared "$head" "$(differ 'B2/phone/the header is taller')" B2/phone B2/desktop
+  asked_about
+  asked=$c8
+  compared "$head" '[]' B2/phone B2/desktop
+  pairs_posted
+  refused "Daniel has not answered pick-$asked, asked about another comparison: take their answer with team answer T14 pick-$asked <message id>"
+  answers 1 "pick-$asked"
+  merges_by_itself
+}
+
 @test "a pick that is not the one the approved plan names, or is gone, refuses the merge" {
   local reason="the pick is not the one the plan names: put .scratch/task/pick back as the plan's approval had it, or write the line team-tickets T14 --check names in spec.md and have the plan approved again"
   picked_default B2
@@ -1079,6 +1094,27 @@ merges_by_itself() {
   compared "$approved" '[]' B2/phone B2/desktop
   pairs_posted
   refused "no comparison of ${head:0:8} with Daniel's pick (${head:0:7} changes more than the merge of its parents): render team-brief T14 rereview --set since=\"the comparison with the pick is of ${approved:0:8}, an earlier head\""
+}
+
+@test "a caught-up head git shows to change more, with no comparison, is refused for that alone" {
+  caught_up_default base evil
+  with_pick B2
+  refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"there is no comparison of B2 with the pick yet\""
+  assert_equal "$(grep -c "no comparison of" <<<"$stderr")" 1
+}
+
+@test "what a caught-up head's comparison wants is cleared by a rereview, since its pass is of an earlier head" {
+  local again
+  caught_up_default base
+  with_pick B2
+  again="render team-brief T14 rereview --set since=\"the comparison with the pick is of ${approved:0:8}, an earlier head\""
+  compared "$approved" "$(differ 'B2/phone/the header is taller')" B2/phone B2/desktop
+  refused "the comparison of ${head:0:8} is not in the thread: $again" \
+    "Daniel has not answered pick-$c8, which lists 1 difference: $again"
+  asked_about
+  refused "Daniel has not answered pick-$c8, which lists 1 difference: take their answer with team answer T14 pick-$c8 <message id>"
+  answers 2
+  refused "Daniel asked for fixes in pick-$c8: $again"
 }
 
 @test "a caught-up head that cannot be fetched is not judged against the pick yet" {

@@ -1,4 +1,5 @@
-# A task's pick for the tests of what reads pick/pick.json: load it with `load helpers/pick`.
+# A task's pick, and the comparison of a built screen with it, for the tests of what reads
+# pick/pick.json or pick/compare.json: load it with `load helpers/pick`.
 # shellcheck shell=bash
 
 # make_pick <task dir> <option>...: keep a pick of those options, as `look pick` does, with no
@@ -13,6 +14,7 @@ make_pick() {
 
 # picked <option>...: Daniel's pick in the worktree $wt, the test's, each option with a phone and a
 # desktop picture.
+# shellcheck disable=SC2154 # wt is the test's
 picked() {
   make_pick "$wt/.scratch/task" "$@"
   jq -n '[$ARGS.positional[] | {round: 1, option: ., view: ("phone", "desktop")}]' --args "$@" \
@@ -33,6 +35,7 @@ compared() {
   echo "Your pick beside the built screen at ${1:0:8}." >"$dir/compare.md"
   jq -n --arg h "$1" --argjson p "$pairs" --argjson d "$2" '{head: $h, options: ($p | map(.option) | unique), pairs: $p, differences: $d}' \
     >"$dir/compare.json"
+  # shellcheck disable=SC2034 # the test's
   c8=$(sha256sum <"$dir/compare.json" | cut -c 1-8)
 }
 

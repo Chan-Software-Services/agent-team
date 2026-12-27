@@ -37,7 +37,9 @@
 # pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL,
 # TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
-# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
+# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, TEAMD_OUT for teamd_run, pick_dir,
+# pick_path and pick_lists for pick_place, and pick and the pick_ variables its comment lists for
+# pick_state.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins'
 # functions and arrays, and bin/lib/temp-files.sh, whose header lists its own: team_mktemp,
 # team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap, team_exit_action and
@@ -576,15 +578,15 @@ project_worktree() {
 # shellcheck disable=SC2034 # the three are the caller's to read
 pick_place() {
   local worktree
-  local -a files=()
+  local -a asked_lists
   worktree=$(project_worktree "$1" "$2") || exit 1
   pick_path=$(team_project "$2" task_dir) || exit 1
   pick_path=${pick_path%/}/pick
   pick_dir=$worktree/$pick_path
   pick_lists='{}'
-  files=("$pick_dir"/asked-*.json)
-  [[ -e ${files[0]} ]] || return 0
-  pick_lists=$(jq -nc '[inputs | {key: (input_filename | capture("asked-(?<c8>[^/]*)[.]json$").c8), value: .}] | from_entries' "${files[@]}") ||
+  asked_lists=("$pick_dir"/asked-*.json)
+  [[ -e ${asked_lists[0]} ]] || return 0
+  pick_lists=$(jq -nc '[inputs | {key: (input_filename | capture("asked-(?<c8>[^/]*)[.]json$").c8), value: .}] | from_entries' "${asked_lists[@]}") ||
     die "cannot read the differences asked about in $pick_dir"
 }
 
@@ -607,7 +609,7 @@ pick_place() {
 # shellcheck disable=SC2034 # what it sets is the caller's to read
 pick_state() {
   local task=$1 project=$2 head=$3 events due plan part shots compare='null' found
-  local -a files=()
+  local -a shot_lists=()
   pick=null pick_missing='' pick_c8='' pick_pairs='[]' pick_unposted='[]' pick_open='[]' pick_list='null'
   pick_id='' pick_answered='' pick_words='' pick_fix=''
   events=$(cat)
@@ -616,9 +618,9 @@ pick_state() {
   plan=$(plan_task_dir "$task") || die "cannot tell where $task's plan is"
   plan=${plan%%$'\t'*}/pick
   while IFS= read -r part; do
-    [[ ! -f $plan/$part/shots.json ]] || files+=("$plan/$part/shots.json")
+    [[ ! -f $plan/$part/shots.json ]] || shot_lists+=("$plan/$part/shots.json")
   done < <(jq -r '.parts | keys[]' "$plan/pick.json")
-  shots=$(jq -sc 'add // []' "${files[@]}" </dev/null) || die "cannot read the pictures of $task's pick in $plan"
+  shots=$(jq -sc 'add // []' "${shot_lists[@]}" </dev/null) || die "cannot read the pictures of $task's pick in $plan"
   pick_place "$task" "$project" <<<"$events"
   if [[ -f $pick_dir/compare.json ]]; then
     compare=$(jq -ce 'select((.head | type) == "string" and (.pairs | type) == "array" and (.differences | type) == "array")' \
@@ -669,10 +671,11 @@ pick_state() {
 # be the one the line names. With an option due in <project> (pick_due), the comparison must be of
 # the reviewed head (reviewed_head, so a head team-catch-up made keeps its review's: the caller
 # checks with git that it did), hold every pair, be in the task's thread, and list no difference
-# Daniel has not accepted (pick_state). Fails, the reason on stderr, when any of it cannot be read:
+# Daniel has not accepted (pick_state), with no ask about another comparison still open. Fails, the
+# reason on stderr, when any of it cannot be read:
 # pick_check T<n> <project> <head>
 pick_check() {
-  local task=$1 project=$2 head=$3 found dir line hash='' events reviewed='' count again
+  local task=$1 project=$2 head=$3 found dir line hash='' events reviewed='' count again posts='' fixes='' asks='' waits id
   # shellcheck disable=SC2034 # pick_state sets each, and not every one is read here
   local pick pick_missing pick_c8 pick_pairs pick_unposted pick_open pick_list pick_id pick_answered pick_words
   # shellcheck disable=SC2034 # as above
@@ -693,26 +696,39 @@ pick_check() {
     events=$(task_event_array "$task") || return 1
     reviewed=$(ledger_jq 'reviewed_head($head)' -r --arg head "$head" <<<"$events") || return 1
     pick_state "$task" "$project" "$reviewed" <<<"$events"
-    again="run team-next $task --report <the passing review's report id>"
+    # team-next takes a pass only of the PR's own head, so what a caught-up head's comparison wants
+    # is cleared by a review of that head.
+    if ledger_jq 'same_head($a; $b)' -ne --arg a "$reviewed" --arg b "$head" >/dev/null; then
+      again="run team-next $task --report <the passing review's report id>"
+      posts=', which posts it' fixes=', which hands them to the builder' asks=', which asks them'
+    else
+      again="render team-brief $task rereview --set since=\"the comparison with the pick is of ${reviewed:0:8}, an earlier head\""
+    fi
     if [[ $pick == null ]]; then
       reviewed=''
     elif [[ -n $pick_missing ]]; then
+      reviewed=''
       problems+=("no comparison of ${head:0:8} with Daniel's pick: render team-brief $task rereview --set since=\"$pick_missing\"")
     else
       if [[ $pick_unposted != '[]' ]]; then
-        problems+=("the comparison of ${head:0:8} is not in the thread: $again, which posts it")
+        problems+=("the comparison of ${head:0:8} is not in the thread: $again$posts")
       fi
       if [[ $pick_open != '[]' && $pick_answered == [23] ]]; then
-        problems+=("Daniel asked for fixes in $pick_id: $again, which hands them to the builder")
+        problems+=("Daniel asked for fixes in $pick_id: $again$fixes")
       elif [[ $pick_open != '[]' ]]; then
         count=$(jq -rn --argjson list "$pick_list" --argjson open "$pick_open" \
           '($list // $open | length) as $n | "\($n) difference\(if $n == 1 then "" else "s" end)"') || return 1
         if [[ -n $pick_id && -z $pick_answered ]]; then
           again="take their answer with team answer $task $pick_id <message id>"
         else
-          again+=", which asks them"
+          again+=$asks
         fi
         problems+=("Daniel has not answered ${pick_id:-pick-$pick_c8}, which lists $count: $again")
+      else
+        waits=$(ledger_jq 'lifecycle.asks[] | select(.passed | not) | .id | select(is_pick_ask)' -r <<<"$events") || return 1
+        for id in $waits; do
+          problems+=("Daniel has not answered $id, asked about another comparison: take their answer with team answer $task $id <message id>")
+        done
       fi
     fi
   fi
