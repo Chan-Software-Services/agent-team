@@ -12,10 +12,10 @@
 #
 # under an exclusive flock on target/teamd-build.lock, cargo's output in target/teamd-build.log.
 # A bats run in a linked worktree that can take no stored build (below) builds them with
-# Cargo.toml's profile bats instead, unoptimised (_teamd_profile, which tests/helpers/common.bash
-# alone sets): into target/bats, then each put in target/release by a rename, where every other
-# caller there finds it current and runs it. So measure a program's speed only after teamd_build,
-# which puts the optimised ones back.
+# Cargo.toml's profile bats instead, unoptimised (_teamd_profile, which no script sets, only
+# tests/helpers/common.bash and tests/teamd-build.bats): into target/bats, then each put in
+# target/release by a rename, where every other caller there finds it current and runs it. So
+# measure a program's speed only after teamd_build, which puts the optimised ones back.
 # A binary is current when no source is newer than it: no file or directory under crates/, nor
 # Cargo.toml, Cargo.lock, rust-toolchain.toml or bin/lib/repo-moves.json. A build that succeeds
 # gives each binary the time the build started, so a build cargo found nothing to do for still

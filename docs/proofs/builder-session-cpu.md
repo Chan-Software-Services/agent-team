@@ -263,7 +263,7 @@ What makes a figure doubtful:
 ### A first build with sccache
 
 Builders have sccache, so a task's first build finds the registry's crates in it.
-One first build of each profile, in a second new worktree, with a cache filled from another worktree (`sccache.py`, kept beside the others):
+One first build of each profile, in a second new worktree, with a cache filled from another worktree (`sccache.py`, not in this repository):
 
 ```
 prime release: 381.8 CPU s, 257.2 s wall, 0 hits, 229 misses
@@ -386,10 +386,12 @@ The second failed.
 
 1. *What the tests add is no more than what the join saves.*
    One job's set-up, checkout and clean-up was 6.7 s of a runner on average over the 76 runs (median 6, 4 to 12).
-   `tests/shellcheck-passes.bats` takes 16 to 17 s of file time as it is now, and the four cases new in `tests/teamd-build.bats`, `tests/harness.bats` and `tests/code-follow-cargo.bats` take 1.9 s together, measured one by one.
-   A shard runs four files at once, so a quarter of those 19 s, 4.8 s, is what they hold a runner for.
+   `tests/shellcheck-passes.bats` takes 16 to 17 s of file time on a runner as it is now.
+   The three cases new in `tests/teamd-build.bats` and the one new in `tests/harness.bats` take 1.6 CPU s on the machine of the replays, less bats' own start, where that whole file takes 12.1, so about 2.2 s on a runner (medians of five runs of each case and three of the file).
+   A shard runs four files at once, so a quarter of those 19.2 s, 4.8 s, is what they hold a runner for.
+   The one case new in `tests/code-follow-cargo.bats` runs in `toolkits`, where it took 0.2 s in run 52114632991.
    The `shellcheck` job reads one more shell file, 0.4 CPU s.
-   Together 5.2 s against 6.7 s.
+   Together 5.4 s against 6.7 s.
    The other files this branch changes stay inside what one file differs by from run to run.
 2. *The joined job's own work is at most 15 s longer than the `teamd` job's was.*
    **This failed, both ways it was judged.**
@@ -411,10 +413,11 @@ The second failed.
 
    The join is kept with the condition failed, by a decision of the task's coordinator and not by this measurement: the plan had accepted that a run's shards may start up to 205 s later, for 3 to 4 minutes sooner on average.
 3. *Once this branch is merged, no other job's work is longer for a change of it.*
-   The joined job aside, three medians are more than a second above the 76 runs': `toolkits`, whose files this branch leaves alone, `rust`, and `shellcheck` in the first two runs, 442 and 522 s against 379.5, which then fell to 381 and 341.
+   The joined job aside, three medians are more than a second above the 76 runs': `toolkits`, `rust`, and `shellcheck` in the first two runs, 442 and 522 s against 379.5, which then fell to 381 and 341.
+   `toolkits` runs one new case of this branch for every later run too, in `tests/code-follow-cargo.bats`, the 0.2 s of the first condition; `dev`'s own run, without it, took 24.8 minutes against 21.4 to 33.4 here.
    `rust` runs its whole check when a Rust file or `Cargo.toml` changed, which this branch does, and the 15 runs started by hand have a median of 997 s for the same reason against 901 to 1,136 here.
    `future-clock` runs the test files a pull request changes a second time, so here it runs the new file too, 14 to 24 s.
-   Both are what CI does for the files a pull request changes, so they are costs of this branch's own runs and not of later ones.
+   What `rust` and `future-clock` add is what CI does for the files a pull request changes, so they are costs of this branch's own runs and not of later ones.
 
 ## The day's total and a session's, estimates
 
@@ -464,7 +467,7 @@ It has also merged `2133eaa72`, which changes no file this proof covers and noth
 ## Scripts
 
 These make the two histories, the replays and the list of files each check opens.
-`analyse.py`, `gap.py` and `paired-table.py`, which turn their output into the tables above, `opens-count.py`, which counts the inputs `opens.py` saw, `paired.py`, which times each side with the steps of `replay.py`, `sccache.py` and the scripts that read CI's times are kept beside them.
+`analyse.py`, `gap.py` and `paired-table.py`, which turn their output into the tables above, `opens-count.py`, which counts the inputs `opens.py` saw, `paired.py`, which times each side with the steps of `replay.py`, `sccache.py` and the scripts that read CI's times are not in this repository, but kept with the task's records.
 
 `setup.sh`:
 
