@@ -155,12 +155,7 @@ impl Home {
     }
 
     fn write_probe(&self, probe: &Probe) {
-        fs::create_dir_all(self.state()).expect("the state directory");
-        fs::write(
-            self.state().join(PROBE),
-            serde_json::to_vec(probe).expect("the probe's bytes"),
-        )
-        .expect("the probe");
+        common::write_probe(&self.state(), probe);
     }
 
     fn lease_record(&self, holder: &str, state: State) {
@@ -193,7 +188,13 @@ impl Home {
     }
 
     fn serving(&self, idle_exit: &str) -> Command {
-        let mut command = self.command(&["serve", "--no-inbox", "--idle-exit", idle_exit]);
+        let mut command = self.command(&[
+            "serve",
+            "--no-inbox",
+            "--no-lease-watch",
+            "--idle-exit",
+            idle_exit,
+        ]);
         command.stdin(Stdio::null());
         command
     }

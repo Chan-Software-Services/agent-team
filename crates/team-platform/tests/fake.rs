@@ -319,6 +319,30 @@ fn the_fake_fails_the_next_append_of_the_named_file_alone_once_told_to() {
 }
 
 #[test]
+fn a_held_replace_is_not_on_the_disk_until_it_is_released() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let file = root.path().join("probe.json");
+    let other = root.path().join("lease.json");
+    fake.replace_atomically(&file, b"old").expect("a replace");
+    let held = fake.hold_next_replace(&file);
+    fake.replace_atomically(&other, b"elsewhere")
+        .expect("another file");
+    assert!(!held.reached(Duration::ZERO));
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| fake.replace_atomically(&file, b"new"));
+        assert!(held.reached(Duration::from_secs(30)));
+        assert!(held.reached(Duration::ZERO));
+        assert_eq!(fake.read(&file).expect("a read"), Some(b"old".to_vec()));
+        held.release();
+        writer.join().expect("the writer").expect("the held write");
+    });
+    assert_eq!(fake.read(&file).expect("a read"), Some(b"new".to_vec()));
+    fake.replace_atomically(&file, b"after")
+        .expect("a later replace is not held");
+}
+
+#[test]
 fn the_fake_records_each_service_notice_in_order() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let fake = FakePlatform::new(root.path()).expect("the fake");
