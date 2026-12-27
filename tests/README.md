@@ -188,6 +188,17 @@ A process is found by the environment bats gave it, so one started with an empti
 So is a background shell of the test itself, a `( ... ) &` or a `{ ...; } &`, which `ps` shows without that environment: it is seen only through the programs it runs.
 No bats file or helper defines a `teardown_file` of its own, which would replace that one, as `tests/repo.bats` holds.
 
+## The command guard's warm Python
+
+`command-guard` starts a Python on its rule table for each command it judges, so the four `tests/command-guard*.bats` files call `warm_rules` (`tests/helpers/warm-rules.bash`), which has one Python a test judge most of its inputs with the guard unchanged; the helper's header says how, and which input goes which way.
+`WARM_RULES` names the mode: `warm`, the default, rests on the warm Python but for a test's first inputs, `both` judges every input by a fresh Python too and fails the test on any difference, and `real` starts a fresh Python for each input, as the guard does in use.
+CI judges every input both ways when the commit it runs differs from its first parent, on a pull request the base, in the guard's script, a rule module, the helper or one of the four files (`warm_rules_watched`), or when git cannot tell.
+A change of any of those is checked the same way by hand with `WARM_RULES=both` before the `bats` command, on the tests it touches.
+A module the rule table newly imports, or a test file that newly calls `warm_rules`, is added to `warm_rules_watched`, which `tests/warm-rules.bats` holds.
+A test that judges the literal PID of a live process of the user's own keeps the real start by calling `real_rules <reason>` before its first such input: the rules walk the guard's own ancestors there, and the warm Python's are others.
+On macOS, which has no `/proc`, the helper does nothing and each input always starts a real Python.
+The helper, its directory and `tests/warm-rules.bats` go when the guard does on Linux.
+
 ## macOS
 
 macOS assesses each new executable file on its first run, about a quarter of a second each, so a test never writes or copies an executable it could share: `stub_command`, `copy_bin` and the doctor's version stubs hard-link a read-only copy made once per run (`shared` in `tests/helpers/common.bash`).
