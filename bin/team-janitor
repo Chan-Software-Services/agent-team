@@ -137,10 +137,11 @@
 # options hold usrquota), warning (whether the notice stands), largest ([{name, bytes}], largest
 # first), removed_today (the day's file's removals), report (the day's file, null with none)}.
 #
-# Test seams: TEAM_SYSTEM_ROOT stands for / in both roots, TEAM_TMP_UID for the user's uid as the
-# owner rule and the largest entries read it, TEAM_TMP_AGE_MINUTES for the 60 minutes (never the
-# gate rule's 24 hours), and TEAM_TMP_DF for a file whose one line, "<type> <size bytes> <used
-# bytes> <options>", is read in place of findmnt and df.
+# Test seams: TEAM_SYSTEM_ROOT stands for / in the /tmp and /var/tmp roots, while the tool caches'
+# root follows HOME, TEAM_TMP_UID for the user's uid as the owner rule and the largest entries read
+# it, TEAM_TMP_AGE_MINUTES for the 60 minutes (never the gate rule's 24 hours), and TEAM_TMP_DF for
+# a file whose one line, "<type> <size bytes> <used bytes> <options>", is read in place of findmnt
+# and df.
 #
 # Exit 0 done, nothing to remove included, 1 a removal failed, the processes, a root or the /tmp
 # root's file system could not be read, the day's file could not be written or teamd did not

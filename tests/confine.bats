@@ -1697,6 +1697,30 @@ await import(pathToFileURL('$SERVER').href);"
   done
 }
 
+@test "confine-session write --role: a link or a file at the task's folder of tool caches is refused and named, before anything is made, and a topic's launch is not" {
+  role_box
+  local caches=$HOME/.cache/agent-team/sessions target=$BOX/target role
+  mkdir -p "$caches" "$target"
+  SDIR=$HOME/.config/agent-team/confine/$TASK/planner.agent-team
+  SFILE=$SDIR/session.json PROGRAM=$SDIR/bash
+  ln -s "$target" "$caches/$TASK"
+  for role in planner reviewer; do
+    role_write "$role"
+    assert_equal "$status: $stderr" "1: confine-session: $caches/$TASK is a link, no directory or another user's"
+    assert_equal "$(find "$target" -mindepth 1)" ""
+    [[ ! -e $SDIR && ! -e $STMP ]]
+  done
+  # No row of a topic's names the folder.
+  role_write topic
+  assert_equal "$status: $stderr" "0: "
+  assert_equal "$(find "$target" -mindepth 1)" ""
+
+  rm "$caches/$TASK"
+  : >"$caches/$TASK"
+  role_write planner
+  assert_equal "$status: $stderr" "1: confine-session: $caches/$TASK is a link, no directory or another user's"
+}
+
 @test "confine-session write --role: a topic session, which may write neither capacity.lock nor the run table, reads the table under that lock with status and cleans nothing" {
   needs_writes
   role_box

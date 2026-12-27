@@ -17,11 +17,11 @@
 # through team notice judge, which teamd keeps in the ledger: wanted while a memory file system is
 # at least 50% full, or 45% once it stands (team notice list), kept for the posted digest with
 # each run's text, never posted, and closed once no longer wanted.
-# Test seams: TEAM_SYSTEM_ROOT stands for / in both roots, as in the library's tool_dirs;
-# TEAM_TMP_UID for the uid whose entries are the sweep's to judge (id -u), so a test shows another
-# owner's entry left alone; TEAM_TMP_AGE_MINUTES for the minutes an entry must have gone
-# unmodified (60); TEAM_TMP_DF names a file whose one line, "<type> <size bytes> <used bytes>
-# <options>", is read in place of findmnt and df.
+# Test seams: TEAM_SYSTEM_ROOT stands for / in the /tmp and /var/tmp roots, as in the library's
+# tool_dirs, and the tool caches' root follows HOME; TEAM_TMP_UID for the uid whose entries are the
+# sweep's to judge (id -u), so a test shows another owner's entry left alone; TEAM_TMP_AGE_MINUTES
+# for the minutes an entry must have gone unmodified (60); TEAM_TMP_DF names a file whose one line,
+# "<type> <size bytes> <used bytes> <options>", is read in place of findmnt and df.
 # shellcheck shell=bash
 
 # The run's scratch, removed when the script ends, and the lists the run fills: the list's makers

@@ -59,7 +59,7 @@ To add a source, add one line to that file in a PR on this repository:
 
 ## The sessions' tool caches
 
-- A planner's and a reviewer's tools (Cargo, npm, pnpm, Go, pip, uv) keep their caches in `~/.cache/agent-team/sessions/<task>/<session>`, not in the session tmp: `/tmp` is memory where it is a tmpfs, and one copy of the Cargo registry is 188 MB.
+- In a write-confined session, a planner's and a reviewer's tools (Cargo, npm, pnpm, Go, pip, uv) keep their caches in `~/.cache/agent-team/sessions/<task>/<session>`, not in the session tmp: `/tmp` is memory where it is a tmpfs, and one copy of the Cargo registry is 188 MB.
 - A task's folder there goes when its session tmp does: `team-close` removes it at the close, `team-load-check` removes `T0`'s once it launched a session, and the sweep removes a closed task's that is left.
 
 ## What a run says, and where
@@ -98,7 +98,7 @@ To add a source, add one line to that file in a PR on this repository:
 
 A test runs the real `team-janitor tmp` in the bats sandbox, never against the machine's `/tmp`:
 
-- `TEAM_SYSTEM_ROOT` stands for `/` in both roots;
+- `TEAM_SYSTEM_ROOT` stands for `/` in the `/tmp` and `/var/tmp` roots, and the tool caches' root follows `HOME`;
 - `TEAM_TMP_UID` stands for the user's uid, so another owner's entry is shown left alone without root;
 - `TEAM_TMP_AGE_MINUTES` replaces the 60 minutes (never the gate rule's 24 hours), and a test ages an entry with `touch -d`;
 - `TEAM_TMP_DF` names a file whose one line, `<type> <size bytes> <used bytes> <options>`, is read in place of `findmnt` and `df`;

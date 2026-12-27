@@ -571,6 +571,17 @@ test("a page's preloads of another origin fetch nothing, and its links to them s
   assert.ok(!viewer.messages.some((m) => m.title === "outside"), "a document of another origin was shown");
 });
 
+test("a frame of another origin in the first page the browser opens is never fetched", async (t) => {
+  const foreign = await foreignOrigin(t);
+  const site = await fixture(t, { "/": shell(`<iframe src="${foreign.url}frame"></iframe>`) });
+  const view = await startView(t, { page: site.url });
+  const viewer = await watch(view);
+  // The refusal's notice may come before this viewer does, so only the fetch is looked for.
+  await viewer.next("state", (s) => s.title === "start" && !s.loading);
+  await sleep(1500);
+  assert.deepEqual(foreign.asked, []);
+});
+
 test("a service worker another origin left in the profile serves no document", async (t) => {
   const foreign = await foreignOrigin(t);
   const home = tempDir("walk-view-worker");

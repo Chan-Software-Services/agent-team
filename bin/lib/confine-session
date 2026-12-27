@@ -79,7 +79,10 @@
 #     for the role <role>"), a resolved path that is not absolute or holds a .. part ("the write
 #     path <path> is not an absolute path", "holds a .. part"), and a session tmp or --chrome-mcp
 #     path holding a single quote, a backslash or a newline ("<path> holds <what>, which the Chrome
-#     server's wrapper may not"), each before it makes anything.
+#     server's wrapper may not"), each before it makes anything;
+#   - with a --role whose rows name @SESSION_CACHE@, the task's folder there,
+#     <home>/.cache/agent-team/sessions/<task>, that is a link, no directory or another user's,
+#     before it makes anything.
 #
 # job records the job tmp of the session, <home>/.claude/jobs/<id>/tmp, in <directory>'s
 # session.json, by a temporary file and a rename, once the session has an id; until then the
@@ -373,6 +376,8 @@ if [[ -n $has_role ]]; then
   for ((i = 0; i < ${#ROWS[@]}; i += 2)); do
     template=${ROWS[i + 1]}
     [[ $template != *@JOB_TMP@* ]] || continue
+    # mkdir -p would follow a link there, and make the caches where no remover looks.
+    [[ $template != *@SESSION_CACHE@* ]] || own_directory "${session_cache%/*}" || :
     for needed in AXI:--axi-session:$axi_session UI:--ui:$ui; do
       IFS=: read -r placeholder option value <<<"$needed"
       [[ $template != *"@$placeholder@"* || -n $value ]] || usage_error "the $role's rows take $option"

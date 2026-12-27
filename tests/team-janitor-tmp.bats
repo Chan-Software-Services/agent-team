@@ -674,6 +674,15 @@ closed_task() {
   # An open task's, one the ledger does not know, and names the rules of the other roots take.
   for name in T394 T6 T367-review.x t367.x agent-team-T367 nm-cli-home-1; do stale_dir "$caches/$name" 600; done
   stale_file "$HOME/.cache/agent-team/T367"
+  # A closed task's, changed within the hour.
+  closed_task T370
+  stale_dir "$caches/T370/planner.x"
+  touch "$caches/T370"
+
+  # Another owner's are left, however stale.
+  TEAM_TMP_UID=$(($(id -u) + 1)) run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr$output" ""
+  [[ -d $caches/T367/planner.x/go-mod ]]
 
   run_bin --separate-stderr team-janitor tmp
   [[ ! -d $caches/T367 ]] || chmod -R u+w "$caches/T367"
@@ -683,6 +692,7 @@ closed_task() {
   assert_equal "$(find "$caches" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)" "T367-review.x
 T368
 T369
+T370
 T394
 T6
 agent-team-T367
