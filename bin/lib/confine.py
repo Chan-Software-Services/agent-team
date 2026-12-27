@@ -121,10 +121,11 @@ session tmp (the marker file .confine-no-writes in it).
 Calls. A session file whose calls is true (bin/lib/confine-session writes one for a lead, on Linux
 alone) lets one call have a write set of its own, in <the session file's
 directory>/calls/<id>.json. The call is named by its mark, "# team-agent <id>", which the guard
-that wrote the file adds to the command: it is looked for in every word after --, with any
-backslashes Claude Code's quoting put before its blanks, and the last one counts. A call reaches
-this wrapper twice, as the prefix's line and inside it as the shell's, and each finds the same
-mark, so both enter the same write set and the second does not narrow the first. With no mark, a
+that wrote the file adds to the command: it is looked for in every word after --, as that very
+text, which Claude Code's quoting leaves as it is, and the last one counts. A call reaches this
+wrapper twice, as the prefix's line and inside it as the shell's, and each finds the same mark, so
+both enter the same write set and the second does not narrow the first. The mark is trusted: that
+no command holds the text "# team-agent" of its own is for the guard to see to. With no mark, a
 mark that names no file, or an <id> that is not letters, digits, _ and - alone (a slash or a dot,
 say), the command gets the session file's own write set. With calls false or missing, no mark is
 looked for.
@@ -136,13 +137,14 @@ have ended. This process takes a shared flock on calls/<id>.lock, which must be 
 enters the domain, and starts the keeper, which starts the command. The keeper holds the lock and
 adopts every process the command leaves behind (Linux's child subreaper: &, nohup, setsid, a double
 fork and a session of its own included), and it ends, letting the lock go, once the last has ended.
-So the lock is free for an exclusive flock, asked for without waiting, only when nothing of the
-call runs. The keeper holds none of the call's descriptors, so the call's output ends without it.
-This process ends as the command ends, by its exit code or its signal, whatever is left running. It
-passes TERM, INT, HUP and QUIT on to the command, so one sent to the call's whole process group
-reaches a shell twice, whose own trap may then run twice; and when it is killed itself, the keeper
-kills the command. The keeper is in a process group of its own, so a KILL of the call's group
-leaves it, and it holds the lock until what outlived that has ended.
+So the lock is free for an exclusive flock, asked for without waiting, only when nothing of the call
+runs. The keeper holds none of the call's descriptors, so the call's output ends without it. This
+process ends as the command ends, by its exit code or its signal, whatever is left running. It
+passes TERM, INT, HUP and QUIT on to the command until that has ended. One sent to the call's whole
+process group reaches the shell itself too, so a trap of its own that does not end it may run more
+than once. When this process is killed, the keeper kills the command. The keeper is in a process
+group of its own, so a KILL of the call's group leaves it, and it holds the lock until what outlived
+that has ended.
 Refused, exit 3, and nothing runs: "the session file <file> names a calls that is neither true nor
 false"; "the session file <file> gives a call a write set of its own, which needs Linux"; a call
 file that a session file's own refusals, above, would refuse; "the call file <file> names no
@@ -267,8 +269,8 @@ SEATBELT_SWITCH = ".config/agent-team/confine/seatbelt-on"
 MACOS_ENV = {"PLAYWRIGHT_BROWSERS_PATH": "Library/Caches/ms-playwright"}
 CHROME_ARGS = "CHROME_DEVTOOLS_AXI_CHROME_ARGS"  # split on whitespace by axi's bridge
 CHROME_NO_SANDBOX = "--no-sandbox"
-# The guard's mark, however many times the words around it were quoted.
-CALL_MARK = re.compile(r"""#\\*[ ]team-agent\\*[ ]([^\s'"\\]*)""")
+# The guard's mark, its id up to a blank or the quote Claude Code closes the command with.
+CALL_MARK = re.compile(r"""# team-agent ([^\s'"]*)""")
 CALL_ID = re.compile(r"[A-Za-z0-9_-]+")
 PASSED_ON = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGQUIT)
 ENTRIES = {"shell": "AGENT_TEAM_CONFINE_SHELL", "prefix": "AGENT_TEAM_CONFINE_PREFIX"}
@@ -717,6 +719,9 @@ def _run_kept(command, lock):
             signal.signal(number, lambda *_: None)
     signal.pthread_sigmask(signal.SIG_SETMASK, mask)
     ended = os.read(status[0], 16)
+    # The command has ended: a signal that comes while the interpreter ends must not replace its
+    # code.
+    signal.pthread_sigmask(signal.SIG_BLOCK, PASSED_ON)
     if not ended:
         print("confine: the call's keeper ended before its shell", file=sys.stderr)
         return 3
@@ -745,9 +750,9 @@ def _keep(command, lock, signals, status, group, mask):
         print(f"confine: cannot keep what the call leaves behind: {_error()}", file=sys.stderr)
         os.write(status, b"%d" % (3 << 8))
         return
-    ended = _pipe()
-    os.set_blocking(ended[1], False)
-    signal.set_wakeup_fd(ended[1], warn_on_full_buffer=False)
+    child_ended = _pipe()
+    os.set_blocking(child_ended[1], False)
+    signal.set_wakeup_fd(child_ended[1], warn_on_full_buffer=False)
     on_child = signal.signal(signal.SIGCHLD, lambda *_: None)
     shell = os.fork()
     if shell == 0:
@@ -757,16 +762,14 @@ def _keep(command, lock, signals, status, group, mask):
             if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
                 signal.signal(signal.SIGINT, signal.SIG_DFL)
             signal.pthread_sigmask(signal.SIG_SETMASK, mask)
-            code = _run(command)
-            sys.stderr.flush()
-            os._exit(code)
+            os._exit(_run(command))
         finally:
             os._exit(3)
-    _drop_all_but(lock, signals, status, *ended)
+    _drop_all_but(lock, signals, status, *child_ended)
     os.chdir("/")
     waited = select.poll()
     waited.register(signals, select.POLLIN)
-    waited.register(ended[0], select.POLLIN)
+    waited.register(child_ended[0], select.POLLIN)
     while (left := _reap(shell)) is None:
         for fd, _ in waited.poll():
             numbers = os.read(fd, 512)
@@ -911,7 +914,6 @@ def main(argv):
         return 3
     if lock is None:
         return _run(command, wrapped)
-    sys.stderr.flush()
     try:
         return _run_kept(command, lock)
     except OSError as error:

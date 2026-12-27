@@ -29,8 +29,8 @@
 # left out of the session's write set, which confine-session says on stderr.
 # A topic session has no worktree, git, stack or cache row: a read-only conversation writes its
 # task directory and its tmps alone.
-# The lead has no worktree or git row: a call of its own writes no tracked file, and a helper's call
-# gets its files from a call file (confine.py's "Calls").
+# The lead has no worktree or git row: a call with no mark writes no tracked file, and a helper's
+# call gets its files from a call file (confine.py's "Calls").
 
 # The task directory, as the scratch hook's .scratch/.
 topic,planner,reviewer,lead dir @SCRATCH@

@@ -14,6 +14,9 @@
 # directory under the machine's ~/.config or /tmp. A session's commands are driven as Claude Code
 # drives them: the program as its shell, <dir>/bash -c [-l] "<dir>/bash '<line>'", and the
 # program as its prefix, <dir>/bash '<line>' (lib/confine-shell's two forms).
+# The "calls: " cases drive a lead's session the same way, with the call files and locks its guard
+# writes made by hand: what a marked call may write, and when its lock is free, asked for as the
+# guard asks, while processes the call left behind still run.
 
 load helpers/common
 
@@ -189,17 +192,24 @@ edit_session() {
 # A Bash call as Claude Code 2.1.325 runs it in a session whose shell and prefix are the
 # session's program: <program> -c [-l] "<program> '<line>'", the line one quoted argument holding
 # what Claude Code puts around the command (the eval of its text, then the working directory
-# written to a file, CWD_FILE, or cwd in BOX); -l is what it adds while it has no shell snapshot:
-# bash_call [-l] <command>
+# written to a file, CWD_FILE, or cwd in BOX), each quoted by claude_quoted; -l is what it adds
+# while it has no shell snapshot: bash_call [-l] <command>
 bash_call() {
   local login=() line
   if [[ $1 == -l ]]; then
     login=(-l)
     shift
   fi
-  printf -v line 'eval %q && pwd -P >| %q' "$1" "${CWD_FILE:-$BOX/cwd}"
-  printf -v line '%q %q' "$PROGRAM" "$line"
+  line="eval $(claude_quoted "$1") && pwd -P >| $(claude_quoted "${CWD_FILE:-$BOX/cwd}")"
+  line="$PROGRAM $(claude_quoted "$line")"
   run --separate-stderr env -C "$WT" "$PROGRAM" -c "${login[@]}" "$line"
+}
+
+# <text> as Claude Code 2.1.354 quotes it for a shell: single quotes around it, each of its own
+# written '"'"', and every other character, a blank too, as it is: claude_quoted <text>
+claude_quoted() {
+  local quote="'\"'\"'"
+  printf "'%s'" "${1//\'/"$quote"}"
 }
 
 # The same call through the real bash, with no program of the session's: plain_call [-l] <command>
@@ -1896,6 +1906,14 @@ marked_call() {
   assert_equal "$(<"$WT/README.md")" main
   marked_call toolu_1 $'echo yes >README.md\n# team-agent toolu_2'
   assert_equal "$status: $stderr: $(<"$WT/README.md")" "0: : yes"
+  # The guard refuses a lead's command that holds the text "# team-agent", so another spelling of it
+  # is no mark.
+  for id in '#\ team-agent\ toolu_1' '#\ team-agent toolu_1' '# team-agent\ toolu_1' '#  team-agent toolu_1' \
+    $'#\tteam-agent toolu_1' '#team-agent toolu_1' $'# team-agent toolu_1\\'; do
+    bash_call "echo borrowed >README.md"$'\n'"$id"
+    [[ $status -ne 0 && $stderr == *"Permission denied"* ]] || { echo "$id: $status $stderr" && return 1; }
+  done
+  assert_equal "$(<"$WT/README.md")" yes
 }
 
 @test "calls: a session file without the key gives a marked call its own set, and any value but true or false is refused" {
@@ -1976,13 +1994,20 @@ lock_is_free() {
   flock -n -x "$SDIR/calls/toolu_1.lock" true
 }
 
-# A marked call through the prefix form in the background, in a session and a group of its own, with
-# INT not ignored, its pid in $CALL and its shell's, once that runs, in $SHELL_PID: start_call
-# <command>
+# A marked call through the prefix form, or with --both as a Bash call goes, through the shell form
+# and in it the prefix form, in the background, in a session and a group of its own, with INT not
+# ignored, its pid in $CALL and its shell's, once that runs, in $SHELL_PID:
+# start_call [--both] <command>
 start_call() {
+  local both='' line
+  if [[ $1 == --both ]]; then
+    both=yes
+    shift
+  fi
+  line="echo \$\$ >.scratch/pid.new && mv .scratch/pid.new .scratch/pid; $1"$'\n# team-agent toolu_1'
+  [[ -z $both ]] || line="$PROGRAM $(claude_quoted "$line")"
   rm -f "${WT:?}/.scratch/pid"
-  env --default-signal=INT,QUIT setsid env -C "$WT" "$PROGRAM" -c -- \
-    "echo \$\$ >.scratch/pid.new && mv .scratch/pid.new .scratch/pid; $1"$'\n# team-agent toolu_1' \
+  env --default-signal=INT,QUIT setsid env -C "$WT" "$PROGRAM" -c -- "$line" \
     </dev/null >"$BOX/call.out" 2>&1 3>&- &
   CALL=$!
   wait_for_condition --alive "$CALL" 20 "the call's shell to run" test -s "$WT/.scratch/pid"
@@ -2040,6 +2065,20 @@ start_call() {
   wait_for_condition 20 "the lock to be free" lock_is_free
 }
 
+@test "calls: a call whose stderr is closed runs, and its exit code comes back" {
+  needs_writes
+  lead_box
+  local ended=0
+  call_file toolu_1
+  env -C "$WT" "$PROGRAM" -c $'echo ran; exit 5\n# team-agent toolu_1' >"$BOX/call.out" 2>&- || ended=$?
+  assert_equal "$ended: $(<"$BOX/call.out")" "5: ran"
+  ended=0
+  env -C "$WT" python3 -I "$CONFINE" --session "$SFILE" -- bash -c 'echo ran; exit 5' "# team-agent toolu_1" \
+    >"$BOX/call.out" 2>&- || ended=$?
+  assert_equal "$ended: $(<"$BOX/call.out")" "5: ran"
+  wait_for_condition 20 "the lock to be free" lock_is_free
+}
+
 @test "calls: a process whose parent ended is reaped while the call still runs" {
   needs_writes
   lead_box
@@ -2074,11 +2113,27 @@ PY
     gone_or_zombie "$SHELL_PID"
     wait_for_condition 20 "the lock to be free after $signal" lock_is_free
   done
-  start_call $'trap \'echo trapped; exit 5\' TERM\nexec 9<>.scratch/one\nread -r _ <&9'
+  start_call $'trap \'echo trapped; exit 5\' TERM\n>.scratch/trap-set\nexec 9<>.scratch/one\nread -r _ <&9'
+  wait_for_condition --alive "$CALL" 20 "the shell's trap to be set" test -e "$WT/.scratch/trap-set"
   kill -s TERM "$CALL"
   ended=0
   wait "$CALL" || ended=$?
   assert_equal "$ended: $(<"$BOX/call.out")" "5: trapped"
+}
+
+@test "calls: a TERM to the whole group of a call through both forms ends it with its shell's own exit code" {
+  needs_writes
+  lead_box
+  local ended=0
+  hold one
+  call_file toolu_1
+  start_call --both $'trap \'echo trapped >.scratch/trapped; exit 5\' TERM\n>.scratch/trap-set\nexec 9<>.scratch/one\nread -r _ <&9'
+  wait_for_condition --alive "$CALL" 20 "the shell's trap to be set" test -e "$WT/.scratch/trap-set"
+  kill -s TERM -- "-$CALL"
+  wait "$CALL" || ended=$?
+  assert_equal "$ended: $(<"$WT/.scratch/trapped")" "5: trapped"
+  gone_or_zombie "$SHELL_PID"
+  wait_for_condition 20 "the lock to be free" lock_is_free
 }
 
 @test "calls: a KILL of the call's group ends its shell and leaves the lock held until a detached child has ended" {
