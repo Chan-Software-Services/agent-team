@@ -144,7 +144,7 @@ UNCONFINED="confine: this machine has no Landlock (ABI 0), so this command runs 
   touch "$SWITCH"
   run --separate-stderr "$PROGRAM" 'echo "$AGENT_TEAM_CONFINE_WRITES|$AGENT_TEAM_LEDGER_RELAY|$TMPDIR|$MAC_CHROMIUM_TMPDIR|$CARGO_HOME|$PLAYWRIGHT_BROWSERS_PATH|$RUSTUP_HOME"'
   assert_equal "$status: $stderr" "0: "
-  assert_equal "$output" "1|$STMP/ledger-relay.jsonl|$STMP|$STMP|$STMP/cache/cargo|$HOME/Library/Caches/ms-playwright|$HOME/.rustup"
+  assert_equal "$output" "1|$STMP/ledger-relay.jsonl|$STMP|$STMP|$HOME/.cache/agent-team/sessions/T7/${SDIR##*/}/cargo|$HOME/Library/Caches/ms-playwright|$HOME/.rustup"
   # A topic's env object names no browsers, so it gets none.
   session topic
   run --separate-stderr "$PROGRAM" 'echo "$AGENT_TEAM_CONFINE_WRITES|$TMPDIR|${PLAYWRIGHT_BROWSERS_PATH-none}"'
