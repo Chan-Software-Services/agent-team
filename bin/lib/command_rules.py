@@ -1178,8 +1178,7 @@ def _browser_paths(act, args):
 
 def _in_browser_folder(word, command, context):
     """Whether a path a browser command writes to is the assistant's files folder or below it; a
-    path the guard cannot read is not. Limits, for step 8's team-guard: a quoted ~/ is read as the
-    home, where the shell keeps it as written, and a link inside the folder is not followed."""
+    path the guard cannot read is not."""
     home = context.environ.get("HOME")
     if not home or re.search(r"[$`*?[]", word):
         return False
@@ -1206,9 +1205,7 @@ def _in_browser_folder(word, command, context):
 def _browser(command, context):
     """The assistant's chrome-devtools-axi call of a subcommand it never runs, to an address that
     is not http or https, or writing a file outside its files folder, or one whose subcommand is
-    no plain word or whose words xargs or parallel gives; any other role's call is not this row's.
-    Limits, for step 8's team-guard: an unquoted variable that splits into more words, and -h as
-    screenshot's or heap's one word, which the client takes as a file of that name."""
+    no plain word or whose words xargs or parallel gives; any other role's call is not this row's."""
     if context is None or context.role != "assistant":
         return None
     for words, behind in heads_behind(command):
