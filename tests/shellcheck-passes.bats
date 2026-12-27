@@ -266,7 +266,7 @@ passed() {
   touch -d 2020-01-01 "$store"/*
   assert_equal "$(CI=true checked)" toolkits/one
   assert_contains "$(<"$BATS_TEST_TMPDIR/out")" ' 0 reused, 1 checked'
-  every=$(cd "$repo" && find bin tests toolkits -type f ! -name shellcheck-passes ! -name 'tools.*' | LC_ALL=C sort | paste -sd' ' -)
+  every=$(cd "$repo" && find bin tests toolkits -type f ! -name shellcheck-passes ! -name 'tools.*' ! -name tool-dirs | LC_ALL=C sort | paste -sd' ' -)
   rm "$STUB_CALLS/shellcheck.log"
   "$repo/tests/run" shellcheck
   assert_equal "$(started)" "$every"
