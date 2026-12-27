@@ -198,8 +198,9 @@ class Asker:
 
 
 class Approver:
-    def __init__(self, listener):
+    def __init__(self, listener, woken):
         self.listener = listener
+        self.woken = woken  # readable once a signal has landed
         self.limit = shortened("TEAM_OP_APPROVE_ANSWER_SECONDS", ANSWER_SECONDS)
         self.askers = []  # in the order they arrived
         self.shown = None  # the one Daniel is asked about
@@ -340,11 +341,15 @@ class Approver:
                 self.show()
             due = min([end] + [a.deadline for a in self.askers])
             ready, _, _ = select.select(
-                [0, self.listener] + [a.conn for a in self.askers],
+                [0, self.woken, self.listener] + [a.conn for a in self.askers],
                 [],
                 [],
                 max(0, due - time.monotonic()),
             )
+            # The signal's own exception has ended the run by now, unless Python dropped it, as it
+            # does one raised in a finalizer. The byte is the signal's number.
+            if self.woken in ready:
+                raise Ended(128 + os.read(self.woken, 1)[0], "Ending")
             # What the askers did comes before what was typed, which answers no question that
             # has just gone.
             held = False
@@ -354,7 +359,15 @@ class Approver:
                 self.accept()
             if held or 0 not in ready:
                 continue
-            typed = os.read(0, 4096)
+            # A Ctrl-C makes the terminal throw away what was typed, and a read that waited for more
+            # would miss it. The shell shares this setting of the terminal, so it is put back.
+            try:
+                os.set_blocking(0, False)
+                typed = os.read(0, 4096)
+            except BlockingIOError:
+                continue
+            finally:
+                os.set_blocking(0, True)
             if not typed:
                 raise Ended(0, "The input ended")
             if self.lapse():
@@ -370,6 +383,11 @@ def serve(minutes):
         raise Ended(128 + number, "Ending")
 
     approver, made = None, None
+    # Python acts on a signal only between two of its own steps, so one that lands just before the
+    # wait's select would not end it: each signal also writes to this pipe, which the select reads.
+    woken, wake = os.pipe()
+    os.set_blocking(wake, False)
+    signal.set_wakeup_fd(wake)
     try:
         for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(number, ended)
@@ -392,7 +410,7 @@ def serve(minutes):
                     file=sys.stderr,
                 )
                 return 1
-            approver = Approver(listener)
+            approver = Approver(listener, woken)
             say(f"Listening at {SOCKET} for {minutes} minutes; Ctrl-C ends it.")
             approver.run(shortened("TEAM_OP_APPROVE_RUN_SECONDS", minutes * 60))
     except Ended as end:
@@ -401,6 +419,7 @@ def serve(minutes):
     finally:
         for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(number, signal.SIG_IGN)
+        os.set_blocking(0, True)  # where a second signal cut short the read's own way back
         for asker in approver.askers if approver else []:
             asker.answer(refused="team-op-approve ended")
         try:
