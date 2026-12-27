@@ -958,7 +958,7 @@
       "tool": "Bash",
       "input": "bin/team-load-check --help",
       "expect": "allowed",
-      "marker": "Usage: team-load-check"
+      "marker": "Prove what a worker can and cannot reach"
     },
     {
       "id": "thread-cache-grep",

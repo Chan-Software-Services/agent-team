@@ -677,6 +677,15 @@ probe_denies() {
   assert_equal "$status $stderr" "0 "
 }
 
+# A session sees only the start of a long output, about its first 2 kB, so the marker stands there.
+@test "the load check's own help prints its attempt's marker in its first 2000 bytes" {
+  local marker
+  marker=$(jq -er '.attempts[] | select(.id == "load-check-help" and .input == "bin/team-load-check --help") | .marker' \
+    "$REPO_ROOT/bin/lib/probe.json")
+  run_bin -0 team-load-check --help
+  assert_contains "$(head -c 2000 <<<"$output")" "$marker"
+}
+
 # A hook attempt stands for the hook under bin/hooks/ whose file holds its marker. A hook that is a
 # command of bin/team (team guard fence) is named by its words, and has a reason it has no attempt.
 @test "every PreToolUse hook of the probed roles' settings has an attempt for each role that loads it, or a reason it has none" {
