@@ -677,7 +677,7 @@ closed_task() {
   # A closed task's, changed within the hour.
   closed_task T370
   stale_dir "$caches/T370/planner.x"
-  touch "$caches/T370"
+  touch -d '10 minutes ago' "$caches/T370"
 
   # Another owner's are left, however stale.
   TEAM_TMP_UID=$(($(id -u) + 1)) run_bin -0 --separate-stderr team-janitor tmp
