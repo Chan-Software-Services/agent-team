@@ -1914,6 +1914,19 @@ team-merge: relaunch on a resume brief each that has work left: T20-builder, T20
   [[ $stderr != *"tell Daniel"* ]]
 }
 
+@test "a toolkit's changed settings name the workers launched with it, and no other toolkit's" {
+  merging_the_code
+  hooking 'mkdir -p toolkits/lead
+    echo "{\"hooks\": {\"Stop\": []}}" >toolkits/lead/settings.json'
+  event T20 opened '{project: "proj", path: "fix", type: "fix", title: "x"}'
+  event T20 launch '{role: "builder", session: "b0000001", toolkits: ["lead"]}'
+  event T20 launch '{role: "reviewer", session: "e0000001", toolkits: ["other"]}'
+  live_list "T20-builder b0000001 working" "T20-reviewer e0000001 working"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "until relaunched: T20-builder
+team-merge: relaunch on a resume brief each that has work left: T20-builder"
+}
+
 @test "a name with earlier rounds still listed is said once, judged by its latest launch alone" {
   merging_the_code
   hooking 'mkdir -p toolkits/tk/hooks
