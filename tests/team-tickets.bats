@@ -8,13 +8,15 @@
 # without one ## Rust core section holding one (and one ## Standing text section when its scope.txt
 # names a role prompt), a spec of a project with design_watch whose worktree keeps docs/adr/ without
 # one ## Design section holding one, and a spec of an optimize task without one ## Metric and cost
-# model section holding an item and a docs/proofs/ path. The fixture tickets are T172's as planned
+# model section holding an item and a docs/proofs/ path, and it holds the spec's Pick: line to the
+# task directory's pick/pick.json. The fixture tickets are T172's as planned
 # (tests/fixtures/tickets-T172/), with no builder's ticks or notes, beside a stand-in spec.md
 # holding that section, and a small set with Touches: lines, its scope.txt and spec.md
 # (tests/fixtures/tickets-touches/); each test's ledger says which are done.
 
 load helpers/common
 load helpers/tickets
+load helpers/pick
 
 setup() {
   sandbox
@@ -423,6 +425,62 @@ team-tickets: $tickets/08-shares.md:5: tickets 06 and 08 may build at once (phas
   # A Parallel: line in a ticket is no spec's line.
   ticket 08-parallel "Phase: 2" "Blocked by: 07" "Parallel: 9"
   run_bin -0 --separate-stderr team-tickets T172 --check
+}
+
+@test "--check holds the spec's Pick: line to pick/pick.json, each picked option by one ticket" {
+  touches_set
+  # pick_line <line>...: the spec with those lines, then --check, refused.
+  pick_line() {
+    spec_file "$task_dir/spec.md" "$@"
+    run_bin -1 --separate-stderr team-tickets T172 --check
+  }
+  local spec=$task_dir/spec.md no_hash
+  no_hash=$(printf 'f%.0s' {1..64})
+  pick_line "Pick: $no_hash; B2 by 06"
+  assert_equal "$stderr" "team-tickets: $spec:3: a Pick: line, and no $task_dir/pick/pick.json: keep the pick with look pick, or cut the line"
+
+  make_pick "$task_dir" B2 C1
+  pick_line "no such line"
+  assert_equal "$stderr" "team-tickets: $spec: no Pick: line, and $task_dir/pick/pick.json is there: write 'Pick: $pick_hash', then '; B2 by 06, C1 by 08', each picked option by the ticket that finishes its screen"
+  pick_line "Pick: $no_hash; B2 by 02, C1 by 03"
+  assert_equal "$stderr" "team-tickets: $spec:3: the Pick: line names another pick: $task_dir/pick/pick.json is $pick_hash"
+  local line form="a malformed Pick: line; write 'Pick: <sha256 of pick/pick.json>; B2 by 06, C1 by 08', each picked option by one ticket, the label optionally bold, nothing else on the line, and the hash alone for a task with no tickets"
+  for line in "Pick: B2" "Pick: $pick_hash;" "Pick: $pick_hash; B2 by 2, C1 by 03" "Pick: $pick_hash, B2 by 02" "- Pick: $pick_hash"; do
+    pick_line "$line"
+    assert_equal "$stderr" "team-tickets: $spec:3: $form"
+  done
+  pick_line "Pick: $pick_hash; B2 by 02, C1 by 03" "Pick: $pick_hash; B2 by 02, C1 by 03"
+  assert_equal "$stderr" "team-tickets: $spec:4: a second Pick: line (the first is line 3)"
+
+  pick_line "Pick: $pick_hash"
+  assert_equal "$stderr" "team-tickets: $spec:3: picked option B2 is by no ticket
+team-tickets: $spec:3: picked option C1 is by no ticket"
+  pick_line "Pick: $pick_hash; B2 by 02, C1 by 03, B2 by 04"
+  assert_equal "$stderr" "team-tickets: $spec:3: picked option B2 is by 2 tickets (02, 04): name the one that finishes its screen"
+  pick_line "Pick: $pick_hash; B2 by 02, C1 by 44"
+  assert_equal "$stderr" "team-tickets: $spec:3: C1 is by 44, which is no ticket of T172"
+  pick_line "Pick: $pick_hash; B2 by 02, C1 by 03, A1 by 03"
+  assert_equal "$stderr" "team-tickets: $spec:3: A1 is not a picked option"
+
+  spec_file "$spec" "**Pick:** $pick_hash; B2 by 02, C1 by 03"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_contains "$output" "7 tickets, every Blocked by:"
+  # The listing is no check of the plan: it reads on.
+  spec_file "$spec" "Pick: $no_hash"
+  run_bin -0 --separate-stderr team-tickets T172
+}
+
+@test "--check holds the Pick: line of a task with no tickets, which writes the hash alone" {
+  rm -r "${tickets:?}"
+  make_pick "$task_dir" B2
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_contains "$stderr" "$task_dir/spec.md: no Pick: line"
+  spec_file "$task_dir/spec.md" "Pick: $pick_hash; B2 by 02"
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: $task_dir/spec.md:3: B2 is by 02, which is no ticket of T172"
+  spec_file "$task_dir/spec.md" "Pick: $pick_hash"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: T172 has no tickets in its open worktrees"
 }
 
 @test "--check refuses a task directory with no spec.md, no failure modes section, a second one or an empty one" {

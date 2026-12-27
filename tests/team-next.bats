@@ -374,6 +374,67 @@ no hand-off for DONE gate"
   assert_equal "$(grep -c 're-gates a base merge' <<<"$stderr")" 1
 }
 
+# question_line <question file> <role> [<more of the ask>]: the last line for the question report
+# $id.
+question_line() {
+  echo "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file $1 --from $2${3:-}"
+}
+
+@test "a planner's question whose file names pictures is asked with each attached, from a file of its own that names the options" {
+  launched f0000001 "" '[]' planner
+  local dir=$wt/.scratch/task round shots
+  round=$dir/questions-2.md shots=$dir/looks/list/shots
+  mkdir -p "$shots"
+  touch "$shots"/{B1-phone,B1-desktop,B2-phone,C1-phone}.png
+  printf '%s\n' "2 questions." "" "**Q3** - **List**: which?" \
+    "Pictures: $shots/B1-phone.png, $shots/B1-desktop.png, $shots/B2-phone.png" "Recommended: B1" "" \
+    "**Q4** - **Head**: which?" "  **Pictures:** $shots/C1-phone.png, $shots/B2-phone.png" >"$round"
+  sends planner question "text=$round"
+  run_bin -0 team-next T7 --report "$id"
+  assert_equal "${lines[-1]}" "$(question_line "$dir/questions-2-ask.md" planner \
+    " --attach $shots/B1-phone.png --attach $shots/B1-desktop.png --attach $shots/B2-phone.png --attach $shots/C1-phone.png")"
+  assert_equal "$(cat "$dir/questions-2-ask.md")" "2 questions.
+
+**Q3** - **List**: which?
+Pictures: B1, B2
+Recommended: B1
+
+**Q4** - **Head**: which?
+Pictures: C1, B2"
+  # A brief names the round from ~, and a rerun prints the same.
+  local ask=${lines[-1]} first=$id
+  sends planner question "text=~${round#"$HOME"}"
+  run_bin -0 team-next T7 --report "$id"
+  assert_equal "${lines[-1]}" "${ask/"$first"/"$id"}"
+}
+
+@test "a question's missing picture or 11th one is named with no ask printed, and a file with no pictures line asks as before" {
+  launched f0000001 "" '[]' planner
+  local dir=$wt/.scratch/task round n pictures=''
+  round=$dir/questions-1.md
+  mkdir -p "$dir/shots"
+  for n in {1..11}; do
+    touch "$dir/shots/B$n-phone.png"
+    pictures+="${pictures:+, }$dir/shots/B$n-phone.png"
+  done
+  printf '%s\n' "**Q1** - **List**: which?" "Pictures: $pictures" "**Q2** - **Head**: which?" \
+    "Pictures: $dir/shots/B1-phone.png, $dir/shots/C1-phone.png" >"$round"
+  sends planner question "text=$round"
+  run_bin -1 team-next T7 --report "$id"
+  assert_contains "$output" "Q1 names 11 pictures, and one Discord message takes 10"
+  assert_contains "$output" "Q2 names $dir/shots/C1-phone.png, which is missing"
+  run -1 grep -F 'team ask' <<<"$output"
+  run -1 test -e "$dir/questions-1-ask.md"
+  # Ten under each of two questions is no question over the limit.
+  printf '%s\n' "**Q1** - **List**: which?" "Pictures: ${pictures%, *}" "**Q2** - **Head**: which?" \
+    "Pictures: ${pictures#*, }" >"$round"
+  run_bin -0 team-next T7 --report "$id"
+  assert_equal "$(grep -o -e '--attach' <<<"${lines[-1]}" | wc -l)" 11
+  printf '%s\n' "**Q1** - **List**: which?" "Recommended: the first" >"$round"
+  run_bin -0 team-next T7 --report "$id"
+  assert_equal "${lines[-1]}" "$(question_line '<question>' '<role>')"
+}
+
 @test "an ops session's done and question reports are logged as their length, hand nothing on, and the relay is the coordinator's own done" {
   launched d0000001 "" '["prod-read"]' ops
   local count answer='42 orders; the newest is Jean Dupré, 1187'

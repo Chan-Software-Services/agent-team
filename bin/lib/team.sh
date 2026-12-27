@@ -13,24 +13,24 @@
 # daniel_zone_strict, daniel_clock, rust_core_steps, json_vars, email_kind, refused_emails,
 # ledger_append, teamd_run, ledger_push, records_push, task_events, task_event_array,
 # known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files,
-# script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir, times_ms,
-# machine_name, os_release, team_os, host_headless, boot_time, running_pids, op_approver_refusal,
-# claude_cache_dir, tool_dirs, team_tool_path, fence_reason, offline_since, offline_hold,
-# lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs,
-# path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check,
-# worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded,
-# detached, docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry,
-# pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths,
-# snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin,
-# borrow_objects, only_records, records_list, records_pathspecs, origin_git, origin_reason,
-# commit_records, records_pushed, records_push_locked, fast_forward, follow_base, render_template,
-# own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos,
-# review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json,
-# registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix,
-# team_home_url, attribution_lines, strip_attribution, live_sessions, session_context,
-# machine_level, image_magic, image_type, discord_token, discord_api, discord_link, daniel_message,
-# assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules,
-# base_merge, host_merge, breaker_trips, clean_base_merges, queue_commit_problems,
+# pick_due, script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir,
+# times_ms, machine_name, os_release, team_os, host_headless, boot_time, running_pids,
+# op_approver_refusal, claude_cache_dir, tool_dirs, team_tool_path, fence_reason, offline_since,
+# offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal,
+# task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git,
+# proof_wanted, proof_check, worktree_git_mismatch, worktree_git_refusal, worktree_changes,
+# memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
+# pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree,
+# slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message,
+# is_snapshot, wip_origin, borrow_objects, only_records, records_list, records_pathspecs,
+# origin_git, origin_reason, commit_records, records_pushed, records_push_locked, fast_forward,
+# follow_base, render_template, own_project, own_projects, own_bar, advisory_checks, review_app,
+# review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api,
+# default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin,
+# pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions,
+# session_context, machine_level, image_magic, image_type, discord_token, discord_api, discord_link,
+# daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github,
+# base_rules, base_merge, host_merge, breaker_trips, clean_base_merges, queue_commit_problems,
 # queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked, merge_lock_held,
 # merge_locks_held, pr_task, review_refusal, pr_part, guarded_path_reasons, pr_file_reasons,
 # tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size,
@@ -516,6 +516,39 @@ plan_files() {
     done
   fi
   jq -nc '$ARGS.positional as $p | reduce range(0; $p | length; 2) as $i ({}; .[$p[$i]] = $p[$i + 1])' --args "${pairs[@]}"
+}
+
+# The options Daniel picked (pick/pick.json in the plan's task directory, plan_task_dir) that are
+# due in <project>'s PR now, one per line in the pick's order, nothing with no pick: each whose
+# ticket, by the spec's Pick: line (team-tickets), is of <project>, done, and done since <project>'s
+# latest merged part (phase_start in bin/lib/ledger.jq); and every one the line gives no ticket, and
+# for a small task whose PR is all of it (whole_by_its_pr). Fails when the pick, the task directory
+# or the tickets cannot be read: pick_due T<n> <project>
+pick_due() {
+  local task=$1 project=$2 found options by events tickets='[]'
+  found=$(plan_task_dir "$task") || return 1
+  found=${found%%$'\t'*}
+  [[ -n $found && -f $found/pick/pick.json ]] || return 0
+  options=$(jq -c '[.parts[].options[]]' "$found/pick/pick.json") || return 1
+  events=$(task_event_array "$task") || return 1
+  # The line's "B2 by 06, C1 by 08", outside a fenced code block, as team-tickets reads it.
+  by=$(awk '{ sub(/[[:space:]]+$/, "") }
+    /^[[:space:]]*(```|~~~)/ { fence = !fence; next }
+    !fence && /^(\*\*Pick:\*\*|Pick:) +[0-9a-f]+(; .*)?$/ { sub(/^[^;]*(; )?/, ""); print; exit }' \
+    "$found/spec.md" 2>/dev/null) || by=''
+  if [[ -n $by ]] && ! ledger_jq whole_by_its_pr -e <<<"$events" >/dev/null; then
+    tickets=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json) || return 1
+  else
+    by=''
+  fi
+  ledger_jq '. as $events | phase_start($project) as $start
+    | ($by | [splits(", *") | split(" by ") | select(length == 2) | {key: .[0], value: .[1]}]
+       | from_entries) as $by
+    | $options[] | . as $option | $by[$option] as $ticket
+    | select($ticket == null or (
+        any($tickets[]; .ticket == $ticket and .project == $project and .state == "done")
+        and any($events[$start:][]; .event == "ticket-done" and .ticket == $ticket)))' \
+    -r --arg project "$project" --arg by "$by" --argjson options "$options" --argjson tickets "$tickets" <<<"$events"
 }
 
 # Why team-run-approved would never run the script at <path>, a file, for <task>, or fail when it

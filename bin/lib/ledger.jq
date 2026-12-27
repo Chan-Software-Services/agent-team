@@ -1404,6 +1404,15 @@ def whole_by_its_pr:
   ([.[] | select(.event == "opened") | .path] | first) == "small"
   and (([.[] | select(.event == "plan-approved")] | last | names_spec | not) or builders_own_spec);
 
+# The index just past $project's latest merged part (a merged with phases left: a phase's PR
+# merged and the next phase still to build), 0 with none: the reviews from there on are this
+# phase's, so a later phase's first PR is a first review, and so are the tickets done from there on
+# (pick_due in bin/lib/team.sh). A merged in another project ends no phase of $project's, so its
+# PR's reviews before that merge still stand; one naming no project ends every project's.
+def phase_start($project):
+  ([to_entries[] | select(.value.event == "merged" and (.value.phases_left | type) == "array"
+      and .value.phases_left != [] and (.value.project // $project) == $project) | .key + 1] | last) // 0;
+
 # Whether the task's plan approval stands: plan_approval is approved and, when it is Daniel's word,
 # that word is neither voided nor deferred.
 def plan_stands: plan_approval | . != null and .state == "approved" and (.word // "logged") == "logged";

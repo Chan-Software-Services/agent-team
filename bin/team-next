@@ -507,6 +507,11 @@
 # the plan and spec and log your answer with team-log T<n> ruling on=question ref=<its report id>
 # level=... what=... why=... cost=..., or ask Daniel with team ask T<n> <id> --file <question>
 # --from <role>".
+# One whose text is the path of a file with "Pictures: <path>, <path>" lines, as a planner writes a
+# question of looks, has that ask in full: --file is questions-<round>-ask.md, written beside the
+# file with each such line naming its options alone (Pictures: B1, B2), and one --attach is there
+# for each picture. A picture that is missing, or more than 10 under one question (the most one
+# Discord message takes), is named, with no ask printed, and exit 1.
 # The design pause: in a project whose design_watch is true (team project; the verdict's project,
 # else the task's opened one), a findings round's hand-off asks Daniel instead of sending the round
 # when the PR's reviews with findings come to 3, 6, 9 or a higher multiple of 3, or the churn rule
@@ -1377,13 +1382,6 @@ held_prog="$same_def"' . as $events
        | {event: $p, at: ([range(if $p.report_id then 0 else $anchor + 1 end; $events | length)
            | select($events[.] | same($p))] | first)}]}'
 kind='' back='' held='' briefs='' sender_wt='' launch_project=''
-# The index just past $project's latest merged part (a merged with phases left: a phase's PR
-# merged and the next phase still to build), 0 with none: the reviews from there on are this
-# phase's, so a later phase's first PR is a first review. A merged in another project ends no
-# phase of $project's, so its PR's reviews before that merge still stand; one naming no project
-# ends every project's.
-phase_def='def phase_start($project): ([to_entries[] | select(.value.event == "merged" and (.value.phases_left | type) == "array"
-    and .value.phases_left != [] and (.value.project // $project) == $project) | .key + 1] | last) // 0;'
 sender_ticket='' sender_session='' review=''
 json_vars --ledger kind='$parsed as $p | {"ticket-done": "DONE <NN>", pr: "PR", "review-ready": "DONE review-ready",
       "merged-base": "DONE merged", verdict: "DONE \($report.pending[0].verdict)", gate: "DONE gate", done: "DONE",
@@ -2165,11 +2163,60 @@ if [[ $handoff == round ]] && ! ledger_jq 'round_wait($project; $repo) != null' 
   exit 0
 fi
 
+# picture_ask: for a question report whose text is the path of a file with a Pictures: line, writes
+# the ask's own file and sets asked_file, asked_role and attached (the --attach options) to what
+# the ask takes (see the header); any other report leaves them as they are.
+picture_ask() {
+  # The label may be indented or bold: a line left unread would drop its pictures unsaid.
+  local label='^[[:space:]]*(\*\*Pictures:\*\*|Pictures:)'
+  local file role line question='the round' picture option options text='' n=0
+  local -a pictures problems=()
+  local -A seen attach=()
+  json_vars file='map(select(.event == "question")) | last | .text // empty' \
+    role='map(select(.event == "question")) | last | .role // empty' <<<"$parsed"
+  file=${file/#\~\//$HOME/}
+  [[ $file == /* && $file != *$'\n'* && -f $file ]] && grep -qE "$label" "$file" || return 0
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ $line =~ ^\*\*(Q[0-9]+)\*\* ]]; then
+      question=${BASH_REMATCH[1]} n=0
+    elif [[ $line =~ $label ]]; then
+      mapfile -t pictures < <(sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/,[[:space:]]*/\n/g' <<<"${line#"${BASH_REMATCH[0]}"}")
+      n=$((n + ${#pictures[@]})) options='' seen=()
+      ((n <= 10)) || problems+=("$question names $n pictures, and one Discord message takes 10")
+      for picture in "${pictures[@]}"; do
+        picture=${picture/#\~\//$HOME/}
+        if [[ $picture != /* || ! -f $picture ]]; then
+          problems+=("$question names ${picture:-an empty path}, which is missing")
+          continue
+        fi
+        # A picture is <option>-<view>.png.
+        option=${picture##*/}
+        option=${option%%-*}
+        [[ -n ${seen[$option]:-} ]] || options+="${options:+, }$option"
+        seen[$option]=1
+        [[ -n ${attach[$picture]:-} ]] || attached+=" --attach $(printf '%q' "$picture")"
+        attach[$picture]=1
+      done
+      line="Pictures: $options"
+    fi
+    text+=$line$'\n'
+  done <"$file"
+  if ((${#problems[@]})); then
+    line=$(printf '; %s' "${problems[@]}")
+    die "no ask for $task's QUESTION in $file: ${line#; }; have its sender set that right, then run this again"
+  fi
+  asked_file=${file%.md}-ask.md asked_role=$role
+  printf '%s' "$text" >"$asked_file"
+  asked_file=$(printf '%q' "$asked_file")
+}
+
 if [[ $handoff == none ]]; then
   log_events
   if [[ $kind == QUESTION ]]; then
     # The worker's question is the coordinator's to answer: its answer is a ruling (see the header).
-    echo "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log $task ruling on=question ref=$report_id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask $task <id> --file <question> --from <role>"
+    asked_file='<question>' asked_role='<role>' attached=''
+    picture_ask
+    echo "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log $task ruling on=question ref=$report_id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask $task <id> --file $asked_file --from $asked_role$attached"
   else
     echo "no hand-off for $kind"
   fi
@@ -2300,7 +2347,7 @@ design_pause() {
   # holds this one on a rerun: the count of the PR's findings reviews in the verdict's project
   # since its phase's start, this one included, and the churn rule's previous review, the latest
   # made there (project_reviews).
-  pause=$(ledger_jq "$phase_def"' . as $events
+  pause=$(ledger_jq '. as $events
     | def sent_widening: (.sent_back // []) as $s | [(.widening // [])[] | select(IN($s[]))];
       def and_list: map(tostring) | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end;
     ([$held.events[] | select(.event.event == "review") | .at] | first) as $at
@@ -2559,9 +2606,9 @@ if [[ $handoff == review ]]; then
   # bin/lib/ledger.jq), or null: another repository's review is no review of this PR, and another
   # repository's merge ends no phase of it; and the time of the merge that started the phase.
   latest='' phase_merged=''
-  json_vars --ledger latest="$phase_def"' phase_start($project) as $k | . as $events
+  json_vars --ledger latest='phase_start($project) as $k | . as $events
       | [project_reviews($project)[] | select(. >= $k)] | last | if . == null then null else $events[.] end' \
-    phase_merged="$phase_def"' phase_start($project) as $k | if $k == 0 then empty else .[$k - 1].ts end' \
+    phase_merged='phase_start($project) as $k | if $k == 0 then empty else .[$k - 1].ts end' \
     -- --arg project "$project" <<<"$events"
   if [[ -z $latest ]]; then
     none="no review yet"

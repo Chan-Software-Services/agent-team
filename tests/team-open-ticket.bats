@@ -132,6 +132,15 @@ open_task() {
   assert_equal "$output" "0"
 }
 
+@test "--ticket copies the task's pick, its pictures too" {
+  open_task home
+  mkdir -p "$wt/.scratch/task/pick/home/shots"
+  echo '{"parts": {}}' >"$wt/.scratch/task/pick/pick.json"
+  echo "a picture" >"$wt/.scratch/task/pick/home/shots/B2-390.png"
+  run_bin -0 --separate-stderr team-open --task T1 --ticket 02
+  run -0 diff -r "$wt/.scratch/task/pick" "${home_slots[1]}/.scratch/task/pick"
+}
+
 @test "--ticket leases a treehouse slot held as T<n>--NN" {
   open_task conv
   run_bin -0 --separate-stderr team-open --task T1 --ticket 01

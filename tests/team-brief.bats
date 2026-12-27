@@ -4,8 +4,10 @@
 # (direct-pr); the team home is ~/agent-team-records, so its paths render as ~/... as in production.
 # The code checkout is this one, outside the sandbox HOME, so team_code and team_bin render
 # absolute.
+# shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 
 load helpers/common
+load helpers/pick
 
 setup() {
   sandbox
@@ -3595,6 +3597,99 @@ Daniel moves it with one command.'
   run_bin -0 team-brief T12 builder-fix --set read='- `AGENTS.md`.' --set commits=fix --set goal=g --force
   grep -qxF -- '  - 50 page captures with no note, the latest `capture-60/`.' "$TEAM_HOME/tasks/T12/brief.md"
   assert_equal "$(grep -c 'capture-[0-9]*/' "$TEAM_HOME/tasks/T12/brief.md")" 2
+}
+
+# Daniel's pick (pick/pick.json in the task directory) is the target of the build: every builder's
+# brief says so once, and where its differences go.
+@test "with a pick, each builder brief has its item once, the note by its ticket; without one, no brief names it" {
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  branch_head T14 main
+  local -A needs=([builder-ticket]="ticket=03" [builder-deliver]="goal=g" [builder-fix]="read=r commits=feat goal=g"
+    [builder-round]="pr=none findings=1 findings_file=f goal=g" [builder-merge-base]="pr=https://github.com/Chan-Software-Services/agent-team/pull/9")
+  local template set sets brief item
+  for template in "${!needs[@]}"; do
+    sets=() && for set in ${needs[$template]}; do sets+=(--set "$set"); done
+    run_bin -0 team-brief T14 "$template" --name "$template" "${sets[@]}"
+    refute_grep -F 'look.mjs' "$TEAM_HOME/tasks/T14/brief-$template.md"
+  done
+  make_pick "$wt/.work/task" B2 C1
+  for template in "${!needs[@]}"; do
+    sets=() && for set in ${needs[$template]}; do sets+=(--set "$set"); done
+    run_bin -0 team-brief T14 "$template" --name "$template-pick" "${sets[@]}"
+    brief=$TEAM_HOME/tasks/T14/brief-$template-pick.md
+    item=$(diff "$TEAM_HOME/tasks/T14/brief-$template.md" "$brief") || true
+    # Nothing but the item differs, and it stands there once.
+    run -1 grep '^<' <<<"$item"
+    assert_equal "$(grep -c '^- Daniel picked how the screens look' "$brief")" 1
+    assert_contains "$item" '`.work/task/pick/pick.md`'
+    assert_contains "$item" "node $REPO_ROOT/servers/look.mjs shoot --dir .work/task/pick/<part>"
+    assert_contains "$item" "another place, order, size, colour, wording or missing part seen at arm's length on the picture, never a pixel of spacing or a font's smoothing; in doubt, list it."
+    if [[ $template == builder-ticket ]]; then
+      assert_contains "$item" '`.work/task/build-notes/03-pick.md`'
+    else
+      assert_contains "$item" '`.work/task/build-notes/pick.md`'
+    fi
+  done
+}
+
+# due_options <task> <template> [<args>...]: the options the brief says are due, "" when it has no
+# pick's item.
+due_options() {
+  run_bin -0 team-brief "$1" "$2" --name "$2" --force --set head="$head" "${@:3}"
+  sed -n 's/^- Daniel picked how the screens look, and these options are due at the head you review: \([^.]*\)\..*/\1/p' \
+    "$TEAM_HOME/tasks/$1/brief-$2.md"
+}
+
+# A reviewer compares what the PR builds now: the options of the tickets done since the project's
+# last phase merged.
+@test "a reviewer brief names the picked options due in the project's PR: by phase, by project, and all with no ticket" {
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  branch_head T14 main
+  local home=$wt/.work/task conv=$HOME/.treehouse/Conventioner-d4c77a/4/Conventioner n pick_hash=''
+  event T14 worktree-added "$(jq -cn --arg wt "$conv" '{project: "conv", branch: "feat/T14-conv", base: "dev", base_sha: "644a76b", worktree: $wt}')"
+  make_pick "$home" B2 C1 D1
+  mkdir -p "$home/tickets" "$conv/.scratch/task/tickets"
+  for n in 01 02; do printf '%s\n' "# $n: a screen" "" "Blocked by: None" "" "Phase: ${n#0}" "" "- [ ] it works" >"$home/tickets/$n-screen.md"; done
+  printf '%s\n' "# 03: a screen" "" "Blocked by: None" "" "Phase: 2" "" "- [ ] it works" >"$conv/.scratch/task/tickets/03-screen.md"
+  # The example in a code block is no line of the plan's, and spaces may end the line, as
+  # team-tickets reads it.
+  printf '%s\n' "# spec" "" '```' "Pick: $pick_hash; B2 by 03, C1 by 01, D1 by 02" '```' "" \
+    "**Pick:** $pick_hash; B2 by 01, D1 by 03, C1 by 02  " >"$home/spec.md"
+  local -a review=(T14 reviewer --project home --set checks=c --set pr=https://github.com/Chan-Software-Services/agent-team/pull/10)
+  assert_equal "$(due_options "${review[@]}")" ""
+  event T14 ticket-done '{ticket: "01", commits: ["1f2f4a1"]}'
+  assert_equal "$(due_options "${review[@]}")" "B2"
+  event T14 merged '{project: "home", pr: "https://github.com/Chan-Software-Services/agent-team/pull/9", merge: "fedcba9", head: "1111111", by: "Daniel", phases_left: [2]}'
+  assert_equal "$(due_options "${review[@]}")" ""
+  event T14 ticket-done '{ticket: "03", commits: ["1f2f4a2"]}'
+  assert_equal "$(due_options "${review[@]}")" ""
+  event T14 ticket-done '{ticket: "02", commits: ["1f2f4a3"]}'
+  assert_equal "$(due_options "${review[@]}")" "C1"
+  # The line of a task with no tickets is the hash alone.
+  printf '%s\n' "# spec" "" "Pick: $pick_hash" >"$home/spec.md"
+  assert_equal "$(due_options "${review[@]}")" "B2, C1, D1"
+}
+
+@test "a small task's reviewer briefs have every picked option due, before the PR and on it, each with its item once" {
+  open_t12
+  reviewed_branch T12 dev
+  local pr=https://github.com/Chan-Software-Services/Conventioner/pull/700 template brief sets pick_hash=''
+  make_pick "$wt/.scratch/task" B2 C1
+  printf '%s\n' "# spec" "" "Pick: $pick_hash; B2 by 01, C1 by 02" >"$wt/.scratch/task/spec.md"
+  local -A needs=([reviewer]="checks=c" [rereview]="since=s" [verify]="findings=5")
+  for template in "${!needs[@]}"; do
+    for sets in "--set ${needs[$template]}" "--set ${needs[$template]} --set pr=$pr"; do
+      # shellcheck disable=SC2086 # one word an argument
+      assert_equal "$(due_options T12 "$template" $sets)" "B2, C1"
+      brief=$TEAM_HOME/tasks/T12/brief-$template.md
+      assert_equal "$(grep -c 'look.mjs compare --head <the full sha you review> --option B2 --option C1 --built' "$brief")" 1
+      grep -qF 'before you read the builders'"'"' notes, `.scratch/task/build-notes/*pick.md`' "$brief"
+      grep -qF 'look.mjs shoot --dir .scratch/task/pick/<part>' "$brief"
+      grep -qF 'never a pixel of spacing or a font'"'"'s smoothing; in doubt, list it.' "$brief"
+      grep -qF 'A difference with no reason in those notes is a `note: correctness` finding' "$brief"
+      grep -qF 'A pass without `.scratch/task/pick/compare.json` at the head you review is not complete.' "$brief"
+    done
+  done
 }
 
 # T14 opened in home on feat/T14-team-tooling in worktrees/2, with ticket <NN>'s ticket worktree
