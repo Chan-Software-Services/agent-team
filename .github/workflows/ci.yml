@@ -27,7 +27,8 @@
 # tests/timings.tsv. The artifact is kept 30 days, GitHub's window for rerunning a job, so a
 # rerun shard splits by the file its run's others did. It is the one job whose token reads the
 # Actions runs (actions: read); every other job's reads the contents alone. It compiles the
-# change's own code too, so only the step that reads the timings is given the token.
+# change's own code too, so of the steps that run that code only the one that reads the timings
+# is given the token, and the checkout keeps none.
 # By the same timings shard-plan also says how many shards there are (tests/shards plan, for its
 # runner's CPUs, the image the shards run on), which test-shards takes as its matrix: the fewest,
 # from 3 to 8, whose largest ends within 30 minutes by seconds at the speed of the median runner
