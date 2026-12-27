@@ -199,7 +199,7 @@ impl Replay {
                 .entry(key.to_owned())
                 .or_insert_with(|| answered(task, kind));
         }
-        self.queue.name(value);
+        self.queue.mark(value);
         let mut refusal = |machine: Machine, problems: Vec<String>| {
             self.report.bad.push(BadEvent {
                 line: number,

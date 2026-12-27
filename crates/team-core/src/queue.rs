@@ -18,12 +18,15 @@ use crate::bodies::Store;
 use crate::proposing;
 use crate::replay::Replay;
 
+mod audits;
 pub mod health;
 mod memory;
 pub mod steps;
 mod waits;
 
+pub use audits::{Audit, audits};
 use health::{Blocker, Hold, Target};
+use memory::stage;
 pub use memory::{is_open, open_review, reviews, until};
 pub use waits::{Clock, Named};
 
@@ -136,12 +139,28 @@ struct TaskFacts {
     archives: Vec<(String, String)>,
     projects: BTreeSet<String>,
     opened_at: Option<String>,
+    worktree: Option<String>,
     launched: bool,
     planned: bool,
     merged: Option<String>,
     merged_with_none_left: bool,
     left: Vec<(String, Vec<u64>)>,
     closed: Vec<String>,
+}
+
+impl TaskFacts {
+    fn place(&mut self, line: &Value) {
+        let text = |key: &str| line.get(key).and_then(Value::as_str).unwrap_or_default();
+        if self.opened.as_deref() != Some(text("project")) || !text("ticket").is_empty() {
+            return;
+        }
+        let worktree = said(text("worktree"));
+        match text("event") {
+            "worktree-added" | "worktree-moved" => self.worktree = worktree,
+            "worktree-returned" if self.worktree == worktree => self.worktree = None,
+            _ => {}
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,6 +185,7 @@ pub struct Queue {
     tasks: HashMap<String, TaskFacts>,
     openings: Vec<String>,
     last: HashMap<String, String>,
+    moved: HashMap<ProposalId, String>,
 }
 
 fn said(text: &str) -> Option<String> {
@@ -280,8 +300,14 @@ impl Queue {
             })
     }
 
-    pub(crate) fn name(&mut self, line: &Value) {
-        if let Some(body) = line.get("body").and_then(Value::as_str)
+    pub(crate) fn mark(&mut self, line: &Value) {
+        let text = |key: &str| line.get(key).and_then(Value::as_str);
+        if let Some(ts) = text("ts")
+            && let Some(Ok(proposal)) = text("proposal").map(ProposalId::new)
+        {
+            self.moved.insert(proposal, ts.to_owned());
+        }
+        if let Some(body) = text("body")
             && let Ok(hash) = BodyHash::new(body)
         {
             self.named.insert(hash);
@@ -301,6 +327,9 @@ impl Queue {
         if kind == "opened" {
             self.openings.retain(|opened| opened != task);
             self.openings.push(task.to_owned());
+        }
+        if let Some(facts) = self.tasks.get_mut(task) {
+            facts.place(line);
         }
         if !matches!(
             kind,
@@ -327,6 +356,7 @@ impl Queue {
             _ => {
                 if kind == "opened" {
                     facts.opened_at = Some(ts);
+                    facts.worktree = said(text("worktree"));
                     facts.launched = false;
                     facts.planned = false;
                 }
@@ -633,6 +663,7 @@ pub struct Item {
     pub approved: Option<Ts>,
     pub free_since: String,
     pub holds: Vec<Hold>,
+    pub moved: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1230,7 +1261,17 @@ impl<'fold> Fold<'fold> {
             approved: fields.approved.clone(),
             free_since: self.free_since(fields, &conditions),
             holds,
+            moved: self.moved(&proposal.id, fields),
         }
+    }
+
+    fn moved(&self, id: &ProposalId, fields: &Fields) -> String {
+        let queue = &self.replay.queue;
+        let task = fields.opened.as_ref();
+        let last = task.and_then(|task| queue.last.get(task.as_str()));
+        let own = queue.moved.get(id);
+        own.max(last)
+            .map_or_else(|| fields.proposed.as_str().to_owned(), String::clone)
     }
 
     fn unblocks(&self, id: &ProposalId) -> usize {
