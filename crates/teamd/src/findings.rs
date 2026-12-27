@@ -36,7 +36,7 @@ pub enum Change {
 #[derive(Debug)]
 pub enum Changed {
     Recorded {
-        proposal: Option<ProposalId>,
+        proposals: Vec<ProposalId>,
         lines: Vec<String>,
     },
     Triaged(String),
@@ -73,11 +73,14 @@ pub async fn record(
             home: request.home,
         },
         task_dir: project.task_dir.trim_end_matches('/').to_owned(),
-        design_watch: project.design_watch,
+        triage: project.triage(),
     };
     match run(&shared, Change::Record(Box::new(recording))).await? {
-        Changed::Recorded { proposal, lines } => Ok(FindingsRecordAnswer {
-            proposal: proposal.map(|proposal| proposal.to_string()),
+        Changed::Recorded { proposals, lines } => Ok(FindingsRecordAnswer {
+            proposals: proposals
+                .into_iter()
+                .map(|proposal| proposal.to_string())
+                .collect(),
             lines,
         }),
         Changed::Triaged(_) | Changed::Listed(_) | Changed::Expired(_) => Err(unexpected()),
@@ -163,20 +166,17 @@ pub fn changed(
             let body_of = |hash: &_| bodies::read(platform, &home, hash).ok().flatten();
             match findings::record(writer.replay(), &recording, &body_of, &at)? {
                 Recorded::Nothing(line) | Recorded::Already(line) => Ok(Changed::Recorded {
-                    proposal: None,
+                    proposals: Vec::new(),
                     lines: vec![line],
                 }),
                 Recorded::Record {
-                    proposal,
-                    body,
+                    proposals,
+                    bodies,
                     events,
                     lines,
                 } => {
-                    bodies::append(platform, writer, &body, &batch(&events), &|| false)?;
-                    Ok(Changed::Recorded {
-                        proposal: Some(proposal),
-                        lines,
-                    })
+                    bodies::append(platform, writer, &bodies, &batch(&events), &|| false)?;
+                    Ok(Changed::Recorded { proposals, lines })
                 }
             }
         }
@@ -265,6 +265,7 @@ fn listed(platform: &dyn Platform, writer: &Writer) -> Vec<FindingListed> {
                 state: found.state.name().to_owned(),
                 note: found.note.as_str().to_owned(),
                 design: found.design,
+                user: found.user,
                 recorded_in: found.recorded_in.to_string(),
                 proposal: found.proposal.as_ref().map(ToString::to_string),
                 proposal_state: proposals

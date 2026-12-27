@@ -1272,8 +1272,7 @@ pub struct FindingsRecordRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FindingsRecordAnswer {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proposal: Option<String>,
+    pub proposals: Vec<String>,
     pub lines: Vec<String>,
 }
 
@@ -1307,6 +1306,7 @@ pub struct FindingListed {
     pub state: String,
     pub note: String,
     pub design: bool,
+    pub user: bool,
     pub recorded_in: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal: Option<String>,

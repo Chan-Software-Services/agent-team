@@ -5395,11 +5395,11 @@
     "FindingsRecordAnswer": {
       "type": "object",
       "properties": {
-        "proposal": {
-          "type": [
-            "string",
-            "null"
-          ]
+        "proposals": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "lines": {
           "type": "array",
@@ -5409,6 +5409,7 @@
         }
       },
       "required": [
+        "proposals",
         "lines"
       ]
     },
@@ -5492,6 +5493,9 @@
         "design": {
           "type": "boolean"
         },
+        "user": {
+          "type": "boolean"
+        },
         "recorded_in": {
           "type": "string"
         },
@@ -5546,6 +5550,7 @@
         "state",
         "note",
         "design",
+        "user",
         "recorded_in"
       ]
     },

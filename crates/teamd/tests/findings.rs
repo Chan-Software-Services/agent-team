@@ -25,6 +25,7 @@ use team_core::ledger::ledger_path;
 use team_core::writer::Writer;
 use team_model::ids::BodyHash;
 use team_model::lifecycle::TABLE;
+use team_model::registry::Triage;
 use team_platform::fake::FakePlatform;
 use team_platform::{Environment, Platform};
 use teamd::findings::{self, Change, Changed};
@@ -195,7 +196,7 @@ fn record_keeps_the_body_in_the_store_logs_the_findings_and_lists_them_with_thei
         .client
         .findings_record(&recording("T7", "proj"))
         .expect("recorded");
-    assert_eq!(answer.proposal.as_deref(), Some("proj-t7-review-notes"));
+    assert_eq!(answer.proposals, ["proj-t7-review-notes"]);
     assert_eq!(
         answer.lines,
         ["recorded notes 3 and 5 of T7's review of abcdef12 in proposal proj-t7-review-notes"]
@@ -244,17 +245,62 @@ Review: {AT}, head {HEAD}, .scratch/task/review.md (archived at T7's close as ta
         serde_json::to_value(&listed).expect("JSON"),
         json!({"findings": [
             {"finding": format!("T7/{AT}/3"), "task": "T7", "review": AT, "number": 3,
-             "state": "pending", "note": "change", "design": false,
+             "state": "pending", "note": "change", "design": false, "user": false,
              "recorded_in": "proj-t7-review-notes", "proposal": "proj-t7-review-notes",
              "proposal_state": "proposed", "project": "proj", "head": "abcdef12",
              "text": "note: the first."},
             {"finding": format!("T7/{AT}/5"), "task": "T7", "review": AT, "number": 5,
-             "state": "pending", "note": "change", "design": false,
+             "state": "pending", "note": "change", "design": false, "user": false,
              "recorded_in": "proj-t7-review-notes", "proposal": "proj-t7-review-notes",
              "proposal_state": "proposed", "project": "proj", "head": "abcdef12",
              "text": "note: the second."},
         ]})
     );
+}
+
+#[test]
+fn a_notes_look_projects_review_stores_two_bodies_and_lists_the_users_mark() {
+    let marked = json!({"ts": AT, "task": "T7", "event": "review", "verdict": "pass",
+        "head": HEAD, "change": [3, 5], "user": [3]});
+    let home = Home::new(&[opened("T7", "looked"), marked]).held();
+    common::write_registry(&home.records(), &[("looked", "notes_look = true\n")]);
+    let served = home.serve();
+    let answer = served
+        .client
+        .findings_record(&recording("T7", "looked"))
+        .expect("recorded");
+    assert_eq!(
+        answer.proposals,
+        ["looked-t7-user-notes", "looked-t7-review-notes"]
+    );
+    assert_eq!(
+        answer.lines,
+        [
+            "recorded notes 3 of T7's review of abcdef12 in proposal looked-t7-user-notes",
+            "recorded notes 5 of T7's review of abcdef12 in proposal looked-t7-review-notes",
+        ]
+    );
+    let bodies: Vec<String> = home
+        .ledger()
+        .iter()
+        .filter(|event| event["event"] == "proposal-proposed")
+        .map(|event| {
+            let hash = event["body"].as_str().expect("a hash");
+            fs::read_to_string(home.records().join(STORE).join(format!("{hash}.md")))
+                .expect("the body")
+        })
+        .collect();
+    assert_eq!(bodies.len(), 2);
+    assert!(bodies[0].contains("note: the first."), "{}", bodies[0]);
+    assert!(bodies[1].contains("note: the second."), "{}", bodies[1]);
+
+    let listed = served.client.findings_list().expect("the findings");
+    let marks: Vec<(u64, bool, &str)> = listed
+        .findings
+        .iter()
+        .map(|found| (found.number, found.user, found.state.as_str()))
+        .collect();
+    assert_eq!(marks, [(3, true, "kept"), (5, false, "pending")]);
 }
 
 #[test]
@@ -447,7 +493,7 @@ fn at_a_heartbeat_mark_a_pending_finding_14_days_past_its_review_expires_and_its
             home: None,
         },
         task_dir: ".scratch/task".to_owned(),
-        design_watch: true,
+        triage: Triage::Architecture,
     };
     findings::changed(
         local.platform.as_ref(),
@@ -506,7 +552,7 @@ fn the_list_reads_each_proposals_body_once_however_many_findings_it_holds() {
             home: None,
         },
         task_dir: ".scratch/task".to_owned(),
-        design_watch: true,
+        triage: Triage::Architecture,
     };
     findings::changed(
         local.platform.as_ref(),

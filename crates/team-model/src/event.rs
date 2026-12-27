@@ -1233,6 +1233,7 @@ events! {
         proposal: ProposalId = "proposal",
         note: FindingNote = "note",
         design: bool = "design",
+        user: Option<bool> = "user",
     },
     FindingTriaged = "finding-triaged" {
         finding: FindingId = "finding",

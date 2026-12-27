@@ -522,7 +522,9 @@ fn collected(
             wait: Some(APPEND_WAIT),
             key: None,
         };
-        bodies::append(platform, writer, found.text.as_bytes(), &batch, &|| false)?;
+        bodies::append(platform, writer, &[found.text.as_bytes()], &batch, &|| {
+            false
+        })?;
         if let Some(id) = event.get("proposal").and_then(Value::as_str) {
             answer.opened.push(id.to_owned());
         }

@@ -78,6 +78,9 @@ Per project:\n\
 \x20                  team-next pauses a churning task with a design-<head8> ask, and team-tickets\n\
 \x20                  --check requires the spec's ## Design section where the worktree keeps docs/adr/\n\
 \x20                  (default false)\n\
+\x20 notes_look       optional: true or false, whether the project's weekly notes look sorts its\n\
+\x20                  reviews' plain notes (team findings record), a user note aside; --check\n\
+\x20                  refuses a project that sets both it and design_watch (default false)\n\
 Per project pool ([<name>.pool]), where task worktrees come from:\n\
 \x20 provider         \"treehouse\" (leased pre-warmed slots) or \"git\" (plain git worktrees)\n\
 \x20 lease, return    treehouse only: the lease and return commands, run from the primary\n\

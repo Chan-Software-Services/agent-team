@@ -14,8 +14,8 @@ use crate::queue::{proposal, task};
 #[derive(Debug, Subcommand)]
 pub enum Command {
     #[command(
-        about = "Record a review's plain notes as findings in the task's review-notes proposal",
-        after_long_help = "Sends the findings_record verb to teamd, which reads the review from the ledger and its project from the registry: each of its plain notes that it did not send back becomes a finding of the project's open review-notes proposal for the task, <project>-t<n>-review-notes, or the next free -<k> once that one is opened or gone, whose body gets the review's section, each note's text copied from FILE, each review once. In a project that sets design_watch the proposal stays proposed and its findings pending, for the architecture review's triage; in any other it is approved by rule and its findings kept at once. A finding left pending 14 days after its review expires at a heartbeat mark. A finding's id names no project, so a review of another project logged at the same second as one recorded already, its notes holding the same ids, is refused."
+        about = "Record a review's plain notes as findings in the task's proposals for them",
+        after_long_help = "Sends the findings_record verb to teamd, which reads the review from the ledger and its project from the registry: each of its plain notes that it did not send back becomes a finding of the project's open review-notes proposal for the task, <project>-t<n>-review-notes, or the next free -<k> once that one is opened or gone, whose body gets the review's section, each note's text copied from FILE, each review once. In a project that sets design_watch the proposal stays proposed and its findings pending, for the architecture review's triage; in a project that sets notes_look and not design_watch, the notes the review's user list marks go into <project>-t<n>-user-notes, approved at priority 2, their findings kept at once, held until T<n> merges after the review (the next free -<k> once that has happened or it is opened or gone), and every other note's proposal stays proposed and its findings pending, for the notes look; in any other project it is approved by rule and its findings kept at once. A finding left pending 14 days after its review expires at a heartbeat mark. A finding's id names no project, so a review of another project logged at the same second as one recorded already, its notes holding the same ids, is refused."
     )]
     Record {
         #[arg(value_name = "TASK", value_parser = task, help = "The task, as T<n>")]
@@ -185,6 +185,8 @@ fn shown(answer: &FindingsListAnswer, pending: bool) -> String {
 fn line(found: &FindingListed) -> String {
     let scope = if found.design {
         format!("{}, design", found.note)
+    } else if found.user {
+        format!("{}, user", found.note)
     } else {
         found.note.clone()
     };

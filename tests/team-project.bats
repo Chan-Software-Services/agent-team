@@ -1111,6 +1111,29 @@ case_43() {
   assert_contains "$stderr" "alpha: repo old-owner/alpha moved to owner/alpha"
 }
 
+case_44() {
+  project -0 alpha notes_look
+  assert_equal "$output" false
+  sed -i '0,/^toolkits = \[\]$/s||toolkits = []\nnotes_look = true|' "$TEAM_HOME/projects.toml"
+  project -0 --check
+  project -0 alpha notes_look
+  assert_equal "$output" true
+  project -0 beta notes_look
+  assert_equal "$output" false
+  project -0 --find notes_look true
+  assert_equal "$output" alpha
+
+  sed -i 's|^notes_look = true$|notes_look = "yes"|' "$TEAM_HOME/projects.toml"
+  project -1 --separate-stderr --check
+  assert_contains "$stderr" "alpha.notes_look: must be true or false"
+
+  sed -i 's|^notes_look = "yes"$|notes_look = true\ndesign_watch = true|' "$TEAM_HOME/projects.toml"
+  project -1 --separate-stderr --check
+  assert_contains "$stderr" "alpha: design_watch and notes_look are both true"
+  project -0 alpha notes_look
+  assert_equal "$output" true
+}
+
 CASES=(
   'case_0|a project prints as JSON with every rooted path absolute'
   'case_1|one dotted key prints strings bare and lists and tables as JSON'
@@ -1156,6 +1179,7 @@ CASES=(
   'case_41|--check refuses a stack block'\''s missing and unknown keys, wrong types and rooted paths'
   'case_42|--check refuses a stack pattern that does not compile, uses a backslash class or a lookaround'
   'case_43|the moves table is the running checkout'\''s (TEAM_LIB), else the built-in one'
+  'case_44|notes_look is optional, false by default, true or false, and not true beside design_watch'
 )
 for entry in "${CASES[@]}"; do
   bats_test_function --description "${entry#*|}" -- "${entry%%|*}"

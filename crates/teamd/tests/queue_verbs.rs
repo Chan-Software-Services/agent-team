@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -19,11 +20,12 @@ use team_api::wire::{
 use team_clock::{Clock, FakeClock, Timestamp};
 use team_core::bodies::STORE;
 use team_core::ledger::ledger_path;
-use team_core::proposing::{Approver, Fields};
+use team_core::proposing::{Approver, Fields, Projects};
 use team_core::writer::Writer;
 use team_model::event::{ProposalKind, ProposalSize};
 use team_model::ids::{BodyHash, DoorRef, ProposalId, TaskId};
 use team_model::lifecycle::TABLE;
+use team_model::registry::Triage;
 use team_platform::Environment;
 use team_platform::fake::FakePlatform;
 use teamd::queue_verbs::{self, Change, Changed};
@@ -79,8 +81,11 @@ fn task(text: &str) -> TaskId {
     TaskId::new(text).expect("a task")
 }
 
-fn projects() -> Result<Vec<String>, String> {
-    Ok(vec!["proj".to_owned(), "other".to_owned()])
+fn projects() -> Projects {
+    Ok(BTreeMap::from([
+        ("proj".to_owned(), Triage::Architecture),
+        ("other".to_owned(), Triage::Nobody),
+    ]))
 }
 
 fn fields(project: &str, summary: &str) -> Fields {
@@ -222,7 +227,7 @@ fn propose_writes_the_body_and_logs_its_defaults_and_amend_changes_and_clears_fi
                 ..Fields::default()
             },
             body: Some(b"# The work, longer\n".to_vec()),
-            projects: Ok(Vec::new()),
+            projects: Ok(BTreeMap::new()),
         },
         &clock,
     );
@@ -650,7 +655,7 @@ fn approve_binds_daniels_word_to_the_body_it_was_given_for() {
             proposal: id("a-slug"),
             fields: Fields::default(),
             body: Some(b"# another body\n".to_vec()),
-            projects: Ok(Vec::new()),
+            projects: Ok(BTreeMap::new()),
         },
         &clock,
     );

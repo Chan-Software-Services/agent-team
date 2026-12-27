@@ -63,7 +63,7 @@ impl Home {
         body: &[u8],
         gone: &dyn Fn() -> bool,
     ) -> Result<Batched, Error> {
-        bodies::append(&self.platform, writer, body, &proposing(body), gone)
+        bodies::append(&self.platform, writer, &[body], &proposing(body), gone)
     }
 
     fn replaced(&self) -> usize {
@@ -273,7 +273,7 @@ fn only_a_file_no_event_names_and_older_than_a_day_is_removed() {
     bodies::append(
         &home.platform,
         &mut writer,
-        amended,
+        &[amended],
         &batch(&amending, "amend/1"),
         &staying,
     )
@@ -286,7 +286,7 @@ fn only_a_file_no_event_names_and_older_than_a_day_is_removed() {
     bodies::append(
         &home.platform,
         &mut writer,
-        refused,
+        &[refused],
         &batch(&refused_event, "amend/2"),
         &staying,
     )
@@ -384,7 +384,7 @@ fn an_append_in_a_store_writes_the_body_there_before_its_event() {
         &home.platform,
         &mut writer,
         "consults",
-        BODY,
+        &[BODY],
         &proposing(BODY),
         &staying,
     )

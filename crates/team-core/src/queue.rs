@@ -13,9 +13,10 @@ use team_model::lifecycle::{
     Cause, LifecycleState, ParkOrigin, PathRow, Phase, Status, StowState, TABLE,
 };
 use team_model::proposal::{Fact, Proposal, ProposalState, Proposals, Rank, Readiness, readiness};
+use team_model::registry::Triage;
 
 use crate::bodies::Store;
-use crate::proposing;
+use crate::proposing::{self, Projects};
 use crate::replay::Replay;
 
 pub mod health;
@@ -138,10 +139,18 @@ struct TaskFacts {
     opened_at: Option<String>,
     launched: bool,
     planned: bool,
-    merged: Option<String>,
+    merges: Vec<String>,
     merged_with_none_left: bool,
     left: Vec<(String, Vec<u64>)>,
     closed: Vec<String>,
+}
+
+impl TaskFacts {
+    fn merged_after(&self, since: &Ts) -> Option<&String> {
+        self.merges
+            .iter()
+            .find(|merged| merged.as_str() > since.as_str())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -313,7 +322,7 @@ impl Queue {
         match kind {
             "merged" => {
                 let left = line.get("phases_left").and_then(Value::as_array);
-                facts.merged = Some(ts.clone());
+                facts.merges.push(ts.clone());
                 facts.merged_with_none_left |= left.is_none_or(Vec::is_empty);
                 if let Some(left) = left
                     && state.prs.iter().all(|pr| pr.merged)
@@ -507,6 +516,7 @@ fn elapsed(ts: &str, now: SystemTime) -> Option<Duration> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Condition {
     Merged(String),
+    MergedAfter(String, Ts),
     Phase(String, u64),
     Closed(String),
     Date(String),
@@ -546,6 +556,9 @@ impl Condition {
         let parsed = match words.as_slice() {
             [named, "merged"] => task(named).map(Condition::Merged),
             [named, "closed"] => task(named).map(Condition::Closed),
+            [named, "merged", "after", ts] => task(named)
+                .zip(Ts::new(*ts).ok())
+                .map(|(task, ts)| Condition::MergedAfter(task, ts)),
             [named, "phase", number, "merged"] => task(named)
                 .zip(phase(number))
                 .map(|(task, phase)| Condition::Phase(task, phase)),
@@ -557,9 +570,10 @@ impl Condition {
 
     fn target(&self, text: &str) -> Target {
         match self {
-            Condition::Merged(task) | Condition::Phase(task, _) | Condition::Closed(task) => {
-                Target::Task(task.clone())
-            }
+            Condition::Merged(task)
+            | Condition::MergedAfter(task, _)
+            | Condition::Phase(task, _)
+            | Condition::Closed(task) => Target::Task(task.clone()),
             Condition::Date(date) => Target::Date(date.clone()),
             Condition::Left(id) => Target::Proposal(id.clone()),
             Condition::Malformed => Target::Words(text.to_owned()),
@@ -568,9 +582,10 @@ impl Condition {
 
     fn task(&self) -> Option<&str> {
         match self {
-            Condition::Merged(task) | Condition::Phase(task, _) | Condition::Closed(task) => {
-                Some(task)
-            }
+            Condition::Merged(task)
+            | Condition::MergedAfter(task, _)
+            | Condition::Phase(task, _)
+            | Condition::Closed(task) => Some(task),
             Condition::Date(_) | Condition::Left(_) | Condition::Malformed => None,
         }
     }
@@ -580,7 +595,7 @@ impl Condition {
 pub fn after_form(text: &str) -> Option<String> {
     (Condition::of(text) == Condition::Malformed).then(|| {
         format!(
-            "after {} is not T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id",
+            "after {} is not T<n> merged, T<n> merged after <ts>, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id",
             quoted(text)
         )
     })
@@ -588,7 +603,7 @@ pub fn after_form(text: &str) -> Option<String> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outside {
-    pub projects: Result<Vec<String>, String>,
+    pub projects: Projects,
     pub cites: Vec<(TaskId, ProposalId)>,
     pub listed: HashSet<ProposalId>,
     pub store: Store,
@@ -879,6 +894,9 @@ pub fn unbuilt<'replay>(replay: &'replay Replay, task: &str) -> Option<&'replay 
 fn met(replay: &Replay, today: &str, condition: &Condition) -> bool {
     match condition {
         Condition::Merged(task) => whole(replay, task),
+        Condition::MergedAfter(task, since) => facts(replay, task).is_some_and(|(facts, _)| {
+            !facts.closed.is_empty() || facts.merged_after(since).is_some()
+        }),
         Condition::Phase(task, phase) => {
             whole(replay, task)
                 || facts(replay, task).is_some_and(|(facts, _)| {
@@ -891,6 +909,30 @@ fn met(replay: &Replay, today: &str, condition: &Condition) -> bool {
         Condition::Date(date) => today >= date.as_str(),
         Condition::Left(_) | Condition::Malformed => false,
     }
+}
+
+pub(crate) fn awaited_merge(
+    replay: &Replay,
+    proposal: &ProposalId,
+    task: &TaskId,
+) -> Option<(Ts, Vec<String>)> {
+    let after = &replay.queue.fields.get(proposal)?.after;
+    after.iter().find_map(|text| {
+        let condition = Condition::of(text);
+        if let Condition::MergedAfter(named, since) = &condition
+            && named == task.as_str()
+            && !met(replay, "", &condition)
+        {
+            let others = after
+                .iter()
+                .filter(|other| *other != text)
+                .cloned()
+                .collect();
+            Some((since.clone(), others))
+        } else {
+            None
+        }
+    })
 }
 
 impl<'fold> Fold<'fold> {
@@ -976,7 +1018,7 @@ impl<'fold> Fold<'fold> {
         let (facts, state) = self.facts(task)?;
         let closed = facts.closed.first();
         if self.whole(task) {
-            return facts.merged.as_ref().or(closed);
+            return facts.merges.last().or(closed);
         }
         let path = state.path.as_str().and_then(|path| TABLE.path(path))?;
         closed.filter(|_| !path.merges_a_pr())
@@ -985,6 +1027,12 @@ impl<'fold> Fold<'fold> {
     fn met_at(&self, condition: &Condition) -> Option<String> {
         match condition {
             Condition::Merged(task) => self.landed(task).cloned(),
+            Condition::MergedAfter(task, since) => self.facts(task).and_then(|(facts, _)| {
+                facts
+                    .merged_after(since)
+                    .or_else(|| facts.closed.first())
+                    .cloned()
+            }),
             Condition::Phase(task, phase) => self
                 .facts(task)
                 .and_then(|(facts, _)| {
@@ -1088,8 +1136,8 @@ impl<'fold> Fold<'fold> {
             ts: ts.clone(),
         };
         let merged = facts
-            .merged
-            .as_ref()
+            .merges
+            .last()
             .filter(|_| self.whole(name))
             .map(|ts| end("merged", ts));
         let closed = facts.closed.iter().map(|ts| end("closed", ts));
@@ -1106,9 +1154,27 @@ impl<'fold> Fold<'fold> {
             Condition::Phase(task, _) => {
                 self.landed(task).is_some() || met(self.replay, &self.today, condition)
             }
-            Condition::Closed(_) | Condition::Date(_) | Condition::Malformed => {
-                met(self.replay, &self.today, condition)
+            Condition::MergedAfter(..)
+            | Condition::Closed(_)
+            | Condition::Date(_)
+            | Condition::Malformed => met(self.replay, &self.today, condition),
+        }
+    }
+
+    fn awaited_triage(&self, project: &str) -> String {
+        let triage = self
+            .outside
+            .projects
+            .as_ref()
+            .ok()
+            .and_then(|projects| projects.get(project));
+        match triage {
+            Some(Triage::Architecture) => "the next architecture review's triage".to_owned(),
+            Some(Triage::Notes) => "the next notes look".to_owned(),
+            Some(Triage::Nobody) => {
+                format!("a triage: {project} sets neither notes_look nor design_watch")
             }
+            None => "its triage".to_owned(),
         }
     }
 
@@ -1158,16 +1224,13 @@ impl<'fold> Fold<'fold> {
         );
         let waits = !reasons.is_empty();
         if proposal.state == ProposalState::Proposed {
-            reasons.push(
-                match proposal.kind {
-                    ProposalKind::ReviewNotes => "the next architecture review's triage",
-                    ProposalKind::Rule => "the next architecture review",
-                    ProposalKind::Work | ProposalKind::Redesign | ProposalKind::Fact => {
-                        "its approval"
-                    }
+            reasons.push(match proposal.kind {
+                ProposalKind::ReviewNotes => self.awaited_triage(&fields.project),
+                ProposalKind::Rule => "the next architecture review".to_owned(),
+                ProposalKind::Work | ProposalKind::Redesign | ProposalKind::Fact => {
+                    "its approval".to_owned()
                 }
-                .to_owned(),
-            );
+            });
         }
         let facts: Vec<Fact> = [
             (!problems.is_empty(), Fact::Problem),
@@ -1273,7 +1336,7 @@ impl<'fold> Fold<'fold> {
     ) -> Vec<String> {
         let mut problems = fields.flaws();
         if let Ok(projects) = &self.outside.projects
-            && !projects.contains(&fields.project)
+            && !projects.contains_key(&fields.project)
         {
             problems.push(format!(
                 "project {} is not in projects.toml",
@@ -1315,6 +1378,7 @@ impl<'fold> Fold<'fold> {
         }
         match condition {
             Condition::Merged(_)
+            | Condition::MergedAfter(..)
             | Condition::Phase(..)
             | Condition::Closed(_)
             | Condition::Date(_) => None,
