@@ -639,6 +639,7 @@ walk_brief() {
 @test "the walk brief draws a variant by the skill, over the stack the walk already runs" {
   walk_brief
   local brief=$TEAM_HOME/tasks/T12/brief.md
+  grep -qF 'Draw a question of looks before you put it to Daniel, and an idea they ask to see,' "$brief"
   grep -qF "by the \`draw-options\` skill's \"Over the real app\", its letters and its pick" "$brief"
   grep -qF "The stack is the walk's, already up, so start none and stop none for it." "$brief"
   grep -qF 'give each picture to `look shoot` as `taken`' "$brief"

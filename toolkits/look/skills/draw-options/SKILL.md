@@ -113,7 +113,7 @@ Each planner has its own worktree's stack; a topic session has none, so it says 
    It uses what the worktree has installed and takes the worktree's path and the stack's URL as arguments, so it runs again from another slot.
 2. Start the stack with `~/agent-team/bin/team-stack up`, run with Bash `run_in_background` as a call of its own, since it may wait for room; reach it with `eval "$(~/agent-team/bin/team-stack env)"`, and never the primary stack.
    When `up` exits 75, report `paused` with `why` its reason line, tell Daniel in your thread, when you have one, that the pictures wait for room, and try `up` again when they answer or the coordinator resumes you.
-3. Give each picture an entry of `shots.json` with `"taken": "<png>"` in place of its size and query, so `look shoot` names it and a pick can keep it.
+3. Give each picture an entry of `shots.json` with `"taken": "<png>"`, a path from `<dir>`, in place of its size and query, so `look shoot` names it and a pick can keep it.
    Every value on it comes from the stack's seed or the script.
 4. Stop the stack with `~/agent-team/bin/team-stack stop` once the pictures are taken, unless your brief keeps it up: it keeps its data, and the next `up` starts it again.
 
@@ -122,6 +122,7 @@ Then go on from step 6 above.
 ## The pick
 
 1. Run `look pick <option>...` with the options Daniel chose: it keeps them in `.scratch/task/pick/` and prints a `Pick:` line.
+   An option from a helper's page is picked from its directory, a run for each: `look pick --dir .scratch/task/proto/<name> <option>...`; the last run's `Pick:` line is the one to use.
    `look pick --drop <part>` takes one out again.
 2. Write `.scratch/task/pick/pick.md`: Daniel's words with their message id, what the pick settles, and what it leaves open.
 3. A planner puts the `Pick:` line in `spec.md`, with the ticket that finishes each option's screen added when there are tickets: `Pick: <hash>; B2 by 06, C1 by 08`.

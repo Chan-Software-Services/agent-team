@@ -112,7 +112,7 @@ When one shows real data, do not keep it: delete the saved file with `rm <its pa
 
 ## Show Daniel a variant
 
-When Daniel asks to see an idea, draw it by the `draw-options` skill's "Over the real app", its letters and its pick.
+Draw a question of looks before you put it to Daniel, and an idea they ask to see, by the `draw-options` skill's "Over the real app", its letters and its pick.
 The stack is the walk's, already up, so start none and stop none for it.
 Take the pictures with the script, at the size of the page Daniel is on, and give each picture to `look shoot` as `taken`, which puts its name and caption on it.
 Post ten or fewer at a time with `--attach`, each picture's name and caption in the text, beside the snapshot of today's page when it helps.
@@ -126,7 +126,7 @@ Something Daniel must use by hand is a builder's job in the app: report `blocked
 - Leave the stack up during the walk: stop it only at the end.
 - On `{{task}} STOW`, `handoff.md` also names the last message id you read, the question waiting for its answer if any, the last capture's number and each posted image's message id; whoever resumes starts the stack, waits with `--after` that id, and tells Daniel in the thread the page to go back to.
   A stow stops the stack and leaves the walk on.
-- Count the captures as lost on a stow or a handoff: no checkpoint or handoff carries a capture or a tile, so a resume on another machine has neither, and what the report needs from one goes in the report's words as you go.
+- Count the captures as lost on a stow or a handoff: no checkpoint or handoff carries a capture or a prototype's picture, so a resume on another machine has neither, and what the report needs from one goes in the report's words as you go.
   The images you posted stay in the thread, and the prototype's script can take its pictures again, for what you still need; post nothing twice.
   A walk resumes only with Daniel at the new machine, since a capture reads the machine it runs on.
 - `team-thread wait` exits 75 with the hold's message when the team holds offline: write `handoff.md` with the last message id you read, report `paused` with `why` `offline <the hold>`, and wait.
