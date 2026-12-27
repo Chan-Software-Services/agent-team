@@ -1310,6 +1310,10 @@ $(names_fix)
   assert_contains "$brief" "- There is no PR yet: under the plan's Disclosure section the builder pushes nothing until this review passes the branch's wording, so read every commit message, test name, comment and doc on it against that section of \`~/agent-team-records/tasks/T14/plan.md\`; once it passes or its findings are fixed, the builder pushes and opens the PR, which a re-review reads."
   assert_contains "$brief" "  Post nothing to GitHub: the re-review of the PR posts the comment and sets the status."
   assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$head\`, or "
+  assert_contains "$brief" "\`note: design\`, \`note: user\` or \`note\`"
+  assert_contains "$brief" "each \`note: design\` and \`note: user\` counted with them by its scope"
+  assert_contains "$brief" "the numbers of the \`note: design\` ones and of the \`note: user\` ones among them"
+  assert_contains "$brief" "\`design\` the design notes' numbers, \`user\` the user notes' numbers, "
   assert_contains "$brief" "There is no PR yet, so there are no GitHub checks to wait for: under the plan's Disclosure section the builder pushes nothing until this review passes."
   refute_grep -e team-review -e team-ci-wait -e '/pull/' "$output"
   assert_equal "$(jq -c '.values | del(.instruction_files, .dropped_tests, .dependencies, .proofs)' "$TEAM_HOME/tasks/T14/brief-review.json")" \
