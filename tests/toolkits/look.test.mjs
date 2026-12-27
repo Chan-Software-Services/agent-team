@@ -603,6 +603,38 @@ test("look shoot names each picture with something wrong, and writes it", drawn,
   assert.deepEqual(pictures(broken), ["A-phone.png"]);
 });
 
+test("look shoot names the command that installs a missing browser or a missing package", () => {
+  const root = prototype([shot("A", "phone")]);
+  const shoot = (script, env = {}) => spawnSync(process.execPath, [script, "shoot"],
+    { cwd: root, encoding: "utf8", env: { ...process.env, ...env } });
+  refused(shoot(LOOK, { PLAYWRIGHT_BROWSERS_PATH: tempDir("look-no-browser") }),
+    /no browser for the pictures: run toolkits\/frontend\/scripts\/proto install/);
+
+  const bare = tempDir("look-no-package");
+  for (const part of ["look.mjs", "look"]) {
+    cpSync(join(repoRoot, "servers", part), join(bare, part), { recursive: true });
+  }
+  refused(shoot(join(bare, "look.mjs")),
+    /playwright-core is not installed: run servers\/install/);
+});
+
+test("a picture 640 pixels wide or less is drawn as a phone with touch, a wider one is not", drawn, () => {
+  const root = prototype([
+    shot("A", "phone", { width: 640, scale: 1 }), shot("A", "desktop", { width: 641, scale: 1 }),
+  ], {
+    ...TWO_TONE,
+    css: `${TWO_TONE.css} .top { background: rgb(${SAND}); }
+      p { margin: 0; height: 9px; background: rgb(${BLUE}); }
+      @media (pointer: coarse) and (hover: none) { .top { background: rgb(${BLUE}); } }`,
+    body: [["div", { class: "top" }, []], ["p", {}, []]],
+  });
+  done(look(root, "shoot"));
+  for (const [name, top] of [["A-phone.png", BLUE], ["A-desktop.png", SAND]]) {
+    const picture = pixels(join(root, PROTO, "shots", name));
+    assert.deepEqual(picture.at(5, stripOf(picture) + 2), top, name);
+  }
+});
+
 test("a page that keeps room for a scroll bar shows no empty strip at its edge", drawn, () => {
   const root = prototype([shot("A", "desktop", { width: 900, height: 200, scale: 1 })], {
     css: `html { scrollbar-gutter: stable; background: white; } body { margin: 0; }
