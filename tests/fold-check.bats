@@ -120,7 +120,7 @@ $fixture: replay-check agrees, 34 of 155 lines break a table"
   local teamd=$TEAM_TEAMD
   FOLD_TEAMD=$teamd FOLD_REWRITE=plan TEAM_TEAMD=$REPO_ROOT/tests/fixtures/fold/teamd-rewriting-replay-check \
     run -0 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
-  assert_equal "${lines[2]}" "$fixture: replay-check agrees, 35 of 149 lines break a table"
+  assert_equal "${lines[2]}" "$fixture: replay-check agrees, 35 of 155 lines break a table"
 }
 
 @test "a failing replay-check stops the check with its reason" {
