@@ -346,6 +346,44 @@ $RANKED"
 $RANKED"
 }
 
+@test "a PR whose head passed only before the PR was opened is not ready to merge until a review of the PR passes" {
+  # A gated project's order: the head is reviewed, then the gate pushes it and opens the PR.
+  opened T4 "Four" >>"$TEAM_HOME/ledger.jsonl"
+  local pr='{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"abc1234def"}'
+  log_events '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}' \
+    '{"task":"T4","event":"gate-run","run":"gate-1","head":"abc1234def","outcome":"pushed"}' \
+    "$pr"
+  local nothing="**Waiting on you**
+Nothing waits on you."
+  run_bin -0 team inbox --lines
+  assert_equal "$output" "$nothing"
+
+  log_events '{"task":"T4","event":"review","head":"abc1234def","verdict":"findings","sent_back":[2]}'
+  run_bin -0 team inbox --lines
+  assert_equal "$output" "$nothing"
+
+  # Reported again after a round that only edited its body: still no review of the PR passed.
+  log_events "$pr"
+  run_bin -0 team inbox --lines
+  assert_equal "$output" "$nothing"
+
+  log_events '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}'
+  run_bin -0 team inbox --lines
+  assert_contains "$output" "T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4>"
+
+  # Logged again over a head a review of the PR passed, a merge of the base's say, it stays ready,
+  # whether or not the URL ends in a slash.
+  log_events '{"task":"T4","event":"review","head":"fed9876cba","verdict":"pass"}' \
+    '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4/","head":"fed9876cba"}'
+  run_bin -0 team inbox --lines
+  assert_contains "$output" "T4 Four: ready to merge at fed9876 <https://github.com/owner/proj/pull/4/>"
+
+  # Another PR takes its place, and no review of that one has passed.
+  log_events '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/9","head":"fed9876cba"}'
+  run_bin -0 team inbox --lines
+  assert_equal "$output" "$nothing"
+}
+
 @test "a merged PR, a later commit under review, and a closed task leave the list, and what stands keeps its number" {
   opened T4 "Four" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"abc1234def"}' \

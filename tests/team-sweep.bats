@@ -1380,8 +1380,14 @@ rules_drop() {
       {name: "lint", class: "rules", kind: "missing", link: "", step: "", source: "rules"}]}'
   run_bin -1 team-sweep
   assert_equal "$(grep trial-rules <<<"$output")" "T3 trial-rules: lint never reported on the trial commit of $url, which dev's rules require; data never reported on the trial commit of $url, which the project's required_checks require; next: run team-doctor and tell Daniel; run team-merge T3 once the rules, the project's required_checks or the workflow are fixed"
-  # With a PR in proj too, logged since, team-merge T3 alone would take that one.
-  event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
+  # With a PR in proj too, logged since and passed, team-merge T3 alone would take that one. Its
+  # review would end the drop, so the queue drops the other again after it.
+  event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "c3d4e5f"}'
+  event T3 review '{verdict: "pass", head: "c3d4e5f6a7", findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}, guarded: []}'
+  ledger_line --arg url "$url" '{ts: "2026-10-22T06:01:00Z", task: "T3", event: "queued", url: $url, head: "b2c3d4e5f6", project: "other"}'
+  ledger_line --arg url "$url" '{ts: "2026-10-22T06:30:00Z", task: "T3", event: "dequeued", url: $url, head: "b2c3d4e5f6", reason: "",
+    failed: [{name: "data", class: "rules", kind: "missing", link: "", step: "", source: "required_checks"},
+      {name: "lint", class: "rules", kind: "missing", link: "", step: "", source: "rules"}]}'
   run_bin -1 team-sweep
   assert_equal "$(grep trial-rules <<<"$output")" "T3 trial-rules: lint never reported on the trial commit of $url, which dev's rules require; data never reported on the trial commit of $url, which the project's required_checks require; next: run team-doctor and tell Daniel; run team-merge T3 --pr $url once the rules, the project's required_checks or the workflow are fixed"
   no_github
