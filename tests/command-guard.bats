@@ -1949,7 +1949,7 @@ BROWSER_ENV_WAY='CHROME_DEVTOOLS_AXI_HEADED=1 before chrome-devtools-axi, for a 
 @test "the assistant's change of its browser's address, session or any variable but HEADED is refused, in every form" {
   local name
   refuses_as assistant "$BROWSER_ENV" "$BROWSER_ENV_WAY" 'CHROME_DEVTOOLS_AXI_SESSION=default chrome-devtools-axi open http://localhost:1'
-  for name in AUTO_CONNECT BRIDGE_TIMEOUT_MS BROWSER_URL CHANNEL CHROME_ARGS EXECUTABLE_PATH IDLE_TIMEOUT_MS MCP_PATH \
+  for name in AUTO_CONNECT BRIDGE_TIMEOUT_MS BROWSER_URL CHANNEL CHROME_ARGS DESCRIPTION EXECUTABLE_PATH IDLE_TIMEOUT_MS MCP_PATH \
     MCP_SERVER_URL PORT SESSION USER_DATA_DIR WS_HEADERS; do
     name=CHROME_DEVTOOLS_AXI_$name
     refuses_as assistant "$BROWSER_ENV" "$BROWSER_ENV_WAY" "$name=x chrome-devtools-axi snapshot" \

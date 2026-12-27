@@ -456,8 +456,8 @@ SEAM_VARIABLES = ("TEAM_TEAMD", "TEAM_LIFECYCLE_FROM")
 # --help names but CHROME_DEVTOOLS_AXI_HEADED, as tests/toolkits/browser.test.mjs checks.
 BROWSER_VARIABLES = tuple(
     "CHROME_DEVTOOLS_AXI_" + name
-    for name in """AUTO_CONNECT BRIDGE_TIMEOUT_MS BROWSER_URL CHANNEL CHROME_ARGS EXECUTABLE_PATH
-    IDLE_TIMEOUT_MS MCP_PATH MCP_SERVER_URL PORT SESSION USER_DATA_DIR WS_HEADERS""".split()
+    for name in """AUTO_CONNECT BRIDGE_TIMEOUT_MS BROWSER_URL CHANNEL CHROME_ARGS DESCRIPTION
+    EXECUTABLE_PATH IDLE_TIMEOUT_MS MCP_PATH MCP_SERVER_URL PORT SESSION USER_DATA_DIR WS_HEADERS""".split()
 )
 DECLARERS = frozenset("export declare typeset local readonly let read mapfile readarray".split())
 # What runs a script by its path, with its options before it.
