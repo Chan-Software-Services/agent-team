@@ -49,7 +49,7 @@ A source that fails is one line in its section, "-# <section> unread: <its last 
 
 These used to post in `#coordinator` and now reach Daniel only through the digest, so a ping there means something needs them:
 
-- The usage-window notices (the heartbeat's `quota` step), the GitHub API budget notices (`github`) and the `/tmp` notice (`team-janitor tmp`): still opened, kept and closed by `teamd` as ledger events, a lower threshold's closing once a higher one of its window is wanted, never posted, and listed under "Usage and warnings" while they stand.
+- The usage-window notices (the heartbeat's `quota` step), the GitHub API budget notices (`github`) and the `/tmp` notice (`team-janitor tmp`): still opened, kept and closed by `teamd` as ledger events, a lower threshold's closing once a higher one of its window is wanted, a usage-window notice closing too once its usage falls under its threshold before the reset, never posted, and listed under "Usage and warnings" while they stand.
 - The Docker janitor's alerts: kept in the day's report, `~/.local/state/agent-team/janitor/<local date>.md`, and listed under "Usage and warnings" (`sops/docker.md`).
 - The resource level's automatic changes: kept in `level.jsonl` and the heartbeat log, and listed under "Usage and warnings" (`sops/resources.md`); the acknowledgement of Daniel's own level word is posted as before.
 - The merged news: `team-merge` posts in the task's thread alone, and the digest lists the merge under "Merged".

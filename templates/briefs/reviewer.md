@@ -45,6 +45,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 {{> guards}}
 {{> review}}
 {{> path}}
+{{> preferences}}
 
 ## Rules
 

@@ -298,6 +298,9 @@ sandbox() {
   # Every script under test and every inner bats makes its temporary files in the test's own
   # directory, which bats removes, never in the TMPDIR the suite was started with.
   export TMPDIR=$root/tmp
+  # Its HOME goes with the test too, so a real cargo in one starts no compiler cache server, which
+  # would keep both.
+  export RUSTC_WRAPPER=
   mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$HOME/.config/agent-team" "$STUB_CALLS" "$STUB_FIXTURES" \
     "$TEAM_CGROUP_ROOT/proc" "$TMPDIR" "$XDG_RUNTIME_DIR"
   : >"$TEAM_HOME/ledger.jsonl"
@@ -1978,14 +1981,25 @@ other_spelling() {
   echo "$other"
 }
 
+# preferences_record [<line>...]: the record of Daniel's preferences in the sandbox's team home, as
+# teamd writes it, with these lines.
+# shellcheck disable=SC2120 # the test files pass the lines
+preferences_record() {
+  printf '%s\n' '`teamd` writes this file from the ledger, and a hand edit is overwritten.' "$@" \
+    >"${TEAM_HOME:?}/preferences.md"
+}
+
 # Make the sandbox's team home a clone of a bare origin standing in for GitHub (at
 # $BATS_TEST_TMPDIR/origin/agent-team.git), fetching only dev and lease as SETUP.md clones it,
 # with its files committed on dev and pushed, and name this machine <name> (default home-pc);
 # prints the origin's path.
+# preferences.md is among the files, as teamd writes it with no preference: a teamd that starts
+# on the holder writes it, so without it a test would see the file appear whenever one started.
 make_team_home() {
   local origin
   origin=$BATS_TEST_TMPDIR/origin/agent-team.git
   git init -q --bare -b dev "$origin"
+  preferences_record
   git -C "${TEAM_HOME:?}" init -q -b dev
   git -C "${TEAM_HOME:?}" remote add origin "$origin"
   git -C "${TEAM_HOME:?}" remote set-branches origin dev lease

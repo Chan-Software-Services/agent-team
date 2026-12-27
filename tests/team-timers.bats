@@ -765,14 +765,14 @@ EOF
   # The heartbeat's next run, 5 minutes on, makes one, and so does the one after.
   touch -d '-5 minutes' "$state/last-checkpoint"
   run_bin -0 team-timers run
-  [[ $(tail -n 2 <<<"$output") =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$'\n'[0-9T:Z-]+" checkpoint: lease: the lease is already anchored at line 0"$ ]]
+  [[ $(grep -v ' checkpoint: stage: ' <<<"$output" | tail -n 2) =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$'\n'[0-9T:Z-]+" checkpoint: lease: the lease is already anchored at line 0"$ ]]
   assert_equal "$(git -C "${origin:?}" diff-tree -r --no-commit-id --name-only dev)" "memory/home/MEMORY.md"
   assert_equal "$(tail -n 1 "$log")" "$(tail -n 1 <<<"$output")"
   # The memory note, which did not change, is not committed again.
   echo "steps" >"$TEAM_HOME/manual-steps.md"
   touch -d '-5 minutes' "$state/last-checkpoint"
   run_bin -0 team-timers run
-  [[ $(tail -n 2 <<<"$output") =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$'\n'[0-9T:Z-]+" checkpoint: lease: the lease is already anchored at line 0"$ ]]
+  [[ $(grep -v ' checkpoint: stage: ' <<<"$output" | tail -n 2) =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$'\n'[0-9T:Z-]+" checkpoint: lease: the lease is already anchored at line 0"$ ]]
   assert_equal "$(git -C "${origin:?}" diff-tree -r --no-commit-id --name-only dev)" "manual-steps.md"
 
   # A machine that does not hold the lease never checkpoints, however old the last one.
@@ -992,6 +992,8 @@ SH
   local hung=$BATS_TEST_TMPDIR/hung
   fake_checkpoint <<SH
 trap '' TERM
+echo "stage: ledger, 0.1 s in (lease check took 0.100 s, cpu 0.010 s)"
+echo "stage: T1 home: pushes, 0.2 s in (T1 home: snapshots took 0.100 s, cpu 0.010 s)"
 echo "a line before it hangs"
 command -p sleep 30 &
 echo "\$!" >>'$hung'
@@ -1002,8 +1004,14 @@ SH
   assert_equal "$output" "$(cat "$log")"
   # With no good checkpoint yet, its first failure alerts, before the later steps.
   assert_equal "$(steps "$output")" "lease checkpoint alert pack janitor"
-  assert_equal "$(grep -E '^[^ ]+ checkpoint: ' <<<"$output" | cut -d' ' -f2-)" "checkpoint: a line before it hangs
+  assert_equal "$(grep -E '^[^ ]+ checkpoint: ' <<<"$output" | cut -d' ' -f2-)" "checkpoint: stage: ledger, 0.1 s in (lease check took 0.100 s, cpu 0.010 s)
+checkpoint: stage: T1 home: pushes, 0.2 s in (T1 home: snapshots took 0.100 s, cpu 0.010 s)
+checkpoint: a line before it hangs
+checkpoint: failed: its last stage: T1 home: pushes, 0.2 s in (T1 home: snapshots took 0.100 s, cpu 0.010 s)
 checkpoint: failed: timed out after 1 s"
+  # The failures log, kept when the heartbeat log's trimming has dropped the stage lines, has the
+  # last.
+  assert_contains "$(problems)" "checkpoint: failed: its last stage: T1 home: pushes, 0.2 s in"
   [[ -s $(day_report) ]]
   assert_equal "$(grep -c . "$hung")" 2
   assert_equal "$(still_running "$hung")" ""
@@ -2191,8 +2199,8 @@ SH
   seq 1 2500 | sed 's/^/2020-01-01T00:00:00Z old line /' >"$log"
   run_bin -0 team-timers run
   # The kept lines, then the run's lease and checkpoint lines (its ledger commit, its usage export
-  # and its last commit): kept by lines, never by age.
-  assert_equal "$(wc -l <"$log")" 1004
+  # and its last commit), the checkpoint's stage lines aside: kept by lines, never by age.
+  assert_equal "$(grep -vc ' checkpoint: stage: ' "$log")" 1004
   assert_equal "$(head -n 1 "$log")" "2020-01-01T00:00:00Z old line 1501"
   [[ ! -e $failures ]]
 

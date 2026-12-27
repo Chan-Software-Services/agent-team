@@ -18,6 +18,7 @@ Every gate holds, or the PR does not merge:
   A legacy approval, a `plan-approved` logged before T276 with no `plan`, has no hash to compare and no scope.
 - **The PR is the approved change**: it comes from the task's own branch for the project, GitHub's paged list of its files reads in full, and every changed path, a rename's old path too, is within the approval's `scope` when it has one.
 - **The review holds**: the latest review of the exact head is a pass that logged its `guarded` list and its finding counts and counted no blocking, correctness, security or real-data finding.
+  Only a review logged since the PR's first `pr` event counts, so a head reviewed before its PR opened, as where a gate pushes it and opens the PR, still owes the PR's review.
   A head `team-catch-up` made (its `caught-up` event) and no review names stands on the review of the head it was made from, once git shows it adds only clean merges of the base to it.
 - **Every proof holds**, for a task whose deliverable is `pr-with-proof` or whose PR changes a `docs/proofs/*.md` file: each passes `proof_check` in `bin/lib/team.sh`, with an audit that is neither split nor reversed (`stronger: neither` or `negation`).
 - **The reviewer App's check is pinned**, on agent-team and on a project `bin/lib/review-app-repos` lists: the base's rules require `agent-review` from the App ("agent-team behind the reviewer App", "Other projects behind the reviewer App").

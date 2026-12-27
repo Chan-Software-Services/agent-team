@@ -569,6 +569,32 @@ rerun_of() {
     '[{"own":false,"app":123456},{"own":true,"app":123456},{"own":true,"app":123456},false,false,{"own":true,"app":null},false]'
 }
 
+@test "merge_gates counts only the reviews logged since the PR's first pr event, under a moved owner too" {
+  local pass='{"event": "review", "verdict": "pass", "head": "a1b2c3d4", "findings": {"blocking": 0, "correctness": 0, "security": 0, "real-data": 0}, "guarded": []}'
+  local coordinator='{"event": "plan-approved", "by": "coordinator", "plan": {"tasks/T1/plan.md": "cd34"}, "scope": ["src/"]}'
+  local again='{"event": "pr", "url": "https://github.com/o/p/pull/5/", "head": "a1b2c3d4"}'
+  # The gates of the PR, PR 5 when none is named, over the events read from stdin with no pr event
+  # put before them: unopened [<url>]
+  unopened() {
+    jq -L "$REPO_ROOT/bin/lib" -src --arg url "${1:-https://github.com/o/p/pull/5}" 'include "ledger"; include "upcast";
+      [{event: "opened", path: "feature", project: "proj", branch: "feat/T1-x", worktree: "/w/1"}] + . | to_entries
+      | map(.key as $n | {ts: ("2026-11-01T00:00:00Z" | fromdate + $n * 60 | todate), task: "T1"} + .value | wire_upcast)
+      | merge_gates($url; "a1b2c3d4e5"; "proj"; false; []) | [.holds, .reasons]'
+  }
+  # A gated project's order: the head passed before its gate opened the PR owes the PR's review.
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" "$again" | unopened)" \
+    '[false,["no review of the head a1b2c3d is logged since its PR opened, so no reviewer has passed it"]]'
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" "$again" "$pass" | unopened)" '[true,[]]'
+  # Another PR's pr event starts nothing for this one, and with none of its own every review counts.
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" "${again/pull\/5/pull/6}" | unopened)" '[true,[]]'
+  # A pr event logged under the owner the repo moved from opened the PR of the owner it moved to.
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" '{"event": "pr", "url": "https://github.com/chanjdaniel/Conventioner/pull/7", "head": "a1b2c3d4"}' |
+    unopened https://github.com/Chan-Software-Services/Conventioner/pull/7)" \
+    '[false,["no review of the head a1b2c3d is logged since its PR opened, so no reviewer has passed it"]]'
+  # The same PR logged again over a passed head, its url spelled with a slash, keeps the pass.
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" "$again" | gates_of false '[.holds, .reasons]')" '[true,[]]'
+}
+
 @test "merge_gates holds no PR whose latest stop or giving back covering it is a stop" {
   local pass='{"event": "review", "verdict": "pass", "head": "a1b2c3d4", "findings": {"blocking": 0, "correctness": 0, "security": 0, "real-data": 0}, "guarded": []}'
   local coordinator='{"event": "plan-approved", "by": "coordinator", "plan": {"tasks/T1/plan.md": "cd34"}, "scope": ["src/"]}'

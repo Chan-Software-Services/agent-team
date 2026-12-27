@@ -146,6 +146,7 @@ The gate's daemon takes the slice and the login only when it restarts: `install`
 Docker's containers are not in the slice: rootful Docker keeps them in its own cgroups (its driver is `systemd`, cgroup v2), so a stack's memory is held by its own `mem_limit`s.
 The coordinator and Daniel's own sessions are never in the slice.
 A browser a worker starts stays in the scope it was started in, its session's or its `team-heavy` run's, because the session's environment names no D-Bus session bus (`DBUS_SESSION_BUS_ADDRESS` is `disabled:` in every worker's settings but an ops launch's, which starts no browser): Chromium otherwise asks the user manager to move it into an `app-*.scope` in `app.slice`, which has no limit.
+The walk view's unit, `agent-team-walk-view`, is started with the user manager's own environment, bus included, so `walk-view` gives its Chromium none, and it stays in the unit, under its `MemoryMax`.
 
 ## Placement
 
@@ -250,6 +251,14 @@ No launch reserves CPU: the slice's quota holds what the team uses, and new work
 `team-capacity admit --kind <kind> [--task T<n>]` decides, under an exclusive lock, `~/.local/state/agent-team/capacity.lock`, around its read and its decision, so two launches never both take the last room.
 It takes a reading first when the newest is over 10 minutes old, as `status` does.
 It reads the load before it takes the lock, and reads the ledger to judge new work only when the cores are full and the kind is a session with a `--task`.
+
+Nothing is built under the lock, and nothing a holder starts keeps it.
+The project registry is read through the `team` binary, which `team_cli_path` builds when it is missing or stale, so an admission that needs the registry (a stack's, or one with a running stack in a stored reading) reads it before it takes the lock, and one that learns under the lock that it needs it lets the lock go, reads it, takes the lock again and judges from a fresh look.
+An admission that needs the registry and whose checkout has no current binary therefore builds it while the others go on.
+A binary that goes stale after that read is not built again to judge the admission: the registry already read does that, though a reading the admission takes, with the lock let go, may still build it.
+`admit --entry` answered from the run table reads no registry, unless the newest reading is over 10 minutes old and it takes one first.
+Every script that holds the lock hides its descriptor from the programs its work under the lock starts (`holding_privately` in `bin/lib/runs.sh`; only `flock` and the exit's removal of temporary files get it), so one of them that outlives the holder, a build server above all, never keeps the lock.
+
 What is reserved, in the parts `team-capacity status --json` splits it into:
 
 - `sessions_use`: each live team session of the newest reading past its admission window, at its use, its scope's working set plus swap;
@@ -291,8 +300,8 @@ Who asks:
 | `team-heavy test` | `test:<kind>`, by `admit --entry` with its run table entry and no lock | waits ("A test run's wait" below); under a test run already (`TEAM_RUN_ENTRY`), and with no team home, it asks nothing |
 | a worker's call through the router (`bin/lib/test-router`) | `test:<project>:<command>`, as a `team-heavy test` run of the whole call | as `team-heavy test` |
 
-The router routes only a call that starts with one of its project's test commands, a leading `cd <dir>` and `NAME=value` words aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
-It reads the call's words, by the rule `bin/lib/test-router`'s header states, and refuses nothing, so every other call runs as it did.
+The router routes only a call that starts with one of its project's test commands, `NAME=value` settings, quoted or not, and one leading `cd <dir>` aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
+It reads the call by the rule `bin/lib/test-router`'s header states, runs none of a setting's value, and refuses nothing, so every other call runs as it did.
 The coordinator turns it on for a project with the key `test_commands` of its entry in the project registry (`team project --help=full`), each command 1 to 4 words, a longer one listed before a shorter one it starts with, since the first that matches names the kind.
 A list names every command the project wants routed, an empty list turns the route off, and a project without the key has none.
 `team-worker` gives the route to a builder's, planner's and reviewer's session at its launch, so a session keeps what it was launched with.
@@ -418,7 +427,7 @@ No bypass by time lets one in, since it would add load to a machine that is stil
 
 The 5-minute load average is the figure Daniel and the coordinator quote, exists on Linux and macOS, is one instant read, and its window is the kernel's, so the check keeps no state.
 It counts the jobs that wait, so it tells "full" from "far too full".
-The cores in use, which each reading holds, cannot: the slice's quota caps the team at about 6.9 of the VPS's 8 cores, so they read 5.5 to 6.5 while the load was 29, a host that withholds CPU lowers them further, and they can be 10 minutes old.
+The cores in use, which each reading holds, cannot: on 2026-12-21 the slice's quota capped the team at about 6.9 of the VPS's 8 cores, so they read 5.5 to 6.5 while the load was 29, a host that withholds CPU lowers them further, and they can be 10 minutes old.
 Pressure stall information is missing on macOS, so the rule could not be the same there.
 
 At 1.5, one suite run never holds a launch back by itself: a suite runs at most `team-capacity jobs` processes, 7 on 8 cores, under 0.9 per core alone.

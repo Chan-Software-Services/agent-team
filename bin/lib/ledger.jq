@@ -454,10 +454,15 @@ def ends_launch($launch):
 #           head, number, merged, verdict}: a later pr in the repo replaces its PR (keeping merged
 #           for the same url), a history-rewritten moves heads (from its old_head, or every PR's
 #           when no PR has that head); merged by a merged event naming it (merged_names); verdict
-#           the latest review's on its current head, or null, whenever that review was logged (a
-#           fix's head is reviewed before a pr event logs it).
+#           that of the latest review of the PR (reviews_before) on its current head, or null,
+#           whether or not a pr event had logged that head (a fix's head is reviewed before one
+#           does).
 #   reviews each review's head and verdict, in the order logged, for a PR's verdict when its head
 #           moves.
+#   reviews_before
+#           url (a trailing slash aside) -> the number of reviews logged before the first pr event
+#           of that url, none of which is a review of its PR: a gated project's head is reviewed
+#           before its gate opens the PR.
 #   parks   the standing parks (held, blocked, waiting, paused) in the order logged, as {id, kind,
 #           cause, typed, on, reason, role, session, ticket, ask, since, ts, i, passed}: id
 #           <kind>-<n>, n the park's ordinal among the task's events of its kind; cause
@@ -513,7 +518,7 @@ def ends_launch($launch):
 #           next park's id.
 #   seen    the events folded so far, the next event's index.
 def lifecycle_start:
-  {status: "unknown", path: null, opened_at: null, phase: "planning", since: null, approval: null, withdrawal: null, prs: [], reviews: [], parks: [],
+  {status: "unknown", path: null, opened_at: null, phase: "planning", since: null, approval: null, withdrawal: null, prs: [], reviews: [], reviews_before: {}, parks: [],
    asks: [], stow: null, tickets: {}, running: [], ended_builder: null, ticket_worktrees: [], counts: {}, seen: 0};
 
 # Whether the merged event $e names the PR (the input, one of the state's or task_prs' PRs) among
@@ -529,8 +534,14 @@ def merged_names($e; $prs):
 # The state with its work phase moved to $phase at $ts; since stays when the phase does not move.
 def lifecycle_move($phase; $ts): if .phase == $phase then . else .phase = $phase | .since = $ts end;
 
-# The verdict of the state's latest review of $head, or null.
-def lifecycle_verdict($head): first(.reviews | reverse[] | select(same_head(.head; $head)) | .verdict) // null;
+# $url as reviews_before keys it.
+def lifecycle_pr_key($url): $url | tostring | rtrimstr("/");
+
+# The verdict of the state's latest review of $head that is a review of the PR at $url
+# (reviews_before), or null.
+def lifecycle_verdict($head; $url):
+  .reviews_before[lifecycle_pr_key($url)] as $before
+  | first(.reviews[$before:] | reverse[] | select(same_head(.head; $head)) | .verdict) // null;
 
 # The state's PRs not merged.
 def lifecycle_open_prs: [.prs[] | select(.merged | not)];
@@ -659,10 +670,11 @@ def lifecycle_step($e):
       elif $effect == "pr" then
         (first($e.url | strings | capture("^https://github\\.com/(?<r>[^/]+/[^/]+)/") | .r | ascii_downcase) // $e.url) as $repo
         | (.prs | map(select(.repo == $repo)) | first) as $old
+        | .reviews_before[lifecycle_pr_key($e.url)] //= (.reviews | length)
         | .prs = (.prs | map(select(.repo != $repo)))
           + [{url: $e.url, repo: $repo, head: $e.head,
               number: (first($e.url | strings | capture("/pull/(?<n>[0-9]+)/?$") | .n | tonumber) // null),
-              merged: ($old != null and $old.url == $e.url and $old.merged), verdict: lifecycle_verdict($e.head)}]
+              merged: ($old != null and $old.url == $e.url and $old.merged), verdict: lifecycle_verdict($e.head; $e.url)}]
         | if lifecycle_waits_in_planning then . else lifecycle_review_phase($e.ts; lifecycle_table.phases) end
       elif $effect == "review" then
         .reviews += [{head: $e.head, verdict: $e.verdict}]
@@ -672,7 +684,9 @@ def lifecycle_step($e):
       elif $effect == "rewrite" then
         any(.prs[]; same_head($e.old_head; .head)) as $named
         | . as $state
-        | .prs |= map(if ($named | not) or same_head($e.old_head; .head) then .head = $e.head | .verdict = ($state | lifecycle_verdict($e.head)) else . end)
+        | .prs |= map(if ($named | not) or same_head($e.old_head; .head)
+            then .head = $e.head | .url as $url | .verdict = ($state | lifecycle_verdict($e.head; $url))
+            else . end)
         | if .prs == [] then . else lifecycle_review_phase($e.ts) end
       elif $effect == "merge" then
         .prs as $prs
@@ -1887,16 +1901,24 @@ def round_wait($project; $repo):
     elif ($events[$r].sent_back // []) != [] and untaken($r) then {review: $r, ci: null}
     else failed_ci_after($r; $repo) as $c | if $c != null and untaken($c) then {review: $r, ci: $c} else null end end;
 
-# Why the review that stands for the PR's head $head does not let it merge, over the task's events,
-# one string per reason, none when it does: the latest review of reviewed_head($head), so a head
-# team-catch-up made with no review of its own stands on the review of the one it was made from
-# (both named), must be there, be a pass, have logged its guarded list, and have counted no serious
-# finding (serious_kinds). What an earlier review counted is that review's alone.
-def review_gate_reasons($head):
-  reviewed_head($head) as $reviewed_head
+# Why the review that stands for the head $head of the PR $url does not let it merge, over the
+# task's events, one string per reason, none when it does: the latest review of
+# reviewed_head($head), so a head team-catch-up made with no review of its own stands on the review
+# of the one it was made from (both named), must be there, be a pass, have logged its guarded list,
+# and have counted no serious finding (serious_kinds). What an earlier review counted is that
+# review's alone. A review logged before the PR's first pr event is none of the PR's, as in the
+# lifecycle's reviews_before; with no pr event of the PR, every review counts.
+def review_gate_reasons($url; $head):
+  repo_ends as $ends
+  | def pr_key: canonical_url($ends) | lifecycle_pr_key(.) | ascii_downcase;
+  ($url | pr_key) as $pr
+  | ([.[] | .event == "pr" and (.url | pr_key) == $pr] | index(true) // 0) as $opened
+  | reviewed_head($head) as $reviewed_head
   | "\($reviewed_head[:7])\(if same_head($reviewed_head; $head) then "" else " (caught up to \($head[:7]))" end)" as $named
-  | ([.[] | select(.event == "review" and same_head(.head; $reviewed_head))] | last) as $reviewed
-  | if $reviewed == null then "no review of the head \($named) is logged, so no reviewer has passed it"
+  | [.[] | select(.event == "review" and same_head(.head; $reviewed_head))] as $of_head
+  | ([.[$opened:][] | select(.event == "review" and same_head(.head; $reviewed_head))] | last) as $reviewed
+  | if $reviewed == null then
+      "no review of the head \($named) is logged\(if $of_head == [] then "" else " since its PR opened" end), so no reviewer has passed it"
     else
       "the latest review of the head \($named), at \($reviewed.ts), " as $latest
       | $reviewed
@@ -1943,7 +1965,7 @@ def merge_refusal($url; $head; $project; $withdrawals):
 # default_cover, is a withdrawal or a trip of the circuit breaker); Daniel's hold on the task, a
 # held park that stands; no approved plan (plan_approval), one withdrawn, or one whose word the
 # re-check voided or deferred; on the team's own project, the reviewer App off; no branch the task
-# logged for $project; and review_gate_reasons($head).
+# logged for $project; and review_gate_reasons($url; $head).
 # stopped is that withdrawal or trip, else the held park, else null.
 # refused is the merge-word-refused that stands for $head (merge_refusal), or null: it tells a
 # reader what team-merge alone could see, and is never a reason, since team-merge judges afresh.
@@ -1976,7 +1998,7 @@ def merge_gates($url; $head; $project; $own; $withdrawals):
       | "the team's own project merges unattended only behind the reviewer App's check, which is not set up"),
      (task_branch($project) | select(. == null)
       | "\($task) logged no branch for \($project): no opened, worktree-added or branch-renamed event of it"),
-     review_gate_reasons($head)] as $reasons
+     review_gate_reasons($url; $head)] as $reasons
   | {holds: ($reasons == []), reasons: $reasons, stopped: ($withdrawn // $held),
      refused: merge_refusal($url; $head; $project; $withdrawals),
      facts: (if $plan.state != "approved" then null

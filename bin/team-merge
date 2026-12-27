@@ -41,10 +41,10 @@
 #   approval's scope when it has one (an entry ending in / covers every path under it, any other
 #   that path only). The paths are GitHub's list of the PR's files, each rename's old path too,
 #   which must number the PR's changedFiles.
-#   the review holds: the latest review of the head is a pass that logged its guarded list and its
-#   finding counts, with no blocking, correctness, security or real-data finding. A head
-#   team-catch-up made, with no review of its own, stands on the review of the head it was made
-#   from, once git shows it adds only clean merges of the base to it.
+#   the review holds: the latest review of the head logged since the PR's first pr event is a pass
+#   that logged its guarded list and its finding counts, with no blocking, correctness, security or
+#   real-data finding. A head team-catch-up made, with no review of its own, stands on the review of
+#   the head it was made from, once git shows it adds only clean merges of the base to it.
 #   the reviewer App's check is pinned, on the team's own project and on one
 #   bin/lib/review-app-repos lists while the App is on (own_bar): the base's rules (base_rules)
 #   require agent-review from the App's id, with classic protection enforced for everyone and no

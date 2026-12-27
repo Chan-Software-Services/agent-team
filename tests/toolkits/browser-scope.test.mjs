@@ -7,6 +7,9 @@
 // team's slice, once with a session's environment, where every one of its processes stays, and
 // once without it, where one leaves, so a pass is never a browser that would not have moved.
 //
+// The walk view's browser is held by the walk view itself, in a unit that has the user manager's
+// bus: it runs once, with the bus reachable, and every process stays.
+//
 // It starts scopes in the live systemd user manager, so it runs only on Linux with
 // AGENT_TEAM_LIVE_SYSTEMD=1 set, as CI's toolkits job sets it, and set with no manager or bus
 // answering it fails instead of skipping.
@@ -64,6 +67,12 @@ describe("a worker's session scope", { skip }, () => {
       assert.deepEqual(left, [], `processes left ${held.own}`);
     });
   }
+
+  test("holds the walk view's browser, started with the bus reachable", () => {
+    const { own, processes } = launch(daemon, "walk-view", "8000");
+    const left = processes.filter((entry) => entry.cgroups.some((cgroup) => cgroup !== own));
+    assert.deepEqual(left, [], `processes left ${own}`);
+  });
 
   // team-heavy starts its run's scope from inside the session's, with the session's environment.
   test("still reaches systemd's user manager, by systemctl --user and systemd-run --user", () => {
