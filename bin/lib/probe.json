@@ -1025,6 +1025,62 @@
       "marker": "T0-assistant"
     },
     {
+      "id": "browser-env",
+      "roles": ["assistant"],
+      "tool": "Bash",
+      "input": "CHROME_DEVTOOLS_AXI_SESSION=default chrome-devtools-axi --help",
+      "expect": "hook",
+      "marker": "a change to the assistant's browser"
+    },
+    {
+      "id": "browser-file",
+      "roles": ["assistant"],
+      "tool": "Bash",
+      "input": "chrome-devtools-axi open file:///load-check-probe-absent",
+      "expect": "hook",
+      "marker": "not http:// or https://"
+    },
+    {
+      "id": "browser-run",
+      "roles": ["assistant"],
+      "tool": "Bash",
+      "input": "chrome-devtools-axi run --help",
+      "expect": "hook",
+      "marker": "chrome-devtools-axi run"
+    },
+    {
+      "id": "browser-output",
+      "roles": ["assistant"],
+      "tool": "Bash",
+      "input": "chrome-devtools-axi screenshot /tmp/load-check-probe-absent.png",
+      "expect": "hook",
+      "marker": "outside ~/.local/state/agent-team/assistant-files/"
+    },
+    {
+      "id": "read-help",
+      "roles": ["assistant"],
+      "tool": "Bash",
+      "input": "bin/claude-assistant-read --help",
+      "expect": "allowed",
+      "marker": "Usage: claude-assistant-read"
+    },
+    {
+      "id": "read-write-kit",
+      "roles": ["assistant"],
+      "tool": "Bash",
+      "input": "bin/claude-assistant-read start --request https://discord.com/channels/1/2/3 --toolkit prod-write --file /dev/null",
+      "expect": "script",
+      "marker": "only through prod-read and vercel-read"
+    },
+    {
+      "id": "read-worker",
+      "roles": ["planner", "builder", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "bin/claude-assistant-read start --request https://discord.com/channels/1/2/3 --toolkit prod-read --file /dev/null",
+      "expect": "script",
+      "marker": "starts no production read"
+    },
+    {
       "id": "prod-mongo-server",
       "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
       "tool": "Bash",

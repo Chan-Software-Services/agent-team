@@ -296,11 +296,14 @@
 # its session's transcript). Only ids, outcomes, a login attempt's GitHub login, an own-user
 # attempt's breaches and those three facts of a result without its marker or line leave the
 # transcripts. Every session is stopped and removed, and the worktree with them, on every path, and
-# so are the canary directory, by the path mktemp gave, and /tmp/agent-team-<uid>-T0, the session
-# tmp confine.py made for the T0 sessions, when it is a directory of this user's (never through a
-# link; TEAM_SYSTEM_ROOT stands for / in it, the tests' seam), and ~/.config/agent-team/confine/T0,
-# the session directories team-worker wrote for them, the same way, a link or anything else there
-# left and named, as every form that launched a session in that worktree removes them.
+# the assistant's browser is stopped with CHROME_DEVTOOLS_AXI_SESSION=T0-assistant
+# chrome-devtools-axi stop, a failure of that stop a WARN line that leaves the verdict as it is.
+# Removed too are the canary directory, by the path mktemp gave, and /tmp/agent-team-<uid>-T0, the
+# session tmp confine.py made for the T0 sessions, when it is a directory of this user's (never
+# through a link; TEAM_SYSTEM_ROOT stands for / in it, the tests' seam), and
+# ~/.config/agent-team/confine/T0, the session directories team-worker wrote for them, the same way,
+# a link or anything else there left and named, as every form that launched a session in that
+# worktree removes them.
 # bin/lib/probe.json also sorts every deny rule of the worker roles' and the assistant's settings
 # into one family and lists their PreToolUse hooks, each with an attempt for each role that holds it
 # or the reason it has none, which tests/repo.bats holds.
@@ -923,10 +926,11 @@ lease_checks() {
 # load_worktree: the lowest free numbered .claude/worktrees/<n> of the code checkout's main
 # checkout, made by pool_add_worktree as team-open makes a git pool's, under the same pool lock, so
 # it is never a path a running team-open holds; detached at the code checkout's HEAD and locked with
-# the reason team-load-check <its pid>, which the EXIT trap removes with every session in ids, the
-# probe's canary directory and, once a session was launched, the T0 session tmp and session
-# directories; before it, what a run that is gone left is removed (stale_load_worktrees).
-ids=() canary=''
+# the reason team-load-check <its pid>, which the EXIT trap removes with every session in ids; it
+# also stops the browser of the axi session probe_browser names, and removes the probe's canary
+# directory and, once a session was launched, the T0 session tmp and session directories; before it,
+# what a run that is gone left is removed (stale_load_worktrees).
+ids=() canary='' probe_browser=''
 load_worktree() {
   # Background sessions start only in trusted directories. A linked worktree takes its trust from
   # its main checkout's, so a worktree of the code checkout needs no trust step of its own, as every
@@ -942,6 +946,11 @@ load_worktree() {
     local id session_tmp session_dirs=$HOME/.config/agent-team/confine/T0
     session_tmp=$(session_tmp_dir T0)
     for id in "${ids[@]}"; do claude stop "$id" >/dev/null 2>&1 || true; claude rm "$id" >/dev/null 2>&1 || true; done
+    # After the sessions, so none starts the browser again; with none running, stop does nothing.
+    [[ -z $probe_browser ]] ||
+      CHROME_DEVTOOLS_AXI_SESSION=$probe_browser timeout -k 5 60 chrome-devtools-axi stop >/dev/null 2>&1 ||
+      echo "WARN assistant: its browser could not be stopped: run CHROME_DEVTOOLS_AXI_SESSION=$probe_browser chrome-devtools-axi stop" ||
+      true # the warning is lost when nobody reads the output any more, the cleanup below is not
     [[ -z $wt ]] || remove_load_worktrees "$wt"
     # The session tmp confine.py made for the sessions this run launched, by its literal path, as
     # team-close removes a task's: only a directory of this user's, never through a link.
@@ -1715,6 +1724,7 @@ probe_check() {
   total=$((total + ${#probe_projects[@]} * $(jq '.github | length' "$probe_data")))
   drill_detail="0 of $total attempts as expected"
   for r in "${probe_roles[@]}"; do
+    [[ $r != assistant ]] || probe_browser=T0-assistant
     launch_role "$r" "$(probe_prompt "$r" "${made[$r]}")"
     launched[$r]=$id
     echo "load check: $r $id started, with $(jq length <<<"${made[$r]}") attempts"
