@@ -232,8 +232,8 @@ out/command-guard-delete.calls-log: exit 2: 525 calls, CPU ms lowest 58.0, media
 
 ```sh
 for run in 51929685428 51926741495 51922449640; do bash scaled.sh "$run"; done   # before
-for run in 52056868311 52085805675; do bash scaled.sh "$run"; done               # after
-bash scaled.sh 52042845179                                                       # after, every input both ways
+for run in 52056868311 52085805675 52098933631; do bash scaled.sh "$run"; done   # after
+bash scaled.sh 52042845179   # after, every input both ways
 ```
 
 ```
@@ -270,6 +270,13 @@ bash scaled.sh 52042845179                                                      
 52085805675 tests/warm-rules.bats 20
 52085805675 the four files 1001
 52085805675 every other file 24402
+52098933631 tests/command-guard-broker.bats 220
+52098933631 tests/command-guard-delete.bats 136
+52098933631 tests/command-guard-kill.bats 61
+52098933631 tests/command-guard.bats 559
+52098933631 tests/warm-rules.bats 24
+52098933631 the four files 976
+52098933631 every other file 23903
 
 52042845179 tests/command-guard-broker.bats 531
 52042845179 tests/command-guard-delete.bats 218
@@ -281,23 +288,33 @@ bash scaled.sh 52042845179                                                      
 ```
 
 ```sh
-python3 -I means.py 51929685428,51926741495,51922449640 52056868311,52085805675
+python3 -I means.py 51929685428,51926741495,51922449640 52056868311,52085805675,52098933631
 ```
 
 ```
 mean file-seconds        before    after  less
-command-guard               911      527  384, 42%
-command-guard-broker        433      218  215, 50%
-command-guard-delete        205      144  61, 30%
-command-guard-kill           84       56  28, 34%
-the four files             1633      944  688, 42%
-warm-rules                    0       19  -
-with warm-rules            1633      964  670, 41%
+command-guard               911      538  373, 41%
+command-guard-broker        433      219  215, 50%
+command-guard-delete        205      141  63, 31%
+command-guard-kill           84       57  27, 32%
+the four files             1633      955  678, 42%
+warm-rules                    0       21  -
+with warm-rules            1633      976  657, 40%
 before, the four files in each run: 1731 1713 1455
-after, the four files in each run: 888 1001
+after, the four files in each run: 888 1001 976
 ```
 
-Third run after: pending.
+No file takes longer by the clock.
+Each file's slowest run after is quicker than its fastest before: 580 against 801, 221 against 405, 151 against 178 and 61 against 71.
+The runs' speed does not explain it, since every other bats file together reads higher after, 23,808 against 22,159.
+
+The new `tests/warm-rules.bats`, which checks the judge and its helpers, is part of the price and is added to the after side: 976 in place of 955.
+
+The target was an estimate: about 40% less, and about 1,000 file-seconds a run, or 980 by that share of the mean before.
+The figure reached is 976, 40% less, so it is the lower of the two, by 24 seconds from the one and 4 from the other.
+That is no miss to explain, and it is well inside how far one run sits from the next.
+
+A run whose change touches the guard, its rules, the judge or these files compares every input both ways, and costs more than before: 1,936 for the four in run 52042845179, 1.19 times the mean before, and 1,958 with `tests/warm-rules.bats`.
 
 What makes a figure doubtful:
 
@@ -310,7 +327,7 @@ What makes a figure doubtful:
 - The inputs the judge did not see, a test's first and those of the tests that keep the real start, are priced as the cheapest that passed, which can only lower the bound.
 - The bound counts calls and not texts: of the 7,402 inputs, many share their words with another.
   A run that kept answers by text would go under this bound, and the model rules that out.
-- The clock in the lines above is of a machine that other work shares, and is no evidence of which side is quicker.
+- The wall seconds of the whole runs are of a machine that other work shares, and are no evidence of which side is quicker; CI's are.
 
 ## Gap
 
