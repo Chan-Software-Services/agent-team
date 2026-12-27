@@ -203,20 +203,26 @@ tmp_rooted() {
 
 # Write the process text, what this user's processes name under a root, to $TMP_WORK/processes,
 # one name per line: each process's working directory, open files, command line and environment,
-# but for this run's own process and its children, and only the lines that name a path under a
-# root; and the pids of this user's processes, this run's own among them, to $TMP_WORK/pids, one per
-# line. It fails, saying why on stderr, when they cannot be read.
+# but for this run's own process and its children (on macOS the children's working directories and
+# open files are in), and only the lines that name a path under a root; the same processes' working
+# directories, every one, to $TMP_WORK/cwds, one per line; and the pids of this user's processes,
+# this run's own among them, to $TMP_WORK/pids, one per line. It fails, saying why on stderr, when
+# they cannot be read.
 tmp_read_processes() {
   local tmp_out=$TMP_WORK/processes tmp_failed=$TMP_WORK/processes.failed tmp_self=$$ tmp_rc=0
-  local tmp_pids=$TMP_WORK/pids
+  local tmp_pids=$TMP_WORK/pids tmp_cwd_file=$TMP_WORK/cwds
   if [[ ${TEAM_KERNEL:-$(uname -s)} == Darwin ]]; then
     # lsof prints p<pid>, then f<descriptor> and n<name>, per open file, the working directory
     # among them; ps one process per line, its command line then its whole environment, which is
     # cut at the start of each " <NAME>=" word, so the root filter keeps one variable, never the
     # line's other values.
+    : >"$tmp_cwd_file"
     {
-      lsof -u "$(id -u)" -Fpn 2>"$TMP_WORK/processes.err" |
-        awk -v self="$tmp_self" '/^p/ { skip = ($0 == "p" self) } /^n/ && !skip { print substr($0, 2) }' ||
+      lsof -u "$(id -u)" -Fpfn 2>"$TMP_WORK/processes.err" |
+        awk -v self="$tmp_self" -v cwds="$tmp_cwd_file" '
+          /^p/ { skip = ($0 == "p" self); cwd = 0 }
+          /^f/ { cwd = ($0 == "fcwd") }
+          /^n/ && !skip { print substr($0, 2); if (cwd) print substr($0, 2) >cwds }' ||
         echo "lsof failed: $(tmp_last_line "$TMP_WORK/processes.err")" >"$tmp_failed"
       ps -x -E -ww -o pid=,ppid=,command= 2>"$TMP_WORK/processes.err" |
         awk -v self="$tmp_self" -v pids="$tmp_pids" '{ print $1 >pids } $1 != self && $2 != self {
@@ -230,7 +236,7 @@ tmp_read_processes() {
         echo "ps failed: $(tmp_last_line "$TMP_WORK/processes.err")" >"$tmp_failed"
     } | tmp_rooted >"$tmp_out" || tmp_rc=$?
   else
-    local tmp_proc tmp_pid tmp_stat tmp_links=() tmp_files=() tmp_live_pids=()
+    local tmp_proc tmp_pid tmp_stat tmp_cwds=() tmp_links=() tmp_files=() tmp_live_pids=()
     if [[ ! -r /proc/$tmp_self/cmdline ]]; then
       echo "/proc holds no readable processes" >&2
       return 1
@@ -247,14 +253,20 @@ tmp_read_processes() {
       tmp_stat=${tmp_stat#* }
       [[ ${tmp_stat%% *} != "$tmp_self" ]] || continue
       # Its working directory and each file it holds open, a lock or a pid file say.
-      tmp_links+=("$tmp_proc/cwd" "$tmp_proc"/fd/*)
+      tmp_cwds+=("$tmp_proc/cwd")
+      tmp_links+=("$tmp_proc"/fd/*)
       tmp_files+=("$tmp_proc/cmdline" "$tmp_proc/environ")
     done
     printf '%s\n' "${tmp_live_pids[@]}" >"$tmp_pids"
     {
-      if ((${#tmp_links[@]})); then
-        # A process or file that ended since is a missing link, which fails no read.
-        printf '%s\0' "${tmp_links[@]}" | xargs -0 readlink -- 2>/dev/null || true
+      if ((${#tmp_cwds[@]})); then
+        # A process or file that ended since is a missing link, for which xargs exits 123 and
+        # which fails no read; any other failure, a killed readlink say, leaves a list short.
+        { printf '%s\0' "${tmp_cwds[@]}" | xargs -0 readlink -- 2>/dev/null || (($? == 123)); } |
+          tee -- "$tmp_cwd_file" ||
+          echo "the processes' working directories could not be read" >"$tmp_failed"
+        { printf '%s\0' "${tmp_links[@]}" | xargs -0 readlink -- 2>/dev/null || (($? == 123)); } ||
+          echo "the processes' open files could not be read" >"$tmp_failed"
         # grep ends each file's text with a line break, so no name runs into the next file's.
         { grep -ash '' -- "${tmp_files[@]}" || true; } | tr '\0' '\n' ||
           echo "the processes' command lines and environments could not be read" >"$tmp_failed"
