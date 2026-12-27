@@ -234,8 +234,7 @@ SH
 }
 
 # A fake checkout the run starts from: the helpers and bin/ of this one, no door-discord, and a
-# cargo that logs its arguments but the programs', and where and with what HOME it ran, and builds
-# it.
+# cargo that logs its arguments up to --locked, and where and with what HOME it ran, and builds it.
 door_discord_run_checkout() {
   local fake=$1 cargo_dir=$1-cargo
   mkdir -p "$fake/target/release" "$cargo_dir"

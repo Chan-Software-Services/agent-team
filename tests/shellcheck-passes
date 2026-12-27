@@ -26,8 +26,11 @@
 #                                           or follows one of them, directly or through another
 #                                           script; one with a source command or trap the rule
 #                                           cannot read counts as following each file whose name
-#                                           stands in the 4000 characters from there; exit 1 when a
-#                                           script cannot be read
+#                                           stands in the 4000 characters from there, or in all the
+#                                           rest when the command's words run on past those, and one
+#                                           with a character shellcheck reads as a blank, a backtick
+#                                           or nothing and the rule does not, each whose name stands
+#                                           anywhere in it; exit 1 when a script cannot be read
 #   tests/shellcheck-passes find <flag>...  reads scripts and prints for each, in their order,
 #                                           "<reused|check> TAB <ticket> TAB <script>": reused when
 #                                           a pass is kept for a shellcheck <flag>... of it. When
@@ -100,7 +103,8 @@ LINES = re.compile(r"""(?:\\.|[^"'\\]|'[^'\n]*')*'[^']*\n""", re.S)
 # spells, since a word is kept without its backslashes.
 OUTSIDE = "/" + DOUBTED
 # How far a command whose words run over its line's end is read, and how far from one that the rule
-# cannot read the name of its file is looked for.
+# cannot read the name of its file is looked for, but for a command whose words run on past it,
+# after which all the rest is searched.
 REACH = 4000
 # The SHELLCHECK_OPTS that name no file, search path or settings file. shellcheck splits them at
 # spaces alone.

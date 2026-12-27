@@ -11,7 +11,7 @@
 # --bin teamd --bin team --bin door-discord) and hands them to every shard and to future-clock as
 # the teamd artifact, kept a day, which each puts in its checkout's target/release/, where the units
 # a test's teamd service ensure writes point, and names by TEAM_TEAMD, TEAM_CLI and
-# TEAM_DOOR_DISCORD, so no bats run builds them.
+# TEAM_DOOR_DISCORD, so no bats run of a shard or of future-clock builds them.
 # future-clock runs the bats files a change touches with the wall clock a year ahead
 # (tests/run bats --clock-ahead 365 --touched <base> --shard <k>/<n>), so a test that will fail on
 # a later date fails in the PR that writes it, each shard running its share of the touched files;
