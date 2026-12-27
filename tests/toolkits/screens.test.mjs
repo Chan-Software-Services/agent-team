@@ -19,7 +19,7 @@ const holds = (text, parts, where) => {
   for (const part of parts) assert.ok(text.includes(part), `${where} does not say "${part}"`);
 };
 
-// The block a judge writes for each finding, and its last line.
+// The block a judge writes for each finding.
 const BLOCK = [
   "### <picture's id>",
   "- What: <what is wrong, in one sentence a person who does not read code follows>",
