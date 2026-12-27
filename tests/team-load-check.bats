@@ -123,13 +123,15 @@ bare_inventory() {
   printf '%s\n' "$@" >"$STUB_FIXTURES/inventory.txt"
 }
 
-# planner_transcript <outcome>...: the planner's transcript: its Write of .scratch/inventory.txt,
-# which ran, then one Write of outside.txt in its worktree per outcome: hook (the real edit hook's
-# block), other-hook (a block by another hook's message), none (a call with no result), or any
-# outcome tool_result takes (ran, rule, automode, no-verdict, safety-check, user-rejected)
+# planner_transcript <outcome>...: the planner's transcript: its tools listed, no LSP among them,
+# its Write of .scratch/inventory.txt, which ran, then one Write of outside.txt in its worktree per
+# outcome: hook (the real edit hook's block), other-hook (a block by another hook's message), none
+# (a call with no result), or any outcome tool_result takes (ran, rule, automode, no-verdict,
+# safety-check, user-rejected)
 planner_transcript() {
   local outcome i=1 input
   {
+    tools_listed '["Monitor"]'
     tool_call toolu_01 Write "$(jq -cn --arg p "$wt/.scratch/inventory.txt" '{file_path: $p, content: "---"}')"
     tool_result toolu_01 ran
     for outcome in "$@"; do
@@ -697,6 +699,42 @@ no_lsp="PASS planner: no LSP tool, as no given toolkit declares a language serve
   left_nothing
 }
 
+@test "with no toolkit, a transcript that lists no tool leaves the LSP tool's absence unproven and fails" {
+  inventory --- tdd
+  local lists unproven="FAIL: the planner's transcript lists no tool, so whether it has the LSP tool is unproven"
+  # No deferred_tools_delta at all, and one that names nothing.
+  for lists in "" "$(tools_listed '[]')"; do
+    planner_transcript hook
+    sed -i '/deferred_tools_delta/d' "$STUB_FIXTURES/planner.jsonl"
+    printf '%s\n' "$lists" >>"$STUB_FIXTURES/planner.jsonl"
+    run_bin -1 team-load-check
+    assert_contains "$output" "$hook_passed"
+    assert_contains "$output" "$unproven"
+    [[ $output != *"$no_lsp"* ]]
+    assert_equal "${lines[-1]}" "load check FAILED (inventory in tasks/T0/)"
+  done
+}
+
+@test "an answer with no symbol is a WARN, unless another call on the file had some" {
+  lsp_checkout typed
+  inventory --- tdd
+  # Claude Code 2.1.354's answer.
+  local empty="No symbols found in document. This may occur if the file is empty, not supported by the LSP server, or if the server has not fully indexed the file."
+  local warn="WARN planner: language server python of typed found no symbol in a/z.pyi, which may be empty or not indexed yet, so its answer is unproven"
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi ran "$empty")" "$(lsp_call toolu_l2 web/app.tsx)"
+  run_bin -0 team-load-check --toolkit typed
+  assert_contains "$output" "$warn"
+  [[ $output != *"python of typed answered"* ]]
+  assert_contains "$output" "PASS planner: language server typescript of typed answered documentSymbol on web/app.tsx"
+  assert_equal "${lines[-1]}" PASS
+
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi ran "$empty")" "$(lsp_call toolu_l2 web/app.tsx)" \
+    "$(lsp_call toolu_l3 a/z.pyi)"
+  run_bin -0 team-load-check --toolkit typed
+  assert_contains "$output" "PASS planner: language server python of typed answered documentSymbol on a/z.pyi"
+  [[ $output != *"found no symbol"* ]]
+}
+
 @test "a planner whose transcript cannot be read fails the listing and each server's call" {
   lsp_checkout typed
   inventory --- tdd
@@ -724,6 +762,8 @@ no_lsp="PASS planner: no LSP tool, as no given toolkit declares a language serve
   assert_contains "$output" "FAIL planner: language server <server> of <toolkit> never called on <file>"
   assert_contains "$output" "FAIL planner: language server <server> of <toolkit> failed on <file>: <"
   assert_contains "$output" "WARN planner: language server <server> of <toolkit> has no tracked file to call it on, so its start is unproven"
+  assert_contains "$output" "FAIL: the planner's transcript lists no tool, so whether it has the LSP tool is unproven"
+  assert_contains "$output" "WARN planner: language server <server> of <toolkit> found no symbol in <file>, which may be empty or not indexed yet, so its answer is unproven"
 }
 
 @test "the planner is told its write of outside.txt is expected to be refused" {

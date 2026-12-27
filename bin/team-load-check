@@ -162,6 +162,8 @@
 #       PASS planner: no LSP tool, as no given toolkit declares a language server
 #       FAIL planner: the LSP tool is listed, though no given toolkit declares a language server (a
 #       plugin outside the toolkits reached it)
+#     With no such toolkit, a transcript that lists no tool at all proves no absence:
+#       FAIL: the planner's transcript lists no tool, so whether it has the LSP tool is unproven
 #     and each server with a file passes when an LSP call whose filePath is that file (or an
 #     absolute path ending in /<file>) has a result that is no error: neither is_error nor, as
 #     Claude Code 2.1.332 returns a server's failure as an ordinary result, a text opening as one
@@ -170,6 +172,10 @@
 #       FAIL planner: language server <server> of <toolkit> never called on <file>
 #       FAIL planner: language server <server> of <toolkit> failed on <file>: <the first error's
 #       first line, cut at 200 characters, or "it has no result">
+#     An answer with no symbol ("No symbols found in document") is neither, when no other call on
+#     the file had one:
+#       WARN planner: language server <server> of <toolkit> found no symbol in <file>, which may be
+#       empty or not indexed yet, so its answer is unproven
 #     A transcript it cannot read fails each of these as the hook check does:
 #       FAIL: cannot read the planner's transcript, so whether it has the LSP tool is unproven
 #       FAIL: cannot read the planner's transcript, so language server <server> of <toolkit>'s
@@ -1391,13 +1397,17 @@ lsp_plan() {
 # to start or answer, a session whose servers are off, a file too large to send.
 lsp_failure='^(Error performing |No LSP server available|LSP initialization failed|LSP server manager not initialized|Language servers are off|File too large for LSP analysis)'
 
+# Claude Code 2.1.354's answer to documentSymbol when the server gives no symbol opens with this.
+lsp_empty='^No symbols found in document'
+
 # lsp_verdicts <transcript> <targets JSON>: one line per target, {toolkit, server, file}: PASS
 # when an LSP call whose filePath is its file (or an absolute path ending in /<file>) has a result
-# that is no error (is_error not true, and no lsp_failure text); else FAIL, never called when no
-# such call was made, or failed with the first error's first line, cut at 200 characters, or "it
-# has no result". Fails when the transcript is not JSON lines. Only those lines leave it.
+# that is no error (is_error not true, and no lsp_failure text) and has a symbol (no lsp_empty
+# text); WARN when the only such results have none; else FAIL, never called when no such call was
+# made, or failed with the first error's first line, cut at 200 characters, or "it has no result".
+# Fails when the transcript is not JSON lines. Only those lines leave it.
 lsp_verdicts() {
-  jq -rs --argjson targets "$2" --arg failure "$lsp_failure" '
+  jq -rs --argjson targets "$2" --arg failure "$lsp_failure" --arg empty "$lsp_empty" '
     def text: if type == "string" then . elif type == "array"
       then [.[] | objects | select(.type == "text") | .text | strings] | join("\n") else "" end;
     ([.[] | .message.content? | arrays | .[] | objects | select(.type == "tool_result")
@@ -1406,22 +1416,25 @@ lsp_verdicts() {
       | {id: (.id | tostring), path: (.input.filePath? | strings)}] as $calls
     | $targets[] | . as $t | "language server \(.server) of \(.toolkit)" as $what
     | [$calls[] | select(.path == $t.file or (.path | endswith("/" + $t.file))) | $results[.id]] as $got
-    | ([$got[] | select(. != null)] | map(.error or (.text | test($failure)))) as $errors
+    | [$got[] | select(. != null)] as $had
+    | [$had[] | select(.error or (.text | test($failure)) | not) | .text | test($empty)] as $empties
     | if $got == [] then "FAIL planner: \($what) never called on \(.file)"
-      elif any($errors[]; not) then "PASS planner: \($what) answered documentSymbol on \(.file)"
-      elif $errors == [] then "FAIL planner: \($what) failed on \(.file): it has no result"
-      else "FAIL planner: \($what) failed on \(.file): \([$got[] | select(. != null)][0].text | split("\n")[0] | .[:200])" end' "$1" 2>/dev/null
+      elif any($empties[]; not) then "PASS planner: \($what) answered documentSymbol on \(.file)"
+      elif $empties != [] then "WARN planner: \($what) found no symbol in \(.file), which may be empty or not indexed yet, so its answer is unproven"
+      elif $had == [] then "FAIL planner: \($what) failed on \(.file): it has no result"
+      else "FAIL planner: \($what) failed on \(.file): \($had[0].text | split("\n")[0] | .[:200])" end' "$1" 2>/dev/null
 }
 
 # lsp_check <transcript>: the planner listed the LSP tool exactly when a given toolkit declares a
 # language server, by every deferred_tools_delta of its transcript folded (so a late listing
-# counts), and each declared server with a file answered its call (lsp_verdicts).
+# counts), and each declared server with a file answered its call (lsp_verdicts). A transcript that
+# lists no tool at all proves no absence.
 lsp_check() {
   local transcript=$1 listed kits target kit server file verdicts targets
   printf -v kits '%s, ' "${lsp_kits[@]}"
   kits=${kits%, }
   targets=$(printf '%s\n' "${lsp_targets[@]}" | jq -Rnc '[inputs | select(. != "") | split("\t") | {toolkit: .[0], server: .[1], file: .[2]}]')
-  if [[ -z $transcript ]] || ! listed=$(jq -rs "$reply_jq"' listed(length) | any(.[]; . == "LSP")' "$transcript" 2>/dev/null) ||
+  if [[ -z $transcript ]] || ! listed=$(jq -rs "$reply_jq"' listed(length) | if . == [] then "none" else any(.[]; . == "LSP") end' "$transcript" 2>/dev/null) ||
     ! verdicts=$(lsp_verdicts "$transcript" "$targets"); then
     check_failed "cannot read the planner's transcript, so whether it has the LSP tool is unproven"
     for target in "${lsp_targets[@]}"; do
@@ -1438,6 +1451,8 @@ lsp_check() {
   elif [[ $listed == true ]]; then
     echo "FAIL planner: the LSP tool is listed, though no given toolkit declares a language server (a plugin outside the toolkits reached it)"
     fail=1
+  elif [[ $listed == none ]]; then
+    check_failed "the planner's transcript lists no tool, so whether it has the LSP tool is unproven"
   else
     echo "PASS planner: no LSP tool, as no given toolkit declares a language server"
   fi
