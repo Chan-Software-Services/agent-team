@@ -24,9 +24,10 @@
 #   tests/shellcheck-passes pick            reads the changed paths, an empty line and the scripts,
 #                                           and prints, sorted, each script that is among the paths
 #                                           or follows one of them, directly or through another
-#                                           script; one whose source commands the rule cannot read
-#                                           is printed when its text holds the name of such a file;
-#                                           exit 1 when a script cannot be read
+#                                           script; one with a source command or trap the rule
+#                                           cannot read counts as following each file whose name
+#                                           stands in the 4000 characters from there; exit 1 when a
+#                                           script cannot be read
 #   tests/shellcheck-passes find <flag>...  reads scripts and prints for each, in their order,
 #                                           "<reused|check> TAB <ticket> TAB <script>": reused when
 #                                           a pass is kept for a shellcheck <flag>... of it. When
@@ -50,13 +51,15 @@ import time
 KEPT_SECONDS = 14 * 86400
 
 # A command that sources: source or ., first, after another command, in a command substitution or
-# in a trap's string. Each is found by its own text first, which is several times faster. The shell
-# drops a \ before a letter.
-COMMANDS = (re.compile(r"(?<![\w.-])s\\?o\\?u\\?r\\?c\\?e(?=[ \t<>]|&>)"),
-            re.compile(r"""\.(?=[ \t<>]|&>)(?<![^\s;&|()`"'\\!{]\.)"""))
+# in a trap's string. The shell drops a \ before a letter.
+COMMANDS = (re.compile(r"s\\?o\\?u\\?r\\?c\\?e(?=[ \t<>]|&>)"), re.compile(r"\.(?=[ \t<>]|&>)"))
+# What ends the text before a word that goes on from it, and so is no command. It is looked for
+# once a command's own text is found, which is many times faster than in one pattern with it.
+INSIDE = re.compile(r"""[^\s;&|()`"'\\!{]\\?\Z""")
 # A trap whose string has quotes and is not one pair's, so COMMANDS may miss a command in it. Past
-# a quote that ends the line a command starts one, which COMMANDS finds.
-TRAP = re.compile(r"""(?<![\w.-])t\\?r\\?a\\?p(?=[ \t<>&])[ \t]*"""
+# a quote that ends the line a command starts one, which COMMANDS finds. A trap and a word that are
+# a whole string in single quotes hold no command.
+TRAP = re.compile(r"""t\\?(?!(?<='t)rap[ \t]+\w+')r\\?a\\?p(?=[ \t<>&])[ \t]*"""
                   r"""(?:(?:--|(?:\d*|\{\w+\}|&)[<>]+[&|]?[ \t]*[^\s;&|()<>]+)[ \t]+)*"""
                   r"""(?=[^\s;&|()]*['"\\](?!\n))"""
                   r"""(?!(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|()<>'"\\]*)(?:[\s;&|()]|$))""", re.S)
@@ -66,7 +69,12 @@ DIRECTIVE = re.compile(r"#[ \t]*shellcheck[ \t].*")
 SETTING = re.compile(r"""(?<![\w-])(source|source-path)=("[^"\n]*"|'[^'\n]*'|[^\s;]*)""")
 # A line that goes on in the next. A comment never does, so a text is read both ways: with each such
 # line joined, and with none that has a # where a comment may start.
-CONTINUED = (re.compile(r"()\\\n"), re.compile(r"^(?!(?:.*[\s;&|()`])?#)(.*)\\\n", re.M))
+CONTINUED = (re.compile(r"()\\\n"), re.compile(r"^(?=.*\\$)(?!(?:.*[\s;&|()`])?#)(.*)\\\n", re.M))
+# What a line that starts with # holds before a command. It is a comment, unless a string or an
+# expansion that began above ends in it, or it is a here-document's, whose substitutions run. Right
+# after a ) a command starts only when that ends a case's pattern, where a blank is quoted.
+RUNS = re.compile(r"""\$\(|["'`)}\]](?:.*[^)])?\Z(?<!\))"""
+                  r"""|(?:["'`}\]|]|[@?*+!]\(|;[;&]|\bin[ \t])[ \t]*\(?[ \t]*(?:\\.|\S)*\)\Z""")
 WORD = re.compile(r"""(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|()<>'"\\])+""", re.S)
 # The rest of a string in double quotes, up to its end.
 STRING = re.compile(r'((?:\\.|[^"\\])*)"', re.S)
@@ -91,7 +99,8 @@ LINES = re.compile(r"""(?:\\.|[^"'\\]|'[^'\n]*')*'[^']*\n""", re.S)
 # The word that stands for a file the rule cannot tell: a path outside the tree, which no command
 # spells, since a word is kept without its backslashes.
 OUTSIDE = "/" + DOUBTED
-# How far a command whose words run over its line's end is read.
+# How far a command whose words run over its line's end is read, and how far from one that the rule
+# cannot read the name of its file is looked for.
 REACH = 4000
 # The SHELLCHECK_OPTS that name no file, search path or settings file. shellcheck splits them at
 # spaces alone.
@@ -114,6 +123,23 @@ def blunt(word):
 def plainer(expansion):
     inner = expansion.group().replace("\\`", "`").lstrip("\\")
     return UNKNOWN if CLEAR.fullmatch(inner) else DOUBTED
+
+
+def starts(text, at):
+    """Whether a command may start here."""
+    return not INSIDE.search(text[max(at - 2, 0):at])
+
+
+def spelled(stretches, sought):
+    """Whether a file's name stands whole in one of the stretches: shellcheck follows no path whose
+    file name the script does not spell. A \\ is read as the shell drops it, and with what is after
+    it as a blank, as a \\n may be in a trap's string; a variable's name is no part of a file's."""
+    whole = re.compile(r"(?<![\w.-])" + re.escape(sought) + r"(?![\w.-])")
+    for text in stretches:
+        text = re.sub(r"\$(?:\d|[A-Za-z_]\w*)", " ", text)
+        if whole.search(blunt(text)) or whole.search(blunt(re.sub(r"\\.", " ", text))):
+            return True
+    return False
 
 
 def words(rest, quote):
@@ -176,20 +202,20 @@ def joined(text, line):
 
 
 def sourced(text):
-    """The rule: the words text may source, OUTSIDE among them when one cannot be told, and its
-    search paths."""
-    read, searched = set(), set()
+    """The rule: the words text may source, OUTSIDE among them when one cannot be told, its search
+    paths, and the stretches of it that hold what cannot be told."""
+    read, searched, unread = set(), set(), []
     if FOREIGN.search(text):
-        read.add(OUTSIDE)
+        unread.append(text.replace("\\\n", ""))
     for whole in {joined(text, line) for line in CONTINUED}:
-        if TRAP.search(whole):
-            read.add(OUTSIDE)
+        unread += [whole[trap.start():trap.start() + REACH] for trap in TRAP.finditer(whole)
+                   if starts(whole, trap.start())]
         for command in (found for pattern in COMMANDS for found in pattern.finditer(whole)):
+            if not starts(whole, command.start()):
+                continue
             at = command.end()
             before = whole[whole.rfind("\n", 0, at) + 1:command.start()]
-            # A line that starts with # is a comment, unless a string or an expansion that began
-            # above ends in it, or it is a here-document's, whose substitutions run.
-            if before.lstrip().startswith("#") and not re.search(r"""["'`)}\]]|\$\(""", before):
+            if before.lstrip().startswith("#") and not RUNS.search(before):
                 continue
             end = whole.find("\n", at)
             quote = before[-1:] if before[-1:] in ("'", '"') and before[-2:-1] != "\\" else ""
@@ -203,12 +229,16 @@ def sourced(text):
                 more, short = words(whole[at:at + REACH], quote)
                 found += more
                 if short and at + REACH < len(whole):
-                    found.append(OUTSIDE)
+                    unread.append(whole[at:])
+            if OUTSIDE in found:
+                unread.append(whole[at:at + REACH])
             read.update(found)
+    if unread:
+        read.add(OUTSIDE)
     for line in DIRECTIVE.findall(text):
         for key, value in settings(line):
             (read if key == "source" else searched).add(value)
-    return {word for word in read if name(word)}, searched
+    return {word for word in read if name(word)}, searched, unread
 
 
 def opened(path):
@@ -378,26 +408,22 @@ def use(path):
 
 
 def pick(lines):
-    """The changed scripts and those that follow a changed file. One with a command the rule cannot
-    read counts as following each file whose name is in its text: shellcheck follows no path whose
-    file name the script does not spell."""
+    """The changed scripts and those that follow a changed file. A command the rule cannot read
+    counts as following each file that is spelled in it or soon after it."""
     end = lines.index("")
     changed, scripts = set(lines[:end]), set(lines[end + 1:]) - {""}
     sourcers, unread = {}, {}
     for script in scripts:
-        text = os.fsdecode(opened(script)[0])
-        read = sourced(text)[0]
+        read, _, unread[script] = sourced(os.fsdecode(opened(script)[0]))
         for word in read:
             sourcers.setdefault(name(word), set()).add(script)
-        if OUTSIDE in read:
-            unread[script] = blunt(text.replace("\\\n", ""))
     picked = changed & scripts
     queue, done = {name(path) for path in changed}, set()
     while queue:
         follows = queue.pop()
         done.add(follows)
         new = sourcers.get(follows, set()).union(
-            script for script, text in unread.items() if follows in text) - picked
+            script for script, stretches in unread.items() if spelled(stretches, follows)) - picked
         picked |= new
         queue |= {name(script) for script in new} - done
     return sorted(picked, key=os.fsencode)

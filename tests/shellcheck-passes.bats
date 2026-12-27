@@ -414,6 +414,7 @@ SH
     '. &>x lib/m.sh' '. {fd}<x lib/m.sh' '. >|x lib/m.sh' $'true # x\\\n. lib/m.sh' $'true # x\\\nsource lib/m.sh'
     $'x="a\n# b"; . lib/m.sh' "trap \$'a\\n. lib/m.sh' EXIT" "trap '. '\\''lib/m.sh'\\''' EXIT" '. $(echo "(")/lib/m.sh'
     's\ource lib/m.sh' $'. "$(cat <<E\n)\nE\n)/lib/m.sh"'
+    $'case "a\n# b" in x). lib/m.sh ;; esac' $'case a in "a\n# b"). lib/m.sh ;; esac' $'case a in "\n# b") a ;; x\\ y). lib/m.sh ;; esac' $'case a in "a\n# b" | c). lib/m.sh ;; esac'
   )
   # The tests' CI jobs have the runner's own shellcheck, and one before 0.11.0 reads no -p.
   if printf '%s\n' 0.11.0 "$(shellcheck --version | sed -n 's/^version: //p')" | sort -VC; then
@@ -431,4 +432,8 @@ SH
   assert_equal "$followed" "$(printf '%s\n' * | LC_ALL=C sort)"
   assert_equal "$picked" "$followed"
   assert_equal "$({ printf '%s\n' lib/other.sh ''; printf '%s\n' *; } | "$REPO_ROOT/tests/shellcheck-passes" pick)" ''
+  assert_equal "$({ printf '%s\n' m lib/sh ''; printf '%s\n' *; } | "$REPO_ROOT/tests/shellcheck-passes" pick)" ''
+  # A comment's sentence that ends in a parenthesis is no command.
+  printf '%s\n' "# It's read (once the" "# lock's own holder ends). m.sh names it" >prose
+  assert_equal "$(printf '%s\n' lib/m.sh '' prose | "$REPO_ROOT/tests/shellcheck-passes" pick)" ''
 }
