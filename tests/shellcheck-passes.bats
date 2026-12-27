@@ -206,7 +206,7 @@ passed() {
 }
 
 # What a check reads there may change with nothing in the tree to show it.
-@test "a script that names a path outside the tree, or follows a file that does, is always checked" {
+@test "a script that names a path outside the tree or none the rule can read, or follows a file that does, is always checked" {
   local name always=() reused=()
   mkdir "$repo/ignored"
   echo 'x=1' >"$repo/ignored/hidden.sh"
@@ -221,17 +221,19 @@ passed() {
   script escaped ". \$'\\x2fetc/hidden.sh'"
   script follows '. toolkits/absolute'
   script option '. -p /etc bin/lib/low.sh'
-  for name in absolute home parent ignored link directive search escaped follows option; do always+=("toolkits/$name"); done
+  script unread '. "$(echo "(")/bin/lib/low.sh"'
+  script after '. toolkits/unread'
+  for name in absolute home parent ignored link directive search escaped follows option unread after; do always+=("toolkits/$name"); done
   script null $'# shellcheck source=/dev/null\n. "$1"'
   script inside $'# shellcheck source-path=SCRIPTDIR/../bin/lib\n. low.sh'
   script unknown '. "$1/low.sh"'
   for name in null inside unknown; do reused+=("toolkits/$name"); done
   pass "${always[@]}" "${reused[@]}"
-  assert_equal "$(state "$(printf '%s\n' "${always[@]}")" | sort | uniq -c | xargs)" '10 always'
+  assert_equal "$(state "$(printf '%s\n' "${always[@]}")" | sort | uniq -c | xargs)" '12 always'
   assert_equal "$(state "$(printf '%s\n' "${reused[@]}")" | sort | uniq -c | xargs)" '3 reused'
 }
 
-@test "every script is checked when the settings file or SHELLCHECK_OPTS names a search path outside the tree" {
+@test "every script is checked when the settings file names a search path outside the tree, or SHELLCHECK_OPTS any file or path" {
   local line
   for line in source-path=/etc source-path=.. 'source-path="SCRIPTDIR/../.."' source=/etc/hidden.sh; do
     echo "$line" >"$repo/.shellcheckrc"
@@ -239,7 +241,8 @@ passed() {
   done
   echo 'source-path=SCRIPTDIR/../bin' >"$repo/.shellcheckrc"
   passed
-  for line in '-P /etc' '-x -P..' '--source-path=/etc' '--rcfile rules'; do
+  echo 'echo extra' >"$repo/extra"
+  for line in '-P /etc' '-x -P..' '--source-path=/etc' '--rcfile rules' extra '-x extra'; do
     assert_equal "$line $(SHELLCHECK_OPTS=$line state)" "$line always"
   done
 }
@@ -390,6 +393,7 @@ SH
 
 # Each form sources a file that does not exist, so shellcheck names each one it tried to read. A
 # form it follows and the rule does not would let a pass outlive a change to the file.
+# The rule picks one it cannot read by the file's name in it, and keeps no pass of it.
 @test "the rule follows a file by every form the real shellcheck follows it by" {
   local forms=() at followed picked
   rm "$BATS_TEST_TMPDIR/stubs/shellcheck"
@@ -407,6 +411,9 @@ SH
     "trap '. lib/m.sh' EXIT" "trap 'a; . lib/m.sh' EXIT" 'trap ". lib/m.sh" EXIT' 'trap "a; source lib/m.sh" EXIT'
     ". 'lib/m.sh'" 'a=(b); n=${#a[@]}; . lib/m.sh' $'# shellcheck source=lib/m.sh\n. "$x"' $'# shellcheck disable=SC2034 source=lib/m.sh\n. "$x"'
     $'# shellcheck source="lib/m.sh"\n. "$x"' 'echo `. "$x/lib/m.sh"`; echo `b`'
+    '. &>x lib/m.sh' '. {fd}<x lib/m.sh' '. >|x lib/m.sh' $'true # x\\\n. lib/m.sh' $'true # x\\\nsource lib/m.sh'
+    $'x="a\n# b"; . lib/m.sh' "trap \$'a\\n. lib/m.sh' EXIT" "trap '. '\\''lib/m.sh'\\''' EXIT" '. $(echo "(")/lib/m.sh'
+    's\ource lib/m.sh' $'. "$(cat <<E\n)\nE\n)/lib/m.sh"'
   )
   # The tests' CI jobs have the runner's own shellcheck, and one before 0.11.0 reads no -p.
   if printf '%s\n' 0.11.0 "$(shellcheck --version | sed -n 's/^version: //p')" | sort -VC; then
@@ -423,4 +430,5 @@ SH
   done
   assert_equal "$followed" "$(printf '%s\n' * | LC_ALL=C sort)"
   assert_equal "$picked" "$followed"
+  assert_equal "$({ printf '%s\n' lib/other.sh ''; printf '%s\n' *; } | "$REPO_ROOT/tests/shellcheck-passes" pick)" ''
 }
