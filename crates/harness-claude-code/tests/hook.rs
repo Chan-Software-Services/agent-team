@@ -518,7 +518,10 @@ fn tool_event(name: &str, tool: &str, input: &Value) -> Vec<u8> {
 fn used(tool: &str, input: &Value) -> Option<ToolUse> {
     match read(&tool_event("PreToolUse", tool, input))? {
         HookEvent::PreTool(call) => Some(call.tool),
-        HookEvent::ToolReturned(_) | HookEvent::SubagentStart(_) | HookEvent::SubagentStop(_) => {
+        HookEvent::ToolReturned(_)
+        | HookEvent::ToolFailed(_)
+        | HookEvent::SubagentStart(_)
+        | HookEvent::SubagentStop(_) => {
             panic!("a PreToolUse reads as one")
         }
     }
@@ -555,10 +558,16 @@ fn a_tool_call_gives_its_caller_its_id_and_what_it_does() {
         serde_json::from_slice(&tool_event("PostToolUse", "Bash", &input)).expect("an event");
     helper["agent_id"] = json!("a1");
     helper["agent_type"] = json!("lead:helper");
-    let returned = HookEvent::ToolReturned(call(Some("a1"), Some("lead:helper")));
-    assert_eq!(read(&event(&helper)), Some(returned.clone()));
+    let of_helper = call(Some("a1"), Some("lead:helper"));
+    assert_eq!(
+        read(&event(&helper)),
+        Some(HookEvent::ToolReturned(of_helper.clone()))
+    );
     helper["hook_event_name"] = json!("PostToolUseFailure");
-    assert_eq!(read(&event(&helper)), Some(returned));
+    assert_eq!(
+        read(&event(&helper)),
+        Some(HookEvent::ToolFailed(of_helper))
+    );
 }
 
 #[test]

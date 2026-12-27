@@ -58,6 +58,7 @@ pub struct ToolCall {
 pub enum HookEvent {
     PreTool(ToolCall),
     ToolReturned(ToolCall),
+    ToolFailed(ToolCall),
     SubagentStart(Caller),
     SubagentStop(Caller),
 }
@@ -115,7 +116,8 @@ pub fn event(bytes: &[u8]) -> Option<HookEvent> {
     };
     match event.hook_event_name.as_str() {
         "PreToolUse" => call(caller).map(HookEvent::PreTool),
-        "PostToolUse" | "PostToolUseFailure" => call(caller).map(HookEvent::ToolReturned),
+        "PostToolUse" => call(caller).map(HookEvent::ToolReturned),
+        "PostToolUseFailure" => call(caller).map(HookEvent::ToolFailed),
         "SubagentStart" => Some(HookEvent::SubagentStart(caller)),
         "SubagentStop" => Some(HookEvent::SubagentStop(caller)),
         _ => None,

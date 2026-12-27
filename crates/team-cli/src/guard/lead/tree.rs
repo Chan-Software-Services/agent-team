@@ -9,6 +9,7 @@ use team_platform::{Platform, ProcessSpec, Stdio};
 
 const GIT_LIMIT: Duration = Duration::from_secs(10);
 const SCRATCH: &str = ".scratch";
+const NEW_FILE: &str = "team-agent-new-file";
 
 pub(super) struct Tree<'a> {
     pub(super) platform: &'a dyn Platform,
@@ -51,16 +52,22 @@ impl Tree<'_> {
 
     pub(super) fn ignored_directories(&self, owner: u32) -> Result<Vec<PathBuf>, String> {
         let listed = self.listed(&["-o", "-i", "--exclude-standard", "--directory"])?;
-        Ok(listed
+        let owned: Vec<&str> = listed
             .split('\0')
             .filter_map(|name| name.strip_suffix('/'))
             .filter(|name| inside(name))
-            .map(|name| self.worktree.join(name))
-            .filter(|path| {
-                self.own(path)
-                    && std::fs::symlink_metadata(path)
+            .filter(|name| {
+                let path = self.worktree.join(name);
+                self.own(&path)
+                    && std::fs::symlink_metadata(&path)
                         .is_ok_and(|found| found.is_dir() && found.uid() == owner)
             })
+            .collect();
+        let ignored = self.ignoring_new_files(&owned)?;
+        Ok(owned
+            .into_iter()
+            .filter(|name| ignored.contains(*name))
+            .map(|name| self.worktree.join(name))
             .collect())
     }
 
@@ -79,10 +86,47 @@ impl Tree<'_> {
         Some(changed_at(&found))
     }
 
+    fn ignoring_new_files(&self, directories: &[&str]) -> Result<BTreeSet<String>, String> {
+        if directories.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let new_files: Vec<String> = directories
+            .iter()
+            .map(|name| format!("./{name}/{NEW_FILE}"))
+            .collect();
+        let asked: Vec<&str> = std::iter::once("--")
+            .chain(new_files.iter().map(String::as_str))
+            .collect();
+        let ignored = self.git("check-ignore", &asked, &[0, 1])?;
+        Ok(ignored
+            .lines()
+            .filter_map(|line| {
+                line.strip_prefix("./")?
+                    .strip_suffix(NEW_FILE)?
+                    .strip_suffix('/')
+            })
+            .map(str::to_owned)
+            .collect())
+    }
+
     fn listed(&self, what: &[&str]) -> Result<String, String> {
+        let asked: Vec<&str> = std::iter::once("-z").chain(what.iter().copied()).collect();
+        self.git("ls-files", &asked, &[0])
+    }
+
+    fn git(&self, command: &str, asked: &[&str], answers: &[i32]) -> Result<String, String> {
         let mut args: Vec<OsString> = vec!["-C".into(), self.worktree.into()];
-        args.extend(["-c", "core.fsmonitor=false", "ls-files", "-z"].map(OsString::from));
-        args.extend(what.iter().map(OsString::from));
+        args.extend(
+            [
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.quotePath=false",
+                command,
+            ]
+            .map(OsString::from),
+        );
+        args.extend(asked.iter().map(OsString::from));
         let spec = ProcessSpec {
             args,
             environment: vec![
@@ -99,12 +143,14 @@ impl Tree<'_> {
             .platform
             .spawn(&spec)
             .and_then(|child| self.platform.finish(child, Some(GIT_LIMIT)))
-            .map_err(|error| format!("git ls-files did not run ({error})"))?;
+            .map_err(|error| format!("git {command} did not run ({error})"))?;
         match ended.status {
-            Some(status) if status.success() => Ok(ended.stdout),
-            Some(status) => Err(format!("git ls-files failed ({status})")),
+            Some(status) if status.code().is_some_and(|code| answers.contains(&code)) => {
+                Ok(ended.stdout)
+            }
+            Some(status) => Err(format!("git {command} failed ({status})")),
             None => Err(format!(
-                "git ls-files did not end within {} seconds",
+                "git {command} did not end within {} seconds",
                 GIT_LIMIT.as_secs()
             )),
         }

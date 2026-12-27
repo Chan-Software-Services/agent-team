@@ -134,6 +134,17 @@ impl Outcome {
     }
 
     #[must_use]
+    pub fn refused(guard: Guard, checks: Vec<&'static str>, at: String, said: String) -> Self {
+        Self {
+            guard,
+            checks,
+            decision: Decision::Refused,
+            at: Some(at),
+            said: Some(said),
+        }
+    }
+
+    #[must_use]
     pub fn undecided(
         guard: Guard,
         mut checks: Vec<&'static str>,
@@ -291,13 +302,9 @@ fn judge(
     checks.extend(judged.checks.iter().map(|check| check.name()));
     match judged.verdict {
         Verdict::Pass => Outcome::pass(FENCE, checks),
-        Verdict::Refuse { at, reason } => Outcome {
-            guard: FENCE,
-            checks,
-            decision: Decision::Refused,
-            at: Some(at),
-            said: Some(format!("Blocked: {reason}")),
-        },
+        Verdict::Refuse { at, reason } => {
+            Outcome::refused(FENCE, checks, at, format!("Blocked: {reason}"))
+        }
         Verdict::CannotDecide { at, reason, .. } => Outcome {
             guard: FENCE,
             checks,

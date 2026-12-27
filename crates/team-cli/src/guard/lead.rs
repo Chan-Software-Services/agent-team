@@ -6,7 +6,7 @@ use std::time::Duration;
 use harness_claude_code::hook::{self, HookEvent, ToolCall, ToolUse};
 use serde_json::Value;
 use team_guard::lead::{self, Caller, Grant, Refusal, ShellSet, State};
-use team_guard::{CANNOT, Decision, Guard, Outcome};
+use team_guard::{CANNOT, Guard, Outcome};
 use team_model::error::Error;
 use team_platform::{LockGuard, Platform, ProcessSpec, Stdio};
 
@@ -118,13 +118,12 @@ impl<'a> Judge<'a> {
     fn outcome(self, judged: Result<(), Halt>) -> Outcome {
         match judged {
             Ok(()) => Outcome::pass(Guard::Lead, self.checks),
-            Err(Halt::Refused(refusal)) => Outcome {
-                guard: Guard::Lead,
-                checks: self.checks,
-                decision: Decision::Refused,
-                at: Some(refusal.at.to_owned()),
-                said: Some(refusal.said),
-            },
+            Err(Halt::Refused(refusal)) => Outcome::refused(
+                Guard::Lead,
+                self.checks,
+                refusal.at.to_owned(),
+                refusal.said,
+            ),
             Err(Halt::Undecided { at, why }) => Outcome::undecided(
                 Guard::Lead,
                 self.checks,
@@ -144,6 +143,10 @@ impl<'a> Judge<'a> {
         match event {
             HookEvent::PreTool(call) => self.before(call),
             HookEvent::ToolReturned(call) => self.after(call),
+            HookEvent::ToolFailed(call) if matches!(call.tool, ToolUse::TaskStop { .. }) => {
+                Ok(None)
+            }
+            HookEvent::ToolFailed(call) => self.after(call),
             HookEvent::SubagentStart(started) => self.started(caller(started)),
             HookEvent::SubagentStop(stopped) => match caller(stopped) {
                 Caller::Lead => Ok(None),

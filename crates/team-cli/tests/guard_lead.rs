@@ -6,7 +6,7 @@ use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -471,6 +471,16 @@ fn task_stop_frees_a_helper_s_files() {
         )
         .passes();
     fixture.edit(A2, "work/kept.txt").refuses(&held);
+    fixture
+        .hook(
+            "PostToolUseFailure",
+            Who::Lead,
+            "toolu_stop",
+            "TaskStop",
+            &json!({"task_id": "a1"}),
+        )
+        .passes();
+    fixture.edit(A2, "work/kept.txt").refuses(&held);
     fixture.task_stop("a1");
     fixture.edit(A2, "work/kept.txt").passes();
 }
@@ -528,8 +538,13 @@ fn a_helper_beside_another_or_in_the_background_gets_its_files_and_the_ignored_d
     fixture.edit(A1, "work/kept.txt").passes();
     fixture.edit(A1, "work/src/not-made-yet.rs").passes();
     symlink(fixture.path("user"), fixture.path("work/linked.log")).expect("link");
+    std::fs::create_dir_all(fixture.path("work/src/logs")).expect("a directory");
+    fixture.write("work/src/logs/only.log", "ignored\n");
+    std::fs::create_dir_all(fixture.path("work/:(cache")).expect("a directory");
+    fixture.write("work/:(cache/.gitignore", "*\n");
     let mut beside = fixture.leads_writes();
     beside.push(json!({"kind": "file", "path": fixture.path("work/kept.txt")}));
+    beside.push(dir(&fixture.path("work/:(cache")));
     beside.push(dir(&fixture.path("work/target")));
     fixture
         .shell(
@@ -612,7 +627,9 @@ fn a_refusal_names_the_process_left_running() {
         .arg("true\n# team-agent toolu_a")
         .spawn()
         .expect("sh runs");
+    let deadline = Instant::now() + Duration::from_secs(10);
     let child = loop {
+        assert!(Instant::now() < deadline, "no child was named");
         let text = std::fs::read_to_string(&named).unwrap_or_default();
         if text.ends_with('\n') {
             break text.trim().to_owned();
