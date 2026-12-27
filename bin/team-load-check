@@ -1075,13 +1075,15 @@ lsp_servers() {
 
 # served_file <extension>...: the first tracked file of the load check's worktree, in git ls-files'
 # sorted order, whose extension (its base name's last .part, a leading dot aside, as Claude Code
-# reads a file's) is one of these; none when no file has one.
+# reads a file's) is one of these; none when no file has one. awk reads the whole list: had it left
+# at the first match, sort's SIGPIPE would end the script under pipefail once the list outgrew a
+# pipe.
 served_file() {
-  git -C "$wt" ls-files -z | tr '\0' '\n' | LC_ALL=C sort | awk -v exts=" $* " '{
+  git -C "$wt" ls-files -z | tr '\0' '\n' | LC_ALL=C sort | awk -v exts=" $* " '!found {
     base = $0; sub(/.*\//, "", base); sub(/^\.+/, "", base)
     if (index(base, ".") == 0) next
     ext = base; sub(/.*\./, ".", ext)
-    if (index(exts, " " ext " ")) { print; exit }
+    if (index(exts, " " ext " ")) { print; found = 1 }
   }'
 }
 
