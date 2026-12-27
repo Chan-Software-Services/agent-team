@@ -21,6 +21,7 @@ struct Facts {
     task: TaskId,
     review: Ts,
     number: u64,
+    recorded: Ts,
     recorded_in: ProposalId,
     note: FindingNote,
     design: bool,
@@ -97,6 +98,7 @@ impl Mark {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct Task {
     project: Option<String>,
+    opened: Option<Ts>,
     marks: Vec<Mark>,
 }
 
@@ -118,6 +120,7 @@ pub struct Listed {
     pub note: FindingNote,
     pub design: bool,
     pub user: bool,
+    pub recorded: Ts,
     pub recorded_in: ProposalId,
     pub proposal: Option<ProposalId>,
     pub fate: Option<FindingFate>,
@@ -153,6 +156,7 @@ impl Findings {
                     task: event.task.clone(),
                     review,
                     number,
+                    recorded: event.ts.clone(),
                     recorded_in: recorded.proposal.clone(),
                     note: recorded.note,
                     design: recorded.design,
@@ -180,6 +184,7 @@ impl Findings {
         if let EventKind::Opened(opened) = &event.kind {
             let task = self.tasks.entry(event.task.clone()).or_default();
             task.project.get_or_insert_with(|| opened.project.clone());
+            task.opened.get_or_insert_with(|| event.ts.clone());
             return;
         }
         let Some(mark) = Mark::of(event) else {
@@ -208,6 +213,7 @@ impl Findings {
                     note: facts.note,
                     design: facts.design,
                     user: facts.user,
+                    recorded: facts.recorded.clone(),
                     recorded_in: facts.recorded_in.clone(),
                     proposal: known.proposal.clone(),
                     fate: facts.fate,
@@ -220,6 +226,23 @@ impl Findings {
     #[must_use]
     pub fn state(&self, finding: &FindingId) -> Option<FindingState> {
         self.machine.state(finding)
+    }
+
+    pub fn openings(&self) -> impl Iterator<Item = (&TaskId, &str, &Ts)> {
+        self.tasks
+            .iter()
+            .filter_map(|(id, task)| Some((id, task.project.as_deref()?, task.opened.as_ref()?)))
+    }
+
+    #[must_use]
+    pub fn reviews_by(&self, task: &TaskId, until: &Ts) -> usize {
+        self.tasks.get(task).map_or(0, |task| {
+            task.marks
+                .iter()
+                .filter_map(Mark::review)
+                .filter(|review| review.ts <= *until)
+                .count()
+        })
     }
 
     fn recorded(&self, findings: &[FindingId]) -> Vec<&ProposalId> {

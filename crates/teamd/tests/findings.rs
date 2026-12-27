@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_api::client::Client;
 use team_api::wire::{
-    FindingsFate, FindingsListAnswer, FindingsRecordRequest, FindingsTriageRequest,
+    FindingsFate, FindingsListAnswer, FindingsNumbersQuery, FindingsRecordRequest,
+    FindingsTriageRequest,
 };
 use team_clock::{Clock, FakeClock, Timestamp};
 use team_core::bodies::STORE;
@@ -378,6 +379,47 @@ fn another_projects_findings_are_kept_at_once_and_an_unknown_project_is_refused_
 }
 
 #[test]
+fn numbers_count_the_projects_window_from_the_ledger_and_refuse_an_unknown_project() {
+    let home = Home::new(&[opened("T7", "proj"), reviewed("T7", &[3, 5])]).held();
+    let served = home.serve();
+    served
+        .client
+        .findings_record(&recording("T7", "proj"))
+        .expect("recorded");
+    let asked = |project: &str, until: Option<&str>| {
+        served.client.findings_numbers(&FindingsNumbersQuery {
+            project: project.to_owned(),
+            since: "2026-11-01T00:00:00Z".to_owned(),
+            until: until.map(str::to_owned),
+        })
+    };
+    let now = asked("proj", None).expect("the numbers");
+    assert_eq!(
+        (now.tasks_opened, now.notes_recorded, now.reviews),
+        (1, 2, 0)
+    );
+    assert!(now.until > now.since, "{}", now.until);
+    let before = home.ledger().len();
+    let then = asked("proj", Some("2026-11-02T00:00:00Z")).expect("the numbers");
+    assert_eq!(
+        serde_json::to_value(&then).expect("JSON"),
+        json!({"schema": "team-findings-numbers/1", "project": "proj",
+            "since": "2026-11-01T00:00:00Z", "until": "2026-11-02T00:00:00Z",
+            "tasks_opened": 1, "fix_notes": 0, "fix_notes_percent": 0,
+            "fix_notes_per_hundred_notes": null, "fix_notes_after_another": 0,
+            "deepest_chain": 0, "deepest_chain_task": null, "notes_recorded": 0,
+            "notes_user": 0, "notes_dropped": 0, "notes_expired": 0, "notes_taken": 0,
+            "notes_taken_left": 0, "notes_taken_left_percent": null,
+            "notes_left_by_their_reviews": 0, "tasks_merged": 0, "reviews": 0})
+    );
+    assert_eq!(
+        asked("nope", None).expect_err("refused").to_string(),
+        "team project: unknown project 'nope'; known: proj, other"
+    );
+    assert_eq!(home.ledger().len(), before);
+}
+
+#[test]
 fn record_and_triage_are_refused_off_the_lease_and_while_it_cannot_be_read() {
     let home = Home::new(&[opened("T7", "proj"), reviewed("T7", &[3])]);
     home.lease("released");
@@ -471,7 +513,10 @@ fn expire(local: &Local, writer: &mut Writer, clock: &FakeClock) -> Vec<String> 
     let change = Change::Expire(clock.now());
     match findings::changed(local.platform.as_ref(), writer, change, clock).expect("expired") {
         Changed::Expired(lines) => lines,
-        Changed::Recorded { .. } | Changed::Triaged(_) | Changed::Listed(_) => {
+        Changed::Recorded { .. }
+        | Changed::Triaged(_)
+        | Changed::Listed(_)
+        | Changed::Numbered { .. } => {
             panic!("another answer")
         }
     }

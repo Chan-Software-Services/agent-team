@@ -61,6 +61,7 @@ struct Fields {
     alone: bool,
     takes: Vec<ProposalId>,
     opened: Option<TaskId>,
+    opened_at: Option<Ts>,
     proposed: Ts,
     body_set: Ts,
     approved: Option<Ts>,
@@ -236,6 +237,23 @@ impl Queue {
     }
 
     #[must_use]
+    pub fn opened_at(&self, proposal: &ProposalId) -> Option<&Ts> {
+        self.fields
+            .get(proposal)
+            .and_then(|fields| fields.opened_at.as_ref())
+    }
+
+    #[must_use]
+    pub fn merged_by(&self, task: &TaskId, until: &Ts) -> bool {
+        self.tasks.get(task.as_str()).is_some_and(|facts| {
+            facts
+                .merges
+                .iter()
+                .any(|merged| merged.as_str() <= until.as_str())
+        })
+    }
+
+    #[must_use]
     pub fn task_projects(&self, task: &TaskId) -> Option<&BTreeSet<String>> {
         self.tasks.get(task.as_str()).map(|facts| &facts.projects)
     }
@@ -397,6 +415,7 @@ impl Queue {
                     alone: proposed.alone.unwrap_or_default(),
                     takes: proposed.takes.clone().unwrap_or_default(),
                     opened: None,
+                    opened_at: None,
                     proposed: event.ts.clone(),
                     body_set: event.ts.clone(),
                     approved: None,
@@ -462,6 +481,7 @@ impl Queue {
             && let Some(fields) = self.fields.get_mut(&opened.proposal)
         {
             fields.opened = Some(event.task.clone());
+            fields.opened_at = Some(event.ts.clone());
         }
     }
 

@@ -3,23 +3,27 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use team_api::wire::{
-    FindingListed, FindingsFate, FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest,
-    FindingsTriageAnswer, FindingsTriageRequest,
+    FindingListed, FindingsFate, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
+    FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
 };
 use team_clock::{Clock, SystemClock, Timestamp};
 use team_core::bodies;
 use team_core::fence::{self, Holds};
 use team_core::findings::{self, Recorded, Recording, Shown};
+use team_core::numbers::{self, Numbers};
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::event::FindingFate;
 use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
 use team_model::lease::FINDINGS;
+use team_model::registry::Registry;
 use team_platform::Platform;
 use tokio::sync::oneshot;
 
 use crate::api::{Job, Shared};
 use crate::posts::{self, APPEND_WAIT, WRITER, lease_refusal};
+
+const NUMBERS_SCHEMA: &str = "team-findings-numbers/1";
 
 #[derive(Debug)]
 pub enum Change {
@@ -30,6 +34,11 @@ pub enum Change {
         proposal: Option<ProposalId>,
     },
     List,
+    Numbers {
+        project: String,
+        since: Ts,
+        until: Option<Ts>,
+    },
     Expire(Timestamp),
 }
 
@@ -41,11 +50,22 @@ pub enum Changed {
     },
     Triaged(String),
     Listed(Vec<FindingListed>),
+    Numbered {
+        until: Ts,
+        numbers: Box<Numbers>,
+    },
     Expired(Vec<String>),
 }
 
 fn refused(why: String) -> Error {
     Error::from(ItemReason::FindingsRefused(why))
+}
+
+fn unknown_project(registry: &Registry, project: &str) -> Error {
+    refused(format!(
+        "team project: unknown project '{project}'; known: {}",
+        registry.names().join(", ")
+    ))
 }
 
 pub async fn record(
@@ -57,11 +77,7 @@ pub async fn record(
     lease_refusal(&shared, FINDINGS).await?;
     let registry = posts::registry(&shared).await?.map_err(refused)?;
     let Some(project) = registry.get(&request.project) else {
-        return Err(refused(format!(
-            "team project: unknown project '{}'; known: {}",
-            request.project,
-            registry.names().join(", ")
-        )));
+        return Err(unknown_project(&registry, &request.project));
     };
     let recording = Recording {
         task,
@@ -83,7 +99,10 @@ pub async fn record(
                 .collect(),
             lines,
         }),
-        Changed::Triaged(_) | Changed::Listed(_) | Changed::Expired(_) => Err(unexpected()),
+        Changed::Triaged(_)
+        | Changed::Listed(_)
+        | Changed::Numbered { .. }
+        | Changed::Expired(_) => Err(unexpected()),
     }
 }
 
@@ -106,14 +125,70 @@ pub async fn triage(
     };
     match run(&shared, change).await? {
         Changed::Triaged(line) => Ok(FindingsTriageAnswer { line }),
-        Changed::Recorded { .. } | Changed::Listed(_) | Changed::Expired(_) => Err(unexpected()),
+        Changed::Recorded { .. }
+        | Changed::Listed(_)
+        | Changed::Numbered { .. }
+        | Changed::Expired(_) => Err(unexpected()),
     }
 }
 
 pub async fn list(shared: Arc<Shared>) -> Result<FindingsListAnswer, Error> {
     match run(&shared, Change::List).await? {
         Changed::Listed(findings) => Ok(FindingsListAnswer { findings }),
-        Changed::Recorded { .. } | Changed::Triaged(_) | Changed::Expired(_) => Err(unexpected()),
+        Changed::Recorded { .. }
+        | Changed::Triaged(_)
+        | Changed::Numbered { .. }
+        | Changed::Expired(_) => Err(unexpected()),
+    }
+}
+
+pub async fn numbers(
+    shared: Arc<Shared>,
+    query: FindingsNumbersQuery,
+) -> Result<FindingsNumbersAnswer, Error> {
+    let since = Ts::new(&query.since)?;
+    let until = query.until.as_deref().map(Ts::new).transpose()?;
+    let registry = posts::registry(&shared).await?.map_err(refused)?;
+    if registry.get(&query.project).is_none() {
+        return Err(unknown_project(&registry, &query.project));
+    }
+    let change = Change::Numbers {
+        project: query.project.clone(),
+        since,
+        until,
+    };
+    match run(&shared, change).await? {
+        Changed::Numbered { until, numbers } => Ok(numbered(query, &until, &numbers)),
+        Changed::Recorded { .. }
+        | Changed::Triaged(_)
+        | Changed::Listed(_)
+        | Changed::Expired(_) => Err(unexpected()),
+    }
+}
+
+fn numbered(query: FindingsNumbersQuery, until: &Ts, found: &Numbers) -> FindingsNumbersAnswer {
+    FindingsNumbersAnswer {
+        schema: NUMBERS_SCHEMA.to_owned(),
+        project: query.project,
+        since: query.since,
+        until: until.to_string(),
+        tasks_opened: found.opened,
+        fix_notes: found.fixing,
+        fix_notes_percent: found.fixing_percent,
+        fix_notes_per_hundred_notes: found.fixing_per_hundred_notes,
+        fix_notes_after_another: found.after_another,
+        deepest_chain: found.deepest,
+        deepest_chain_task: found.deepest_task.as_ref().map(ToString::to_string),
+        notes_recorded: found.recorded,
+        notes_user: found.user,
+        notes_dropped: found.dropped,
+        notes_expired: found.expired,
+        notes_taken: found.taken,
+        notes_taken_left: found.taken_left,
+        notes_taken_left_percent: found.taken_left_percent,
+        notes_left_by_their_reviews: found.own_left,
+        tasks_merged: found.merged,
+        reviews: found.reviews,
     }
 }
 
@@ -127,7 +202,12 @@ pub async fn beat(shared: Arc<Shared>) {
                 tracing::info!("{line}");
             }
         }
-        Ok(Changed::Recorded { .. } | Changed::Triaged(_) | Changed::Listed(_)) => {}
+        Ok(
+            Changed::Recorded { .. }
+            | Changed::Triaged(_)
+            | Changed::Listed(_)
+            | Changed::Numbered { .. },
+        ) => {}
         Err(error) => tracing::warn!("the findings past their 14 days were not expired: {error}"),
     }
 }
@@ -196,6 +276,18 @@ pub fn changed(
             }))
         }
         Change::List => Ok(Changed::Listed(listed(platform, writer))),
+        Change::Numbers {
+            project,
+            since,
+            until,
+        } => {
+            let until = until.unwrap_or(at);
+            let numbers = numbers::numbers(writer.replay(), &project, &since, &until);
+            Ok(Changed::Numbered {
+                until,
+                numbers: Box::new(numbers),
+            })
+        }
         Change::Expire(now) => {
             let events = findings::expiries(writer.replay(), now)?;
             if events.is_empty() {

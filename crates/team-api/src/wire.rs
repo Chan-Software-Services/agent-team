@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Number, Value};
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, PlatformReason, TABLES};
+use team_model::ids::Ts;
 use team_model::lease::{LeaseView, State};
 use team_model::memory::valid_name;
 use team_model::session::{SessionActivity, SessionLife};
@@ -1327,6 +1328,79 @@ pub struct FindingListed {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FindingsListAnswer {
     pub findings: Vec<FindingListed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FindingsNumbersQuery {
+    pub project: String,
+    pub since: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+}
+
+impl FindingsNumbersQuery {
+    #[must_use]
+    pub fn to_query(&self) -> String {
+        let until = self
+            .until
+            .as_ref()
+            .map(|until| format!("&until={until}"))
+            .unwrap_or_default();
+        format!("?project={}&since={}{until}", self.project, self.since)
+    }
+
+    pub fn parse(query: Option<&str>) -> Result<FindingsNumbersQuery, String> {
+        let (mut project, mut since, mut until) = (None, None, None);
+        for pair in query
+            .unwrap_or("")
+            .split('&')
+            .filter(|pair| !pair.is_empty())
+        {
+            match pair.split_once('=') {
+                Some(("project", name)) if valid_name(name) => project = Some(name.to_owned()),
+                Some(("since", ts)) if Ts::new(ts).is_ok() => since = Some(ts.to_owned()),
+                Some(("until", ts)) if Ts::new(ts).is_ok() => until = Some(ts.to_owned()),
+                Some(_) | None => {
+                    return Err(format!(
+                        "findings numbers takes only project=, since= and until= with a plain value, not {pair}"
+                    ));
+                }
+            }
+        }
+        match (project, since) {
+            (Some(project), Some(since)) => Ok(FindingsNumbersQuery {
+                project,
+                since,
+                until,
+            }),
+            (_, _) => Err("findings numbers takes a project= and a since=".to_owned()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FindingsNumbersAnswer {
+    pub schema: String,
+    pub project: String,
+    pub since: String,
+    pub until: String,
+    pub tasks_opened: usize,
+    pub fix_notes: usize,
+    pub fix_notes_percent: Option<usize>,
+    pub fix_notes_per_hundred_notes: Option<usize>,
+    pub fix_notes_after_another: usize,
+    pub deepest_chain: usize,
+    pub deepest_chain_task: Option<String>,
+    pub notes_recorded: usize,
+    pub notes_user: usize,
+    pub notes_dropped: usize,
+    pub notes_expired: usize,
+    pub notes_taken: usize,
+    pub notes_taken_left: usize,
+    pub notes_taken_left_percent: Option<usize>,
+    pub notes_left_by_their_reviews: usize,
+    pub tasks_merged: usize,
+    pub reviews: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
