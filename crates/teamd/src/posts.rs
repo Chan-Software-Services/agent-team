@@ -821,14 +821,7 @@ pub(crate) async fn registry(
     })
     .await
     .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))?;
-    Ok(read.map_err(|error| {
-        error
-            .to_string()
-            .lines()
-            .map(|line| format!("team project: {line}"))
-            .collect::<Vec<_>>()
-            .join("\n")
-    }))
+    Ok(read.map_err(|error| error.to_string()))
 }
 
 pub(crate) async fn bounded(
