@@ -1385,7 +1385,8 @@ skill_step() { # <skill> <n>
   assert_contains "$relay" 'for at most ten'
   assert_contains "$relay" '`**<n>** - <what is wrong>, <screen>, <desktop or phone>`'
   assert_contains "$relay" 'how many more there are'
-  assert_contains "$relay" '"more" brings the next ten'
+  # One answered number closes the task, so a "more" sent after it cannot be served.
+  assert_contains "$relay" '"more", sent with or before their first answers, brings the next ten, and that the next pass lists the rest'
   assert_contains "$relay" 'what was not looked at'
   # A release can go out before the list arrives.
   assert_contains "$relay" 'the commit the pass looked at'

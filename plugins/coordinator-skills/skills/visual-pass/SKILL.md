@@ -28,7 +28,8 @@ The pass changes nothing; what Daniel says to fix becomes a queue proposal.
 4. **Relay.** On the planner's `done` report, run `team-next T<n> --report <id>`, which prints the done `teamd` logged with its report and has no hand-off, then read the report.
    Write the question to a file (`mktemp`): a first line with how many findings there are, the commit the pass looked at and "answer each by number: fix, fine or later".
    Then one line each, `**<n>** - <what is wrong>, <screen>, <desktop or phone>`, for at most ten; never a Markdown ordered list, which Discord renumbers.
-   Then how many more there are and that "more" brings the next ten, how many are still `waiting` from an earlier pass, and what was not looked at: each missed state and unreached route by name, the rest as counts.
+   Then how many more there are, and that "more", sent with or before their first answers, brings the next ten, and that the next pass lists the rest.
+   Then how many are still `waiting` from an earlier pass, and what was not looked at: each missed state and unreached route by name, the rest as counts.
    Of the files no state drew, name each one that no earlier pass's report lists, and only count the others; an earlier pass's report is its task's `tasks/T<k>/scratch/report.md`.
    Send it with `team ask T<n> findings --file <file> --attach <picture>`, with an `--attach` for each finding sent, each picture straight from the pass's worktree, at the path the report gives.
    Ten is also the most pictures one Discord message holds.
