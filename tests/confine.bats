@@ -1701,8 +1701,6 @@ await import(pathToFileURL('$SERVER').href);"
   role_box
   local caches=$HOME/.cache/agent-team/sessions target=$BOX/target role
   mkdir -p "$caches" "$target"
-  SDIR=$HOME/.config/agent-team/confine/$TASK/planner.agent-team
-  SFILE=$SDIR/session.json PROGRAM=$SDIR/bash
   ln -s "$target" "$caches/$TASK"
   for role in planner reviewer; do
     role_write "$role"
