@@ -2,14 +2,18 @@
 # tests/helpers/warm-rules.bash: command-guard's inputs judged in forks of one warm Python answer as
 # a fresh python3 does, through the unchanged guard: nothing carries from one input to the next, a
 # different answer or a literal PID judged warm fails its test, what is not the guard's own call
-# reaches the real Python, each WARM_RULES judges as it says, and no judge outlives its test.
+# reaches the real Python, each WARM_RULES judges as it says, warm by default and, in CI, both ways
+# for a change of what the answers rest on, and no judge outlives its test.
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 
 load helpers/common
 load helpers/warm-rules
 
+# The default mode is a machine's own in each test, whatever commit CI runs them on: a test of CI's
+# choice sets CI.
 setup() {
   sandbox
+  unset CI
   WT=$BATS_TEST_TMPDIR/worktree OUT=$BATS_TEST_TMPDIR/outside
   mkdir -p "$WT/in" "$OUT"
   export CLAUDE_PROJECT_DIR=$WT
@@ -106,7 +110,7 @@ inner_bats() {
   done
 }
 
-@test "each WARM_RULES judges a test's inputs as it says, both by default, and any other is refused" {
+@test "each WARM_RULES judges a test's inputs as it says, warm by default, and any other is refused" {
   needs_proc
   local mode
   for mode in real warm both ''; do
@@ -120,8 +124,8 @@ inner_bats() {
         judged real real real
         [[ ! -e $WARM_RULES_DIR/pid ]]
         ;;
-      warm) judged real both warm ;;
-      *) judged both both both ;;
+      both) judged both both both ;;
+      *) judged real both warm ;;
     esac
     warm_rules_end
     rm -r "${WARM_RULES_DIR:?}"
@@ -129,6 +133,105 @@ inner_bats() {
   done
   WARM_RULES=ask run -1 warm_rules
   assert_equal "$output" "warm_rules: WARM_RULES is both, warm or real, not ask"
+}
+
+# The mode warm_rules chooses with WARM_RULES unset in the checkout <repo>: mode_in <repo>
+mode_in() {
+  (
+    unset WARM_RULES
+    REPO_ROOT=$1
+    warm_rules
+    rm -r "${WARM_RULES_DIR:?}"
+    echo "$WARM_RULES"
+  )
+}
+
+# Commit one more line of each <path> in <repo>: touched <repo> <path>...
+touched() {
+  local repo=$1 path
+  shift
+  for path in "$@"; do
+    mkdir -p "$repo/$(dirname "$path")"
+    echo more >>"$repo/$path"
+  done
+  git -C "${repo:?}" add -A
+  git -C "${repo:?}" commit -q -m "chore: more"
+}
+
+@test "CI judges every input both ways when the commit changes a watched file from its first parent, or that cannot be told, and a machine never by itself" {
+  needs_proc
+  local repo=$BATS_TEST_TMPDIR/repo path watched
+  watched=$(warm_rules_watched)
+  mapfile -t watched <<<"$watched"
+  git init -q -b dev "$repo"
+  export CI=true
+  # A first commit, and no commit or repository at all, have no first parent.
+  assert_equal "$(mode_in "$repo")" both
+  touched "$repo" "${watched[@]}" bin/team-x
+  assert_equal "$(mode_in "$repo")" both
+  assert_equal "$(mode_in "$BATS_TEST_TMPDIR/outside")" both
+  touched "$repo" bin/team-x tests/README.md bin/lib/guard.sh
+  assert_equal "$(mode_in "$repo")" warm
+  for path in bin/hooks/command-guard bin/lib/command_rules.py bin/lib/kill_rules.py \
+    tests/helpers/warm-rules.bash tests/helpers/warm-rules/judge.py tests/helpers/warm-rules/python3 \
+    tests/command-guard.bats tests/command-guard-broker.bats tests/command-guard-delete.bats tests/command-guard-kill.bats; do
+    touched "$repo" "$path"
+    assert_equal "$path: $(mode_in "$repo")" "$path: both"
+    assert_equal "$(CI='' mode_in "$repo")" warm
+  done
+  # A pull request's merge commit is judged from its base: by the request's whole change, whatever
+  # its last commit holds, and not by what the base changed meanwhile.
+  git -C "${repo:?}" checkout -q -b feat
+  touched "$repo" bin/lib/delete_rules.py
+  touched "$repo" bin/team-x
+  git -C "${repo:?}" checkout -q dev
+  git -C "${repo:?}" merge -q --no-ff -m "Merge pull request #1" feat
+  assert_equal "$(mode_in "$repo")" both
+  git -C "${repo:?}" checkout -q -b docs
+  touched "$repo" tests/README.md
+  git -C "${repo:?}" checkout -q dev
+  touched "$repo" bin/lib/delete_rules.py
+  git -C "${repo:?}" merge -q --no-ff -m "Merge pull request #2" docs
+  assert_equal "$(mode_in "$repo")" warm
+  # What whoever runs the tests says comes first.
+  export WARM_RULES=real
+  warm_rules
+  assert_equal "$WARM_RULES" real
+}
+
+@test "each module the judge loads, and each test file it judges for, is a file CI watches" {
+  needs_proc
+  # The judge's own main() notes what is loaded once it has judged, one more module with LATER set.
+  planted command_rules.py <<'PLANTED'
+if __name__ != "__main__":
+    judge_input = main
+
+    def main():
+        if "LATER" in os.environ:
+            import later_rules
+        status = judge_input()
+        own = os.path.dirname(os.path.abspath(__file__))
+        files = [os.path.abspath(m.__file__) for m in list(sys.modules.values()) if getattr(m, "__file__", None)]
+        with open(os.environ["LOADED"], "w") as loaded:
+            for name in (os.path.basename(f) for f in files if os.path.dirname(f) == own):
+                print(f"bin/lib/{name}", file=loaded)
+        return status
+PLANTED
+  echo 'LATER = 1' >"$CODE_CHECKOUT/bin/lib/later_rules.py"
+  export LOADED=$BATS_TEST_TMPDIR/loaded WARM_RULES=both
+  warm_rules "$CODE_CHECKOUT/bin/lib"
+  local watched path
+  watched=$(warm_rules_watched | sort)
+  guard -0 "rm -rf in/x"
+  assert_contains "$(<"$LOADED")" "bin/lib/command_rules.py"
+  assert_contains "$(<"$LOADED")" "bin/lib/command_text.py"
+  assert_equal "$(sort "$LOADED" | comm -23 - <(echo "$watched"))" ""
+  LATER=1 guard -0 "rm -rf in/x"
+  assert_equal "$(sort "$LOADED" | comm -23 - <(echo "$watched"))" "bin/lib/later_rules.py"
+  cd "$REPO_ROOT"
+  # This file's own tests set each mode themselves.
+  assert_equal "$(grep -lE '^ *warm_rules( |$)' tests/*.bats | grep -vxF tests/warm-rules.bats | comm -23 - <(echo "$watched"))" ""
+  while read -r path; do [[ -e $path ]] || { echo "watched, and not there: $path" >&2; return 1; }; done <<<"$watched"
 }
 
 @test "an input the judge answers otherwise fails its test, naming the input and both answers, though the test's own assertion passes" {
@@ -140,8 +243,8 @@ if __name__ != "__main__":
         return 0
 PLANTED
   export WARM_RULES
-  for WARM_RULES in both warm; do
-    # With warm, the second input is the one judged both ways.
+  for WARM_RULES in both ''; do
+    # By default, the second input is the one judged both ways.
     inner_bats '@test "passes by its own assertion" {' '  guard -0 "rm -rf first"' '  guard -0 "rm -rf second"' '}'
     assert_equal "$status" 1
     assert_contains "$output" "not ok 1 passes by its own assertion"
@@ -160,7 +263,7 @@ PLANTED
   local warm='  WARM_RULES=warm; guard -0 "rm -rf in"; guard -0 "rm -rf in"'
   # Each inner test's process works outside its worktree, so the kill is refused either way.
   inner_bats '@test "warm alone" {' "$warm" '  guard -2 "kill $$"' '}' \
-    '@test "both ways" {' '  guard -2 "kill $$"' '}' \
+    '@test "both ways" {' '  WARM_RULES=both; guard -2 "kill $$"' '}' \
     '@test "the real start" {' "$warm" '  real_rules "the ancestors are the guard'"'"'s"' '  guard -2 "kill $$"' '}' \
     '@test "no reason" {' '  real_rules' '}'
   assert_equal "$status" 1
@@ -248,7 +351,7 @@ PLANTED
 
 @test "no judge is left after a test that passed or failed, and the file's last test says how its inputs were judged" {
   needs_proc
-  export PIDS=$BATS_TEST_TMPDIR/pids
+  export PIDS=$BATS_TEST_TMPDIR/pids WARM_RULES=both
   mkdir "$PIDS"
   inner_bats '@test "passes" {' '  guard -0 "rm -rf in"' '  cp "$WARM_RULES_DIR/pid" "$PIDS/passed"' '}' \
     '@test "fails" {' '  guard -0 "rm -rf in"' '  cp "$WARM_RULES_DIR/pid" "$PIDS/failed"' '  false' '}' \
@@ -266,6 +369,7 @@ PLANTED
 
 @test "a judge whose test's directory is gone ends by itself" {
   needs_proc
+  export WARM_RULES=both
   warm_rules
   guard -0 "rm -rf in/x"
   local judge

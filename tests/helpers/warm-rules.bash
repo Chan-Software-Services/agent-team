@@ -4,8 +4,10 @@
 # A test file calls warm_rules in its setup, after sandbox, and warm_rules_end last in its teardown.
 #
 # WARM_RULES, which whoever runs the tests may set, says how each input is judged:
-#   both  by a fresh python3 and by the warm judge, the fresh answer used (the default)
-#   warm  a test's first input by a fresh python3, its second both ways, the rest by the judge
+#   warm  a test's first input by a fresh python3, its second both ways, the rest by the judge (the
+#         default)
+#   both  by a fresh python3 and by the warm judge, the fresh answer used (the default in CI for a
+#         change of what the answers rest on, warm_rules_watched, against HEAD's first parent)
 #   real  by a fresh python3
 # An input judged both ways with two answers (output, error text or status) fails its test in the
 # teardown, whatever the test asserted. A test that judges the literal PID of a live process of the
@@ -29,7 +31,7 @@ warm_rules() {
   [[ -d ${WARM_RULES_PROC:-/proc}/self ]] || return 0
   local stubs=$BATS_TEST_TMPDIR/stubs own=$REPO_ROOT/tests/helpers/warm-rules/python3
   own=${own%/*}
-  export WARM_RULES=${WARM_RULES:-both}
+  export WARM_RULES=${WARM_RULES:-$(warm_rules_default)}
   [[ $WARM_RULES == @(both|warm|real) ]] || { echo "warm_rules: WARM_RULES is both, warm or real, not $WARM_RULES" >&2; return 1; }
   [[ $PATH == "$stubs:"* ]] || { echo "warm_rules: call it after sandbox, whose stubs come first on PATH" >&2; return 1; }
   # The stand-in of an earlier call, or of a test this one runs in, is not the real Python.
@@ -39,6 +41,26 @@ warm_rules() {
   export WARM_RULES_JUDGE=$REPO_ROOT/tests/helpers/warm-rules/judge.py
   mkdir "$WARM_RULES_DIR"
   PATH=$stubs:$own:${PATH#"$stubs:"}
+}
+
+# warm_rules_default: the mode when WARM_RULES names none: warm, but in CI both when HEAD differs
+# from its first parent, a pull request's base, in a watched file, or when git cannot tell.
+warm_rules_default() {
+  local watched
+  if [[ ${CI:-} == true ]]; then
+    mapfile -t watched < <(warm_rules_watched)
+    git -C "${REPO_ROOT:?}" diff --quiet 'HEAD^1' HEAD -- "${watched[@]}" 2>/dev/null || { echo both; return 0; }
+  fi
+  echo warm
+}
+
+# warm_rules_watched: the files the judge's answers rest on, a line each: the guard's own script,
+# each module of its rule table, this helper, and the test files that call warm_rules.
+warm_rules_watched() {
+  printf '%s\n' bin/hooks/command-guard \
+    bin/lib/{command_rules,command_text,broker_rules,delete_rules,fence_rules,kill_rules,outbound}.py \
+    tests/helpers/warm-rules.bash tests/helpers/warm-rules/{judge.py,python3} \
+    tests/command-guard{,-broker,-delete,-kill}.bats
 }
 
 # real_rules <reason>: judge the rest of the test's inputs by a fresh python3 alone, whatever
