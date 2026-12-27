@@ -17,6 +17,7 @@ Its blockers are done on this branch.{{ui}}{{parallel}}
 5. Do not open a PR: the builder who delivers does that once for the whole task.
 6. Report `ticket-done` with `ticket` `{{ticket}}`, `commits` your head's full sha and `line` one line, or `blocked` with `what` `{{ticket}}` and `why`.
 {{> path}}
+{{> preferences}}
 
 ## Rules
 

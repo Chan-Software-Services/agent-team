@@ -93,7 +93,7 @@ fn frontmatter_end(lines: &[&str]) -> Option<usize> {
         .find_map(|(at, line)| (*line == "---").then_some(at))
 }
 
-fn date_ok(value: &str) -> bool {
+pub(crate) fn date_ok(value: &str) -> bool {
     value.len() == "2026-12-17".len()
         && value
             .parse::<jiff::civil::Date>()
