@@ -107,8 +107,8 @@ commit() {
   git -C "${wt:?}" rev-parse HEAD
 }
 
-# The ledger's T7 lines from the n-th on, without ts, v, prev and the report fields teamd adds
-# (report_id, report_kind, report_session).
+# The ledger's T7 lines from the n-th on, without ts, v, writer, prev and the report fields teamd
+# adds (report_id, report_kind, report_session).
 logged_from() {
   tail -n +"$1" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev, .report_id, .report_kind, .report_session)'
 }

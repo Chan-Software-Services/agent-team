@@ -32,8 +32,6 @@ pub struct Reference {
     pub shape: Shape,
 }
 
-pub const VERSION: u64 = 2;
-
 pub const DOOR: &str = "discord";
 
 pub const KINDS: &[KindRename] = &[

@@ -1,5 +1,7 @@
 use std::fmt;
 
+use serde::de::IntoDeserializer;
+use serde::de::value::{Error as NameUnread, StrDeserializer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 
@@ -331,9 +333,8 @@ impl std::error::Error for EventUnread {}
 impl LegacyKind {
     #[must_use]
     pub fn from_name(name: &str) -> Option<LegacyKind> {
-        [LegacyKind::PlanReady, LegacyKind::TicketPartial]
-            .into_iter()
-            .find(|kind| kind.as_str() == name)
+        let name: StrDeserializer<'_, NameUnread> = name.into_deserializer();
+        LegacyKind::deserialize(name).ok()
     }
 }
 
