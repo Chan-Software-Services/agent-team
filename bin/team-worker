@@ -192,10 +192,12 @@
 # each replacing a toolkit's server of the same name; a render that fails dies with "could not
 # render the launch's built-in MCP servers: <its last stderr line>" before anything is launched. A
 # planner, builder, reviewer or ops session's config holds the team's own server, "team":
-# <code>/bin/team mcp --task <task> --session <the session's name>, whose report tool,
-# mcp__team__report, its role's settings allow, and through which it reports to the coordinator over
-# teamd's socket, teamd taking each report as its sender's launch's (on T0, which is no task, the
-# tool is listed and every report refused); a topic session's holds none.
+# <code>/bin/team mcp --task <task> --session <the session's name> [--project <the launch's project>
+# --worktree <worktree>], whose report tool, mcp__team__report, its role's settings allow, and
+# through which it reports to the coordinator over teamd's socket, teamd taking each report as its
+# sender's launch's (on T0, which is no task, the tool is listed and every report refused); the
+# project and the worktree, left out when the launch has no project, are where it runs the project's
+# docs_check before a report that a review follows; a topic session's holds none.
 # Every topic, planner and reviewer session, T0's included, runs write-confined whatever its
 # project's confine key says: every shell command runs where the kernel refuses any write outside
 # the role's write set, which bin/lib/confine-writes names and this launch fixes, resolving the
@@ -1232,9 +1234,11 @@ else
 fi
 # The launch's built-in servers come from team render-config mcp and replace a toolkit's server of
 # the same name.
+place_args=()
+[[ -z $launch_project ]] || place_args=(--project "$launch_project" --worktree "$worktree")
 render_errors=$(team_mktemp)
 builtin=$("$code/bin/team" render-config mcp --role "$role" --task "$task" --session "$name" \
-  --launcher "$code/bin/team" 2>"$render_errors") ||
+  --launcher "$code/bin/team" "${place_args[@]}" 2>"$render_errors") ||
   die "could not render the launch's built-in MCP servers: $(tail -n 1 "$render_errors")"
 jq --argjson builtin "$builtin" '.mcpServers += $builtin.mcpServers' "$mcp" >"$mcp.new" || exit 1
 mv "$mcp.new" "$mcp"

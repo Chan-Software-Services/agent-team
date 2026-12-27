@@ -42,6 +42,7 @@ use team_api::client::ClientError;
 use team_api::help;
 use team_api::wire::{DigestPost, PostInboxRequest, UptakeQuery, UptakeTool};
 use team_cli::{codegraph_mcp, docs_check, mcp, resend};
+use team_model::builtin_servers::Place;
 use team_model::error::{Error, FileAction, PlatformReason};
 use team_model::ids::TaskId;
 use team_model::lease::Role;
@@ -515,7 +516,7 @@ enum UptimeCommand {
 enum RenderCommand {
     #[command(
         about = "Print the launch's built-in MCP servers in Claude Code's format",
-        after_long_help = "Needs no team home and no teamd, reads no file and runs nothing.\nPrints one JSON object and a newline: mcpServers holds team, the team's messaging server run as --launcher mcp, for every role but topic.\nRefuses, exiting 1 with one line on stderr, an unknown role and a relative --launcher."
+        after_long_help = "Needs no team home and no teamd, reads no file and runs nothing.\nPrints one JSON object and a newline: mcpServers holds team, the team's messaging server run as --launcher mcp, for every role but topic.\nWith --project and --worktree, given together or not at all, that server is told both, so it runs the project's docs_check in the worktree before a report that gives a head to review; without them it runs no check.\nRefuses, exiting 1 with one line on stderr, an unknown role, a relative --launcher and a relative --worktree; one of --project and --worktree without the other is a malformed command line, exit 2."
     )]
     Mcp {
         #[arg(
@@ -534,6 +535,20 @@ enum RenderCommand {
             help = "The team program the team server runs, an absolute path"
         )]
         launcher: PathBuf,
+        #[arg(
+            long,
+            value_name = "NAME",
+            requires = "worktree",
+            help = "The launch's project, whose docs_check the team server runs"
+        )]
+        project: Option<String>,
+        #[arg(
+            long,
+            value_name = "DIR",
+            requires = "project",
+            help = "The worktree the session is launched in, where docs_check is run, an absolute path"
+        )]
+        worktree: Option<PathBuf>,
     },
 }
 
@@ -1468,12 +1483,17 @@ fn run(
             task,
             session,
             launcher,
+            project,
+            worktree,
         }) => {
             let text = render::mcp(render::McpRequest {
                 role,
                 task,
                 session,
                 launcher,
+                place: project
+                    .zip(worktree)
+                    .map(|(project, worktree)| Place { project, worktree }),
             })?;
             write_out(out, &text)
         }

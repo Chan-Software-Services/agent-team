@@ -321,7 +321,7 @@ run_fake() {
   assert_equal "$(jq -c "del(.mcpServers.team)" "$t/mcp.builder.proj.json")" '{"mcpServers":{}}'
 }
 
-@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session and is allowed its report tool" {
+@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session, told its project and worktree, and is allowed its report tool" {
   open_task T7
   ops_stub
   local role t=$TEAM_HOME/tasks/T7 stem
@@ -333,14 +333,15 @@ run_fake() {
       run_bin -0 team-worker T7 "$role" "$wt1" -- go
       stem=$role.proj
     fi
-    assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" \
-      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-\($role)"]}')"
+    assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" --arg wt "$(realpath "$wt1")" \
+      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-\($role)", "--project", "proj", "--worktree", $wt]}')"
     jq -e '.permissions.allow | index("mcp__team__report")' "$t/settings.$stem.json" >/dev/null
   done
-  # A ticket's builder reports as its own session.
+  # A ticket's builder reports as its own session, from its own worktree.
   ticket_worktree 03
   run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
-  assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" '["mcp","--task","T7","--session","T7-builder-03"]'
+  assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" \
+    "$(jq -cn --arg wt "$(realpath "$twt")" '["mcp", "--task", "T7", "--session", "T7-builder-03", "--project", "proj", "--worktree", $wt]')"
 }
 
 @test "a planner, builder or reviewer has the team's server alone, no codegraph call and no word of CodeGraph, though codegraph is on PATH and its index in the worktree" {
@@ -368,7 +369,8 @@ run_fake() {
   assert_equal "$status" 0
   local mcp=$TEAM_HOME/tasks/T7/mcp.planner.proj.json
   assert_equal "$(jq -c .mcpServers.team "$mcp")" \
-    "$(jq -cn --arg code "$code" '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-planner"]}')"
+    "$(jq -cn --arg code "$code" --arg wt "$(realpath "$wt1")" \
+      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-planner", "--project", "proj", "--worktree", $wt]}')"
   assert_equal "$(jq -c .mcpServers.beta "$mcp")" '{"command":"b"}'
 }
 
@@ -737,13 +739,14 @@ code_worktree() {
   assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse origin/main)" "$old"
 }
 
-@test "a launch with no project gets no memory directory and no project instructions, said on stderr" {
+@test "a launch with no project gets no memory directory and no project instructions, said on stderr, and a team server told no project or worktree" {
   code_worktree
   base_files "$CODE_CHECKOUT" CLAUDE.md "LOOSE-MARKER"
   run_bin -0 --separate-stderr team-worker T0 planner "$HOME/slots/loose/1" -- go
   assert_equal "$(without_no_proc "$stderr")" "team-worker: $HOME/slots/loose/1 is a worktree of $CODE_CHECKOUT, which is no registered project's primary checkout in projects.toml, so T0-planner gets no project instructions and no memory directory"
   assert_equal "$(jq -c 'has("autoMemoryDirectory")' "$TEAM_HOME/tasks/T0/settings.planner.json")" false
   assert_equal "$(jq -c .worktree "$TEAM_HOME/tasks/T0/settings.planner.json")" '{"bgIsolation":"none"}'
+  assert_equal "$(jq -c .mcpServers.team.args "$TEAM_HOME/tasks/T0/mcp.planner.json")" '["mcp","--task","T0","--session","T0-planner"]'
   assert_equal "$(prompt_file)" "$HOME/.local/state/agent-team/prompts/T0/planner.md"
   assert_equal "$(cat "$(prompt_file)")" "$(cat "$REPO_ROOT/roles/planner.md")"
 }
