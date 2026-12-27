@@ -251,6 +251,13 @@ ledger-relay: refused a relayed event: it is not one JSON object with a writer a
   assert_equal "$output$stderr" ""
   assert_equal "$(logged walk-message | jq -r .message.id)" "901
 902"
+
+  # A line logged before version 3 names no writer.
+  line team-thread T7 walk-message 903 >"$SPOOL"
+  jq -c '.event + {v: 2, prev: "00"}' "$SPOOL" >>"$TEAM_HOME/ledger.jsonl"
+  relay -0 --separate-stderr
+  assert_equal "$output$stderr" ""
+  assert_equal "$(logged walk-message | jq -r .message.id | grep -c 903)" 1
 }
 
 @test "a kill mid-run leaves the taken spool, and the next run appends each event of it once, before the new spool" {
