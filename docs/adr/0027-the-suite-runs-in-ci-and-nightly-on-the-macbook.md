@@ -4,7 +4,7 @@ kind: adr
 describes: [tests/run, .github/workflows/ci.yml, bin/lib/nightly-suite]
 verified: 2026-12-16
 sources: [memory/coordinator/agent-team-design-decisions.md, T767 Q18, T780 Q1]
-status: accepted
+status: superseded by 2026-12-26-a-worker-runs-the-tests-its-change-reaches-by-name
 ---
 
 # The whole test suite runs in CI on free runners, and on the machine only as the MacBook's nightly run

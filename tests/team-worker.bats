@@ -101,7 +101,7 @@ merge_method = "merge"
 required_checks = []
 task_dir = ".scratch/task"
 docs = []
-toolkits = ["prod-read", "prod-write", "vercel-read", "prod-mongo", "browser", "effect", "rust", "spec-review", "kit-a", "kit-b", "kit-c"]
+toolkits = ["prod-read", "prod-write", "vercel-read", "prod-mongo", "browser", "effect", "rust", "lsp", "spec-review", "kit-a", "kit-b", "kit-c"]
 $extra
 pool = { provider = "git", slots = ["slots/$name/1", "slots/$name/2"] }
 
@@ -2446,6 +2446,25 @@ t0_writes() {
   done
 }
 
+# The language servers are declared in the plugin's manifest, as rust's is. The user-level installs
+# of Anthropic's two language server plugins are off for each role, with the toolkit or without it.
+@test "the lsp toolkit adds its plugin directory alone and no MCP server, and the settings turn Anthropic's LSP plugins off, for the planner, the builder and the reviewer" {
+  local role off='[false,false]'
+  local plugins='[.enabledPlugins["typescript-lsp@claude-plugins-official", "pyright-lsp@claude-plugins-official"]]'
+  open_task T7
+  for role in planner builder reviewer; do
+    echo "role: $role" >&2
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$(jq -c "$plugins" "$(generated settings "$role")")" "$off"
+    run_bin -0 team-worker T7 "$role" "$wt1" --toolkit lsp -- go
+    assert_equal "$(bg_calls | tail -n 1 | jq -c '[.[indices("--plugin-dir")[] + 1]]')" \
+      "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/lsp"]')"
+    assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.$role.proj.json")" '{"mcpServers":{}}'
+    assert_equal "$(launches | tail -n 1 | jq -c .toolkits)" '["lsp"]'
+    assert_equal "$(jq -c "$plugins" "$(generated settings "$role")")" "$off"
+  done
+}
+
 @test "the spec-review toolkit adds its plugin directory and no MCP server" {
   open_task T7
   run_bin -0 team-worker T7 builder "$wt1" --toolkit spec-review -- go
@@ -2621,7 +2640,7 @@ again() {
   # A toolkit that is not skills-only still needs the project's line, on a delivery too.
   unlist rust
   again T7
-  refused_launch "toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, kit-a, kit-b, kit-c): $UNLISTED" \
+  refused_launch "toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, lsp, kit-a, kit-b, kit-c): $UNLISTED" \
     T7 builder "$wt1" --toolkit rust -- "$brief_prompt"
 }
 
@@ -2663,7 +2682,7 @@ again() {
 
 @test "a ticket builder, a launch with no brief record and a reviewer get no delivery toolkit; given spec-review unlisted they launch with it, and another unlisted toolkit is refused as before" {
   unlist spec-review rust
-  local unlisted="toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, kit-a, kit-b, kit-c): $UNLISTED"
+  local unlisted="toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, lsp, kit-a, kit-b, kit-c): $UNLISTED"
   # launch: "<role> <template, or none for a prompt naming no brief>"; own: what the role's launch
   # gets unasked, a planner's look.
   local launch role template prompt own
@@ -2851,7 +2870,7 @@ skills_only_kit() {
     calls=$(bg_calls | wc -l) logged=$(wc -l <"$TEAM_HOME/ledger.jsonl")
     run_fake T7 planner "$wt1" --toolkit "$kit" -- go
     assert_equal "$change: $status" "$change: 1"
-    assert_equal "$change: $output" "$change: team-worker: toolkit '$kit' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, rust, spec-review, kit-a, kit-b, kit-c): $UNLISTED"
+    assert_equal "$change: $output" "$change: team-worker: toolkit '$kit' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, rust, lsp, spec-review, kit-a, kit-b, kit-c): $UNLISTED"
     assert_equal "$change: $(bg_calls | wc -l) $(wc -l <"$TEAM_HOME/ledger.jsonl")" "$change: $calls $logged"
   done
   # The toolkit's own name is in that text too: one that is not lowercase letters, digits and
@@ -3479,7 +3498,7 @@ assert_prod_write_gated() {
   # ticket 09's second live check), which the worker settings turn off for every worker, as they
   # do the built-in easel plugin and its chart tool.
   assert_equal "$(jq -c .enabledPlugins "$s")" \
-    '{"discord@claude-plugins-official":false,"mongodb-atlas@claude-plugins-official":false,"cc-plugin-plugin-authoring@builtin":false,"cc-plugin-easel@builtin":false}'
+    '{"discord@claude-plugins-official":false,"mongodb-atlas@claude-plugins-official":false,"typescript-lsp@claude-plugins-official":false,"pyright-lsp@claude-plugins-official":false,"cc-plugin-plugin-authoring@builtin":false,"cc-plugin-easel@builtin":false}'
   # The shared hooks come first (team guard fence on Bash, a tool ops lacks, and the session records
   # guard on its reads and on Bash), then the role's own.
   assert_equal "$(jq -r '.hooks.PreToolUse[] | "\(.matcher) \(.hooks[0].command)"' "$s" | sed -n 1,3p)" \
