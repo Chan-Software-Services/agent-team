@@ -180,21 +180,22 @@ The rows, in order:
     which a topic session never makes (<what it read, as the assistant's row says it>).
   assistant-browser-env, for the assistant alone, a call row: unread, any call whose text, as
     written or unquoted as repo-create reads it, names a CHROME_DEVTOOLS_AXI_ variable, a search
-    among them, but for two plain forms, each a command of its own, at the call's start or right
-    after a newline, ;, &, | or ( and any blanks: CHROME_DEVTOOLS_AXI_HEADED=1 right before
-    chrome-devtools-axi, a visible window, and printenv and the one name. Reason: a call naming a
-    chrome-devtools-axi variable in neither of its two plain forms.
+    among them, but for two plain forms, told by the characters around them, in quoted text and a
+    heredoc's body too: at the call's start or right after a newline, ;, &, | or ( and any blanks,
+    CHROME_DEVTOOLS_AXI_HEADED=1 right before chrome-devtools-axi, a visible window, and printenv
+    and the one name. Reason: a call naming a chrome-devtools-axi variable in neither of its two
+    plain forms.
   assistant-browser, for the assistant alone: a chrome-devtools-axi in none of its plain forms,
-    unread. It passes only when not run by xargs or parallel, with no assignment before it but
-    CHROME_DEVTOOLS_AXI_HEADED=1, and as one of these: alone, or with --help or a version flag
-    alone; a listed subcommand and --help alone; open or newpage with their own flags and one word
-    that starts http:// or https:// and holds no $ or backquote; screenshot, heap, perf-start,
-    perf-stop, lighthouse or network-get with their own flags (BROWSER_FILE_FORMS), every word
-    written as the walk reads it wherever it stands in the call (plain_words), and each file named
-    ~/.local/state/agent-team/assistant-files/<name>, or the same from the home directory's own
-    path, with no directory below it; or a subcommand that opens no address and writes no file
-    (BROWSER_FREE), whatever its words. Reason: a chrome-devtools-axi call in none of those forms,
-    its allowed way naming them (BROWSER_WAY).
+    unread, but for what Not seen lists below. It passes only when not run by xargs or parallel,
+    with no assignment before it but CHROME_DEVTOOLS_AXI_HEADED=1, and as one of these: alone, or
+    with --help or a version flag alone; a listed subcommand and --help alone; open or newpage with
+    their own flags and one word that starts http:// or https:// and holds no $ or backquote;
+    screenshot, heap, perf-start, perf-stop, lighthouse or network-get with their own flags
+    (BROWSER_FILE_FORMS), every word written as the walk reads it wherever it stands in the call
+    (plain_words), and each file named ~/.local/state/agent-team/assistant-files/<name>, or the same
+    from the home directory's own path, with no directory below it; or a subcommand that opens no
+    address and writes no file (BROWSER_FREE), whatever its words. Reason: a chrome-devtools-axi
+    call in none of those forms, its allowed way naming them (BROWSER_WAY).
   upload: a curl or wget sending a file or body to a literal host outside the team's own,
     directly or through a proxy, as bin/lib/outbound.py decides each command (its header says
     which flags and hosts); a host held in a variable is not seen.
@@ -423,8 +424,9 @@ and an interpreter's own delete or kill (python3 -c "os.kill(...)", perl -e 'unl
 those the rows read still, but none is promised. Of the assistant's browser, not seen until step
 8's team-guard (ADR 0014): a page's own navigation after a click, a page script's fetch, a CDP
 client of the assistant's own bridge port, chrome-devtools-mcp run by another name,
-chrome-devtools-axi run through npx or node, a link inside its files folder, a HOME changed earlier
-in the call, and a variable's name built at run time.
+chrome-devtools-axi run through npx or node, or in a string env -S splits by its own rules, a link
+inside its files folder, a HOME changed earlier in the call, and a variable's name built at run
+time.
 It is a speed bump, as a deny rule is, which the role's rule against reaching a refused thing
 another way holds.
 """
@@ -1116,8 +1118,9 @@ BROWSER_ENV_WAY = (
     "CHROME_DEVTOOLS_AXI_HEADED=1 right before chrome-devtools-axi, for a visible window, or printenv and the one"
     " name, to read it"
 )
-# The two plain forms a call may name one of the client's variables in, each a command of its own:
-# at the call's start or after a newline or an operator, but an escaped one or a redirection's.
+# The two plain forms a call may name one of the client's variables in, told by the characters
+# around them, in quoted text and a heredoc's body too: at the call's start or after a newline or an
+# operator, but an escaped one or a redirection's.
 BROWSER_ENV_FORMS = re.compile(
     r"(?:\A|(?<![\\<>])[\n;&|(])[ \t]*(?:CHROME_DEVTOOLS_AXI_HEADED=1[ \t]+chrome-devtools-axi(?![^\s;&|)])"
     r"|printenv[ \t]+CHROME_DEVTOOLS_AXI_[A-Z_]+(?=[ \t]*(?:[\n;&|)]|\Z)))"
@@ -1127,10 +1130,10 @@ BROWSER_FOLDER = ".local/state/agent-team/assistant-files"
 BROWSER_WAY = (
     "chrome-devtools-axi, its subcommand and its words written out in the call, not run by xargs or parallel, with"
     " no assignment before it but CHROME_DEVTOOLS_AXI_HEADED=1: open or newpage with one http:// or https:// address;"
-    " screenshot, heap, perf-start, perf-stop, lighthouse or network-get with each file it writes named as"
-    f" ~/{BROWSER_FOLDER}/<name>, unquoted, or by the home directory's own path; a subcommand that"
-    " opens no address and writes no file, such as snapshot, click or stop; <subcommand> --help; or"
-    " no word but --help or a version flag"
+    " screenshot, heap, perf-start, perf-stop, lighthouse --output-dir or network-get <id> with each file it writes"
+    f" named as ~/{BROWSER_FOLDER}/<name>, unquoted, or by the home directory's own path; a subcommand that"
+    " opens no address and writes no file, such as snapshot, click or stop; a listed subcommand's"
+    " --help; or no word but --help or a version flag"
 )
 # The client's subcommands the assistant runs. Those that open an address, each with its flags:
 BROWSER_OPEN = {"open": ("--full",), "newpage": ("--background", "--full", "--no-snapshot")}

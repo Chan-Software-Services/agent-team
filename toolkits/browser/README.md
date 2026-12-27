@@ -18,7 +18,7 @@ The assistant's `chrome-devtools-axi` commands run in an axi session of its own,
 That session has a bridge and a Chrome of its own, on axi's default isolated profile, fresh at each bridge start, so it carries no sign-in of Daniel's.
 Its settings print the banner themselves, by `bin/hooks/axi-banner chrome-devtools-axi` after its start digest, and it does not load this toolkit: the one skill here, `ui-check`, judges a diff in a task's worktree, which the assistant has none of.
 Its settings deny the Agent Chrome's port and `CHROME_DEVTOOLS_AXI_BROWSER_URL`, as the workers' do.
-Its command guard (`bin/hooks/command-guard`) passes a `chrome-devtools-axi` call only in the plain forms the `assistant-browser` row lists (`bin/lib/command_rules.py`'s header), and refuses every other one unread, its message naming those forms: `open` and `newpage` take one `http://` or `https://` address, and `run`, `upload`, `setup` and `update` are in no form.
+Its command guard (`bin/hooks/command-guard`) passes a `chrome-devtools-axi` call only in the plain forms the `assistant-browser` row lists (`bin/lib/command_rules.py`'s header), and refuses every other one it sees, its message naming those forms: `open` and `newpage` take one `http://` or `https://` address, and `run`, `upload`, `setup` and `update` are in no form.
 A subcommand that writes a file, `screenshot` for one, takes it only as a name straight under `~/.local/state/agent-team/assistant-files/`, where the assistant keeps what it attaches.
 A call naming an axi variable passes only as `CHROME_DEVTOOLS_AXI_HEADED=1` right before the command, which gives a visible window, or as `printenv` and the one name.
 What the guard does not see is in that header's "Not seen" list.

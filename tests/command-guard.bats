@@ -1967,7 +1967,7 @@ BROWSER_ENV_WAY='CHROME_DEVTOOLS_AXI_HEADED=1 right before chrome-devtools-axi, 
 }
 
 BROWSER="a chrome-devtools-axi call in none of the plain forms the assistant's browser takes"
-BROWSER_WAY="chrome-devtools-axi, its subcommand and its words written out in the call, not run by xargs or parallel, with no assignment before it but CHROME_DEVTOOLS_AXI_HEADED=1: open or newpage with one http:// or https:// address; screenshot, heap, perf-start, perf-stop, lighthouse or network-get with each file it writes named as ~/.local/state/agent-team/assistant-files/<name>, unquoted, or by the home directory's own path; a subcommand that opens no address and writes no file, such as snapshot, click or stop; <subcommand> --help; or no word but --help or a version flag"
+BROWSER_WAY="chrome-devtools-axi, its subcommand and its words written out in the call, not run by xargs or parallel, with no assignment before it but CHROME_DEVTOOLS_AXI_HEADED=1: open or newpage with one http:// or https:// address; screenshot, heap, perf-start, perf-stop, lighthouse --output-dir or network-get <id> with each file it writes named as ~/.local/state/agent-team/assistant-files/<name>, unquoted, or by the home directory's own path; a subcommand that opens no address and writes no file, such as snapshot, click or stop; a listed subcommand's --help; or no word but --help or a version flag"
 @test "the assistant's browser opens no address but http or https" {
   local word
   # shellcheck disable=SC2016 # the command as an agent types it
@@ -2040,6 +2040,16 @@ network-get 3 --response-file $folder/r --request-file /tmp/q
 FORMS
   # A relative path is refused wherever the call's cd leaves it.
   refuses_as assistant "$BROWSER" "$BROWSER_WAY" "cd $folder && chrome-devtools-axi screenshot page.png"
+}
+
+@test "the assistant's browser call in env -S's own splitting is a known limit, as the header's Not seen list says" {
+  local command
+  for command in "env -S 'chrome-devtools-axi perf-stop ; unknown'" "env -S 'chrome-devtools-axi\_unknown'"; do
+    AGENT_TEAM_ROLE=assistant guard -0 "$command"
+    assert_equal "$stderr" ""
+  done
+  # The same words outside env's string are refused.
+  refuses_as assistant "$BROWSER" "$BROWSER_WAY" "chrome-devtools-axi perf-stop ';' unknown" 'chrome-devtools-axi unknown'
 }
 
 @test "the assistant's ordinary browser calls pass its guard and its settings, and a worker's calls pass the browser's rows" {
