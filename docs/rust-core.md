@@ -1155,6 +1155,9 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | A new task is admitted by a kind of session its path sets: a topic as a topic session; `optimize`, `research`, `retro`, `architecture` and `memory-review` as a planner, a `research` task opened for an ops session too, since its path does not tell the two apart; a feature as a builder, since one soon follows its planner; and any other path as a builder | Kept: T1114, in `bin/team-open`'s room check, tested by `tests/team-open.bats` |
 | 5c | A fill relaunches a ticket's builder launched on this machine before its present boot and not running since, its work left in its worktree, and one that ended with no boot since is named for recovery | Kept, in `bin/team-next`, tested by `tests/team-next-tickets.bats` |
 | 5c | A stow of a task that is stowed and waits to resume with no launch but an ops one since that stow, names its roles that nothing ended since, from any machine, and one already stowed from this machine is stowed again only when its worktrees changed or it has unfinished work, as a builder a review brought back is | Kept, in `bin/lib/stow.sh`, tested by `tests/team-stow.bats` |
+| 5c | A handoff's and a level's stow wait for the `paused` `stowed` of each live worker of the tasks stowing, a topic's included, at most 10 minutes, and name each that did not answer | Kept, in `bin/team-stow --wait`, tested by `tests/team-stow.bats` |
+| 5c | A step of a stow that fails and still leaves its task stowed is logged with its task, step and reason, and the resume report names it | Kept, as `stow-step-failed`, tested by `tests/team-stow.bats` and `tests/team-resume.bats` |
+| 5c | Stopping a task's stacks where Docker is off is no failure of the stow | Kept, in `bin/team-stow`, tested by `tests/team-stow.bats` |
 | 5c | A worktree where a session with a process, or a process of this user, has its working directory keeps its Rust builds; the cap on Rust build output is the larger of 40 GiB and a quarter of the space free with no build output; a session list, processes or free space that cannot be read trims nothing | Kept: T1090, in `bin/lib/disk.sh` and `bin/lib/tmp.sh`, tested by `tests/team-janitor-disk.bats` |
 | 5c, 5d | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 5d | Several merges land at once, each from its own snapshot of the code's scripts, and the code checkout follows the base as each that merged its project ends | Kept: T729, changed: T933 |
@@ -1561,6 +1564,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `review` | `team-log` | a reviewer's report (step 5c) | `none` |
 | `ruling` | `team-log` | `team-core`, on the coordinator's call | `none` |
 | `stow-failed` | `team-stow` | `team-core` | `harness` |
+| `stow-step-failed` | `team-stow` | `team-core` | `harness` |
 | `stowed` | `team-stow` | `team-core` | `harness` |
 | `stowing` | `team-stow` | `team-core` | `harness` |
 | `ticket-done` | `team-log`, `teamd` | a worker's report, the first kind (step 3), and one for each ticket a builder's PR report carried, built with no report of its own | `none` |
