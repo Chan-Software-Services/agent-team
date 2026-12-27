@@ -1,10 +1,11 @@
 # bin/lib/tools.lock, resolved for one machine: include "tools"; tools_for($os; $machine).
 # $os is arch or macos (team-doctor's os line), $machine what `uname -m` prints.
 # Each result is {name, version_cmd, version_pattern, pin, min, pin_mismatch, show_path, source},
-# source being the exact install command for this machine; a tool whose lock entry does not name
-# $os is left out. tool_dirs($os; $home; $nvm; $brew; $root) gives the directories the tools are
-# installed into on $os, for the library's PATH; for CI, download_install($name; $os; $machine)
-# or release_install($name; $os; $machine) gives one tool's install command alone.
+# source being the exact install command for this machine; a tool whose lock entry does not name $os
+# is left out. tool_dirs($os; $home; $nvm; $brew; $root) gives the directories the tools are
+# installed into on $os, and tool_dir_lines the text of bin/lib/tool-dirs, from which the library
+# puts them on PATH; for CI, download_install($name; $os; $machine) or release_install($name; $os;
+# $machine) gives one tool's install command alone.
 #
 # A tool the lock installs from GitHub or a publisher's archive has no pin or source of its own:
 # `from` picks "release", "fork" or "download", and the pin and the command come from that object.
@@ -106,3 +107,11 @@ def tool_dirs($os; $home; $nvm; $brew; $root):
    | if startswith("/") then $root + . else . end
    | sub("^~"; $home) | sub("@NVM_DIR@"; $nvm) | sub("@HOMEBREW_PREFIX@"; $brew)]
   | reduce .[] as $dir ([]; if index([$dir]) then . else . + [$dir] end) | .[];
+
+# The lines of bin/lib/tool-dirs, "<os> <directory>" for each OS's tool directories in order, ~,
+# @NVM_DIR@ and @HOMEBREW_PREFIX@ as the lock writes them, which the library's tool_dir_list
+# resolves at each script's start with no jq. tests/repo.bats holds the file to them and names the
+# command that writes it.
+def tool_dir_lines:
+  ("arch", "macos") as $os
+  | "\($os) \(tool_dirs($os; "~"; "@NVM_DIR@"; "@HOMEBREW_PREFIX@"; ""))";

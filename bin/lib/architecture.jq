@@ -1,7 +1,9 @@
 # The weekly architecture review: when one is due, by its schedule and by the Rust steps that
 # landed, for bin/lib/architecture status and team-sweep's architecture-due finding, and the facts
-# its planner reads, for bin/lib/architecture digest and its text form. Used through ledger_jq
-# --include architecture (bin/lib/ledger-read.sh), over every ledger event as one array, with the
+# its planner reads, for bin/lib/architecture digest and its text form. Used with --include
+# architecture (bin/lib/ledger-read.sh), over an array of ledger events: every one through ledger_jq
+# for bin/lib/architecture, and for the sweep those ledger_read's mode sweep keeps, so
+# architecture_status reads no event of a closed task but the kinds that mode names. It takes the
 # rows rust_core_steps in team.sh reads from docs/rust-core.md's steps table;
 # bin/lib/architecture's header documents the fields and the rules. ledger_jq cuts it down with
 # ledger.jq, so it is laid out as that is, and no definition here has the name and arity of one
