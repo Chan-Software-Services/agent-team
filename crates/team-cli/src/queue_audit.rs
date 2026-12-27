@@ -1,9 +1,19 @@
-use jiff::Timestamp;
-use team_api::wire::QueueAudit;
-use team_model::memory::due::Stage;
+use std::path::{Path, PathBuf};
 
+use jiff::Timestamp;
+use team_api::client::ClientError;
+use team_api::wire::{QueueAnswer, QueueAudit, QueueItem};
+use team_core::bodies::STORE;
+use team_core::queue::rows::{self, Earlier, Entry, List, Problem};
+use team_model::error::ItemReason;
+use team_model::memory::due::Stage;
+use team_platform::Platform;
+
+use crate::queue::read_file;
 use crate::queue_list::Finding;
 use crate::queue_review::{Basis, stamp, turn};
+
+const ROWS: &str = "queue-audit/rows.tsv";
 
 pub const NEXT: &str = "run the queue-audit skill";
 
@@ -79,6 +89,124 @@ pub fn finding(said: &Said) -> Option<Finding> {
         next: NEXT.to_owned(),
         text: format!("{}: {NEXT}", said.line),
     })
+}
+
+fn task_dirs(platform: &dyn Platform, team_home: &Path) -> Result<Vec<String>, String> {
+    let registry =
+        team_platform::config::registry(platform, team_home).map_err(|error| error.to_string())?;
+    let mut dirs: Vec<String> = registry
+        .projects
+        .into_iter()
+        .map(|project| project.task_dir)
+        .collect();
+    dirs.sort_unstable();
+    dirs.dedup();
+    Ok(dirs)
+}
+
+fn rows_file(
+    platform: &dyn Platform,
+    team_home: &Path,
+    audit: &QueueAudit,
+) -> Result<PathBuf, String> {
+    if audit.stage == Stage::Closed.name() {
+        return Ok(team_home
+            .join("tasks")
+            .join(&audit.task)
+            .join("scratch")
+            .join(ROWS));
+    }
+    let Some(worktree) = &audit.worktree else {
+        return Err(format!("{} has no worktree", audit.task));
+    };
+    task_dirs(platform, team_home)?
+        .iter()
+        .map(|dir| Path::new(worktree).join(dir).join(ROWS))
+        .find(|file| file.is_file())
+        .ok_or_else(|| format!("no task directory in {worktree} holds {ROWS}"))
+}
+
+fn earlier(platform: &dyn Platform, team_home: &Path, audits: &[QueueAudit]) -> Earlier {
+    let Some(last) = audits
+        .iter()
+        .filter(|audit| audit.done)
+        .max_by_key(|audit| opened(audit))
+    else {
+        return Earlier::None;
+    };
+    let task = last.task.clone();
+    let opened = last.opened.clone();
+    let read = rows_file(platform, team_home, last)
+        .and_then(|file| read_file(&file).map_err(|error| error.to_string()))
+        .and_then(|text| rows::verdicts(&text).map_err(|problem| problem.to_string()));
+    match read {
+        Ok(verdicts) => Earlier::Read {
+            task,
+            opened,
+            verdicts,
+        },
+        Err(why) => Earlier::Unread { task, opened, why },
+    }
+}
+
+fn entry(team_home: &Path, item: &QueueItem) -> Entry {
+    let body = format!("{STORE}/{}.md", item.body);
+    let bytes = std::fs::File::open(team_home.join(&body))
+        .and_then(|file| file.metadata())
+        .map_or(0, |facts| facts.len());
+    Entry {
+        item: item.proposal.clone(),
+        project: item.project.clone(),
+        readiness: item.readiness.clone(),
+        state: item.state.clone(),
+        kind: item.kind.clone(),
+        priority: item.priority.to_string(),
+        size: item.size.clone(),
+        opened: item.opened.clone(),
+        takes: item.takes.clone(),
+        moved: item.moved.clone(),
+        waits: item.reasons.clone(),
+        body,
+        bytes,
+        summary: item.summary.clone(),
+    }
+}
+
+pub fn list(
+    platform: &dyn Platform,
+    answer: &QueueAnswer,
+    now: Timestamp,
+) -> Result<String, ClientError> {
+    let team_home = platform.team_home()?;
+    Ok(rows::list(
+        &stamp(now.as_second()),
+        &earlier(platform, &team_home, &answer.audits),
+        answer
+            .items
+            .iter()
+            .map(|item| entry(&team_home, item))
+            .collect(),
+    ))
+}
+
+pub fn check(rows: &Path, against: &Path) -> Result<(String, u8), ClientError> {
+    let list = List::read(&read_file(against)?).map_err(|fault| {
+        ClientError::local(ItemReason::QueueRefused(format!(
+            "{}: {fault}",
+            against.display()
+        )))
+    })?;
+    Ok(match rows::check(&list, &read_file(rows)?) {
+        Ok(counts) => (format!("{counts}\n"), 0),
+        Err(problems) => (said(&problems), 1),
+    })
+}
+
+fn said(problems: &[Problem]) -> String {
+    problems
+        .iter()
+        .map(|problem| format!("{problem}\n"))
+        .collect()
 }
 
 #[cfg(test)]

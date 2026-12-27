@@ -21,6 +21,7 @@ use crate::replay::Replay;
 mod audits;
 pub mod health;
 mod memory;
+pub mod rows;
 pub mod steps;
 mod waits;
 

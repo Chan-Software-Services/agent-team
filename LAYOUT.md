@@ -149,7 +149,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/preference.rs`: `team preference`: `list`, which reads the team home's `preferences.md` with no `teamd` unless `--proposed` or `--json` asks it, and `propose` and `settle` as the API's `preference_*` verbs.
     - `src/project.rs`: `team project`, the registry read and checked.
     - `src/proof.rs`: `team proof check` and `team proof packet`: a proof doc's shape and the match of its recorded audit, read through `consult_list`, printed as JSON, and the audit packet's fixed head.
-    - `src/queue_audit.rs`: what `team queue audit` says of whether a queue audit is due, and its finding in `team queue list`.
+    - `src/queue_audit.rs`: `team queue audit`: whether a queue audit is due and its finding in `team queue list`, the list of items with the earlier audit's rows it reads, and the check of an audit's rows.
     - `src/queue_review.rs`: the queue review's due rule and line, and the review `team queue review` prints: each proposal's hint, its sections, its clocks, its counts and its JSON.
     - `src/render.rs`: `team render-config mcp`, the built-in MCP servers' config for `team-worker` and `team-load-check`.
     - `src/resend.rs`: the sending again of a call whose answer is lost, which `team post`, `team ask` and `team mcp` share: the waits and the clock and sleeper a test stubs, with the 60 s window of `team post` and `team ask`.
@@ -167,6 +167,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.
     - `src/queue.rs`: the queue: the proposals ranked ready, waiting, opened and unranked, which `tasks/queue.md` projects.
     - `src/queue/audits.rs`: the queue audits: the newest whose planner reported `done` and each open one, with its stage and worktree.
+    - `src/queue/rows.rs`: an audit's list and rows: the verdicts, the shards, the check of the rows and its counts; `rows/evidence.rs` finds the references an evidence text holds.
     - `src/queue/waits.rs`: what the queue answer says of an item's waits: an `after` that can never be met, the tasks, dates and proposals its waits text names with their states, the steps and Daniel it names, its expiry and its pending findings' clock.
     - `src/uptake.rs`: CodeGraph's uptake, by role, from the sessions' tool calls, which `teamd` serves as the API's `uptake` and `team uptake codegraph` prints.
   - `team-fetch/`: the Fetchers port: a link's kind and its rebuilt address, the refused addresses, the failures and their words, the moments and looks, the cleaned text and the record, with the fake and the contract suite; it depends on `team-model` alone among members.
@@ -379,7 +380,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/team-owe.bats`: `team owe` against the test's own `teamd serve`: add, done and renew with `team-current`'s grammar, list in each form, each list's session alone, a met condition closed `done`, and `team-current reconcile --migrate-requests`'s move of the lists' asks and owes.
   - `tests/team-post-worker.bats`: `team post` from a worker session: a planner or a topic session posts only to its own task's interview conversation, `bin/lib/post-checks` running before the content scan, against the stub Discord and the test's door.
   - `tests/team-preference.bats`: `team preference` through `bin/team` against the test's own `teamd serve`: propose, settle on a message of Daniel's, list with no service and the refusal of a work session.
-  - `tests/team-queue-audit.bats`: `team queue audit` and its finding in `team queue list` and `team-sweep` against the test's own `teamd serve` and a stub `team-quota`: due, open and not due, the audits that count, exit 75.
+  - `tests/team-queue-audit.bats`: `team queue audit` and its finding in `team queue list` and `team-sweep` against the test's own `teamd serve` and a stub `team-quota`: due, open and not due, the audits that count, exit 75; its list with the earlier verdicts, and its check with no `teamd`.
   - `tests/team-queue-import.bats`: `team queue import` on `tests/fixtures/queue/` against the test's own `teamd serve`: each file's proposal, approval, opening and findings logged once, the files removed, a rerun and a restart logging nothing again, a bad file left and named.
   - `tests/team-queue-review.bats`: `team queue review` and `team queue list` against the test's own `teamd serve` and a stub `team-quota`: the due line after a passed reset and gone after `--done`, the event, a failing quota, the weekly fallback, and the review (hints, clocks, JSON, exit 75).
   - `tests/team-repo-create.bats`: `team-repo-create` with `gh` stubbed and bare repositories on disk: the word it needs, what it makes or refuses, the set-up commit, the rulesets, the clone, the real-data markers, the block it prints, and `--setup-only` on a project registered before it.
