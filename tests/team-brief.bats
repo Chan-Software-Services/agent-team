@@ -2480,7 +2480,7 @@ preference_templates=(planner-feature planner-research planner-interview builder
   assert_equal "$(head -n 1 "$brief")" "# T61 brief (planner): Memory review 2026-12-25"
   assert_equal "$(sed -n '/^```text$/,/^```$/p' "$brief" | sed '1d;$d')" "$(<"$list")"
   assert_equal "$(grep -c '{{' "$brief")" 0
-  assert_contains "$(<"$brief")" "the entries of \`$TEAM_HOME/preferences.md\` tagged \`all\` or \`home\`"
+  assert_contains "$(<"$brief")" "the entries of \`~/agent-team-records/preferences.md\` tagged \`all\` or \`home\`"
   run_bin -0 team-brief --help
   assert_contains "$output" "memory-review (the memory review's planner; --set-file list= the"
 
