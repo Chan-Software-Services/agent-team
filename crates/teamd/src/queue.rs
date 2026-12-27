@@ -3,13 +3,13 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use team_api::wire::{
-    QueueAfter, QueueAnswer, QueueFinding, QueueFindingsClock, QueueItem, QueueLeft, QueueNamed,
-    QueueProblem, QueueReviewed, QueueRoot, QueueTask, QueueWait,
+    QueueAfter, QueueAnswer, QueueAudit, QueueFinding, QueueFindingsClock, QueueItem, QueueLeft,
+    QueueNamed, QueueProblem, QueueReviewed, QueueRoot, QueueTask, QueueWait,
 };
 use team_core::bodies::{self, Changed, STORE};
 use team_core::fence::{self, Holds};
 use team_core::queue::health::health;
-use team_core::queue::{self, FILE, Item, OpenTask, Outside, View};
+use team_core::queue::{self, Audit, FILE, Item, OpenTask, Outside, View};
 use team_core::replay::Replay;
 use team_model::check::doc::{DOC, StepRow, step_rows};
 use team_model::error::{Error, TeamdReason};
@@ -55,6 +55,7 @@ pub struct Seen {
     pub changed: Vec<Changed>,
     pub tasks: Vec<OpenTask>,
     pub reviewed: Option<QueueReviewed>,
+    pub audits: Vec<Audit>,
 }
 
 fn cites(
@@ -146,6 +147,7 @@ pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Resul
             ts: reviewed.ts.clone(),
             handoff: reviewed.handoff.clone(),
         }),
+        audits: queue::audits(replay),
     })
 }
 
@@ -249,23 +251,30 @@ async fn steps(shared: &Arc<Shared>) -> Vec<StepRow> {
 
 pub async fn list(shared: Arc<Shared>) -> Result<QueueAnswer, Error> {
     let seen = seen(&shared, Pass::Read).await?;
-    Ok(answer(
-        &seen.view,
-        &seen.tasks,
-        seen.reviewed,
-        SystemTime::now(),
-    ))
+    Ok(answer(&seen, SystemTime::now()))
 }
 
-fn answer(
-    view: &View,
-    tasks: &[OpenTask],
-    reviewed: Option<QueueReviewed>,
-    now: SystemTime,
-) -> QueueAnswer {
+fn answer(seen: &Seen, now: SystemTime) -> QueueAnswer {
+    let Seen {
+        view,
+        changed: _,
+        tasks,
+        reviewed,
+        audits,
+    } = seen;
     let health = health(view, now);
     QueueAnswer {
-        reviewed,
+        reviewed: reviewed.clone(),
+        audits: audits
+            .iter()
+            .map(|audit| QueueAudit {
+                task: audit.task.to_string(),
+                opened: audit.opened.clone(),
+                stage: audit.stage.name().to_owned(),
+                done: audit.done,
+                worktree: audit.worktree.clone(),
+            })
+            .collect(),
         findings: health
             .findings
             .iter()
@@ -343,6 +352,7 @@ fn shown(item: &Item, rank: Option<usize>, now: SystemTime) -> QueueItem {
         project: item.project.clone(),
         summary: item.summary.clone(),
         proposed: item.proposed.as_str().to_owned(),
+        moved: Some(item.moved.clone()),
         priority: item.priority.clone(),
         size: item.size.as_str().to_owned(),
         path: item.path.clone(),
