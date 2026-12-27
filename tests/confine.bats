@@ -1664,6 +1664,35 @@ await import(pathToFileURL('$SERVER').href);"
   [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $BOX/made ]]
 }
 
+@test "confine-session write --role: each tool cache of a planner and a reviewer is in a folder of its own session's on disk, and the owner's caches and another session's folder are refused" {
+  needs_writes
+  local role own other path names='XDG_CACHE_HOME npm_config_cache npm_config_store_dir GOMODCACHE CARGO_HOME PIP_CACHE_DIR UV_CACHE_DIR'
+  local caches=$HOME/.cache/agent-team/sessions
+  role_box
+  mkdir -p "$HOME/.cargo/registry" "$HOME/.cache/sccache"
+  for role in planner reviewer; do
+    SDIR=$HOME/.config/agent-team/confine/$TASK/$role.agent-team PROGRAM=$HOME/.config/agent-team/confine/$TASK/$role.agent-team/bash
+    own=$caches/$TASK/$role.agent-team
+    role_write "$role"
+    assert_equal "$status: $stderr" "0: "
+    # As the session meets it: the value each tool reads, and a write there as the tool makes it.
+    run --separate-stderr env -C "$WT" "$PROGRAM" "for name in $names; do
+      mkdir -p \"\${!name}\" && touch \"\${!name}/made\" && echo \"\${!name}\"; done"
+    assert_equal "$status: $stderr" "0: "
+    assert_equal "$output" "$(printf '%s\n' "$own" "$own"/{npm,pnpm-store,go-mod,cargo,pip,uv})"
+    [[ -e $own/cargo/made && ! -e $STMP/cache ]]
+    assert_equal "$(stat -c %a "$own" "$caches/$TASK" "$caches" | tr '\n' ' ')" "700 700 700 "
+  done
+  # The reviewer's shell, the last written, against the owner's caches, the planner's folder of the
+  # same task and another task's.
+  other=$caches/T8/planner.agent-team
+  mkdir -p "$other"
+  for path in "$HOME/.cargo/registry" "$HOME/.cache/sccache" "$HOME/.cache" "$caches/$TASK/planner.agent-team" "$caches/$TASK" "$other"; do
+    run --separate-stderr env -C "$WT" "$PROGRAM" "touch $path/refused"
+    [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $path/refused ]]
+  done
+}
+
 @test "confine-session write --role: a topic session, which may write neither capacity.lock nor the run table, reads the table under that lock with status and cleans nothing" {
   needs_writes
   role_box
