@@ -929,12 +929,12 @@ pub(crate) async fn team_asked(
     id: &str,
     message: &DoorRef,
 ) -> Result<TeamAsked, Error> {
-    let (found, ids) = owes::team_ask(shared, id).await?;
-    let (place, added, open) = match found {
-        Some(asked) => (asked.place, asked.added, true),
+    let events = events_of(shared, &TaskId::team()).await?;
+    let (place, added, open) = match team_answered_from(&events, id, message) {
+        Some((place, added)) => (place, added, false),
         None => {
-            let events = events_of(shared, &TaskId::team()).await?;
-            let Some((place, added)) = team_answered_from(&events, id, message) else {
+            let (found, ids) = owes::team_ask(shared, id).await?;
+            let Some(asked) = found else {
                 let asks = if ids.is_empty() {
                     "none".to_owned()
                 } else {
@@ -944,7 +944,7 @@ pub(crate) async fn team_asked(
                     "team has no open ask {id}; its asks: {asks}"
                 )));
             };
-            (place, added, false)
+            (asked.place, asked.added, true)
         }
     };
     let question = place

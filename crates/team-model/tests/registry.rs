@@ -136,6 +136,20 @@ fn the_base_registry_is_valid_and_reads_into_typed_projects_in_file_order() {
 }
 
 #[test]
+fn a_project_is_looked_up_by_its_name_and_an_unknown_one_is_refused_naming_the_known_ones() {
+    let registry = checked(BASE).expect("valid");
+    let beta = registry.project("beta").expect("beta");
+    assert_eq!(beta.repo, "owner/beta");
+    assert_eq!(
+        registry.project("nope"),
+        Err(ConfigReason::ProjectUnknown {
+            name: "nope".to_owned(),
+            known: vec!["alpha".to_owned(), "beta".to_owned()],
+        })
+    );
+}
+
+#[test]
 fn a_project_resolves_its_rooted_paths_and_the_defaults_a_project_without_a_key_has() {
     let registry = checked(BASE).expect("valid");
     let home = Path::new("/h");
