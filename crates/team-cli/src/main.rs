@@ -41,7 +41,7 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::client::ClientError;
 use team_api::help;
 use team_api::wire::{DigestPost, PostInboxRequest, UptakeQuery, UptakeTool};
-use team_cli::{codegraph_mcp, mcp, resend};
+use team_cli::{codegraph_mcp, docs_check, mcp, resend};
 use team_model::error::{Error, FileAction, PlatformReason};
 use team_model::ids::TaskId;
 use team_model::lease::Role;
@@ -91,7 +91,7 @@ enum Group {
     Uptake(UptakeCommand),
     #[command(
         about = "Serve the team's messaging MCP server over stdio for one session",
-        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing.\nA report teamd does not answer with a verdict or a refusal is kept on the server's unanswered list, in memory for the life of the process, and sent again under its id after 1, 2, 4, 8 and 15 seconds, then every 15, while fewer than --resend-for seconds have passed since the call began, a wait cut to the time left; each send waits for teamd's answer the time left, at least 1 second and at most 150; then the answer says it is not recorded yet, and a later call with the same kind and fields sends it again under the same id.\nReads no cancel: a call Claude Code cancels runs its resends on, and when teamd answers within them the report leaves the list, so a later call with the same kind and fields sends it under a new id and it is logged twice.\nWith --task T0, the load check's, it lists the report tool and refuses every report, sending nothing."
+        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing.\nA report teamd does not answer with a verdict or a refusal is kept on the server's unanswered list, in memory for the life of the process, and sent again under its id after 1, 2, 4, 8 and 15 seconds, then every 15, while fewer than --resend-for seconds have passed since the call began, a wait cut to the time left; each send waits for teamd's answer the time left, at least 1 second and at most 150; then the answer says it is not recorded yet, and a later call with the same kind and fields sends it again under the same id.\nReads no cancel: a call Claude Code cancels runs its resends on, and when teamd answers within them the report leaves the list, so a later call with the same kind and fields sends it under a new id and it is logged twice.\nWith --project and --worktree, each of which needs the other, a review-ready, a merged-base or a pr first runs the docs_check projects.toml names for the project, read again at each such report, as bash -c in the worktree, for at most 60 seconds, with no stdin and GIT_TERMINAL_PROMPT=0; every other kind, a project with no docs_check and a server with neither option run nothing, and a report still on the unanswered list, sent again with the same kind and fields, is not checked again.\nThe check's exit 0 sends the report; exit 1 with something on its stdout refuses the report, sending nothing, with its stdout and stderr, cut at 8,000 characters.\nAny other end means the check did not run: another exit code, exit 1 with a blank stdout, a signal, the 60 seconds passed, a check that cannot start, a projects.toml that does not read or that holds no such project; the report is sent, and its answer ends with a line saying why the check did not run and to run it by hand.\nWith --task T0, the load check's, it lists the report tool and refuses every report, sending nothing."
     )]
     Mcp {
         #[arg(
@@ -110,6 +110,20 @@ enum Group {
             help = "How long a report teamd does not answer is sent again under its id, in whole seconds from 1; 120 when not given"
         )]
         resend_for: u64,
+        #[arg(
+            long,
+            value_name = "NAME",
+            requires = "worktree",
+            help = "The project whose docs_check is run in --worktree before a report that gives a head to review; with neither option, no check runs"
+        )]
+        project: Option<String>,
+        #[arg(
+            long,
+            value_name = "DIR",
+            requires = "project",
+            help = "The worktree --project's docs_check is run in"
+        )]
+        worktree: Option<PathBuf>,
     },
     #[command(
         name = "codegraph-mcp",
@@ -1144,6 +1158,8 @@ fn run(
             task,
             session,
             resend_for,
+            project,
+            worktree,
         } => {
             let platform = platform(os)?;
             let mut server = mcp::Server {
@@ -1157,6 +1173,13 @@ fn run(
                 clock: &resend::SystemClock,
                 sleeper: &resend::ThreadSleeper,
                 unanswered: Vec::new(),
+                docs_check: project
+                    .zip(worktree)
+                    .map(|(project, worktree)| docs_check::Settings {
+                        project,
+                        worktree,
+                        limit: docs_check::LIMIT,
+                    }),
             };
             server
                 .serve(&mut io::BufReader::new(stdin), out.stdout)
