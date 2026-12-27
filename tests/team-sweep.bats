@@ -3929,15 +3929,21 @@ assistant-handoff: team-assistant list printed no list: fix what team-assistant 
 # log is there, so the look starts that view. Before it hangs it makes a directory in its TMPDIR
 # with no trap to remove it, as a script that TERM ends before its trap is set leaves its mktemp,
 # and starts a writer, its pid in $STUB_FIXTURES/writer.pid, that makes a file in its TMPDIR
-# later, as a script's own background read goes on once TERM has ended the script.
+# later, as a script's own background read goes on once TERM has ended the script. The writer's
+# sleep is started before either pid is there: one started after the look's end has listed the
+# processes below its views would get no TERM and outlive the writer.
 hanging_handoffs() {
   queue_room
   handoff_sent H1 task assistant coordinator 45
   ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-assistant"
   stub_script team-assistant <<'SH'
 mktemp -d >/dev/null
-("$(command -pv sleep)" 900; : >"${TMPDIR:-/tmp}/late") &
-echo "$!" >"$STUB_FIXTURES/writer.pid"
+("$(command -pv sleep)" 900 &
+  echo "$BASHPID" >"$STUB_FIXTURES/writer.pid"
+  wait "$!"
+  : >"${TMPDIR:-/tmp}/late") &
+tries=0
+until [[ -s $STUB_FIXTURES/writer.pid ]] || ((++tries > 500)); do "$(command -pv sleep)" 0.02; done
 echo "$$" >"$STUB_FIXTURES/assistant.pid.new"
 mv "$STUB_FIXTURES/assistant.pid.new" "$STUB_FIXTURES/assistant.pid"
 exec "$(command -pv sleep)" 900

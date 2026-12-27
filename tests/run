@@ -291,9 +291,10 @@ fi
 # Every shell file (bin/lib/shell-files.sh's shape: *.sh, *.bash, *.bats or a sh or bash shebang)
 # under bin/, tests/, servers/ and toolkits/. This scope is shellcheck's own, wider than the tests'
 # source files the pre-commit hook and tests/helpers/shell_source.py read: it keeps tests/fixtures/,
-# whose scripts run in tests, and leaves out tests/vendor, servers/node_modules and servers/.*.
+# whose scripts run in tests, and leaves out tests/vendor, servers/node_modules,
+# servers/lsp/node_modules and servers/.*.
 shell_scripts() {
-  (cd "$root" && find bin tests servers toolkits \( -path tests/vendor -o -path servers/node_modules -o -path 'servers/.*' \) -prune -o -type f -print0 | sort -z) |
+  (cd "$root" && find bin tests servers toolkits \( -path tests/vendor -o -path servers/node_modules -o -path servers/lsp/node_modules -o -path 'servers/.*' \) -prune -o -type f -print0 | sort -z) |
     shell_files_among "$root" | tr '\0' '\n'
 }
 

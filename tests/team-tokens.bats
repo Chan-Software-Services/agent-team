@@ -1000,7 +1000,7 @@ compaction_fixture() {
 @test "the report gives cost per outcome, relaunches and re-reviews from the ledger" {
   report_fixture
   report_json
-  assert_equal "$(q '.outcomes | del(.reviewer_models, .builder_models, .builder_toolkits, .reviewer_toolkits)')" \
+  assert_equal "$(q '.outcomes | del(.reviewer_models, .builder_models, .builder_toolkits, .reviewer_toolkits, .language_servers, .language_servers_note)')" \
     '{"sessions":[{"role":"planner","sessions":1,"w":0.69,"median_w":0.69,"mean_w":0.69,"p90_w":0.69},{"role":"builder","sessions":4,"w":2.54,"median_w":0.62,"mean_w":0.635,"p90_w":0.8},{"role":"reviewer","sessions":2,"w":0.75,"median_w":0.375,"mean_w":0.375,"p90_w":0.5}],"counts":{"merged":1,"tickets_done":2,"reviews":2,"pass":1,"findings":1,"launches":9},"complete_tasks":{"count":1,"merged":1,"tickets_done":1,"reviews":2},"measures":{"worker_w_per_merge":3.36,"worker_w_per_ticket":3.36,"builder_w_per_ticket":1.92,"reviewer_w_per_review":0.375,"coordinator_w_per_merge":2.53,"coordinator_w_per_launch":0.281111}}'
   assert_equal "$(q '.relaunches')" \
     '{"reasons":[{"reason":"stow or handoff","count":1,"with_replies":1,"warmup_w":0.62,"median_w":0.62}],"all":1,"warmup_w":0.62}'
@@ -1440,11 +1440,104 @@ tool SendMessage: 1 1 1"
   time_fixture
   run_bin -0 team-tokens time
   if grep CONTENT <<<"$output"; then false; fi
-  assert_equal "$(jq -sc 'map(keys_unsorted) | unique' <<<"$output")" '[["day","machine","session","first","last","keys","waits"]]'
+  assert_equal "$(jq -sc 'map(keys_unsorted) | unique' <<<"$output")" '[["day","machine","session","first","last","keys","waits","counts"]]'
   assert_equal "$(jq -sc 'map(.keys[] | keys_unsorted) | unique' <<<"$output")" '[["seconds","calls","longest"]]'
   assert_equal "$(jq -sc 'map(.waits[] | keys_unsorted) | unique' <<<"$output")" '[["from","to","key"]]'
   assert_equal "$(jq -sc '[.[] | .day, .machine, .session, .first, .last, .waits[].from, .waits[].to | type] | unique' <<<"$output")" '["string"]'
   assert_equal "$(jq -sc '[.[].keys[][] | type] | unique' <<<"$output")" '["number"]'
+  counts_fixture
+  run_bin -0 team-tokens time
+  if grep CONTENT <<<"$output"; then false; fi
+  assert_equal "$(jq -sc 'map(.counts | keys_unsorted) | unique' <<<"$output")" \
+    '[["search_calls","edits","diagnostic_sets","diagnostic_sets_acted","error_sets","error_sets_acted"]]'
+  assert_equal "$(jq -sc '[.[].counts | (del(.edits) | .[]), .edits[] | . == floor] | unique' <<<"$output")" '[true]'
+}
+
+# The counts' fixture, fixtures/team-tokens/counts/: a builder abababab's transcript, its paths,
+# texts and commands marked CONTENT- but /w/Makefile and /w/.gitignore, whose lines are:
+# - 2026-10-20: an edit of a.py, then a first diagnostics attachment, on a.py (a warning and an
+#   Error), b b.ts (its uri's space encoded; severity 1), c.js (no error), i.py (an Error),
+#   p.py (a warning) and clean.py (no diagnostic); edits of a.py, b b.ts and p.py; a second
+#   attachment, on c.js (ERROR) and on i.py with nothing left, so an edit of each then acts on the
+#   second's c.js alone; a third, on d.py (error), plain.mjs (a plain path, no uri; 1), f.py (1),
+#   g.py twice (an Error and a hint) and h.py (severities true, "1", null and 1.5: no error); d.py
+#   read, and edited only by a subagent; plain.mjs edited; malformed attachments (no files, files a
+#   string, a file with no uri or a number for one, one that is no object, diagnostics missing, a
+#   string or holding none), an attachment that is no object, a subagent's, a line cut short; and a
+#   Bash call that searches twice;
+# - 2026-10-21: g.py's edit, a day after its diagnostics; a Write per extension case; a NotebookEdit
+#   and an Edit with no path; an attachment on n.ipynb (an Error, then only a NotebookEdit) and
+#   o.py; and f.py's edit, the session's last line, which acts on nothing.
+counts_fixture() {
+  rm -rf "${HOME:?}/.claude/projects"
+  cp -R "$BATS_TEST_DIRNAME/fixtures/team-tokens/counts/projects" "$HOME/.claude/projects"
+  cp "$BATS_TEST_DIRNAME/fixtures/team-tokens/counts/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
+}
+
+@test "a time row counts edits by extension, and the files diagnosed, with an error, and edited after, on the diagnostics' day" {
+  counts_fixture
+  run_bin -0 --separate-stderr team-tokens time
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c '[.day, .counts]' <<<"$output")" \
+    '["2026-10-20",{"search_calls":1,"edits":{".js":1,".mjs":1,".py":4,".ts":1},"diagnostic_sets":11,"diagnostic_sets_acted":6,"error_sets":8,"error_sets_acted":5}]
+["2026-10-21",{"search_calls":0,"edits":{"":6,".cjs":1,".gz":1,".ipynb":2,".py":2},"diagnostic_sets":2,"diagnostic_sets_acted":0,"error_sets":1,"error_sets_acted":0}]'
+}
+
+@test "a time row counts a Bash call that runs a search program, once, and no other call" {
+  # Each command, then the search calls it counts as.
+  local cases=(
+    'grep -rn x .' 1
+    'egrep x f' 1
+    'fgrep x f' 1
+    '/usr/bin/rg x' 1
+    'ag x' 1
+    'ack x' 1
+    'find . -name x' 1
+    'fd x' 1
+    'cat f | grep x | grep -v y; rg z' 1
+    'cd d && timeout 60 env LC_ALL=C nice -n 5 rg x' 1
+    'if ! grep -q x f; then echo no; fi' 1
+    'n=$(grep -c x f)' 1
+    'git grep x' 1
+    'git -C d --no-pager -c color.ui=never grep x' 1
+    'git --git-dir=d/.git grep x' 1
+    $'cat > f <<\'EOF\'\ngrep x f\nEOF' 0
+    $'cat > f <<\'EOF\'\ngrep x f\nEOF\nrg y f' 1
+    'git log --grep x' 0
+    'git -C grep status' 0
+    'git commit -m grep' 0
+    'echo "x; grep y"' 0
+    'pgrep x' 0
+    'ls find' 0
+    '# grep x' 0
+    '' 0
+  )
+  local projects=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-1 i session expected=
+  rm -r "${HOME:?}/.claude/projects"
+  mkdir -p "$projects"
+  : >"$TEAM_HOME/ledger.jsonl"
+  for ((i = 0; i < ${#cases[@]}; i += 2)); do
+    session=$(printf 'c%07d-0000-4000-8000-000000000000' "$i")
+    printf '{"ts":"2026-10-20T09:00:00Z","task":"T1","event":"launch","role":"builder","session":"%s"}\n' "${session:0:8}" >>"$TEAM_HOME/ledger.jsonl"
+    # A Monitor's command and a Grep call are no Bash search.
+    jq -nc --arg command "${cases[i]}" --arg session "$session" '
+      {type: "assistant", timestamp: "2026-10-20T10:00:01.000Z", sessionId: $session, requestId: "req",
+       message: {stop_reason: "tool_use", content: [
+         {type: "tool_use", id: "toolu_1", name: "Bash", input: {command: $command}},
+         {type: "tool_use", id: "toolu_2", name: "Monitor", input: {command: "grep x f"}},
+         {type: "tool_use", id: "toolu_3", name: "Grep", input: {pattern: "x"}}]}},
+      {type: "user", timestamp: "2026-10-20T10:00:03.000Z", sessionId: $session,
+       message: {content: [{type: "tool_result", tool_use_id: "toolu_1", content: "out"}]}}' >"$projects/$session.jsonl"
+    expected+="${cases[i + 1]} ${cases[i]@Q}"$'\n'
+  done
+  run_bin -0 team-tokens time
+  local got=
+  i=0
+  while read -r count; do
+    got+="$count ${cases[i]@Q}"$'\n'
+    i=$((i + 2))
+  done < <(jq .counts.search_calls <<<"$output")
+  assert_equal "$got" "$expected"
 }
 
 @test "time keeps the rows of the days --since and --until name, and with no launch prints none" {
@@ -1752,7 +1845,7 @@ read 1 of 4 transcripts; wrote 1 time file"
   mv "$BATS_TEST_TMPDIR/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
   local version usage_before
   version=$(jq .version "$scan")
-  assert_equal "$version" 7
+  assert_equal "$version" 8
   # Version 3's scan state, written before a heredoc's body was left out of a command's name.
   jq ".version = 3" "$scan" >"$BATS_TEST_TMPDIR/scan" && mv "$BATS_TEST_TMPDIR/scan" "$scan"
   usage_before=$(fingerprint "$usage"/*.jsonl)
@@ -1772,14 +1865,15 @@ read 3 of 3 transcripts; wrote 2 time files"
     no_turn_end=$chain_dir/c4c4c4c4-0000-4000-8000-000000000004.jsonl \
     grows=$chain_dir/c5c5c5c5-0000-4000-8000-000000000005.jsonl \
     subagent=$chain_dir/c5c5c5c5-0000-4000-8000-000000000005/subagents/agent-a1.jsonl \
-    d=2026-11-14 next=2026-11-15 transcripts=6 side='{"isSidechain":true,"agentId":"a1"}' file n=0
-  for file in "$calls" "$background" "$idle" "$no_turn_end"; do
+    diagnosed=$chain_dir/c6c6c6c6-0000-4000-8000-000000000006.jsonl \
+    d=2026-11-14 next=2026-11-15 transcripts=7 side='{"isSidechain":true,"agentId":"a1"}' file n=0
+  for file in "$calls" "$background" "$idle" "$no_turn_end" "$diagnosed"; do
     launch_session "${file##*/}"
   done
 
   # Before midnight: two calls open; two background calls open and the session idle; a session
-  # idle; one idle after a turn no turn_duration line ended; and a reply and a subagent's, each
-  # with its first line only.
+  # idle; one idle after a turn no turn_duration line ended; one idle with a file diagnosed and not
+  # edited since; and a reply and a subagent's, each with its first line only.
   ask "$calls" "${d}T23:50:00.000Z"
   say "$calls" "${d}T23:59:00.000Z" req_c1 5 "$(call toolu_a "make a"),$(call toolu_b "make b")"
   ask "$background" "${d}T23:50:00.000Z"
@@ -1792,19 +1886,24 @@ read 3 of 3 transcripts; wrote 2 time files"
   turn_end "$idle" "${d}T23:59:00.000Z"
   ask "$no_turn_end" "${d}T23:50:00.000Z"
   say "$no_turn_end" "${d}T23:59:00.000Z" req_n1 5 "" '{"message":{"stop_reason":"end_turn"}}'
+  ask "$diagnosed" "${d}T23:50:00.000Z"
+  entry "$diagnosed" "${d}T23:57:00.000Z" '{"type":"attachment","attachment":{"type":"diagnostics","files":[{"uri":"file:///w/a.py","diagnostics":[{"severity":"Error"}]}]}}'
+  say "$diagnosed" "${d}T23:58:00.000Z" req_d1 5
+  turn_end "$diagnosed" "${d}T23:59:00.000Z"
   say "$grows" "${d}T23:59:59.000Z" req_g1 5
   say "$subagent" "${d}T23:59:59.000Z" req_s1 5 "" "$side"
   TEAM_TOKENS_NOW=${d}T23:59:59Z run_bin -0 team-tokens export
-  assert_equal "$output" "read 6 of 6 transcripts; no day file changed; 6 transcripts hold today's replies or time, left for a later export"
+  assert_equal "$output" "read 7 of 7 transcripts; no day file changed; 7 transcripts hold today's replies or time, left for a later export"
   TEAM_TOKENS_NOW=${next}T00:00:01Z
   run_bin -0 team-tokens export
-  assert_contains "${lines[-1]}" "read 6 of 6 transcripts; wrote 1 day file and 1 time file"
+  assert_contains "${lines[-1]}" "read 7 of 7 transcripts; wrote 1 day file and 1 time file"
   same_as_no_state
 
   # After it, each meets every part of the settled rule but its own: the calls' turn ended with no
   # result and a new one replied; so did the background calls' session; the idle one has only a
   # subagent's line, an older version's, and is idle still; the fourth has a new turn and still no
-  # turn_duration line; and the two replies have grown, with no request after them.
+  # turn_duration line; the diagnosed one has a new turn and no edit; and the two replies have
+  # grown, with no request after them.
   turn_end "$calls" "${next}T00:00:05.000Z"
   ask "$calls" "${next}T00:00:10.000Z"
   say "$calls" "${next}T00:00:20.000Z" req_c2 7
@@ -1813,11 +1912,13 @@ read 3 of 3 transcripts; wrote 2 time files"
   say "$idle" "${next}T00:00:20.000Z" req_i2 7 "" "$side"
   ask "$no_turn_end" "${next}T00:00:10.000Z"
   say "$no_turn_end" "${next}T00:00:20.000Z" req_n2 7
+  ask "$diagnosed" "${next}T00:00:10.000Z"
+  say "$diagnosed" "${next}T00:00:20.000Z" req_d2 7
   say "$grows" "${next}T00:00:02.000Z" req_g1 60
   say "$subagent" "${next}T00:00:02.000Z" req_s1 60 "" "$side"
   TEAM_TOKENS_NOW=${next}T00:01:00Z
   run_bin -0 team-tokens export
-  assert_contains "${lines[-1]}" "read 6 of 6 transcripts"
+  assert_contains "${lines[-1]}" "read 7 of 7 transcripts"
   same_as_no_state
 
   # What each waited for comes, and changes its first day's row or reply.
@@ -1828,6 +1929,8 @@ read 3 of 3 transcripts; wrote 2 time files"
   ask "$idle" "${next}T00:02:00.000Z" "<cross-session-message from=x>go"
   turn_end "$no_turn_end" "${next}T00:02:00.000Z"
   ask "$no_turn_end" "${next}T00:02:20.000Z"
+  say "$diagnosed" "${next}T00:02:00.000Z" req_d3 7 '{"type":"tool_use","id":"toolu_e","name":"Edit","input":{"file_path":"/w/a.py"}}'
+  returned "$diagnosed" "${next}T00:02:01.000Z" toolu_e
   say "$grows" "${next}T00:02:00.000Z" req_g1 120
   say "$grows" "${next}T00:02:10.000Z" req_g2 9
   say "$subagent" "${next}T00:02:00.000Z" req_s1 120 "" "$side"
@@ -1835,14 +1938,14 @@ read 3 of 3 transcripts; wrote 2 time files"
   cp -R "$usage" "$BATS_TEST_TMPDIR/before"
   TEAM_TOKENS_NOW=${next}T00:03:00Z
   run_bin -0 team-tokens export
-  assert_contains "${lines[-1]}" "read 6 of 6 transcripts; wrote 1 day file and 1 time file"
-  # Each of the four launched sessions' rows changed, and both replies.
-  assert_equal "$(diff <(jq -c . "$BATS_TEST_TMPDIR/before/time/$d.jsonl") <(jq -c . "$usage/time/$d.jsonl") | grep -c '^>')" 4
+  assert_contains "${lines[-1]}" "read 7 of 7 transcripts; wrote 1 day file and 1 time file"
+  # Each of the five launched sessions' rows changed, and both replies.
+  assert_equal "$(diff <(jq -c . "$BATS_TEST_TMPDIR/before/time/$d.jsonl") <(jq -c . "$usage/time/$d.jsonl") | grep -c '^>')" 5
   assert_equal "$(jq -r 'select(.output == 120) | .request' "$usage/$d.jsonl" | paste -sd ' ')" "req_g1 req_s1"
   same_as_no_state
 
-  # Now all six are settled: more turns are not read, and the first day's files stay right.
-  for file in "$calls" "$background" "$idle" "$no_turn_end" "$grows" "$subagent"; do
+  # Now all seven are settled: more turns are not read, and the first day's files stay right.
+  for file in "$calls" "$background" "$idle" "$no_turn_end" "$diagnosed" "$grows" "$subagent"; do
     n=$((n + 1))
     ask "$file" "${next}T00:05:00.000Z"
     say "$file" "${next}T00:05:10.000Z" "req_z$n" 11 "" "$([[ $file != "$subagent" ]] || echo "$side")"
@@ -1850,16 +1953,16 @@ read 3 of 3 transcripts; wrote 2 time files"
   done
   TEAM_TOKENS_NOW=${next}T00:06:00Z
   run_bin -0 team-tokens export
-  assert_equal "$output" "read 0 of 6 transcripts; no day file changed; 6 transcripts hold today's replies or time, left for a later export"
+  assert_equal "$output" "read 0 of 7 transcripts; no day file changed; 7 transcripts hold today's replies or time, left for a later export"
   same_as_no_state
 
   # The next day's first export writes the second day, and the one after it reads none.
   TEAM_TOKENS_NOW=2026-11-16T00:00:01Z
   run_bin -0 team-tokens export
-  assert_contains "${lines[-1]}" "read 6 of 6 transcripts; wrote 1 day file and 1 time file"
+  assert_contains "${lines[-1]}" "read 7 of 7 transcripts; wrote 1 day file and 1 time file"
   same_as_no_state
   run_bin -0 team-tokens export
-  assert_equal "$output" "read 0 of 6 transcripts; no day file changed"
+  assert_equal "$output" "read 0 of 7 transcripts; no day file changed"
 }
 
 @test "a transcript holding today's replies is read again when unsettled and changed, or smaller, or the day moves on" {
@@ -1960,6 +2063,33 @@ read 1 of 4 transcripts; wrote 1 day file"
   [[ ! -e $TEAM_HOME/usage ]]
 }
 
+@test "a time day file written before the counts reads as having none, until the next export fills them in, once" {
+  counts_fixture
+  run_bin -0 team-tokens export
+  local after day
+  after=$(cat "$TEAM_HOME/$time_day"/*.jsonl)
+  for day in 2026-10-20 2026-10-21; do
+    jq -c 'del(.counts)' "$TEAM_HOME/$time_day/$day.jsonl" >"$BATS_TEST_TMPDIR/day"
+    mv "$BATS_TEST_TMPDIR/day" "$TEAM_HOME/$time_day/$day.jsonl"
+  done
+  jq '.version = 7' "$scan" >"$BATS_TEST_TMPDIR/scan" && mv "$BATS_TEST_TMPDIR/scan" "$scan"
+  # The 20th's row stands as its file has it; the 21st, the last file's day, is read live.
+  run_bin -0 --separate-stderr team-tokens time
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c '[.day, has("counts")]' <<<"$output")" '["2026-10-20",false]
+["2026-10-21",true]'
+  run_bin -0 team-tokens export
+  assert_equal "$output" "usage/home-pc/time/2026-10-20.jsonl: 1 session, 0 new
+usage/home-pc/time/2026-10-21.jsonl: 1 session, 0 new
+read 1 of 1 transcripts; wrote 2 time files"
+  assert_equal "$(cat "$TEAM_HOME/$time_day"/*.jsonl)" "$after"
+  local before
+  before=$(fingerprint "$TEAM_HOME" "$scan")
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 0 of 1 transcripts; no day file changed"
+  assert_equal "$(fingerprint "$TEAM_HOME" "$scan")" "$before"
+}
+
 @test "time prints every machine's time day files and this machine's live rows from its last one on" {
   time_fixture
   local ffff=ffffffff-6666-4666-8666-666666666666
@@ -1997,14 +2127,176 @@ read 1 of 4 transcripts; wrote 1 day file"
   assert_equal "$stderr" "team-tokens: cannot read the time: $TEAM_HOME/$time_day/2026-10-20.jsonl holds a line that is no time row; fix or remove it"
   run_bin -1 --separate-stderr team-tokens export
   assert_equal "$stderr" "team-tokens: cannot export: $TEAM_HOME/$time_day/2026-10-20.jsonl holds a line that is no time row; fix or remove it"
+  # The report reads the ledger strictly, so it gets one with no line that is no event.
+  : >"$TEAM_HOME/ledger.jsonl"
+  run_bin -1 --separate-stderr team-tokens
+  assert_equal "$stderr" "team-tokens: cannot read the time: $TEAM_HOME/$time_day/2026-10-20.jsonl holds a line that is no time row; fix or remove it"
 }
 
-@test "the report never reads a time day file" {
+@test "a time day file's rows change no table of the report but the language servers one" {
   report_fixture
   report_json
   local without=$json
   mkdir -p "$TEAM_HOME/usage/home-pc/time"
-  printf '{"day":"2026-10-20","machine":"home-pc","session":"c0","first":"2026-10-20T08:00:00.000Z","last":"2026-10-20T09:00:00.000Z","keys":{},"waits":[]}\n' >"$TEAM_HOME/usage/home-pc/time/2026-10-20.jsonl"
+  printf '{"day":"2026-10-20","machine":"home-pc","session":"b1b1b1b1","first":"2026-10-20T09:10:00.000Z","last":"2026-10-20T09:50:00.000Z","keys":{"tool Read":{"seconds":1,"calls":3,"longest":1}},"waits":[],"counts":{"search_calls":2}}\n' >"$TEAM_HOME/usage/home-pc/time/2026-10-20.jsonl"
   report_json
-  assert_equal "$json" "$without"
+  assert_equal "$(q '[.outcomes.language_servers[] | [.role, .read_calls_per_session, .search_calls_per_session]]')" '[["builder",3,2]]'
+  assert_equal "$(q 'del(.outcomes.language_servers)')" "$(jq -c 'del(.outcomes.language_servers)' <<<"$without")"
+}
+
+# The language servers table's fixture, fixtures/team-tokens/language-servers/: a ledger, two
+# machines' time day files and this machine's costs.jsonl, with no transcript and no reply, so a
+# report of it names its --since. In the window, agent-team's but for T4 (conventioner):
+# - T1's planner a1 ([lsp]): 5 LSP, 4 Read and 3 search calls, and a second day's row from before
+#   the counts (9 LSP, 90 Read), which counts nothing; its cost line, by its full id, 1.5 GiB;
+# - [lsp] builders: T1's b1 over two days (3 LSP, 6 Read, 1 search, .py and .sh edits, 5 sets, 3
+#   acted on, 2 with an error, 1 acted on; cost lines of 1, 2 and 1 GiB), T1's b3 (1 LSP, edits of
+#   .sh and of no extension; 4 GiB) and b4 (3 Read, 1 search; 9 GiB) and, on the laptop, T3's b2
+#   (3 Read, 2 searches, a .ts edit, no diagnostic, no cost line);
+# - T2's builders with no toolkit: c1 (10 Read, 8 searches, a .md edit, 2 sets; a cost line whose
+#   peak is no number), c2, whose one row is from before the counts, and c3, with no row;
+# - T4's reviewer d1 ([lsp, browser, lsp], 6 Read, 2 searches); and T0's builder e1 and T1's ops
+#   e2, in no row.
+# costs.jsonl also has lines naming no session: a builder's, one from before the window and an ops
+# session's; a gate's; and two that are no cost line.
+servers_fixture() {
+  rm -r "${HOME:?}/.claude/projects"
+  cp -R "$BATS_TEST_DIRNAME/fixtures/team-tokens/language-servers/usage" "$TEAM_HOME/usage"
+  cp "$BATS_TEST_DIRNAME/fixtures/team-tokens/language-servers/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
+  costs=$HOME/.local/state/agent-team/capacity/costs.jsonl
+  mkdir -p "${costs%/*}"
+  cp "$BATS_TEST_DIRNAME/fixtures/team-tokens/language-servers/costs.jsonl" "$costs"
+}
+
+# The rows of the last report_json's language servers list, each as [role, project, toolkits,
+# sessions], one per line.
+servers_rows() {
+  q '.outcomes.language_servers[] | [.role, .project, (.toolkits | join("+")), .sessions]'
+}
+
+@test "the report gives each role, project and toolkits' use of the language servers, its diagnostics and memory" {
+  servers_fixture
+  report_json --since 2026-10-20T00:00Z
+  assert_equal "$(q '.outcomes.language_servers[]')" \
+    '{"role":"builder","project":"agent-team","toolkits":[],"sessions":1,"lsp_sessions":0,"lsp_share":0,"lsp_calls":0,"lsp_calls_per_session":0,"read_calls_per_session":10,"search_calls_per_session":8,"served_edit_sessions":0,"diagnosed_sessions":0,"diagnosed_share":null,"diagnostic_sets":2,"diagnostic_sets_per_session":2,"diagnostic_sets_acted":0,"diagnostic_sets_acted_per_session":0,"error_sets":0,"error_sets_per_session":0,"error_sets_acted":0,"error_sets_acted_per_session":0,"memory_sessions":0,"memory_median_gib":null,"memory_max_gib":null}
+{"role":"builder","project":"agent-team","toolkits":["lsp"],"sessions":4,"lsp_sessions":2,"lsp_share":0.5,"lsp_calls":4,"lsp_calls_per_session":1,"read_calls_per_session":3,"search_calls_per_session":1,"served_edit_sessions":2,"diagnosed_sessions":1,"diagnosed_share":0.5,"diagnostic_sets":5,"diagnostic_sets_per_session":1.25,"diagnostic_sets_acted":3,"diagnostic_sets_acted_per_session":0.75,"error_sets":2,"error_sets_per_session":0.5,"error_sets_acted":1,"error_sets_acted_per_session":0.25,"memory_sessions":3,"memory_median_gib":4,"memory_max_gib":9}
+{"role":"planner","project":"agent-team","toolkits":["lsp"],"sessions":1,"lsp_sessions":1,"lsp_share":1,"lsp_calls":5,"lsp_calls_per_session":5,"read_calls_per_session":4,"search_calls_per_session":3,"served_edit_sessions":0,"diagnosed_sessions":0,"diagnosed_share":null,"diagnostic_sets":0,"diagnostic_sets_per_session":0,"diagnostic_sets_acted":0,"diagnostic_sets_acted_per_session":0,"error_sets":0,"error_sets_per_session":0,"error_sets_acted":0,"error_sets_acted_per_session":0,"memory_sessions":1,"memory_median_gib":1.5,"memory_max_gib":1.5}
+{"role":"reviewer","project":"conventioner","toolkits":["browser","lsp"],"sessions":1,"lsp_sessions":0,"lsp_share":0,"lsp_calls":0,"lsp_calls_per_session":0,"read_calls_per_session":6,"search_calls_per_session":2,"served_edit_sessions":0,"diagnosed_sessions":0,"diagnosed_share":null,"diagnostic_sets":0,"diagnostic_sets_per_session":0,"diagnostic_sets_acted":0,"diagnostic_sets_acted_per_session":0,"error_sets":0,"error_sets_per_session":0,"error_sets_acted":0,"error_sets_acted_per_session":0,"memory_sessions":0,"memory_median_gib":null,"memory_max_gib":null}'
+  assert_equal "$(q '.outcomes.language_servers_note')" '{"without_counts":1,"unnamed_costs":1,"costs_error":null}'
+}
+
+@test "the language servers table prints as text after the reviewer toolkits table, its notes under it" {
+  servers_fixture
+  run_bin -0 team-tokens --since 2026-10-20T00:00Z --until 2026-10-21T16:00Z
+  section=${output#*$'\n'"Reviewer launches by toolkits"}
+  section=${section%%$'\n\n'"## Relaunches"$'\n'*}
+  section=${section#*$'\n'"Language servers by toolkits"}
+  assert_contains "${section%%$'\n\n'*}" "acted on when edited after, an upper bound, since that edit may have been for something else; a diagnostic's shape was read from Claude Code's binary and never seen in a real transcript;"
+  assert_equal "${section#*$'\n\n'}" "| Role | Project | Toolkits | Sessions | LSP sessions | LSP share | LSP calls | Per session | Reads per session | Searches per session | Served edits | Diagnosed | Diagnosed share | Sets | Per session | Acted | Per session | Error sets | Per session | Errors acted | Per session | Memory of | Median GiB | Max GiB |
+| - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| builder | agent-team | none | 1 | 0 | 0.0% | 0 | 0.00 | 10.0 | 8.0 | 0 | 0 | - | 2 | 2.0 | 0 | 0.00 | 0 | 0.00 | 0 | 0.00 | 0 | - | - |
+| builder | agent-team | lsp | 4 | 2 | 50.0% | 4 | 1.0 | 3.0 | 1.0 | 2 | 1 | 50.0% | 5 | 1.2 | 3 | 0.75 | 2 | 0.50 | 1 | 0.25 | 3 | 4.0 | 9.0 |
+| planner | agent-team | lsp | 1 | 1 | 100.0% | 5 | 5.0 | 4.0 | 3.0 | 0 | 0 | - | 0 | 0.00 | 0 | 0.00 | 0 | 0.00 | 0 | 0.00 | 1 | 1.5 | 1.5 |
+| reviewer | conventioner | browser+lsp | 1 | 0 | 0.0% | 0 | 0.00 | 6.0 | 2.0 | 0 | 0 | - | 0 | 0.00 | 0 | 0.00 | 0 | 0.00 | 0 | 0.00 | 0 | - | - |
+
+Left out: 1 session whose time rows were exported before they had counts.
+No memory for the sessions of 1 cost line that names no session."
+  # Every session of the table has its memory, so the line that names none is no matter.
+  run_bin -0 team-tokens --since 2026-10-21T00:00Z --until 2026-10-21T16:00Z --task T1
+  assert_contains "$output" "| builder | agent-team | lsp | 2 |"
+  [[ $output != *"No memory"* ]]
+  # With nothing to leave out and every cost line naming its session, no note.
+  rm "$TEAM_HOME/usage/home-pc/time/2026-10-20.jsonl"
+  sed -i '/"counts":/!d' "$TEAM_HOME/usage/home-pc/time/2026-10-21.jsonl"
+  sed -i '/"kind":"session/!d; /"session":/!d' "$costs"
+  run_bin -0 team-tokens --since 2026-10-20T00:00Z --until 2026-10-21T16:00Z
+  assert_contains "$output" "| builder | agent-team | lsp | 4 |"
+  [[ $output != *"Left out:"* && $output != *"No memory"* ]]
+  run_bin -0 team-tokens --help
+  assert_contains "$output" $'\n'"  Language servers by toolkits"$'\n'
+  assert_contains "$output" "language_servers [{role,"
+  # The header wraps its lines.
+  output=$(tr -s '# \n' ' ' <<<"$output")
+  assert_contains "$output" "those acted on (edited again after, an upper bound, since that edit may have been for something else)"
+  assert_contains "$output" "A diagnostic's shape was read from Claude Code's binary and never seen in a real transcript"
+}
+
+@test "with costs.jsonl missing or unreadable the language servers table has no memory, and says so" {
+  servers_fixture
+  rm "$costs"
+  report_json --since 2026-10-20T00:00Z
+  assert_equal "$(q '[.outcomes.language_servers[] | .memory_sessions, .memory_median_gib, .memory_max_gib] | unique')" '[null,0]'
+  assert_equal "$(q '.outcomes.language_servers_note')" '{"without_counts":1,"unnamed_costs":0,"costs_error":"No such file or directory"}'
+  run_bin -0 team-tokens --since 2026-10-20T00:00Z --until 2026-10-21T16:00Z
+  assert_contains "$output" $'\n'"No memory: cannot read ~/.local/state/agent-team/capacity/costs.jsonl (No such file or directory)."
+  # A directory in its place cannot be read either, whoever runs the test.
+  mkdir "$costs"
+  report_json --since 2026-10-20T00:00Z
+  assert_equal "$(q '.outcomes.language_servers_note.costs_error')" '"Is a directory"'
+}
+
+@test "--task, --since, --until and --machine narrow the language servers table" {
+  servers_fixture
+  report_json --since 2026-10-20T00:00Z --task T1
+  assert_equal "$(servers_rows)" '["builder","agent-team","lsp",3]
+["planner","agent-team","lsp",1]'
+  assert_equal "$(q '.outcomes.language_servers_note.without_counts')" 0
+  report_json --since 2026-10-20T00:00Z --machine laptop
+  assert_equal "$(servers_rows)" '["builder","agent-team","lsp",1]'
+  # b1 and the planner launched before --since.
+  report_json --since 2026-10-21T00:00Z
+  assert_equal "$(servers_rows)" '["builder","agent-team","lsp",3]
+["reviewer","conventioner","browser+lsp",1]'
+  # b1's second day is after --until, and so are the launches of the 21st.
+  report_json --since 2026-10-20T00:00Z --until 2026-10-20T23:00Z
+  assert_equal "$(servers_rows)" '["builder","agent-team","",1]
+["builder","agent-team","lsp",1]
+["planner","agent-team","lsp",1]'
+  assert_equal "$(q '.outcomes.language_servers[1] | [.lsp_calls, .diagnostic_sets]')" '[2,4]'
+  report_json --since 2026-10-20T00:00Z --task T9
+  assert_equal "$(q '.outcomes.language_servers')" '[]'
+}
+
+@test "the language servers table reads this machine's transcripts from its last time day file on" {
+  # The fixture's replies name no model, which the report warns of on stderr.
+  counts_fixture
+  run_bin -0 --separate-stderr team-tokens --since 2026-10-20T00:00Z --json
+  json=$output
+  # Both days are live: 13 files diagnosed, 6 of them edited after.
+  assert_equal "$(q '.outcomes.language_servers[] | [.role, .toolkits, .sessions, .served_edit_sessions, .diagnosed_share, .diagnostic_sets, .diagnostic_sets_acted, .error_sets, .error_sets_acted]')" \
+    '["builder",["lsp"],1,1,1,13,6,9,5]'
+  run_bin -0 team-tokens export
+  jq -c '.counts.diagnostic_sets = 1' "$TEAM_HOME/$time_day/2026-10-20.jsonl" >"$BATS_TEST_TMPDIR/day"
+  mv "$BATS_TEST_TMPDIR/day" "$TEAM_HOME/$time_day/2026-10-20.jsonl"
+  run_bin -0 --separate-stderr team-tokens --since 2026-10-20T00:00Z --json
+  json=$output
+  assert_equal "$(q '.outcomes.language_servers[].diagnostic_sets')" 3
+}
+
+@test "the served extensions are those of every toolkit of the checkout that declares a language server" {
+  servers_fixture
+  code_checkout
+  local kit
+  # The checkout's own toolkits, and one of each other form; .sh, .rst, .yml and .toml are only
+  # theirs.
+  for kit in file-form path-form array-form empty; do
+    cp -R "$BATS_TEST_DIRNAME/fixtures/load-check-lsp/$kit" "$CODE_CHECKOUT/toolkits/$kit"
+  done
+  mkdir -p "$CODE_CHECKOUT/toolkits/broken/.claude-plugin"
+  echo '{"lspServers":' >"$CODE_CHECKOUT/toolkits/broken/.claude-plugin/plugin.json"
+  echo '{"a":{"extensionToLanguage":5},"b":{"extensionToLanguage":[7]},"c":3}' >"$CODE_CHECKOUT/toolkits/broken/.lsp.json"
+  served() {
+    jq -c --arg ext "$1" 'if .session[:4] == "c1c1" then .counts.edits = {($ext): 1} else . end' \
+      "$BATS_TEST_DIRNAME/fixtures/team-tokens/language-servers/usage/home-pc/time/2026-10-20.jsonl" >"$TEAM_HOME/usage/home-pc/time/2026-10-20.jsonl"
+    report_json --since 2026-10-20T00:00Z --task T2
+    q '.outcomes.language_servers[].served_edit_sessions'
+  }
+  local ext
+  for ext in .py .tsx .rs .sh .rst .yml .toml; do
+    assert_equal "$ext $(served "$ext")" "$ext 1"
+  done
+  assert_equal "$(served .go)" 0
+  assert_equal "$(served "")" 0
+  rm -r "${CODE_CHECKOUT:?}/toolkits/file-form"
+  assert_equal "$(served .sh)" 0
 }

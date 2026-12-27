@@ -6,14 +6,14 @@
 #        team-tokens export [--through-now]
 #        team-tokens time [--since <ISO>] [--until <ISO>]
 #
-# The report reads every machine's day files in the team home's usage/<machine>/ (never a time
-# day file) and this machine's transcripts from the day of its last day file on (all of them when
-# it has none), one reply per request id wherever it appears, and weighs each reply at
-# bin/lib/prices.json's list prices ($w: a weight, not a bill), each cache write at its own
-# lifetime; a model with no price is weighed as claude-opus-5-6, with a warning on stderr. The
-# context mark, bin/lib/context-mark, is the long sessions table's threshold: one that is malformed
-# or missing fails the report (exit 1, naming the file and its rule), never export or time. It
-# joins each session to the ledger:
+# The report reads every machine's day files in the team home's usage/<machine>/ and this machine's
+# transcripts from the day of its last day file on (all of them when it has none), one reply per
+# request id wherever it appears, and weighs each reply at bin/lib/prices.json's list prices ($w: a
+# weight, not a bill), each cache write at its own lifetime; a model with no price is weighed as
+# claude-opus-5-6, with a warning on stderr. For the language servers table alone it also reads the
+# time rows, as time does (below). The context mark, bin/lib/context-mark, is the long sessions
+# table's threshold: one that is malformed or missing fails the report (exit 1, naming the file and
+# its rule), never export or time. It joins each session to the ledger:
 #   a launch whose 8-character session id begins the session's gives its role and task (task T0
 #     is team-test); the launch's machine is its own, else the machine its session's replies
 #     came from, else that of the other launches under the same /home/<user> or /Users/<user>;
@@ -93,7 +93,26 @@
 #                    empty list or none named), with how many have replies and, over those, a
 #                    builder's tickets done by --until (a ticket done is its task's latest builder
 #                    launch's), a reviewer's reviews and those with findings, their $w and $w per
-#                    ticket or per review
+#                    ticket or per review; and Language servers by toolkits, below
+#   Language servers by toolkits
+#                    the window's planner, builder and reviewer launches, but T0's, by role, project
+#                    and toolkits (as above), over their sessions with a time row that has counts
+#                    (time, below; a row without them counts nothing), its day from --since's to
+#                    --until's: the sessions; those that called the LSP tool, their share and the
+#                    calls; the Read calls and the Bash search calls a session; the sessions that
+#                    edited a served file, one whose extension a language server of any toolkit of
+#                    this checkout declares (in .lsp.json, or plugin.json's lspServers), those of
+#                    them that got a diagnostic, and their share; the files diagnosed (sets), those
+#                    acted on (edited again after, an upper bound, since that edit may have been
+#                    for something else), and the same of those with an error, each in all and a
+#                    session; and the sessions with a memory peak, with its median and largest, from
+#                    the cost lines of this machine's
+#                    ~/.local/state/agent-team/capacity/costs.jsonl that name them (the first 8
+#                    characters of both ids the same, a session's largest peak). A diagnostic's
+#                    shape was read from Claude Code's binary and never seen in a real transcript.
+#                    Notes under it: the sessions left out, whose rows all lack counts, and, while a
+#                    session has no peak, that costs.jsonl could not be read or how many of these
+#                    roles' lines in it since --since name no session
 #   relaunches       a launch of a role for a task while that role's previous session there
 #                    finished nothing (no done; for a builder no ticket-done, for a reviewer no
 #                    review), by what came between, with the new session's warm-up (its first 10
@@ -150,8 +169,16 @@
 # with_replies, tasks, tickets_done, prs, w, w_per_task, reply_models}], builder_toolkits [{project,
 # toolkits, launches, with_replies, tickets_done, w, w_per_ticket}], reviewer_toolkits [{project,
 # toolkits, launches, with_replies, reviews, findings, w, w_per_review}] (each sorted by project,
-# then toolkits, an empty list first; a ratio with no outcome null)}, relaunches {reasons, all,
-# warmup_w}, rereviews {count, complete, w, median_w, mean_w}, blocks, current_block (or null),
+# then toolkits, an empty list first; a ratio with no outcome null), language_servers [{role,
+# project, toolkits, sessions, lsp_sessions, lsp_share, lsp_calls, lsp_calls_per_session,
+# read_calls_per_session, search_calls_per_session, served_edit_sessions, diagnosed_sessions,
+# diagnosed_share (of served_edit_sessions), diagnostic_sets, diagnostic_sets_acted, error_sets and
+# error_sets_acted, each followed by its _per_session, memory_sessions, memory_median_gib,
+# memory_max_gib}] (sorted by role, project, then toolkits, an empty list first; a ratio with no
+# denominator, and a peak with no session, null), language_servers_note {without_counts (the
+# sessions left out), unnamed_costs (these roles' cost lines from --since on that name none),
+# costs_error (why costs.jsonl could not be read, or null)}}, relaunches {reasons, all, warmup_w},
+# rereviews {count, complete, w, median_w, mean_w}, blocks, current_block (or null),
 # seven_days {from, to, machines, all}, quota (team-quota status --json's object, its model_note
 # included, or null when it could not be read), quota_error (why, or null) and coordinator (or
 # null) {machine, sessions, unread_replies, turns, all, daniel_turns, waits {all, idle, mid_turn},
@@ -201,8 +228,9 @@
 # time order, a first line that names its session aside, could change a row of that day or an
 # earlier one. It is settled once a request that began after the day has replied and, for a launched
 # session's main transcript, each call begun by the day's end has its result and each background one
-# its final notification, a turn has begun after the day, and the transcript has a turn_duration
-# line. A transcript is read again when:
+# its final notification, each file diagnosed by then has been edited or diagnosed again since, a
+# turn has begun after the day, and the transcript has a turn_duration line. A transcript is read
+# again when:
 #   it holds nothing later than the last day written, and its size or modification time changed;
 #   it holds something later, and the day to write has moved on, or it is not settled and changed;
 #   it got smaller, or its entry in the state is of no shape the export writes.
@@ -228,8 +256,10 @@
 # transcripts for the days from its last time day file on (all of them when it has none), a row
 # walked live replacing a file's for the same machine, session and day. --since and --until (UTC
 # times, as the report's) keep the rows whose day is on or after since's day and on or before
-# until's. Each row is a whitelist, durations and names only, never a command's arguments beyond
-# its subcommand words, an output, a file's contents or a message's text:
+# until's. Each row is a whitelist, durations, names and counts only, never a command's arguments
+# beyond its subcommand words, an output, the path of a file read, edited or diagnosed, a file's
+# contents, a diagnostic's or a message's text (a command run by a relative path may be named by
+# that path, below):
 #   day              the UTC day
 #   machine, session the machine the session ran on, and its full id
 #   first, last      the day's first stretch's start and its last stretch's end
@@ -237,6 +267,23 @@
 #                    day: the replies for model, the stretches for a wait or background key, the
 #                    compactions for compaction) and longest (its longest call, run or stretch)
 #   waits            each wait as {from, to, key}
+#   counts           what the session did that day, whole numbers, zeros included; a row exported
+#                    before the counts were added has none:
+#     search_calls   the Bash calls that run, in any of their simple commands (as a command's name
+#                    is read, below), grep, egrep, fgrep, rg, ag, ack, find, fd or git grep, one
+#                    a call
+#     edits          the Edit, MultiEdit, Write and NotebookEdit calls by their file's extension,
+#                    {".py": 3}: its name's last part, lowercased with its dot, when that is 1 to
+#                    10 ASCII letters or digits and not the whole name, else ""
+#     diagnostic_sets, diagnostic_sets_acted
+#                    the files with a diagnostic in each diagnostics attachment (a language
+#                    server's or an IDE's), on the attachment's day; and those of them a later
+#                    Edit, MultiEdit or Write call names, before the next attachment naming the
+#                    file and the session's last line: an upper bound, since the edit may be for
+#                    something else
+#     error_sets, error_sets_acted
+#                    the same of the files with a diagnostic whose severity is an error (Error in
+#                    any case, or 1)
 # The walk takes the session's timestamped lines (a sidechain's left out) in time order, and gives
 # each stretch between two consecutive lines, on the UTC day it starts, to a key by the state at its
 # start:
@@ -288,6 +335,7 @@ import shlex
 import statistics
 import subprocess
 import sys
+import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 if sys.version_info < (3, 11):
@@ -318,10 +366,10 @@ FIELDS = ["ts", "machine", "session", "agent", "name", "project_dir", "model", "
 ASSISTANT = "assistant"
 # Raised to 2 with the time rows, to 3 when a stopped background call came to end at its stop, to 4
 # when a command's name came to be read past its heredoc, to 5 when the assistant's replies came to
-# carry its name, to 6 when the state came to say what is settled, and to 7 when a reply came to
-# carry its compactions, so the first export after each reads every transcript again and rewrites
-# the rows that change.
-SCAN_VERSION = 7
+# carry its name, to 6 when the state came to say what is settled, to 7 when a reply came to carry
+# its compactions, and to 8 when the time rows came to carry counts, so the first export after each
+# reads every transcript again and rewrites the rows that change.
+SCAN_VERSION = 8
 
 
 def fail(message, status=1):
@@ -530,8 +578,9 @@ def dumps(row):
     return json.dumps(row, separators=(",", ":"))
 
 
-# The time rows: where a launched worker session's time went, from its transcript, durations and
-# names only (the header says how). Times are whole microseconds since the epoch, so sums are exact.
+# The time rows: where a launched worker session's time went, from its transcript, durations, names
+# and counts only (the header says how). Times are whole microseconds since the epoch, so sums are
+# exact.
 
 # The programs whose next word names what they do, each with those of its words that a second one
 # follows (gh pr checks, docker compose up, no-mistakes axi run), so no other argument (a sha, a
@@ -562,6 +611,15 @@ PLUMBING = {
     "jq", "local", "ls", "mkdir", "mv", "popd", "printf", "pushd", "read", "rm", "sed", "set", "sleep", "sort",
     "source", "tail", "tee", "test", "touch", "tr", "true", "uniq", "unset", "wait", "wc",
 }
+# The programs a search call runs, git's grep aside, and git's options before its subcommand that
+# take the next word as their value.
+SEARCHERS = {"ack", "ag", "egrep", "fd", "fgrep", "find", "grep", "rg"}
+GIT_VALUED = {"-C", "-c", "--attr-source", "--config-env", "--git-dir", "--namespace", "--work-tree"}
+# The tools that edit a file, each with the input naming it, and those whose edit acts on a file's
+# diagnostics.
+EDITORS = {"Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path", "Write": "file_path"}
+ACTORS = {"Edit", "MultiEdit", "Write"}
+EXTENSION = re.compile(r".+(\.[A-Za-z0-9]{1,10})", re.S)
 PROGRAM = re.compile(r"[A-Za-z0-9_.+-]{1,40}")
 RELATIVE = re.compile(r"[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.+-]+){0,3}")
 SUBWORD = re.compile(r"[a-z][a-z0-9:_-]{0,30}")
@@ -618,9 +676,9 @@ def simple_commands(command):
     yield current
 
 
-# The name of one simple command's program, with its subcommand words, and whether it is plumbing;
-# None when it names no program.
-def simple_name(part):
+# One simple command's words from its program on, past reserved words, assignments and wrappers;
+# none when it names no program.
+def program_words(part):
     # Only the first words can name it: a long argument is never parsed.
     lexer, words = shlex.shlex(part, posix=True), []
     lexer.whitespace_split = True
@@ -632,7 +690,7 @@ def simple_name(part):
     except ValueError:
         words = part.split()[:24]
     if not words or words[0] in OPENERS:
-        return None
+        return []
     i = 0
     while i < len(words):
         if words[i] in RESERVED or ASSIGNMENT.fullmatch(words[i]):
@@ -643,9 +701,16 @@ def simple_name(part):
                 i += 2 if words[i] in valued else 1
         else:
             break
-    if i == len(words):
+    return words[i:]
+
+
+# The name of one simple command's program, with its subcommand words, and whether it is plumbing;
+# None when it names no program.
+def simple_name(part):
+    words = program_words(part)
+    if not words:
         return None
-    word = words[i]
+    word = words[0]
     if word.startswith(("/", "~", "$")):
         base = word.rstrip("/").rsplit("/", 1)[-1]
         program = base if PROGRAM.fullmatch(base) else "other"
@@ -658,7 +723,7 @@ def simple_name(part):
     base = program.rsplit("/", 1)[-1]
     name = [program]
     if base in SUBCOMMANDS or base.startswith("team-"):
-        for extra in words[i + 1 : i + 3]:
+        for extra in words[1:3]:
             if not SUBWORD.fullmatch(extra) or (len(name) == 2 and name[1] not in SUBCOMMANDS.get(base, ())):
                 break
             name.append(extra)
@@ -678,6 +743,23 @@ def command_name(command):
             return found[0]
         first = first or found[0]
     return first or "other"
+
+
+# Whether a Bash command runs a search program in any of its simple commands.
+@functools.lru_cache(maxsize=4096)
+def searches(command):
+    for part in simple_commands(command):
+        words = program_words(part)
+        program = words[0].rsplit("/", 1)[-1] if words else ""
+        if program in SEARCHERS:
+            return True
+        if program == "git":
+            i = 1
+            while i < len(words) and words[i].startswith("-"):
+                i += 2 if words[i] in GIT_VALUED else 1
+            if words[i : i + 1] == ["grep"]:
+                return True
+    return False
 
 
 # The key a tool call's time goes to.
@@ -717,6 +799,70 @@ def carried(entry):
 def is_result(entry):
     content = (entry.get("message") or {}).get("content")
     return isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content)
+
+
+# A path's extension as the counts name it.
+def extension(path):
+    found = EXTENSION.fullmatch(path.rsplit("/", 1)[-1])
+    return found.group(1).lower() if found else ""
+
+
+# The files one diagnostics attachment names, by path, each with whether it has a diagnostic and
+# whether it has an error; what is malformed is passed over.
+def diagnosed(attachment):
+    files, found = attachment.get("files"), {}
+    for file in files if isinstance(files, list) else []:
+        if not isinstance(file, dict) or not isinstance(file.get("uri"), str):
+            continue
+        uri, listed = file["uri"], file.get("diagnostics")
+        path = urllib.parse.unquote(uri[len("file://"):]) if uri.startswith("file://") else uri
+        some, error = found.get(path, (False, False))
+        for diagnostic in listed if isinstance(listed, list) else []:
+            if isinstance(diagnostic, dict):
+                severity = diagnostic.get("severity")
+                some = True
+                # A bool is an int to Python, and no severity.
+                error = error or (severity.lower() == "error" if isinstance(severity, str) else type(severity) is int and severity == 1)
+        found[path] = (some, error)
+    return found
+
+
+# What a session did on each UTC day, from its lines in time order (the header's counts), and when
+# each file's last diagnostics came that no edit has acted on yet, which a later edit still may.
+def day_counts(entries):
+    days = collections.defaultdict(lambda: {
+        "search_calls": 0, "edits": collections.Counter(),
+        "diagnostic_sets": 0, "diagnostic_sets_acted": 0, "error_sets": 0, "error_sets_acted": 0,
+    })
+    # Each file's last diagnostics no edit has acted on yet: their day's counts, whether they hold
+    # an error, and when they came.
+    waiting = {}
+    for index, (at, _, entry) in enumerate(entries):
+        counts, attachment = days[day_of(at)], entry.get("attachment")
+        if entry.get("type") == "attachment" and isinstance(attachment, dict) and attachment.get("type") == "diagnostics":
+            for path, (some, error) in diagnosed(attachment).items():
+                waiting.pop(path, None)
+                if some:
+                    waiting[path] = (counts, error, at)
+                    counts["diagnostic_sets"] += 1
+                    counts["error_sets"] += error
+        if entry.get("type") != "assistant":
+            continue
+        for block in (entry.get("message") or {}).get("content") or []:
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            name, args = block.get("name"), block.get("input") if isinstance(block.get("input"), dict) else {}
+            if name == "Bash":
+                counts["search_calls"] += searches(str(args.get("command", "")))
+            path = args.get(EDITORS[name]) if name in EDITORS else None
+            if not isinstance(path, str):
+                continue
+            counts["edits"][extension(path)] += 1
+            if name in ACTORS and path in waiting and index < len(entries) - 1:
+                diagnosed_day, error, _ = waiting.pop(path)
+                diagnosed_day["diagnostic_sets_acted"] += 1
+                diagnosed_day["error_sets_acted"] += error
+    return days, [at for _, _, at in waiting.values()]
 
 
 # One main transcript's time rows, one per UTC day it has time in: time_rows <path> <machine>
@@ -896,7 +1042,7 @@ def time_rows(path, machine, session, last=None):
         background = {i: k for i, k in background.items() if notified.get(i, never) > at}
     flush("wait other")
 
-    rows = []
+    rows, (counts, waiting) = [], day_counts(entries)
     for day in sorted(days):
         found = days[day]
         if found["first"] is None:
@@ -906,8 +1052,9 @@ def time_rows(path, machine, session, last=None):
             for key, slot in sorted(found["keys"].items())
         }
         rows.append({"day": (EPOCH + timedelta(days=day)).strftime("%Y-%m-%d"), "machine": machine, "session": session,
-                     "first": iso(found["first"]), "last": iso(found["last"]), "keys": keys, "waits": found["waits"]})
-    return rows, ends_turns and begun_after and not unanswered
+                     "first": iso(found["first"]), "last": iso(found["last"]), "keys": keys, "waits": found["waits"],
+                     "counts": {**counts[day], "edits": dict(sorted(counts[day]["edits"].items()))}})
+    return rows, ends_turns and begun_after and not unanswered and not any(at < end for at in waiting)
 
 
 # The sessions the team home's ledger launched, read leniently: a line that is no event is skipped.
@@ -952,7 +1099,8 @@ def read_time_day(path, doing):
                     row = json.loads(line)
                     if not all(isinstance(row.get(k), str) for k in ("day", "machine", "session", "first", "last")):
                         raise ValueError
-                    if not isinstance(row.get("keys"), dict) or not isinstance(row.get("waits"), list):
+                    # A row written before the counts has none.
+                    if not all(isinstance(v, dict) for v in (row.get("keys"), row.get("counts", {}))) or not isinstance(row.get("waits"), list):
                         raise ValueError
                 except (ValueError, AttributeError):
                     fail(f"cannot {doing}: {path} holds a line that is no time row; fix or remove it")
@@ -960,8 +1108,34 @@ def read_time_day(path, doing):
     return rows
 
 
-# team-tokens time: every machine's time day files, then this machine's launched sessions' rows
-# from its transcripts for the days from its last time day file on, by day.
+# Every machine's time rows: its time day files, then this machine's from its transcripts of the
+# <sessions> (launches' ids) for the days from its last time day file on:
+# load_time <team> <home> <machine> <sessions>
+def load_time(team, home, machine, sessions):
+    rows, sources = {}, {}
+    for path in sorted(glob.glob(os.path.join(glob.escape(team), "usage", "*", "time", "*.jsonl"))):
+        name, day = os.path.basename(os.path.dirname(os.path.dirname(path))), os.path.basename(path)[: -len(".jsonl")]
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            continue
+        sources[name] = max(sources.get(name, day), day)
+        for row in read_time_day(path, "read the time").values():
+            rows[row["machine"], row["session"], row["day"]] = row
+    last = sources.get(machine)
+    start = datetime.fromisoformat(last).replace(tzinfo=timezone.utc).timestamp() if last else None
+    for path, session in launched_transcripts(os.path.join(home, ".claude", "projects"), sessions):
+        try:
+            # A transcript last written before the last time day file's day has no row from it on.
+            if start is not None and os.stat(path).st_mtime < start:
+                continue
+        except FileNotFoundError:
+            continue
+        for row in time_rows(path, machine, session)[0]:
+            if last is None or row["day"] >= last:
+                rows[machine, session, row["day"]] = row
+    return list(rows.values())
+
+
+# team-tokens time: the launched sessions' time rows, by day.
 def print_time(args):
     opts = {"since": None, "until": None}
     i = 0
@@ -979,28 +1153,8 @@ def print_time(args):
     home = os.environ.get("HOME") or fail("HOME is not set")
     team = team_home()
     machine = machine_name(home)
-    rows, sources = {}, {}
-    for path in sorted(glob.glob(os.path.join(glob.escape(team), "usage", "*", "time", "*.jsonl"))):
-        name, day = os.path.basename(os.path.dirname(os.path.dirname(path))), os.path.basename(path)[: -len(".jsonl")]
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
-            continue
-        sources[name] = max(sources.get(name, day), day)
-        for row in read_time_day(path, "read the time").values():
-            rows[row["machine"], row["session"], row["day"]] = row
-    last = sources.get(machine)
-    start = datetime.fromisoformat(last).replace(tzinfo=timezone.utc).timestamp() if last else None
-    for path, session in launched_transcripts(os.path.join(home, ".claude", "projects"), launched(team)):
-        try:
-            # A transcript last written before the last time day file's day has no row from it on.
-            if start is not None and os.stat(path).st_mtime < start:
-                continue
-        except FileNotFoundError:
-            continue
-        for row in time_rows(path, machine, session)[0]:
-            if last is None or row["day"] >= last:
-                rows[machine, session, row["day"]] = row
     since, until = (opts[f][:10] if opts[f] else None for f in ("since", "until"))
-    rows = [r for r in rows.values() if (since is None or r["day"] >= since) and (until is None or r["day"] <= until)]
+    rows = [r for r in load_time(team, home, machine, launched(team)) if (since is None or r["day"] >= since) and (until is None or r["day"] <= until)]
     for row in sorted(rows, key=lambda r: (r["day"], r["first"], r["session"])):
         print(dumps(row))
 
@@ -1472,6 +1626,100 @@ def relaunches(ledger):
             for key in [k for k in between if k[0] == task]:
                 between[key].append(e)
     return found
+
+
+# The roles of the language servers table.
+SERVED_ROLES = ("planner", "builder", "reviewer")
+# The counts of a time row that the table sums, each in all and per session.
+SET_COUNTS = ("diagnostic_sets", "diagnostic_sets_acted", "error_sets", "error_sets_acted")
+
+
+# The file extensions, lowercased, that the language servers of the toolkits under <toolkits> serve,
+# read as team-load-check's lsp_servers reads a toolkit's: .lsp.json, and plugin.json's lspServers,
+# an object, a path from the toolkit's directory or a list of either; a server declared twice counts
+# with both its lists. A file that is missing or malformed declares none.
+def served_extensions(toolkits):
+    def read(path):
+        try:
+            with open(path, encoding="utf-8") as file:
+                return json.load(file)
+        except (OSError, ValueError):
+            return None
+
+    served = set()
+    for kit in glob.glob(os.path.join(glob.escape(toolkits), "*", "")):
+        manifest = read(os.path.join(kit, ".claude-plugin", "plugin.json"))
+        declared = manifest.get("lspServers") if isinstance(manifest, dict) else None
+        specs = [read(os.path.join(kit, ".lsp.json"))]
+        for item in declared if isinstance(declared, list) else [declared]:
+            specs.append(read(os.path.join(kit, item)) if isinstance(item, str) else item)
+        for spec in specs:
+            for server in spec.values() if isinstance(spec, dict) else ():
+                languages = server.get("extensionToLanguage") if isinstance(server, dict) else None
+                if isinstance(languages, dict):
+                    served.update(ext.lower() for ext in languages)
+    return served
+
+
+# Each session's largest memory peak in bytes, by the first 8 characters of its id, from the cost
+# lines team-capacity writes to <path>; how many of the table's roles' lines from <since> on name no
+# session, as those from before they did; and why the file could not be read, or None:
+# session_peaks <path> <since, as its lines write a time>
+def session_peaks(path, since):
+    peaks, unnamed, kinds = {}, 0, [f"session:{role}" for role in SERVED_ROLES]
+    try:
+        with open(path, encoding="utf-8", errors="replace") as file:
+            for line in file:
+                try:
+                    cost = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(cost, dict) or cost.get("kind") not in kinds:
+                    continue
+                session, peak = cost.get("session"), count(cost.get("peak_bytes"))
+                if not isinstance(session, str) or not session:
+                    unnamed += str(cost.get("at")) >= since
+                elif peak > 0:
+                    peaks[session[:8]] = max(peak, peaks.get(session[:8], 0))
+    except OSError as error:
+        return {}, 0, error.strerror
+    return peaks, unnamed, None
+
+
+# One row of the language servers table over its sessions, each the list of its time rows with
+# counts, by the first 8 characters of its id: servers_row <sessions> <served extensions> <peaks>
+def servers_row(sessions, served, peaks):
+    def calls(rows, key):
+        return sum(count(r["keys"][key].get("calls")) for r in rows if isinstance(r["keys"].get(key), dict))
+
+    def counted(rows, key):
+        return sum(count(r["counts"].get(key)) for r in rows)
+
+    def edited(rows):
+        return any(count(n) and ext in served for r in rows if isinstance(r["counts"].get("edits"), dict) for ext, n in r["counts"]["edits"].items())
+
+    every, n = list(sessions.values()), len(sessions)
+    lsp = [calls(rows, "tool LSP") for rows in every]
+    editors = [rows for rows in every if edited(rows)]
+    diagnosed = sum(1 for rows in editors if counted(rows, "diagnostic_sets"))
+    row = {
+        "sessions": n,
+        "lsp_sessions": sum(1 for x in lsp if x),
+        "lsp_share": r6(ratio(sum(1 for x in lsp if x), n)),
+        "lsp_calls": sum(lsp),
+        "lsp_calls_per_session": r6(ratio(sum(lsp), n)),
+        "read_calls_per_session": r6(ratio(sum(calls(rows, "tool Read") for rows in every), n)),
+        "search_calls_per_session": r6(ratio(sum(counted(rows, "search_calls") for rows in every), n)),
+        "served_edit_sessions": len(editors),
+        "diagnosed_sessions": diagnosed,
+        "diagnosed_share": r6(ratio(diagnosed, len(editors))),
+    }
+    for key in SET_COUNTS:
+        row[key] = sum(counted(rows, key) for rows in every)
+        row[f"{key}_per_session"] = r6(ratio(row[key], n))
+    memory = [peaks[session] / 2**30 for session in sessions if session in peaks]
+    row.update(memory_sessions=len(memory), memory_median_gib=median(memory), memory_max_gib=r6(max(memory, default=None)))
+    return row
 
 
 # The outcome event each worker role delivers: a builder's ticket done, a reviewer's review.
@@ -2172,6 +2420,30 @@ def build_report(opts):
     report["outcomes"]["builder_toolkits"] = by_toolkits("builder")
     report["outcomes"]["reviewer_toolkits"] = by_toolkits("reviewer")
 
+    # The window's planner, builder and reviewer launches, but T0's, by their role, project and
+    # toolkits, over what their sessions' time rows count: the language servers' trial's measures.
+    launch_for = launch_by_session([e for e in events if e.get("event") == "launch" and isinstance(e.get("session"), str)
+                                    and e.get("role") in SERVED_ROLES and e.get("task") != "T0"])
+    timed = group(
+        [r for r in load_time(team, home, machine, {e["session"] for e in launch_for.values()})
+         if r["session"][:8] in launch_for and since.strftime("%Y-%m-%d") <= r["day"] <= until.strftime("%Y-%m-%d")
+         and (not opts["machine"] or r["machine"] == opts["machine"])],
+        lambda r: r["session"][:8],
+    )
+    counted_rows = {session: [r for r in rs if "counts" in r] for session, rs in timed.items()}
+    served = served_extensions(os.path.join(os.path.dirname(here), "toolkits"))
+    peaks, unnamed, costs_error = session_peaks(os.path.join(home, ".local", "state", "agent-team", "capacity", "costs.jsonl"), stamp(since))
+    arms = group([session for session, rs in counted_rows.items() if rs], lambda session: (launch_for[session]["role"], *toolkit_key(launch_for[session])))
+    report["outcomes"]["language_servers"] = [
+        {"role": role, "project": name, "toolkits": list(kits), **servers_row({session: counted_rows[session] for session in arm}, served, peaks)}
+        for (role, name, kits), arm in sorted(arms.items())
+    ]
+    report["outcomes"]["language_servers_note"] = {
+        "without_counts": sum(1 for rs in counted_rows.values() if not rs),
+        "unnamed_costs": unnamed,
+        "costs_error": costs_error,
+    }
+
     def warmup(launch):
         found = by_prefix.get(launch["session"][:8])
         return total(sessions[found][:10]) if found in sessions else None
@@ -2458,6 +2730,27 @@ def render(report):
     P(table(["Project", "Toolkits", "Reviewer launches", "With replies", "Reviews", "With findings", "$w", "$w per review"],
             [[x["project"], "+".join(x["toolkits"]) or "none", x["launches"], x["with_replies"], x["reviews"], x["findings"], fd(x["w"]),
               fd(x["w_per_review"])] for x in o["reviewer_toolkits"]]))
+    P("\nLanguage servers by toolkits, planner, builder and reviewer launches over those whose sessions' time rows have counts (a set is a file "
+      "with a diagnostic, acted on when edited after, an upper bound, since that edit may have been for something else; a diagnostic's "
+      "shape was read from Claude Code's binary and never seen in a real transcript; memory is this machine's sessions' peaks):\n")
+    P(table(["Role", "Project", "Toolkits", "Sessions", "LSP sessions", "LSP share", "LSP calls", "Per session", "Reads per session",
+             "Searches per session", "Served edits", "Diagnosed", "Diagnosed share", "Sets", "Per session", "Acted", "Per session",
+             "Error sets", "Per session", "Errors acted", "Per session", "Memory of", "Median GiB", "Max GiB"],
+            [[x["role"], x["project"], "+".join(x["toolkits"]) or "none", x["sessions"], x["lsp_sessions"], share(x["lsp_sessions"], x["sessions"]),
+              x["lsp_calls"], fd(x["lsp_calls_per_session"]), fd(x["read_calls_per_session"]), fd(x["search_calls_per_session"]),
+              x["served_edit_sessions"], x["diagnosed_sessions"], share(x["diagnosed_sessions"], x["served_edit_sessions"])]
+             + [cell for key in SET_COUNTS for cell in (x[key], fd(x[f"{key}_per_session"]))]
+             + [x["memory_sessions"], fd(x["memory_median_gib"]), fd(x["memory_max_gib"])] for x in o["language_servers"]]))
+    note, notes = o["language_servers_note"], []
+    if note["without_counts"]:
+        notes.append(f"Left out: {plural(note['without_counts'], 'session', 'sessions')} whose time rows were exported before they had counts.")
+    unmeasured = any(x["memory_sessions"] < x["sessions"] for x in o["language_servers"])
+    if unmeasured and note["costs_error"]:
+        notes.append(f"No memory: cannot read ~/.local/state/agent-team/capacity/costs.jsonl ({note['costs_error']}).")
+    if unmeasured and note["unnamed_costs"]:
+        notes.append(f"No memory for the sessions of {plural(note['unnamed_costs'], 'cost line that names', 'cost lines that name')} no session.")
+    if notes:
+        P("\n" + "\n".join(notes))
 
     P("\n## Relaunches\n")
     rl = report["relaunches"]
