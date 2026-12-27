@@ -821,6 +821,8 @@ Until step 6 `teamd` composes the text of its posts, an ask's ping among them, a
 The mention is the door's already: a post job with `mention_owner`, which an ask's ping and an ask of the team's set, is posted with the door's owners' mentions and a space before its text, before the text is cut, each Discord user id in `allowFrom` of the channel plugin's `access.json` as `<@id>` in that order.
 With no owner on record the door refuses the post and sends nothing, so an ask's question is posted and its ping fails, and `teamd` reads no file of the channel plugin.
 The field is left off the wire when false, so every other post is as it was, and a door that does not know it posts the ping without the mention.
+A read of a word's source whose place is the named channel `assistant` covers the threads under it that the message may stand in too: the open ones, and the public ones archived since the message was sent.
+One whose place is another named channel, or a conversation's id, covers that place alone, so a word given in another task's thread is not found for this one.
 The time a word is bound by is the door's too: a read of a word's source names the message that bounds it, `since`, and the door's `found` answer gives that message's time beside the read one's, both taken from the message ids to the second.
 `teamd` judges the bound only after the read, two messages of one second told apart by their ids, and keeps no Discord epoch.
 A bound by a time (`team word read --since <time>`, an ask whose question names no message, a PR's head or a plan's ask) sends no `since`, and neither does a read with no bound.
@@ -1147,6 +1149,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | No worker session is launched while the week's usage is at or over quota_reserve (95%) before its reset, the load check and ops apart, and stacks and heavy runs are not held; the refusal is a paused of cause limit with its role, named again once the launch would be admitted | Kept: T981 |
 | 5c | A fill relaunches a ticket's builder launched on this machine before its present boot and not running since, its work left in its worktree, and one that ended with no boot since is named for recovery | Kept, in `bin/team-next`, tested by `tests/team-next-tickets.bats` |
 | 5c | A stow of a task that is stowed and waits to resume with no launch but an ops one since that stow, names its roles that nothing ended since, from any machine, and one already stowed from this machine is stowed again only when its worktrees changed or it has unfinished work, as a builder a review brought back is | Kept, in `bin/lib/stow.sh`, tested by `tests/team-stow.bats` |
+| 5c | A worktree where a session with a process, or a process of this user, has its working directory keeps its Rust builds; the cap on Rust build output is the larger of 40 GiB and a quarter of the space free with no build output; a session list, processes or free space that cannot be read trims nothing | Kept: T1090, in `bin/lib/disk.sh` and `bin/lib/tmp.sh`, tested by `tests/team-janitor-disk.bats` |
 | 5c, 5d | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 5d | Several merges land at once, each from its own snapshot of the code's scripts, and the code checkout follows the base as each that merged its project ends | Kept: T729, changed: T933 |
 | 5d | A PR the merge queue merges although the checks of its own trial commit failed is said so, naming the failed jobs and their links, in the landing's result and again as the merge run ends, and the coordinator opens a fix task at once | Kept: T749's `merged-over-failure` in `bin/team-land` and `bin/team-merge` |
@@ -1366,7 +1369,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/advisory-checks` | `team-model` | `vcs` | 5d | Config: the checks no merge waits on |
 | `bin/lib/architecture` | `team-core` | `vcs` | 5b | The architecture review's status, digest and render |
 | `bin/lib/architecture.jq` | `team-model` | `none` | 5b | The architecture review's due rule and numbers |
-| `bin/lib/autocompact-trial.sh` | `team-core` | `none` | 5c | The builders' autocompaction trial: which arm a task's builders compact in, and the team home's `autocompact-trial` switch; `bin/team-worker` reads it |
 | `bin/lib/branch-names.jq` | `team-core` | `none` | 5d | `team-open`'s and `team queue list`'s branch name checks |
 | `bin/lib/broker_rules.py` | `retires` | `harness` | 8 | On Linux, where the confinement is to refuse a broker's socket; macOS keeps it until its confinement is decided |
 | `bin/lib/capacity.jq` | `team-core` | `platform` | 5c | The admission rule and its readings |
@@ -1385,8 +1387,8 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/content-patterns.json` | `team-guard` | `none` | 5e | Config: the secret patterns, in a dialect grep and Rust's `regex` share |
 | `bin/lib/content-scan` | `team-guard` | `none` | 5e | The outbound content check the posting commands run |
 | `bin/lib/content-scan.sh` | `team-guard` | `none` | 5e | Its checks, which the reply hook shares |
-| `bin/lib/context-mark` | `team-model` | `harness` | 5c | Config: the builders' context mark, their auto-compaction window and the fix round's mark |
-| `bin/lib/context-mark.sh` | `retires` | `none` | 5c | Its reader |
+| `bin/lib/context-mark` | `team-model` | `harness` | 5c | Config: the context mark, at or past which the fix round goes to a fresh builder |
+| `bin/lib/context-mark.sh` | `team-model` | `harness` | 5c | Config: the builders' auto-compaction window, and the mark's reader, which retires |
 | `bin/lib/data-check` | `team-guard` | `none` | 8 | |
 | `bin/lib/delete_rules.py` | `retires` | `harness` | 8 | On Linux, where the write set is to hold a delete; macOS keeps it until its confinement is decided |
 | `bin/lib/discord-channels` | `door-discord` | `api` | 6 | Config: the door's channels, which `team.sh` reads too until step 6 |
@@ -1646,7 +1648,6 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/systemd/user/agent-team-door-discord.service`, `~/Library/LaunchAgents/agent-team-door-discord.plist` | the machine | `team-platform-linux`, `team-platform-macos` | `platform` | 4 | The door's unit, written by `teamd service ensure` |
 | `~/Library/LaunchAgents/agent-team-teamd.plist` | the machine | `team-platform-macos` | `platform` | 3 | `teamd`'s service on macOS, written by `teamd service install` |
 | `~/Library/LaunchAgents/agent-team.caffeinate.plist` | the machine | `team-platform-macos` | `platform` | 3 to 7 | macOS only: a LaunchAgent keeping `caffeinate -i` alive so the Mac does not sleep while the heartbeat is enabled, written by `team-timers enable` until the Platform's service lifecycle takes it |
-| `autocompact-trial` | the team home | `team-core` | `none` | 5c | Config: one `trial=on` or `trial=off` line, no file meaning on; the switch of the builders' autocompaction trial, read by `bin/lib/autocompact-trial.sh` |
 | `crates/team-api/api-v1.schema.json` | the code | `team-api` | `api` | - | Generated, held by a drift test and a no-breaking-change test |
 | `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings, the reviewer's and planner's files holding `promptCacheTtl` `"5m"` over the shared `"1h"`: the adapter's render-config writes them once the deny rules are deleted, on Linux; macOS keeps the deny rules until its confinement is decided |
 | `coordinator.settings.json`, `assistant.settings.json`, `assistant-read.settings.json` | the code | `harness-claude-code` | `harness` | 8 | |
