@@ -1268,6 +1268,21 @@
         "reason": "string"
       }
     },
+    "stow-step-failed": {
+      "writer": "team-stow",
+      "about": "a step of a stow of the task that failed on machine and did not keep the task from being stowed: step stacks (the stop or down of project's stack) or sessions (a claude rm that failed after its claude stop), reason what the step said; team-resume's report names it until the task's next launch, an ops launch apart",
+      "required": {
+        "machine": "string",
+        "step": [
+          "stacks",
+          "sessions"
+        ],
+        "reason": "string"
+      },
+      "optional": {
+        "project": "string"
+      }
+    },
     "worktree-moved": {
       "writer": "team-open",
       "about": "team-open --resume, when this machine's worktree for the task in project is not the recorded one; ticket, the two-digit number of a ticket worktree's ticket, absent for the task's own worktree in project",
