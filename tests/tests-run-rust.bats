@@ -335,11 +335,13 @@ error: failed to read Cargo.lock"
   rust_checkout "$copy"
   stub_command sccache
   echo 'echo "${0##*/} $1 TEAM_CLI=${TEAM_CLI-unset}" >>"$STUB_CALLS/team-cli"' >>"$STUB_FIXTURES/cargo.sh"
+  unset RUSTC_WRAPPER
   run -0 --separate-stderr env -u TEAM_CLI "$copy/tests/run" rust --tests
   assert_equal "$(grep '^rust: ' <<<"$output")" "rust: cargo nextest run --workspace --locked --no-tests=pass"
   assert_equal "$(cat "$STUB_CALLS/cargo.log")" '["nextest","run","--workspace","--locked","--no-tests=pass"]'
   [[ ! -e $STUB_CALLS/cargo-deny.log && ! -e $STUB_CALLS/comment-check.log ]]
   assert_equal "$(cat "$STUB_CALLS/rust-env")" "cargo nextest jobs=2 threads=2 wrapper=sccache"
+  assert_equal "$(cat "$STUB_CALLS/rust-tmpdir")" unset
   assert_equal "$(cat "$STUB_CALLS/team-cli")" "cargo nextest TEAM_CLI=$copy/target/debug/team"
   [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ rust:\ 0m\ [0-9]{2}s$ ]]
   assert_equal "$(<"$STUB_CALLS/team-heavy")" "test --label tests/run rust --tests in ${copy/#"$HOME"/\~} --kind agent-team:tests-run-rust -- $copy/tests/run rust --tests"
