@@ -2481,6 +2481,18 @@ drawn_task() {
   assert_equal "$(jq -r .env.AGENT_TEAM_SETUP "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" lead
 }
 
+@test "only a T0 lead's settings take the team program the load check names" {
+  needs_write_domain
+  export TEAM_LOAD_CHECK_CLI=/opt/probe/team
+  run_bin -0 team-worker T0 builder "$wt1" --toolkit lead -- go
+  assert_equal "$(jq -r .env.TEAM_CLI "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" /opt/probe/team
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  assert_equal "$(jq -r .env.TEAM_CLI "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" null
+  drawn_task lead
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(jq -c '[.env.AGENT_TEAM_SETUP, .env.TEAM_CLI]' "$(generated settings builder)")" '["lead",null]'
+}
+
 # What a T0 launch with the generated files' <stem> confines its writes to, as JSON: the session
 # file's role and whether it names a write set, and Claude Code's temp directory: t0_writes <stem>
 t0_writes() {

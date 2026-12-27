@@ -296,6 +296,8 @@
 # machine other than Linux with Landlock ABI 3 or later refuses its launch (exit 1, nothing started
 # or logged). The builder of a task with a builder_setup takes no lsp toolkit (exit 1), since a
 # second trial's difference between builders would confound the draw's.
+# T0's lead has the program TEAM_LOAD_CHECK_CLI names, if set, as its session's TEAM_CLI, so that
+# team-load-check --setup lead can crash the lead's guard; no task's launch reads it.
 # A toolkit is named by the plain name of its directory in toolkits/: a name that is empty, holds a
 # slash or is . or .. is a usage error (exit 2), as an unknown one is.
 # A skills-only toolkit needs no line in its project's toolkits list, on any launch, whether given
@@ -1227,9 +1229,12 @@ if [[ -n $lead ]]; then
   lead_settings=$(jq -c -L "$TEAM_LIB" --arg dir "$session_dir" --arg prompt "$prompts/$stem.md" \
     'include "role-settings"; filled({CONFINE_DIR: $dir, PROMPT_FILE: $prompt})' "$code/toolkits/lead/settings.json") || exit 1
 fi
+check_env='{}'
+[[ -z $lead || $task != T0 || -z ${TEAM_LOAD_CHECK_CLI:-} ]] ||
+  check_env=$(jq -cn --arg cli "$TEAM_LOAD_CHECK_CLI" '{TEAM_CLI: $cli}')
 jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskdir" --arg worktree "$worktree" --arg role "$role" --arg session "$name" --argjson facts "$facts" \
   --arg memory "$memory" --arg shell_program "$shell_program" --argjson write_env "$write_env" --argjson stack_env "$stack_env" --argjson browser_env "$browser_env" \
-  --argjson route_env "$route_env" --argjson lead_settings "$lead_settings" \
+  --argjson route_env "$route_env" --argjson lead_settings "$lead_settings" --argjson check_env "$check_env" \
   --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" \
   --argjson login_env "$login_env" --arg login_line "$login_line" 'include "role-settings";
   layered(.[0]; .[1])
@@ -1243,6 +1248,7 @@ jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskd
   | .env += $stack_env
   | .env += $browser_env
   | .env += $route_env
+  | .env += $check_env
   | if $subagent_model != "" then .env += {CLAUDE_CODE_SUBAGENT_MODEL: $subagent_model} else . end
   | if $subagent_effort != "" then .env += {CLAUDE_CODE_SUBAGENT_EFFORT: $subagent_effort} else . end
   | '"$substitute"'

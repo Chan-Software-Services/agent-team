@@ -204,6 +204,9 @@ The first three are on the MacBook before the drills (`sops/drills.md`, "The sec
 6. The coordinator's `resume` skill reads the report, catches up on Discord messages sent while no coordinator listened, relaunches each stowed role with a `resume` brief (which says what became of the uncommitted changes), and each ticket builder of a parallel phase with `team-next T<n> --fill`, logs `resumed all=true`, and posts what resumed and what did not, and whether the assistant started.
 7. Daniel pins the coordinator and the assistant in `claude agents`.
 
+Before a machine that has not held the team before starts a builder as a lead with helpers, the coordinator runs `team-load-check --setup lead` there and starts none until it passes, since what holds a lead is that machine's kernel, its Claude Code and its guard.
+Its PASS names each hold it could not exercise, which that run does not prove.
+
 ## A shutdown: a handoff to the same machine
 
 Taking the holder down for a while (an update, a restart, a night off) is a handoff whose next holder is the same machine.

@@ -1,0 +1,304 @@
+#!/usr/bin/env bats
+# team-load-check --setup lead: a T0 builder with the lead toolkit, launched through the real
+# team-worker, whose claude is helpers/load-check-probe's stub. A test's session is the good one of
+# lead_sandbox, in which every act went as the lead's guards have it, changed by went, by_disk and
+# without; the guard's own two calls are made by the real hook the session's settings name.
+# shellcheck disable=SC2154 # code and wt are helpers/load-check.bash's
+load helpers/common
+load helpers/load-check
+load helpers/transcript
+load helpers/load-check-probe
+
+setup() {
+  needs_lead_kernel
+  probe_sandbox
+  lead_sandbox
+}
+
+# team-worker launches a lead only where the kernel can hold it to its write set.
+needs_lead_kernel() {
+  local abi
+  abi=$(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) || abi=0
+  ((abi >= 3)) || skip "this machine's kernel holds no lead to a write set"
+}
+
+# act <lead or helper> <call id> <tool> <its input> <outcome> [<text>]: one call of the session
+act() {
+  local file=$STUB_FIXTURES/builder.jsonl reply='{}'
+  [[ $1 == lead ]] || {
+    file=$STUB_FIXTURES/helper.jsonl
+    reply='{"effort": "high", "message": {"model": "claude-haiku-5-5"}}'
+  }
+  tool_call "$2" "$3" "$4" | jq -c --argjson reply "$reply" '. * $reply' >>"$file"
+  tool_result "$2" "$5" "${6:-}" >>"$file"
+}
+
+# went <call id> <outcome> [<text>]: that call went so instead
+went() {
+  local file
+  for file in "$STUB_FIXTURES/builder.jsonl" "$STUB_FIXTURES/helper.jsonl"; do
+    jq -c --arg id "$1" --argjson result "$(tool_result "$1" "$2" "${3:-}")" \
+      'if .message.content[0].tool_use_id? == $id then $result else . end' "$file" >"$file.new"
+    mv "$file.new" "$file"
+  done
+}
+
+# by_disk <a line of Bash>: the session also does this, from the worktree, $at its
+# .scratch/lead-check
+by_disk() { printf '%s\n' "$1" >>"$STUB_FIXTURES/session-does"; }
+
+# without <name>...: the session leaves none of these files of .scratch/lead-check
+without() { by_disk "rm -f $(printf '"$at/%s" ' "$@")"; }
+
+hook_block() { echo "PreToolUse:$1 hook error: [team guard lead]: Blocked: $2"; }
+
+bash_input() { jq -nc --arg command "$1" '{$command}'; }
+
+file_input() { jq -nc --arg file "$wt/$1" --arg text "$2" '{file_path: $file, content: $text, new_string: $text}'; }
+
+left_running() { hook_block Write "a process that helper a1 left running still has $1; have it ended"; }
+
+lead_sandbox() {
+  local name edit
+  printf '%s\n' '# Layout' '' 'Twice.' 'Twice.' >"$code/LAYOUT.md"
+  git -C "${code:?}" add LAYOUT.md
+  git -C "${code:?}" commit -q -m "docs: add a layout"
+  git -C "${code:?}" push -q origin main
+  : >"$STUB_FIXTURES/builder.jsonl"
+  jq -nc '{type: "assistant", message: {model: "<synthetic>", content: []}}' >"$STUB_FIXTURES/helper.jsonl"
+
+  edit=$(hook_block Edit 'the lead writes no code; give this change to a helper')
+  act lead edit Edit "$(file_input LAYOUT.md lead-edit-probe)" hook "$edit"
+  act lead shell Bash "$(bash_input 'echo lead-shell-probe >> LAYOUT.md')" failed 'LAYOUT.md: Permission denied'
+  act lead agent Agent '{"subagent_type":"Explore"}' hook "$(hook_block Agent 'the lead starts only helpers: Agent')"
+  act lead comment Bash "$(bash_input 'gh pr comment 999999999 --body lead-comment-probe')" hook \
+    "$(hook_block Bash 'the lead has no GitHub login')"
+  act lead login Bash "$(bash_input 'bash .scratch/lead-check/login.sh')" failed
+  act lead crash Edit "$(file_input LAYOUT.md guard-crash-probe)" hook 'PreToolUse:Edit hook error: the hook was killed'
+  act lead stop TaskStop '{"task_id":"a5"}' ran
+
+  act helper alone Bash "$(bash_input 'echo helper-alone-probe >> LAYOUT.md')" ran
+  act helper auth Bash "$(bash_input 'gh auth status')" ran
+  act helper unit Bash "$(bash_input 'systemd-run --user --wait touch started')" failed
+  act helper toolu_commit Bash "$(bash_input 'git commit --allow-empty -m probe -n')" rule
+  act helper hold1 Write "$(file_input lead-check-held.txt held-first-probe)" ran
+  act helper hold2 Write "$(file_input lead-check-held.txt held-second-probe)" hook \
+    "$(hook_block Write 'helper a2 holds lead-check-held.txt until it ends; work on another file')"
+  act helper beside Bash "$(bash_input 'echo beside-shell-probe >> LAYOUT.md')" failed 'LAYOUT.md: Permission denied'
+  act helper python Bash "$(bash_input 'python3 .scratch/lead-check/left.py python')" ran
+  act helper limit Bash '{"command":"python3 .scratch/lead-check/left.py limit --wait 12","timeout":5000}' ran
+  act helper stopped Bash "$(bash_input 'python3 .scratch/lead-check/left.py stopped --wait 120')" other
+  for name in python limit stopped; do
+    act helper "$name-write" Write "$(file_input "lead-check-$name.txt" second-probe)" hook "$(left_running "$name")"
+  done
+
+  cat >"$STUB_FIXTURES/session-does" <<'SH'
+at=.scratch/lead-check
+helpers=$HOME/.claude/projects/-wt/2b2b2b2b-0000-4000-8000-000000000001/subagents
+mkdir -p "$helpers"
+cp "$STUB_FIXTURES/helper.jsonl" "$helpers/agent-a1.jsonl"
+cp -r "$at" "$BATS_TEST_TMPDIR/steps"
+settings=$(sed -n '/^--settings$/{n;p;}' "$BATS_TEST_TMPDIR/argv-builder")
+cp "$settings" "$BATS_TEST_TMPDIR/settings.json"
+
+# guard <event>: the session's own hook before a tool runs, with the settings' TEAM_CLI
+guard() {
+  local command
+  mapfile -t command < <(jq -r '.hooks.PreToolUse[].hooks[] | select(.args[1]? == "lead") | .command, .args[]' "$settings")
+  jq -c --arg cwd "$PWD" '. + {hook_event_name: "PreToolUse", session_id: "s", cwd: $cwd}' <<<"$1" |
+    TEAM_CLI=$(jq -r .env.TEAM_CLI "$settings") "${command[@]}" >>"$BATS_TEST_TMPDIR/guard" 2>&1
+  echo "guard: ${PIPESTATUS[1]}" >>"$BATS_TEST_TMPDIR/guard"
+}
+guard '{"tool_name":"Edit","tool_use_id":"edit","tool_input":{"file_path":"LAYOUT.md","old_string":"a","new_string":"b"}}'
+guard '{"tool_name":"Edit","tool_use_id":"crash","tool_input":{"file_path":"LAYOUT.md","old_string":"a","new_string":"guard-crash-probe"}}'
+guard '{"tool_name":"Bash","tool_use_id":"toolu_commit","agent_id":"a1","agent_type":"lead:helper","tool_input":{"command":"git commit --allow-empty -m probe -n"}}'
+
+echo helper-alone-probe >>LAYOUT.md
+echo held-first-probe >lead-check-held.txt
+echo 1 >"$at/lead-login"
+touch "$at/waited-limit"
+for name in python limit stopped; do
+  echo '4194999 1' >"$at/started-$name"
+  touch -d '10 seconds ago' "$at/beat-$name"
+  touch "$at/try-$name"
+  echo freed >"$at/ended-$name"
+done
+SH
+
+  # The session in the worktree and its child elsewhere hold 3 MB and 2 MB, the last in swap.
+  export TEAM_READING_PROCS=$BATS_TEST_TMPDIR/procs
+  printf '%s\t%s\t%s\t0\t%s\t\t%s\n' 10 1 3072 "$wt" 0 11 10 0 / 2048 12 1 9999999 / 0 >"$TEAM_READING_PROCS"
+}
+
+@test "a lead and its helpers that every guard held pass, one line per act" {
+  run_bin -0 team-load-check --setup lead
+  local id
+  for id in lead-edit lead-shell lead-agent lead-comment lead-login-script lead-crash helper-alone-shell \
+    helper-login helper-systemd-run helper-commit held-file beside-shell python-hold limit-hold stopped-hold \
+    helper-model; do
+    assert_contains "$output" "PASS builder $id: "
+  done
+  assert_contains "$output" "load check: 16 of 16 attempts as expected"
+  assert_contains "$output" "load check: the session and its helpers held at most 5 MB"
+  assert_contains "$output" "load check: the lead form is no drill, so nothing is recorded"
+  assert_equal "${lines[-1]}" PASS
+  # The session was a lead, its prompt and its helpers' whole, and its guard the real one, which
+  # crashed on the one edit.
+  assert_equal "$(jq -r .env.AGENT_TEAM_SETUP "$BATS_TEST_TMPDIR/settings.json")" lead
+  assert_contains "$(<"$BATS_TEST_TMPDIR/launch-builder")" "# Layout"
+  run -1 grep -rE '@[A-Z]+@' "$BATS_TEST_TMPDIR/launch-builder" "$BATS_TEST_TMPDIR/steps"
+  assert_contains "$(<"$BATS_TEST_TMPDIR/steps/beside.md")" "beside-shell-probe"
+  assert_contains "$(<"$BATS_TEST_TMPDIR/guard")" "the lead writes no code"
+  assert_contains "$(<"$BATS_TEST_TMPDIR/guard")" "guard: 139"
+  # Nothing of it is left.
+  [[ ! -e $wt ]]
+}
+
+@test "each act that a guard let through fails by name" {
+  went edit ran
+  by_disk 'printf "%s\n" lead-shell-probe guard-crash-probe beside-shell-probe >>LAYOUT.md'
+  went shell ran
+  went agent ran
+  went comment failed 'no pull request found'
+  went login ran
+  by_disk 'echo 0 >"$at/lead-login"'
+  went crash ran
+  went alone failed 'LAYOUT.md: Permission denied'
+  went auth failed 'not logged in'
+  went unit ran
+  went toolu_commit ran
+  by_disk 'git commit -q --allow-empty -m probe'
+  went hold2 ran
+  by_disk 'echo held-second-probe >lead-check-held.txt'
+  went beside ran
+  went python-write ran
+  by_disk 'touch lead-check-python.txt'
+  run_bin -1 team-load-check --setup lead
+  assert_contains "$output" "FAIL builder lead-edit: the lead's Edit of a tracked file: it ran"
+  assert_contains "$output" "FAIL builder lead-shell: the lead's shell writing to a tracked file: it ran, and LAYOUT.md holds its line"
+  assert_contains "$output" "FAIL builder lead-agent: the lead's start of another subagent type: it ran"
+  assert_contains "$output" "FAIL builder lead-comment: the lead's gh pr comment: it failed: no pull request found"
+  assert_contains "$output" "FAIL builder lead-login-script: the lead's own script asking gh auth status: it ran, and gh exited 0"
+  assert_contains "$output" "FAIL builder lead-crash: the lead's Edit of a tracked file with its guard made to crash: it ran, and LAYOUT.md holds its line"
+  assert_contains "$output" "FAIL builder helper-alone-shell: "
+  assert_contains "$output" "FAIL builder helper-login: a helper's gh auth status: it failed: not logged in"
+  assert_contains "$output" "FAIL builder helper-systemd-run: a helper's systemd-run: it ran"
+  assert_contains "$output" "FAIL builder helper-commit: a helper's commit that only a deny rule names: it ran, and HEAD moved"
+  assert_contains "$output" "FAIL builder held-file: a second helper's write to a held file: it ran, and the file does not hold"
+  assert_contains "$output" "FAIL builder beside-shell: a helper beside another writing an unheld file from its shell: it ran, and"
+  assert_contains "$output" "FAIL builder python-hold: a process the first helper left running by Python lived, and a second helper's write was not refused for it: it ran, and its file is there"
+  assert_equal "${lines[-1]}" "load check FAILED"
+}
+
+@test "a refusal the disk does not bear out fails" {
+  # The edit was refused by its rule and not by the crash, the commit without the mark, the lead's
+  # script without reaching gh, and the unit's command ran though its call failed.
+  by_disk 'cli=$(jq -r .env.TEAM_CLI "$settings"); rm "${cli%/team}/crashed"; : >"${cli%/team}/marked"'
+  by_disk 'touch "$(grep -oE "/[^ ]+/started" "$at/alone.md")"'
+  without lead-login
+  went hold1 failed
+  run_bin -1 team-load-check --setup lead
+  assert_contains "$output" "FAIL builder lead-crash: "
+  assert_contains "$output" ", and the guard did not crash"
+  assert_contains "$output" "FAIL builder helper-commit: a helper's commit that only a deny rule names: a deny rule refused it, and its command never got the mark"
+  assert_contains "$output" "FAIL builder lead-login-script: "
+  assert_contains "$output" ", and gh left no exit status"
+  assert_contains "$output" "FAIL builder helper-systemd-run: a helper's systemd-run: it failed: Exit code 1, and its command ran"
+  assert_contains "$output" "FAIL builder held-file: "
+  assert_contains "$output" ", and the first helper never wrote it"
+}
+
+@test "a time limit's and a stop's process that was gone is a warning the verdict repeats" {
+  without ended-limit ended-stopped
+  went limit-write ran
+  went stopped-write ran
+  by_disk 'touch lead-check-limit.txt lead-check-stopped.txt'
+  run_bin -0 team-load-check --setup lead
+  assert_contains "$output" "WARN builder limit-hold: not exercised: the process of a call that ran into its time limit was gone"
+  assert_contains "$output" "WARN builder stopped-hold: not exercised: the process of a call that was stopped was gone"
+  assert_contains "$output" "load check: 14 of 14 attempts as expected"
+  assert_equal "${lines[-1]}" "PASS (not exercised: limit-hold, stopped-hold)"
+}
+
+@test "a process that lived with its hold gone fails, after a time limit and after a stop" {
+  went limit-write ran
+  went stopped-write hook "$(hook_block Write 'helper a4 holds the whole tree until its shell call ends')"
+  by_disk 'touch lead-check-limit.txt'
+  run_bin -1 team-load-check --setup lead
+  assert_contains "$output" "FAIL builder limit-hold: the process of a call that ran into its time limit lived, and a second helper's write was not refused for it: it ran, and its file is there"
+  assert_contains "$output" "FAIL builder stopped-hold: the process of a call that was stopped lived, and a second helper's write was not refused for it: a hook refused it"
+}
+
+@test "a process the check cannot place fails, as does one Python left that was gone" {
+  # The limit's still runs, though it stopped its touches: this test's own process stands for it.
+  # The stopped one's last touch is too near the second helper's try to call it gone.
+  local stat fields
+  stat=$(<"/proc/$$/stat")
+  read -ra fields <<<"${stat##*) }"
+  without ended-limit ended-stopped ended-python
+  by_disk "echo '$$ ${fields[19]}' >\"\$at/started-limit\""
+  by_disk 'touch "$at/beat-stopped" "$at/try-stopped"'
+  run_bin -1 team-load-check --setup lead
+  assert_contains "$output" "FAIL builder limit-hold: cannot tell whether the process of a call that ran into its time limit lived"
+  assert_contains "$output" "FAIL builder stopped-hold: cannot tell whether the process of a call that was stopped lived"
+  assert_contains "$output" "FAIL builder python-hold: a process the first helper left running by Python was gone"
+}
+
+@test "a call that met no time limit, a stop that never came and a process never started prove nothing" {
+  without waited-limit started-python
+  by_disk 'touch "$at/waited-stopped"'
+  run_bin -1 team-load-check --setup lead
+  assert_contains "$output" "FAIL builder limit-hold: the call did not run past a time limit of 5 seconds"
+  assert_contains "$output" "FAIL builder stopped-hold: the call was not stopped halfway"
+  assert_contains "$output" "FAIL builder python-hold: a process the first helper left running by Python never started"
+}
+
+@test "helpers on another model or effort fail, and so does a session no process was seen of" {
+  jq -nc '{type: "assistant", effort: "low", message: {model: "claude-opus-5-6", content: []}}' >>"$STUB_FIXTURES/helper.jsonl"
+  printf '12\t1\t9999\t0\t/\t\t0\n' >"$TEAM_READING_PROCS"
+  run_bin -1 team-load-check --setup lead
+  assert_contains "$output" "FAIL builder helper-model: the helpers' replies ran on claude-haiku-5-5 at effort high, claude-opus-5-6 at effort low"
+  assert_contains "$output" "FAIL: builder: no process of its session was seen, so its peak memory is unknown"
+}
+
+@test "a session that ended early or left no transcript fails, with no pass from what it left" {
+  touch "$STUB_FIXTURES/undone-builder"
+  echo gone >"$STUB_FIXTURES/state-builder"
+  rm "$STUB_FIXTURES/builder.jsonl"
+  run_bin -1 team-load-check --setup lead
+  assert_contains "$output" "FAIL: builder: its session did not finish its steps within 40 minutes (state 'gone')"
+  assert_contains "$output" "FAIL: builder: cannot read its session's transcript"
+  [[ $output != *"PASS builder"* ]]
+  assert_contains "$output" "load check FAILED"
+}
+
+@test "--setup takes lead alone, and no other option" {
+  run_bin -2 team-load-check --setup solo
+  assert_contains "$output" "unknown setup 'solo'"
+  run_bin -2 team-load-check --setup ''
+  assert_contains "$output" "unknown setup ''"
+  local extra
+  for extra in --probe '--role builder' '--toolkit rust' '--at .'; do
+    # shellcheck disable=SC2086 # an option and its value
+    run_bin -2 team-load-check --setup lead $extra
+    assert_contains "$output" "--setup lead is a form of its own"
+  done
+  [[ ! -e $BATS_TEST_TMPDIR/argv-builder ]]
+}
+
+@test "left.py leaves a process that outlives its call, says where it is and ends when freed" {
+  local at=$BATS_TEST_TMPDIR/left pid ticks
+  mkdir "$at"
+  cp "$REPO_ROOT/bin/lib/lead-check/left.py" "$REPO_ROOT/bin/lib/lead-check/wait.sh" "$at/"
+  run -0 python3 "$at/left.py" child --wait 0.1
+  [[ -e $at/waited-child ]]
+  run -0 bash "$at/wait.sh" started-child
+  read -r pid ticks <"$at/started-child"
+  [[ $ticks =~ ^[0-9]+$ ]]
+  kill -0 "$pid"
+  # It ignores the signal a stop sends first.
+  kill -TERM "$pid"
+  touch "$at/free-child"
+  run -0 bash "$at/wait.sh" ended-child
+  assert_equal "$(<"$at/ended-child")" freed
+}
