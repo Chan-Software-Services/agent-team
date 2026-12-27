@@ -54,7 +54,7 @@ What ran:
   A desktop picture is 1440x810 and a phone's 390x844.
 - The rubric was the prose of Conventioner's `DESIGN.md` as it was on the day of the run (last changed in `4160a95f5`), all after its front matter.
 - Each batch went to a fresh `general-purpose` agent whose prompt was the judge's body and its three input lines.
-  So what was measured is that prompt and the model, not the shipped agent's tools: the stand-in had more tools than `Read`, and it loads `CLAUDE.md` files, which the shipped judge does not.
+  So what was measured is that prompt and the model, not the shipped agent's tools: the stand-in had all the tools of its kind, the shell and the editors among them, where the shipped judge has `Read` alone, and it loads `CLAUDE.md` files, which the shipped judge does not.
 
 The nine known faults, each visible at the pass's sizes.
 The last column marks a fault whose broken rule today's `DESIGN.md` states, which a judge finds more easily.
