@@ -13,7 +13,7 @@ On Linux `/tmp` is often a memory file system (tmpfs), and on home-pc systemd ho
 
 ## What is removed
 
-An entry is removed only when every rule holds, each checked again on the entry itself (`lstat`) just before the removal:
+An entry is removed only when every rule holds, its type, owner and age checked again on the entry itself (`lstat`) just before the removal:
 
 - **Type**: a real directory or a regular file; a symbolic link, a socket, a device or a pipe never is, whatever it points at.
 - **Owner**: the user running the sweep.

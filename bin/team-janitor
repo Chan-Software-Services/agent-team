@@ -53,7 +53,8 @@
 # nothing outside them. It reads only the entries directly under a root, and those directly inside a
 # session tmp (agent-team-<uid>-T<n>, agent-team-T<n> or agent-team-gate-<8 characters>, a real
 # directory of this user's directly under the /tmp root, never a link), and removes one only when
-# every rule holds, each checked again on the entry itself (lstat) just before the removal:
+# every rule holds, its type, owner and age checked again on the entry itself (lstat) just before
+# the removal:
 #   type      a real directory or a regular file; never a symbolic link, whatever it points at,
 #             a socket, a device or a pipe
 #   owner     the user running the sweep
