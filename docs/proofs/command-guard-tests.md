@@ -67,7 +67,7 @@ None of the four parts is inside another: the guard is priced with a `python3` t
 
 The argument rests on the model alone.
 What each part costs in seconds does not: the prices are measured, in the next section.
-They are the lowest measured and are not proved to be the least.
+Each is the lowest of its runs but for `main()`, which is one run for each input, and none is proved to be the least.
 
 ## Measurement
 
@@ -203,7 +203,9 @@ after / BOUND                                        2.01           1.63        
 
 `B` marks a part of the bound and `G` a part of the gap.
 "The tests' own shell" is the price of 17.5 ms less the `jq` in it, which has its own line, and less the start that both hold.
+"The forks" is the judges' own count in the run after, less the loads and the `main()` seconds of the counting run, so it also holds the judge's own loop and whatever one run differs from the other.
 "The rest" is what no price accounts for.
+It also holds the 459 other calls of the guard, those that handed the rule table no input: they are in no part of the bound, which can only lower it.
 
 **What the guard's calls took**, to see where the rest sits, in one more run of two of the files, whose helper also logs its shell's `times` around each call:
 
@@ -311,8 +313,8 @@ The runs' speed does not explain it, since every other bats file together reads 
 The new `tests/warm-rules.bats`, which checks the judge and its helpers, is part of the price and is added to the after side: 976 in place of 955.
 
 The target was an estimate: about 40% less, and about 1,000 file-seconds a run, or 980 by that share of the mean before.
-The figure reached is 976, 40% less, so it is the lower of the two, by 24 seconds from the one and 4 from the other.
-That is no miss to explain, and it is well inside how far one run sits from the next.
+The figure reached is 976, 40% less, which is lower than both: by 24 seconds than the 1,000, and by 4 than the 980.
+Both differences are smaller than how far one run sits from the next.
 
 A run whose change touches the guard, its rules, the judge or these files compares every input both ways, and costs more than before: 1,936 for the four in run 52042845179, 1.19 times the mean before, and 1,958 with `tests/warm-rules.bats`.
 
@@ -348,7 +350,7 @@ The four together went from 3.3 times the bound to 2.0, which is 41% less CPU.
 
 | Part | `command-guard` | broker | delete | kill | all four |
 | - | - | - | - | - | - |
-| the forks: one for each input judged warm, beyond `main()` itself | 20.1 | 10.0 | 3.4 | 1.7 | 35.2 |
+| the forks: one for each input judged warm, beyond `main()` itself, and the judge's own loop | 20.1 | 10.0 | 3.4 | 1.7 | 35.2 |
 | the stand-in `python3` and its pipe to the judge | 11.3 | 6.2 | 2.1 | 0.9 | 20.5 |
 | a load of the modules a test, not one a file | 8.0 | 1.0 | 3.5 | 1.5 | 13.9 |
 | the fresh starts of each test's first and second input | 16.6 | 2.0 | 7.3 | 3.2 | 29.0 |
@@ -372,7 +374,7 @@ The four together went from 3.3 times the bound to 2.0, which is 41% less CPU.
   That these are what fills it is read from the tests and not timed.
 - For `command-guard` and the broker file the rest was not split so.
 - **Nearly half of what is left is the guard itself**, 393.7 of 843.5 seconds, its Bash and its `jq` calls.
-  No change to the tests can go under that while each input starts the guard.
+  While each input starts the guard, a change to the tests alone leaves that part as it is, at these prices and this number of inputs.
 
 ## Scripts
 
