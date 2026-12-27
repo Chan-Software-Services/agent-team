@@ -1,0 +1,10 @@
+{
+  "name": "typed",
+  "version": "0.1.0",
+  "description": "A fixture toolkit declaring three language servers inline.",
+  "lspServers": {
+    "python": {"command": "typed-python", "extensionToLanguage": {".py": "python", ".pyi": "python"}},
+    "typescript": {"command": "typed-typescript", "extensionToLanguage": {".ts": "typescript", ".tsx": "typescriptreact"}},
+    "golang": {"command": "typed-go", "extensionToLanguage": {".go": "go"}}
+  }
+}
