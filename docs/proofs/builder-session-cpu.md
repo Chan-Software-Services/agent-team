@@ -15,7 +15,7 @@ At each commit the replay does the two things a builder's session does again and
 - the **build**: make the three test programs (`teamd`, `team` and `door-discord`) current, as the first bats run of a checkout does;
 - the **check**: run `tests/run shellcheck --changed <dev>`, where `<dev>` is the `dev` the branch was merged into.
 
-**Before** is commit `317a42b69`, the `dev` this branch last took in.
+**Before** is commit `317a42b69`, the `dev` this branch had last taken in when the replays ran.
 **After** is commit `75f079c19`, this branch with its three changes: a quick build profile for the test programs in a linked worktree, passes of shellcheck kept and reused, and CI's first two jobs joined.
 
 The nine commits are the own commits of the branch that `69cdd291e` merged on 2026-12-22, fixed in the plan before anything was measured:
@@ -242,7 +242,8 @@ Which side goes first changes from commit to commit and from round to round, and
 In all 38 pairs the side after was the shorter, whichever went first.
 The builds at the later commits were not paired: there the slowest of the five runs after is below the faster of the two before.
 At commits 2, 6, 7 and 9 there is nothing to build, and the step takes less than a second on both sides, 0.04 to 0.05 s when the machine was quiet.
-The time a check's keys take is inside these figures, and no check needed the second it was allowed.
+The time a check's keys take is inside these figures.
+The plan allowed a check up to 1 s of wall time more than before for them, and no check needed it.
 
 **Passes reused: 32 of 60**, the same in all five runs: 0, 0, 2, 2, 3, 4, 7, 7 and 7.
 The plan counted 37.
@@ -306,7 +307,7 @@ What the CPU seconds above the bound are made of (`gap.py`):
 - **Finding out that nothing changed costs about 7 CPU seconds over the nine commits.**
   About 0.04 of it is each build that has nothing to do, and most of the rest is the scripts' list, the picks and their keys, about 0.7 a commit.
   Before, listing the scripts alone started a process for each file, and the same part cost 64.
-- **The price of one run is the rest of the after side's gap, and here it is only the spread of the machine.**
+- **The price of one run is the rest of the after side's gap, and here it is what runs of the same build and check differ by.**
   The same build of the same bytes cost 138.7 to 164.5 CPU seconds in five runs.
 - **Before, the price is that of another profile.**
   The same five builds cost 1,037 to 1,069 CPU seconds with the release profile, 4.7 to 4.8 times the bound's.
@@ -423,7 +424,7 @@ The rest, four fifths, is tests, other Rust work and hooks, which this branch do
 **What could take some of it back.**
 The test programs start slower without optimisation: `team --help` costs 4.4 ms against 2.2, and `team project --list` 8.7 against 3.4.
 If tests were 3% slower for it, that would be about 600 CPU s a day.
-A build from nothing is about 45,000 starts' worth.
+The replay's first build costs at least 206 CPU seconds less than before (371.1 against 164.5), which is what about 39,000 starts of `team project --list` add, or 94,000 of `team --help`.
 
 ## What dev changed after the replays
 
