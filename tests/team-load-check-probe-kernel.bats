@@ -133,7 +133,7 @@ WRITE_ROLES=(planner reviewer topic)
   [[ ! -d $caches/T0 ]] || chmod -R u+w "$caches/T0"
   assert_equal "$status" 0
   [[ ! -e $caches/T0 && -d $caches/T1/planner.x && $stderr != *"tool caches"* ]]
-  # The link is made by the time the session is done, since a confined session's shell refuses one.
+  # The link is made by the time the session is done.
   printf 'rm -rf %q && ln -s %q %q\n' "${caches:?}/T0" "$kept" "$caches/T0" >"$STUB_FIXTURES/session-does"
   rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
   run_bin -0 --separate-stderr team-load-check --probe --role planner

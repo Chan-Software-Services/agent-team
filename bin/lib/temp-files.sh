@@ -41,8 +41,8 @@
 #                       loads, builds the same path itself.
 #   session_cache_dir <home> <task>
 #                       prints the path of the folder on disk that holds the tool caches of the
-#                       task's confined sessions, a folder in it for each launch:
-#                       <home>/.cache/agent-team/sessions/<task>.
+#                       task's planner and reviewer sessions, a folder in it for each launch stem
+#                       (<role>.<project>): <home>/.cache/agent-team/sessions/<task>.
 # The paths are the script's, its main shell's: each is a line of the run's list, a file in TMPDIR
 # made at the first path (team-temp.<pid>.<random>), which a subshell appends to as the main shell
 # does, so a $(...) or a background job may make one, and the main shell's EXIT trap removes them

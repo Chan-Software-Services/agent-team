@@ -1451,7 +1451,8 @@ $SFILE"
   assert_equal "$status: $stderr" "0: "
   assert_equal "$(jq -c '[.role, .writes, .env]' "$SFILE")" "[\"topic\",$(pairs dir "$wt/.scratch" dir "$STMP" file /dev/null \
     tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$TASK-topic" dir "$TEAM_HOME/tasks/$TASK/ui"),{}]"
-  # A topic's session tmp is made, and no folder for caches, since it has no cache variable.
+  # A topic's session tmp is made, and no folder for caches, since no row of its names
+  # @SESSION_CACHE@.
   [[ -d $STMP && ! -e $HOME/.cache/agent-team/sessions ]]
   rm -rf "${STMP:?}"
   role_write reviewer --task-dir "$OTHER1"
