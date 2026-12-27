@@ -1795,9 +1795,15 @@ named_run() {
   assert_contains "$output" 'every test of src/orders.test.ts: '
   whole_run "$how" npx vitest run src/orders.test.ts
   whole_run "$how" npm exec -- vitest run
+  # An option's value is no file of the run, and --changed takes an option after it as none.
+  whole_run "$how" vitest run --changed origin/dev --pool forks --testTimeout 5000 src/orders.test.ts
+  assert_contains "$output" 'every test of src/orders.test.ts: '
+  whole_run "$how" vitest --changed origin/dev --pool forks --testTimeout 5000
+  assert_contains "$output" 'every test vitest finds: '
   named_run vitest run -t totals src/orders.test.ts
   named_run npx --yes vitest run src/orders.test.ts:12
   named_run vitest --version
+  named_run vitest run --changed -t totals
 }
 
 @test "test refuses a jest run that names no test, and runs one that does" {
@@ -1805,6 +1811,8 @@ named_run() {
   local how="-t '<part of its name>'"
   whole_run "$how" jest src/orders.test.js
   whole_run "$how" npx jest
+  whole_run "$how" jest --testTimeout 5000 src/orders.test.js
+  assert_contains "$output" 'every test of src/orders.test.js: '
   named_run jest -t totals src/orders.test.js
   named_run npx jest --testNamePattern=totals
   named_run jest --listTests
@@ -1827,6 +1835,9 @@ named_run() {
   local how="-run '<one name>|<another>'"
   whole_run "$how" go test ./...
   whole_run "$how" go test -count 1 ./orders
+  assert_contains "$output" 'every test of ./orders: '
+  whole_run "$how" go test -timeout 5m -tags integration -p 4 -cpu 1,2 -parallel 8 -bench . ./orders
+  assert_contains "$output" 'every test of ./orders: '
   named_run go test -run Totals ./orders
   named_run go test -run=Totals ./...
   named_run go test -list . ./orders

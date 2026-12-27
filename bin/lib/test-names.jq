@@ -2,12 +2,13 @@
 # for team-heavy test:
 #   {schema: "test-names/1", wrappers: [[<word>]], runners: [<row>], not_judged: {<command>: <why>}}
 # A wrapper is the words that stand before a runner and are passed over, with the options after
-# them. A row is one runner: {words, name_options, value_options, no_test_options,
-# plain_word_names, path_mark, example}. Its words are the command's first, the first also as the
-# end of a path, with options between them; name_options pick tests by name; value_options take the
-# next word; no_test_options run no test; a plain word names a test with plain_word_names, or when
-# it matches the regex path_mark; example is how the refusal says to name one. The first row that
-# matches judges; a command no row matches is not judged, and not_judged says why some are not.
+# them. A row is one runner: {words, name_options, value_options, optional_value_options,
+# no_test_options, plain_word_names, path_mark, example}. Its words are the command's first, the
+# first also as the end of a path, with options between them; name_options pick tests by name;
+# value_options take the next word, and optional_value_options take it unless it is an option;
+# no_test_options run no test; a plain word names a test with plain_word_names, or when it matches
+# the regex path_mark; example is how the refusal says to name one. The first row that matches
+# judges; a command no row matches is not judged, and not_judged says why some are not.
 # The judgement errs towards letting a run through.
 
 def text: type == "string" and . != "";
@@ -17,9 +18,10 @@ def some_texts: texts and length > 0;
 def keys_are($wanted): type == "object" and keys == ($wanted | sort);
 
 def row_ok:
-  keys_are(["words", "name_options", "value_options", "no_test_options", "plain_word_names", "path_mark", "example"])
+  keys_are(["words", "name_options", "value_options", "optional_value_options", "no_test_options", "plain_word_names",
+    "path_mark", "example"])
   and (.words | some_texts)
-  and all(.name_options, .value_options, .no_test_options; texts)
+  and all(.name_options, .value_options, .optional_value_options, .no_test_options; texts)
   and (.plain_word_names | type == "boolean")
   # A path_mark that is no regex fails here.
   and (.path_mark == null or (.path_mark | text and ((. as $mark | "" | test($mark)) | true)))
@@ -53,6 +55,11 @@ def unwrapped($wrappers):
       and $words[1:$wrapper | length] == $wrapper[1:])] as $found
   | if $found == [] then $words else .[$found[0] | length:] | past_options | unwrapped($wrappers) end;
 
+# How many of the words after the option <word> are its value, <next> being the one after it.
+def value_words($row; $next):
+  if IN($row.value_options[]) or (IN($row.optional_value_options[]) and ($next // "" | startswith("-") | not))
+  then 1 else 0 end;
+
 # The places the row's words stand at in the command, or null.
 def places($row):
   . as $words
@@ -62,7 +69,7 @@ def places($row):
         if . == null then null
         else
           (.next | until($words[.] == $wanted or ($words[.] // "" | test("^[-+]") | not);
-            . + (if IN($words[.]; $row.value_options[]) then 2 else 1 end))) as $place
+            . + 1 + ($words[. + 1] as $next | $words[.] | value_words($row; $next)))) as $place
           | if $words[$place] == $wanted then {at: (.at + [$place]), next: ($place + 1)} else null end
         end)
       | if . == null then null else .at end
@@ -88,7 +95,7 @@ def whole_files($row; $at):
       | .next += 1
       | if IN($place; $at[]) then .
         elif IN($word; $row.no_test_options[]) then .named = true
-        elif IN($word; $row.value_options[]) then .next += 1
+        elif ($word | value_words($row; $words[$place + 1])) == 1 then .next += 1
         elif ($word | picks($row)) then .named = true
         elif ($word | test("^[-+]")) then .
         elif $row.plain_word_names or ($row.path_mark != null and ($word | test($row.path_mark))) then .named = true
