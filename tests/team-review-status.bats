@@ -27,6 +27,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/proj/1"]
 TOML
+  # The content scanner's values files for this registry, so a description gets past the scan.
+  scan_values_empty
   export HEAD_SHA
   # gh pr view answers the head; gh api answers the status it created.
   stub_script gh <<'SH'
@@ -67,6 +69,20 @@ group_refused() {
     ["pr", "view", "5", "--repo", "Owner/Proj", "--json", "headRefOid", "--jq", ".headRefOid"],
     ["api", "--method", "POST", "repos/Owner/Proj/statuses/\($head)",
       "-f", "state=success", "-f", "context=agent-review", "-f", "description=no blocking findings"]')"
+}
+
+@test "a description the content scan refuses sets nothing, before GitHub is read" {
+  jq -n '{schema: "team-owner-details/1", details: [{id: "name", kind: "text", value: "Zed Quill"}]}' \
+    >"$HOME/.config/agent-team/owner-details.json"
+  run_bin -1 --separate-stderr team-review-status https://github.com/owner/proj/pull/5 "$HEAD_SHA" success "no blocking findings, Zed Quill"
+  assert_equal "$output" ""
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets, owner; refused at owner:name."
+  assert_equal "$(stub_calls gh)" ""
+  # A scan that cannot decide, the owner's details file gone, sets nothing either.
+  rm "$HOME/.config/agent-team/owner-details.json"
+  run_bin -1 --separate-stderr team-review-status https://github.com/owner/proj/pull/5 "$HEAD_SHA" success "no blocking findings"
+  [[ ${stderr_lines[-1]} == "content-scan checks: "*"; could not decide at owner." ]]
+  assert_equal "$(stub_calls gh)" ""
 }
 
 @test "failure is the other state" {
@@ -209,18 +225,59 @@ SH
   run_bin -0 team-review-status https://github.com/owner/proj/pull/5 "$HEAD_SHA" failure "2 blocking"
   assert_equal "$output" "agent-review failure on Owner/Proj@$HEAD_SHA"
   assert_equal "$(stub_calls gh | grep -c statuses)" 2
-  # The reviewer's role says the verdict alone goes there.
-  grep -qF 'On a project whose `agent-review` the reviewer App posts, `team-review-status` refuses and says so: set no status there, and send your verdict alone' \
-    "$REPO_ROOT/roles/reviewer.md"
+  # The reviewer's brief there says the verdict alone goes to the coordinator.
+  grep -qF "Set no status on {{project}}: its \`agent-review\` is the reviewer App's check run, which the coordinator posts from the verdict you report below, and \`team-review-status\` refuses it." \
+    "$REPO_ROOT/templates/briefs/review-status/reviewer-app.md"
 }
 
-@test "--merge-group sets success on the queue's trial commit that is the reviewed head merged cleanly onto the entry's base" {
+@test "on a project bin/lib/review-app-repos lists, with the reviewer App on, it sets nothing and sends the reviewer to the coordinator before GitHub is read; with the App off or the project unlisted, it sets the status" {
+  # proj is not the team's own: a copy of bin/ is no checkout of its repo.
+  review_app_on
+  review_app_lists owner/proj
+  local role
+  for role in reviewer coordinator ''; do
+    AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run_bin -1 --separate-stderr team-review-status \
+      https://github.com/owner/proj/pull/5 "$HEAD_SHA" success "no blocking findings"
+    assert_equal "$output" ""
+    assert_equal "$stderr" "team-review-status: the reviewer App posts agent-review on proj: send your verdict to the coordinator, whose team-next posts it"
+  done
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(stub_calls team-review-check)" ""
+  # An unlisted project with the App on: the status, as before.
+  review_app_lists other/repo
+  run_bin -0 team-review-status https://github.com/owner/proj/pull/5 "$HEAD_SHA" success "no blocking findings"
+  assert_equal "$output" "agent-review success on Owner/Proj@$HEAD_SHA"
+  # The listed project with the App off: the status, as before.
+  review_app_lists owner/proj
+  review_app_off
+  run_bin -0 team-review-status https://github.com/owner/proj/pull/5 "$HEAD_SHA" failure "2 blocking"
+  assert_equal "$output" "agent-review failure on Owner/Proj@$HEAD_SHA"
+  assert_equal "$(stub_calls gh | grep -c statuses)" 2
+}
+
+@test "--merge-group sets success on the queue's trial commit that is the reviewed head merged cleanly onto the entry's base, its fetch given no task's merge lock" {
   queued_pr
   local trial
   trial=$(trial_commit "$QUEUE_BASE" "$QUEUE_HEAD")
   queue_entry "$trial"
   run ! git -C "${QUEUE_PRIMARY:?}" cat-file -e "$trial"
-  run_bin -0 team-review-status --merge-group "$URL" "$trial"
+  # The run inherits a task's merge lock, as team-land's posters do from the team-merge that took
+  # it, and its fetch leaves a process behind, which would hold the lock had it been given it.
+  local lock=$BATS_TEST_TMPDIR/T9.lock fd
+  exec {fd}>>"$lock"
+  flock -n "$fd"
+  leave_behind_on_fetch
+  TEAM_MERGE_LOCK_FD=$fd run_bin -0 team-review-status --merge-group "$URL" "$trial"
+  exec {fd}>&-
+  local -a left
+  mapfile -t left <"$GH_DIR/left-behind"
+  rm "$BATS_TEST_TMPDIR/stubs/git"
+  ((${#left[@]} == 1))
+  kill -0 "${left[@]}"
+  local rc=0
+  flock -n "$lock" true || rc=$?
+  kill "${left[@]}"
+  assert_equal "$rc" 0
   assert_equal "$output" "agent-review success on Owner/Proj@$trial"
   # GitHub is read for the PR's queue entry alone, then the status goes on the trial commit.
   assert_equal "$(stub_calls gh | jq -c 'if .[1] == "graphql" then [.[0, 1], .[4:][]] else . end')" "$(jq -cn --arg trial "$trial" --arg head "${QUEUE_HEAD:0:7}" '
@@ -228,6 +285,33 @@ SH
     ["api", "--method", "POST", "repos/Owner/Proj/statuses/\($trial)", "-f", "state=success", "-f", "context=agent-review",
       "-f", "description=the merge queue'"'"'s clean merge of the reviewed head \($head)"]')"
   assert_equal "$(git -C "${QUEUE_PRIMARY:?}" status --porcelain)" ""
+}
+
+@test "--merge-group sets success on a trial commit GitHub built as a text merge, where the project's own merge driver gives another tree, and refuses the driver's" {
+  QUEUE_DRIVER=1 queued_pr
+  local trial driven
+  trial=$(trial_commit "$QUEUE_BASE" "$QUEUE_HEAD")
+  # The driver, in the primary checkout, merges the two to another tree than the trial commit's.
+  git -C "${QUEUE_PRIMARY:?}" fetch -q origin "$trial"
+  driven=$(git -C "${QUEUE_PRIMARY:?}" merge-tree --write-tree "$QUEUE_BASE" "$QUEUE_HEAD")
+  [[ $driven != "$(git -C "${QUEUE_PRIMARY:?}" rev-parse "$trial^{tree}")" ]]
+  # A trial commit with the driver's tree is not the merge GitHub makes.
+  driven=$(trial_commit "$QUEUE_BASE" "$QUEUE_HEAD" "$driven")
+  queue_entry "$driven"
+  group_refused "$driven" "${driven:0:7} changes more than the merge of its parents"
+  queue_entry "$trial"
+  run_bin -0 team-review-status --merge-group "$URL" "$trial"
+  assert_equal "$output" "agent-review success on Owner/Proj@$trial"
+  # A template directory that registers the driver, and names it for the path, reaches no proof.
+  local template=$BATS_TEST_TMPDIR/template
+  mkdir -p "$template/info"
+  printf '[merge "keep-theirs"]\n\tdriver = cp %%B %%A\n' >"$template/config"
+  echo 'docs/*.md merge=keep-theirs' >"$template/info/attributes"
+  GIT_TEMPLATE_DIR=$template run_bin -0 team-review-status --merge-group "$URL" "$trial"
+  assert_equal "$output" "agent-review success on Owner/Proj@$trial"
+  # The proof moves no ref of the primary checkout and changes no file of it.
+  assert_equal "$(git -C "${QUEUE_PRIMARY:?}" status --porcelain)" ""
+  assert_equal "$(git -C "${QUEUE_PRIMARY:?}" for-each-ref --format='%(refname)' | grep -c queue || true)" 0
 }
 
 @test "--merge-group refuses a trial commit with any problem, naming the first, and sets nothing" {
@@ -297,7 +381,8 @@ SH
     # shellcheck disable=SC2086 # each case is its words
     run_bin -2 team-review-status $args
   done
-  # A builder is refused before anything is read, and the App's own project sends to the coordinator.
+  # A builder is refused before anything is read, and the App's own project sends to the
+  # coordinator.
   AGENT_TEAM_ROLE=builder run_bin -1 team-review-status --merge-group "$url" "$HEAD_SHA"
   assert_contains "$output" "a builder session sets no agent-review status"
   cat >>"$TEAM_HOME/projects.toml" <<'TOML'

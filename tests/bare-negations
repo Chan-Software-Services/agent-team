@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+# Names each ! command in the tests' source whose status nothing reads, since errexit never ends a
+# shell on a ! command's failure: "! grep -q x file" mid-test passes when x is there, so the test
+# cannot fail on it, and a refactor that made the line wrong would go unseen.
+# A ! command is a pipeline whose first word, past reserved words (if, then, do, {, ...), is !.
+# Its status is read, and it is left alone, when it is in the condition of an if, elif, while or
+# until (anywhere in that condition's list); or an || follows it (right after it or later in its
+# and-or list); or its and-or list is the last command of a function body, an @test block or a
+# subshell, which returns that list's status (a fi, esac, ;; or } closing the list's own block
+# does not make it less last; a done does, since a loop's earlier rounds ignore it). So "x && ! y"
+# and "! y && x" mid-body are both named: errexit ignores either when its ! command fails, and the
+# plain way to write the conditional is "if ! y; then x; fi". "run ! y" (bats' run), "[[ ! -e f ]]"
+# and "find . ! -name x" hold no ! command.
+# It reads only what the test file's own shell expands, by the lexer tests/helpers/shell_source.py,
+# which tests/guard-paths and tests/bound-kills share: a single-quoted string, a quoted heredoc's
+# body and a comment are left as they are, [[ ... ]] and (( ... )) are one command each. A function
+# or an @test block is one opened at the start of a line and closed by a } at the start of a line
+# (a one-line function ends on its line); a ! command outside one is at the file's top level,
+# where nothing is last.
+# The files are every tracked shell file under tests/ but tests/vendor/ and tests/fixtures/, by
+# bin/lib/shell-files.sh's rule (.sh, .bash or .bats, or a sh or bash shebang), or those given.
+#
+# Usage: tests/bare-negations [<file>...]   print each such ! command as "<file>:<line>: ! <its
+#                                           first words>: <the fix>" and exit 1, or exit 0 with
+#                                           nothing printed; exit 2 on a usage error
+# tests/repo.bats runs it on the tree, and the git pre-commit hook on the staged tests.
+
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "helpers"))
+from shell_source import CLOSE, UNIT, Lexer, check_main, line_finder, raw  # noqa: E402
+
+# The reserved words a command may start with, as the lexer leaves them on its words.
+LEADING = {"{", "do", "elif", "else", "if", "then", "until", "while"}
+OPENS = {"if", "elif", "while", "until"}
+CLOSES = {"then", "do"}
+# What closes the block of a list without making it less last.
+CLOSERS = {"fi", "esac", ";;", ";&", ";;&", "}"}
+FIX = ('errexit ignores a ! command whose status nothing reads, so the test cannot fail on it; write '
+       '"! <cmd> || return 1" (saying on stderr what failed), "run ! <cmd>", or make it the block\'s '
+       'last command')
+
+
+def unit_ends(text):
+    """For each line in a function or an @test block, the last line of the block."""
+    lines = text.split("\n")
+    end_of = {}
+    n = 0
+    while n < len(lines):
+        if not UNIT.match(lines[n]):
+            n += 1
+            continue
+        end = n
+        if lines[n].rstrip().endswith("{"):
+            end = next((k for k in range(n + 1, len(lines)) if CLOSE.match(lines[k])), len(lines) - 1)
+        for k in range(n, end + 1):
+            end_of[k + 1] = end + 1
+        n = end + 1
+    return end_of
+
+
+def findings(path, text):
+    """Each ! command of the text whose status nothing reads: (line, its first words)."""
+    line_of = line_finder(text)
+    end_of = unit_ends(text)
+    by_group = {}
+    for cmd in Lexer(text, line_of=line_of).run():
+        by_group.setdefault(cmd.group, []).append(cmd)
+    found = []
+    for commands in by_group.values():
+        condition = 0
+        for n, cmd in enumerate(commands):
+            words = [raw(text, w) for w in cmd]
+            k = 0
+            while k < len(words) and words[k] in LEADING:
+                if words[k] in OPENS:
+                    condition += 1
+                elif words[k] in CLOSES:
+                    condition = max(condition - 1, 0)
+                k += 1
+            if k >= len(words) or words[k] != "!" or cmd[k].redirect or condition:
+                continue
+            # The pipeline's end, then the and-or list's: its operators after the ! command.
+            last, operators = n, []
+            while True:
+                while commands[last].ended in ("|", "|&") and last + 1 < len(commands):
+                    last += 1
+                operators.append(commands[last].ended)
+                if commands[last].ended not in ("&&", "||") or last + 1 >= len(commands):
+                    break
+                last += 1
+            if "||" in operators:
+                continue
+            # Last in its block: past closers, the next command is outside the function or test.
+            block_end = end_of.get(cmd[k].line)
+            ended = operators[-1]
+            if ended == ")":
+                continue
+            if block_end is not None and ended in (None, "\n", ";"):
+                after = last + 1
+                while after < len(commands) and raw(text, commands[after][0]) in CLOSERS:
+                    after += 1
+                if after >= len(commands) or commands[after][0].line > block_end:
+                    continue
+            what = " ".join(" ".join(raw(text, w) for w in cmd[k + 1:k + 3]).split())
+            found.append((cmd[k].line, f"! {what}".rstrip()))
+    return found
+
+
+def main(argv):
+    return check_main("tests/bare-negations", __file__, argv, findings, ": " + FIX)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

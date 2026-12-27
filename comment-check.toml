@@ -1,0 +1,5 @@
+include = ["crates/"]
+
+[width]
+include = ["bin/", "tests/"]
+exclude = ["bin/lib/vendor/", "tests/vendor/", "tests/fixtures/"]

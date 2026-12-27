@@ -1,0 +1,26 @@
+[package]
+name = "team-core"
+version = "0.1.0"
+description = "The core of the agent team, ported to Rust"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+team-model = { path = "../team-model", version = "0.1.0" }
+team-platform = { path = "../team-platform", version = "0.1.0" }
+team-harness = { path = "../team-harness", version = "0.1.0" }
+team-vcs = { path = "../team-vcs", version = "0.1.0" }
+team-clock = { path = "../team-clock", version = "0.1.0" }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+jiff.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+quint-connect.workspace = true
+
+[lints]
+workspace = true

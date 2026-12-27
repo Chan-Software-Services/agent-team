@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# A TEAM_CLI whose `team lease <verb>`, the verb TEAM_TEST_LEASE_75 names, exits 75 with
+# TEAM_TEST_LEASE_75_SAYS on stderr, nothing when that is unset; every other call goes to
+# team-for-tests.
+if [[ "${1-} ${2-}" == "lease ${TEAM_TEST_LEASE_75:?}" ]]; then
+  [[ -z ${TEAM_TEST_LEASE_75_SAYS-} ]] || printf '%s\n' "$TEAM_TEST_LEASE_75_SAYS" >&2
+  exit 75
+fi
+exec "${BASH_SOURCE[0]%/*}/team-for-tests" "$@"

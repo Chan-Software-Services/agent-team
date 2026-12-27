@@ -1,0 +1,5 @@
+### team-log fails with a stale environment
+
+Workaround until the fix lands: run it with a clean environment.
+
+    env -i PATH=/usr/bin:/bin team-log T7 note --file notes.md

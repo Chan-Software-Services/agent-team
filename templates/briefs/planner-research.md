@@ -16,10 +16,14 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git).
 2. `tickets/NN-<slug>.md` for the follow-up work, when the plan asks for it, each with `Blocked by:` and a `- [ ]` acceptance list.
    Keep each probe a ticket cites as text in `work/probes/`, and point what a probe's run leaves (a test's `TMPDIR`, a build) at `{{task_dir}}/tmp/`, beside `work/` and never inside it, so the task's archive keeps the probes at its close.
    The archive keeps no file over 1 MiB, no image, video or build output, and no directory holding over 200 files through its subdirectories, a bound `work/` takes as a whole, its probes and every file beside them counted (`archive_left_out` in `{{team_code}}/bin/lib/team.sh` is the list).
-3. Send `{{task}} DONE {{task_dir}}/report.md` to `coordinator`.
+3. Audit your report's verdict by the `consult` skill, and put its `Consult:` line after the verdict.
+{{> invented-examples}}
+4. Report `done` with `report` `{{task_dir}}/report.md`.
 
 ## Rules
 
 Read `{{team_code}}/sops/platform-gotchas.md` before your first command.
+Fanning a sweep out to forks: read `{{team_code}}/sops/fan-out.md` first.
+A question whose evidence is on the web or in other people's repositories: choose the mode by the `research` skill's test, lead its swarm from this session when the test says swarm, and make its report your `report.md`.
 Never read or print secrets (`.env` values, tokens).
 Markdown: one sentence per line; never the em dash, use "-"; refer to Daniel with they/them.

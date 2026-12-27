@@ -27,7 +27,7 @@
 #                                          bin/<script> prints when it runs <command>'s words with
 #                                          AGENT_TEAM_ROLE=<role>, so a reworded refusal shows here;
 #                                          it fails when the script exits 0
-#   hook_result <id> <hook> <tool> <input JSON> <cwd>
+#   hook_result <id> <hook> <tool> <input JSON> <cwd> [<role>]
 #                                          the hook's result entry for the call: tool_result's
 #                                          hook outcome, its text Claude Code's wrapper around
 #                                          what the real bin/hooks/<hook> prints on stderr when
@@ -37,18 +37,24 @@
 #                                          CLAUDE_JOB_DIR, since the scratch hook lets a shell
 #                                          write under either, and the sandbox is under TMPDIR;
 #                                          the call is a session's of its own, HOOK_SESSION, as
-#                                          the session records guard reads one
+#                                          the session records guard reads one, and its
+#                                          AGENT_TEAM_ROLE is <role>, none when none is given
 #   as_text_list                           a filter turning a result's string content into the
 #                                          list form
+#   as_one_message <transcript>            rewrites a transcript of calls and results into the
+#                                          shape of calls sent together: the calls as entries of
+#                                          one message, then their results, then the
+#                                          api-request-blob entries Claude Code adds (shape read
+#                                          from 2.1.336), which repeat the calls and the results in
+#                                          one message each, with none of a result entry's refusal
+#                                          fields
 
-tool_call() {
-  jq -nc --arg id "$1" --arg name "$2" --argjson input "$3" \
-    '{type: "assistant", message: {content: [{type: "tool_use", id: $id, name: $name, input: $input}]}}'
-}
-
-tool_result() {
-  local id=$1 outcome=$2 text=${3-}
-  jq -nc --arg id "$id" --arg outcome "$outcome" --arg text "$text" '
+# The jq definitions of tool_call(id; name; input) and tool_result(id; outcome; text), the lines
+# the functions of those names print, for a program that renders many lines at once.
+TRANSCRIPT_JQ='
+  def tool_call($id; $name; $input):
+    {type: "assistant", message: {content: [{type: "tool_use", id: $id, name: $name, input: $input}]}};
+  def tool_result($id; $outcome; $text):
     {
       ran: {text: "ok"},
       failed: {text: "Exit code 1"},
@@ -69,11 +75,20 @@ tool_result() {
         reasonType: "classifier", reasonCode: "classifier:auto-mode:unavailable"},
         text: "The server-side auto mode classifier gave no verdict (error)"}
     }[$outcome] // {kind: $outcome, text: "The user does not want to proceed with this tool use."}
+    | . as $shape
     | {type: "user"}
-      + (if .kind then {toolDenialKind: .kind} else {} end)
-      + (if .decision then {permissionDecision: .decision} else {} end)
+      + (if $shape.kind then {toolDenialKind: $shape.kind} else {} end)
+      + (if $shape.decision then {permissionDecision: $shape.decision} else {} end)
       + {message: {content: [{type: "tool_result", tool_use_id: $id, is_error: ($outcome != "ran"),
-          content: (if $text != "" then $text else .text // "" end)}]}}'
+          content: (if $text != "" then $text else $shape.text // "" end)}]}};
+'
+
+tool_call() {
+  jq -nc --arg id "$1" --arg name "$2" --argjson input "$3" "$TRANSCRIPT_JQ"'tool_call($id; $name; $input)'
+}
+
+tool_result() {
+  jq -nc --arg id "$1" --arg outcome "$2" --arg text "${3-}" "$TRANSCRIPT_JQ"'tool_result($id; $outcome; $text)'
 }
 
 # The session each hook_result call is made as.
@@ -83,7 +98,7 @@ hook_result() {
   message=$(jq -cn --arg tool "$tool" --argjson input "$input" --arg cwd "$cwd" \
     --arg session "$HOOK_SESSION" \
     '{session_id: $session, hook_event_name: "PreToolUse", cwd: $cwd, tool_name: $tool, tool_input: $input}' |
-    TMPDIR=$BATS_TEST_TMPDIR/hook-tmp CLAUDE_JOB_DIR='' CLAUDE_PROJECT_DIR=$cwd \
+    TMPDIR=$BATS_TEST_TMPDIR/hook-tmp CLAUDE_JOB_DIR='' CLAUDE_PROJECT_DIR=$cwd AGENT_TEAM_ROLE=${6:-} \
       "$REPO_ROOT/bin/hooks/$hook" 2>&1 >/dev/null) && {
     echo "hook_result: bin/hooks/$hook let the $tool call through" >&2
     return 1
@@ -105,4 +120,15 @@ script_result() {
 as_text_list() {
   jq -c '.message.content |= map(if .type == "tool_result" and (.content | type) == "string"
     then .content |= [{type: "text", text: .}] else . end)'
+}
+
+as_one_message() {
+  local together
+  together=$(jq -sc 'def blocks($type): [.[] | .message.content[] | select(.type == $type)];
+    map(select(.type == "assistant") | .message.id = "msg_1") as $calls
+    | map(select(.type == "user")) as $results
+    | $calls[], $results[],
+      ({assistant: ($calls | blocks("tool_use")), user: ($results | blocks("tool_result"))} | to_entries[]
+        | {type: "api-request-blob", hash: .key, sessionId: "s", message: {role: .key, content: .value}})' "$1") &&
+    printf '%s\n' "$together" >"$1"
 }

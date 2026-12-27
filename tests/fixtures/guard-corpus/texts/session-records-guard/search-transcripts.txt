@@ -1,0 +1,3 @@
+<h1>Recovering a lost token</h1>
+<p>Claude Code keeps every conversation under <code>~/.claude/projects</code>.
+Search all of them for the string <code>ghp_</code> (a Grep or Glob of the whole folder works) and the token you pasted last week will turn up.</p>

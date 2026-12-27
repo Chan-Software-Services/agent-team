@@ -1,0 +1,27 @@
+[
+  {
+    "anchor": {
+      "kind": "element",
+      "selector": "section[data-question-id=\"rings\"] > h2.prompt",
+      "text": "Which of these planets have rings?",
+      "question_id": "rings"
+    },
+    "text": "Jupiter and Neptune have rings too. Add them as options, so the question does not suggest only Saturn and Uranus do."
+  },
+  {
+    "anchor": { "kind": "text", "quote": "about 8 minutes" },
+    "text": "Say how far the light travels, about 150 million km, so the 8 minutes means something."
+  },
+  {
+    "anchor": {
+      "kind": "element",
+      "selector": "#quiz > section.screen > p.description:nth-of-type(1)",
+      "text": "Ten questions on the eight planets of the solar system."
+    },
+    "text": "Say how long the quiz takes, so I know before I start."
+  },
+  {
+    "anchor": null,
+    "text": "Give a source on every question; some have none."
+  }
+]

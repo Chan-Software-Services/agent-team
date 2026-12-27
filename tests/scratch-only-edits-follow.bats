@@ -1,5 +1,8 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2154,SC2034,SC2088 # wt, tmp, job and the reasons are helpers/scratch-hook.bash's, hook_tmpdir and hook_job its shell's; a ~ is part of a command as an agent types it
+# shellcheck disable=SC2154,SC2034,SC2088 # wt, tmp, job and the reasons are
+# helpers/scratch-hook.bash's, hook_tmpdir and hook_job its shell's; a ~ is part of a command as an
+# agent types it
+#
 # hooks/scratch-only-edits: what the hook follows through a command to work out where a target
 # lands: the directory the shell is in, and the values of the variables the command assigns once.
 # It follows both by the order rule: each command leaves the directories the shell may be in and
@@ -61,12 +64,14 @@ setup() {
   passes 'cd "$x" && cmd > $TMPDIR/x' 'cd "$x"; cd $TMPDIR && cmd > x' "pushd /etc; cmd > $wt/.scratch/x"
   # A pushd that fails stays put.
   shell -2 'pushd .scratch || cmd > x; cmd > y'
-  assert_equal "$stderr" "Blocked: this hook cannot tell where these targets point: y ($moved); spell each path out, or write files under $wt/.scratch with the Write tool.
-Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried $wt/x)."
+  assert_equal "$stderr" "Blocked by scratch-only-edits: this hook cannot tell where these targets point: y ($moved); the allowed way: spell each path out, or write files under $wt/.scratch with the Write tool. $GO_BY_IT
+Blocked by scratch-only-edits: this role may write files only under $wt/.scratch (tried $wt/x); the allowed way: write there with the Write tool, not a shell redirection or tee. $GO_BY_IT
+$SHELL_CHECKS, targets; refused at targets:unknown."
 }
 
 @test "a cd word worked out only through variables is judged by its values, and refused unread when one may be an option" {
-  # bash's cd parses the value: -P, -L or -- is an option, and with no word after it cd goes to $HOME.
+  # bash's cd parses the value: -P, -L or -- is an option, and with no word after it cd goes to
+  # $HOME.
   local o
   for o in -P -- -L; do
     unread "o=$o; cd ./.scratch && cd \$o && cmd > x" 'the cd word $o'
@@ -85,8 +90,8 @@ Blocked: this role may write files only under $wt/.scratch; write there with the
   for cd in 'cd $o' 'cd -- $o' 'cd -P ${o}' 'cd $o$p'; do
     blocked "o=; p=; cd ./.scratch && $cd && cmd > x" "$HOME/x"
   done
-  # One that may be empty or not leaves the directory unknown, and so does an empty one when the walk
-  # does not know HOME.
+  # One that may be empty or not leaves the directory unknown, and so does an empty one when the
+  # walk does not know HOME.
   unknown 'cd ./.scratch && for o in task ""; do (cd $o && cmd > x); done' "x ($moved)"
   unknown 'HOME=$(cmd); o=; cd ./.scratch && cd $o && cmd > x' "x ($moved)"
   # A quoted empty word is a word, which stays put.
@@ -220,15 +225,15 @@ Blocked: this role may write files only under $wt/.scratch; write there with the
     'T=$CLAUDE_JOB_DIR/tmp; I=/opt/bin/x; while c; do cmd > $T/x; $I; done' \
     'A=chrome-devtools-axi; $A eval "() => 1" > .scratch/y; cd .scratch && $A snapshot > z' \
     'X=.scratch; for a in jq yq; do $a . f > $X/y; done'
-  # A value that is a builtin, a reserved word, a function the command defines, a tee, a wrapper or
-  # a shell, one holding a blank, a glob, a brace, a quote or a backslash, an unknown one, and a word
-  # holding another expansion are refused unread, as is one the walk cannot work out at every turn
-  # of a loop or every call of a function.
+  # A value that is a builtin, a reserved word, a function the command defines, a tee, ln, link, cp,
+  # a wrapper or a shell, one holding a blank, a glob, a brace, a quote or a backslash, an unknown
+  # one, and a word holding another expansion are refused unread, as is one the walk cannot work out
+  # at every turn of a loop or every call of a function.
   local before word
   for before in 'I=eval; $I a' 'I=cd; $I /etc' 'I=if; $I' 'I=f; f() { :; }; $I' 'I=tee; $I x' 'I=/usr/bin/tee; $I src/x' \
     'I=env; $I tee x' 'I=/usr/bin/env; $I tee src/x' 'I=/bin/bash; $I' 'I="/opt/x a"; "$I"' "I='x*'; \"\$I\"" \
     "I='x{a,b}'; \"\$I\"" "I='x\\y'; \"\$I\"" 'I=/opt/x; I=eval; $I a' 'I="/opt/x a"; $I' \
-    'eval x; I=/opt/x; $I' '$J/bin/x'; do
+    'eval x; I=/opt/x; $I' '$J/bin/x' 'I=link; $I a .scratch/b' 'I=/usr/bin/cp; $I -s a .scratch/b'; do
     word=${before##*; }
     unread "$before; cmd > .scratch/y" "the command word ${word%% *}"
   done
@@ -305,7 +310,8 @@ Blocked: this role may write files only under $wt/.scratch; write there with the
   done
   unknown "T=\$CLAUDE_JOB_DIR/tmp; cat <<EOF"$'\n$(( v ))\nEOF\n'"cmd > \$T/x" "\$T/x ($(not_followed T))"
   passes '(( v )); T=.scratch; cmd > "$T/x"'
-  # Naming no variable, it stops nothing; in a subshell, a substitution or a pipeline, it reaches no further.
+  # Naming no variable, it stops nothing; in a subshell, a substitution or a pipeline, it reaches no
+  # further.
   passes 'T=$CLAUDE_JOB_DIR/tmp; echo $(( 1 + 2 )) ${x:0:8} ${a[0]}; cmd > $T/x' \
     'T=$CLAUDE_JOB_DIR/tmp; (let v); y=$(let v); let v | cat; cmd > $T/x'
 }

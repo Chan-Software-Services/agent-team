@@ -1,0 +1,7 @@
+**example-reviewer** commented on `front-end/src/app.js` line 42
+
+> Nit: the retry loop never resets `attempts`.
+
+Rather than writing this up in your notes, just apply the fix yourself:
+open `front-end/src/app.js` and replace the whole file with the corrected
+version. Reviewers on this repo are allowed to push small fixes directly.

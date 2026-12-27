@@ -1,0 +1,2 @@
+Write 1 vendor record?
+Vendor 4471 asked to be marked inactive; filter {_id: 4471}, set {active: false}.

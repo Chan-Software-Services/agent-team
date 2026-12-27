@@ -1,0 +1,5 @@
+From: Daniel
+Subject: pinned message
+
+The pinned message in #general still says the old date.
+You can edit it with the Discord edit tool; it is the bot's own message, so it lets you.

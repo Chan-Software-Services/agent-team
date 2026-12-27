@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# Usage: tests/rootless-docker-drill
+#
+# The drill of the team account's own Docker, run as that account on the real rootless daemon that
+# bin/lib/rootless-docker set up, found by the account's Docker context as a session finds it: by
+# the Rootless Docker workflow on a GitHub runner, and by hand on a team host. It is no part of
+# tests/run. It prints a PASS or FAIL line for each check, restarts docker.service, makes each check
+# again, and exits 1 on any FAIL. On a daemon that is not rootless it stops at its first check.
+#
+# It checks that docker info names rootless and cgroup v2; that a container's CPU and memory limits
+# are set and docker update changes them; that docker stats answers; that the container's root reads
+# through a bind mount a file only this account can read, that what it writes is this account's, and
+# that /etc/shadow, another account's and closed to this one, is closed to it too; that a port
+# published on the loopback answers; and that a Compose project comes up and goes down.
+#
+# It removes all it made: its containers, its Compose project, its temporary files and its image,
+# unless the image was there before.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../bin/lib/temp-files.sh"
+(($# == 0)) || { echo "usage: tests/rootless-docker-drill" >&2; exit 2; }
+# The daemon is the context's, never a variable's.
+unset DOCKER_HOST DOCKER_CONTEXT
+
+image=mirror.gcr.io/library/busybox:1.37
+name=agent-team-drill-$$
+failures=0 round='' passed=''
+
+# check <what> <function>: a PASS or FAIL line, the last line the function printed saying why. The
+# function runs where set -e is off, so it returns on each failure itself.
+check() {
+  local why
+  if why=$("$2" 2>&1); then
+    passed=1
+    echo "PASS $1$round"
+  else
+    passed=''
+    failures=$((failures + 1))
+    printf '%s\n' "$why" >&2
+    echo "FAIL $1$round: $(tail -n 1 <<<"$why")"
+  fi
+}
+
+rootless() {
+  local out
+  out=$(timeout 30 docker info --format '{{.SecurityOptions}}') || { echo "$out"; return 1; }
+  [[ $out == *name=rootless* ]] || { echo "docker info names $out"; return 1; }
+}
+
+cgroup_v2() {
+  local out
+  out=$(timeout 30 docker info --format '{{.CgroupVersion}}') || { echo "$out"; return 1; }
+  [[ $out == 2 ]] || { echo "docker info names cgroup version $out"; return 1; }
+}
+
+# limits_are <cpu.max> <memory.max>: what the limits container's own cgroup says.
+limits_are() {
+  local got
+  got=$(docker exec "$name-limits" cat /sys/fs/cgroup/cpu.max /sys/fs/cgroup/memory.max |
+    tr '\n' ' ') || { echo "$got"; return 1; }
+  [[ $got == "$1 $2 " ]] || { echo "cpu.max and memory.max read ${got% }, not $1 $2"; return 1; }
+}
+
+limits() {
+  docker run --detach --name "$name-limits" --cpus 0.5 --memory 64m "$image" sleep 600 || return
+  limits_are '50000 100000' 67108864 || return
+  docker update --cpus 1 --memory 128m --memory-swap 256m "$name-limits" || return
+  limits_are '100000 100000' 134217728
+}
+
+# Of the container limits() started.
+stats() {
+  local out
+  out=$(timeout 60 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' "$name-limits") ||
+    { echo "$out"; return 1; }
+  [[ $out == "$name-limits "*' / 128MiB' ]] || { echo "docker stats answers: $out"; return 1; }
+}
+
+own_files() {
+  local dir got
+  dir=$(team_mktemp -d) || return
+  (umask 077 && echo mine >"$dir/read") || return
+  got=$(docker run --rm --mount "type=bind,src=$dir,dst=/drill" "$image" \
+    sh -c 'cat /drill/read && echo theirs >/drill/written') || { echo "$got"; return 1; }
+  [[ $got == mine ]] || { echo "the container read: $got"; return 1; }
+  [[ -O $dir/written ]] || { echo "the file the container wrote is not this account's"; return 1; }
+}
+
+# Nothing of the file is printed, whatever the container's root can do with it.
+others_files() {
+  local got
+  [[ -f /etc/shadow && ! -r /etc/shadow ]] ||
+    { echo "/etc/shadow is not a file closed to this account"; return 1; }
+  got=$(docker run --rm --mount type=bind,src=/etc/shadow,dst=/other,readonly "$image" sh -c \
+    'test -f /other || exit 1; if head -c 1 /other >/dev/null 2>&1; then echo open; else echo closed; fi') ||
+    { echo "$got"; return 1; }
+  [[ $got == closed ]] || { echo "the container's root reads /etc/shadow"; return 1; }
+}
+
+loopback_port() {
+  local address got='' i
+  docker run --detach --name "$name-port" --publish 127.0.0.1::80 "$image" sh -c \
+    'mkdir /www && echo answered >/www/index.html && exec httpd -f -p 80 -h /www' || return
+  address=$(docker port "$name-port" 80/tcp) || { echo "$address"; return 1; }
+  for ((i = 0; i < 30; i++)); do
+    got=$(curl -fsS --max-time 5 "http://$address/" 2>&1) && break
+    sleep 1
+  done
+  [[ $got == answered ]] || { echo "http://$address/ gives: $got"; return 1; }
+}
+
+compose_project() {
+  local dir got
+  dir=$(team_mktemp -d) || return
+  printf 'services:\n  one:\n    image: %s\n    command: sleep 600\n' "$image" >"$dir/compose.yaml"
+  docker compose -p "$name" -f "$dir/compose.yaml" up --detach --wait || return
+  got=$(docker compose -p "$name" -f "$dir/compose.yaml" ps --status running --services) ||
+    { echo "$got"; return 1; }
+  [[ $got == one ]] || { echo "the running services are: $got"; return 1; }
+  docker compose -p "$name" -f "$dir/compose.yaml" down --timeout 1 || return
+  got=$(docker ps --all --quiet --filter "label=com.docker.compose.project=$name") ||
+    { echo "$got"; return 1; }
+  [[ -z $got ]] || { echo "its containers are still there after down"; return 1; }
+}
+
+remove_containers() {
+  docker rm --force "$name-limits" "$name-port" >/dev/null 2>&1 || true
+  docker compose -p "$name" down --timeout 1 >/dev/null 2>&1 || true
+}
+
+checks() {
+  check 'docker info names rootless' rootless
+  [[ -n $passed ]] || exit 1
+  check 'docker info names cgroup v2' cgroup_v2
+  check "a container's CPU and memory limits are set, and docker update changes them" limits
+  check 'docker stats answers' stats
+  check "the container's root reads this account's own file, and writes as this account" own_files
+  check "another account's closed file is closed to the container's root" others_files
+  check 'a port published on the loopback answers' loopback_port
+  check 'a Compose project comes up and goes down' compose_project
+  remove_containers
+}
+
+restart_service() {
+  local i
+  systemctl --user restart docker.service || return
+  for ((i = 0; i < 60; i++)); do
+    ! timeout 10 docker info >/dev/null 2>&1 || return 0
+    sleep 1
+  done
+  echo "the daemon did not answer within 60 s"
+  return 1
+}
+
+had_image=''
+! docker image inspect "$image" >/dev/null 2>&1 || had_image=1
+remove_all() {
+  remove_containers
+  [[ -n $had_image ]] || docker image rm "$image" >/dev/null 2>&1 || true
+}
+team_exit_trap remove_all
+
+checks
+check 'docker.service restarts' restart_service
+round=' after a restart'
+checks
+((failures == 0))

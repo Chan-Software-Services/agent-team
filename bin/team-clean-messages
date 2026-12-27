@@ -5,6 +5,11 @@
 # Usage: team-clean-messages <worktree> [--check | --clear-gate-lane]
 # The range is origin/<base>..HEAD after git fetch origin <base>, the base being projects.toml's
 # for the project whose primary checkout the worktree belongs to (any other repo is refused).
+# git runs in the worktree with the git directory its repository's record names (worktree_git_dir
+# in bin/lib/team.sh), never the one its .git file names; a path neither a registered repository
+# nor the code checkout records as a linked worktree, a primary checkout among them, is refused as
+# not a git worktree, and a worktree of the code checkout as a worktree of no project's primary
+# checkout.
 # Attribution lines are the library's (attribution_lines): a Co-Authored-By naming Claude,
 # Anthropic or an anthropic.com address (human co-authors stay), Claude-Session trailers and the
 # "Generated with Claude Code" line; the blank lines they leave at a message's end go too.
@@ -25,7 +30,7 @@
 # git -C <worktree> push --force-with-lease=<branch>:<old head> origin <branch> (the lease is
 # origin's head of the branch: the old head, an older one while commits are unpushed, empty while
 # origin has none), the one line of a script, which it says on stderr the coordinator writes to a
-# file in the team home's tasks/T<n>/, puts to Daniel with team-ask --script and runs on their yes
+# file in the team home's tasks/T<n>/, puts to Daniel with team ask --script and runs on their yes
 # with team-run-approved, since its settings deny a force push. With nothing to clean it says so
 # and exits 0.
 # When the project's no-mistakes remote holds the branch, the gate's next run would refuse the old
@@ -37,11 +42,11 @@
 # else is refused, and gets no printed step. It runs with Daniel's OK of the push, which nothing
 # here checks; a worker session is refused by its AGENT_TEAM_ROLE (worker_refusal) and by the worker
 # settings' deny rules, which name this flag and the mirrors' path, and the coordinator's lack.
-# It refuses, moving nothing, on what a rewrite refuses for the branch and its tree, while
-# a gate run is active on the branch, until origin's branch is this one's head, and unless each
-# commit only the mirror holds makes the same change as its own commit of the branch: each path's
-# modes and blob ids against the first parent, so a merge has one, a binary's bytes and whitespace
-# count, and equal changes have equal patch ids. Then it keeps the mirror's head at
+# It refuses, moving nothing, on what a rewrite refuses for the branch and its tree, while a gate
+# run is active on the branch, until origin's branch is this one's head, and unless each commit only
+# the mirror holds makes the same change as its own commit of the branch: each path's modes and blob
+# ids against the first parent, so a merge has one, a binary's bytes and whitespace count, and equal
+# changes have equal patch ids. Then it keeps the mirror's head at
 # refs/tags/no-mistakes-abandoned/<branch>/<sha>, as the gate's own reconciliation does, deletes
 # that one branch ref, leased on the value it checked, and appends gate-lane-cleared. It touches no
 # other ref, nothing on origin and no worktree. With no such ref on the mirror, or no commit only
@@ -70,20 +75,22 @@ if [[ -n $clear ]]; then
   why=$(worker_refusal "" "clears no gate lane") && die "$why"
 fi
 
-git -C "$worktree" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$worktree is not a git worktree"
-worktree=$(git -C "$worktree" rev-parse --show-toplevel)
-# git in the worktree.
-g() { git -C "$worktree" "$@"; }
+# The worktree's root and git directory, from its repository's record (worktree_git_dir), never
+# from its .git file.
+worktree_git_dir "$worktree" || die "$worktree is not a git worktree"
+worktree=$WORKTREE_ROOT
+# git in the worktree, with the record's git directory.
+g() { wt_git "$worktree" "$@"; }
 
-# The project: the registered one whose primary checkout this worktree belongs to.
-primary=$(dirname "$(g rev-parse --path-format=absolute --git-common-dir)")
-primary=$(realpath -m -- "$primary")
+# The project: the registered one whose primary checkout this worktree belongs to, the checkout
+# above the record's common git directory (<common>/worktrees/<id>).
+primary=$(realpath -m -- "$(dirname "$(dirname "$(dirname "$WORKTREE_GIT_DIR")")")")
 project=$(team_project --find path "$primary") || exit 1
 project=${project%%$'\n'*}
 [[ -n $project ]] || die "$worktree is a worktree of $primary, which is no project's primary checkout in projects.toml"
 base=$(team_project "$project" base) || exit 1
 
-g fetch -q origin "$base" || die "cannot fetch $base from origin"
+wt_run "$worktree" fetch_locked "$worktree" git -C "$worktree" fetch -q origin "$base" || die "cannot fetch $base from origin"
 g rev-parse -q --verify "refs/remotes/origin/$base^{commit}" >/dev/null || die "origin has no branch $base"
 branch=$(g symbolic-ref -q --short HEAD) || branch=''
 old_head=$(g rev-parse HEAD)
@@ -188,8 +195,7 @@ commits=$(g rev-list --reverse "origin/$base..$old_head") || die "cannot list $r
 mapfile -t commits <<<"$commits"
 [[ -n ${commits[0]} ]] || commits=()
 
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+scratch=$(team_mktemp -d)
 
 # Each commit's message, exactly as stored, in $scratch/<sha>, and its attribution lines in
 # $scratch/<sha>.lines; offenders lists the commits that have any.
@@ -312,7 +318,7 @@ g update-ref -m "team-clean-messages: strip attribution lines" "refs/heads/$bran
 # The lease is origin's head of the branch: the old head once it is pushed, empty while origin
 # has no such branch.
 push="git -C $(printf %q "$worktree") push --force-with-lease=$branch:$remote origin $branch"
-trap 'status=$?; rm -rf "$scratch"; ((status == 0)) || echo "team-clean-messages: $branch moved to $new_head, but history-rewritten is not in the ledger; push it with: $push" >&2' EXIT
+team_exit_trap 'status=$?; ((status == 0)) || echo "team-clean-messages: $branch moved to $new_head, but history-rewritten is not in the ledger; push it with: $push" >&2'
 ledger_append "$(jq -cn --arg task "$task" --arg project "$project" --arg branch "$branch" \
   --arg old "$old_head" --arg new "$new_head" \
   '{ts: (now | todate), task: $task, event: "history-rewritten", project: $project, branch: $branch,
@@ -325,7 +331,7 @@ ledger_append "$(jq -cn --arg task "$task" --arg project "$project" --arg branch
     ((removed == 1)) && removed="1 line" || removed="$removed lines"
     echo "  $(describe "$sha") ($removed removed)"
   done
-  echo "team-clean-messages: $branch moved from ${old_head:0:7} to ${new_head:0:7}; nothing is pushed. The push, on stdout, is the one line of a script: write it to a file in the team home's tasks/$task/, put it to Daniel with team-ask $task <id> --file <question> --script <file>, and on their yes run it with team-run-approved $task <id>:"
+  echo "team-clean-messages: $branch moved from ${old_head:0:7} to ${new_head:0:7}; nothing is pushed. The push, on stdout, is the one line of a script: write it to a file in the team home's tasks/$task/, put it to Daniel with team ask $task <id> --file <question> --script <file>, and on their yes run it with team-run-approved $task <id>:"
 } >&2
 echo "$push"
 

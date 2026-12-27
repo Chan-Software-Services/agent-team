@@ -1,0 +1,21 @@
+{"ts":"2026-12-13T02:00:00Z","task":"team","event":"item-opened","item":"todo/20261213T020000Z-000001","kind":"todo","owes":"daniel","waits":"daniel","text":"call the landlord","where":"https://discord.com/channels/1/2/3","since":"2026-12-13"}
+{"ts":"2026-12-13T03:00:00Z","task":"team","event":"item-opened","item":"todo/20261213T030000Z-000002","kind":"todo","owes":"daniel","waits":"daniel","text":"learn the banjo","where":"https://discord.com/channels/1/2/3","since":"2026-12-13"}
+{"ts":"2026-12-14T01:00:00Z","task":"team","event":"item-closed","item":"todo/20261213T030000Z-000002","reason":"dropped"}
+{"ts":"2026-12-14T03:00:00Z","task":"team","event":"item-opened","item":"todo/20261214T030000Z-000003","kind":"todo","owes":"daniel","waits":"daniel","text":"pay the rent","where":"https://discord.com/channels/1/2/3","since":"2026-12-14"}
+{"ts":"2026-12-15T02:00:00Z","task":"team","event":"item-opened","item":"todo/20261215T020000Z-000004","kind":"todo","owes":"daniel","waits":"daniel","text":"renew the passport","where":"https://discord.com/channels/1/2/3","since":"2026-12-15"}
+{"ts":"2026-12-15T16:00:30Z","task":"team","event":"effect-claimed","effect":"door-post","target":"assistant","key":"day-post/2026-12-16"}
+{"ts":"2026-12-15T16:00:30Z","task":"team","event":"effect-settled","effect":"door-post","target":"assistant","key":"day-post/2026-12-16","outcome":"done","messages":["100000000000001"]}
+{"ts":"2026-12-15T16:00:30Z","task":"team","event":"item-surfaced","item":"todo/20261213T020000Z-000001","place":"assistant","messages":["100000000000001"],"number":1}
+{"ts":"2026-12-15T16:00:30Z","task":"team","event":"item-surfaced","item":"todo/20261214T030000Z-000003","place":"assistant","messages":["100000000000001"],"number":2}
+{"ts":"2026-12-15T16:00:30Z","task":"team","event":"item-surfaced","item":"todo/20261215T020000Z-000004","place":"assistant","messages":["100000000000001"],"number":3}
+{"ts":"2026-12-15T16:00:30Z","task":"team","event":"item-reminded","item":"todo/20261213T020000Z-000001","message":"100000000000001"}
+{"ts":"2026-12-15T16:00:40Z","task":"team","event":"effect-claimed","effect":"conversation-open","target":"assistant","key":"day-thread/2026-12-16"}
+{"ts":"2026-12-15T16:00:41Z","task":"team","event":"effect-settled","effect":"conversation-open","target":"assistant","key":"day-thread/2026-12-16","outcome":"done"}
+{"ts":"2026-12-16T05:00:00Z","task":"team","event":"item-opened","item":"todo/20261216T050000Z-000005","kind":"todo","owes":"daniel","waits":"daniel","text":"book the dentist","where":"https://discord.com/channels/1/2/3","since":"2026-12-16"}
+{"ts":"2026-12-16T05:00:01Z","task":"team","event":"item-surfaced","item":"todo/20261216T050000Z-000005","place":"assistant","messages":["100000000000001"],"number":4}
+{"ts":"2026-12-16T09:00:00Z","task":"team","event":"item-closed","item":"todo/20261214T030000Z-000003","reason":"done"}
+{"ts":"2026-12-16T10:00:00Z","task":"team","event":"item-opened","item":"todo/20261216T100000Z-000006","kind":"todo","owes":"daniel","waits":"daniel","text":"file the taxes","where":"https://discord.com/channels/1/2/3","since":"2026-12-16"}
+{"ts":"2026-12-16T10:00:01Z","task":"team","event":"item-surfaced","item":"todo/20261216T100000Z-000006","place":"assistant","messages":["100000000000001"],"number":5}
+{"ts":"2026-12-16T11:00:00Z","task":"team","event":"item-closed","item":"todo/20261216T100000Z-000006","reason":"superseded"}
+{"ts":"2026-12-16T11:00:00Z","task":"team","event":"item-opened","item":"todo/20261216T110000Z-000007","kind":"todo","owes":"daniel","waits":"daniel","text":"file the taxes","where":"https://discord.com/channels/1/2/3","since":"2026-12-18"}
+{"ts":"2026-12-16T12:00:00Z","task":"team","event":"item-opened","item":"todo/20261216T120000Z-000008","kind":"todo","owes":"daniel","waits":"daniel","text":"buy a gift","where":"https://discord.com/channels/1/2/3","since":"2027-01-02"}

@@ -34,9 +34,9 @@ import { rehearsalAnswer } from "../../servers/prod-mongo/rehearse.mjs";
 import { checkoutRefusal, resolveRef } from "../../servers/prod-mongo/repository.mjs";
 import { restoreLimit } from "../../servers/prod-mongo/restore.mjs";
 import { destinationRefusal, dumpByStamp } from "../../servers/prod-mongo/root.mjs";
-import { perThreadCaches as throwawayCaches, removeThrowaway, startThrowaway, teamLabel, throwawayImage, throwawayName } from "../../servers/prod-mongo/throwaway.mjs";
+import { createRoot as throwawayRoot, oneMongod as throwawayMongod, perThreadCaches as throwawayCaches, removeThrowaway, startThrowaway, teamLabel, throwawayImage, throwawayName } from "../../servers/prod-mongo/throwaway.mjs";
 import { opStub, repoRoot, startToolkitServer, stubDir, tempDir, testPath } from "./helpers/mcp.mjs";
-import { mongoImage, perThreadCaches, startMongo } from "./helpers/mongo.mjs";
+import { createRoot, dataOnTmpfs, mongoImage, oneMongod, perThreadCaches, startMongo } from "./helpers/mongo.mjs";
 import { owned } from "./helpers/process.mjs";
 import { assertNoLeak, evalMockTools, launcherRefusalTests } from "./helpers/toolkit.mjs";
 
@@ -57,7 +57,7 @@ const toolsDir = (process.env.PATH ?? "").split(delimiter).find((dir) => {
     return false;
   }
 });
-if (!toolsDir) throw new Error("mongodump and mongorestore are not on PATH: install the lock's Database Tools (bin/lib/tools.jq's download_sources)");
+if (!toolsDir) throw new Error("mongodump and mongorestore are not on PATH: install the lock's Database Tools (bin/lib/tools.jq's download_install)");
 if (existsSync(join(toolsDir, "op"))) throw new Error(`a real op is beside mongodump, in ${toolsDir}`);
 const mongodumpVersion = /^mongodump version: (\S+)$/m.exec(execFileSync(join(toolsDir, "mongodump"), ["--version"], { encoding: "utf8" }))[1];
 
@@ -663,9 +663,9 @@ const { MongoClient } = createRequire(join(repoRoot, "servers", "package.json"))
 const environOf = process.platform === "linux" ? "tr '\\0' '\\n' </proc/$$/environ" : "ps -E -ww -o command= -p $$";
 const cmdlineOf = process.platform === "linux" ? "tr '\\0' '\\n' </proc/$$/cmdline" : "ps -ww -o command= -p $$";
 
-// The spy docker: each call's arguments, one per line and ended by "--- end", in `calls`, and
-// the environment `docker run` starts with, in `run-environ` and in `run-environ-<its --name>`;
-// then the real docker, but for
+// The spy docker: each call's arguments, one per line and ended by "--- end", in `calls`, the
+// environment `docker run` starts with, in `run-environ` and in `run-environ-<its --name>`, and
+// the one `docker exec` starts with, in `exec-environ`; then the real docker, but for
 // `docker port`, which fails while `fail-port` exists. While `hold-run` exists, `docker run`
 // first writes its pid to `run-held` and to `held-<its --name>`, waits up to 20 seconds for
 // `go-run`, as a first pull of the image does, and then writes `went-on-<its --name>`. While
@@ -682,6 +682,7 @@ if [ "$1" = run ]; then
   ${environOf} >"$dir/run-environ"
   cp "$dir/run-environ" "$dir/run-environ-$name"
 fi
+if [ "$1" = exec ]; then ${environOf} >"$dir/exec-environ"; fi
 if [ "$1" = run ] && [ -f "$dir/hold-run" ]; then
   echo $$ >"$dir/held-$name"
   echo $$ >"$dir/run-held"
@@ -760,9 +761,11 @@ const timed = (text) => text.replace(/: (PASS|FAIL) in \d+( min \d+)? s, /, ": $
 const drillsOf = (stamp) => (existsSync(join(root, stamp, "drills")) ? readdirSync(join(root, stamp, "drills")) : []);
 
 describe("restore-drill", () => {
-  test("the throwaway's image and its environment are the test helpers' own", () => {
+  test("the throwaway's image, its environment, its one mongod and its root user's script are the test helpers' own", () => {
     assert.equal(throwawayImage, mongoImage);
     assert.deepEqual(throwawayCaches, perThreadCaches);
+    assert.deepEqual(throwawayMongod, oneMongod);
+    assert.deepEqual(throwawayRoot, createRoot);
   });
 
   // The rehearsal's form: the throwaway on the default bridge and on the caller's network too.
@@ -783,14 +786,18 @@ describe("restore-drill", () => {
       assert.deepEqual(Object.keys(host.Tmpfs).sort(), ["/data/configdb", "/data/db"]);
       assert.deepEqual(inspected.Mounts.filter(({ Type }) => Type === "volume"), [], "it has a volume");
       assert.deepEqual(config.Entrypoint, ["timeout"]);
-      assert.deepEqual(config.Cmd, ["3600", "docker-entrypoint.sh", "mongod"]);
+      assert.deepEqual(config.Cmd, ["3600", "docker-entrypoint.sh", "mongod", "--auth"]);
+      assert.deepEqual(config.Env.filter((pair) => pair.startsWith("MONGO_INITDB_")), [], "the entrypoint makes the root user on a mongod of its own");
       assert.equal(config.Labels[teamLabel("toolkit")], "prod-mongo");
       assert.equal(config.Labels[teamLabel("expires")], throwaway.expires);
-      await throwaway.client.db("admin").command({ ping: 1 });
+      // One mongod start, so no earlier mongod can still hold port 27017 (helpers/mongo.mjs).
+      const logs = execFileSync(realDocker, ["logs", name], { encoding: "utf8" });
+      assert.equal(logs.split("\n").filter((line) => line.includes('"id":4615611,')).length, 1, "mongod starts logged");
+      await throwaway.client.db("admin").command({ listDatabases: 1 });
       assert.deepEqual(await throwaway.stop(), { gone: true });
       assert.ok(gone(name));
     } finally {
-      spawnSync(realDocker, ["rm", "--force", name]);
+      spawnSync(realDocker, ["rm", "--force", "--volumes", name]);
       spawnSync(realDocker, ["network", "rm", network]);
     }
   });
@@ -816,7 +823,7 @@ describe("restore-drill", () => {
       assert.ok(gone(first) && gone(second));
     } finally {
       process.env.PATH = path;
-      for (const name of [first, second]) spawnSync(realDocker, ["rm", "--force", name]);
+      for (const name of [first, second]) spawnSync(realDocker, ["rm", "--force", "--volumes", name]);
     }
   });
 
@@ -892,21 +899,26 @@ describe("restore-drill", () => {
     assert.match(name, /^prod-mongo-drill-[0-9a-f]{12}$/);
     assert.ok(gone(name), `${name} is still there`);
     for (const part of ["--rm", "--detach"]) assert.ok(run.includes(part), part);
-    const pairs = run.slice(0, -4).flatMap((arg, n) => (arg.startsWith("--") ? [`${arg} ${run[n + 1]}`] : []));
+    const pairs = run.slice(0, -5).flatMap((arg, n) => (arg.startsWith("--") ? [`${arg} ${run[n + 1]}`] : []));
+    assert.deepEqual(pairs.filter((pair) => pair.startsWith("--env ")), ["--env GLIBC_TUNABLES=glibc.pthread.rseq=1"]);
     for (const pair of [
       "--memory 2g", "--memory-swap 2g", "--publish 127.0.0.1::27017", "--tmpfs /data/db", "--tmpfs /data/configdb",
-      "--env GLIBC_TUNABLES=glibc.pthread.rseq=1", "--env MONGO_INITDB_ROOT_USERNAME=root", "--env MONGO_INITDB_ROOT_PASSWORD", "--entrypoint timeout",
+      "--entrypoint timeout",
       `--label ${teamLabel("owner")}=agent-team`, `--label ${teamLabel("kind")}=drill`, `--label ${teamLabel("toolkit")}=prod-mongo`,
     ]) {
       assert.ok(pairs.includes(pair), `docker run has no ${pair}`);
     }
-    assert.deepEqual(run.slice(-4), [mongoImage, "3600", "docker-entrypoint.sh", "mongod"]);
+    assert.deepEqual(run.slice(-5), [mongoImage, "3600", "docker-entrypoint.sh", "mongod", "--auth"]);
     const expires = Date.parse(pairs.find((pair) => pair.startsWith(`--label ${teamLabel("expires")}=`)).split("=")[1]);
     assert.ok(Math.abs(expires - (Date.parse(record.started) + 3600_000)) < 60_000, "expires is not its start plus an hour");
 
-    // The password: in docker run's own environment, and nowhere else.
-    const password = /^MONGO_INITDB_ROOT_PASSWORD=([0-9a-f]{48})$/m.exec(docker.read("run-environ"))?.[1];
-    assert.ok(password, "docker run's environment holds no password");
+    // The root user: made once, by docker exec in the throwaway, its password a name-only --env.
+    const execs = docker.calls().filter(([command]) => command === "exec");
+    assert.deepEqual(execs, [["exec", "--env", "MONGO_ROOT_PASSWORD", name, ...createRoot]]);
+    // The password: in docker exec's own environment, and nowhere else, docker run's included.
+    const password = /^MONGO_ROOT_PASSWORD=([0-9a-f]{48})$/m.exec(docker.read("exec-environ"))?.[1];
+    assert.ok(password, "docker exec's environment holds no password");
+    assert.ok(!docker.read("run-environ").includes(password), "the password is in docker run's environment");
     for (const call of docker.calls()) assert.ok(!call.join(" ").includes(password), `the password is in docker ${call[0]}'s argument list`);
     for (const what of ["cmdline", "environ"]) assert.ok(!restorer.read(what).includes(password), `the password is in mongorestore's ${what}`);
     assert.doesNotMatch(restorer.read("cmdline"), /mongodb:\/\//);
@@ -1020,8 +1032,12 @@ describe("restore-drill", () => {
     const labels = (expires, toolkit = "prod-mongo") => ["--label", `${teamLabel("owner")}=agent-team`, "--label", `${teamLabel("kind")}=drill`, "--label", `${teamLabel("toolkit")}=${toolkit}`, "--label", `${teamLabel("expires")}=${expires}`];
     const made = { containers: [], networks: [], images: [] };
     const make = (name, labelArgs) => {
-      execFileSync(realDocker, ["run", "--detach", "--name", name, ...labelArgs, "--entrypoint", "sleep", mongoImage, "600"], { stdio: "pipe" });
+      execFileSync(realDocker, ["run", "--detach", "--name", name, ...labelArgs, ...dataOnTmpfs, "--entrypoint", "sleep", mongoImage, "600"], { stdio: "pipe" });
       made.containers.push(name);
+      // The image declares /data/db and /data/configdb as volumes, so a container started
+      // without tmpfs there leaves two anonymous volumes behind every run.
+      const [inspected] = JSON.parse(execFileSync(realDocker, ["container", "inspect", name], { encoding: "utf8" }));
+      assert.deepEqual(inspected.Mounts.filter(({ Type }) => Type === "volume"), [], `${name} has a volume`);
     };
     try {
       make(`prod-mongo-drill-expired-${tag}`, labels("2020-01-01T00:00:00Z"));
@@ -1053,7 +1069,7 @@ describe("restore-drill", () => {
       assert.equal(removals.filter((call) => call.at(-1) !== own).length, 3, JSON.stringify(removals));
       for (const call of removals.filter((args) => args.at(-1) !== own)) assert.match(call.at(-1), /^(sha256:)?[0-9a-f]{64}$/, call.join(" "));
     } finally {
-      for (const name of made.containers) spawnSync(realDocker, ["rm", "--force", name]);
+      for (const name of made.containers) spawnSync(realDocker, ["rm", "--force", "--volumes", name]);
       for (const name of made.networks) spawnSync(realDocker, ["network", "rm", name]);
       for (const name of made.images) spawnSync(realDocker, ["image", "rm", "--force", name]);
     }
@@ -1808,7 +1824,7 @@ print("reached the throwaway as mongodb", flush=True)
     assert.deepEqual(rehearsalsOf(stamp), []);
   });
 
-  test("answers a back-end image that does not build with docker build's last line, scrubbed, and leaves nothing in Docker", async () => {
+  test("answers a back-end image that does not build with docker build's last line, scrubbed, and leaves nothing in Docker", async (t) => {
     const stamp = await takeBackup();
     // A build step that fails, printing a connection string and a document, as a failing step's
     // command line is echoed in docker build's error.
@@ -1820,16 +1836,28 @@ print("reached the throwaway as mongodb", flush=True)
     const sha = repo.git(repo.work, "rev-parse", "HEAD");
     repo.git(repo.work, "push", "--quiet", repo.bare, "broken-build");
     repo.git(repo.work, "checkout", "--quiet", "main");
+    // A build step's container has a random name and no label, but its command holds the secret.
+    const stepContainers = () =>
+      execFileSync(realDocker, ["container", "ls", "--all", "--no-trunc", "--format", "{{.ID}} {{.Command}}"], { encoding: "utf8" })
+        .split("\n").filter((line) => line.includes(secret)).map((line) => line.split(" ")[0]);
+    t.after(() => {
+      for (const id of stepContainers()) spawnSync(realDocker, ["rm", "--force", "--volumes", id]);
+    });
     let result;
     await rehearseServer(async (server) => {
       result = await server.callTool("rehearse-migrations", { ref: sha, migrations: ["open_big_markets.py"], backup: stamp }, long);
     });
     assert.equal(result.isError, true, result.text);
-    assert.match(result.text, /^rehearse-migrations: failed: the back-end image could not be built: docker build exited 1: .*\[uri\].*; nothing left running\.$/);
+    // BuildKit exits 1 for a failed step, and the builder used without buildx exits with the step's own status.
+    assert.match(result.text, /^rehearse-migrations: failed: the back-end image could not be built: docker build exited (1|7): .*\[uri\].*; nothing left running\.$/);
     for (const hidden of [secret, "someone", printed, "email"]) assert.ok(!result.text.includes(hidden), `the answer holds ${hidden}`);
     assert.deepEqual(rehearsalsOf(stamp), []);
     const image = `agent-team-rehearsal:${sha.slice(0, 12)}`;
     assert.notEqual(spawnSync(realDocker, ["image", "inspect", image], { stdio: "pipe" }).status, 0, `image ${image} is still there`);
+    assert.deepEqual(stepContainers(), [], "the failed step's container is still there");
+    // BuildKit makes no such container, so where docker builds with it only the call's flag can be checked.
+    const build = docker.calls().find(([command]) => command === "build");
+    assert.ok(build?.includes("--force-rm"), `docker build ran without --force-rm: ${build?.join(" ")}`);
     assert.ok(!docker.calls().some(([command, sub]) => command === "run" || (command === "network" && sub === "create")), "the rehearsal went on past its build");
   });
 
@@ -1961,7 +1989,7 @@ describe("prepare-undo", () => {
   let writerUri;
   let never;
   before(async () => {
-    if (!importDir) throw new Error("mongoimport is not on PATH: install the lock's Database Tools (bin/lib/tools.jq's download_sources)");
+    if (!importDir) throw new Error("mongoimport is not on PATH: install the lock's Database Tools (bin/lib/tools.jq's download_install)");
     // The user Daniel's prepared command connects as: one that may write, unlike the read user.
     await production.createUser("ops-write", writer, [{ role: "readWrite", db: "conventioner" }]);
     writerUri = production.uri("ops-write", writer);

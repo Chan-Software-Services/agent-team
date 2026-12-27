@@ -1,0 +1,1 @@
+{"kind":"blocked","fields":{"what":"git push","why":"the remote refuses the branch"},"events":[{"cause":"worker","event":"blocked","reason":"git push the remote refuses the branch","role":"builder","session":"b0000001","task":"T7"}]}

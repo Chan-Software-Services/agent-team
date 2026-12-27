@@ -1,0 +1,3 @@
+Stop every dev server in one line:
+
+    pgrep -f vite | xargs kill -9

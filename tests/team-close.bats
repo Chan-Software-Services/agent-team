@@ -7,6 +7,7 @@ load helpers/common
 load helpers/treehouse
 load helpers/docker
 load helpers/inbox
+load helpers/discord-threads
 
 setup() {
   sandbox
@@ -53,9 +54,18 @@ lease = "scripts/th-lease.sh"
 return = "scripts/th-return.sh"
 slots = [".treehouse/conv-abc123/1/conv", ".treehouse/conv-abc123/2/conv"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   team_origin=$(make_team_home)
-  # team-thread's post answers with the thread's id; team-inbox's calls go to the fake Discord.
+  # team-open's thread opens through the door on the stub Discord, as 1563000000000000001.
+  discord_stub 1563000000000000001
+  # The stub curl answers team-close's read of a thread the stub Discord opened as archived already,
+  # so the close leaves it be; the rest go to the fake Discord.
   stub_script curl <<'SH'
+if [[ ${*: -1} =~ ^https://discord\.com/api/v10/channels/(15630000000000000[0-9][0-9])$ && " $* " != *" -X "* ]]; then
+  printf '{"id":"%s","type":11,"thread_metadata":{"archived":true}}\n' "${BASH_REMATCH[1]}"
+  exit 0
+fi
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
 echo '{"id":"1563000000000000001"}'
 SH
@@ -101,6 +111,13 @@ ledger_line() {
   jq -cn "$@" >>"$TEAM_HOME/ledger.jsonl"
 }
 
+# ruling <task> <level> <what>: a ruling line, as team-log writes it, standing in for its writer.
+ruling() {
+  ledger_line --arg t "$1" --arg l "$2" --arg w "$3" \
+    '{ts: "2026-10-22T02:11:00Z", task: $t, event: "ruling", on: "other", what: $w, why: "the plan says so",
+      cost: "a day", level: $l}'
+}
+
 # launch <task> <role> <session> <worktree>
 launch() {
   ledger_line --arg t "$1" --arg r "$2" --arg s "$3" --arg wt "$4" \
@@ -109,7 +126,7 @@ launch() {
 }
 
 events() {
-  jq -c --arg e "$1" 'select(.event == $e) | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c --arg e "$1" 'select(.event == $e) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The claude calls other than reading the session list.
@@ -124,6 +141,59 @@ work_and_push() {
   git -C "${1:?}" commit -q -m "feat: $2"
   git -C "${1:?}" push -q origin HEAD
 }
+
+# log_pr <url>: a pr event of T1 for the builder's head.
+log_pr() {
+  ledger_line --arg url "$1" --arg head "$(git -C "${wt:?}" rev-parse HEAD)" \
+    '{ts: "2026-10-22T02:00:00Z", task: "T1", event: "pr", url: $url, head: $head}'
+  remember_before
+}
+
+# log_merged <number> [<phases_left JSON>]: the merged event of that PR of owner/home.
+log_merged() {
+  ledger_line --argjson pr "$1" --arg head "$(git -C "${wt:?}" rev-parse HEAD)" --argjson left "${2:-[]}" \
+    '{ts: "2026-10-22T02:05:00Z", task: "T1", event: "merged", pr: $pr, merge: ("a" * 40), head: $head,
+      by: "team-merge", url: "https://github.com/owner/home/pull/\($pr)", phases_left: $left}'
+  remember_before
+}
+
+# ticket <NN> [<phase>]: a ticket of T1 in its task directory.
+ticket() {
+  mkdir -p "${wt:?}/.scratch/task/tickets"
+  printf '# %s: t\n\nBlocked by: None\nPhase: %s\n' "$1" "${2:-1}" >"$wt/.scratch/task/tickets/$1-t.md"
+}
+
+# ticket_done <NN>: NN done and on the task branch.
+ticket_done() {
+  ledger_line --arg n "$1" --arg head "$(git -C "${wt:?}" rev-parse HEAD)" \
+    '{ts: "2026-10-22T02:03:00Z", task: "T1", event: "ticket-done", ticket: $n, head: $head}'
+  remember_before
+}
+
+# delivered <NN>...: each ticket done and T1's PR merged, as the close of a finished task finds it.
+delivered() {
+  local n
+  for n in "$@"; do ticket_done "$n"; done
+  log_merged 1
+}
+
+# assert_refused <line>...: team-close T1 refused with each <line>, nothing changed.
+assert_refused() {
+  run_bin -1 team-close T1
+  assert_contains "$output" "team-close: T1 cannot close, so nothing changed:"
+  local line
+  for line in "$@"; do assert_contains "$output" "  $line"; done
+  assert_contains "$output" "(--drop <reason> closes the task anyway"
+  assert_unchanged
+}
+
+# assert_drops [<word>]: --drop closes T1, with the reason in closed's note after <word> (dropped).
+assert_drops() {
+  run_bin -0 team-close T1 --drop "no longer wanted"
+  assert_equal "$(events closed | jq -r .note)" "${1:-dropped}: no longer wanted"
+}
+
+pull=https://github.com/owner/home/pull
 
 @test "a landed git-pool task stops its sessions, archives, removes them, returns the slot and closes" {
   run_bin -0 team-open home feature feat work "Do the work"
@@ -141,7 +211,8 @@ work_and_push() {
 
   run_bin -0 --separate-stderr team-close T1
   assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg wt "$slot" '{task: "T1", stopped: ["4f2a9c1e"],
-    removed: ["1a2b3c4d", "4f2a9c1e"], archive: ["tasks/T1/scratch"], returned: [$wt], kept: []}')"
+    removed: ["1a2b3c4d", "4f2a9c1e"], archive: ["tasks/T1/scratch"], returned: [$wt], kept: [],
+    rulings: {listed: [], trivial: 0}}')"
 
   # Stopped before the archive (only the stale file there), removed after it, both before the
   # slot was returned; the mirror dropped the stale file.
@@ -157,10 +228,73 @@ rm 4f2a9c1e archive:2 worktrees:2"
   assert_equal "$(events worktree-returned)" "$(jq -cn --arg wt "$slot" \
     '{task: "T1", event: "worktree-returned", project: "home", worktree: $wt, branch: "feat/T1-work"}')"
   assert_equal "$(events closed)" "$(jq -cn --arg wt "$slot" \
-    '{task: "T1", event: "closed", archive: ["tasks/T1/scratch"], returned: [$wt], kept: []}')"
-  run_bin -0 team-log --check
+    '{task: "T1", event: "closed", archive: ["tasks/T1/scratch"], returned: [$wt], kept: [], conversations: [{door: "discord", id: "1563000000000000001"}]}')"
+  check_passes_unchained
   run_bin -0 team-state T1
   assert_contains "$output" "closed"
+}
+
+@test "a close prints the task's rulings, listed and trivial, and names them on stderr before the object" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  launch T1 builder 4f2a9c1e "$slot"
+  sessions "$(session 4f2a9c1e T1-builder idle blocked)"
+  work_and_push "$slot" feature.txt
+  ruling T1 minor "reuse the old table"
+  ruling T1 trivial "name the file notes"
+  ruling T1 major "drop the flag"
+  ruling T1 trivial "keep the tab width"
+  ruling T2 major "another task's ruling"
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq -c .rulings <<<"$output")" "$(jq -cn '{listed: [
+    "minor: reuse the old table; why: the plan says so; if wrong: a day",
+    "major: drop the flag; why: the plan says so; if wrong: a day"], trivial: 2}')"
+  assert_equal "$(grep -c '^team-close: name T1.s rulings in the outcome post: ' <<<"$stderr")" 1
+  assert_contains "$stderr" "team-close: name T1's rulings in the outcome post: (1) minor: reuse the old table; why: the plan says so; if wrong: a day (2) major: drop the flag; why: the plan says so; if wrong: a day; and 2 trivial"
+  [[ $stderr != *"another task's ruling"* ]]
+}
+
+@test "a close lists every ruling the task holds, with no cap" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} i
+  work_and_push "$slot" feature.txt
+  # One more than the merge line's and the digest's cap of 10.
+  for i in 1 2 3 4 5 6 7 8 9 10 11; do ruling T1 minor "decision $i"; done
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq '.rulings.listed | length' <<<"$output")" 11
+  assert_contains "$stderr" "(11) minor: decision 11; why: the plan says so; if wrong: a day"
+  [[ $stderr != *" more"* ]]
+}
+
+@test "a close of a task with only trivial rulings prints no listed ruling and says none are listed" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  work_and_push "${home_slots[0]}" feature.txt
+  ruling T1 trivial "name the file notes"
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq -c .rulings <<<"$output")" '{"listed":[],"trivial":1}'
+  assert_contains "$stderr" "team-close: name T1's rulings in the outcome post: 1 trivial, none listed"
+}
+
+@test "a close of a task with no ruling prints the empty view and no rulings line" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  work_and_push "${home_slots[0]}" feature.txt
+  ruling T2 major "another task's ruling"
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq -c .rulings <<<"$output")" '{"listed":[],"trivial":0}'
+  [[ $stderr != *"rulings"* ]]
+}
+
+@test "a legacy task's close prints the empty rulings view and no rulings line" {
+  cp "$BATS_TEST_DIRNAME/fixtures/ledger-T7-T10.jsonl" "$TEAM_HOME/ledger.jsonl"
+  sessions "$(session 418e77bd T7-planner idle)"
+
+  run_bin -0 --separate-stderr team-close T7
+  assert_equal "$(jq -c .rulings <<<"$output")" '{"listed":[],"trivial":0}'
+  [[ $stderr != *"rulings"* ]]
 }
 
 @test "the closed and worktree-returned lines are on origin when the close ends" {
@@ -177,19 +311,107 @@ rm 4f2a9c1e archive:2 worktrees:2"
 closed"
 }
 
-@test "a close takes the task out of waiting.md, and a list team-inbox cannot write is a line on stderr" {
+@test "a close proposes each memory the task's worktree wrote, before the archive, as a proposal of its project" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task"
+  printf -- '---\nname: slot-memory\ndescription: a fact the builder learned\n---\n\nIt holds.\n' \
+    >"$slot/.scratch/task/memory.md"
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: proposed home-t1-memory-slot-memory"
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed") | {proposal, kind, project, summary, from}' "$TEAM_HOME/ledger.jsonl")" \
+    '{"proposal":"home-t1-memory-slot-memory","kind":"fact","project":"home","summary":"a fact the builder learned","from":["T1"]}'
+  assert_equal "$(cat "$TEAM_HOME/tasks/T1/scratch/memory.md")" "$(printf -- '---\nname: slot-memory\ndescription: a fact the builder learned\n---\n\nIt holds.')"
+  check_passes_unchained
+}
+
+@test "a close leaves out, naming it, a memory.md that is a link, printing nothing of what it points at" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task"
+  printf -- 'fixture-secret-line\n---\nname: outside\ndescription: not the task'"'"'s\n---\n\nx\n' \
+    >"$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$slot/.scratch/task/memory.md"
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: left out .scratch/task/memory.md of $slot: .scratch/task/memory.md is a link, so no memory of it is proposed"
+  [[ $stderr != *fixture-secret-line* ]]
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed")' "$TEAM_HOME/ledger.jsonl")" ""
+}
+
+@test "a close archives no memory.md that is a link, so a later collect reads nothing of what it pointed at" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task"
+  printf -- 'fixture-secret-line\n---\nname: outside\ndescription: not the task'"'"'s\n---\n\nx\n' \
+    >"$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$slot/.scratch/task/memory.md"
+  work_and_push "$slot" feature.txt
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: left out of tasks/T1/scratch: memory.md (link)"
+  [[ ! -e $TEAM_HOME/tasks/T1/scratch/memory.md && ! -L $TEAM_HOME/tasks/T1/scratch/memory.md ]]
+
+  run_bin -0 --separate-stderr team memory collect T1
+  [[ $stderr$output != *fixture-secret-line* ]]
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed")' "$TEAM_HOME/ledger.jsonl")" ""
+}
+
+@test "a close proposes each queue item the task's worktree wrote, naming and passing over a malformed one and a link" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task/queue-items"
+  printf -- '---\nsummary: fix the retry hack in fetch\nproject: home\npriority: 3\nsize: S\n---\n# Fix the retry hack\n\nfetch.sh retries forever.\n' \
+    >"$slot/.scratch/task/queue-items/retry-hack.md"
+  printf -- '---\nsummary: no project here\npriority: 3\nsize: S\n---\n# Half an item\n' \
+    >"$slot/.scratch/task/queue-items/half.md"
+  printf -- '---\nsummary: too high\nproject: home\npriority: 9\nsize: S\n---\n# Nine\n' \
+    >"$slot/.scratch/task/queue-items/nine.md"
+  printf -- 'fixture-secret-line\n' >"$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$slot/.scratch/task/queue-items/linked.md"
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: proposed home-t1-item-retry-hack"
+  assert_contains "$stderr" "team-close: left out .scratch/task/queue-items/half.md of $slot: its front matter has no project"
+  assert_contains "$stderr" "team-close: left out .scratch/task/queue-items/linked.md of $slot: .scratch/task/queue-items/linked.md is a link, so no queue item of it is proposed"
+  assert_contains "$stderr" "team-close: left out .scratch/task/queue-items/nine.md of $slot: error: invalid value '9' for '--priority <N>': 9 is not in 1..=4"
+  [[ $stderr != *fixture-secret-line* ]]
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed") | {proposal, kind, project, summary, priority, size, from}' "$TEAM_HOME/ledger.jsonl")" \
+    '{"proposal":"home-t1-item-retry-hack","kind":"work","project":"home","summary":"fix the retry hack in fetch","priority":3,"size":"S","from":["T1"]}'
+  assert_equal "$(cat "$TEAM_HOME/proposals/$(jq -r 'select(.event == "proposal-proposed") | .body' "$TEAM_HOME/ledger.jsonl").md")" "$(printf -- '# Fix the retry hack\n\nfetch.sh retries forever.')"
+}
+
+@test "a close passes over a queue-items folder that is a link, naming it" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task" "$BATS_TEST_TMPDIR/items"
+  printf -- '---\nsummary: s\nproject: home\npriority: 3\nsize: S\n---\n# T\n' >"$BATS_TEST_TMPDIR/items/x.md"
+  ln -s "$BATS_TEST_TMPDIR/items" "$slot/.scratch/task/queue-items"
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: left out .scratch/task/queue-items of $slot: .scratch/task/queue-items is a link, so no queue item of it is proposed"
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed")' "$TEAM_HOME/ledger.jsonl")" ""
+}
+
+@test "a close takes the task out of the inbox teamd writes to waiting.md, and writes no waiting.md itself" {
   run_bin -0 team-open home feature feat work "Do the work"
   ledger_line '{ts: "2026-10-22T02:11:00Z", task: "T1", event: "asked", id: "go", text: "Go on?"}'
-  run_bin -0 team-inbox
+  run_bin -0 team inbox
   assert_equal "$(waiting_items_shown | head -n 1)" "- **1** T1 go: Go on? <#1563000000000000001> - unblocks 1 (1 task)"
   run_bin -0 --separate-stderr team-close T1
   [[ $stderr != *"waiting.md"* ]]
+  run_bin -0 team inbox
   assert_equal "$(waiting_items_shown)" "Nothing waits on you."
 
+  # One that cannot be written leaves the close standing and unsaid.
   run_bin -0 team-open home feature feat more "Do more"
   waiting_unwritable
   run_bin -0 --separate-stderr team-close T2
-  assert_equal "$(tail -n 1 <<<"$stderr")" "team-close: waiting.md is not updated: cannot write $TEAM_HOME/waiting.md: it is a directory"
+  [[ $stderr != *"waiting.md"* ]]
   assert_equal "$(events closed | jq -r .task)" "T1
 T2"
 }
@@ -229,51 +451,148 @@ T2"
   [[ -f $prompts/T2/planner.home.md ]]
 }
 
-# The session tmp confine.py makes for the task's confined sessions, /tmp/agent-team-T<n>, which
-# the sandbox's TEAM_SYSTEM_ROOT holds here, goes with the task once its sessions are stopped.
-@test "the task's session tmp is removed and named, another task's kept, and a missing one is no error" {
+# The session tmp confine.py makes for the task's confined sessions, /tmp/agent-team-<uid>-T<n>,
+# which the sandbox's TEAM_SYSTEM_ROOT holds here, goes with the task once its sessions are stopped,
+# and so do the session directories confine-session wrote for them,
+# ~/.config/agent-team/confine/T<n>.
+@test "the task's session tmp and session directories are removed and named, another task's kept, and a missing one is no error" {
   run_bin -0 team-open home feature feat work "Do the work"
-  local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp outside=$BATS_TEST_TMPDIR/outside
-  mkdir -p "$slot/.scratch/task" "$tmp/agent-team-T1/build/deep" "$tmp/agent-team-T2" "$tmp/agent-team-T10" "$outside"
+  local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp outside=$BATS_TEST_TMPDIR/outside dirs=$HOME/.config/agent-team/confine
+  mkdir -p "$slot/.scratch/task" "$tmp/agent-team-$EUID-T1/build/deep" "$tmp/agent-team-$EUID-T2" "$tmp/agent-team-$EUID-T10" "$outside"
+  mkdir -p "$dirs/T1/builder.home" "$dirs/T1/reviewer.home" "$dirs/T10/builder.home"
+  printf '#!/bin/sh\n' >"$dirs/T1/builder.home/bash"
+  echo '{}' >"$dirs/T1/builder.home/session.json"
+  chmod 500 "$dirs/T1/builder.home/bash"
+  chmod 400 "$dirs/T1/builder.home/session.json"
+  chmod 700 "$dirs/T1/builder.home"
+  ln -s "$outside" "$dirs/T1/reviewer.home/link"
   echo "spec" >"$slot/.scratch/task/spec.md"
-  : >"$tmp/agent-team-T1/build/deep/file"
+  : >"$tmp/agent-team-$EUID-T1/build/deep/file"
   : >"$outside/kept"
-  ln -s "$outside" "$tmp/agent-team-T1/build/link"
+  ln -s "$outside" "$tmp/agent-team-$EUID-T1/build/link"
   work_and_push "$slot" feature.txt
   run_bin -0 --separate-stderr team-close T1
-  [[ ! -e $tmp/agent-team-T1 ]]
-  assert_contains "$stderr" "team-close: removed $tmp/agent-team-T1/, the session tmp of the task's confined sessions"
+  [[ ! -e $tmp/agent-team-$EUID-T1 ]]
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-$EUID-T1/, the session tmp of the task's confined sessions"
+  [[ ! -e $dirs/T1 ]]
+  assert_contains "$stderr" "team-close: removed $dirs/T1/, the session directories of the task's confined sessions"
   # Nothing a link inside it names, and no other task's.
-  [[ -f $outside/kept && -d $tmp/agent-team-T2 && -d $tmp/agent-team-T10 ]]
+  [[ -f $outside/kept && -d $tmp/agent-team-$EUID-T2 && -d $tmp/agent-team-$EUID-T10 && -d $dirs/T10/builder.home ]]
 
   run_bin -0 team-open home feature feat more "Do more work"
   work_and_push "${home_slots[0]}" more.txt
   run_bin -0 --separate-stderr team-close T2
-  [[ ! -e $tmp/agent-team-T2 ]]
+  [[ ! -e $tmp/agent-team-$EUID-T2 ]]
   run_bin -0 team-open home feature feat last "Do the last work"
   work_and_push "${home_slots[0]}" last.txt
   run_bin -0 --separate-stderr team-close T3
-  [[ $stderr != *"session tmp"* ]]
+  [[ $stderr != *"session tmp"* && $stderr != *"session directories"* ]]
 }
 
-@test "a link or a file where the task's session tmp would be is left as it is, and named" {
+@test "a link or a file where the task's session tmp or session directories would be is left as it is, and named" {
   run_bin -0 team-open home feature feat work "Do the work"
   local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp outside=$BATS_TEST_TMPDIR/outside
   mkdir -p "$slot/.scratch/task" "$tmp" "$outside"
   echo "spec" >"$slot/.scratch/task/spec.md"
   : >"$outside/kept"
-  ln -s "$outside" "$tmp/agent-team-T1"
+  ln -s "$outside" "$tmp/agent-team-$EUID-T1"
+  mkdir -p "$HOME/.config/agent-team/confine"
+  ln -s "$outside" "$HOME/.config/agent-team/confine/T1"
   work_and_push "$slot" feature.txt
   run_bin -0 --separate-stderr team-close T1
-  [[ -L $tmp/agent-team-T1 && -f $outside/kept ]]
-  assert_contains "$stderr" "team-close: left $tmp/agent-team-T1, which is no directory of this user's, where the task's session tmp would be"
+  [[ -L $tmp/agent-team-$EUID-T1 && -L $HOME/.config/agent-team/confine/T1 && -f $outside/kept ]]
+  assert_contains "$stderr" "team-close: left $HOME/.config/agent-team/confine/T1, which is no directory of this user's, where the task's session directories would be"
+  assert_contains "$stderr" "team-close: left $tmp/agent-team-$EUID-T1, which is no directory of this user's, where the task's session tmp would be"
 
   run_bin -0 team-open home feature feat more "Do more work"
-  : >"$tmp/agent-team-T2"
+  : >"$tmp/agent-team-$EUID-T2"
   work_and_push "${home_slots[0]}" more.txt
   run_bin -0 --separate-stderr team-close T2
-  [[ -f $tmp/agent-team-T2 ]]
-  assert_contains "$stderr" "team-close: left $tmp/agent-team-T2, which is no directory of this user's, where the task's session tmp would be"
+  [[ -f $tmp/agent-team-$EUID-T2 ]]
+  assert_contains "$stderr" "team-close: left $tmp/agent-team-$EUID-T2, which is no directory of this user's, where the task's session tmp would be"
+}
+
+@test "a session tmp under either name is removed, each only as a directory of this user's" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp outside=$BATS_TEST_TMPDIR/outside
+  mkdir -p "$slot/.scratch/task" "$tmp/agent-team-$EUID-T1" "$tmp/agent-team-T1/build" "$outside"
+  echo "spec" >"$slot/.scratch/task/spec.md"
+  : >"$tmp/agent-team-T1/build/file"
+  work_and_push "$slot" feature.txt
+  run_bin -0 --separate-stderr team-close T1
+  [[ ! -e $tmp/agent-team-$EUID-T1 && ! -e $tmp/agent-team-T1 ]]
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-$EUID-T1/, the session tmp of the task's confined sessions"
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-T1/, the session tmp of the task's confined sessions"
+
+  # Under the old name another set-up's task may hold the entry, so one that is not this user's
+  # directory is neither removed nor named.
+  : >"$outside/kept"
+  ln -s "$outside" "$tmp/agent-team-T2"
+  run_bin -0 team-open home feature feat more "Do more work"
+  work_and_push "${home_slots[0]}" more.txt
+  run_bin -0 --separate-stderr team-close T2
+  [[ -L $tmp/agent-team-T2 && -f $outside/kept && $stderr != *"session tmp"* ]]
+}
+
+# Go writes its module cache read-only, and a task's run leaves one in the session tmp. Each test
+# gives the user write again on what it made read-only before it asserts, so bats can remove it.
+@test "a read-only tree in the task's session tmp, under either name, or session directories goes with it, and nothing a link in it names changes" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp outside=$BATS_TEST_TMPDIR/outside dirs=$HOME/.config/agent-team/confine
+  local before after name
+  mkdir -p "$slot/.scratch/task" "$dirs/T1/builder.home/cache" "$outside/sub"
+  echo "spec" >"$slot/.scratch/task/spec.md"
+  for name in "agent-team-$EUID-T1" agent-team-T1; do
+    mkdir -p "$tmp/$name/go/pkg/mod/cache"
+    : >"$tmp/$name/go/pkg/mod/cache/go.mod"
+    ln -s "$outside" "$tmp/$name/go/link"
+  done
+  : >"$dirs/T1/builder.home/cache/file"
+  : >"$outside/sub/kept"
+  ln -s "$outside" "$dirs/T1/builder.home/link"
+  chmod -R a-w "$tmp/agent-team-$EUID-T1" "$tmp/agent-team-T1" "$dirs/T1" "$outside"
+  before=$(stat -c '%a %n' "$outside" "$outside/sub" "$outside/sub/kept")
+  work_and_push "$slot" feature.txt
+
+  run_bin --separate-stderr team-close T1
+  after=$(stat -c '%a %n' "$outside" "$outside/sub" "$outside/sub/kept")
+  chmod -R u+w "$tmp" "$dirs" "$outside"
+  assert_equal "$status" 0
+  [[ ! -e $tmp/agent-team-$EUID-T1 && ! -e $tmp/agent-team-T1 && ! -e $dirs/T1 ]]
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-$EUID-T1/, the session tmp of the task's confined sessions"
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-T1/, the session tmp of the task's confined sessions"
+  assert_contains "$stderr" "team-close: removed $dirs/T1/, the session directories of the task's confined sessions"
+  [[ $stderr != *"Permission denied"* ]]
+  # The directory outside, which a link in each tree names, has the modes and the file it had.
+  assert_equal "$after" "$before"
+}
+
+@test "a session tmp or session directories the close cannot remove are one warning line each, with rm's last error, and the task still closes" {
+  [[ $(id -u) != 0 ]] || skip "root removes from a read-only directory"
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp dirs=$HOME/.config/agent-team/confine chmod
+  local session_tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T1
+  mkdir -p "$slot/.scratch/task" "$session_tmp/go/a" "$session_tmp/go/b" "$dirs/T1/builder.home"
+  echo "spec" >"$slot/.scratch/task/spec.md"
+  : >"$session_tmp/go/a/one"
+  : >"$session_tmp/go/b/two"
+  : >"$dirs/T1/builder.home/session.json"
+  # The session tmp stays read-only, since the close's chmod of it fails, so rm fails on each file
+  # in it; the session directories are in a directory that takes no removal, so rm fails once.
+  chmod -R a-w "$session_tmp" "$dirs"
+  chmod=$(command -v chmod)
+  fails_on_call chmod "agent-team-$EUID-T1"
+  work_and_push "$slot" feature.txt
+
+  run_bin --separate-stderr team-close T1
+  "$chmod" -R u+w "$tmp" "$dirs"
+  assert_equal "$status" 0
+  [[ -f $session_tmp/go/a/one && -f $session_tmp/go/b/two && -d $dirs/T1 ]]
+  assert_equal "$(grep -c "agent-team-$EUID-T1" <<<"$stderr")" 1
+  [[ $stderr == *"team-close: warning: could not remove all of $session_tmp/, the session tmp of the task's confined sessions: rm: cannot remove '$session_tmp/go/"*"': Permission denied"* ]]
+  assert_equal "$(grep -c "$dirs/T1" <<<"$stderr")" 1
+  assert_contains "$stderr" "team-close: warning: could not remove all of $dirs/T1/, the session directories of the task's confined sessions: rm: cannot remove '$dirs/T1': Permission denied"
+  assert_equal "$(events closed | jq -r .task)" T1
 }
 
 # What team-thread wait saves from an interview goes the same way.
@@ -283,7 +602,7 @@ T2"
   mkdir -p "$slot/.scratch/task"
   echo "spec" >"$slot/.scratch/task/spec.md"
   work_and_push "$slot" feature.txt
-  echo '{"ts":"2026-10-01T10:00:02Z","task":"T1","event":"interview-thread","discord_thread":"5555"}' >>"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-01T10:00:02Z","task":"T1","event":"interview-conversation","conversation":"5555"}' >>"$TEAM_HOME/ledger.jsonl"
   echo '{"allowFrom": ["757"], "groups": {}}' >"$HOME/.claude/channels/discord/access.json"
   export SKETCH=$BATS_TEST_TMPDIR/sketch.png
   printf '\x89PNG\r\n\x1a\nsketch' >"$SKETCH"
@@ -338,6 +657,24 @@ EOF
   run_bin -0 --separate-stderr team-close T1
   [[ ! -e $slot ]]
   assert_contains "$stderr" "team-close: removed .scratch/shots/ of $slot"
+}
+
+# A Rust project's worktree builds into its own ignored target/, which git worktree remove takes
+# with the worktree, so a returned git slot holds no build output (a treehouse slot would).
+@test "a returned git worktree takes its ignored target/ build output with it" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  # The worktree's info/exclude ignores target/, as agent-team's .gitignore does.
+  echo /target/ >>"$(git -C "${slot:?}" rev-parse --git-path info/exclude)"
+  mkdir -p "$slot/target/debug/deps" "$slot/target/release"
+  echo object >"$slot/target/debug/deps/libx.rlib"
+  echo binary >"$slot/target/release/teamd"
+  git -C "${slot:?}" check-ignore -q target/debug/deps/libx.rlib
+  work_and_push "$slot" feature.txt
+  run_bin -0 team-close T1
+  [[ ! -e $slot/target ]]
+  [[ ! -e $slot ]]
+  assert_equal "$(git -C "${home:?}" worktree list | wc -l)" "1"
 }
 
 @test "a kept worktree keeps its .scratch/shots/, and the worktree returned beside it does not" {
@@ -583,7 +920,7 @@ rehome_ledger() {
   [[ ! -e $slot ]]
   assert_equal "$(events worktree-returned | jq -r .worktree)" "$slot"
   assert_equal "$(events opened | jq -r .worktree)" "/home/someone/slots/home/1"
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "a task whose worktree moved on another machine's resume closes the slot it moved to" {
@@ -602,7 +939,7 @@ rehome_ledger() {
   assert_equal "$(cat "$TEAM_HOME/tasks/T1/scratch/spec.md")" "spec"
   [[ ! -e $slot ]]
   assert_equal "$(events worktree-returned | jq -r .worktree)" "$slot"
-  run_bin -0 team-log --check
+  check_passes_unchained
   stub_reply claude "[]"
   run_bin -0 team-state T1 --json
   assert_equal "$(jq -c .worktrees <<<"$output")" "$(jq -cn --arg wt "$slot" \
@@ -618,6 +955,11 @@ open_home_task() {
   sessions "$(session 4f2a9c1e T1-builder idle blocked)"
   echo "spec" >"$wt/.scratch/task/spec.md"
   remember_before
+}
+
+open_small_home_task() {
+  run_bin -0 team-open home small fix work "Do the work"
+  wt=${home_slots[0]}
 }
 
 # The home project's registered worktrees.
@@ -656,6 +998,10 @@ assert_unchanged() {
   assert_contains "$output" "$wt (home, feat/T1-work) has not landed: head $(git -C "${wt:?}" rev-parse --short=7 HEAD) is on no branch of origin (2 commits not pushed) and is not the head of a merged PR"
   assert_contains "$output" "--keep-worktree"
   assert_equal "$(stub_calls gh)" '["pr","list","--repo","owner/home","--head","feat/T1-work","--state","merged","--json","number,headRefOid"]'
+  assert_unchanged
+
+  run_bin -1 team-close T1 --drop "not wanted"
+  assert_contains "$output" "has not landed"
   assert_unchanged
 }
 
@@ -701,6 +1047,58 @@ assert_unchanged() {
   assert_unchanged
 }
 
+# The reason a worktree <wt> whose .git file redirect_worktree_git rewrote is refused, without the
+# leading path: its .git file names the second repository's, not the git directory <dir> its
+# original .git file, kept in $BATS_TEST_TMPDIR/dotgit, named: redirected_reason <wt>
+redirected_reason() {
+  local dir
+  dir=$(sed 's/^gitdir: //' "$BATS_TEST_TMPDIR/dotgit")
+  echo "its .git file names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $dir; restore it by hand once you know why it changed: move it aside and write the one line \"gitdir: $dir\" to $1/.git"
+}
+
+# Keep <wt>'s .git file, rewrite it with redirect_worktree_git, and prove the fixture live: a plain
+# git call in <wt> makes the marker, which is then removed: redirect_live <wt>
+redirect_live() {
+  cp "$1/.git" "$BATS_TEST_TMPDIR/dotgit"
+  redirect_worktree_git "$1"
+  git -C "${1:?}" status >/dev/null 2>&1 || true
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+}
+
+@test "a worktree whose .git file names another git directory has not landed, and closes once the file is restored" {
+  open_home_task
+  work_and_push "$wt" pushed.txt
+  redirect_live "$wt"
+
+  run_bin -1 team-close T1
+  assert_contains "$output" "team-close: T1 cannot close, so nothing changed:"
+  assert_contains "$output" "$wt (home, feat/T1-work) has not landed: $(redirected_reason "$wt")"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_unchanged
+
+  cp "$BATS_TEST_TMPDIR/dotgit" "$wt/.git"
+  run_bin -0 team-close T1
+  [[ ! -e $wt ]]
+  assert_equal "$(cat "$TEAM_HOME/tasks/T1/scratch/spec.md")" "spec"
+  assert_equal "$(events closed | jq -c .returned)" "$(jq -cn --arg wt "$wt" '[$wt]')"
+}
+
+@test "a treehouse slot whose .git file names another git directory is refused before the project's return command" {
+  run_bin -0 team-open conv feature feat move "Move it"
+  local slot=${conv_slots[0]}
+  work_and_push "$slot" move.txt
+  redirect_live "$slot"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.before"
+
+  run_bin -1 team-close T1
+  assert_contains "$output" "$slot (conv, feat/T1-move) has not landed: $(redirected_reason "$slot")"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_equal "$(stub_calls th-return.sh)" ""
+  [[ ! -e $TEAM_HOME/tasks/T1/scratch ]]
+  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.before"
+}
+
 @test "a research worktree with no commits of its own has landed at origin's base" {
   run_bin -0 team-open home research research look-around "Look around"
   local slot=${home_slots[0]}
@@ -712,6 +1110,20 @@ assert_unchanged() {
   [[ ! -e $slot ]]
   assert_equal "$(stub_calls gh)" ""
   assert_equal "$(events closed | jq -c '[.returned, .kept]')" "$(jq -cn --arg wt "$slot" '[[$wt], []]')"
+}
+
+@test "a memory-review task with a report and no PR closes, as a retro does" {
+  run_bin -0 team-open home memory-review research memory-review-2026-12-24 "Memory review 2026-12-24"
+  local slot=${home_slots[0]}
+  echo "report" >"$slot/.scratch/task/report.md"
+
+  run_bin -0 team-close T1
+  assert_equal "$(cat "$TEAM_HOME/tasks/T1/scratch/report.md")" "report"
+  [[ ! -e $slot ]]
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(events pr)" ""
+  assert_equal "$(events closed | jq -c '[.returned, .kept]')" "$(jq -cn --arg wt "$slot" '[[$wt], []]')"
+  check_passes_unchained
 }
 
 # Push a commit to <project>'s origin main from a second clone.
@@ -810,6 +1222,232 @@ SH
   assert_contains "$output" "GitHub cannot tell whether a PR merged it (gh pr list: error connecting to api.github.com)"
   assert_unchanged
 }
+@test "a pushed branch whose PR is still open refuses the close and changes nothing; --drop closes it" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  stub_reply gh '{"state": "OPEN"}'
+
+  assert_refused "PR $pull/7 is not merged (open)"
+  [[ $output != *"phase "* ]]
+  assert_drops
+}
+
+@test "a PR closed unmerged refuses the close; --drop closes it" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  stub_reply gh '{"state": "CLOSED"}'
+
+  assert_refused "PR $pull/7 is not merged (closed)"
+  assert_drops
+}
+
+@test "a closed PR a later merged PR of its repository replaced does not hold the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_pr $pull/8
+  log_merged 8
+  stub_reply gh '{"state": "CLOSED"}'
+
+  run_bin -0 team-close T1
+  assert_equal "$(stub_calls gh | jq -r '.[2]')" "$pull/7"
+  assert_equal "$(events closed | jq -r .note)" "null"
+}
+
+@test "a closed PR first logged after the merged one refuses the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_merged 7
+  log_pr $pull/8
+  stub_reply gh '{"state": "CLOSED"}'
+
+  assert_refused "PR $pull/8 is not merged (closed)"
+}
+
+@test "a merged PR of one repository does not excuse a closed PR of another" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr https://github.com/owner/conv/pull/3
+  log_pr $pull/7
+  log_merged 7
+  stub_reply gh '{"state": "CLOSED"}'
+
+  assert_refused "PR https://github.com/owner/conv/pull/3 is not merged (closed)"
+}
+
+@test "a PR the ledger shows as merged is closed on without asking GitHub" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_merged 7
+
+  run_bin -0 team-close T1
+  assert_equal "$(stub_calls gh)" ""
+}
+
+@test "a PR GitHub says is merged, with no merged line, does not hold the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  stub_reply gh '{"state": "MERGED"}'
+
+  run_bin -0 team-close T1
+  [[ -n $(events closed) ]]
+}
+
+@test "a PR GitHub cannot be asked about refuses the close, saying why; --drop closes it" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  stub_script gh <<'SH'
+echo "error connecting to api.github.com" >&2
+exit 1
+SH
+
+  assert_refused "cannot tell whether PR $pull/7 merged: gh pr view: error connecting to api.github.com"
+  assert_drops unchecked
+}
+
+@test "--drop writes dropped, not unchecked, when one of the refusals is known" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  ticket 02 2
+  log_pr $pull/7
+  stub_script gh <<'SH'
+echo "error connecting to api.github.com" >&2
+exit 1
+SH
+
+  assert_refused "cannot tell whether PR $pull/7 merged: gh pr view: error connecting to api.github.com" \
+    "phase 2 of T1 is not built and merged"
+  assert_drops
+}
+
+@test "a ticket of a phase not built refuses the close, naming the phase; --drop closes it" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  ticket 01
+  ticket 02 2
+  ticket 03 3
+  ticket_done 01
+  log_pr $pull/7
+  log_merged 7
+
+  assert_refused "phase 2 of T1 is not built and merged" "phase 3 of T1 is not built and merged"
+  [[ $output != *"phase 1 "* ]]
+  assert_drops
+}
+
+@test "tickets in a worktree that is gone refuse the close, though --keep-worktree keeps it; --drop closes it" {
+  open_home_task
+  ticket 01
+  mv "$wt" "$wt.gone"
+
+  run_bin -1 team-close T1 --keep-worktree
+  assert_contains "$output" "  cannot tell which phases of T1 are built: $wt is not on this machine"
+  mv "$wt.gone" "$wt"
+  assert_unchanged
+  mv "$wt" "$wt.gone"
+  run_bin -0 team-close T1 --keep-worktree --drop "no longer wanted"
+  assert_equal "$(events closed | jq -r .note)" "unchecked: no longer wanted"
+}
+
+@test "tickets built with no PR merged refuse the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  ticket 01
+  ticket_done 01
+
+  assert_refused "phase 1 of T1 is not built and merged"
+}
+
+@test "a phase the latest merged line left refuses the close until a later PR merges" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_merged 7 '[2]'
+
+  assert_refused "phase 2 of T1 is not built and merged"
+
+  log_pr $pull/8
+  stub_reply gh '{"state": "MERGED"}'
+  run_bin -0 team-close T1
+}
+
+@test "tickets team-tickets cannot read refuse the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  ticket 01
+  cp "$wt/.scratch/task/tickets/01-t.md" "$wt/.scratch/task/tickets/01-u.md"
+
+  local tickets=$wt/.scratch/task/tickets
+  assert_refused \
+    "cannot tell which phases of T1 are built: team-tickets: $tickets/01-u.md: ticket 01 is also $tickets/01-t.md"
+}
+
+# Opens T1 of home on a path that delivers a report, with its planner's launch.
+open_research_task() {
+  run_bin -0 team-open home research research work "Find out"
+  wt=${home_slots[0]}
+  launch T1 planner 4f2a9c1e "$wt"
+}
+
+@test "a research task closes though its planner wrote follow-up tickets" {
+  open_research_task
+  ticket 01
+
+  run_bin -0 team-close T1
+  assert_equal "$(events closed | jq -r .note)" "null"
+}
+
+@test "a research task that launched a builder is refused with its phase not built" {
+  open_research_task
+  echo "spec" >"$wt/.scratch/task/spec.md"
+  ticket 01
+  launch T1 builder 9e8d7c6b "$wt"
+  remember_before
+
+  assert_refused "phase 1 of T1 is not built and merged"
+}
+
+@test "a research task's open PR still refuses its close, naming no phase" {
+  open_research_task
+  echo "spec" >"$wt/.scratch/task/spec.md"
+  ticket 01
+  work_and_push "$wt" finding.md
+  log_pr $pull/7
+  stub_reply gh '{"state": "OPEN"}'
+
+  assert_refused "PR $pull/7 is not merged (open)"
+  [[ $output != *"phase"* ]]
+}
+
+@test "tickets team-tickets cannot read, beside a worktree that is gone, are refused with why they cannot be read" {
+  open_home_task
+  run_bin -0 team-open --task T1 --add conv feat move
+  local gone=${conv_slots[0]}
+  ticket 01
+  cp "$wt/.scratch/task/tickets/01-t.md" "$wt/.scratch/task/tickets/01-u.md"
+  mv "$gone" "$gone.gone"
+
+  run_bin -1 team-close T1 --keep-worktree
+  local tickets=$wt/.scratch/task/tickets
+  assert_contains "$output" \
+    "  cannot tell which phases of T1 are built: team-tickets: $tickets/01-u.md: ticket 01 is also $tickets/01-t.md"
+}
+
+@test "a small task whose PR is its whole scope closes once it merged, its own tickets unticked" {
+  open_small_home_task
+  work_and_push "$wt" feature.txt
+  ticket 01
+  log_pr $pull/7
+  log_merged 7
+
+  run_bin -0 team-close T1
+}
 
 @test "--keep-worktree closes with an unlanded worktree kept and archived" {
   open_home_task
@@ -822,7 +1460,7 @@ SH
   [[ -f $wt/.scratch/task/spec.md ]]
   assert_equal "$(events worktree-returned)" ""
   assert_equal "$(events closed)" "$(jq -cn --arg wt "$wt" \
-    '{task: "T1", event: "closed", archive: ["tasks/T1/scratch"], returned: [], kept: [$wt]}')"
+    '{task: "T1", event: "closed", archive: ["tasks/T1/scratch"], returned: [], kept: [$wt], conversations: [{door: "discord", id: "1563000000000000001"}]}')"
   assert_equal "$(claude_actions)" '["stop","4f2a9c1e"]
 ["rm","4f2a9c1e"]'
 }
@@ -880,6 +1518,246 @@ team-stack: stackfix-1 is removed, its logs in $wt/.scratch/task/stack-logs"
   assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg wt "$wt" '[$wt]')"
 }
 
+# start_builder <worktree>: T1's builder started by the real team-worker on <worktree> (the lease
+# held, plan approved, a stub claude that starts it), the setup's stub claude put back after.
+start_builder() {
+  "$REPO_ROOT/bin/team" lease take >/dev/null
+  ledger_line '{ts: "2026-10-22T02:09:00Z", task: "T1", event: "plan-approved", by: "coordinator"}'
+  capacity_room $((16 * 1073741824))
+  fake_process 4242 1 - claude --bg
+  cp "$STUB_FIXTURES/claude.sh" "$BATS_TEST_TMPDIR/claude.sh.setup"
+  stub_script claude <<'SH'
+if [[ $* == "agents --json" ]]; then
+  jq -cn '[{id: "4f2a9c1e", name: "T1-builder", pid: 4242}]'
+  exit 0
+fi
+mkdir -p "$HOME/.claude/jobs/4f2a9c1e/tmp"
+echo "Started background session 4f2a9c1e (${*: -2:1}). Attach with: claude attach 4f2a9c1e"
+SH
+  run_bin -0 team-worker T1 builder "$1" -- go
+  cp "$BATS_TEST_TMPDIR/claude.sh.setup" "$STUB_FIXTURES/claude.sh"
+}
+
+# builder_shell_env: the TEAM_ variables of T1's builder's composed settings' env, one NAME=value a
+# line: what each shell command of that builder has of the team's labels, and nothing else of them.
+builder_shell_env() {
+  jq -r '.env | to_entries[] | select(.key | startswith("TEAM_")) | "\(.key)=\(.value)"' \
+    "$TEAM_HOME/tasks/T1/settings.builder.home.json"
+}
+
+@test "a builder's hand-run wrapper call keeps its stack the task's, so team-close takes the stack down and returns the worktree" {
+  login_off_checkout
+  home_stack
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot_wt=${home_slots[0]}
+  run_bin -0 team-stack up --worktree "$slot_wt" --no-seed
+  local before shell_env
+  before=$(jq -c '[.[] | select(.Config.Labels["com.docker.compose.project"] == "stackfix-1") | {Id, labels: .Config.Labels}]' "$DOCKER_STATE/containers.json")
+  start_builder "$slot_wt"
+  mapfile -t shell_env < <(builder_shell_env)
+  # The builder runs the project's wrapper by hand, with the environment its shells have: the
+  # container it finds is the one team-stack made, and it leaves it as it is.
+  TH_DIR=$slot_wt run env "${shell_env[@]}" "$slot_wt/scripts/compose.sh" up -d --wait
+  assert_equal "$status" 0
+  assert_equal "$(jq -c '[.[] | select(.Config.Labels["com.docker.compose.project"] == "stackfix-1") | {Id, labels: .Config.Labels}]' "$DOCKER_STATE/containers.json")" "$before"
+  sessions
+  work_and_push "$slot_wt" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  stack_gone stackfix-1
+  assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg slot_wt "$slot_wt" '[$slot_wt]')"
+}
+
+# The wrapper run by hand in <worktree> with none of the team's labels, as a stack left from before
+# a builder's shells carried them: unlabelled_wrapper_stack <worktree>
+unlabelled_wrapper_stack() {
+  TH_DIR=$1 run -0 env -u TEAM_OWNER -u TEAM_TASK -u TEAM_KIND -u TEAM_WORKTREE -u TEAM_EXPIRES "$1/scripts/compose.sh" up -d --wait
+}
+
+@test "a worktree's wrapper-started stack without team labels is taken down as its task's at close, and the worktree returned" {
+  home_stack
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot_wt=${home_slots[0]}
+  unlabelled_wrapper_stack "$slot_wt"
+  stack_exists stackfix-1
+  work_and_push "$slot_wt" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-stack: stackfix-1 in $slot_wt carries no team labels on 3 of its 3 objects, so it was started outside team-stack; taking it down as T1's"
+  assert_contains "$stderr" "team-stack: stackfix-1 is removed, its logs in $slot_wt/.scratch/task/stack-logs"
+  stack_gone stackfix-1
+  assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg slot_wt "$slot_wt" '[$slot_wt]')"
+}
+
+@test "a second close after one that took such a stack down and failed elsewhere finds no stack and goes on" {
+  conv_stack
+  run_bin -0 team-open conv feature feat move "Move it"
+  local slot=${conv_slots[0]} return_script=$conv/scripts/th-return.sh
+  unlabelled_wrapper_stack "$slot"
+  stack_exists stackfix-conv
+  work_and_push "$slot" move.txt
+  mv "$return_script" "$return_script.real"
+  printf '#!/usr/bin/env bash\necho "the pool is busy" >&2\nexit 3\n' >"$return_script"
+  chmod +x "$return_script"
+
+  run_bin -1 --separate-stderr team-close T1
+  assert_contains "$stderr" "taking it down as T1's"
+  assert_contains "$stderr" "T1 is half closed"
+  stack_gone stackfix-conv
+
+  mv "$return_script.real" "$return_script"
+  run_bin -0 --separate-stderr team-close T1
+  [[ $stderr != *"taking it down"* ]]
+  assert_equal "$(events closed | jq -c .returned)" "$(jq -cn --arg s "$slot" '[$s]')"
+}
+
+# A job directory as Claude Code keeps one, ~/.claude/jobs/<id>/, its state.json and a tmp
+# holding a 2 MiB file and a directory: job_dir <id>
+job_dir() {
+  local job=$HOME/.claude/jobs/$1
+  mkdir -p "$job/tmp/build"
+  echo '{"state":"done"}' >"$job/state.json"
+  head -c $((2 * 1024 * 1024)) /dev/zero >"$job/tmp/big.bin"
+  echo partial >"$job/tmp/build/out.o"
+}
+
+# What the tmp of the job directory <id> holds, one path a line under it.
+job_tmp() {
+  (cd "$HOME/.claude/jobs/$1/tmp" && find . -mindepth 1 | sort)
+}
+
+@test "the close clears the job tmp claude rm left of each of its sessions, keeping the directory, and touches no other's" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  run_bin -0 team-open home feature feat other "Other work"
+  launch T1 planner 1a2b3c4d "$slot"
+  launch T1 builder 4f2a9c1e "$slot"
+  launch T1 ops 5e5e5e5e "$slot"
+  launch T2 builder 9e9e9e9e "${home_slots[1]}"
+  sessions "$(session 4f2a9c1e T1-builder idle blocked)" "$(session 9e9e9e9e T2-builder busy working)"
+  local id
+  for id in 1a2b3c4d 4f2a9c1e 5e5e5e5e 9e9e9e9e; do job_dir "$id"; done
+  # claude rm fails for the planner and removes the builder's job directory, as it does.
+  stub_script claude <<'SH'
+case $1 in
+  agents) cat "$BATS_TEST_TMPDIR/sessions.json" ;;
+  stop) ;;
+  rm)
+    [[ $2 != 1a2b3c4d ]] || { echo "Error: could not remove $2" >&2; exit 1; }
+    rm -rf -- "${HOME:?}/.claude/jobs/${2:?}"
+    ;;
+  *) exit 64 ;;
+esac
+SH
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq -c .removed <<<"$output")" '["4f2a9c1e"]'
+  assert_contains "$stderr" "team-close: claude rm 1a2b3c4d failed; remove it by hand if it still exists
+team-close: cleared the job tmp of 1a2b3c4d (2 MB), which claude rm left"
+  # The planner's job directory, state and tmp directory are kept, the tmp empty.
+  [[ -f $HOME/.claude/jobs/1a2b3c4d/state.json ]]
+  [[ -d $HOME/.claude/jobs/1a2b3c4d/tmp ]]
+  assert_equal "$(job_tmp 1a2b3c4d)" ""
+  assert_equal "$(grep -cF "cleared the job tmp of 1a2b3c4d (2 MB; T1 is closed)" "$HOME/.local/state/agent-team/janitor/disk-$(date +%F).md")" 1
+  # The builder's job claude rm removed needs nothing; the ops session's and another task's live
+  # session's keep their tmps.
+  [[ ! -e $HOME/.claude/jobs/4f2a9c1e ]]
+  [[ $stderr != *"job tmp of 4f2a9c1e"* ]]
+  assert_equal "$(job_tmp 5e5e5e5e)" "./big.bin
+./build
+./build/out.o"
+  assert_equal "$(job_tmp 9e9e9e9e)" "$(job_tmp 5e5e5e5e)"
+  [[ $stderr != *"job tmp of 5e5e5e5e"* ]]
+  [[ $stderr != *"job tmp of 9e9e9e9e"* ]]
+  assert_equal "$(events closed | jq -r .task)" T1
+}
+
+@test "a job tmp the close cannot clear is one line on stderr, and the task still closes" {
+  open_home_task
+  job_dir 4f2a9c1e
+  fails_on_call rm 4f2a9c1e
+  work_and_push "$wt" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: could not clear $HOME/.claude/jobs/4f2a9c1e/tmp: no reason given"
+  [[ $stderr != *"cleared the job tmp of 4f2a9c1e"* ]]
+  assert_equal "$(events closed | jq -r .task)" T1
+}
+
+# The anonymous volume the web container of the Compose project <project> mounts at /cache.
+stack_anonymous() {
+  jq -r --arg name "/$1-web-1" '.[] | select(.Name == $name) | .Mounts[] | select(.Destination == "/cache") | .Name' \
+    "$DOCKER_STATE/containers.json"
+}
+
+# The names of Docker's volumes, one a line.
+volume_names() {
+  jq -r '.[].Name' "$DOCKER_STATE/volumes.json"
+}
+
+@test "a closed task's stack takes the anonymous volumes compose down leaves with it, while another task's stack keeps its own" {
+  home_stack
+  open_home_task
+  run_bin -0 team-open home feature feat other "Other work"
+  local other=${home_slots[1]} mine theirs
+  run_bin -0 team-stack up --worktree "$wt" --no-seed
+  run_bin -0 team-stack up --worktree "$other" --no-seed
+  mine=$(stack_anonymous stackfix-1)
+  theirs=$(stack_anonymous stackfix-2)
+  [[ -n $mine && -n $theirs && $mine != "$theirs" ]]
+  docker_leak anonymous
+  work_and_push "$wt" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$(docker_calls)" "compose -p stackfix-1 down -v --remove-orphans"
+  assert_contains "$(docker_calls)" "volume rm $mine"
+  stack_gone stackfix-1
+  run -1 grep -qxF "$mine" <(volume_names)
+  stack_exists stackfix-2
+  grep -qxF "$theirs" <(volume_names)
+  [[ $(docker_calls) != *"stackfix-2 down"* ]]
+}
+
+# conv_stack: as home_stack, for conv, the treehouse project: its slot's stack is stackfix-conv.
+conv_stack() {
+  mkdir -p "$conv/scripts"
+  cp "$REPO_ROOT/tests/fixtures/stack/compose.sh" "$conv/scripts/compose.sh"
+  cp "$REPO_ROOT/tests/fixtures/stack/docker-compose.yml" "$conv/docker-compose.yml"
+  git -C "${conv:?}" add scripts/compose.sh docker-compose.yml
+  git -C "${conv:?}" commit -q -m "feat: add the stack"
+  git -C "${conv:?}" push -q origin HEAD
+  cat >>"$TEAM_HOME/projects.toml" <<'TOML'
+
+[conv.stack]
+compose = "scripts/compose.sh"
+seed = "scripts/seed.sh"
+log_services = ["web"]
+TOML
+  docker_stub "${conv_slots[0]}"
+}
+
+# The return command logs TEAM_STACK_DOWN as it sees it ("unset" when it is not set) to
+# $BATS_TEST_TMPDIR/stack-down.
+log_stack_down() {
+  # shellcheck disable=SC2016 # expanded when the return command runs
+  printf '%s\n' 'echo "${TEAM_STACK_DOWN-unset}" >>"$BATS_TEST_TMPDIR/stack-down"' >>"$conv/scripts/th-return.sh"
+}
+
+@test "a treehouse return after team-stack down runs the return command with TEAM_STACK_DOWN=1, so it does not tear the stack down again" {
+  conv_stack
+  log_stack_down
+  run_bin -0 team-open conv feature feat move "Move it"
+  local slot=${conv_slots[0]}
+  run_bin -0 team-stack up --worktree "$slot" --no-seed
+  stack_exists stackfix-conv
+  work_and_push "$slot" move.txt
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-stack: stackfix-conv is removed, its logs in $slot/.scratch/task/stack-logs"
+  stack_gone stackfix-conv
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/stack-down")" 1
+}
+
 @test "a project without a stack block closes with no Docker call at all" {
   docker_stub "${home_slots[0]}"
   open_home_task
@@ -909,6 +1787,8 @@ team-stack: stackfix-1 is removed, its logs in $wt/.scratch/task/stack-logs"
   open_home_task
   run_bin -0 team-stack up --worktree "$wt" --no-seed
   work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_merged 7
   docker_fail 'compose down' 'Error response from daemon: a stand-in failure'
 
   run_bin -1 --separate-stderr team-close T1
@@ -928,6 +1808,19 @@ team-stack: stackfix-1 is removed, its logs in $wt/.scratch/task/stack-logs"
   assert_equal "$(events closed | jq -c .returned)" "$(jq -cn --arg wt "$wt" '[$wt]')"
 }
 
+@test "a dropped task left half closed is told to run team-close again with its --drop" {
+  home_stack
+  open_home_task
+  run_bin -0 team-stack up --worktree "$wt" --no-seed
+  work_and_push "$wt" feature.txt
+  log_pr https://github.com/owner/home/pull/7
+  docker_fail 'compose down' 'Error response from daemon: a stand-in failure'
+
+  run_bin -1 --separate-stderr team-close T1 --drop "not wanted"
+  assert_contains "$stderr" "T1 is half closed; fix the cause above and run team-close T1 --drop 'not wanted' again"
+  assert_equal "$(events closed)" ""
+}
+
 @test "a busy session refuses the close; --stop-busy stops it, and other tasks' sessions are never touched" {
   open_home_task
   work_and_push "$wt" feature.txt
@@ -940,6 +1833,10 @@ team-stack: stackfix-1 is removed, its logs in $wt/.scratch/task/stack-logs"
   assert_contains "$output" "  T1-builder 4f2a9c1e is busy"
   assert_contains "$output" "--stop-busy"
   [[ $output != *9e8d7c6b* ]]
+  assert_unchanged
+
+  run_bin -1 team-close T1 --drop "not wanted"
+  assert_contains "$output" "  T1-builder 4f2a9c1e is busy"
   assert_unchanged
 
   run_bin -0 team-close T1 --stop-busy
@@ -1019,7 +1916,8 @@ ops_session() {
 ["stop","4f2a9c1e"]
 ["rm","4f2a9c1e"]'
   assert_equal "$(events closed)" "$(jq -cn --arg wt "$wt" \
-    '{task: "T1", event: "closed", archive: ["tasks/T1/scratch"], returned: [$wt], kept: []}')"
+    '{task: "T1", event: "closed", archive: ["tasks/T1/scratch"], returned: [$wt], kept: [],
+      conversations: [{door: "discord", id: "1563000000000000001"}]}')"
 }
 
 @test "a failed team-ops-end stops the close half closed with its reason, and a second close after the fix completes" {
@@ -1111,7 +2009,10 @@ SH
   work_and_push "$home_wt" feature.txt
   work_and_push "$conv_wt" move.txt
 
+  log_stack_down
   run_bin -0 --separate-stderr team-close T1
+  # No team-stack down ran for it, so its return command tears down what it would.
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/stack-down")" unset
   assert_equal "$(cat "$TEAM_HOME/tasks/T1/scratch/spec.md")" "home spec"
   assert_equal "$(cat "$TEAM_HOME/tasks/T1/scratch-conv/notes.md")" "conv notes"
   [[ ! -e $home_wt ]]
@@ -1126,8 +2027,9 @@ $conv_wt"
     '{task: "T1", event: "worktree-returned", project: "home", worktree: $h, branch: "feat/T1-work"},
      {task: "T1", event: "worktree-returned", project: "conv", worktree: $c, branch: "feat/T1-move"}' | jq -c .)"
   assert_equal "$(events closed)" "$(jq -cn --arg h "$home_wt" --arg c "$conv_wt" \
-    '{task: "T1", event: "closed", archive: ["tasks/T1/scratch", "tasks/T1/scratch-conv"], returned: [$h, $c], kept: []}')"
-  run_bin -0 team-log --check
+    '{task: "T1", event: "closed", archive: ["tasks/T1/scratch", "tasks/T1/scratch-conv"], returned: [$h, $c], kept: [],
+      conversations: [{door: "discord", id: "1563000000000000001"}]}')"
+  check_passes_unchained
 }
 
 @test "the task's wip/<project>/T<n> snapshots are deleted on the team home's origin and in each primary checkout once its worktrees are returned" {
@@ -1269,7 +2171,7 @@ team-close: ${conv_slots[0]}/.scratch/task is empty, so nothing was archived fro
 
   run_bin -0 --separate-stderr team-close T7
   assert_equal "$(jq -c . <<<"$output")" \
-    '{"task":"T7","stopped":["418e77bd"],"removed":["418e77bd"],"archive":[],"returned":[],"kept":[]}'
+    '{"task":"T7","stopped":["418e77bd"],"removed":["418e77bd"],"archive":[],"returned":[],"kept":[],"rulings":{"listed":[],"trivial":0}}'
   assert_equal "$stderr" ""
   assert_equal "$(claude_actions)" '["stop","418e77bd"]
 ["rm","418e77bd"]'
@@ -1277,8 +2179,9 @@ team-close: ${conv_slots[0]}/.scratch/task is empty, so nothing was archived fro
   assert_equal "$(home_worktrees)" "$before"
   assert_equal "$(stub_calls gh)" ""
 
-  run_bin -0 team-close T10
+  run_bin -0 team-close T10 --drop "not wanted"
   assert_equal "$(claude_actions | tail -n 1)" '["rm","954b98a2"]'
+  assert_equal "$(events closed | tail -n 1 | jq -r .note)" "legacy; dropped: not wanted"
 }
 
 # Hand-written rather than fixtures/ledger-T5.jsonl: the slot a legacy close checks must be one of
@@ -1413,8 +2316,19 @@ integrate() {
   integrate
   local head
   head=$(git -C "${twt:?}" rev-parse HEAD)
+  # claude rm here leaves every job directory: the ticket builder's tmp is cleared, the task's
+  # own builder's kept.
+  job_dir 7c7c7c7c
+  job_dir 4f2a9c1e
 
   run_bin -0 --separate-stderr team-close T1 --ticket 03
+  assert_contains "$stderr" "team-close: cleared the job tmp of 7c7c7c7c (2 MB), which claude rm left"
+  assert_equal "$(job_tmp 7c7c7c7c)" ""
+  [[ -f $HOME/.claude/jobs/7c7c7c7c/state.json ]]
+  assert_equal "$(grep -cF "cleared the job tmp of 7c7c7c7c (2 MB; T1's ticket 03 is returned)" "$HOME/.local/state/agent-team/janitor/disk-$(date +%F).md")" 1
+  assert_equal "$(job_tmp 4f2a9c1e)" "./big.bin
+./build
+./build/out.o"
   assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg wt "$twt" '{task: "T1", ticket: "03", stopped: ["7c7c7c7c"],
     removed: ["7c7c7c7c"], archive: "tasks/T1/scratch--03", returned: $wt, branch: "feat/T1-work--03", branch_deleted: true,
     origin_branch: "none"}')"
@@ -1435,7 +2349,7 @@ rm 7c7c7c7c archive:3 worktrees:3"
   assert_equal "$(events worktree-returned)" "$(jq -cn --arg wt "$twt" \
     '{task: "T1", event: "worktree-returned", project: "home", worktree: $wt, branch: "feat/T1-work--03", ticket: "03"}')"
   assert_equal "$(events closed)" ""
-  run_bin -0 team-log --check
+  check_passes_unchained
   run_bin -0 --separate-stderr team-state T1 --json
   assert_equal "$(jq -c '[.worktrees[] | select(.returned | not) | .worktree]' <<<"$output")" "$(jq -cn --arg wt "$wt" '[$wt]')"
 }
@@ -1568,6 +2482,25 @@ rm 8d8d8d8d"
   assert_equal "$(home_worktrees)" "$(cat "$BATS_TEST_TMPDIR/worktrees.before")"
 }
 
+@test "--ticket refuses a ticket worktree whose .git file names another git directory, and changes nothing" {
+  open_home_task
+  open_ticket 03
+  launch T1 builder 7c7c7c7c "$twt"
+  sessions "$(session 7c7c7c7c T1-builder-03 idle blocked)"
+  commit_in "$twt" ticket.txt
+  integrate
+  redirect_live "$twt"
+  remember_before
+
+  run_bin -1 team-close T1 --ticket 03
+  assert_equal "$output" "team-close: T1's ticket 03 worktree $twt cannot be returned: $(redirected_reason "$twt")"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_equal "$(claude_actions)" ""
+  [[ ! -e $TEAM_HOME/tasks/T1/scratch--03 ]]
+  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.before"
+  assert_equal "$(home_worktrees)" "$(cat "$BATS_TEST_TMPDIR/worktrees.before")"
+}
+
 @test "--ticket refuses a task with no open worktree of the ticket, a closed or legacy task, and a malformed command line" {
   open_home_task
   run_bin -1 team-close T1 --ticket 03
@@ -1585,12 +2518,14 @@ rm 8d8d8d8d"
 
   local bad
   for bad in "--ticket" "--ticket 3" "--ticket 003" "--ticket ab" "--ticket 03 --keep-worktree" \
-    "--ticket 03 --stop-busy" "--ticket 03 --worktree x"; do
+    "--ticket 03 --stop-busy" "--ticket 03 --worktree x" "--ticket 03 --drop gone" "--drop" \
+    "--drop -x" "--drop a --drop b"; do
     # shellcheck disable=SC2086
     run_bin -2 team-close T1 $bad
     assert_contains "$output" "usage: team-close T<n>"
   done
 
+  delivered 03
   run_bin -0 team-close T1
   run_bin -1 team-close T1 --ticket 03
   assert_equal "$output" "team-close: T1 is already closed"
@@ -1606,6 +2541,7 @@ rm 8d8d8d8d"
   local head
   head=$(git -C "${twt:?}" rev-parse HEAD)
 
+  delivered 03
   run_bin -0 --separate-stderr team-close T1
   assert_equal "$(jq -c '[.archive, .returned, .kept]' <<<"$output")" "$(jq -cn --arg wt "$wt" --arg twt "$twt" \
     '[["tasks/T1/scratch", "tasks/T1/scratch--03"], [$wt, $twt], []]')"
@@ -1616,7 +2552,7 @@ rm 8d8d8d8d"
     '{task: "T1", event: "worktree-returned", project: "home", worktree: $wt, branch: "feat/T1-work"},
      {task: "T1", event: "worktree-returned", project: "home", worktree: $twt, branch: "feat/T1-work--03", ticket: "03"}' | jq -c .)"
   [[ -f $TEAM_HOME/tasks/T1/scratch--03/tickets/03-t.md ]]
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "the close counts a ticket head a squash-merged PR of the task branch holds as landed" {
@@ -1629,6 +2565,7 @@ rm 8d8d8d8d"
   squash_merge "$wt" feat/T1-work
   stub_reply gh "$(jq -cn --arg head "$(git -C "${wt:?}" rev-parse HEAD)" '[{number: 7, headRefOid: $head}]')"
 
+  delivered 03
   run_bin -0 --separate-stderr team-close T1
   assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg wt "$wt" --arg twt "$twt" '[$wt, $twt]')"
   # Each landed check (before and after the stop) asks for the task branch's merged PRs alone.
@@ -1641,7 +2578,7 @@ rm 8d8d8d8d"
   commit_in "$twt" three.txt
   work_and_push "$wt" feature.txt
   stub_reply gh '[]'
-  remember_before
+  delivered 03
 
   run_bin -1 team-close T1
   assert_contains "$output" "  $twt (home, feat/T1-work--03) has not landed: head $(git -C "${twt:?}" rev-parse --short=7 HEAD) is on no branch of origin (1 commit not pushed) and no merged PR of feat/T1-work holds it"
@@ -1732,6 +2669,7 @@ refs/remotes/team-home/wip/home/T1--02"
   git -C "${home:?}" update-ref refs/remotes/team-home/wip/home/T1--05 "$(git -C "${wt:?}" rev-parse HEAD)"
   git -C "${home:?}" update-ref refs/remotes/team-home/wip/home/T10--03 "$(git -C "${wt:?}" rev-parse HEAD)"
 
+  delivered 03
   run_bin -0 --separate-stderr team-close T1
   [[ $stderr != *"cannot delete"* ]]
   assert_equal "$(git -C "${team_origin:?}" for-each-ref --format='%(refname)' refs/heads/wip/)" "refs/heads/wip/conv/T1--03
@@ -1885,6 +2823,7 @@ push_ticket() {
   git -C "${home:?}" push -q origin "$head3:refs/heads/feat/T10-work--03" "$head3:refs/heads/feat/T1-work--033" \
     "$head3:refs/heads/feat/T1-work--x"
 
+  delivered 03 04 05
   run_bin -0 --separate-stderr team-close T1
   assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg wt "$wt" --arg twt "$twt3" '[$wt, $twt]')"
   assert_equal "$(grep "origin's" <<<"$stderr")" "team-close: deleted origin's feat/T1-work--03 at ${head3:0:8}, which feat/T1-work holds
@@ -1898,7 +2837,30 @@ feat/T1-work--x
 feat/T10-work--03
 main"
   assert_equal "$(events closed | jq -c .returned)" "$(jq -cn --arg wt "$wt" --arg twt "$twt3" '[$wt, $twt]')"
-  run_bin -0 team-log --check
+  check_passes_unchained
+}
+
+@test "the close proposes each queue item a ticket worktree returned before left in its archive, naming a link" {
+  open_home_task
+  open_ticket 03
+  mkdir -p "$twt/.scratch/task/queue-items"
+  printf -- '---\nsummary: drop the stale cache\nproject: home\npriority: 2\nsize: M\n---\n# Drop the stale cache\n' \
+    >"$twt/.scratch/task/queue-items/x.md"
+  commit_in "$twt" three.txt
+  integrate
+  run_bin -0 --separate-stderr team-close T1 --ticket 03
+  [[ -f $TEAM_HOME/tasks/T1/scratch--03/queue-items/x.md ]]
+  printf -- 'fixture-secret-line\n' >"$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$TEAM_HOME/tasks/T1/scratch--03/queue-items/linked.md"
+  work_and_push "$wt" feature.txt
+
+  delivered 03
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: proposed home-t1-item-x"
+  assert_contains "$stderr" "team-close: left out queue-items/linked.md of $TEAM_HOME/tasks/T1/scratch--03: queue-items/linked.md is a link, so no queue item of it is proposed"
+  [[ $stderr != *fixture-secret-line* ]]
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed") | {proposal, summary, priority, size, from}' "$TEAM_HOME/ledger.jsonl")" \
+    '{"proposal":"home-t1-item-x","summary":"drop the stale cache","priority":2,"size":"M","from":["T1"]}'
 }
 
 @test "the close with no ticket branch on origin says nothing of origin's" {
@@ -1921,4 +2883,98 @@ main"
   assert_contains "$stderr" "team-close: cannot read origin's ticket branches of feat/T1-work ("
   assert_contains "$stderr" "delete them by hand: git -C $home push origin --delete <each feat/T1-work--NN that git -C $home ls-remote origin 'refs/heads/feat/T1-work--*' lists>"
   assert_equal "$(events closed | jq -c .kept)" "$(jq -cn --arg wt "$wt" '[$wt]')"
+}
+
+# Task T1 (team-open's, on the git pool), whose thread team-open opened (1563000000000000001, the
+# setup's Discord answer) last had a message <seconds> ago and whose interview thread last had one
+# <seconds> ago, on the fake Discord of helpers/discord-threads:
+# threaded_task <thread's seconds ago> <interview's seconds ago>
+threaded_task() {
+  run_bin -0 team-open home feature feat work "Do the work"
+  ledger_line '{ts: "2026-10-22T02:01:00Z", task: "T1", event: "interview-conversation", conversation: "1563000000000000702"}'
+  threads_discord
+  thread 1563000000000000001 "$COORDINATOR" "T1 · home · Do the work" "$1"
+  thread 1563000000000000702 "$INTERVIEW" "T1 · home · Do the work" "$2"
+}
+
+@test "a close names the task's threads on closed, archives each the rule allows and leaves the rest to the heartbeat" {
+  threaded_task 172800 7200
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(events closed | jq -c .conversations)" '[{"door":"discord","id":"1563000000000000001"},{"door":"discord","id":"1563000000000000702"}]'
+  assert_contains "$stderr" "team-close: archived T1's thread 1563000000000000001"
+  assert_contains "$stderr" "team-close: keeps T1's interview thread 1563000000000000702 in view: its last message is 2 h old, under a day; the heartbeat archives it once the rule allows (team-thread archive)"
+  assert_equal "$(archived_threads)" "1563000000000000001"
+  check_passes_unchained
+
+  # The heartbeat's pass finds the one kept, still under a day: nothing more is archived.
+  run_bin -0 team-thread archive
+  assert_equal "$output" ""
+}
+
+# The test says the inbox's answer itself, which holds a reply owed of the task.
+@test "a close keeps a thread in view while the inbox holds a reply owed of the task" {
+  threaded_task 172800 172800
+  waiting '[]' '[{"task": "T1", "line": "-# Owed you: T1 the closing summary, mine to send <#1563000000000000999>"}]'
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: keeps T1's thread 1563000000000000001 in view: a reply owed to Daniel in waiting.md is of it; the heartbeat archives it once the rule allows (team-thread archive)"
+  assert_contains "$stderr" "team-close: keeps T1's interview thread 1563000000000000702 in view: a reply owed to Daniel in waiting.md is of it;"
+  assert_equal "$(archived_threads)" ""
+}
+
+@test "a close keeps its threads in view without a token, closing all the same" {
+  threaded_task 172800 172800
+  : >"$HOME/.claude/channels/discord/.env"
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: keeps T1's thread 1563000000000000001 in view: no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env; the heartbeat archives it once the rule allows (team-thread archive)"
+  assert_equal "$(events closed | jq -r .event)" "closed"
+  assert_equal "$(archived_threads)" ""
+}
+
+@test "a close keeps a thread Discord cannot read in view and archives the rest" {
+  threaded_task 172800 172800
+  rm "$DISCORD_DIR/channel-1563000000000000702.json"
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: archived T1's thread 1563000000000000001"
+  assert_contains "$stderr" "team-close: keeps T1's interview thread 1563000000000000702 in view: Discord could not be read: curl: (22) The requested URL returned error: 404; the heartbeat archives it once the rule allows (team-thread archive)"
+}
+
+@test "a close whose inbox cannot be read, or whose rules last failed, archives no thread" {
+  threaded_task 172800 172800
+  waiting_unread --stale "inbox-rules: no ledger"
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: keeps T1's thread 1563000000000000001 in view: what waits on Daniel may have changed since the list was kept: the derived items are as of 2026-11-15T12:00:00Z: inbox-rules: no ledger; the heartbeat archives it once the rule allows (team-thread archive)"
+  assert_equal "$(events closed | jq -r .event)" "closed"
+  assert_equal "$(archived_threads)" ""
+}
+
+@test "a fenced machine's close appends nothing and stops half closed, archiving no thread" {
+  threaded_task 172800 172800
+  local state=$HOME/.local/state/agent-team
+  mkdir -p "$state"
+  echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$state/fenced"
+  run_bin -1 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: home-pc is fenced since 2026-10-22T14:00:00Z: teamd appends nothing until a take clears the fence
+team-close: T1 is half closed; fix the cause above and run team-close T1 again"
+  assert_equal "$(events closed)" ""
+  assert_equal "$(archived_threads)" ""
+}
+
+@test "a machine fenced once its close is logged archives no thread" {
+  threaded_task 172800 172800
+  local state=$HOME/.local/state/agent-team
+  mkdir -p "$state"
+  # The heartbeat's fence, set just after teamd appends closed.
+  cat >"$BATS_TEST_TMPDIR/teamd-then-fence" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+event=\$(cat)
+"$TEAM_TEAMD" "\$@" <<<"\$event"
+[[ \$event != *'"event":"closed"'* ]] || cp "$BATS_TEST_TMPDIR/fence" "$state/fenced"
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/teamd-then-fence"
+  echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$BATS_TEST_TMPDIR/fence"
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd-then-fence run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: keeps T1's thread 1563000000000000001 in view: home-pc is fenced since 2026-10-22T14:00:00Z (holder seen laptop, epoch 2): a fenced machine archives no thread; the coordinator on the holder does."
+  assert_equal "$(events closed | jq -r .event)" closed
+  assert_equal "$(archived_threads)" ""
 }

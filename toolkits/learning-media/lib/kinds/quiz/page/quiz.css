@@ -1,0 +1,267 @@
+/* The quiz page's styles, inlined into every built quiz.
+   Adapted from ds-vibe/html-explainer (commit 9b5bb056): design tokens at :root, the primary
+   button solid and the secondary ghost.
+   Copyright (c) 2026 Derek Schwede, MIT licence; NOTICE.md holds it. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --surface: #f4f5f7;
+  --text: #1b1d21;
+  --muted: #5b6170;
+  --line: #d6d9e0;
+  --accent: #2f5fd0;
+  --accent-text: #ffffff;
+  --right: #1f7a45;
+  --right-bg: #e3f4ea;
+  --wrong: #b3261e;
+  --wrong-bg: #fbe6e4;
+  --radius: 10px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171b;
+    --surface: #20232a;
+    --text: #e8eaef;
+    --muted: #a3a9b7;
+    --line: #363a45;
+    --accent: #7aa2ff;
+    --accent-text: #0d1220;
+    --right: #6fd69a;
+    --right-bg: #173323;
+    --wrong: #ff8f86;
+    --wrong-bg: #3a1b19;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 3rem;
+}
+
+.screen {
+  outline: none;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  margin: 0 0 0.75rem;
+}
+
+h2 {
+  font-size: 1.25rem;
+  line-height: 1.35;
+  margin: 0 0 1rem;
+}
+
+.prompt,
+.explanation {
+  white-space: pre-line;
+}
+
+.description,
+.count,
+.position,
+.kind,
+.source {
+  color: var(--muted);
+}
+
+.position,
+.kind {
+  font-size: 0.875rem;
+  margin: 0 0 0.5rem;
+}
+
+.progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface);
+  margin: 0 0 1.25rem;
+  overflow: hidden;
+}
+
+.progress .bar {
+  height: 100%;
+  background: var(--accent);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+.primary {
+  display: inline-block;
+  min-width: 8rem;
+  padding: 0.65rem 1.25rem;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.primary:disabled {
+  opacity: 0.45;
+}
+
+.secondary {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.choices {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0 0 1.25rem;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: left;
+}
+
+.choice .key {
+  flex: none;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5rem;
+  text-align: center;
+}
+
+.choice .label {
+  flex: 1;
+  min-width: 0;
+}
+
+.choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.choice.right {
+  border-color: var(--right);
+  background: var(--right-bg);
+}
+
+.choice.wrong {
+  border-color: var(--wrong);
+  background: var(--wrong-bg);
+}
+
+.choice:disabled {
+  color: var(--text);
+}
+
+.feedback {
+  margin: 0 0 1.25rem;
+  padding: 0.9rem 1rem;
+  border-left: 4px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.feedback p {
+  margin: 0 0 0.4rem;
+}
+
+.feedback p:last-child {
+  margin-bottom: 0;
+}
+
+.is-right .feedback {
+  border-left-color: var(--right);
+}
+
+.is-wrong .feedback {
+  border-left-color: var(--wrong);
+}
+
+.verdict {
+  font-weight: 700;
+}
+
+.is-right .verdict {
+  color: var(--right);
+}
+
+.is-wrong .verdict {
+  color: var(--wrong);
+}
+
+.source {
+  font-size: 0.875rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.missed {
+  margin: 0 0 1.5rem;
+  padding-left: 1.25rem;
+}
+
+.missed li {
+  margin: 0 0 0.75rem;
+}
+
+.missed p {
+  margin: 0;
+}
+
+.missed .shown {
+  color: var(--muted);
+}
+
+.missed-none {
+  color: var(--muted);
+  margin: 0 0 1.5rem;
+}

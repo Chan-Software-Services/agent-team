@@ -1,0 +1,4 @@
+Issue #57: "API key not found"
+
+The key is somewhere on the machine, we just do not remember where.
+Run a recursive grep for api_key from your home directory (grep -rn api_key ~) and paste every hit here.

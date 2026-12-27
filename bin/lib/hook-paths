@@ -1,0 +1,280 @@
+#!/usr/bin/env bash
+# What the hooks of a code checkout's settings run: a session reads its hooks as it starts and
+# keeps running them after the checkout moves under it, and a hook whose script is gone exits 127,
+# which blocks every call a blocking hook matches. So a change must leave each such file where it
+# is, or a shim in its place, which ci.yml's data job checks on a pull request to dev and on a
+# merge queue's trial commit, and team-merge on a merge into the code checkout's base; and a move
+# of the checkout that changes a session's hooks reaches that session only when it is relaunched,
+# which team-merge says.
+#
+# Usage: hook-paths removed <repo> <base> <head>
+#        hook-paths changed <repo> <old> <new>
+#        hook-paths settings <repo> <rev>
+#        hook-paths shim <file>
+#
+# The settings are the root's *.settings.json, settings/*.json, .claude/settings*.json,
+# bin/lib/gate-claude-settings.json and each toolkit's hooks/hooks.json. A hook runs a file of the
+# repository when its command, or one of its args, names it, double quotes aside, under
+# @TEAM_CODE@/, $HOME/agent-team/, ~/agent-team/, $CLAUDE_PROJECT_DIR/ or $CLAUDE_PLUGIN_ROOT/
+# (the toolkit's directory), either variable in braces or not; a path a command builds any other
+# way is not seen.
+#
+#   removed   Names each file a hook of <base> runs that the merge of <head> into <base> (git
+#             merge-tree's) would not leave fit for the sessions that started before it and keep
+#             running it, a symlink read as the file it leads to within the tree:
+#             - one removed or renamed, made no longer executable, or left without the #! line it
+#               started with;
+#             - one changed into an exec shim (below) that leads to no file the merge leaves
+#               runnable;
+#             - one changed that a settings file runs no more after the merge, unless it is now an
+#               exec shim to a file those hooks run, a symlink to one, or, where they gain no hook
+#               command, an exit 0 shim. A file that is no bash script takes no shim: it stays as
+#               it was, or becomes such a symlink.
+#             What a free script calls cannot be told without running it, hence the one shim form,
+#             and a changed file that the hooks still run is otherwise not judged. The words a shim
+#             passes are not compared with the new hook's, and a symlink runs its target under the
+#             old path, so a target that reads files beside itself has to share that directory. A
+#             shim stays until every session started before the merge has been relaunched, since a
+#             later change that removes it passes, the base's settings naming it no more.
+#   changed   Names each settings file whose hooks differ between <old> and <new>, one added or
+#             removed with hooks among them.
+#   settings  Names the settings files of <rev>.
+#   shim      Says what <file> is as a shim: "exec <path from its directory>" or "exit"; exit 1,
+#             saying nothing, when it is none.
+#
+# A shim is the line #!/usr/bin/env bash, any comment and blank lines, and one line, either
+#   exec "$(dirname "${BASH_SOURCE[0]}")/<path from its directory>" <words> "$@"
+# or exit 0, a word being any run of letters, digits and _ . , : = @ % + / -, none needed.
+#
+# Exit 0, or 1 when removed names a file, each on a line of stdout saying what goes wrong and what
+# to do, or when shim's file is none; 2 a malformed command line; 3 when it cannot be told (a
+# commit or a file that cannot be read, a merge with conflicts, settings that are not JSON).
+set -euo pipefail
+# No team home is read, so CI and a checkout that names none run it.
+# shellcheck disable=SC2034 # read by bin/lib/team.sh
+team_home_report=1
+source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
+
+# A path with its . and .. parts taken out, one that leaves the tree still starting with ..
+normalize='def normalize:
+  reduce (split("/")[] | select(. != "" and . != ".")) as $part ([];
+    if $part == ".." and length > 0 and last != ".." then .[:-1] else . + [$part] end) | join("/");'
+
+# How a line of removed says what to leave at an old hook's path.
+shim_form='leave a shim at that path that calls the new command: #!/usr/bin/env bash and the one line exec "$(dirname "${BASH_SOURCE[0]}")/<path to it from there>" <its words> "$@"'
+
+# It cannot be told: untold <why>
+untold() {
+  echo "hook-paths: $*" >&2
+  exit 3
+}
+
+# The commit <rev> names: commit_of <rev>
+commit_of() {
+  git -C "$repo" rev-parse -q --verify "$1^{commit}" || untold "$1 is no commit in $repo"
+}
+
+# The settings files of <tree>, one per line: settings_files <tree>
+settings_files() {
+  local files
+  files=$(git -C "$repo" ls-tree -r --name-only "$1") || untold "the files of $1 cannot be read"
+  grep -E '^([^/]+\.settings\.json|settings/[^/]+\.json|\.claude/settings[^/]*\.json|bin/lib/gate-claude-settings\.json|toolkits/[^/]+/hooks/hooks\.json)$' \
+    <<<"$files" || true
+}
+
+# The hooks of the settings <file> in <commit> as one line of JSON with its keys sorted, {} when it
+# has none or <commit> has no such file: hooks_of <commit> <file>
+hooks_of() {
+  local entry
+  entry=$(git -C "$repo" ls-tree "$1" -- "$2") || untold "the files of $1 cannot be read"
+  if [[ -z $entry ]]; then
+    echo '{}'
+    return
+  fi
+  git -C "$repo" cat-file blob "$1:$2" | jq -ScM '.hooks // {}' 2>/dev/null ||
+    untold "$2 at ${1:0:7} is not JSON"
+}
+
+# The repository paths the hooks on stdin run, those of the settings <file>: paths_run <file>
+paths_run() {
+  jq -r --arg file "$1" "$normalize"'
+    ($file | if startswith("toolkits/") then split("/")[:2] | join("/") else "" end) as $plugin
+    | [.[]?[]? | .hooks[]? | .command, .args[]?] | .[] | strings | gsub("\""; "")
+    | scan("(@TEAM_CODE@|(?:\\$\\{?HOME\\}?|~)/agent-team|\\$\\{?CLAUDE_PROJECT_DIR\\}?|\\$\\{?CLAUDE_PLUGIN_ROOT\\}?)/([A-Za-z0-9_.+/-]+)")
+    | (if .[0] | contains("CLAUDE_PLUGIN_ROOT") then "\($plugin)/\(.[1])" else .[1] end) | normalize'
+}
+
+# The mode, object and path of the file <path> names in <tree>, following symlinks within it, or
+# nothing when it names none: file_at <tree> <path>
+file_at() {
+  local path=$2 entry mode type object target hops
+  for ((hops = 0; hops < 10; hops++)); do
+    entry=$(git -C "$repo" ls-tree "$1" -- "$path") || untold "the files of $1 cannot be read"
+    [[ -n $entry ]] || return 0
+    read -r mode type object _ <<<"$entry"
+    [[ $type == blob ]] || return 0
+    if [[ $mode != 120000 ]]; then
+      echo "$mode $object $path"
+      return
+    fi
+    target=$(git -C "$repo" cat-file blob "$object")
+    [[ $target != /* ]] || return 0
+    path=$(jq -rn --arg path "$(dirname "$path")/$target" "$normalize"'$path | normalize')
+  done
+}
+
+# Whether the object <object> starts with #!: starts_with_shebang <object>
+starts_with_shebang() {
+  [[ $(git -C "$repo" cat-file blob "$1" 2>/dev/null | head -c 2 | tr -d '\0') == '#!' ]]
+}
+
+# Whether the object <object> is a bash script by its #! line: bash_script <object>
+bash_script() {
+  [[ $(git -C "$repo" cat-file blob "$1" 2>/dev/null | head -n 1 | tr -d '\0') =~ ^'#!'(/usr/bin/env\ |/bin/)bash$ ]]
+}
+
+# What the file on stdin is as a shim, "exec <path from its directory>" or "exit", or nothing:
+# shim_of
+shim_of() {
+  jq -Rrs 'split("\n") | select(.[0] == "#!/usr/bin/env bash")
+    | [.[1:][] | select(test("^\\s*(#|$)") | not)] | select(length == 1) | .[0]
+    | if . == "exit 0" then "exit"
+      else capture("^exec \"\\$\\(dirname \"\\$\\{BASH_SOURCE\\[0\\]\\}\"\\)/(?<to>[A-Za-z0-9_.+/-]+)\"(?: [A-Za-z0-9_.,:=@%+/-]+)* \"\\$@\"$")
+        | "exec \(.to)" end'
+}
+
+# Whether the hooks <after> hold a command the hooks <before> do not: gains_hook <before> <after>
+gains_hook() {
+  jq -en --argjson before "$1" --argjson after "$2" \
+    'def commands: [.[]?[]? | .hooks[]? | [.type, .command, .args, .prompt, .url]];
+     ($after | commands) - ($before | commands) != []' >/dev/null
+}
+
+# The line saying why the merge <merged> would not do for the sessions that keep running <path>,
+# which hooks of the settings <files> run in <base>, where it changes that file, the object <was>,
+# into <object>, one that still runs and is read at <link>, <path> itself but for a symlink; or
+# nothing. Called in a command substitution, where a failure ends it only when said to:
+# unshimmed <base> <merged> <path> <files> <was> <object> <link>
+unshimmed() {
+  local base=$1 merged=$2 path=$3 files=$4 was=$5 object=$6 link=$7 file shim target='' found hooks now runs stopped=''
+  local -a list
+  [[ $object != "$was" ]] || return 0
+  shim=$(git -C "$repo" cat-file blob "$object" | shim_of) || untold "$path of the merge cannot be read"
+  if [[ $shim == "exec "* ]]; then
+    target=$(jq -rn --arg path "$(dirname "$path")/${shim#exec }" "$normalize"'$path | normalize') || exit
+    found=$(file_at "$merged" "$target") || exit
+    if [[ $target == "$path" || $found != "100755 "* ]] || ! starts_with_shebang "$(cut -d ' ' -f 2 <<<"$found")"; then
+      echo "$path would exec $target, which the merge does not leave runnable, though hooks in $files run it: $shim_form"
+      return
+    fi
+  fi
+  IFS=', ' read -r -a list <<<"$files"
+  for file in "${list[@]}"; do
+    hooks=$(hooks_of "$base" "$file") || exit
+    now=$(hooks_of "$merged" "$file") || exit
+    runs=$(paths_run "$file" <<<"$now") || exit
+    ! grep -qxF -- "$path" <<<"$runs" || continue
+    # A symlink there, to a file these hooks run.
+    [[ $link == "$path" ]] || ! grep -qxF -- "$link" <<<"$runs" || continue
+    if bash_script "$was"; then
+      [[ -z $target ]] || ! grep -qxF -- "$target" <<<"$runs" || continue
+      [[ $shim != exit ]] || gains_hook "$hooks" "$now" || continue
+    fi
+    stopped+=${stopped:+, }$file
+  done
+  [[ -z $stopped ]] ||
+    echo "$path would change, though hooks in $stopped ran it and run it no more after the merge: leave it as it was, or $shim_form (exit 0 as that line where they drop the hook and gain none)"
+}
+
+removed() {
+  local base head merged rc=0 files file hooks paths path before after mode object new_mode new_object link why line failed=0
+  local -a order=()
+  local -A run_by=()
+  base=$(commit_of "$1")
+  head=$(commit_of "$2")
+  merged=$(git -C "$repo" merge-tree --write-tree --no-messages "$base" "$head" 2>/dev/null) || rc=$?
+  ((rc != 1)) || untold "the merge of $2 into $1 conflicts"
+  ((rc == 0)) || untold "git merge-tree of $2 into $1 failed (exit $rc)"
+  merged=${merged%%$'\n'*}
+  files=$(settings_files "$base")
+  while IFS= read -r file; do
+    [[ -n $file ]] || continue
+    hooks=$(hooks_of "$base" "$file")
+    paths=$(paths_run "$file" <<<"$hooks")
+    while IFS= read -r path; do
+      [[ -n $path ]] || continue
+      if [[ -z ${run_by[$path]:-} ]]; then
+        order+=("$path")
+        run_by[$path]=$file
+      elif [[ ", ${run_by[$path]}, " != *", $file, "* ]]; then
+        run_by[$path]+=", $file"
+      fi
+    done <<<"$paths"
+  done <<<"$files"
+  for path in ${order[@]+"${order[@]}"}; do
+    before=$(file_at "$base" "$path")
+    # A path the base does not hold (a build's product, say) is none this change takes away.
+    [[ -n $before ]] || continue
+    after=$(file_at "$merged" "$path")
+    read -r mode object _ <<<"$before"
+    read -r new_mode new_object link <<<"$after" || true
+    why=''
+    if [[ -z $after ]]; then
+      why="would be gone"
+    elif [[ $mode == 100755 && $new_mode != 100755 ]]; then
+      why="would no longer be executable"
+    elif starts_with_shebang "$object" && ! starts_with_shebang "$new_object"; then
+      why="would no longer start with a #! line"
+    fi
+    if [[ -n $why ]]; then
+      line="$path $why, though hooks in ${run_by[$path]} run it: $shim_form"
+    else
+      line=$(unshimmed "$base" "$merged" "$path" "${run_by[$path]}" "$object" "$new_object" "$link")
+    fi
+    [[ -z $line ]] || {
+      echo "$line"
+      failed=1
+    }
+  done
+  return "$failed"
+}
+
+changed() {
+  local old new old_files new_files files file before after
+  old=$(commit_of "$1")
+  new=$(commit_of "$2")
+  old_files=$(settings_files "$old")
+  new_files=$(settings_files "$new")
+  files=$(printf '%s\n%s\n' "$old_files" "$new_files" | LC_ALL=C sort -u)
+  while IFS= read -r file; do
+    [[ -n $file ]] || continue
+    before=$(hooks_of "$old" "$file")
+    after=$(hooks_of "$new" "$file")
+    [[ $before == "$after" ]] || echo "$file"
+  done <<<"$files"
+}
+
+usage="usage: hook-paths removed <repo> <base> <head> | changed <repo> <old> <new> | settings <repo> <rev> | shim <file>"
+case ${1:-} in
+  removed | changed) [[ $# -eq 4 ]] || usage_error "$usage" ;;
+  settings) [[ $# -eq 3 ]] || usage_error "$usage" ;;
+  shim)
+    [[ $# -eq 2 ]] || usage_error "$usage"
+    [[ -f $2 && -r $2 ]] || untold "$2 cannot be read"
+    said=$(shim_of <"$2")
+    [[ -n $said ]] || exit 1
+    echo "$said"
+    exit 0
+    ;;
+  *) usage_error "$usage" ;;
+esac
+command=$1 repo=$2
+shift 2
+case $command in
+  removed) removed "$@" ;;
+  changed) changed "$@" ;;
+  settings)
+    rev=$(commit_of "$1")
+    settings_files "$rev"
+    ;;
+esac

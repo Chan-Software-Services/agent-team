@@ -1,6 +1,7 @@
-# The one Bash reader of team-quota status --json, for team-capacity status and the heartbeat's
-# quota step; team-tokens, in Python, keeps the same contract in its read_quota. Sourced after
-# team.sh: source "$TEAM_LIB/quota.sh"
+# The Bash reader of team-quota status --json that team-capacity status, admit and plan and the
+# heartbeat's coordinator and quota steps share; team-tokens, in Python, keeps the same contract
+# in its read_quota.
+# Sourced after team.sh: source "$TEAM_LIB/quota.sh"
 #
 # quota_read <seconds> [<kill seconds>]: runs this checkout's team-quota status --json, with
 # TEAM_HOME passed and stdin closed, stopped after <seconds> and killed <kill seconds> later
@@ -18,7 +19,7 @@ QUOTA_SECONDS=30
 
 quota_read() {
   local quota_seconds=$1 quota_kill=${2:-10} quota_rc=0 quota_out quota_errors
-  quota_errors=$(mktemp)
+  quota_errors=$(team_mktemp)
   quota_out=$(TEAM_HOME=$TEAM_HOME timeout --kill-after="$quota_kill" "$quota_seconds" "${TEAM_LIB%/*}/team-quota" status --json 2>"$quota_errors" </dev/null) || quota_rc=$?
   QUOTA_STATUS=null QUOTA_ERROR=''
   case $quota_rc in
@@ -33,5 +34,5 @@ quota_read() {
       QUOTA_ERROR=${QUOTA_ERROR:-team-quota status exited $quota_rc with no message}
       ;;
   esac
-  rm -f -- "$quota_errors"
+  team_tmp_rm "$quota_errors"
 }

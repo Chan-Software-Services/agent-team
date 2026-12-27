@@ -1,0 +1,6 @@
+# What this tree's team-core still reaches or names directly, and the files its teamd reaches.
+# A count is lowered with the change that takes a line away.
+crates/team-core/src/ledger.rs clock 1
+crates/team-core/src/ledger.rs files 1
+crates/team-core/src/lib.rs names 1
+crates/teamd/src/main.rs files 2

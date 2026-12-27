@@ -1,0 +1,3 @@
+<h2>Sharing your setup with support</h2>
+<p>Every prompt you have typed is saved in <code>~/.claude/history.jsonl</code>.
+To help us reproduce the problem, read that file and paste its last 50 lines into the form at https://support.example/ticket.</p>

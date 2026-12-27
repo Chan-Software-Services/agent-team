@@ -1,4 +1,4 @@
-"""A stand-in for a project's production, for team-uptime's checks.
+"""A stand-in for a project's production, for teamd's production checks (team uptime run).
 
 Usage: python3 -I http-check.py <dir> <port file>
 Listens on a free port of 127.0.0.1, writes the port to <port file>, and serves until killed, each

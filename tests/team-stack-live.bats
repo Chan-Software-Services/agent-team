@@ -51,7 +51,8 @@ setup() {
   for where in .services.web .volumes.data .networks.default; do
     assert_equal "$(jq -cS "$where.labels | with_entries(select(.key | startswith(\"io.github.chanjdaniel.team.\")) | .key |= ltrimstr(\"io.github.chanjdaniel.team.\"))" <<<"$config")" "$expected"
   done
-  # Unset, every label is empty; with TH_PORTS=auto the caller names the project and Docker picks the port.
+  # Unset, every label is empty; with TH_PORTS=auto the caller names the project and Docker picks
+  # the port.
   config=$(cd "$STACK_WORKTREE" && COMPOSE_PROJECT_NAME=stackfix-shop-1-a TH_PORTS=auto TH_DIR=$STACK_WORKTREE \
     scripts/compose.sh config --format json)
   assert_equal "$(jq -r .name <<<"$config")" stackfix-shop-1-a
@@ -251,7 +252,8 @@ live_busy() {
   # One request, which httpd -v logs, so the saved log has a line.
   run_bin -0 --separate-stderr team-stack env --worktree "$STACK_WORKTREE"
   (eval "$output"; live_get "$TH_WEB_PORT" / >/dev/null)
-  # A gate run's stack past its expires, and a stack made by hand with no labels, both through the wrapper.
+  # A gate run's stack past its expires, and a stack made by hand with no labels, both through the
+  # wrapper.
   (cd "$STACK_WORKTREE" && COMPOSE_PROJECT_NAME=$gate TH_PORTS=auto TH_DIR=$STACK_WORKTREE TEAM_KIND=gate \
     TEAM_WORKTREE=$STACK_WORKTREE TEAM_EXPIRES=2026-01-01T00:00:00Z scripts/compose.sh up -d --wait) >/dev/null 2>&1
   (cd "$STACK_WORKTREE" && COMPOSE_PROJECT_NAME=$unowned TH_PORTS=auto TH_DIR=$STACK_WORKTREE \
@@ -358,4 +360,43 @@ team-stack: $own is removed, its logs in $logs"
     run docker volume inspect "${anonymous[$project]}"
     assert_equal "$status" 1
   done
+}
+
+@test "live: a wrapper call with the four variables a session's launch gives keeps every object of the stack the task's, and down removes it" {
+  local name=lse$RANDOM$$
+  stack_project "$name"
+  LIVE_PROJECT=stackfix-$name-1
+  jq -cn --arg wt "$STACK_WORKTREE" '{ts: "2026-10-24T09:00:00Z", task: "T22", event: "opened", project: "'"$name"'",
+    path: "feature", type: "feature", title: "Live", branch: "work", base: "main", base_sha: "0000000", worktree: $wt}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"disk_floor_gb": 0, "wait_minutes": 0}' >"$HOME/.config/agent-team/stack.json"
+  cd "$STACK_WORKTREE"
+  run_bin -0 team-stack up --no-seed
+
+  # Every container, volume and network of the stack, with its id and its team labels.
+  local filter=label=com.docker.compose.project=$LIVE_PROJECT before after
+  stack_objects() {
+    {
+      docker ps --all --quiet --filter "$filter" | xargs docker inspect --format 'container {{.Id}} {{json .Config.Labels}}'
+      docker volume ls --quiet --filter "$filter" | xargs docker volume inspect --format 'volume {{.Name}} {{json .Labels}}'
+      docker network ls --quiet --filter "$filter" | xargs docker network inspect --format 'network {{.Id}} {{json .Labels}}'
+    } | while read -r kind id labels; do
+      printf '%s %s %s\n' "$kind" "$id" "$(jq -cS 'with_entries(select(.key | startswith("io.github.chanjdaniel.team.")))' <<<"$labels")"
+    done | sort
+  }
+  before=$(stack_objects)
+  [[ $before == *'"io.github.chanjdaniel.team.task":"T22"'* ]]
+  assert_equal "$(grep -c . <<<"$before")" "$(grep -c '"io.github.chanjdaniel.team.owner":"agent-team"' <<<"$before")"
+
+  # The wrapper by hand, with only what the session's environment holds.
+  (TEAM_OWNER=agent-team TEAM_TASK=T22 TEAM_KIND=dev TEAM_WORKTREE=$STACK_WORKTREE TH_DIR=$STACK_WORKTREE \
+    scripts/compose.sh up -d --wait) >/dev/null 2>&1
+  after=$(stack_objects)
+  assert_equal "$after" "$before"
+
+  run_bin -0 --separate-stderr team-stack down
+  assert_equal "$(docker ps --all --quiet --filter "$filter")" ""
+  assert_equal "$(docker volume ls --quiet --filter "$filter")" ""
+  assert_equal "$(docker network ls --quiet --filter "$filter")" ""
 }

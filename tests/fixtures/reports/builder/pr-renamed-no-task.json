@@ -1,0 +1,1 @@
+{"kind":"pr","fields":{"url":"https://github.com/owner/proj/pull/12"},"github":{"head":"0123456789abcdef0123456789abcdef01234567","branch":"gate/T70-x"},"refused":["gate/T70-x does not name T7, as a branch of its worktree must"]}

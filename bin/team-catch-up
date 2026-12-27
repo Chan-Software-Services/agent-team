@@ -9,23 +9,31 @@
 # repo must be a project in projects.toml. Checks first, changing nothing, each failure a reason,
 # every one given at once (exit 1):
 #   the PR is open and targets the project's base;
-#   the task's latest review event has verdict pass and names the PR's head now (by the shorter
-#   prefix), or the head an earlier team-catch-up made it from (reviewed_head in bin/lib/ledger.jq,
+#   the task's latest review event made in the PR's project (project_reviews in
+#   bin/lib/ledger.jq: a review is of the project its reviewer was launched in, and one logged with
+#   no reviewer's done counts in every project) has verdict pass and names the PR's head now (by
+#   the shorter prefix), or the head an earlier team-catch-up made it from (reviewed_head in
+#   bin/lib/ledger.jq,
 #   when no review names the head itself);
 #   every required check (the base's rules, its protection's and its rulesets' required checks,
-#   base_rules in bin/lib/team.sh, gh pr checks --required and the project's required_checks) is
-#   present on the head and passed (a skipped one passes), and no check on the head is failing or
-#   pending; rules that cannot be read end it as GitHub unreadable.
+#   base_rules in bin/lib/team.sh, gh pr checks --required and the project's required_checks) on
+#   the head has passed (a skipped one passes), a required agent-review is on it, and no check on
+#   the head is failing or pending, one no merge waits on (bin/lib/advisory-checks) aside unless
+#   required; rules that cannot be read end it as GitHub unreadable. Any
+#   other required check the head lacks is no reason: a check the base newly requires is made only
+#   on a commit pushed since, such as this merge, so the merge's own checks must bring it.
 # Then it fetches the PR's branch and the base into the project's primary checkout, as team-merge
 # does, and refuses a fetched tip that is not the head GitHub showed (the head moved: run it
 # again). A head an earlier team-catch-up made must add only clean merges of the base to the
 # reviewed head (clean_base_merges in bin/lib/team.sh), else it is refused naming the first that is
-# not. A head that holds the base already prints "nothing to merge", exit 0, logging nothing.
+# not. A head that holds the base already prints "nothing to merge", exit 0, logging nothing, unless
+# it lacks a required check, which no merge brings: that is exit 1, naming each such check.
 # A merge that conflicts (git merge-tree, base_merge in bin/lib/team.sh) makes nothing and names
 # the conflicted files and the holder's builder-merge-base step, exit 1. A clean one on a base
 # with a merge queue (the queue of its rules, base_rules in bin/lib/team.sh) makes nothing either,
 # exit 1: "<base> merges through its queue, which needs no catch-up: run team-merge T<n>", since
-# the queue tests the PR merged onto what is ahead of it. Else a clean one is made with
+# the queue tests the PR merged onto what is ahead of it; but a head that lacks a required check is
+# caught up there too, since team-merge refuses a head lacking one. Else a clean one is made with
 # git commit-tree in the primary checkout, under its git identity, with the head and origin's base
 # as parents and git's own message, "Merge remote-tracking branch 'origin/<base>' into
 # <branch>", touching no worktree, index or branch, and pushed to origin's branch, never forced
@@ -42,11 +50,13 @@
 # A status or check that cannot be set is said on stderr with the command to set it; the merge is
 # pushed and logged all the same, exit 1. A check posted whose token alone was not revoked
 # (team-review-check printed its id) is said as posted, with why, and is no failure.
-# Prints what it merged, the merge's full sha, and last the next step: arm team-next T<n> --ci,
-# the checks wait on the merge, which then prints the merge ask at the reviewed head (or the
-# default word's merge, when it covers it).
-# The coordinator runs it; lease-fence blocks it on a machine that lost the lease, as its git push
-# and team-merge.
+# Prints what it merged, then, when the head lacked required checks, "the head lacked the required
+# check(s) <names>, which the checks of the merge <short> must bring: team-merge refuses it while
+# one is missing", the merge's full sha, and last the next step: arm team-next T<n> --ci, the checks
+# wait on the merge, which then prints the merge ask at the reviewed head (or the default word's
+# merge, when it covers it).
+# The coordinator runs it; team guard fence blocks it on a machine that lost the lease, as its git
+# push and team-merge.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers.
 set -euo pipefail
@@ -88,8 +98,7 @@ else
     die "$url is not one of $task's pr events:"$'\n'"$(jq -r '.[] | select(.event == "pr") | "  \(.url)"' <<<"$events")"
 fi
 
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+scratch=$(team_mktemp -d)
 
 # The PR as team-state sees it: the repo, the project, the head, its branch, the checks by bucket.
 facts=$(pr_part "$events" "$pr" "$scratch") || exit 1
@@ -118,22 +127,32 @@ reasons=()
 state=$(jq -r .state <<<"$facts")
 [[ $state == open ]] || reasons+=("PR #$number is $state, not open")
 [[ $(jq -r .base <<<"$facts") == "$base" ]] || reasons+=("PR #$number targets $(jq -r .base <<<"$facts"), not $project's base $base")
+# The latest review made in the PR's project (project_reviews in bin/lib/ledger.jq), so another
+# repository's review of the task stands for none of this PR's.
 while IFS= read -r line; do if [[ -n $line ]]; then reasons+=("$line"); fi; done < <(ledger_jq '
-  map(select(.event == "review")) | last
+  . as $events | project_reviews($project) | last | if . == null then null else $events[.] end
   | if . == null then "no review of \($task) is logged: review the head first"
     elif .verdict != "pass" then "the latest review of \($task) (of \(.head[:7])) found something, not a pass: fix and review it first"
     elif same_head(.head; $reviewed) | not then
       "the latest review of \($task) passed on \(.head[:7]), not on the head \($head[:7])\(
         if same_head($reviewed; $head) then "" else " or \($reviewed[:7]), which team-catch-up made it from" end): review the head first"
-    else empty end' -r --arg task "$task" --arg head "$head" --arg reviewed "$reviewed" <<<"$events")
+    else empty end' -r --arg task "$task" --arg head "$head" --arg reviewed "$reviewed" --arg project "$project" <<<"$events")
 # The rules' required checks, its protection's and its rulesets', read as team-merge reads them.
+# A required check missing on the head is no reason but agent-review, which no merge's run brings:
+# a check the base newly requires is made only on a commit pushed since, such as this merge.
 while IFS= read -r line; do if [[ -n $line ]]; then reasons+=("$line"); fi; done < <(jq -r --slurpfile rules "$scratch/rules" '
   ((.required + [$rules[0].required[].context]) | unique) as $required
   | (.checks.passed + .checks.failing + .checks.pending) as $present
-  | ($required[] | select(IN($present[]) | not) | "required check \(.) is missing on the head"),
+  | ($required[] | select(. == "agent-review" and (IN($present[]) | not)) | "required check \(.) is missing on the head"),
     ([$required[] | select(IN($present[]))] - .checks.passed | .[] | "required check \(.) has not passed on the head"),
     (.checks.failing | select(length > 0) | "checks failing on the head: \(join(", "))"),
     (.checks.pending | select(length > 0) | "checks pending on the head: \(join(", "))")' <<<"$facts")
+# The required checks the head lacks, which the merge's own checks must bring, as "check a" or
+# "checks a and b", the noun chosen by their count; empty when it lacks none.
+lacked=$(jq -r --slurpfile rules "$scratch/rules" '
+  ((.required + [$rules[0].required[].context]) | unique) - (.checks.passed + .checks.failing + .checks.pending)
+  | if length == 0 then "" elif length == 1 then "check \(.[0])"
+    else "checks \(.[:-1] | join(", ")) and \(.[-1])" end' <<<"$facts")
 if ((${#reasons[@]})); then
   {
     echo "team-catch-up: $task cannot catch up PR #$number, so nothing changed:"
@@ -144,8 +163,8 @@ fi
 
 # The PR's branch and the base, fetched into the primary checkout as team-merge fetches them.
 primary=$(team_project "$project" path)
-git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
-  "+refs/heads/$base:refs/remotes/origin/$base" 2>"$scratch/fetch-error" ||
+fetch_locked --stderr "$scratch/fetch-error" "$primary" git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
+  "+refs/heads/$base:refs/remotes/origin/$base" ||
   die "the PR's branch $branch and $base cannot be fetched into $primary: $(grep -m1 . "$scratch/fetch-error" || echo "git fetch failed")"
 fetched=$(git -C "$primary" rev-parse "refs/remotes/origin/$branch")
 [[ $fetched == "$head" ]] ||
@@ -156,6 +175,8 @@ if [[ $reviewed != "$head" ]]; then
     die "the head ${head:0:7} does not stand on the review of ${reviewed:0:7}, which team-catch-up made it from: $unclean"
 fi
 if git -C "$primary" merge-base --is-ancestor "$onto" "$head"; then
+  [[ -z $lacked ]] ||
+    die "$url holds $base already, so no merge brings the required $lacked it lacks: a rerun of its workflow on the head, or a push, does"
   echo "team-catch-up: $url holds $base already; nothing to merge"
   exit 0
 fi
@@ -166,7 +187,7 @@ if ((rc == 1)); then
   die "$url conflicts with $base on $(paste -sd, <<<"$tree" | sed 's/,/, /g'): the holder merges it (builder-merge-base), then a rereview"
 elif ((rc)); then
   die "$url cannot be merged with $base in $primary: $tree"
-elif jq -e '.queue != null' <<<"$facts" >/dev/null; then
+elif [[ -z $lacked ]] && jq -e '.queue != null' <<<"$facts" >/dev/null; then
   die "$base merges through its queue, which needs no catch-up: run team-merge $task"
 fi
 merge=$(git -C "$primary" commit-tree "$tree" -p "$head" -p "$onto" \
@@ -180,7 +201,7 @@ if ! git -C "$primary" push -q origin "$merge:refs/heads/$branch" 2>"$scratch/pu
   fi
   die "the push of ${merge:0:7} to $branch failed, so nothing was logged: $(grep -m1 . "$scratch/push-error" || echo "git push failed")"
 fi
-trap 'status=$?; rm -rf "$scratch"; ((status == 0)) || echo "team-catch-up: ${merge:0:7} is pushed to $branch, but its caught-up event was not logged" >&2' EXIT
+team_exit_trap 'status=$?; ((status == 0)) || echo "team-catch-up: ${merge:0:7} is pushed to $branch, but its caught-up event was not logged" >&2'
 
 # agent-review on the merge, once GitHub shows it as the PR's head and caught-up is logged, which
 # the App's check needs (team-review-check reads the review the merge stands on through it): the
@@ -196,7 +217,7 @@ done
 
 ledger_append "$(jq -cn --arg task "$task" --arg url "$url" --arg from "$reviewed" --arg merge "$merge" --arg base "$onto" \
   '{ts: (now | todate), task: $task, event: "caught-up", url: $url, from: $from, head: $merge, base: $base}')"
-trap 'rm -rf "$scratch"' EXIT
+team_exit_trap -
 
 if [[ $shown != "$merge" ]]; then
   unset_status="GitHub still shows ${shown:0:7} as the head of $url after ${wait_for}s"
@@ -227,5 +248,8 @@ if [[ -n $unset_status ]]; then
   exit 1
 fi
 echo "team-catch-up: merged $base ${onto:0:7} cleanly onto ${head:0:7} as ${merge:0:7} and pushed it to $branch"
+if [[ -n $lacked ]]; then
+  echo "team-catch-up: the head lacked the required $lacked, which the checks of the merge ${merge:0:7} must bring: team-merge refuses it while one is missing"
+fi
 echo "$merge"
 echo "next: arm team-next $task --ci with Bash run_in_background: it waits on the checks of the merge ${merge:0:7} and prints the merge ask at ${reviewed:0:7}, whose word holds through this merge"

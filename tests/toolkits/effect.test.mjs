@@ -29,7 +29,8 @@ describe("the effect toolkit", () => {
     assert.equal(manifest.author?.name, "Daniel Chan");
     const mcp = JSON.parse(readFileSync(join(toolkit, ".mcp.json"), "utf8"));
     assert.deepEqual(Object.keys(mcp.mcpServers), ["foldkit-devtools"]);
-    assert.deepEqual(readdirSync(toolkit).sort(), [".claude-plugin", ".mcp.json", "README.md", "evals", "hooks", "mcp-roles.json", "scripts", "skills"]);
+    assert.deepEqual(readdirSync(toolkit).sort(), [".claude-plugin", ".mcp.json", "README.md", "evals", "hooks", "mcp-roles.json", "roles", "scripts", "skills"]);
+    assert.deepEqual(readdirSync(join(toolkit, "roles")).sort(), ["builder.md", "planner.md", "reviewer.md"]);
     assert.deepEqual(JSON.parse(readFileSync(join(toolkit, "mcp-roles.json"), "utf8")), { "foldkit-devtools": ["builder", "reviewer"] });
     assert.deepEqual(readdirSync(join(toolkit, "hooks")), ["hooks.json"]);
     assert.deepEqual(readdirSync(join(toolkit, "scripts")).sort(), ["effect-diagnostics.mjs", "foldkit-devtools-mcp.mjs", "relay-registry-trust.mjs"]);

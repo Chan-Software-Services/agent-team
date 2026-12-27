@@ -1,19 +1,66 @@
 # The code's checks on GitHub: on every pull request to dev (and to main, a release's promotion),
 # on each trial commit the merge queue builds (merge_group), and by hand. They are the gate of a PR
 # to dev: its protection and projects.toml's required_checks for agent-team require each job by its
-# id (shellcheck, test, toolkits, data, zizmor), so renaming a job changes a required check, and
-# team-merge merges only with every one passed on the PR's head, as the queue lands a trial commit
-# only with every one passed on it; test passes only when every shard of test-shards did, so a
-# shard job is never a required check itself.
+# id (shellcheck, test, toolkits, rust, data, zizmor), so renaming a job changes a required check,
+# and team-merge merges only with every one passed on the PR's head, as the queue lands a trial commit
+# only with every one passed on it; test passes only when every shard of test-shards and
+# future-clock did, so a shard job is never a required check itself, nor is shard-plan, whose
+# timings every shard splits by, nor future-clock, nor teamd.
+# teamd builds the Rust binaries the scripts run once per run (cargo build --release --locked
+# --bin teamd --bin team --bin door-discord) and hands them to every shard and to future-clock as
+# the teamd artifact, kept a day, which each puts in its checkout's target/release/, where the units
+# a test's teamd service ensure writes point, and names by TEAM_TEAMD, TEAM_CLI and
+# TEAM_DOOR_DISCORD, so no bats run builds them; test waits on it with the shard jobs.
+# future-clock runs the bats files a change touches with the wall clock a year ahead
+# (tests/run bats --clock-ahead 365 --touched <base> --shard <k>/<n>), so a test that will fail on
+# a later date fails in the PR that writes it, each shard running its share of the touched files;
+# its count of shards follows those files, not the suite (shard-plan, below), one for a few light
+# files and up to as many as test-shards for a change touching most of the suite; by hand, its
+# clock-base input names the base, the empty tree's 4b825dc642cb6eb9a060e54bf8d69288fbee4904 for
+# every bats file.
+# The shards split the bats files by each file's seconds in the merge queue's latest successful CI
+# run, never a run of another event, which may be an unmerged branch's. shard-plan reads it
+# through the Actions API (tests/shards update --to) and hands every shard as the timings
+# artifact, which each names by TESTS_TIMINGS beside the committed tests/timings.tsv, so the split
+# never goes stale; when it cannot read a run it warns once and hands on the committed
+# tests/timings.tsv. The artifact is kept 30 days, GitHub's window for rerunning a job, so a
+# rerun shard splits by the file its run's others did. It is the one job whose token reads the
+# Actions runs (actions: read); every other job's reads the contents alone.
+# By the same timings shard-plan also says how many shards there are (tests/shards plan, for its
+# runner's CPUs, the image the shards run on), which test-shards takes as its matrix: the fewest,
+# from 3 to 8, whose largest ends within 30 minutes by seconds at the speed of the median runner
+# of the run that wrote them (tests/shards update), so a runner 1.67 times as slow as that reaches
+# the shard job's 50 minutes; a shard still over at 8 is a warning annotation. future-clock's count
+# is planned the same way over its touched files alone (tests/shards plan --files), from 1.
+# A newer run cancels an older one of the same event and ref, a pull request's (its
+# refs/pull/<n>/merge) or a branch's dispatched one, never a run of another event, which
+# team-ci-run may be waiting on, and never a merge queue's trial commit. Every curl this file runs
+# itself retries a transient failure (curl --retry), as do tools.lock's commands for a release tool,
+# by which the rust job installs comment-check, and for the download tools.
 # Each job has a time limit (timeout-minutes), about twice its longest recent run, so a hang ends
-# long before GitHub's 6-hour default; each that runs bats has one above tests/run's file limit
+# long before GitHub's 6-hour default; each that runs tests/run bats has one above its file limit
 # (TESTS_FILE_MINUTES), so tests/run names a hung file before the job is stopped.
-# Every job runs on Linux: CI runs no macOS job, so no PR waits on GitHub's macOS runners. The
-# toolkits job runs the toolkits' servers over stdio against a throwaway MongoDB in Docker. The data
-# job refuses what the PR adds that the public repository never takes: a secret (gitleaks, over its
-# commits) and a real email address or an image (bin/lib/data-check code, over what it adds),
-# naming paths and kinds, never a value. The zizmor job audits the workflows offline and fails on
-# any finding, each accepted one ignored on its own line with its audit and reason.
+# Every job of this workflow runs on Linux, so no required check waits on GitHub's macOS runners;
+# the one macOS job a PR or a trial commit runs, rust-macos in rust-macos.yml, which runs on Linux
+# instead for a change known to reach no Rust path, is required by nothing. The
+# toolkits job runs the toolkits' servers over stdio against a throwaway MongoDB in Docker, and the
+# rust toolkit's post-edit hook and eval cases on the pinned toolchain's cargo, with the pinned
+# sccache for its case that two checkouts share a dependency's compile, and then
+# tests/code-follow-cargo.bats, which builds the workspace with it, and the case of
+# tests/team-worker.bats that opens a page in a real browser. The rust job checks
+# the Cargo workspace (tests/run rust) only when a change reaches a Rust path, on a pull request and
+# a trial commit, skipping it otherwise, and whole by hand; on every event it also holds the
+# comment lines of bin/ and tests/ to the width; then the lease's Quint spec with
+# Apalache (tests/lease-spec), on a pull request only when a change reaches a lease path, and
+# always on a trial commit and by hand. Before tests/run rust, the rust job starts the runner user's
+# systemd manager and sets AGENT_TEAM_LIVE_SYSTEMD=1, so the Linux adapter's live service case runs
+# against it, and fails when no manager answers. The data job refuses what the PR
+# adds that the public repository never takes: a secret (gitleaks, over its commits) and a real
+# email address or an image (bin/lib/data-check code, over what it adds), naming paths and kinds,
+# never a value; and, on a change bound for dev, a change that leaves a script that the base's
+# hooks run unfit for a session started before the merge, which would go on running it
+# (bin/lib/hook-paths removed). The zizmor job audits the workflows offline and fails on any finding, each accepted
+# one ignored on its own line with its audit and reason.
 name: CI
 
 on:
@@ -22,75 +69,287 @@ on:
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
+    inputs:
+      clock-base:
+        description: "future-clock's base, a full commit or tree sha, the files touched since it run a year ahead (empty: origin/dev's merge base; 4b825dc642cb6eb9a060e54bf8d69288fbee4904: every file)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
 
 jobs:
   shellcheck:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      SHELLCHECK_VERSION: v0.11.0
-      SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install shellcheck ${{ env.SHELLCHECK_VERSION }}
+      # bin/lib/tools.lock's shellcheck, by the lock's own command, so the version has one statement.
+      - name: Install the lock's shellcheck
         run: |
-          archive=shellcheck-$SHELLCHECK_VERSION.linux.x86_64.tar.xz
-          curl -fsSLO "https://github.com/koalaman/shellcheck/releases/download/$SHELLCHECK_VERSION/$archive"
-          echo "$SHELLCHECK_SHA256  $archive" | sha256sum -c -
-          tar -xJf "$archive"
-          echo "$PWD/shellcheck-$SHELLCHECK_VERSION" >>"$GITHUB_PATH"
+          fix=$(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include "tools"; download_install("shellcheck"; $os; $machine)' bin/lib/tools.lock)
+          [[ -n $fix ]]
+          bash -c "$fix"
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
       - run: tests/run shellcheck
 
-  # The bats suite in three shards (tests/run bats --shard), each on a runner of its own.
+  # The timings the shards split by: each bats file's seconds in the merge queue's latest
+  # successful CI run, else the committed tests/timings.tsv, with one warning naming why; and the count of shards
+  # that keeps each within its budget by them (tests/shards plan), and, for future-clock, the base
+  # it runs the files touched since and the count of shards those files need (plan --files).
+  shard-plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      shards: ${{ steps.plan.outputs.shards }}
+      clock_base: ${{ steps.base.outputs.base }}
+      clock_count: ${{ steps.clock.outputs.count }}
+      clock_shards: ${{ steps.clock.outputs.shards }}
+    permissions:
+      contents: read # the checkout
+      actions: read # the merge queue's run's shard jobs and their logs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the merge queue's latest successful run's timings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir timings
+          if ! timeout 180 tests/shards update --to timings/timings.tsv 2>update.err; then
+            cat update.err
+            echo "::warning::the shards split by the committed tests/timings.tsv: $(tail -n 1 update.err)"
+            cp tests/timings.tsv timings/timings.tsv
+          fi
+          head -n 1 timings/timings.tsv
+      - name: Plan the shards
+        id: plan
+        run: |
+          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" >>"$GITHUB_OUTPUT"
+      # A pull request's checkout is its merge commit, built on the base branch as it is now, while
+      # its base sha is the base when the PR was last pushed: the merge's first parent is the base
+      # whose diff is the PR's own. The base reaches the job's outputs only as a full sha, so an
+      # input holding a newline sets none.
+      - name: Name future-clock's base
+        id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          INPUT_BASE: ${{ inputs.clock-base }}
+        run: |
+          base=${QUEUE_BASE_SHA:-$INPUT_BASE}
+          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)
+          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)
+          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }
+          echo "base=$base" >>"$GITHUB_OUTPUT"
+      # future-clock's shards: as many as the files it touches need, one with none.
+      - name: Plan future-clock's shards
+        id: clock
+        env:
+          CLOCK_BASE: ${{ steps.base.outputs.base }}
+        run: |
+          tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE" --list >touched.txt
+          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" --files touched.txt >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: timings
+          path: timings/timings.tsv
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  # The teamd, team and door-discord every bats job runs (TEAM_TEAMD, TEAM_CLI, TEAM_DOOR_DISCORD),
+  # built once on the pinned toolchain. Its first runs took about 40 s, the toolchain's download and
+  # a cold release build; its limit leaves room for a slow download, as the rust job's does.
+  teamd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner's own Rust is older: this reads rust-toolchain.toml and downloads its toolchain.
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+      - run: cargo build --release --locked --bin teamd --bin team --bin door-discord
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: teamd
+          path: |
+            target/release/teamd
+            target/release/team
+            target/release/door-discord
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  # The bats suite in shard-plan's shards (tests/run bats --shard), each on a runner of its own,
+  # all split by shard-plan's timings (TESTS_TIMINGS), the committed tests/timings.tsv left in place
+  # for tests/repo.bats to check.
   test-shards:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
+    needs: [shard-plan, teamd]
     strategy:
       fail-fast: false
-      matrix: {shard: [1, 2, 3]}
+      matrix:
+        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}
     env:
       SHARD: ${{ matrix.shard }}
+      SHARDS: ${{ needs.shard-plan.outputs.count }}
       JQ_VERSION: 1.8.1
       JQ_SHA256: 020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Deep enough for HEAD^1, the base tests/repo.bats judges the tests' executables from.
+          fetch-depth: 2
           persist-credentials: false
       # The runner's own jq is 1.7.1, older than any team machine's; bin/lib/tools.lock's floor is
       # the version installed here, which tests/repo.bats holds.
       - name: Install jq ${{ env.JQ_VERSION }}
         run: |
           mkdir jq-bin
-          curl -fsSLo jq-bin/jq "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/jq-linux-amd64"
+          curl --retry 5 --retry-all-errors -fsSLo jq-bin/jq "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/jq-linux-amd64"
           echo "$JQ_SHA256  jq-bin/jq" | sha256sum -c -
           chmod +x jq-bin/jq
           echo "$PWD/jq-bin" >>"$GITHUB_PATH"
       - run: jq --version
-      - run: tests/run bats --shard "$SHARD/3"
+      # The real gitleaks, which tests/pre-commit.bats runs a case on and fails without under CI=true.
+      - name: Install the pinned gitleaks
+        run: tests/ci-gitleaks "$RUNNER_TEMP/gitleaks-bin"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: timings
+          path: ${{ runner.temp }}/timings
+      - name: Split by shard-plan's timings
+        run: |
+          echo "TESTS_TIMINGS=$RUNNER_TEMP/timings/timings.tsv" >>"$GITHUB_ENV"
+          head -n 1 "$RUNNER_TEMP/timings/timings.tsv"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: teamd
+          path: target/release
+      # The artifact keeps no mode.
+      - name: Run the teamd job's binaries
+        run: |
+          chmod +x target/release/teamd target/release/team target/release/door-discord
+          echo "TEAM_TEAMD=$PWD/target/release/teamd" >>"$GITHUB_ENV"
+          echo "TEAM_CLI=$PWD/target/release/team" >>"$GITHUB_ENV"
+          echo "TEAM_DOOR_DISCORD=$PWD/target/release/door-discord" >>"$GITHUB_ENV"
+      - run: tests/run bats --shard "$SHARD/$SHARDS"
+
+  # The bats files a change adds or changes, those naming a fixture it changes, and
+  # tests/tests-run-clock.bats when it changes tests/run, tests/shards or the shim, with the wall
+  # clock a year ahead (tests/helpers/clockshift.c), the tests tagged wall-clock not run. The base
+  # is the one the PR's merge commit was built on, the merge queue's, else the clock-base input or
+  # origin/dev's merge base, named by shard-plan. It runs in as many shards as shard-plan plans for
+  # the touched files (one for a few light files, up to as many as test-shards for most of the suite),
+  # each the touched files tests/shards gives it, and its limit is the shards'.
+  future-clock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    needs: [shard-plan, teamd]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shard-plan.outputs.clock_shards) }}
+    env:
+      SHARD: ${{ matrix.shard }}
+      SHARDS: ${{ needs.shard-plan.outputs.clock_count }}
+      CLOCK_BASE: ${{ needs.shard-plan.outputs.clock_base }}
+      JQ_VERSION: 1.8.1
+      JQ_SOURCE_SHA256: 2be64e7129cecb11d5906290eba10af694fb9e3e7f9fc208a311dc33ca837eb0
+      ONIG_VERSION: 6.9.10
+      ONIG_SOURCE_SHA256: 2a5cfc5ae259e4e97f86b68dfffc152cdaffe94e2060b770cb827238d769fc05
+      CLOCK_TESTS: require
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The jq the other jobs install is a static binary, which the shim never loads, so its now
+      # would read the real clock beside date's moved one. This job builds the same jq from its
+      # release source instead, with Oniguruma (its regular expressions) from its own, each tarball
+      # checked against the sha256 its release publishes: both linked into one binary that loads
+      # the C library, and the shim with it, dynamically.
+      - name: Install jq ${{ env.JQ_VERSION }}
+        run: |
+          src=$RUNNER_TEMP/jq-src
+          mkdir -p "$src"
+          cd "$src"
+          onig=onig-$ONIG_VERSION.tar.gz
+          curl --retry 5 --retry-all-errors -fsSLO "https://github.com/kkos/oniguruma/releases/download/v$ONIG_VERSION/$onig"
+          echo "$ONIG_SOURCE_SHA256  $onig" | sha256sum -c -
+          jq=jq-$JQ_VERSION.tar.gz
+          curl --retry 5 --retry-all-errors -fsSLO "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/$jq"
+          echo "$JQ_SOURCE_SHA256  $jq" | sha256sum -c -
+          tar -xzf "$onig"
+          tar -xzf "$jq"
+          (cd "onig-$ONIG_VERSION" && ./configure --prefix="$src/onig" --disable-shared --with-pic && make -j"$(nproc)" && make install)
+          (cd "jq-$JQ_VERSION" && ./configure --prefix="$RUNNER_TEMP/jq" --with-oniguruma="$src/onig" --disable-shared --disable-docs --disable-valgrind && make -j"$(nproc)" && make install)
+          file "$RUNNER_TEMP/jq/bin/jq"
+          echo "$RUNNER_TEMP/jq/bin" >>"$GITHUB_PATH"
+      - run: jq --version
+      # The real gitleaks, which tests/pre-commit.bats runs a case on and fails without under CI=true.
+      - name: Install the pinned gitleaks
+        run: tests/ci-gitleaks "$RUNNER_TEMP/gitleaks-bin"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: timings
+          path: ${{ runner.temp }}/timings
+      - name: Split by shard-plan's timings
+        run: |
+          echo "TESTS_TIMINGS=$RUNNER_TEMP/timings/timings.tsv" >>"$GITHUB_ENV"
+          head -n 1 "$RUNNER_TEMP/timings/timings.tsv"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: teamd
+          path: target/release
+      # The artifact keeps no mode.
+      - name: Run the teamd job's binaries
+        run: |
+          chmod +x target/release/teamd target/release/team target/release/door-discord
+          echo "TEAM_TEAMD=$PWD/target/release/teamd" >>"$GITHUB_ENV"
+          echo "TEAM_CLI=$PWD/target/release/team" >>"$GITHUB_ENV"
+          echo "TEAM_DOOR_DISCORD=$PWD/target/release/door-discord" >>"$GITHUB_ENV"
+      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE" --shard "$SHARD/$SHARDS"
 
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: test-shards
+    needs: [test-shards, future-clock, teamd]
     if: always()
     steps:
-      - name: Every shard passed
+      - name: teamd, every shard and the future clock passed
         env:
           RESULT: ${{ needs.test-shards.result }}
-        run: '[[ $RESULT == success ]]'
+          CLOCK_RESULT: ${{ needs.future-clock.result }}
+          TEAMD_RESULT: ${{ needs.teamd.result }}
+        run: '[[ $RESULT == success && $CLOCK_RESULT == success && $TEAMD_RESULT == success ]]'
 
-  # The toolkits' servers over stdio, against a throwaway MongoDB in Docker.
+  # The toolkits' servers over stdio, against a throwaway MongoDB in Docker. Its limit, about twice
+  # its longest healthy run, also holds a run whose first two fetches of the browsers' system
+  # libraries ran out their limits (tests/playwright-deps).
   toolkits:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     env:
       JQ_VERSION: 1.8.1
       JQ_SHA256: 020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d
+      RUST_TOOLKIT_TESTS: require
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,12 +357,65 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
+      # The prototyping host's tests (tests/toolkits/proto-*.test.mjs) run all three of
+      # playwright-core's pinned browsers, which fail rather than skip under CI, so this job
+      # installs them with their system libraries. Both are kept in GitHub's cache: the browsers
+      # by playwright-core's version, the libraries' apt packages by that and the runner image's
+      # version, an image with none taking the latest of the same playwright-core, apt then
+      # fetching what differs. GitHub gives a run the caches saved on its own ref, its base branch
+      # or the default branch, dev, where this workflow runs only when started by hand: so a PR's
+      # later runs find what an earlier one saved, a merge queue's trial commit, on a ref of its
+      # own, saves none, and a run that finds none fetches the packages under
+      # tests/playwright-deps' limits, which go on to another mirror when the runner's is slow.
+      # That script runs under the runner's own passwordless sudo; a team machine runs it only
+      # through tests/playwright-deps.bats, on stubs and without sudo (sops/platform-gotchas.md).
+      - name: Install the servers and name Playwright's caches
+        id: playwright
+        run: |
+          servers/install
+          version=$(node -p 'require("./servers/node_modules/playwright-core/package.json").version')
+          key=$ImageOS-$RUNNER_ARCH-$version
+          echo "browsers=playwright-browsers-$key" >>"$GITHUB_OUTPUT"
+          echo "debs=playwright-debs-$key-$ImageVersion" >>"$GITHUB_OUTPUT"
+          echo "debs-prefix=playwright-debs-$key-" >>"$GITHUB_OUTPUT"
+      - name: Restore Playwright's pinned browsers
+        id: browsers
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright.outputs.browsers }}
+      - name: Restore the browsers' system libraries' packages
+        id: debs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/playwright-debs
+          key: ${{ steps.playwright.outputs.debs }}
+          restore-keys: ${{ steps.playwright.outputs.debs-prefix }}
+      - name: Install Playwright's pinned browsers
+        run: |
+          # Made by the runner's user, so root makes no directory under ~/.cache that the
+          # browsers' install could not write beside.
+          mkdir -p "$HOME/.cache/playwright-debs"
+          sudo -n -H env "PATH=$PATH" tests/playwright-deps "$HOME/.cache/playwright-debs"
+          node servers/node_modules/playwright-core/cli.js install chromium firefox webkit
+      - name: Save Playwright's pinned browsers
+        if: steps.browsers.outputs.cache-hit != 'true' && github.event_name != 'merge_group'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright.outputs.browsers }}
+      - name: Save the browsers' system libraries' packages
+        if: steps.debs.outputs.cache-hit != 'true' && github.event_name != 'merge_group'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/playwright-debs
+          key: ${{ steps.playwright.outputs.debs }}
       # The runner's own jq is 1.7.1, older than any team machine's; the toolkits' hooks and the
       # ui-check skill run jq filters, so this job installs the jq test-shards does.
       - name: Install jq ${{ env.JQ_VERSION }}
         run: |
           mkdir jq-bin
-          curl -fsSLo jq-bin/jq "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/jq-linux-amd64"
+          curl --retry 5 --retry-all-errors -fsSLo jq-bin/jq "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/jq-linux-amd64"
           echo "$JQ_SHA256  jq-bin/jq" | sha256sum -c -
           chmod +x jq-bin/jq
           echo "$PWD/jq-bin" >>"$GITHUB_PATH"
@@ -111,39 +423,247 @@ jobs:
       # MongoDB 8.0 starts or exits by the kernel's version (tests/toolkits/helpers/mongo.mjs).
       - name: Show the kernel
         run: uname -r
-      # Every tool bin/lib/tools.lock installs from a publisher's archive (MongoDB's Database Tools),
-      # by the lock's own commands for this runner, each archive checked against its SHA-256.
-      - name: Install the lock's downloaded tools
+      # MongoDB's Database Tools, which prod-mongo's cases run, by bin/lib/tools.lock's own
+      # commands for this runner, each archive checked against its SHA-256.
+      - name: Install the lock's Database Tools
         run: |
-          mapfile -t fixes < <(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include "tools"; download_sources($os; $machine)' bin/lib/tools.lock)
-          ((${#fixes[@]}))
-          for fix in "${fixes[@]}"; do bash -c "$fix" || exit 1; done
+          for tool in mongodump mongorestore mongoimport; do
+            fix=$(jq -L bin/lib -r --arg os arch --arg machine x86_64 --arg tool "$tool" 'include "tools"; download_install($tool; $os; $machine)' bin/lib/tools.lock)
+            [[ -n $fix ]]
+            bash -c "$fix"
+          done
           echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      # The toolchain rust-toolchain.toml pins, so the rust toolkit's real-cargo cases run here,
+      # which RUST_TOOLKIT_TESTS makes fail instead of skipping.
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+      # The sccache bin/lib/tools.lock pins, by the lock's own command for this runner, which the
+      # rust toolkit's build-sharing case needs: it fails instead of skipping with RUST_TOOLKIT_TESTS.
+      - name: Install the pinned sccache
+        run: |
+          fix=$(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include "tools"; tools_for($os; $machine) | select(.name == "sccache") | .source' bin/lib/tools.lock)
+          [[ -n $fix ]]
+          bash -c "$fix"
+          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+          sccache --version
+      # The tests pull Docker Hub's mongo and python images, which Docker Hub counts against the
+      # runner's shared address and has refused with toomanyrequests; the daemon asks Google's
+      # mirror, mirror.gcr.io, first (tests/docker-hub-mirror), and the step fails unless the
+      # daemon reports it.
+      - name: Pull Docker Hub's images through mirror.gcr.io
+        run: tests/docker-hub-mirror
       - run: tests/run toolkits
+      # What a binary built beside the code checkout takes for its code directory, which only the
+      # real cargo shows. The bats shards do not set AGENT_TEAM_REAL_CARGO, so their runs of this
+      # file skip it.
+      - name: Follow the code checkout with the real cargo
+        timeout-minutes: 10
+        env:
+          AGENT_TEAM_REAL_CARGO: "1"
+        run: tests/vendor/bats-core/bin/bats tests/code-follow-cargo.bats
+      # A launched planner's own browser, in the write domain of the runner's kernel. The case needs
+      # chrome-devtools-axi and chrome-devtools-mcp, which only this job installs (servers/install),
+      # so the bats shards skip it; AGENT_TEAM_REAL_BROWSER makes it fail here where it would skip.
+      - name: Open a page in a planner's write domain with the real browser
+        timeout-minutes: 10
+        env:
+          AGENT_TEAM_REAL_BROWSER: "1"
+        run: tests/vendor/bats-core/bin/bats tests/team-worker.bats -f "a planner's own browser opens a page"
+      # A browser a worker starts stays in the worker's systemd scope, held with the runner's own
+      # Google Chrome and Playwright's browsers in the runner user's systemd manager, which this
+      # step starts for itself. AGENT_TEAM_LIVE_SYSTEMD runs the case, which skips without it, and
+      # with no manager answering it fails.
+      - name: Hold a worker's browsers to its systemd scope
+        timeout-minutes: 10
+        env:
+          AGENT_TEAM_LIVE_SYSTEMD: "1"
+        run: |
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          sudo loginctl enable-linger "$(id -un)"
+          for _ in $(seq 60); do
+            ! systemctl --user show -p Version >/dev/null 2>&1 || break
+            sleep 0.5
+          done
+          node --test --test-timeout=300000 tests/toolkits/browser-scope.test.mjs
 
-  # What the PR adds: no secret in its commits, no real email address, no image and no
-  # node_modules/ path in its files.
-  # On a merge queue's trial commit, what it adds to the commit the queue built it on.
-  # By hand, what the ref adds since origin/dev.
-  data:
+  # The Cargo workspace, by tests/run rust's ten steps (fmt, clippy, nextest, doc tests, cargo-deny,
+  # the policy's refusal of tests/fixtures/rust-deny, the crate rules, the comment checker, the
+  # crates' lints, the files the crates read), with the comment checker the release tools.lock pins, installed by the lock's
+  # own command. On a pull request and on a merge queue's trial commit it checks only a change that
+  # reaches a Rust path since the base, the one the data job reads its range from, and otherwise
+  # skips those checks, so the required check reports on every PR and a new advisory fails only a PR
+  # that touches Rust; by hand it checks the whole workspace.
+  # Apart from those checks, and ahead of the ones that need the sandbox below, comment-check width
+  # holds the comment lines of bin/ and tests/ to the width. That step runs always, on every event
+  # and whatever a change reaches, since a comment line there is no Rust path: on the whole tree,
+  # and, where the base is named, on the [width] table's walk against it too.
+  # Before a check that runs, it installs bubblewrap from Ubuntu's archive (tests/ci-apt-update
+  # refreshes apt's lists from only the files that name that archive) and lets unprivileged
+  # user namespaces start, which the link fetcher's sandbox needs and its tests require here.
+  # It then starts the runner user's systemd manager (loginctl enable-linger), waits at most 30
+  # seconds for systemctl --user to answer, and sets XDG_RUNTIME_DIR and AGENT_TEAM_LIVE_SYSTEMD=1
+  # for the steps after, so tests/run rust runs the Linux adapter's live service case against it;
+  # a manager that never answers fails the step.
+  # Then the lease's Quint spec (tests/lease-spec: quint typecheck, and quint verify with Apalache
+  # on each invariant in a run of its own, as many at once as the runner has CPUs): on a pull
+  # request only when a change reaches a lease path (tests/lease-spec --changed), installing Java,
+  # Quint and Apalache only then, and on a trial commit and by hand always, whole. Quint is its
+  # release's standalone binary, Apalache its release's archive and the Rust evaluator quint run
+  # uses its release's archive, each checked by its sha256 and unpacked where Quint looks for its
+  # version (QUINT_HOME), so Quint downloads nothing.
+  # Where the lease's spec runs, it takes most of the job, and its time swings with the runner.
+  # No sccache and no cache action: the workspace builds in well under the limit.
+  rust:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 40
     env:
-      GITLEAKS_VERSION: 8.28.0
-      GITLEAKS_SHA256: a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
+      CARGO_NEXTEST_VERSION: 0.9.152
+      CARGO_NEXTEST_SHA256: 521c5f790ed07ee69d0a88403d9d86a8c8ab27977f12fc73f22aa4e7e14a0f71
+      CARGO_DENY_VERSION: 0.20.2
+      CARGO_DENY_SHA256: 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
+      JAVA_VERSION: "21"
+      QUINT_VERSION: 0.35.0
+      QUINT_SHA256: 97168714b661bda7383383f1104e1482d2fc5bda245ac8f49d292c17464c0b39
+      APALACHE_VERSION: 0.62.4
+      APALACHE_SHA256: 8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2
+      QUINT_EVALUATOR_VERSION: 0.8.0
+      QUINT_EVALUATOR_SHA256: 774020b648a887f511d040fd564a8223c62a996b80f8dc50ea24d8630235be51
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install gitleaks ${{ env.GITLEAKS_VERSION }}
+      # Each archive and tool outside the checkout, so tests/run rust --changed sees none of them
+      # among the working tree's changes.
+      - name: Install cargo-nextest ${{ env.CARGO_NEXTEST_VERSION }}
         run: |
-          archive=gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz
-          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$archive"
-          echo "$GITLEAKS_SHA256  $archive" | sha256sum -c -
-          mkdir gitleaks-bin
-          tar -xzf "$archive" -C gitleaks-bin gitleaks
-          echo "$PWD/gitleaks-bin" >>"$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/rust-bin"
+          archive=$RUNNER_TEMP/cargo-nextest-$CARGO_NEXTEST_VERSION-x86_64-unknown-linux-musl.tar.gz
+          curl --retry 5 --retry-all-errors -fsSLo "$archive" "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$CARGO_NEXTEST_VERSION/${archive##*/}"
+          echo "$CARGO_NEXTEST_SHA256  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP/rust-bin" cargo-nextest
+      - name: Install cargo-deny ${{ env.CARGO_DENY_VERSION }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/rust-bin"
+          archive=$RUNNER_TEMP/cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl.tar.gz
+          curl --retry 5 --retry-all-errors -fsSLo "$archive" "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/${archive##*/}"
+          echo "$CARGO_DENY_SHA256  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP/rust-bin" --strip-components=1 "cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl/cargo-deny"
+          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"
+      - name: Install the pinned comment checker
+        run: |
+          fix=$(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include "tools"; release_install("comment-check"; $os; $machine)' bin/lib/tools.lock)
+          [[ -n $fix ]]
+          bash -c "$fix"
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      # The runner's own Rust is older: this reads rust-toolchain.toml and downloads its toolchain.
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+      - name: Name the base
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          echo "RUST_BASE=${BASE_SHA:-$QUEUE_BASE_SHA}" >>"$GITHUB_ENV"
+          [[ -n ${BASE_SHA:-$QUEUE_BASE_SHA} ]]
+      - name: Hold the comment lines of bin/ and tests/ to the width
+        run: comment-check width ${RUST_BASE:+--base "$RUST_BASE"}
+      # The sandbox a link is fetched in, whose tests fail under CI when it does not start. The
+      # runner's Ubuntu keeps a program AppArmor does not name from starting a user namespace.
+      - name: Install bubblewrap and let unprivileged namespaces start
+        run: |
+          if [[ -n ${RUST_BASE:-} ]]; then
+            paths=$(tests/run rust --changed "$RUST_BASE" --list)
+            [[ -n $paths ]] || exit 0
+          fi
+          sudo tests/ci-apt-update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --version
+      - name: Start the runner user's systemd manager for the live service case
+        run: |
+          if [[ -n ${RUST_BASE:-} ]]; then
+            paths=$(tests/run rust --changed "$RUST_BASE" --list)
+            [[ -n $paths ]] || exit 0
+          fi
+          user=$(id -un)
+          runtime=/run/user/$(id -u)
+          sudo loginctl enable-linger "$user"
+          for _ in $(seq 60); do
+            if XDG_RUNTIME_DIR=$runtime systemctl --user show -p Version 2>"$RUNNER_TEMP/systemctl.err"; then
+              echo "XDG_RUNTIME_DIR=$runtime" >>"$GITHUB_ENV"
+              echo "AGENT_TEAM_LIVE_SYSTEMD=1" >>"$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          cat "$RUNNER_TEMP/systemctl.err" >&2
+          echo "::error::no systemd user manager answered for $user within 30 s"
+          exit 1
+      - name: Check what the change reaches
+        if: github.event_name != 'workflow_dispatch'
+        run: tests/run rust --changed "$RUST_BASE"
+      - name: Check the whole workspace
+        if: github.event_name == 'workflow_dispatch'
+        run: tests/run rust
+      - name: Name the lease spec's check
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ $EVENT == pull_request ]]; then
+            paths=$(tests/lease-spec --changed "$RUST_BASE" --list)
+            [[ -n $paths ]] || exit 0
+          fi
+          echo "LEASE_SPEC=1" >>"$GITHUB_ENV"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: env.LEASE_SPEC == '1'
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - name: Install Quint ${{ env.QUINT_VERSION }}, its Rust evaluator ${{ env.QUINT_EVALUATOR_VERSION }} and Apalache ${{ env.APALACHE_VERSION }}
+        if: env.LEASE_SPEC == '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/quint-bin" "$RUNNER_TEMP/quint-home/apalache-dist-$APALACHE_VERSION" "$RUNNER_TEMP/quint-home/rust-evaluator-v$QUINT_EVALUATOR_VERSION"
+          quint=$RUNNER_TEMP/quint-bin/quint
+          curl --retry 5 --retry-all-errors -fsSLo "$quint" "https://github.com/informalsystems/quint/releases/download/v$QUINT_VERSION/quint-linux-amd64"
+          echo "$QUINT_SHA256  $quint" | sha256sum -c -
+          chmod +x "$quint"
+          archive=$RUNNER_TEMP/apalache-$APALACHE_VERSION.tgz
+          curl --retry 5 --retry-all-errors -fsSLo "$archive" "https://github.com/apalache-mc/apalache/releases/download/v$APALACHE_VERSION/apalache.tgz"
+          echo "$APALACHE_SHA256  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP/quint-home/apalache-dist-$APALACHE_VERSION"
+          evaluator=$RUNNER_TEMP/quint-evaluator-$QUINT_EVALUATOR_VERSION.tar.gz
+          curl --retry 5 --retry-all-errors -fsSLo "$evaluator" "https://github.com/informalsystems/quint/releases/download/evaluator/v$QUINT_EVALUATOR_VERSION/quint_evaluator-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$QUINT_EVALUATOR_SHA256  $evaluator" | sha256sum -c -
+          tar -xzf "$evaluator" -C "$RUNNER_TEMP/quint-home/rust-evaluator-v$QUINT_EVALUATOR_VERSION" quint_evaluator
+          echo "QUINT_HOME=$RUNNER_TEMP/quint-home" >>"$GITHUB_ENV"
+          echo "$RUNNER_TEMP/quint-bin" >>"$GITHUB_PATH"
+      - name: Check the lease's spec
+        if: env.LEASE_SPEC == '1' && github.event_name == 'pull_request'
+        run: tests/lease-spec --changed "$RUST_BASE"
+      - name: Check the lease's whole spec
+        if: env.LEASE_SPEC == '1' && github.event_name != 'pull_request'
+        run: tests/lease-spec
+
+  # What the PR adds: no secret in its commits, no real email address, no image and no
+  # node_modules/ path in its files; and what it takes away: no script the base's hooks run.
+  # On a merge queue's trial commit, what it changes in the commit the queue built it on.
+  # By hand, what the ref changes since origin/dev.
+  data:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the pinned gitleaks
+        run: tests/ci-gitleaks "$RUNNER_TEMP/gitleaks-bin"
       - name: Name the range
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -157,6 +677,19 @@ jobs:
         run: gitleaks git --no-banner --redact=100 --verbose --log-opts="$PR_BASE..$PR_HEAD" .
       - name: No real email address, image or package tree in what the PR adds
         run: bin/lib/data-check code "$PR_BASE" "$PR_HEAD"
+      # A pull request's checkout is its merge commit, whose first parent is the base as it is now
+      # (shard-plan's note on future-clock's base); a trial commit's base is the merge group's, and by hand it is
+      # origin/dev's merge base.
+      - name: No hooked script taken from a running session
+        if: github.base_ref != 'main' && github.event.merge_group.base_ref != 'refs/heads/main'
+        env:
+          EVENT: ${{ github.event_name }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          base=$QUEUE_BASE_SHA
+          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)
+          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)
+          bin/lib/hook-paths removed . "$base" HEAD
 
   # The repository's workflows and any action or Dependabot config, offline, so it needs no token.
   # zizmor-online.yml runs the same zizmor online, never required: bump the pin in both.
@@ -173,7 +706,7 @@ jobs:
       - name: Install zizmor ${{ env.ZIZMOR_VERSION }}
         run: |
           archive=zizmor-x86_64-unknown-linux-gnu.tar.gz
-          curl -fsSLO "https://github.com/zizmorcore/zizmor/releases/download/v$ZIZMOR_VERSION/$archive"
+          curl --retry 5 --retry-all-errors -fsSLO "https://github.com/zizmorcore/zizmor/releases/download/v$ZIZMOR_VERSION/$archive"
           echo "$ZIZMOR_SHA256  $archive" | sha256sum -c -
           mkdir zizmor-bin
           tar -xzf "$archive" -C zizmor-bin zizmor

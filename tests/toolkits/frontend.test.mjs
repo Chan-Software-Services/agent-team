@@ -7,17 +7,16 @@
 // open_devtools, which chrome-helper.test.mjs checks fails at once on one too old.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
-import { bringToFront, browserSession, chromePath, inspect, serveFixture, serverListing, startChrome } from "./helpers/chrome.mjs";
+import { bringToFront, browserSession, chromePath, declared, declaredServer, inspect, serveFixture, serverListing, startChrome } from "./helpers/chrome.mjs";
 import { repoRoot, tempDir } from "./helpers/mcp.mjs";
 
 const scripts = join(repoRoot, "toolkits", "frontend", "scripts");
-const modules = join(repoRoot, "servers", "node_modules");
 const run = promisify(execFile);
 
 // The environment with no worker's role in it, as a builder running these tests has one, which
@@ -574,7 +573,8 @@ function assertPageCapture(out, url, { title = "Fixture app", route = "/", reaso
   const files = [...(visible ? ["page.png"] : []), "page-snapshot.txt", "ui-page.md", ...(element ? ["ui-pick.md", ...(visible ? ["element.png"] : [])] : [])];
   assert.deepEqual(readdirSync(out).sort(), files.sort());
   const page = readFileSync(join(out, "ui-page.md"), "utf8");
-  // bin/team-post reads where the page came from in these two fixed lines, the third and the fourth.
+  // bin/lib/post-checks (team post's worker rules) reads where the page came from in these two
+  // fixed lines, the third and the fourth.
   assert.match(page, /^# The page capture\n\nCaptured \d{4}-\d\d-\d\dT[\d:.]+Z by ui-capture from the Agent Chrome at http:\/\/127\.0\.0\.1:\d+\.\nPage: http:\/\/(localhost|127\.0\.0\.1):\d+\//);
   assert.ok(page.includes(`\nPage: ${url}\nRoute: ${route}\nTitle: ${title}\n\nTaken because: ${reason}\nOther localhost tabs: ${others}\n`), page);
   const shot = visible
@@ -716,32 +716,6 @@ describe("ui-capture on a page that does not answer", () => {
   });
 });
 
-// The toolkit's server exactly as .mcp.json declares it, with ${CLAUDE_PLUGIN_ROOT} resolved as
-// Claude Code does for --plugin-dir and the Agent Chrome's port moved to the test's.
-async function declaredServer(browserUrl) {
-  const { Client } = await import(join(modules, "@modelcontextprotocol", "sdk", "dist", "esm", "client", "index.js"));
-  const { StdioClientTransport } = await import(join(modules, "@modelcontextprotocol", "sdk", "dist", "esm", "client", "stdio.js"));
-  const entry = declared();
-  const client = new Client({ name: "toolkit-test", version: "0" });
-  await client.connect(
-    new StdioClientTransport({
-      command: entry.command === "node" ? process.execPath : entry.command,
-      args: entry.args.map((arg) => (arg === "--browser-url=http://127.0.0.1:9222" ? `--browser-url=${browserUrl}` : arg)),
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, ...entry.env },
-      stderr: "ignore",
-    }),
-  );
-  const call = async (name, args = {}) => {
-    const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 90_000 });
-    return result.content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
-  };
-  return { client, call, close: () => client.close() };
-}
-function declared() {
-  const text = readFileSync(join(repoRoot, "toolkits", "frontend", ".mcp.json"), "utf8");
-  return JSON.parse(text.replaceAll("${CLAUDE_PLUGIN_ROOT}", join(repoRoot, "toolkits", "frontend"))).mcpServers.frontend;
-}
-
 describe("the toolkit's MCP server", () => {
   let site, chrome;
   before(async () => {
@@ -796,14 +770,24 @@ describe("agent-chrome", () => {
     // The Chrome agent-chrome left running, by its debugging port.
     const version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json()).catch(() => null);
     if (version) {
+      // Its pid, from the profile's SingletonLock, a link to "<host>-<pid>": the socket closes
+      // before Chrome has done writing its profile, under the test file's temp root, which is
+      // removed at exit, so the hook waits for the process to end (up to 10 s).
+      const pid = Number(readlinkSync(join(home, ".local/share/agent-team/agent-chrome/SingletonLock")).split("-").pop());
+      const running = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
       const ws = new WebSocket(version.webSocketDebuggerUrl);
       await new Promise((resolve) => ws.addEventListener("open", resolve));
       ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
       await new Promise((resolve) => ws.addEventListener("close", resolve));
+      for (let i = 0; i < 100 && running(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.ok(!running(), `the Agent Chrome, pid ${pid}, did not exit within 10 s of Browser.close`);
     }
   });
 
-  const env = () => ({ ...process.env, HOME: home, TEAM_CHROME: chrome });
+  // On Linux a display named, as a desktop's shell has: CI's runner has none, and the Chrome is headless.
+  // On macOS neither is set, so these tests fail there if the refusal stops being Linux-only.
+  const display = process.platform === "linux" ? ":0" : "";
+  const env = (extra) => ({ ...process.env, HOME: home, TEAM_CHROME: chrome, DISPLAY: display, WAYLAND_DISPLAY: "", ...extra });
 
   test("starts Chrome with its own profile and debugging port, at the given page, then sees it running", async () => {
     const site = await serveFixture({ "/": fixture });
@@ -832,6 +816,22 @@ describe("agent-chrome", () => {
     assert.equal(missing.stderr, "agent-chrome: TEAM_CHROME is /nonexistent/chrome, which is not an executable\n");
     const help = await script("agent-chrome", ["--help"]);
     assert.match(help.stdout, /^Start the Agent Chrome: a headed Google Chrome/);
+  });
+
+  test("on Linux with no display, refuses before it starts Chrome; a Wayland display alone will do", { skip: process.platform !== "linux" && "only Linux says by the display variables whether there is a screen" }, async () => {
+    const bare = tempDir("bare-home");
+    const started = join(bare, "started");
+    const marker = join(tempDir("bin"), "chrome");
+    writeFileSync(marker, `#!/bin/sh\ntouch "${started}"\n`);
+    chmodSync(marker, 0o755);
+    const refused = await script("agent-chrome", ["--port", String(await freePort())], { env: env({ HOME: bare, TEAM_CHROME: marker, DISPLAY: "" }) });
+    assert.equal(refused.status, 1);
+    assert.equal(refused.stderr, 'agent-chrome: no screen here (neither DISPLAY nor WAYLAND_DISPLAY is set), so the Agent Chrome cannot open; on a headless host UI walks wait (sops/machine-setup.md, "A headless host")\n');
+    assert.equal(refused.stdout, "");
+    assert.ok(!existsSync(started) && !existsSync(join(bare, ".local")), "no Chrome was started and no profile made");
+    // It goes on past the screen to the Chrome it was told to start.
+    const wayland = await script("agent-chrome", ["--port", String(await freePort())], { env: env({ TEAM_CHROME: "/nonexistent/chrome", DISPLAY: "", WAYLAND_DISPLAY: "wayland-0" }) });
+    assert.equal(wayland.stderr, "agent-chrome: TEAM_CHROME is /nonexistent/chrome, which is not an executable\n");
   });
 });
 

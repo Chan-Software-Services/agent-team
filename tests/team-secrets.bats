@@ -3,9 +3,13 @@
 # 1Password and saved back to it. op is the sandbox's stub standing in for the agent-team vault
 # ($FAKE_VAULT/<title>, one file of dummy values per Document); restore and save run in a real
 # pseudo-terminal (tests/helpers/terminal.py), as in Daniel's own terminal, and no output, ledger
-# or log may carry a dummy value.
+# or log may carry a dummy value. Where Daniel's approver has a place, restore is given its values
+# by the real team-op-approve (tests/helpers/approver.bash), and op is never asked here.
+
+# shellcheck disable=SC2154 # $shown is approver_ends's (tests/helpers/approver.bash)
 
 load helpers/common
+load helpers/approver
 
 setup() {
   sandbox
@@ -13,6 +17,13 @@ setup() {
   export FAKE_VAULT=$BATS_TEST_TMPDIR/vault
   mkdir -p "$FAKE_VAULT"
   fake_op
+  # An account that may administer its machine, whatever the groups of the one the suite runs in.
+  account_groups team wheel sudo admin
+  APPROVER=
+}
+
+teardown() {
+  [[ -z $APPROVER ]] || ! kill "$APPROVER" 2>/dev/null || wait "$APPROVER" || true
 }
 
 # Write machine/secrets.json with one secret per <id>:<target>[:disabled], mode 600, its ref
@@ -46,7 +57,7 @@ local_secret() {
 # list lists the vault, edit and create write it. $STUB_FIXTURES/op-fails lists the calls ("read",
 # "document get", ...) that fail as a dismissed prompt does, op-read-misses the ids op read cannot
 # resolve; a failing read or get leaves a partial --out-file behind, as an interrupted download
-# could.
+# could. whoami prints the account, as a signed-in op does, unless the list names it.
 fake_op() {
   stub_script op <<'EOF'
 fail() { echo "[ERROR] 2026/10/23 09:00:00 $*" >&2; exit 1; }
@@ -63,12 +74,13 @@ for ((i = 0; i < ${#args[@]}; i++)); do
     *) pos+=("${args[i]}") ;;
   esac
 done
-[[ $verb == read || $vault == agent-team ]] || fail "no vault $vault"
+[[ $verb == @(read|whoami) || $vault == agent-team ]] || fail "no vault $vault"
 if grep -qxF "$verb" "$STUB_FIXTURES/op-fails" 2>/dev/null; then
   [[ -z $out ]] || echo partial >"$out"
   fail "authorization prompt dismissed, please try again"
 fi
 case $verb in
+  whoami) echo "Account URL: whoami-answer" ;;
   read | "document get")
     item=${pos[2]:-}
     if [[ $verb == read ]]; then
@@ -141,6 +153,44 @@ path_without_op() {
   echo "$bin"
 }
 
+# This host has no graphical login: Linux, its systemd default target multi-user.target.
+headless() {
+  stub_command uname
+  stub_reply uname Linux
+  stub_reply systemctl multi-user.target
+}
+
+NOT_SIGNED_IN='team-secrets: 1Password is not signed in in this terminal: run eval $(op signin) here (the first time, op account add), then team-secrets restore again'
+
+# The approver's place, and the values the real team-op-approve reads for the manifest's <id>s.
+approver_vault() {
+  local id target
+  approvers_place
+  export OP_STUB_DIR=$BATS_TEST_TMPDIR/approver-op
+  mkdir -p "$OP_STUB_DIR/values"
+  for id in "$@"; do
+    target=$(jq -r --arg id "$id" '.secrets[] | select(.id == $id) | .ref' "$TEAM_HOME/machine/secrets.json")
+    echo "OP_DUMMY_TOKEN=op-dummy-$id-value" >"$OP_STUB_DIR/values/${target//[\/:]/_}"
+  done
+}
+
+# Neither a backup nor a temporary file is left under HOME.
+nothing_left_beside() {
+  assert_equal "$(find "$HOME" -name '*.bak-*' -o -name '*.restore.*')" ""
+}
+
+# Every file is as it was: the one there unchanged, no other made.
+restored_nothing() {
+  assert_contains "$output" "nothing is restored"
+  [[ $output != *"team-secrets check:"* && $output != *paste* ]]
+  no_dummy_values
+  assert_equal "$(stub_calls op)" ""
+  assert_equal "$(cat "$HOME/.config/open/.env")" "LOCAL_DUMMY_TOKEN=local-dummy-value"
+  assert_equal "$(stat -c %a "$HOME/.config/open/.env")" 644
+  [[ ! -e $HOME/.config/bot ]]
+  nothing_left_beside
+}
+
 @test "check passes or fails each enabled secret from its existence, size and mode alone" {
   manifest ok-env:projects/app/.env no-env:projects/app/api/.env empty-env:projects/app/web/.env \
     open-env:.config/bot/.env dir-env:.config/dir/.env write-only:.config/w/.env hub-env:hub/.env:disabled
@@ -183,7 +233,8 @@ PASS write-only"
 FAIL discord-access-json: missing
 FAIL conventioner-env: missing
 FAIL conventioner-front-end-env: missing
-FAIL conventioner-back-end-env: missing"
+FAIL conventioner-back-end-env: missing
+FAIL records-token: missing"
 }
 
 @test "check refuses a missing or malformed manifest, naming each problem" {
@@ -202,6 +253,27 @@ FAIL conventioner-back-end-env: missing"
     3]}' >"$TEAM_HOME/machine/secrets.json"
   run_bin -1 --separate-stderr team-secrets check
   assert_equal "$stderr" "team-secrets: machine/secrets.json: entry 0: id is not lower-case kebab case; entry 0: target is not a path under HOME; entry 0: mode is not three octal digits; entry 0: ref is not an op:// reference; entry 0: about is not a string; entry 0: enabled is not true or false; ok: target is not a path under HOME; entry 3 is not an object; ok: listed twice"
+}
+
+@test "check takes an entry with no expires or a real date, past or to come, and refuses any other value by the entry's id" {
+  # entries <expires>...: a manifest of one entry per value, "id<n>", with it as its expires.
+  entries() {
+    local value n=0
+    for value in "$@"; do
+      n=$((n + 1))
+      jq -n --arg id "id$n" --argjson expires "$value" \
+        '{$id, target: "a/b", mode: "600", ref: "op://agent-team/x/b", about: "", $expires}'
+    done | jq -s '{secrets: .}' >"$TEAM_HOME/machine/secrets.json"
+  }
+  entries '"2099-01-01"' '"2020-02-29"'
+  run_bin -1 --separate-stderr team-secrets check
+  assert_equal "$stderr" ""
+  assert_equal "$output" "FAIL id1: missing
+FAIL id2: missing"
+  entries '"2027-02-29"' '"2027-13-01"' '"2027-1-2"' '"01/02/2027"' '"2027-01-02T00:00:00Z"' '"2027-01-02\n"' '""' 20270102 null
+  run_bin -1 --separate-stderr team-secrets check
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-secrets: machine/secrets.json: id1: expires is not a date (YYYY-MM-DD); id2: expires is not a date (YYYY-MM-DD); id3: expires is not a date (YYYY-MM-DD); id4: expires is not a date (YYYY-MM-DD); id5: expires is not a date (YYYY-MM-DD); id6: expires is not a date (YYYY-MM-DD); id7: expires is not a date (YYYY-MM-DD); id8: expires is not a date (YYYY-MM-DD); id9: expires is not a date (YYYY-MM-DD)"
 }
 
 @test "restore and save refuse unless stdin and stdout are a terminal, before any op call" {
@@ -363,6 +435,82 @@ bot-env: op document get gave nothing: op is not installed"
   assert_equal "$(stub_calls op)" ""
 }
 
+@test "on a headless host restore asks op whoami before any fetch or prompt, and goes on when it is signed in" {
+  manifest bot-env:.config/bot/.env paste-env:.config/paste/.env
+  in_vault bot-env
+  headless
+  run_in_terminal -0 --expect "paste-env: paste" --send $'PASTE_DUMMY_TOKEN=paste-dummy-value\n\x04' \
+    -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_contains "$output" "bot-env: restored from 1Password (op read)"
+  assert_contains "$output" "paste-env: restored from what you pasted"
+  [[ $output != *whoami-answer* ]]
+  no_dummy_values
+  assert_equal "$(op_verbs)" "whoami
+read
+read
+document get"
+}
+
+@test "on a headless host restore stops when op is not signed in, with nothing fetched, written or asked" {
+  manifest bot-env:.config/bot/.env open-env:.config/open/.env
+  in_vault bot-env open-env
+  local_secret .config/open/.env 644
+  headless
+  echo whoami >"$STUB_FIXTURES/op-fails"
+  run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_equal "$output" "$NOT_SIGNED_IN"
+  assert_equal "$(op_verbs)" whoami
+  [[ ! -e $HOME/.config/bot ]]
+  assert_equal "$(stat -c %a "$HOME/.config/open/.env")" 644
+  assert_equal "$(find "$HOME" -name '*.bak-*' -o -name '*.restore.*')" ""
+
+  # An op whoami that does not answer is ended after 30 s, and counts as not signed in.
+  command -v timeout >"$STUB_FIXTURES/timeout.real"
+  stub_command timeout
+  stub_script timeout <<'EOF'
+if [[ $2 == op ]]; then echo "$*" >>"$STUB_FIXTURES/bounds"; exit 124; fi
+exec "$(<"$STUB_FIXTURES/timeout.real")" "$@"
+EOF
+  # Ahead of the GNU timeout the library puts first on macOS, and of no other stub.
+  mkdir "$BATS_TEST_TMPDIR/bound"
+  mv "$BATS_TEST_TMPDIR/stubs/timeout" "$BATS_TEST_TMPDIR/bound/"
+  rm "$STUB_FIXTURES/op-fails"
+  TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/bound PATH=$BATS_TEST_TMPDIR/bound:$PATH \
+    run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_equal "$output" "$NOT_SIGNED_IN"
+  assert_equal "$(<"$STUB_FIXTURES/bounds")" "30 op whoami"
+  [[ ! -e $HOME/.config/bot ]]
+}
+
+@test "restore asks op whoami on no desktop host, without op, or with nothing to fetch" {
+  manifest bot-env:.config/bot/.env
+  in_vault bot-env
+  # A signed-out op would stop any restore that asked it.
+  echo whoami >"$STUB_FIXTURES/op-fails"
+  stub_reply systemctl graphical.target
+  run_in_terminal -0 -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_equal "$(op_verbs)" read
+
+  # Headless, the one secret in place and the other not a file, which restore leaves alone.
+  headless
+  manifest bot-env:.config/bot/.env dir-env:.config/dir/.env
+  mkdir -p "$HOME/.config/dir/.env"
+  : >"$STUB_CALLS/op.log"
+  run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_contains "$output" "dir-env: ~/.config/dir/.env is not a file; left alone"
+  assert_equal "$(stub_calls op)" ""
+
+  # Headless with no op: the paste, as on a desktop.
+  manifest bot-env:.config/bot/.env
+  rm "$HOME/.config/bot/.env"
+  local path
+  path=$(path_without_op)
+  PATH=$path run_in_terminal -0 --expect "bot-env: paste" --send $'PASTE_DUMMY_TOKEN=paste-dummy-value\n\x04' \
+    -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_contains "$output" "bot-env: restored from what you pasted"
+  assert_equal "$(stub_calls op)" ""
+}
+
 @test "save edits the vault's document when it exists and creates it when not, printing only the id and the result" {
   manifest bot-env:.config/bot/.env app-env:projects/app/.env hub-env:hub/.env:disabled
   local_secret .config/bot/.env 600
@@ -420,4 +568,189 @@ document create"
     run_bin -2 --separate-stderr team-secrets $args
     assert_equal "$stderr" "team-secrets: usage: team-secrets check [--json] | restore | save <id>"
   done
+}
+
+@test "one yes to Daniel's approver restores every file restore has to fetch, each as before" {
+  linux_only
+  manifest bot-env:.config/bot/.env open-env:.config/open/.env ok-env:.config/ok/.env
+  approver_vault bot-env open-env
+  local_secret .config/open/.env 644
+  local_secret .config/ok/.env 600
+  headless
+  approver "Type yes" $'yes\n' "Answer sent" $'\x03'
+
+  run_in_terminal -0 -- "$REPO_ROOT/bin/team-secrets" restore
+
+  assert_contains "$output" "bot-env: restored from 1Password (op read)"
+  assert_contains "$output" "ok-env: in place; untouched"
+  local backup=("$HOME"/.config/open/.env.bak-*)
+  assert_contains "$output" "open-env: replaced from 1Password (op read); the old one (mode 644) is ~/.config/open/${backup[0]##*/}, mode 600"
+  no_dummy_values
+  assert_equal "$(stub_calls op)" ""
+  cmp "$HOME/.config/bot/.env" "$OP_STUB_DIR/values/op___agent-team_bot-env_.env"
+  cmp "$HOME/.config/open/.env" "$OP_STUB_DIR/values/op___agent-team_open-env_.env"
+  assert_equal "$(stat -c %a "$HOME/.config/bot/.env")" 600
+  assert_equal "$(stat -c %a "$HOME/.config/open/.env")" 600
+  assert_equal "$(stat -c %a "${backup[0]}")" 600
+  assert_equal "$(cat "${backup[0]}")" "LOCAL_DUMMY_TOKEN=local-dummy-value"
+  assert_equal "$(find "$HOME" -name '*.restore.*')" ""
+  approver_ends
+  assert_contains "$shown" "What asks says it is: team-secrets"
+  [[ $shown != *op-dummy* ]]
+  run -0 cat "$OP_STUB_DIR/calls"
+  assert_equal "$output" "whoami stdin=/dev/null
+read --no-newline op://agent-team/bot-env/.env stdin=/dev/null
+read --no-newline op://agent-team/open-env/.env stdin=/dev/null
+signout stdin=/dev/null"
+}
+
+@test "a reference the approver cannot read is named and offers a paste, and the others are restored" {
+  linux_only
+  manifest paste-env:.config/paste/.env bot-env:.config/bot/.env skip-env:.config/skip/.env \
+    odd-env:.config/odd/.env
+  # A title the approver takes in no reference, which would have it refuse the whole request.
+  local odd='op://agent-team/odd (old)/.env' edited
+  edited=$(jq --arg ref "$odd" '(.secrets[] | select(.id == "odd-env")).ref = $ref' \
+    "$TEAM_HOME/machine/secrets.json")
+  echo "$edited" >"$TEAM_HOME/machine/secrets.json"
+  approver_vault paste-env bot-env skip-env
+  printf '%s\n' op://agent-team/paste-env/.env op://agent-team/skip-env/.env >"$OP_STUB_DIR/fail-refs"
+  approver "Type yes" $'yes\n' "Answer sent" $'\x03'
+
+  run_in_terminal -1 --expect "paste-env: paste" --send $'PASTE_DUMMY_TOKEN=paste-dummy-value\n\x04' \
+    --expect "skip-env: paste" --send $'\x04' --expect "odd-env: paste" --send $'\x04' \
+    -- "$REPO_ROOT/bin/team-secrets" restore
+
+  assert_contains "$output" "paste-env: op read failed for op://agent-team/paste-env/.env: "
+  assert_contains "$output" "paste-env: restored from what you pasted"
+  assert_contains "$output" "bot-env: restored from 1Password (op read)"
+  assert_contains "$output" "skip-env: skipped; still missing"
+  assert_contains "$output" "odd-env: the approver takes no reference such as $odd"
+  assert_contains "$output" "odd-env: skipped; still missing"
+  no_dummy_values
+  assert_equal "$(stub_calls op)" ""
+  assert_equal "$(cat "$HOME/.config/paste/.env")" "PASTE_DUMMY_TOKEN=paste-dummy-value"
+  [[ -s $HOME/.config/bot/.env && ! -e $HOME/.config/skip/.env ]]
+  nothing_left_beside
+}
+
+@test "a secret whose folder cannot be written in is left, and the approver restores the others" {
+  linux_only
+  manifest open-env:.config/open/.env bot-env:.config/bot/.env
+  approver_vault open-env bot-env
+  local_secret .config/open/.env 644
+  chmod a-w "$HOME/.config/open"
+  approver "Type yes" $'yes\n' "Answer sent" $'\x03'
+
+  run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
+  chmod u+w "$HOME/.config/open"
+
+  assert_contains "$output" "open-env: cannot write in ~/.config/open; left mode 644"
+  assert_contains "$output" "bot-env: restored from 1Password (op read)"
+  no_dummy_values
+  assert_equal "$(cat "$HOME/.config/open/.env")" "LOCAL_DUMMY_TOKEN=local-dummy-value"
+  cmp "$HOME/.config/bot/.env" "$OP_STUB_DIR/values/op___agent-team_bot-env_.env"
+  nothing_left_beside
+}
+
+@test "a no to Daniel's approver restores nothing and leaves every file as it was" {
+  linux_only
+  manifest bot-env:.config/bot/.env open-env:.config/open/.env
+  approver_vault bot-env open-env
+  local_secret .config/open/.env 644
+  approver "Type yes" $'no\n' "Refused" $'\x03'
+
+  run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
+
+  assert_contains "$output" "team-op-approve refused: Daniel did not type yes"
+  restored_nothing
+}
+
+@test "no answer in time, or an approver that goes away halfway, restores nothing" {
+  [[ $(uname -s) == Linux ]] || skip "a socket under a test's directory is over macOS's path limit"
+  manifest bot-env:.config/bot/.env open-env:.config/open/.env
+  local_secret .config/open/.env 644
+
+  listen_at_the_approvers_place
+  TEAM_OP_ASK_SECONDS=1 run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_contains "$output" "team-op-approve did not answer within 1 s"
+  restored_nothing
+  end_approvers_listener
+
+  # A listener that hears the request, sends half a line and closes.
+  rm "$TEAM_SYSTEM_ROOT/run/agent-team-op/approve.sock"
+  python3 -I -c 'import socket, sys
+server = socket.socket(socket.AF_UNIX)
+server.bind(sys.argv[1])
+server.listen(8)
+server.settimeout(30)
+print("listening", flush=True)
+while True:
+    asker = server.accept()[0]
+    if asker.makefile().readline():
+        asker.sendall(b"{\"protocol\":1,\"results\":[{\"value\":\"b3AtZHVt")
+        asker.close()
+        break
+    asker.close()' "$TEAM_SYSTEM_ROOT/run/agent-team-op/approve.sock" >"$BATS_TEST_TMPDIR/half" 3>&- &
+  local half=$! i=0
+  until [[ -s $BATS_TEST_TMPDIR/half ]]; do
+    ((++i < 200)) || return 1
+    pause 0.05
+  done
+  run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
+  wait "$half"
+  assert_contains "$output" "team-op-approve went away before it answered"
+  restored_nothing
+}
+
+@test "with the approver's place and nothing listening, restore fetches and asks for nothing" {
+  manifest bot-env:.config/bot/.env open-env:.config/open/.env
+  local_secret .config/open/.env 644
+  approvers_place
+  headless
+
+  run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
+
+  assert_contains "$output" 'Daniel runs, in their own account and outside tmux, eval $(op signin)'
+  # shellcheck disable=SC2088 # ~ is part of the message as op-ask prints it
+  assert_contains "$output" "~/.local/bin/team-op-approve"
+  [[ $output != *"here"* && $output != *"team-secrets check:"* && $output != *paste* ]]
+  assert_equal "$(stub_calls op)" ""
+  [[ ! -e $HOME/.config/bot ]]
+  assert_equal "$(stat -c %a "$HOME/.config/open/.env")" 644
+  nothing_left_beside
+}
+
+@test "with the approver's place, save refuses and says where a rotated file goes" {
+  manifest bot-env:.config/bot/.env
+  local_secret .config/bot/.env 600
+  approvers_place
+
+  run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" save bot-env
+
+  assert_contains "$output" "put the new ~/.config/bot/.env into 1Password from Daniel's own account, then run team-secrets restore here"
+  assert_equal "$(stub_calls op)" ""
+}
+
+@test "headless, with no approver's place and no administrator, restore and save name the step that makes it" {
+  manifest bot-env:.config/bot/.env
+  in_vault bot-env
+  local_secret .config/bot/.env 644
+  headless
+  account_groups team users
+  local command
+  for command in restore "save bot-env"; do
+    # shellcheck disable=SC2086 # the command and its argument
+    run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" $command
+    assert_contains "$output" 'sops/own-user.md, "Make the way for 1Password"'
+    [[ $output != *"op signin"* ]]
+  done
+  assert_equal "$(stub_calls op)" ""
+  assert_equal "$(stat -c %a "$HOME/.config/bot/.env")" 644
+  nothing_left_beside
+
+  # On a desktop host the same account restores with op, as ever.
+  stub_reply systemctl graphical.target
+  run_in_terminal -0 -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_contains "$output" "bot-env: replaced from 1Password (op read)"
 }

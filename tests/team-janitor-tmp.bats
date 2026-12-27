@@ -3,8 +3,9 @@
 # under the sandbox's TEAM_SYSTEM_ROOT ($TMP_ROOT and $VAR_ROOT), never the machine's /tmp. Each
 # test asserts on what is left on disk and on what the run printed; an entry is aged with touch
 # -d, and a live one is held by a real background sleep, stopped by its pid. The /tmp root's file
-# system is the reading TEAM_TMP_DF names, 10% of 16 GiB unless a test writes another, and Discord
-# is the inbox helper's fake, which keeps each alert's body.
+# system is the reading TEAM_TMP_DF names, 10% of 16 GiB unless a test writes another. The warning
+# is the tmp notice the test's teamd keeps, read through team notice list, and teamd claims every
+# post in the ledger before it makes it, so a test shows by that the warning is never posted.
 
 load helpers/common
 load helpers/inbox
@@ -24,7 +25,7 @@ setup() {
   STATE=$HOME/.local/state/agent-team
   export TEAM_TMP_DF=$BATS_TEST_TMPDIR/df
   reading 10
-  inbox_discord alerts
+  inbox_discord
 }
 
 # reading <percent> [<type>] [<options>]: the /tmp root's file system, as TEAM_TMP_DF gives it in
@@ -36,22 +37,9 @@ reading() {
     >"$TEAM_TMP_DF"
 }
 
-# The texts of the alerts the fake Discord was sent, one per line, in order.
-alerts_posted() {
-  local id
-  [[ -f $STUB_FIXTURES/inbox/alerts ]] || return 0
-  while read -r id; do jq -r .content "$STUB_FIXTURES/inbox/$id.json"; done <"$STUB_FIXTURES/inbox/alerts"
-}
-
-# The tmp notice the record holds, or null.
+# The tmp notice teamd keeps, as team notice list --json shows it, or null.
 tmp_notice() {
-  jq -c '.notices.tmp' "$STATE/notices.json"
-}
-
-# Set the tmp notice's post <minutes> ago in the record.
-posted_ago() {
-  jq --arg at "$(date -u -d "$1 minutes ago" +%FT%TZ)" '.notices.tmp.posted = $at' "$STATE/notices.json" >"$STATE/notices.json.new"
-  mv "$STATE/notices.json.new" "$STATE/notices.json"
+  "$REPO_ROOT/bin/team" notice list --json | jq -c '[.notices[] | select(.source == "tmp")][0]'
 }
 
 # Two entries of this user's under the /tmp root, for the largest: big, a 3 MB file, and small, a
@@ -90,12 +78,7 @@ stop() {
 # running <pid> <text>: wait until the background process <pid> runs the command whose line holds
 # <text>, since until then it is still the test's own shell, with the test's environment.
 running() {
-  local tries=0
-  until [[ $(ps -o args= -p "$1") == *"$2"* ]]; do
-    tries=$((tries + 1))
-    ((tries < 100)) || { echo "running: process $1 never ran '$2'" >&2; return 1; }
-    sleep 0.1
-  done
+  wait_for_condition 10 "process $1 to run '$2'" runs_command "$1" "$2"
 }
 
 # stale_dir <path> [<minutes>]: a directory holding a file, last modified <minutes> ago (125).
@@ -123,17 +106,37 @@ sample() {
   printf '%s\n' "$name"
 }
 
+# split_dry: take the dry run's last line off $output, into $counts (what it looked at) and $cpu
+# (its split, each figure as <s>), so a test compares the lines above it.
+split_dry() {
+  local last=${lines[-1]}
+  counts=${last%%; cpu: *}
+  cpu=$(sed -E 's/[0-9]+\.[0-9]{3} s/<s>/g' <<<"${last#"$counts; "}")
+  output=${output%"$last"}
+  output=${output%$'\n'}
+}
+
 @test "team-janitor tmp removes a stale directory and a stale file of every line of the list from both roots, and says each" {
   local maker expression first second count=0 expected=''
   while read -r maker expression; do
     [[ -n $maker && $maker != '#'* ]] || continue
     count=$((count + 1))
-    first=$(sample "$expression" 123 AbC)
-    second=$(sample "$expression" 456 xY9)
-    stale_dir "$TMP_ROOT/$first"
-    stale_file "$TMP_ROOT/$second"
-    stale_file "$VAR_ROOT/$first"
-    stale_dir "$VAR_ROOT/$second"
+    if [[ $expression == 'team-temp\.'* ]]; then
+      # A run's list of its temporary paths goes only as a file, once its pid is no process's.
+      first=$(sample "$expression" "$(dead_pid)" AbC)
+      second=$(sample "$expression" "$(dead_pid)" xY9)
+      stale_file "$TMP_ROOT/$first"
+      stale_file "$TMP_ROOT/$second"
+      stale_file "$VAR_ROOT/$first"
+      stale_file "$VAR_ROOT/$second"
+    else
+      first=$(sample "$expression" 123 AbC)
+      second=$(sample "$expression" 456 xY9)
+      stale_dir "$TMP_ROOT/$first"
+      stale_file "$TMP_ROOT/$second"
+      stale_file "$VAR_ROOT/$first"
+      stale_dir "$VAR_ROOT/$second"
+    fi
     expected+="removed $TMP_ROOT/$first (0 MB, untouched 2 h; $maker)"$'\n'
     expected+="removed $TMP_ROOT/$second (0 MB, untouched 2 h; $maker)"$'\n'
     expected+="removed $VAR_ROOT/$first (0 MB, untouched 2 h; $maker)"$'\n'
@@ -293,11 +296,14 @@ removed $VAR_ROOT/nm-cli-home-4 (0 MB, untouched 2 h; no-mistakes)"
   started
   running "$!" "sleep 301"
   # The run's scratch in a directory of the test's, kept as a killed run would leave it: the EXIT
-  # trap's removal of it fails, whose exit code is then the run's.
+  # trap's removal of it fails, which changes nothing of the run's own exit.
   mkdir "$BATS_TEST_TMPDIR/run-tmp"
   fails_on_call rm "$BATS_TEST_TMPDIR/run-tmp/"
-  TMPDIR=$BATS_TEST_TMPDIR/run-tmp run_bin -5 team-janitor tmp
-  assert_equal "$output" "removed $TMP_ROOT/nm-cli-home-1 (0 MB, untouched 2 h; no-mistakes)"
+  TMPDIR=$BATS_TEST_TMPDIR/run-tmp run_bin -0 team-janitor tmp
+  # The exit handler names on stderr each of its paths it could not remove: the scratch and the
+  # list.
+  assert_equal "$(grep -v '^team-janitor: could not remove ' <<<"$output")" "removed $TMP_ROOT/nm-cli-home-1 (0 MB, untouched 2 h; no-mistakes)"
+  assert_equal "$(grep -c "^team-janitor: could not remove $BATS_TEST_TMPDIR/run-tmp/\(tmp\.\|team-temp\.\)" <<<"$output")" 2
   local text
   text=$(find "$BATS_TEST_TMPDIR/run-tmp" -name processes)
   [[ -f $text ]]
@@ -322,8 +328,11 @@ n$TMP_ROOT/nm-cli-home-7"
   mkdir "$BATS_TEST_TMPDIR/run-tmp"
   fails_on_call rm "$BATS_TEST_TMPDIR/run-tmp/"
   unset TEAM_PATH_FIRST
-  TMPDIR=$BATS_TEST_TMPDIR/run-tmp run_bin -5 team-janitor tmp
-  assert_equal "$output" "removed $TMP_ROOT/nm-cli-home-1 (0 MB, untouched 2 h; no-mistakes)"
+  TMPDIR=$BATS_TEST_TMPDIR/run-tmp run_bin -0 team-janitor tmp
+  # The exit handler names on stderr each of its paths it could not remove: the scratch and the
+  # list.
+  assert_equal "$(grep -v '^team-janitor: could not remove ' <<<"$output")" "removed $TMP_ROOT/nm-cli-home-1 (0 MB, untouched 2 h; no-mistakes)"
+  assert_equal "$(grep -c "^team-janitor: could not remove $BATS_TEST_TMPDIR/run-tmp/\(tmp\.\|team-temp\.\)" <<<"$output")" 2
   [[ -d $TMP_ROOT/nm-cli-home-7 && -d $TMP_ROOT/bats-run-AbC123 && -d $VAR_ROOT/nm-cli-home-4 ]]
   local text
   text=$(find "$BATS_TEST_TMPDIR/run-tmp" -name processes)
@@ -358,12 +367,67 @@ removed $VAR_ROOT/git-template-2 (0 MB, untouched 2 h; no-mistakes)"
   local before
   before=$(files_state)
   run_bin -0 --separate-stderr team-janitor tmp --dry-run
+  split_dry
   assert_equal "$stderr" ""
   assert_equal "$output" "would remove $TMP_ROOT/nm-cli-home-1 (0 MB, untouched 2 h; no-mistakes)
 would remove $VAR_ROOT/git-template-2 (0 MB, untouched 2 h; no-mistakes)"
   [[ -f $TMP_ROOT/nm-cli-home-1/data && -f $VAR_ROOT/git-template-2 ]]
   assert_equal "$(files_state)" "$before"
   [[ ! -e $HOME/.local/state ]]
+}
+
+@test "a dry run of team-janitor tmp ends with what it looked at and its CPU split, and a real run says neither" {
+  # look <n> <m>: a dry run's last line counts <n> and <m>.
+  look() {
+    run_bin -0 --separate-stderr team-janitor tmp --dry-run
+    assert_equal "$stderr" ""
+    split_dry
+    assert_equal "$counts" "looked at $1 stale names, $2 held by a process"
+    assert_equal "$cpu" "cpu: ledger <s>, processes <s>, names <s>, rest <s>"
+  }
+  # A fresh entry is not stale.
+  stale_dir "$TMP_ROOT/nm-cli-home-1" 5
+  look 0 0
+  assert_equal "$output" ""
+
+  stale_dir "$TMP_ROOT/nm-cli-home-2"
+  (cd "$TMP_ROOT/nm-cli-home-2" && exec sleep 300) >/dev/null 2>&1 3>&- &
+  started
+  running "$!" "sleep 300"
+  look 1 1
+  assert_equal "$output" ""
+
+  stale_dir "$VAR_ROOT/nm-cli-home-3"
+  look 2 1
+  assert_equal "$output" "would remove $VAR_ROOT/nm-cli-home-3 (0 MB, untouched 2 h; no-mistakes)"
+
+  stale_dir "$VAR_ROOT/nm-cli-home-4"
+  (cd "$VAR_ROOT/nm-cli-home-4" && exec sleep 300) >/dev/null 2>&1 3>&- &
+  started
+  running "$!" "sleep 300"
+  look 3 2
+
+  run_bin -0 team-janitor tmp
+  assert_equal "$output" "removed $VAR_ROOT/nm-cli-home-3 (0 MB, untouched 2 h; no-mistakes)"
+}
+
+@test "a dry run's CPU split adds up every part's time and starts no process" {
+  [[ $(id -u) != 0 ]] || skip "root has no process limit"
+  mkdir "$BATS_TEST_TMPDIR/work"
+  # With no process allowed, a fork or a command fails. The second sum, of the parts, is the total.
+  run -0 bash -c '
+    set -euo pipefail
+    source "$1/bin/lib/team.sh"
+    source "$TEAM_LIB/tmp.sh"
+    tmp_dry=1 TMP_WORK=$2
+    ulimit -u 0
+    for ((i = 0; i < 200000; i++)); do :; done
+    tmp_cpu loop
+    ((TMP_CPU[loop] > 0))
+    tmp_cpu_say "did it" loop none
+    ((TMP_CPU[loop] + TMP_CPU[rest] == TMP_CPU_AT))
+  ' split "$REPO_ROOT" "$BATS_TEST_TMPDIR/work"
+  [[ $output =~ ^did\ it\;\ cpu:\ loop\ [0-9]+\.[0-9]{3}\ s,\ none\ 0\.000\ s$ ]]
 }
 
 @test "team-janitor tmp names a removal that fails on stderr, makes the others and exits 1" {
@@ -399,6 +463,7 @@ removed $VAR_ROOT/git-template-3 (0 MB, untouched 2 h; no-mistakes)"
 
   # A dry run only reads, so it waits on no one.
   run_bin -0 team-janitor tmp --dry-run
+  split_dry
   assert_equal "$output" "would remove $TMP_ROOT/nm-cli-home-1 (0 MB, untouched 2 h; no-mistakes)"
 
   stop_background
@@ -438,6 +503,9 @@ removed $VAR_ROOT/git-template-3 (0 MB, untouched 2 h; no-mistakes)"
   [[ -d $BATS_TEST_TMPDIR/private-tmp/nm-cli-home-2 ]]
 }
 
+# wall-clock: a tmp entry's age is its file's time, which touch sets from the real clock, so with
+# the clock moved ahead the entry touched to be fresh is a year old and the processes are read.
+# bats test_tags=wall-clock
 @test "team-janitor tmp removes nothing and exits 1 saying why when the processes cannot be read" {
   stale_dir "$TMP_ROOT/nm-cli-home-1"
   # What the reading of the processes runs on each platform: tr over /proc's text on Linux, lsof
@@ -454,6 +522,62 @@ removed $VAR_ROOT/git-template-3 (0 MB, untouched 2 h; no-mistakes)"
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$output" ""
   assert_equal "$stderr" ""
+}
+
+# dead_pid: a pid of this user's that has just ended, so no process holds it.
+dead_pid() {
+  true &
+  local pid=$!
+  wait "$pid"
+  echo "$pid"
+}
+
+# A run's list of its temporary paths (bin/lib/temp-files.sh's team-temp.<pid>.<random>), left by a
+# KILL, names paths the janitor never removes by it: the list's text is anyone's to write.
+@test "team-janitor tmp removes a dead run's list of temporary paths alone, and keeps a live run's, a directory of the name and a pid that is not a number" {
+  local dead
+  dead=$(dead_pid)
+  sleep 300 >/dev/null 2>&1 3>&- &
+  started
+  running "$!" "sleep 300"
+  printf '%s\n' "$OUTSIDE/file" "$OUTSIDE" >"$TMP_ROOT/team-temp.$dead.1234"
+  stale_file "$TMP_ROOT/team-temp.$!.5678"
+  stale_file "$TMP_ROOT/team-temp.0$dead.42"
+  stale_file "$TMP_ROOT/team-temp.abc.42"
+  stale_dir "$TMP_ROOT/team-temp.$dead.99"
+  touch -d "125 minutes ago" "$TMP_ROOT/team-temp.$dead.1234"
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$output" "removed $TMP_ROOT/team-temp.$dead.1234 (0 MB, untouched 2 h; agent-team)"
+  [[ -f $OUTSIDE/file ]]
+  assert_equal "$(cd "$TMP_ROOT" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort)" \
+    "$(printf '%s\n' "./team-temp.$!.5678" "./team-temp.0$dead.42" "./team-temp.$dead.99" ./team-temp.abc.42 | LC_ALL=C sort)"
+}
+
+@test "team-janitor tmp keeps a dead run's list when the processes cannot be read" {
+  local dead
+  dead=$(dead_pid)
+  stale_file "$TMP_ROOT/team-temp.$dead.1234"
+  fails_on_call tr '\0'
+  run_bin -1 --separate-stderr team-janitor tmp
+  assert_equal "$output" ""
+  [[ $stderr == "team-janitor: could not read this user's processes, so nothing was removed: "* ]]
+  [[ -f $TMP_ROOT/team-temp.$dead.1234 ]]
+}
+
+@test "on macOS team-janitor tmp keeps a list whose pid ps lists, and removes one whose pid it does not" {
+  as_macos
+  stub_command lsof ps
+  stub_reply lsof "p500
+fcwd
+n/"
+  stub_reply ps "  500     1 sleep 300 PATH=/usr/bin:/bin"
+  stale_file "$TMP_ROOT/team-temp.500.1"
+  stale_file "$TMP_ROOT/team-temp.501.1"
+  unset TEAM_PATH_FIRST
+  run_bin -0 team-janitor tmp
+  assert_equal "$output" "removed $TMP_ROOT/team-temp.501.1 (0 MB, untouched 2 h; agent-team)"
+  [[ -f $TMP_ROOT/team-temp.500.1 ]]
 }
 
 @test "team-janitor tmp refuses an argument it does not know, and a TEAM_TMP_AGE_MINUTES that is no number" {
@@ -497,7 +621,7 @@ closed_task() {
   closed_task T367
   opened_task T394
   local root task expected=''
-  # The session tmp, holding a read-only tree, which team-close's plain rm -rf cannot remove.
+  # The session tmp, holding a read-only tree, as the module cache Go writes is.
   stale_dir "$TMP_ROOT/agent-team-T367/go/pkg/mod"
   chmod -R a-w "$TMP_ROOT/agent-team-T367/go"
   touch -d '125 minutes ago' "$TMP_ROOT/agent-team-T367"
@@ -528,6 +652,26 @@ closed_task() {
 2 agent-team-T394
 2 t394.x
 2 t394_x.md"
+}
+
+@test "team-janitor tmp treats a session tmp named for its user's id as the task's, and leaves another owner's" {
+  closed_task T367
+  opened_task T394
+  local own=agent-team-$EUID
+  stale_dir "$TMP_ROOT/$own-T367"
+  stale_dir "$TMP_ROOT/$own-T394" 600
+  stale_dir "$TMP_ROOT/$own-T394/nm-cli-home-1" 600
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$output" "removed $TMP_ROOT/$own-T367 (0 MB, untouched 2 h; T367 is closed)
+removed $TMP_ROOT/$own-T394/nm-cli-home-1 (0 MB, untouched 10 h; no-mistakes)"
+  [[ -d $TMP_ROOT/$own-T394 ]]
+
+  stale_dir "$TMP_ROOT/$own-T367"
+  stale_dir "$TMP_ROOT/agent-team-$(($(id -u) + 1))-T367"
+  TEAM_TMP_UID=$(($(id -u) + 1)) run_bin -0 team-janitor tmp
+  assert_equal "$output" ""
+  [[ -d $TMP_ROOT/$own-T367 && -d $TMP_ROOT/agent-team-$(($(id -u) + 1))-T367 ]]
 }
 
 @test "team-janitor tmp leaves a task-named entry of a number the ledger does not know, and names that are not the task rule's" {
@@ -603,11 +747,15 @@ tmp.AbCdEfGhIj"
   [[ -d $TMP_ROOT/agent-team-gate-a1B2-c3d && -d $VAR_ROOT/agent-team-T394/nm-cli-home-1 ]]
 }
 
+# wall-clock: a tmp entry's age is its file's time, which the kernel writes from the real clock, so
+# with the clock moved ahead a session tmp made now is a year old and removed.
+# bats test_tags=wall-clock
 @test "team-janitor tmp removes a closed task's session tmp whole, and reads into it only while a process keeps it" {
   closed_task T367
   stale_dir "$TMP_ROOT/agent-team-T367/nm-cli-home-1"
   touch -d '125 minutes ago' "$TMP_ROOT/agent-team-T367"
   run_bin -0 team-janitor tmp --dry-run
+  split_dry
   assert_equal "$output" "would remove $TMP_ROOT/agent-team-T367 (0 MB, untouched 2 h; T367 is closed)"
 
   (cd "$TMP_ROOT/agent-team-T367" && exec sleep 300) >/dev/null 2>&1 3>&- &
@@ -674,14 +822,10 @@ agent-team-gate-ijkl9012"
   run_bin -0 team-janitor --help
   assert_contains "$output" "T367 is closed"
   assert_contains "$output" "a gate session's tmp"
+  assert_contains "$output" "agent-team-<uid>-T<n>"
   assert_contains "$output" "agent-team-T<n>"
   assert_contains "$output" "agent-team-gate-"
   assert_contains "$output" "24 hours"
-}
-
-@test "notice.jq's table has the tmp source: its open post retried, no end action" {
-  run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "notice"; notice_sources.tmp'
-  assert_equal "$output" '{"retry_open":true,"end":null,"unposted_end":false,"retry_end":false}'
 }
 
 @test "team-janitor tmp status --json prints the team-tmp/1 reading and status its text, writing nothing" {
@@ -727,27 +871,25 @@ removed today: 0"
 removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
 }
 
-@test "team-janitor tmp under 50% posts nothing and prints nothing" {
+@test "team-janitor tmp under 50% keeps no notice and prints nothing" {
   two_entries
   reading 49
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$output" ""
   assert_equal "$stderr" ""
-  assert_equal "$(alerts_posted)" ""
+  assert_equal "$(post_claims)" ""
   assert_equal "$(tmp_notice)" null
 }
 
-@test "team-janitor tmp at 50% posts the warning once, records it and prints the post; the next run posts nothing" {
+@test "team-janitor tmp at 50% keeps the warning for the digest with its text, prints it once and posts nothing" {
   two_entries
   reading 50
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$stderr" ""
-  assert_equal "$output" "posted to #coordinator (message 1569000000000000001): /tmp is 50% full"
-  assert_equal "$(alerts_posted)" "/tmp on home-pc is 50% full (8.0 GiB of 16.0 GiB), past 50%; systemd holds each user to 80% of it. Largest of yours: big 3 MB, small 1 MB. \`team-janitor tmp status\` lists them; today's removals: none."
-  assert_equal "$(jq -c '{source, key, state, message}' <<<"$(tmp_notice)")" \
-    '{"source":"tmp","key":"tmp","state":"posted","message":"1569000000000000001"}'
-  # The post mentions no one.
-  assert_equal "$(jq -c .allowed_mentions "$STUB_FIXTURES/inbox/1569000000000000001.json")" '{"parse":[]}'
+  assert_equal "$output" "kept for the digest: /tmp is 50% full"
+  assert_equal "$(jq -c '{source, key, state, posted, message}' <<<"$(tmp_notice)")" \
+    '{"source":"tmp","key":"tmp","state":"open","posted":null,"message":null}'
+  assert_equal "$(jq -r .text <<<"$(tmp_notice)")" "/tmp on home-pc is 50% full (8.0 GiB of 16.0 GiB), past 50%; systemd holds each user to 80% of it. \`team-janitor tmp status\` lists the largest entries; today's removals: none."
 
   run_bin -0 team-janitor tmp status --json
   assert_equal "$(jq .warning <<<"$output")" true
@@ -755,79 +897,72 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$output" ""
   assert_equal "$stderr" ""
-  assert_equal "$(alerts_posted | wc -l)" 1
+  assert_equal "$(post_claims)" ""
+  assert_equal "$(stub_calls curl)" ""
 }
 
-@test "team-janitor tmp's warning names the day's removals in its post" {
+@test "team-janitor tmp's warning text follows each run's reading and names the day's removals" {
+  reading 50
+  run_bin -0 team-janitor tmp
   stale_dir "$TMP_ROOT/nm-cli-home-1"
   reading 70
   run_bin -0 team-janitor tmp
-  assert_equal "$(sed -n 2p <<<"$output")" "posted to #coordinator (message 1569000000000000001): /tmp is 70% full"
-  [[ $(alerts_posted) == *"Largest of yours: none. \`team-janitor tmp status\` lists them; today's removals: ~/.local/state/agent-team/janitor/tmp-$(date +%F).md." ]]
+  assert_equal "$(sed -n 2p <<<"$output")" ""
+  assert_equal "$(jq -r .text <<<"$(tmp_notice)")" "/tmp on home-pc is 70% full (11.2 GiB of 16.0 GiB), past 50%; systemd holds each user to 80% of it. \`team-janitor tmp status\` lists the largest entries; today's removals: ~/.local/state/agent-team/janitor/tmp-$(date +%F).md."
+  # At 46% it stands below the threshold, so its past clause goes.
+  reading 46
+  run_bin -0 team-janitor tmp
+  assert_equal "$(jq -r .text <<<"$(tmp_notice)")" "/tmp on home-pc is 46% full (7.4 GiB of 16.0 GiB); systemd holds each user to 80% of it. \`team-janitor tmp status\` lists the largest entries; today's removals: ~/.local/state/agent-team/janitor/tmp-$(date +%F).md."
 }
 
-@test "team-janitor tmp keeps the warning at 46%, closes it with no post at 44%, and posts anew at a later crossing" {
+@test "team-janitor tmp keeps the warning at 46%, closes it at 44%, and keeps it anew at a later crossing" {
   reading 50
   run_bin -0 team-janitor tmp
   reading 46
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$output" ""
-  assert_equal "$(jq -r .state <<<"$(tmp_notice)")" posted
+  assert_equal "$(jq -r .state <<<"$(tmp_notice)")" open
   reading 44
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$output" ""
   assert_equal "$stderr" ""
   assert_equal "$(tmp_notice)" null
-  assert_equal "$(alerts_posted | wc -l)" 1
   # At 46% with no notice standing nothing opens.
   reading 46
   run_bin -0 team-janitor tmp
   assert_equal "$(tmp_notice)" null
   reading 55
   run_bin -0 team-janitor tmp
-  assert_equal "$output" "posted to #coordinator (message 1569000000000000002): /tmp is 55% full"
-  assert_equal "$(alerts_posted | wc -l)" 2
+  assert_equal "$output" "kept for the digest: /tmp is 55% full"
+  assert_equal "$(post_claims)" ""
 }
 
-@test "team-janitor tmp reminds once 240 minutes have passed since the post, with that run's reading" {
-  reading 50
-  run_bin -0 team-janitor tmp
+@test "a warning posted before the move to the digest, left in notices.json, is moved once, never reminded, and takes each run's text" {
   reading 61
-  posted_ago 239
-  run_bin -0 team-janitor tmp
-  assert_equal "$output" ""
-  posted_ago 241
+  mkdir -p "$STATE"
+  # This machine holds the lease since before the warning was posted, so it is this holding's.
+  jq -n '{commit: "c0ffee", holder: "home-pc", epoch: 1, state: "held", taken_at: "2025-12-01T00:00:00Z",
+    written_at: "2025-12-01T00:00:00Z"}' >"$STATE/lease.json"
+  jq -n '{schema: "team-notices/1", written: null, upgraded: ["health", "offline", "login-refused", "uptime"],
+    notices: {tmp: {source: "tmp", key: "tmp", state: "posted", since: null, text: "/tmp was full", holding: "2025-12-01T00:00:00Z",
+      opened: "2026-01-01T00:00:00Z", tried: null, posted: "2026-01-01T00:00:00Z", message: "1", reminded: null, ended: null, detail: null}}}' \
+    >"$STATE/notices.json"
   run_bin -0 --separate-stderr team-janitor tmp
-  assert_equal "$stderr" ""
-  assert_equal "$output" "posted to #coordinator (message 1569000000000000002): /tmp is still 61% full"
-  assert_equal "$(alerts_posted | sed -n 2p)" "/tmp on home-pc is still 61% full (9.8 GiB of 16.0 GiB), past 50%; systemd holds each user to 80% of it. Largest of yours: none. \`team-janitor tmp status\` lists them; today's removals: none."
-  [[ $(jq -r .reminded <<<"$(tmp_notice)") == 20* ]]
-  run_bin -0 team-janitor tmp
   assert_equal "$output" ""
-  assert_equal "$(alerts_posted | wc -l)" 2
+  assert_equal "$stderr" ""
+  assert_equal "$(post_claims)" ""
+  assert_equal "$(jq -c '{id, state, reminded}' <<<"$(tmp_notice)")" '{"id":"notice/tmp","state":"posted","reminded":null}'
+  [[ $(jq -r .text <<<"$(tmp_notice)") == "/tmp on home-pc is 61% full "* ]]
+  [[ -e $STATE/notices.json.moved ]]
+  [[ ! -e $STATE/notices.json ]]
 }
 
 @test "team-janitor tmp's warning says the 80% clause only when the mount holds usrquota" {
   reading 50 tmpfs rw,nosuid,nodev,size=16777216k
   run_bin -0 team-janitor tmp
-  assert_equal "$(alerts_posted)" "/tmp on home-pc is 50% full (8.0 GiB of 16.0 GiB), past 50%. Largest of yours: none. \`team-janitor tmp status\` lists them; today's removals: none."
+  assert_equal "$(jq -r .text <<<"$(tmp_notice)")" "/tmp on home-pc is 50% full (8.0 GiB of 16.0 GiB), past 50%. \`team-janitor tmp status\` lists the largest entries; today's removals: none."
   run_bin -0 team-janitor tmp status --json
   assert_equal "$(jq .quota <<<"$output")" false
-}
-
-@test "a warning Discord refuses is said on stderr, fails the run, and is posted by the next run" {
-  echo "1 500" >"$STUB_FIXTURES/inbox/fail-post"
-  reading 50
-  run_bin -1 --separate-stderr team-janitor tmp
-  assert_equal "$output" ""
-  assert_equal "$stderr" "team-janitor: the post to #coordinator failed (curl: (22) The requested URL returned error: 500); it is tried again next run"
-  assert_equal "$(jq -c '{state, posted}' <<<"$(tmp_notice)")" '{"state":"open","posted":null}'
-
-  rm "$STUB_FIXTURES/inbox/fail-post"
-  run_bin -0 --separate-stderr team-janitor tmp
-  assert_equal "$stderr" ""
-  assert_equal "$output" "posted to #coordinator (message 1569000000000000001): /tmp is 50% full"
-  assert_equal "$(jq -r .state <<<"$(tmp_notice)")" posted
 }
 
 @test "a /tmp that is not a memory file system, or is on macOS, is never judged" {
@@ -848,30 +983,24 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   assert_equal "$(tmp_notice)" null
   run_bin -0 team-janitor tmp status --json
   assert_equal "$(jq -c '[.type, .judged]' <<<"$output")" '["tmpfs",false]'
-  assert_equal "$(alerts_posted)" ""
+  assert_equal "$(post_claims)" ""
 }
 
-@test "team-janitor tmp --dry-run posts no warning and writes no notice" {
+@test "team-janitor tmp --dry-run writes no notice" {
   reading 60
   run_bin -0 team-janitor tmp --dry-run
+  split_dry
   assert_equal "$output" ""
-  assert_equal "$(alerts_posted)" ""
-  [[ ! -e $STATE/notices.json ]]
+  assert_equal "$(post_claims)" ""
+  assert_equal "$(tmp_notice)" null
 }
 
-@test "team-janitor tmp reads the largest entries only for status and when a post is due" {
+@test "team-janitor tmp reads the largest entries only for status" {
   two_entries
   fails_on_call du
   run_bin -0 team-janitor tmp
   reading 50
-  # The post is due, so du is read (and fails, so the post names none).
   run_bin -0 team-janitor tmp
-  [[ -s $STUB_CALLS/du.failed ]]
-  rm "$STUB_CALLS/du.failed"
-  # A run whose warning stands already reads none.
-  run_bin -0 team-janitor tmp
-  [[ ! -e $STUB_CALLS/du.failed ]]
-  reading 10
   run_bin -0 team-janitor tmp
   [[ ! -e $STUB_CALLS/du.failed ]]
   run_bin -0 team-janitor tmp status
@@ -888,7 +1017,7 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   assert_contains "$output" "team-janitor tmp status [--json]"
   assert_contains "$output" "team-tmp/1"
   assert_contains "$output" "/tmp on <machine> is 52% full (8.3 GiB of 16.0 GiB), past 50%"
-  assert_contains "$output" "/tmp on <machine> is still"
-  assert_contains "$output" "posted to #coordinator (message <id>): /tmp is 52% full"
+  assert_contains "$output" "kept for the digest: /tmp is 52% full"
+  assert_contains "$output" "posted digest"
   assert_contains "$output" "TEAM_TMP_DF"
 }

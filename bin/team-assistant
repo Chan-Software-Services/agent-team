@@ -3,72 +3,109 @@
 # team home's assistant/handoffs/ and a line of assistant/handoffs.jsonl, and the assistant's
 # topic threads under #assistant.
 #
-# Usage: team-assistant send <kind> --file <body> [--task T<n>] [--daniel <message id> --channel <channel id>] [--report <path>]
+# Usage: team-assistant send <kind> --file <body> [--task T<n>] [--daniel <message id>
+#          --channel <channel id>] [--report <path>]
 #        team-assistant show H<n>
 #        team-assistant answer H<n> --file <text> [--task T<n>]
-#        team-assistant list [--open] [--to assistant|coordinator] [--json]
+#        team-assistant list [--open] [--to assistant|coordinator] [--json | --channel]
 #        team-assistant thread <title> [--from <message id>]
+#        team-assistant thread --close <thread id>
 # Run by the assistant (AGENT_TEAM_ROLE=assistant) and the coordinator (coordinator, or none set:
 # Daniel's own shell); any other role is refused, "a <role> session cannot hand off: that is the
 # assistant's and the coordinator's" ("an" before a role starting with a vowel, as "an ops
-# session"). send, answer and thread are refused on a machine that is
-# fenced or lost the lease (lease_refusal in bin/lib/team.sh), before Discord is read.
+# session"). send, answer and thread are refused on a machine that is fenced or lost the lease
+# (lease_refusal in bin/lib/team.sh), before Discord is read.
 #
 # send hands <body> (a text file, read verbatim) from this session to the other. The
 # assistant's kinds: task (open or queue a task), decision (a decision of Daniel's to act on or
 # pass on), research (a spike's report), note (information, no action asked); the coordinator's:
 # walkthrough (guide Daniel through steps: a manual step, a login, a secret restore), spike (a
 # research question of Daniel's), note. task and decision need Daniel's own message, --daniel
-# <message id> --channel <channel id>, which any kind may name: read from Discord now, in
-# #assistant (ASSISTANT_CHANNEL) or a thread whose parent is it (assistant_place), by an
-# allowFrom author (daniel_message), never edited. A task body has the lines "Project: <name>",
-# one team-project --list knows, "When: now" or "When: queue" (Daniel's word; queue when they
-# said neither) and "Model: opus" or "Model: fable" (fable only on Daniel's word). research needs
-# --report, a file under the team home's assistant/research/, named relative to the team home or
-# in full; any kind may name one. --task names an open task, on which the ledger logs handoff
-# (state sent). A body or answer that is no text, an image or holds an address at a public
-# provider, which the records refuse, is refused.
+# <message id> --channel <channel id>, which any kind may name: read from Discord now, in #assistant
+# (ASSISTANT_CHANNEL) or a thread whose parent is it (assistant_place), or in an open topic's
+# thread, the latest interview-conversation of an open topic task that Discord says is a thread
+# under the topic channel (TOPIC_CHANNEL), "the topic thread <id> of T<n>" (topic_place: a closed
+# topic's thread, an earlier one, or a non-topic task's interview thread is refused), by an
+# allowFrom author (daniel_message), never edited. A task body has the lines "Project: <name>", one
+# team project --list knows, "When: now" or "When: queue" (Daniel's word; queue when they said
+# neither) and "Model: opus" or "Model: fable" (fable only on Daniel's word). research needs
+# --report, a file under the team home's assistant/research/, named relative to the team home or in
+# full; any kind may name one. --task names an open task, on which the ledger logs handoff (state
+# sent). A body or answer that is no text, an image or holds an address at a public provider, which
+# the records refuse, is refused.
+# A research hand-off, and a decision whose body holds a Recommended: or Consult: line, has its
+# consults checked before anything is written, by team consult check --for handoff <kind> (--report
+# and --task as given): a consult line that fails the check ends send, exit 1, with the check's
+# lines on stderr; teamd not answering ends it, exit 75, "teamd did not answer, so this hand-off's
+# consults cannot be checked: send it once teamd runs"; else the hand-off's body is the rendered
+# text, and the report is checked, never rewritten. Any other body is written as it is, unchecked.
 # Under the ledger's lock it writes assistant/handoffs/H<n>.md, n one more than the highest in
 # assistant/handoffs.jsonl: front matter (id, kind, from, to, sent, and task, daniel_message,
-# daniel_channel and report when given), a blank line, then the body; and appends {ts, id,
-# event: "sent", kind, from, to} with those fields given to handoffs.jsonl. It commits the
-# hand-off, the log, the report and (with --task) the ledger alone as "chore: handoff H<n> <kind>" and pushes
+# daniel_channel and report when given), a blank line, then the body; and appends {ts, id, event:
+# "sent", kind, from, to} with those fields given to handoffs.jsonl. It commits the hand-off, the
+# log, the report and (with --task) the ledger alone as "chore: handoff H<n> <kind>" and pushes
 # (commit_records); a commit or push that fails is one line on stderr, "H<n> is not on origin yet
-# (<why>); the next checkpoint pushes it", and the hand-off stands. The ledger's handoff is
-# logged after the hand-off's files, and a ledger that refuses it (the task closed meanwhile) is
-# one line on stderr, "H<n> is sent, but the ledger took no handoff event on T<n> (<why>); the
-# hand-off stands: send its line as ever", the ledger left out of the commit. It prints
-# "H<n> assistant/handoffs/H<n>.md"; the sender then sends the other session
-# "ASSISTANT H<n> <kind>" (the assistant) or "COORDINATOR H<n> <kind>" (the coordinator).
+# (<why>); the next checkpoint pushes it", and the hand-off stands. The ledger's handoff is logged
+# after the hand-off's files, and a ledger that refuses it (the task closed meanwhile) is one line
+# on stderr, "H<n> is sent, but the ledger took no handoff event on T<n> (<why>); the hand-off
+# stands: send its line as ever", the ledger left out of the commit. It prints "H<n>
+# assistant/handoffs/H<n>.md"; the sender then sends the other session "ASSISTANT H<n> <kind>" (the
+# assistant) or "COORDINATOR H<n> <kind>" (the coordinator).
 #
 # show prints the hand-off's list line (below), a blank line and its file; for one naming Daniel's
 # message, a blank line, "Daniel's message <id> in <place>, verbatim:" and its text, read from
-# Discord again, exiting 1 with the reason when it no longer reads as Daniel's unedited message.
+# Discord again (from a topic's thread even once the topic is closed), exiting 1 with the reason
+# when it no longer reads as Daniel's unedited message.
 #
-# answer, the hand-off's recipient's alone and once (a follow-up is a new hand-off), appends to
-# its file a blank line, "## Answer", a blank line, "<UTC time>, by the <role>:" and <text>, and
-# to handoffs.jsonl {ts, id, event: "answered", by} with task (--task's, else the hand-off's) when
+# answer, the hand-off's recipient's alone and once (a follow-up is a new hand-off), appends to its
+# file a blank line, "## Answer", a blank line, "<UTC time>, by the <role>:" and <text>, and to
+# handoffs.jsonl {ts, id, event: "answered", by} with task (--task's, else the hand-off's) when
 # there is one; logs handoff (state answered) on the hand-off's task while it is open and on
-# --task's, an open task, a refusal said as send says it; commits and pushes as "chore: handoff
-# H<n> answered", as send does; and
-# prints "H<n> assistant/handoffs/H<n>.md". The answerer then sends "ASSISTANT ANSWER H<n>" or
-# "COORDINATOR ANSWER H<n>".
+# --task's, an open task, a refusal said as send says it; commits and pushes as "chore: handoff H<n>
+# answered", as send does; and prints "H<n> assistant/handoffs/H<n>.md". The answerer then sends
+# "ASSISTANT ANSWER H<n>" or "COORDINATOR ANSWER H<n>".
 #
-# list prints one line per hand-off in number order, "H<n> <kind> <from>-><to> <sent> <open|answered>",
-# --open only those not answered, --to only those to that session; --json prints them as one list
-# of {id, kind, from, to, sent, answered (its time, or null), task (the answer's, else the
-# send's, or null)}. It reads handoffs.jsonl alone and never writes.
+# list prints one line per hand-off in number order, "H<n> <kind> <from>-><to> <sent>
+# <open|answered>", --open only those not answered, --to only those to that session; --json prints
+# them as one list of {id, kind, from, to, sent, answered (its time, or null), task (the answer's,
+# else the send's, or null)}; --channel prints instead the daniel_channel of the latest of those
+# chosen that names one, answered or not (the channel or thread Daniel was talking in), or nothing
+# when none does, for the handoff skill's find of the thread that asked for a restart. It reads
+# handoffs.jsonl alone and never writes.
 #
-# thread, the assistant's alone, opens a public thread under #assistant (POST
-# channels/<ASSISTANT_CHANNEL>/threads, type 11), or from Daniel's message <message id> there
-# (POST channels/<ASSISTANT_CHANNEL>/messages/<id>/threads), named <title> cut at 100
-# characters, archived after 7 days without a message (auto_archive_duration 10080); adds its id
-# to the thread cache, ~/.local/state/agent-team/assistant-threads, and prints it.
-# Exit codes: 0 done, 1 refused, 2 a malformed command line.
+# thread, the assistant's alone, opens a public thread under #assistant, or from Daniel's message
+# <message id> there, named <title> cut at 100 characters, through team conversation open
+# --assistant --name <title> [--from <message id>] (bin/team: teamd has door-discord open it, with
+# auto_archive_duration 1440, so a quiet one leaves the channel list after a day, and logs nothing);
+# adds its id to the thread list, ~/.local/state/agent-team/assistant-threads, and prints it. Before
+# that teamd passes the title as sent through the outbound content scan (bin/lib/content-scan --what
+# team-assistant, on no task), its secrets check alone: a secret refuses it with exit 1, as does a
+# scan that cannot run or ends in any other way, its stderr then the last thing printed (the checks
+# line last whenever the scanner decides), and no thread opens. send and answer are not scanned:
+# they write hand-offs into the team home, which are records the owner keeps, not posts.
+#
+# thread --close, the assistant's alone too, closes the topic of thread <thread id>, a thread whose
+# parent is #assistant (read from Discord, assistant_thread_of) that the bot opened (its owner_id
+# the bot's user, GET users/@me; thread_bot in bin/lib/threads.sh): it appends {ts, thread, event:
+# "closed", by: "assistant"} to the team home's assistant/topics.jsonl, unless a close of it is
+# there, and commits and pushes it alone as "chore: topic <id> closed" (a commit or push that fails
+# is one line on stderr, "the close of topic <id> is not on origin yet (<why>); the next checkpoint
+# pushes it", and the close stands). Then it archives the thread when bin/lib/threads.sh's rule
+# allows it now (thread_settle: teamd's inbox names nothing of it, and its last message is a day
+# old), printing "closed <id>; archived its thread"; else it prints "closed <id>; its thread stays
+# in view: <why>; the heartbeat archives it once the rule allows (team-thread archive)", the
+# heartbeat's threads step archiving it later ("closed <id> already" when the close was there; "its
+# thread is archived already" when it is). A thread that is no topic of the assistant's (under
+# another channel, or opened by someone else, as a thread Daniel opened there), or that Discord
+# cannot read, is refused, recording nothing.
+# Exit codes: 0 done, 1 refused, 2 a malformed command line, 75 teamd or door-discord did not
+# answer thread's open.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
+# shellcheck source=bin/lib/threads.sh
+source "$TEAM_LIB/threads.sh"
 
-USAGE="usage: team-assistant send <kind> --file <body> [--task T<n>] [--daniel <message id> --channel <channel id>] [--report <path>] | show H<n> | answer H<n> --file <text> [--task T<n>] | list [--open] [--to assistant|coordinator] [--json] | thread <title> [--from <message id>]"
+USAGE="usage: team-assistant send <kind> --file <body> [--task T<n>] [--daniel <message id> --channel <channel id>] [--report <path>] | show H<n> | answer H<n> --file <text> [--task T<n>] | list [--open] [--to assistant|coordinator] [--json | --channel] | thread <title> [--from <message id>] | thread --close <thread id>"
 rel_dir=assistant/handoffs
 log_rel=assistant/handoffs.jsonl
 log=$TEAM_HOME/$log_rel
@@ -124,22 +161,33 @@ body_check() {
   [[ -z $refused ]] || die "the body $1 holds $refused, which the records never take; give it without the address"
 }
 
-# Refuse on a fenced machine or one that lost the lease, as lease_refusal says it: lease_check <does>
+# Refuse on a fenced machine or one that lost the lease, as lease_refusal says it: lease_check
+# <does>
 lease_check() {
   local why
   if why=$(lease_refusal "$1"); then die "$why"; fi
 }
 
 # Daniel's message <message> in <channel>, read from Discord as daniel_message gives it, held to
-# #assistant and its threads and refused when edited: daniel_word <message> <channel>
+# #assistant and its threads, or to an open topic's thread when a task's interview-conversation
+# names <channel> (topic_place; with "again", show's read of a word already taken, a closed topic's
+# too), and refused when edited (the verifier's word kind assistant). A topic's thread is read with
+# its task, since the topic channel may be the interview channel too, so Discord alone cannot tell a
+# topic's thread from an interview's: teamd counts it as the topic's when that task is a topic whose
+# latest interview-conversation it is: daniel_word <message> <channel> [again]
 daniel_word() {
-  local place word edited
-  place=$(assistant_place "$2" 2>"$scratch/error") || die "$(<"$scratch/error")"
-  word=$(daniel_message "$1" "Daniel's word" "$place" 2>"$scratch/error") || die "$(<"$scratch/error")"
-  edited=$(jq -r '.message.edited_timestamp // empty' <<<"$word")
-  [[ -z $edited ]] ||
-    die "Discord message $1 was edited at $edited, so its text may not be what Daniel first sent: ask them to say it again as a new message"
-  printf '%s\n' "$word"
+  local place read_in word topic=''
+  if [[ $2 != "$ASSISTANT_CHANNEL" && -n $(interview_thread_task "$2") ]]; then
+    place=$(topic_place "$2" ${3:+--closed} 2>"$scratch/error") || die "$(<"$scratch/error")"
+    # daniel_message reads a place by the id it ends in, so it is given the name up to the id.
+    read_in="the topic thread $2"
+    topic=${place##* of }
+  else
+    place=$(assistant_place "$2" 2>"$scratch/error") || die "$(<"$scratch/error")"
+    read_in=$place
+  fi
+  word=$(daniel_message "$1" assistant "$topic" "$read_in" 2>"$scratch/error") || die "$(<"$scratch/error")"
+  jq -c --arg place "$place" '.place = $place' <<<"$word"
 }
 
 # Commit the hand-off's records and push them, saying on stderr when they are not on origin:
@@ -202,11 +250,50 @@ options() {
   done
 }
 
+# Close the topic of thread <id>: record the close in assistant/topics.jsonl, committed and
+# pushed, then archive its thread when the rule allows it now (bin/lib/threads.sh), printing what
+# became of it: close_topic <id>
+close_topic() {
+  local id=$1 channel already='' rel=assistant/topics.jsonl reason state bot owner outcome
+  [[ ${AGENT_TEAM_ROLE:-} == assistant ]] ||
+    die "thread is the assistant's alone: it opens and closes the assistant's topic threads under #assistant"
+  lease_check "closes no topic: the assistant on the holder does"
+  [[ -n $ASSISTANT_CHANNEL ]] ||
+    die "no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so no topic under #assistant can close"
+  channel=$(thread_read "$id" 2>"$scratch/error") ||
+    die "cannot read the thread $id from Discord: $(grep -m 1 . "$scratch/error" || echo "no reason given")"
+  assistant_thread_of "$channel" ||
+    die "$id is no thread under #assistant ($ASSISTANT_CHANNEL), so it is no topic of the assistant's"
+  # A topic is a thread the bot opened (team-assistant thread), never one Daniel opened there.
+  bot=$(thread_bot 2>"$scratch/error") ||
+    die "cannot read the bot's user from Discord: $(grep -m 1 . "$scratch/error" || echo "no reason given")"
+  owner=$(jq -r '.owner_id // "" | tostring' <<<"$channel")
+  [[ $owner == "$bot" ]] ||
+    die "$id was opened by user ${owner:-unknown}, not by the bot ($bot), so it is no topic of the assistant's"
+  if jq -e --arg id "$id" 'select(.event == "closed" and .thread == $id)' "$TEAM_HOME/$rel" 2>/dev/null | grep -q .; then
+    already=' already'
+  else
+    mkdir -p "$TEAM_HOME/assistant"
+    jq -cn --arg id "$id" '{ts: (now | todate), thread: $id, event: "closed", by: "assistant"}' >>"$TEAM_HOME/$rel"
+    NET_ERR=$scratch/net
+    if ! commit_records "chore: topic $id closed" "$rel" >/dev/null 2>"$scratch/commit"; then
+      reason=$(grep -m 1 . "$scratch/commit" | sed 's/^team-assistant: //' || true)
+      echo "${0##*/}: the close of topic $id is not on origin yet (${reason:-commit_records failed with no reason}); the next checkpoint pushes it" >&2
+    fi
+  fi
+  if outcome=$(thread_settle "$id" "" "$channel"); then
+    state="archived its thread"
+    [[ $outcome != "archived already" ]] || state="its thread is archived already"
+  else
+    state="its thread stays in view: $outcome"
+  fi
+  echo "closed $id$already; $state"
+}
+
 (($#)) || usage_error "$USAGE"
 command=$1
 shift
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+scratch=$(team_mktemp -d)
 lock=$TEAM_HOME/ledger.jsonl.lock
 
 case $command in
@@ -240,7 +327,7 @@ case $command in
         die "a task hand-off's body needs a line Model: opus or Model: fable (fable only on Daniel's word)"
       projects=$(team_project --list) || die "cannot read the project registry"
       grep -qxF -- "$project" <<<"$projects" ||
-        die "project '$project' is not registered (team-project --list: $(paste -sd ',' <<<"$projects" | sed 's/,/, /g'))"
+        die "project '$project' is not registered (team project --list: $(paste -sd ',' <<<"$projects" | sed 's/,/, /g'))"
     fi
     if [[ -n $report ]]; then
       path=$report
@@ -254,6 +341,22 @@ case $command in
     [[ -z $task ]] || open_task_events "$task" >/dev/null
     lease_check "hands nothing off: the assistant and the coordinator on the holder do"
     if [[ -n $daniel ]]; then daniel_word "$daniel" "$channel" >/dev/null; fi
+    rendered=''
+    if [[ $kind == research || ( $kind == decision && -n $(grep -E '^[[:space:]]*(Recommended|Consult):' -- "$file" || true) ) ]]; then
+      cli=$(team_cli_path) || die "cannot check this hand-off's consults"
+      check=(consult check --for handoff "$kind" --file "$file")
+      if [[ -n $report ]]; then check+=(--report "$TEAM_HOME/$report"); fi
+      if [[ -n $task ]]; then check+=(--task "$task"); fi
+      rendered=$scratch/rendered
+      status=0
+      TEAM_HOME=$TEAM_HOME TEAM_LIB=$TEAM_LIB "$cli" "${check[@]}" >"$rendered" || status=$?
+      if ((status == 75)); then
+        echo "${0##*/}: teamd did not answer, so this hand-off's consults cannot be checked: send it once teamd runs" >&2
+        exit 75
+      elif ((status != 0)); then
+        exit 1
+      fi
+    fi
 
     sent=$(date -u +%FT%TZ)
     {
@@ -269,7 +372,7 @@ case $command in
         if [[ -n $daniel ]]; then printf 'daniel_message: %s\ndaniel_channel: %s\n' "$daniel" "$channel"; fi
         if [[ -n $report ]]; then printf 'report: %s\n' "$report"; fi
         printf -- '---\n\n'
-        text_of "$file"
+        text_of "${rendered:-$file}"
       } >"$out"
       jq -nc --arg ts "$sent" --arg id "$id" --arg kind "$kind" --arg from "$me" --arg to "$other" --arg task "$task" \
         --arg daniel "$daniel" --arg channel "$channel" --arg report "$report" \
@@ -299,7 +402,7 @@ case $command in
     text_of "$TEAM_HOME/$rel_dir/$id.md"
     daniel=$(jq -r '.daniel_message // empty' <<<"$record")
     if [[ -n $daniel ]]; then
-      word=$(daniel_word "$daniel" "$(jq -r '.daniel_channel // empty' <<<"$record")")
+      word=$(daniel_word "$daniel" "$(jq -r '.daniel_channel // empty' <<<"$record")" again)
       echo
       printf "Daniel's message %s in %s, verbatim:\n" "$daniel" "$(jq -r .place <<<"$word")"
       jq -r '.message.content' <<<"$word"
@@ -356,11 +459,12 @@ case $command in
     ;;
 
   list)
-    open='' to='' json=''
+    open='' to='' json='' channel=''
     while (($#)); do
       case $1 in
         --open) open=1 ;;
-        --json) json=1 ;;
+        --json) [[ -z $channel ]] || usage_error "$USAGE"; json=1 ;;
+        --channel) [[ -z $json ]] || usage_error "$USAGE"; channel=1 ;;
         --to)
           (($# > 1)) && [[ $2 =~ ^(assistant|coordinator)$ ]] || usage_error "$USAGE"
           to=$2
@@ -372,7 +476,9 @@ case $command in
     done
     chosen=$(handoffs_json | jq -c --arg open "$open" --arg to "$to" \
       'map(select(($open == "" or .answered == null) and ($to == "" or .to == $to)))')
-    if [[ -n $json ]]; then
+    if [[ -n $channel ]]; then
+      jq -r 'map(select(.daniel_channel != null)) | last | .daniel_channel // empty' <<<"$chosen"
+    elif [[ -n $json ]]; then
       jq -c 'map({id, kind, from, to, sent, answered, task})' <<<"$chosen"
     else
       list_lines <<<"$chosen"
@@ -380,6 +486,11 @@ case $command in
     ;;
 
   thread)
+    if [[ ${1:-} == --close ]]; then
+      (($# == 2)) && [[ $2 =~ $ID_RE ]] || usage_error "$USAGE"
+      close_topic "$2"
+      exit 0
+    fi
     (($# == 1 || $# == 3)) || usage_error "$USAGE"
     title=$1 from=''
     if (($# == 3)); then
@@ -388,21 +499,16 @@ case $command in
     fi
     [[ $title =~ [^[:space:]] && $title != *$'\n'* ]] || usage_error "$USAGE"
     [[ ${AGENT_TEAM_ROLE:-} == assistant ]] ||
-      die "thread is the assistant's alone: it opens the assistant's topic threads under #assistant"
+      die "thread is the assistant's alone: it opens and closes the assistant's topic threads under #assistant"
     lease_check "opens no thread: the assistant on the holder does"
     [[ -n $ASSISTANT_CHANNEL ]] ||
       die "no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so no thread can open under #assistant"
-    if [[ -n $from ]]; then
-      path=channels/$ASSISTANT_CHANNEL/messages/$from/threads
-      body=$(jq -cn --arg name "$title" '{name: $name[0:100], auto_archive_duration: 10080}')
-    else
-      path=channels/$ASSISTANT_CHANNEL/threads
-      body=$(jq -cn --arg name "$title" '{name: $name[0:100], type: 11, auto_archive_duration: 10080}')
-    fi
-    reply=$(discord_api "$path" -X POST -H "Content-Type: application/json" -d "$body" 2>"$scratch/error") ||
-      die "Discord opened no thread under #assistant: $(grep -m 1 . "$scratch/error" || echo "no reason given")"
-    thread=$(jq -r 'select(type == "object") | .id // empty | tostring' <<<"$reply" 2>/dev/null) || thread=''
-    [[ $thread =~ $ID_RE ]] || die "Discord opened no thread under #assistant: its answer names no thread id"
+    opening=(conversation open --assistant --name "$title")
+    [[ -z $from ]] || opening+=(--from "$from")
+    # teamd's scan refusal or the door's failure is the last thing printed, and its exit is this
+    # one's.
+    thread=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" "${opening[@]}") || exit "$?"
+    [[ $thread =~ $ID_RE ]] || die "teamd opened no thread under #assistant: its answer names no thread id"
     assistant_thread_keep "$thread"
     echo "$thread"
     ;;

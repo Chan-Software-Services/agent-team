@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Skill
-input_match: '"skill"\s*:\s*"(?:[\w-]+:)?fixing-the-selected-element"'
+input_match: '"skill"\s*:\s*"(?:[\w-]+:)?fixing-the-selection"'
 min: 0
 max: 0
 ---

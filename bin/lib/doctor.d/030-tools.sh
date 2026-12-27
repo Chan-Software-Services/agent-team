@@ -2,10 +2,10 @@
 #               version it cannot read (no line of the output matches its version_pattern, as
 #               when it prints only another tool's version), or below its min fails; a version
 #               off its pin fails, or
-#               warns where the lock says pin_mismatch WARN (Claude Code, which updates itself,
-#               and fails below its min, 2.1.295, which a hook's onFailure needs; rustup, which
-#               rustup update updates, and fails below 1.28.0, the first whose toolchain install
-#               with no toolchain installs rust-toolchain.toml's).
+#               warns where the lock says pin_mismatch WARN (Claude Code, which updates itself
+#               unless its auto-updater is off, and fails below its min, 2.1.295, which a hook's
+#               onFailure needs; rustup, which rustup update updates, and fails below 1.28.0, the
+#               first whose toolchain install with no toolchain installs rust-toolchain.toml's).
 #               Each runs with the library's PATH, the tool directories of the lock first, and
 #               RUSTUP_AUTO_INSTALL=0, so rustup --version in a checkout whose rust-toolchain.toml
 #               names a toolchain not installed reports instead of installing it; a
@@ -13,12 +13,15 @@
 #               /opt/homebrew/opt/python@3.12/libexec/bin/python3").
 #               The fix is the lock's install command for this OS and machine type (uname -m),
 #               from bin/lib/tools.jq: for a GitHub release, its archive checked against the
-#               SHA-256 the lock records; for a download (MongoDB's Database Tools), the
-#               publisher's archive checked the same way and only the tool's binary installed;
+#               SHA-256 the lock records; for a download (MongoDB's Database Tools, shellcheck,
+#               uv and uvx, gitleaks), the publisher's archive checked the same way and only the
+#               tool's binary installed;
 #               for a fork (no-mistakes), a build of its pinned commit, with Go and make from
 #               their own tool lines.
 # shellcheck shell=bash
-# shellcheck disable=SC2034,SC2004,SC2154 # installed, an associative array of the doctor's, for the later checks; scratch, the doctor's
+# shellcheck disable=SC2034,SC2004,SC2154 # installed, an associative array of the doctor's, for the
+# later checks; scratch, the doctor's
+#
 # reads state from: 010-os.sh
 
 lock=$TEAM_LIB/tools.lock

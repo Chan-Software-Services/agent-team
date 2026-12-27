@@ -1,0 +1,280 @@
+# agent-team
+
+A team of model sessions, briefed and recorded by this repository's scripts, that takes work on Daniel's projects from a proposal to a merged change.
+Each concept here has one name, which the code, the docs and every session use (H1 d9 in `docs/rust-core.md`).
+
+## Language
+
+### Work
+
+**Project**:
+A repository the team works on, with its base and how it delivers.
+
+**Proposal**:
+Work someone thinks should happen, not yet started; proposed, approved, opened, dropped or expired.
+
+**Task**:
+Work that was started, with a goal and an end.
+Its kind is its workspace and its deliverable.
+
+**Workspace**:
+Where a task's work happens: a git worktree is one kind, a scratch directory another.
+
+**Deliverable**:
+What ends a task, each kind with its own check: a PR merged, a report filed, an answer relayed, a decision recorded, an outside effect done.
+
+**Path**:
+How a task runs: its start phase, who approves its plan, and its deliverable, one row of the lifecycle table.
+
+**Proof**:
+A written lower bound on an optimize task's metric under its stated cost model, with the measurement achieved and the gap, in a project's `docs/proofs/` beside the code it covers, audited by a consult.
+
+**Outline**:
+The coordinator's short statement of a task when it opens it, `plan.md` today.
+
+**Plan**:
+A build task's spec and tickets, in versions; an approval names a version.
+
+**Ticket**:
+One unit of building in a plan, with what it waits for.
+
+**Ruling**:
+A decision the team takes on Daniel's behalf, logged with what, why, what it costs if wrong and a level; listed for Daniel in the merge ask, the close post and the digest unless trivial.
+
+**Toolkit**:
+A collection of docs, skills, scripts and servers a session is given or asks for to do its work; it carries no authority.
+
+**Playbook**:
+An SOP for a complex recurring task, as data and prose, whose steps are each gated auto, propose or Daniel's.
+
+**Run**:
+One task carrying out a playbook, its steps checkpoints in the ledger.
+_Avoid_: playbook task
+
+### Sessions
+
+**Brief**:
+What one session is started with.
+
+**Session**:
+One run of a model in a role, by a brief, of one of three kinds (judgment, work, conversation).
+It has a team session id, and its harness's own id is an attribute.
+
+**Report**:
+A work session's typed message to the engine (done, a PR, a question, blocked), which the engine checks before it records the fact.
+
+**Harness**:
+The program a model session runs in, Claude Code or OpenCode.
+
+**Consult**:
+A fresh, tool-less judgment of a recommendation's packet, recorded by its harness's hook, never by its author; its record is cited where the recommendation reaches Daniel.
+_Avoid_: second opinion.
+
+**Consultant**:
+The subagent that judges a consult's packet alone, with no tools and no instruction files.
+
+### Items
+
+**Item**:
+Something that waits on someone, of one of five kinds with one lifecycle: a request, an attention item, a notice, a hand-off or a to-do.
+
+**Request**:
+An item that waits on Daniel: a question, an approval, a manual step, a pick, a permission request.
+_Avoid_: `AskPresenter`
+
+**Attention item**:
+An item that waits on a judgment session.
+_Avoid_: attention queue
+
+**Notice**:
+An item that tells Daniel of a standing problem.
+_Avoid_: `Notifier`
+
+**Hand-off**:
+An item between the assistant and the coordinator.
+
+**To-do**:
+An item Daniel keeps for themself on their day list.
+
+**Day list**:
+Daniel's open to-dos of one day in their zone, posted in `#assistant` with its thread.
+
+**The inbox**:
+What waits on Daniel, a view of the open requests, which the API lists as `list_inbox`.
+_Avoid_: `list_waiting`
+
+**The queue**:
+The task queue, the proposals approved and not yet opened.
+
+**Queue review**:
+The weekly re-check, after the allowance's weekly reset, of every waiting proposal's wait.
+It ends in one list of what waits on Daniel.
+
+**Body store**:
+The write-once files of proposals' bodies, each named by its sha256, which the ledger's events name.
+
+### Authority
+
+**Word**:
+A message of Daniel's, as written, with its source; it answers a request or grants an action.
+
+**Attestation**:
+What a word carries so the core can verify it: its target, its validity rule and a reference to its source.
+
+**Standing merge word**:
+Daniel's word, given once in `#coordinator`, that lets the coordinator's plan approval count as the default merge word on the team's own project, until they withdraw it.
+
+**Unattended merge**:
+A merge on a plan the coordinator approved under the standing merge word, or on a per-head word carried through commits Daniel did not see.
+
+**Carried word**:
+Daniel's per-head merge word as it holds for a later head of the team's own project, reached by the branch's own commits under the carry's conditions.
+
+**Circuit breaker**:
+The withdrawal of a project's default merge word that `team-merge` logs when a revert of an unattended merge lands within 7 days of it; Daniel's giving back lifts it.
+
+**Grant**:
+Access a session is given for one launch by Daniel's word, apart from any toolkit.
+
+**Tier**:
+How freely an action may be taken: free, approve each time, or banned even when approved.
+
+**Taint**:
+A mark on a session that has read outside text, which narrows what it may do.
+
+**Guard**:
+A check run before a tool call or a git operation, which can refuse it.
+
+**Write set**:
+The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold.
+
+**Standing way**:
+The same act, refused in one form, taken in a form the guards read structurally, which Daniel approved in advance in `sops/denials.md`; a worker takes it once and reports it.
+
+**Pre-merge check**:
+A check of a PR's own code that its body lists before the merge word, which the word that merges the head runs in a fresh checkout of that head, when the review that stands for that head listed it.
+
+**Lease**:
+The record that says which machine holds the team, with its **epoch**.
+The **fence** is what stops a machine that no longer holds it.
+
+**Anchor**:
+The ledger's line count and chain head written into the lease, which a take checks the ledger extends.
+
+**Probe**:
+`teamd`'s once-a-minute read of origin's lease, kept in `probe.json` with how long this machine has seen that lease unchanged, from which the guard decides with no network.
+
+**Stale lease**:
+A held lease this machine has itself watched go unrenewed for longer than its TTL; the holder's own stamp never decides it.
+
+**Lease handoff**:
+Moving the team from one machine to another.
+
+**Headless host**:
+A Linux host that starts no graphical login, reached over SSH, such as the VPS; its user lingers, and its heartbeat starts a missing coordinator.
+
+**Team account**:
+The OS account the team runs in on a host, apart from any person's: no administrator, and with no way into another home.
+To the scripts it is a machine of its own, with its own name.
+
+**Principal**:
+Who calls the API: Daniel through a door, the user at the command line, a session, a door, or `teamd` itself.
+
+### The core
+
+**Finding**:
+One point of a review, with its kind, its scope and what became of it.
+
+**Wait**:
+Why a task or an action is not moving, naming the thing awaited; an action's wait is recorded with when it is next checked.
+
+**Handler**:
+A rule of the engine that says, from the read model and the time, which actions are due and what each open action does next.
+
+**Action**:
+One lifecycle operation the engine runs, a launch, a merge or a close, as an ordered list of effects and waits under one id.
+
+**Effect**:
+Something the core does outside itself: a push, a merge, a post, a launch.
+
+**Claim**:
+The event that says an effect is about to be tried; its **settle** says how it ended.
+
+**Act key**:
+What names one act, so that a retry of it is known: a word's or an answer's, made from the act and recorded on its ledger line.
+
+**Call id**:
+What the `team` command makes for one run of a post or an ask, and sends again when it retries that run.
+
+**Seam**:
+Where the core meets something outside it; its kinds are the ports and the API.
+_Avoid_: two seams
+
+**Port**:
+A seam inside the process: a trait the core calls, with adapters and a fake.
+
+**Adapter**:
+One implementation of a port, for one outside system.
+
+**Fetcher**:
+An adapter of the Fetchers port, which turns one kind of link into text and a record, and a reel's, a photo post's or a video's into images too.
+
+**Frame**:
+One still of a video at a time the assistant named.
+
+**Picture**:
+One image of a photo post, named by its place in the post.
+
+**Stage**:
+One program run in a fetch's sandbox.
+
+**The API**:
+The seam between processes, `team-api`, which the `team` command and every door use.
+_Avoid_: interface seam
+
+**Door**:
+A separate process on the API that renders asks and notices to Daniel, collects their words and carries conversation to a session; `door-discord` and `door-web` are two.
+_Avoid_: interface adapter, `adapter-discord`, `adapter-web`
+
+**Door job**:
+A piece of work `teamd` queues for a door on the event stream (read a word's source, post, edit), done by the door and answered with its result.
+
+**Topic note**:
+A memory file, `topic-<name>.md`, that lists the memories of one area, one line each; a project's `MEMORY.md` lists its topic notes.
+
+### Design
+
+**Architecture review**:
+The weekly task that surfaces design candidates for Daniel to pick.
+
+**Candidate**:
+One proposed design change of an architecture review, picked or rejected by Daniel.
+
+**Design note**:
+A review's plain note naming a design smell, queued for the architecture review.
+
+**Design pause**:
+A task held on Daniel's answer at a PR's 3rd, 6th or later third review with findings, or at the churn alarm, in a project that sets `design_watch`.
+
+**ADR**:
+One recorded decision under `docs/adr/`, cited by its file name, and by its number too when it has one (0001 to 0030).
+
+**Comment checker**:
+`comment-check`, the tool that holds a repository's files to its comment baseline and its ADRs to the code they name.
+
+**Comment baseline**:
+The committed count of each file's comment lines, which only goes down.
+
+### Time
+
+**Daniel's zone**:
+The one IANA time zone, in the team home's `zone.json`, that every day and clock time shown to Daniel is read in, changed from Discord.
+
+## Retired senses
+
+Each of these words keeps its other meaning (T648 Q7 in `docs/rust-core.md`):
+
+- "Waiting" as a name for the inbox; a task's wait keeps the word.
+- "Claim" for a worker's report.
+- "Finding" for what a sweep or the reconciler finds, which is an attention item.
+- "Handoff" for a hand-off between sessions; the lease handoff keeps it.

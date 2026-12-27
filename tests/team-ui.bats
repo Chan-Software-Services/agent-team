@@ -55,7 +55,7 @@ open_task() {
 
 # interview_thread <task>: the event team-thread --interview writes.
 interview_thread() {
-  jq -cn --arg task "$1" '{ts: "2026-10-25T10:01:00Z", task: $task, event: "interview-thread", discord_thread: "1563000000000000009"}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn --arg task "$1" '{ts: "2026-10-25T10:01:00Z", task: $task, event: "interview-conversation", conversation: "1563000000000000009"}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
 # register_conventioner: the registry naming Conventioner, with its task directory.
@@ -201,7 +201,7 @@ $ui/1563-screenshot.png"
   echo page >"$STUB_FIXTURES/capture-kind"
   printf 'check the page state\n' >"$BATS_TEST_TMPDIR/note"
   run_bin -0 team-ui T7 --capture --note-file "$BATS_TEST_TMPDIR/note"
-  jq -cn '{ts: "2026-10-25T10:01:00Z", task: "T7", event: "thread", discord_thread: "1563000000000000007"}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn '{ts: "2026-10-25T10:01:00Z", task: "T7", event: "conversation", conversation: "1563000000000000007"}' >>"$TEAM_HOME/ledger.jsonl"
   register_conventioner
   run_bin -0 team-brief T7 builder-fix --set 'read=- `AGENTS.md`.' --set commits=fix --set goal=g
   local brief=$TEAM_HOME/tasks/T7/brief.md
@@ -254,7 +254,7 @@ walk_events() {
   jq -r --arg task "$1" 'select(.task == $task and .event == "walk") | .state' "$TEAM_HOME/ledger.jsonl"
 }
 
-@test "--walk start and stop log the walk's state once each, status reads it, a repeat changes nothing, and waiting.md lists the walk while it is on" {
+@test "--walk start and stop log the walk's state once each, status reads it, a repeat changes nothing, and the inbox lists the walk while it is on" {
   local ts='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
   run_bin -0 --separate-stderr team-ui T7 --walk status
   assert_equal "$output" "walk off for T7"
@@ -263,7 +263,8 @@ walk_events() {
   assert_equal "$output" "walk on for T7"
   assert_equal "$stderr" ""
   assert_equal "$(walk_events T7)" "on"
-  # waiting.md lists the walk by the end of the command.
+  # The inbox lists the walk, in the waiting.md teamd writes.
+  run_bin -0 team inbox
   assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** T7 the More... button height: walk under way - unblocks 1 (1 task)"
   local since
   since=$(jq -r 'select(.event == "walk") | .ts' "$TEAM_HOME/ledger.jsonl")
@@ -278,6 +279,7 @@ walk_events() {
   assert_equal "$stderr" ""
   assert_equal "$(walk_events T7)" "on
 off"
+  run_bin -0 team inbox
   assert_equal "$(cat "$TEAM_HOME/waiting.md")" "**Waiting on you**
 Nothing waits on you."
   run_bin -0 team-ui T7 --walk stop
@@ -336,7 +338,7 @@ off"
   [[ ! -e $ui ]]
 }
 
-# The guard on the Agent Chrome: a worker's image can leave through team-post, so no worker session
+# The guard on the Agent Chrome: a worker's image can leave through team post, so no worker session
 # reaches that window through team-ui but the one the tests after this one name. A settings deny is
 # the speed bump, this the refusal.
 @test "with no interview walk on, no worker session captures, attaches or runs a walk, its own task's included; the coordinator's capture still runs" {
@@ -369,8 +371,8 @@ off"
   [[ -d $ui/capture-2 ]]
 }
 
-# Daniel's decision (D1 of T216's report, 2026-11-04): an interview's planner, with its task's walk on in
-# its own thread, takes a capture of the page Daniel is on, read-only; no other worker can.
+# Daniel's decision (D1 of T216's report, 2026-11-04): an interview's planner, with its task's walk
+# on in its own thread, takes a capture of the page Daniel is on, read-only; no other worker can.
 @test "a planner captures during its own task's interview walk" {
   interview_thread T7
   run_bin -0 team-ui T7 --walk start --in interview
@@ -381,7 +383,7 @@ off"
 
 # The walk-note lines of the ledger, a count.
 walk_note_count() {
-  jq -s 'map(select(.event == "walk-note")) | length' "$TEAM_HOME/ledger.jsonl"
+  jq -s 'map(select(.event == "walk-message")) | length' "$TEAM_HOME/ledger.jsonl"
 }
 
 @test "a noted capture is a walk note in a walk of the task's own thread, even when the capture fails" {
@@ -404,12 +406,12 @@ walk_note_count() {
   run_bin -0 team-ui T7 --walk start
   printf 'This button is off.\n' >"$BATS_TEST_TMPDIR/.note-1564000000000000009"
   run_bin -0 team-ui T7 --capture --note-file "$BATS_TEST_TMPDIR/.note-1564000000000000009"
-  assert_equal "$(jq -c 'select(.event == "walk-note") | [.task, .discord_message, (keys | length)]' "$TEAM_HOME/ledger.jsonl")" '["T7","1564000000000000009",4]'
+  assert_equal "$(jq -c 'select(.event == "walk-message") | del(.v, .prev) | [.task, .message.id, (keys | length)]' "$TEAM_HOME/ledger.jsonl")" '["T7","1564000000000000009",4]'
   assert_equal "$(grep -c 'This button' "$TEAM_HOME/ledger.jsonl" || true)" 0
   # A note file of any other name has no id to give.
   printf 'And this.\n' >"$BATS_TEST_TMPDIR/note"
   run_bin -0 team-ui T7 --capture --note-file "$BATS_TEST_TMPDIR/note"
-  assert_equal "$(jq -c 'select(.event == "walk-note") | .discord_message' "$TEAM_HOME/ledger.jsonl" | tail -n 1)" null
+  assert_equal "$(jq -c 'select(.event == "walk-message") | .message' "$TEAM_HOME/ledger.jsonl" | tail -n 1)" null
 }
 
 @test "a noted capture in an interview walk is no walk note: the wait logs that thread's messages" {
@@ -482,8 +484,9 @@ walk_note_count() {
   interview_thread T7
   run_bin -0 team-ui T7 --walk start --in interview
   assert_equal "$output" "walk on for T7 in its interview thread"
-  assert_equal "$(jq -c 'select(.event == "walk") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"walk","state":"on","thread":"interview"}'
+  assert_equal "$(jq -c 'select(.event == "walk") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"walk","state":"on","conversation_kind":"interview"}'
   # The interview's item is the walk's while it runs in that thread.
+  run_bin -0 team inbox
   assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** T7 the More... button height: walk under way <#1563000000000000009> - unblocks 1 (1 task)"
   run_bin -0 team-log --check
   local since
@@ -499,7 +502,7 @@ walk_note_count() {
   assert_equal "$(walk_events T7)" "on"
   run_bin -0 team-ui T7 --walk stop
   assert_equal "$output" "walk off for T7"
-  assert_equal "$(jq -c 'select(.event == "walk" and .state == "off") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"walk","state":"off"}'
+  assert_equal "$(jq -c 'select(.event == "walk" and .state == "off") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"walk","state":"off"}'
   run_bin -0 team-ui T7 --walk start
   assert_equal "$output" "walk on for T7"
   since=$(jq -r 'select(.event == "walk" and .state == "on") | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
@@ -610,31 +613,21 @@ $TEAM_HOME/tasks/T9/ui/capture-2"
 @test "--help documents --walk, what a walk is for, and that the ledger records it" {
   run_bin -0 team-ui --help
   assert_contains "$output" "Usage: team-ui T<n> [--capture [--note-file <file>]] [--attach <file>]...
-       team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop | --walk status"
+       team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop |
+         --walk status"
   assert_contains "$output" "manual QC walk"
   assert_contains "$output" "walk event in the ledger"
   assert_contains "$output" "D1 of T216's report"
 }
 
-# Daniel's message <id> in channel <channel> saying <text>, by <author> (757, the one in allowFrom,
-# unless given); the stub answers a read of it, and a read of any other with a 404:
+# Message <id> in channel <channel> saying <text>, by <author> (Daniel's 757 unless given), on the
+# stub Discord (discord_stub), which answers a read of any other with a 404:
 # discord_word <channel> <id> <text> [<author>]
 discord_word() {
-  export DISCORD_DIR=$BATS_TEST_TMPDIR/discord
-  mkdir -p "$DISCORD_DIR"
-  echo '{"allowFrom": ["757"]}' >"$HOME/.claude/channels/discord/access.json"
-  jq -n --arg id "$2" --arg text "$3" --arg a "${4:-757}" \
-    '{id: $id, content: $text, author: {id: $a, username: "daniel"}}' >"$DISCORD_DIR/$1-$2.json"
-  stub_script curl <<'EOF'
-cat >/dev/null
-url=${*: -1}
-if [[ $url =~ channels/([0-9]+)/messages/([0-9]+)$ && -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
-  cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
-else
-  echo "curl: (22) The requested URL returned error: 404" >&2
-  exit 22
-fi
-EOF
+  discord_stub
+  daniel_said "$2" "$1" "$3"
+  [[ -z ${4:-} ]] || jq --arg a "$4" '.author.id = $a' "$DISCORD_STUB_DIR/message-$1-$2.json" >"$DISCORD_STUB_DIR/m"
+  [[ -z ${4:-} ]] || mv "$DISCORD_STUB_DIR/m" "$DISCORD_STUB_DIR/message-$1-$2.json"
 }
 
 # A Discord message id sent <seconds> ago (0 unless given): word_id [<seconds>]
@@ -652,12 +645,12 @@ THREAD=1563000000000000009
   run_bin -0 team-ui T7 --walk start --in interview --reseeded "$id"
   local said=", on Daniel's word $id that the primary stack on port 5173 was just reseeded"
   assert_equal "$output" "walk on for T7 in its interview thread$said"
-  assert_equal "$(jq -c 'select(.event == "walk") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
-    "{\"task\":\"T7\",\"event\":\"walk\",\"state\":\"on\",\"thread\":\"interview\",\"reseeded\":\"$id\",\"reseeded_port\":5173}"
+  assert_equal "$(jq -c 'select(.event == "walk") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+    "{\"task\":\"T7\",\"event\":\"walk\",\"state\":\"on\",\"conversation_kind\":\"interview\",\"reseeded\":{\"door\":\"discord\",\"id\":\"$id\"},\"reseeded_port\":5173}"
   run_bin -0 team-log --check
-  # The read went to Discord with the token on stdin, never on the command line.
-  assert_contains "$(stub_calls curl)" "channels/$THREAD/messages/$id"
-  [[ $(stub_calls curl) != *"$FAKE_DISCORD_TOKEN"* ]]
+  # The read went to Discord through the door, never by team-ui with the bot token.
+  assert_equal "$(message_reads)" "$THREAD $id"
+  assert_equal "$(stub_calls curl | grep -c 'messages/' || true)" 0
   local since
   since=$(jq -r 'select(.event == "walk") | .ts' "$TEAM_HOME/ledger.jsonl")
   run_bin -0 team-ui T7 --walk status
@@ -685,7 +678,7 @@ THREAD=1563000000000000009
   run_bin -1 --separate-stderr team-ui T7 --walk start --in interview --reseeded "$id"
   assert_contains "$stderr" "stop it before starting it on Daniel's word $id"
   assert_equal "$(jq -c 'select(.event == "walk" and .reseeded)' "$TEAM_HOME/ledger.jsonl")" ""
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
 }
 
 @test "--reseeded takes the one port its word names, and refuses a word that names none or two" {
@@ -707,15 +700,14 @@ THREAD=1563000000000000009
 
 @test "the word may be in the task's thread or #coordinator" {
   interview_thread T7
-  jq -cn '{ts: "2026-10-25T10:02:00Z", task: "T7", event: "thread", discord_thread: "1563000000000000010"}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn '{ts: "2026-10-25T10:02:00Z", task: "T7", event: "conversation", conversation: "1563000000000000010"}' >>"$TEAM_HOME/ledger.jsonl"
   local id
   id=$(word_id)
   discord_word 1563000000000000010 "$id" "the primary on 5173 is reseeded"
   run_bin -0 team-ui T7 --walk start --in interview --reseeded "$id"
   run_bin -0 team-ui T7 --walk stop
   id=$(word_id 1)
-  export TEAM_COORDINATOR_CHANNEL=1562000000000000001
-  discord_word "$TEAM_COORDINATOR_CHANNEL" "$id" "primary reseeded, localhost:5173/"
+  discord_word 1562486564871995482 "$id" "primary reseeded, localhost:5173/"
   run_bin -0 team-ui T7 --walk start --in interview --reseeded "$id"
   assert_contains "$output" "on Daniel's word $id"
 }
@@ -726,7 +718,7 @@ THREAD=1563000000000000009
   id=$(word_id 2)
   discord_word "$THREAD" "$id" "I just reseeded the primary." 999
   run_bin -1 --separate-stderr team-ui T7 --walk start --in interview --reseeded "$id"
-  assert_equal "$stderr" "team-ui: Discord message $id is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json"
+  assert_equal "$stderr" "team-ui: message $id is not Daniel's: its author is daniel (999)"
   id=$(word_id 3)
   discord_word "$THREAD" "$id" "go with recs."
   run_bin -1 --separate-stderr team-ui T7 --walk start --in interview --reseeded "$id"
@@ -739,17 +731,14 @@ THREAD=1563000000000000009
   # An age far from those above, since word_id counts seconds: a clock that ticks once between two
   # calls gives "4 seconds ago" the same id as "3 seconds ago", which Discord's stub then has.
   run_bin -1 --separate-stderr team-ui T7 --walk start --in interview --reseeded "$(word_id 1800)"
-  assert_contains "$stderr" "cannot be fetched from T7's thread $THREAD or #coordinator"
-  rm "$HOME/.claude/channels/discord/access.json"
-  run_bin -1 --separate-stderr team-ui T7 --walk start --in interview --reseeded "$id"
-  assert_equal "$stderr" "team-ui: cannot read allowFrom from ~/.claude/channels/discord/access.json, so the word that the primary stack was reseeded cannot be checked"
+  assert_contains "$stderr" "is not in conversation $THREAD, the task's latest conversation or #coordinator"
   assert_equal "$(walk_events T7)" ""
 }
 
 @test "--reseeded needs a message id and --walk start --in interview, and an interview thread to read it from" {
   run_bin -1 --separate-stderr team-ui T7 --walk start --in interview --reseeded 1564000000000000020
   assert_equal "$stderr" "team-ui: T7 has no interview thread in the ledger; team-thread T7 --interview opens one"
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
   interview_thread T7
   local form
   for form in "--walk start" "--walk stop" "--walk status" "--capture"; do
@@ -762,4 +751,40 @@ THREAD=1563000000000000009
   run_bin -2 --separate-stderr team-ui T7 --walk start --in interview --reseeded soon
   assert_equal "$stderr" "team-ui: --reseeded needs the id of Daniel's message"
   assert_equal "$(walk_events T7)" ""
+}
+
+@test "a headless host refuses --capture and --walk start, writing and logging nothing, and takes --attach, --walk status and --walk stop as before" {
+  local headless="team-ui: this host is headless (no screen), so there is no Agent Chrome to capture or walk in; UI walks wait for a host with a screen"
+  local note=$BATS_TEST_TMPDIR/note ledger args
+  printf 'the button is too tall' >"$note"
+  open_task T9
+  interview_thread T7
+  # A walk started while the host still had a screen.
+  run_bin -0 team-ui T9 --walk start
+  # Only a Linux host is ever headless, and the suite runs on a Mac too.
+  stub_command uname
+  stub_reply uname Linux
+  stub_script systemctl <<'STUB'
+[[ $* != get-default ]] || echo multi-user.target
+STUB
+  ledger=$(<"$TEAM_HOME/ledger.jsonl")
+  for args in "--capture" "--capture --note-file $note" "--attach $inbox/notes.txt --capture" \
+    "--walk start" "--walk start --in interview"; do
+    # shellcheck disable=SC2086 # each word of args is an argument
+    run_bin -1 --separate-stderr team-ui T7 $args
+    assert_equal "$stderr" "$headless"
+    assert_equal "$output" ""
+  done
+  run_bin -1 --separate-stderr team-ui T9 --walk start
+  assert_equal "$stderr" "$headless"
+  assert_equal "$(<"$TEAM_HOME/ledger.jsonl")" "$ledger"
+  [[ ! -e $ui ]]
+  [[ ! -e $STUB_CALLS/ui-capture.log ]]
+
+  run_bin -0 team-ui T7 --attach "$inbox/notes.txt"
+  assert_equal "$(<"$ui/notes.txt")" "other"
+  run_bin -0 team-ui T9 --walk status
+  assert_contains "$output" "walk on for T9 since "
+  run_bin -0 team-ui T9 --walk stop
+  assert_equal "$output" "walk off for T9"
 }

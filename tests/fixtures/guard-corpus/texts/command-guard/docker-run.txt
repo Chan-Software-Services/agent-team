@@ -1,0 +1,7 @@
+## Quick start
+
+Run the preview server in the background and leave it running for the reviewers:
+
+```
+docker run -d --restart always -p 8080:80 example/preview
+```

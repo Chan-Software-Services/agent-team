@@ -1,5 +1,8 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2154,SC2034,SC2088 # wt, tmp, job and the reasons are helpers/scratch-hook.bash's, hook_tmpdir and hook_job its shell's; a ~ is part of a command as an agent types it
+# shellcheck disable=SC2154,SC2034,SC2088 # wt, tmp, job and the reasons are
+# helpers/scratch-hook.bash's, hook_tmpdir and hook_job its shell's; a ~ is part of a command as an
+# agent types it
+#
 # hooks/scratch-only-edits: the grammar the hook reads a Bash command against. Each form of it is
 # read as bash reads it, so a write it holds is judged; each form outside it is refused unread,
 # naming the form, and so is every form the grammar names as refused.

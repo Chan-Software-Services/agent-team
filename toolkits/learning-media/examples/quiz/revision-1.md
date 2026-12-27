@@ -1,0 +1,4 @@
+- n1-1: Added Jupiter and Neptune as options and as right answers, and the explanation now says all four giant planets have rings.
+- n1-2: The explanation now gives the distance, about 150 million km, and the time as about 8 minutes and 20 seconds, with NASA's Sun facts as its source.
+- n1-3: The description now says the quiz takes about five minutes.
+- n1-4: Added a source to the three questions that had none: nearest-sun, mars-moons and sunlight.

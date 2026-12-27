@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC2154 # wt is helpers/common.bash's task_worktree's
 # team-brief: the facts of a diff each review brief lists under ## Tests and dependencies, which
 # bin/lib/review_facts.py reads from git: the tests a head drops (dropped_tests) and the direct
-# dependencies it adds or changes (dependencies). Projects home
-# (direct-pr, base main) and conv (no-mistakes, base dev, so its briefs before the PR are the
-# before-pr/ ones); each task's worktree is a clone of a bare origin, with real git.
+# dependencies it adds or changes (dependencies). Projects home (direct-pr, base main) and conv
+# (no-mistakes, base dev, so its briefs before the PR are the before-pr/ ones); each task's worktree
+# is a linked worktree of its project's checkout, with real git.
 # team-brief.bats holds the rest of team-brief's tests.
 
 load helpers/common
@@ -55,13 +56,13 @@ event() {
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# open_task <task> <project> <branch> <worktree under $HOME>: the events team-open writes.
+# open_task <task> <project> <branch> <worktree under $HOME> [<path>]: the events team-open writes.
 open_task() {
   mkdir -p "$TEAM_HOME/tasks/$1"
-  event "$1" opened "$(jq -cn --arg p "$2" --arg b "$3" --arg wt "$HOME/$4" \
-    '{project: $p, path: "feature", type: "feat", title: "the tooling", branch: $b, base: "dev",
+  event "$1" opened "$(jq -cn --arg p "$2" --arg b "$3" --arg wt "$HOME/$4" --arg path "${5:-feature}" \
+    '{project: $p, path: $path, type: "feat", title: "the tooling", branch: $b, base: "dev",
       base_sha: "aba9d074", worktree: $wt}')"
-  event "$1" thread '{discord_thread: "1563000000000000012"}'
+  event "$1" conversation '{conversation: "1563000000000000012"}'
 }
 
 open_t14() { open_task T14 home feat/T14-team-tooling agent-team/.claude/worktrees/2; }
@@ -80,21 +81,10 @@ commit_all() {
   git -C "${wt:?}" rev-parse HEAD
 }
 
-# task_repo <task> <base>: the task's worktree (its opened event's) as a clone of a bare origin,
-# <base> with one commit, and the task's branch checked out from it. Sets wt.
+# task_repo <task> <base>: the task's worktree as a linked worktree of its project's checkout,
+# <base> with one commit, and the task's branch checked out from it (task_worktree). Sets wt.
 task_repo() {
-  local branch origin
-  wt=$(jq -r --arg t "$1" 'select(.task == $t and .event == "opened") | .worktree' "$TEAM_HOME/ledger.jsonl")
-  branch=$(jq -r --arg t "$1" 'select(.task == $t and .event == "opened") | .branch' "$TEAM_HOME/ledger.jsonl")
-  origin=$BATS_TEST_TMPDIR/origin/$1.git
-  mkdir -p "${origin%/*}"
-  git init -q --bare -b "$2" "$origin"
-  git clone -q "$origin" "$wt" 2>/dev/null
-  git -C "${wt:?}" checkout -q -B "$2"
-  put base.txt start
-  commit_all "chore: start" >/dev/null
-  git -C "${wt:?}" push -q -u origin "$2"
-  git -C "${wt:?}" checkout -q -b "$branch"
+  task_worktree "$@"
 }
 
 # on_base <task> <base>: what the caller wrote into wt since task_repo, committed on the task's
@@ -549,7 +539,7 @@ review() {
   run_bin -0 team-brief T14 verify --name verify --set pr="$pr" --set head="$head14" --set findings=2
   assert_contains "$(<"$TEAM_HOME/tasks/T12/brief-rereview.md")" "No PR yet: reviewed at"
   assert_contains "$(<"$TEAM_HOME/tasks/T12/brief-verify.md")" "No PR yet: reviewed at"
-  local rule="Name each listed dependency in \`review.md\` with its version; one \`spec.md\` does not name is a plain \`note\` of scope \`change\`, which goes back: the builder removes it, or the PR records Daniel's decision to keep it."
+  local rule="Name each listed dependency in \`review.md\` with its version; one \`spec.md\` does not name is \`blocking\`: the builder removes it, or the PR records Daniel's decision to keep it."
   local first="An assertion, test or check the change loosens counts as dropped too (a wider match or tolerance, a test marked to fail, retry or run less, a check turned off), every commit on the branch included, whoever made it: name each dropped test and each loosening in \`review.md\` with the reason the change gives for it; one with no reason is **blocking**"
   for brief in "$TEAM_HOME"/tasks/T1[24]/brief-*.md; do
     template=${brief##*brief-}
@@ -576,10 +566,298 @@ $rule" ]]
   assert_contains "$(dropped "$TEAM_HOME/tasks/T12/brief-review.md")" '- `tests/a.bats`: `one`, removed'
 }
 
+@test "a review brief from a task worktree whose .git file names another git directory derives its facts with the recorded one, as from the untouched worktree" {
+  local facts
+  open_t14
+  task_repo T14 main
+  put tests/a.bats '@test "one" {' '  true' '}' '@test "two" {' '  true' '}'
+  put requirements.txt 'requests==2.31'
+  on_base T14 main
+  put tests/a.bats '@test "one" {' '  true' '}'
+  put requirements.txt 'requests==2.32'
+  put CLAUDE.md 'Run the tests.'
+  head=$(commit_all "feat: the change")
+  review "$head"
+  facts=$(jq -c '.values | {instruction_files, dropped_tests, dependencies}' "${output%.md}.json")
+  assert_contains "$facts" '- `CLAUDE.md`, added'
+  assert_contains "$facts" '- `tests/a.bats`: `two`, removed'
+  assert_contains "$facts" '- `requirements.txt`: `requests` `==2.31` to `==2.32`'
+  redirect_worktree_git "$wt"
+  git -C "${wt:?}" status >/dev/null 2>&1 || true
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+  review "$head"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_equal "$(jq -c '.values | {instruction_files, dropped_tests, dependencies}' "${output%.md}.json")" "$facts"
+}
+
 @test "--help documents dropped_tests and dependencies beside instruction_files" {
   run_bin -0 team-brief --help
   assert_contains "$output" "dropped_tests, in the same templates, is derived the same way and never set:"
   assert_contains "$output" "dependencies, in the same templates, is derived the same way and never set:"
-  assert_contains "$output" "a --set of a task fact, of instruction_files, of dropped_tests or of
-dependencies, and an existing brief without --force."
+}
+
+# proofs <brief path>: the value the brief's record holds for proofs.
+proofs() {
+  jq -r .values.proofs "${1%.md}.json"
+}
+
+# proof_doc <name> <covers>: write docs/proofs/<name>.md in wt, covering the paths in <covers>.
+proof_doc() {
+  put "docs/proofs/$1.md" '---' 'kind: proof' "covers: [$2]" 'task: T14' 'verified: 2026-12-17' '---' '' \
+    '# A scan reads each byte' '' '## Metric' 'Bytes read.'
+}
+
+@test "proofs: a proof whose covered file the range changes, and one whose covered directory holds a changed file, are listed; one the range leaves alone is not" {
+  open_t14
+  task_repo T14 main
+  proof_doc scan 'src/scan.rs'
+  proof_doc tree 'other.txt, lib/'
+  proof_doc idle 'idle.txt, quiet/'
+  put src/scan.rs 'fn scan() {}'
+  put lib/deep/a.txt a
+  put idle.txt idle
+  on_base T14 main
+  put src/scan.rs 'fn scan() { read() }'
+  put lib/deep/a.txt b
+  head=$(commit_all "perf: scan")
+  review "$head"
+  assert_equal "$(proofs "$output")" "\`origin/main...$head\` touches code these proofs cover, or edits or deletes them:
+
+- \`docs/proofs/scan.md\` covers \`src/scan.rs\`, which this change touches: say in \`review.md\` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change; a proof with a \`## Machine check\` is checked again at the new code, or loses that section and its directory in the same PR, and a recorded blob that differs from the one at the head is **blocking**
+- \`docs/proofs/tree.md\` covers \`lib/\`, which this change touches: say in \`review.md\` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change; a proof with a \`## Machine check\` is checked again at the new code, or loses that section and its directory in the same PR, and a recorded blob that differs from the one at the head is **blocking**"
+}
+
+@test "proofs: a proof the range edits is listed for a fresh audit, and also as touched when it covers a path the range changes" {
+  open_t14
+  task_repo T14 main
+  proof_doc scan 'src/scan.rs'
+  proof_doc kept 'kept.txt'
+  put src/scan.rs 'fn scan() {}'
+  on_base T14 main
+  put src/scan.rs 'fn scan() { read() }'
+  proof_doc scan 'src/scan.rs'
+  put docs/proofs/scan.md '---' 'kind: proof' 'covers: [src/scan.rs]' 'task: T14' 'verified: 2026-12-18' '---' '' '# A scan' '' '## Metric' 'Bytes.'
+  put docs/proofs/new.md '---' 'kind: proof' 'covers: [new.txt]' 'task: T14' 'verified: 2026-12-18' '---' '' '# New' '' '## Metric' 'Bytes.'
+  head=$(commit_all "perf: scan and its proof")
+  review "$head"
+  local value
+  value=$(proofs "$output")
+  assert_contains "$value" "- \`docs/proofs/new.md\`, which this change edits, so it needs a fresh audit before the merge (\`team proof packet\`)"
+  assert_contains "$value" "- \`docs/proofs/scan.md\` covers \`src/scan.rs\`, which this change touches:"
+  assert_contains "$value" "- \`docs/proofs/scan.md\`, which this change edits, so it needs a fresh audit before the merge (\`team proof packet\`)"
+  [[ $value != *kept.md* ]]
+  [[ $(grep -c '^- ' <<<"$value") -eq 3 ]]
+  # By proof path, a proof's touched line before its edited one.
+  assert_equal "$(grep '^- ' <<<"$value" | sed 's/^- `\([^`]*\)`.*which this change \([a-z]*\).*/\1 \2/')" "docs/proofs/new.md edits
+docs/proofs/scan.md touches
+docs/proofs/scan.md edits"
+}
+
+@test "proofs: a proof the range deletes is listed, and so is one it renames away" {
+  open_t14
+  task_repo T14 main
+  proof_doc gone 'gone.txt'
+  proof_doc moved 'moved.txt'
+  on_base T14 main
+  rm "$wt/docs/proofs/gone.md"
+  git -C "${wt:?}" mv docs/proofs/moved.md docs/proofs/renamed.md
+  head=$(commit_all "docs: drop a proof")
+  review "$head"
+  local value
+  value=$(proofs "$output")
+  assert_contains "$value" "- \`docs/proofs/gone.md\`, which this change deletes: say in \`review.md\` why the bound no longer needs stating, else it is **blocking**"
+  assert_contains "$value" "- \`docs/proofs/moved.md\`, which this change deletes: say in \`review.md\` why the bound no longer needs stating, else it is **blocking**"
+  assert_contains "$value" "- \`docs/proofs/renamed.md\`, which this change edits, so it needs a fresh audit before the merge (\`team proof packet\`)"
+  [[ $(grep -c '^- ' <<<"$value") -eq 3 ]]
+}
+
+@test "proofs: a file one level below docs/proofs/<name>.md is no proof, even where the range changes the code it covers" {
+  open_t14
+  task_repo T14 main
+  put src/scan.rs 'fn scan() {}'
+  on_base T14 main
+  put src/scan.rs 'fn scan() { 1 }'
+  mkdir -p "$wt/docs/proofs/sub"
+  put docs/proofs/sub/x.md '---' 'kind: proof' 'covers: [src/scan.rs]' 'task: T14' 'verified: 2026-12-17' '---' '' '# Nested'
+  head=$(commit_all "perf: change the scan")
+  review "$head"
+  assert_contains "$(proofs "$output")" "touches no code a proof under \`docs/proofs/\` covers, and edits or deletes no proof."
+}
+
+@test "proofs: a proof whose covers cannot be read, and one that is not UTF-8, are listed for reading by hand" {
+  open_t14
+  task_repo T14 main
+  put docs/proofs/nokey.md '---' 'kind: proof' 'task: T14' '---'
+  put docs/proofs/nofront.md '# Not a proof'
+  put docs/proofs/ok.md '---' 'kind: proof' 'covers: [ok.txt]' 'task: T14' 'verified: 2026-12-17' '---'
+  printf -- '---\ncovers: [x.txt] # \xff\n---\n' >"$wt/docs/proofs/bytes.md"
+  put docs/proofs/notes.txt 'not a proof, whatever it holds'
+  put other.txt other
+  head=$(commit_all "docs: proofs")
+  review "$head"
+  assert_equal "$(proofs "$output")" "\`origin/main...$head\` touches code these proofs cover, or edits or deletes them:
+
+- \`docs/proofs/bytes.md\`, which this change edits, so it needs a fresh audit before the merge (\`team proof packet\`)
+- \`docs/proofs/bytes.md\`: cannot be read at \`${head:0:8}\`: read its diff by hand
+- \`docs/proofs/nofront.md\`, which this change edits, so it needs a fresh audit before the merge (\`team proof packet\`)
+- \`docs/proofs/nofront.md\`: cannot be read at \`${head:0:8}\`: read its diff by hand
+- \`docs/proofs/nokey.md\`, which this change edits, so it needs a fresh audit before the merge (\`team proof packet\`)
+- \`docs/proofs/nokey.md\`: cannot be read at \`${head:0:8}\`: read its diff by hand
+- \`docs/proofs/ok.md\`, which this change edits, so it needs a fresh audit before the merge (\`team proof packet\`)"
+}
+
+@test "proofs: a range that touches no covered code and edits no proof gets one line saying so, and the base's own changes are not the head's" {
+  open_t14
+  task_repo T14 main
+  proof_doc scan 'src/scan.rs'
+  put src/scan.rs 'fn scan() {}'
+  on_base T14 main
+  put work.txt work
+  head=$(commit_all "feat: unrelated")
+  git -C "${wt:?}" checkout -q main
+  put src/scan.rs 'fn scan() { read() }'
+  commit_all "perf: the base's own change" >/dev/null
+  git -C "${wt:?}" push -q origin main
+  git -C "${wt:?}" checkout -q feat/T14-team-tooling
+  review "$head"
+  assert_equal "$(proofs "$output")" \
+    "\`origin/main...$head\` touches no code a proof under \`docs/proofs/\` covers, and edits or deletes no proof."
+}
+
+@test "a repository with no proof directory gets the one line too" {
+  open_t14
+  task_repo T14 main
+  put work.txt work
+  head=$(commit_all "feat: work")
+  review "$head"
+  assert_equal "$(proofs "$output")" \
+    "\`origin/main...$head\` touches no code a proof under \`docs/proofs/\` covers, and edits or deletes no proof."
+}
+
+@test "the proofs list holds 30 items, then one line naming how many more and their proofs" {
+  open_t14
+  task_repo T14 main
+  local n
+  for n in $(seq 1 32); do
+    proof_doc "p$(printf '%02d' "$n")" 'src/'
+  done
+  put src/a.txt a
+  on_base T14 main
+  put src/a.txt b
+  head=$(commit_all "perf: touch it all")
+  review "$head"
+  local value
+  value=$(proofs "$output")
+  [[ $(grep -c '^- `docs/proofs/p[0-9]*.md` covers `src/`, which this change touches' <<<"$value") -eq 30 ]]
+  [[ $(grep -c '^- ' <<<"$value") -eq 31 ]]
+  assert_equal "$(tail -n 1 <<<"$value")" '- and 2 more in `docs/proofs/p31.md`, `docs/proofs/p32.md`'
+}
+
+@test "a proof path with a backtick is written as a JSON string" {
+  open_t14
+  task_repo T14 main
+  put 'docs/proofs/odd`name.md' '---' 'kind: proof' 'covers: [src/]' 'task: T14' 'verified: 2026-12-17' '---'
+  put src/a.txt a
+  on_base T14 main
+  put src/a.txt b
+  head=$(commit_all "perf: touch it")
+  review "$head"
+  assert_contains "$(proofs "$output")" '- `"docs/proofs/odd\u0060name.md"` covers `src/`, which this change touches'
+}
+
+@test "proofs is never set, and a list git cannot give is refused with its reason, nothing written" {
+  open_t14
+  task_repo T14 main
+  local head orphan before
+  head=$(git -C "${wt:?}" rev-parse HEAD)
+  run_bin -1 team-brief T14 reviewer --set pr="$pr" --set head="$head" --set checks=c --set "proofs=none"
+  assert_equal "$output" "team-brief: proofs is derived by git from the base and the head the brief names; it cannot be set"
+  code=$BATS_TEST_TMPDIR/code
+  mkdir -p "$code/templates/briefs"
+  copy_bin "$code/bin"
+  printf '%s\n' '{{head}}' '{{proofs}}' >"$code/templates/briefs/x.md"
+  git -C "${wt:?}" checkout -q --orphan elsewhere
+  put other.txt other
+  orphan=$(commit_all "chore: unrelated")
+  git -C "${wt:?}" checkout -q -f feat/T14-team-tooling
+  before=$(cd "$TEAM_HOME/tasks" && find . -type f -printf '%P %s\n' | sort)
+  guard_sandbox
+  run "$code/bin/team-brief" T14 x --set head="$orphan"
+  assert_equal "$status" 1
+  assert_contains "$output" "team-brief: cannot list the proofs origin/main...$orphan changes in ~/agent-team/.claude/worktrees/2 (fatal: "
+  assert_contains "$output" "no merge base)"
+  assert_equal "$(cd "$TEAM_HOME/tasks" && find . -type f -printf '%P %s\n' | sort)" "$before"
+  run "$code/bin/team-brief" T14 x --set head="$head"
+  assert_equal "$status" 0
+}
+
+@test "review_facts.py proofs refuses a range it cannot read with git's reason, as its other subcommands do" {
+  open_t14
+  task_repo T14 main
+  local head
+  head=$(git -C "${wt:?}" rev-parse HEAD)
+  run python3 -I "$BATS_TEST_DIRNAME/../bin/lib/review_facts.py" proofs "$wt" refs/remotes/origin/main "$head"
+  assert_equal "$status" 0
+  assert_equal "$output" "[]"
+  run python3 -I "$BATS_TEST_DIRNAME/../bin/lib/review_facts.py" proofs "$wt" refs/remotes/origin/main no-such-head
+  assert_equal "$status" 1
+  assert_contains "$output" "fatal: "
+  run python3 -I "$BATS_TEST_DIRNAME/../bin/lib/review_facts.py" proofs "$wt" refs/remotes/origin/main
+  assert_equal "$status" 2
+}
+
+@test "every review brief holds the Proofs section right after the Tests and dependencies one" {
+  open_t14
+  open_t12
+  task_repo T12 dev
+  put src/a.txt a
+  proof_doc scan 'src/'
+  on_base T12 dev
+  put src/a.txt b
+  local reviewed12 head12 reviewed14 head14 brief next
+  reviewed12=$(commit_all "perf: touch it")
+  put work.txt fix
+  head12=$(commit_all "fix: finding 2")
+  event T12 review "$(jq -cn --arg h "$reviewed12" '{verdict: "findings", head: $h, sent_back: [2]}')"
+  task_repo T14 main
+  reviewed14=$(git -C "${wt:?}" rev-parse HEAD)
+  put work.txt fix
+  head14=$(commit_all "fix: finding 2")
+  event T14 review "$(jq -cn --arg h "$reviewed14" '{verdict: "findings", head: $h, sent_back: [2]}')"
+  run_bin -0 team-brief T12 reviewer --name review --set head="$head12" --set checks=c
+  run_bin -0 team-brief T12 rereview --name rereview --set head="$head12"
+  run_bin -0 team-brief T12 verify --name verify --set head="$head12" --set findings=2
+  run_bin -0 team-brief T14 reviewer --name review --set pr="$pr" --set head="$head14" --set checks=c
+  run_bin -0 team-brief T14 rereview --name rereview --set pr="$pr" --set head="$head14"
+  run_bin -0 team-brief T14 verify --name verify --set pr="$pr" --set head="$head14" --set findings=2
+  for brief in "$TEAM_HOME"/tasks/T1[24]/brief-*.md; do
+    next=$(sed -n '/^## Tests and dependencies$/,${/^## /p}' "$brief" | sed -n 2p)
+    assert_equal "$next" "## Proofs"
+    assert_contains "$(sed -n '/^## Proofs$/,/^## [^P]/p' "$brief")" "$(proofs "$brief")"
+  done
+  assert_contains "$(proofs "$TEAM_HOME/tasks/T12/brief-review.md")" '- `docs/proofs/scan.md` covers `src/`, which this change touches'
+}
+
+@test "an optimize task's review brief holds the reviewer's path partial, a feature task's none" {
+  open_task T14 home feat/T14-team-tooling agent-team/.claude/worktrees/2 optimize
+  open_task T12 home feat/T12-other agent-team/.claude/worktrees/1
+  task_repo T14 main
+  local head
+  head=$(git -C "${wt:?}" rev-parse HEAD)
+  run_bin -0 team-brief T14 reviewer --set pr="$pr" --set head="$head" --set checks=c
+  assert_contains "$(<"$TEAM_HOME/tasks/T14/brief.md")" $'\n\n## This is an optimize task\n\nThe PR must add or change a proof under `docs/proofs/`, in the shape of `'"$(cd "$BATS_TEST_DIRNAME/.." && pwd)"'/templates/proof.md`'
+  [[ $(<"$TEAM_HOME/tasks/T14/brief.md") != *$'\n\n\n## Rules'* ]]
+  task_repo T12 main
+  head=$(git -C "${wt:?}" rev-parse HEAD)
+  run_bin -0 team-brief T12 reviewer --set pr="$pr" --set head="$head" --set checks=c
+  [[ $(<"$TEAM_HOME/tasks/T12/brief.md") != *"optimize task"* ]]
+  [[ $(<"$TEAM_HOME/tasks/T12/brief.md") != *$'\n\n\n## Rules'* ]]
+}
+
+@test "--help documents proofs beside dropped_tests and dependencies" {
+  run_bin -0 team-brief --help
+  assert_contains "$output" "proofs, in the same templates, is derived the same way and never set:"
+  assert_contains "$output" "a --set of a task fact, of instruction_files, of dropped_tests, of
+dependencies or of proofs, and an existing brief without --force."
 }

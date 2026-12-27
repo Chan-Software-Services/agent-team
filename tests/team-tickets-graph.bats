@@ -74,7 +74,8 @@ Serial 3 tickets; critical path 3 tickets: 01 → 02 → 03."
   assert_equal "$(texts header | sed '$d' | tail -n +4 | paste -sd' ')" \
     "No ticket has build minutes yet, so each weighs 1 and the totals count tickets."
   assert_equal "$(count 'class="minutes"')" 0
-  [[ $(texts header | tail -1) =~ ^As\ of\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}\ UTC\.$ ]]
+  # With no zone.json the zone is UTC, nothing wrong, so no zone is named.
+  [[ $(texts header | tail -1) =~ ^As\ of\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}\.$ ]]
   assert_equal "$(count 'class="phase"')" 1
   assert_contains "$(cat "$page")" ">phase 1</text>"
   no_crossing
@@ -156,6 +157,22 @@ waiting
 blocked
 critical path"
   no_crossing
+}
+
+@test "a built ticket has its box and colour, and the legend names built only then, on a page wide enough for it" {
+  ticket 01-one "Blocked by: None"
+  ticket 02-two "Blocked by: 01"
+  event T172 worktree-added "$(jq -cn --arg wt "$wt" '{project: "proj", branch: "feat/T172-x--01", base: "feat/T172-x",
+    base_sha: "1f2f4a1", worktree: "\($wt)--01", ticket: "01"}')"
+  ticket_done 01
+  draw
+  assert_equal "$(texts head)" "01 built
+02 blocked"
+  assert_equal "$(box 01 fill)" "#ede9fe"
+  assert_equal "$(grep -o '<g class="legend">.*</g>' "$page" | grep -o '<text[^>]*>[^<]*' | sed 's/.*>//' | paste -sd,)" \
+    "done,built,running,ready,waiting,blocked,critical path"
+  # Seven entries and the margins take 668 pixels, past the 640 a one-column graph is otherwise.
+  assert_contains "$(cat "$page")" 'width="668"'
 }
 
 @test "a long slug wraps onto more lines, never cut, and a word longer than a line splits with a dash" {
@@ -324,6 +341,25 @@ HTML
 2 edges, 1 boxes"
 }
 
+# Daniel's zone: the page's "As of" line is their wall time with no zone named, and " UTC" follows
+# it only when zone.json is bad.
+@test "the page's As of line is the wall time in Daniel's zone, and the UTC time with UTC after it when zone.json is bad" {
+  ticket 01-one "Blocked by: None"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  local before after line
+  before=$(TZ=Pacific/Kiritimati date '+%Y-%m-%d %H:%M')
+  draw
+  after=$(TZ=Pacific/Kiritimati date '+%Y-%m-%d %H:%M')
+  line=$(texts header | tail -1)
+  [[ $line == "As of $before." || $line == "As of $after." ]]
+  # The zone's time is not the machine's (UTC).
+  [[ $before != "$(date '+%Y-%m-%d %H:%M')" ]]
+
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  draw
+  [[ $(texts header | tail -1) =~ ^As\ of\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}\ UTC\.$ ]]
+}
+
 @test "a task with no tickets gets a page saying so, with no legend and no graph" {
   rm -r "${tickets:?}"
   run_bin -0 --separate-stderr team-tickets T172 --html "$page"
@@ -331,7 +367,7 @@ HTML
   assert_equal "$stderr" "team-tickets: T172 has no tickets in its open worktrees"
   assert_equal "$(texts header | sed '$d')" "T172 toil
 No tickets in T172&#x27;s open worktrees."
-  [[ $(texts header | tail -1) == "As of "*" UTC." ]]
+  [[ $(texts header | tail -1) == "As of "*"." ]]
   assert_equal "$(count 'class="legend"') $(count 'class="ticket"') $(count 'class="phase"')" "0 0 0"
 }
 
@@ -377,12 +413,12 @@ No tickets in T172&#x27;s open worktrees."
 
 @test "--help documents --html and --graph, when to make the graph and how to attach it, and no longer says it never writes" {
   run_bin -0 team-tickets --help
-  assert_contains "$output" "Usage: team-tickets T<n> [--check | --json | --html <file> | --graph]"
+  assert_contains "$output" "Usage: team-tickets T<n> [--check | --json [--events <file>] | --html <file> | --graph]"
   assert_contains "$output" "--html <file> writes the tickets as one self-contained HTML page"
   assert_contains "$output" "--graph writes that page as tickets.html and a PNG of it as tickets.png"
   assert_contains "$output" "The PNG is headless Chrome's screenshot of the page"
   [[ $output != *"never writes"* ]]
-  assert_contains "$(tr '\n' ' ' <<<"$output")" "Make the graph for the plan ask to Daniel and when Daniel asks how a building task stands, and attach its PNG with team-ask --attach or team-post --attach."
+  assert_contains "$(tr '\n' ' ' <<<"$output")" "Make the graph for the plan ask to Daniel and when Daniel asks how a building task stands, and attach its PNG with team ask --attach or team post --attach."
 }
 
 # The stub Chrome --graph runs through TEAM_CHROME, which notes the profile directory it was given

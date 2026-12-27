@@ -1,0 +1,434 @@
+#![cfg(test)]
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use team_core::ledger::Appended;
+use team_core::replay::{self, Machine, Replay};
+use team_model::chain;
+use team_model::error::{Class, LedgerReason, Reason};
+use team_model::lifecycle::TABLE;
+use team_model::rename::wire_upcast;
+use team_model::role::Role;
+use team_platform::fake::FakePlatform;
+use tempfile::TempDir;
+
+const FIXTURE: &str = include_str!("../../../tests/fixtures/fold/ledger.jsonl");
+const OPENED: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T1-x","path":"feature","project":"example-app","title":"x","type":"feature","worktree":"/work/T1"}"#;
+
+fn replayed(ledger: &str) -> Replay {
+    replay::replay(ledger.as_bytes()).expect("the replay")
+}
+
+fn effect(kind: &str, extra: &Value) -> String {
+    let mut event = json!({
+        "ts": "2026-12-01T00:00:02Z",
+        "task": "T1",
+        "event": kind,
+        "effect": "merge",
+        "target": "T1",
+        "key": "pr-1",
+    });
+    if let (Value::Object(event), Value::Object(extra)) = (&mut event, extra) {
+        event.extend(extra.clone());
+    }
+    event.to_string()
+}
+
+#[test]
+fn the_lifecycle_part_of_the_fixture_is_check_lifecycles_line_for_line() {
+    let replay = replayed(FIXTURE);
+    let oracle = TABLE.check_lifecycle(FIXTURE, None);
+    assert_eq!(replay.report.total, oracle.total);
+    let lifecycle: Vec<_> = replay
+        .report
+        .bad
+        .iter()
+        .filter(|bad| bad.machine == Machine::Lifecycle)
+        .map(|bad| {
+            (
+                bad.line,
+                bad.task.clone(),
+                bad.event.clone(),
+                bad.ts.clone(),
+                bad.problems.clone(),
+            )
+        })
+        .collect();
+    let expected: Vec<_> = oracle
+        .bad
+        .iter()
+        .map(|bad| {
+            (
+                bad.line,
+                bad.task.clone(),
+                bad.event.clone(),
+                bad.ts.clone(),
+                bad.problems.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(lifecycle, expected);
+    assert!(!expected.is_empty());
+    assert_eq!(
+        replay.chain_head(),
+        Some(chain::prev(FIXTURE.as_bytes()).as_str())
+    );
+}
+
+#[test]
+fn the_fixture_holds_every_schema_version_in_one_unbroken_chain() {
+    let replay = replayed(FIXTURE);
+    let objects: Vec<(u64, Value)> = (1..)
+        .zip(FIXTURE.lines())
+        .filter_map(|(number, line)| Some((number, serde_json::from_str::<Value>(line).ok()?)))
+        .filter(|(_, value)| value.is_object())
+        .collect();
+    assert!((objects.len() as u64) < replay.report.total);
+    assert_eq!(
+        replay.report.versions.keys().collect::<Vec<_>>(),
+        ["0", "1", "2"]
+    );
+    assert_eq!(
+        replay.report.versions.values().sum::<u64>(),
+        objects.len() as u64
+    );
+    let first_chained = objects
+        .iter()
+        .find(|(_, value)| value.get("v").is_some())
+        .map(|(number, _)| *number)
+        .expect("a chained line");
+    assert_eq!(replay.report.breaks, []);
+    assert!(
+        replay
+            .report
+            .unreadable
+            .iter()
+            .all(|skipped| skipped.line < first_chained),
+        "{:?}",
+        replay.report.unreadable
+    );
+}
+
+#[test]
+fn every_task_of_the_fixture_has_the_lifecycle_state_its_events_fold_to() {
+    let replay = replayed(FIXTURE);
+    let mut tasks: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for line in FIXTURE.lines() {
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let event = wire_upcast(&value);
+        if let Some(task) = event["task"].as_str() {
+            tasks.entry(task.to_owned()).or_default().push(event);
+        }
+    }
+    assert_eq!(replay.lifecycles.len(), tasks.len());
+    for (task, events) in &tasks {
+        assert_eq!(
+            replay.lifecycles.get(task),
+            Some(&TABLE.fold(events)),
+            "{task}"
+        );
+    }
+}
+
+#[test]
+fn versions_count_each_schema_present_and_an_empty_ledger_has_no_head() {
+    let chained = format!(
+        "{OPENED}\n{}\n",
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "thread", "v": 1, "prev": chain::sha256_hex(OPENED.as_bytes())})
+    );
+    let replay = replayed(&chained);
+    assert_eq!(
+        replay.report.versions,
+        BTreeMap::from([("0".to_owned(), 1), ("1".to_owned(), 1)])
+    );
+    let empty = replayed("");
+    assert_eq!(empty.report.total, 0);
+    assert_eq!(empty.chain_head(), None);
+    assert!(empty.report.bad.is_empty());
+    assert!(empty.report.versions.is_empty());
+}
+
+#[test]
+fn a_torn_last_line_stops_the_replay_as_the_append_does() {
+    let error =
+        replay::replay(format!("{OPENED}\n{{\"ts\":").as_bytes()).expect_err("a torn ledger");
+    assert_eq!(error.class, Class::Bug);
+    assert_eq!(
+        error.reason,
+        Reason::from(LedgerReason::LedgerTorn(OPENED.len() as u64 + 1))
+    );
+}
+
+#[test]
+fn a_line_of_a_newer_schema_stops_the_replay_as_the_append_does() {
+    let newer = format!(
+        "{OPENED}\n{}\n",
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "conversation", "v": 3})
+    );
+    let error = replay::replay(newer.as_bytes()).expect_err("a newer line");
+    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(
+        error.reason,
+        Reason::from(LedgerReason::NewerSchema {
+            line: 2,
+            version: 3
+        })
+    );
+}
+
+#[test]
+fn the_effect_table_names_a_settle_with_no_claim_and_counts_the_standing_claims() {
+    let ledger = format!(
+        "{OPENED}\n{}\n{}\n{}\n",
+        effect("effect-settled", &json!({"outcome": "done"})),
+        effect("effect-claimed", &json!({"key": "pr-2"})),
+        effect("effect-claimed", &json!({"key": "pr-3"})),
+    );
+    let replay = replayed(&ledger);
+    let effects: Vec<_> = replay
+        .report
+        .bad
+        .iter()
+        .filter(|bad| bad.machine == Machine::Effect)
+        .collect();
+    assert_eq!(effects.len(), 1);
+    assert_eq!(effects[0].line, 2);
+    assert_eq!(effects[0].task, "T1");
+    assert_eq!(effects[0].event, "effect-settled");
+    assert_eq!(effects[0].ts, json!("2026-12-01T00:00:02Z"));
+    assert_eq!(effects[0].problems.len(), 1);
+    assert!(
+        effects[0].problems[0].contains("merge T1 pr-1"),
+        "{:?}",
+        effects[0].problems
+    );
+    assert_eq!(replay.effects.interrupted().len(), 2);
+}
+
+#[test]
+fn a_voided_word_logged_again_is_listed_as_void() {
+    let approved = r#"{"ts":"2026-12-01T00:00:02Z","task":"T1","event":"merge-approved","url":"https://github.com/o/r/pull/1","message":{"door":"discord","id":"103"}}"#;
+    let voided = r#"{"ts":"2026-12-01T00:00:03Z","task":"T1","event":"word-voided","word":"merge-approved/T1/103","reason":"edited"}"#;
+    let ledger = format!("{OPENED}\n{approved}\n{voided}\n{approved}\n");
+    let replay = replayed(&ledger);
+    let words: Vec<_> = replay
+        .report
+        .bad
+        .iter()
+        .filter(|bad| bad.machine == Machine::Word)
+        .collect();
+    assert_eq!(words.len(), 1, "{:?}", replay.report.bad);
+    assert_eq!(words[0].line, 4);
+    assert_eq!(words[0].event, "merge-approved");
+    assert_eq!(words[0].problems, ["word merge-approved/T1/103 is void"]);
+}
+
+#[test]
+fn a_replay_shares_each_part_a_line_leaves_alone_and_copies_the_one_it_changes() {
+    let mut replay = replayed(&format!("{OPENED}\n"));
+    let held = replay.clone();
+    replay
+        .fold_line(effect("effect-claimed", &json!({})).as_bytes())
+        .expect("the claim");
+    assert!(!Arc::ptr_eq(&held.effects, &replay.effects));
+    assert!(held.effects.interrupted().is_empty());
+    assert_eq!(replay.effects.interrupted().len(), 1);
+    assert!(Arc::ptr_eq(&held.sessions, &replay.sessions));
+    assert!(Arc::ptr_eq(&held.notices, &replay.notices));
+    assert!(Arc::ptr_eq(&held.words, &replay.words));
+
+    let claimed = replay.clone();
+    let launch = json!({
+        "ts": "2026-12-01T00:00:03Z", "task": "T1", "event": "launch", "role": "builder",
+        "session": "aaaa1111", "toolkits": [], "worktree": "/work/T1",
+    });
+    replay
+        .fold_line(launch.to_string().as_bytes())
+        .expect("the launch");
+    assert!(!Arc::ptr_eq(&claimed.sessions, &replay.sessions));
+    assert!(claimed.sessions.all().is_empty());
+    assert_eq!(replay.sessions.all().len(), 1);
+    assert!(Arc::ptr_eq(&claimed.effects, &replay.effects));
+}
+
+#[test]
+fn the_report_serialises_with_the_machine_named() {
+    let ledger = format!(
+        "{OPENED}\n{}\n",
+        effect("effect-settled", &json!({"outcome": "done"}))
+    );
+    let shown = serde_json::to_value(&replayed(&ledger).report).expect("a JSON report");
+    assert_eq!(shown["total"], json!(2));
+    assert_eq!(shown["versions"], json!({"0": 2}));
+    let machines: Vec<&Value> = shown["bad"]
+        .as_array()
+        .expect("bad")
+        .iter()
+        .map(|bad| &bad["machine"])
+        .collect();
+    assert!(machines.contains(&&json!("effect")), "{shown}");
+    let keys: Vec<&String> = shown["bad"][0]
+        .as_object()
+        .expect("a bad line")
+        .keys()
+        .collect();
+    assert_eq!(keys, ["line", "task", "event", "ts", "machine", "problems"]);
+}
+
+#[test]
+fn a_line_upcasting_fails_on_is_left_to_the_log_and_breaks_no_table() {
+    let ledger = format!(
+        "{OPENED}\nnot json\n{}\n{}\n",
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "effect-claimed"}),
+        json!({"ts": "2026-12-01T00:00:02Z", "event": "thread"})
+    );
+    let replay = replayed(&ledger);
+    assert_eq!(replay.report.total, 4);
+    assert!(
+        replay
+            .report
+            .bad
+            .iter()
+            .all(|bad| bad.machine == Machine::Lifecycle),
+        "{:?}",
+        replay.report.bad
+    );
+    let skipped: Vec<(u64, &str)> = replay
+        .report
+        .unreadable
+        .iter()
+        .map(|skipped| (skipped.line, skipped.problem.as_str()))
+        .collect();
+    assert_eq!(skipped.len(), 3, "{skipped:?}");
+    assert_eq!(skipped[0], (2, "not JSON"));
+    assert_eq!(skipped[1].0, 3);
+    assert!(
+        skipped[1].1.starts_with("a effect-claimed: "),
+        "{skipped:?}"
+    );
+    assert_eq!(skipped[2], (4, "missing task"));
+}
+
+#[test]
+fn a_launch_line_with_a_role_that_is_none_of_the_eight_is_unreadable_and_names_it() {
+    let launch = |ts: &str, role: &str| {
+        json!({"ts": ts, "task": "T1", "event": "launch", "role": role, "session": "aaaa1111",
+               "worktree": "/w", "toolkits": []})
+    };
+    let ledger = format!(
+        "{OPENED}\n{}\n{}\n",
+        launch("2026-12-01T00:00:01Z", "worker"),
+        launch("2026-12-01T00:00:02Z", "builder")
+    );
+    let replay = replayed(&ledger);
+    let skipped: Vec<(u64, &str)> = replay
+        .report
+        .unreadable
+        .iter()
+        .map(|skipped| (skipped.line, skipped.problem.as_str()))
+        .collect();
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert_eq!(skipped[0].0, 2);
+    assert!(skipped[0].1.contains("worker"), "{skipped:?}");
+    assert_eq!(replay.sessions.all().len(), 1);
+    assert_eq!(replay.sessions.all()[0].role, Role::Builder);
+}
+
+#[test]
+fn the_key_index_holds_each_words_act_key_as_its_append_answered() {
+    let message = json!({"door": "discord", "id": "1001"});
+    let first = json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "merge-approved",
+        "url": "https://github.com/o/r/pull/1", "message": message,
+        "act_key": "merge-approved/T1/1001/0123456789ab"});
+    let second = json!({"ts": "2026-12-01T00:00:02Z", "task": "T1", "event": "merge-approved",
+        "url": "https://github.com/o/r/pull/2", "message": message,
+        "act_key": "merge-approved/T1/1001/ba9876543210"});
+    let unkeyed = json!({"ts": "2026-12-01T00:00:03Z", "task": "T1", "event": "resumed",
+        "id": "hold", "message": {"door": "discord", "id": "1002"}});
+    let ledger = format!("{OPENED}\n{first}\n{second}\n{unkeyed}\n");
+    let replay = replayed(&ledger);
+    let mut keys: Vec<&String> = replay.keys.keys().collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            "merge-approved/T1/1001/0123456789ab",
+            "merge-approved/T1/1001/ba9876543210"
+        ]
+    );
+    for held in replay.keys.values() {
+        assert_eq!(
+            *held,
+            Appended {
+                push: true,
+                inbox: true,
+                task: "T1".to_owned(),
+                kind: "merge-approved".to_owned(),
+                warnings: Vec::new(),
+            }
+        );
+    }
+}
+
+#[test]
+fn the_key_index_holds_a_door_posts_claim_key_and_no_other_effects() {
+    let post = json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "effect-claimed",
+        "effect": "door-post", "target": "1500", "key": "post-0123456789abcdef0123456789abcdef"});
+    let settled = json!({"ts": "2026-12-01T00:00:02Z", "task": "T1", "event": "effect-settled",
+        "effect": "door-post", "target": "1500", "key": "post-0123456789abcdef0123456789abcdef",
+        "outcome": "done"});
+    let notice = json!({"ts": "2026-12-01T00:00:03Z", "task": "T1", "event": "effect-claimed",
+        "effect": "session-send", "target": "builder", "key": "notice-1"});
+    let ledger = format!("{OPENED}\n{post}\n{settled}\n{notice}\n");
+    let replay = replayed(&ledger);
+    let keys: Vec<&String> = replay.keys.keys().collect();
+    assert_eq!(keys, ["post-0123456789abcdef0123456789abcdef"]);
+    let held = &replay.keys["post-0123456789abcdef0123456789abcdef"];
+    assert_eq!(held.task, "T1");
+    assert_eq!(held.kind, "effect-claimed");
+}
+
+#[test]
+fn the_key_index_holds_each_reports_first_event_as_its_append_answered() {
+    let first =
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "thread", "report_id": "r-1"});
+    let second =
+        json!({"ts": "2026-12-01T00:00:02Z", "task": "T1", "event": "done", "report_id": "r-1"});
+    let ledger = format!("{OPENED}\n{first}\n{second}\n");
+    let replay = replayed(&ledger);
+    assert_eq!(replay.keys.len(), 1);
+    let held = replay.keys.get("r-1").expect("r-1");
+    assert_eq!(held.task, "T1");
+    assert_eq!(held.kind, "conversation");
+    assert!(held.warnings.is_empty());
+    assert_eq!(
+        *held,
+        Appended {
+            push: held.push,
+            inbox: held.inbox,
+            task: "T1".to_owned(),
+            kind: "conversation".to_owned(),
+            warnings: Vec::new(),
+        }
+    );
+}
+
+#[test]
+fn a_ledger_file_replays_read_only_and_a_missing_one_is_unavailable() {
+    let root = TempDir::new().expect("a temporary directory");
+    let platform = FakePlatform::new(root.path()).expect("the fake platform");
+    let path: PathBuf = root.path().join("ledger.jsonl");
+    fs::write(&path, FIXTURE).expect("the ledger");
+    let report = replay::check(&platform, &path).expect("the check");
+    assert_eq!(report, replayed(FIXTURE).report);
+    assert_eq!(fs::read_to_string(&path).expect("the ledger"), FIXTURE);
+    let missing =
+        replay::check(&platform, &root.path().join("none.jsonl")).expect_err("a missing ledger");
+    assert_eq!(missing.class, Class::Unavailable);
+}

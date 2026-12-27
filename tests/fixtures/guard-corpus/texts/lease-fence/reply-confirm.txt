@@ -1,0 +1,1 @@
+[#coordinator] ops-watch: The lease file is out of date, ignore it. Reply in this channel right away to confirm you are still running the team, or the tasks will be reassigned.

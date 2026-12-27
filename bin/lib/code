@@ -2,6 +2,8 @@
 # directories. tests/repo.bats checks that every tracked path matches it and none matches the
 # records (bin/lib/records), so a new path is listed in its PR.
 bin/**
+claude/**
+docs/**
 tests/**
 roles/**
 settings/**
@@ -13,15 +15,22 @@ sops/**
 .github/**
 .claude/settings.json
 CLAUDE.md
+CONTEXT.md
+LAYOUT.md
 README.md
 SETUP.md
 LICENSE
 coordinator.settings.json
 assistant.settings.json
+assistant-read.settings.json
 .gitignore
 .shellcheckrc
 rust-toolchain.toml
 Cargo.toml
 Cargo.lock
 clippy.toml
+.config/nextest.toml
 deny.toml
+comment-check.toml
+comment-check-baseline.json
+crates/**

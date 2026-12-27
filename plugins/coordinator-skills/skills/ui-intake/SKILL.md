@@ -58,7 +58,7 @@ It leaves you out of each note, and only one runs at a time, since Daniel has on
    `team-worker` still refuses it this toolkit: it reads the window only by `team-ui T<n> --capture`.
 4. Log `team-log T<n> waiting on=Daniel reason="walk in <#id>"`, post `<#id>` in the task's thread and `#coordinator`; `waiting.md` lists the walk from its start on.
 5. A message of Daniel's in the task's thread during it is no walk note: point them at `<#id>`, unless it is the stop.
-6. Stop it with `team-ui T<n> --walk stop` on Daniel's word in the task's thread or `#coordinator`, or on the planner's `DONE`, whichever comes first, since it holds the window's one walk until then, and with it stopped the planner's captures refuse.
+6. Stop it with `team-ui T<n> --walk stop` on Daniel's word in the task's thread or `#coordinator`, or on the planner's `done` report, whichever comes first, since it holds the window's one walk until then, and with it stopped the planner's captures refuse.
 7. `team-sweep`'s `walk-stale` finding, for either kind of walk, says a walk has had no message from Daniel in 4 hours, so it no longer keeps its stack up or stows last.
    Ask Daniel in the task's thread whether it goes on: if not, `team-ui T<n> --walk stop`; if so, stop it and start it again in the form the finding names, `--in interview` included, with a new word when it used `--reseeded`.
    A stopped stack is the planner's to start again; a later message of Daniel's in an interview walk also makes it count again.
@@ -80,6 +80,6 @@ Read the files of the `tasks/T<n>/ui/capture-<k>/` that `ui-capture`'s line name
 - A capture's files stay on the machine that took it: the team home's git ignores `tasks/*/ui/`, so no checkpoint, records commit or handoff carries one, and `team-close` removes it when the task closes.
   A worker on another machine after a handoff has no capture: give it the page and the element in words.
 - You never post a capture.
-  A walk's planner, in its interview thread, posts only `page.png` and `element.png` of a capture, images and never a capture's text, by Daniel's decision (T222's D2), under `team-post`'s guards: the page's port is one of the task's own stack, or the one named by Daniel's word, at the walk's start, that the primary was just reseeded, and no file of the capture holds an address outside the fixture domains.
+  A walk's planner, in its interview thread, posts only `page.png` and `element.png` of a capture, images and never a capture's text, by Daniel's decision (T222's D2), under `team post`'s guards: the page's port is one of the task's own stack, or the one named by Daniel's word, at the walk's start, that the primary was just reseeded, and no file of the capture holds an address outside the fixture domains.
   Each posted image stays in that thread, and is retracted only for a mistake.
   Anywhere else, a brief points at a capture.

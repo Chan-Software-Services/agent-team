@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
-# team-ci-wait: a wait on a PR's GitHub checks, or with --run on one workflow run's jobs, that always
-# ends, whatever GitHub shows.
+# team-ci-wait: a wait on a PR's GitHub checks, or with --run on one workflow run's jobs, that
+# always ends, whatever GitHub shows.
 
 load helpers/common
+load helpers/github-api
 
 setup() {
   sandbox
@@ -15,44 +16,63 @@ setup() {
   export GH_DIR=$BATS_TEST_TMPDIR/gh
   mkdir -p "$GH_DIR"
   echo 0 >"$GH_DIR/look"
+  github_stub_setup
+  # Each look reads GitHub again, with no time passing between two looks but the stub sleep's.
+  export TEAM_GITHUB_FRESH_SECONDS=0
   stub_gh
   stub_sleep
   pr OPEN "$head"
   head_runs 0
   running 0 0
+  # dev is unprotected, so --merge-group's read of its rules reads the branch alone.
+  answer 0 branch '{"protected": false}'
 }
 
-# answer <look> <what> <answer>: from look <look> on, gh answers <what> (view, checks, runs, running,
-# run-<run id>, jobs-<run id> or job-<job id>) with <answer>: JSON, "fail" (gh cannot reach GitHub) or, for checks, "none" (gh's
-# "no checks reported").
+# answer <look> <what> <answer>: from look <look> on, gh answers <what> (view, checks, runs,
+# running, run-<run id>, jobs-<run id>, job-<job id>, log-<job id> (the job's log, its text), files
+# (the PR's changed paths, one per line, as gh api --jq prints them) or compare) with <answer>: JSON
+# (for log-<job id> and files, text), "fail" (gh cannot reach GitHub), "limited:<refusal>" (a
+# refusal for the limit, github_limited's arguments: "limited:primary", "limited:retry-after 60")
+# or, for checks, "none" (no check run and no status).
 answer() {
   printf '%s\n' "$3" >"$GH_DIR/$2.$1"
 }
 
-# pr <state> <head> [<look>]: the PR as gh pr view shows it, from <look> on (default 0).
+# pr <state> <head> [<look>]: the PR (OPEN, MERGED or CLOSED) as GitHub's pulls/<n> shows it, from
+# <look> on (default 0).
 pr() {
-  answer "${3:-0}" view "$(jq -cn --arg state "$1" --arg head "$2" '{state: $state, headRefOid: $head}')"
+  answer "${3:-0}" view "$(jq -cn --arg state "$1" --arg head "$2" '{number: 217,
+    state: (if $state == "OPEN" then "open" else "closed" end), merged: ($state == "MERGED"),
+    head: {sha: $head, ref: "feat/T14-work"}, title: "OUTPUT-MARKER"}')"
 }
 
-# check <name> <state> [<run id> [<job id>]]: one check as gh pr checks --json shows it, its bucket
-# from its state, its link an Actions job link of run <run id> and job <job id> (default 9<run id>;
-# no run given: a commit status's link).
+# check <name> <state> [<run id> [<job id>]]: one check of the head as GitHub's REST API shows it,
+# <state> as gh pr checks names it: with <run id>, a check run whose html_url is an Actions job link
+# of run <run id> and job <job id> (default 9<run id>); with none, a commit status for SUCCESS,
+# PENDING, FAILURE or ERROR, else a check run, each linked outside Actions.
 check() {
-  jq -cn --arg name "$1" --arg state "$2" --arg run "${3:-}" --arg job "${4:-9${3:-}}" '{name: $name, state: $state,
-    bucket: ({SUCCESS: "pass", SKIPPED: "skipping", FAILURE: "fail", CANCELLED: "cancel"}[$state] // "pending"),
-    link: (if $run == "" then "https://ci.example.invalid/\($name)"
-      else "https://github.com/owner/proj/actions/runs/\($run)/job/\($job)" end),
-    workflow: (if $run == "" then "" else "CI" end)}'
+  jq -cn --arg name "$1" --arg state "$2" --arg run "${3:-}" --arg job "${4:-9${3:-}}" '
+    ($state | ascii_downcase) as $s
+    | (if $run == "" then "https://ci.example.invalid/\($name)"
+       else "https://github.com/owner/proj/actions/runs/\($run)/job/\($job)" end) as $link
+    | if $run == "" and ($s | IN("success", "pending", "failure", "error")) then
+        {context: $name, state: $s, target_url: $link, description: "OUTPUT-MARKER"}
+      else
+        {name: $name, html_url: $link, output: {title: "OUTPUT-MARKER"}}
+        + if $s | IN("in_progress", "queued", "pending", "waiting", "requested") then {status: $s, conclusion: null}
+          else {status: "completed", conclusion: $s} end
+      end'
 }
 
-# checks <look> <check>...: the checks from <look> on.
+# checks <look> <check>...: the head's checks from <look> on, its check runs and statuses.
 checks() {
   local look=$1
   shift
   answer "$look" checks "$(jq -cs . <<<"$*")"
 }
 
-# workflow_run <look> <run id> <status> [<conclusion>]: the workflow run as gh api shows it, from <look> on.
+# workflow_run <look> <run id> <status> [<conclusion>]: the workflow run as gh api shows it, from
+# <look> on.
 workflow_run() {
   answer "$1" "run-$2" "$(jq -cn --argjson id "$2" --arg status "$3" --arg conclusion "${4:-}" '{id: $id,
     status: $status, conclusion: (if $conclusion == "" then null else $conclusion end),
@@ -73,46 +93,91 @@ job() {
          conclusion: (.value[$i + 1:] | if . == "" then null else . end)}]}' --args "$@")"
 }
 
-# head_runs <look> [<id>:<name>:<status>]...: the head's workflow runs as gh api lists them, from
-# <look> on (none given: every one completed, so none listed here keeps the wait going).
+# head_runs <look> [<id>:<name>:<status>[:<conclusion>[:<path>]]]...: the head's workflow runs as gh
+# api lists them, from <look> on (none given: every one completed, so none listed here keeps the
+# wait going); <path> the workflow's file (default none).
 head_runs() {
   local look=$1
   shift
   answer "$look" runs "$(jq -cn '{total_count: ($ARGS.positional | length), workflow_runs: [$ARGS.positional[] | split(":")
-    | {id: (.[0] | tonumber), name: .[1], status: .[2], conclusion: null, display_title: "OUTPUT-MARKER"}]}' --args "$@")"
+    | {id: (.[0] | tonumber), name: .[1], status: .[2], conclusion: (.[3] | if . == "" then null else . end), path: .[4],
+       updated_at: "2026-10-30T18:52:11Z", display_title: "OUTPUT-MARKER"}]}' --args "$@")"
 }
 
-# gh answers each read (the PR, its checks, the head's runs, the repository's runs in progress, a
-# run, a run's jobs, a job) from the latest answer at
-# or before the current look; gh pr checks exits 8 while a check is pending, as gh does. Anything
-# unplanned fails.
+# rules_require <context>[:<integration id>]...: dev protected by the active ruleset 41 alone, which
+# requires each context, from the App of <integration id> when given, with no bypass actor, as
+# base_rules reads them (branches/dev, rules/branches/dev, rulesets/41).
+rules_require() {
+  answer 0 branch '{"protected": true}'
+  answer 0 rules "$(jq -cn '[{type: "required_status_checks", ruleset_id: 41, ruleset_source_type: "Repository",
+    parameters: {strict_required_status_checks_policy: false, required_status_checks: [$ARGS.positional[]
+      | (rindex(":")) as $i | if $i != null and (.[$i + 1:] | test("^[0-9]+$"))
+        then {context: .[:$i], integration_id: (.[$i + 1:] | tonumber)} else {context: .} end]}}]' --args "$@")"
+  answer 0 ruleset-41 '{"id": 41, "name": "dev", "bypass_actors": []}'
+}
+
+# gh answers each read (the PR, its head's check runs and statuses, the head's runs, the
+# repository's runs in progress, a run, a run's jobs, a job) from the latest answer at or before the
+# current look, in gh api -i's form through tests/helpers/github-api.bash, a 304 when the read
+# sends the answer's ETag; the merge queue's GraphQL read and a --paginate read print the answer as
+# gh does with no -i. Each call is one line of $GH_DIR/calls, its arguments with -i and an -H
+# header left out. Anything unplanned fails.
 stub_gh() {
   stub_script gh <<'EOF'
+source "$GITHUB_STUB_HELPER"
+github_request "$@"
 n=$(cat "$GH_DIR/look")
-printf '%s\n' "$*" >>"$GH_DIR/calls"
-case "$*" in
-  "pr view 217 --repo owner/proj --json state,headRefOid") what=view ;;
-  "pr checks 217 --repo owner/proj --json name,state,bucket,link,workflow") what=checks ;;
+args=() raw=false
+while (($#)); do
+  case $1 in
+    -i) raw=true ;;
+    -H) shift ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+printf '%s\n' "${args[*]}" >>"$GH_DIR/calls"
+case "${args[*]}" in
+  "api repos/owner/proj/pulls/217") what=view ;;
   "api repos/owner/proj/actions/runs?head_sha="*"&per_page=100") what=runs ;;
   "api graphql "*) what=entry ;;
-  "api repos/owner/proj/commits/"*"/check-runs?filter=latest&per_page=100 --paginate") what=check-runs ;;
+  "api repos/owner/proj/commits/"*"/check-runs?filter=latest&per_page=100 --paginate") what=check-runs-pages ;;
+  "api repos/owner/proj/commits/"*"/check-runs?filter=latest&per_page=100") what=check-runs ;;
   "api repos/owner/proj/commits/"*"/status?per_page=100") what=statuses ;;
   "api repos/owner/proj/actions/runs?status=in_progress&per_page=1") what=running ;;
-  "api repos/owner/proj/actions/runs/"*"/jobs?per_page=100") what=${2%/jobs*} what=jobs-${what##*/} ;;
-  "api repos/owner/proj/actions/runs/"*) what=run-${2##*/} ;;
-  "api repos/owner/proj/actions/jobs/"*) what=job-${2##*/} ;;
-  *) echo "unplanned gh call: $*" >&2; exit 1 ;;
+  "api repos/owner/proj/actions/runs/"*"/jobs?per_page=100") what=${GITHUB_ENDPOINT%/jobs*} what=jobs-${what##*/} ;;
+  "api repos/owner/proj/actions/runs/"*) what=run-${GITHUB_ENDPOINT##*/} ;;
+  "api --allow-escape-sequences repos/owner/proj/actions/jobs/"*"/logs") what=${GITHUB_ENDPOINT%/logs} what=log-${what##*/} ;;
+  "api repos/owner/proj/actions/jobs/"*) what=job-${GITHUB_ENDPOINT##*/} ;;
+  "api repos/owner/proj/branches/dev") what=branch ;;
+  "api repos/owner/proj/rules/branches/dev --paginate") what=rules ;;
+  "api repos/owner/proj/rulesets/"*) what=ruleset-${GITHUB_ENDPOINT##*/} ;;
+  "api repos/owner/proj/pulls/217/files?per_page=100 --paginate --jq .[].filename") what=files ;;
+  "api repos/owner/proj/compare/"*) what=compare ;;
+  *) echo "unplanned gh call: ${args[*]}" >&2; exit 1 ;;
 esac
+# A PR's head's check runs and statuses come from its planned checks, when the test planned some.
+from=$what
+if [[ $what == check-runs || $what == statuses ]] && compgen -G "$GH_DIR/checks.*" >/dev/null; then from=checks; fi
 m=$n
-while ((m >= 0)) && [[ ! -e $GH_DIR/$what.$m ]]; do m=$((m - 1)); done
+while ((m >= 0)) && [[ ! -e $GH_DIR/$from.$m ]]; do m=$((m - 1)); done
 if ((m < 0)); then echo "no answer planned for $what at look $n" >&2; exit 1; fi
-body=$(cat "$GH_DIR/$what.$m")
-case $body in
-  fail) echo "error connecting to api.github.com" >&2; echo "check your internet connection" >&2; exit 1 ;;
-  none) echo "no checks reported on the 'feat/T14-work' branch" >&2; exit 1 ;;
-esac
+body=$(cat "$GH_DIR/$from.$m")
+[[ $body != fail ]] || github_offline
+if [[ $body == limited:* ]]; then
+  read -ra how <<<"${body#limited:}"
+  github_limited "${how[@]}"
+fi
+if [[ $from == checks ]]; then
+  [[ $body != none ]] || body='[]'
+  if [[ $what == check-runs ]]; then
+    body=$(jq -c '[.[] | select(has("context") | not)] | {total_count: length, check_runs: .}' <<<"$body")
+  else
+    body=$(jq -c '{state: "pending", statuses: [.[] | select(has("context"))]}' <<<"$body")
+  fi
+fi
+if $raw; then github_answer 200 "$body"; fi
 printf '%s\n' "$body"
-if [[ $what == checks ]] && jq -e 'any(.[]; .bucket == "pending")' <<<"$body" >/dev/null; then exit 8; fi
 EOF
 }
 
@@ -180,9 +245,16 @@ run_jobs() {
   answer "$look" jobs-7001 "$(jq -cs '{total_count: length, jobs: .}' <<<"$*")"
 }
 
-# The stub sleep moves on to the next look and, after LOOK_LIMIT looks (default 200, 100 minutes),
-# stops the wait with exit 99, so a wait that never ends shows as that exit. The uname stub keeps
-# it ahead of Homebrew's GNU sleep on macOS.
+# gh_calls: the stub gh's calls as stub_calls gh logs them, one JSON array of arguments each, with
+# the reader's -i and its -H header left out.
+gh_calls() {
+  stub_calls gh | jq -c '. as $a | [range(length) | select($a[.] != "-i" and $a[.] != "-H" and (. == 0 or $a[. - 1] != "-H"))
+    | $a[.]]'
+}
+
+# The stub sleep moves on to the next look, and the reader's clock on by its seconds, and, after
+# LOOK_LIMIT looks (default 200), stops the wait with exit 99, so a wait that never ends shows as
+# that exit. The uname stub keeps it ahead of Homebrew's GNU sleep on macOS.
 stub_sleep() {
   stub_command sleep uname
   stub_reply uname Linux
@@ -190,6 +262,7 @@ stub_sleep() {
 n=\$(cat "$GH_DIR/look")
 ((n < \${LOOK_LIMIT:-200})) || exit 99
 echo \$((n + 1)) >"$GH_DIR/look"
+echo \$((\$(cat "\$TEAM_GITHUB_CLOCK") + \$1)) >"\$TEAM_GITHUB_CLOCK"
 EOF
 }
 
@@ -213,7 +286,7 @@ both() {
   assert_equal "${#lines[@]}" 1
   assert_equal "$(jq -r .schema <<<"$output")" team-ci-wait/1
   assert_equal "$(jq -r .text <<<"$output")" "$(sed '/^team-ci-wait: waiting on \(the checks of\|CI run\) /d' <<<"$text_output")"
-  assert_equal "$(jq -r 'keys | join(" ")' <<<"$output")" "failures head outcome schema text"
+  assert_equal "$(jq -r 'keys | join(" ")' <<<"$output")" "failures head limited_until outcome schema text"
 }
 
 @test "T121: a summary check left in_progress on a run that completed ends the wait after 5 minutes, naming the re-run" {
@@ -240,7 +313,8 @@ both() {
   [[ $output != *"still"* ]]
 }
 
-# During a re-run's first seconds, or a push's, gh pr checks may list only another workflow's checks.
+# During a re-run's first seconds, or a push's, gh pr checks may list only another workflow's
+# checks.
 @test "a workflow run still open on the head holds the wait past checks that all passed" {
   checks 0 "$(check zizmor-online SUCCESS 7002)"
   head_runs 0 7001:CI:queued 7002:Zizmor:completed
@@ -338,6 +412,94 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   the PR's: test was not reported for 2 minutes, and the project requires it"
 }
 
+# mergeable <look> <true|false|null>: the PR as GitHub shows it from <look> on with its mergeable
+# field set (true: no conflict with the base, false: a conflict, null: GitHub still computing it),
+# the rest as the latest answer at or before that look gave it.
+mergeable() {
+  local m=$1
+  while [[ ! -e $GH_DIR/view.$m ]]; do m=$((m - 1)); done
+  answer "$1" view "$(jq -c --argjson mergeable "$2" '.mergeable = $mergeable' "$GH_DIR/view.$m")"
+}
+
+@test "a PR that conflicts with its base, where no required check ran, ends as a conflict, not as the PR's failed checks" {
+  required test build
+  mergeable 0 false
+  answer 0 checks none
+  both "$url"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 4
+  assert_equal "$text_output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: owner/proj#217 conflicts with dev at a1b2c3d, so no workflow ran its required checks test and build: merge dev into the branch, then wait on the new head's checks"
+  assert_equal "$(jq -r .outcome <<<"$output")" conflict
+  assert_equal "$(jq -c .failures <<<"$output")" "[]"
+}
+
+@test "a conflicting PR whose required checks all ran is judged by them as today" {
+  required test
+  mergeable 0 false
+  checks 0 "$(check test SUCCESS 7001)"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 0
+  assert_contains "$output" "every check passed on a1b2c3d: test passed"
+}
+
+@test "a conflicting PR with a failed check, and a required check not listed, ends as failed: a conflict is judged on passed checks alone" {
+  required test build
+  mergeable 0 false
+  checks 0 "$(check test FAILURE 7001 81)"
+  job 0 81 runner-1 "Run the tests=failure"
+  run_bin team-ci-wait --json "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -r .outcome <<<"$output")" failed
+}
+
+@test "a PR whose mergeable GitHub has not computed yet is read again: once it is mergeable, the wait goes on to its checks" {
+  required test
+  mergeable 0 null
+  mergeable 2 true
+  checks 0 "$(check test IN_PROGRESS 7001)"
+  workflow_run 0 7001 in_progress
+  head_runs 0 7001:CI:in_progress
+  checks 3 "$(check test SUCCESS 7001)"
+  head_runs 3 7001:CI:completed
+  run_bin team-ci-wait --json "$url"
+  assert_equal "$status" 0
+  assert_equal "$(jq -r .outcome <<<"$output")" passed
+}
+
+@test "a PR whose mergeable stays uncomputed past the settle is not taken as a conflict on a read of null; one that turns false is" {
+  required test
+  mergeable 0 null
+  answer 0 checks none
+  mergeable 6 false
+  run_bin team-ci-wait --json "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -r .outcome <<<"$output")" conflict
+  # The settle's 2 minutes of looks passed at look 4 with the field still null: the wait read again
+  # until GitHub said, and ended at the look that did.
+  assert_equal "$(ended_at)" 6
+}
+
+@test "a PR whose mergeable stays null for a further 2 minutes after the settle ends as before, as the PR's missing check" {
+  required test
+  mergeable 0 null
+  answer 0 checks none
+  run_bin team-ci-wait --json "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -r .outcome <<<"$output")" failed
+  assert_equal "$(ended_at)" 8
+}
+
+@test "a required check never reported on a PR that does not conflict stays the PR's failure" {
+  required test
+  mergeable 0 true
+  answer 0 checks none
+  run_bin team-ci-wait --json "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -r .outcome <<<"$output")" failed
+  assert_equal "$(ended_at)" 4
+}
+
 @test "a required check listed in time, skipped ones too, passes; agent-review, set at a reviewer's verdict, is never missed" {
   required test docs agent-review
   checks 0 "$(check test IN_PROGRESS 7001)"
@@ -366,7 +528,7 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   infrastructure: smoke-shards (1) never started: no runner took it (https://github.com/owner/proj/actions/runs/7001/job/81); rerun it with gh run rerun 7001 --job 81 --repo owner/proj, then run team-ci-wait again
   roll-up: smoke, of smoke-shards (1), left out"
   # Its job is read once, at the end; the roll-up's never.
-  assert_equal "$(stub_calls gh | jq -c 'select(.[1] | contains("/jobs/"))')" '["api","repos/owner/proj/actions/jobs/81"]'
+  assert_equal "$(gh_calls | jq -c 'select(.[1] | contains("/jobs/"))')" '["api","repos/owner/proj/actions/jobs/81"]'
 }
 
 @test "a reading still standing at the deadline ends within its 2 minutes, and the wait always ends" {
@@ -444,7 +606,7 @@ team-ci-wait: every check passed on a1b2c3d: test passed, lint passed"
   # A rereview or verify of a head an earlier review failed: the status GitHub shows is that
   # review's own, set by team-review-status with no link, which the wait would name as the PR's.
   local review
-  review=$(jq -cn '{name: "agent-review", state: "FAILURE", bucket: "fail", link: "", workflow: ""}')
+  review=$(jq -cn '{context: "agent-review", state: "failure", target_url: null, description: "OUTPUT-MARKER"}')
   checks 0 "$(check test SUCCESS 7001)" "$(check lint SUCCESS 7001)" "$review"
   run_bin team-ci-wait "$url" "$head"
   assert_equal "$status" 1
@@ -616,7 +778,7 @@ team-ci-wait: every check passed on 9f8e7d6: test passed"
   run_bin team-ci-wait "$url"
   assert_equal "$status" 75
   assert_equal "$(ended_at)" 10
-  assert_equal "$output" "team-ci-wait: GitHub could not be read for 5 minutes running: gh pr view: error connecting to api.github.com"
+  assert_equal "$output" "team-ci-wait: GitHub could not be read for 5 minutes running: gh api repos/owner/proj/pulls/217: error connecting to api.github.com"
 }
 
 @test "one failing look between good ones neither ends the wait nor advances the stuck clock" {
@@ -646,8 +808,20 @@ team-ci-wait: every check passed on 9f8e7d6: test passed"
   echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$HOME/.local/state/agent-team/offline"
   run_bin team-ci-wait "$url"
   assert_equal "$status" 75
-  assert_equal "$output" "team-ci-wait: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  assert_equal "$output" "team-ci-wait: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   assert_equal "$(stub_calls gh)" ""
+}
+
+@test "the hold's time is Daniel's wall time, and the UTC time with UTC after it when zone.json is bad" {
+  mkdir -p "$HOME/.local/state/agent-team"
+  echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$HOME/.local/state/agent-team/offline"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 75
+  assert_equal "$output" "team-ci-wait: GitHub is unreachable (since 03:05); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin team-ci-wait "$url"
+  assert_equal "$output" "team-ci-wait: GitHub is unreachable (since 13:05 UTC); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
 }
 
 @test "a hold that starts during the wait ends it at the next look" {
@@ -659,8 +833,246 @@ EOF
   run_bin team-ci-wait "$url"
   assert_equal "$status" 75
   assert_contains "$output" "the team is holding"
-  # One look's four reads: the PR, its checks, the head's runs and the repository's runs in progress.
-  assert_equal "$(stub_calls gh | grep -c .)" 4
+  # The base's rules, once (dev unprotected, so its branch alone), then one look's five reads: the
+  # PR, its head's check runs and statuses, the head's runs and the repository's runs in progress.
+  assert_equal "$(stub_calls gh | grep -c .)" 6
+}
+
+# GitHub's rate limit: a wait sleeps it out and goes on, never reading it as an outage (T407).
+
+# fresh_run: the next run from look 0 on the clock's start, with no limit, cache or budget left by
+# the last one.
+fresh_run() {
+  echo 0 >"$GH_DIR/look"
+  github_clock 1795000000
+  rm -rf "${HOME:?}/.local/state/agent-team/github"
+}
+
+# The limit cases plan a budget with 4,000 of its 5,000 requests left, so the budget alone keeps
+# their interval at 30 s, and a refusal's own empty budget adds nothing while its limit stands.
+
+# limit_line <until> [secondary]: the wait's stderr line for a limit until <until> epoch seconds.
+limit_line() {
+  if [[ ${2:-} == secondary ]]; then
+    echo "team-ci-wait: GitHub's secondary rate limit holds the team's requests until $(date -d "@$1" +%H:%M); this is no outage; waiting for it, then looking again"
+  else
+    echo "team-ci-wait: GitHub's API rate limit for core requests is used up until $(date -d "@$1" +%H:%M), when it resets; this is no outage; waiting for it, then looking again"
+  fi
+}
+
+@test "a primary limit met mid-wait is slept out to its reset, said once on stderr, and the wait passes, its clocks not counting the sleep" {
+  t0=$(github_now)
+  github_budget core 5000 1000 $((t0 + 600))
+  checks 0 "$(check test SUCCESS)"
+  answer 1 view limited:primary
+  pr OPEN "$head" 2
+  run_bin --separate-stderr team-ci-wait "$url"
+  assert_equal "$status" 0
+  # Look 0 reads, look 1 is refused, look 2 finds the limit standing and sleeps to its reset plus a
+  # second, then the reading stands for its 2 minutes of look intervals, the limit's sleep left out.
+  assert_equal "$(ended_at)" 6
+  assert_equal "${lines[*]}" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d team-ci-wait: every check passed on a1b2c3d: test passed"
+  assert_equal "$stderr" "$(limit_line $((t0 + 600)))"
+  assert_equal "$(stub_calls sleep | jq -r '.[0]' | paste -sd' ')" "30 30 541 30 30 30"
+  # Nothing is sent while the limit stands: a read at each look but the one that slept it out.
+  assert_equal "$(github_requests | grep -c 'pulls/217 403')" 1
+  assert_equal "$(github_requests | grep -c 'pulls/217')" 6
+  [[ ! -e $HOME/.local/state/agent-team/offline ]]
+  fresh_run
+  github_budget core 5000 1000 $((t0 + 600))
+  run_bin --separate-stderr team-ci-wait --json "$url"
+  assert_equal "$status" 0
+  assert_equal "$(jq -c '[.outcome, .limited_until]' <<<"$output")" "[\"passed\",\"$(date -u -d "@$((t0 + 600))" +%Y-%m-%dT%H:%M:%SZ)\"]"
+  assert_equal "$stderr" "$(limit_line $((t0 + 600)))"
+}
+
+@test "a limit, then GitHub unreachable, ends exit 75 after 5 minutes of the failure alone" {
+  t0=$(github_now)
+  github_budget core 5000 1000 $((t0 + 600))
+  answer 0 view limited:primary
+  answer 2 view fail
+  run_bin --separate-stderr team-ci-wait "$url"
+  assert_equal "$status" 75
+  # The refusal, a look interval, the limit's sleep, then 5 minutes of failing looks.
+  assert_equal "$(ended_at)" 12
+  assert_equal "$output" "team-ci-wait: GitHub could not be read for 5 minutes running: gh api repos/owner/proj/pulls/217: error connecting to api.github.com"
+  assert_equal "$stderr" "$(limit_line $((t0 + 600)))"
+  [[ ! -e $HOME/.local/state/agent-team/offline ]]
+}
+
+@test "a limit never ends a wait but at its deadline, which then names it" {
+  t0=$(github_now)
+  github_budget core 5000 1000 $((t0 + 3600))
+  answer 0 view limited:primary
+  TEAM_CI_WAIT_DEADLINE_SECONDS=300 run_bin --separate-stderr team-ci-wait "$url"
+  assert_equal "$status" 75
+  # The limit's sleep stops at the deadline, and the look after it sends nothing.
+  assert_equal "$(ended_at)" 2
+  assert_equal "$(stub_calls sleep | jq -r '.[0]' | paste -sd' ')" "30 270"
+  assert_equal "$(github_requests)" "repos/owner/proj/pulls/217 403"
+  assert_equal "$output" "team-ci-wait: 5 minutes, and GitHub not read yet: GitHub's API rate limit for core requests is used up until $(date -d "@$((t0 + 3600))" +%H:%M), when it resets; this is no outage: run team-ci-wait again to wait, or report BLOCKED"
+  assert_equal "$stderr" "$(limit_line $((t0 + 3600)))"
+  fresh_run
+  github_budget core 5000 1000 $((t0 + 3600))
+  TEAM_CI_WAIT_DEADLINE_SECONDS=300 run_bin --separate-stderr team-ci-wait --json "$url"
+  assert_equal "$status" 75
+  assert_equal "$(jq -c '[.outcome, .limited_until]' <<<"$output")" "[\"unreadable\",\"$(date -u -d "@$((t0 + 3600))" +%Y-%m-%dT%H:%M:%SZ)\"]"
+}
+
+@test "--look sleeps out a secondary limit inside its grace, and ends unreadable at once on a primary one past it" {
+  t0=$(github_now)
+  checks 0 "$(check test SUCCESS)"
+  answer 0 view "limited:retry-after 60"
+  pr OPEN "$head" 1
+  run_bin --separate-stderr team-ci-wait --look "$url"
+  assert_equal "$status" 0
+  # The limit its own read met is slept out at once, with no look interval before it.
+  assert_equal "$(ended_at)" 1
+  assert_equal "$output" "team-ci-wait: every check passed on a1b2c3d: test passed"
+  assert_equal "$stderr" "$(limit_line $((t0 + 60)) secondary)"
+  assert_equal "$(stub_calls sleep | jq -r '.[0]' | paste -sd' ')" "61"
+  fresh_run
+  rm "$GH_DIR/view.1"
+  github_budget core 5000 1000 $((t0 + 600))
+  answer 0 view limited:primary
+  run_bin --separate-stderr team-ci-wait --look "$url"
+  assert_equal "$status" 75
+  assert_equal "$(ended_at)" 0
+  # No sleep at all: each moves the look on.
+  assert_equal "$output" "team-ci-wait: GitHub's API rate limit for core requests is used up until $(date -d "@$((t0 + 600))" +%H:%M), when it resets; this is no outage: look again after it"
+  assert_equal "$stderr" ""
+  fresh_run
+  github_budget core 5000 1000 $((t0 + 600))
+  run_bin --separate-stderr team-ci-wait --json --look "$url"
+  assert_equal "$status" 75
+  assert_equal "$(jq -c '[.outcome, .head, .limited_until]' <<<"$output")" "[\"unreadable\",null,\"$(date -u -d "@$((t0 + 600))" +%Y-%m-%dT%H:%M:%SZ)\"]"
+}
+
+@test "--json's limited_until is null on an end that met no limit" {
+  checks 0 "$(check test SUCCESS)"
+  run_bin team-ci-wait --json --look "$url"
+  assert_equal "$status" 0
+  assert_equal "$(jq -c '[.outcome, .limited_until]' <<<"$output")" '["passed",null]'
+}
+
+# The interval: 30 s, 60 s while only queued things are pending, raised as the hour's budget falls.
+
+# sleeps: the seconds of each sleep since the last sleeps, on one line, the stub sleep's log then
+# emptied for the next run.
+sleeps() {
+  stub_calls sleep | jq -r '.[0]' | paste -sd' '
+  : >"$STUB_CALLS/sleep.log"
+}
+
+@test "the wait looks every 60 s while every pending check and open run is queued, and every 30 s once one is in progress" {
+  checks 0 "$(check test QUEUED 7001)"
+  head_runs 0 7001:CI:queued
+  checks 3 "$(check test IN_PROGRESS 7001)"
+  head_runs 3 7001:CI:in_progress
+  checks 5 "$(check test SUCCESS 7001)"
+  head_runs 5
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 0
+  assert_equal "$(ended_at)" 9
+  assert_equal "$(sleeps)" "60 60 60 30 30 30 30 30 30"
+  # A queued check beside a run of the head in progress, or beside a check in progress, is waited on
+  # every 30 s.
+  fresh_run
+  rm "$GH_DIR"/checks.* "$GH_DIR"/runs.*
+  checks 0 "$(check test QUEUED 7001)"
+  head_runs 0 7001:CI:in_progress
+  TEAM_CI_WAIT_DEADLINE_SECONDS=120 run_bin team-ci-wait "$url"
+  assert_equal "$status" 75
+  assert_equal "$(sleeps)" "30 30 30 30"
+  fresh_run
+  checks 0 "$(check test QUEUED 7001)" "$(check lint IN_PROGRESS 7001 72)"
+  head_runs 0 7001:CI:queued
+  TEAM_CI_WAIT_DEADLINE_SECONDS=120 run_bin team-ci-wait "$url"
+  assert_equal "$status" 75
+  assert_equal "$(sleeps)" "30 30 30 30"
+}
+
+@test "the queued clock still ends at 20 minutes of quiet looks, looking every 60 s" {
+  checks 0 "$(check "smoke-shards (1)" QUEUED 7001 71)"
+  head_runs 0 7001:CI:queued
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 20
+  assert_equal "$(sleeps)" "$(printf '60 %.0s' {1..20} | sed 's/ $//')"
+  assert_contains "$output" "infrastructure: smoke-shards (1) is still queued after 20 minutes of looks: no runner took it"
+}
+
+@test "the interval rises to 60, 120 and 300 s as the hour's core budget falls under a half, a quarter and a tenth, and is 30 s once it resets" {
+  checks 0 "$(check test IN_PROGRESS 7001)"
+  head_runs 0 7001:CI:in_progress
+  t0=$(github_now)
+  # Each planned budget leaves room for the wait's own requests without crossing the next threshold.
+  for plan in "2000 30 20" "2600 60 10" "3800 120 5" "4600 300 2"; do
+    read -r used seconds looks <<<"$plan"
+    fresh_run
+    github_budget core 5000 "$used" $((t0 + 3600))
+    TEAM_CI_WAIT_DEADLINE_SECONDS=600 run_bin team-ci-wait "$url"
+    assert_equal "$status" 75
+    assert_equal "$(ended_at)" "$looks"
+    assert_equal "$(sleeps | tr ' ' '\n' | sort -u)" "$seconds"
+  done
+  # The deadline still ends the wait at its minutes, the last interval cut to it.
+  fresh_run
+  github_budget core 5000 4600 $((t0 + 3600))
+  TEAM_CI_WAIT_DEADLINE_SECONDS=500 run_bin team-ci-wait "$url"
+  assert_equal "$status" 75
+  assert_equal "$(sleeps)" "300 200"
+  assert_contains "$output" "team-ci-wait: 500 seconds, and checks still pending on a1b2c3d"
+  # A reading whose reset has passed holds nothing: GitHub has given the hour's budget back.
+  fresh_run
+  github_budget core 5000 4600 $((t0 + 300))
+  TEAM_CI_WAIT_DEADLINE_SECONDS=600 run_bin team-ci-wait "$url"
+  assert_equal "$status" 75
+  assert_equal "$(sleeps)" "300 30 30 30 30 30 30 30 30 30 30"
+}
+
+@test "--merge-group's interval follows GraphQL's budget too, which a PR's wait reads nothing under" {
+  trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  entry 0 OPEN "$trial"
+  # The trial commit's checks and the PR head's alike: one in progress.
+  checks 0 "$(check test IN_PROGRESS 7001)"
+  head_runs 0 7001:CI:in_progress
+  t0=$(github_now)
+  mkdir -p "$HOME/.local/state/agent-team/github"
+  jq -n --argjson reset $((t0 + 3600)) --argjson at "$t0" \
+    '{graphql: {limit: 5000, remaining: 400, used: 4600, reset: $reset, at: $at}}' >"$HOME/.local/state/agent-team/github/budget.json"
+  TEAM_CI_WAIT_DEADLINE_SECONDS=600 run_bin team-ci-wait --merge-group "$trial" "$url"
+  assert_equal "$status" 75
+  assert_equal "$(sleeps)" "300 300"
+  echo 0 >"$GH_DIR/look"
+  TEAM_CI_WAIT_DEADLINE_SECONDS=120 run_bin team-ci-wait "$url"
+  assert_equal "$status" 75
+  assert_equal "$(sleeps)" "30 30 30 30"
+}
+
+@test "the grace for a push and a reading that stands look every 30 s; the budget cuts --look's grace to its 2 minutes" {
+  other=9f8e7d6c5b4a39281706f5e4d3c2b1a098765432
+  # Another head's queued checks hold no 60 s look: the wait looks for its push every 30 s.
+  checks 0 "$(check test QUEUED 7001)"
+  head_runs 0 7001:CI:queued
+  run_bin team-ci-wait "$url" "$other"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 4
+  assert_equal "$(sleeps)" "30 30 30 30"
+  # Once the checks pass, the reading stands for its 2 minutes at 30 s a look.
+  echo 0 >"$GH_DIR/look"
+  checks 2 "$(check test SUCCESS 7001)"
+  head_runs 2
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 0
+  assert_equal "$(ended_at)" 6
+  assert_equal "$(sleeps)" "60 60 30 30 30 30"
+  # With the budget under a tenth, --look's grace is one look of its 2 minutes, not 5.
+  fresh_run
+  github_budget core 5000 4600 $(($(github_now) + 3600))
+  run_bin team-ci-wait --look "$url" "$other"
+  assert_equal "$status" 1
+  assert_equal "$(sleeps)" "120"
 }
 
 @test "a malformed command line is a usage error, and a repo no project has is refused" {
@@ -705,17 +1117,126 @@ EOF
   run_bin team-ci-wait "$url"
   assert_equal "$status" 1
   [[ $output != *OUTPUT-MARKER* ]]
-  assert_equal "$(stub_calls gh | jq -r '.[0:2] | join(" ")' | LC_ALL=C sort -u)" "api repos/owner/proj/actions/jobs/97002
+  assert_equal "$(gh_calls | jq -r '.[0:2] | join(" ")' | LC_ALL=C sort -u)" "api repos/owner/proj/actions/jobs/97002
 api repos/owner/proj/actions/runs/7002
 api repos/owner/proj/actions/runs?head_sha=$head&per_page=100
 api repos/owner/proj/actions/runs?status=in_progress&per_page=1
-pr checks
-pr view"
-  # One read of each distinct run per look and of the failed job at the end, with nothing that writes.
-  assert_equal "$(stub_calls gh | jq -c 'select(.[0] == "api" and (.[1] | contains("?") | not))' | LC_ALL=C sort -u)" '["api","repos/owner/proj/actions/jobs/97002"]
-["api","repos/owner/proj/actions/runs/7002"]'
-  assert_equal "$(stub_calls gh | jq -c 'select(.[0] == "api" and (.[1] | contains("?") | not))' | grep -c .)" 3
-  assert_equal "$(stub_calls gh | jq -c 'select(.[0] == "api" and length != 2)')" ""
+api repos/owner/proj/branches/dev
+api repos/owner/proj/commits/$head/check-runs?filter=latest&per_page=100
+api repos/owner/proj/commits/$head/status?per_page=100
+api repos/owner/proj/pulls/217"
+  # One read of the base's rules at the start, of each distinct run per look and of the failed job
+  # at the end, with nothing that writes.
+  assert_equal "$(gh_calls | jq -c 'select(.[0] == "api" and (.[1] | contains("?") or endswith("/pulls/217") | not))' | LC_ALL=C sort -u)" '["api","repos/owner/proj/actions/jobs/97002"]
+["api","repos/owner/proj/actions/runs/7002"]
+["api","repos/owner/proj/branches/dev"]'
+  assert_equal "$(gh_calls | jq -c 'select(.[0] == "api" and (.[1] | contains("?") or endswith("/pulls/217") | not))' | grep -c .)" 4
+  assert_equal "$(gh_calls | jq -c 'select(.[0] == "api" and length != 2)')" ""
+}
+
+@test "a pending check's run is taken from the head's runs, and read by its id only when they do not list it" {
+  checks 0 "$(check test SUCCESS 7001)" "$(check e2e IN_PROGRESS 7002 74)"
+  head_runs 0 7002:CI:in_progress
+  run_bin team-ci-wait --look "$url"
+  assert_equal "$status" 0
+  assert_equal "$output" "team-ci-wait: no check has failed on a1b2c3d so far; still pending: e2e (in_progress, run 7002 in_progress)"
+  if github_requests | grep -F 'actions/runs/7002'; then return 1; fi
+  # A run of a moment ago the head's runs do not list yet is read by its id.
+  head_runs 0
+  workflow_run 0 7002 queued
+  run_bin team-ci-wait --look "$url"
+  assert_equal "$status" 0
+  assert_equal "$output" "team-ci-wait: no check has failed on a1b2c3d so far; still pending: e2e (in_progress, run 7002 queued)"
+  assert_equal "$(github_requests | grep -c '^repos/owner/proj/actions/runs/7002 ')" 1
+}
+
+# The reader's cache and ETags (bin/lib/github-api.sh) make the waits on one repository cheap: each
+# reads its runs in progress through one shared answer, and an unchanged answer is a 304 (T407).
+
+@test "four looks on four PRs of one repository read its runs in progress once an interval, and nothing unchanged counts" {
+  # The reader's own 20 s of freshness, on the one clock of the four.
+  unset TEAM_GITHUB_FRESH_SECONDS
+  stub_script gh <<'EOF'
+source "$GITHUB_STUB_HELPER"
+github_request "$@"
+case $GITHUB_ENDPOINT in
+  repos/owner/proj/pulls/*)
+    github_answer 200 "$(jq -cn --argjson n "${GITHUB_ENDPOINT##*/}" '{number: $n, state: "open", merged: false,
+      head: {sha: ("\($n)" * 2 + "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678")[0:40]}}')" ;;
+  repos/owner/proj/commits/*/check-runs\?*)
+    github_answer 200 '{"total_count": 1, "check_runs": [{"name": "test", "status": "completed", "conclusion": "success",
+      "html_url": "https://github.com/owner/proj/actions/runs/7001/job/71"}]}' ;;
+  repos/owner/proj/commits/*/status\?*) github_answer 200 '{"state": "success", "statuses": []}' ;;
+  repos/owner/proj/actions/runs\?head_sha=*) github_answer 200 '{"total_count": 0, "workflow_runs": []}' ;;
+  repos/owner/proj/actions/runs\?status=in_progress*) github_answer 200 '{"total_count": 3, "workflow_runs": []}' ;;
+  *) echo "unplanned gh call: $*" >&2; exit 1 ;;
+esac
+EOF
+  local n round
+  for round in 1 2; do
+    : >"$GITHUB_STUB/requests"
+    for n in 217 218 219 220; do
+      run_bin team-ci-wait --look --json "https://github.com/owner/proj/pull/$n"
+      assert_equal "$status" 0
+      assert_equal "$(jq -r .outcome <<<"$output")" passed
+    done
+    # One request for the runs in progress, and four of each other read, one a PR.
+    assert_equal "$(github_requests | grep -c 'actions/runs?status=in_progress')" 1
+    assert_equal "$(github_requests | grep -c .)" 17
+    if ((round == 1)); then
+      assert_equal "$(github_requests | grep -vc ' 200$')" 0
+    else
+      # The PRs, their checks and their runs are unchanged: every request is a 304, none counted.
+      assert_equal "$(github_requests | grep -vc ' 304$')" 0
+    fi
+    # The next round, one interval later.
+    github_clock $(($(github_now) + 30))
+  done
+  # The reader logged each request for its PR.
+  assert_equal "$(jq -r '.for' "$HOME/.local/state/agent-team/github"/calls-*.jsonl | LC_ALL=C sort -u)" "owner/proj#217
+owner/proj#218
+owner/proj#219
+owner/proj#220"
+}
+
+@test "a wait started seconds after a rerun reads its PR's and its run's answers again, never the last wait's cached failure" {
+  # The reader's own 20 s of freshness: the rerun starts, and the next wait begins, inside it.
+  unset TEAM_GITHUB_FRESH_SECONDS
+  checks 0 "$(check test FAILURE 7001)"
+  head_runs 0 7001:CI:completed:failure
+  run_bin team-ci-wait --json "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -r .outcome <<<"$output")" failed
+  # gh run rerun 7001: the check is pending again and its run in progress, 5 s later.
+  rm "$GH_DIR"/checks.* "$GH_DIR"/runs.*
+  checks 0 "$(check test IN_PROGRESS 7001)"
+  head_runs 0 7001:CI:in_progress
+  echo 0 >"$GH_DIR/look"
+  github_clock $(($(github_now) + 5))
+  : >"$GITHUB_STUB/requests"
+  run_bin team-ci-wait --look --json "$url"
+  assert_equal "$status" 0
+  assert_equal "$(jq -r .outcome <<<"$output")" pending
+  assert_contains "$(github_requests)" "commits/$head/check-runs?filter=latest&per_page=100 200"
+  assert_contains "$(github_requests)" "actions/runs?head_sha=$head&per_page=100 200"
+  # The repository's runs in progress, read by every wait on it, are still shared.
+  assert_equal "$(github_requests | grep -c 'actions/runs?status=in_progress')" 0
+
+  # --run: the run waited on completed, then rerun under the same id.
+  the_run 0 completed failure
+  run_jobs 0 "$(run_job lint completed failure)"
+  job 0 71 "GitHub Actions 1" "Run the lint=failure"
+  echo 0 >"$GH_DIR/look"
+  run_bin team-ci-wait --json --run "$run_url"
+  assert_equal "$(jq -r .outcome <<<"$output")" failed
+  rm "$GH_DIR"/run-7001.* "$GH_DIR"/jobs-7001.*
+  the_run 0 in_progress
+  run_jobs 0 "$(run_job lint in_progress)"
+  echo 0 >"$GH_DIR/look"
+  github_clock $(($(github_now) + 5))
+  run_bin team-ci-wait --look --json --run "$run_url"
+  assert_equal "$status" 0
+  assert_equal "$(jq -r .outcome <<<"$output")" pending
 }
 
 # The classes of a failed check: the PR's own, infrastructure, or a roll-up left out beside its
@@ -769,6 +1290,38 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   roll-up: smoke, of smoke-shards (1), left out
   roll-up: e2e, of e2e shard 3/6, e2e shard 4/6, left out
   roll-up: unit, of unit shards 2, left out"
+}
+
+# agent-team's test needs future-clock beside its shards, so it fails when future-clock alone does.
+@test "a roll-up beside a failed future-clock of the same run is left out, after future-clock's line, with its shards all passed" {
+  checks 0 "$(check test FAILURE 7001 71)" "$(check "test-shards (1)" SUCCESS 7001 72)" "$(check "test-shards (2)" SUCCESS 7001 73)" \
+    "$(check "test-shards (3)" SUCCESS 7001 74)" "$(check future-clock FAILURE 7001 75)"
+  job 0 75 "" "Set up job=skipped" "Run tests/run bats --clock-ahead 365=skipped"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_equal "$output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  infrastructure: future-clock never started: no runner took it (https://github.com/owner/proj/actions/runs/7001/job/75); rerun it with gh run rerun 7001 --job 75 --repo owner/proj, then run team-ci-wait again
+  roll-up: test, of future-clock, left out"
+  # A shard of future-clock's matrix, named as test-shards' are, makes the roll-up of test too.
+  checks 0 "$(check test FAILURE 7001 71)" "$(check "test-shards (1)" SUCCESS 7001 72)" "$(check "future-clock (1)" SUCCESS 7001 73)" \
+    "$(check "future-clock (2)" FAILURE 7001 75)"
+  job 0 75 "" "Set up job=skipped" "Run tests/run bats --clock-ahead 365=skipped"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "  roll-up: test, of future-clock (2), left out"
+  # A check only named like future-clock makes none.
+  checks 0 "$(check test FAILURE 7001 71)" "$(check "future-clockwise (2)" FAILURE 7001 75)"
+  job 0 71 "GitHub Actions 3" "Set up job=success" "Every shard and the future clock passed=failure"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "  the PR's: test failed: https://github.com/owner/proj/actions/runs/7001/job/71"
+  # A future-clock of another run makes no roll-up of test.
+  checks 0 "$(check test FAILURE 7001 71)" "$(check future-clock FAILURE 7002 75)"
+  job 0 71 "GitHub Actions 3" "Set up job=success" "Every shard and the future clock passed=failure"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "  the PR's: test failed: https://github.com/owner/proj/actions/runs/7001/job/71"
 }
 
 @test "a job with no runner and no step that ran is infrastructure, failed or cancelled, with its rerun" {
@@ -831,6 +1384,254 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   the PR's: test failed: https://github.com/owner/proj/actions/runs/7001/job/71"
 }
 
+# apt_mirror <log>: check e2e shard 4/10 failed in run 7001's job 71, which is a Conventioner e2e
+# shard's job of 2026-11-19 (tests/fixtures/ci-wait/apt-mirror-job.json), its first failing step
+# "Run ./.github/actions/e2e-stack", and GitHub gives its log as <log> (a file).
+apt_mirror() {
+  checks 0 "$(check "e2e shard 4/10" FAILURE 7001 71)"
+  answer 0 job-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror-job.json")"
+  answer 0 log-71 "$(cat "$1")"
+}
+
+# The job's log with the apt lines that failed edited by the sed script <script>, into a file of the
+# test's, whose path it prints.
+apt_log() {
+  sed "$1" "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror.log" >"$BATS_TEST_TMPDIR/apt.log"
+  echo "$BATS_TEST_TMPDIR/apt.log"
+}
+
+@test "a step that failed because apt could not fetch the runner's packages is infrastructure in setup, when the PR changes nothing under .github/" {
+  apt_mirror "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror.log"
+  answer 0 files $'front-end/src/app.ts\nREADME.md'
+  both "$url"
+  assert_equal "$text_status" 1
+  assert_equal "$text_output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  infrastructure: e2e shard 4/10 failed in setup, at its step \"Run ./.github/actions/e2e-stack\", where apt could not fetch the runner's packages (https://github.com/owner/proj/actions/runs/7001/job/71); rerun it with gh run rerun 7001 --job 71 --repo owner/proj, then run team-ci-wait again"
+  assert_equal "$(jq -c '.failures[] | [.name, .class, .kind, .step, .rerun]' <<<"$output")" \
+    '["e2e shard 4/10","infrastructure","setup","Run ./.github/actions/e2e-stack","gh run rerun 7001 --job 71 --repo owner/proj"]'
+  # The log and the PR's files are read once a wait, at its end.
+  assert_equal "$(grep -c -F 'actions/jobs/71/logs' "$GH_DIR/calls")" 2
+  assert_equal "$(grep -c -F 'pulls/217/files' "$GH_DIR/calls")" 2
+}
+
+@test "apt's fetch failure stays the PR's when the PR changes anything under .github/, or its files cannot be read" {
+  local files
+  for files in $'src/app.ts\n.github/actions/e2e-stack/action.yml' .github/workflows/ci.yml fail; do
+    echo 0 >"$GH_DIR/look"
+    apt_mirror "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror.log"
+    answer 0 files "$files"
+    run_bin team-ci-wait "$url"
+    assert_equal "$status" 1
+    assert_equal "$output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the PR's: e2e shard 4/10 failed: https://github.com/owner/proj/actions/runs/7001/job/71"
+  done
+  # As many changed paths as GitHub lists at most (3000) may leave one out, so they count as one
+  # under .github/.
+  echo 0 >"$GH_DIR/look"
+  answer 0 files "$(seq -f 'src/f%g.ts' 3000)"
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: e2e shard 4/10 failed"
+}
+
+@test "apt's fetch failure stays the PR's when the PR changes a script the failing step runs, outside .github/" {
+  local files
+  # The step runs the project's own install script, named on its Run line by a relative path.
+  apt_mirror "$(apt_log 's|##\[group\]Run npx playwright install-deps chromium|##[group]Run ../scripts/chromium-packages.sh install|')"
+  answer 0 files $'front-end/src/app.ts\nscripts/chromium-packages.sh'
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: e2e shard 4/10 failed"
+  # Or by its bare name in the script the group echoes, in the runner's colours.
+  echo 0 >"$GH_DIR/look"
+  apt_mirror "$(apt_log 's|##\[group\]Run npx playwright install-deps chromium|##[group]Run set -e|; s|\x1b\[36;1mnpx playwright install-deps chromium\x1b\[0m|\x1b[36;1mbash install-browsers.sh --with-deps\x1b[0m|')"
+  answer 0 files ci/install-browsers.sh
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: e2e shard 4/10 failed"
+  # Or by a path under the workspace, which ends in the PR's path.
+  echo 0 >"$GH_DIR/look"
+  apt_mirror "$(apt_log 's|##\[group\]Run npx playwright install-deps chromium|##[group]Run "$GITHUB_WORKSPACE/scripts/chromium-packages.sh" install|')"
+  answer 0 files scripts/chromium-packages.sh
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: e2e shard 4/10 failed"
+  # Or a local action kept outside .github/, named by its directory, whose action.yml the PR
+  # changes.
+  echo 0 >"$GH_DIR/look"
+  apt_mirror "$(apt_log 's|##\[group\]Run \./\.github/actions/e2e-stack|##[group]Run ./ci/actions/install-deps|')"
+  answer 0 files ci/actions/install-deps/action.yml
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: e2e shard 4/10 failed"
+  # Or the same directory written with a trailing slash.
+  echo 0 >"$GH_DIR/look"
+  apt_mirror "$(apt_log 's|##\[group\]Run \./\.github/actions/e2e-stack|##[group]Run ./ci/actions/install-deps/|')"
+  answer 0 files ci/actions/install-deps/action.yml
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: e2e shard 4/10 failed"
+  # Or an action at the repository's root (uses: ./), whose action.yml the PR changes.
+  for files in action.yml action.yaml; do
+    echo 0 >"$GH_DIR/look"
+    apt_mirror "$(apt_log 's|##\[group\]Run \./\.github/actions/e2e-stack|##[group]Run ./|')"
+    answer 0 files "$files"
+    run_bin team-ci-wait "$url"
+    assert_contains "$output" "the PR's: e2e shard 4/10 failed"
+  done
+  # A script the step runs that the PR leaves alone keeps the failure infrastructure.
+  echo 0 >"$GH_DIR/look"
+  apt_mirror "$(apt_log 's|##\[group\]Run npx playwright install-deps chromium|##[group]Run ../scripts/chromium-packages.sh install|')"
+  answer 0 files $'front-end/src/app.ts\nscripts/other-packages.sh\ndocs/chromium-packages.sh.md'
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "infrastructure: e2e shard 4/10 failed in setup"
+}
+
+@test "a failed step stays the PR's when apt's failure is not a fetch, when the failing command came after apt's, or when the log cannot be read" {
+  answer 0 files src/app.ts
+  # apt could not find a package the step names: the step's own list.
+  apt_mirror "$(apt_log 's/E: Failed to fetch .*/E: Unable to locate package fonts-nonesuch/; /E: Unable to fetch some archives/d')"
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: e2e shard 4/10 failed"
+  # apt's fetch failed in a command that went on, and the tests after it failed: in a group of their
+  # own, or in the same run script (apt-get install ... || true), whose output comes between.
+  echo 0 >"$GH_DIR/look"
+  apt_mirror "$(apt_log '/Failed to install browser dependencies/i\
+2026-11-19T12:16:14.3160000Z ##[group]Run npx playwright test')"
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: e2e shard 4/10 failed"
+  echo 0 >"$GH_DIR/look"
+  apt_mirror "$(apt_log '/Failed to install browser dependencies/i\
+2026-11-19T12:16:14.3150001Z Running 412 tests using 4 workers\
+2026-11-19T12:16:14.3150002Z   ok 1 sign-in works\
+2026-11-19T12:16:14.3150003Z   ok 2 sign-out works\
+2026-11-19T12:16:14.3150004Z   x 3 the schedule page loads\
+2026-11-19T12:16:14.3150005Z   1 failed')"
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: e2e shard 4/10 failed"
+  # apt's lines come before the step began, in an earlier step that went on.
+  echo 0 >"$GH_DIR/look"
+  apt_mirror "$(apt_log 's/^2026-11-19T12:16:14\.31\([0-9]*Z E: \)/2026-11-19T12:11:01.31\1/')"
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: e2e shard 4/10 failed"
+  echo 0 >"$GH_DIR/look"
+  apt_mirror "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror.log"
+  answer 0 log-71 fail
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: e2e shard 4/10 failed"
+  # No file of the PR is read when no log showed apt's failure.
+  if grep -F 'pulls/217/files' "$GH_DIR/calls"; then return 1; fi
+}
+
+# advisory_fetch <log>: check rust failed in run 7001's job 71, a rust job of agent-team's CI of
+# 2026-12-16 (tests/fixtures/ci-wait/advisory-fetch-job.json), its first failing step "Check what
+# the change reaches", and GitHub gives its log as <log> (a file).
+advisory_fetch() {
+  checks 0 "$(check rust FAILURE 7001 71)"
+  answer 0 job-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch-job.json")"
+  answer 0 log-71 "$(cat "${1:-$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch.log}")"
+}
+
+@test "a step whose cargo-deny could not fetch the advisory database in every try is infrastructure, when the PR touches neither .github/, deny.toml nor tests/run" {
+  advisory_fetch
+  answer 0 files $'crates/team-core/src/lib.rs\nREADME.md'
+  both "$url"
+  assert_equal "$text_status" 1
+  assert_equal "$text_output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  infrastructure: rust failed in setup, at its step \"Check what the change reaches\", where cargo-deny could not fetch the advisory database (https://github.com/owner/proj/actions/runs/7001/job/71); rerun it with gh run rerun 7001 --job 71 --repo owner/proj, then run team-ci-wait again"
+  assert_equal "$(jq -c '.failures[] | [.name, .class, .kind, .step, .rerun]' <<<"$output")" \
+    '["rust","infrastructure","setup","Check what the change reaches","gh run rerun 7001 --job 71 --repo owner/proj"]'
+  assert_equal "$(grep -c -F 'actions/jobs/71/logs' "$GH_DIR/calls")" 2
+  assert_equal "$(grep -c -F 'pulls/217/files' "$GH_DIR/calls")" 2
+}
+
+@test "the advisory database's fetch failure stays the PR's when the PR touches .github/, deny.toml or tests/run, or its files cannot be read" {
+  local files
+  for files in $'src/lib.rs\n.github/workflows/ci.yml' $'src/lib.rs\ndeny.toml' $'src/lib.rs\ntests/run' fail; do
+    echo 0 >"$GH_DIR/look"
+    advisory_fetch
+    answer 0 files "$files"
+    run_bin team-ci-wait "$url"
+    assert_equal "$status" 1
+    assert_equal "$output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the PR's: rust failed: https://github.com/owner/proj/actions/runs/7001/job/71"
+  done
+}
+
+@test "a failure of the advisories check stays the PR's, and so does a fetch failure whose marker line is not the step's last words" {
+  local log
+  # A real advisory: the check reads the database and refuses a crate, with no fetch failing.
+  log=$BATS_TEST_TMPDIR/advisory.log
+  sed -e '/RustSec\/advisory-db with cli/,/trying again/d' -e '/^2026-12-16T15:44:55/d' \
+    -e 's|^\(2026-12-16T15:44:56\.3296459Z \)rust: infrastructure: .*|\1error[vulnerability]: RUSTSEC-2099-0001\n\1rust: cargo-deny --locked --config deny.toml check failed|' \
+    "$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch.log" >"$log"
+  advisory_fetch "$log"
+  answer 0 files src/lib.rs
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: rust failed"
+  # The marker line is not the step's last words: another command's output follows it.
+  echo 0 >"$GH_DIR/look"
+  sed 's|^\(2026-12-16T15:44:56\.3301180Z \)tests/run rust: 5m 46s|\1tests/run rust: 5m 46s\n\1one\n\1two\n\1three|' \
+    "$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch.log" >"$log"
+  advisory_fetch "$log"
+  answer 0 files src/lib.rs
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: rust failed"
+  # No file of the PR is read when no log showed the marker.
+  if grep -F 'pulls/217/files' "$GH_DIR/calls"; then return 1; fi
+}
+
+@test "a failure classed by its step reads no log, and a test step's failure reads its job's log once" {
+  checks 0 "$(check test FAILURE 7001 71)" "$(check lint FAILURE 7001 72)"
+  job 0 71 "GitHub Actions 2" "Set up job=success" "Run actions/checkout@v4=failure"
+  answer 0 job-72 '{"id": 72, "runner_name": "GitHub Actions 2", "status": "completed", "steps": [
+    {"name": "Set up job", "number": 1, "status": "completed", "conclusion": "success",
+     "started_at": "2026-11-19T11:59:58Z", "completed_at": "2026-11-19T11:59:59Z"},
+    {"name": "Run the lint", "number": 2, "status": "completed", "conclusion": "failure",
+     "started_at": "2026-11-19T11:59:59Z", "completed_at": "2026-11-19T12:00:00Z"}]}'
+  answer 0 log-72 '2026-11-19T12:00:00.0000000Z ##[error]Process completed with exit code 1.'
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: lint failed"
+  if grep -F 'actions/jobs/71/logs' "$GH_DIR/calls"; then return 1; fi
+  assert_equal "$(grep -c -F 'actions/jobs/72/logs' "$GH_DIR/calls")" 1
+}
+
+@test "--run reads the branch's changes from the base, and --merge-group the PR's, for apt's fetch failure" {
+  the_run 0 completed failure
+  run_jobs 0 "$(run_job "e2e shard 4/10" completed failure 71)"
+  answer 0 job-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror-job.json")"
+  answer 0 log-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror.log")"
+  answer 0 compare '{"files": [{"filename": "src/app.ts"}]}'
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_equal "$status" 1
+  assert_contains "$output" "infrastructure: e2e shard 4/10 failed in setup, at its step \"Run ./.github/actions/e2e-stack\", where apt could not fetch the runner's packages (https://github.com/owner/proj/actions/runs/7001/job/71); rerun it with gh run rerun 7001 --job 71 --repo owner/proj, then wait on the run again"
+  grep -F "api repos/owner/proj/compare/dev...$head" "$GH_DIR/calls"
+  echo 0 >"$GH_DIR/look"
+  answer 0 compare '{"files": [{"filename": "src/app.ts"}, {"filename": ".github/actions/e2e-stack/action.yml"}]}'
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_contains "$output" "the branch's: e2e shard 4/10 failed"
+  # GitHub's compare lists 300 files at most, so as many count as one under .github/.
+  echo 0 >"$GH_DIR/look"
+  answer 0 compare "$(jq -cn '{files: [range(300) | {filename: "src/f\(.).ts"}]}')"
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_contains "$output" "the branch's: e2e shard 4/10 failed"
+
+  trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  echo 0 >"$GH_DIR/look"
+  entry 0 OPEN "$trial"
+  workflow_run 0 7001 completed failure
+  head_runs 0 7001:CI:completed:failure
+  check_runs 0 "$(check_run "e2e shard 4/10" completed failure 7001 71)"
+  statuses 0
+  entry 1 OPEN
+  answer 0 files src/app.ts
+  run_bin team-ci-wait --merge-group "$trial" --json "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -c '[.failures[] | [.name, .class, .kind]]' <<<"$output")" '[["e2e shard 4/10","infrastructure","setup"]]'
+}
+
 @test "a check whose job cannot be read is the PR's, and so said; one with no Actions link reads no job" {
   checks 0 "$(check test FAILURE 7001 71)" "$(check deploy FAILURE)"
   answer 0 job-71 fail
@@ -840,7 +1641,7 @@ team-ci-wait: the checks on a1b2c3d did not pass:
 team-ci-wait: the checks on a1b2c3d did not pass:
   the PR's: test failed: https://github.com/owner/proj/actions/runs/7001/job/71 (its job could not be read)
   the PR's: deploy failed: https://ci.example.invalid/deploy"
-  assert_equal "$(stub_calls gh | jq -c 'select(.[1] | contains("/jobs/"))')" '["api","repos/owner/proj/actions/jobs/71"]'
+  assert_equal "$(gh_calls | jq -c 'select(.[1] | contains("/jobs/"))')" '["api","repos/owner/proj/actions/jobs/71"]'
 }
 
 @test "a check queued with no runner for 20 minutes of looks is infrastructure and no longer holds the wait" {
@@ -849,7 +1650,9 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   head_runs 0 7001:CI:queued
   run_bin team-ci-wait "$url"
   assert_equal "$status" 1
-  assert_equal "$(ended_at)" 40
+  # With only queued things pending it looks every 60 s, so its 20 minutes are 20 looks past the
+  # first.
+  assert_equal "$(ended_at)" 20
   assert_equal "$output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
 team-ci-wait: the checks on a1b2c3d did not pass:
   infrastructure: smoke-shards (1) is still queued after 20 minutes of looks: no runner took it (https://github.com/owner/proj/actions/runs/7001/job/71); cancel its run with gh run cancel 7001 --repo owner/proj, then rerun the job with gh run rerun 7001 --job 71 --repo owner/proj, then run team-ci-wait again"
@@ -877,20 +1680,22 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   checks 0 "$(check test QUEUED 7001)"
   workflow_run 0 7001 queued
   head_runs 0 7001:CI:queued
-  checks 30 "$(check test IN_PROGRESS 7001)"
-  workflow_run 30 7001 in_progress
-  checks 60 "$(check test SUCCESS 7001)"
-  head_runs 60
+  # Queued, it looks every 60 s, so look 15 is at 15 minutes; started, every 30 s again.
+  checks 15 "$(check test IN_PROGRESS 7001)"
+  workflow_run 15 7001 in_progress
+  checks 45 "$(check test SUCCESS 7001)"
+  head_runs 45
   run_bin team-ci-wait "$url"
   assert_equal "$status" 0
-  assert_equal "$(ended_at)" 64
+  assert_equal "$(ended_at)" 49
 }
 
 @test "a pending commit status from outside Actions is never called queued, and is waited on to the deadline" {
   checks 0 "$(check test SUCCESS 7001)" "$(check deploy PENDING)"
   TEAM_CI_WAIT_DEADLINE_SECONDS=1800 run_bin team-ci-wait "$url"
   assert_equal "$status" 75
-  assert_equal "$(ended_at)" 60
+  # A pending status is no check in progress, so the wait looks every 60 s: 30 looks to 30 minutes.
+  assert_equal "$(ended_at)" 30
   assert_contains "$output" "deploy (pending, not an Actions run)"
 }
 
@@ -913,7 +1718,7 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   infrastructure: e2e is still in_progress, but its run 7002 completed failure at 2026-10-30T18:52:11Z: GitHub lost the job's status; re-run it with gh run rerun 7002 --repo owner/proj, then run team-ci-wait again, and report BLOCKED if it sticks again
   infrastructure: smoke-shards (1) is still queued after 10 minutes of looks: no runner took it (https://github.com/owner/proj/actions/runs/7003/job/75); cancel its run with gh run cancel 7003 --repo owner/proj, then rerun the job with gh run rerun 7003 --job 75 --repo owner/proj, then run team-ci-wait again
   roll-up: test, of test-shards (1), left out"
-  assert_equal "$(stub_calls gh | jq -c 'select(.[1] | contains("/jobs/"))')" '["api","repos/owner/proj/actions/jobs/72"]
+  assert_equal "$(gh_calls | jq -c 'select(.[1] | contains("/jobs/"))')" '["api","repos/owner/proj/actions/jobs/72"]
 ["api","repos/owner/proj/actions/jobs/73"]'
   [[ $output != *OUTPUT-MARKER* ]]
 }
@@ -975,7 +1780,7 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   both "$url"
   assert_equal "$status" 1
   assert_equal "$(jq -c '[.outcome, .failures]' <<<"$output")" \
-    '["failed",[{"name":"build","class":"pr","kind":"missing","state":null,"link":null,"run":null,"job":null,"step":null,"rerun":null}]]'
+    '["failed",[{"name":"build","class":"pr","kind":"missing","state":null,"link":null,"run":null,"job":null,"step":null,"rerun":null,"source":"required_checks"}]]'
 }
 
 @test "--json ends as other-head, moved and closed with the PR's head and no failures" {
@@ -1012,7 +1817,7 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   both "$url"
   assert_equal "$status" 75
   assert_equal "$(jq -c '[.outcome, .head, .text]' <<<"$output")" \
-    '["unreadable",null,"team-ci-wait: GitHub could not be read for 5 minutes running: gh pr view: error connecting to api.github.com"]'
+    '["unreadable",null,"team-ci-wait: GitHub could not be read for 5 minutes running: gh api repos/owner/proj/pulls/217: error connecting to api.github.com"]'
   echo 0 >"$GH_DIR/look"
   mkdir -p "$HOME/.local/state/agent-team"
   echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$HOME/.local/state/agent-team/offline"
@@ -1027,7 +1832,7 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$status" 75
   assert_equal "$(ended_at)" 2
   assert_equal "$(jq -c '[.outcome, .head, .text]' <<<"$output")" \
-    '["unreadable",null,"team-ci-wait: 1 minute, and GitHub not read yet: gh pr view: error connecting to api.github.com: run team-ci-wait again to wait, or report BLOCKED"]'
+    '["unreadable",null,"team-ci-wait: 1 minute, and GitHub not read yet: gh api repos/owner/proj/pulls/217: error connecting to api.github.com: run team-ci-wait again to wait, or report BLOCKED"]'
 }
 
 # --look: one readable look at the head, what has failed so far, classed, with no wait (T295).
@@ -1082,7 +1887,7 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$status" 0
   assert_equal "$(jq -c '[.outcome, .text]' <<<"$output")" '["none","team-ci-wait: a1b2c3d has no GitHub checks reported so far"]'
   # A look reads no job but a failed one's, and nothing that writes.
-  assert_equal "$(stub_calls gh | jq -c 'select(.[1] | contains("/jobs/"))')" ""
+  assert_equal "$(gh_calls | jq -c 'select(.[1] | contains("/jobs/"))')" ""
 }
 
 @test "--look names no stuck, queued or missing check, only pending ones, since each needs a clock" {
@@ -1127,7 +1932,7 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$status" 75
   assert_equal "$(ended_at)" 4
   assert_equal "$(jq -c '[.outcome, .text]' <<<"$output")" \
-    '["unreadable","team-ci-wait: GitHub could not be read for 2 minutes running: gh pr view: error connecting to api.github.com"]'
+    '["unreadable","team-ci-wait: GitHub could not be read for 2 minutes running: gh api repos/owner/proj/pulls/217: error connecting to api.github.com"]'
   echo 0 >"$GH_DIR/look"
   pr OPEN "$head" 2
   both --look "$url"
@@ -1157,17 +1962,20 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$(jq -c '[.failures[] | [.name, .class, .kind]]' <<<"$output")" '[["agent-review","pr","failed"]]'
 }
 
-@test "--merge-group reads every page of the trial commit's check runs: a check still running on a later page holds the pass" {
+@test "--merge-group reads every page of the trial commit's check runs past 100: a check still running on a later page holds the pass" {
   trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
   entry 0 OPEN "$trial"
-  # Two pages, as gh api --paginate prints them: one JSON document after the other.
-  answer 0 check-runs "$(jq -cn --argjson a "$(check_run test completed success)" '{total_count: 2, check_runs: [$a]}')
-$(jq -cn --argjson b "$(check_run late in_progress)" '{total_count: 2, check_runs: [$b]}')"
+  # The first page, which counts more than 100, then every page, as gh api --paginate prints them:
+  # one JSON document after the other.
+  answer 0 check-runs "$(jq -cn --argjson a "$(check_run test completed success)" '{total_count: 101, check_runs: [$a]}')"
+  answer 0 check-runs-pages "$(jq -cn --argjson a "$(check_run test completed success)" '{total_count: 101, check_runs: [$a]}')
+$(jq -cn --argjson b "$(check_run late in_progress)" '{total_count: 101, check_runs: [$b]}')"
   head_runs 0
   statuses 0
   TEAM_CI_WAIT_DEADLINE_SECONDS=0 run_bin team-ci-wait --merge-group "$trial" --json "$url"
   assert_equal "$(jq -r '.outcome' <<<"${lines[-1]}")" deadline
   assert_contains "$output" "late"
+  grep -Fxq "api repos/owner/proj/commits/$trial/check-runs?filter=latest&per_page=100 --paginate" "$GH_DIR/calls"
 }
 
 @test "--merge-group waits on the trial commit's check runs and statuses, and passes once each passed for 2 minutes" {
@@ -1188,9 +1996,11 @@ $(jq -cn --argjson b "$(check_run late in_progress)" '{total_count: 2, check_run
 team-ci-wait: every check passed on 5e5e5e5: test passed, agent-review passed, docs skipped, lint skipped, CodeQL passed"
   assert_equal "$(jq -c '[.outcome, .head, .failures]' <<<"$output")" "[\"passed\",\"$trial\",[]]"
   # It reads the trial commit alone: never the PR's own checks, and the runs of the trial commit.
-  if grep -E '^pr (view|checks) ' "$GH_DIR/calls"; then return 1; fi
+  if grep -E '^pr (view|checks) |/pulls/217' "$GH_DIR/calls"; then return 1; fi
   grep -Fxq "api repos/owner/proj/actions/runs?head_sha=$trial&per_page=100" "$GH_DIR/calls"
-  grep -Fxq "api repos/owner/proj/commits/$trial/check-runs?filter=latest&per_page=100 --paginate" "$GH_DIR/calls"
+  # One page of check runs, since GitHub counts no more than 100 of them.
+  grep -Fxq "api repos/owner/proj/commits/$trial/check-runs?filter=latest&per_page=100" "$GH_DIR/calls"
+  if grep -F -- --paginate "$GH_DIR/calls"; then return 1; fi
   grep -Fxq "api repos/owner/proj/commits/$trial/status?per_page=100" "$GH_DIR/calls"
   grep -q "^api graphql .*mergeQueueEntry.* owner=owner -f name=proj -F number=217$" <(tr '\n' ' ' <"$GH_DIR/calls" | sed 's/ api /\napi /g; s/ *$/\n/')
 }
@@ -1204,23 +2014,164 @@ team-ci-wait: every check passed on 5e5e5e5: test passed, agent-review passed, d
   statuses 0 CodeQL:error
   job 0 97002 runner-1 "Set up job=success" "Run tests=failure"
   job 0 97003 runner-2 "Set up job=failure"
+  # data, which the project requires, is listed by no check: it is named too, as the rules', once
+  # the reading has stood for the settle.
   both --merge-group "$trial" "$url"
   assert_equal "$status" 1
-  assert_equal "$(ended_at)" 0
+  assert_equal "$(ended_at)" 4
   assert_equal "$(jq -c '[.outcome, .head]' <<<"$output")" "[\"failed\",\"$trial\"]"
   assert_equal "$(jq -c '[.failures[] | [.name, .class, .kind, .state, .step]]' <<<"$output")" \
-    '[["test-shards (2)","pr","failed","failure","Run tests"],["CodeQL","pr","failed","error",null],["toolkits","infrastructure","setup","timed_out","Set up job"],["test","rollup","rollup","failure",null]]'
+    '[["test-shards (2)","pr","failed","failure","Run tests"],["CodeQL","pr","failed","error",null],["data","rules","missing",null,null],["toolkits","infrastructure","setup","timed_out","Set up job"],["test","rollup","rollup","failure",null]]'
   assert_contains "$text_output" "team-ci-wait: the checks on 5e5e5e5 did not pass:"
   assert_contains "$text_output" "rerun it with gh run rerun 7001 --job 97003 --repo owner/proj"
   [[ $text_output != *OUTPUT-MARKER* ]]
-  # Every check passed, but a required one never reported on the trial commit; agent-review is
-  # never required here, as on a head.
+  # Every check passed, but a required one never reported on the trial commit, which is the rules'
+  # (no workflow makes it there), not the PR's; agent-review is never required here, as on a head.
   echo 0 >"$GH_DIR/look"
   check_runs 0 "$(check_run test completed success 7001)"
   statuses 0
   both --merge-group "$trial" "$url"
   assert_equal "$status" 1
-  assert_equal "$(jq -c '[.failures[] | [.name, .class, .kind]]' <<<"$output")" '[["data","pr","missing"]]'
+  assert_equal "$(jq -c '[.failures[] | [.name, .class, .kind, .source]]' <<<"$output")" '[["data","rules","missing","required_checks"]]'
+  assert_contains "$text_output" "
+  rules: data was not reported on the trial commit, though the project requires it: no workflow makes it on a merge queue's trial commit"
+}
+
+# T464: Conventioner's registry lists no required_checks, and its dev's rules require CodeQL's
+# Analyze jobs, which a workflow with no merge_group trigger never makes on a trial commit.
+@test "--merge-group holds every check the base's rules require on the trial commit but agent-review, and one never reported there is the rules', read once" {
+  trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  rules_require test:15368 "Analyze (python):15368" agent-review:5727451
+  entry 0 OPEN "$trial"
+  check_runs 0 "$(check_run test completed success 7001)" "$(check_run agent-review completed success)"
+  statuses 0
+  both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 4
+  assert_equal "$text_output" "team-ci-wait: waiting on the checks of owner/proj#217, on its trial commit, at 5e5e5e5
+team-ci-wait: the checks on 5e5e5e5 did not pass:
+  rules: Analyze (python) was not reported on the trial commit, though dev's rules require it: no workflow makes it on a merge queue's trial commit"
+  assert_equal "$(jq -c '[.outcome, .failures]' <<<"$output")" \
+    '["failed",[{"name":"Analyze (python)","class":"rules","kind":"missing","state":null,"link":null,"run":null,"job":null,"step":null,"rerun":null,"source":"rules"}]]'
+  # The rules are read once a wait, at its start, however many looks it takes: two waits, two reads.
+  assert_equal "$(grep -cFx 'api repos/owner/proj/branches/dev' "$GH_DIR/calls")" 2
+  assert_equal "$(grep -cFx 'api repos/owner/proj/rules/branches/dev --paginate' "$GH_DIR/calls")" 2
+  assert_equal "$(grep -cFx 'api repos/owner/proj/rulesets/41' "$GH_DIR/calls")" 2
+  # Once it reports, the wait passes; agent-review, which the rules require too, is team-land's to
+  # post, so a trial commit without it is not held for it.
+  echo 0 >"$GH_DIR/look"
+  check_runs 0 "$(check_run test completed success 7001)" "$(check_run "Analyze (python)" completed success 7002)"
+  both --merge-group "$trial" --no-agent-review "$url"
+  assert_equal "$status" 0
+  assert_equal "$(jq -c '[.outcome, .failures]' <<<"$output")" '["passed",[]]'
+}
+
+@test "--merge-group goes on with the registry's required checks alone when the base's rules cannot be read, saying so on one line" {
+  trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  sed -i 's/^required_checks = .*/required_checks = ["test"]/' "$TEAM_HOME/projects.toml"
+  answer 0 branch fail
+  entry 0 OPEN "$trial"
+  check_runs 0 "$(check_run test completed success 7001)"
+  statuses 0
+  line="team-ci-wait: dev's rules on owner/proj could not be read, so only the registry's required checks are held: gh api repos/owner/proj/branches/dev: error connecting to api.github.com"
+  run_bin --separate-stderr team-ci-wait --merge-group "$trial" "$url"
+  assert_equal "$status" 0
+  assert_equal "$stderr" "$line"
+  assert_equal "${lines[-1]}" "team-ci-wait: every check passed on 5e5e5e5: test passed"
+  # The registry's checks are still held, and --json's stdout stays one object.
+  echo 0 >"$GH_DIR/look"
+  sed -i 's/^required_checks = .*/required_checks = ["test", "data"]/' "$TEAM_HOME/projects.toml"
+  answer 0 rules fail
+  answer 0 branch '{"protected": true}'
+  run_bin --separate-stderr team-ci-wait --json --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$stderr" "team-ci-wait: dev's rules on owner/proj could not be read, so only the registry's required checks are held: gh api repos/owner/proj/rules/branches/dev: error connecting to api.github.com"
+  assert_equal "$(jq -c '[.failures[] | [.name, .class, .kind]]' <<<"$output")" '[["data","rules","missing"]]'
+}
+
+# Conventioner's registry lists no required_checks, so a check its dev's rules newly require that
+# never reports on a PR's head (after a catch-up, say) must end the checks wait as red, before
+# team-next prints the merge ask, not only at team-merge after Daniel's word.
+@test "a PR's head holds every check the base's rules require but agent-review, and one never reported there is the PR's, named as the rules', read once" {
+  rules_require test:15368 "Analyze (python):15368" agent-review:5727451
+  checks 0 "$(check test SUCCESS 7001)"
+  both "$url"
+  assert_equal "$text_status" 1
+  assert_equal "$(ended_at)" 4
+  assert_equal "$text_output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the PR's: Analyze (python) was not reported for 2 minutes, though dev's rules require it"
+  assert_equal "$(jq -c '[.outcome, .failures]' <<<"$output")" \
+    '["failed",[{"name":"Analyze (python)","class":"pr","kind":"missing","state":null,"link":null,"run":null,"job":null,"step":null,"rerun":null,"source":"rules"}]]'
+  # The rules are read once a wait, at its start, however many looks it takes: two waits, two reads.
+  assert_equal "$(grep -cFx 'api repos/owner/proj/branches/dev' "$GH_DIR/calls")" 2
+  assert_equal "$(grep -cFx 'api repos/owner/proj/rules/branches/dev --paginate' "$GH_DIR/calls")" 2
+  assert_equal "$(grep -cFx 'api repos/owner/proj/rulesets/41' "$GH_DIR/calls")" 2
+  # Once it reports, the wait passes; agent-review, which the rules require too, is the reviewer's
+  # to set, so a head without it is not held for it.
+  echo 0 >"$GH_DIR/look"
+  checks 0 "$(check test SUCCESS 7001)" "$(check "Analyze (python)" SUCCESS 7002)"
+  both --no-agent-review "$url"
+  assert_equal "$text_status" 0
+  assert_equal "$(jq -c '[.outcome, .failures]' <<<"$output")" '["passed",[]]'
+}
+
+@test "a PR's head names a check both require as the rules', and one the registry alone requires as the project's" {
+  rules_require test build
+  required test build data
+  checks 0 "$(check test SUCCESS 7001)"
+  both "$url"
+  assert_equal "$text_status" 1
+  assert_equal "$text_output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the PR's: build was not reported for 2 minutes, though dev's rules require it
+  the PR's: data was not reported for 2 minutes, and the project requires it"
+  assert_equal "$(jq -c '[.failures[] | [.name, .class, .kind, .source]]' <<<"$output")" \
+    '[["build","pr","missing","rules"],["data","pr","missing","required_checks"]]'
+}
+
+@test "a PR's head goes on with the registry's required checks alone when the base's rules cannot be read, saying so on one line" {
+  required test
+  answer 0 branch fail
+  checks 0 "$(check test SUCCESS 7001)"
+  run_bin --separate-stderr team-ci-wait "$url"
+  assert_equal "$status" 0
+  assert_equal "$stderr" "team-ci-wait: dev's rules on owner/proj could not be read, so only the registry's required checks are held until a look reads them: gh api repos/owner/proj/branches/dev: error connecting to api.github.com"
+  assert_equal "${lines[-1]}" "team-ci-wait: every check passed on a1b2c3d: test passed"
+  # Each look tries the rules again, so a wait of 5 looks read the branch 5 times.
+  assert_equal "$(ended_at)" 4
+  assert_equal "$(grep -cFx 'api repos/owner/proj/branches/dev' "$GH_DIR/calls")" 5
+}
+
+# A read of the rules that fails is tried again at each look on a PR's head, so one failure at the
+# start does not leave a rules-required check unheld for the whole wait.
+@test "a PR's head reads the base's rules again at the next look after a read that failed, and holds them once one succeeds" {
+  rules_require test "Analyze (python)"
+  answer 0 branch fail
+  answer 1 branch '{"protected": true}'
+  checks 0 "$(check test SUCCESS 7001)"
+  run_bin --separate-stderr team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_equal "$stderr" "team-ci-wait: dev's rules on owner/proj could not be read, so only the registry's required checks are held until a look reads them: gh api repos/owner/proj/branches/dev: error connecting to api.github.com"
+  assert_equal "${lines[-1]}" "  the PR's: Analyze (python) was not reported for 2 minutes, though dev's rules require it"
+  # Read twice, the second time with its rules and ruleset, then never again.
+  assert_equal "$(grep -cFx 'api repos/owner/proj/branches/dev' "$GH_DIR/calls")" 2
+  assert_equal "$(grep -cFx 'api repos/owner/proj/rulesets/41' "$GH_DIR/calls")" 1
+}
+
+@test "--look on a PR's head and --run read no rules, since neither holds a check not reported" {
+  rules_require test build
+  checks 0 "$(check test SUCCESS 7001)"
+  run_bin team-ci-wait --look "$url"
+  assert_equal "$status" 0
+  assert_equal "$output" "team-ci-wait: every check passed on a1b2c3d: test passed"
+  if grep -E 'branches/dev|rulesets/' "$GH_DIR/calls"; then return 1; fi
+  echo 0 >"$GH_DIR/look"
+  the_run 0 completed success
+  run_jobs 0 "$(run_job test completed success)"
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_equal "$status" 0
+  if grep -E 'branches/dev|rulesets/' "$GH_DIR/calls"; then return 1; fi
 }
 
 @test "--merge-group ends as other-head once the entry is on another trial commit or the PR left the queue, and as closed once it merged" {
@@ -1263,6 +2214,23 @@ team-ci-wait: every check passed on 5e5e5e5: test passed, agent-review passed, d
     "[\"closed\",\"$trial\",\"team-ci-wait: owner/proj#217 is merged: its checks no longer matter\"]"
 }
 
+@test "--merge-group lists the checks of the trial commit that had failed when the PR merged as failures of the closed end, whatever else still ran" {
+  trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  check_runs 0 "$(check_run test completed failure 7001)" "$(check_run data in_progress '' 7001)"
+  workflow_run 0 7001 in_progress
+  head_runs 0 7001:CI:in_progress
+  statuses 0
+  entry 0 MERGED
+  both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -c '[.outcome, (.failures | map(.name))]' <<<"$output")" '["closed",["test"]]'
+  # Nothing had failed: the closed end lists none.
+  echo 0 >"$GH_DIR/look"
+  check_runs 0 "$(check_run test completed success 7001)" "$(check_run data in_progress '' 7001)"
+  both --merge-group "$trial" "$url"
+  assert_equal "$(jq -c '[.outcome, .failures]' <<<"$output")" '["closed",[]]'
+}
+
 @test "--merge-group names the failed checks of a trial commit the queue dropped, leaving out the ones it cancelled or left pending" {
   trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
   entry 0 OPEN "$trial"
@@ -1286,6 +2254,129 @@ team-ci-wait: every check passed on 5e5e5e5: test passed, agent-review passed, d
     '[["test","infrastructure","setup","Run actions/checkout@v4"]]'
   # The cancelled job is never read.
   if grep -F "actions/jobs/97002" "$GH_DIR/calls"; then return 1; fi
+}
+
+# A trial commit where a check failed and a check the base's rules require never reported: both are
+# named, the missing one the rules', once the reading has stood for the settle, since GitHub may
+# list a check's run late; and once the queue gave the commit up, a cancelled or pending required
+# check counts as reported.
+@test "--merge-group names a required check never reported beside a failed one, once the reading stood for the settle" {
+  trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  rules_require test "Analyze (python)"
+  entry 0 OPEN "$trial"
+  check_runs 0 "$(check_run test completed failure 7001 97001)"
+  statuses 0
+  job 0 97001 runner-1 "Set up job=success" "Run tests=failure"
+  both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 4
+  assert_equal "$(jq -c '[.outcome, (.failures[] | [.name, .class, .kind])]' <<<"$output")" \
+    '["failed",["test","pr","failed"],["Analyze (python)","rules","missing"]]'
+  assert_contains "$text_output" "
+  rules: Analyze (python) was not reported on the trial commit, though dev's rules require it: no workflow makes it on a merge queue's trial commit"
+  # Listed late, while the reading stands: it is waited on, and only the failed check is named.
+  echo 0 >"$GH_DIR/look"
+  check_runs 2 "$(check_run test completed failure 7001 97001)" "$(check_run "Analyze (python)" in_progress '' 7002)"
+  workflow_run 2 7002 in_progress
+  head_runs 2 7002:CodeQL:in_progress
+  check_runs 4 "$(check_run test completed failure 7001 97001)" "$(check_run "Analyze (python)" completed success 7002)"
+  head_runs 4
+  both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 4
+  assert_equal "$(jq -c '[.outcome, (.failures[] | [.name, .class, .kind])]' <<<"$output")" '["failed",["test","pr","failed"]]'
+  # The queue gave the commit up: the cancelled required check is reported, the missing one is not.
+  echo 0 >"$GH_DIR/look"
+  rm "$GH_DIR"/check-runs.* "$GH_DIR"/runs.* "$GH_DIR"/run-7002.*
+  head_runs 0
+  rules_require test data "Analyze (python)"
+  entry 0 OPEN
+  check_runs 0 "$(check_run test completed failure 7001 97001)" "$(check_run data completed cancelled 7001 97002)"
+  both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 4
+  assert_equal "$(jq -c '[.outcome, (.failures[] | [.name, .class, .kind])]' <<<"$output")" \
+    '["failed",["test","pr","failed"],["Analyze (python)","rules","missing"]]'
+  # With nothing missing, a failed end is at once, as before.
+  echo 0 >"$GH_DIR/look"
+  rules_require test data
+  both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 0
+  assert_equal "$(jq -c '[.failures[] | [.name, .class, .kind]]' <<<"$output")" '[["test","pr","failed"]]'
+}
+
+# Conventioner's Test workflow on a merge queue's trial commit while no runner is free, as GitHub
+# showed it on 2026-11-24: the e2e shards queued, and e2e, the roll-up job that needs them, listed
+# by neither the check runs nor the run's jobs until they run. A required check missing while a
+# workflow run of the trial commit is still open waits on runners, so it is never the rules'.
+@test "--merge-group classes a required roll-up not listed while its run's shards are still queued as infrastructure, never the rules'" {
+  trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  rules_require backend e2e
+  entry 0 OPEN "$trial"
+  check_runs 0 "$(check_run knowledge-graph completed success 7001 97001)" "$(check_run backend completed success 7001 97002)" \
+    "$(check_run "e2e shard 1/2" queued '' 7001 97011)" "$(check_run "e2e shard 2/2" queued '' 7001 97012)"
+  head_runs 0 7001:Test:queued
+  statuses 0
+  TEAM_CI_WAIT_QUEUED_SECONDS=60 both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -c '[.outcome, (.failures[] | [.name, .class, .kind, .run])]' <<<"$output")" \
+    '["failed",["e2e shard 1/2","infrastructure","queued",7001],["e2e shard 2/2","infrastructure","queued",7001],["e2e","infrastructure","missing",null]]'
+  # It waits on runners, not on what requires it, so it carries no source, as no rules failure is.
+  assert_equal "$(jq -c '[.failures[] | has("source")]' <<<"$output")" '[false,false,false]'
+  assert_contains "$text_output" "
+  infrastructure: e2e was not reported on the trial commit while its workflow run 7001 (Test) is still queued there: GitHub lists a job only once the jobs it needs have run, so it waits on runners, not on the rules"
+  [[ $text_output != *rules:* && $text_output != *"no workflow makes it"* ]]
+  [[ $(jq -c '[.failures[] | select(.source)]' <<<"$output") == '[]' ]]
+  # GitHub names no job it has not listed, so any open run counts: lint, which no workflow makes on
+  # a trial commit, reads as infrastructure too while the run is open, as chosen.
+  echo 0 >"$GH_DIR/look"
+  rules_require backend e2e lint
+  TEAM_CI_WAIT_QUEUED_SECONDS=60 both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -c '[.failures[] | select(.kind == "missing") | [.name, .class]]' <<<"$output")" \
+    '[["e2e","infrastructure"],["lint","infrastructure"]]'
+  rules_require backend e2e
+  # GitHub lists the roll-up too, waiting on the shards it needs: it is a queued check like them.
+  echo 0 >"$GH_DIR/look"
+  check_runs 0 "$(check_run backend completed success 7001 97002)" "$(check_run "e2e shard 1/2" queued '' 7001 97011)" \
+    "$(check_run e2e waiting '' 7001 97010)"
+  TEAM_CI_WAIT_QUEUED_SECONDS=60 both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -c '[.failures[] | [.name, .class, .kind]]' <<<"$output")" \
+    '[["e2e shard 1/2","infrastructure","queued"],["e2e","infrastructure","queued"]]'
+  [[ $text_output != *rules:* ]]
+  # Every run of the trial commit completed and none made e2e: no run can make it now, so it is the
+  # rules'.
+  echo 0 >"$GH_DIR/look"
+  check_runs 0 "$(check_run backend completed success 7001 97002)"
+  head_runs 0 7001:Test:completed:success
+  both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -c '[.failures[] | [.name, .class, .kind, .source]]' <<<"$output")" '[["e2e","rules","missing","rules"]]'
+  assert_contains "$text_output" "
+  rules: e2e was not reported on the trial commit, though dev's rules require it: no workflow makes it on a merge queue's trial commit"
+}
+
+# The queue gave the trial commit up for a failed check while the run's other jobs still waited on
+# runners: the roll-up of those is no more the rules' than while the entry stays.
+@test "--merge-group classes a required check not listed on a trial commit the queue dropped while its run was open as infrastructure" {
+  trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  rules_require backend e2e "Analyze (python)"
+  entry 0 OPEN "$trial"
+  check_runs 0 "$(check_run backend completed failure 7001 97002)" "$(check_run "e2e shard 1/2" queued '' 7001 97011)" \
+    "$(check_run "Analyze (python)" queued '' 7002 97021)"
+  job 0 97002 runner-1 "Set up job=success" "Run tests=failure"
+  head_runs 0 7001:Test:in_progress 7002:CodeQL:queued
+  statuses 0
+  entry 1 OPEN
+  both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -c '[.outcome, (.failures[] | [.name, .class, .kind])]' <<<"$output")" \
+    '["failed",["backend","pr","failed"],["e2e","infrastructure","missing"]]'
+  assert_contains "$text_output" "
+  infrastructure: e2e was not reported on the trial commit while its workflow runs 7001 (Test, in_progress) and 7002 (CodeQL, queued) are still open there: GitHub lists a job only once the jobs it needs have run, so it waits on runners, not on the rules"
+  [[ $text_output != *rules:* ]]
 }
 
 @test "--merge-group keeps the deadline and the unreadable limit, each exit 75" {
@@ -1314,7 +2405,42 @@ team-ci-wait: every check passed on 5e5e5e5: test passed, agent-review passed, d
   assert_contains "$(jq -r .text <<<"$output")" "gh api graphql: no such pull request"
 }
 
-@test "--merge-group takes a full sha, no sha after the URL and no --look" {
+# T526: team-land takes one look at a trial commit it cannot mark, to say whether its other checks
+# are green.
+@test "--merge-group --look takes one look at the trial commit: a required check not reported yet is pending, and agent-review is left out with --no-agent-review" {
+  trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  sed -i 's/^required_checks = .*/required_checks = ["test", "data"]/' "$TEAM_HOME/projects.toml"
+  entry 0 OPEN "$trial"
+  check_runs 0 "$(check_run test completed success 7001)"
+  statuses 0
+  both --merge-group "$trial" --look --no-agent-review "$url"
+  assert_equal "$status" 0
+  assert_equal "$(ended_at)" 0
+  assert_equal "$(jq -c '[.outcome, .head, .text]' <<<"$output")" \
+    "[\"pending\",\"$trial\",\"team-ci-wait: no check has failed on 5e5e5e5 so far; still pending: data (not reported)\"]"
+  # Every required check passed, agent-review aside: passed at the first look, with no settle.
+  echo 0 >"$GH_DIR/look"
+  check_runs 0 "$(check_run test completed success 7001)" "$(check_run data completed success 7001 97002)"
+  both --look --no-agent-review --merge-group "$trial" "$url"
+  assert_equal "$status" 0
+  assert_equal "$(ended_at)" 0
+  assert_equal "$(jq -c '[.outcome, .text]' <<<"$output")" '["passed","team-ci-wait: every check passed on 5e5e5e5: test passed, data passed"]'
+  # A failed check fails the look, and an entry gone from the trial commit ends it at once.
+  echo 0 >"$GH_DIR/look"
+  check_runs 0 "$(check_run test completed failure 7001 97001)" "$(check_run data completed success 7001 97002)"
+  job 0 97001 runner-1 "Run tests=failure"
+  both --merge-group "$trial" --look "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -c '[.outcome, [.failures[].name]]' <<<"$output")" '["failed",["test"]]'
+  echo 0 >"$GH_DIR/look"
+  entry 0 OPEN 6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f
+  both --merge-group "$trial" --look "$url"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 0
+  assert_equal "$(jq -r .outcome <<<"$output")" failed
+}
+
+@test "--merge-group takes a full sha and no sha after the URL" {
   trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
   run_bin team-ci-wait --merge-group 5e5e5e5 "$url"
   assert_equal "$status" 2
@@ -1323,7 +2449,7 @@ team-ci-wait: every check passed on 5e5e5e5: test passed, agent-review passed, d
   assert_equal "$status" 2
   run_bin team-ci-wait --merge-group "$trial" "$url" "$head"
   assert_equal "$status" 2
-  run_bin team-ci-wait --look --merge-group "$trial" "$url"
+  run_bin team-ci-wait --look --merge-group "$trial" "$url" "$head"
   assert_equal "$status" 2
   run_bin team-ci-wait --merge-group "$trial"
   assert_equal "$status" 2
@@ -1341,8 +2467,9 @@ team-ci-wait: every check passed on 5e5e5e5: test passed, agent-review passed, d
   running 20 0
   TEAM_CI_WAIT_QUEUED_SECONDS=300 run_bin team-ci-wait "$url"
   assert_equal "$status" 1
-  # 20 looks held, then 5 minutes of looks counted.
-  assert_equal "$(ended_at)" 29
+  # 20 looks held, then 5 minutes of looks counted, at 60 s a look while only queued things are
+  # pending.
+  assert_equal "$(ended_at)" 24
   assert_contains "$output" "
   infrastructure: smoke-shards (1) is still queued after 5 minutes of looks: no runner took it"
   assert_contains "$(stub_calls gh)" "repos/owner/proj/actions/runs?status=in_progress&per_page=1"
@@ -1371,13 +2498,14 @@ team-ci-wait: every check passed on 5e5e5e5: test passed, agent-review passed, d
   checks 0 "$(check test QUEUED 7001)"
   workflow_run 0 7001 queued
   head_runs 0 7001:CI:queued
-  # 4 minutes counted, 9 looks held, one look unread, then the last minute.
-  running 9 2
-  answer 18 running fail
-  running 19 0
+  # 4 minutes counted, 9 looks held, one look unread, then the last minute, at 60 s a look while
+  # only queued things are pending.
+  running 5 2
+  answer 14 running fail
+  running 15 0
   TEAM_CI_WAIT_QUEUED_SECONDS=300 run_bin team-ci-wait "$url"
   assert_equal "$status" 1
-  assert_equal "$(ended_at)" 20
+  assert_equal "$(ended_at)" 15
   assert_contains "$output" "infrastructure: test is still queued after 5 minutes of looks"
 }
 
@@ -1395,7 +2523,7 @@ team-ci-wait: every check passed on 5e5e5e5: test passed, agent-review passed, d
 team-ci-wait: every check passed on a1b2c3d: lint passed, docs skipped, notes skipped"
   assert_equal "$(jq -c '[.outcome, .head, .failures]' <<<"$output")" "[\"passed\",\"$head\",[]]"
   # It reads the run, its jobs and the repository's runs in progress, and nothing of a PR.
-  assert_equal "$(stub_calls gh | jq -r 'join(" ")' | LC_ALL=C sort -u)" "api repos/owner/proj/actions/runs/7001
+  assert_equal "$(gh_calls | jq -r 'join(" ")' | LC_ALL=C sort -u)" "api repos/owner/proj/actions/runs/7001
 api repos/owner/proj/actions/runs/7001/jobs?per_page=100
 api repos/owner/proj/actions/runs?status=in_progress&per_page=1"
   [[ $text_output != *OUTPUT-MARKER* ]]
@@ -1438,6 +2566,19 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   infrastructure: e2e never started: no runner took it (https://github.com/owner/proj/actions/runs/7001/job/74); rerun it with gh run rerun 7001 --job 74 --repo owner/proj, then wait on the run again"
 }
 
+@test "a job, or a PR's check run, that GitHub gives no status yet is pending, with no jq error" {
+  the_run 0 queued
+  run_jobs 0 "$(run_job lint queued | jq -c '.status = null')"
+  run_bin team-ci-wait --look --run "$run_url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$output" "team-ci-wait: no check has failed on a1b2c3d so far; still pending: lint (pending, run 7001 queued)"
+  checks 0 "$(check lint QUEUED 7001 | jq -c '.status = null')"
+  head_runs 0 7001:CI:queued
+  run_bin team-ci-wait --look "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$output" "team-ci-wait: no check has failed on a1b2c3d so far; still pending: lint (pending, run 7001 queued)"
+}
+
 @test "--run on a queued run with no job listed holds the wait until its jobs come" {
   the_run 0 queued
   run_jobs 0
@@ -1462,7 +2603,26 @@ team-ci-wait: the checks on a1b2c3d did not pass:
 team-ci-wait: the checks on a1b2c3d did not pass:
   the branch's: test was not reported, and the project requires it"
   assert_equal "$(jq -c '.failures' <<<"$output")" \
-    '[{"name":"test","class":"pr","kind":"missing","state":null,"link":null,"run":null,"job":null,"step":null,"rerun":null}]'
+    '[{"name":"test","class":"pr","kind":"missing","state":null,"link":null,"run":null,"job":null,"step":null,"rerun":null,"source":"required_checks"}]'
+}
+
+@test "--run on a green run of another workflow than the project's branch_ci passes on its own jobs, the required checks being branch_ci's" {
+  sed -i 's/^required_checks = .*/required_checks = ["lint", "test", "agent-review"]/' "$TEAM_HOME/projects.toml"
+  sed -i 's/^docs = \[\]/docs = []\nbranch_ci = "ci.yml"\nchanged_tests = "the changed tests"/' "$TEAM_HOME/projects.toml"
+  answer 0 run-7001 "$(jq -cn --arg head "$head" '{id: 7001, status: "completed", conclusion: "success", head_sha: $head,
+    path: ".github/workflows/zizmor-online.yml", html_url: "https://github.com/owner/proj/actions/runs/7001",
+    event: "pull_request", updated_at: "2026-10-30T18:52:11Z", name: "zizmor online", display_title: "OUTPUT-MARKER"}')"
+  run_jobs 0 "$(run_job zizmor completed success)"
+  both --run "$run_url" "$head"
+  assert_equal "$text_status" 0
+  assert_equal "$text_output" "team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
+team-ci-wait: every check passed on a1b2c3d: zizmor passed"
+  # A run of branch_ci's workflow is still held to them.
+  answer 0 run-7001 "$(jq -c '.path = ".github/workflows/ci.yml"' "$GH_DIR/run-7001.0")"
+  echo 0 >"$GH_DIR/look"
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_equal "$status" 1
+  assert_contains "$output" "the branch's: lint was not reported, and the project requires it"
 }
 
 @test "--run on a run that concluded badly with no failed job is the branch's, naming the run" {
@@ -1496,7 +2656,8 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$(ended_at)" 0
   assert_equal "$text_output" "team-ci-wait: the run 7001 is of 9999999, not a1b2c3d"
   assert_equal "$(jq -c '[.outcome, .head, .failures]' <<<"$output")" "[\"other-head\",\"$other\",[]]"
-  # A look that cannot read the run is no look at its head: the wait goes on to the first readable one.
+  # A look that cannot read the run is no look at its head: the wait goes on to the first readable
+  # one.
   answer 0 run-7001 fail
   the_run 2 in_progress "" "$other"
   echo 0 >"$GH_DIR/look"
@@ -1523,7 +2684,8 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   run_jobs 0 "$(run_job "smoke-shards (1)" queued)"
   run_bin team-ci-wait --run "$run_url" "$head"
   assert_equal "$status" 1
-  assert_equal "$(ended_at)" 40
+  # Only a queued job pending, it looks every 60 s: 20 minutes are 20 looks past the first.
+  assert_equal "$(ended_at)" 20
   assert_equal "${lines[2]}" "  infrastructure: smoke-shards (1) is still queued after 20 minutes of looks: no runner took it (https://github.com/owner/proj/actions/runs/7001/job/71); cancel its run with gh run cancel 7001 --repo owner/proj, then rerun the job with gh run rerun 7001 --job 71 --repo owner/proj, then wait on the run again"
   # Another run of the repository in progress holds the clock.
   echo 0 >"$GH_DIR/look"
@@ -1531,7 +2693,7 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   running 30 0
   run_bin team-ci-wait --run "$run_url" "$head"
   assert_equal "$status" 1
-  assert_equal "$(ended_at)" 69
+  assert_equal "$(ended_at)" 49
   # So does a job of the run itself, the run then the one in progress, to the deadline.
   echo 0 >"$GH_DIR/look"
   the_run 0 in_progress
@@ -1565,6 +2727,129 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   run_bin team-ci-wait --json --run "$run_url" --look "$head"
   assert_equal "$status" 0
   assert_equal "$(jq -r .outcome <<<"$output")" passed
+}
+
+# T745: a job that fails as the branch's own ends the wait while the run goes on, so a builder's
+# background team-ci-run wakes it within a look of the failure (T738's run 47957743061).
+
+@test "--run ends at the look a job fails as the branch's own while others run, naming the jobs still running" {
+  the_run 0 in_progress
+  run_jobs 0 "$(run_job lint in_progress "" 70)" "$(run_job "test-shards (1)" in_progress "" 73)" \
+    "$(run_job future-clock in_progress "" 75)"
+  run_jobs 3 "$(run_job lint completed success 70)" "$(run_job "test-shards (1)" completed failure 73)" \
+    "$(run_job future-clock in_progress "" 75)"
+  job 3 73 "GitHub Actions 3" "Set up job=success" "Run tests/run bats --shard 1/3=failure"
+  answer 3 job-73 "$(jq -c '.steps[1] += {started_at: "2026-12-08T00:40:02Z", completed_at: "2026-12-08T01:19:20Z"}' "$GH_DIR/job-73.3")"
+  answer 3 log-73 "2026-12-08T01:19:19.0000000Z not ok 12 a test of the branch's own"
+  # Left alone, the run would hold the wait until it completes.
+  the_run 140 completed failure
+  both --run "$run_url" "$head"
+  assert_equal "$text_status" 1
+  # The look that first lists the failure ends it: the stub sleep stepped no look past it.
+  assert_equal "$(ended_at)" 3
+  assert_equal "$text_output" "team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the branch's: test-shards (1) failed: https://github.com/owner/proj/actions/runs/7001/job/73
+  still running, not waited on: future-clock (https://github.com/owner/proj/actions/runs/7001/job/75)"
+  assert_equal "$(jq -c '.outcome, (.failures[] | [.name, .class, .kind, .state, .run, .job, .step])' <<<"$output")" '"failed"
+["test-shards (1)","pr","failed","failure",7001,73,"Run tests/run bats --shard 1/3"]'
+  # Each wait read the failed job and its log once.
+  assert_equal "$(grep -c -x 'api repos/owner/proj/actions/jobs/73' "$GH_DIR/calls")" 2
+  assert_equal "$(grep -c -F 'actions/jobs/73/logs' "$GH_DIR/calls")" 2
+}
+
+@test "--run keeps the wait past a setup failure, a cancelled job and an earlier attempt's failure until the run completes" {
+  the_run 0 in_progress
+  run_jobs 0 "$(run_job docs completed failure 72)" "$(run_job e2e completed cancelled 74)" "$(run_job lint in_progress "" 70)"
+  job 0 72 "GitHub Actions 2" "Set up job=success" "Run actions/checkout@v4=failure"
+  job 0 74 "GitHub Actions 4" "Set up job=success" "Run the e2e=cancelled"
+  the_run 4 completed failure
+  run_jobs 4 "$(run_job docs completed failure 72)" "$(run_job e2e completed cancelled 74)" "$(run_job lint completed success 70)"
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 4
+  assert_equal "$output" "team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the branch's: e2e was cancelled: https://github.com/owner/proj/actions/runs/7001/job/74
+  infrastructure: docs failed in setup, at its step \"Run actions/checkout@v4\" (https://github.com/owner/proj/actions/runs/7001/job/72); rerun it with gh run rerun 7001 --job 72 --repo owner/proj, then wait on the run again"
+  # Its jobs were read once, at the first look that saw them, and kept for the end.
+  assert_equal "$(grep -c -x 'api repos/owner/proj/actions/jobs/72' "$GH_DIR/calls")" 1
+
+  # A rerun's first seconds list the earlier attempt's failed job: no end until the new attempt's
+  # run completes.
+  answer 0 run-7001 "$(jq -c '.run_attempt = 2' "$GH_DIR/run-7001.0")"
+  run_jobs 0 "$(run_job lint completed failure 70 | jq -c '.run_attempt = 1')"
+  job 0 70 "GitHub Actions 1" "Set up job=success" "Run the lint=failure"
+  run_jobs 2 "$(run_job lint in_progress "" 76 | jq -c '.run_attempt = 2')"
+  the_run 4 completed success
+  answer 4 run-7001 "$(jq -c '.run_attempt = 2' "$GH_DIR/run-7001.4")"
+  run_jobs 4 "$(run_job lint completed success 76 | jq -c '.run_attempt = 2')"
+  echo 0 >"$GH_DIR/look"
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(ended_at)" 4
+  assert_contains "$output" "team-ci-wait: every check passed on a1b2c3d: lint passed"
+  # The earlier attempt's job was never read for a class.
+  if grep -x 'api repos/owner/proj/actions/jobs/70' "$GH_DIR/calls"; then return 1; fi
+}
+
+@test "--run keeps the wait past a job that failed on apt's fetch, reading its job, its log and the branch's changes once" {
+  the_run 0 in_progress
+  run_jobs 0 "$(run_job "e2e shard 4/10" completed failure 71)" "$(run_job lint in_progress "" 70)"
+  answer 0 job-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror-job.json")"
+  answer 0 log-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror.log")"
+  answer 0 compare '{"files": [{"filename": "src/app.ts"}]}'
+  the_run 3 completed failure
+  run_jobs 3 "$(run_job "e2e shard 4/10" completed failure 71)" "$(run_job lint completed success 70)"
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 3
+  assert_contains "$output" "infrastructure: e2e shard 4/10 failed in setup, at its step \"Run ./.github/actions/e2e-stack\", where apt could not fetch the runner's packages"
+  [[ $output != *"still running"* ]]
+  assert_equal "$(grep -c -x 'api repos/owner/proj/actions/jobs/71' "$GH_DIR/calls")" 1
+  assert_equal "$(grep -c -F 'actions/jobs/71/logs' "$GH_DIR/calls")" 1
+  assert_equal "$(grep -c -F "api repos/owner/proj/compare/dev...$head" "$GH_DIR/calls")" 1
+}
+
+# T745's note 2: the log read comes at the first look that lists the job failed, and a log GitHub
+# does not serve yet must not class an apt fetch failure as the branch's own.
+
+@test "--run keeps the wait past a failed job whose log is not read yet, reads it at the next look and classes it as infrastructure" {
+  the_run 0 in_progress
+  run_jobs 0 "$(run_job "e2e shard 4/10" completed failure 71)" "$(run_job lint in_progress "" 70)"
+  answer 0 job-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror-job.json")"
+  answer 0 log-71 fail
+  answer 1 log-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror.log")"
+  answer 0 compare '{"files": [{"filename": "src/app.ts"}]}'
+  the_run 3 completed failure
+  run_jobs 3 "$(run_job "e2e shard 4/10" completed failure 71)" "$(run_job lint completed success 70)"
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_equal "$status" 1
+  # No end at look 0, where the log could not be read, nor at any look before the run completed.
+  assert_equal "$(ended_at)" 3
+  assert_contains "$output" "infrastructure: e2e shard 4/10 failed in setup, at its step \"Run ./.github/actions/e2e-stack\", where apt could not fetch the runner's packages"
+  [[ $output != *"the branch's: e2e shard 4/10"* ]]
+  [[ $output != *"still running"* ]]
+  # The read that failed was made again at the next look, and the log that was read was read once.
+  assert_equal "$(grep -c -F 'actions/jobs/71/logs' "$GH_DIR/calls")" 2
+}
+
+@test "--run reads no class of a failed job whose job read fails, and ends at the next look that reads it" {
+  the_run 0 in_progress
+  run_jobs 0 "$(run_job lint in_progress "" 70)" "$(run_job test completed failure 73)"
+  answer 0 job-73 fail
+  job 2 73 "GitHub Actions 3" "Set up job=success" "Run the tests=failure"
+  answer 2 log-73 "2026-12-08T01:19:19.0000000Z not ok 1"
+  both --run "$run_url" "$head"
+  assert_equal "$text_status" 1
+  assert_equal "$(ended_at)" 2
+  assert_equal "$text_output" "team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the branch's: test failed: https://github.com/owner/proj/actions/runs/7001/job/73
+  still running, not waited on: lint (https://github.com/owner/proj/actions/runs/7001/job/70)"
+  assert_equal "$(jq -c '[.outcome, (.failures | length)]' <<<"$output")" '["failed",1]'
+  # A read at each look up to the one that read it, then none, in each of the two waits.
+  assert_equal "$(grep -c -x 'api repos/owner/proj/actions/jobs/73' "$GH_DIR/calls")" 6
 }
 
 @test "--run with gh failing, the offline hold, and the deadline with nothing read end with exit 75 as the PR's wait does" {
@@ -1631,4 +2916,152 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$status" 1
   assert_equal "$(ended_at)" 20
   assert_contains "$output" "infrastructure: test is still queued after 10 minutes of looks"
+}
+
+# The team's own project (agent-team by name), the only one whose checks that
+# bin/lib/advisory-checks names, rust-macos among them, hold nothing: own_team_project
+own_team_project() {
+  sed -i 's/^\[proj/[agent-team/' "$TEAM_HOME/projects.toml"
+}
+
+# The macOS job's check of the head, in <state>, of run 7002 of its own workflow.
+macos_check() {
+  check rust-macos "$1" 7002
+}
+
+# That workflow's run of the head, as head_runs takes it: macos_run <status> [<conclusion>]
+macos_run() {
+  echo "7002:Rust on macOS:$1:${2:-}:.github/workflows/rust-macos.yml"
+}
+
+macos_link=https://github.com/owner/proj/actions/runs/7002/job/97002
+aside="; no merge waits on these, so none counted:"
+
+@test "the team's own project's head whose only red check is the macOS job's passes, naming it, with the job's run read as no failure" {
+  own_team_project
+  checks 0 "$(check test SUCCESS 7001)" "$(macos_check FAILURE)"
+  head_runs 0 7001:CI:completed:success "$(macos_run completed failure)"
+  both "$url" "$head"
+  assert_equal "$text_status" 0
+  assert_equal "$text_output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: every check passed on a1b2c3d: test passed$aside rust-macos failed ($macos_link)"
+  assert_equal "$(jq -r '[.outcome, (.failures | length)] | join(" ")' <<<"$output")" "passed 0"
+  # No failure, so no job of its is read.
+  [[ $(gh_calls) != *actions/jobs/* ]]
+}
+
+@test "the team's own project's macOS job still queued or running, its run open, holds neither the pass nor the look" {
+  own_team_project
+  checks 0 "$(check test SUCCESS 7001)" "$(macos_check QUEUED)"
+  head_runs 0 7001:CI:completed:success "$(macos_run queued)"
+  run_bin team-ci-wait "$url" "$head"
+  assert_equal "$status" 0
+  # The ordinary settle of a passing reading, never the macOS job's wait.
+  assert_equal "$(ended_at)" 4
+  assert_contains "$output" "team-ci-wait: every check passed on a1b2c3d: test passed$aside rust-macos pending ($macos_link)"
+  echo 0 >"$GH_DIR/look"
+  checks 0 "$(check test SUCCESS 7001)" "$(macos_check IN_PROGRESS)"
+  head_runs 0 7001:CI:completed:success "$(macos_run in_progress)"
+  run_bin team-ci-wait --look "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(ended_at)" 0
+  assert_equal "$output" "team-ci-wait: every check passed on a1b2c3d: test passed$aside rust-macos pending ($macos_link)"
+  # A look with another check pending names that one, and the macOS job apart from it.
+  echo 0 >"$GH_DIR/look"
+  checks 0 "$(check test IN_PROGRESS 7001)" "$(macos_check CANCELLED)"
+  head_runs 0 7001:CI:in_progress "$(macos_run completed cancelled)"
+  workflow_run 0 7001 in_progress
+  run_bin team-ci-wait --look "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$output" "team-ci-wait: no check has failed on a1b2c3d so far; still pending: test (in_progress, run 7001 in_progress)$aside rust-macos cancelled ($macos_link)"
+}
+
+@test "the team's own project's head with a red required check still fails beside a red macOS job, which no failure names" {
+  own_team_project
+  sed -i 's/^required_checks = \[\]$/required_checks = ["test"]/' "$TEAM_HOME/projects.toml"
+  checks 0 "$(check test FAILURE 7001)" "$(macos_check FAILURE)"
+  head_runs 0 7001:CI:completed:failure "$(macos_run completed failure)"
+  job 0 97001 "GitHub Actions 1" "Set up job=success" "Run tests/run bats=failure"
+  answer 0 log-97001 ""
+  both "$url" "$head"
+  assert_equal "$text_status" 1
+  assert_equal "$text_output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the PR's: test failed: https://github.com/owner/proj/actions/runs/7001/job/97001"
+  assert_equal "$(jq -c '[.failures[].name]' <<<"$output")" '["test"]'
+  # A required check that never reports fails beside it too.
+  echo 0 >"$GH_DIR/look"
+  checks 0 "$(macos_check FAILURE)"
+  head_runs 0 "$(macos_run completed failure)"
+  run_bin team-ci-wait "$url" "$head"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: test was not reported for 2 minutes, and the project requires it"
+}
+
+@test "a project or its base's rules that require the macOS check, or another project's check of its name, hold it as any check" {
+  own_team_project
+  sed -i 's/^required_checks = \[\]$/required_checks = ["rust-macos"]/' "$TEAM_HOME/projects.toml"
+  checks 0 "$(check test SUCCESS 7001)" "$(macos_check FAILURE)"
+  head_runs 0 7001:CI:completed:success "$(macos_run completed failure)"
+  job 0 97002 "GitHub Actions 1" "Check=failure"
+  answer 0 log-97002 ""
+  run_bin team-ci-wait "$url" "$head"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: rust-macos failed: $macos_link"
+  # A name the base's rules require, which a PR's head's wait reads too, is held as any check, red
+  # or never reported.
+  sed -i 's/^required_checks = .*$/required_checks = []/' "$TEAM_HOME/projects.toml"
+  rules_require rust-macos
+  echo 0 >"$GH_DIR/look"
+  run_bin team-ci-wait "$url" "$head"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: rust-macos failed: $macos_link"
+  checks 0 "$(check test SUCCESS 7001)"
+  head_runs 0 7001:CI:completed:success
+  echo 0 >"$GH_DIR/look"
+  run_bin team-ci-wait "$url" "$head"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: rust-macos was not reported for 2 minutes, though dev's rules require it"
+  rules_require
+  checks 0 "$(check test SUCCESS 7001)" "$(macos_check FAILURE)"
+  head_runs 0 7001:CI:completed:success "$(macos_run completed failure)"
+  # Another project's check of the same name is one of its checks.
+  sed -i 's/^\[agent-team/[proj/; s/^required_checks = .*$/required_checks = []/' "$TEAM_HOME/projects.toml"
+  echo 0 >"$GH_DIR/look"
+  run_bin team-ci-wait "$url" "$head"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: rust-macos failed: $macos_link"
+}
+
+@test "the head's own macOS run in progress counts as none of the repository's other work, so a check no runner takes still ends queued" {
+  own_team_project
+  checks 0 "$(check test QUEUED 7001)" "$(macos_check IN_PROGRESS)"
+  workflow_run 0 7001 queued
+  head_runs 0 7001:CI:queued "$(macos_run in_progress)"
+  running 0 1
+  job 0 97001 null
+  TEAM_CI_WAIT_QUEUED_SECONDS=600 TEAM_CI_WAIT_DEADLINE_SECONDS=1800 run_bin team-ci-wait "$url" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 10
+  assert_contains "$output" "infrastructure: test is still queued after 10 minutes of looks"
+}
+
+@test "--merge-group passes a trial commit whose only red check is the macOS job's" {
+  local trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  own_team_project
+  entry 0 OPEN "$trial"
+  check_runs 0 "$(check_run test completed success 7001)" "$(check_run rust-macos completed failure 7002)"
+  statuses 0
+  head_runs 0 7001:CI:completed:success "$(macos_run completed failure)"
+  run_bin team-ci-wait --merge-group "$trial" "$url"
+  assert_equal "$status" 0
+  assert_contains "$output" "every check passed on ${trial:0:7}: test passed$aside rust-macos failed ($macos_link)"
+  # A name the base's rules require, which a trial commit's wait reads, is held as any check.
+  rules_require rust-macos
+  job 0 97002 "GitHub Actions 1" "Check=failure"
+  answer 0 log-97002 ""
+  echo 0 >"$GH_DIR/look"
+  run_bin team-ci-wait --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: rust-macos failed: $macos_link"
 }

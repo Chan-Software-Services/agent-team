@@ -36,7 +36,11 @@ lease = "scripts/th-lease.sh"
 return = "scripts/th-return.sh"
 slots = [".treehouse/proj-abc123/1/proj", ".treehouse/proj-abc123/2/proj"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   stub_reply curl '{"id":"1563000000000000001"}'
+  # The task's thread opens through the door on the stub Discord, as 1563000000000000001 and on.
+  discord_stub 1563000000000000001
 }
 
 events() {
@@ -55,7 +59,8 @@ events() {
   assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg wt "$worktree" --arg sha "$base_sha" --arg home "$TEAM_HOME" '{
     task: "T1", project: "proj", path: "bug", title: "Rate-limit sign-in",
     branch: "fix/T1-sign-in-limit", base: "main", base_sha: $sha, worktree: $wt,
-    task_dir: "\($wt)/.scratch/task", thread: "1563000000000000001", plan: "\($home)/tasks/T1/plan.md"}')"
+    task_dir: "\($wt)/.scratch/task", thread: "1563000000000000001", plan: "\($home)/tasks/T1/plan.md",
+    builder_model: "default"}')"
   assert_equal "$(git -C "${worktree:?}" rev-parse --abbrev-ref HEAD)" "fix/T1-sign-in-limit"
   assert_equal "$(git -C "${worktree:?}" rev-parse HEAD)" "$base_sha"
   run -128 git -C "${worktree:?}" rev-parse --abbrev-ref '@{upstream}'
@@ -101,15 +106,15 @@ events() {
 }
 
 @test "a numbered slot in the pool's folder that the registry does not list is taken, and found again by a re-run (T45)" {
-  # treehouse numbers a new slot past an empty folder, so the slot it makes can be one the registry lacks.
+  # treehouse numbers a new slot past an empty folder, so the slot it makes can be one the registry
+  # lacks.
   local slot=$pool/5/proj
   git -C "${primary:?}" worktree add -q --detach "$slot" origin/main
   printf '%s\n' "$slot" "${slots[@]}" >"$BATS_TEST_TMPDIR/free"
-  stub_reply curl '{"message":"Missing Access"}'
+  thread_refused
   run_bin -1 --separate-stderr team-open proj feature feat five "Five"
   assert_contains "$stderr" "T1 is half open in $slot; finish it with: team-open --task T1 proj feature feat five Five"
 
-  stub_reply curl '{"id":"1563000000000000005"}'
   run_bin -0 --separate-stderr team-open --task T1 proj feature feat five "Five"
   assert_equal "$(jq -r .worktree <<<"$output")" "$slot"
   assert_equal "$(pool_calls th-lease.sh)" "T1"
@@ -123,7 +128,8 @@ events() {
 
 @test "a slot the lease makes past the registered ones, while team-open runs, is trusted and taken" {
   local made=$pool/3/proj
-  # treehouse makes a third slot when the registered two are leased: this lease makes it on the spot.
+  # treehouse makes a third slot when the registered two are leased: this lease makes it on the
+  # spot.
   cat >"$primary/scripts/th-lease.sh" <<SH
 #!/usr/bin/env bash
 set -euo pipefail
@@ -150,7 +156,7 @@ SH
   assert_equal "$(pool_leases)" ""
   [[ ! -e $TEAM_HOME/tasks/T1 ]]
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(thread_opens)" ""
 }
 
 @test "a slot its lease's pre-warm changed is refused naming the changes, and forced back so no lease is left" {
@@ -190,6 +196,32 @@ SH
   assert_equal "$(pool_calls th-return.sh)" "${slots[0]}"
   assert_equal "$(pool_leases)" "${slots[0]} T1"
   assert_equal "$(cat "${slots[0]}/README.md")" "$(printf 'proj\nchanged')"
+  [[ ! -e $TEAM_HOME/tasks/T1 ]]
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
+}
+
+@test "a leased slot whose .git file names another git directory is refused as not clean, and stays leased, not handed back" {
+  local slot=${slots[0]} gitdir
+  gitdir=$(sed -n 's/^gitdir: //p' "$slot/.git")
+  redirect_worktree_git "$slot"
+  git -C "${slot:?}" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+  # The lease's pre-warm leaves the slot so, after the pool read it.
+  cp "$slot/.git" "$BATS_TEST_TMPDIR/redirected-git"
+  printf 'gitdir: %s\n' "$gitdir" >"$slot/.git"
+  echo 'cp "$BATS_TEST_TMPDIR/redirected-git" .git' >"$BATS_TEST_TMPDIR/prewarm"
+
+  run_bin -1 --separate-stderr team-open proj feature feat moved "Moved"
+  local why="$slot/.git names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $gitdir; restore it by hand"
+  why+=" once you know why it changed: move it aside and write the one line \"gitdir: $gitdir\" to $slot/.git"
+  local kept="it is not handed back to $primary/scripts/th-return.sh, so it stays leased to T1, for Daniel to look at"
+  assert_contains "$stderr" "team-open: the leased slot $slot is not clean: $why; $kept"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_equal "$(stub_calls th-return.sh)" ""
+  assert_equal "$(pool_leases)" "$slot T1"
+  run git -C "${primary:?}" branch --list 'feat/T1-moved'
+  assert_equal "$output" ""
   [[ ! -e $TEAM_HOME/tasks/T1 ]]
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
@@ -260,18 +292,17 @@ SH
   assert_equal "$(stub_calls th-return.sh)" ""
   [[ ! -e $TEAM_HOME/tasks/T1 ]]
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(thread_opens)" ""
 }
 
 @test "re-running with --task reuses the slot holding the task's branch instead of leasing again" {
-  stub_reply curl '{"message":"Missing Access"}'
+  thread_refused
   run_bin -1 --separate-stderr team-open proj feature feat flaky "Flaky"
   assert_contains "$stderr" "T1 is half open in ${slots[0]}; finish it with: team-open --task T1 proj feature feat flaky Flaky"
   assert_equal "$(stub_calls th-return.sh)" ""
 
-  stub_reply curl '{"id":"1563000000000000009"}'
   run_bin -0 --separate-stderr team-open --task T1 proj feature feat flaky "Flaky"
-  assert_equal "$(jq -r '"\(.worktree) \(.thread)"' <<<"$output")" "${slots[0]} 1563000000000000009"
+  assert_equal "$(jq -r '"\(.worktree) \(.thread)"' <<<"$output")" "${slots[0]} 1563000000000000001"
   assert_equal "$(pool_calls th-lease.sh)" "T1"
   assert_equal "$(stub_calls th-return.sh)" ""
   assert_equal "$(git -C "${slots[1]:?}" rev-parse --abbrev-ref HEAD)" "HEAD"

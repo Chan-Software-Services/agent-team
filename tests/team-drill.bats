@@ -2,7 +2,7 @@
 # team-drill: a drill run recorded in the team home's drills.jsonl, and each registered drill's
 # last run and whether it is due. The script runs from a code checkout of the test's own
 # (code_checkout), so commits can be made under it; home-pc is named, and the claude stub answers
-# 2.1.321.
+# 2.1.321, or an empty session list in a test that moves the lease, as teamd asks it who calls.
 
 load helpers/common
 
@@ -86,7 +86,7 @@ row_of() {
 
 @test "record refuses a drill the registry lacks, naming the known ones, and a drill its workflow's import records" {
   run_bin -1 team-drill record handof --verdict pass
-  assert_equal "$output" "team-drill: no drill 'handof'; the drills are handoff, steal, load-check-planner, load-check-ops-prod-write, load-check-ops-vercel-read, compaction, bootstrap-arch, bootstrap-macos, load-check-probe, parallel-tickets, merge-queue, assistant"
+  assert_equal "$output" "team-drill: no drill 'handof'; the drills are handoff, steal, load-check-planner, load-check-ops-prod-write, load-check-ops-vercel-read, compaction, bootstrap-arch, bootstrap-macos, load-check-probe, parallel-tickets, merge-queue, assistant, host-reboot"
   run_bin -1 team-drill record bootstrap-arch --verdict pass
   assert_equal "$output" "team-drill: bootstrap-arch runs as the Bootstrap workflow's job bootstrap-arch, whose run team-drill import <run id> records"
   [[ ! -e $RECORD ]]
@@ -98,9 +98,26 @@ row_of() {
   run_bin -1 team-drill record compaction --verdict pass
   assert_equal "$output" "team-drill: home-pc is fenced since 2026-10-22T14:00:00Z (holder seen laptop, epoch 2): a fenced machine records no drill"
   rm "$HOME/.local/state/agent-team/fenced"
+  stub_reply claude '[]'
   hold_lease home-pc >/dev/null
   make_machine laptop
   steal_lease laptop home-pc
+  # The take wrote teamd's probe this minute, which a read trusts; the steal is seen past it.
+  rm "$HOME/.local/state/agent-team/probe.json"
+  run_bin -1 team-drill record compaction --verdict pass
+  assert_equal "$output" "team-drill: home-pc no longer holds the lease: origin names laptop (held, epoch 2): a machine that lost the lease records no drill"
+  [[ ! -e $RECORD ]]
+}
+
+@test "a probe stamped two minutes ahead is not trusted: record asks origin again and sees the lost lease" {
+  local probe=$HOME/.local/state/agent-team/probe.json
+  stub_reply claude '[]'
+  hold_lease home-pc >/dev/null
+  make_machine laptop
+  steal_lease laptop home-pc
+  # The probe the take wrote, which names home-pc, as a clock since put back would leave it.
+  jq -c '.checked_at = (now + 120 | floor | todate)' "$probe" >"$probe.ahead"
+  mv "$probe.ahead" "$probe"
   run_bin -1 team-drill record compaction --verdict pass
   assert_equal "$output" "team-drill: home-pc no longer holds the lease: origin names laptop (held, epoch 2): a machine that lost the lease records no drill"
   [[ ! -e $RECORD ]]
@@ -157,13 +174,14 @@ bootstrap-macos                                                              due
 load-check-probe                                                             due: never ran
 parallel-tickets                                                             due: never ran
 merge-queue                                                                  due: never ran
-assistant                                                                    due: never ran"
+assistant                                                                    due: never ran
+host-reboot                                                                  due: never ran"
   run_bin -0 team-drill status --json
   assert_equal "$(jq -c '{schema, max_age_days, malformed}' <<<"$output")" '{"schema":"team-drill/1","max_age_days":30,"malformed":0}'
   assert_equal "$(jq -c '.drills[0]' <<<"$output")" \
     '{"drill":"handoff","by":"daniel","what":"The team moves to a second machine and back, with one trivial task at work.","last":null,"age_days":null,"due":["never"],"changed_by":null}'
   assert_equal "$(jq -r '[.drills[] | "\(.drill):\(.by):\(.due | join(","))"] | join(" ")' <<<"$output")" \
-    "handoff:daniel:never steal:daniel:never load-check-planner:coordinator:never load-check-ops-prod-write:daniel:never load-check-ops-vercel-read:daniel:never compaction:coordinator:never bootstrap-arch:coordinator:never bootstrap-macos:coordinator:never load-check-probe:coordinator:never parallel-tickets:coordinator:never merge-queue:coordinator:never assistant:daniel:never"
+    "handoff:daniel:never steal:daniel:never load-check-planner:coordinator:never load-check-ops-prod-write:daniel:never load-check-ops-vercel-read:daniel:never compaction:coordinator:never bootstrap-arch:coordinator:never bootstrap-macos:coordinator:never load-check-probe:coordinator:never parallel-tickets:coordinator:never merge-queue:coordinator:never assistant:daniel:never host-reboot:daniel:never"
 }
 
 @test "T287: parallel-tickets is the coordinator's drill of a phase's tickets built at once, proving team-next, team-open and team-close, and a run is recorded by hand" {
@@ -290,25 +308,29 @@ STUB
 }
 
 RUN_SHA=4fa41cbdca1c00e9c4a87381d191429410a02307
+# The day the runs ran, yesterday by the real clock: team-drill status, which has no clock seam,
+# reads a record over 30 days old as due, so a fixed day would turn these tests' statuses old.
+RUN_DAY=$(date -u -d yesterday +%F)
 
 # run_json <id> <status> <workflow> [<job>=<conclusion>]...: run <id> of <workflow>, which ran on
-# RUN_SHA and was last updated at 10:40; each job's id is 9<index><id>, and a completed run's job
-# completed at 10:3<index>.
+# RUN_SHA and was last updated at 10:40 on RUN_DAY; each job's id is 9<index><id>, and a completed
+# run's job completed at 10:3<index>.
 run_json() {
   local id=$1 state=$2 workflow=$3 jobs='[]' spec i=0
   shift 3
   for spec; do
     jobs=$(jq -c --arg name "${spec%%=*}" --arg conclusion "${spec#*=}" --argjson id "9$i$id" \
-      --arg state "$state" --arg at "2026-11-10T10:3${i}:00Z" \
+      --arg state "$state" --arg at "${RUN_DAY}T10:3${i}:00Z" --arg day "$RUN_DAY" \
       '. + [{name: $name, databaseId: $id, status: $state, conclusion: $conclusion,
-        startedAt: "2026-11-10T10:00:00Z", completedAt: (if $state == "completed" then $at else "0001-01-01T00:00:00Z" end),
+        startedAt: "\($day)T10:00:00Z", completedAt: (if $state == "completed" then $at else "0001-01-01T00:00:00Z" end),
         url: "https://github.com/owner/agent-team/actions/runs/\($id)/job/\($id)"}]' <<<"$jobs")
     i=$((i + 1))
   done
   jq -n --argjson id "$id" --arg state "$state" --arg workflow "$workflow" --arg sha "$RUN_SHA" --argjson jobs "$jobs" \
+    --arg day "$RUN_DAY" \
     '{status: $state, conclusion: (if $state == "completed" then "success" else "" end), headSha: $sha,
       url: "https://github.com/owner/agent-team/actions/runs/\($id)", workflowName: $workflow,
-      updatedAt: "2026-11-10T10:40:00Z", jobs: $jobs}' >"$STUB_FIXTURES/run-$id.json"
+      updatedAt: "\($day)T10:40:00Z", jobs: $jobs}' >"$STUB_FIXTURES/run-$id.json"
 }
 
 # job_log <job id> <job> <text>...: the job's log as gh prints it, one line per <text>, each after
@@ -318,7 +340,7 @@ job_log() {
   local id=$1 job=$2 text bom=$'\xef\xbb\xbf'
   shift 2
   for text; do
-    printf '%s\t%s\t%s2026-11-10T10:29:59.1234567Z %s\n' "$job" "Run tests/bootstrap-drill $job" "$bom" "$text"
+    printf '%s\t%s\t%s%sT10:29:59.1234567Z %s\n' "$job" "Run tests/bootstrap-drill $job" "$bom" "$RUN_DAY" "$text"
     bom=''
   done >"$STUB_FIXTURES/log-$id"
 }
@@ -348,9 +370,9 @@ lines_of() {
 team-drill: recorded bootstrap-macos pass on ci-macos at ${head:0:7}"
   assert_equal "$stderr" ""
   assert_equal "$(lines_of bootstrap-arch)" \
-    "{\"at\":\"2026-11-10T10:31:00Z\",\"drill\":\"bootstrap-arch\",\"machine\":\"ci-arch\",\"commit\":\"$head\",\"dirty\":false,\"claude\":\"2.1.322\",\"verdict\":\"pass\",\"detail\":\"\",\"run\":\"https://github.com/owner/agent-team/actions/runs/4242\"}"
+    "{\"at\":\"${RUN_DAY}T10:31:00Z\",\"drill\":\"bootstrap-arch\",\"machine\":\"ci-arch\",\"commit\":\"$head\",\"dirty\":false,\"claude\":\"2.1.322\",\"verdict\":\"pass\",\"detail\":\"\",\"run\":\"https://github.com/owner/agent-team/actions/runs/4242\"}"
   assert_equal "$(lines_of bootstrap-macos)" \
-    "{\"at\":\"2026-11-10T10:30:00Z\",\"drill\":\"bootstrap-macos\",\"machine\":\"ci-macos\",\"commit\":\"$head\",\"dirty\":false,\"claude\":\"2.1.321\",\"verdict\":\"pass\",\"detail\":\"\",\"run\":\"https://github.com/owner/agent-team/actions/runs/4242\"}"
+    "{\"at\":\"${RUN_DAY}T10:30:00Z\",\"drill\":\"bootstrap-macos\",\"machine\":\"ci-macos\",\"commit\":\"$head\",\"dirty\":false,\"claude\":\"2.1.321\",\"verdict\":\"pass\",\"detail\":\"\",\"run\":\"https://github.com/owner/agent-team/actions/runs/4242\"}"
   assert_equal "$(stub_calls gh)" '["run","view","4242","--json","status,conclusion,headSha,url,workflowName,updatedAt,jobs"]
 ["run","view","4242","--log","--job","914242"]
 ["run","view","4242","--log","--job","904242"]'
@@ -387,7 +409,7 @@ team-drill: recorded bootstrap-macos pass on ci-macos at ${head:0:7}"
   assert_equal "$output" "team-drill: recorded bootstrap-arch fail on ci-arch at ${RUN_SHA:0:7}
 team-drill: recorded bootstrap-macos fail on ci-macos at ${RUN_SHA:0:7}"
   assert_equal "$(lines_of bootstrap-arch | jq -c 'del(.run)')" \
-    "{\"at\":\"2026-11-10T10:30:00Z\",\"drill\":\"bootstrap-arch\",\"machine\":\"ci-arch\",\"commit\":\"$RUN_SHA\",\"dirty\":false,\"claude\":null,\"verdict\":\"fail\",\"detail\":\"the job ended failure with no record line\"}"
+    "{\"at\":\"${RUN_DAY}T10:30:00Z\",\"drill\":\"bootstrap-arch\",\"machine\":\"ci-arch\",\"commit\":\"$RUN_SHA\",\"dirty\":false,\"claude\":null,\"verdict\":\"fail\",\"detail\":\"the job ended failure with no record line\"}"
   assert_equal "$(lines_of bootstrap-macos | jq -c '{machine, commit, claude, detail}')" \
     "{\"machine\":\"ci-macos\",\"commit\":\"$RUN_SHA\",\"claude\":null,\"detail\":\"the job ended success with no record line\"}"
   # Each other malformed line is no record line either.
@@ -426,7 +448,7 @@ team-drill: recorded bootstrap-macos fail on ci-macos at ${RUN_SHA:0:7}"
   job_log 904250 bootstrap-macos "$(drill_record ci-macos pass)"
   run_bin -0 team-drill import 4250
   assert_equal "$(lines_of bootstrap-arch | jq -c 'del(.run)')" \
-    "{\"at\":\"2026-11-10T10:40:00Z\",\"drill\":\"bootstrap-arch\",\"machine\":\"ci-arch\",\"commit\":\"$RUN_SHA\",\"dirty\":false,\"claude\":null,\"verdict\":\"fail\",\"detail\":\"the run has no job bootstrap-arch\"}"
+    "{\"at\":\"${RUN_DAY}T10:40:00Z\",\"drill\":\"bootstrap-arch\",\"machine\":\"ci-arch\",\"commit\":\"$RUN_SHA\",\"dirty\":false,\"claude\":null,\"verdict\":\"fail\",\"detail\":\"the run has no job bootstrap-arch\"}"
   assert_equal "$(lines_of bootstrap-macos | jq -r .verdict)" pass
 }
 
@@ -539,4 +561,11 @@ team-drill: bootstrap-macos of run https://github.com/owner/agent-team/actions/r
     '{"by":"coordinator","proves":["bin/team-land","bin/team-merge","bin/team-review-check","bin/team-review-status","bin/team-ci-wait","tests/merge-queue-drill"],"workflow_job":null}'
   run_bin -0 team-drill record merge-queue --verdict pass --detail "11 of 11 checks passed on org/scratch PRs #8 and #9; CodeQL reported on 2 of 2 trial commits"
   assert_equal "$(tail -1 "$RECORD" | jq -c '{drill, verdict}')" '{"drill":"merge-queue","verdict":"pass"}'
+}
+
+@test "T967: host-reboot is Daniel's drill of a headless host coming back with nobody logged in, proving the headless test, the starts and the linger line" {
+  assert_equal "$(jq -c '.drills[] | select(.name == "host-reboot") | {by, what, proves, workflow_job}' "$REPO_ROOT/bin/lib/drills.json")" \
+    '{"by":"daniel","what":"The headless host reboots with nobody logged in, and teamd, the door, the heartbeat, the coordinator and the assistant come back.","proves":["bin/lib/team.sh","bin/team-timers","bin/team-resume","bin/claude-coordinator","bin/lib/doctor.d/037-linger.sh"],"workflow_job":null}'
+  assert_equal "$(jq -r '.drills[] | select(.name == "steal") | .what' "$REPO_ROOT/bin/lib/drills.json")" \
+    "The primary host takes the lease from a holder whose network is off, which is then fenced and its unpushed records salvaged."
 }

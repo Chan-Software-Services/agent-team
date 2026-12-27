@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Gives the team's account a Docker of its own on Linux: rootless Docker, a daemon that runs as the
+# account, set up with no sudo.
+#
+# Usage: rootless-docker install
+#   install  Sets it up, and is safe to run again. It downloads Docker's rootless archive of the
+#            version it pins, checks its SHA-256 and unpacks it into
+#            ~/.local/share/agent-team/docker-rootless/ beside a link to the installed docker. It
+#            writes a drop-in for the user service docker.service, agent-team.conf, which keeps the
+#            daemon in RootlessKit's network namespace so that the installed dockerd may be older
+#            than the archive. It runs the archive's `dockerd-rootless-setuptool.sh install`, which
+#            writes and enables that service and makes the rootless context, then selects that
+#            context and waits up to 60 s for the daemon. Done already, it changes nothing; another
+#            version unpacked is replaced and the service restarted.
+#
+# Where something must be done first, it says each thing Daniel runs, changes nothing and exits 1.
+# On macOS the account's Docker is Docker Desktop, in its own desktop session.
+set -euo pipefail
+# A fresh Mac lacks Homebrew's GNU tools, which the refusal there needs none of.
+# shellcheck disable=SC2034 # read by bin/lib/platform.sh
+platform_report=1
+source "$(dirname "${BASH_SOURCE[0]}")/platform.sh"
+# It takes TEAM_PATH_FIRST, the tests' stand-ins, off PATH for the library to put back first.
+[[ -z ${TEAM_PATH_FIRST:-} ]] || PATH=$TEAM_PATH_FIRST:$PATH
+source "$(dirname "${BASH_SOURCE[0]}")/temp-files.sh"
+
+version=29.10.2
+dir=$HOME/.local/share/agent-team/docker-rootless
+
+usage() {
+  sed -n '2,/^[^#]/{/^#/!q;s/^# \{0,1\}//;p}' "$0"
+}
+
+die() {
+  printf 'rootless-docker: %s\n' "$*" >&2
+  exit 1
+}
+
+# free_range <option>: the usermod option giving 65536 subordinate ids past every range that
+# /etc/subuid and /etc/subgid list, since two accounts must not share one.
+free_range() {
+  local start
+  start=$(cat "${TEAM_SYSTEM_ROOT:-}"/etc/subuid "${TEAM_SYSTEM_ROOT:-}"/etc/subgid 2>/dev/null |
+    awk -F: '$2 + $3 > end { end = $2 + $3 } END { print (end > 100000 ? end : 100000) }') || true
+  echo "$1 $start-$((start + 65535))"
+}
+
+# Sets `needs` to what Daniel must do before this account can run a daemon, a line each.
+requirements() {
+  local groups named name value want file
+  needs=()
+  for name in docker dockerd; do
+    command -v "$name" >/dev/null ||
+      { needs+=("$name is not installed: Daniel runs sudo pacman -S docker") && break; }
+  done
+  # The running session's groups, and the account list's, which a later login takes. id's status
+  # says nothing here: GNU id fails on a group id without a name, the rest printed.
+  groups=$(id -nG) || true
+  named=$(id -nG "$user") || true
+  [[ " $groups $named " != *' docker '* ]] ||
+    needs+=("this account is in the docker group, which is root's equal: Daniel runs sudo gpasswd -d $user docker, then this account logs out and in")
+  command -v newuidmap >/dev/null || needs+=("newuidmap is missing: Daniel runs sudo pacman -S shadow")
+  for name in unprivileged_userns_clone:0:1 apparmor_restrict_unprivileged_userns:1:0; do
+    IFS=: read -r name value want <<<"$name"
+    file=${TEAM_CGROUP_ROOT:-}/proc/sys/kernel/$name
+    [[ ! -r $file || $(<"$file") != "$value" ]] ||
+      needs+=("the kernel keeps user namespaces from this account: Daniel runs echo kernel.$name=$want | sudo tee /etc/sysctl.d/90-agent-team-userns.conf && sudo sysctl --system")
+  done
+  for name in uid gid; do
+    file=/etc/sub$name
+    grep -qsE "^($user|$uid):" "${TEAM_SYSTEM_ROOT:-}$file" ||
+      needs+=("$file has no range for this account: Daniel runs sudo usermod $(free_range "--add-sub${name}s") $user")
+  done
+  systemctl --user show-environment >/dev/null 2>&1 ||
+    needs+=("the user's systemd does not answer: log in to this account itself (ssh $user@localhost, not su), or Daniel runs sudo loginctl enable-linger $user")
+}
+
+# Whether the daemon the selected context names answers, and runs rootless.
+rootless() {
+  [[ $(timeout 10 docker info --format '{{.SecurityOptions}}' 2>/dev/null) == *name=rootless* ]]
+}
+
+# Unpacks the pinned archive beside the directory and moves it into place in one rename, so a run
+# stopped at any point leaves the old version, none or the new one.
+unpack() {
+  local url=https://download.docker.com/linux/static/stable/$arch/docker-rootless-extras-$version.tgz
+  local archive got new old
+  archive=$(team_mktemp)
+  curl -fsSL --proto '=https' --retry 3 --connect-timeout 20 --max-time 900 -o "$archive" "$url" ||
+    die "could not download $url"
+  read -r got _ < <(sha256sum "$archive")
+  [[ $got == "$hash" ]] || die "$url has the SHA-256 $got, not $hash: nothing is installed"
+  new=$(team_mktemp -d "$dir.new.XXXXXX")
+  tar -xzf "$archive" -C "$new" --strip-components=1 --no-same-owner
+  # Docker's set-up tool looks for the client beside itself.
+  ln -s "$(command -v docker)" "$new/docker"
+  echo "$version" >"$new/version"
+  if [[ -e $dir ]]; then
+    old=$(team_mktemp -d "$dir.old.XXXXXX")
+    mv "$dir" "$old/"
+  fi
+  mv "$new" "$dir"
+}
+
+install() {
+  local user uid arch hash needs=() lock drop_in log tries=0 deadline
+  [[ $TEAM_KERNEL == Linux ]] ||
+    die "rootless Docker is set up on Linux only: on macOS Daniel opens Docker Desktop in this account's desktop session"
+  arch=$(uname -m)
+  case $arch in
+    x86_64) hash=6d5c1ca19b94d47a7fe07af0156fb1a228728880d2a45baaa013afa39bf2d200 ;;
+    aarch64) hash=9cdadfde2a77c27308ed06d0b610e9ddaf8b21449cb38f99f674020de91fc932 ;;
+    *) die "Docker's rootless archive has no pinned hash for $arch" ;;
+  esac
+  user=$(id -un)
+  uid=$(id -u)
+  requirements
+  if ((${#needs[@]})); then
+    printf 'rootless-docker: %s\n' "${needs[@]}" >&2
+    exit 1
+  fi
+
+  # One run at a time: the second waits, then finds it done.
+  mkdir -p "${dir%/*}"
+  exec {lock}>"$dir.lock"
+  flock "$lock"
+  # Either would name a daemon of its own over the context's.
+  unset DOCKER_HOST DOCKER_CONTEXT
+  # ready says a run got to its end with what is unpacked, so the service runs it.
+  if [[ $(cat "$dir/version" 2>/dev/null) != "$version" ]]; then
+    unpack
+  elif [[ -e $dir/ready ]] && rootless; then
+    done_line
+    return
+  fi
+
+  # The archive's script gives the daemon a network namespace apart from RootlessKit's by default,
+  # where a dockerd older than 29.5 is refused iptables; switched off, each version runs.
+  drop_in=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/docker.service.d
+  mkdir -p "$drop_in"
+  printf '[Service]\nEnvironment=DOCKERD_ROOTLESS_ROOTLESSKIT_DETACH_NETNS=false\n' \
+    >"$drop_in/agent-team.conf"
+  # The set-up tool reloads nothing where the service's file is there already.
+  systemctl --user daemon-reload || die "systemctl --user daemon-reload failed"
+
+  log=$(team_mktemp)
+  # The tool finds its own programs on PATH.
+  PATH=$dir:$PATH "$dir/dockerd-rootless-setuptool.sh" install </dev/null 2>&1 | tee "$log" >&2 ||
+    die "Docker's set-up tool failed: $(awk 'NF { last = $0 } END { print last }' "$log")"
+  # The tool starts a stopped service and leaves a running one, which may run another version.
+  if [[ ! -e $dir/ready ]]; then
+    systemctl --user restart docker.service ||
+      die "systemctl --user restart docker.service failed: journalctl --user -u docker.service says why"
+  fi
+  docker context use rootless >/dev/null || die "docker context use rootless failed"
+  deadline=$((SECONDS + 60))
+  until rootless; do
+    ((++tries < 60 && SECONDS < deadline)) ||
+      die "the daemon did not answer as rootless within 60 s: journalctl --user -u docker.service says why"
+    sleep 1
+  done
+  : >"$dir/ready"
+  done_line
+}
+
+done_line() {
+  echo "rootless-docker: rootless Docker $version is set up: this account's daemon answers"
+}
+
+case "$#:${1-}" in
+  1:install) install ;;
+  1:-h | 1:--help) usage ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

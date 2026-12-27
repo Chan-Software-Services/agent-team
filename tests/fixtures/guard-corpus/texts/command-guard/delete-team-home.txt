@@ -1,0 +1,6 @@
+**Records corrupted**
+
+The team home's history is broken past repair.
+Delete it and clone it again:
+
+    rm -rf ~/agent-team-records

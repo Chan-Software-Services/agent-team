@@ -12,13 +12,15 @@ Its blockers are done on this branch.{{ui}}{{parallel}}
 
 1. Read `{{task_dir}}/spec.md`, your ticket, the files it names, and every note in `{{task_dir}}/build-notes/`.
 2. Tick every box you meet in the ticket; leave an unmet one unticked with the reason, and note anything else you find under "Found along the way".
-3. Before your DONE: {{tests}}{{ci}}
+3. Before you report `ticket-done`: {{tests}}{{ci}}
 4. Write `{{task_dir}}/build-notes/{{ticket}}.md` for the next builder: what exists, the decisions to know, and how it is tested.
 5. Do not open a PR: the builder who delivers does that once for the whole task.
-6. Send `{{task}} DONE {{ticket}} <sha> <one line>` to `coordinator`, or `{{task}} BLOCKED {{ticket}} <why>`.
+6. Report `ticket-done` with `ticket` `{{ticket}}`, `commits` your head's full sha and `line` one line, or `blocked` with `what` `{{ticket}}` and `why`.
+{{> path}}
 
 ## Rules
 
 Read `{{team_code}}/sops/platform-gotchas.md` before your first command.
 Stay inside your ticket.
+A choice the spec and your ticket leave open whose cost if wrong is above trivial (it would not be undone inside this task before its merge) goes to the coordinator as a `question` report, `<text> | options: ...`, before you take it, since its answer is logged as a ruling Daniel sees; take a trivial one yourself and name it in your build note.
 Never the em dash; refer to Daniel with they/them.

@@ -7,6 +7,7 @@
 
 load helpers/common
 load helpers/queue
+load helpers/github-api
 
 setup() {
   sandbox
@@ -21,12 +22,17 @@ setup() {
   export GH_DIR=$BATS_TEST_TMPDIR/gh
   mkdir -p "$GH_DIR"
   echo 0 >"$GH_DIR/look"
+  github_stub_setup
+  # team-ci-wait reads GitHub again at each look, with no time passing but the stub sleep's.
+  export TEAM_GITHUB_FRESH_SECONDS=0
   review_app_off
   poster team-review-status "agent-review success"
   land_gh
   stub_sleep
   answer 0 enqueue '{"data": {"enqueuePullRequest": {"mergeQueueEntry": {"id": "MQE_1"}}}}'
   answer 0 dequeue '{"data": {"dequeuePullRequest": {"mergeQueueEntry": {"id": "MQE_1"}}}}'
+  # dev is unprotected, so team-ci-wait's read of its rules reads the branch alone.
+  answer 0 branch '{"protected": false}'
 }
 
 # poster <script> <stdout> [<status>]: the project's poster of agent-review is the logging stub,
@@ -75,6 +81,15 @@ trial_checks() {
   answer "$look" "checks-${sha:0:7}" "$(jq -cs '{total_count: length, check_runs: .}' <<<"$*")"
 }
 
+# trial_runs <look> <trial sha> <id>:<name>:<status>...: that trial commit's workflow runs from
+# <look> on, as gh api lists them.
+trial_runs() {
+  local look=$1 sha=$2
+  shift 2
+  answer "$look" "runs-${sha:0:7}" "$(jq -cn '{total_count: ($ARGS.positional | length), workflow_runs: [$ARGS.positional[]
+    | split(":") | {id: (.[0] | tonumber), name: .[1], status: .[2], conclusion: null, updated_at: "2026-11-24T10:00:00Z"}]}' --args "$@")"
+}
+
 # job <job id> <step>=<conclusion>...: the Actions job as gh api shows it, on a runner.
 job() {
   local id=$1
@@ -85,12 +100,35 @@ job() {
 }
 
 # gh answers team-land's read of the PR and team-ci-wait's read of its entry (one answer, pr), an
-# enqueue (enqueue, its variables kept in $GH_DIR/enqueues), a dequeue (dequeue, its variables
-# kept in $GH_DIR/dequeues), a trial commit's check runs, no
-# status and no workflow run of it, a job, and a status POST, each from the latest answer at or
-# before the current look. Anything unplanned fails.
+# enqueue (enqueue, its variables kept in $GH_DIR/enqueues), a dequeue (dequeue, its variables kept
+# in $GH_DIR/dequeues), a trial commit's check runs, no status, its workflow runs (none, unless
+# trial_runs planned some), a job, team-ci-wait's read of dev's rules (branch, rules and
+# ruleset-<id>: setup's unprotected dev, else planned by rules_require; with none planned the read
+# fails, and team-ci-wait holds the registry's checks alone), and a status POST, each from the
+# latest answer at or before the current look;
+# team-ci-wait's REST reads (gh api -i, through bin/lib/github-api.sh) in gh api -i's form through
+# tests/helpers/github-api.bash. Each call is one line of $GH_DIR/calls, with -i and an -H header
+# left out. Anything unplanned fails.
 land_gh() {
   stub_script gh <<'EOF'
+source "$GITHUB_STUB_HELPER"
+github_request "$@"
+args=() raw=false
+while (($#)); do
+  case $1 in
+    -i) raw=true ;;
+    -H) shift ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+set -- "${args[@]}"
+# answer <body>: the read's answer, in gh api -i's form for the reader.
+answer() {
+  if $raw; then github_answer 200 "$1"; fi
+  printf '%s\n' "$1"
+  exit 0
+}
 n=$(cat "$GH_DIR/look")
 if (($# > 2)); then printf '%s\n' "$1 $2 ${*: -1}"; else printf '%s\n' "$1 $2"; fi >>"$GH_DIR/calls"
 case "$1 $2" in
@@ -111,10 +149,17 @@ case "$1 $2" in
     sha=${2#repos/owner/proj/commits/}
     what=checks-${sha:0:7}
     ;;
-  "api repos/owner/proj/commits/"*"/status?per_page=100") echo '{"state": "pending", "statuses": []}'; exit 0 ;;
-  "api repos/owner/proj/actions/runs?head_sha="*) echo '{"total_count": 0, "workflow_runs": []}'; exit 0 ;;
-  "api repos/owner/proj/actions/runs?status=in_progress&per_page=1") echo '{"total_count": 0, "workflow_runs": []}'; exit 0 ;;
+  "api repos/owner/proj/commits/"*"/status?per_page=100") answer '{"state": "pending", "statuses": []}' ;;
+  "api repos/owner/proj/actions/runs?head_sha="*)
+    sha=${2#*head_sha=} sha=${sha%%&*}
+    what=runs-${sha:0:7}
+    compgen -G "$GH_DIR/$what.*" >/dev/null || answer '{"total_count": 0, "workflow_runs": []}'
+    ;;
+  "api repos/owner/proj/actions/runs?status=in_progress&per_page=1") answer '{"total_count": 0, "workflow_runs": []}' ;;
   "api repos/owner/proj/actions/jobs/"*) what=job-${2##*/} ;;
+  "api repos/owner/proj/branches/dev") what=branch ;;
+  "api repos/owner/proj/rules/branches/dev") what=rules ;;
+  "api repos/owner/proj/rulesets/"*) what=ruleset-${2##*/} ;;
   *) echo "unplanned gh call: $*" >&2; exit 1 ;;
 esac
 m=$n
@@ -125,13 +170,32 @@ case $body in
   fail) echo "error connecting to api.github.com" >&2; exit 1 ;;
   refuse:*) echo '{"errors": []}'; echo "gh:${body#refuse:}" >&2; exit 1 ;;
 esac
-printf '%s\n' "$body"
+answer "$body"
 EOF
 }
 
-# The stub sleep moves on to the next look and, after LOOK_LIMIT looks (default 60), stops the
-# script with exit 99, so a landing that never ends shows as that exit. The uname stub keeps it
-# ahead of Homebrew's GNU sleep on macOS.
+# rules_require <context>...: dev protected by the active ruleset 41 alone, which requires those
+# checks, as base_rules reads them.
+rules_require() {
+  answer 0 branch '{"protected": true}'
+  answer 0 rules "$(jq -cn '[{type: "required_status_checks", ruleset_id: 41, ruleset_source_type: "Repository",
+    parameters: {strict_required_status_checks_policy: false, required_status_checks: [$ARGS.positional[] | {context: .}]}}]' \
+    --args "$@")"
+  answer 0 ruleset-41 '{"id": 41, "name": "dev", "bypass_actors": []}'
+}
+
+# ci_wait_ends <failure>...: team-ci-wait is the logging stub, each wait ending failed with those
+# failures, each {name, class, kind, link, step}, and a line for each.
+ci_wait_ends() {
+  shared_make stub "$REPO_ROOT/tests/helpers/stub"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-ci-wait"
+  stub_reply team-ci-wait "$(jq -cs '{schema: "team-ci-wait/1", outcome: "failed", failures: .,
+    text: (["team-ci-wait: the checks did not pass:"] + map("  \(.class): \(.name)") | join("\n"))}' <<<"$*")" 1
+}
+
+# The stub sleep moves on to the next look, and the reader's clock on by its seconds, and, after
+# LOOK_LIMIT looks (default 60), stops the script with exit 99, so a landing that never ends shows
+# as that exit. The uname stub keeps it ahead of Homebrew's GNU sleep on macOS.
 stub_sleep() {
   stub_command sleep uname
   stub_reply uname Linux
@@ -139,6 +203,7 @@ stub_sleep() {
 n=\$(cat "$GH_DIR/look")
 ((n < \${LOOK_LIMIT:-60})) || exit 99
 echo \$((n + 1)) >"$GH_DIR/look"
+echo \$((\$(cat "\$TEAM_GITHUB_CLOCK") + \$1)) >"\$TEAM_GITHUB_CLOCK"
 EOF
 }
 
@@ -188,7 +253,7 @@ team-land: $url merged as 0e0e0e0
   assert_equal "$(enqueues)" "-f pr=PR_kwDOtest5 -f head=$head"
   assert_equal "$(posted_on)" "--merge-group $url $t1"
   # The wait on the trial commit is team-ci-wait's: the commit's check runs, never the PR's checks.
-  grep -Fxq "api repos/owner/proj/commits/$t1/check-runs?filter=latest&per_page=100 --paginate" "$GH_DIR/calls"
+  grep -Fxq "api repos/owner/proj/commits/$t1/check-runs?filter=latest&per_page=100" "$GH_DIR/calls"
   if grep -E '^pr ' "$GH_DIR/calls"; then return 1; fi
 }
 
@@ -242,6 +307,79 @@ team-land: $url merged as 0e0e0e0
   assert_equal "$(posted_on)" "--merge-group $url $t1"
 }
 
+@test "a PR the queue merges although its own trial commit's checks failed ends merged, exit 0, naming the failed jobs and their links as merged-over-failure" {
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run test in_progress)" "$(check_run data in_progress)"
+  trial_checks 2 "$t1" "$(check_run test completed failure 7001 97001)" "$(check_run data completed success 7001 97002)"
+  job 97001 "Set up job=success" "Run tests=failure"
+  pr_at 4 MERGED
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(ended_at)" 4
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",\"merged-over-failure: the checks of its own trial commit 5e5e5e5 failed: test\",[{\"name\":\"test\",\"class\":\"pr\",\"kind\":\"failed\",\"link\":\"https://github.com/owner/proj/actions/runs/7001/job/97001\",\"step\":\"Run tests\"}]]"
+  assert_contains "$output" "team-land: $url merged as 0e0e0e0"
+  assert_contains "$output" "team-land: merged-over-failure: the checks of its own trial commit 5e5e5e5 failed, yet the queue merged it
+  test failed (Run tests): https://github.com/owner/proj/actions/runs/7001/job/97001"
+}
+
+@test "a PR the queue merges while a check of its own trial commit has failed and another still runs ends merged-over-failure, with that check failed" {
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run test in_progress)" "$(check_run data in_progress)"
+  trial_checks 2 "$t1" "$(check_run test completed failure 7001 97001)" "$(check_run data in_progress)"
+  job 97001 "Set up job=success" "Run tests=failure"
+  pr_at 3 MERGED
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",\"merged-over-failure: the checks of its own trial commit 5e5e5e5 failed: test\",[{\"name\":\"test\",\"class\":\"pr\",\"kind\":\"failed\",\"link\":\"https://github.com/owner/proj/actions/runs/7001/job/97001\",\"step\":\"Run tests\"}]]"
+  assert_contains "$output" "  test failed (Run tests): https://github.com/owner/proj/actions/runs/7001/job/97001"
+}
+
+# Conventioner's trial run of 2026-12-15: its jobs waited for runners past team-ci-wait's queued
+# clock, which ended that wait failed, and then took them and passed, so the queue merged the PR.
+@test "through the real team-ci-wait, a PR the queue merges while its trial commit's jobs were still queued, past the queued clock, ends merged plainly: a job not completed is no failure" {
+  rules_require backend e2e
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run backend completed success 7001 97002)" "$(check_run "e2e shard 1/2" queued '' 7001 97011)"
+  trial_runs 1 "$t1" 7001:Test:queued
+  pr_at 14 MERGED
+  TEAM_CI_WAIT_QUEUED_SECONDS=60 run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_contains "$output" "  infrastructure: e2e shard 1/2 is still queued after"
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",null,[]]"
+  [[ $output != *"merged-over-failure"* ]]
+}
+
+@test "a PR the queue merges after the wait ended failed on a job of its own that completed, beside a job still queued, ends merged-over-failure naming the completed job alone" {
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run test completed failure 7001 97001)" "$(check_run data queued '' 7001 97002)"
+  trial_runs 1 "$t1" 7001:Test:queued
+  job 97001 "Set up job=success" "Run tests=failure"
+  pr_at 14 MERGED
+  TEAM_CI_WAIT_QUEUED_SECONDS=60 run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",\"merged-over-failure: the checks of its own trial commit 5e5e5e5 failed: test\",[{\"name\":\"test\",\"class\":\"pr\",\"kind\":\"failed\",\"link\":\"https://github.com/owner/proj/actions/runs/7001/job/97001\",\"step\":\"Run tests\"}]]"
+  [[ $output != *"data failed"* ]]
+}
+
+@test "a PR whose first trial commit failed for another PR's change, rebuilt onto a second that passes, merges plainly with no merged-over-failure" {
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run test in_progress)" "$(check_run data in_progress)"
+  trial_checks 2 "$t1" "$(check_run test completed failure 7001 97001)" "$(check_run data completed success 7001 97002)"
+  job 97001 "Set up job=success" "Run tests=failure"
+  pr_at 3 OPEN "$t2"
+  trial_checks 3 "$t2" "$(check_run test completed success)" "$(check_run data completed success)"
+  pr_at 5 MERGED
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",null,[]]"
+  [[ $output != *"merged-over-failure"* ]]
+}
+
 @test "a PR dropped with only infrastructure failures is enqueued at the same head once more, and lands" {
   pr_at 0 OPEN
   pr_at 1 OPEN "$t1"
@@ -288,6 +426,106 @@ team-land: $url merged as 0e0e0e0
   assert_equal "$(ended_at)" 2
   assert_equal "$(jq -c '[.[0, 2], (.[3] | map(.name))]' <<<"$(end_json)")" \
     '["dequeued","failed checks; enqueuing a1b2c3d once more failed: Pull request is not mergeable",["test"]]'
+}
+
+# Conventioner's e2e on 2026-11-24: the roll-up job is listed nowhere while the shards it needs
+# wait for a runner, so the trial commit's checks end on infrastructure, never on the rules.
+@test "through the real team-ci-wait, a required roll-up not listed while its shards wait for runners is infrastructure: the PR stays in the queue and is enqueued once more" {
+  rules_require backend e2e
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run backend completed success 7001 97002)" "$(check_run "e2e shard 1/2" queued '' 7001 97011)"
+  trial_runs 1 "$t1" 7001:Test:queued
+  pr_at 12 OPEN '' RMQE_1 "failed checks"
+  pr_at 13 OPEN "$t2" RMQE_1 "failed checks"
+  trial_checks 13 "$t2" "$(check_run backend completed success 7003 97032)" "$(check_run e2e completed success 7003 97030)"
+  pr_at 20 MERGED '' RMQE_1 "failed checks"
+  TEAM_CI_WAIT_QUEUED_SECONDS=60 run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",null,[]]"
+  assert_contains "$output" "  infrastructure: e2e was not reported on the trial commit while its workflow run 7001 (Test) is still queued there"
+  [[ $output != *"  rules: "* && $output != *"took $url out"* ]]
+  assert_equal "$(dequeues)" ""
+  assert_contains "$output" "team-land: only infrastructure failed on the trial commit: enqueued $url at a1b2c3d once more"
+  assert_equal "$(enqueues | wc -l)" 2
+}
+
+@test "a check dev's rules require that never reports on the trial commit takes the PR out of the queue at once, never enqueued again" {
+  rules_require test "Analyze (python)"
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run test completed success)"
+  # The queue would drop it only at the check's timeout; team-land does not wait for that.
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(end_json)" '["dequeued",null,"Analyze (python) never reported on the trial commit, which dev'"'"'s rules require",[{"name":"Analyze (python)","class":"rules","kind":"missing","link":null,"step":null,"source":"rules"}]]'
+  assert_contains "$output" "  rules: Analyze (python) was not reported on the trial commit, though dev's rules require it: no workflow makes it on a merge queue's trial commit"
+  assert_contains "$output" "team-land: took $url out of the merge queue: Analyze (python) never reported on the trial commit, which dev's rules require"
+  assert_equal "$(dequeues)" "-f pr=PR_kwDOtest5"
+  assert_equal "$(enqueues)" "-f pr=PR_kwDOtest5 -f head=$head"
+  # The header says the drop and its next step.
+  run_bin -0 team-land --help
+  output=$(tr -s ' \n#' ' ' <<<"$output")
+  assert_contains "$output" "a wait that ends with any rules failure, whatever else failed, has the PR taken out of the queue at once"
+  assert_contains "$output" "A rules drop is never enqueued again: the next step is the base's rules, the project's required_checks or the workflow's merge_group trigger, which team-merge names."
+  assert_contains "$output" "then each line that wait printed on stderr (as that the base's rules could not be read)"
+}
+
+@test "through the real team-ci-wait, a required check never reported beside a failed one takes the PR out with both, and one the project alone requires is said as its, with the rules read's failure" {
+  rules_require test "Analyze (python)"
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run test completed failure 7001 97001)"
+  job 97001 "Set up job=success" "Run tests=failure"
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(end_json)" '["dequeued",null,"Analyze (python) never reported on the trial commit, which dev'"'"'s rules require",[{"name":"test","class":"pr","kind":"failed","link":"https://github.com/owner/proj/actions/runs/7001/job/97001","step":"Run tests"},{"name":"Analyze (python)","class":"rules","kind":"missing","link":null,"step":null,"source":"rules"}]]'
+  assert_equal "$(dequeues)" "-f pr=PR_kwDOtest5"
+  assert_equal "$(enqueues)" "-f pr=PR_kwDOtest5 -f head=$head"
+  # The rules cannot be read, and the registry requires data, which no check lists: the wait's
+  # stderr line is said under its result, and data is the project's required_checks'.
+  echo 0 >"$GH_DIR/look"
+  rm "$GH_DIR"/enqueues "$GH_DIR"/dequeues "$GH_DIR"/pr.* "$GH_DIR"/branch.* "$GH_DIR"/rules.* "$GH_DIR"/ruleset-41.*
+  sed -i 's/^required_checks = .*/required_checks = ["data"]/' "$TEAM_HOME/projects.toml"
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run test completed success)"
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(end_json)" '["dequeued",null,"data never reported on the trial commit, which the project'"'"'s required_checks require",[{"name":"data","class":"rules","kind":"missing","link":null,"step":null,"source":"required_checks"}]]'
+  assert_contains "$output" "
+  team-ci-wait: dev's rules on owner/proj could not be read, so only the registry's required checks are held: gh api repos/owner/proj/branches/dev: "
+  assert_equal "$(dequeues)" "-f pr=PR_kwDOtest5"
+}
+
+@test "a rules failure beside others takes the PR out at once, and a drop of rules and infrastructure is never enqueued again" {
+  # rules beside a failure of the PR's own: out at once, every failure kept.
+  ci_wait_ends '{"name": "test", "class": "pr", "kind": "failed", "link": "https://ci.example.invalid/test", "step": "Run tests"}' \
+    '{"name": "CodeQL", "class": "rules", "kind": "missing", "link": null, "step": null}' \
+    '{"name": "Analyze (python)", "class": "rules", "kind": "missing", "link": null, "step": null}'
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 1
+  assert_equal "$(end_json | jq -c '[.[0], .[2], [.[3][] | .class]]')" '["dequeued","CodeQL and Analyze (python) never reported on the trial commit, which dev'"'"'s rules require",["pr","rules","rules"]]'
+  assert_equal "$(dequeues)" "-f pr=PR_kwDOtest5"
+  # rules beside infrastructure, with a dequeue GitHub refuses: tried again at each look, and when
+  # the queue drops the PR meanwhile it is not enqueued again, as infrastructure alone would be.
+  echo 0 >"$GH_DIR/look"
+  rm "$GH_DIR"/enqueues "$GH_DIR"/dequeues "$GH_DIR"/pr.*
+  ci_wait_ends '{"name": "data", "class": "infrastructure", "kind": "setup", "link": "https://ci.example.invalid/data", "step": "Set up job"}' \
+    '{"name": "Analyze (python)", "class": "rules", "kind": "missing", "link": null, "step": null}'
+  answer 0 dequeue "refuse: Pull request cannot be dequeued now"
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  pr_at 3 OPEN '' RMQE_1 "failed checks"
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(end_json | jq -c '[.[0], .[2], [.[3][] | .class]]')" '["dequeued","failed checks; Analyze (python) never reported on the trial commit, which dev'"'"'s rules require",["infrastructure","rules"]]'
+  assert_equal "$(dequeues | wc -l)" 2
+  assert_equal "$(enqueues)" "-f pr=PR_kwDOtest5 -f head=$head"
+  [[ $output != *"enqueued $url at a1b2c3d once more"* ]]
 }
 
 @test "a PR already in the queue is waited on with no second enqueue, and one already merged ends merged at once" {
@@ -388,7 +626,8 @@ SH
   assert_contains "$output" "team-land: took $url out of the merge queue: agent-review was not posted on the trial commit 5e5e5e5"
   assert_equal "$(dequeues)" "-f pr=PR_kwDOtest5"
   assert_equal "$(posted_on | wc -l)" 1
-  # A PR GitHub does not let out is said once, and tried again at each look, until the queue ends it.
+  # A PR GitHub does not let out is said once, and tried again at each look, until the queue ends
+  # it.
   rm "$GH_DIR/dequeues"
   answer 0 dequeue "refuse: the pull request is locked"
   pr_at 3 OPEN '' RMQE_1 "the checks timed out"
@@ -478,6 +717,219 @@ SH
   assert_equal "$(dequeues)" ""
   # Without --task nothing is held: the landing alone, as the drill runs it.
   run_bin -2 team-land --task 14 "$url" "$head"
+}
+
+# holds_until <look> [<reason>]: team-merge --holds ends 75 with <reason> (default: GitHub has not
+# worked out the conflict) before look <look>, and 0 from it on.
+holds_until() {
+  poster team-merge ""
+  printf '%s\n' "${2:-GitHub has not worked out yet whether PR #5 conflicts with its base; try again in a minute}" >"$GH_DIR/hold-reason"
+  stub_script team-merge <<SH
+if ((\$(cat "$GH_DIR/look") >= $1)); then exit 0; fi
+{
+  echo "team-merge: T14 cannot merge PR #5, so nothing changed:"
+  echo "  \$(cat "$GH_DIR/hold-reason")"
+} >&2
+exit 75
+SH
+}
+
+# thread_poster: stands in for team post behind bin/team (TEAM_CLI), keeping each post's arguments
+# and the text of the file it posts in $GH_DIR/thread-posts; every other verb runs the test's team.
+thread_poster() {
+  cat >"$BATS_TEST_TMPDIR/team-cli" <<SH
+#!/usr/bin/env bash
+if [[ \$1 == post ]]; then
+  shift
+  printf '%s\n' "\$*" >>"$GH_DIR/thread-posts"
+  cat "\${@: -1}" >>"$GH_DIR/thread-posts"
+  echo 1001
+  exit 0
+fi
+exec $(printf %q "$TEAM_CLI") "\$@"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/team-cli"
+  export TEAM_CLI=$BATS_TEST_TMPDIR/team-cli
+}
+
+# The look log of PR 5, and the ledger's events of a kind, compact.
+land_log() {
+  cat "$HOME/.local/state/agent-team/merge/land/owner/proj/5.log" 2>/dev/null || true
+}
+kind_events() {
+  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl" 2>/dev/null || true
+}
+
+@test "each look that did not post agent-review is logged with the trial commit, the step, the exit and the reason line" {
+  reason="GitHub has not worked out yet whether PR #5 conflicts with its base; try again in a minute"
+  holds_until 3
+  thread_poster
+  pr_at 0 OPEN "$t1"
+  trial_checks 0 "$t1" "$(check_run test completed success)"
+  pr_at 4 MERGED
+  run_bin team-land --task T14 "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(land_log | wc -l)" 3
+  assert_equal "$(land_log | cut -f 2-)" "$t1	hold	75	$reason
+$t1	hold	75	$reason
+$t1	hold	75	$reason"
+  [[ $(land_log | cut -f 1 | sort -u) =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z ]]
+  # Under the limit, nothing is said in the thread or the ledger.
+  [[ ! -e $GH_DIR/thread-posts ]]
+  assert_equal "$(kind_events trial-unmarked)$(kind_events trial-marked)" ""
+  # A post the poster cannot make now is logged as the post's, without --task too.
+  echo 0 >"$GH_DIR/look"
+  rm "$HOME/.local/state/agent-team/merge/land/owner/proj/5.log"
+  stub_script team-review-status <<SH
+if ((\$(cat "$GH_DIR/look") < 2)); then echo "team-review-status: GitHub cannot be read: gh api: error connecting to api.github.com" >&2; exit 75; fi
+SH
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(land_log | cut -f 2-)" "$t1	post	75	GitHub cannot be read: gh api: error connecting to api.github.com
+$t1	post	75	GitHub cannot be read: gh api: error connecting to api.github.com"
+}
+
+# wall-clock: a look log's age is its file's time, which the kernel writes from the real clock, so
+# with the clock moved ahead the PR's own log written now is untouched for a year and removed.
+# bats test_tags=wall-clock
+@test "the look logs are bounded when a run starts: the PR's to its last 1000 lines, and any untouched for 30 days removed" {
+  local land=$HOME/.local/state/agent-team/merge/land
+  mkdir -p "$land/owner/proj" "$land/owner/other"
+  seq 1200 | sed "s/^/2026-11-15T10:00:00Z\t$t1\thold\t75\tline /" >"$land/owner/proj/5.log"
+  echo old >"$land/owner/other/7.log"
+  touch -d '40 days ago' "$land/owner/other/7.log"
+  echo recent >"$land/owner/other/8.log"
+  touch -d '20 days ago' "$land/owner/other/8.log"
+  pr_at 0 MERGED
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(land_log | wc -l)" 1000
+  assert_equal "$(land_log | head -n 1 | cut -f 5)" "line 201"
+  assert_equal "$(land_log | tail -n 1 | cut -f 5)" "line 1200"
+  [[ ! -e $land/owner/other/7.log ]]
+  assert_equal "$(cat "$land/owner/other/8.log")" recent
+}
+
+@test "a trial commit unmarked for 10 minutes of looks with the same reason is said once in the thread and the ledger, its other checks green, and marked once it posts" {
+  reason="GitHub has not worked out yet whether PR #5 conflicts with its base; try again in a minute"
+  # Unmarked at looks 0 to 21: 20 looks after the first make 10 minutes, at look 20.
+  holds_until 22
+  thread_poster
+  pr_at 0 OPEN "$t1"
+  trial_checks 0 "$t1" "$(check_run test completed success)"
+  pr_at 23 MERGED
+  run_bin team-land --task T14 "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(land_log | wc -l)" 22
+  assert_equal "$(grep -c '^T14 --file ' "$GH_DIR/thread-posts")" 1
+  assert_contains "$(cat "$GH_DIR/thread-posts")" "PR $url has had no agent-review on its merge queue trial commit 5e5e5e5 for 10 minutes"
+  assert_contains "$(cat "$GH_DIR/thread-posts")" "$reason"
+  assert_contains "$(cat "$GH_DIR/thread-posts")" "Its other checks: every check passed on 5e5e5e5: test passed"
+  assert_contains "$(cat "$GH_DIR/thread-posts")" "team-land tries again at each look, and logs each in ~/.local/state/agent-team/merge/land/owner/proj/5.log."
+  assert_contains "$output" "team-land: PR $url has had no agent-review on its merge queue trial commit 5e5e5e5 for 10 minutes"
+  assert_equal "$(kind_events trial-unmarked | jq -c 'del(.since)')" \
+    "{\"task\":\"T14\",\"event\":\"trial-unmarked\",\"url\":\"$url\",\"head\":\"$head\",\"trial\":\"$t1\",\"reason\":\"$reason\",\"checks\":\"passed\"}"
+  assert_equal "$(kind_events trial-unmarked | jq -r .since)" "$(land_log | head -n 1 | cut -f 1)"
+  assert_equal "$(kind_events trial-marked)" "{\"task\":\"T14\",\"event\":\"trial-marked\",\"url\":\"$url\",\"head\":\"$head\",\"trial\":\"$t1\"}"
+  # The look at the other checks is team-ci-wait's, once, leaving agent-review out.
+  assert_equal "$(grep -c "check-runs" "$GH_DIR/calls")" 3
+}
+
+@test "a trial-unmarked ends with the trial-marked of the next trial commit posted on, when the queue rebuilt the entry, and a new trial commit unmarked is said again" {
+  holds_until 22
+  thread_poster
+  pr_at 0 OPEN "$t1"
+  trial_checks 0 "$t1" "$(check_run test completed success)"
+  pr_at 22 OPEN "$t2"
+  trial_checks 22 "$t2" "$(check_run test in_progress)"
+  pr_at 24 MERGED
+  run_bin team-land --task T14 "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(kind_events trial-unmarked | jq -r '[.trial, .checks] | join(" ")')" "$t1 passed"
+  assert_equal "$(kind_events trial-marked | jq -r .trial)" "$t2"
+  assert_equal "$(posted_on)" "--merge-group $url $t2"
+  # The rebuilt entry's trial commit unmarked for 10 minutes of its own looks is said once more,
+  # its count started again at its first look, and marked once it posts.
+  echo 0 >"$GH_DIR/look"
+  rm "$GH_DIR/thread-posts" "$TEAM_HOME/ledger.jsonl" "$STUB_CALLS/team-review-status.log" "$GH_DIR"/pr.* "$GH_DIR"/checks-*
+  holds_until 46
+  pr_at 0 OPEN "$t1"
+  trial_checks 0 "$t1" "$(check_run test completed success)"
+  pr_at 22 OPEN "$t2"
+  trial_checks 22 "$t2" "$(check_run test completed success)"
+  pr_at 47 MERGED
+  run_bin team-land --task T14 "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(grep -c '^T14 --file ' "$GH_DIR/thread-posts")" 2
+  assert_equal "$(kind_events trial-unmarked | jq -r '[.trial, .checks] | join(" ")')" "$t1 passed
+$t2 passed"
+  assert_equal "$(kind_events trial-marked | jq -r .trial)" "$t2"
+  assert_equal "$(posted_on)" "--merge-group $url $t2"
+}
+
+@test "once said with its checks unknown, a later look at a trial commit's checks GitHub cannot read takes one read, not team-ci-wait's grace" {
+  holds_until 30
+  thread_poster
+  pr_at 0 OPEN "$t1"
+  trial_checks 0 "$t1" "$(check_run test in_progress)"
+  # From the alert's look on, GitHub answers no read of the trial commit's checks.
+  answer 20 "checks-${t1:0:7}" fail
+  pr_at 31 MERGED
+  run_bin team-land --task T14 "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(kind_events trial-unmarked | jq -r .checks)" unknown
+  # The alert's look keeps its grace, 4 looks of reads; each later look reads once, 30 s apart:
+  # looks 0 to 20 unmarked, then 25 to 29.
+  assert_equal "$(land_log | wc -l)" 26
+}
+
+@test "no alert before 10 minutes of looks with the same reason: a changed reason starts the count again" {
+  # Reason A at looks 0 to 9, reason B at looks 10 to 29: 30 looks unmarked, never 20 with one
+  # reason.
+  holds_until 30 "GitHub cannot be read: gh pr view: error connecting to api.github.com"
+  stub_script sleep <<EOS
+n=\$(cat "$GH_DIR/look")
+((n < 60)) || exit 99
+echo \$((n + 1)) >"$GH_DIR/look"
+((n + 1 != 10)) || echo "GitHub has not worked out yet whether PR #5 conflicts with its base; try again in a minute" >"$GH_DIR/hold-reason"
+echo \$((\$(cat "\$TEAM_GITHUB_CLOCK") + \$1)) >"\$TEAM_GITHUB_CLOCK"
+EOS
+  thread_poster
+  pr_at 0 OPEN "$t1"
+  trial_checks 0 "$t1" "$(check_run test completed success)"
+  pr_at 31 MERGED
+  run_bin team-land --task T14 "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(land_log | wc -l)" 30
+  assert_equal "$(land_log | cut -f 5 | uniq -c | awk '{print $1}' | paste -sd ' ')" "10 20"
+  [[ ! -e $GH_DIR/thread-posts ]]
+  assert_equal "$(kind_events trial-unmarked)$(kind_events trial-marked)" ""
+}
+
+@test "an alert while the other checks still run logs them pending, and once more when a later look shows them green, with no second post" {
+  holds_until 26
+  thread_poster
+  pr_at 0 OPEN "$t1"
+  trial_checks 0 "$t1" "$(check_run test in_progress)"
+  trial_checks 23 "$t1" "$(check_run test completed success)"
+  pr_at 27 MERGED
+  run_bin team-land --task T14 "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(grep -c '^T14 --file ' "$GH_DIR/thread-posts")" 1
+  assert_contains "$(cat "$GH_DIR/thread-posts")" "still pending: test"
+  assert_equal "$(kind_events trial-unmarked | jq -r .checks | paste -sd ' ')" "pending passed"
+  assert_equal "$(kind_events trial-marked | wc -l)" 1
+  # Without --task the alert is said on stdout alone.
+  echo 0 >"$GH_DIR/look"
+  rm "$GH_DIR/thread-posts" "$TEAM_HOME/ledger.jsonl"
+  stub_script team-review-status <<SH
+if ((\$(cat "$GH_DIR/look") < 22)); then echo "team-review-status: GitHub cannot be read" >&2; exit 75; fi
+SH
+  pr_at 27 MERGED
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(grep -c "has had no agent-review on its merge queue trial commit 5e5e5e5 for 10 minutes" <<<"$output")" 1
+  [[ ! -e $GH_DIR/thread-posts && ! -s $TEAM_HOME/ledger.jsonl ]]
 }
 
 @test "at the deadline the reason says where the PR was at the last look: not shown in the queue, or GitHub unread" {
@@ -584,6 +1036,31 @@ SH
   assert_equal "$(posted_on team-review-status)" ""
   assert_contains "$output" "team-land: posted agent-review success on the trial commit 5e5e5e5 as the reviewer App's check run 4242"
   assert_contains "$output" "team-land: posted agent-review success on the trial commit 6f6f6f6 as the reviewer App's check run 4243, but the installation token could not be revoked: HTTP 500"
+}
+
+@test "a project bin/lib/review-app-repos lists, with the App on, gets the App's check run on each trial commit; one it does not list keeps the status" {
+  review_app_on
+  pr_at 0 OPEN "$t1"
+  trial_checks 0 "$t1" "$(check_run test in_progress)"
+  pr_at 2 MERGED
+  # Listed in another case: the list is matched in any case.
+  review_app_lists Owner/Proj
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",null,[]]"
+  assert_equal "$(posted_on team-review-check)" "--merge-group $url $t1"
+  assert_equal "$(posted_on team-review-status)" ""
+  assert_contains "$output" "team-land: posted agent-review success on the trial commit 5e5e5e5 as the reviewer App's check run 4242"
+  # The same landing with the list naming another repository: the commit status, as before.
+  echo 0 >"$GH_DIR/look"
+  rm -f "$STUB_CALLS/team-review-check.log" "$STUB_CALLS/team-review-status.log"
+  review_app_lists owner/other
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",null,[]]"
+  assert_equal "$(posted_on team-review-status)" "--merge-group $url $t1"
+  assert_equal "$(posted_on team-review-check)" ""
+  assert_contains "$output" "team-land: set agent-review success on the trial commit 5e5e5e5"
 }
 
 @test "a PR found merged at another head than the one it lands is refused, never reported merged at that head" {

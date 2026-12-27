@@ -1,12 +1,16 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC2153 # TEAM_HOME is the sandbox's (helpers/common.bash)
 # team-worker: starting a worker as a background session, only on the lease holder and in one of
 # its task's open worktrees, with its role's settings, and logging the launch.
 
 load helpers/common
 load helpers/ops-request
+load helpers/approver
+load helpers/signals
 
 setup() {
   sandbox
+  login_off_checkout
   # This machine, home-pc, holds the lease; make_machine laptop builds the other one.
   hold_lease home-pc >/dev/null
   primary=$(make_repo proj)
@@ -17,12 +21,14 @@ setup() {
   git -C "${primary:?}" worktree add -q -b feat/T8-two "$wt2"
   registry proj other
   # The session list holds the session just launched, its process alive, so team-capacity place
-  # (on Linux) places it and says nothing.
+  # (on Linux) places it and says nothing; the session's job tmp is there once its id is printed,
+  # unless the test wrote $STUB_FIXTURES/no-job-tmp.
   stub_script claude <<'EOF'
 if [[ $* == "agents --json" ]]; then
   jq -cn --arg name "$(cat "$STUB_FIXTURES/launched" 2>/dev/null)" '[{id: "4f2a9c1e", name: $name, pid: 4242}]'
   exit 0
 fi
+[[ -e $STUB_FIXTURES/no-job-tmp ]] || mkdir -p "$HOME/.claude/jobs/4f2a9c1e/tmp"
 printf '%s\n' "$PWD" >>"$STUB_CALLS/claude.cwd"
 printf '%s\n' "$PATH" >>"$STUB_CALLS/claude.path"
 echo "${*: -2:1}" >"$STUB_FIXTURES/launched"
@@ -31,6 +37,10 @@ EOF
   fake_process 4242 1 - claude --bg
   # A reading of the machine with room for every launch, so team-capacity admit takes none.
   capacity_room $((16 * 1073741824))
+  # No browser, whatever the machine has, unless a test names one.
+  export TEAM_CHROME=$BATS_TEST_TMPDIR/no-chrome
+  # The stub Discord an ops launch reads Daniel's request from, through team word read's door.
+  discord_stub
 }
 
 # The claude calls that started a session, one JSON array each.
@@ -51,15 +61,16 @@ ledger_line() {
 }
 
 thread() {
-  ledger_line --arg t "$1" '{ts: (now | todate), task: $t, event: "thread", discord_thread: "1563"}'
+  ledger_line --arg t "$1" '{ts: (now | todate), task: $t, event: "conversation", conversation: "1563"}'
 }
 
-# opened <task> <project> <branch> <worktree>: a feature task opened in <worktree>, its plan
-# approved, so its builders and reviewers launch.
+# opened <task> <project> <branch> <worktree> [<more fields as a jq object>]: a feature task opened
+# in <worktree>, its plan approved, so its builders and reviewers launch.
 opened() {
-  ledger_line --arg t "$1" --arg p "$2" --arg b "$3" --arg wt "$4" '{ts: (now | todate), task: $t,
+  local more=${5:-'{}'}
+  ledger_line --arg t "$1" --arg p "$2" --arg b "$3" --arg wt "$4" --argjson more "$more" '{ts: (now | todate), task: $t,
     event: "opened", project: $p, path: "feature", type: "feat", title: "A task", branch: $b,
-    base: "main", base_sha: "0123456", worktree: $wt}'
+    base: "main", base_sha: "0123456", worktree: $wt} + $more'
   ledger_line --arg t "$1" '{ts: (now | todate), task: $t, event: "plan-approved", by: "coordinator"}'
 }
 
@@ -90,7 +101,7 @@ merge_method = "merge"
 required_checks = []
 task_dir = ".scratch/task"
 docs = []
-toolkits = ["prod-read", "prod-write", "vercel-read", "prod-mongo", "browser", "codegraph", "effect", "spec-review", "kit-a", "kit-b", "kit-c"]
+toolkits = ["prod-read", "prod-write", "vercel-read", "prod-mongo", "browser", "effect", "rust", "spec-review", "kit-a", "kit-b", "kit-c"]
 $extra
 pool = { provider = "git", slots = ["slots/$name/1", "slots/$name/2"] }
 
@@ -100,7 +111,7 @@ TOML
 }
 
 launches() {
-  jq -c 'select(.event == "launch") | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "launch") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The id of the admission team-capacity admit made last, as admitted.json keeps it.
@@ -116,13 +127,15 @@ generated() {
   echo "$TEAM_HOME/tasks/T7/$1.$stem.json"
 }
 
-# ops_refused <message> <argument>...: the launcher run with those arguments exits 1 with
-# <message> and nothing else on stderr, starts no session, reads no session list and logs nothing.
+# ops_refused <message> <argument>...: the launcher run with those arguments exits 1 with <message>
+# and nothing else on stderr, starts no session, reads no session list but teamd's and logs nothing.
 ops_refused() {
   run_bin team-worker "${@:2}"
   assert_equal "$status" 1
   assert_equal "$output" "team-worker: $1"
-  assert_equal "$(stub_calls claude)" ""
+  # teamd lists the sessions (claude agents --json) to tell who reads Daniel's request through team
+  # word read; no other claude call is made.
+  assert_equal "$(stub_calls claude | jq -c 'select(. != ["agents", "--json"])')" ""
   assert_equal "$(launches)" ""
 }
 
@@ -145,7 +158,7 @@ fake_checkout() {
   copy_bin "$code/bin"
   echo "You plan." >"$code/roles/planner.md"
   cat >"$code/settings/worker.json" <<'JSON'
-{"disableClaudeAiConnectors": true, "env": {"A": "worker", "B": "worker"},
+{"disableClaudeAiConnectors": true, "env": {"A": "worker", "B": "worker", "CHROME_DEVTOOLS_AXI_MCP_PATH": "@TEAM_CODE@/chrome.js"},
  "permissions": {"deny": ["Bash(git clean*)", "Bash(gh pr merge*)"], "allow": ["Read"]},
  "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "@TEAM_CODE@/bin/hooks/w"}]}],
    "Stop": [{"hooks": [{"type": "command", "command": "s"}]}]}}
@@ -191,7 +204,7 @@ run_fake() {
   run_bin -2 team-worker T7 reviewer "$wt1" --model
   assert_contains "$output" "--model needs a model alias or name"
   run_bin -2 team-worker T7 ops "$wt1" --toolkit prod-read --model sonnet --request https://discord.com/channels/1/2/3 -- go
-  assert_contains "$output" "--model is not for the ops role, which runs on the default model"
+  assert_contains "$output" "--model is not for the ops role, which runs on the config's ops line"
   run_bin -2 team-worker T7 builder "$wt1" --past-ask
   assert_contains "$output" "--past-ask needs the id of an unanswered ask"
   run_bin -2 team-worker T0 builder "$wt1" --past-ask q1 -- go
@@ -240,8 +253,54 @@ run_fake() {
   # A primary checkout however it is spelled (report F6).
   run_bin -1 team-worker T7 builder "$(other_spelling "$primary")" -- go
   assert_contains "$output" "is a primary checkout, not a linked worktree"
+  # A worktree of a repository no project registers is no checkout the team works in.
+  local loose
+  loose=$(make_repo loose)
+  git -C "${loose:?}" worktree add -q -b feat/T0-x "$HOME/slots/loose/1"
+  run_bin -1 team-worker T0 builder "$HOME/slots/loose/1" -- go
+  assert_equal "$output" "team-worker: $HOME/slots/loose/1 is not a git checkout"
   assert_equal "$(stub_calls claude)" ""
   assert_equal "$(launches)" ""
+}
+
+@test "a worktree whose .git file names another git directory is refused for every role before anything is stopped, admitted, logged or started" {
+  open_task T7
+  local dir role
+  dir=$(realpath "$(git -C "${primary:?}" rev-parse --path-format=absolute --git-common-dir)")/worktrees/1
+  redirect_worktree_git "$wt1"
+  git -C "${wt1:?}" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+  for role in builder planner reviewer; do
+    refused_launch "$wt1/.git names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $dir; restore it by hand once you know why it changed: move it aside and write the one line \"gitdir: $dir\" to $wt1/.git, so no session starts there" \
+      T7 "$role" "$wt1" -- go
+  done
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_equal "$(stub_calls claude)" ""
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+  [[ ! -e $TEAM_HOME/tasks/T7/settings.builder.proj.json ]]
+  [[ ! -e $HOME/.local/state/agent-team/prompts/T7 ]]
+}
+
+@test "every git call a launch makes in the worktree, the fetch and the instructions' reads among them, takes its git directory from the repository's record" {
+  thread T7
+  opened T7 proj feat/T7-one "$wt1"
+  local sha real dir
+  sha=$(origin_files "$primary" CLAUDE.md "PINNED-CLAUDE-MARKER")
+  real=$(command -v git)
+  mkdir "$BATS_TEST_TMPDIR/git-log"
+  printf '#!/bin/sh\nprintf "%%s|%%s\\n" "${GIT_DIR-}" "$*" >>"%s"\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR/git-log/calls" "$real" >"$BATS_TEST_TMPDIR/git-log/git"
+  chmod +x "$BATS_TEST_TMPDIR/git-log/git"
+  PATH=$BATS_TEST_TMPDIR/git-log:$PATH run_bin -0 team-worker T7 builder "$wt1" -- go
+  grep -qxF "# Project instructions: proj, from origin/main at $sha" "$(prompt_file)"
+  grep -qxF "PINNED-CLAUDE-MARKER" "$(prompt_file)"
+  dir=$(realpath "$(git -C "${primary:?}" rev-parse --path-format=absolute --git-common-dir)")/worktrees/1
+  # The fetch, the base's ls-tree and each instruction file's cat-file, at the least.
+  grep -F -- "-C $wt1 " "$BATS_TEST_TMPDIR/git-log/calls" | grep -qF ' fetch '
+  grep -F -- "-C $wt1 " "$BATS_TEST_TMPDIR/git-log/calls" | grep -qF ' ls-tree '
+  grep -F -- "-C $wt1 " "$BATS_TEST_TMPDIR/git-log/calls" | grep -qF ' cat-file '
+  assert_equal "$(grep -F -- "-C $wt1 " "$BATS_TEST_TMPDIR/git-log/calls" | grep -vF "$dir|-C $wt1 " || true)" ""
 }
 
 @test "the session starts in the worktree with the role's settings, an empty MCP config and the prompt last" {
@@ -258,8 +317,80 @@ run_fake() {
     "--strict-mcp-config", "--mcp-config", "\($t)/mcp.builder.proj.json",
     "--settings", "\($t)/settings.builder.proj.json",
     "--append-system-prompt-file", "\($prompts)/builder.proj.md",
-    "--permission-mode", "auto", "--name", "T7-builder", "Read your brief at \($t)/brief.md"]')"
-  assert_equal "$(jq -c . "$t/mcp.builder.proj.json")" '{"mcpServers":{}}'
+    "--permission-mode", "auto", "--autocompact", "120k", "--name", "T7-builder", "Read your brief at \($t)/brief.md"]')"
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$t/mcp.builder.proj.json")" '{"mcpServers":{}}'
+}
+
+@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session and is allowed its report tool" {
+  open_task T7
+  ops_stub
+  local role t=$TEAM_HOME/tasks/T7 stem
+  for role in planner builder reviewer ops; do
+    if [[ $role == ops ]]; then
+      run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+      stem=ops
+    else
+      run_bin -0 team-worker T7 "$role" "$wt1" -- go
+      stem=$role.proj
+    fi
+    assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" \
+      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-\($role)"]}')"
+    jq -e '.permissions.allow | index("mcp__team__report")' "$t/settings.$stem.json" >/dev/null
+  done
+  # A ticket's builder reports as its own session.
+  ticket_worktree 03
+  run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
+  assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" '["mcp","--task","T7","--session","T7-builder-03"]'
+}
+
+@test "a planner, builder or reviewer has the team's server alone, no codegraph call and no word of CodeGraph, though codegraph is on PATH and its index in the worktree" {
+  open_task T7
+  stub_command codegraph
+  stub_script codegraph <<<'jq -cn --arg dir "${!#}" "{initialized: true, projectPath: \$dir}"'
+  mkdir "$wt1/.codegraph"
+  : >"$wt1/.codegraph/codegraph.db"
+  local role t=$TEAM_HOME/tasks/T7
+  for role in planner builder reviewer; do
+    run_bin -0 --separate-stderr team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$role: $(grep -i 'codegraph' <<<"$stderr" || true)" "$role: "
+    assert_equal "$role: $(jq -c '.mcpServers | keys' "$t/mcp.$role.proj.json")" "$role: [\"team\"]"
+    run -1 grep -iF 'codegraph' "$(prompt_file)"
+  done
+  assert_equal "$(stub_calls codegraph)" ""
+}
+
+@test "a toolkit's server named team is replaced by the launch's built-in one" {
+  fake_checkout
+  echo '{"mcpServers": {"team": {"command": "kit-team"}, "beta": {"command": "b"}}}' \
+    >"$code/toolkits/kit-c/.mcp.json"
+  open_task T7
+  run_fake T7 planner "$wt1" --toolkit kit-c -- go
+  assert_equal "$status" 0
+  local mcp=$TEAM_HOME/tasks/T7/mcp.planner.proj.json
+  assert_equal "$(jq -c .mcpServers.team "$mcp")" \
+    "$(jq -cn --arg code "$code" '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-planner"]}')"
+  assert_equal "$(jq -c .mcpServers.beta "$mcp")" '{"command":"b"}'
+}
+
+@test "a launch whose built-in servers cannot be rendered dies naming team's last line, with no session started or logged" {
+  fake_checkout
+  mv "$code/bin/team" "$code/bin/team.real"
+  cat >"$code/bin/team" <<'EOF2'
+#!/usr/bin/env bash
+if [[ $1 == render-config ]]; then
+  echo "team: a first line" >&2
+  echo "the launcher is not an absolute path" >&2
+  exit 1
+fi
+exec "$(dirname "$0")/team.real" "$@"
+EOF2
+  chmod +x "$code/bin/team"
+  open_task T7
+  run_fake T7 planner "$wt1" -- go
+  assert_equal "$status" 1
+  assert_equal "$output" "team-worker: could not render the launch's built-in MCP servers: the launcher is not an absolute path"
+  assert_equal "$(stub_calls claude)" ""
+  assert_equal "$(launches)" ""
 }
 
 
@@ -301,7 +432,8 @@ fetch_failed() {
   echo "^team-worker: could not fetch origin/main in $wt1's repository \\(${2:-[^[:cntrl:]]+}\\), so T7-$1 gets proj's instructions as origin/main last stood here\$"
 }
 
-# A launch's stderr <stderr> but the lines for the earlier sessions it leaves running: notes <stderr>
+# A launch's stderr <stderr> but the lines for the earlier sessions it leaves running: notes
+# <stderr>
 notes() {
   grep -v '^team-worker: left T7-' <<<"$1" || true
 }
@@ -339,6 +471,17 @@ prompt_file() {
   TEAM_HOME=$moved run_bin -0 team-worker T7 builder "$wt1" -- go
   # shellcheck disable=SC2088 # the setting holds the ~ itself, for Claude Code to expand
   assert_equal "$(jq -r .autoMemoryDirectory "$moved/tasks/T7/settings.builder.proj.json")" "~/records/memory/proj"
+}
+
+@test "a worker session is given no D-Bus session bus, so its browsers cannot leave its scope, and an ops launch keeps it" {
+  open_task T7
+  local role
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$(jq -r .env.DBUS_SESSION_BUS_ADDRESS "$TEAM_HOME/tasks/T7/settings.$role.proj.json")" disabled:
+  done
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_equal "$(jq '.env | has("DBUS_SESSION_BUS_ADDRESS")' "$TEAM_HOME/tasks/T7/settings.ops.json")" false
 }
 
 @test "the system prompt is generated in the machine's state directory: the role, then the base branch's CLAUDE.md and AGENTS.md under the project, the ref and its commit" {
@@ -559,6 +702,14 @@ base_link() {
   [[ ! -e $HOME/.local/state/agent-team/prompts/T7 ]]
 }
 
+# code_worktree: a worktree, $HOME/slots/loose/1 on feat/T0-x, of a code checkout of the test's own
+# (code_checkout of make_repo loose, on main), which run_bin then runs from: a repository whose
+# worktrees the scripts trust though no project registers it, so a launch there has no project.
+code_worktree() {
+  code_checkout "$(make_repo loose)"
+  git -C "${CODE_CHECKOUT:?}" worktree add -q -b feat/T0-x "$HOME/slots/loose/1"
+}
+
 @test "an ops launch and a launch with no project fetch nothing" {
   thread T7
   opened T7 proj feat/T7-one "$wt1"
@@ -569,21 +720,18 @@ base_link() {
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   assert_equal "$(git -C "${primary:?}" rev-parse origin/main)" "$old"
 
-  loose=$(make_repo loose)
-  git -C "${loose:?}" worktree add -q -b feat/T0-x "$HOME/slots/loose/1"
-  old=$(git -C "${loose:?}" rev-parse origin/main)
-  origin_files "$loose" CLAUDE.md "LOOSE-MOVED-MARKER" >/dev/null
+  code_worktree
+  old=$(git -C "${CODE_CHECKOUT:?}" rev-parse origin/main)
+  origin_files "$CODE_CHECKOUT" CLAUDE.md "LOOSE-MOVED-MARKER" >/dev/null
   run_bin -0 team-worker T0 planner "$HOME/slots/loose/1" -- go
-  assert_equal "$(git -C "${loose:?}" rev-parse origin/main)" "$old"
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse origin/main)" "$old"
 }
 
 @test "a launch with no project gets no memory directory and no project instructions, said on stderr" {
-  local loose
-  loose=$(make_repo loose)
-  git -C "${loose:?}" worktree add -q -b feat/T0-x "$HOME/slots/loose/1"
-  base_files "$loose" CLAUDE.md "LOOSE-MARKER"
+  code_worktree
+  base_files "$CODE_CHECKOUT" CLAUDE.md "LOOSE-MARKER"
   run_bin -0 --separate-stderr team-worker T0 planner "$HOME/slots/loose/1" -- go
-  assert_equal "$stderr" "team-worker: $HOME/slots/loose/1 is a worktree of $loose, which is no registered project's primary checkout in projects.toml, so T0-planner gets no project instructions and no memory directory"
+  assert_equal "$stderr" "team-worker: $HOME/slots/loose/1 is a worktree of $CODE_CHECKOUT, which is no registered project's primary checkout in projects.toml, so T0-planner gets no project instructions and no memory directory"
   assert_equal "$(jq -c 'has("autoMemoryDirectory")' "$TEAM_HOME/tasks/T0/settings.planner.json")" false
   assert_equal "$(jq -c .worktree "$TEAM_HOME/tasks/T0/settings.planner.json")" '{"bgIsolation":"none"}'
   assert_equal "$(prompt_file)" "$HOME/.local/state/agent-team/prompts/T0/planner.md"
@@ -629,7 +777,7 @@ base_link() {
   assert_equal "$(bg_calls | jq -r last)" "Read your brief at $TEAM_HOME/tasks/T7/brief-rereview-3.md"
   assert_equal "$(launches)" "$(jq -cn --arg wt "$wt1" --arg a "$(admitted_id)" '{task: "T7", event: "launch", role: "reviewer",
     session: "4f2a9c1e", worktree: $wt, toolkits: [], project: "proj", branch: "feat/T7-task", machine: "home-pc", admission: $a,
-    brief: "brief-rereview-3"}')"
+    category: "reviewer", model: "default", model_from: "default", effort: "default", effort_from: "default", brief: "brief-rereview-3"}')"
   : >"$TEAM_HOME/ledger.jsonl"
   open_task T7
   # An ops-shaped prompt, the brief's own text, names no brief.
@@ -713,9 +861,14 @@ base_link() {
   open_task T7
   run_fake T7 planner "$wt1" -- go
   assert_equal "$status" "0"
-  assert_equal "$(jq -cS . "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" "$(jq -cnS --arg code "$code" --arg memory "$TEAM_HOME/memory/proj" '{
+  # A planner is write-confined, so its env adds its session directory's two programs, the
+  # session tmp and no rustup install to the files' own.
+  assert_equal "$(jq -cS . "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" "$(jq -cnS --arg code "$code" --arg memory "$TEAM_HOME/memory/proj" \
+    --arg dir "$HOME/.config/agent-team/confine/T7/planner.proj" --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7" '{
     autoMemoryDirectory: $memory, worktree: {bgIsolation: "none"},
-    disableClaudeAiConnectors: true, env: {A: "worker", B: "planner"},
+    disableClaudeAiConnectors: true, env: {A: "worker", B: "planner", CLAUDE_CODE_SHELL: "\($dir)/bash",
+      CLAUDE_CODE_SHELL_PREFIX: "\($dir)/bash", RUSTUP_AUTO_INSTALL: "0", CLAUDE_CODE_TMPDIR: $tmp,
+      CHROME_DEVTOOLS_AXI_MCP_PATH: "\($dir)/chrome-devtools-mcp.mjs"},
     permissions: {deny: ["Bash(git clean*)", "Bash(gh pr merge*)", "Bash(git push*)"], allow: ["Read", "Edit"]},
     hooks: {PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: "\($code)/bin/hooks/w"}]},
         {hooks: [{type: "command", command: "\($code)/bin/hooks/x \($code)"}]}],
@@ -764,6 +917,124 @@ base_link() {
   done
 }
 
+@test "a launched reviewer's and planner's settings carry the five-minute prompt cache, the others' the one-hour" {
+  open_task T7
+  ops_stub
+  local role
+  for role in planner builder reviewer ops; do
+    if [[ $role == ops ]]; then
+      run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+    else
+      run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    fi
+    case $role in
+      planner | reviewer) assert_equal "$(jq -c .promptCacheTtl "$(generated settings "$role")")" '"5m"' ;;
+      *) assert_equal "$(jq -c .promptCacheTtl "$(generated settings "$role")")" '"1h"' ;;
+    esac
+  done
+}
+
+# The line a worker's autoMode.environment gains on the worker login <login>.
+login_line() {
+  echo "This session's GitHub login is $1, an account that pushes branches and opens pull requests; merging is team-merge's."
+}
+
+@test "on the worker login, a planner's, builder's and reviewer's settings take its variables and its autoMode line" {
+  code_checkout
+  worker_login_on team-bot-a
+  open_task T7
+  local role settings
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    settings=$(generated settings "$role")
+    assert_equal "$(jq -c '.env | with_entries(select(.key | test("^(GH|GITHUB)_")))' "$settings")" \
+      "$(jq -cn --arg dir "$HOME/.config/agent-team/gh-worker" '{GH_CONFIG_DIR: $dir, GH_TOKEN: "", GITHUB_TOKEN: ""}')"
+    # The worker settings' own env stays beside them.
+    assert_equal "$(jq -r .env.AGENT_TEAM_ROLE "$settings")" "$role"
+    assert_equal "$(jq -r '.autoMode.environment[-1]' "$settings")" "$(login_line team-bot-a)"
+    assert_equal "$(jq -r --arg line "$(login_line team-bot-a)" '[.autoMode.environment[] | select(. == $line)] | length' "$settings")" 1
+  done
+  # The variables come from the library's worker_login_env, never spelled in the launcher.
+  run grep -cE 'GH_CONFIG_DIR|GH_TOKEN|GITHUB_TOKEN' "$CODE_CHECKOUT/bin/team-worker"
+  assert_equal "$output" 0
+}
+
+@test "with the worker login off, the settings are those of the login on less its variables and its line" {
+  code_checkout
+  open_task T7
+  local role off on
+  for role in planner builder reviewer; do
+    worker_login_off
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    off=$(cat "$(generated settings "$role")")
+    assert_equal "$(jq -c '[.env | keys[] | select(test("^(GH|GITHUB)_"))]' <<<"$off")" '[]'
+    assert_equal "$(jq -c '[.autoMode.environment[] | select(test("GitHub login"))]' <<<"$off")" '[]'
+    worker_login_on
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    on=$(cat "$(generated settings "$role")")
+    assert_equal "$(jq --arg line "$(login_line team-worker-bot)" \
+      'del(.env.GH_CONFIG_DIR, .env.GH_TOKEN, .env.GITHUB_TOKEN) | .autoMode.environment -= [$line]' <<<"$on")" \
+      "$(jq . <<<"$off")"
+  done
+}
+
+@test "a worker login named but not on this machine refuses the launch before the lease, the settings or the session" {
+  code_checkout
+  worker_login_on
+  open_task T7
+  # With no lease held, a launch the login lets through is refused for the lease instead.
+  run_bin -0 team lease release
+  : >"$STUB_CALLS/claude.log"
+  local dir=$HOME/.config/agent-team/gh-worker shown=\~/.config/agent-team/gh-worker role reason
+  for reason in "$shown/hosts.yml is mode 644, not 600" "$shown/hosts.yml is empty" \
+    "$shown/hosts.yml is missing" "$shown is missing"; do
+    worker_login_on
+    case $reason in
+      *644*) chmod 644 "$dir/hosts.yml" ;;
+      *empty) : >"$dir/hosts.yml" ;;
+      *hosts.yml\ is\ missing) rm -f "$dir/hosts.yml" ;;
+      *) rm -f "$dir/hosts.yml" && rmdir "$dir" ;;
+    esac
+    for role in planner builder reviewer; do
+      refused_launch "the worker login team-worker-bot is not on this machine ($reason): Daniel's team-secrets restore brings it (the secret worker-github-login)" \
+        T7 "$role" "$wt1" -- go
+      [[ ! -e $(generated settings "$role") ]]
+    done
+  done
+  assert_equal "$(stub_calls claude)" ""
+  # T0, the load check, which asks for no lease, is refused the same way.
+  refused_launch "the worker login team-worker-bot is not on this machine ($shown is missing): Daniel's team-secrets restore brings it (the secret worker-github-login)" \
+    T0 builder "$wt1" -- go
+  assert_equal "$(stub_calls claude)" ""
+}
+
+@test "a malformed bin/lib/worker-login refuses the launch with the reader's message" {
+  code_checkout
+  worker_login_on
+  open_task T7
+  local role
+  printf 'login=a\nlogin=b\n' >"$CODE_CHECKOUT/bin/lib/worker-login"
+  for role in planner builder reviewer; do
+    refused_launch "$CODE_CHECKOUT/bin/lib/worker-login is not one login=<a GitHub login> line" T7 "$role" "$wt1" -- go
+    [[ ! -e $(generated settings "$role") ]]
+  done
+  assert_equal "$(stub_calls claude)" ""
+}
+
+@test "an ops launch gets no worker login and is not refused for one" {
+  code_checkout
+  worker_login_on
+  # No login's file: only a planner's, builder's or reviewer's launch reads it.
+  rm -f "$HOME/.config/agent-team/gh-worker/hosts.yml"
+  open_task T7
+  ops_stub
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  local settings
+  settings=$(generated settings ops)
+  assert_equal "$(jq -c '[.env | keys[] | select(test("^(GH|GITHUB)_"))]' "$settings")" '[]'
+  assert_equal "$(jq -c '[.autoMode.environment[] | select(test("GitHub login"))]' "$settings")" '[]'
+}
+
 @test "the autoMode lines state the registry's projects: repositories, visibility and base branches" {
   registry --first 'visibility = "private"' proj other
   cat >>"$TEAM_HOME/projects.toml" <<'TOML'
@@ -803,16 +1074,16 @@ TOML
     "**Trusted repo**: a worker's working directory is a linked git worktree of one of those repositories, on its task's branch, with origin at that repository on GitHub: github.com/owner/proj"
 }
 
-@test "every role's settings run the fence and command guard hooks on Bash and the session records guard on Read, Grep and Glob; the planner's and reviewer's add the edit hook" {
+@test "every role's settings run the fence and command guard hooks on Bash and the session records guard on Read, Grep, Glob and Bash; the planner's and reviewer's add the edit hook" {
   open_task T7
   local role settings
   for role in planner builder reviewer; do
     run_bin -0 team-worker T7 "$role" "$wt1" -- go
     settings=$TEAM_HOME/tasks/T7/settings.$role.proj.json
-    assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$settings")" \
-      "$REPO_ROOT/bin/hooks/lease-fence
+    assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | [.command] + .args | join(" ")' "$settings")" \
+      "$REPO_ROOT/bin/team guard fence
 $REPO_ROOT/bin/hooks/command-guard"
-    assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Read|Grep|Glob") | .hooks[].command' "$settings")" \
+    assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Read|Grep|Glob|Bash") | .hooks[].command' "$settings")" \
       "$REPO_ROOT/bin/hooks/session-records-guard"
     if [[ $role == builder ]]; then
       assert_equal "$(jq '.hooks.PreToolUse | length' "$settings")" 2
@@ -822,15 +1093,15 @@ $REPO_ROOT/bin/hooks/command-guard"
       assert_equal "$(jq '.hooks.PreToolUse | length' "$settings")" 3
     fi
     assert_equal "$(jq -r '.permissions.deny | index("Bash(gh pr merge*)") != null' "$settings")" true
-    # No role reads the file checkpoints or Claude Code's cache, on Linux or macOS.
-    assert_equal "$(jq -c '.permissions.deny | map(select(test("file-history|claude-cli-nodejs")))' "$settings")" \
-      '["Read(~/.claude/file-history/**)","Read(~/.cache/claude-cli-nodejs/**)","Read(~/Library/Caches/claude-cli-nodejs/**)"]'
+    # The file checkpoints and Claude Code's cache are the session records guard's, with no deny
+    # rule beside it.
+    assert_equal "$(jq -c '.permissions.deny | map(select(test("file-history|claude-cli-nodejs")))' "$settings")" '[]'
   done
-  [[ -x $REPO_ROOT/bin/hooks/scratch-only-edits && -x $REPO_ROOT/bin/hooks/lease-fence && -x $REPO_ROOT/bin/hooks/command-guard &&
+  [[ -x $REPO_ROOT/bin/hooks/scratch-only-edits && -x $REPO_ROOT/bin/team && -x $REPO_ROOT/bin/hooks/command-guard &&
     -x $REPO_ROOT/bin/hooks/session-records-guard ]]
 }
 
-@test "every role's generated settings keep onFailure block and the timeout on each PreToolUse hook" {
+@test "every role's generated settings keep onFailure block and the timeout on each PreToolUse guard hook" {
   open_task T7
   ops_stub
   local role settings expected
@@ -841,14 +1112,14 @@ $REPO_ROOT/bin/hooks/command-guard"
       run_bin -0 team-worker T7 "$role" "$wt1" -- go
     fi
     settings=$(generated settings "$role")
-    expected="lease-fence block 60
-command-guard block 10
-session-records-guard block 10"
+    expected="team guard fence block 60
+command-guard block 60
+session-records-guard block 60"
     case $role in
       planner | reviewer) expected+=$'\nscratch-only-edits block 30' ;;
       ops) expected+=$'\nscratch-only-edits block 30\nops-log block 30' ;;
     esac
-    assert_equal "$(jq -r '.hooks.PreToolUse[].hooks[] | "\(.command | ltrimstr("'"$REPO_ROOT"'/bin/hooks/")) \(.onFailure) \(.timeout)"' "$settings" | sort)" \
+    assert_equal "$(jq -r '.hooks.PreToolUse[].hooks[] | "\(if (.command | endswith("/bin/team")) then [.command | ltrimstr("'"$REPO_ROOT"'/bin/")] + .args | join(" ") else .command | ltrimstr("'"$REPO_ROOT"'/bin/hooks/") end) \(.onFailure) \(.timeout)"' "$settings" | sort)" \
       "$(sort <<<"$expected")"
     # The write hook holds ops to its one file, and planners and reviewers to .scratch/.
     case $role in
@@ -865,11 +1136,75 @@ session-records-guard block 10"
   open_task T7
   run_fake T7 planner "$wt1" --toolkit kit-a --toolkit kit-b --toolkit kit-c -- go
   assert_equal "$status" "0"
-  assert_equal "$(jq -cS . "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" \
+  assert_equal "$(jq -cS "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" \
     '{"mcpServers":{"alpha":{"command":"a"},"beta":{"command":"b"},"gamma":{"command":"c"}}}'
   assert_equal "$(bg_calls | jq -c '[index("--plugin-dir") as $i | .[$i:$i + 6]]')" \
     "$(jq -cn --arg k "$code/toolkits" '[["--plugin-dir", "\($k)/kit-a", "--plugin-dir", "\($k)/kit-b", "--plugin-dir", "\($k)/kit-c"]]')"
   assert_equal "$(launches | jq -c .toolkits)" '["kit-a","kit-b","kit-c"]'
+}
+
+# kit_role <kit> <role> <text>: the fake checkout's toolkit <kit> gives <role> the duty <text>, as
+# toolkits/<kit>/roles/<role>.md under its toolkit's heading.
+kit_role() {
+  mkdir -p "$code/toolkits/$1/roles"
+  printf '## The %s toolkit\n\n%s\n' "$1" "$3" >"$code/toolkits/$1/roles/$2.md"
+}
+
+@test "each launch toolkit's role file follows the role's prompt, in the launch's toolkit order and once each, before the project's instructions; a toolkit with none adds nothing" {
+  fake_checkout
+  open_task T7
+  kit_role kit-a planner "- KIT-A-PLANNER-DUTY"
+  kit_role kit-c planner "- KIT-C-PLANNER-DUTY"
+  # kit-b has a duty for the builder alone, so the planner gets nothing of it.
+  kit_role kit-b builder "- KIT-B-BUILDER-DUTY"
+  run_fake T7 planner "$wt1" --toolkit kit-c --toolkit kit-b --toolkit kit-a --toolkit kit-c -- go
+  assert_equal "$status" 0
+  assert_equal "$(launches | jq -c .toolkits)" '["kit-c","kit-b","kit-a","kit-c"]'
+  local file sha
+  file=$(prompt_file)
+  sha=$(git -C "${primary:?}" rev-parse origin/main)
+  assert_equal "$(sed -n '1,/^# Project instructions/p' "$file")" "You plan.
+
+## The kit-c toolkit
+
+- KIT-C-PLANNER-DUTY
+
+## The kit-a toolkit
+
+- KIT-A-PLANNER-DUTY
+
+# Project instructions: proj, from origin/main at $sha"
+  grep -qxF "# proj" "$file"
+  run -1 grep -F "KIT-B-BUILDER-DUTY" "$file"
+}
+
+@test "a toolkit's role file reaches a project whose base has no CLAUDE.md or AGENTS.md" {
+  fake_checkout
+  open_task T7
+  kit_role kit-a planner "- KIT-A-PLANNER-DUTY"
+  git -C "${primary:?}" rm -q CLAUDE.md
+  git -C "${primary:?}" commit -q -m "docs: drop the instructions"
+  git -C "${primary:?}" push -q origin main
+  run_fake T7 planner "$wt1" --toolkit kit-a -- go
+  assert_equal "$status" 0
+  assert_equal "$(cat "$(prompt_file)")" "You plan.
+
+## The kit-a toolkit
+
+- KIT-A-PLANNER-DUTY"
+}
+
+@test "a toolkit's role file that cannot be read refuses the launch for its system prompt, starting no session and logging nothing" {
+  fake_checkout
+  open_task T7
+  mkdir -p "$code/toolkits/kit-a/roles/planner.md"
+  local logged
+  logged=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_fake T7 planner "$wt1" --toolkit kit-a -- go
+  assert_equal "$status" 1
+  assert_contains "$output" "team-worker: could not write T7-planner's system prompt $HOME/.local/state/agent-team/prompts/T7/planner.proj.md"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$logged"
 }
 
 @test "a session that started without its prompt, or printed no id, is refused and not logged" {
@@ -881,6 +1216,46 @@ session-records-guard block 10"
   stub_reply claude "Something went wrong"
   run_bin -1 team-worker T7 builder "$wt1" -- go
   assert_contains "$output" "could not read the session id from: Something went wrong"
+  assert_equal "$(launches)" ""
+}
+
+@test "a launch whose append teamd warns of still prints its session's id on a stderr that is a pipe nobody reads any more, and an append that fails still ends the launch" {
+  local teamd fifo=$BATS_TEST_TMPDIR/stderr.fifo
+  # A teamd that says a line on stderr for an append and then makes it, as teamd says a lifecycle
+  # warning, or fails that append once the test has written $STUB_FIXTURES/append-fails.
+  teamd=$(
+    shared teamd-says-of-an-append <<'SH'
+#!/usr/bin/env bash
+if [[ "${1:-} ${2:-}" == "ledger append" ]]; then
+  echo "teamd: lifecycle: a word on this append" >&2
+  [[ ! -e $STUB_FIXTURES/append-fails ]] || exit 1
+fi
+exec "$TEAMD_UNDER" "$@"
+SH
+  )
+  export TEAMD_UNDER=$TEAM_TEAMD TEAM_TEAMD=$teamd
+  open_task T7
+  # On a stderr somebody reads, the line is said and the launch stands.
+  run_bin -0 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$stderr" "teamd: lifecycle: a word on this append"
+
+  # On one nobody reads, from the launcher's start, the copy of that line fails, and the launch
+  # stands all the same: the id is printed and the launch logged.
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_task T7
+  mkfifo "$fifo"
+  guard_sandbox
+  run -0 "$(unread_stderr)" "$fifo" - "$REPO_ROOT/bin/team-worker" T7 builder "$wt1" -- go
+  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(launches | jq -r .session)" 4f2a9c1e
+
+  # An append that fails ends the launch with teamd's line, as before.
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_task T7
+  : >"$STUB_FIXTURES/append-fails"
+  run_bin -1 team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" "team-worker: teamd: lifecycle: a word on this append"
   assert_equal "$(launches)" ""
 }
 
@@ -969,7 +1344,8 @@ session-records-guard block 10"
   cd "$HOME"
   run_bin -0 team-worker T7 builder link/proj/1 -- go
   assert_equal "$(launches)" "$(jq -cn --arg wt "$wt1" --arg a "$(admitted_id)" '{task: "T7", event: "launch", role: "builder",
-    session: "4f2a9c1e", worktree: $wt, toolkits: [], project: "proj", branch: "feat/T7-one", machine: "home-pc", admission: $a}')"
+    session: "4f2a9c1e", worktree: $wt, toolkits: [], project: "proj", branch: "feat/T7-one", machine: "home-pc", admission: $a,
+    category: "builder", model: "default", model_from: "default", effort: "default", effort_from: "default", autocompact: "120k"}')"
   run_bin -0 team-log --check
 }
 
@@ -1013,8 +1389,35 @@ session-records-guard block 10"
   assert_equal "$(files --append-system-prompt-file "$second")" "$HOME/.local/state/agent-team/prompts/T7/builder.other.md"
 }
 
-@test "a project's model for the role is passed to claude and logged on the launch" {
-  registry --first 'models = { reviewer = "sonnet", builder = "claude-sonnet-5-5" }' proj other
+# models <TOML line>...: the team home's models.toml holding those lines, under its header.
+models() {
+  {
+    echo "# The model and effort of every session category: sops/models.md."
+    printf '%s\n' "$@"
+  } >"$TEAM_HOME/models.toml"
+}
+
+# brief_record <path of brief*.md> <template> [<values as a jq object>]: the brief and the record
+# team-brief writes beside it, naming <template>.
+brief_record() {
+  mkdir -p "$(dirname "$1")"
+  echo "the brief" >"$1"
+  jq -cn --arg t "$2" --argjson v "${3:-{\}}" '{template: $t, project: "proj", values: $v}' >"${1%.md}.json"
+}
+
+# The --model and --effort each claude --bg call was given, each null when none.
+bg_choices() {
+  bg_calls | jq -c '[((index("--model") // empty) as $i | .[$i + 1]) // null, ((index("--effort") // empty) as $i | .[$i + 1]) // null]'
+}
+
+# Each logged launch's category, model and effort, with where each came from.
+logged_choices() {
+  launches | jq -c '[.category, .model, .model_from, .effort, .effort_from]'
+}
+
+@test "a role's line in models.toml gives the launch its --model and --effort, logged with its category" {
+  models '"default" = { model = "opus", effort = "high" }' '"reviewer" = { model = "sonnet", effort = "medium" }' \
+    '"builder" = { model = "claude-sonnet-5-5" }'
   thread T7
   opened T7 proj feat/T7-one "$wt1"
   run_bin -0 team-worker T7 reviewer "$wt1" -- Review it
@@ -1024,72 +1427,369 @@ session-records-guard block 10"
     "--strict-mcp-config", "--mcp-config", "\($t)/mcp.reviewer.proj.json",
     "--settings", "\($t)/settings.reviewer.proj.json",
     "--append-system-prompt-file", "\($prompts)/reviewer.proj.md",
-    "--permission-mode", "auto", "--model", "sonnet", "--name", "T7-reviewer", "Review it"]')"
+    "--permission-mode", "auto", "--model", "sonnet", "--effort", "medium", "--name", "T7-reviewer", "Review it"]')"
   assert_equal "$(launches)" "$(jq -cn --arg wt "$wt1" --arg a "$(admitted_id)" '{task: "T7", event: "launch", role: "reviewer",
     session: "4f2a9c1e", worktree: $wt, toolkits: [], project: "proj", branch: "feat/T7-one", machine: "home-pc",
-    admission: $a, model: "sonnet"}')"
+    admission: $a, category: "reviewer", model: "sonnet", model_from: "config", effort: "medium", effort_from: "config"}')"
   run_bin -0 team-log --check
 
-  # Each role takes its own line; one the table does not name takes none.
-  : >"$STUB_CALLS/claude.log"
+  # Each axis falls back on its own: the builder's model is its line's, its effort the default's;
+  # the planner has no line, so both are the default's.
   run_bin -0 team-worker T7 builder "$wt1" -- go
   run_bin -0 team-worker T7 planner "$wt1" -- go
-  assert_equal "$(stub_calls claude | jq -c 'select(.[0] == "--bg") | [(index("--model") // empty) as $i | .[$i + 1]]')" $'["claude-sonnet-5-5"]\n[]'
-  assert_equal "$(launches | jq -c '[.role, .model]')" $'["reviewer","sonnet"]\n["builder","claude-sonnet-5-5"]\n["planner",null]'
+  assert_equal "$(bg_choices)" $'["sonnet","medium"]\n["claude-sonnet-5-5","high"]\n["opus","high"]'
+  assert_equal "$(logged_choices)" \
+    $'["reviewer","sonnet","config","medium","config"]\n["builder","claude-sonnet-5-5","config","high","config"]\n["planner","opus","config","high","config"]'
   run_bin -0 team-log --check
 }
 
-@test "the model is the launch worktree's project's: a worktree added from a second project takes that one's" {
-  registry --first 'models = { builder = "sonnet" }' other proj
+@test "changing one line of models.toml changes the next launch of its category, an open task's included, and the ledger shows it" {
+  models '"default" = { model = "opus", effort = "high" }'
+  open_task T7
+  run_bin -0 team-worker T7 reviewer "$wt1" -- Review it
+  models '"default" = { model = "opus", effort = "high" }' '"reviewer" = { model = "sonnet", effort = "low" }'
+  run_bin -0 team-worker T7 reviewer "$wt1" -- Review it again
+  # Another category keeps its line.
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  assert_equal "$(bg_choices)" $'["opus","high"]\n["sonnet","low"]\n["opus","high"]'
+  assert_equal "$(launches | jq -c '[.role, .model, .effort]')" \
+    $'["reviewer","opus","high"]\n["reviewer","sonnet","low"]\n["planner","opus","high"]'
+  run_bin -0 team-log --check
+}
+
+@test "a launch's category comes from its brief's template: a re-review, a verify, a review, a small task's builder, a project's line" {
+  models '"default" = { model = "opus", effort = "high" }' '"reviewer.rereview" = { model = "haiku" }' \
+    '"reviewer.verify" = { model = "haiku", effort = "low" }' '"builder path=small" = { model = "sonnet" }' \
+    '"reviewer project=proj" = { effort = "medium" }' '"builder.fix" = { effort = "max" }'
+  open_task T7
+  local t=$TEAM_HOME/tasks/T7
+  brief_record "$t/brief-rereview-1.md" rereview
+  brief_record "$t/brief-rereview-2.md" verify
+  brief_record "$t/brief-review.md" reviewer
+  run_bin -0 team-worker T7 reviewer "$wt1" -- "Read your brief at $t/brief-rereview-1.md"
+  run_bin -0 team-worker T7 reviewer "$wt1" -- "Read your brief at $t/brief-rereview-2.md"
+  run_bin -0 team-worker T7 reviewer "$wt1" -- "Read your brief at $t/brief-review.md"
+  # A brief with no record takes its role's category.
+  echo "the brief" >"$t/brief-hand.md"
+  run_bin -0 team-worker T7 reviewer "$wt1" -- "Read your brief at $t/brief-hand.md"
+  assert_equal "$(logged_choices)" \
+    $'["reviewer.rereview","haiku","config","medium","config"]\n["reviewer.verify","haiku","config","low","config"]\n["reviewer.review","opus","config","medium","config"]\n["reviewer","opus","config","medium","config"]'
+  # A small task's builder takes the path's line, a feature's builder the default.
+  thread T8
+  opened T8 proj feat/T8-small "$wt2" '{"path": "small"}'
+  brief_record "$TEAM_HOME/tasks/T8/brief-fix.md" builder-fix
+  run_bin -0 team-worker T8 builder "$wt2" -- go
+  run_bin -0 team-worker T8 builder "$wt2" -- "Read your brief at $TEAM_HOME/tasks/T8/brief-fix.md"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(logged_choices | tail -n 3)" \
+    $'["builder","sonnet","config","high","config"]\n["builder.fix","sonnet","config","max","config"]\n["builder","opus","config","high","config"]'
+  assert_equal "$(bg_choices | tail -n 3)" $'["sonnet","high"]\n["sonnet","max"]\n["opus","high"]'
+  check_passes_unchained
+}
+
+@test "a memory review's planner takes the planner line, with no key of its own" {
+  models '"default" = { model = "opus", effort = "high" }' '"planner" = { model = "sonnet", effort = "medium" }'
+  thread T7
+  opened T7 proj research/T7-memory-review-2026-12-24 "$wt1" '{"path": "memory-review"}'
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  assert_equal "$(bg_choices)" '["sonnet","medium"]'
+  assert_equal "$(logged_choices)" '["planner","sonnet","config","medium","config"]'
+  check_passes_unchained
+}
+
+@test "a resume takes the category of the brief it resumes, and with no readable record of it its role's, warned" {
+  models '"default" = { model = "opus", effort = "high" }' '"reviewer.rereview" = { model = "haiku", effort = "low" }'
+  open_task T7
+  local t=$TEAM_HOME/tasks/T7
+  brief_record "$t/brief-rereview-2.md" rereview
+  brief_record "$t/brief-resume-review.md" resume "$(jq -cn --arg b "$t/brief-rereview-2.md" '{role: "reviewer", brief: $b}')"
+  run_bin -0 --separate-stderr team-worker T7 reviewer "$wt1" -- "Read your brief at $t/brief-resume-review.md"
+  assert_equal "$stderr" ""
+  # A crash's resume of a brief named from the home directory, as team-brief names it.
+  brief_record "$HOME/briefs/brief-rereview-5.md" rereview
+  brief_record "$t/brief-resume-crash.md" resume-crash '{"role": "reviewer", "brief": "~/briefs/brief-rereview-5.md"}'
+  run_bin -0 team-worker T7 reviewer "$wt1" -- "Read your brief at $t/brief-resume-crash.md"
+  # A resumed brief with no record, or a record naming no template, or a resume naming no brief.
+  echo "the brief" >"$t/brief-rereview-3.md"
+  brief_record "$t/brief-resume-gone.md" resume "$(jq -cn --arg b "$t/brief-rereview-3.md" '{role: "reviewer", brief: $b}')"
+  run_bin -0 --separate-stderr team-worker T7 reviewer "$wt1" -- "Read your brief at $t/brief-resume-gone.md"
+  assert_equal "$(grep warning <<<"$stderr")" "team-worker: warning: the brief $t/brief-resume-gone.md resumes $t/brief-rereview-3.md, which has no brief record naming its template, so the launch takes the reviewer category"
+  brief_record "$t/brief-resume-none.md" resume '{"role": "reviewer"}'
+  run_bin -0 --separate-stderr team-worker T7 reviewer "$wt1" -- "Read your brief at $t/brief-resume-none.md"
+  assert_equal "$(grep warning <<<"$stderr")" "team-worker: warning: the brief $t/brief-resume-none.md resumes no brief its record names, so the launch takes the reviewer category"
+  assert_equal "$(launches | jq -c '[.template, .category, .model, .effort]')" \
+    $'["resume","reviewer.rereview","haiku","low"]\n["resume-crash","reviewer.rereview","haiku","low"]\n["resume","reviewer","opus","high"]\n["resume","reviewer","opus","high"]'
+  # A template of another role's takes the launch's role's category, warned.
+  brief_record "$t/brief-odd.md" builder-ticket
+  run_bin -0 --separate-stderr team-worker T7 reviewer "$wt1" -- "Read your brief at $t/brief-odd.md"
+  assert_equal "$(grep warning <<<"$stderr")" "team-worker: warning: the template builder-ticket is a builder's, not a reviewer's, so the launch takes the reviewer category"
+  assert_equal "$(launches | tail -n 1 | jq -c '[.category, .model]')" '["reviewer","opus"]'
+  run_bin -0 team-log --check
+}
+
+@test "T0, the load check, launches on its role's load-check line, which falls back to the role's" {
+  models '"default" = { model = "opus", effort = "high" }' '"reviewer.load-check" = { model = "haiku", effort = "low" }' \
+    '"builder" = { model = "sonnet" }' '"planner.feature" = { model = "fable" }'
+  brief_record "$TEAM_HOME/tasks/T0/brief-plan.md" planner-feature
+  run_bin -0 team-worker T0 reviewer "$wt1" -- go
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  run_bin -0 team-worker T0 planner "$wt1" -- "Read your brief at $TEAM_HOME/tasks/T0/brief-plan.md"
+  assert_equal "$(bg_choices)" $'["haiku","low"]\n["sonnet","high"]\n["opus","high"]'
+  assert_equal "$(launches)" ""
+}
+
+@test "a line's subagent fields go into the generated settings' env, only when a line names them" {
+  models '"default" = { model = "opus", effort = "high" }' '"planner" = { subagent_model = "haiku", subagent_effort = "low" }' \
+    '"builder" = { subagent_model = "default", subagent_effort = "default" }' '"reviewer" = { subagent_model = "sonnet" }'
+  open_task T7
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+  subagent_env() { jq -c '.env | with_entries(select(.key | startswith("CLAUDE_CODE_SUBAGENT")))' "$(generated settings "$1")"; }
+  assert_equal "$(subagent_env planner)" '{"CLAUDE_CODE_SUBAGENT_MODEL":"haiku","CLAUDE_CODE_SUBAGENT_EFFORT":"low"}'
+  assert_equal "$(subagent_env builder)" '{}'
+  assert_equal "$(subagent_env reviewer)" '{"CLAUDE_CODE_SUBAGENT_MODEL":"sonnet"}'
+  assert_equal "$(launches | jq -c '[.role, .subagent_model, .subagent_effort]')" \
+    $'["planner","haiku","low"]\n["builder",null,null]\n["reviewer","sonnet",null]'
+  assert_equal "$(launches | jq -c 'select(.role == "builder") | has("subagent_model"), has("subagent_effort")')" $'false\nfalse'
+  run_bin -0 team-log --check
+}
+
+@test "a models.toml that does not read refuses the launch before the lease, with nothing started or logged" {
+  models '"default" = { model = "sonet", effort = "high" }' 'reviewer.rereview = { model = "haiku" }'
+  open_task T7
+  # With no lease held, a launch the config lets through is refused for the lease instead.
+  run_bin -0 team lease release
+  : >"$STUB_CALLS/claude.log"
+  local role
+  for role in planner builder reviewer; do
+    refused_launch "models.toml does not read: models.toml: \"default\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix it, then team models --check" \
+      T7 "$role" "$wt1" -- go
+    [[ ! -e $(generated settings "$role") ]]
+  done
+  refused_launch "models.toml does not read: models.toml: \"default\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix it, then team models --check" \
+    T0 builder "$wt1" -- go
+  assert_equal "$(stub_calls claude)" ""
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+}
+
+@test "with no models.toml, a launch passes no --model and no --effort and logs the settings' word for each" {
+  open_task T7
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+  # The settings' effort: CLAUDE_CODE_EFFORT_LEVEL in the env of the generated settings, then of
+  # the user settings, then modelSettings' effortLevel for the model word, then effortLevel.
+  echo '{"model": "opus", "effortLevel": "high"}' >"$HOME/.claude/settings.json"
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+  echo '{"model": "opus", "effortLevel": "high", "modelSettings": {"opus": {"effortLevel": "xhigh"}, "sonnet": {"effortLevel": "low"}}}' \
+    >"$HOME/.claude/settings.json"
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+  echo '{"model": "opus", "effortLevel": "high", "modelSettings": {"opus": {"effortLevel": "xhigh"}}, "env": {"CLAUDE_CODE_EFFORT_LEVEL": "medium"}}' \
+    >"$HOME/.claude/settings.json"
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+  assert_equal "$(bg_choices | sort -u)" '[null,null]'
+  assert_equal "$(logged_choices)" \
+    $'["reviewer","default","default","default","default"]\n["reviewer","opus","settings","high","settings"]\n["reviewer","opus","settings","xhigh","settings"]\n["reviewer","opus","settings","medium","settings"]'
+  run_bin -0 team-log --check
+  # The settings a role's launch is given (--settings) outrank the user settings.
+  fake_checkout
+  jq '.env.CLAUDE_CODE_EFFORT_LEVEL = "low"' "$code/settings/planner.json" >"$code/p.json"
+  mv "$code/p.json" "$code/settings/planner.json"
+  run_fake T7 planner "$wt1" -- go
+  assert_equal "$(launches | tail -n 1 | jq -c '[.effort, .effort_from]')" '["low","settings"]'
+  # A line's effort of default passes none, and the settings' word is logged.
+  models '"default" = { model = "opus", effort = "default" }'
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+  assert_equal "$(bg_choices | tail -n 1)" '["opus",null]'
+  assert_equal "$(logged_choices | tail -n 1)" '["reviewer","opus","config","medium","settings"]'
+}
+
+@test "the config's model is the launch worktree's project's line, but a task's builder model holds across its projects" {
+  models '"builder project=other" = { model = "sonnet" }' '"reviewer project=other" = { model = "sonnet" }'
   local other
   other=$(make_repo other)
   git -C "${other:?}" worktree add -q -b chore/T7-two "$HOME/slots/other/1"
+  git -C "${other:?}" worktree add -q -b chore/T8-two "$HOME/slots/other/2"
+  # A task with no builder model: each worktree's builder reads its project's line.
   thread T7
   opened T7 proj feat/T7-one "$wt1"
   ledger_line --arg wt "$HOME/slots/other/1" '{ts: (now | todate), task: "T7", event: "worktree-added",
     project: "other", branch: "chore/T7-two", base: "main", base_sha: "0123456", worktree: $wt}'
   run_bin -0 team-worker T7 builder "$wt1" -- go
   run_bin -0 team-worker T7 builder "$HOME/slots/other/1" -- go
-  assert_equal "$(launches | jq -c '[.project, .model]')" $'["proj",null]\n["other","sonnet"]'
+  assert_equal "$(launches | jq -c '[.project, .model, .model_from]')" $'["proj","default","default"]\n["other","sonnet","config"]'
+  # A task that keeps one runs its builders on it in every project's worktree, while its reviewer
+  # still reads the worktree's project's line.
+  thread T8
+  opened T8 proj feat/T8-one "$wt2" '{"builder_model": "haiku"}'
+  ledger_line --arg wt "$HOME/slots/other/2" '{ts: (now | todate), task: "T8", event: "worktree-added",
+    project: "other", branch: "chore/T8-two", base: "main", base_sha: "0123456", worktree: $wt}'
+  run_bin -0 team-worker T8 builder "$HOME/slots/other/2" -- go
+  run_bin -0 team-worker T8 reviewer "$HOME/slots/other/2" -- go
+  assert_equal "$(launches | tail -n 2 | jq -c '[.project, .role, .model, .model_from]')" \
+    $'["other","builder","haiku","task"]\n["other","reviewer","sonnet","config"]'
+  check_passes_unchained
 }
 
-@test "--model launches on the model it names instead of the registry's, and logs it, for T0 too" {
-  registry --first 'models = { reviewer = "sonnet" }' proj other
+@test "--model launches on the model it names instead of the config's, and logs it, for T0 too" {
+  models '"default" = { model = "opus", effort = "high" }' '"reviewer" = { model = "sonnet" }'
   thread T7
   opened T7 proj feat/T7-one "$wt1"
   run_bin -0 team-worker T7 reviewer "$wt1" --model opus -- Review it
   open_task T8
-  run_bin -0 team-worker T8 builder "$wt2" --model 'sonnet[1m]' -- go
+  run_bin -0 team-worker T8 planner "$wt2" --model 'sonnet[1m]' -- go
   run_bin -0 team-worker T0 planner "$wt1" --model haiku -- go
-  assert_equal "$(bg_calls | jq -c '[(index("--model") // empty) as $i | .[$i + 1], .[-2], .[-1]]')" \
-    $'["opus","T7-reviewer","Review it"]\n["sonnet[1m]","T8-builder","go"]\n["haiku","T0-planner","go"]'
-  assert_equal "$(launches | jq -c '[.task, .model]')" $'["T7","opus"]\n["T8","sonnet[1m]"]'
-  run_bin -0 team-log --check
+  run_bin -0 team-worker T0 builder "$wt1" --model haiku -- go
+  # The config's effort still holds: --model names only the model.
+  assert_equal "$(bg_calls | jq -c '[(index("--model") // empty) as $i | .[$i + 1], (index("--effort") // empty) as $i | .[$i + 1], .[-2], .[-1]]')" \
+    $'["opus","high","T7-reviewer","Review it"]\n["sonnet[1m]","high","T8-planner","go"]\n["haiku","high","T0-planner","go"]\n["haiku","high","T0-builder","go"]'
+  assert_equal "$(launches | jq -c '[.task, .model, .model_from, .effort_from]')" $'["T7","opus","launch","config"]\n["T8","sonnet[1m]","launch","config"]'
+  check_passes_unchained
 }
 
-@test "with no models key, or for T0, no model is passed or logged" {
+@test "a task's builder model, its opened event's builder_model, is every builder launch's over the config's; default is none" {
+  models '"default" = { model = "opus", effort = "high" }'
+  thread T7
+  opened T7 proj feat/T7-one "$wt1" '{"builder_model": "sonnet"}'
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  run_bin -0 team-worker T7 builder "$wt1" -- go again
+  # The other roles keep the config's.
+  run_bin -0 team-worker T7 reviewer "$wt1" -- Review it
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  assert_equal "$(bg_calls | jq -c '[.[index("--name") + 1], ((index("--model") // empty) as $i | .[$i + 1])]')" \
+    $'["T7-builder","sonnet"]\n["T7-builder","sonnet"]\n["T7-reviewer","opus"]\n["T7-planner","opus"]'
+  assert_equal "$(launches | jq -c '[.role, .model, .model_from]')" \
+    $'["builder","sonnet","task"]\n["builder","sonnet","task"]\n["reviewer","opus","config"]\n["planner","opus","config"]'
+  run_bin -0 team-log --check
+
+  # A task whose builder model is default (one opened from T451 to the config with no
+  # --builder-model and no registry builder line) names none: its builders take the config, and a
+  # launch on the config leaves it none.
+  thread T8
+  opened T8 proj feat/T8-task "$wt2" '{"builder_model": "default"}'
+  run_bin -0 team-worker T8 builder "$wt2" -- go
+  models '"default" = { model = "opus", effort = "high" }' '"builder" = { model = "haiku" }'
+  run_bin -0 team-worker T8 builder "$wt2" -- go again
+  assert_equal "$(launches | tail -n 2 | jq -c '[.task, .model, .model_from]')" $'["T8","opus","config"]\n["T8","haiku","config"]'
+}
+
+@test "a task builder's --model becomes its task's builder model until another switches it, and --model default goes back to the config" {
+  models '"default" = { model = "opus", effort = "high" }' '"builder" = { model = "haiku" }' '"reviewer" = { model = "haiku" }'
+  thread T7
+  opened T7 proj feat/T7-one "$wt1" '{"builder_model": "sonnet"}'
+  run_bin -0 team-worker T7 builder "$wt1" --model fable -- go
+  run_bin -0 team-worker T7 builder "$wt1" -- relaunched
+  # A reviewer's or a planner's --model is that launch's alone.
+  run_bin -0 team-worker T7 reviewer "$wt1" --model opus -- Review it
+  run_bin -0 team-worker T7 builder "$wt1" -- a fix round
+  run_bin -0 team-worker T7 builder "$wt1" --model 'sonnet[1m]' -- switched
+  run_bin -0 team-worker T7 builder "$wt1" -- relaunched again
+  # --model default is the way back to the config: its line passed and logged, and every later
+  # builder of the task on it.
+  run_bin -0 team-worker T7 builder "$wt1" --model default -- back
+  run_bin -0 team-worker T7 builder "$wt1" -- relaunched on the config
+  assert_equal "$(bg_calls | jq -c '[.[-1], ((index("--model") // empty) as $i | .[$i + 1])]')" \
+    $'["go","fable"]\n["relaunched","fable"]\n["Review it","opus"]\n["a fix round","fable"]\n["switched","sonnet[1m]"]\n["relaunched again","sonnet[1m]"]\n["back","haiku"]\n["relaunched on the config","haiku"]'
+  assert_equal "$(launches | jq -c '[.role, .model, .model_from]')" \
+    $'["builder","fable","launch"]\n["builder","fable","task"]\n["reviewer","opus","launch"]\n["builder","fable","task"]\n["builder","sonnet[1m]","launch"]\n["builder","sonnet[1m]","task"]\n["builder","haiku","config"]\n["builder","haiku","config"]'
+  run_bin -0 team-log --check
+  # A planner's or a reviewer's --model default is its launch's alone: the config's word.
+  run_bin -0 team-worker T7 reviewer "$wt1" --model default -- Review it
+  assert_equal "$(launches | tail -n 1 | jq -c '[.role, .model, .model_from]')" '["reviewer","haiku","config"]'
+  # With no line naming a model, --model default is the settings' word, and still clears the task's.
+  thread T9
+  opened T9 proj feat/T9-task "$wt2" '{"builder_model": "sonnet"}'
+  models '"default" = { effort = "high" }'
+  run_bin -0 team-worker T9 builder "$wt2" --model default -- back
+  run_bin -0 team-worker T9 builder "$wt2" -- relaunched
+  assert_equal "$(launches | tail -n 2 | jq -c '[.task, .model, .model_from]')" $'["T9","default","default"]\n["T9","default","default"]'
+  assert_equal "$(bg_calls | tail -n 2 | jq -c 'index("--model")')" $'null\nnull'
+
+  # A task opened before tasks kept a builder model: its builder launched on --model before
+  # launches logged where a model came from keeps that model too, over the config's.
+  thread T8
+  opened T8 proj feat/T8-task "$wt2"
+  ledger_line --arg wt "$wt2" '{ts: (now | todate), task: "T8", event: "launch", role: "builder",
+    session: "f0000001", worktree: $wt, toolkits: [], project: "proj", branch: "feat/T8-task", machine: "home-pc", model: "fable"}'
+  run_bin -0 team-worker T8 builder "$wt2" -- relaunched
+  assert_equal "$(launches | tail -n 1 | jq -c '[.task, .model, .model_from]')" '["T8","fable","task"]'
+  # The latest builder launch decides: a legacy one that logged neither a model nor where it came
+  # from ran on the settings' word, and one logged from the registry, each leaves the task none.
+  thread T10
+  opened T10 proj feat/T10-task "$wt2"
+  ledger_line --arg wt "$wt2" '{ts: (now | todate), task: "T10", event: "launch", role: "builder",
+    session: "f0000002", worktree: $wt, toolkits: [], project: "proj", branch: "feat/T10-task", machine: "home-pc", model: "fable"}'
+  ledger_line --arg wt "$wt2" '{ts: (now | todate), task: "T10", event: "launch", role: "builder",
+    session: "f0000003", worktree: $wt, toolkits: [], project: "proj", branch: "feat/T10-task", machine: "home-pc"}'
+  run_bin -0 team-worker T10 builder "$wt2" -- go
+  assert_equal "$(launches | tail -n 1 | jq -c '[.task, .model, .model_from]')" '["T10","default","default"]'
+  thread T11
+  opened T11 proj feat/T11-task "$wt2" '{"builder_model": "sonnet"}'
+  ledger_line --arg wt "$wt2" '{ts: (now | todate), task: "T11", event: "launch", role: "builder",
+    session: "f0000004", worktree: $wt, toolkits: [], project: "proj", branch: "feat/T11-task", machine: "home-pc",
+    model: "opus", model_from: "registry"}'
+  run_bin -0 team-worker T11 builder "$wt2" -- go
+  assert_equal "$(launches | tail -n 1 | jq -c '[.task, .model, .model_from]')" '["T11","default","default"]'
+}
+
+@test "with nothing naming a model, the launch logs the settings' one: --settings' or the user settings' ANTHROPIC_MODEL, then their model, else default" {
   thread T7
   opened T7 proj feat/T7-one "$wt1"
   run_bin -0 team-worker T7 reviewer "$wt1" -- go
-  # T0 reads no model from the registry, whatever it says.
-  registry --first 'models = { reviewer = "sonnet" }' proj other
-  run_bin -0 team-worker T0 reviewer "$wt1" -- go
-  assert_equal "$(bg_calls | jq -c 'index("--model")')" $'null\nnull'
-  assert_equal "$(launches | jq -c '[.task, has("model")]')" '["T7",false]'
+  mkdir -p "$HOME/.claude"
+  echo '{"model": "opus", "effortLevel": "high"}' >"$HOME/.claude/settings.json"
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+  echo '{"model": "opus", "env": {"ANTHROPIC_MODEL": "claude-opus-5-5"}}' >"$HOME/.claude/settings.json"
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  # CLAUDE_CONFIG_DIR moves the user settings, as Claude Code reads them.
+  mkdir -p "$BATS_TEST_TMPDIR/config"
+  echo '{"model": "fable"}' >"$BATS_TEST_TMPDIR/config/settings.json"
+  CLAUDE_CONFIG_DIR=$BATS_TEST_TMPDIR/config run_bin -0 team-worker T7 builder "$wt1" -- go
+  # None passes --model: the session takes the settings' word itself.
+  assert_equal "$(bg_calls | jq -c 'index("--model")' | sort -u)" "null"
+  assert_equal "$(launches | jq -c '[.role, .model, .model_from]')" \
+    $'["reviewer","default","default"]\n["reviewer","opus","settings"]\n["planner","claude-opus-5-5","settings"]\n["builder","fable","settings"]'
   run_bin -0 team-log --check
+
+  # T0 with no models.toml passes none either.
+  run_bin -0 team-worker T0 reviewer "$wt1" -- go
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  assert_equal "$(bg_calls | tail -n 2 | jq -c '[.[-2], index("--model")]')" $'["T0-reviewer",null]\n["T0-builder",null]'
+
+  # The settings a role's launch is given (--settings) outrank the user settings, as for Claude
+  # Code.
+  fake_checkout
+  jq '.env.ANTHROPIC_MODEL = "haiku"' "$code/settings/planner.json" >"$code/p.json"
+  mv "$code/p.json" "$code/settings/planner.json"
+  run_fake T7 planner "$wt1" -- go
+  assert_equal "$(launches | tail -n 1 | jq -c '[.model, .model_from]')" '["haiku","settings"]'
 }
 
 @test "a project missing from the registry, or a broken registry, refuses the launch: nothing started or logged" {
+  # The worktree is the code checkout's, which the scripts trust whatever the registry holds.
+  code_worktree
   registry other
   thread T7
-  opened T7 proj feat/T7-one "$wt1"
-  run_bin -1 --separate-stderr team-worker T7 reviewer "$wt1" -- go
+  opened T7 proj feat/T0-x "$HOME/slots/loose/1"
+  run_bin -1 --separate-stderr team-worker T7 reviewer "$HOME/slots/loose/1" -- go
   assert_contains "$stderr" "unknown project 'proj'"
-  registry --first 'models = { reviewer = 5 }' proj
-  run_bin -1 --separate-stderr team-worker T7 reviewer "$wt1" -- go
-  assert_contains "$stderr" "proj.models.reviewer: must be a string"
+  registry --first 'confine = "maybe"' proj
+  run_bin -1 --separate-stderr team-worker T7 reviewer "$HOME/slots/loose/1" -- go
+  assert_contains "$stderr" "proj.confine: must be one of off, on"
   [[ ! -s $STUB_CALLS/claude.log ]]
   assert_equal "$(launches)" ""
+}
+
+@test "a builder of a project whose entry holds a key --check refuses is refused, so a misspelt confine never launches it unconfined, and another project's key refuses nothing" {
+  open_task T7
+  registry --first 'confnie = "on"' proj other
+  run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_contains "$stderr" "proj: unknown key 'confnie'"
+  [[ ! -s $STUB_CALLS/claude.log ]]
+  assert_equal "$(launches)" ""
+  registry proj other
+  printf 'confnie = "on"\n' >>"$TEAM_HOME/projects.toml"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
 }
 
 @test "an opened task refuses a worktree that is not one of its open worktrees" {
@@ -1158,11 +1858,12 @@ session-records-guard block 10"
   opened T7 proj feat/T7-one "$wt1"
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
   make_machine laptop
-  run_bin -0 team-lease release
-  on_machine laptop run_bin -0 team-lease take
+  run_bin -0 team lease release
+  on_machine laptop run_bin -0 team lease take
+  : >"$STUB_CALLS/claude.log"
   run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
   assert_equal "$output" ""
-  assert_contains "$stderr" "team-lease: home-pc no longer holds the lease: laptop holds it (epoch 2"
+  assert_contains "$stderr" "home-pc no longer holds the lease: laptop holds it (epoch 2"
   assert_contains "$stderr" "team-worker: laptop holds the lease: run team-resume --wait here, then hand off there once it says this machine is ready"
   assert_equal "$(stub_calls claude)" ""
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
@@ -1175,20 +1876,22 @@ session-records-guard block 10"
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -1 --separate-stderr team-worker T7 planner "$wt1" -- go
   assert_equal "$output" ""
-  assert_contains "$stderr" "team-lease: GitHub is unreachable"
-  assert_contains "$stderr" "team-worker: GitHub unreachable; a worker never starts offline"
+  grep -q '^team-worker: GitHub is unreachable (.*; a worker never starts while the lease is unconfirmed$' <<<"$stderr"
   assert_equal "$(stub_calls claude)" ""
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
 }
 
 @test "with the lease released, or no team name for this machine, it refuses" {
   open_task T7
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
+  : >"$STUB_CALLS/claude.log"
   run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
-  assert_contains "$stderr" "team-lease: the lease is released (last held by home-pc, epoch 1)"
+  assert_contains "$stderr" "the lease is released (last held by home-pc, epoch 1)"
   assert_contains "$stderr" "team-worker: a worker starts only on the machine that holds the lease"
+  assert_equal "$(stub_calls claude)" ""
 
-  run_bin -0 team-lease take
+  run_bin -0 team lease take
+  : >"$STUB_CALLS/claude.log"
   echo Home-PC >"$HOME/.config/agent-team/machine"
   run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
   assert_contains "$stderr" "not a lower-case kebab-case name like home-pc"
@@ -1261,63 +1964,411 @@ role_texts() {
   [[ -x $REPO_ROOT/bin/hooks/axi-banner && -x $REPO_ROOT/bin/hooks/denial-log ]]
 }
 
-# The prefix, the worktree and the common git directory a launch's settings <file> give its shell
-# commands, as JSON.
+# What a launch's settings <file> give its shell commands, as JSON: the shell, the prefix, the
+# rustup switch, and the two variables phase 4 named the roots by, which no launch sets now.
 confinement() {
-  jq -c '[.env.CLAUDE_CODE_SHELL_PREFIX, .env.AGENT_TEAM_WORKTREE, .env.AGENT_TEAM_GIT_DIR]' "$1"
+  jq -c '[.env.CLAUDE_CODE_SHELL, .env.CLAUDE_CODE_SHELL_PREFIX, .env.RUSTUP_AUTO_INSTALL, .env.AGENT_TEAM_WORKTREE, .env.AGENT_TEAM_GIT_DIR]' "$1"
 }
 
-# What confinement prints for a confined launch in <worktree>: the checkout's prefix, the
-# worktree's real path and its common git directory as git names it.
-confined_in() {
-  jq -cn --arg code "$REPO_ROOT" --arg wt "$(realpath "$1")" \
-    --arg git "$(realpath "$(git -C "${1:?}" rev-parse --path-format=absolute --git-common-dir)")" \
-    '["\($code)/bin/lib/confine-shell", $wt, $git]'
+UNCONFINED='[null,null,null,null,null]'
+
+# The session directory of <task>'s launch with the generated files' <stem>: session_directory
+# <task> <stem>
+session_directory() {
+  echo "$HOME/.config/agent-team/confine/$1/$2"
 }
 
-@test "a project with confine on renders the shell prefix, the worktree and its common git directory for planner, builder and reviewer, never ops" {
+# What confinement prints for a confined launch: its session directory's program as the shell
+# and the prefix, and no automatic toolchain install: confined_as <task> <stem>
+confined_as() {
+  jq -cn --arg program "$(session_directory "$1" "$2")/bash" '[$program, $program, "0", null, null]'
+}
+
+# Holds <task>'s session directory for <stem> to a launch in <worktree>: the program there, which
+# runs the confine-shell of the checkout run_bin ran from, and the session file with the worktree,
+# its common git directory as its record gives it, the session tmp team-close removes, the team home
+# among the kept directories and the job tmp of the id the launcher printed:
+# session_written <task> <stem> <worktree> <session id>
+session_written() {
+  local dir
+  dir=$(session_directory "$1" "$2")
+  assert_equal "$(stat -c %a "$dir" "$dir/session.json" "$dir/bash" | tr '\n' ' ')" "700 400 500 "
+  assert_equal "$(tail -n 1 "$dir/bash")" "exec '${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/confine-shell' --session '$dir/session.json' \"\$@\""
+  assert_equal "$(jq -c --arg team "$(realpath "$TEAM_HOME")" \
+    '[.version, .task, .home, .worktree, .git_dir, .session_tmp, .job_tmp, (.kept | index($team) != null), (.kept | length)]' "$dir/session.json")" \
+    "$(jq -cn --arg task "$1" --arg home "$HOME" --arg wt "$(realpath "$3")" \
+      --arg git "$(realpath "$(git -C "${3:?}" rev-parse --path-format=absolute --git-common-dir)")" \
+      --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-$1" \
+      --arg id "$4" '[1, $task, $home, $wt, $git, $tmp, "\($home)/.claude/jobs/\($id)/tmp", true, 3]')"
+}
+
+@test "a project with confine on writes a session directory and renders its program as the shell and the prefix for planner, builder and reviewer, never ops" {
   registry --first 'confine = "on"' proj other
   open_task T7
   ops_stub
   local role
   for role in planner builder reviewer; do
     run_bin -0 team-worker T7 "$role" "$wt1" -- go
-    assert_equal "$(confinement "$(generated settings "$role")")" "$(confined_in "$wt1")"
+    assert_equal "$(confinement "$(generated settings "$role")")" "$(confined_as T7 "$role.proj")"
+    session_written T7 "$role.proj" "$wt1" "${lines[-1]}"
   done
-  [[ -x $REPO_ROOT/bin/lib/confine-shell ]]
+  # The common git directory the repository's record gives: the primary checkout's .git.
+  assert_equal "$(jq -r .git_dir "$(session_directory T7 builder.proj)/session.json")" "$(realpath "$primary/.git")"
+  # The program runs a line where the session's roots are, as a session's prefix would.
+  if (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 2)); then
+    mkdir -p "$TEAM_SYSTEM_ROOT/tmp"
+    : >"$wt1/in" && : >"$HOME/out"
+    run "$(session_directory T7 builder.proj)/bash" "rm $wt1/in $HOME/out"
+    [[ $status -ne 0 && ! -e $wt1/in && -e $HOME/out ]]
+  fi
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
-  assert_equal "$(confinement "$(generated settings ops)")" '[null,null,null]'
+  assert_equal "$(confinement "$(generated settings ops)")" "$UNCONFINED"
+  [[ ! -e $(session_directory T7 ops) ]]
+  assert_equal "$(ls "$HOME/.config/agent-team/confine/T7")" "builder.proj
+planner.proj
+reviewer.proj"
 }
 
-@test "a project with confine off or no confine key renders no shell prefix, worktree or git directory" {
+@test "a launch's shell starts where another set-up holds the same task's session tmp, since the name holds the user id" {
+  (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 2)) || skip "this machine's Landlock ABI has no file rules"
+  registry --first 'confine = "on"' proj other
+  open_task T7
+  # Another user's entry under the name without a user id: a link stands for it, which the shell
+  # refuses by the same check.
+  mkdir -p "$TEAM_SYSTEM_ROOT/tmp" "$BATS_TEST_TMPDIR/theirs"
+  ln -s "$BATS_TEST_TMPDIR/theirs" "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  run "$(session_directory T7 builder.proj)/bash" "touch $wt1/ran"
+  assert_equal "$status $output" "0 "
+  [[ -f $wt1/ran && -d $TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 && -z $(ls -A "$BATS_TEST_TMPDIR/theirs") ]]
+}
+
+@test "a relaunch writes the session directory anew" {
+  registry --first 'confine = "on"' proj other
+  open_task T7
+  local dir
+  dir=$(session_directory T7 builder.proj)
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  session_written T7 builder.proj "$wt1" 4f2a9c1e
+  # What a session left in its file is gone at the next launch.
+  chmod u+w "$dir/session.json"
+  echo '{"version": 1, "worktree": "/"}' >"$dir/session.json"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  session_written T7 builder.proj "$wt1" 4f2a9c1e
+}
+
+@test "a refusal of confine-session ends the launch with its text, and a job tmp that cannot be recorded is a warning, for a builder and a write-confined reviewer" {
+  open_task T7
+  # The session is running by the time its id is known, so the launch stands: here the session
+  # file is gone by then, a directory in its place.
+  stub_script claude <<'EOF'
+if [[ $1 == agents ]]; then jq -cn --arg name "$(<"$STUB_FIXTURES/name")" '[{id: "4f2a9c1e", name: $name, pid: 4242}]'; exit 0; fi
+file=$(<"$STUB_FIXTURES/session-file")
+rm -f "${file:?}" && mkdir "$file"
+echo "Started background session 4f2a9c1e (${*: -2:1}). Attach with: claude attach 4f2a9c1e"
+EOF
+  # A builder confined by its project's key, a reviewer whatever the key says.
+  registry --first 'confine = "on"' proj other
+  local role dir
+  mkdir -p "$HOME/.config/agent-team" "$HOME/elsewhere"
+  ln -s "$HOME/elsewhere" "$HOME/.config/agent-team/confine"
+  for role in builder reviewer; do
+    run_bin -1 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$output" "confine-session: $HOME/.config/agent-team/confine is a link, no directory or another user's"
+    assert_equal "$(stub_calls claude)" ""
+    [[ -z $(ls -A "$HOME/elsewhere") ]]
+    registry proj other
+  done
+  rm "${HOME:?}/.config/agent-team/confine"
+  registry --first 'confine = "on"' proj other
+  for role in builder reviewer; do
+    dir=$(session_directory T7 "$role.proj")
+    echo "$dir/session.json" >"$STUB_FIXTURES/session-file"
+    echo "T7-$role" >"$STUB_FIXTURES/name"
+    run --separate-stderr "$REPO_ROOT/bin/team-worker" T7 "$role" "$wt1" -- go
+    assert_equal "$status" 0
+    assert_equal "$output" 4f2a9c1e
+    assert_contains "$stderr" "team-worker: warning: could not record T7-$role's job tmp ($dir/session.json is no session file of this user's), so its commands cannot remove or rename there"
+    registry proj other
+  done
+}
+
+@test "a write-confined launch whose job tmp is not there once its id is printed warns that its commands cannot write there" {
+  open_task T7
+  : >"$STUB_FIXTURES/no-job-tmp"
+  run --separate-stderr "$REPO_ROOT/bin/team-worker" T7 reviewer "$wt1" -- go
+  assert_equal "$status: $output" "0: 4f2a9c1e"
+  assert_contains "$stderr" "team-worker: warning: could not add T7-reviewer's job tmp to its write set ($HOME/.claude/jobs/4f2a9c1e/tmp is missing), so its commands cannot write there"
+  # Once it is there, a launch says nothing of it.
+  rm "$STUB_FIXTURES/no-job-tmp"
+  run --separate-stderr "$REPO_ROOT/bin/team-worker" T7 reviewer "$wt1" -- go
+  assert_equal "$status" 0
+  if [[ $stderr == *"job tmp"* ]]; then return 1; fi
+}
+
+@test "a builder of a project with confine off or no confine key renders no shell, prefix or rustup switch, and writes no session directory" {
   open_task T7
   run_bin -0 team-worker T7 builder "$wt1" -- go
-  assert_equal "$(confinement "$(generated settings builder)")" '[null,null,null]'
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
   registry --first 'confine = "off"' proj other
-  run_bin -0 team-worker T7 reviewer "$wt1" -- go
-  assert_equal "$(confinement "$(generated settings reviewer)")" '[null,null,null]'
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
   registry --first 'confine = "on"' other proj
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+  # Claude Code's temp directory is its own, and axi starts the shared settings' server.
+  assert_equal "$(jq -c '[.env.CLAUDE_CODE_TMPDIR, .env.CHROME_DEVTOOLS_AXI_MCP_PATH]' "$(generated settings builder)")" \
+    "$(jq -cn --arg server "$REPO_ROOT/servers/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js" '[null, $server]')"
+  [[ ! -e $HOME/.config/agent-team/confine ]]
+}
+
+# What a launch's settings <file> give the test route: the shell the router runs, the list and
+# the project.
+test_route() {
+  jq -c '[.env.TEAM_TEST_SHELL, .env.TEAM_TEST_COMMANDS, .env.TEAM_TEST_PROJECT]' "$1"
+}
+
+NO_ROUTE='[null,null,null]'
+LISTED='test_commands = ["cargo test", "bats"]'
+
+# The list of LISTED as the settings give it, one command a line.
+listed_lines() {
+  printf 'cargo test\nbats'
+}
+
+# The line <task>'s session program holds for its one-argument form, the router's, or nothing:
+# router_line <task> <stem>
+router_line() {
+  grep -F test-router "$(session_directory "$1" "$2")/bash" || true
+}
+
+@test "an unconfined builder of a project with test commands runs every shell line past the router, and none without the key" {
+  registry --first "$LISTED" proj other
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  local bash
+  bash=$(command -v bash)
+  assert_equal "$(jq -c '[.env.CLAUDE_CODE_SHELL, .env.CLAUDE_CODE_SHELL_PREFIX]' "$(generated settings builder)")" \
+    "$(jq -cn --arg bash "$bash" --arg router "${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/test-router" '[$bash, $router]')"
+  assert_equal "$(test_route "$(generated settings builder)")" \
+    "$(jq -cn --arg bash "$bash" --arg commands "$(listed_lines)" '[$bash, $commands, "proj"]')"
+  [[ ! -e $HOME/.config/agent-team/confine ]]
+  local key
+  for key in '' 'test_commands = []'; do
+    registry ${key:+--first "$key"} proj other
+    run_bin -0 team-worker T7 builder "$wt1" -- go
+    assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+    assert_equal "$(test_route "$(generated settings builder)")" "$NO_ROUTE"
+  done
+}
+
+@test "a confined session of a project with test commands gets the list, and its program sends a prefixed line to the router" {
+  registry --first 'confine = "on"'$'\n'"$LISTED" proj other
+  open_task T7
+  local role dir
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    dir=$(session_directory T7 "$role.proj")
+    assert_equal "$(confinement "$(generated settings "$role")")" "$(confined_as T7 "$role.proj")"
+    assert_equal "$(test_route "$(generated settings "$role")")" \
+      "$(jq -cn --arg commands "$(listed_lines)" '[null, $commands, "proj"]')"
+    assert_equal "$(router_line T7 "$role.proj")" \
+      "[ \"\$#\" -ne 1 ] || exec '${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/test-router' '${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/confine-shell' --session '$dir/session.json' -- \"\$1\""
+  done
+}
+
+@test "a topic, ops and T0 session get no test route, whatever their project lists" {
+  registry --first "$LISTED" proj other
+  open_task T7
+  ops_stub
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_equal "$(confinement "$(generated settings ops)")" "$UNCONFINED"
+  assert_equal "$(test_route "$(generated settings ops)")" "$NO_ROUTE"
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  assert_equal "$(test_route "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" "$NO_ROUTE"
+  assert_equal "$(router_line T0 builder.proj)" ""
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_topic T7
+  run_bin -0 team-worker T7 topic "$wt1" -- go
+  assert_equal "$(test_route "$(generated settings topic)")" "$NO_ROUTE"
+  assert_equal "$(router_line T7 topic.proj)" ""
+}
+
+@test "a router path a shell prefix may not hold warns and launches without the test route" {
+  fake_checkout
+  echo "You build." >"$code/roles/builder.md"
+  echo '{}' >"$code/settings/builder.json"
+  registry --first "$LISTED" proj other
+  open_task T7
+  local what checkout=$code moved
+  for what in zsh ' -x' "it's"; do
+    moved=$BATS_TEST_TMPDIR/$what
+    mv "$checkout" "$moved"
+    checkout=$moved
+    run --separate-stderr "$checkout/bin/team-worker" T7 builder "$wt1" -- go
+    assert_equal "$status" 0
+    assert_contains "$stderr" "team-worker: warning: $checkout/bin/lib/test-router holds "
+    assert_contains "$stderr" ", which a shell prefix may not; launching without the test route"
+    assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+    assert_equal "$(test_route "$(generated settings builder)")" "$NO_ROUTE"
+  done
+}
+
+# pairs <kind> <path>...: the write entries, as a session file lists them.
+pairs() {
+  jq -cn '$ARGS.positional as $words | [range(0; $words | length; 2) | {kind: $words[.], path: $words[. + 1]}]' --args "$@"
+}
+
+# The write set of <role>'s launch named <session> on proj's $wt1 for T7, as bin/lib/confine-writes
+# resolves for it, with the other task directories given, and its job tmp:
+# role_writes <role> <session> [<task dir>...]
+role_writes() {
+  local wt tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 state=$HOME/.local/state/agent-team entries dir
+  wt=$(realpath "$wt1")
+  entries=(dir "$wt/.scratch" dir "$tmp" file /dev/null tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$2")
+  if [[ $1 == planner ]]; then
+    for dir in "${@:3}"; do entries+=(dir "$dir"); done
+  fi
+  [[ $1 == reviewer ]] || entries+=(dir "$TEAM_HOME/tasks/T7/ui")
+  [[ $1 == topic ]] || entries+=(dir "$wt" dir "$state/stacks" dir "$state/capacity" file "$state/stacks.lock"
+    file "$state/capacity.lock" file "$state/heavy.lock")
+  # The job tmp the stub claude makes, as a running session has, which the launch adds once it has
+  # the session's id.
+  entries+=(dir "$HOME/.claude/jobs/4f2a9c1e/tmp")
+  pairs "${entries[@]}"
+}
+
+# Holds the launch of <role> with the generated files' <stem> to the write domain: the shell and
+# prefix as any confined launch's, the session file as session_written holds it with the role,
+# <writes> and the role's env, the session tmp as Claude Code's temp directory, and axi's server
+# the session directory's wrapper of the shared settings' one: write_confined <role> <stem> <writes>
+write_confined() {
+  local dir settings=$TEAM_HOME/tasks/T7/settings.$2.json tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 env='{}'
+  dir=$(session_directory T7 "$2")
+  assert_equal "$(confinement "$settings")" "$(confined_as T7 "$2")"
+  session_written T7 "$2" "$wt1" 4f2a9c1e
+  [[ $1 == topic ]] || env=$(jq -cn --arg tmp "$tmp" --arg home "$HOME" '{XDG_CACHE_HOME: "\($tmp)/cache",
+    npm_config_cache: "\($tmp)/cache/npm", npm_config_store_dir: "\($tmp)/cache/pnpm-store", GOMODCACHE: "\($tmp)/cache/go-mod",
+    CARGO_HOME: "\($tmp)/cache/cargo", PIP_CACHE_DIR: "\($tmp)/cache/pip", UV_CACHE_DIR: "\($tmp)/cache/uv", RUSTC_WRAPPER: "",
+    SCCACHE_SERVER_UDS: "\($tmp)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($home)/.cache/ms-playwright",
+    RUSTUP_HOME: "\($home)/.rustup"}')
+  assert_equal "$(jq -c '[.role, .writes, .env // {}]' "$dir/session.json")" "$(jq -cn --arg role "$1" --argjson writes "$3" \
+    --argjson env "$env" '[$role, $writes, $env]')"
+  assert_equal "$(jq -c '[.env.CLAUDE_CODE_TMPDIR, .env.CHROME_DEVTOOLS_AXI_MCP_PATH]' "$settings")" \
+    "$(jq -cn --arg tmp "$tmp" --arg wrapper "$dir/chrome-devtools-mcp.mjs" '[$tmp, $wrapper]')"
+  assert_equal "$(stat -c %a "$dir/chrome-devtools-mcp.mjs")" 400
+  grep -Fq "process.env.TMPDIR = '$tmp';" "$dir/chrome-devtools-mcp.mjs"
+  grep -Fq "pathToFileURL('$REPO_ROOT/servers/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js')" "$dir/chrome-devtools-mcp.mjs"
+}
+
+@test "a topic, planner and reviewer of a project with confine off each run write-confined: their role's write set, Claude Code's temp directory and axi's server in the session's own places" {
+  registry --first 'confine = "off"' proj other
+  open_task T7
+  local role
+  for role in planner reviewer; do
+    run_bin -0 --separate-stderr team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$(notes "$stderr")" ""
+    write_confined "$role" "$role.proj" "$(role_writes "$role" "T7-$role")"
+  done
+  # The places the launch made for the set: the task directory, the session tmp and its caches,
+  # axi's session directory and the task's ui/, each mode 700.
+  local made
+  for made in "$wt1/.scratch" "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7" "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7/cache" \
+    "$HOME/.chrome-devtools-axi/sessions/T7-planner" "$TEAM_HOME/tasks/T7/ui"; do
+    assert_equal "$(stat -c '%F %a' "$made")" "directory 700"
+  done
+  # On a kernel that holds writes, the planner's program writes its task directory, its ui/ and the
+  # worktree, and is refused the box above the worktree.
+  if (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 3)); then
+    run "$(session_directory T7 planner.proj)/bash" \
+      "echo a >$wt1/.scratch/in; echo b >$TEAM_HOME/tasks/T7/ui/in; echo c >$wt1/in; echo d >$HOME/slots/out"
+    [[ $status -ne 0 && $output == *"Permission denied"* ]]
+    [[ -f $wt1/.scratch/in && -f $TEAM_HOME/tasks/T7/ui/in && -f $wt1/in && ! -e $HOME/slots/out ]]
+  fi
+  # And with no confine key, the topic of a topic task.
+  registry proj other
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_topic T7
+  run_bin -0 team-worker T7 topic "$wt1" -- go
+  write_confined topic topic.proj "$(role_writes topic T7-topic)"
+  # A builder beside them keeps the key's word, here none.
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+  assert_equal "$(ls "$HOME/.config/agent-team/confine/T7")" "planner.proj
+reviewer.proj
+topic.proj"
+}
+
+@test "a planner's other task directories are each other open worktree's, as the ledger names them at the launch" {
+  local other own
+  other=$(make_repo other)
+  git -C "${other:?}" worktree add -q -b chore/T7-two "$HOME/slots/other/1"
+  mkdir -p "$HOME/slots/other/1/.scratch/task"
+  own=$(realpath "$HOME/slots/other/1/.scratch/task")
+  open_task T7
+  # One worktree: no other task directory.
   run_bin -0 team-worker T7 planner "$wt1" -- go
-  assert_equal "$(confinement "$(generated settings planner)")" '[null,null,null]'
+  write_confined planner planner.proj "$(role_writes planner T7-planner)"
+  # The task adds a second project's worktree: the next launch takes its task directory, but not
+  # its own worktree's, which its .scratch holds; a reviewer takes none.
+  ledger_line --arg wt "$HOME/slots/other/1" '{ts: (now | todate), task: "T7", event: "worktree-added",
+    project: "other", branch: "chore/T7-two", base: "main", base_sha: "0123456", worktree: $wt}'
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  write_confined planner planner.proj "$(role_writes planner T7-planner "$own")"
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+  write_confined reviewer reviewer.proj "$(role_writes reviewer T7-reviewer)"
+  # From the second worktree, the first's task directory is the other one, once it is there.
+  run_bin -0 --separate-stderr team-worker T7 planner "$HOME/slots/other/1" -- go
+  assert_contains "$stderr" "confine-session: left $(realpath "$wt1")/.scratch/task out of the planner's write set, since it is missing"
+  mkdir "$wt1/.scratch/task"
+  run_bin -0 team-worker T7 planner "$HOME/slots/other/1" -- go
+  assert_equal "$(jq -c '[.writes[] | select(.path | endswith("/.scratch/task")) | .path]' \
+    "$(session_directory T7 planner.other)/session.json")" "$(jq -cn --arg dir "$(realpath "$wt1")/.scratch/task" '[$dir]')"
+}
+
+@test "a shared settings file naming no Chrome server refuses a write-confined launch, nothing started or logged" {
+  fake_checkout
+  jq 'del(.env.CHROME_DEVTOOLS_AXI_MCP_PATH)' "$code/settings/worker.json" >"$code/w.json"
+  mv "$code/w.json" "$code/settings/worker.json"
+  open_task T7
+  run_fake T7 planner "$wt1" -- go
+  assert_equal "$status" 1
+  assert_equal "$output" "team-worker: $code/settings/worker.json names no CHROME_DEVTOOLS_AXI_MCP_PATH, the server a write-confined session's wrapper starts"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(launches)" ""
+}
+
+# What a T0 launch with the generated files' <stem> confines its writes to, as JSON: the session
+# file's role and whether it names a write set, and Claude Code's temp directory: t0_writes <stem>
+t0_writes() {
+  jq -c --slurpfile settings "$TEAM_HOME/tasks/T0/settings.$1.json" '[.role, has("writes"), $settings[0].env.CLAUDE_CODE_TMPDIR]' \
+    "$(session_directory T0 "$1")/session.json"
 }
 
 @test "T0, the load check, is always confined but for ops, whatever its project says or with none" {
   ops_stub
-  local role confined
-  confined=$(confined_in "$wt1")
-  [[ $(jq -r '.[2]' <<<"$confined") == */.git ]]
-  for role in planner builder reviewer; do
+  local role tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T0
+  for role in topic planner builder reviewer; do
     run_bin -0 team-worker T0 "$role" "$wt1" -- go
-    assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.$role.proj.json")" "$confined"
+    assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.$role.proj.json")" "$(confined_as T0 "$role.proj")"
+    session_written T0 "$role.proj" "$wt1" "${lines[-1]}"
   done
+  # Its topic, planner and reviewer are write-confined, its builder to the roots alone.
+  for role in topic planner reviewer; do
+    assert_equal "$(t0_writes "$role.proj")" "$(jq -cn --arg role "$role" --arg tmp "$tmp" '[$role, true, $tmp]')"
+  done
+  assert_equal "$(t0_writes builder.proj)" '[null,false,null]'
   run_bin -0 team-worker T0 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
-  assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.ops.json")" '[null,null,null]'
-  # A worktree of no registered project is confined too.
-  local loose
-  loose=$(make_repo loose)
-  git -C "${loose:?}" worktree add -q -b feat/T0-x "$HOME/slots/loose/1"
+  assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.ops.json")" "$UNCONFINED"
+  # A worktree of no registered project (the code checkout's) is confined too.
+  code_worktree
   run_bin -0 team-worker T0 builder "$HOME/slots/loose/1" -- go
-  assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.builder.json")" "$(confined_in "$HOME/slots/loose/1")"
+  assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.builder.json")" "$(confined_as T0 builder)"
+  session_written T0 builder "$HOME/slots/loose/1" "${lines[-1]}"
+  run_bin -0 team-worker T0 reviewer "$HOME/slots/loose/1" -- go
+  session_written T0 reviewer "$HOME/slots/loose/1" "${lines[-1]}"
+  assert_equal "$(t0_writes reviewer)" "$(jq -cn --arg tmp "$tmp" '["reviewer", true, $tmp]')"
 }
 
 @test "every hook of a worker role's settings is in exec form, which Claude Code runs without the shell prefix" {
@@ -1328,21 +2379,12 @@ confined_in() {
   done
 }
 
-@test "a launched worker's chrome-devtools-axi session is named for its task and role" {
-  open_task T7
-  local role
-  for role in builder reviewer; do
-    run_bin -0 team-worker T7 "$role" "$wt1" --toolkit browser -- go
-    assert_equal "$(jq -r .env.CHROME_DEVTOOLS_AXI_SESSION "$TEAM_HOME/tasks/T7/settings.$role.proj.json")" "T7-$role"
-  done
-}
-
 @test "the browser toolkit adds its plugin directory and no MCP server" {
   open_task T7
   run_bin -0 team-worker T7 builder "$wt1" --toolkit browser -- go
   assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
     "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/browser"]')"
-  assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
   assert_equal "$(launches | jq -c .toolkits)" '["browser"]'
 }
 
@@ -1353,27 +2395,33 @@ confined_in() {
   run_bin -0 team-worker T7 builder "$wt1" --toolkit effect -- go
   assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
     "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/effect"]')"
-  assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" \
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" \
     "$(jq -cn --arg code "$REPO_ROOT" --arg wt "$(realpath "$wt1")" '{mcpServers: {"foldkit-devtools": {command: "node",
       args: ["\($code)/toolkits/effect/scripts/foldkit-devtools-mcp.mjs"], env: {FOLDKIT_PROJECT_ROOT: $wt}}}}')"
   assert_equal "$(launches | jq -c .toolkits)" '["effect"]'
   # A reviewer gets it too; a planner, who runs no dev server, gets the plugin and no server, as the
   # toolkit's mcp-roles.json says.
   run_bin -0 team-worker T7 reviewer "$wt1" --toolkit effect -- go
-  assert_equal "$(jq -c '.mcpServers | keys' "$TEAM_HOME/tasks/T7/mcp.reviewer.proj.json")" '["foldkit-devtools"]'
+  assert_equal "$(jq -c '.mcpServers | del(.team) | keys' "$TEAM_HOME/tasks/T7/mcp.reviewer.proj.json")" '["foldkit-devtools"]'
   run_bin -0 team-worker T7 planner "$wt1" --toolkit effect -- go
   assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
     "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/effect"]')"
-  assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" '{"mcpServers":{}}'
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" '{"mcpServers":{}}'
 }
 
-@test "the codegraph toolkit adds its plugin directory and no MCP server" {
+# rust-analyzer is declared in the plugin's manifest, which Claude Code reads from the plugin
+# directory, so the toolkit adds no MCP server for any role (tests/toolkits/rust.test.mjs).
+@test "the rust toolkit adds its plugin directory and no MCP server, for the planner, the builder and the reviewer" {
+  local role
   open_task T7
-  run_bin -0 team-worker T7 builder "$wt1" --toolkit codegraph -- go
-  assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
-    "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/codegraph"]')"
-  assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
-  assert_equal "$(launches | jq -c .toolkits)" '["codegraph"]'
+  for role in planner builder reviewer; do
+    echo "role: $role" >&2
+    run_bin -0 team-worker T7 "$role" "$wt1" --toolkit rust -- go
+    assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
+      "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/rust"]')"
+    assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.$role.proj.json")" '{"mcpServers":{}}'
+    assert_equal "$(launches | tail -n 1 | jq -c .toolkits)" '["rust"]'
+  done
 }
 
 @test "the spec-review toolkit adds its plugin directory and no MCP server" {
@@ -1381,7 +2429,7 @@ confined_in() {
   run_bin -0 team-worker T7 builder "$wt1" --toolkit spec-review -- go
   assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
     "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/spec-review"]')"
-  assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
   assert_equal "$(launches | jq -c .toolkits)" '["spec-review"]'
 }
 
@@ -1422,15 +2470,15 @@ UNLISTED="a new toolkit for a project takes Daniel's yes, then its name in that 
   # One toolkit listed and one not: the launch is refused, before Discord is read.
   ops_refused "toolkit 'vercel-read' is not one of conventioner's toolkits in projects.toml (prod-read, prod-write): $UNLISTED" \
     T8 ops "$conv_wt" --toolkit prod-read --toolkit vercel-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
   # The project is the one the ledger's open worktree names, whichever checkout the worktree is of.
   thread T9
   opened T9 agent-team feat/T9-conv "$conv_wt2"
   ops_refused "toolkit 'prod-read' is not one of agent-team's toolkits in projects.toml (it lists none): $UNLISTED" \
     T9 ops "$conv_wt2" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   run_bin -0 team-worker --help
-  assert_contains "$output" "A worker gets only the toolkits its worktree's project lists in the registry (team-project's"
-  run_bin -0 team-project --help
+  assert_contains "$output" "A worker gets only the toolkits its worktree's project lists in the registry (team project's"
+  run_bin -0 team project --help=full
   assert_contains "$output" "an allow list"$'\n'"                   team-worker enforces"
 }
 
@@ -1448,16 +2496,17 @@ UNLISTED="a new toolkit for a project takes Daniel's yes, then its name in that 
   assert_equal "$(launches | tail -n 1 | jq -c '{task, role, project, toolkits}')" \
     '{"task":"T7","role":"builder","project":"agent-team","toolkits":[]}'
   assert_equal "$(bg_calls | wc -l)" 2
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "T0 takes the registered project at the worktree's main checkout; a worktree of no registered project gets no toolkit" {
   fixture_projects
   ops_stub
-  # proj, the setup's repository, is no project of the fixture's.
-  ops_refused "$(realpath "$wt1") is a worktree of $(realpath "$primary"), which is no registered project's primary checkout in projects.toml, so a worker there gets no toolkit (asked for: browser effect)" \
-    T0 builder "$wt1" --toolkit browser --toolkit effect -- go
-  run_bin -0 team-worker T0 builder "$wt1" -- go
+  # The code checkout's repository is no project of the fixture's.
+  code_worktree
+  ops_refused "$(realpath "$HOME/slots/loose/1") is a worktree of $CODE_CHECKOUT, which is no registered project's primary checkout in projects.toml, so a worker there gets no toolkit (asked for: browser effect)" \
+    T0 builder "$HOME/slots/loose/1" --toolkit browser --toolkit effect -- go
+  run_bin -0 team-worker T0 builder "$HOME/slots/loose/1" -- go
   run_bin -0 team-worker T0 ops "$conv_wt" --toolkit prod-read --toolkit prod-write --request "$(ops_request "$OPS_COORDINATOR")" -- go
   assert_equal "$(bg_calls | wc -l)" 2
 }
@@ -1534,7 +2583,7 @@ again() {
     run_bin -0 team-worker T7 builder "$wt1" -- "$brief_prompt"
     assert_equal "$(plugin_dirs)" "$(jq -cn --arg k "$kits" '["\($k)/spec-review"]')"
     assert_equal "$(launches | jq -c '{template, toolkits}')" "$(jq -cn --arg t "$template" '{template: $t, toolkits: ["spec-review"]}')"
-    assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
+    assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
   done
   # After a toolkit the launch was given, which its project lists.
   again T7
@@ -1548,15 +2597,15 @@ again() {
   assert_equal "$(launches | jq -c .toolkits)" '["spec-review","browser"]'
   run_bin -0 team-log --check
   # A toolkit that is not skills-only still needs the project's line, on a delivery too.
-  unlist codegraph
+  unlist rust
   again T7
-  refused_launch "toolkit 'codegraph' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, kit-a, kit-b, kit-c): $UNLISTED" \
-    T7 builder "$wt1" --toolkit codegraph -- "$brief_prompt"
+  refused_launch "toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, kit-a, kit-b, kit-c): $UNLISTED" \
+    T7 builder "$wt1" --toolkit rust -- "$brief_prompt"
 }
 
 @test "a ticket builder, a launch with no brief record and a reviewer get no delivery toolkit; given spec-review unlisted they launch with it, and another unlisted toolkit is refused as before" {
-  unlist spec-review codegraph
-  local unlisted="toolkit 'codegraph' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, kit-a, kit-b, kit-c): $UNLISTED"
+  unlist spec-review rust
+  local unlisted="toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, kit-a, kit-b, kit-c): $UNLISTED"
   # launch: "<role> <template, or none for a prompt naming no brief>"
   local launch role template prompt
   for launch in "builder builder-ticket" "builder builder-merge-base" "builder resume" "builder none" \
@@ -1575,10 +2624,10 @@ again() {
     run_bin -0 team-worker T7 "$role" "$wt1" --toolkit spec-review -- "$prompt"
     assert_equal "$launch: $(plugin_dirs)" "$launch: $(jq -cn --arg k "$REPO_ROOT/toolkits" '["\($k)/spec-review"]')"
     assert_equal "$launch: $(launches | jq -c .toolkits)" "$launch: [\"spec-review\"]"
-    # codegraph has hooks/, so it is checked against the list, alone or beside spec-review.
+    # rust has hooks/, so it is checked against the list, alone or beside spec-review.
     again T7
-    refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit codegraph -- "$prompt"
-    refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit spec-review --toolkit codegraph -- "$prompt"
+    refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit rust -- "$prompt"
+    refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit spec-review --toolkit rust -- "$prompt"
   done
 }
 
@@ -1669,7 +2718,8 @@ skills_only_kit() {
     'printf "%s\n" --- "name: reader" "\"h\\x6foks\": {}" --- "You read." >agents/reader.md'
     'printf "%s\n" --- "name: reader" "description: &a hooks" "*a : {}" --- "You read." >agents/reader.md'
     # So a frontmatter line that is not indented, blank or a comment opens with a listed key:
-    # any other key, a merge key, a frontmatter indented as a whole and one that never ends are refused.
+    # any other key, a merge key, a frontmatter indented as a whole and one that never ends are
+    # refused.
     'sed -i "2i allowed-tools: Bash" skills/look/SKILL.md'
     'sed -i "2i permissionMode: bypassPermissions" agents/reader.md'
     'sed -i "2i name : reader" agents/reader.md'
@@ -1739,7 +2789,7 @@ skills_only_kit() {
     calls=$(bg_calls | wc -l) logged=$(wc -l <"$TEAM_HOME/ledger.jsonl")
     run_fake T7 planner "$wt1" --toolkit "$kit" -- go
     assert_equal "$change: $status" "$change: 1"
-    assert_equal "$change: $output" "$change: team-worker: toolkit '$kit' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, codegraph, effect, spec-review, kit-a, kit-b, kit-c): $UNLISTED"
+    assert_equal "$change: $output" "$change: team-worker: toolkit '$kit' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, rust, spec-review, kit-a, kit-b, kit-c): $UNLISTED"
     assert_equal "$change: $(bg_calls | wc -l) $(wc -l <"$TEAM_HOME/ledger.jsonl")" "$change: $calls $logged"
   done
   # The toolkit's own name is in that text too: one that is not lowercase letters, digits and
@@ -1781,15 +2831,20 @@ skills_only_kit() {
   run_bin -0 team-worker --help
   assert_contains "$output" "A builder's launch whose brief's template is builder-deliver, builder-round or builder-fix gets"
   assert_contains "$output" "A skills-only toolkit needs no line in its project's toolkits list, on any launch"
-  assert_contains "$output" "the list keeps MCP servers and production access per project, and a skills-only toolkit starts"
+  assert_contains "$output" "the list keeps MCP servers and
+production access per project, and a skills-only toolkit starts"
   assert_contains "$output" "Skills-only is read from the toolkit's own files at each launch"
   assert_contains "$output" "none a symbolic link"
-  assert_contains "$output" "indented opens with name, description, tools, model, omitClaudeMd or argument-hint and a colon,"
-  assert_contains "$output" "none has hooks or mcpServers before a colon or opens with ?"
-  assert_contains "$output" "byte and opens with a frontmatter, a first line of --- and then only spaces and tabs, with"
-  assert_contains "$output" "only printable ASCII, a carriage return at its end aside"
-  assert_contains "$output" "session loads, may hold anything. No skill file holds an exclamation mark anywhere, since Claude"
-  assert_contains "$output" "hold only lowercase letters, digits and dashes, since Claude Code's text of a skill opens with"
+  assert_contains "$output" "a comment or indented opens with name, description,"
+  assert_contains "$output" "tools, model, omitClaudeMd or argument-hint and a colon, the first of them not indented, and none"
+  assert_contains "$output" "has hooks or mcpServers before a colon or opens with ? (a YAML explicit key), so a file this"
+  assert_contains "$output" "each of those files holds no NUL byte and opens with a frontmatter, a"
+  assert_contains "$output" "first line of --- and then only spaces and tabs, with nothing before it"
+  assert_contains "$output" "holds only printable ASCII, a carriage return at its"
+  assert_contains "$output" "end aside, and each of them that is not blank"
+  assert_contains "$output" "which no session loads, may hold anything. No"
+  assert_contains "$output" "skill file holds an exclamation mark anywhere, since Claude Code runs a command a skill's text"
+  assert_contains "$output" "lowercase letters, digits and dashes, since Claude Code's text of a skill opens with the skill"
   assert_contains "$output" "a name that is empty, holds a"$'\n'"slash or is . or .. is a usage error (exit 2)"
 }
 
@@ -1845,6 +2900,17 @@ skills_only_kit() {
   done
 }
 
+# A skill's shell command runs as the skill loads, before any hook sees a Bash call, so no worker
+# runs one: the worker settings turn them off under every role's own file.
+@test "every role's generated settings turn off skill shell commands" {
+  open_task T7
+  local role
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$(jq -c .disableSkillShellExecution "$TEAM_HOME/tasks/T7/settings.$role.proj.json")" true
+  done
+}
+
 # The deny matrices (sudo and Claude sessions, Docker's prune commands, the 1Password CLI, another
 # process's environment and the git hooks setting, team-run-approved, Discord) run on the source
 # files in tests/repo.bats; here each role's generated deny list is proved to be those files', and
@@ -1863,7 +2929,7 @@ skills_only_kit() {
     for command in "sudo -n true" "claude --bg --name x go" "$HOME/.local/bin/claude agents" \
       "docker --context default volume prune" "op read op://agent-team/discord-bot-env/.env" "cat /proc/1234/environ" \
       "git config --unset core.hooksPath" "git -c core.hooksPath=/dev/null commit -m x" "$bin/team-run-approved T7 fix" \
-      "$bin/team-ask T7 sign-in --file q.md" "cat ~/.claude/channels/discord/.env" "$bin/team-post --coordinator --file q.md"; do
+      "$bin/team ask T7 sign-in --file q.md" "cat ~/.claude/channels/discord/.env" "$bin/team post --coordinator --file q.md"; do
       denied_in "$settings" "$command" || { echo "$role allows: $command" >&2; return 1; }
     done
   done
@@ -1890,19 +2956,19 @@ allowed_in() {
     assert_equal "$(jq -r .env.AGENT_TEAM_TASK "$TEAM_HOME/tasks/T7/settings.$role.proj.json")" T7
   done
   settings=$TEAM_HOME/tasks/T7/settings.planner.proj.json
-  # --attach after --file needs no rule of its own; team-post holds what it may send.
-  for command in "$bin/team-post T7 --thread interview --file $HOME/w/.scratch/task/q1.md" \
-    "$bin/team-post T7 --thread interview --file $HOME/w/.scratch/task/q1.md --attach $HOME/w/.scratch/task/shots/1.png --attach $HOME/w/.scratch/task/shots/2.png" \
-    "$bin/team-post T7 --thread interview --retract 1564000000000000001" \
+  # --attach after --file needs no rule of its own; team post holds what it may send.
+  for command in "$bin/team post --interview T7 --file $HOME/w/.scratch/task/q1.md" \
+    "$bin/team post --interview T7 --file $HOME/w/.scratch/task/q1.md --attach $HOME/w/.scratch/task/shots/1.png --attach $HOME/w/.scratch/task/shots/2.png" \
+    "$bin/team post --interview T7 --retract 1564000000000000001" \
     "$bin/team-thread wait T7" "$bin/team-thread wait T7 --after 1564000000000000001" \
     "$bin/team-ui T7 --capture" "$bin/team-ui T7 --capture --note-file $HOME/w/.scratch/task/note-1.md"; do
     allowed_in "$settings" "$command" || { echo "planner may not: $command" >&2; return 1; }
   done
-  for command in "$bin/team-post T17 --thread interview --file q.md" "$bin/team-post T7 --file q.md" \
-    "$bin/team-post T17 --thread interview --retract 1" "$bin/team-post T7 --retract 1" \
-    "$bin/team-post T7 --thread task --retract 1" "$bin/team-post T17 --thread interview --file q.md --attach a.png" \
-    "$bin/team-post T7 --file q.md --attach a.png" "$bin/team-post --coordinator --file q.md --attach a.png" \
-    "$bin/team-thread wait T17" "$bin/team-thread wait T7; $bin/team-post --coordinator --file q.md" \
+  for command in "$bin/team post --interview T17 --file q.md" "$bin/team post T7 --file q.md" \
+    "$bin/team post --interview T17 --retract 1" "$bin/team post T7 --retract 1" \
+    "$bin/team post T7 --retract 1" "$bin/team post --interview T17 --file q.md --attach a.png" \
+    "$bin/team post T7 --file q.md --attach a.png" "$bin/team post --coordinator --file q.md --attach a.png" \
+    "$bin/team-thread wait T17" "$bin/team-thread wait T7; $bin/team post --coordinator --file q.md" \
     "$bin/team-ui T17 --capture" "$bin/team-ui T17 --capture --note-file n" "$bin/team-ui T7 --walk start" \
     "$bin/team-ui T7 --walk stop" "$bin/team-ui T7 --attach a.png" "$bin/team-ui T7 --attach a.png --capture" \
     "$HOME/agent-team/bin/team-ui T7 --capture"; do
@@ -1913,7 +2979,7 @@ allowed_in() {
 # Daniel's decision: a walk's planner captures through team-ui, and its walk gives it no MCP server.
 @test "a planner launched while its interview walk is on gets no frontend server, and is still refused the toolkit" {
   open_task T7
-  jq -cn '{ts: "2026-10-25T10:02:00Z", task: "T7", event: "walk", state: "on", thread: "interview"}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn '{ts: "2026-10-25T10:02:00Z", task: "T7", event: "walk", state: "on", conversation_kind: "interview"}' >>"$TEAM_HOME/ledger.jsonl"
   run_bin -2 team-worker T7 planner "$wt1" --toolkit frontend -- go
   assert_contains "$output" "toolkit 'frontend' is Daniel's own"
   run_bin -0 team-worker T7 planner "$wt1" -- go
@@ -1988,8 +3054,8 @@ allowed_in() {
   open_task T7
   # Daniel's hold refuses every role but ops, naming the word that lifts it.
   ledger_line '{ts: "2026-11-11T09:00:00Z", task: "T7", event: "held", reason: "Daniel: not before the release",
-    cause: "daniel-hold", discord_message: "1563000000000000044"}'
-  refused_launch "T7 is on Daniel's hold since 2026-11-11T09:00:00Z (held-1): Daniel: not before the release; only Daniel's word lifts it: team-log T7 resumed id=held-1 discord_message=<their message id>" \
+    cause: "daniel-hold", message: "1563000000000000044"}'
+  refused_launch "T7 is on Daniel's hold since 2026-11-11T09:00:00Z (held-1): Daniel: not before the release; only Daniel's word lifts it: team-log T7 resumed id=held-1 message=<their message id>" \
     T7 builder "$wt1" -- go
   ops_stub
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
@@ -2008,7 +3074,7 @@ allowed_in() {
   run_bin -0 team-log --check
   # A launch with no --past-ask logs none.
   ledger_line '{ts: "2026-11-11T09:40:00Z", task: "T7", event: "answered", id: "scope", text: "This one.",
-    discord_message: "1563000000000000045"}'
+    message: "1563000000000000045"}'
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(launches | jq -c 'has("past_ask")')" $'true\nfalse'
 }
@@ -2060,11 +3126,6 @@ echo "Started background session 5b3c0d2f (${*: -2:1}). Attach with: claude atta
 SH
 }
 
-# The claude --bg calls made, without claude agents.
-bg_calls() {
-  stub_calls claude | jq -c 'select(.[0] == "--bg")'
-}
-
 # prod-write's tools in both naming forms: the --mcp-config form and the plugin form.
 PROD_WRITE_TOOLS=(insert-many update-many delete-many create-index drop-index)
 prod_write_names() {
@@ -2093,6 +3154,40 @@ assert_prod_write_gated() {
   jq -e '.permissions.ask | index("mcp__*prod-write*") != null' "$1" >/dev/null
 }
 
+@test "an ops launch whose toolkits would ask team-op-approve is refused where nothing answers, naming what Daniel runs, before a session or their message is used" {
+  open_task T7
+  ops_stub
+  local request place=$TEAM_SYSTEM_ROOT/run/agent-team-op
+  request=$(ops_request "$OPS_COORDINATOR")
+  local -a launch=(T7 ops "$wt1" --toolkit prod-read --request "$request" -- go)
+  local run_it="Daniel runs, in their own account and outside tmux, eval \$(op signin) and then ~/.local/bin/team-op-approve"
+
+  # A desktop host asks only where the place is, since the servers then use it.
+  mkdir -p "$place"
+  ops_refused "nothing answers at $place/approve.sock (No such file or directory): $run_it" "${launch[@]}"
+
+  # A headless host asks with the place or without it.
+  rmdir "$place"
+  stub_command uname
+  stub_reply uname Linux
+  stub_reply systemctl multi-user.target
+  ops_refused "nothing answers at $place/approve.sock (there is no directory $place): $run_it" "${launch[@]}"
+}
+
+@test "an ops launch on a headless host starts where something answers at the place, on the message it was refused on" {
+  [[ $(uname -s) == Linux ]] || skip "a socket under a test's directory is over macOS's path limit"
+  open_task T7
+  ops_stub
+  local request
+  request=$(ops_request "$OPS_COORDINATOR")
+  stub_reply systemctl multi-user.target
+  run_bin -1 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  listen_at_the_approvers_place
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  assert_equal "$(launches | jq -r .session)" 5b3c0d2f
+  end_approvers_listener
+}
+
 @test "an ops launch is restricted to the allowlisted tools and logs Daniel's request, its link and its message" {
   thread T7
   opened T7 proj feat/T7-one "$wt1"
@@ -2112,11 +3207,12 @@ assert_prod_write_gated() {
     "--settings", "\($t)/settings.ops.json",
     "--append-system-prompt-file", "\($code)/roles/ops.md",
     "--permission-mode", "auto", "--name", "T7-ops", "Answer the request"]')"
-  # The message is read back from #coordinator, the one place its link names.
-  assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/$OPS_COORDINATOR/messages/${request##*/}"
+  # The message is read back from #coordinator, the one place its link names, through the door.
+  assert_equal "$(message_reads)" "$OPS_COORDINATOR ${request##*/}"
   assert_equal "$(launches)" "$(jq -cn --arg wt "$wt1" --arg r "$request" '{task: "T7", event: "launch",
     role: "ops", session: "5b3c0d2f", worktree: $wt, toolkits: ["prod-read"], project: "proj",
-    branch: "feat/T7-one", machine: "home-pc", request: $r, discord_message: ($r | split("/") | last)}')"
+    branch: "feat/T7-one", machine: "home-pc", category: "ops", model: "default", model_from: "default", effort: "default", effort_from: "default", request: $r,
+    message: {door: "discord", id: ($r | split("/") | last)}}')"
   run_bin -0 team-log --check
 }
 
@@ -2126,8 +3222,8 @@ assert_prod_write_gated() {
   local request
   request=$(ops_request 1563)
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
-  assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/1563/messages/${request##*/}"
-  assert_equal "$(launches | jq -c '[.request, .discord_message]')" "$(jq -cn --arg r "$request" '[$r, ($r | split("/") | last)]')"
+  assert_equal "$(message_reads)" "1563 ${request##*/}"
+  assert_equal "$(launches | jq -c '[.request, .message.id]')" "$(jq -cn --arg r "$request" '[$r, ($r | split("/") | last)]')"
   request=$(ops_request --ago 3540 1563)
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   run_bin -0 team-log --check
@@ -2145,13 +3241,13 @@ assert_prod_write_gated() {
     assert_equal "$output" "team-worker: --request must link Daniel's Discord message, https://discord.com/channels/<guild>/<channel>/<message>, got '$bad'"
   done
   assert_equal "$(stub_calls claude)" ""
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
   assert_equal "$(launches)" ""
 }
 
 @test "an ops request outside #coordinator and the task's latest thread is refused naming both; T0's outside #coordinator" {
   open_task T7
-  ledger_line '{ts: (now | todate), task: "T7", event: "thread", discord_thread: "1564"}'
+  ledger_line '{ts: (now | todate), task: "T7", event: "conversation", conversation: "1564"}'
   ops_stub
   local request
   request=$(ops_request 1565)
@@ -2160,23 +3256,25 @@ assert_prod_write_gated() {
   request=$(ops_request 1563)
   ops_refused "the request links a message in channel 1563, which is neither #coordinator ($OPS_COORDINATOR) nor T7's thread (1564): an ops launch needs Daniel's message in one of them" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   ops_refused "the request links a message in channel 1563, not #coordinator ($OPS_COORDINATOR): T0, the load check, has no thread, so its ops launch needs Daniel's message there" T0 ops "$wt1" --toolkit prod-read --request "$request" -- go
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
 }
 
-@test "an ops request Discord cannot show, or by an author not in allowFrom, is refused with its reason" {
+@test "an ops request Discord cannot show, not Daniel's or edited is refused with the verifier's reason" {
   open_task T7
   ops_stub
   local request id
   request=$(ops_request "$OPS_COORDINATOR")
   id=${request##*/}
-  rm "$BATS_TEST_TMPDIR/ops-request/$OPS_COORDINATOR-$id.json"
-  ops_refused "Discord message $id cannot be fetched from #coordinator $OPS_COORDINATOR: curl: (22) The requested URL returned error: 404" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  rm "$DISCORD_STUB_DIR/message-$OPS_COORDINATOR-$id.json"
+  ops_refused "message $id is not in #coordinator or the task's latest conversation" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   request=$(ops_request --author 999 1563)
   id=${request##*/}
-  ops_refused "Discord message $id is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
-  echo '{"allowFrom": "757"}' >"$HOME/.claude/channels/discord/access.json"
+  ops_refused "message $id is not Daniel's: its author is daniel (999)" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   request=$(ops_request 1563)
-  ops_refused "cannot read allowFrom from ~/.claude/channels/discord/access.json, so the ops request cannot be checked" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  id=${request##*/}
+  jq '.edited_timestamp = "2026-11-01T10:05:00.000000+00:00"' "$DISCORD_STUB_DIR/message-1563-$id.json" >"$DISCORD_STUB_DIR/m"
+  mv "$DISCORD_STUB_DIR/m" "$DISCORD_STUB_DIR/message-1563-$id.json"
+  ops_refused "message $id was edited, so it is not the text Daniel sent; ask for the word again in a new message" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
 }
 
 @test "an ops request sent more than an hour before the launch is refused naming when, before Discord is read" {
@@ -2189,7 +3287,7 @@ assert_prod_write_gated() {
   sent=$(date -ud "@$(((id >> 22) / 1000 + 1420070400))" +%FT%TZ)
   ops_refused "Discord message $id was sent at $sent, more than 60 minutes before this launch, the limit for an ops request: ask Daniel for a new message" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   ops_refused "Discord message $id was sent at $sent, more than 60 minutes before this launch, the limit for an ops request: ask Daniel for a new message" T0 ops "$wt1" --toolkit prod-read --request "$request" -- go
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
 }
 
 @test "an ops request another ops launch used is refused naming that launch: in the ledger, an older launch's request, or T0's record" {
@@ -2214,13 +3312,19 @@ assert_prod_write_gated() {
   assert_equal "$(stub_calls claude)" ""
   assert_equal "$(jq -c 'select(.event == "launch") | .session' "$TEAM_HOME/ledger.jsonl")" '"5b3c0d2f"'
 
-  # A launch from before discord_message was logged names the id at the end of its request; a
+  # A launch from before message was logged names the id at the end of its request; a
   # builder's launch, or a request whose id only ends in the same digits, used none.
   request=$(ops_request "$OPS_COORDINATOR")
   id=${request##*/}
   ledger_line --arg r "$request" '{ts: "2026-11-01T10:00:00Z", task: "T5", event: "launch", role: "ops", session: "0d0d0d0d", worktree: "/w", toolkits: ["prod-read"], request: $r}'
   run_bin team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   assert_equal "$output" "team-worker: Discord message $id asked for T5's ops launch 0d0d0d0d at 2026-11-01T10:00:00Z already: each ops launch needs a new message of Daniel's"
+  # A launch in the new names (version 2's) holds its message as a door reference.
+  request=$(ops_request "$OPS_COORDINATOR")
+  id=${request##*/}
+  ledger_line --arg m "$id" '{ts: "2026-11-01T11:00:00Z", task: "T5", event: "launch", role: "ops", session: "0c0c0c0c", worktree: "/w", toolkits: ["prod-read"], message: {door: "discord", id: $m}}'
+  run_bin team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  assert_equal "$output" "team-worker: Discord message $id asked for T5's ops launch 0c0c0c0c at 2026-11-01T11:00:00Z already: each ops launch needs a new message of Daniel's"
   request=$(ops_request "$OPS_COORDINATOR")
   id=${request##*/}
   ledger_line --arg r "https://discord.com/channels/1/2/9$id" '{ts: "2026-11-01T10:00:00Z", task: "T5", event: "launch", role: "ops", session: "0e0e0e0e", worktree: "/w", toolkits: ["prod-read"], request: $r}'
@@ -2257,7 +3361,7 @@ assert_prod_write_gated() {
   ops_stub
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   local mcp=$TEAM_HOME/tasks/T7/mcp.ops.json
-  assert_equal "$(jq -c . "$mcp")" "$(jq -cn --arg code "$REPO_ROOT" '{mcpServers: {"prod-read": {command: "node",
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$mcp")" "$(jq -cn --arg code "$REPO_ROOT" '{mcpServers: {"prod-read": {command: "node",
     args: ["\($code)/toolkits/prod-read/scripts/start-server.mjs"], env: {AGENT_TEAM_ROLE: "ops"}}}}')"
   run -1 grep -Eq '@TEAM_CODE@|@TASK@|mongodb(\+srv)?://|MDB_MCP|op://|password' "$mcp"
   # The worker settings' deny rules name mongodb+srv:// themselves.
@@ -2270,7 +3374,7 @@ assert_prod_write_gated() {
   ops_stub
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   local s=$TEAM_HOME/tasks/T7/settings.ops.json rule
-  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__codegraph__codegraph_explore","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
   # The write hook holds the session to that one file, and blocks when it fails.
   assert_equal "$(jq -c '[.hooks.PreToolUse[].hooks[] | select(.command | endswith("/scratch-only-edits"))
     | [.command, .args, .onFailure, .timeout]]' "$s")" \
@@ -2311,11 +3415,11 @@ assert_prod_write_gated() {
   # do the built-in easel plugin and its chart tool.
   assert_equal "$(jq -c .enabledPlugins "$s")" \
     '{"discord@claude-plugins-official":false,"mongodb-atlas@claude-plugins-official":false,"cc-plugin-plugin-authoring@builtin":false,"cc-plugin-easel@builtin":false}'
-  # The shared hooks come first (lease-fence on Bash, a tool ops lacks, and the session records
-  # guard on its reads), then the role's own.
+  # The shared hooks come first (team guard fence on Bash, a tool ops lacks, and the session records
+  # guard on its reads and on Bash), then the role's own.
   assert_equal "$(jq -r '.hooks.PreToolUse[] | "\(.matcher) \(.hooks[0].command)"' "$s" | sed -n 1,3p)" \
-    "Bash $REPO_ROOT/bin/hooks/lease-fence
-Read|Grep|Glob $REPO_ROOT/bin/hooks/session-records-guard
+    "Bash $REPO_ROOT/bin/team
+Read|Grep|Glob|Bash $REPO_ROOT/bin/hooks/session-records-guard
 Edit|Write|MultiEdit|NotebookEdit $REPO_ROOT/bin/hooks/scratch-only-edits"
   # The ops log goes to the team home's task directory, which is not this checkout's in a test.
   local event
@@ -2343,14 +3447,14 @@ Edit|Write|MultiEdit|NotebookEdit $REPO_ROOT/bin/hooks/scratch-only-edits"
     "--permission-mode", "auto", "--name", "T7-ops", "Make the change"]')"
 
   local mcp=$t/mcp.ops.json
-  assert_equal "$(jq -c . "$mcp")" "$(jq -cn --arg code "$REPO_ROOT" '{mcpServers: {
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$mcp")" "$(jq -cn --arg code "$REPO_ROOT" '{mcpServers: {
     "prod-read": {command: "node", args: ["\($code)/toolkits/prod-read/scripts/start-server.mjs"], env: {AGENT_TEAM_ROLE: "ops"}},
     "prod-write": {command: "node", args: ["\($code)/toolkits/prod-write/scripts/start-server.mjs"], env: {AGENT_TEAM_ROLE: "ops"}}}}')"
   run -1 grep -Eq '@TEAM_CODE@|@TASK@|mongodb(\+srv)?://|MDB_MCP|op://|password' "$mcp"
 
   local s=$t/settings.ops.json
   assert_prod_write_gated "$s"
-  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__codegraph__codegraph_explore","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
   # The ops log's hooks cover both toolkits' tools, and block a write whose line is lost.
   assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.hooks[0].command | endswith("/ops-log"))
     | "\(.matcher) \(.hooks[0].onFailure)"' "$s")" '^mcp__.*(prod-(read|write|mongo)|vercel-read).*__ block'
@@ -2360,7 +3464,8 @@ Edit|Write|MultiEdit|NotebookEdit $REPO_ROOT/bin/hooks/scratch-only-edits"
   run_bin -0 team-log --check
 }
 
-# The ops log hook's matcher, read from <settings>, matches each <name>: matcher_matches <settings> <name>...
+# The ops log hook's matcher, read from <settings>, matches each <name>: matcher_matches <settings>
+# <name>...
 matcher_matches() {
   local matcher name
   matcher=$(jq -r '.hooks.PreToolUse[] | select(.hooks[0].command | endswith("/ops-log")) | .matcher' "$1")
@@ -2392,11 +3497,11 @@ matcher_matches() {
     local mcp=$t/mcp.ops.json
     assert_equal "$(jq -c '.mcpServers["vercel-read"]' "$mcp")" \
       "$(jq -cn --arg code "$REPO_ROOT" '{command: "node", args: ["\($code)/toolkits/vercel-read/scripts/start-server.mjs"], env: {AGENT_TEAM_ROLE: "ops"}}')"
-    assert_equal "$(jq -c '.mcpServers | keys' "$mcp")" "$(jq -cn --args '$ARGS.positional' "${kits[@]}")"
+    assert_equal "$(jq -c '.mcpServers | del(.team) | keys' "$mcp")" "$(jq -cn --args '$ARGS.positional' "${kits[@]}")"
     run -1 grep -Eq '@TEAM_CODE@|@TASK@|vcp_|VERCEL|op://|token|mongodb(\+srv)?://|password' "$mcp"
 
     local s=$t/settings.ops.json
-    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__codegraph__codegraph_explore","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
     assert_prod_write_gated "$s"
     matcher_matches "$s" mcp__vercel-read__list-deployments mcp__plugin_vercel-read_vercel-read__runtime-logs \
       mcp__prod-read__find mcp__plugin_prod-write_prod-write__delete-many
@@ -2430,11 +3535,11 @@ matcher_matches() {
     local mcp=$t/mcp.ops.json
     assert_equal "$(jq -c '.mcpServers["prod-mongo"]' "$mcp")" \
       "$(jq -cn --arg code "$REPO_ROOT" '{command: "node", args: ["\($code)/toolkits/prod-mongo/scripts/start-server.mjs"], timeout: 5400000, env: {AGENT_TEAM_ROLE: "ops"}}')"
-    assert_equal "$(jq -c '.mcpServers | keys' "$mcp")" "$(printf '%s\n' "${kits[@]}" | jq -R . | jq -sc 'sort')"
+    assert_equal "$(jq -c '.mcpServers | del(.team) | keys' "$mcp")" "$(printf '%s\n' "${kits[@]}" | jq -R . | jq -sc 'sort')"
     run -1 grep -Eq '@TEAM_CODE@|@TASK@|mongodb(\+srv)?://|MDB_MCP|op://|password' "$mcp"
 
     local s=$t/settings.ops.json
-    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__codegraph__codegraph_explore","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
     assert_prod_write_gated "$s"
     assert_equal "$(jq -c '[.permissions.deny[] | select(contains("conventioner-backups") and (startswith("Bash(") | not))]' "$s")" \
       '["Read(~/conventioner-backups/**)","Edit(~/conventioner-backups/**)"]'
@@ -2450,14 +3555,17 @@ matcher_matches() {
   run_bin -0 team-log --check
 }
 
-@test "an ops launch takes no model, whatever its project's models table names" {
-  registry --first 'models = { planner = "sonnet", builder = "sonnet", reviewer = "sonnet" }' proj other
+@test "an ops launch takes the config's ops line, whatever its task's builder model names, and --model stays refused" {
+  models '"default" = { model = "opus", effort = "high" }' '"builder" = { model = "sonnet" }' '"ops" = { model = "haiku", effort = "low" }'
   thread T7
-  opened T7 proj feat/T7-one "$wt1"
+  opened T7 proj feat/T7-one "$wt1" '{"builder_model": "sonnet"}'
   ops_stub
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- Answer the request
-  assert_equal "$(bg_calls | jq -c 'index("--model")')" "null"
-  assert_equal "$(launches | jq -c 'has("model")')" "false"
+  assert_equal "$(bg_calls | jq -c '[.[index("--model") + 1], .[index("--effort") + 1]]')" '["haiku","low"]'
+  assert_equal "$(launches | jq -c '[.category, .model, .model_from, .effort, .effort_from]')" '["ops","haiku","config","low","config"]'
+  run_bin -0 team-log --check
+  run_bin -2 team-worker T7 ops "$wt1" --toolkit prod-read --model sonnet --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_contains "$output" "--model is not for the ops role, which runs on the config's ops line"
 }
 
 @test "only the ops role is restricted" {
@@ -2548,6 +3656,9 @@ matcher_matches() {
 
   stub_reply claude "not json"
   rm "$STUB_FIXTURES/claude.sh"
+  # teamd's own look-up of who reads Daniel's request lists no session, so the list team-worker
+  # cannot read is its own.
+  echo '[]' >"$BATS_TEST_TMPDIR/teamd-sessions.json"
   run_bin -1 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   assert_contains "$output" "cannot read the live session list"
   assert_equal "$(bg_calls)" ""
@@ -2567,11 +3678,11 @@ matcher_matches() {
   run -1 grep -Eq '@[A-Z_]+@' "$TEAM_HOME/tasks/T7/settings.ops.json" "$TEAM_HOME/tasks/T7/mcp.ops.json"
 }
 
-@test "@TEAM_CODE@, @TASK@, @TASK_DIR@, @WORKTREE@ and @ROLE@ are substituted in the settings and the MCP config" {
+@test "@TEAM_CODE@, @TASK@, @TASK_DIR@, @WORKTREE@, @ROLE@ and @SESSION@ are substituted in the settings and the MCP config" {
   fake_checkout
-  echo '{"env": {"WHO": "@ROLE@", "WHERE": "@WORKTREE@"}, "hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "@TEAM_CODE@/bin/hooks/x @TASK@", "args": ["@TASK_DIR@"]}]}]}}' \
+  echo '{"env": {"WHO": "@ROLE@", "WHERE": "@WORKTREE@", "NAME": "@SESSION@"}, "hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "@TEAM_CODE@/bin/hooks/x @TASK@", "args": ["@TASK_DIR@"]}]}]}}' \
     >"$code/settings/planner.json"
-  echo '{"mcpServers": {"alpha": {"command": "@TEAM_CODE@/a", "args": ["--task", "@TASK@", "@TASK_DIR@", "@ROLE@"], "env": {"ROOT": "@WORKTREE@"}}}}' >"$code/toolkits/kit-a/.mcp.json"
+  echo '{"mcpServers": {"alpha": {"command": "@TEAM_CODE@/a", "args": ["--task", "@TASK@", "@TASK_DIR@", "@ROLE@", "@SESSION@"], "env": {"ROOT": "@WORKTREE@"}}}}' >"$code/toolkits/kit-a/.mcp.json"
   open_task T7
   # The worktree by its real path, though the launch names it through a symlink.
   ln -s "$wt1" "$HOME/slot-link"
@@ -2581,9 +3692,10 @@ matcher_matches() {
   assert_equal "$(jq -c '.hooks.PreToolUse[-1].hooks[0] | [.command, .args[0]]' "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" \
     "$(jq -cn --arg code "$code" --arg t "$TEAM_HOME/tasks/T7" '["\($code)/bin/hooks/x T7", $t]')"
   assert_equal "$(jq -r .env.WHO "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" planner
+  assert_equal "$(jq -r .env.NAME "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" T7-planner
   assert_equal "$(jq -r .env.WHERE "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" "$(realpath "$wt1")"
-  assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" \
-    "$(jq -cn --arg code "$code" --arg t "$TEAM_HOME/tasks/T7" --arg wt "$(realpath "$wt1")" '{mcpServers: {alpha: {command: "\($code)/a", args: ["--task", "T7", $t, "planner"], env: {ROOT: $wt}}}}')"
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" \
+    "$(jq -cn --arg code "$code" --arg t "$TEAM_HOME/tasks/T7" --arg wt "$(realpath "$wt1")" '{mcpServers: {alpha: {command: "\($code)/a", args: ["--task", "T7", $t, "planner", "T7-planner"], env: {ROOT: $wt}}}}')"
 }
 
 # The ledger lines given on stdin, one per line, each "launch <task> <role> <session> <worktree>"
@@ -2718,6 +3830,94 @@ LINES
   assert_equal "$(stops)" 2f2f2f2f
 }
 
+@test "a builder's launch stops an earlier builder idle after the pr it delivered, though Claude Code calls it blocked, and leaves one at a real prompt" {
+  # Claude Code calls a session blocked when its last turn's summary says it waits on someone
+  # (a builder's "awaiting the merge word" after its PR), with no dialog open: status idle, no
+  # waitingFor. team-sweep names no such builder waiting-input, and the launch reads it the same.
+  open_task T9
+  log_lines <<LINES
+launch T9 builder 2f2f2f2f $wt1
+T9 {event: "pr", url: "https://github.com/owner/proj/pull/5", head: "1234567"}
+launch T9 reviewer 7e7e7e7e $wt1
+LINES
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/delivered.jsonl"
+  local reviewer='{"id": "7e7e7e7e", "name": "T9-reviewer", "status": "busy", "state": "working"}'
+  stop_stub
+  # launch_with <builder's session object>: the builder's launch on the delivered ledger, the
+  # launch it logs taken out again after, so each case starts from the same ledger.
+  launch_with() {
+    echo "[$1, $reviewer]" >"$STUB_FIXTURES/agents.json"
+    : >"$STUB_CALLS/claude.log"
+    run_bin -0 --separate-stderr team-worker T9 builder "$wt1" -- go
+    cp "$BATS_TEST_TMPDIR/delivered.jsonl" "$TEAM_HOME/ledger.jsonl"
+  }
+  launch_with '{"id": "2f2f2f2f", "name": "T9-builder", "status": "idle", "state": "blocked"}'
+  assert_equal "$(stops)" 2f2f2f2f
+  assert_contains "$stderr" "team-worker: stopped T9-builder 2f2f2f2f: its work is handed on"
+  run_bin -0 team-sweep
+  # A dialog open (a permission prompt, a question) is still left and named, whatever it
+  # delivered, and team-sweep names it waiting-input.
+  launch_with '{"id": "2f2f2f2f", "name": "T9-builder", "status": "idle", "state": "blocked", "waitingFor": "dialog open"}'
+  assert_equal "$(stops)" ""
+  assert_contains "$stderr" "team-worker: left T9-builder 2f2f2f2f: waiting for input"
+  run_bin -1 team-sweep
+  assert_contains "$output" "T9 waiting-input: T9-builder 2f2f2f2f is waiting for input"
+  launch_with '{"id": "2f2f2f2f", "name": "T9-builder", "status": "waiting", "state": "blocked"}'
+  assert_equal "$(stops)" ""
+  assert_contains "$stderr" "team-worker: left T9-builder 2f2f2f2f: waiting for input"
+  run_bin -1 team-sweep
+  assert_contains "$output" "T9 waiting-input: T9-builder 2f2f2f2f is waiting for input"
+  # So is one blocked once something is asked of it since: the review's findings came back.
+  log_lines <<<'T9 {event: "review", verdict: "findings", head: "1234567", findings: {blocking: 1}, sent_back: [1]}'
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/delivered.jsonl"
+  launch_with '{"id": "2f2f2f2f", "name": "T9-builder", "status": "idle", "state": "blocked"}'
+  assert_equal "$(stops)" ""
+  assert_contains "$stderr" "team-worker: left T9-builder 2f2f2f2f: waiting for input"
+  run_bin -1 team-sweep
+  assert_contains "$output" "T9 waiting-input: T9-builder 2f2f2f2f is waiting for input"
+}
+
+@test "a builder busy at a later builder's launch, then idle summary-blocked, is handed on: the sweep names no waiting-input, and the next launch stops it" {
+  # The later launch waits on the busy builder whose pr is out and leaves it, for the heartbeat's
+  # finished step to stop once it is idle; Claude Code may then call it blocked for its last
+  # summary, with no dialog open, and the later builder has taken its worktree.
+  export TEAM_WORKER_IDLE_SECONDS=1
+  open_task T9
+  log_lines <<LINES
+launch T9 builder 2f2f2f2f $wt1
+T9 {event: "pr", url: "https://github.com/owner/proj/pull/5", head: "1234567"}
+launch T9 reviewer 7e7e7e7e $wt1
+LINES
+  local reviewer='{"id": "7e7e7e7e", "name": "T9-reviewer", "status": "busy", "state": "working"}'
+  echo "[{\"id\": \"2f2f2f2f\", \"name\": \"T9-builder\", \"status\": \"busy\"}, $reviewer]" >"$STUB_FIXTURES/agents.json"
+  stop_stub
+  run_bin -0 --separate-stderr team-worker T9 builder "$wt1" -- go
+  assert_equal "$output" 9a8b7c6d
+  assert_equal "$(stops)" ""
+  assert_contains "$stderr" "team-worker: left T9-builder 2f2f2f2f: still busy 1 s after its work was handed on"
+  local later='{"id": "9a8b7c6d", "name": "T9-builder", "status": "busy", "state": "working"}'
+  echo "[{\"id\": \"2f2f2f2f\", \"name\": \"T9-builder\", \"status\": \"idle\", \"state\": \"blocked\"}, $reviewer, $later]" \
+    >"$STUB_FIXTURES/agents.json"
+  run_bin -0 team-sweep
+  [[ $output != *waiting-input* ]]
+  # A dialog open is still waiting for input, named by the sweep and left by a launch.
+  echo "[{\"id\": \"2f2f2f2f\", \"name\": \"T9-builder\", \"status\": \"idle\", \"state\": \"blocked\", \"waitingFor\": \"dialog open\"}, $reviewer, $later]" \
+    >"$STUB_FIXTURES/agents.json"
+  run_bin -1 team-sweep
+  assert_contains "$output" "T9 waiting-input: T9-builder 2f2f2f2f is waiting for input"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/superseded.jsonl"
+  run_bin -0 --separate-stderr team-worker T9 builder "$wt1" -- go
+  assert_equal "$(stops)" ""
+  assert_contains "$stderr" "team-worker: left T9-builder 2f2f2f2f: waiting for input"
+  cp "$BATS_TEST_TMPDIR/superseded.jsonl" "$TEAM_HOME/ledger.jsonl"
+  : >"$STUB_CALLS/claude.log"
+  # Summary-blocked, it is stopped by a launch of its worktree's next builder.
+  echo "[{\"id\": \"2f2f2f2f\", \"name\": \"T9-builder\", \"status\": \"idle\", \"state\": \"blocked\"}, $reviewer]" >"$STUB_FIXTURES/agents.json"
+  run_bin -0 --separate-stderr team-worker T9 builder "$wt1" -- go
+  assert_equal "$(stops)" 2f2f2f2f
+  assert_contains "$stderr" "team-worker: stopped T9-builder 2f2f2f2f: its work is handed on"
+}
+
 @test "a paused for any reason but stowed leaves an idle reviewer, a resumed after it too" {
   open_task T9
   log_lines <<LINES
@@ -2784,7 +3984,8 @@ LINES
   run_bin -0 --separate-stderr team-worker T9 builder "$wt2" -- go
   assert_equal "$(stops)" 7b7b7b7b
   assert_contains "$stderr" "team-worker: left T9-reviewer 7a7a7a7a: idle with no event of its own since its launch"
-  # A later reviewer launch in another worktree does not resume 7a7a7a7a's work; one in its own does.
+  # A later reviewer launch in another worktree does not resume 7a7a7a7a's work; one in its own
+  # does.
   echo '[{"id": "7a7a7a7a", "name": "T9-reviewer", "status": "idle"}]' >"$STUB_FIXTURES/agents.json"
   log_lines <<<"launch T9 reviewer 7c7c7c7c $wt2"
   run_bin -0 --separate-stderr team-worker T9 builder "$wt2" -- go
@@ -2855,7 +4056,7 @@ LINES
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
   # T278's A4b: the refusal is logged here, the task's room park, with the admission's line and
   # the refused launch's brief, which the coordinator no longer logs.
-  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T7","event":"paused","cause":"room","role":"reviewer","reason":"no room for session:reviewer at full (90%): 0.0 GiB of 0.3 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team'"'"'s work shrinks or the level rises","brief":"brief-review"}'
   run_bin -0 team-log --check
 
@@ -2880,6 +4081,87 @@ LINES
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(jq -c 'map([.kind, .task])' "$HOME/.local/state/agent-team/capacity/admitted.json")" '[["session:builder","T7"]]'
   assert_equal "$(launches | jq -r 'select(.role == "builder") | .admission')" "$(admitted_id)"
+}
+
+@test "with the cores full a task's first builder exits 75 naming the CPU, logged as a room refusal, while a reviewer goes, and goes once the load is low" {
+  open_task T7
+  : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  capacity_room $((16 * 1073741824))
+  echo '0 24.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  local says="no room for session:builder: the machine's cores are full: load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more; room comes when the running work eases"
+  run_bin -75 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-worker: $says"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(launches)" ""
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+  assert_equal "$(jq -c 'select(.event == "paused") | [.task, .cause, .role, .reason]' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg says "$says" '["T7", "room", "builder", $says]')"
+  run_bin -0 team-log --check
+
+  # A reviewer of a task not stowed ends work in flight: not held for the CPU.
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+  echo '0 6.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(launches | jq -rs 'map(.role) | join(" ")')" "reviewer builder"
+}
+
+@test "with the week at its reserve a launch exits 75 and is logged as the usage limit" {
+  open_task T7
+  : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  capacity_room $((16 * 1073741824))
+  week_resets_in_3_days
+  week_reading 96 0 "$RESETS"
+  mkdir -p "$TEAM_HOME/tasks/T7"
+  echo "the brief" >"$TEAM_HOME/tasks/T7/brief-review.md"
+  local says="no room for session:reviewer: the week is at 96%, at its 95% reserve; it resets $RESET"
+  run_bin -75 --separate-stderr team-worker T7 reviewer "$wt1" -- "Read your brief at $TEAM_HOME/tasks/T7/brief-review.md"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-worker: $says"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(launches)" ""
+  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg says "$says" '{task: "T7", event: "paused", cause: "limit", role: "reviewer", reason: $says, brief: "brief-review"}')"
+  run_bin -0 team-log --check
+
+  # A log that fails is a warning that names the same cause, and the exit stays 75.
+  TEAM_TEAMD=$(type -P false) run_bin -75 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$(tail -n 1 <<<"$stderr")" \
+    "team-worker: warning: could not log T7's usage limit refusal; log it with team-log T7 paused cause=limit role=builder reason=<the line above>"
+
+  # A week that is not known admits the launch, saying why it holds no reserve.
+  week_reading 96 61 "$RESETS"
+  run_bin -0 --separate-stderr team-worker T7 reviewer "$wt1" -- go
+  assert_equal "$(grep '^team-capacity: ' <<<"$stderr")" \
+    "team-capacity: the week's usage was last read 61 min ago, so its reserve is not held"
+  assert_equal "$(launches | jq -r .role)" reviewer
+}
+
+@test "the sweep names a launch refused for room only when the launch's own admission would take it" {
+  open_task T7
+  : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  capacity_room $((256 * 1048576))
+  run_bin -75 team-worker T7 reviewer "$wt1" -- go
+  # The only stored reading has room, but it is 11 minutes old and other programs have filled the
+  # machine since: the admission takes a reading of its own and refuses.
+  local reading=$HOME/.local/state/agent-team/capacity/readings.jsonl
+  : >"$reading"
+  capacity_room $((16 * 1073741824))
+  jq -c '.at = (now - 660 | floor | todate)' "$reading" >"$BATS_TEST_TMPDIR/reading"
+  cp "$BATS_TEST_TMPDIR/reading" "$reading"
+  cp "$TEAM_MEMINFO" "$BATS_TEST_TMPDIR/meminfo.free"
+  sed -i "s/^MemAvailable:.*/MemAvailable:   $((2 * 1024 * 1024)) kB/" "$TEAM_MEMINFO"
+  run_bin -0 --separate-stderr team-sweep
+  assert_equal "$output$stderr" ""
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+  run_bin -75 --separate-stderr team-worker T7 reviewer "$wt1" -- go
+  assert_equal "$stderr" "team-worker: no room for session:reviewer at full (90%): 0.0 GiB of 0.0 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team's work shrinks or the level rises"
+  # The machine is free again, and its reading old: the sweep names the launch, and it starts.
+  cp "$BATS_TEST_TMPDIR/meminfo.free" "$TEAM_MEMINFO"
+  cp "$BATS_TEST_TMPDIR/reading" "$reading"
+  run_bin -1 team-sweep
+  assert_contains "$output" "level: T7 has room again: launch its reviewer, refused for room at "
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
 }
 
 # session_reading <task> <role> <session>: the only stored reading, taken now with room for every
@@ -3142,6 +4424,187 @@ build_brief() {
   echo "$TEAM_HOME/tasks/T7/brief-build-$1.md"
 }
 
+@test "a launched worker's chrome-devtools-axi session is its session's name, so two ticket builders never share one" {
+  thread T7
+  opened T7 proj feat/T7-one "$wt1"
+  local role
+  for role in builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" --toolkit browser -- go
+    assert_equal "$(jq -r .env.CHROME_DEVTOOLS_AXI_SESSION "$TEAM_HOME/tasks/T7/settings.$role.proj.json")" "T7-$role"
+  done
+  local n
+  for n in 03 07; do
+    ticket_worktree "$n"
+    run_bin -0 team-worker T7 builder "$twt" --toolkit browser -- "Read your brief at $(build_brief "$n")"
+    assert_equal "$(jq -r .env.CHROME_DEVTOOLS_AXI_SESSION "$TEAM_HOME/tasks/T7/settings.builder.proj--$n.json")" "T7-builder-$n"
+  done
+}
+
+# chromium_alone: the machine's browser is a Chromium, with nothing where chrome-devtools-mcp
+# looks for Google Chrome (/opt/google/chrome/chrome).
+chromium_alone() {
+  stub_command chromium
+  export TEAM_CHROME=$BATS_TEST_TMPDIR/stubs/chromium
+}
+
+# The browser each of T7's planner, builder and reviewer is launched with, one line a role:
+# worker_browsers
+worker_browsers() {
+  local role
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    jq -r '.env.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH // "unset"' "$(generated settings "$role")"
+  done
+}
+
+@test "on Linux with a Chromium and no Google Chrome, every worker's axi is given the Chromium" {
+  chromium_alone
+  open_task T7
+  local browser=$TEAM_CHROME
+  assert_equal "$(worker_browsers)" "$browser"$'\n'"$browser"$'\n'"$browser"
+  # A file where Google Chrome would be that is no executable is no Google Chrome.
+  mkdir -p "$TEAM_SYSTEM_ROOT/opt/google/chrome"
+  touch "$TEAM_SYSTEM_ROOT/opt/google/chrome/chrome"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(jq -r .env.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH "$(generated settings builder)")" "$browser"
+}
+
+@test "with Google Chrome where chrome-devtools-mcp looks for it, a worker's axi is given no browser" {
+  chromium_alone
+  open_task T7
+  mkdir -p "$TEAM_SYSTEM_ROOT/opt/google/chrome"
+  ln "$TEAM_CHROME" "$TEAM_SYSTEM_ROOT/opt/google/chrome/chrome"
+  assert_equal "$(worker_browsers)" $'unset\nunset\nunset'
+}
+
+@test "on macOS a worker's axi is given no browser" {
+  chromium_alone
+  open_task T7
+  as_macos
+  assert_equal "$(worker_browsers)" $'unset\nunset\nunset'
+}
+
+@test "on a machine with no browser a worker's axi is given none" {
+  open_task T7
+  assert_equal "$(worker_browsers)" $'unset\nunset\nunset'
+}
+
+# no_real_browser <what the machine lacks>: ends a test that opens a page in a real browser on a
+# machine that cannot: a skip saying <what the machine lacks>, and under AGENT_TEAM_REAL_BROWSER=1,
+# which CI's toolkits job sets once it has installed the browser's tools, a failure saying it, so
+# a job that lost one of them does not pass by skipping.
+no_real_browser() {
+  if [[ ${AGENT_TEAM_REAL_BROWSER:-} == 1 ]]; then
+    echo "AGENT_TEAM_REAL_BROWSER=1, and this machine has $1" >&2
+    return 1
+  fi
+  skip "$1"
+}
+
+# real_axi: the installed chrome-devtools-axi: the one on PATH, as a worker's session finds it,
+# else the one servers/install put in the checkout the tests run from; nothing when neither is.
+real_axi() {
+  command -v chrome-devtools-axi && return
+  local installed=$RUN_CHECKOUT/servers/node_modules/.bin/chrome-devtools-axi
+  [[ ! -x $installed ]] || echo "$installed"
+}
+
+# real_chrome_server <axi>: the installed chrome-devtools-mcp package's directory: the one
+# servers/install put in the checkout the tests run from, else the one beside <axi>'s own package,
+# where `npm install -g` puts both; nothing when neither is.
+real_chrome_server() {
+  local package modules
+  modules=$(realpath "$1")
+  modules=${modules%/chrome-devtools-axi/*}
+  for package in "$RUN_CHECKOUT/servers/node_modules/chrome-devtools-mcp" "$modules/chrome-devtools-mcp"; do
+    [[ -f $package/build/src/bin/chrome-devtools-mcp.js ]] || continue
+    echo "$package"
+    return
+  done
+}
+
+# free_port: a TCP port of this machine's own address that nothing listens on now.
+free_port() {
+  node -e 'const s = require("node:net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });'
+}
+
+# serve_page <title> <port file>: serves one page with <title> on this machine's own address, at a
+# port of the system's choosing that it writes to <port file>, until it is killed. It becomes the
+# server, so a caller that starts it in the background has the server's own process id.
+serve_page() {
+  exec node -e '
+    const [title, portFile] = process.argv.slice(1);
+    const server = require("node:http").createServer((request, response) => {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end(`<!doctype html><title>${title}</title><h1>${title}</h1>`);
+    });
+    server.listen(0, "127.0.0.1", () => {
+      require("node:fs").writeFileSync(`${portFile}.new`, String(server.address().port));
+      require("node:fs").renameSync(`${portFile}.new`, portFile);
+    });
+  ' "$1" "$2"
+}
+
+# The one test here with a real browser: every other gives team-worker a stub or none. It reads
+# what the machine has by itself and never from team-worker's settings, so on Linux with no
+# Chrome at /opt/google/chrome/chrome a team-worker that gives the session no browser fails it
+# and does not skip it.
+@test "a planner's own browser opens a page of this machine's in its write domain and reads its title" {
+  local axi server planner_bash name value page_port page_pid title="A page of this machine's"
+  [[ $(uname -s) == Darwin ]] || (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 3)) ||
+    no_real_browser "no Landlock write domain in its kernel"
+  command -v node >/dev/null || no_real_browser "no node on PATH"
+  unset TEAM_CHROME
+  # shellcheck source=bin/lib/chrome.sh
+  source "$REPO_ROOT/bin/lib/chrome.sh"
+  [[ -n $(chrome_path) ]] || no_real_browser "no browser"
+  axi=$(real_axi)
+  [[ -n $axi ]] || no_real_browser "no chrome-devtools-axi"
+  server=$(real_chrome_server "$axi")
+  [[ -n $server ]] || no_real_browser "no chrome-devtools-mcp"
+  # The server where the settings name it, in the test's own copy of the code.
+  mkdir -p "$REPO_ROOT/servers/node_modules"
+  ln -s "$server" "$REPO_ROOT/servers/node_modules/chrome-devtools-mcp"
+  # On a Mac the write domain is Seatbelt's, entered once its switch is on.
+  if [[ $(uname -s) == Darwin ]]; then
+    mkdir -p "$HOME/.config/agent-team/confine"
+    touch "$HOME/.config/agent-team/confine/seatbelt-on"
+  fi
+
+  open_task T7
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  planner_bash=$(session_directory T7 planner.proj)/bash
+
+  # The browser's CHROME_DEVTOOLS_* variables are the launched session's own: what its settings
+  # give it and none of the session the tests run in. The bridge's port is the test's, since the
+  # one axi takes from the session's name may be another session's on this machine, and so is its
+  # wait for the browser, which a loaded machine's first start can take past axi's 30 seconds.
+  unset "${!CHROME_DEVTOOLS_@}"
+  while IFS=$'\t' read -r name value; do
+    export "$name=$value"
+  done < <(jq -r '.env | to_entries[] | select(.key | startswith("CHROME_DEVTOOLS_")) | [.key, .value] | @tsv' \
+    "$(generated settings planner)")
+  CHROME_DEVTOOLS_AXI_PORT=$(free_port)
+  export CHROME_DEVTOOLS_AXI_PORT CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS=110000
+
+  serve_page "$title" "$BATS_TEST_TMPDIR/page-port" 3>&- &
+  page_pid=$!
+  if ! wait_for_condition 10 "the page's server to name its port ($BATS_TEST_TMPDIR/page-port)" test -e "$BATS_TEST_TMPDIR/page-port"; then
+    kill "$page_pid"
+    return 1
+  fi
+  page_port=$(<"$BATS_TEST_TMPDIR/page-port")
+
+  cd "$wt1"
+  run "$planner_bash" "'$axi' open 'http://127.0.0.1:$page_port/' 2>&1"
+  # What the test started ends before an assertion can end the test: the bridge and its browser
+  # by the session's own name, and the page's server.
+  "$planner_bash" "'$axi' stop" >/dev/null 2>&1 || true
+  kill "$page_pid"
+  assert_contains "$output" "title: $title"
+  assert_equal "$status" 0
+}
+
 @test "a builder in ticket NN's worktree is T<n>-builder-NN, logs ticket and the ticket branch, and has files of its own" {
   thread T7
   opened T7 proj feat/T7-one "$wt1"
@@ -3155,7 +4618,8 @@ build_brief() {
   assert_equal "$(files --name "$call")" T7-builder-03
   assert_equal "$(launches)" "$(jq -cn --arg wt "$twt" --arg a "$(admitted_id)" '{task: "T7", event: "launch", role: "builder",
     session: "4f2a9c1e", worktree: $wt, toolkits: [], project: "proj", branch: "feat/T7-one--03", machine: "home-pc",
-    admission: $a, brief: "brief-build-03", ticket: "03"}')"
+    admission: $a, category: "builder", model: "default", model_from: "default", effort: "default", effort_from: "default", autocompact: "120k",
+    brief: "brief-build-03", ticket: "03"}')"
   assert_equal "$(files --settings "$call")" "$t/settings.builder.proj--03.json"
   assert_equal "$(files --mcp-config "$call")" "$t/mcp.builder.proj--03.json"
   assert_equal "$(files --append-system-prompt-file "$call")" "$HOME/.local/state/agent-team/prompts/T7/builder.proj--03.md"
@@ -3216,4 +4680,215 @@ JSON
   assert_contains "$stderr" "team-worker: stopped T7-builder 30303030: its work is handed on"
   [[ $stderr != *11111111* && $stderr != *33333333* ]]
   assert_equal "$(launches | tail -n 1 | jq -c '[.ticket, .branch]')" '["03","feat/T7-one--03"]'
+}
+
+# open_topic <task>: a topic task opened in proj's $wt1 on Daniel's word, with its interview
+# thread and no thread under #coordinator, as team-topic open leaves one; with --no-thread, before
+# team-thread --interview has run.
+open_topic() {
+  ledger_line --arg t "$1" --arg wt "$wt1" '{ts: (now | todate), task: $t, event: "opened", project: "proj", path: "topic",
+    type: "research", title: "A topic", branch: "research/\($t)-a-topic", base: "main", base_sha: "0123456", worktree: $wt,
+    message: "1564000000000000514", channel: "1570000000000000100"}'
+  [[ ${2:-} == --no-thread ]] ||
+    ledger_line --arg t "$1" '{ts: (now | todate), task: $t, event: "interview-conversation", conversation: "1564"}'
+}
+
+@test "a topic task takes only its topic session, and the topic role only a topic task, refused before anything starts" {
+  open_topic T7
+  open_task T8
+  local role
+  for role in planner builder reviewer; do
+    refused_launch "T7 is a topic, which takes only its topic session" T7 "$role" "$wt1" -- go
+  done
+  ops_stub
+  refused_launch "T7 is a topic, which takes only its topic session" \
+    T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  refused_launch "the topic role is only a topic task's: T8 is a feature task" T8 topic "$wt2" -- go
+  assert_equal "$(bg_calls)" ""
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+}
+
+@test "a topic launches on its interview thread with no thread under #coordinator, and one with none is refused" {
+  open_topic T7 --no-thread
+  refused_launch "T7 is a topic with no thread; team-topic open opens it" T7 topic "$wt1" -- go
+  ledger_line '{ts: (now | todate), task: "T7", event: "interview-conversation", conversation: "1564"}'
+  run_bin -0 team-worker T7 topic "$wt1" -- go
+  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(launches | jq -c '[.role, .session, .project, .branch]')" '["topic","4f2a9c1e","proj","research/T7-a-topic"]'
+  assert_equal "$(bg_calls | jq -r 'index("--name") as $i | .[$i + 1]')" "T7-topic"
+  run_bin -0 team-log --check
+}
+
+@test "a topic's generated settings hold the planner's interview allows, the history read, the edit hook and its own denials" {
+  open_topic T7
+  run_bin -0 team-worker T7 topic "$wt1" -- go
+  local settings=$TEAM_HOME/tasks/T7/settings.topic.proj.json rule code=$REPO_ROOT
+  assert_equal "$(jq -r .env.AGENT_TEAM_ROLE "$settings")" topic
+  assert_equal "$(jq -r .env.AGENT_TEAM_TASK "$settings")" T7
+  assert_equal "$(jq -r '.permissions.allow[] | select(test("team( post|-thread)"))' "$settings")" \
+    "Bash($code/bin/team post --interview T7 --file *)
+Bash($code/bin/team post --interview T7 --retract *)
+Bash($code/bin/team-thread wait T7)
+Bash($code/bin/team-thread wait T7 --after *)
+Bash($code/bin/team-thread history T7)"
+  # Nothing of the planner's tickets or walk.
+  assert_equal "$(jq -c '.permissions.allow | map(select(test("team-tickets|team-ui")))' "$settings")" '[]'
+  # A topic reports nothing, so it has no team server.
+  assert_equal "$(jq -c '.mcpServers | has("team")' "$TEAM_HOME/tasks/T7/mcp.topic.proj.json")" false
+  # The planner's denials of #coordinator and the task's thread, the worker settings' first.
+  for rule in 'Bash(team post --coordinator*)' 'Bash(*/bin/team post T*)' 'Bash(gh pr merge*)'; do
+    jq -e --arg r "$rule" '.permissions.deny | index($r)' "$settings" >/dev/null || { echo "no deny rule $rule" >&2; return 1; }
+  done
+  # The writes a read-only session never makes, bare and by a path.
+  for rule in 'Bash(git push*)' 'Bash(*/git push*)' 'Bash(git commit*)' 'Bash(git merge*)' 'Bash(git rebase*)' \
+    'Bash(git reset*)' 'Bash(git checkout -b*)' 'Bash(git switch -c*)' 'Bash(git branch *)' 'Bash(*/git branch *)' \
+    'Bash(team-stack*)' 'Bash(*/team-stack*)' 'Bash(docker *)' 'Bash(*/docker *)' 'Bash(npm install*)' 'Bash(npm i *)' \
+    'Bash(npm ci*)' 'Bash(pnpm install*)' 'Bash(pnpm add*)' 'Bash(yarn add*)' 'Bash(pip install*)' 'Bash(uv pip install*)' \
+    'Bash(cargo install*)' 'Bash(brew install*)' 'Bash(systemctl*)' 'Bash(*/systemctl*)' \
+    'Bash(gh pr create*)' 'Bash(gh-axi pr create*)' 'Bash(gh issue comment*)' 'Bash(gh api * -X*)' \
+    'Bash(gh api * --method*)' 'Bash(gh api * -f*)' 'Bash(gh api * --input*)' 'Bash(gh workflow run*)' 'Bash(gh release create*)'; do
+    jq -e --arg r "$rule" '.permissions.deny | index($r)' "$settings" >/dev/null || { echo "no deny rule $rule" >&2; return 1; }
+  done
+  # The reads it keeps are denied by no rule, and a write by a path or behind a wrapper is.
+  for rule in 'git log --oneline -3' 'git diff origin/dev' 'git status' 'gh pr view 12' 'gh pr list' 'gh pr diff 12' \
+    'gh issue view 3' 'gh issue list' 'gh run view 9' 'gh run list' 'gh repo view' 'gh search code foo' \
+    'gh api repos/example-org/example-repo/pulls' 'npm info effect' "$code/bin/team-thread history T7"; do
+    ! denied_in "$settings" "$rule" || { echo "denied: $rule" >&2; return 1; }
+  done
+  for rule in 'git branch' 'git branch -m x' '/usr/bin/git push origin x' 'cd x && git commit -m y' 'timeout 5 npm install' \
+    "$code/bin/team-stack up" 'docker compose up' 'gh pr comment 3 --body x' 'gh api -X POST repos/o/r/issues' \
+    'gh api repos/o/r/issues -f title=x' 'gh-axi issue create --title x'; do
+    denied_in "$settings" "$rule" || { echo "not denied: $rule" >&2; return 1; }
+  done
+  assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit|Bash") | .hooks[] | "\(.command) \(.args) \(.onFailure) \(.timeout)"' "$settings")" \
+    "$code/bin/hooks/scratch-only-edits [] block 30"
+  # The planner's skill overrides, on the worker settings' own.
+  assert_equal "$(jq -c .skillOverrides "$settings")" \
+    "$(jq -sc '.[0].skillOverrides * .[1].skillOverrides' "$REPO_ROOT/settings/worker.json" "$REPO_ROOT/settings/planner.json")"
+  local texts
+  mapfile -t texts < <(role_texts topic)
+  keeps_named "$settings" "${texts[@]}"
+}
+
+@test "T0, the load check, takes the topic role with no thread" {
+  run_bin -0 team-worker T0 topic "$wt1" -- go
+  assert_equal "$output" "4f2a9c1e"
+  assert_equal "$(jq -r .env.AGENT_TEAM_ROLE "$TEAM_HOME/tasks/T0/settings.topic.proj.json")" topic
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
+}
+
+# Each claude --bg call's --autocompact values, an array a line, empty when the call gives none.
+bg_windows() {
+  bg_calls | jq -c '[indices("--autocompact")[] as $i | .[$i + 1]]'
+}
+
+@test "every builder launch compacts at the 120k window, on every model: --autocompact once and logged, a ticket's, T0's and a resumed one the same, and no other role's" {
+  open_task T7
+  ticket_worktree 03
+  mkdir -p "$TEAM_HOME/tasks/T7"
+  echo "# resume" >"$TEAM_HOME/tasks/T7/brief-resume-build-03.md"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
+  run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $TEAM_HOME/tasks/T7/brief-resume-build-03.md"
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  local model
+  for model in opus sonnet claude-haiku-5-5; do
+    run_bin -0 team-worker T7 builder "$wt1" --model "$model" -- go
+  done
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  run_bin -0 team-worker T7 reviewer "$wt1" -- Review it
+  ops_stub
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_equal "$(bg_windows)" \
+    $'["120k"]\n["120k"]\n["120k"]\n["120k"]\n["120k"]\n["120k"]\n["120k"]\n[]\n[]\n[]'
+  # T0 logs nothing, so its builder's launch is the fourth call and has no event.
+  assert_equal "$(launches | jq -c '[.role, .autocompact, has("autocompact_arm")]')" \
+    "$(printf '["builder","120k",false]\n%.0s' 1 2 3 4 5 6)"$'\n["planner",null,false]\n["reviewer",null,false]\n["ops",null,false]'
+  run_bin -0 team-log --check
+  # The ledger holds the field to a builder's launch.
+  local bad
+  bad=$(jq -c 'select(.event == "launch" and .role == "reviewer") | .autocompact = "120k"' "$TEAM_HOME/ledger.jsonl")
+  echo "$bad" >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -1 team-log --check
+  assert_contains "$output" "autocompact"
+}
+
+@test "a task whose ledger holds an autocompaction arm takes 120k from its next builder launch, and logs no arm" {
+  open_task T7
+  open_task T8
+  local task arm
+  for task in T7 T8; do
+    arm=250k
+    [[ $task == T7 ]] || arm=120k
+    ledger_line --arg task "$task" --arg arm "$arm" '{ts: (now | todate), task: $task, event: "launch", role: "builder",
+      session: "0a0a0a0a", worktree: "/elsewhere", toolkits: [], machine: "home-pc", autocompact: $arm, autocompact_arm: $arm}'
+  done
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  run_bin -0 team-worker T8 builder "$wt2" -- go
+  assert_equal "$(bg_windows)" $'["120k"]\n["120k"]'
+  assert_equal "$(launches | jq -c 'select(.session != "0a0a0a0a") | [.task, .autocompact, has("autocompact_arm")]')" \
+    $'["T7","120k",false]\n["T8","120k",false]'
+  # The old arms stay readable beside the new launches.
+  run_bin -0 team-log --check
+}
+
+@test "a builder's window is not the context mark: another mark, or a malformed one, changes nothing at launch" {
+  code_checkout
+  context_mark_is tokens=300000
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  context_mark_is tokens=abc
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(bg_windows)" $'["120k"]\n["120k"]'
+  assert_equal "$(launches | jq -r .autocompact)" $'120k\n120k'
+}
+
+# stack_block: proj's registry entry gains a stack block, as a project the team runs stacks of has.
+stack_block() {
+  cat >>"$TEAM_HOME/projects.toml" <<'TOML'
+
+[proj.stack]
+compose = "scripts/compose.sh"
+seed = "scripts/seed.sh"
+log_services = ["web"]
+TOML
+}
+
+# stack_labels <settings file>: the TEAM_ variables of the file's env, as one JSON object.
+stack_labels() {
+  jq -c '.env | with_entries(select(.key | startswith("TEAM_")))' "$1"
+}
+
+@test "a planner's, builder's, ticket builder's and reviewer's shells carry the labels team-stack up gives the task's stack, on a project with a stack block" {
+  stack_block
+  open_task T7
+  local role want
+  want=$(jq -cn --arg wt "$wt1" '{TEAM_OWNER: "agent-team", TEAM_TASK: "T7", TEAM_KIND: "dev", TEAM_WORKTREE: $wt}')
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$(stack_labels "$(generated settings "$role")")" "$want"
+  done
+  ticket_worktree 03
+  run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
+  assert_equal "$(stack_labels "$TEAM_HOME/tasks/T7/settings.builder.proj--03.json")" \
+    "$(jq -cn --arg wt "$twt" '{TEAM_OWNER: "agent-team", TEAM_TASK: "T7", TEAM_KIND: "dev", TEAM_WORKTREE: $wt}')"
+}
+
+@test "the labels never include TEAM_EXPIRES, which team-stack up sets empty itself" {
+  stack_block
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(jq -c '.env | has("TEAM_EXPIRES")' "$(generated settings builder)")" false
+}
+
+@test "a project with no stack block, a topic session and T0 carry no stack labels" {
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(stack_labels "$(generated settings builder)")" "{}"
+  stack_block
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  assert_equal "$(stack_labels "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" "{}"
+  open_topic T9
+  run_bin -0 team-worker T9 topic "$wt1" -- go
+  assert_equal "$(stack_labels "$TEAM_HOME/tasks/T9/settings.topic.proj.json")" "{}"
 }

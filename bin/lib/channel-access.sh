@@ -12,7 +12,8 @@
 #                              roles, and sets channel_access_result to one of:
 #                                ok          the bot holds every named permission there
 #                                missing     it lacks some: channel_missing lists them, in order
-#                                not-text    the channel is no text channel: channel_type is its type
+#                                not-text    the channel is no text channel: channel_type is its
+#                                            type
 #                                refused     Discord refused a read (curl's (22), a 4xx or 5xx)
 #                                unanswered  Discord did not answer, or its answer was not JSON
 #                                unnamed     Discord named no server for the channel or no bot id
@@ -34,20 +35,20 @@
 declare -A CHANNEL_BITS=([Add Reactions]=6 [View Channel]=10 [Send Messages]=11 [Attach Files]=15
   [Read Message History]=16 [Create Public Threads]=35 [Send Messages in Threads]=38)
 
-# channel_get <path> [<name>=<filter>...]: GET <path> into channel_reply, or set channel_access_result,
-# channel_path and channel_why and fail; in the same jq run that checks it is a JSON object or array,
-# each <name>=<filter> is read from it into <name> (json_vars).
+# channel_get <path> [<name>=<filter>...]: GET <path> into channel_reply, or set
+# channel_access_result, channel_path and channel_why and fail; in the same jq run that checks it is
+# a JSON object or array, each <name>=<filter> is read from it into <name> (json_vars).
 channel_get() {
   local ok='' err
-  err=$(mktemp)
+  err=$(team_mktemp)
   if channel_reply=$(discord_api "$1" --max-time 20 2>"$err") &&
     json_vars ok='type == "object" or type == "array"' "${@:2}" <<<"$channel_reply" 2>/dev/null && [[ $ok == true ]]; then
-    rm -f "$err"
+    team_tmp_rm "$err"
     return 0
   fi
   channel_path=$1
   channel_why=$(grep -m1 . "$err" || echo "no JSON in its answer")
-  rm -f "$err"
+  team_tmp_rm "$err"
   channel_access_result=unanswered
   [[ $channel_why != *"(22)"* ]] || channel_access_result=refused
   return 1

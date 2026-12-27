@@ -5,6 +5,7 @@ load helpers/common
 
 setup() {
   sandbox
+  login_off_checkout
   # This machine, home-pc, holds the lease; make_machine laptop builds the other one.
   hold_lease home-pc >/dev/null
   lock=$HOME/.local/state/agent-team/assistant-launch.lock
@@ -53,7 +54,12 @@ exit "$(cat "$BATS_TEST_TMPDIR/launch.status" 2>/dev/null || echo 0)"
 EOF
 }
 
-# session <id> <sessionId> <name> <state>: one listed session as claude agents --json --all lists it.
+# What the assistant's session is told to do: its role, its plugin's skills and the consult skill.
+ITS_TEXTS=("$REPO_ROOT/roles/assistant.md" "$REPO_ROOT"/plugins/assistant-skills/skills/*/SKILL.md
+  "$REPO_ROOT/claude/skills/consult/SKILL.md")
+
+# session <id> <sessionId> <name> <state>: one listed session as claude agents --json --all lists
+# it.
 session() {
   jq -cn --arg id "$1" --arg sid "$2" --arg name "$3" --arg state "$4" \
     '{id: $id, cwd: "/somewhere", kind: "background", startedAt: 1761100000000, sessionId: $sid, name: $name, state: $state}'
@@ -74,6 +80,7 @@ launch_argv() {
     "--channels", "plugin:discord@claude-plugins-official",
     "--dangerously-skip-permissions",
     "--append-system-prompt-file", "\($code)/roles/assistant.md",
+    "--plugin-dir", "\($code)/plugins/assistant-skills",
     "--settings", "\($state)/assistant.settings.json",
     $prompt]'
 }
@@ -168,15 +175,15 @@ assert_nothing_written() {
 
 @test "with the lease held by the other machine it refuses, naming the holder and the next step" {
   make_machine laptop
-  run_bin -0 team-lease release
-  on_machine laptop run_bin -0 team-lease take
+  run_bin -0 team lease release
+  on_machine laptop run_bin -0 team lease take
   run_bin -1 --separate-stderr claude-assistant
   assert_contains "$stderr" "claude-assistant: laptop holds the lease: run team-resume --wait here, then hand off there once it says this machine is ready"
   assert_nothing_written
 }
 
 @test "with the lease released it refuses: an assistant starts only on the lease holder" {
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   run_bin -1 --separate-stderr claude-assistant
   assert_contains "$stderr" "claude-assistant: an assistant starts only on the machine that holds the lease"
   assert_nothing_written
@@ -185,13 +192,13 @@ assert_nothing_written() {
 @test "with GitHub unreachable it refuses: an assistant never starts offline" {
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -1 --separate-stderr claude-assistant
-  assert_contains "$stderr" "claude-assistant: GitHub unreachable; an assistant never starts offline"
+  grep -q '^claude-assistant: GitHub is unreachable (.*; an assistant never starts while the lease is unconfirmed$' <<<"$stderr"
   assert_nothing_written
 }
 
 @test "with no assistant channel set it refuses, naming the variable" {
   TEAM_ASSISTANT_CHANNEL='' run_bin -1 --separate-stderr claude-assistant
-  assert_equal "$stderr" "claude-assistant: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so the assistant would hear nothing: unset it to use ASSISTANT_CHANNEL in bin/lib/team.sh"
+  assert_equal "$stderr" "claude-assistant: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so the assistant would hear nothing: unset it to use the assistant line of bin/lib/discord-channels"
   assert_nothing_written
 }
 
@@ -275,6 +282,8 @@ assert_nothing_written() {
       'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end)' \
       "$REPO_ROOT/assistant.settings.json")"
   [[ $(cat "$settings") != *@TEAM_CODE@* && $(cat "$settings") != *@TEAM_HOME@* && $(cat "$settings") != *@DISCORD_STATE_DIR@* ]]
+  # Its Remote Control is the user settings', which its own settings leave alone.
+  assert_equal "$(jq -c 'has("remoteControlAtStartup")' "$settings")" false
   assert_equal "$(jq -c '[.env.AGENT_TEAM_ROLE, .env.DISCORD_STATE_DIR, .env.DISCORD_ACCESS_MODE, .autoMemoryDirectory]' "$settings")" \
     "$(jq -cn --arg d "$discord_state" --arg m "$TEAM_HOME/memory/assistant" '["assistant", $d, "static", $m]')"
   assert_equal "$(find "$state" -name '*.json.*')" ""
@@ -287,64 +296,84 @@ assert_nothing_written() {
     "$(printf '%s\n' 'claude.ai Claude Docs' codegraph plugin:mongodb-atlas:mongodb-atlas vercel)"
 }
 
-@test "its settings keep the coordinator's keys and compaction, and it takes no model or effort of its own" {
+@test "its settings keep the coordinator's keys and compaction and name no model or effort, and with no models.toml its launch names none" {
   run_bin -0 claude-assistant
   local settings=$state/assistant.settings.json coordinator=$REPO_ROOT/coordinator.settings.json key
-  # But for what the coordinator alone trims from its starting context: its skill listing
-  # (skillOverrides, the synced and the bundled skills) and the task reminder's switch.
-  for key in enabledPlugins syncClaudeAiPlugins crossSessionInbound isolatePeerMachines promptCacheTtl idleCompaction; do
+  for key in enabledPlugins syncClaudeAiPlugins syncClaudeAiSkills disableBundledSkills crossSessionInbound isolatePeerMachines promptCacheTtl idleCompaction; do
     assert_equal "$(jq -c --arg k "$key" '.[$k]' "$settings")" "$(jq -c --arg k "$key" '.[$k]' "$coordinator")"
   done
   # Its own skillOverrides keep the synced docs skill off, which steers a session to the Claude
   # Docs connector the launch denies.
   assert_equal "$(jq -r '.skillOverrides["anthropic-skills:docs"]' "$settings")" off
   assert_equal "$(jq -c '.env | del(.AGENT_TEAM_ROLE, .DISCORD_STATE_DIR, .DISCORD_ACCESS_MODE)' "$REPO_ROOT/assistant.settings.json")" \
-    "$(jq -c '.env | del(.AGENT_TEAM_ROLE, .CLAUDE_CODE_TODO_REMINDER_MODE)' "$coordinator")"
+    "$(jq -c '.env | del(.AGENT_TEAM_ROLE)' "$coordinator")"
   assert_equal "$(jq -c '[has("model"), has("effortLevel"), has("autoCompactWindow"), (.env | has("CLAUDE_CODE_AUTO_COMPACT_WINDOW"))]' "$settings")" \
     '[false,false,false,false]'
   local argv
   argv=$(stub_calls claude | tail -n 1)
-  assert_equal "$(jq -c 'map(select(. == "--model" or . == "--effort" or . == "--plugin-dir" or . == "--strict-mcp-config"))' <<<"$argv")" '[]'
+  assert_equal "$(jq -c 'map(select(. == "--model" or . == "--effort" or . == "--strict-mcp-config"))' <<<"$argv")" '[]'
+  # Its one plugin directory is its own, never the coordinator's skills.
+  assert_equal "$(jq -c '[indices("--plugin-dir")[] as $i | .[$i + 1]]' <<<"$argv")" \
+    "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/plugins/assistant-skills"]')"
 }
 
-@test "its settings deny every rule of the coordinator's, the Discord token and access files, and the coordinator's acts" {
-  local settings=$REPO_ROOT/assistant.settings.json command rule
-  # Each script rule has its path spelling too, as the claude rules have.
-  while IFS= read -r rule; do
-    jq -e --arg r "Bash(*/${rule#Bash(}" '.permissions.deny | index($r) != null' "$settings" >/dev/null ||
-      { echo "no path spelling of $rule" >&2; return 1; }
-  done < <(jq -r '.permissions.deny[] | select(test("^Bash\\((team-|claude-coordinator )"))' "$settings")
-  # But for the tools the coordinator denies only to keep their definitions out of its context.
+@test "its settings deny every rule of the coordinator's and the Discord token and access files, and its command-guard the coordinator's acts and GitHub's writes" {
+  local settings=$REPO_ROOT/assistant.settings.json command
+  # But for its rules on gh api's ways to make a repository, its GitHub login, a force push and a
+  # cd into ~/.config/agent-team, which the assistant's command-guard hook holds instead, command by
+  # command.
   assert_equal "$(jq -r --slurpfile a "$settings" '.permissions.deny - $a[0].permissions.deny | .[]' "$REPO_ROOT/coordinator.settings.json" | paste -sd ' ')" \
-    "Artifact ArtifactComments ArtifactData ReportFindings ScheduleWakeup TaskCreate TaskGet TaskList TaskUpdate Workflow"
+    "Bash(gh api*user/repos*) Bash(gh api*orgs/*/repos*) Bash(gh api*/generate*) Bash(gh api*/forks*) Bash(gh api*createRepository*) Bash(gh api*cloneTemplateRepository*) Bash(gh api*forkRepository*) Bash(*GH_CONFIG_DIR*) Bash(*GH_TOKEN*) Bash(*GITHUB_TOKEN*) Bash(*env -i*) Bash(*env --i*) Bash(*env - *) Bash(*exec -c*) Bash(git push --force*) Bash(git push -f*) Bash(git push * --force*) Bash(git push * -f*) Bash(git push * +*) Bash(git -C * push --force*) Bash(git -C * push -f*) Bash(git -C * push * --force*) Bash(git -C * push * -f*) Bash(git -C * push * +*) Bash(cd *.config/agent-team*) Bash(pushd *.config/agent-team*)"
   # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
   for command in "cat ~/.claude/channels/discord/.env" "cat $HOME/.claude/channels/discord/access.json" \
     "ls ~/.claude/channels/discord/" "cat ~/.claude/channels/discord-assistant/.env" \
-    "jq . ~/.claude/channels/discord-assistant/access.json" "cd ~/.claude/channels/discord && cat .env" \
-    "cd ~/.claude/channels/discord-assistant && cat .env" "cd ~/.claude/channels && cat discord/.env" \
-    "pushd ~/.claude/channels/discord" "echo 1571000000000000101 >>~/.local/state/agent-team/assistant-threads" \
-    "cd ~/.local/state/agent-team && tee -a assistant-threads" "sed -i 1d $HOME/.local/state/agent-team/assistant-threads" \
+    "jq . ~/.claude/channels/discord-assistant/access.json" "cd ~/.claude/channels && cat discord/.env" \
     "git push" "git push origin main" "git push -u origin x" "git -C ~/agent-team-records push" \
     "git -C ~/agent-team-records push origin main" "git commit -m x" "git -C ~/agent-team-records commit -m x" \
     "gh pr create --fill" "gh pr merge 5" "gh pr comment 5 --body x" "gh pr review 5 --approve" "gh pr ready 5" \
     "gh-axi pr edit 5 --title x" "gh issue create --title x" "gh-axi issue comment 3 --body x" \
-    "gh release create v1" "gh repo delete x/y" "gh repo edit --visibility public" \
-    "gh api -X POST repos/o/r/issues" "gh api repos/o/r/issues --method POST" "gh api repos/o/r/issues -f title=x" \
-    "gh api repos/o/r/issues -F title=x" "gh secret set X" \
-    "team-handoff laptop" "team-resume" "$REPO_ROOT/bin/team-resume --wait" "team-lease take" "team-lease release" \
-    "team-lease take --steal" "team-timers run" "team-timers disable" "team-stow T1" "team-checkpoint" \
-    "team-config apply" "team-config capture" "team-secrets restore" "team-secrets save discord-bot-env" \
-    "team-records-rewrite --plan" "team-ops-end T1" "team-stack up --worktree ~/wt" "team-stack down" \
-    "team-stack stop" "team-stack seed" "team-capacity install" "team-capacity place" "claude-coordinator" \
-    "$REPO_ROOT/bin/claude-coordinator --prompt x" "~/agent-team/bin/team-handoff laptop" \
-    "$REPO_ROOT/bin/team-lease take" "~/agent-team/bin/team-stack down" \
-    "team-review-comment https://github.com/o/r/pull/5 ~/agent-team-records/tasks/T1/x.md" \
-    "$REPO_ROOT/bin/team-review-comment https://github.com/o/r/pull/5 x.md" "team-load-check --probe --role assistant" \
-    "~/agent-team/bin/team-load-check" "team-heavy run -- git push" "$REPO_ROOT/bin/team-heavy run --label x -- sh -c x" \
-    "claude stop 0a1b2c3d" "claude rm 0a1b2c3d" "claude attach coordinator" "claude --bg --name x go" \
+    "gh repo delete x/y" "gh repo edit --visibility public" "team lease take --steal" "team lease take --accept-ledger" "team-land T1" \
+    "$REPO_ROOT/bin/team-land https://github.com/o/r/pull/5" "claude stop 0a1b2c3d" "claude rm 0a1b2c3d" "claude attach coordinator" "claude --bg --name x go" \
     "claude -p hi" "claude --model opus --print hi" "$HOME/.local/bin/claude stop x" \
     "sudo pacman -S jq" "op read op://x/y" "cat /proc/1/environ"; do
     denied_in "$settings" "$command" || { echo "allows: $command" >&2; return 1; }
+  done
+  # A cd into the bot's directories: its command-guard hook refuses it, command by command.
+  # shellcheck disable=SC2088
+  for command in "cd ~/.claude/channels/discord && cat .env" "cd ~/.claude/channels/discord-assistant && cat .env" \
+    "pushd ~/.claude/channels/discord" "cd ~/.config/agent-team && cat review-app.pem"; do
+    AGENT_TEAM_ROLE=assistant run_bin -2 --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$command" \
+      '{tool_name: "Bash", cwd: env.HOME, tool_input: {command: $c}}')"
+    assert_contains "$stderr" "Blocked by command-guard: a cd into ~/.config/agent-team or the Discord bot's directories"
+  done
+  # A run of the coordinator's acts: its command-guard hook's assistant-acts row refuses it, command
+  # by command, where its deny rules refused any call naming the script.
+  # shellcheck disable=SC2088
+  for command in "team-handoff laptop" "team-resume" "$REPO_ROOT/bin/team-resume --wait" "team lease take" \
+    "team lease release" "team lease renew" "team-timers run" "team-timers disable" "team-stow T1" "team-checkpoint" \
+    "team-config apply" "team-config capture" "team-secrets restore" "team-secrets save discord-bot-env" \
+    "team-records-rewrite --plan" "team-ops-end T1" "team-stack up --worktree ~/wt" "team-stack down" \
+    "team-stack stop" "team-stack seed" "team-capacity install" "team-capacity place" "claude-coordinator" \
+    "team-quota usage" "team-quota usage --if-due" "$REPO_ROOT/bin/team-quota usage" \
+    "$REPO_ROOT/bin/claude-coordinator --prompt x" "~/agent-team/bin/team-handoff laptop" \
+    "$REPO_ROOT/bin/team lease take" "~/agent-team/bin/team lease release --commit abc" "~/agent-team/bin/team-stack down" \
+    "team-review-comment https://github.com/o/r/pull/5 ~/agent-team-records/tasks/T1/x.md" \
+    "$REPO_ROOT/bin/team-review-comment https://github.com/o/r/pull/5 x.md" "team-load-check --probe --role assistant" \
+    "~/agent-team/bin/team-load-check" "team-heavy run -- git push" "$REPO_ROOT/bin/team-heavy run --label x -- sh -c x"; do
+    AGENT_TEAM_ROLE=assistant run_bin -2 --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$command" \
+      '{tool_name: "Bash", cwd: env.HOME, tool_input: {command: $c}}')"
+    assert_contains "$stderr" "Blocked by command-guard: the coordinator's acts, which an assistant session never runs ("
+  done
+  # A GitHub write by gh api, release, secret or variable: its assistant-github-write row refuses
+  # it, command by command, where its deny rules refused any gh api call with a field and any call
+  # of the three groups.
+  for command in "gh api -X POST repos/o/r/issues" "gh api repos/o/r/issues --method POST" \
+    "gh api repos/o/r/issues -f title=x" "gh api repos/o/r/issues -F title=x" "gh api --input body.json x" \
+    "gh api graphql -f query='mutation{x}'" "gh release create v1" "gh secret set X" "gh variable delete X" \
+    "gh-axi release upload v1 a.tgz" "gh-axi secret set X" "gh-axi variable set X"; do
+    AGENT_TEAM_ROLE=assistant run_bin -2 --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$command" \
+      '{tool_name: "Bash", cwd: env.HOME, tool_input: {command: $c}}')"
+    assert_contains "$stderr" "Blocked by command-guard: a GitHub write, which an assistant session never makes ("
   done
 }
 
@@ -355,14 +384,25 @@ assert_nothing_written() {
     "gh pr view 5" "gh pr list" "gh-axi pr view 5" "gh pr checks 5" "gh api repos/o/r/pulls/5" \
     "gh issue view 3" "gh run view 1 --log" "ls ~/.claude/channels/discord-assistant/inbox" \
     "cat ~/.claude/channels/discord-assistant/inbox/a.png" \
-    "team-state" "team-lease status" "team-lease check" "team-timers health" "team-timers status --json" \
+    "team-state" "team lease status" "team lease check" "team lease status --json" "team-timers health" "team-timers status --json" \
     "team-config diff" "team-secrets check" "team-stack ls" "team-capacity status" "team-doctor" \
-    "claude agents" "claude --version" "grep -rn claude-coordinator bin"; do
+    "team-quota status" "team-quota status --json" \
+    "claude agents" "claude --version" "grep -rn claude-coordinator bin" "team-proc 4242" "team-proc 4242 io cgroup" \
+    "sed -n 1,40p bin/team-load-check | head -20" "grep -rn toolkit bin/claude-coordinator bin/claude-assistant" \
+    "wc -l bin/team-checkpoint bin/team-review-comment" "team-load-check --help" "team-timers watch --once" \
+    "bin/team-stow --help" "bin/team-handoff --help" "bin/team-resume --help" "bin/team-checkpoint --help" \
+    "bin/team-review-comment --help" "bin/team-records-rewrite --help" "bin/team-ops-end --help" \
+    "bin/claude-coordinator --help" "gh api -X GET search/issues -f q=repo:o/r" \
+    "gh api --method GET repos/o/r/pulls -F per_page=100" "gh api graphql -f query='{viewer{login}}'" \
+    "gh release list" "gh release view v1" "gh secret list" "gh variable list" "gh variable get X" \
+    "gh-axi release list" "gh-axi secret list" "gh-axi variable list" "grep -rn assistant-threads bin" \
+    "cat ~/.local/state/agent-team/assistant-threads" "wc -l ~/.local/state/agent-team/assistant-threads" \
+    "jq -R . ~/.local/state/agent-team/assistant-threads" "sed -n 1p ~/.local/state/agent-team/assistant-threads"; do
     if denied_in "$settings" "$command"; then echo "denies: $command" >&2; return 1; fi
   done
 }
 
-@test "its settings deny the Read and Edit tools the Discord token and access files, the Edit tool the thread cache, and leave the inbox" {
+@test "its settings deny the Read and Edit tools the Discord token and access files, and leave the inbox" {
   local settings=$REPO_ROOT/assistant.settings.json rule tool
   for tool in Read Edit; do
     for rule in "$tool(~/.claude/channels/discord/**)" "$tool(~/.claude/channels/discord-assistant/.env)" \
@@ -371,15 +411,14 @@ assert_nothing_written() {
         { echo "no deny rule $rule" >&2; return 1; }
     done
   done
-  # The thread cache the Discord guard trusts, which only the scripts and hooks write.
-  jq -e '.permissions.deny | index("Edit(~/.local/state/agent-team/assistant-threads)") != null' "$settings" >/dev/null
   assert_equal "$(jq -c '[.permissions.deny[] | select(test("discord-assistant/(inbox|\\*)"))]' "$settings")" '[]'
 }
 
-@test "its settings keep every tool its role names, and a background session cannot ask or plan" {
+@test "its settings keep every tool and skill its role and skills name, and a background session cannot ask or plan" {
   local settings=$REPO_ROOT/assistant.settings.json tool
-  keeps_named "$settings" "$REPO_ROOT/roles/assistant.md"
-  for tool in SendMessage ListAgents WebFetch WebSearch Agent Monitor; do
+  keeps_named "$settings" "${ITS_TEXTS[@]}"
+  for tool in SendMessage ListAgents WebFetch WebSearch Agent Monitor CronCreate CronList CronDelete \
+    ReadNotifications TaskStop; do
     if jq -e --arg t "$tool" '.permissions.deny | index($t) != null' "$settings" >/dev/null; then
       echo "denies $tool, which the assistant uses" >&2 && return 1
     fi
@@ -390,9 +429,157 @@ assert_nothing_written() {
   done
 }
 
+@test "every skill its role and its skills name is one its launch keeps, since the launch hides every other" {
+  local skill named=0
+  # The names keeps_named's pattern finds: `/<skill>`, skills/<skill>/SKILL.md and the `<skill>`
+  # skill.
+  while IFS= read -r skill; do
+    named=$((named + 1))
+    # What bin/claude-assistant's skills_on hands launch_skills_off to leave on: its plugin's
+    # skills, the code's claude/skills (consult), and research, a personal skill, kept by its name
+    # (--keep).
+    [[ $skill == research || -d $REPO_ROOT/plugins/assistant-skills/skills/$skill ||
+      -d $REPO_ROOT/claude/skills/$skill ]] ||
+      { echo "names the skill $skill, which is not research and is in neither plugins/assistant-skills/skills nor claude/skills" >&2; return 1; }
+  done < <(grep -ohE '`/[a-z][a-z0-9-]*`|skills/[a-z][a-z0-9-]*/SKILL\.md|the `[a-z][a-z0-9-]*` skill' \
+    "${ITS_TEXTS[@]}" |
+    sed -E 's#^`/##; s#`$##; s#^skills/##; s#/SKILL\.md$##; s#^the `##; s#` skill$##' | sort -u)
+  # The pattern finds some: the role names its skills this way.
+  ((named > 0))
+}
+
+@test "its settings deny the tools it never calls and turn the task reminder off, live and in the load check" {
+  local wt=$BATS_TEST_TMPDIR/load-check settings tool
+  mkdir -p "$wt"
+  run_bin -0 claude-assistant
+  run_bin -0 claude-assistant --load-check "$wt"
+  for settings in "$state/assistant.settings.json" "$state/assistant-load-check.settings.json"; do
+    # A deny rule on a bare tool name takes the tool's definition out of the session's context.
+    for tool in Artifact ArtifactComments ArtifactData ReportFindings ScheduleWakeup TaskCreate TaskGet TaskList \
+      TaskUpdate Workflow; do
+      jq -e --arg t "$tool" '.permissions.deny | index($t) != null' "$settings" >/dev/null ||
+        { echo "$settings: no deny rule for $tool" >&2; return 1; }
+    done
+    assert_equal "$(jq -c '[.syncClaudeAiSkills, .disableBundledSkills, .env.CLAUDE_CODE_TODO_REMINDER_MODE]' "$settings")" \
+      '[false,true,"off"]'
+    # None of them is named in its role or its skills, or keeps_named would say so.
+    keeps_named "$settings" "${ITS_TEXTS[@]}"
+  done
+}
+
+@test "its skill listing is kept to its own skills, consult and research: every other personal skill is off, live and in the load check" {
+  local wt=$BATS_TEST_TMPDIR/load-check settings skill
+  mkdir -p "$wt"
+  personal_skill consult consult
+  personal_skill research research
+  personal_skill code-review
+  personal_skill renamed shown-as
+  # One Daniel adds later is off at the next launch, with no change to the settings.
+  personal_skill added-later
+  # Personal skills with its own skills' names: an override by the bare name might reach its own.
+  for skill in day walk zone; do personal_skill "$skill"; done
+  run_bin -0 claude-assistant
+  run_bin -0 claude-assistant --load-check "$wt"
+  for settings in "$state/assistant.settings.json" "$state/assistant-load-check.settings.json"; do
+    # The docs skill synced from claude.ai stays off by its own name too.
+    assert_equal "$(jq -c '.skillOverrides | to_entries | sort_by(.key) | map("\(.key)=\(.value)")' "$settings")" \
+      '["added-later=off","anthropic-skills:docs=off","code-review=off","renamed=off","shown-as=off"]'
+  done
+}
+
+@test "with no research skill on the machine, and with no personal skill at all, it launches all the same" {
+  run_bin -0 claude-assistant
+  assert_equal "$(jq -c .skillOverrides "$state/assistant.settings.json")" '{"anthropic-skills:docs":"off"}'
+  personal_skill grilling
+  run_bin -0 claude-assistant
+  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(jq -c .skillOverrides "$state/assistant.settings.json")" '{"grilling":"off","anthropic-skills:docs":"off"}'
+}
+
 @test "a failed launch exits with claude's status" {
   echo 3 >"$BATS_TEST_TMPDIR/launch.status"
   run_bin -3 claude-assistant
+}
+
+# The worker login (bin/lib/github-login.sh), as tests/claude-coordinator.bats has it: the same
+# settings writer, bin/lib/launch.sh's launch_settings, gives both sessions the login.
+
+# The refusal when the login is named but its file is not usable, by what is wrong with the file:
+# login_refusal <login> <what of hosts.yml>
+login_refusal() {
+  # shellcheck disable=SC2088 # ~ is part of the message as the script prints it
+  echo "claude-assistant: the worker login $1 is not on this machine (~/.config/agent-team/gh-worker/hosts.yml $2): Daniel's team-secrets restore brings it (the secret worker-github-login)"
+}
+
+@test "with the worker login on, its settings hold the login's environment, and nothing else changes" {
+  local settings=$state/assistant.settings.json off
+  code_checkout
+  worker_login_off
+  run_bin -0 claude-assistant
+  off=$(jq -c . "$settings")
+  worker_login_on
+  run_bin -0 claude-assistant
+  assert_equal "$(jq -c '[.env.GH_CONFIG_DIR, .env.GH_TOKEN, .env.GITHUB_TOKEN]' "$settings")" \
+    "$(jq -cn --arg dir "$HOME/.config/agent-team/gh-worker" '[$dir, "", ""]')"
+  assert_equal "$(jq -c 'del(.env.GH_CONFIG_DIR, .env.GH_TOKEN, .env.GITHUB_TOKEN)' "$settings")" "$off"
+}
+
+@test "with the worker login off, its settings are today's: the template, with no login of its own" {
+  local settings=$state/assistant.settings.json
+  code_checkout
+  worker_login_on
+  worker_login_off
+  run_bin -0 claude-assistant
+  assert_equal "$(jq -c 'del(.deniedMcpServers)' "$settings")" \
+    "$(jq -c --arg code "$CODE_CHECKOUT" --arg home "$TEAM_HOME" --arg discord "$discord_state" \
+      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end)' \
+      "$CODE_CHECKOUT/assistant.settings.json")"
+  assert_equal "$(jq -c '.env | keys | map(select(test("^(GH_|GITHUB_)")))' "$settings")" '[]'
+}
+
+@test "with the worker login named but not on this machine, it refuses before writing or starting anything" {
+  local dir=$HOME/.config/agent-team/gh-worker
+  code_checkout
+  worker_login_on team-bot
+  rm "$dir/hosts.yml"
+  run_bin -1 --separate-stderr claude-assistant
+  assert_equal "$stderr" "$(login_refusal team-bot 'is missing')"
+  assert_nothing_written
+  echo 'github.com:' >"$dir/hosts.yml"
+  chmod 640 "$dir/hosts.yml"
+  run_bin -1 --separate-stderr claude-assistant
+  assert_equal "$stderr" "$(login_refusal team-bot 'is mode 640, not 600')"
+  assert_nothing_written
+  # It asked only for the session list, the check it makes first.
+  assert_equal "$(stub_calls claude | sort -u)" '["agents","--json","--all"]'
+}
+
+@test "a malformed worker login constant refuses the launch with the reader's message" {
+  code_checkout
+  worker_login_on
+  echo 'team-bot' >"$CODE_CHECKOUT/bin/lib/worker-login"
+  run_bin -1 --separate-stderr claude-assistant
+  assert_equal "$stderr" "claude-assistant: $CODE_CHECKOUT/bin/lib/worker-login is not one login=<a GitHub login> line"
+  assert_nothing_written
+}
+
+@test "the login check comes after the lock, the one-session check and the Discord checks" {
+  code_checkout
+  worker_login_on team-bot
+  rm "$HOME/.config/agent-team/gh-worker/hosts.yml"
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 assistant working)"
+  run_bin -1 --separate-stderr claude-assistant
+  assert_equal "$stderr" "claude-assistant: an assistant is already live: session 5e6f7a8b; stop it with claude stop 5e6f7a8b first"
+  echo '[]' >"$BATS_TEST_TMPDIR/sessions.json"
+  rm "$HOME/.claude/channels/discord/.env"
+  run_bin -1 --separate-stderr claude-assistant
+  assert_contains "$stderr" "claude-assistant: no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env"
+  assert_nothing_written
+}
+
+@test "its header says the session runs on the worker login when one is named" {
+  run_bin -0 claude-assistant --help
+  assert_contains "$(tr -s ' \n' '  ' <<<"$output")" "Its session runs on the worker login when bin/lib/worker-login names one"
 }
 
 # The load check's form: claude-assistant --load-check <worktree> [--prompt <text>].
@@ -407,6 +594,7 @@ load_check_argv() {
     "--mcp-config", "\($state)/assistant-load-check.mcp.json",
     "--dangerously-skip-permissions",
     "--append-system-prompt-file", "\($code)/roles/assistant.md",
+    "--plugin-dir", "\($code)/plugins/assistant-skills",
     "--settings", "\($state)/assistant-load-check.settings.json",
     $prompt]'
 }
@@ -428,7 +616,11 @@ load_check_argv() {
     "$(jq -c --arg code "$REPO_ROOT" --arg home "$TEAM_HOME" --arg discord "$discord_state" \
       'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end)
        | .enabledPlugins["discord@claude-plugins-official"] = false
-       | del(.hooks.Stop, .hooks.SessionStart)' "$REPO_ROOT/assistant.settings.json")"
+       | del(.hooks.Stop, .hooks.SessionStart)
+       | .remoteControlAtStartup = false' "$REPO_ROOT/assistant.settings.json")"
+  # Remote Control off, outranking the user settings' true, so the run leaves no row in Daniel's
+  # Remote Control list on claude.ai.
+  assert_equal "$(jq -c '.remoteControlAtStartup' "$settings")" false
   # Neither the Stop hook nor the start digest, which read the live assistant's list and hand-offs
   # and would have this session act on them; the guards on its tool calls stay.
   assert_equal "$(jq -c '.hooks | keys' "$settings")" '["PreToolUse"]'
@@ -445,7 +637,7 @@ load_check_argv() {
   local wt=$BATS_TEST_TMPDIR/load-check
   mkdir -p "$wt"
   sessions "$(session 9f8e7d6c 9f8e7d6c-1111 assistant working)"
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   rm "$HOME/.claude/channels/discord/access.json"
   TEAM_ASSISTANT_CHANNEL='' run_bin -0 claude-assistant --load-check "$wt"
   assert_equal "$output" 4d5e6f70
@@ -478,4 +670,117 @@ echo "Started a background session"
 SH
   run_bin -1 --separate-stderr claude-assistant --load-check "$wt" --prompt x
   assert_equal "$stderr" "claude-assistant: could not read the session id from: Started a background session"
+}
+
+# The model config, the team home's models.toml (team models, sops/models.md), as
+# tests/claude-coordinator.bats has it: the assistant launches on the assistant line, the load
+# check's on assistant.load-check, and only the assistant's launch is a line of sessions.jsonl.
+
+# models <toml line>...: the team home's models.toml, as those lines.
+models() {
+  printf '%s\n' "$@" >"$TEAM_HOME/models.toml"
+}
+
+# A command line with the model flags given after --name: with_flags <argv> <flag>...
+with_flags() {
+  jq -c '.[0:3] + $ARGS.positional + .[3:]' --args -- "${@:2}" <<<"$1"
+}
+
+# sessions.jsonl's lines, each but its ts.
+session_lines() {
+  jq -c 'del(.ts)' "$TEAM_HOME/sessions.jsonl"
+}
+
+@test "with no models.toml it launches as before, logging the user settings' word" {
+  mkdir -p "$HOME/.claude"
+  echo '{"model": "opus", "effortLevel": "high"}' >"$HOME/.claude/settings.json"
+  run_bin -0 claude-assistant
+  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(session_lines)" \
+    '{"machine":"home-pc","name":"assistant","category":"assistant","model":"opus","model_from":"settings","effort":"high","effort_from":"settings","id":"4d5e6f70"}'
+}
+
+@test "the assistant line's model and effort are its flags, its subagent fields its settings' env, all logged" {
+  models '"default" = { model = "opus", effort = "high" }' \
+    '"assistant" = { model = "sonnet", effort = "medium", subagent_model = "haiku" }' \
+    '"coordinator" = { model = "fable" }'
+  run_bin -0 claude-assistant
+  assert_equal "$(stub_calls claude | tail -n 1)" "$(with_flags "$(launch_argv)" --model sonnet --effort medium)"
+  assert_equal "$(jq -c '.env | [.CLAUDE_CODE_SUBAGENT_MODEL, has("CLAUDE_CODE_SUBAGENT_EFFORT")]' "$state/assistant.settings.json")" '["haiku",false]'
+  assert_equal "$(session_lines)" \
+    '{"machine":"home-pc","name":"assistant","category":"assistant","model":"sonnet","model_from":"config","effort":"medium","effort_from":"config","id":"4d5e6f70","subagent_model":"haiku"}'
+}
+
+@test "changing the assistant's line between two launches changes the second" {
+  models '"default" = { model = "opus", effort = "high" }'
+  run_bin -0 claude-assistant
+  models '"default" = { model = "opus", effort = "high" }' '"assistant" = { model = "haiku" }'
+  run_bin -0 claude-assistant
+  assert_equal "$(stub_calls claude | grep -F '"--bg"')" "$(with_flags "$(launch_argv)" --model opus --effort high)
+$(with_flags "$(launch_argv)" --model haiku --effort high)"
+  assert_equal "$(jq -c '[.model, .model_from]' "$TEAM_HOME/sessions.jsonl")" '["opus","config"]
+["haiku","config"]'
+}
+
+@test "a models.toml that does not read warns and launches on the settings' word, logged settings" {
+  models '"default" = { model = "opus", effort = "hgh" }'
+  local first
+  first=$("$REPO_ROOT/bin/team" models --check 2>&1 | head -n 1)
+  [[ -n $first ]]
+  run_bin -0 --separate-stderr claude-assistant
+  assert_equal "$stderr" "claude-assistant: models.toml does not read: $first; launching on the settings' model"
+  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(jq -c '[.model_from, .effort_from]' "$TEAM_HOME/sessions.jsonl")" '["default","default"]'
+}
+
+@test "a sessions.jsonl that cannot be written is a warning, and a failed launch logs none" {
+  mkdir "$TEAM_HOME/sessions.jsonl"
+  run_bin -0 --separate-stderr claude-assistant
+  assert_contains "$output" "Started background session 4d5e6f70 (assistant)"
+  assert_contains "$stderr" "claude-assistant: could not record the launch in $TEAM_HOME/sessions.jsonl:"
+  rmdir "$TEAM_HOME/sessions.jsonl"
+  echo 3 >"$BATS_TEST_TMPDIR/launch.status"
+  run_bin -3 claude-assistant
+  [[ ! -e $TEAM_HOME/sessions.jsonl ]]
+}
+
+@test "--load-check launches on assistant.load-check, which falls back to the assistant's, and logs no session" {
+  local wt=$BATS_TEST_TMPDIR/load-check
+  mkdir -p "$wt"
+  models '"default" = { model = "opus", effort = "high" }' '"assistant" = { model = "sonnet", subagent_effort = "low" }'
+  run_bin -0 claude-assistant --load-check "$wt"
+  assert_equal "$output" 4d5e6f70
+  assert_equal "$(stub_calls claude | tail -n 1)" "$(with_flags "$(load_check_argv)" --model sonnet --effort high)"
+  assert_equal "$(jq -c '.env.CLAUDE_CODE_SUBAGENT_EFFORT' "$state/assistant-load-check.settings.json")" '"low"'
+  models '"default" = { model = "opus", effort = "high" }' '"assistant" = { model = "sonnet" }' \
+    '"assistant.load-check" = { model = "haiku", effort = "low" }'
+  run_bin -0 claude-assistant --load-check "$wt"
+  assert_equal "$(stub_calls claude | tail -n 1)" "$(with_flags "$(load_check_argv)" --model haiku --effort low)"
+  # Its settings are written afresh: the earlier subagent effort is gone.
+  assert_equal "$(jq -c '.env | has("CLAUDE_CODE_SUBAGENT_EFFORT")' "$state/assistant-load-check.settings.json")" false
+  [[ ! -e $TEAM_HOME/sessions.jsonl ]]
+}
+
+@test "its header says where its model and effort come from and that it logs its launch" {
+  run_bin -0 claude-assistant --help
+  local text
+  text=$(tr -s ' \n' '  ' <<<"$output")
+  assert_contains "$text" "the assistant line of the team home's models.toml"
+  assert_contains "$text" "assistant.load-check"
+  assert_contains "$text" "sessions.jsonl"
+}
+
+@test "its role triggers exactly its plugin's skills, and its header names the plugin" {
+  local role=$REPO_ROOT/roles/assistant.md skills=$REPO_ROOT/plugins/assistant-skills/skills
+  # Each "`<name>` skill" the role names, against each directory of the plugin's skills and the
+  # code's consult skill (in claude/skills, which every role may name).
+  assert_equal "$(grep -oE '`[a-z]+(-[a-z]+)*` skill' "$role" | sed -E 's/^`([^`]*)`.*/\1/' | sort -u | paste -sd ' ')" \
+    "$( (cd "$skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n'; echo consult) | sort | paste -sd ' ')"
+  [[ -d $REPO_ROOT/claude/skills/consult ]]
+  local skill
+  for skill in day walk zone; do
+    grep -qF "\`$skill\` skill" "$role"
+  done
+  run_bin -0 claude-assistant --help
+  assert_contains "$(tr -s ' \n' '  ' <<<"$output")" "its skills, day, walk and zone, load from plugins/assistant-skills; no other session loads them"
 }

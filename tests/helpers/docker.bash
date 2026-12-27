@@ -16,6 +16,7 @@
 #   stats.json        docker stats --no-stream --format json of the running containers
 #   info.json         docker info --format json, trimmed
 #   events.json       the events docker events gives (docker_event), none to begin with
+#
 # The calls it answers, each from that state as Docker would:
 #   compose ls [--all] --format json    the Compose projects of the containers, running ones
 #                                       only without --all, with Compose's status and files
@@ -39,16 +40,23 @@
 # and, modelling the fixture project's stack (stack_project) as Compose 5.6.1 makes it, from the
 # TEAM_* variables, COMPOSE_PROJECT_NAME and TH_WEB_PORT the call sees:
 #   compose [-f <file>] config --format json
-#                                       web's mem_limit 64 MiB, or stack_mem_limit's bytes
+#                                       web's mem_limit 64 MiB, or stack_mem_limit's bytes;
+#                                       its network the project's own, or after
+#                                       stack_external_network an external one that up never makes
 #   compose [-f <file>] up -d --wait    the network and named volume made when missing (an
 #                                       existing one keeps its labels), the web container made,
 #                                       started, or recreated when its labels changed
+#   compose [-f <file>] up --no-start   the same, starting nothing: a new or recreated
+#                                       container is created, a stopped one stays stopped
 #   compose [-f <file>] port web 80     the running web's address
 #   compose -p <project> logs --no-color --timestamps <service>
 #                                       $DOCKER_STATE/logs/<project>-<service>.log when the test
 #                                       wrote one, else one line
 #   compose -p <project> stop, compose -p <project> down -v --remove-orphans
-# Each compose call is logged with what it sees (docker_compose_env).
+#   rm --force --volumes <names or ids>...
+#                                       each container removed with its anonymous volumes
+# Each compose call is logged with what it sees (docker_compose_env), the sandbox's heavy-run
+# lock's holder line among it while a process holds the lock.
 # The machine's memory and disk, which team-stack's admission reads, are the sandbox's too: a
 # stub df answers df -Pk <path> from $DOCKER_STATE/disk-free (machine_disk_free; 200 GiB free
 # unless a test says otherwise), and TEAM_MEMINFO names $DOCKER_STATE/meminfo, read in place of
@@ -57,11 +65,10 @@
 # Any other call fails (exit 127), so a test never passes on an unplanned call.
 # docker_down makes every call fail as Docker does when its daemon does not answer, docker_hang
 # makes every call wait forever, as a CLI whose Docker Desktop VM is wedged does (docker_hang_call
-# <call> only that one call),
-# docker_fail <call> <message> makes one call (its key: "compose ls", "ps", "inspect",
-# "system df"...) fail with <message>, and docker_vanish <id> makes ps list a container that is
-# gone when it is inspected, and docker_leak <anonymous|network|container> makes compose down
-# leave the project's anonymous volumes, its networks or its containers behind, and
+# <call> only that one call), docker_fail <call> <message> makes one call (its key: "compose ls",
+# "ps", "inspect", "system df"...) fail with <message>, and docker_vanish <id> makes ps list a
+# container that is gone when it is inspected, and docker_leak <anonymous|network|container> makes
+# compose down leave the project's anonymous volumes, its networks or its containers behind, and
 # docker_refuse <name> <message> makes the removal of the volume, image or network <name> fail.
 # docker_created <volume|image|network|container> <name> <seconds ago> sets an object's creation
 # time in the form Docker gives it, docker_event <action> <container> <seconds ago> adds an event
@@ -106,6 +113,12 @@ machine_memory() {
 # stack_mem_limit <bytes>
 stack_mem_limit() {
   echo "$1" >"$DOCKER_STATE/mem-limit"
+}
+
+# The fixture stack's config names an external network from here on, so the stack has no network
+# of its own for an up to make: stack_external_network
+stack_external_network() {
+  touch "$DOCKER_STATE/external-network"
 }
 
 # An empty machine: no container, volume, image or network.
@@ -180,8 +193,8 @@ reap_machine() {
   docker_created volume 05ab97f3ee4e69dfc7abe03f10bb3cb0115bfafead15e5f74babe7e369cda85e $((23 * 3600))
 }
 
-# Set the creation time of the object <name> (an image by repository:tag or id) to <seconds> ago,
-# in the form Docker gives each type: docker_created <volume|image|network|container> <name> <seconds>
+# Set the creation time of the object <name> (an image by repository:tag or id) to <seconds> ago, in
+# the form Docker gives each type: docker_created <volume|image|network|container> <name> <seconds>
 docker_created() {
   local -A field=([container]=Created [volume]=CreatedAt [network]=Created [image]=CreatedAt)
   local -A file=([container]=containers [volume]=volumes [network]=networks [image]=images)
@@ -193,9 +206,9 @@ docker_created() {
     --arg name "$2" --argjson seconds "$3" --arg field "${field[$1]}" --arg form "${form[$1]}"
 }
 
-# The compose calls made, one compact JSON object per line: {call, project, COMPOSE_PROJECT_NAME,
-# TH_PORTS, TH_WEB_PORT, labels: {owner, task, kind, worktree, expires}}, each as the call saw
-# it (null when unset).
+# The compose calls made, one compact JSON object per line: {call, project, heavy (the heavy-run
+# lock's holder line while a process holds it), COMPOSE_PROJECT_NAME, TH_PORTS, TH_WEB_PORT,
+# labels: {owner, task, kind, worktree, expires}}, each as the call saw it (null when unset).
 docker_compose_env() {
   cat "$DOCKER_STATE/compose-env.jsonl" 2>/dev/null || true
 }
@@ -207,11 +220,11 @@ docker_calls() {
 
 # stack_project <name>: a project the team manages stacks of, in the sandbox: a repository whose
 # primary checkout is $HOME/projects/<name> (make_repo), holding the fixture wrapper
-# (tests/fixtures/stack/) as scripts/compose.sh and its docker-compose.yml, a scripts/seed.sh
-# that says what it seeded ("seeded <project> on port <TH_WEB_PORT> for <TEAM_TASK> from <its
-# directory>"), with a linked
-# worktree at $HOME/worktrees/<name>-1 on the branch work, and registered in the sandbox's
-# projects.toml with a stack block naming the wrapper. Sets STACK_PRIMARY and STACK_WORKTREE.
+# (tests/fixtures/stack/) as scripts/compose.sh and its docker-compose.yml, a scripts/seed.sh that
+# says what it seeded ("seeded <project> on port <TH_WEB_PORT> for <TEAM_TASK> from <its
+# directory>"), with a linked worktree at $HOME/worktrees/<name>-1 on the branch work, and
+# registered in the sandbox's projects.toml with a stack block naming the wrapper. Sets
+# STACK_PRIMARY and STACK_WORKTREE.
 stack_project() {
   local name=$1
   STACK_PRIMARY=$(make_repo "$name")

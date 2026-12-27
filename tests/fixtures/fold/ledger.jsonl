@@ -1,0 +1,149 @@
+{"ts":"2026-11-20T00:01:00Z","task":"T1","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T1-fixture","path":"feature","project":"example-app","title":"Fixture task T1","type":"feature","worktree":"/work/T1"}
+{"ts":"2026-11-20T00:02:00Z","task":"T2","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T2-fixture","path":"research","project":"example-app","title":"Fixture task T2","type":"research","worktree":"/work/T2"}
+{"ts":"2026-11-20T00:03:00Z","task":"T3","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T3-fixture","path":"retro","project":"example-app","title":"Fixture task T3","type":"retro","worktree":"/work/T3"}
+{"ts":"2026-11-20T00:04:00Z","task":"T4","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T4-fixture","path":"small","project":"example-app","title":"Fixture task T4","type":"small","worktree":"/work/T4"}
+{"ts":"2026-11-20T00:05:00Z","task":"T5","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T5-fixture","path":"bug","project":"example-app","title":"Fixture task T5","type":"bug","worktree":"/work/T5"}
+{"ts":"2026-11-20T00:06:00Z","task":"T6","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T6-fixture","path":"topic","project":"example-app","title":"Fixture task T6","type":"topic","worktree":"/work/T6"}
+{"ts":"2026-11-20T00:07:00Z","task":"T7","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T7-fixture","path":"chore","project":"example-app","title":"Fixture task T7","type":"chore","worktree":"/work/T7"}
+{"ts":"2026-11-20T00:08:00Z","task":"T1","event":"thread","discord_thread":"200000000000000001"}
+{"ts":"2026-11-20T00:09:00Z","task":"T1","event":"plan-approved","by":"Daniel","plan":{"tasks/T1/plan.md":"fixture-plan-1"},"scope":["fixture scope"],"parallel":"2,1","ask":"Q1","discord_message":"200000000000000002"}
+{"ts":"2026-11-20T00:10:00Z","task":"T1","event":"worktree-added","base":"dev","base_sha":"b0b0b0b","branch":"feat/T1-fixture--01","project":"example-app","worktree":"/work/T1-01","ticket":"01"}
+{"ts":"2026-11-20T00:11:00Z","task":"T1","event":"launch","role":"builder","session":"s-t1-b01","toolkits":[],"worktree":"/work/T1","ticket":"01","brief":"brief-build-01"}
+{"ts":"2026-11-20T00:12:00Z","task":"T1","event":"paused","reason":"no room for session:builder at load 9","brief":"brief-build-01"}
+{"ts":"2026-11-20T00:13:00Z","task":"T1","event":"paused","reason":"no room","cause":"room","role":"builder","brief":"brief-resume-build-01-2"}
+{"ts":"2026-11-20T00:14:00Z","task":"T1","event":"blocked","reason":"waiting on a lock","cause":"worker","role":"builder","session":"s-t1-b01"}
+{"ts":"2026-11-20T00:15:00Z","task":"T1","event":"launch","role":"builder","session":"s-t1-b01b","toolkits":[],"worktree":"/work/T1","ticket":"01","brief":"brief-resume-build-01"}
+{"ts":"2026-11-20T00:16:00Z","task":"T1","event":"done","role":"builder","session":"s-t1-b01b","report":"DONE 01 c0ffee1"}
+{"ts":"2026-11-20T00:17:00Z","task":"T1","event":"ticket-done","ticket":"01","commits":1,"head":"c0ffee1"}
+{"ts":"2026-11-20T00:18:00Z","task":"T1","event":"worktree-returned","project":"example-app","worktree":"/work/T1-01","ticket":"01"}
+{"ts":"2026-11-20T00:19:00Z","task":"T1","event":"launch","role":"builder","session":"s-t1-deliver","toolkits":[],"worktree":"/work/T1"}
+{"ts":"2026-11-20T00:20:00Z","task":"T1","event":"done","role":"builder","session":"s-t1-deliver","report":"review-ready https://github.com/example/app/pull/10"}
+{"ts":"2026-11-20T00:21:00Z","task":"T1","event":"pr","url":"https://github.com/example/app/pull/10","head":"d00d001"}
+{"ts":"2026-11-20T00:22:00Z","task":"T1","event":"launch","role":"reviewer","session":"s-t1-r1","toolkits":[],"worktree":"/work/T1"}
+{"ts":"2026-11-20T00:23:00Z","task":"T1","event":"review","head":"d00d001","verdict":"changes"}
+{"ts":"2026-11-20T00:24:00Z","task":"T1","event":"history-rewritten","branch":"feat/T1-fixture","old_head":"d00d001","head":"d00d002"}
+{"ts":"2026-11-20T00:25:00Z","task":"T1","event":"review","head":"d00d002","verdict":"pass"}
+{"ts":"2026-11-20T00:26:00Z","task":"T1","event":"queued","url":"https://github.com/example/app/pull/10","head":"d00d002"}
+{"ts":"2026-11-20T00:27:00Z","task":"T1","event":"merged","pr":10,"head":"d00d002","by":"daniel","merge":"squash","url":"https://github.com/example/app/pull/10","phases_left":["2"]}
+{"ts":"2026-11-20T00:28:00Z","task":"T1","event":"launch","role":"builder","session":"s-t1-phase2","toolkits":[],"worktree":"/work/T1"}
+{"ts":"2026-11-20T00:29:00Z","task":"T1","event":"pr","url":"https://github.com/example/app/pull/11","head":"e00e001"}
+{"ts":"2026-11-20T00:30:00Z","task":"T1","event":"review","head":"e00e001","verdict":"pass"}
+{"ts":"2026-11-20T00:31:00Z","task":"T1","event":"merged","pr":11,"head":"e00e001","by":"daniel","merge":"squash","url":"https://github.com/example/app/pull/11","phases_left":[]}
+{"ts":"2026-11-20T00:32:00Z","task":"T1","event":"closed","archive":[],"kept":[],"returned":[]}
+{"ts":"2026-11-20T00:33:00Z","task":"T1","event":"retro-change","retro":"T3"}
+{"ts":"2026-11-20T00:34:00Z","task":"T2","event":"plan-approved","by":"coordinator"}
+{"ts":"2026-11-20T00:35:00Z","task":"T2","event":"plan-approval-withdrawn","discord_message":"200000000000000004"}
+{"ts":"2026-11-20T00:36:00Z","task":"T2","event":"launch","role":"builder","session":"s-t2-b1","toolkits":[],"worktree":"/work/T2"}
+{"ts":"2026-11-20T00:37:00Z","task":"T2","event":"ticket-done","ticket":"01","commits":1}
+{"ts":"2026-11-20T00:38:00Z","task":"T2","event":"plan-approved","by":"Daniel","plan":{"tasks/T2/plan.md":"fixture-plan-2"},"discord_message":"200000000000000005"}
+{"ts":"2026-11-20T00:39:00Z","task":"T3","event":"asked","id":"Q31","text":"Which way?","discord_message":"200000000000000006"}
+{"ts":"2026-11-20T00:40:00Z","task":"T3","event":"answered","id":"Q31","answer":"This way"}
+{"ts":"2026-11-20T00:41:00Z","task":"T3","event":"asked","id":"Q32","text":"Merge https://github.com/example/app/pull/30 now?"}
+{"ts":"2026-11-20T00:42:00Z","task":"T3","event":"pr","url":"https://github.com/example/app/pull/30","head":"f00f001"}
+{"ts":"2026-11-20T00:43:00Z","task":"T3","event":"merge-approved","url":"https://github.com/example/app/pull/30","discord_message":"200000000000000007"}
+{"ts":"2026-11-20T00:44:00Z","task":"T3","event":"asked","id":"Q33","text":"May I merge the rest?","tickets":["02"]}
+{"ts":"2026-11-20T00:45:00Z","task":"T3","event":"merge-preapproved","ask":"Q33","discord_message":"200000000000000008","project":"example-app","scope":"task"}
+{"ts":"2026-11-20T00:46:00Z","task":"T3","event":"asked","id":"Q34","text":"Keep going?"}
+{"ts":"2026-11-20T00:47:00Z","task":"T3","event":"waiting","on":"Daniel","reason":"ask Q34","cause":"ask","ask":"Q34"}
+{"ts":"2026-11-20T00:48:00Z","task":"T3","event":"launch","role":"builder","session":"s-t3-b1","toolkits":[],"worktree":"/work/T3","past_ask":["Q34"]}
+{"ts":"2026-11-20T00:49:00Z","task":"T3","event":"asked","id":"Q35","text":"And now?"}
+{"ts":"2026-11-20T00:50:00Z","task":"T3","event":"answered","id":"Q35","answer":"Yes"}
+{"ts":"2026-11-20T00:51:00Z","task":"T4","event":"held","reason":"Daniel holds it","cause":"daniel-hold","discord_message":"200000000000000009"}
+{"ts":"2026-11-20T00:52:00Z","task":"T4","event":"resumed","id":"held-1","discord_message":"200000000000000010"}
+{"ts":"2026-11-20T00:53:00Z","task":"T4","event":"waiting","on":"Daniel","reason":"a word on scope","cause":"daniel"}
+{"ts":"2026-11-20T00:54:00Z","task":"T4","event":"waiting","on":"GitHub","reason":"an outage","cause":"outside"}
+{"ts":"2026-11-20T00:55:00Z","task":"T4","event":"blocked","on":"T5","reason":"needs T5","cause":"task"}
+{"ts":"2026-11-20T00:56:00Z","task":"T4","event":"blocked","reason":"a deny rule","cause":"denial"}
+{"ts":"2026-11-20T00:57:00Z","task":"T4","event":"blocked","reason":"stuck","cause":"worker","role":"builder"}
+{"ts":"2026-11-20T00:58:00Z","task":"T4","event":"paused","reason":"no room","cause":"room","role":"reviewer"}
+{"ts":"2026-11-20T00:59:00Z","task":"T4","event":"paused","reason":"stowed","cause":"stow","role":"builder"}
+{"ts":"2026-11-20T01:00:00Z","task":"T4","event":"paused","reason":"held by the coordinator","cause":"coordinator-hold","role":"builder"}
+{"ts":"2026-11-20T01:01:00Z","task":"T4","event":"paused","reason":"offline","cause":"offline","role":"builder"}
+{"ts":"2026-11-20T01:02:00Z","task":"T4","event":"paused","reason":"usage limit","cause":"limit"}
+{"ts":"2026-11-20T01:03:00Z","task":"T4","event":"paused","reason":"load","cause":"machine"}
+{"ts":"2026-11-20T01:04:00Z","task":"T4","event":"paused","reason":"shutdown","cause":"shutdown"}
+{"ts":"2026-11-20T01:05:00Z","task":"T4","event":"resumed","id":"waiting-1"}
+{"ts":"2026-11-20T01:06:00Z","task":"T4","event":"launch","role":"builder","session":"s-t4-b1","toolkits":[],"worktree":"/work/T4"}
+{"ts":"2026-11-20T01:07:00Z","task":"T4","event":"resumed","all":true}
+{"ts":"2026-11-20T01:08:00Z","task":"T4","event":"resumed","brief":"brief-merge-base"}
+{"ts":"2026-11-20T01:09:00Z","task":"T5","event":"paused","reason":"stowed for the night"}
+{"ts":"2026-11-20T01:10:00Z","task":"T5","event":"paused","reason":"no room for session:reviewer at load 8"}
+{"ts":"2026-11-20T01:11:00Z","task":"T5","event":"paused","reason":"waiting out the weekly limit"}
+{"ts":"2026-11-20T01:12:00Z","task":"T5","event":"blocked","reason":"paused","on":"the session limit"}
+{"ts":"2026-11-20T01:13:00Z","task":"T5","event":"held","reason":"OS update"}
+{"ts":"2026-11-20T01:14:00Z","task":"T5","event":"held","reason":"hold for Daniel"}
+{"ts":"2026-11-20T01:15:00Z","task":"T5","event":"waiting","on":"Daniel","reason":"ask Q51"}
+{"ts":"2026-11-20T01:16:00Z","task":"T5","event":"waiting","on":"daniel","reason":"a word"}
+{"ts":"2026-11-20T01:17:00Z","task":"T5","event":"waiting","on":"","reason":"no one named"}
+{"ts":"2026-11-20T01:18:00Z","task":"T5","event":"waiting","on":"CI","reason":"slow runners"}
+{"ts":"2026-11-20T01:19:00Z","task":"T5","event":"blocked","on":"T4","reason":"needs T4"}
+{"ts":"2026-11-20T01:20:00Z","task":"T5","event":"blocked","reason":"the guard denied a call"}
+{"ts":"2026-11-20T01:21:00Z","task":"T5","event":"blocked","reason":"cannot proceed"}
+{"ts":"2026-11-20T01:22:00Z","task":"T5","event":"paused","reason":"the Docker daemon is down"}
+{"ts":"2026-11-20T01:23:00Z","task":"T5","event":"paused","reason":"needs a decision"}
+{"ts":"2026-11-20T01:24:00Z","task":"T5","event":"resumed","id":"paused-5"}
+{"ts":"2026-11-20T01:25:00Z","task":"T5","event":"merge-approved","url":"https://github.com/example/app/pull/50","discord_message":"200000000000000011"}
+{"ts":"2026-11-20T01:26:00Z","task":"T5","event":"launch","role":"builder","session":"s-t5-b1","toolkits":[],"worktree":"/work/T5"}
+{"ts":"2026-11-20T01:27:00Z","task":"T5","event":"resumed"}
+{"ts":"2026-11-20T01:28:00Z","task":"T6","event":"launch","role":"planner","session":"s-t6-p1","toolkits":[],"worktree":"/work/T6"}
+{"ts":"2026-11-20T01:29:00Z","task":"T6","event":"stowing","cause":"shutdown","machine":"fixture-pc","roles":["planner"]}
+{"ts":"2026-11-20T01:30:00Z","task":"T6","event":"stowed","cause":"shutdown","machine":"fixture-pc","roles":["planner"],"worktrees":[]}
+{"ts":"2026-11-20T01:31:00Z","task":"T6","event":"launch","role":"planner","session":"s-t6-p2","toolkits":[],"worktree":"/work/T6"}
+{"ts":"2026-11-20T01:32:00Z","task":"T6","event":"stowing","cause":"limit","machine":"fixture-pc","roles":["planner"]}
+{"ts":"2026-11-20T01:33:00Z","task":"T6","event":"stow-failed","machine":"fixture-pc","reason":"the session did not stop"}
+{"ts":"2026-11-20T01:34:00Z","task":"T6","event":"stowing","cause":"shutdown","machine":"fixture-pc","roles":["planner"]}
+{"ts":"2026-11-20T01:35:00Z","task":"T6","event":"launch","role":"planner","session":"s-t6-p3","toolkits":[],"worktree":"/work/T6"}
+{"ts":"2026-11-20T01:36:00Z","task":"T6","event":"stow-failed","machine":"fixture-pc","reason":"none under way"}
+{"ts":"2026-11-20T01:37:00Z","task":"T6","event":"launch","role":"ops","session":"s-t6-o1","toolkits":[],"worktree":"/work/T6"}
+{"ts":"2026-11-20T01:38:00Z","task":"T6","event":"done","role":"planner","session":"s-t6-p3"}
+{"ts":"2026-11-20T01:39:00Z","task":"T7","event":"pr","url":"https://github.com/example/app/pull/70","head":"a7a7a71"}
+{"ts":"2026-11-20T01:40:00Z","task":"T7","event":"pr","url":"https://github.com/example/lib/pull/71","head":"b7b7b71"}
+{"ts":"2026-11-20T01:41:00Z","task":"T7","event":"history-rewritten","branch":"feat/T7-fixture","old_head":"0000000","head":"c7c7c71"}
+{"ts":"2026-11-20T01:42:00Z","task":"T7","event":"review","head":"d7d7d71","verdict":"pass"}
+{"ts":"2026-11-20T01:43:00Z","task":"T7","event":"pr","url":"https://github.com/example/app/pull/72","head":"d7d7d71"}
+{"ts":"2026-11-20T01:44:00Z","task":"T7","event":"merged","pr":71,"head":"c7c7c71","by":"daniel","merge":"squash"}
+{"ts":"2026-11-20T01:45:00Z","task":"T7","event":"merged","pr":72,"head":"d7d7d71","by":"daniel","merge":"squash","url":"https://github.com/example/app/pull/72"}
+{"ts":"2026-11-20T01:46:00Z","task":"T7","event":"dequeued","url":"https://github.com/example/app/pull/72"}
+{"ts":"2026-10-01T00:00:00Z","task":"T8","event":"launch","role":"builder","session":"s-t8-b1"}
+{"ts":"2026-10-01T00:01:00Z","task":"T8","event":"pr","url":"https://github.com/example/app/pull/80","head":"a8a8a81"}
+{"ts":"2026-10-01T00:02:00Z","task":"T8","event":"history-rewritten","head":"b8b8b81"}
+{"ts":"2026-10-01T00:03:00Z","task":"T8","event":"asked","id":"Q81","text":"Old question","discord_message":200000000000000012}
+{"ts":"2026-10-01T00:04:00Z","task":"T8","event":"plan-ready"}
+{"ts":"2026-10-01T00:05:00Z","task":"T8","event":"merged","pr":80,"by":"daniel","merge":"squash"}
+{"ts":"2026-10-01T00:06:00Z","task":"T8","event":"closed"}
+{"ts":"2026-10-01T00:07:00Z","task":"T8","event":"ticket-partial","ticket":"01"}
+{"ts":"2026-11-13T00:00:00Z","task":"T9","event":"asked","id":"Q91","text":"Fixture question"}
+{"ts":"2026-11-13T00:01:00Z","task":"T9","event":"plan-approved","by":"coordinator"}
+
+not json T9
+[1]
+{"ts": "2026-11-20T00:00:00Z", "task": 9, "event": "queued"}
+{"ts": "2026-11-20T00:00:00Z", "event": "ran"}
+{"ts":"2026-11-20T01:47:00Z","task":"T9","event":"launch","role":"builder","session":"s-t9-b1","toolkits":[],"worktree":"/work/T9"}
+{"ts":"2026-11-20T01:48:00Z","task":"T9","event":"future-kind","note":"a kind no table names"}
+{"ts":"2026-11-20T01:49:00Z","task":"T10","event":"launch","role":"planner","session":"s-t10-p1","toolkits":[],"worktree":"/work/T10"}
+{"ts":"2026-11-20T01:50:00Z","task":"T10","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T10-fixture","path":"feature","project":"example-app","title":"Fixture task T10","type":"feature","worktree":"/work/T10"}
+{"ts":"2026-11-20T01:51:00Z","task":"T10","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T10-fixture","path":"small","project":"example-app","title":"Fixture task T10","type":"small","worktree":"/work/T10"}
+{"ts":"2026-11-20T01:52:00Z","task":"T10","event":"closed","archive":[],"kept":[],"returned":[]}
+{"ts":"2026-11-20T01:53:00Z","task":"T10","event":"done","role":"builder","session":"s-t10-b1"}
+{"ts":"2026-11-25T00:00:00Z","task":"T11","event":"opened","project":"example-app","path":"feature","type":"feature","title":"Fixture task T11","branch":"feat/T11-fixture","base":"dev","base_sha":"b0b0b0b","worktree":"/work/T11","v":1,"prev":"4a03c54170a3674517af7c721efdf13695670e40fd303364ade9f343207cc637"}
+{"ts":"2026-11-25T00:01:00Z","task":"T11","event":"thread","discord_thread":"1100000000000001","v":1,"prev":"89213fe40230d896ea45c6eb0bcd67be11bc18f67fd2506a18481ea53cfbc3fb"}
+{"ts":"2026-11-25T00:02:00Z","task":"T11","event":"asked","id":"Q111","text":"Which colour is the example button?","discord_message":"1100000000000002","v":1,"prev":"27a9b013a5ebadcf9bb3790e3c76cb1b21ef3048a3b243cc9d094c0b70074075"}
+{"ts":"2026-11-25T00:03:00Z","task":"T11","event":"image-posted","thread":"task","discord_thread":"1100000000000001","discord_message":"1100000000000003","file":"button.png","v":1,"prev":"b50809ef47abfa9d82ef3519352416ab670687c60c0613e1c9d9a0da8e0406fb"}
+{"ts":"2026-11-25T00:04:00Z","task":"T11","event":"answered","id":"Q111","answer":"Blue.","discord_message":"1100000000000004","v":1,"prev":"b3755f83c40ae85cd0c3f5589e07fcf94fed54f3fdca73fcf92d0434e8f485ea"}
+{"ts":"2026-11-25T00:05:00Z","task":"T11","event":"effect-claimed","effect":"door-post","target":"T11","key":"fixture-post-t11","v":1,"prev":"2a2fab135a349429dfb1148dd6c715306c90231b9667612b367f35b4494c1a3d"}
+{"ts":"2026-11-25T00:06:00Z","task":"T11","event":"effect-settled","effect":"door-post","target":"T11","key":"fixture-post-t11","outcome":"done","v":1,"prev":"97a564571d7455a6897ffb9cdb13a8b631ad4691c4c61ee18f295209c0839620"}
+{"ts":"2026-11-25T00:07:00Z","task":"T11","event":"closed","archive":[],"returned":[],"kept":[],"threads":["1100000000000001"],"v":1,"prev":"bc8a248ea70f7773c547fe37ceda8af733fc5df575080ed40c1491d5e8ca0f11"}
+{"ts":"2026-12-05T00:00:00Z","task":"T12","event":"opened","project":"example-app","path":"feature","type":"feature","title":"Fixture task T12","branch":"feat/T12-fixture","base":"dev","base_sha":"b0b0b0b","worktree":"/work/T12","v":2,"prev":"f869e92c563c6aba237e39f2e3eed1acc808fe5765d17826942b1c4f0f31409b"}
+{"ts":"2026-12-05T00:01:00Z","task":"T12","event":"conversation","conversation":{"door":"discord","id":"1200000000000001"},"v":2,"prev":"5a33f526314baeb0f131529f8e312aa5e6bd2fb9c679a9b287358f30dc84eb6f"}
+{"ts":"2026-12-05T00:02:00Z","task":"T12","event":"asked","id":"Q121","text":"May the team run /work/T12/example.sh, sha256 ac1f65ab76b0c0d4f3f86f2ac0f4e5ef7c0a3e0fbd2a4a1c3c1d5e2f9b8a7c6d?","script":"/work/T12/example.sh","sha256":"ac1f65ab76b0c0d4f3f86f2ac0f4e5ef7c0a3e0fbd2a4a1c3c1d5e2f9b8a7c6d","message":{"door":"discord","id":"1200000000000002"},"v":2,"prev":"74e52f14f9c81e3ccae840dc30948d9842082b3e36b310d7d5d0b71c7da3c148"}
+{"ts":"2026-12-05T00:03:00Z","task":"T12","event":"answered","id":"Q121","answer":"yes","message":{"door":"discord","id":"1200000000000003"},"v":2,"prev":"a55849c8ea6b60c2a71737899caac1831aa18b090514f3cf459959da1d1ab97a"}
+{"ts":"2026-12-05T00:04:00Z","task":"T12","event":"effect-claimed","effect":"session-send","target":"s-t12-b1","key":"fixture-send-t12","v":2,"prev":"13d17ffe3148f310f5050a791f3a40c57776dbb24ffece8ffea8e39d313d5708"}
+{"ts":"2026-12-05T00:05:00Z","task":"T12","event":"effect-settled","effect":"session-send","target":"s-t12-b1","key":"fixture-send-t12","outcome":"done","v":2,"prev":"6de81af266995d37ac1ba70a67df285b1a0a67ba974c21d251cac7bea5e6160f"}
+{"ts":"2026-12-05T00:06:00Z","task":"T12","event":"ticket-done","ticket":"01","commits":["d00d121"],"note":"The example button is blue.","report_id":"20261205T000600Z-f1x7a1","report_kind":"ticket-done","report_session":"s-t12-b1","v":2,"prev":"22544852953df44f123168bf0da6e06fba3f508c7395120eeddbc54db173434d"}
+{"ts":"2026-12-05T00:06:00Z","task":"T12","event":"done","role":"builder","session":"s-t12-b1","report_id":"20261205T000600Z-f1x7a1","report_kind":"ticket-done","report_session":"s-t12-b1","v":2,"prev":"4eb8297a2afde5dee5ff524d1b6b3d92ca8cc22298a25678cb6da642094b8fbf"}
+{"ts":"2026-12-05T00:07:00Z","task":"T12","event":"pr","url":"https://github.com/chanjdaniel/agent-team/pull/9121","head":"d00d121","report_id":"20261205T000700Z-f1x7a2","report_kind":"pr","report_session":"s-t12-b2","v":2,"prev":"ea038029cb0bbfe60e57ff813acfa23c6f502866e473b8d2ae3df4fe3f456d07"}
+{"ts":"2026-12-05T00:08:00Z","task":"T12","event":"merged","pr":9121,"merge":"squash","head":"d00d121","by":"daniel","message":{"door":"discord","id":"1200000000000004"},"channel":{"door":"discord","id":"1200000000000001"},"url":"https://github.com/Chan-Software-Services/agent-team/pull/9121","phases_left":[],"v":2,"prev":"e87e0b790fbebcdb13f06b30299431be3ca0a88b12cf72217acbed2463591543"}
+{"ts":"2026-12-05T00:09:00Z","task":"T12","event":"launch","role":"builder","session":"s-t12-b3","worktree":"/w/12","toolkits":[],"machine":"fixture-pc","brief":"brief-build","v":2,"prev":"bb1ab71dbebcb2d3fa38ba76489c04ade1923a2e2ff3ffc02fcdd64c033d413e"}
+{"ts":"2026-12-05T00:10:00Z","task":"T12","event":"pr","url":"https://github.com/Chan-Software-Services/agent-team/pull/9122","head":"d00d122","v":2,"prev":"2124170c2f554c0121bafc4fd7e4a704ca9715eb407d9ea907e9ca68943e718f"}
+{"ts":"2026-12-05T00:11:00Z","task":"T12","event":"review","verdict":"findings","head":"d00d122","sent_back":[1,2],"v":2,"prev":"7bbf8c7dff38bf3dbca3b602b580ebcd0bee7223bd8dfa7390f0483feef9b816"}

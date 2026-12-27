@@ -145,7 +145,8 @@ t74eval_classes() {
   assert_equal "$(class_of volumes nmtest-12822_backend_sessions)" gate
   assert_equal "$(class_of volumes conventioner_mongodb_data)" unowned
   assert_equal "$(class_of volumes scratch-data)" unowned
-  # Each anonymous volume: one mounted by T7's MongoDB, the gate's frontend, Daniel's two, and two loose ones.
+  # Each anonymous volume: one mounted by T7's MongoDB, the gate's frontend, Daniel's two, and two
+  # loose ones.
   assert_equal "$(jq -c '[.volumes[] | select(.anonymous) | [.class, .attached, .project, .size_bytes]] | sort' <<<"$output")" \
     '[["anonymous",false,null,0],["anonymous",false,null,210900000],["gate",true,"nmtest-1895520",210900000],["team",true,"conventioner-2",0],["unowned",true,"conventioner",0],["unowned",true,"conventioner",210900000]]'
   assert_equal "$(jq -c '.volumes[] | select(.name == "conventioner-2_mongodb_data") | [.project, .attached, .size_bytes, .task, .kind]' <<<"$output")" \
@@ -221,7 +222,7 @@ unowned 4"
 @test "without stack blocks in the registry nothing is a legacy gate and every image is unowned" {
   sed -i '/^\[conventioner.stack\]$/,/^$/d' "$TEAM_HOME/projects.toml"
   sed -i '/^\[shop.stack\]$/,$d' "$TEAM_HOME/projects.toml"
-  run_bin -0 team-project --check
+  run_bin -0 team project --check
   # nmtest-12822 ran inside the gate's worktrees, which makes it the gate's by itself: moved
   # elsewhere, only its name matched a legacy_gate.
   docker_state containers 'map(if .Name == "/nmtest-12822-backend-1"
@@ -275,10 +276,10 @@ unowned 4"
 }
 
 @test "a registry that fails its check is refused with its problems" {
-  echo 'colour = "blue"' >>"$TEAM_HOME/projects.toml"
+  printf '%s\n' '[broken]' 'repo = "owner/broken"' >>"$TEAM_HOME/projects.toml"
   run_bin -1 --separate-stderr team-stack ls
   assert_equal "$output" ""
-  assert_contains "$stderr" "unknown key 'colour'"
+  assert_contains "$stderr" "broken: missing required key 'base'"
 }
 
 @test "a machine with no projects prints nothing, and empty lists with --json" {
@@ -428,9 +429,10 @@ compose_env_since() {
   # The named volume and the network carry the task's labels too.
   assert_equal "$(jq -r --arg n "${PROJECT}_data" '.[] | select(.Name == $n) | .Labels["io.github.chanjdaniel.team.task"]' "$DOCKER_STATE/volumes.json")" T22
   assert_equal "$(jq -r --arg n "${PROJECT}_default" '.[] | select(.Name == $n) | .Labels["io.github.chanjdaniel.team.task"]' "$DOCKER_STATE/networks.json")" T22
-  # Through the wrapper: its config for the project, then (once admitted) up, then its ports for
-  # the seed.
+  # Through the wrapper: its config for the project, then (once admitted) up --no-start, which
+  # makes its network, then up, then its ports for the seed.
   assert_equal "$(docker_compose_env | jq -r '.call | sub(" -f [^ ]+"; "")')" "compose config --format json
+compose up --no-start
 compose up -d --wait
 compose port web 80"
   # The other stacks are untouched.
@@ -492,12 +494,39 @@ compose port web 80"
   assert_equal "$(docker_calls)" ""
 }
 
+# The worktree's git directory comes from the repository's record, never from its .git file: a
+# worktree whose .git file names another repository, whose hooks and fsmonitor touch a marker, is
+# its project's, its seed's commit is its own HEAD, and down (as team-close runs it) removes its
+# stack, with the marker never touched.
+@test "a worktree whose .git file names another git directory is resolved through the record's git directory by up, its seed and down" {
+  open_task T22
+  local head
+  head=$(git -C "${STACK_WORKTREE:?}" rev-parse HEAD)
+  redirect_worktree_git "$STACK_WORKTREE"
+  git -C "${STACK_WORKTREE:?}" status >/dev/null 2>&1 || true
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+  run_bin -0 --separate-stderr team-stack up --worktree "$STACK_WORKTREE"
+  assert_equal "$(stack_labels | jq -r .task)" T22
+  assert_equal "$(record '.seed | [.state, .commit]')" "[\"done\",\"$head\"]"
+  run_bin -0 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
+  assert_equal "$output" "team-stack: $PROJECT is removed, its logs in $STACK_WORKTREE/.scratch/task/stack-logs"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+}
+
+# A repository no project registers records no worktree the scripts trust, so its worktrees are
+# not git worktrees here; a worktree of the code checkout, which the record trusts though no
+# project registers it, is no project's.
 @test "a worktree of no registered project, or of a project without a stack block, is refused" {
   local other
   other=$(make_repo other)
   git -C "${other:?}" worktree add -q -b work "$HOME/worktrees/other-1"
   run_bin -1 --separate-stderr team-stack down --worktree "$HOME/worktrees/other-1"
-  assert_equal "$stderr" "team-stack: $HOME/worktrees/other-1 is a worktree of $other, which is no project's primary checkout in projects.toml"
+  assert_equal "$stderr" "team-stack: $HOME/worktrees/other-1 is not a git worktree"
+  code_checkout "$(make_repo loose)"
+  git -C "${CODE_CHECKOUT:?}" worktree add -q -b work "$HOME/worktrees/loose-1"
+  run_bin -1 --separate-stderr team-stack down --worktree "$HOME/worktrees/loose-1"
+  assert_equal "$stderr" "team-stack: $HOME/worktrees/loose-1 is a worktree of $(realpath "$CODE_CHECKOUT"), which is no project's primary checkout in projects.toml"
   sed -i '/^\[shop.stack\]$/,$d' "$TEAM_HOME/projects.toml"
   run_bin -1 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
   assert_equal "$stderr" "team-stack: shop has no stack block in projects.toml, so team-stack manages no stacks of it"
@@ -508,7 +537,8 @@ compose port web 80"
 
 @test "a stack that is not the team's is refused by every subcommand, naming it and its class" {
   open_task T22
-  hand_stack
+  # Another owner's labels: the rule for an unlabelled stack does not reach it.
+  hand_stack TEAM_OWNER=daniel TEAM_TASK=T22
   local before cmd
   before=$(docker_calls | wc -l)
   for cmd in up env seed stop down; do
@@ -517,7 +547,140 @@ compose port web 80"
   done
   # Only reads since: nothing started, stopped or removed.
   assert_equal "$(docker_calls | tail -n "+$((before + 1))" | grep -Ev "$READ_ONLY|config --format json" || true)" ""
+  assert_equal "$(stack_labels | jq -r .owner)" daniel
+}
+
+# The worktree's own stack as it is left without team labels: "bare" is wrapper-started with no
+# TEAM_* variables, "recreated" has its containers recreated without the labels while its volume
+# and network are T22's, and "volumes" is a volume left by a stack whose containers and network
+# are gone. The labels of the "recreated" stack's volume and network are T22's.
+unlabelled_stack() {
+  case $1 in
+    bare) hand_stack ;;
+    recreated)
+      hand_stack TEAM_OWNER=agent-team TEAM_TASK=T22 TEAM_KIND=dev TEAM_WORKTREE="$STACK_WORKTREE" TEAM_EXPIRES=
+      docker_state containers 'map(.Config.Labels |= with_entries(select(.key | startswith("io.github.chanjdaniel.team.") | not)))'
+      ;;
+    volumes)
+      hand_stack
+      docker_state containers '[]'
+      docker_state networks '[]'
+      ;;
+  esac
+}
+
+# The note team-stack prints for an unlabelled stack of <bare> of its <total> objects, as the open
+# task T22's.
+unlabelled_note() {
+  echo "team-stack: $PROJECT in $STACK_WORKTREE carries no team labels on $1 of its $2 objects, so it was started outside team-stack; taking it down as T22's"
+}
+
+# The counts <bare> and <total> of each shape's objects.
+unlabelled_counts() {
+  case $1 in
+    bare) echo "3 3" ;;
+    recreated) echo "1 3" ;;
+    volumes) echo "1 1" ;;
+  esac
+}
+
+@test "down takes down the worktree's unlabelled stack as its open task's, whatever is left of it, its logs saved" {
+  local shape counts
+  for shape in bare recreated volumes; do
+    unlabelled_stack "$shape"
+    open_task T22
+    local anonymous=''
+    [[ $shape == volumes ]] || anonymous=$(stack_anonymous)
+    counts=$(unlabelled_counts "$shape")
+    run_bin -0 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
+    # shellcheck disable=SC2086
+    assert_equal "$stderr" "$(unlabelled_note $counts)"
+    assert_equal "$output" "team-stack: $PROJECT is removed, its logs in $STACK_WORKTREE/.scratch/task/stack-logs"
+    assert_equal "$(stack_left "$anonymous")" ""
+    docker_calls | grep -F "compose -p $PROJECT down -v --remove-orphans"
+    [[ $shape == volumes ]] || [[ -s $STACK_WORKTREE/.scratch/task/stack-logs/$PROJECT-web.log ]]
+    : >"$TEAM_HOME/ledger.jsonl"
+  done
+}
+
+@test "up takes down the worktree's unlabelled stack first, its logs saved under the task, and starts a fresh, seeded one" {
+  local shape counts
+  for shape in bare recreated volumes; do
+    unlabelled_stack "$shape"
+    open_task T22
+    counts=$(unlabelled_counts "$shape")
+    run_bin -0 --separate-stderr team-stack up --worktree "$STACK_WORKTREE"
+    # shellcheck disable=SC2086
+    assert_contains "$stderr" "$(unlabelled_note $counts)"
+    [[ $shape == volumes ]] || assert_equal "$(cat "$STACK_WORKTREE/.scratch/task/stack-logs/T22-$PROJECT-web.log")" \
+      "web-1  | 2026-10-24T09:00:00.000000000Z $PROJECT's web started"
+    assert_equal "$(stack_labels | jq -r .task)" T22
+    assert_equal "$(jq -r --arg n "${PROJECT}_data" '.[] | select(.Name == $n) | .Labels["io.github.chanjdaniel.team.task"]' "$DOCKER_STATE/volumes.json")" T22
+    assert_contains "$output" "seeded: a new database"
+    run_bin -0 team-stack down --worktree "$STACK_WORKTREE"
+    : >"$TEAM_HOME/ledger.jsonl"
+  done
+}
+
+@test "env, seed and stop refuse the worktree's unlabelled stack, naming how to remove or restart it, and touch nothing" {
+  unlabelled_stack bare
+  open_task T22
+  local before cmd
+  before=$(docker_calls | wc -l)
+  for cmd in env seed stop; do
+    run_bin -1 --separate-stderr team-stack "$cmd" --worktree "$STACK_WORKTREE"
+    assert_equal "$stderr" "team-stack: $PROJECT in $STACK_WORKTREE carries no team labels on 3 of its 3 objects, so it was started outside team-stack; team-stack down removes it, or team-stack up starts it again as T22's, its data removed"
+  done
+  assert_equal "$(docker_calls | tail -n "+$((before + 1))" | grep -Ev "$READ_ONLY|config --format json" || true)" ""
   assert_equal "$(stack_labels | jq -r .owner)" ""
+}
+
+@test "a returned slot's unlabelled stack is still refused: no open task holds the worktree" {
+  hand_stack
+  open_task T22
+  task_event T22 closed
+  local cmd
+  for cmd in up down env seed stop; do
+    run_bin -1 --separate-stderr team-stack "$cmd" --worktree "$STACK_WORKTREE"
+    [[ $stderr == *"is not the team's (class unowned)"* || $stderr == *"no open task holds $STACK_WORKTREE"* ]]
+  done
+  assert_equal "$(docker_calls | grep -c ' down ' || true)" 0
+  assert_equal "$(stack_labels | jq -r .owner)" ""
+}
+
+# shellcheck disable=SC2030 # the test sets stderr for itself; the helper below sets its own
+@test "an unlabelled stack whose container names another working directory is still refused" {
+  open_task T22
+  hand_stack
+  docker_state containers '(.[].Config.Labels["com.docker.compose.project.working_dir"]) = "/elsewhere"'
+  run_bin -1 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
+  assert_equal "$stderr" "team-stack: $PROJECT is not the team's (class unowned), so team-stack leaves it alone: team-stack ls shows it, and removing it is Daniel's or the coordinator's call"
+  assert_equal "$(docker_calls | grep -c ' down ' || true)" 0
+}
+
+# The fixture's stack, unlabelled but for its volume, whose team labels are set by the jq filter
+# <labels> (an object merged into the volume's labels), is refused by down, which removes nothing.
+refused_with_volume_labels() {
+  open_task T22
+  hand_stack
+  docker_state volumes 'map(if .Name == $name then .Labels += $labels else . end)' \
+    --arg name "${PROJECT}_data" --argjson labels "$1"
+  run_bin -1 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
+  # shellcheck disable=SC2031 # set by the run above, in this function
+  [[ $stderr == "team-stack: $PROJECT is not the team's (class "* ]]
+  assert_equal "$(docker_calls | grep -c ' down ' || true)" 0
+}
+
+@test "an unlabelled stack with a volume of another task is still refused" {
+  refused_with_volume_labels '{"io.github.chanjdaniel.team.owner": "agent-team", "io.github.chanjdaniel.team.task": "T7"}'
+}
+
+@test "an unlabelled stack with a volume of another owner is still refused" {
+  refused_with_volume_labels '{"io.github.chanjdaniel.team.owner": "daniel", "io.github.chanjdaniel.team.task": "T22"}'
+}
+
+@test "an unlabelled stack with a gate-class object is still refused" {
+  refused_with_volume_labels '{"io.github.chanjdaniel.team.kind": "gate"}'
 }
 
 @test "up takes down a team stack of another task first, its logs saved under that task, and starts a fresh one" {
@@ -907,7 +1070,7 @@ team-stack: no room for $PROJECT: stack:shop: the team is at level none: nothing
   ((checks >= 2 && checks <= 3))
 }
 
-@test "the admission lock is held through up -d --wait and released before the seed" {
+@test "the admission lock is held through up --no-start and up -d --wait and released before the seed" {
   open_task T22
   local lock=$HOME/.local/state/agent-team/stacks.lock
   local log=$BATS_TEST_TMPDIR/lock
@@ -922,6 +1085,7 @@ SH
   printf 'if flock -n %q true; then echo free; else echo held; fi >>%q\n' "$lock" "$log" >>"$STACK_WORKTREE/scripts/seed.sh"
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE"
   assert_equal "$(cat "$BATS_TEST_TMPDIR/lock")" "held
+held
 free"
 }
 
@@ -934,9 +1098,21 @@ free"
   capacity_room $((100 * MIB))
   stack_settings '{"wait_minutes": 0}'
   local dir=$BATS_TEST_TMPDIR a b
-  "$REPO_ROOT/bin/team-stack" up --worktree "$first" --no-seed >"$dir/a.out" 2>"$dir/a.err" &
+  # b starts while a is inside its up --no-start, holding the admission lock, so b's admission
+  # always comes second. Both run as under a heavy run (TEAM_HEAVY_HELD), so neither takes the
+  # heavy-run lock for its network: with wait_minutes 0, b would else stop at the lock a holds for
+  # its own network, before its admission, and the race this test is about would never be run.
+  mv "$first/scripts/compose.sh" "$first/scripts/compose-real.sh"
+  cat >"$first/scripts/compose.sh" <<SH
+#!/usr/bin/env bash
+if [[ \${1:-} == up && \${2:-} == --no-start ]]; then touch "$dir/in-up"; sleep 1; fi
+exec "\$(dirname "\$0")/compose-real.sh" "\$@"
+SH
+  chmod +x "$first/scripts/compose.sh"
+  TEAM_HEAVY_HELD=1 "$REPO_ROOT/bin/team-stack" up --worktree "$first" --no-seed >"$dir/a.out" 2>"$dir/a.err" &
   a=$!
-  "$REPO_ROOT/bin/team-stack" up --worktree "$STACK_WORKTREE" --no-seed >"$dir/b.out" 2>"$dir/b.err" &
+  wait_for_condition --alive "$a" 30 "the first team-stack up to reach its up --no-start ($dir/in-up)" test -e "$dir/in-up"
+  TEAM_HEAVY_HELD=1 "$REPO_ROOT/bin/team-stack" up --worktree "$STACK_WORKTREE" --no-seed >"$dir/b.out" 2>"$dir/b.err" &
   b=$!
   local status_a=0 status_b=0
   wait "$a" || status_a=$?
@@ -944,6 +1120,27 @@ free"
   assert_equal "$(printf '%s\n' "$status_a" "$status_b" | sort -n | paste -sd ' ')" "0 75"
   assert_equal "$(ups)" 1
   assert_contains "$(cat "$dir/a.err" "$dir/b.err")" "at full (90%): 0.1 GiB of 0.1 GiB reserved, a stack of "
+}
+
+# Daniel's zone: the heavy-run lock's holder line holds their wall time and their zone's offset,
+# UTC's on a bad zone.json.
+@test "the holder line team-stack writes in the heavy-run lock is the time in Daniel's zone, and UTC's when zone.json is bad" {
+  local lock=$HOME/.local/state/agent-team/heavy.lock line epoch
+  open_task T22
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  epoch=$(date +%s)
+  run_bin -0 team-stack up --worktree "$STACK_WORKTREE"
+  line=$(<"$lock")
+  [[ $line =~ ^team-stack\ up\ \(pid\ [0-9]+,\ [^\)]+\)\ since\ ([0-9-]{10}\ [0-9:]{8})\ \+1400$ ]]
+  # It is the zone's wall time at the run: read back at the zone's offset, it is that very time.
+  local at
+  at=$(date -d "${BASH_REMATCH[1]} +1400" +%s)
+  ((at >= epoch && at <= $(date +%s)))
+
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-stack down --worktree "$STACK_WORKTREE"
+  run_bin -0 team-stack up --worktree "$STACK_WORKTREE"
+  [[ $(<"$lock") =~ ^team-stack\ up\ \(pid\ [0-9]+,\ [^\)]+\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0000$ ]]
 }
 
 @test "a re-up of a running stack is admitted without a check, and a stopped one is counted as new" {
@@ -1014,7 +1211,8 @@ admission_ids() {
   jq -r '.[].id' "$HOME/.local/state/agent-team/capacity/admitted.json" 2>/dev/null || true
 }
 
-# What team-capacity status --json reserves for stacks, one compact [part, kind, admission] per line.
+# What team-capacity status --json reserves for stacks, one compact [part, kind, admission] per
+# line.
 stack_reservations() {
   "$REPO_ROOT/bin/team-capacity" status --json |
     jq -c '.reserved.items[] | select((.kind // "") | startswith("stack:")) | [.part, .kind, .admission]'
@@ -1031,7 +1229,7 @@ stack_reservations() {
   assert_equal "$(record 'has("admission")')" false
 }
 
-@test "an up killed with TERM while its up -d --wait runs releases its admission" {
+@test "an up killed with TERM while the wrapper's up runs releases its admission and holds neither lock after" {
   open_task T22
   # The wrapper's up says it started, with its pid, and waits.
   mv "$STACK_WORKTREE/scripts/compose.sh" "$STACK_WORKTREE/scripts/compose-real.sh"
@@ -1051,10 +1249,31 @@ SH
   assert_equal "$(admissions)" "[\"stack:shop\",\"T22\",$((64 * MIB))]"
   kill -TERM "$up"
   wait "$up" || status=$?
+  # It held the heavy-run lock and the admission lock, and the wrapper's up, still running, holds
+  # neither.
+  flock -n -x "$HOME/.local/state/agent-team/heavy.lock" true
+  flock -n -x "$HOME/.local/state/agent-team/stacks.lock" true
   kill "$(cat "$BATS_TEST_TMPDIR/upping")" 2>/dev/null || true
   ((status != 0))
   assert_equal "$(admissions)" ""
   assert_equal "$(stack_reservations)" ""
+}
+
+@test "an up killed with TERM while its admission's docker info does not answer holds neither lock after" {
+  open_task T22
+  docker_hang_call info
+  "$REPO_ROOT/bin/team-stack" up --worktree "$STACK_WORKTREE" --no-seed >"$BATS_TEST_TMPDIR/out" 2>"$BATS_TEST_TMPDIR/err" 3>&- &
+  local up=$! status=0
+  wait_for_condition --alive "$up" 30 "the up to ask docker info ($DOCKER_STATE/hang-info)" test -s "$DOCKER_STATE/hang-info"
+  kill -TERM "$up"
+  wait "$up" || status=$?
+  # The docker info it left behind, still waiting, holds neither.
+  kill -0 "$(cat "$DOCKER_STATE/hang-info")"
+  flock -n -x "$HOME/.local/state/agent-team/heavy.lock" true
+  flock -n -x "$HOME/.local/state/agent-team/stacks.lock" true
+  kill "$(cat "$DOCKER_STATE/hang-info")" 2>/dev/null || true
+  ((status != 0))
+  assert_equal "$(admissions)" ""
 }
 
 @test "a successful up keeps its admission in the stack's record, a seed that fails after it included, and stop and down release it" {
@@ -1321,7 +1540,7 @@ walk_on() {
 
 # A message of Daniel's on T7's walk, <hours> ago: walk_note <hours>
 walk_note() {
-  jq -cn --arg ts "$(date -u -d "$1 hours ago" +%FT%TZ)" '{ts: $ts, task: "T7", event: "walk-note"}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn --arg ts "$(date -u -d "$1 hours ago" +%FT%TZ)" '{ts: $ts, task: "T7", event: "walk-message"}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
 @test "sweep leaves up a stack past idle_minutes while its task's walk is on, and says so once per walk" {
@@ -1684,17 +1903,20 @@ unhealthy_wrapper() {
   cat >"$STACK_WORKTREE/scripts/compose.sh" <<SH
 #!/usr/bin/env bash
 "\$(dirname "\$0")/compose-real.sh" "\$@" || exit
-if [[ \${1:-} == up && -e "$BATS_TEST_TMPDIR/unhealthy" ]]; then echo "web is unhealthy" >&2; exit 1; fi
+# Only up -d --wait waits for health: up --no-start starts nothing.
+if [[ \${1:-} == up && " \$* " == *" --wait "* && -e "$BATS_TEST_TMPDIR/unhealthy" ]]; then echo "web is unhealthy" >&2; exit 1; fi
 SH
   chmod +x "$STACK_WORKTREE/scripts/compose.sh"
   touch "$BATS_TEST_TMPDIR/unhealthy"
 }
 
 # A process whose command line names team-stack, as a seed's team-stack does (bash
-# .../team-stack), running until the test ends it; its process ID in LIVE_SEED.
+# .../team-stack), running until the test ends it; its process ID in LIVE_SEED. It waits in bash's
+# own read, on a pipe nothing writes to, so it has no child to outlive it.
 live_team_stack() {
   mkdir -p "$BATS_TEST_TMPDIR/fake"
-  echo 'sleep 120' >"$BATS_TEST_TMPDIR/fake/team-stack"
+  mkfifo "$BATS_TEST_TMPDIR/fake/never"
+  printf 'read -r -t 120 <>%q\n' "$BATS_TEST_TMPDIR/fake/never" >"$BATS_TEST_TMPDIR/fake/team-stack"
   bash "$BATS_TEST_TMPDIR/fake/team-stack" >/dev/null 2>&1 3>&- &
   LIVE_SEED=$!
 }
@@ -1896,8 +2118,8 @@ records.lock"
 
 # reap, on the fixture machine: conventioner-4's worktree is gone, nmtest-1895520 is past its
 # expires and nmtest-12822 is a gate stack from before the labels, made on 2026-10-21. The other
-# objects whose rules depend on their age are made young by reap_machine (tests/helpers/docker.bash),
-# and each test ages the ones it needs.
+# objects whose rules depend on their age are made young by reap_machine
+# (tests/helpers/docker.bash), and each test ages the ones it needs.
 
 # The fixture's unattached anonymous volumes, the old and young ones once a test ages them.
 OLD_ANONYMOUS=d34171881feb5b31166cdd67ec7d406dc769ac4c3c5dafb72ee98f6ef0a9e7ce
@@ -2091,8 +2313,9 @@ network conventioner_conventioner_network (unowned)"
   add_image conventioner/backend new2 $((2 * 86400))
   add_image conventioner/backend young $((7 * 86400 - 60))
   add_image conventioner/backend old $((7 * 86400 + 60))
-  # The 2 newest are images, not tags: the in-use image's second tag, latest, leaves older the
-  # second newest of conventioner/frontend, however old, and oldest not.
+  # The 2 newest are images, not tags: the in-use image, the newest, with a second tag, latest,
+  # leaves older the second newest of conventioner/frontend, however old, and oldest not.
+  docker_created image conventioner/frontend:2a5cc542bea3 $((10 * 86400))
   docker_state images '. + [(.[] | select(.Repository == "conventioner/frontend") | .Tag = "latest")]'
   add_image conventioner/frontend older $((20 * 86400))
   add_image conventioner/frontend oldest $((30 * 86400))
@@ -2115,7 +2338,8 @@ image conventioner/frontend:oldest (team, 534.0 MB): no container uses it, it wa
   run_bin -0 --separate-stderr team-stack reap --apply --legacy
   assert_contains "$(removals)" "image nmfix-abc:latest (legacy, 534.0 MB): a legacy image no container uses (--legacy)"
   assert_contains "$(docker_calls)" "image rm nmfix-abc:latest"
-  # nmtest-12822-backend is legacy too, but its gate stack's container used it when the reaper looked.
+  # nmtest-12822-backend is legacy too, but its gate stack's container used it when the reaper
+  # looked.
   [[ $(removals) != *nmtest-12822-backend* ]]
   jq -e 'any(.[]; .Repository == "nmtest-12822-backend")' "$DOCKER_STATE/images.json" >/dev/null
   assert_equal "$(jq '[.[] | select(.Repository == "nmfix-abc")] | length' "$DOCKER_STATE/images.json")" 0
@@ -2318,6 +2542,7 @@ wrapper_calls_since() {
   # instance's, with Docker's ports.
   assert_equal "$(wrapper_calls_since 1)" "compose config --format json $PROJECT -
 compose config --format json $PROJECT-a auto
+compose up --no-start $PROJECT-a auto
 compose up -d --wait $PROJECT-a auto
 compose port web 80 $PROJECT-a auto"
   # The worktree's own stack is not started.
@@ -2373,7 +2598,8 @@ export TH_WEB_PORT=$a"
   [[ ! -e $STACK_WORKTREE/.scratch/task/stack-logs/$PROJECT-web.log ]]
   project_gone "$PROJECT-a"
   assert_equal "$(state_of "$PROJECT")" running
-  # Each config call learns the worktree's stack's name first; every other wrapper call is the instance's.
+  # Each config call learns the worktree's stack's name first; every other wrapper call is the
+  # instance's.
   assert_equal "$(wrapper_calls_since "$n" | grep -v "^compose config --format json $PROJECT -$" | sort -u)" \
     "compose config --format json $PROJECT-a auto
 compose port web 80 $PROJECT-a auto"
@@ -2474,7 +2700,7 @@ $PROJECT-web.log"
 team-stack: $PROJECT has no stack, so there is nothing to remove"
   project_gone "$PROJECT-a"
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --instance a --no-seed
-  hand_stack
+  hand_stack TEAM_OWNER=daniel
   run_bin -1 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
   assert_contains "$stderr" "$PROJECT is not the team's (class unowned)"
   assert_equal "$(state_of "$PROJECT-a")" running
@@ -2484,9 +2710,10 @@ team-stack: $PROJECT has no stack, so there is nothing to remove"
   open_task T22
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --no-seed
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --instance a --no-seed
-  # A hand-made volume of the instance's project, with no team labels.
+  # A hand-made volume of the instance's project, of another owner.
   docker_state volumes '. + [{Name: "\($p)_extra", CreatedAt: "2026-10-24T09:00:00+00:00", Driver: "local", Scope: "local",
-    Size: "0B", Mountpoint: "/var/lib/docker/volumes/\($p)_extra/_data", Labels: {"com.docker.compose.project": $p}}]' \
+    Size: "0B", Mountpoint: "/var/lib/docker/volumes/\($p)_extra/_data",
+    Labels: {"com.docker.compose.project": $p, "io.github.chanjdaniel.team.owner": "daniel"}}]' \
     --arg p "$PROJECT-a"
   run_bin -1 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
   assert_equal "$stderr" "team-stack: $PROJECT-a is not the team's (class unowned), so team-stack leaves it alone: team-stack ls shows it, and removing it is Daniel's or the coordinator's call"
@@ -2501,7 +2728,7 @@ team-stack: $PROJECT has no stack, so there is nothing to remove"
   [[ -s $STACK_WORKTREE/.scratch/task/stack-logs/T7-$PROJECT-a-web.log ]]
   assert_equal "$output" "team-stack: $PROJECT-a is up for T22, seeded: a new database"
   assert_equal "$(labels_of "$PROJECT-a" | jq -r '"\(.task) \(.kind)"')" "T22 e2e"
-  hand_instance "$PROJECT-b"
+  hand_instance "$PROJECT-b" TEAM_OWNER=daniel
   run_bin -1 --separate-stderr team-stack up --worktree "$STACK_WORKTREE" --instance b
   assert_contains "$stderr" "$PROJECT-b is not the team's (class unowned)"
 }

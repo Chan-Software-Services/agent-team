@@ -35,6 +35,8 @@ EMPTY_WAY='name each path to delete, spelled out or in a variable the same comma
 # shellcheck disable=SC2016
 GIT_WAY='leave a repository'"'"'s .git in place; to drop a scratch repository, delete its whole directory inside your worktree or $CLAUDE_JOB_DIR/tmp'
 # shellcheck disable=SC2016
+CD_WAY="write the delete's path absolute, or run the delete in a call of its own with no cd before it; $DELETE_WAY"
+# shellcheck disable=SC2016
 UNREAD_WAY='spell the path out, or set the variable in the same command (T=$(mktemp -d "$CLAUDE_JOB_DIR/tmp/<name>.XXXXXX")), inside your worktree or your job'"'"'s tmp'
 
 # The hook on a Bash call of <command> run in CWD, as Claude Code sends it: guard <status> <command>
@@ -50,7 +52,7 @@ refuses() {
   shift 2
   for command; do
     guard -2 "$command"
-    [[ $stderr == "Blocked by command-guard: $reason; the allowed way: $allowed. A guardrail: do not reach it another way." ]] ||
+    [[ ${stderr%%$'\n'*} == "Blocked by command-guard: $reason; the allowed way: $allowed. A guardrail: do not reach it another way." ]] ||
       { printf 'not refused with: %s\ncommand: %s\nstderr: %s\n' "$reason" "$command" "$stderr" >&2; return 1; }
   done
 }
@@ -73,7 +75,8 @@ wrapped() {
     "sudo $1" "env A=1 $1" "nohup $1" "timeout 5 $1")
 }
 
-# The hook refuses <command> in each of its wrapped forms: refuses_wrapped <reason> <allowed> <command>
+# The hook refuses <command> in each of its wrapped forms: refuses_wrapped <reason> <allowed>
+# <command>
 refuses_wrapped() {
   wrapped "$3"
   refuses "$1" "$2" "${FORMS[@]}"
@@ -104,10 +107,73 @@ refuses_wrapped() {
     'T=`mktemp -d -p "$CLAUDE_JOB_DIR/tmp" x.XXXXXX`; rm -rf "${T}"' \
     'T="$(mktemp -d --tmpdir="$CLAUDE_JOB_DIR/tmp")"; rm -rf "$T"' \
     'T=$(mktemp -d build/x.XXXXXX); rm -rf "$T"' \
-    'D=build; rm -rf "$D"' 'D="$CLAUDE_JOB_DIR/tmp/check"; rm -rf "$D/x"' 'local D=build/x; rm -rf $D' \
+    'D=build; rm -rf "$D"' 'D="$CLAUDE_JOB_DIR/tmp/check"; rm -rf "$D/x"' 'D=build/x; rm -rf $D' \
     'export D=build; rm -rf "$D"' 'D=build; E="$D/x"; rm -rf "$E"' 'D=build; [ -d "$D" ] && rm -rf "$D"' \
     'D=build; rm -rf "${D}" && D=src/sub && rm -rf "$D"' \
-    "bash -c 'D=build; rm -rf \"\$D\"'"
+    "bash -c 'D=build; rm -rf \"\$D\"'" $'D=build && \\\n  rm -rf "$D"' \
+    $'D="$CLAUDE_JOB_DIR/tmp/check" && \\\n  rm -rf "$D/x"' $'cd build && \\\n  rm -rf ../src/sub'
+}
+
+# An assignment holds at the delete only where Bash surely still holds it there: one at the top
+# level of the delete's text, in no pipeline of more than one command and not in the background,
+# that begins its and-or list, or that stands in the delete's own list joined to it by && alone;
+# trap's action reads those before the trap, and a shell's string its own, but for a script the
+# shell around expands first (an unquoted heredoc, a here-string or piped text holding a $ outside
+# single quotes). Anywhere else the variable is unread.
+@test "a variable is read as set only where its assignment surely holds at the delete" {
+  # shellcheck disable=SC2016 # the call's own variables
+  refuses "a recursive delete of \$W/fix, $UNREAD" "$UNREAD_WAY" "(W=$WT/a); rm -rf \$W/fix" \
+    "W=$WT/a | cat; rm -rf \$W/fix" "cat f | W=$WT/a; rm -rf \$W/fix" "true || W=$WT/a; rm -rf \$W/fix" \
+    "false && W=$WT/a; rm -rf \$W/fix" "true || W=$WT/a && rm -rf \$W/fix" "W=$WT/a & rm -rf \$W/fix" \
+    $'false &&\n'"W=$WT/a; rm -rf \$W/fix" "if false; then W=$WT/a; fi; rm -rf \$W/fix" \
+    "f() { W=$WT/a; }; rm -rf \$W/fix" "export() { W=$WT/a; }; rm -rf \$W/fix" \
+    "{ coproc W=$WT/a; }; rm -rf \$W/fix" "echo \$(W=$WT/a); rm -rf \$W/fix" \
+    "bash -c 'W=$WT/a'; rm -rf \$W/fix" "W=$WT/a; bash -c 'rm -rf \$W/fix'" "rm -rf \$W/fix; W=$WT/a" \
+    "W=$WT/a && true & rm -rf \$W/fix" "W=$WT/a || true & rm -rf \$W/fix" \
+    "export -q W=$WT/a; rm -rf \$W/fix" "declare -Z W=$WT/a; rm -rf \$W/fix" "declare -u W=$WT/a; rm -rf \$W/fix" \
+    $'bash <<EOF\n'"W=$WT/a"$'\nrm -rf $W/fix\nEOF' "bash <<< \"W=$WT/a; rm -rf \$W/fix\"" \
+    "echo \"W=$WT/a; rm -rf \$W/fix\" | bash" "bash -c \"W=$WT/a; rm -rf \$W/fix\"" \
+    "eval \"W=$WT/a; rm -rf \$W/fix\"" "trap \"W=$WT/a; rm -rf \$W/fix\" EXIT" \
+    "bash -c \"bash -c 'W=$WT/a; rm -rf \$W/fix'\"" "bash -c 'W=$WT/a; rm -rf '\"\$W/fix\"" \
+    "bash <<< ''\"W=$WT/a; rm -rf \$W/fix\"" "echo 'x'; eval \"W=$WT/a; rm -rf \$W/fix\"" \
+    "W=$WT/a; echo \$W; \"bash\" -c 'rm -rf \$W/fix'" "W=$WT/a; echo \$W; flock --command 'rm -rf \$W/fix' $WT/l" \
+    "W=$WT/a; \"bash\" -c \"rm -rf \\\$W/fix; echo \$HOME\""
+  # An assignment that may not hold leaves the variable unread in a value, a cd target and find's
+  # start path too.
+  refuses "a recursive delete of \$E, $UNREAD" "$UNREAD_WAY" "(W=$WT/a); E=\$W/fix; rm -rf \$E"
+  refuses "a recursive delete of x, $UNREAD" "$UNREAD_WAY" "(W=$WT/src); cd \$W; rm -rf x"
+  refuses "$FIND \$W/fix, $UNREAD" "$UNREAD_WAY" "(W=$WT/a); find \$W/fix -delete"
+  passes "W=$WT/a; rm -rf \$W/fix" "W=$WT/a && rm -rf \$W/fix" "true && W=$WT/a && rm -rf \$W/fix" \
+    "W=$WT/a; (rm -rf \$W/fix)" "W=$WT/a; true || rm -rf \$W/fix" "W=$WT/a; if true; then rm -rf \$W/fix; fi" \
+    "W=$WT/a; trap 'rm -rf \$W/fix' EXIT" "bash -c 'W=$WT/a && rm -rf \$W/fix'" "W=$WT/a; E=\$W/fix; rm -rf \$E" \
+    "W=$WT/src; cd \$W && rm -rf x" "W=$WT/a; find \$W/fix -delete" $'W='"$WT/a"$'\nrm -rf $W/fix' \
+    "W=$WT/a; true & rm -rf \$W/fix" "W=$WT/a && rm -rf \$W/fix &" "declare -gx W=$WT/a; rm -rf \$W/fix" \
+    "export A=1 W=$WT/a; rm -rf \$W/fix" $'bash <<\'EOF\'\n'"W=$WT/a"$'\nrm -rf $W/fix\nEOF' \
+    "bash <<< 'W=$WT/a; rm -rf \$W/fix'" "echo 'W=$WT/a; rm -rf \$W/fix' | bash" \
+    "bash -c \"W=$WT/a; rm -rf \\\$W/fix\"" "eval \"W=$WT/a; rm -rf \\\$W/fix\"" \
+    "trap \"W=$WT/a; rm -rf \\\$W/fix\" EXIT" "W=$WT/a; trap \"rm -rf \$W/fix\" EXIT"
+  # Bash keeps its own value of a dynamic variable, whatever the command assigns it.
+  refuses "a recursive delete of \$FUNCNAME/fix, $UNREAD" "$UNREAD_WAY" "FUNCNAME=$WT/a; rm -rf \$FUNCNAME/fix"
+  refuses "a recursive delete of \$DIRSTACK, $UNREAD" "$UNREAD_WAY" "DIRSTACK=$WT/a; rm -rf \$DIRSTACK"
+  # A read-only one keeps its value through a declarer, which fails and lets the shell go on.
+  refuses "a recursive delete of \$UID/fix, $UNREAD" "$UNREAD_WAY" "export UID=$WT/a; rm -rf \$UID/fix"
+  refuses "a recursive delete of \$PPID/fix, $UNREAD" "$UNREAD_WAY" "declare PPID=$WT/a; rm -rf \$PPID/fix"
+}
+
+# Bash runs local only in a function: at the call's top level, or in eval's string there, it
+# assigns nothing, so the variable it names is unread.
+@test "local outside a function assigns nothing, so its variable is unread" {
+  # shellcheck disable=SC2016 # the call's own variables
+  refuses "a recursive delete of \$D, $UNREAD" "$UNREAD_WAY" 'local D=build/x; rm -rf $D'
+  refuses "a recursive delete of \$W/fix, $UNREAD" "$UNREAD_WAY" "local W=$WT/a; rm -rf \$W/fix" \
+    "eval 'local W=$WT/a; rm -rf \$W/fix'"
+}
+
+# A word Bash decodes from $'...' is unread, however often the same call deletes the path it
+# decodes to by its plain spelling.
+@test "an operand decoded from ANSI-C quoting is unread beside the same path spelled plainly" {
+  refuses "a recursive delete of \\x79, $UNREAD" "$UNREAD_WAY" "cd $WT; rm -rf \$'\\x79'" \
+    "cd $WT; rm -rf y; rm -rf \$'\\x79'" "rm -rf y; rm -rf \$'\\x79'"
 }
 
 @test "a recursive delete outside the worktree and the job's tmp is refused, naming the path" {
@@ -120,7 +186,7 @@ refuses_wrapped() {
     "rm -Rf /tmp/x" "rm -r -f -- /tmp/x" "/usr/bin/rm -rf /tmp/x" "'rm' -rf /tmp/x" "rm -rf build /tmp/x" \
     "rm -rf /tmp/x \"\$T\"" "xargs -r echo; rm -rf /tmp/x" "sudo -u root rm -rf /tmp/x" "nice -n 5 rm -rf /tmp/x" \
     "rm -rf {build,/tmp/x}" "rm -rf /tmp/x/../x" "command rm -rf /tmp/x" "D=/tmp/x; rm -rf \"\$D\"" \
-    "D=build; D=/tmp/x; rm -rf \"\$D\""
+    "D=build; D=/tmp/x; rm -rf \"\$D\"" $'true && \\\n  rm -rf /tmp/x' $'D=build; true && \\\n  D=/tmp; rm -rf "$D/x"'
   refuses "a recursive delete of $TMP/*, $OUTSIDE" "$DELETE_WAY" "rm -rf /tmp/*"
   refuses "a recursive delete of $TMP/[ab]*, $OUTSIDE" "$DELETE_WAY" "rm -rf /tmp/[ab]*"
   refuses "a recursive delete of /, $OUTSIDE" "$DELETE_WAY" "rm -rf /" "rm -rf --no-preserve-root /"
@@ -128,19 +194,136 @@ refuses_wrapped() {
 
 @test "a link out of the worktree is followed before the check" {
   refuses_wrapped "a recursive delete of $OUT, $OUTSIDE" "$DELETE_WAY" "rm -rf link"
-  refuses "a recursive delete of $OUT/x, $OUTSIDE" "$DELETE_WAY" "rm -rf link/x" "rm -rf $WT/link/x" \
-    "cd link && rm -rf x"
+  refuses "a recursive delete of $OUT/x, $OUTSIDE" "$DELETE_WAY" "rm -rf link/x" "rm -rf $WT/link/x"
+  refuses "a recursive delete of $OUT/x, $OUTSIDE: x is relative, read from $OUT, where cd link leaves the call" \
+    "$CD_WAY" "cd link && rm -rf x"
   refuses "a recursive delete of $BATS_TEST_TMPDIR/x, $OUTSIDE" "$DELETE_WAY" "rm -rf link/../x"
   refuses "a recursive delete of $OUT/*, $OUTSIDE" "$DELETE_WAY" "rm -rf link/*"
 }
 
 @test "a relative delete is checked against every directory the command may be in" {
-  refuses "a recursive delete of $BATS_TEST_TMPDIR/x, $OUTSIDE" "$DELETE_WAY" "(cd ..); rm -rf x" "cd .. && rm -rf x" \
-    "cd src/../.. && rm -rf x"
-  refuses "a recursive delete of $(dirname "$BATS_TEST_TMPDIR")/x, $OUTSIDE" "$DELETE_WAY" "(cd src); rm -rf ../../x"
-  refuses "a recursive delete of $TMP/x, $OUTSIDE" "$DELETE_WAY" "(cd /tmp); rm -rf x" "cd /tmp; cd ..; cd tmp; rm -rf x"
-  refuses "a recursive delete of $HOME/x, $OUTSIDE" "$DELETE_WAY" "cd; rm -rf x" "cd -- && rm -rf x"
-  refuses "a recursive delete of $OUT/x, $OUTSIDE" "$DELETE_WAY" "bash -c 'cd $OUT' && rm -rf x"
+  local up=$BATS_TEST_TMPDIR
+  refuses "a recursive delete of $up/x, $OUTSIDE: x is relative, read from $up, where cd .. may leave the call" \
+    "$CD_WAY" "(cd ..); rm -rf x"
+  refuses "a recursive delete of $up/x, $OUTSIDE: x is relative, read from $up, where cd .. leaves the call" \
+    "$CD_WAY" "cd .. && rm -rf x"
+  refuses "a recursive delete of $up/x, $OUTSIDE: x is relative, read from $up, where cd src/../.. leaves the call" \
+    "$CD_WAY" "cd src/../.. && rm -rf x"
+  # The cwd's own reading is outside first, so no cd is named.
+  refuses "a recursive delete of $(dirname "$up")/x, $OUTSIDE" "$DELETE_WAY" "(cd src); rm -rf ../../x"
+  refuses "a recursive delete of $TMP/x, $OUTSIDE: x is relative, read from $TMP, where cd /tmp may leave the call" \
+    "$CD_WAY" "(cd /tmp); rm -rf x"
+  refuses "a recursive delete of $TMP/x, $OUTSIDE: x is relative, read from $TMP, where cd tmp leaves the call" \
+    "$CD_WAY" "cd /tmp; cd ..; cd tmp; rm -rf x"
+  refuses "a recursive delete of $TMP/x, $OUTSIDE: x is relative, read from $TMP, where cd /tmp leaves the call" \
+    "$CD_WAY" "true && cd /tmp && rm -rf x" $'true && \\\n  cd /tmp && rm -rf x'
+  # A cd with no operand beginning its list is never taken as run, so the call may still be in the
+  # cwd.
+  refuses "a recursive delete of $HOME/x, $OUTSIDE: x is relative, read from $HOME, where cd may leave the call" \
+    "$CD_WAY" "cd; rm -rf x"
+  refuses "a recursive delete of $HOME/x, $OUTSIDE: x is relative, read from $HOME, where cd -- leaves the call" \
+    "$CD_WAY" "cd -- && rm -rf x"
+  refuses "a recursive delete of $OUT/x, $OUTSIDE: x is relative, read from $OUT, where cd $OUT may leave the call" \
+    "$CD_WAY" "bash -c 'cd $OUT' && rm -rf x"
+}
+
+# The report's section A: a relative delete in the worktree with a cd elsewhere in the call, which
+# the guard read against every cd target whatever their order.
+@test "in a plain sequence a relative delete is read against the cds before it alone" {
+  local up=$BATS_TEST_TMPDIR
+  # The delete stands before the closing cd .. (a cleanup after a Playwright run).
+  passes "cd $WT/src && rm -rf sub && cd .." "cd src && rm -rf sub && cd .." "rm -rf build; cd .." \
+    $'cd src\nrm -rf sub\ncd ..'
+  # A cd to a directory that is there, beginning its list, is taken as run: the cd .. ends in the
+  # worktree.
+  passes "cd $WT/src; ls; cd ..; rm -rf build" "cd src || exit 1; cd ..; rm -rf build" "cd src && ls; cd ..; rm -rf build"
+  CWD=$up passes "cd worktree && rm -rf build && cd .." "cd worktree; rm -rf build" "cd worktree || exit 1; rm -rf build"
+  # A cd that may not run (after && or || in its list), may fail (no such directory now), runs
+  # after a delete or a move that may take its directory, or whose failure runs the delete (||),
+  # adds its directory to those the call may be in.
+  CWD=$up refuses "a recursive delete of $up/x, $OUTSIDE" "$DELETE_WAY" "true && cd worktree; rm -rf x" \
+    "cd worktree/none; rm -rf x" "rm -rf worktree/build; cd worktree; rm -rf x" "mv worktree/build b; cd worktree; rm -rf x" \
+    "cd worktree || rm -rf x"
+  refuses "a recursive delete of $up/x, $OUTSIDE: x is relative, read from $up, where cd .. leaves the call" \
+    "$CD_WAY" "true && cd src; cd ..; rm -rf x"
+  # A cd after || is skipped when what stands before it succeeds, && after it or not: (a || cd) &&
+  # rm.
+  refuses "a recursive delete of $OUT/x, $OUTSIDE: x is relative, read from $OUT, where cd $OUT may leave the call" \
+    "$CD_WAY" "cd $OUT; true || cd $JOB/tmp && rm -rf x" "cd $OUT; true && false || cd $JOB/tmp && rm -rf x"
+  passes "cd $OUT; true || true && cd $JOB/tmp && rm -rf x"
+  # A cd beginning its list fails on a directory that is there with a second operand or an option it
+  # does not take, and pushd -n moves nothing: each adds its directory, and the option and pushd -n
+  # forms with && after them too, where a second operand's failure runs no delete.
+  refuses "a recursive delete of $OUT/x, $OUTSIDE: x is relative, read from $OUT, where cd $OUT may leave the call" \
+    "$CD_WAY" "cd $OUT; cd $JOB/tmp extra; rm -rf x" "cd $OUT; cd -Z $JOB/tmp; rm -rf x" \
+    "cd $OUT; cd -@ $JOB/tmp; rm -rf x" "cd $OUT; pushd -n $JOB/tmp && rm -rf x" "cd $OUT; pushd -n $JOB/tmp; rm -rf x"
+  passes "cd $OUT; cd -LPe -- $JOB/tmp; rm -rf x" "cd $OUT; pushd -- $JOB/tmp; rm -rf x" "cd $OUT; cd $JOB/tmp extra && rm -rf x"
+  # A cd behind an external wrapper, or by a path, runs a cd program in a child and never moves
+  # the shell, and command -v only prints, so each adds its directory; a bare command or builtin
+  # runs the builtin in the shell. time is the keyword only unquoted at a pipeline's start, else the
+  # time program, so a timed cd adds its directory too.
+  refuses "a recursive delete of $OUT/x, $OUTSIDE: x is relative, read from $OUT, where cd $OUT may leave the call" \
+    "$CD_WAY" "cd $OUT; env cd $JOB/tmp; rm -rf x" "cd $OUT; nice cd $JOB/tmp; rm -rf x" \
+    "cd $OUT; /usr/bin/cd $JOB/tmp; rm -rf x" "cd $OUT; env cd $JOB/tmp && rm -rf x" \
+    "cd $OUT; timeout 5 cd $JOB/tmp && rm -rf x" "cd $OUT; nohup pushd $JOB/tmp && rm -rf x" \
+    "cd $OUT; command -v cd $JOB/tmp && rm -rf x" "cd $OUT; X=1 time cd $JOB/tmp; rm -rf x" \
+    "cd $OUT; \"time\" cd $JOB/tmp; rm -rf x" "cd $OUT; command time cd $JOB/tmp; rm -rf x" \
+    "cd $OUT; time cd $JOB/tmp; rm -rf x"
+  passes "cd $OUT; command cd $JOB/tmp; rm -rf x" "cd $OUT; builtin cd $JOB/tmp && rm -rf x"
+  # A relative cd after a link is read from the link's path too, as Bash's logical PWD holds it.
+  mkdir "$JOB/tmp/d"
+  ln -s "$JOB/tmp/d" "$OUT/link"
+  refuses "a recursive delete of $OUT/x, $OUTSIDE: x is relative, read from $OUT, where cd .. leaves the call" \
+    "$CD_WAY" "cd $OUT/link && cd .. && rm -rf x" "cd $OUT/link; cd ..; rm -rf x"
+  passes "cd $OUT/link && rm -rf x" "cd -P $OUT/link && rm -rf x"
+  # A call that is no plain sequence keeps every cd target anywhere in it.
+  refuses "a recursive delete of $up/sub, $OUTSIDE: sub is relative, read from $up, where cd .. may leave the call" \
+    "$CD_WAY" "{ cd src && rm -rf sub; }; cd .." "cd src && rm -rf sub & cd .." \
+    "for d in x; do cd src && rm -rf sub; done; cd .." "f() { cd ..; }; cd src && rm -rf sub" \
+    "cd src && rm -rf sub; echo \$(cd ..)" "! cd src && rm -rf sub; cd .."
+  # A pipeline of simple commands keeps the sequence plain, each command in its place, so a cd
+  # after the delete is never read for it.
+  passes "cd src && rm -rf sub; cd .. | cat" "ls | cat; cd src && rm -rf sub; cd .."
+  # A cd in a pipeline of more than one command runs in a subshell (the last one, under lastpipe,
+  # maybe in the shell), so it adds its directory and is never where the call surely is.
+  refuses "a recursive delete of $OUT/x, $OUTSIDE: x is relative, read from $OUT, where cd $OUT may leave the call" \
+    "$CD_WAY" "cd $OUT; true | cd $JOB/tmp && rm -rf x" "cd $OUT; cd $JOB/tmp | cat; rm -rf x" \
+    "cd $OUT; cd $JOB/tmp |& cat && rm -rf x"
+  CWD=$OUT refuses "a recursive delete of $OUT/x, $OUTSIDE" "$DELETE_WAY" "cd $JOB/tmp | true; rm -rf x" \
+    "true | cd $JOB/tmp; rm -rf x"
+  # An absolute path passes with any cd beside it.
+  passes "cd ..; rm -rf $WT/build; cd /tmp"
+}
+
+# A chained build call: a cd into the worktree, a variable set from $PWD, a delete under it, a
+# mkdir, a tar pipe, and a cd into the deleted path by that variable, which the guard once read in
+# a loop.
+@test "a variable set from \$PWD holds the directories where it is set, and a cd to it is followed" {
+  # shellcheck disable=SC2016 # the call's own variables
+  local bundle='W=$PWD/.scratch/task/work/copy; rm -rf $W/app; mkdir -p $W/app; tar -cf - app | tar -x -C $W/app; cd $W/app && make'
+  passes "cd $WT; $bundle" "$bundle"
+  refuses "a recursive delete of $OUT/.scratch/task/work/copy/app, $OUTSIDE" "$DELETE_WAY" "cd $OUT; $bundle"
+  # $PWD in a value is where the call is when the variable is set, and in an operand where the
+  # delete runs.
+  passes "W=\$PWD/build; cd $OUT && rm -rf \$W" "cd $OUT; cd $WT && W=\$PWD/build && rm -rf \$W" \
+    "cd $OUT; cd $WT && rm -rf \"\$PWD/build\""
+  refuses "a recursive delete of $OUT/x, $OUTSIDE" "$DELETE_WAY" "cd $OUT; W=\$PWD/x; cd $WT && rm -rf \$W" \
+    "cd $WT; cd $OUT && rm -rf \"\$PWD/x\"" "cd $OUT; W=\$PWD/x; cd $WT; rm -rf \$W"
+  refuses "a recursive delete of $OUT/tmp.XXXXXXXXXX, $OUTSIDE" "$DELETE_WAY" \
+    "cd $OUT; T=\$(mktemp -d -p \"\$PWD\"); cd $WT && rm -rf \$T"
+  # A cd whose target reads $PWD, directly or by a variable set from it where that cd's own
+  # directories are still being read, is one the guard cannot follow.
+  refuses "a recursive delete of y, $UNREAD" "$UNREAD_WAY" 'cd "${PWD}"; rm -rf y' 'cd $PWD/src; rm -rf y' \
+    'cd "${PWD}/src" | cat; rm -rf y'
+  refuses "a recursive delete of \$W/x, $UNREAD" "$UNREAD_WAY" 'W=$PWD; cd $W/src; W=$PWD/sub; rm -rf $W/x' \
+    '{ W=$PWD/src; cd $W; }; rm -rf $W/x'
+  passes 'W=$PWD/src; cd $W | cat; rm -rf $W/x' 'W=$PWD/src; cd $W && rm -rf $W/x'
+  # A long chain of cds, each to a path set from $PWD after the one before, nests the guard's
+  # readings no deeper, and reads each cd once.
+  local chain='W0=$PWD' k
+  for ((k = 1; k <= 200; k++)); do chain+=" && cd \$W$((k - 1))/src && W$k=\$PWD"; done
+  passes "$chain && rm -rf \$W200/x"
+  refuses "a recursive delete of $OUT/$(printf 'src/%.0s' {1..200})x, $OUTSIDE" "$DELETE_WAY" "cd $OUT && $chain && rm -rf \$W200/x"
 }
 
 @test "the worktree, its .scratch/task, the job's tmp and a directory holding one are refused" {
@@ -202,6 +385,10 @@ refuses_wrapped() {
     "pushd +1; rm -rf x" "pushd && rm -rf x" "cd \$(git rev-parse --show-toplevel) && rm -rf x" \
     "env -C /tmp rm -rf x" "sudo -D /tmp rm -rf x" "env --chdir=/tmp rm -rf x"
   CDPATH=/tmp refuses "a recursive delete of x, $UNREAD" "$UNREAD_WAY" "cd src && rm -rf x"
+  # A decoded or ranged cd target is unread even after a cd to the same text from the same
+  # directories.
+  refuses "a recursive delete of y, $UNREAD" "$UNREAD_WAY" "cd $WT; cd \$'\\x73rc'; rm -rf y" \
+    "cd $WT; cd src; cd $WT; cd \$'\\x73rc'; rm -rf y"
   # An absolute path stays readable after any cd.
   passes "cd -; rm -rf $WT/build"
 }
@@ -264,12 +451,12 @@ refuses_wrapped() {
 
 @test "a refusal tells a worker to report it and go on by the allowed way" {
   AGENT_TEAM_ROLE=builder guard -2 "rm -rf /tmp/x"
-  assert_equal "$stderr" "Blocked by command-guard: a recursive delete of $TMP/x, $OUTSIDE; the allowed way: $DELETE_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
+  assert_equal "$stderr" "Blocked by command-guard: a recursive delete of $TMP/x, $OUTSIDE; the allowed way: $DELETE_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:delete-outside."
 }
 
 @test "the delete rows come after the kill rows, outside first, then kept, a .git, empty, then unread" {
   guard -2 "rm -rf /tmp/x; pkill x"
-  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), which reaches every task's processes and the team's own sessions; the allowed way: find your own process's PID (pgrep -af <pattern>, or the \$! you noted when you started it) and kill that literal PID in a call of its own, which passes when the process is yours and its working directory is inside your worktree or your job's tmp. A guardrail: do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), which reaches every task's processes and the team's own sessions; the allowed way: find your own process's PID (pgrep -af <pattern>, or the \$! you noted when you started it) and kill that literal PID in a call of its own, which passes when the process is yours and its working directory is inside your worktree or your job's tmp. A guardrail: do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
   refuses "a recursive delete of $TMP/x, $OUTSIDE" "$DELETE_WAY" 'rm -rf "$T" . /tmp/x'
   refuses "a recursive delete of $WT, $KEPT" "$DELETE_WAY" 'rm -rf "$T" .'
   git -C "${WT:?}" init -q
@@ -438,7 +625,8 @@ refuses_wrapped() {
 @test "a recursive delete of the worktree's parent, HOME, / or a repository's .git is refused" {
   refuses_wrapped "a recursive delete of $BATS_TEST_TMPDIR, $OUTSIDE" "$DELETE_WAY" "rm -rf .."
   refuses "$FIND $BATS_TEST_TMPDIR, $OUTSIDE" "$DELETE_WAY" "find .. -delete"
-  refuses "a recursive delete of $HOME, $OUTSIDE" "$DELETE_WAY" "rm -rf ~" 'rm -rf "$HOME"' 'rm -rf ${HOME}/'
+  refuses "a recursive delete of $HOME, $OUTSIDE" "$DELETE_WAY" "rm -rf ~" 'rm -rf "$HOME"' 'rm -rf ${HOME}/' \
+    'env $x=1 rm -rf ~'
   refuses "a recursive delete of /, $OUTSIDE" "$DELETE_WAY" "rm -rf /"
   git -C "${WT:?}" init -q
   git -C "${JOB:?}/tmp/check" init -q

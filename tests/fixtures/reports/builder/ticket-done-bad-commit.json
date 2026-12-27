@@ -1,0 +1,1 @@
+{"kind":"ticket-done","fields":{"ticket":"03","commits":["zzz1234"]},"refused":["the ticket-done report's commit 'zzz1234' is not a sha of 7 to 40 hex digits"]}

@@ -10,6 +10,7 @@
 #   stowed_at    when team-stowed last ran in the session, null when never
 #   released_at  when a hold of its was last released, null when never
 #   blocks       how many auto-compactions the standing or the last hold refused
+#
 # each time in epoch seconds. Each write is whole, to a temporary file moved into place, under
 # flock on <file>.lock, waited for 5 seconds. Each transition is a JSON line appended to
 # $COMPACT_HOLD_LOG: {"at": "<UTC ISO time>", "session", "event": "held" | "told" | "reminded" |
@@ -74,11 +75,8 @@ compact_hold_update() {
     if [[ $hold_after != "$hold_before" ]]; then
       # A log that cannot be opened leaves the record as it was.
       [[ -z $hold_lines ]] || : >>"$COMPACT_HOLD_LOG" || exit 1
-      hold_new=$(mktemp "$hold_file.XXXXXX") || exit 1
-      if ! { echo "$hold_after" >"$hold_new" && mv -f "$hold_new" "$hold_file"; }; then
-        rm -f "$hold_new"
-        exit 1
-      fi
+      hold_new=$(team_mktemp "$hold_file.XXXXXX") || exit 1
+      { echo "$hold_after" >"$hold_new" && mv -f "$hold_new" "$hold_file"; } || exit 1
     fi
     if [[ -n $hold_lines ]]; then
       echo "$hold_lines" >>"$COMPACT_HOLD_LOG" || exit 1

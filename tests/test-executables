@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+# Holds the tests' count of executables they write themselves, which only goes down: macOS assesses
+# each new executable file on its first run, about a quarter of a second each (tests/README.md,
+# macOS), so a test links a shared one (shared, stub_command or copy_bin in
+# tests/helpers/common.bash) and never makes its own. The baseline is the base's tree, so no file
+# holds it and no parallel branch conflicts on one.
+# A line makes an executable when a command on it, past reserved words, assignments and wrappers
+# (builtin, command, env, exec, nice, nohup, run (bats'), setsid, sudo, time, timeout and xargs),
+# is: chmod with a mode that grants an execute bit (a symbolic clause with + or = and x or X, or an
+# octal mode with an odd digit among its last three); install, but with -d or --directory, whose
+# -m or --mode grants one or that gives none (install's default is 755); cp with a source that is a
+# program found on PATH ($(command -v <name>) or $(which <name>)) or a path under $REPO_ROOT or
+# $BATS_TEST_DIRNAME that the index lists with mode 100755; or a redirection (>, >> or tee) whose
+# target's directory is named stubs or bin, which writes a program, new or over one already
+# executable. So a new stub counts twice, its write and its chmod; ln -s counts for nothing, since a
+# link makes no new file. A line is its first word's line, and a command is judged in the shell
+# the lexer tests/helpers/shell_source.py reads (a comment, a single-quoted string and a quoted
+# heredoc's body are not code).
+# It does not see: chmod --reference or a mode held in a variable, a find -exec chmod, a cp from any
+# other source, a redirection into an executable whose directory is named neither stubs nor bin, a
+# compiler's output, and what the lexer does not read.
+# The change from --base's revision to this checkout (git diff -M -U0, so a renamed file is
+# compared with its old path and a pure rename adds no line), or --staged's index against HEAD (a
+# merge's other parent, while a merge is under way, so that what dev brings in is not the branch's
+# own change), is refused for each line it adds that makes an executable, but a pure move: a line
+# the change removes elsewhere with the same text (blanks at its ends trimmed) and in a block of
+# the same name answers for one added line, each removed line for one. A line's block is the @test
+# it stands in, named by its description, or the function, named by its name, or else the file's
+# top level, named by its path. So a @test or a helper function moved, its name unchanged, passes,
+# and a chmod moved from one test to another, or a removed one answered by a different one added,
+# is refused.
+# No comment in a test lets a line past: the one way is the exceptions list below, so a change to
+# it is a change to this check, which review reads.
+# The files are every tracked shell file under tests/ but tests/vendor/ and tests/fixtures/, by
+# bin/lib/shell-files.sh's rule (.sh, .bash or .bats, or a sh or bash shebang), of the repository
+# holding the working directory.
+#
+# Usage: tests/test-executables --base <rev>     print each line added since <rev> that makes an
+#                                                executable as "<file>:<line>: <command>: a test
+#                                                makes its own executable, ..." and exit 1, or exit
+#                                                0 with nothing printed
+#        tests/test-executables --staged         the same for the index against HEAD, or against
+#                                                the other parent while a merge is under way
+#        tests/test-executables --list [<file>...]
+#                                                print every counted line (the exceptions list's
+#                                                too) as "<file>:<line>: <command>" and exit 0
+# Exit 2, with a message on stderr, on a usage error, a <rev> that git cannot resolve (a shallow
+# checkout without it too) and a failure of git under --base or --staged; never 0 then.
+# tests/repo.bats runs --base on the tree, and the git pre-commit hook runs --staged.
+
+import os
+import posixpath
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "helpers"))
+from shell_source import (Lexer, line_finder, raw, running, shell_files,  # noqa: E402
+                          source_among, unquoted, usage)
+
+NAME = "tests/test-executables"
+USAGE = (f"usage: {NAME} --base <rev> | --staged | --list [<file>...]")
+FIX = ("a test makes its own executable, which macOS assesses on its first run (tests/README.md, "
+       "macOS); link a shared one (shared, stub_command or copy_bin in tests/helpers/common.bash)")
+# The one way past the check: each entry is a file, the added line's text (blanks at its ends
+# trimmed) and the reason. It is this check's own, so a change to it is read as a change to the
+# check.
+EXCEPTIONS = [
+    ("tests/helpers/common.bash",
+     'if (($# > 1)); then cp -R "$2" "$new/it"; else cat >"$new/it" && chmod +x "$new/it"; fi',
+     "shared_make's chmod makes each shared executable once per run, which every test links in"),
+]
+STUB_DIRECTORIES = {"stubs", "bin"}
+PROGRAM_ON_PATH = re.compile(r"\$\(\s*(?:command\s+-v|which)\s|`\s*(?:command\s+-v|which)\s")
+UNDER_CHECKOUT = re.compile(
+    r"^\$(?:\{(REPO_ROOT|BATS_TEST_DIRNAME)\}|(REPO_ROOT|BATS_TEST_DIRNAME))/(.*)$")
+SYMBOLIC = re.compile(r"^[ugoa]*(?:[-+=][rwxXst]*)+$")
+UNIT = re.compile(
+    r"^([ \t]*)(?:@test[ \t]+(?:\"((?:[^\"\\]|\\.)*)\"|'([^']*)')"
+    r"|function[ \t]+([\w:.-]+)|([\w:.-]+)[ \t]*\([ \t]*\))[ \t]*(?:\([ \t]*\)[ \t]*)?\{")
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+class Failure(Exception):
+    """A reason to exit 2, as the message says it."""
+
+
+def grants(mode):
+    """Whether a chmod mode (a word, quotes gone) grants an execute bit."""
+    if re.fullmatch(r"[0-7]{1,4}", mode):
+        return any(int(d) & 1 for d in mode[-3:])
+    clauses = mode.split(",")
+    if not all(SYMBOLIC.match(clause) for clause in clauses):
+        return False
+    return any(re.search(r"[+=][rwxXst]*[xX]", clause) for clause in clauses)
+
+
+def chmod_counts(args):
+    for word in args:
+        if re.fullmatch(r"-[RfvcH]+|--[a-z-]+(=.*)?", word):
+            continue
+        return grants(word)
+    return False
+
+
+def install_counts(args):
+    """Whether an install makes an executable: not with -d or --directory, and with -m or --mode
+    that grants one or with none (its default is 755)."""
+    mode, k = None, 0
+    while k < len(args):
+        word = args[k]
+        k += 1
+        if word == "--":
+            break
+        if word in ("-d", "--directory"):
+            return False
+        if word == "--mode":
+            mode = args[k] if k < len(args) else ""
+            k += 1
+        elif word.startswith("--mode="):
+            mode = word[len("--mode="):]
+        elif word.startswith("--"):
+            if word in ("--owner", "--group", "--target-directory", "--suffix"):
+                k += 1
+        elif word.startswith("-") and len(word) > 1:
+            for n, letter in enumerate(word[1:], 1):
+                if letter == "d":
+                    return False
+                if letter in "mogtS":
+                    value = word[n + 1:] or (args[k] if k < len(args) else "")
+                    k += 0 if word[n + 1:] else 1
+                    if letter == "m":
+                        mode = value
+                    break
+    return True if mode is None else grants(mode)
+
+
+def cp_sources(args, executables):
+    """Whether a cp copies a program: a source that is found on PATH, or under the checkout and
+    executable by the index (a directory that holds one too, as cp -R copies it)."""
+    operands, k, targeted = [], 0, False
+    while k < len(args):
+        word = args[k]
+        k += 1
+        if word == "--":
+            operands += args[k:]
+            break
+        if word in ("-t", "--target-directory"):
+            targeted = True
+            k += 1
+        elif word.startswith("--target-directory="):
+            targeted = True
+        elif word in ("-S", "--suffix"):
+            k += 1
+        elif word.startswith("-") and len(word) > 1:
+            targeted = targeted or (word[0] == "-" and word[1] != "-" and "t" in word[1:])
+        else:
+            operands.append(word)
+    for source in operands if targeted else operands[:-1]:
+        if PROGRAM_ON_PATH.search(source):
+            return True
+        m = UNDER_CHECKOUT.match(source)
+        if m:
+            path = m.group(3).rstrip("/")
+            if m.group(1) == "BATS_TEST_DIRNAME" or m.group(2) == "BATS_TEST_DIRNAME":
+                path = "tests/" + path
+            if path in executables:
+                return True
+    return False
+
+
+def written_to_stubs(target):
+    return posixpath.basename(posixpath.dirname(target)) in STUB_DIRECTORIES
+
+
+def blocks(lines, path):
+    """The name of the block each line stands in (0-based): the @test, by its description, or the
+    function, by its name, that holds it, the innermost; or else the file's top level, by its
+    path."""
+    names = [("file", path)] * len(lines)
+    units = []
+    for n, line in enumerate(lines):
+        m = UNIT.match(line)
+        if not m:
+            continue
+        indent = m.group(1)
+        if m.group(2) is not None or m.group(3) is not None:
+            name = ("test", m.group(2) if m.group(2) is not None else m.group(3))
+        else:
+            name = ("function", m.group(4) or m.group(5))
+        if line.rstrip().endswith("}"):
+            end = n
+        else:
+            close = re.compile(rf"^{re.escape(indent)}\}}[ \t]*(?:#.*)?$")
+            end = next((k for k in range(n + 1, len(lines)) if close.match(lines[k])),
+                       len(lines) - 1)
+        units.append((n, end, name))
+    for start, end, name in units:
+        for k in range(start, end + 1):
+            names[k] = name
+    return names
+
+
+def counted(text, path, executables):
+    """Each line of the text that makes an executable: (line, command, block, the line's text)."""
+    line_of = line_finder(text)
+    lines = text.split("\n")
+    names = blocks(lines, path)
+    found = []
+    for cmd in Lexer(text, line_of=line_of).run():
+        args = [w for w in cmd if not w.redirect]
+        run = running([unquoted(raw(text, w)) for w in args])
+        hits = []
+        if run:
+            name = os.path.basename(run[0])
+            if name == "chmod" and chmod_counts(run[1:]):
+                hits.append(("chmod", args[len(args) - len(run)].line))
+            elif name == "install" and install_counts(run[1:]):
+                hits.append(("install", args[len(args) - len(run)].line))
+            elif name == "cp" and cp_sources(run[1:], executables):
+                hits.append(("cp", args[len(args) - len(run)].line))
+            elif name == "tee":
+                for word in run[1:]:
+                    if not word.startswith("-") and written_to_stubs(word):
+                        hits.append(("tee", args[len(args) - len(run)].line))
+        for w in cmd:
+            if not w.redirect:
+                continue
+            j = w.start
+            while j > 0 and text[j - 1] in " \t":
+                j -= 1
+            if text[j - 1:j] == ">" and written_to_stubs(unquoted(raw(text, w))):
+                hits.append((">>" if text[j - 2:j] == ">>" else ">", w.line))
+        for command, line in hits:
+            found.append((line, command, names[line - 1], lines[line - 1].strip()))
+    return found
+
+
+def git(root, *args, check=True):
+    done = subprocess.run(["git", "-C", root, "-c", "core.quotepath=off", *args],
+                          capture_output=True)
+    if check and done.returncode:
+        raise Failure(f"git {args[0]} failed: {done.stderr.decode('utf-8', 'replace').strip()}")
+    return done
+
+
+def executables_of(root):
+    """The paths the index lists with mode 100755, and the directories that hold one."""
+    out = git(root, "ls-files", "-s", "-z").stdout.decode("utf-8", "surrogateescape")
+    found = set()
+    for entry in out.split("\0"):
+        if entry.startswith("100755 "):
+            path = entry.split("\t", 1)[1]
+            while path:
+                found.add(path)
+                path = posixpath.dirname(path)
+    return found
+
+
+def changes(diff):
+    """The files a git diff -M -U0 changes: (old path or None, new path or None, the new lines
+    added, the old lines removed)."""
+    found, current, in_hunk = [], None, False
+    for line in diff.split("\n"):
+        if line.startswith("diff --git "):
+            current = {"old": None, "new": None, "added": set(), "removed": set()}
+            found.append(current)
+            in_hunk = False
+        elif current is None:
+            continue
+        elif line.startswith("rename from "):
+            current["old"] = line[len("rename from "):]
+        elif line.startswith("rename to "):
+            current["new"] = line[len("rename to "):]
+        elif in_hunk and not line.startswith("@@"):
+            continue
+        elif line.startswith("--- "):
+            # A path holding a space is followed by a tab in these two lines.
+            current["old"] = None if line == "--- /dev/null" else line[len("--- a/"):].rstrip("\t")
+        elif line.startswith("+++ "):
+            current["new"] = None if line == "+++ /dev/null" else line[len("+++ b/"):].rstrip("\t")
+        else:
+            m = HUNK.match(line)
+            if m:
+                in_hunk = True
+                old, old_n, new, new_n = m.groups()
+                old_n = 1 if old_n is None else int(old_n)
+                new_n = 1 if new_n is None else int(new_n)
+                current["removed"].update(range(int(old), int(old) + old_n))
+                current["added"].update(range(int(new), int(new) + new_n))
+    return [(c["old"], c["new"], c["added"], c["removed"]) for c in found]
+
+
+def source_path(path):
+    return (path.startswith("tests/") and not path.startswith(("tests/vendor/", "tests/fixtures/")))
+
+
+def judge(root, diff, old_text, new_root):
+    """The added lines the diff makes that make an executable and no removed line answers:
+    (file, line, command)."""
+    executables = executables_of(root)
+    files = changes(diff)
+    new_paths = [new for _, new, _, _ in files if new and source_path(new)]
+    shell = set(source_among(new_root, new_paths))
+    removed = {}
+    for old, new, _, gone in files:
+        if not old or not source_path(old) or not gone:
+            continue
+        text = old_text(old)
+        if text is None:
+            continue
+        for line, _, block, content in counted(text, old, executables):
+            if line in gone:
+                key = (block, content)
+                removed[key] = removed.get(key, 0) + 1
+    refused = []
+    for old, new, added, _ in files:
+        if not new or new not in shell or not added:
+            continue
+        with open(os.path.join(new_root, new), encoding="utf-8", errors="surrogateescape") as f:
+            text = f.read()
+        for line, command, block, content in counted(text, new, executables):
+            if line not in added:
+                continue
+            if any(file == new and content == entry for file, entry, _ in EXCEPTIONS):
+                continue
+            key = (block, content)
+            if removed.get(key):
+                removed[key] -= 1
+                continue
+            refused.append((new, line, command))
+    return sorted(refused)
+
+
+def show(root, spec):
+    done = git(root, "show", spec, check=False)
+    return done.stdout.decode("utf-8", "surrogateescape") if done.returncode == 0 else None
+
+
+def main(argv):
+    if argv and argv[0] in ("-h", "--help") and len(argv) == 1:
+        print(usage(__file__))
+        return 0
+    try:
+        return run(argv)
+    except Failure as failure:
+        print(f"{NAME}: {failure}", file=sys.stderr)
+        return 2
+
+
+def run(argv):
+    for arg in argv:
+        if arg.startswith("-") and arg not in ("--base", "--staged", "--list"):
+            raise Failure(f"unknown option {arg}\n{USAGE}")
+    toplevel = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True)
+    if toplevel.returncode:
+        raise Failure("not in a git repository")
+    root = toplevel.stdout.decode().strip()
+    if argv[:1] == ["--list"]:
+        executables = executables_of(root)
+        files = [(a, a) for a in argv[1:]] if argv[1:] else shell_files(root)
+        for shown, path in files:
+            with open(path, encoding="utf-8", errors="surrogateescape") as f:
+                text = f.read()
+            for line, command, _, _ in sorted(counted(text, shown, executables)):
+                print(f"{shown}:{line}: {command}")
+        return 0
+    if len(argv) == 2 and argv[0] == "--base" and not argv[1].startswith("-"):
+        rev = argv[1]
+        if git(root, "rev-parse", "--verify", "-q", f"{rev}^{{commit}}", check=False).returncode:
+            raise Failure(f"cannot resolve the base {rev}")
+        diff = git(root, "diff", "-M", "-U0", "--no-color", "--no-ext-diff", rev, "--", "tests")
+        refused = judge(root, diff.stdout.decode("utf-8", "surrogateescape"),
+                        lambda path: show(root, f"{rev}:{path}"), root)
+    elif argv == ["--staged"]:
+        merging = git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False)
+        against = "MERGE_HEAD" if merging.returncode == 0 else "HEAD"
+        diff = git(root, "diff", "--cached", "-M", "-U0", "--no-color", "--no-ext-diff", against,
+                   "--", "tests")
+        text = diff.stdout.decode("utf-8", "surrogateescape")
+        new_paths = [new for _, new, _, _ in changes(text) if new and source_path(new)]
+        copy = tempfile.mkdtemp(prefix="test-executables.")
+        try:
+            if new_paths:
+                done = subprocess.run(
+                    ["git", "-C", root, "checkout-index", "-z", "--stdin", f"--prefix={copy}/"],
+                    input="".join(f"{p}\0" for p in new_paths).encode(), capture_output=True)
+                if done.returncode:
+                    raise Failure("git checkout-index failed: "
+                                  + done.stderr.decode("utf-8", "replace").strip())
+            refused = judge(root, text, lambda path: show(root, f"{against}:{path}"), copy)
+        finally:
+            shutil.rmtree(copy, ignore_errors=True)
+    else:
+        raise Failure(f"expected --base <rev>, --staged or --list\n{USAGE}")
+    for file, line, command in refused:
+        print(f"{file}:{line}: {command}: {FIX}")
+    return 1 if refused else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

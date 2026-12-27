@@ -1,14 +1,18 @@
 # health        `team-timers health --json`, the heartbeat's health view: on the lease holder,
 #               passes with the plain healthy line ("ok - last checkpoint <time> (2 minutes ago),
 #               lease renewed <time> (2 minutes ago)"), fails on a heartbeat or checkpoint problem
-#               (the heartbeat last ran long ago, a checkpoint failing or none good for 15
-#               minutes), naming every problem, with the failures log and team-checkpoint --force
-#               in its fix, and warns on any other problem (an unknown health, GitHub unreachable or
-#               refusing the login, a ledger line no reader can parse, a step failing); passes on a
-#               machine that does not hold the lease, saying it keeps no health, and fails when
-#               team-timers prints no view.
+#               (the heartbeat last ran long ago, a checkpoint failing, none good for 15 minutes
+#               or the last good one stamped ahead of this clock), naming every problem, with the
+#               failures log and team-checkpoint --force in its fix, and warns on any other
+#               problem (an unknown health, GitHub unreachable or refusing the login, a ledger
+#               line no reader can parse, a step failing); passes when the only problem is the
+#               cores full for an hour, naming it, since full cores are the team at work; passes
+#               on a machine that does not hold the lease, saying it keeps no health, and fails
+#               when team-timers prints no view.
 # shellcheck shell=bash
-# shellcheck disable=SC2154 # bin and err, the doctor's; machine and holding, from the machine and lease checks
+# shellcheck disable=SC2154 # bin and err, the doctor's; machine and holding, from the machine and
+# lease checks
+#
 # reads state from: 070-machine.sh 220-lease.sh
 
 # Only the holder keeps health; the view reads the lease record too, so a holder the lease line
@@ -21,7 +25,7 @@ else
   # team-timers health exits 1 with problems, and prints the view either way.
   health=$(TEAM_HOME=$TEAM_HOME "$bin/team-timers" health --json 2>"$err" </dev/null) || true
   verdict='' reason=''
-  json_vars verdict='if (.holding | not) then "none" elif .ok then "PASS"
+  json_vars verdict='if (.holding | not) then "none" elif .ok or all(.problems[]; .key == "cores") then "PASS"
       elif any(.problems[]; .key == "heartbeat" or .key == "checkpoint") then "FAIL" else "WARN" end' \
     reason='.text // "" | ltrimstr("Health: ")' \
     <<<"$(jq -c 'select(type == "object" and .schema == "team-health/1")' <<<"$health" 2>/dev/null)" 2>/dev/null || verdict=''

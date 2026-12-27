@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
-# bin/lib/platform.sh, through the library: Bash 5, Python 3.11 for team-project, and on macOS
-# Homebrew's GNU tools first on PATH; and the library's tool directories from bin/lib/tools.lock,
-# first on PATH after them. A stubbed uname drives the macOS branch on Linux, and
-# $HOMEBREW_PREFIX points it at a fake Homebrew. The old-interpreter tests need a real one: macOS
-# has Bash 3.2 at /bin/bash and Python 3.9 at /usr/bin/python3, so they run on a Mac, and CI,
-# which runs no macOS job, skips them.
+# bin/lib/platform.sh, through the library: Bash 5, Python 3.11 for the Python scripts that still
+# need it, and on macOS Homebrew's GNU tools first on PATH; and the library's tool directories from
+# bin/lib/tools.lock, first on PATH after them. A stubbed uname drives the macOS branch on Linux,
+# and $HOMEBREW_PREFIX points it at a fake Homebrew. The old-interpreter tests need a real one:
+# macOS has Bash 3.2 at /bin/bash and Python 3.9 at /usr/bin/python3, so they run on a Mac, and CI,
+# which runs no bats on macOS, skips them.
 
 load helpers/common
 
@@ -217,7 +217,9 @@ $brew/opt/python@3.12/libexec/bin/python3"
   assert_contains "$stderr" 'run `brew install bash` and put Homebrew'"'"'s bin first on PATH'
 }
 
-@test "team-project refuses Python older than 3.11, naming the fix" {
+# The Python scripts of bin/ that check their own version; team project and team models, which were
+# two, are Rust now.
+@test "team-tokens refuses Python older than 3.11, naming the fix" {
   local old='' candidate
   for candidate in /usr/bin/python3 python3.10 python3.9; do
     candidate=$(command -v "$candidate") || continue
@@ -226,8 +228,68 @@ $brew/opt/python@3.12/libexec/bin/python3"
     fi
   done
   [[ -n $old ]] || skip "no Python older than 3.11 here (macOS has 3.9 at /usr/bin/python3)"
-  run -1 --separate-stderr "$old" -I "$REPO_ROOT/bin/team-project" --list
+  run -1 --separate-stderr "$old" -I "$REPO_ROOT/bin/team-tokens" --help
   assert_equal "$output" ""
-  assert_contains "$stderr" "team-project: needs Python 3.11 or later (tomllib), but runs under Python "
+  assert_contains "$stderr" "team-tokens: needs Python 3.11 or later"
   assert_contains "$stderr" 'on macOS run `brew install python@3.12`, whose python3 the team'"'"'s scripts put first on PATH'
+}
+
+# This boot's start, as the library reads it: boot_time. The stubbed uname names the system, which
+# the library keeps as TEAM_KERNEL.
+library_boot_time() {
+  bash -c 'source "$1/bin/lib/team.sh"; boot_time' library_boot_time "$REPO_ROOT"
+}
+
+# proc_stat <line>...: TEAM_PROC is a /proc whose stat file holds these lines.
+proc_stat() {
+  export TEAM_PROC=$BATS_TEST_TMPDIR/proc
+  mkdir -p "$TEAM_PROC"
+  printf '%s\n' "$@" >"$TEAM_PROC/stat"
+}
+
+@test "this boot's start is TEAM_BOOT_TIME when set, else on Linux the btime of /proc/stat and on macOS the sec of sysctl's kern.boottime" {
+  stub_reply uname Linux
+  proc_stat 'cpu  100 0 200 3000 0 0 0 0 0 0' 'ctxt 4242' 'btime 1766000123' 'processes 99'
+  TEAM_BOOT_TIME=1700000000 run -0 library_boot_time
+  assert_equal "$output" 1700000000
+  unset TEAM_BOOT_TIME
+  run -0 library_boot_time
+  assert_equal "$output" 1766000123
+  stub_reply uname Darwin
+  stub_command sysctl
+  stub_reply sysctl '{ sec = 1766000456, usec = 789012 } Wed Dec 17 19:40:56 2025'
+  run -0 library_boot_time
+  assert_equal "$output" 1766000456
+  assert_equal "$(stub_calls sysctl)" '["-n","kern.boottime"]'
+}
+
+@test "a boot's start that cannot be read prints nothing and fails: no stat file or btime line, a garbled value, a sysctl that fails or answers another form" {
+  stub_reply uname Linux
+  unset TEAM_BOOT_TIME
+  export TEAM_PROC=$BATS_TEST_TMPDIR/no-proc
+  run -1 library_boot_time
+  assert_equal "$output" ""
+  proc_stat 'cpu  100 0 200 3000 0 0 0 0 0 0' 'processes 99'
+  run -1 library_boot_time
+  assert_equal "$output" ""
+  proc_stat 'cpu  100 0 200 3000 0 0 0 0 0 0' 'btime 17660x0123'
+  run -1 library_boot_time
+  assert_equal "$output" ""
+  TEAM_BOOT_TIME=unreadable run -1 library_boot_time
+  assert_equal "$output" ""
+  stub_reply uname Darwin
+  stub_command sysctl
+  stub_reply sysctl 'Wed Dec 17 19:40:56 2025'
+  run -1 library_boot_time
+  assert_equal "$output" ""
+  stub_reply sysctl '{ sec = , usec = 0 }'
+  run -1 library_boot_time
+  assert_equal "$output" ""
+  stub_reply sysctl '' 1
+  run -1 library_boot_time
+  assert_equal "$output" ""
+  # A system the team does not run on has none to read.
+  stub_reply uname FreeBSD
+  run -1 library_boot_time
+  assert_equal "$output" ""
 }

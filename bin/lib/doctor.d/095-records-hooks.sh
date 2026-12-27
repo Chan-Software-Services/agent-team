@@ -1,11 +1,13 @@
 # records hooks The team home's own core.hooksPath is the code's bin/hooks/records-git, by
 #               absolute path into the primary code checkout (a worktree's main one): the data
-#               check on records commits. The fix is Daniel's, as the git hooks line's is.
+#               and models checks on records commits. The fix is Daniel's, as the git hooks
+#               line's is.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin, the doctor's
 
 # The team home's own config, naming the primary code checkout's records hooks.
-code=$(dirname "$bin")
+# shellcheck disable=SC2153 # TEAM_CODE, the library's
+code=$TEAM_CODE
 records_hooks=$code
 code_common=$(git -C "$code" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
   records_hooks=$(dirname "$code_common")

@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # hooks/assistant-digest: the assistant's SessionStart hook prints, in order, the offline hold, a
 # warning when its Discord state is not its own, its stow note, the hand-offs open to and from it,
-# its list with each due item marked, the catch-up step on #assistant and its threads, and on any start but a compaction the
-# ListAgents call for an assistant twin. It exits 0 but when a command of its own fails.
+# its list with each due item marked, the catch-up step on #assistant and its threads, and on any
+# start but a compaction the ListAgents call for an assistant twin. It exits 0 but when a command of
+# its own fails.
 
 load helpers/common
 
@@ -34,7 +35,7 @@ handoff() {
       >>"$TEAM_HOME/assistant/handoffs.jsonl"
 }
 
-# The catch-up step, naming the thread cache's ids <known> (none by default): catch_up_line [<known>]
+# The catch-up step, naming the thread list's ids <known> (none by default): catch_up_line [<known>]
 catch_up_line() {
   echo "Catch up on Discord before anything else: messages sent while no assistant listened are never delivered to you, only readable. Read #assistant (1570965039278596199) and each thread of yours still open (your stow note's, and of the threads found so far: ${1:-none}) back to your own last message there with the Discord plugin's fetch_messages, which reads at most 100 messages, and answer first what Daniel asked that has no answer."
 }
@@ -65,7 +66,7 @@ $(catch_up_line)
 $(twin_line)"
 }
 
-@test "the catch-up step names the thread cache's ids itself, since the assistant's Bash may not read the file" {
+@test "the catch-up step names the thread list's ids itself, so the assistant need not read the file" {
   mkdir -p "$HOME/.local/state/agent-team"
   printf '%s\n' 1571000000000000101 1571000000000000202 >"$HOME/.local/state/agent-team/assistant-threads"
   start
@@ -96,9 +97,10 @@ $(catch_up_line)"
   handoff H1 note assistant coordinator answered
   handoff H2 task assistant coordinator
   handoff H3 walkthrough coordinator assistant
+  # The sandbox's clock is before the item's review date, so the list shows it unmarked.
   DISCORD_STATE_DIR=$HOME/.claude/channels/discord start
   assert_equal "$stderr" ""
-  # The hold is offline_hold's assistant text, the one the lease-fence hook blocks with.
+  # The hold is offline_hold's assistant text, the one team guard fence blocks with.
   assert_equal "$output" "GitHub is unreachable (since $(date -d 2026-11-14T09:00:00Z +%H:%M)); the team is holding: keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held.
 WARNING: DISCORD_STATE_DIR is $HOME/.claude/channels/discord, not $HOME/.claude/channels/discord-assistant: the Discord plugin may be reading the coordinator's channels: post nothing, and tell Daniel in #coordinator through the coordinator (a note hand-off).
 Your stow note, from your last stow ($TEAM_HOME/assistant/handoff.md): delete it once its work is done.
@@ -114,6 +116,17 @@ $(catch_up_line)
 $(twin_line)"
 }
 
+@test "the hold's time is Daniel's wall time, and the UTC time with UTC after it when zone.json is bad" {
+  mkdir -p "$HOME/.local/state/agent-team"
+  echo '{"since": "2026-11-14T09:00:00Z"}' >"$HOME/.local/state/agent-team/offline"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  DISCORD_STATE_DIR=$HOME/.claude/channels/discord-assistant start
+  assert_equal "$(head -n 1 <<<"$output")" "GitHub is unreachable (since 23:00); the team is holding: keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held."
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  DISCORD_STATE_DIR=$HOME/.claude/channels/discord-assistant start
+  assert_equal "$(head -n 1 <<<"$output")" "GitHub is unreachable (since 09:00 UTC); the team is holding: keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held."
+}
+
 @test "the list marks each item whose review date has come DUE, and a read that fails is said, the digest going on" {
   mkdir -p "$TEAM_HOME/assistant" "$TEAM_HOME/tasks"
   local past="- owe - the DNS walkthrough | 1563000000000000045 | review 2026-11-14 | added 2026-11-12T10:00:00Z"
@@ -124,7 +137,7 @@ $(twin_line)"
   printf '%s\n' "# Current items" "- owe - not mine | 1563000000000000049 | review 2026-11-14 | added 2026-11-12T10:00:00Z" \
     >"$TEAM_HOME/tasks/current.md"
   printf '%s\n' "# Assistant items" "$past" "$today" "$later" "$until" >"$TEAM_HOME/assistant/current.md"
-  TEAM_CURRENT_NOW=2026-11-15T12:00:00Z start
+  start
   assert_equal "$stderr" ""
   assert_equal "${lines[1]}" "$LIST_HEADING"
   assert_equal "${lines[2]}" "DUE $(id_of "$past") ${past#- }"

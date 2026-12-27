@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Say what this machine still lacks to run the team: one PASS, WARN or FAIL line per check, each
-# WARN and FAIL with its reason and its fix ("FAIL tool jq: 1.6, below the minimum 1.8.1; fix: ...").
+# WARN and FAIL with its reason and its fix ("FAIL tool jq: 1.6, below the minimum 1.8.1; fix:
+# ...").
 #
 # Usage: team-doctor [--json]
 #   --json   One array of {check, verdict, reason, fix} instead of the lines; fix is "" on a PASS.
@@ -9,14 +10,17 @@
 # access.json, for its allowFrom lists and groups, whose ids no line prints, and the bot token,
 # which only the interview and assistant channel lines use, through discord_api to Discord alone;
 # no line carries a secret.
-# Read-only, but for the trust probes' sessions, which it removes.
+# Read-only, but for the trust probes' sessions, which it removes, the lease line's team lease
+# status, which fences this machine when it reads the lease lost, and the walk view line's walk-view
+# check, which on a headless host with Tailscale set up tries seven ports of each online device and
+# writes what it found to checked.json.
 # TEAM_OS_RELEASE names the os-release file to read instead of /etc/os-release, TEAM_1PASSWORD_APP
-# the 1Password app to look for, TEAM_CHROME the browser, TEAM_MEMINFO the file read in place
-# of /proc/meminfo, TEAM_CGROUP_ROOT the directory that stands for / where /proc/sys is read (the
-# tests' seams), and TEAM_DOCTOR_CHECKS, when not empty, the checks to run
-# (the tests' seam, and team-bootstrap's machine stage's, which asks for the team home history line
-# alone): their file names in bin/lib/doctor.d/ ("040-docker.sh 220-lease.sh"), run in name order
-# with every check they read state from, directly or not; a name that is no check file is refused.
+# the 1Password app to look for, TEAM_CHROME the browser, TEAM_MEMINFO the file read in place of
+# /proc/meminfo, TEAM_CGROUP_ROOT the directory that stands for / where /proc/sys is read (the
+# tests' seams), and TEAM_DOCTOR_CHECKS, when not empty, the checks to run (the tests' seam, and
+# team-bootstrap's machine stage's, which asks for the team home history line alone): their file
+# names in bin/lib/doctor.d/ ("040-docker.sh 220-lease.sh"), run in name order with every check they
+# read state from, directly or not; a name that is no check file is refused.
 # Exit 0 nothing failed, 1 a check failed, 2 usage error.
 # The checks, in order, one file each in bin/lib/doctor.d/, sourced in the order of their names
 # (three digits by tens, so a new check goes between two without renaming any), each calling the
@@ -31,10 +35,12 @@ platform_report=1
 # shellcheck disable=SC2034 # read by bin/lib/team.sh
 team_home_report=1
 # --help ends with the checks: each file of bin/lib/doctor.d/ begins with its lines of the list.
+# Its shellcheck directives, a reason's further lines among them, and a line naming what it reads
+# from another check are no part of them.
 help_more() {
   local check
   for check in "$(dirname "${BASH_SOURCE[0]}")"/lib/doctor.d/*.sh; do
-    sed -n '/^# shellcheck /d; /^# reads state from: /d; /^#/!q; s/^# \{0,1\}/  /p' "$check"
+    sed -n '/^# shellcheck disable=/,/^# reads state from: /d; /^# shellcheck /d; /^# reads state from: /d; /^#/!q; s/^# \{0,1\}/  /p' "$check"
   done
 }
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
@@ -43,9 +49,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 json=0
 [[ ${1:-} != --json ]] || json=1
 
-# The run's scratch: err, a command's stderr for first_error, and what a check keeps there.
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+# The run's scratch: err, a command's stderr for first_error, and what a check keeps there. A
+# random name holding "zsh", which a confined session's path may not (bin/lib/confine-session), is
+# made again, so the confine line's sandbox session under it is never refused by chance.
+scratch=$(team_mktemp -d)
+while [[ ${scratch##*/} == *zsh* ]]; do
+  team_tmp_rm "$scratch"
+  scratch=$(team_mktemp -d)
+done
 err=$scratch/err
 : >"$err"
 # Each check's check, verdict, reason and fix, in order, for --json.
@@ -62,10 +73,13 @@ report() {
   printf '%s\n' "$line"
 }
 
-# The first line a command wrote to stderr (in $err), without its "<script>: " prefix.
+# The first line a command wrote to stderr (in $err), without its "<script>: " prefix, the bin/team
+# launcher's "team: " and team project's "team project: " among them.
 first_error() {
   local line
   line=$(grep -m1 . "$err" || true)
+  line=${line#team: }
+  line=${line#team project: }
   printf '%s\n' "${line#team-*: }"
 }
 
@@ -75,6 +89,7 @@ first_problem() {
   local first last
   first=$(first_error)
   last=$(grep . "$err" | tail -n 1)
+  last=${last#team project: }
   last=${last#team-*: }
   [[ $last == "$first" ]] || first+=" (${last##*: })"
   printf '%s\n' "$first"
@@ -83,6 +98,32 @@ first_problem() {
 # <path> with $HOME as ~.
 tilde() {
   printf '%s\n' "${1/#"$HOME"/\~}"
+}
+
+# The fix of a gate daemon line that only a restart of the daemon answers.
+# shellcheck disable=SC2034 # the checks'
+gate_restart="Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
+
+# The PATH the running gate daemon logged at its start, for the gate-agent and gate uv lines: the
+# last line of ~/.no-mistakes/logs/daemon.log with the message "daemon environment ready", its
+# path= value in slog's text form (bare, or double-quoted with \" and \\ escaped). Sets
+# gate_daemon_ok to 0 with no such line: gate_daemon
+# shellcheck disable=SC2034 # read by the checks that call it
+gate_daemon() {
+  local log=$HOME/.no-mistakes/logs/daemon.log line='' rest
+  gate_daemon_ok=0 gate_daemon_path=''
+  [[ ! -f $log ]] || line=$(grep -F 'msg="daemon environment ready"' "$log" | tail -n1) || true
+  [[ $line == *' path='* ]] || return 0
+  rest=${line#* path=}
+  if [[ $rest == \"* ]]; then
+    [[ $rest =~ ^\"(([^\"\\]|\\.)*)\" ]] || return 0
+    rest=${BASH_REMATCH[1]}
+    rest=${rest//\\\"/\"}
+    rest=${rest//\\\\/\\}
+  else
+    rest=${rest%% *}
+  fi
+  gate_daemon_ok=1 gate_daemon_path=$rest
 }
 
 # team_project <argument>... in registry_reply, its answer kept for the same arguments later in the
@@ -97,6 +138,29 @@ project_registry() {
   fi
   registry_reply=$(team_project "$@") || return
   registry_kept[$key]=$registry_reply
+}
+
+# Whether the worker login reaches the records repository (team_home_url), asked of GitHub on that
+# login once a run, bounded to 30 s, so the worker login and team home push lines judge the one
+# answer: sets worker_records to none (GitHub answers 404), unanswered (no answer, or one that says
+# nothing of the repository: a refused token's 401, a rate limit, a 5xx; its reason in
+# worker_records_error) or reaches (any other answer, a refusal's HTTP status such as a 403
+# included).
+worker_records='' worker_records_error=''
+worker_records_reach() {
+  local records
+  [[ -z $worker_records ]] || return 0
+  records=$(team_home_url) records=${records#https://github.com/} records=${records%.git}
+  if with_worker_login bounded 30 gh api "repos/$records" >/dev/null 2>"$err" </dev/null; then
+    worker_records=reaches
+  elif grep -q '(HTTP 404)' "$err"; then
+    worker_records=none
+  elif grep -q '(HTTP [0-9]*)' "$err" && ! grep -Eqi '\(HTTP (401|429|5[0-9][0-9])\)|rate limit' "$err"; then
+    worker_records=reaches
+  else
+    # shellcheck disable=SC2034 # read by the worker login and team home push checks
+    worker_records=unanswered worker_records_error=$(first_error)
+  fi
 }
 
 # The trust line of <project> (or "team home"), from trust_probe in its root <path> with the probe

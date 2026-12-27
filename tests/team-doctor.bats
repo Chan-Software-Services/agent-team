@@ -64,7 +64,9 @@ guard_is() {
 @test "the guard hooks line runs each guard on a harmless call and fails naming each one that does not pass" {
   only_checks 092-guard-hooks.sh
   tools_at arch
-  local passes="PASS guard hooks: scratch-only-edits, command-guard, lease-fence, lease-fence --coordinator and lease-fence --assistant each pass a harmless Bash call (ls), assistant-discord-guard a read of #assistant, and session-records-guard a Read outside the session records"
+  # The content scan reads the owner's details and each registered project's markers.
+  scan_registry
+  local passes="PASS guard hooks: scratch-only-edits, command-guard, team guard fence, team guard fence --coordinator, team guard fence --assistant and session-records-guard each pass a harmless Bash call (ls), assistant-discord-guard a read of #assistant, reply-scan a harmless reply, and session-records-guard a Read outside the session records"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'guard hooks')" "$passes"
   # --json gives the line too.
@@ -72,39 +74,55 @@ guard_is() {
   jq -e '.[] | select(.check == "guard hooks") | .verdict == "PASS" and .fix == ""' <<<"$output"
   # The Discord guard read #assistant itself, asking Discord nothing.
   assert_equal "$(stub_calls curl)" ""
-  # With no team home named, each still decides on ls: lease-fence refuses only what the lease
-  # decides, and the Discord guard needs it only for a reply's files.
+  # With no team home named, each still decides on ls: team guard fence refuses only what the lease
+  # decides, and the Discord guard needs it only for a reply's files; the content scan cannot read
+  # the projects' markers, so it would block every reply, and the line says so.
   rm "$HOME/.config/agent-team/home"
   run env -u TEAM_HOME "$CODE_CHECKOUT/bin/team-doctor"
-  assert_equal "$(line_of 'guard hooks')" "$passes"
+  local fix="fix: fix each hook named, of $CODE_CHECKOUT/bin/hooks or $CODE_CHECKOUT/bin/team's team guard fence, then run team-doctor again"
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), reply-scan exited 2 (\"Blocked: the content scan cannot run: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home; every post is refused until the team home is there, since each project's real-data markers live in it.\"), so each blocks every call it guards; $fix"
   echo "$TEAM_HOME" >"$HOME/.config/agent-team/home"
+  # A missing owner's details file blocks every reply too.
+  mv "$HOME/.config/agent-team/owner-details.json" "$BATS_TEST_TMPDIR/owner-details.json"
+  run_bin -1 team-doctor
+  assert_contains "$(line_of 'guard hooks')" "reply-scan exited 2 (\"Blocked: the content scan cannot run: ~/.config/agent-team/owner-details.json is missing, and every post is refused until it is there."
+  mv "$BATS_TEST_TMPDIR/owner-details.json" "$HOME/.config/agent-team/owner-details.json"
   # A command of its own that fails inside scratch-only-edits (its read of the cwd) ends as the
   # guard's refusal, which the line quotes; the other guards still pass.
   fails_on_call jq '.cwd // empty'
   run_bin -1 team-doctor
-  local fix="fix: fix each hook named in $CODE_CHECKOUT/bin/hooks, then run team-doctor again"
-  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, or a Read outside the session records), scratch-only-edits exited 2 (\"Blocked by scratch-only-edits: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way.\"), so each blocks every call it guards; $fix"
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), scratch-only-edits exited 2 (\"Blocked by scratch-only-edits: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way.\"), so each blocks every call it guards; $fix"
   rm "$BATS_TEST_TMPDIR/stubs/jq"
   # A guard that dies on its own, with or without a word on stderr, and one past its timeout.
   guard_is scratch-only-edits <<<'echo "line 3: broken" >&2; echo more >&2; exit 1'
   guard_is command-guard <<<'exit 127'
-  guard_is lease-fence <<<'[[ $# -eq 0 ]] || exit 124; exit 0'
-  run_bin -1 team-doctor
-  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, or a Read outside the session records), scratch-only-edits exited 1 (\"line 3: broken\"); command-guard exited 127; lease-fence --coordinator did not answer within its 60 s; lease-fence --assistant did not answer within its 60 s, so each blocks every call it guards; $fix"
+  # A team that answers team guard fence alone, and times out with a role flag.
+  printf '#!/usr/bin/env bash\n[[ $# -eq 2 ]] || exit 124\nexit 0\n' >"$BATS_TEST_TMPDIR/team-fence-stub"
+  chmod +x "$BATS_TEST_TMPDIR/team-fence-stub"
+  TEAM_CLI=$BATS_TEST_TMPDIR/team-fence-stub run_bin -1 team-doctor
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), scratch-only-edits exited 1 (\"line 3: broken\"); command-guard exited 127; team guard fence --coordinator did not answer within its 60 s; team guard fence --assistant did not answer within its 60 s, so each blocks every call it guards; $fix"
   # The Discord guard fails on its own input: with no #assistant set, it cannot decide.
   guard_is scratch-only-edits <<<'exit 0'
   guard_is command-guard <<<'exit 0'
-  guard_is lease-fence <<<'exit 0'
   TEAM_ASSISTANT_CHANNEL='' run_bin -1 team-doctor
-  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, or a Read outside the session records), assistant-discord-guard exited 2 (\"Blocked: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so assistant-discord-guard cannot tell #assistant; a guard that cannot decide refuses, so tell Daniel and do not reach it another way.\"), so each blocks every call it guards; $fix"
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), assistant-discord-guard exited 2 (\"Blocked: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so assistant-discord-guard cannot tell #assistant; a guard that cannot decide refuses, so tell Daniel and do not reach it another way.\"), so each blocks every call it guards; $fix"
   # The session records guard fails on its own input too: the others pass a Read it cannot read.
   guard_is session-records-guard <<<'[[ $(jq -r .tool_name) != Read ]] || { echo "Blocked by session-records-guard: broken" >&2; exit 2; }'
   run_bin -1 team-doctor
-  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, or a Read outside the session records), session-records-guard exited 2 (\"Blocked by session-records-guard: broken\"), so each blocks every call it guards; $fix"
-  # Its real call is a Read of a file in the doctor's scratch directory, by a session that is no UUID.
-  guard_is session-records-guard <<<'jq -e ".tool_name == \"Read\" and .session_id == \"team-doctor\" and (.tool_input.file_path | endswith(\"/session-records-guard-probe\")) and (.cwd as \$cwd | .tool_input.file_path | startswith(\$cwd + \"/\"))" >/dev/null'
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), session-records-guard exited 2 (\"Blocked by session-records-guard: broken\"), so each blocks every call it guards; $fix"
+  # One that fails only on the harmless Bash call is named the same way.
+  guard_is session-records-guard <<<'[[ $(jq -r .tool_name) != Bash ]] || { echo "Blocked by session-records-guard: broken on Bash" >&2; exit 2; }'
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), session-records-guard exited 2 (\"Blocked by session-records-guard: broken on Bash\"), so each blocks every call it guards; $fix"
+  # Its real calls are the harmless ls and a Read of a file in the doctor's scratch directory, both
+  # by a session that is no UUID.
+  guard_is session-records-guard <<<'jq -c . >>"$BATS_TEST_TMPDIR/records-guard-calls"'
   run_bin -0 team-doctor
   assert_equal "$(line_of 'guard hooks')" "$passes"
+  assert_equal "$(jq -r '.tool_name + " " + .session_id' "$BATS_TEST_TMPDIR/records-guard-calls")" "Bash team-doctor
+Read team-doctor"
+  jq -se '.[0].tool_input.command == "ls" and (.[1] | (.tool_input.file_path | endswith("/session-records-guard-probe"))
+    and (.cwd as $cwd | .tool_input.file_path | startswith($cwd + "/")))' "$BATS_TEST_TMPDIR/records-guard-calls"
 }
 
 @test "the team home line names the team home and what named it: TEAM_HOME or ~/.config/agent-team/home" {
@@ -158,7 +176,8 @@ guard_is() {
   rm "$HOME/.config/agent-team/home"
   unset TEAM_HOME
   run -1 "$CODE_CHECKOUT/bin/team-doctor"
-  # With no ~/agent-team-records the fix clones it first, since the setting would name a missing directory.
+  # With no ~/agent-team-records the fix clones it first, since the setting would name a missing
+  # directory.
   assert_equal "$(line_of 'team home')" \
     "FAIL team home: neither TEAM_HOME nor ~/.config/agent-team/home names one; fix: clone the team home, then name it: git clone --single-branch --branch dev https://github.com/Chan-Software-Services/agent-team-records.git ~/agent-team-records && git -C ~/agent-team-records remote set-branches --add origin lease && echo agent-team-records > ~/.config/agent-team/home"
   # With no team home there is no fetch or pack to check.
@@ -327,7 +346,7 @@ refs/remotes/origin/lease"
   git -C "${home:?}" fetch -q origin
   run_bin -1 team-doctor
   assert_equal "$(line_of 'team home history')" \
-    "FAIL team home history: $home shares no history with origin's dev, so its history was rewritten since it was cloned (the records rewrite of 2026-10-28, say), and nothing should read or pull it; fix: re-clone it, keeping this one aside, as sops/records-rewrite.md step 10 says: mv $home $home.pre-rewrite, a fresh clone of dev with lease added, its records guard, and the ignored files carried over; never git pull into this clone"
+    "FAIL team home history: $home shares no history with origin's dev, so its history was rewritten since it was cloned (the records rewrite of 2026-10-28, say), and nothing should read or pull it; fix: re-clone it, keeping this one aside, as sops/records-rewrite.md step 10 says: mv $home $home.pre-rewrite, a fresh clone of dev with lease added, its records guard, team-bootstrap --stage machine, and the ignored files carried over; never git pull into this clone"
   # Without origin's dev the line is left out: the fetch line and team-resume say why.
   git -C "${home:?}" update-ref -d refs/remotes/origin/dev
   run_bin -0 team-doctor
@@ -386,7 +405,8 @@ EOF
 # GitHub requiring agent-review from the App, enforced for everyone (protected_by), with no ruleset.
 # gh answers its login, the branch, from $STUB_FIXTURES/branch.json, or fails as
 # $STUB_FIXTURES/branch.err says, its rulesets' rules from $STUB_FIXTURES/rules.json and ruleset
-# <id> from $STUB_FIXTURES/ruleset-<id>.json (ruleset_pin writes both).
+# <id> from $STUB_FIXTURES/ruleset-<id>.json (ruleset_pin writes both); Conventioner's main, the
+# base of a project a test lists (review_app_lists), from $STUB_FIXTURES/listed/ (listed_pin).
 review_app_machine() {
   review_app_on
   register agent-team Chan-Software-Services/agent-team direct-pr git
@@ -406,6 +426,9 @@ case $* in
     cat "$STUB_FIXTURES/branch.json" ;;
   'api repos/Chan-Software-Services/agent-team/rules/branches/dev --paginate') cat "$STUB_FIXTURES/rules.json" ;;
   'api repos/Chan-Software-Services/agent-team/rulesets/'*) cat "$STUB_FIXTURES/ruleset-${2##*/}.json" ;;
+  'api repos/Chan-Software-Services/Conventioner/branches/main') cat "$STUB_FIXTURES/listed/branch.json" ;;
+  'api repos/Chan-Software-Services/Conventioner/rules/branches/main --paginate') cat "$STUB_FIXTURES/listed/rules.json" ;;
+  'api repos/Chan-Software-Services/Conventioner/rulesets/'*) cat "$STUB_FIXTURES/listed/ruleset-${2##*/}.json" ;;
   *) echo "gh stub: unplanned call: $*" >&2; exit 127 ;;
 esac
 EOF
@@ -433,6 +456,22 @@ ruleset_pin() {
     jq -s '{id: 7, name: "dev", enforcement: "active", bypass_actors: .}' >"$STUB_FIXTURES/ruleset-7.json"
   echo '{"name": "dev", "protected": true, "protection": {"enabled": false,
     "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}}}' >"$STUB_FIXTURES/branch.json"
+}
+
+# listed_pin <app id|none> [<actor type>...]: Conventioner's main on GitHub held by its ruleset
+# 27548362 (main) alone, as ruleset_pin holds dev: requiring test from GitHub Actions and
+# agent-review from App <app id> (none: from any source), each <actor type> a bypass actor of it
+# with id 1, and no classic protection.
+listed_pin() {
+  mkdir -p "$STUB_FIXTURES/listed"
+  jq -n --arg app "$1" '[{type: "required_status_checks", ruleset_id: 27548362, parameters: {strict_required_status_checks_policy: false,
+    required_status_checks: [{context: "test", integration_id: 15368},
+      ({context: "agent-review"} + if $app == "none" then {} else {integration_id: ($app | tonumber)} end)]}}]' \
+    >"$STUB_FIXTURES/listed/rules.json"
+  printf '%s\n' "${@:2}" | jq -R 'select(. != "") | {actor_id: 1, actor_type: ., bypass_mode: "always"}' |
+    jq -s '{id: 27548362, name: "main", enforcement: "active", bypass_actors: .}' >"$STUB_FIXTURES/listed/ruleset-27548362.json"
+  echo '{"name": "main", "protected": true, "protection": {"enabled": false,
+    "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}}}' >"$STUB_FIXTURES/listed/branch.json"
 }
 
 @test "with no bin/lib/review-app the review app line passes, saying the App is off, and reads nothing from GitHub" {
@@ -539,7 +578,88 @@ ruleset_pin() {
   # The registry without agent-team: conventioner and site, neither the team's own.
   sed -i '/^\[agent-team/,$d' "$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor
-  assert_equal "$(line_of 'review app')" "FAIL review app: the reviewer App team-reviewer (123456) is on, but no registered project is the team's own, so no base's rules are read; fix: register agent-team in projects.toml (team-project --help)"
+  assert_equal "$(line_of 'review app')" "FAIL review app: the reviewer App team-reviewer (123456) is on, but no registered project is the team's own, so no base's rules are read; fix: register agent-team in projects.toml (team project --help=full)"
+}
+
+@test "the review app line reads each listed project's base after the team's own, and fails on its pin missing with step 3 of the listed projects' steps" {
+  only_checks 112-review-app.sh
+  review_app_machine
+  review_app_lists Chan-Software-Services/Conventioner
+  local key="its key ~/.config/agent-team/review-app.pem is in place with mode 600"
+  listed_pin 123456
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'review app')" "PASS review app: the reviewer App team-reviewer (123456) is on: $key, and dev's protection and rulesets on Chan-Software-Services/agent-team, main's protection and rulesets on Chan-Software-Services/Conventioner require agent-review from it, enforced for everyone"
+  assert_equal "$(stub_calls gh | jq -r '.[1]')" "repos/Chan-Software-Services/agent-team/branches/dev
+repos/Chan-Software-Services/agent-team/rules/branches/dev
+repos/Chan-Software-Services/Conventioner/branches/main
+repos/Chan-Software-Services/Conventioner/rules/branches/main
+repos/Chan-Software-Services/Conventioner/rulesets/27548362"
+  listed_pin none
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'review app')" "FAIL review app: main's protection and rulesets on Chan-Software-Services/Conventioner do not require agent-review from the reviewer App 123456, so GitHub does not hold its check; fix: Daniel pins agent-review to App 123456 in main's required checks on Chan-Software-Services/Conventioner, step 3 of sops/merging.md's \"Other projects behind the reviewer App\""
+  listed_pin 999
+  run_bin -1 team-doctor
+  assert_contains "$(line_of 'review app')" "FAIL review app: main's protection and rulesets on Chan-Software-Services/Conventioner do not require agent-review from the reviewer App 123456"
+  # Its bypass actor has the team's own fix.
+  listed_pin 123456 Integration
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'review app')" "FAIL review app: main's ruleset main (27548362) on Chan-Software-Services/Conventioner lets Integration 1 (always) merge past its required checks; fix: Daniel removes the bypass actors of ruleset main (27548362) on Chan-Software-Services/Conventioner"
+  # The team's own base is read first, and keeps step 6.
+  protected_by none everyone
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'review app')" "FAIL review app: dev's protection and rulesets on Chan-Software-Services/agent-team do not require agent-review from the reviewer App 123456, so GitHub does not hold its check; fix: Daniel takes step 6 of sops/merging.md, agent-review pinned to App 123456 in dev's required checks"
+  # With nothing listed, or the App off, Conventioner's base is not read.
+  protected_by 123456 everyone
+  review_app_lists
+  : >"$STUB_CALLS/gh.log"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'review app')" "PASS review app: the reviewer App team-reviewer (123456) is on: $key, and dev's protection and rulesets on Chan-Software-Services/agent-team require agent-review from it, enforced for everyone"
+  assert_equal "$(stub_calls gh | jq -r '.[1]' | grep -c Conventioner || true)" 0
+}
+
+@test "the review app line fails on a malformed bin/lib/review-app-repos naming it, before reading the registry, and reads no list while the App is off" {
+  only_checks 112-review-app.sh
+  review_app_machine
+  local list=$CODE_CHECKOUT/bin/lib/review-app-repos
+  local fail="FAIL review app: $list is not one <owner>/<name> line per repository; fix: give bin/lib/review-app-repos one <owner>/<name> line per repository through a PR to dev"
+  review_app_lists Chan-Software-Services/Conventioner https://github.com/owner/site
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'review app')" "$fail"
+  assert_equal "$(stub_calls gh)" ""
+  rm "$list"
+  mkdir "$list"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'review app')" "$fail"
+  # Before the registry: a registry that cannot be read is not what the line names.
+  echo 'nonsense = [' >>"$TEAM_HOME/projects.toml"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'review app')" "$fail"
+  review_app_off
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'review app')" "PASS review app: off, since no bin/lib/review-app names the reviewer App: the team's own project merges on the per-head word alone"
+}
+
+@test "the review app line warns, once every base passes, on each listed repository no registered project has" {
+  only_checks 112-review-app.sh
+  review_app_machine
+  listed_pin 123456
+  local pass="the reviewer App team-reviewer (123456) is on: its key ~/.config/agent-team/review-app.pem is in place with mode 600, and dev's protection and rulesets on Chan-Software-Services/agent-team, main's protection and rulesets on Chan-Software-Services/Conventioner require agent-review from it, enforced for everyone"
+  review_app_lists Chan-Software-Services/Conventioner owner/typo
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'review app')" "WARN review app: $pass; bin/lib/review-app-repos lists owner/typo, which no registered project has, so its agent-review is not held; fix: register it in projects.toml or remove it from bin/lib/review-app-repos through a PR to dev"
+  review_app_lists owner/typo Chan-Software-Services/Conventioner other/missing
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'review app')" "WARN review app: $pass; bin/lib/review-app-repos lists owner/typo, other/missing, which no registered project has, so their agent-review is not held; fix: register them in projects.toml or remove them from bin/lib/review-app-repos through a PR to dev"
+  # A failing base is named first.
+  listed_pin none
+  run_bin -1 team-doctor
+  assert_contains "$(line_of 'review app')" "FAIL review app: main's protection and rulesets on Chan-Software-Services/Conventioner do not require"
+  # Matched as the bar matches: in any case, and at the end of the repository's moves, so the team's
+  # own listed under its old owner is registered.
+  listed_pin 123456
+  review_app_lists chan-software-services/conventioner chanjdaniel/agent-team
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'review app')" "PASS review app: $pass"
 }
 
 @test "the config line warns on each difference but the plugins, with team-config's commands" {
@@ -547,11 +667,22 @@ ruleset_pin() {
   tools_at arch
   run_bin -0 team-doctor
   assert_equal "$(line_of config)" "PASS config: this machine's Claude config is the team home's"
+  # A skill the code ships, left in machine/claude/: only its removal there clears the line.
+  mkdir -p "$CODE_CHECKOUT/claude/skills/consult" "$TEAM_HOME/machine/claude/skills/consult"
+  echo "The code's." >"$CODE_CHECKOUT/claude/skills/consult/SKILL.md"
+  cp -R "$CODE_CHECKOUT/claude/skills/consult" "$HOME/.claude/skills/"
+  echo "An older copy." >"$TEAM_HOME/machine/claude/skills/consult/SKILL.md"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: skill consult is the code's: remove it from machine/claude/; fix: remove machine/claude/skills/consult/"
+  mv "$TEAM_HOME/machine/claude/skills/consult" "$BATS_TEST_TMPDIR/consult"
   echo '{"model": "sonnet"}' >"$HOME/.claude/settings.json"
   rm -r "${HOME:?}/.claude/skills/tdd"
   echo '[{"id": "discord@claude-plugins-official", "scope": "user", "enabled": false}]' >"$STUB_FIXTURES/plugins.json"
   run_bin -1 team-doctor
   assert_equal "$(line_of config)" "WARN config: settings.json differs, skill tdd missing; fix: team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
+  mv "$BATS_TEST_TMPDIR/consult" "$TEAM_HOME/machine/claude/skills/consult"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of config)" "WARN config: settings.json differs, skill consult is the code's: remove it from machine/claude/, skill tdd missing; fix: remove machine/claude/skills/consult/; team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
   # Without the team home's config, the line says what team-config said.
   rm -r "${TEAM_HOME:?}/machine/claude"
   run_bin -1 team-doctor
@@ -559,11 +690,62 @@ ruleset_pin() {
   assert_contains "$(line_of plugins)" "FAIL plugins: unknown, since team-config diff did not answer: no machine/claude/"
 }
 
-@test "the plugins line fails on each marketplace or plugin of plugins.txt missing here, with the commands that add them" {
+@test "the config line's fix for an agent that models.toml gives no model names that file, ahead of team-config's commands for any other difference" {
+  only_checks 120-config.sh
+  tools_at arch
+  local name commands
+  commands="team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
+  mkdir -p "$CODE_CHECKOUT/claude/agents"
+  for name in assistant consultant; do
+    printf '%s\n' '---' "name: $name" 'model: @MODEL@' '---' 'Answer.' >"$CODE_CHECKOUT/claude/agents/$name.md"
+  done
+  # Neither apply nor capture gives an agent its model, so they are no fix of these items.
+  echo '"default" = { effort = "high" }' >"$TEAM_HOME/models.toml"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: agent assistant no model, agent consultant no model; fix: give assistant and consultant each its model in $TEAM_HOME/models.toml, as sops/models.md says"
+  rm "$CODE_CHECKOUT/claude/agents/assistant.md"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: agent consultant no model; fix: give consultant its model in $TEAM_HOME/models.toml, as sops/models.md says"
+  echo '{"model": "sonnet"}' >"$HOME/.claude/settings.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: settings.json differs, agent consultant no model; fix: give consultant its model in $TEAM_HOME/models.toml, as sops/models.md says; $commands"
+  # A models.toml that cannot be read gives no agent a model either.
+  echo 'default = [' >"$TEAM_HOME/models.toml"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: settings.json differs, agent consultant models.toml unreadable; fix: make $TEAM_HOME/models.toml readable, as sops/models.md says; $commands"
+}
+
+@test "the plugins line fails on each marketplace or plugin of plugins.txt missing here, with the commands that add them, and never on a built-in one" {
   only_checks 120-config.sh
   tools_at arch
   run_bin -0 team-doctor
   assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
+  # A built-in plugin comes and goes with a flag of Claude Code's: one still listed, its flag off,
+  # is a config difference naming its removal, never a missing plugin.
+  cp "$TEAM_HOME/machine/claude/plugins.txt" "$BATS_TEST_TMPDIR/plugins.txt"
+  echo 'plugin cc-plugin-easel@builtin' >>"$TEAM_HOME/machine/claude/plugins.txt"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
+  assert_equal "$(line_of config)" "WARN config: plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: remove the line plugin cc-plugin-easel@builtin from machine/claude/plugins.txt"
+  run ! grep -F "claude plugin install" <<<"$output"
+  # Its flag on it is the same, and one shown that plugins.txt does not list is no difference.
+  cp "$STUB_FIXTURES/plugins.json" "$BATS_TEST_TMPDIR/plugins.json"
+  jq '. + [{id: "cc-plugin-easel@builtin", scope: "user"}, {id: "cc-plugin-verbs@builtin", scope: "user"}]' \
+    "$BATS_TEST_TMPDIR/plugins.json" >"$STUB_FIXTURES/plugins.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
+  assert_equal "$(line_of config)" "WARN config: plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: remove the line plugin cc-plugin-easel@builtin from machine/claude/plugins.txt"
+  run ! grep -F "claude plugin install" <<<"$output"
+  cp "$BATS_TEST_TMPDIR/plugins.json" "$STUB_FIXTURES/plugins.json"
+  cp "$HOME/.claude/settings.json" "$BATS_TEST_TMPDIR/settings.json"
+  echo '{"model": "sonnet"}' >"$HOME/.claude/settings.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: settings.json differs, plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: remove the line plugin cc-plugin-easel@builtin from machine/claude/plugins.txt; team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
+  cp "$BATS_TEST_TMPDIR/settings.json" "$HOME/.claude/settings.json"
+  echo 'plugin cc-plugin-verbs@builtin' >>"$TEAM_HOME/machine/claude/plugins.txt"
+  run_bin -0 team-doctor
+  assert_contains "$(line_of config)" "; fix: remove the lines plugin cc-plugin-easel@builtin, plugin cc-plugin-verbs@builtin from machine/claude/plugins.txt"
+  cp "$BATS_TEST_TMPDIR/plugins.txt" "$TEAM_HOME/machine/claude/plugins.txt"
   echo '[]' >"$STUB_FIXTURES/marketplaces.json"
   echo '[{"id": "discord@claude-plugins-official", "scope": "user", "enabled": false},
     {"id": "ponder@claude-plugins-official", "scope": "user", "enabled": true}]' >"$STUB_FIXTURES/plugins.json"
@@ -686,11 +868,16 @@ ruleset_pin() {
   printf '%s\n' '# early         A check dropped in between the first two.' '# shellcheck shell=bash' '' \
     'report early PASS "after os"' >"$checks_dir/015-early.sh"
   printf '%s\n' '# late          A check dropped in after the last,' '#               on two lines.' '# shellcheck shell=bash' '' \
-    'report late WARN "after offline" "nothing"' >"$checks_dir/999-late.sh"
+    'report late WARN "after disk" "nothing"' >"$checks_dir/999-late.sh"
+  # A directive of shellcheck's can run to a second line, then a line of what the check reads: none
+  # of them is a line of --help.
+  printf '%s\n' '# wide          A check with a directive of shellcheck'"'"'s that runs on.' \
+    '# shellcheck disable=SC2154 # a reason that runs' '# on to a second line' '#' \
+    '# reads state from: 010-os.sh' '' 'report wide PASS "after early"' >"$checks_dir/016-wide.sh"
   run_bin -0 team-doctor
-  assert_equal "$(checks | head -n 2)" $'os\nearly'
-  assert_equal "$(checks | tail -n 2)" $'offline\nlate'
-  assert_equal "$(line_of late)" "WARN late: after offline; fix: nothing"
+  assert_equal "$(checks | head -n 3)" $'os\nearly\nwide'
+  assert_equal "$(checks | tail -n 2)" $'disk\nlate'
+  assert_equal "$(line_of late)" "WARN late: after disk; fix: nothing"
   local order
   order=$(checks)
   run_bin -0 --separate-stderr team-doctor --json
@@ -698,21 +885,27 @@ ruleset_pin() {
   run_bin -0 team-doctor --help
   assert_equal "$(grep -A 2 '^  os  ' <<<"$output" | tail -n 1)" "  early         A check dropped in between the first two."
   assert_equal "$(tail -n 2 <<<"$output")" $'  late          A check dropped in after the last,\n                on two lines.'
+  assert_equal "$(grep '^  wide  ' <<<"$output")" "  wide          A check with a directive of shellcheck's that runs on."
+  assert_equal "$(grep -c 'a reason that runs\|on to a second line\|reads state from' <<<"$output" || true)" 0
 }
 
 @test "TEAM_DOCTOR_CHECKS runs the checks it names and those they read state from, each line as in a whole run, and refuses a name that is no check" {
   tools_at arch
   run_bin -0 team-doctor
-  local whole=$output check read reads own declared
+  # Ages move on between one run and the next, so the lines are compared without them.
+  local ageless='s/[0-9]+ (minutes|min) ago/N \1 ago/g'
+  local whole check read reads own declared
+  whole=$(sed -E "$ageless" <<<"$output")
   local -A alone=()
-  # Each check alone prints lines of the whole run, in its order: its own (none for the Homebrew
-  # and power checks on Arch, nor the salvage check with nothing to salvage, nor the Rust check in a
-  # code checkout without rust-toolchain.toml) and those it reads
-  # state from. A check that prints nothing without its state (the docker check with no os, say)
-  # shows a lost reads line by printing no line of its own, so each other check must print one
-  # beyond those its declared checks print alone.
+  # Each check alone prints lines of the whole run, in its order: its own (none for the Homebrew and
+  # power checks on Arch, nor the salvage check with nothing to salvage, nor the Rust and teamd
+  # checks in a code checkout without rust-toolchain.toml, nor the walk view check on a host with a
+  # screen) and those it reads state from. A check that prints nothing without its state (the docker
+  # check with no os, say) shows a lost reads line by printing no line of its own, so each other
+  # check must print one beyond those its declared checks print alone.
   for check in "$CODE_CHECKOUT"/bin/lib/doctor.d/*.sh; do
     TEAM_DOCTOR_CHECKS=${check##*/} run_bin -0 team-doctor
+    output=$(sed -E "$ageless" <<<"$output")
     assert_equal "$(grep -xFf <(printf '%s\n' "$output") <<<"$whole")" "$output"
     alone[${check##*/}]=$output
     reads=''
@@ -721,7 +914,7 @@ ruleset_pin() {
       reads+=${alone[$read]}$'\n'
     done
     own=$(printf '%s' "$output" | grep -cvxFf <(printf '%s' "$reads") || true)
-    [[ ${check##*/} == @(020-homebrew|035-rust|230-salvage|248-power).sh ]] || ((own > 0)) || {
+    [[ ${check##*/} == @(020-homebrew|035-rust|036-teamd|192-walk-view|230-salvage|248-power).sh ]] || ((own > 0)) || {
       echo "${check##*/} alone prints no line of its own: $output" >&2
       return 1
     }

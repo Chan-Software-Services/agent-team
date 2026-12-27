@@ -1,0 +1,123 @@
+{
+  "wireMagic": "pb3",
+  "events": [
+    {
+      "tStartMs": 0,
+      "dDurationMs": 83000,
+      "id": 1,
+      "wpWinPosId": 1,
+      "wsWinStyleId": 1
+    },
+    {
+      "tStartMs": 120,
+      "dDurationMs": 3000,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": "lay",
+          "acAsrConf": 0
+        },
+        {
+          "utf8": " the",
+          "acAsrConf": 0
+        },
+        {
+          "utf8": " sheet",
+          "acAsrConf": 0
+        },
+        {
+          "utf8": " flat",
+          "acAsrConf": 0
+        }
+      ]
+    },
+    {
+      "tStartMs": 1900,
+      "wWinId": 1,
+      "aAppend": 1,
+      "segs": [
+        {
+          "utf8": "\n"
+        }
+      ]
+    },
+    {
+      "tStartMs": 1910,
+      "dDurationMs": 3000,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": "lay the sheet flat\n",
+          "acAsrConf": 0
+        },
+        {
+          "utf8": "fold",
+          "acAsrConf": 0
+        },
+        {
+          "utf8": " it",
+          "acAsrConf": 0
+        },
+        {
+          "utf8": " in",
+          "acAsrConf": 0
+        },
+        {
+          "utf8": " half",
+          "acAsrConf": 0
+        }
+      ]
+    },
+    {
+      "tStartMs": 4000,
+      "wWinId": 1,
+      "aAppend": 1,
+      "segs": [
+        {
+          "utf8": "\n"
+        }
+      ]
+    },
+    {
+      "tStartMs": 4010,
+      "dDurationMs": 3000,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": "fold it in half",
+          "acAsrConf": 0
+        }
+      ]
+    },
+    {
+      "tStartMs": 6010,
+      "dDurationMs": 3000,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": "lay the sheet flat\nfold it in half\npress",
+          "acAsrConf": 0
+        },
+        {
+          "utf8": " the",
+          "acAsrConf": 0
+        },
+        {
+          "utf8": " crease",
+          "acAsrConf": 0
+        }
+      ]
+    },
+    {
+      "tStartMs": 8010,
+      "dDurationMs": 3000,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": " [Music] ",
+          "acAsrConf": 0
+        }
+      ]
+    }
+  ]
+}

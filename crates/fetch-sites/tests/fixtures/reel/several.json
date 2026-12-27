@@ -1,0 +1,113 @@
+{
+  "_type": "playlist",
+  "id": "Cinvented04",
+  "title": "Post by lantern.kitchen",
+  "description": "How to fold a paper lantern in four steps.\n\n1. Fold the sheet in half.\n2. Cut the slits.\n3. Roll it.\n4. Glue the handle.",
+  "entries": [
+    {
+      "id": "10000000001",
+      "title": "Video 1",
+      "description": null,
+      "duration": 12.5,
+      "formats": [
+        {
+          "format_id": "dash-onead",
+          "url": "https://scontent-a.cdninstagram.com/v/one-audio.mp4?sig=made-up",
+          "ext": "m4a",
+          "vcodec": "none",
+          "acodec": "mp4a.40.5",
+          "abr": 64.1,
+          "protocol": "https"
+        },
+        {
+          "format_id": "one-v0",
+          "url": "https://scontent-a.cdninstagram.com/v/one-640.mp4?sig=made-up",
+          "width": 360,
+          "height": 640,
+          "ext": "mp4",
+          "protocol": "https"
+        },
+        {
+          "format_id": "one-v1",
+          "url": "https://scontent-a.cdninstagram.com/v/one-1280.mp4?sig=made-up",
+          "width": 720,
+          "height": 1280,
+          "ext": "mp4",
+          "protocol": "https"
+        }
+      ],
+      "playlist_index": 1,
+      "webpage_url": "https://www.instagram.com/p/Cinvented04/",
+      "original_url": "https://www.instagram.com/p/Cinvented04/",
+      "webpage_url_basename": "Cinvented04",
+      "webpage_url_domain": "instagram.com",
+      "extractor": "Instagram",
+      "extractor_key": "Instagram"
+    },
+    {
+      "id": "10000000002",
+      "title": "Video 2",
+      "description": null,
+      "duration": null,
+      "formats": [],
+      "playlist_index": 2,
+      "webpage_url": "https://www.instagram.com/p/Cinvented04/",
+      "original_url": "https://www.instagram.com/p/Cinvented04/",
+      "webpage_url_basename": "Cinvented04",
+      "webpage_url_domain": "instagram.com",
+      "extractor": "Instagram",
+      "extractor_key": "Instagram"
+    },
+    {
+      "id": "10000000003",
+      "title": "Video 3",
+      "description": null,
+      "duration": 20.0,
+      "formats": [
+        {
+          "format_id": "dash-threead",
+          "url": "https://scontent-a.cdninstagram.com/v/three-audio.mp4?sig=made-up",
+          "ext": "m4a",
+          "vcodec": "none",
+          "acodec": "mp4a.40.5",
+          "abr": 64.1,
+          "protocol": "https"
+        },
+        {
+          "format_id": "three-v0",
+          "url": "https://scontent-a.cdninstagram.com/v/three-640.mp4?sig=made-up",
+          "width": 360,
+          "height": 640,
+          "ext": "mp4",
+          "protocol": "https"
+        },
+        {
+          "format_id": "three-v1",
+          "url": "https://scontent-a.cdninstagram.com/v/three-1280.mp4?sig=made-up",
+          "width": 720,
+          "height": 1280,
+          "ext": "mp4",
+          "protocol": "https"
+        }
+      ],
+      "playlist_index": 3,
+      "webpage_url": "https://www.instagram.com/p/Cinvented04/",
+      "original_url": "https://www.instagram.com/p/Cinvented04/",
+      "webpage_url_basename": "Cinvented04",
+      "webpage_url_domain": "instagram.com",
+      "extractor": "Instagram",
+      "extractor_key": "Instagram"
+    }
+  ],
+  "playlist_count": 3,
+  "channel": "lantern.kitchen",
+  "uploader": "The Lantern Kitchen",
+  "uploader_id": "10000000001",
+  "timestamp": 1790000000,
+  "webpage_url": "https://www.instagram.com/p/Cinvented04/",
+  "original_url": "https://www.instagram.com/p/Cinvented04/",
+  "webpage_url_basename": "Cinvented04",
+  "webpage_url_domain": "instagram.com",
+  "extractor": "Instagram",
+  "extractor_key": "Instagram"
+}

@@ -18,6 +18,7 @@ teardown() {
 
 setup() {
   sandbox
+  login_off_checkout
   fake_service_managers
   fake_placement
   stub_command uname no-mistakes
@@ -27,6 +28,7 @@ setup() {
   UNITS=$HOME/.config/systemd/user
   STATE_DIR=$HOME/.local/state/agent-team/capacity
   mkdir -p "$UNITS"
+  week_reading 10
   stub_script claude <<'EOF'
 case $* in
   'agents --json') cat "$STUB_FIXTURES/agents.json" 2>/dev/null || echo '[]' ;;
@@ -95,9 +97,50 @@ placements() {
     | [$c[7], $c[$s + 2]] + $c[$p + 3:$p + 3 + ($c[$p + 2] | tonumber)] | join(" ")'
 }
 
+# full_cores: the load file reading 2 per core on the sandbox's 12 cores, over load_per_core's 1.5.
+full_cores() {
+  load_file '0 24.00 0 1/200 4242'
+}
+
+CORES_FULL="the machine's cores are full: load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more"
+
+# waits <role> [<task>]: admit refuses that session for the CPU, printing no id.
+waits() {
+  run_bin -75 --separate-stderr team-capacity admit --kind "session:$1" ${2:+--task "$2"}
+  assert_equal "$output|$stderr" "|no room for session:$1: $CORES_FULL; room comes when the running work eases"
+}
+
+# goes <kind> [<task>]: admit --dry-run finds room for it.
+goes() {
+  run_bin -0 team-capacity admit --kind "$1" ${2:+--task "$2"} --dry-run
+  assert_contains "$output" "room for $1 at full (90%): "
+}
+
+# week_holds <used> <said> [<reserve>]: with the week at <used>%, admit and its dry run refuse a
+# builder, saying <said>% and the <reserve> (95 unless given), and print no id.
+week_holds() {
+  local dry
+  week_reading "$1" 0 "$RESETS"
+  for dry in '' --dry-run; do
+    run_bin -75 --separate-stderr team-capacity admit --kind session:builder ${dry:+"$dry"}
+    assert_equal "$output|$stderr" \
+      "|no room for session:builder: the week is at $2%, at its ${3:-95}% reserve; it resets $RESET"
+  done
+}
+
+# week_unknown <why>: admit and its dry run each admit a builder, saying <why> in one stderr line.
+week_unknown() {
+  local dry
+  for dry in --dry-run ''; do
+    run_bin -0 --separate-stderr team-capacity admit --kind session:builder ${dry:+"$dry"}
+    assert_equal "$stderr" "team-capacity: $1, so its reserve is not held"
+    assert_contains "$output" "session:builder at full (90%): "
+  done
+}
+
 @test "a malformed command line is a usage error" {
   run_bin -2 team-capacity
-  assert_contains "$output" "usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | status [--json] [--stored] | costs [--json]"
+  assert_contains "$output" "usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | load [--json] | status [--json] [--stored] | costs [--json]"
   run_bin -2 team-capacity nope
   assert_contains "$output" "unknown subcommand 'nope'"
   run_bin -2 team-capacity install now
@@ -107,7 +150,12 @@ placements() {
   run_bin -2 team-capacity admit
   assert_contains "$output" "admit needs --kind <kind>"
   run_bin -2 team-capacity admit --kind builder
-  assert_contains "$output" "--kind takes session:<role>, stack:<project>, heavy:<kind> or gate"
+  assert_contains "$output" "--kind takes session:<role>, stack:<project> or gate"
+  local run_kind
+  for run_kind in heavy:tests-run test:agent-team:bats; do
+    run_bin -2 team-capacity admit --kind "$run_kind" --task T7
+    assert_contains "$output" "a $run_kind run is admitted by its run table entry: admit --entry <id>"
+  done
   run_bin -2 team-capacity admit --kind session:builder --task 7
   assert_contains "$output" "--task takes a task, T<n>"
   run_bin -2 team-capacity admit --kind stack:shop --seed-bytes 1.5
@@ -139,7 +187,8 @@ restarted the gate's daemon no-mistakes-daemon-60757c3c.service into agent-team.
   run ! grep -qE '^(CPUQuota|MemoryHigh|MemoryMax)=' "$UNITS/agent-team.slice"
   assert_equal "$(cat "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf")" "# team-capacity install: every gate run in the team's slice.
 [Service]
-Slice=agent-team.slice"
+Slice=agent-team.slice
+OOMScoreAdjust=1000"
   assert_equal "$(stub_calls systemctl | jq -c 'select(.[1] == "daemon-reload")')" '["--user","daemon-reload"]'
   # Only the running daemon restarts: the stopped one starts in the slice when it next starts.
   assert_equal "$(stub_calls no-mistakes)" '["daemon","restart"]'
@@ -184,6 +233,189 @@ reloaded the user manager"
   assert_contains "$output" "the user's systemd does not answer (systemctl --user daemon-reload: Failed to connect to user scope bus"
 }
 
+# The gate's daemon <hash>'s process <pid>, running in the slice with GH_CONFIG_DIR=<dir> in its
+# environment, or none with no <dir>: daemon_process <hash> <pid> [<dir>]
+daemon_process() {
+  local unit=no-mistakes-daemon-$1.service
+  echo "$2" >"$HOME/.fake-systemd/$unit.MainPID"
+  fake_process "$2" 1 "$(user_cgroup "$unit" agent-team.slice)" no-mistakes daemon run
+  if [[ -n ${3:-} ]]; then
+    printf '%s\0' PATH=/usr/bin "GH_CONFIG_DIR=$3" >"$TEAM_CGROUP_ROOT/proc/$2/environ"
+  else
+    printf '%s\0' PATH=/usr/bin >"$TEAM_CGROUP_ROOT/proc/$2/environ"
+  fi
+}
+
+# Make no-mistakes daemon restart do what systemd does for the daemon <hash>: start a new process
+# in the slice with the environment its drop-in names: restart_from_drop_in <hash>
+restart_from_drop_in() {
+  printf '%s\n' "hash=$1" >"$STUB_FIXTURES/restart-hash"
+  stub_script no-mistakes <<'EOF'
+[[ $* == "daemon restart" ]] || { echo "no-mistakes stub: unplanned call: $*" >&2; exit 127; }
+source "$STUB_FIXTURES/restart-hash"
+unit=no-mistakes-daemon-$hash.service state=$HOME/.fake-systemd
+pid=$(($(cat "$state/$unit.MainPID") + 1))
+echo "$pid" >"$state/$unit.MainPID"
+echo "/user.slice/user-$(id -u).slice/user@$(id -u).service/agent.slice/agent-team.slice/$unit" >"$state/$unit.ControlGroup"
+mkdir -p "$TEAM_CGROUP_ROOT/proc/$pid"
+dir=$(sed -n 's/^Environment="GH_CONFIG_DIR=\([^"]*\)".*/\1/p' "$HOME/.config/systemd/user/$unit.d/agent-team.conf")
+{ printf '%s\0' PATH=/usr/bin; [[ -z $dir ]] || printf '%s\0' "GH_CONFIG_DIR=$dir"; } >"$TEAM_CGROUP_ROOT/proc/$pid/environ"
+echo "daemon restarted"
+EOF
+}
+
+# The drop-in as install writes it without the worker login, byte for byte.
+DROP_IN_NO_LOGIN="# team-capacity install: every gate run in the team's slice.
+[Service]
+Slice=agent-team.slice
+OOMScoreAdjust=1000
+"
+
+@test "install with the worker login on names its gh directory in the drop-in, restarts an idle daemon already in the slice onto it, and a second install changes nothing" {
+  worker_login_off
+  gate_daemon 60757c3c inactive
+  run_bin -0 team-capacity install
+  worker_login_on
+  gate_daemon 60757c3c active "$(user_cgroup no-mistakes-daemon-60757c3c.service agent-team.slice)"
+  daemon_process 60757c3c 700
+  : >"$STUB_CALLS/systemctl.log" && : >"$STUB_CALLS/no-mistakes.log"
+  restart_from_drop_in 60757c3c
+  run_bin -0 team-capacity install
+  assert_equal "$output" "wrote ~/.config/systemd/user/no-mistakes-daemon-60757c3c.service.d/agent-team.conf
+reloaded the user manager
+restarted the gate's daemon no-mistakes-daemon-60757c3c.service onto the worker login team-worker-bot (no pipeline was running)"
+  assert_equal "$(cat "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf")" "# team-capacity install: every gate run in the team's slice.
+[Service]
+Slice=agent-team.slice
+OOMScoreAdjust=1000
+Environment=\"GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker\" \"GH_TOKEN=\" \"GITHUB_TOKEN=\""
+  assert_equal "$(tr '\0' '\n' <"$TEAM_CGROUP_ROOT/proc/701/environ" | grep '^GH_CONFIG_DIR=')" "GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker"
+  assert_equal "$(stub_calls no-mistakes)" '["daemon","restart"]'
+
+  : >"$STUB_CALLS/systemctl.log" && : >"$STUB_CALLS/no-mistakes.log"
+  run_bin -0 team-capacity install
+  assert_equal "$output" "agent-team.slice and the gate's drop-ins are installed, and the gate's daemon runs in the slice: nothing to do"
+  assert_equal "$(stub_calls systemctl | jq -c 'select(.[1] != "show")')" ""
+  assert_equal "$(stub_calls no-mistakes)" ""
+
+  # A daemon on the worker's directory that still holds a token, which would answer before it, is
+  # on another login than its drop-in names, and restarts.
+  printf '%s\0' PATH=/usr/bin "GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker" GH_TOKEN=fixture-token \
+    >"$TEAM_CGROUP_ROOT/proc/701/environ"
+  run_bin -0 team-capacity install
+  assert_equal "$output" "restarted the gate's daemon no-mistakes-daemon-60757c3c.service onto the worker login team-worker-bot (no pipeline was running)"
+}
+
+@test "install quotes the worker login's directory in the drop-in, so systemd keeps a home path with a blank in it whole" {
+  local home="$HOME/a home"
+  local units=$home/.config/systemd/user
+  mkdir -p "$units"
+  HOME=$home worker_login_on
+  HOME=$home UNITS=$units gate_daemon 60757c3c inactive
+  HOME=$home run_bin -0 team-capacity install
+  assert_equal "$(grep '^Environment=' "$units/no-mistakes-daemon-60757c3c.service.d/agent-team.conf")" \
+    "Environment=\"GH_CONFIG_DIR=$home/.config/agent-team/gh-worker\" \"GH_TOKEN=\" \"GITHUB_TOKEN=\""
+}
+
+@test "install with the worker login on names a daemon running a pipeline, tries its restart again next time, and check names it meanwhile" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  worker_login_on
+  gate_daemon 60757c3c active "$(user_cgroup no-mistakes-daemon-60757c3c.service agent-team.slice)"
+  daemon_process 60757c3c 700
+  stub_reply no-mistakes "Error: 1 pipeline run is active; pass --force to restart anyway" 1
+  run_bin -0 team-capacity install
+  assert_contains "$output" "reloaded the user manager"
+  assert_contains "$output" "the gate's daemon no-mistakes-daemon-60757c3c.service runs a pipeline (no-mistakes daemon restart: Error: 1 pipeline run is active; pass --force to restart anyway), so it runs on the GitHub login it started with until it restarts: once no gate runs, run team-capacity install again"
+  assert_equal "$(stub_calls no-mistakes)" '["daemon","restart"]'
+
+  # The drop-in is written, so the next install only tries the restart again.
+  : >"$STUB_CALLS/systemctl.log" && : >"$STUB_CALLS/no-mistakes.log"
+  run_bin -0 team-capacity install
+  assert_equal "$(stub_calls systemctl | jq -c 'select(.[1] == "daemon-reload")')" ""
+  assert_equal "$(stub_calls no-mistakes)" '["daemon","restart"]'
+  assert_contains "$output" "so it runs on the GitHub login it started with until it restarts"
+
+  level_applied manual full 1080
+  run_bin -1 team-capacity check
+  assert_contains "$output" "the gate's daemon no-mistakes-daemon-60757c3c.service still runs on the GitHub login it started with, its restart waiting; fix: team-capacity install once no gate runs"
+
+  # Once no pipeline runs, the restart puts it on the worker login, and check passes.
+  restart_from_drop_in 60757c3c
+  run_bin -0 team-capacity install
+  assert_equal "$output" "restarted the gate's daemon no-mistakes-daemon-60757c3c.service onto the worker login team-worker-bot (no pipeline was running)"
+  run_bin -0 team-capacity check
+}
+
+@test "check names a gate daemon whose drop-in does not name the worker login while it is on" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  gate_daemon 60757c3c inactive
+  worker_login_off
+  run_bin -0 team-capacity install
+  level_applied manual full 1080
+  run_bin -0 team-capacity check
+  worker_login_on
+  run_bin -1 team-capacity check
+  assert_contains "$output" "WARN "
+  assert_contains "$output" "the gate's daemon no-mistakes-daemon-60757c3c.service has a drop-in that does not name the worker login team-worker-bot; fix: team-capacity install (Daniel's yes)"
+  run_bin -0 team-capacity install
+  assert_equal "$output" "wrote ~/.config/systemd/user/no-mistakes-daemon-60757c3c.service.d/agent-team.conf
+reloaded the user manager"
+  run_bin -0 team-capacity check
+}
+
+@test "with the worker login on but not usable, install writes today's drop-in and check passes, each naming why the daemon stays on the machine's own login" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  worker_login_on
+  chmod 644 "$HOME/.config/agent-team/gh-worker/hosts.yml"
+  gate_daemon 60757c3c inactive
+  run_bin -0 team-capacity install
+  assert_equal "$output" "the gate's daemon stays on the machine's own GitHub login: ~/.config/agent-team/gh-worker/hosts.yml is mode 644, not 600
+wrote ~/.config/systemd/user/agent-team.slice
+wrote ~/.config/systemd/user/no-mistakes-daemon-60757c3c.service.d/agent-team.conf
+reloaded the user manager"
+  cmp <(printf '%s' "$DROP_IN_NO_LOGIN") "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf"
+  level_applied manual full 1080
+  run_bin -0 team-capacity check
+  assert_equal "$output" "PASS manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core; systemd backend: agent-team.slice holds the team, 0 live team sessions in it; the gate's daemon stays on the machine's own GitHub login: ~/.config/agent-team/gh-worker/hosts.yml is mode 644, not 600"
+  run_bin -0 team-capacity check --json
+  assert_equal "$(jq -r .verdict <<<"$output")" PASS
+
+  # A malformed constant is a reason too, never a failure of install or check.
+  printf 'login=a\nlogin=b\n' >"$CODE_CHECKOUT/bin/lib/worker-login"
+  chmod 600 "$HOME/.config/agent-team/gh-worker/hosts.yml"
+  run_bin -0 team-capacity install
+  assert_equal "$output" "the gate's daemon stays on the machine's own GitHub login: $CODE_CHECKOUT/bin/lib/worker-login is not one login=<a GitHub login> line
+agent-team.slice and the gate's drop-ins are installed, and the gate's daemon runs in the slice: nothing to do"
+  run_bin -0 team-capacity check
+  assert_contains "$output" "; the gate's daemon stays on the machine's own GitHub login: $CODE_CHECKOUT/bin/lib/worker-login is not one login=<a GitHub login> line"
+
+  # With no gate daemon there is no daemon to name.
+  rm -r "${UNITS:?}/no-mistakes-daemon-60757c3c.service" "${UNITS:?}/no-mistakes-daemon-60757c3c.service.d"
+  run_bin -0 team-capacity install
+  assert_equal "$output" "agent-team.slice and the gate's drop-ins are installed, and the gate's daemon runs in the slice: nothing to do"
+}
+
+@test "with the worker login off the drop-in is today's byte for byte, and turning it off restarts the daemon onto the machine's own login" {
+  worker_login_off
+  gate_daemon 0000aaaa inactive
+  run_bin -0 team-capacity install
+  cmp <(printf '%s' "$DROP_IN_NO_LOGIN") "$UNITS/no-mistakes-daemon-0000aaaa.service.d/agent-team.conf"
+
+  worker_login_on
+  gate_daemon 60757c3c active "$(user_cgroup no-mistakes-daemon-60757c3c.service agent-team.slice)"
+  daemon_process 60757c3c 700 "$HOME/.config/agent-team/gh-worker"
+  restart_from_drop_in 60757c3c
+  run_bin -0 team-capacity install
+  worker_login_off
+  run_bin -0 team-capacity install
+  assert_equal "$output" "wrote ~/.config/systemd/user/no-mistakes-daemon-0000aaaa.service.d/agent-team.conf
+wrote ~/.config/systemd/user/no-mistakes-daemon-60757c3c.service.d/agent-team.conf
+reloaded the user manager
+restarted the gate's daemon no-mistakes-daemon-60757c3c.service onto the machine's own GitHub login (no pipeline was running)"
+  cmp <(printf '%s' "$DROP_IN_NO_LOGIN") "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf"
+  assert_equal "$(tr '\0' '\n' <"$TEAM_CGROUP_ROOT/proc/702/environ" | grep -c '^GH_CONFIG_DIR=')" 0
+}
+
 @test "place adopts each live team session, its pty host and its descendants into its task's scope, and leaves the coordinator, an unnamed session, a load check's T0 session and a placed one" {
   session_tree 100
   session_tree 500
@@ -205,8 +437,10 @@ left T8-reviewer 4f2a9c1e: already in agent-team-T8-4f2a9c1e.scope"
   assert_contains "$(cgroup_of 200)" "konsole"
   assert_contains "$(cgroup_of 300)" "konsole"
   assert_contains "$(cgroup_of 500)" "konsole"
-  assert_equal "$(stub_calls busctl | jq -c '.[:11]')" \
-    '["--user","call","org.freedesktop.systemd1","/org/freedesktop/systemd1","org.freedesktop.systemd1.Manager","StartTransientUnit","ssa(sv)a(sa(sv))","agent-team-T7-a1b2c3d4.scope","fail","3","PIDs"]'
+  # The scope unloads once it ends, failed or not, so one the kernel kills for memory leaves no
+  # failed unit behind.
+  assert_equal "$(stub_calls busctl | jq -c .)" \
+    '["--user","call","org.freedesktop.systemd1","/org/freedesktop/systemd1","org.freedesktop.systemd1.Manager","StartTransientUnit","ssa(sv)a(sa(sv))","agent-team-T7-a1b2c3d4.scope","fail","4","PIDs","au","4","100","99","101","102","Slice","s","agent-team-T7.slice","Description","s","agent-team session T7-a1b2c3d4.scope","CollectMode","s","inactive-or-failed","0"]'
 
   # Placed now, so a second run moves nothing.
   : >"$STUB_CALLS/busctl.log"
@@ -241,6 +475,63 @@ left T8-reviewer 4f2a9c1e: already in agent-team-T8-4f2a9c1e.scope"
   assert_equal "$output" "placed T7-builder a1b2c3d4 in agent-team-T7-a1b2c3d4.scope (2 processes)"
   assert_equal "$(placements)" "agent-team-T7-a1b2c3d4.scope agent-team-T7.slice 100 103"
   assert_contains "$(cgroup_of 101)" "agent-team-T7-heavy.scope"
+}
+
+@test "place puts a restarted session whose old scope is still loaded in a scope of its new process's own, leaving what the old scope holds there" {
+  # T7's builder's first process left a browser running in its scope; the claude daemon restarted
+  # the session as pid 100, in the Konsole tab's scope, and the old scope's name is still loaded.
+  local old
+  old=$(user_cgroup agent-team-T7-a1b2c3d4.scope agent-team-T7.slice)
+  fake_process 150 1 "$old" chrome-devtools-axi bridge
+  fake_process 151 150 "$old" chrome --headless
+  echo agent-team-T7-a1b2c3d4.scope >"$STUB_FIXTURES/busctl-loaded"
+  session_tree 100
+  sessions "a1b2c3d4 T7-builder 100"
+  run_bin -0 --separate-stderr team-capacity place
+  assert_equal "$stderr" ""
+  assert_equal "$output" "placed T7-builder a1b2c3d4 in agent-team-T7-a1b2c3d4-100.scope (4 processes)"
+  assert_equal "$(placements)" "agent-team-T7-a1b2c3d4.scope agent-team-T7.slice 100 99 101 102
+agent-team-T7-a1b2c3d4-100.scope agent-team-T7.slice 100 99 101 102"
+  assert_equal "$(cgroup_of 100)" "$(user_cgroup agent-team-T7-a1b2c3d4-100.scope agent-team-T7.slice)"
+  assert_equal "$(cgroup_of 102)" "$(user_cgroup agent-team-T7-a1b2c3d4-100.scope agent-team-T7.slice)"
+  # What the old scope holds stays there, in the task's slice.
+  assert_equal "$(cgroup_of 150)" "$old"
+  assert_equal "$(cgroup_of 151)" "$old"
+
+  # Placed now, so the next heartbeat's place and a launch's place by id move nothing.
+  : >"$STUB_CALLS/busctl.log"
+  run_bin -0 team-capacity place
+  assert_equal "$output" "left T7-builder a1b2c3d4: already in agent-team-T7-a1b2c3d4-100.scope"
+  run_bin -0 team-capacity place a1b2c3d4
+  assert_equal "$output" "left T7-builder a1b2c3d4: already in agent-team-T7-a1b2c3d4-100.scope"
+  assert_equal "$(stub_calls busctl)" ""
+  # The doctor's line counts it as in its task's slice.
+  run_bin -0 team-capacity check --json
+  assert_equal "$(jq -r '.problems[].reason' <<<"$output")" "agent-team.slice is not installed"
+
+  # Restarted again while both scopes hold processes, as pid 200: its own pid's scope again.
+  rm -r "${TEAM_CGROUP_ROOT:?}/proc/100"
+  session_tree 200
+  sessions "a1b2c3d4 T7-builder 200"
+  run_bin -0 team-capacity place a1b2c3d4
+  assert_equal "$output" "placed T7-builder a1b2c3d4 in agent-team-T7-a1b2c3d4-200.scope (4 processes)"
+  assert_equal "$(cgroup_of 101)" "$(user_cgroup agent-team-T7-a1b2c3d4-100.scope agent-team-T7.slice)"
+  assert_equal "$(cgroup_of 150)" "$old"
+}
+
+@test "place says a refusal of a restarted session's own pid's scope as any other, and once the old scope has ended uses the session's id alone" {
+  session_tree 100
+  sessions "a1b2c3d4 T7-builder 100"
+  printf '%s\n' agent-team-T7-a1b2c3d4.scope agent-team-T7-a1b2c3d4-100.scope >"$STUB_FIXTURES/busctl-loaded"
+  run_bin -1 --separate-stderr team-capacity place
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-capacity: could not place T7-builder a1b2c3d4 (pid 100) in agent-team-T7.slice: Call failed: Unit agent-team-T7-a1b2c3d4-100.scope was already loaded or has a fragment file."
+  # The old scope ended, so its name is free again.
+  rm "$STUB_FIXTURES/busctl-loaded"
+  : >"$STUB_CALLS/busctl.log"
+  run_bin -0 team-capacity place
+  assert_equal "$output" "placed T7-builder a1b2c3d4 in agent-team-T7-a1b2c3d4.scope (4 processes)"
+  assert_equal "$(placements)" "agent-team-T7-a1b2c3d4.scope agent-team-T7.slice 100 99 101 102"
 }
 
 @test "place tries once more with a fresh tree when a process ends before the call, says each session it cannot place while it places the others, and skips one whose process is gone" {
@@ -315,7 +606,8 @@ team-capacity: could not place T10-reviewer c1b2c3d4: its process (none listed) 
   printf '%s\n' 102 103 104 >"$STUB_FIXTURES/busctl-gone"
   echo 300 >"$STUB_FIXTURES/busctl-refuse"
   sessions "a1b2c3d4 T7-builder 100" "c1b2c3d4 T10-reviewer 300"
-  TEAM_CAPACITY_PLACE_SECONDS=5 run_bin -1 --separate-stderr team-capacity place a1b2c3d4 c1b2c3d4
+  # Seconds enough for a loaded machine's tries: the test waits out none of them.
+  TEAM_CAPACITY_PLACE_SECONDS=60 run_bin -1 --separate-stderr team-capacity place a1b2c3d4 c1b2c3d4
   assert_equal "$output" "placed T7-builder a1b2c3d4 in agent-team-T7-a1b2c3d4.scope (3 processes)"
   assert_equal "$stderr" "team-capacity: could not place T10-reviewer c1b2c3d4 (pid 300) in agent-team-T10.slice: Call failed: Access denied"
   assert_equal "$(placements)" "agent-team-T7-a1b2c3d4.scope agent-team-T7.slice 100 99 101 102 103 104
@@ -350,13 +642,13 @@ agent-team-T9-b1b2c3d4.scope agent-team-T9.slice 200 199 201 203"
   run_bin -0 team-capacity install
   level_applied manual full 1080
   run_bin -0 team-capacity check --json
-  assert_equal "$(jq -c '[.os, .backend, .verdict, .reason]' <<<"$output")" '["linux","systemd","PASS","manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; systemd backend: agent-team.slice holds the team, 0 live team sessions in it"]'
+  assert_equal "$(jq -c '[.os, .backend, .verdict, .reason]' <<<"$output")" '["linux","systemd","PASS","manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; load 0.5 per core; systemd backend: agent-team.slice holds the team, 0 live team sessions in it"]'
   run_bin -0 team-capacity check
-  assert_equal "$output" "PASS manual, full (90%): no reading of the machine's load yet, so no budget; systemd backend: agent-team.slice holds the team, 0 live team sessions in it"
+  assert_equal "$output" "PASS manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core; systemd backend: agent-team.slice holds the team, 0 live team sessions in it"
   # A warning and a failure keep their reasons, and name the backend too.
   rm "$UNITS/agent-team.slice"
   run_bin -0 team-capacity check --json
-  assert_equal "$(jq -c '[.backend, .verdict, .reason]' <<<"$output")" '["systemd","WARN","manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; agent-team.slice is not installed"]'
+  assert_equal "$(jq -c '[.backend, .verdict, .reason]' <<<"$output")" '["systemd","WARN","manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; load 0.5 per core; agent-team.slice is not installed"]'
   mkdir -p "$HOME/.config/agent-team"
   echo '{"full_share": 2}' >"$HOME/.config/agent-team/capacity.json"
   run_bin -0 team-capacity check --json
@@ -374,13 +666,13 @@ agent-team-T9-b1b2c3d4.scope agent-team-T9.slice 200 199 201 203"
   assert_equal "$output" ""
   assert_equal "$stderr" "team-capacity: no cgroups on macOS: no session is placed"
   run_bin -0 team-capacity check --json
-  assert_equal "$(jq -c . <<<"$output")" '{"os":"macos","backend":"macos","verdict":"PASS","reason":"manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; macOS backend, admission and stow only: no cgroups, so no hard CPU or memory limit holds the team'"'"'s sessions, heavy runs or gate; the team'"'"'s containers'"'"' CPU is held with docker update, and their memory within Docker Desktop'"'"'s VM","fix":"","problems":[]}'
+  assert_equal "$(jq -c . <<<"$output")" '{"os":"macos","backend":"macos","verdict":"PASS","reason":"manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; load 0.5 per core; macOS backend, admission and stow only: no cgroups, so no hard CPU or memory limit holds the team'"'"'s sessions, heavy runs or gate; the team'"'"'s containers'"'"' CPU is held with docker update, and their memory within Docker Desktop'"'"'s VM","fix":"","problems":[]}'
   assert_equal "$(stub_calls systemctl)$(stub_calls busctl)$(stub_calls claude)" ""
   [[ ! -e $UNITS/agent-team.slice ]]
   # A warning and a failure keep the any-OS reasons, and name the backend too.
   mkdir -p "$HOME/.local/state/agent-team/slots"
   run_bin -0 team-capacity check --json
-  assert_equal "$(jq -c '[.backend, .verdict, .reason]' <<<"$output")" '["macos","WARN","manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; ~/.local/state/agent-team/slots is no longer read: levels replaced the task slots"]'
+  assert_equal "$(jq -c '[.backend, .verdict, .reason]' <<<"$output")" '["macos","WARN","manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; load 0.5 per core; ~/.local/state/agent-team/slots is no longer read: levels replaced the task slots"]'
   mkdir -p "$HOME/.config/agent-team"
   echo '{"full_share": 2}' >"$HOME/.config/agent-team/capacity.json"
   run_bin -0 team-capacity check --json
@@ -414,12 +706,15 @@ opened() {
       branch: $b, base: "dev", base_sha: "abc1234", worktree: $wt}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# proc <pid> <parent pid> <resident MiB> <CPU seconds> <directory or -> [<cgroup>]: a process of
-# the simulated machine (TEAM_READING_PROCS), its directory unreadable for -.
+# proc <pid> <parent pid> <resident MiB> <CPU seconds> <directory or -> [<cgroup> [<swap MiB>]]: a
+# process of the simulated machine (TEAM_READING_PROCS), its directory unreadable for -, with a
+# 7th column of swap in KiB only when <swap MiB> is given.
 proc() {
   local dir=$5
   [[ $dir != - ]] || dir=''
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" $(($3 * 1024)) "$4" "$dir" "${6:-}" >>"$TEAM_READING_PROCS"
+  printf '%s\t%s\t%s\t%s\t%s\t%s' "$1" "$2" $(($3 * 1024)) "$4" "$dir" "${6:-}" >>"$TEAM_READING_PROCS"
+  [[ -z ${7:-} ]] || printf '\t%s' $(($7 * 1024)) >>"$TEAM_READING_PROCS"
+  echo >>"$TEAM_READING_PROCS"
 }
 
 # unit <unit> <property>=<value>...: what the user manager reports of <unit>.
@@ -459,6 +754,15 @@ cgroup_memory() {
   printf 'anon %d\nfile %d\nkernel 0\nshmem %d\n' $((($2 - $3 + shmem) * MIB)) $(($3 * MIB)) $((shmem * MIB)) >"$dir/memory.stat"
 }
 
+# cgroup_swap <unit> <swap MiB> [<slice>]: <unit>'s cgroup, in <slice> when it is a scope or
+# service, also holds <swap MiB> of swap (its memory.swap.current). Call it after cgroup_memory,
+# which makes the directory; a unit with no call has no memory.swap.current at all.
+cgroup_swap() {
+  local path
+  path=$(user_cgroup "$1" ${3:+"$3"})
+  echo $(($2 * MIB)) >"$TEAM_CGROUP_ROOT/sys/fs/cgroup$path/memory.swap.current"
+}
+
 # hold_heavy <holder line>: the heavy-run lock held, as a team-heavy run holds it, with <holder
 # line> in it, until the test ends or closes HEAVY_FD.
 hold_heavy() {
@@ -466,6 +770,35 @@ hold_heavy() {
   echo "$1" >"$HOME/.local/state/agent-team/heavy.lock"
   exec {HEAVY_FD}<"$HOME/.local/state/agent-team/heavy.lock"
   flock -x "$HEAVY_FD"
+}
+
+# run_uses <id> <use GiB> <peak GiB>: what the sampler of the run <id> last wrote.
+run_uses() {
+  echo "$(($2 * GIB)) $(($3 * GIB))" >"$STATE_DIR/runs/$1/use"
+}
+
+# run_change <id> <jq filter>: the filter applied to the run <id>'s entry.
+run_change() {
+  local entry=${STATE_DIR:?}/runs/$1/entry.json
+  jq -c --argjson gib "$GIB" "$2" "$entry" >"$entry.new"
+  mv "$entry.new" "$entry"
+}
+
+# run_entry <id> <kind> <pid> <use MiB> [<jq filter>]: an entry of the run table, as team-heavy
+# makes one, admitted now and held until the test ends or closes RUN_FD: exclusive for a heavy:
+# kind and not for a test: one, of T7, at <use MiB> of use and peak; the filter applied to it.
+run_entry() {
+  local dir=$STATE_DIR/runs/$1 exclusive=false
+  [[ $2 != heavy:* ]] || exclusive=true
+  mkdir -p "$dir"
+  exec {RUN_FD}>"$dir/lock"
+  flock -x "$RUN_FD"
+  jq -cn --arg id "$1" --arg kind "$2" --argjson pid "$3" --argjson exclusive "$exclusive" '
+    (now | floor | todate) as $now
+    | {id: $id, kind: $kind, seed_kind: null, exclusive: $exclusive, task: "T7", role: "builder",
+       label: "tests/run in ~/t7", pid: $pid, since: $now, asked: null, state: "admitted",
+       estimate_bytes: null, admitted: $now} | '"${5:-.}" >"$dir/entry.json"
+  echo "$(($4 * MIB)) $(($4 * MIB))" >"$dir/use"
 }
 
 # busy_reading [<jq filter>]: a stored reading, taken now, of a 32 GiB machine whose other programs
@@ -478,11 +811,11 @@ busy_reading() {
      memory: {total: (32 * $gib), available: (20 * $gib), team: (4 * $gib), others: (8 * $gib)}, cpu: null,
      systemd: true, sessions: true,
      tasks: [{task: "T7", memory: (3 * $gib), cpu: null, cpu_nsec: null,
-              sessions: [{id: "a1b2c3d4", role: "builder", memory: $gib, cpu_seconds: 10}],
+              sessions: [{id: "a1b2c3d4", role: "builder", memory: $gib, cpu_seconds: 10, runs: 0}],
               stacks: [{name: "conventioner-2", memory: (2 * $gib), cpu: 0}]}],
      stacks: [{name: "conventioner-2", class: "team", task: "T7", project: "conventioner", memory: (2 * $gib), cpu: 0,
                limits: (3 * $gib)}],
-     heavy: null, gate: {running: true, memory: $gib, cpu_seconds: 5}} | '"${1:-.}" >>"$STATE_DIR/readings.jsonl"
+     runs: [], gate: {running: true, memory: $gib, cpu_seconds: 5}} | '"${1:-.}" >>"$STATE_DIR/readings.jsonl"
 }
 
 # level <level>: a level record of manual mode at <level>, made now.
@@ -512,7 +845,7 @@ reserved_split() {
 }
 
 # team_reading <others GiB> [<session>...]: a stored reading, taken now, of a 32 GiB machine whose
-# other programs use <others GiB>, with no stack, gate or heavy run, and each <session>, "<task>
+# other programs use <others GiB>, with no stack, gate or run, and each <session>, "<task>
 # <role> <id> <GiB>", live. At full the team's budget is the 28 GiB the others and reserve_gib
 # leave less <others GiB>, below 28.8 GiB.
 team_reading() {
@@ -524,8 +857,8 @@ team_reading() {
                 others: ($others * $gib | round)}, cpu: null,
        systemd: true, sessions: true,
        tasks: [$s | group_by(.task)[] | {task: .[0].task, memory: ([.[].memory] | add), cpu: null, cpu_nsec: null,
-                sessions: map({id, role, memory, cpu_seconds: 1}), stacks: []}],
-       stacks: [], heavy: null, gate: {running: false, memory: 0, cpu_seconds: 0}}' >>"$STATE_DIR/readings.jsonl"
+                sessions: map({id, role, memory, cpu_seconds: 1, runs: 0}), stacks: []}],
+       stacks: [], runs: [], gate: {running: false, memory: 0, cpu_seconds: 0}}' >>"$STATE_DIR/readings.jsonl"
 }
 
 @test "sample on Linux: each task's use is its slice's, its processes outside the slice and its stacks, each session its scope's" {
@@ -558,31 +891,30 @@ team_reading() {
   cgroup_memory agent-team-T7-a1b2c3d4.scope 4996 4296 100 agent-team-T7.slice
   unit agent-team-T9.slice CPUUsageNSec=3000000000
   cgroup_memory agent-team-T9.slice 70 0
-  # The heavy run's team-heavy (pid 210) holds the lock, and its scope reports what it uses.
-  hold_heavy "tests/run in ~/t9 (pid 210, T9) since 2026-11-01 10:00:00 +0000"
-  cgroup_memory agent-team-heavy-210.scope 1084 1024 0 agent-team-T9.slice
+  # The heavy run's entry in the run table, with the use its own sampler wrote.
+  run_entry r1 heavy:tests-run 210 60 '.task = "T9"'
   run_bin -0 --separate-stderr team-capacity sample
   assert_equal "$output$stderr" ""
   local reading
   reading=$(cat "$STATE_DIR/readings.jsonl")
-  assert_equal "$(jq -c --argjson mib "$MIB" '.heavy | .memory /= $mib' <<<"$reading")" '{"pid":210,"memory":60}'
+  assert_equal "$(jq -c --argjson mib "$MIB" '.runs | map([.id, .task, .pid, .memory / $mib])' <<<"$reading")" '[["r1","T9",210,60]]'
   assert_equal "$(jq -c '[.os, .systemd, .sessions, .docker, (.tasks | map(.task))]' <<<"$reading")" \
     '["linux",true,true,true,["T7","T9"]]'
   assert_equal "$(jq -c --argjson mib "$MIB" '.tasks[0] | [.memory - 1024 * $mib - 150 * $mib, .cpu, .cpu_nsec, .stacks]' <<<"$reading")" \
     '[628935884,null,90000000000,[{"name":"conventioner-2","memory":628935884,"cpu":0}]]'
   assert_equal "$(jq -c --argjson mib "$MIB" '.tasks[0].sessions | map(.memory /= $mib)' <<<"$reading")" \
-    '[{"id":"a1b2c3d4","role":"builder","memory":800,"cpu_seconds":85}]'
+    '[{"id":"a1b2c3d4","role":"builder","memory":800,"swap":0,"cpu_seconds":85,"runs":0}]'
   # T9's slice holds only the heavy run; its reviewer's tree is outside it.
   assert_equal "$(jq -c --argjson mib "$MIB" '.tasks[1] | [.memory / $mib, (.sessions | map(.memory /= $mib)), .stacks]' <<<"$reading")" \
-    '[390,[{"id":"b1b2c3d4","role":"reviewer","memory":320,"cpu_seconds":42}],[]]'
+    '[390,[{"id":"b1b2c3d4","role":"reviewer","memory":320,"swap":0,"cpu_seconds":42,"runs":0}],[]]'
   assert_equal "$(jq -c --arg home "$HOME" '.stacks | map(.worktree |= sub("^" + $home; "~"))' <<<"$reading")" \
     '[{"name":"conventioner-2","class":"team","task":"T7","project":"conventioner","worktree":"~/.treehouse/Conventioner-d4c77a/1/Conventioner","kind":"dev","memory":628935884,"cpu":0,"limits":1879048192,"in_use":null},{"name":"nmtest-1895520","class":"gate","task":null,"project":null,"worktree":"~/.no-mistakes/worktrees/01KQ3V2M8Z/Conventioner","kind":"gate","memory":315621376,"cpu":0,"limits":536870912,"in_use":false}]'
   # The machine's part: the team's processes by directory and descent.
   assert_equal "$(jq -c --argjson mib "$MIB" '[.memory.total, .memory.team - 628935884 - 315621376, .cpu]' <<<"$reading" |
     jq -c --argjson mib "$MIB" '.[1] /= $mib')" '[34359738368,1638,null]'
-  # One systemctl call for every task's slice, every live team session's scope and the heavy run's.
+  # One systemctl call for the team's slice, every task's slice and every live team session's scope.
   assert_equal "$(stub_calls systemctl)" \
-    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4.scope","agent-team-T9-b1b2c3d4.scope","agent-team-heavy-210.scope"]'
+    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4.scope","agent-team-T9-b1b2c3d4.scope"]'
 }
 
 @test "sample: a cgroup's use is its working set, so page cache never counts and a group it cannot read counts its processes" {
@@ -606,6 +938,135 @@ team_reading() {
       (.sessions | map(.memory / $mib))])' "$STATE_DIR/readings.jsonl")" '[["T7",0,[0]],["T9",300,[300]]]'
 }
 
+@test "sample: a session placed again in its own pid's scope uses that scope's, one in neither of its scopes its tree, and what an old scope holds is its task's" {
+  sample_machine
+  local old new
+  old=$(user_cgroup agent-team-T7-a1b2c3d4.scope agent-team-T7.slice)
+  new=$(user_cgroup agent-team-T7-a1b2c3d4-100.scope agent-team-T7.slice)
+  # The browser T7's builder's first process left, in its old scope, and the restarted builder in
+  # its own pid's scope; T9's reviewer, restarted and not placed again yet, runs in neither of its
+  # scopes, so it uses its tree, not what its old scope still holds.
+  proc 150 1 1024 30 /tmp "$old"
+  proc 100 99 512 60 "$T7_WT" "$new"
+  proc 200 1 300 40 "$T9_WT" "/user.slice/user-1000.slice/session-2.scope"
+  sessions "a1b2c3d4 T7-builder 100" "b1b2c3d4 T9-reviewer 200"
+  cgroup_memory agent-team-T7.slice 1536 0
+  cgroup_memory agent-team-T7-a1b2c3d4.scope 1024 0 0 agent-team-T7.slice
+  cgroup_memory agent-team-T9-b1b2c3d4.scope 2048 0 0 agent-team-T9.slice
+  unit agent-team-T9-b1b2c3d4.scope CPUUsageNSec=900000000000
+  cgroup_memory agent-team-T7-a1b2c3d4-100.scope 512 0 0 agent-team-T7.slice
+  unit agent-team-T7-a1b2c3d4-100.scope CPUUsageNSec=60000000000
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '.tasks | map([.task, ((.memory - ([.stacks[].memory] | add // 0)) / $mib),
+      (.sessions | map([.id, .memory / $mib, .cpu_seconds]))])' "$STATE_DIR/readings.jsonl")" \
+    '[["T7",1536,[["a1b2c3d4",512,60]]],["T9",300,[["b1b2c3d4",300,40]]]]'
+  assert_equal "$(stub_calls systemctl)" \
+    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4-100.scope"]'
+}
+
+@test "sample: a newest reading stamped 5 minutes ahead of the clock is stale and a reading is taken, while one 30 seconds ahead still holds" {
+  sample_machine
+  proc 100 99 512 60 "$T7_WT"
+  sessions "a1b2c3d4 T7-builder 100"
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
+  # A reading stamped over 60 seconds in the future (the clock was put back since) must not hold the
+  # sampling back.
+  age_by -30
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
+  age_by -270
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 2
+}
+
+@test "sample: a cgroup's use is its working set plus its swap, a task and a session carry swap, and a group with no swap file reads as before" {
+  sample_machine
+  local scope
+  scope=$(user_cgroup agent-team-T7-a1b2c3d4.scope agent-team-T7.slice)
+  # T7's slice holds 1.5 GiB in use and 0.5 GiB swapped out, its builder's scope 1 GiB and 0.25
+  # GiB of it; T9's reviewer's scope has no memory.swap.current, so it counts its working set.
+  proc 100 99 512 60 "$T7_WT" "$scope"
+  proc 200 1 300 40 "$T9_WT" "$(user_cgroup agent-team-T9-b1b2c3d4.scope agent-team-T9.slice)"
+  sessions "a1b2c3d4 T7-builder 100" "b1b2c3d4 T9-reviewer 200"
+  cgroup_memory agent-team-T7.slice 1536 0
+  cgroup_swap agent-team-T7.slice 512
+  cgroup_memory agent-team-T7-a1b2c3d4.scope 1024 0 0 agent-team-T7.slice
+  cgroup_swap agent-team-T7-a1b2c3d4.scope 256 agent-team-T7.slice
+  cgroup_memory agent-team-T9.slice 300 0
+  cgroup_memory agent-team-T9-b1b2c3d4.scope 300 0 0 agent-team-T9.slice
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '.tasks | map([.task, ((.memory - ([.stacks[].memory] | add // 0)) / $mib), .swap / $mib,
+      (.sessions | map([.id, .memory / $mib, .swap / $mib]))])' "$STATE_DIR/readings.jsonl")" \
+    '[["T7",2048,512,[["a1b2c3d4",1280,256]]],["T9",300,0,[["b1b2c3d4",300,0]]]]'
+}
+
+@test "sample: a process tree's use adds its processes' swap, a task and a session carry it, and the team's swap is none of the others' nor part of memory.team" {
+  sample_machine
+  # T7's builder (512 MiB, 64 swapped out) and its child (256, 32), a shell outside any slice in
+  # T7's worktree (100, 16), T9's reviewer with no swap column (300) and its child (20), the
+  # coordinator in the team home (400, 8) and another program (2048, 500) that is not the team's.
+  proc 100 99 512 60 "$T7_WT" "" 64
+  proc 101 100 256 30 /tmp "" 32
+  proc 102 1 100 5 "$T7_WT/src" "" 16
+  proc 200 1 300 40 "$T9_WT"
+  proc 201 200 20 2 "$T9_WT"
+  proc 300 1 400 9 "$TEAM_HOME" "" 8
+  proc 400 1 2048 99 / "" 500
+  sessions "a1b2c3d4 T7-builder 100" "b1b2c3d4 T9-reviewer 200"
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '.tasks | map([.task, ((.memory - ([.stacks[].memory] | add // 0)) / $mib), .swap / $mib,
+      (.sessions | map([.id, .memory / $mib, .swap / $mib]))])' "$STATE_DIR/readings.jsonl")" \
+    '[["T7",980,112,[["a1b2c3d4",864,96]]],["T9",320,0,[["b1b2c3d4",320,0]]]]'
+  # The team's swap is its processes' alone: 64 + 32 + 16 + 8 MiB, not the other program's 500.
+  assert_equal "$(jq -c '.memory.team_swap / 1048576' "$STATE_DIR/readings.jsonl")" 120
+  # The same machine with no swap column: the RAM the team and the others use is the same, and
+  # the team's swap is 0.
+  local with_swap
+  with_swap=$(jq -c '.memory | [.team, .others]' "$STATE_DIR/readings.jsonl")
+  cut -f1-6 "$TEAM_READING_PROCS" >"$TEAM_READING_PROCS.new"
+  mv "$TEAM_READING_PROCS.new" "$TEAM_READING_PROCS"
+  age_by 120
+  run_bin -0 team-capacity sample
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '.memory | [.team, .others]')" "$with_swap"
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '[.memory.team_swap, ([.tasks[].swap] | add)]')" '[0,0]'
+}
+
+@test "sample: the gate's use adds its processes' swap, and a session read by its tree leaves out an admitted run's" {
+  sample_machine
+  proc 100 99 512 60 "$T7_WT"
+  proc 110 100 50 1 "$T7_WT" "" 10
+  proc 111 110 1000 100 "$T7_WT" "" 200
+  proc 500 1 600 100 "$HOME/.no-mistakes/worktrees/af267dfa548d/01RUN" "" 50
+  run_entry r1 heavy:tests-run 110 1260
+  sessions "a1b2c3d4 T7-builder 100"
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '[.gate.memory / $mib, .tasks[0].sessions[0].memory / $mib, .tasks[0].swap / $mib]' \
+    "$STATE_DIR/readings.jsonl")" '[650,512,210]'
+}
+
+@test "on Linux a real reading takes a process's swap from TEAM_READING_PSS's third column, a missing column is 0, and without the seam it is read from SwapPss" {
+  [[ $(command -p uname -s) == Linux ]] || skip "PSS is read on Linux only"
+  sample_machine
+  unset TEAM_MEMINFO TEAM_READING_PROCS TEAM_READING_CPUS
+  local sleeper sleeper_rss listed
+  sleeper_in "$T7_WT"
+  listed=$sleeper
+  sleeper_in "$T9_WT"
+  local pss=$BATS_TEST_TMPDIR/pss
+  printf '%s\t7\t3\n' "$listed" >"$pss"
+  TEAM_READING_PSS=$pss run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output$stderr" ""
+  assert_equal "$(jq -c '(.tasks | INDEX(.task)) as $tasks | [($tasks.T7.memory - ([$tasks.T7.stacks[].memory] | add // 0)), $tasks.T7.swap, $tasks.T9.swap, .memory.team_swap]' \
+    "$STATE_DIR/readings.jsonl")" '[10240,3072,0,3072]'
+  # Without the seam the reading is of /proc/<pid>/smaps_rollup, which a process without a SwapPss
+  # line (or one that swaps nothing) gives 0.
+  age_by 120
+  run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output$stderr" ""
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '[.memory.team_swap | type, (. >= 0)]')" '["number",true]'
+}
+
 @test "sample: a task's CPU is its slice's since the newest reading and its processes' outside the slice since the snapshot" {
   sample_machine
   docker_state stats 'map(if .Name == "conventioner-2-mongodb-1" then .CPUPerc = "50.00%" else . end)'
@@ -619,7 +1080,8 @@ team_reading() {
   run_bin -0 team-capacity sample
   # With no snapshot, no CPU.
   assert_equal "$(jq -c '[.tasks[].cpu]' "$STATE_DIR/readings.jsonl")" '[null,null]'
-  # Five minutes later: T7's slice used 150 s, its shell outside it 25 s, its stack 50.12% of a core;
+  # Five minutes later: T7's slice used 150 s, its shell outside it 25 s, its stack 50.12% of a
+  # core;
   # T9, with no slice, its processes' 60 s.
   age_by 300
   : >"$TEAM_READING_PROCS"
@@ -633,42 +1095,192 @@ team_reading() {
       .tasks[0].cpu_nsec]')" '[true,true,true,240000000000]'
 }
 
-@test "the reading reads a heavy run's holder line by team-heavy's own form" {
-  assert_equal "$(sed -n "s/^HEAVY_HOLDER_FORM=//p" "$REPO_ROOT/bin/team-capacity")" "$(sed -n "s/^HOLDER_FORM=//p" "$REPO_ROOT/bin/team-heavy")"
-  [[ -n $(sed -n "s/^HOLDER_FORM=//p" "$REPO_ROOT/bin/team-heavy") ]]
+# team_cpu_machine <slice CPU seconds> <builder's> <outside shell's> <in-slice stranger's> <other
+# program's>:
+# the processes of sample_machine's T7 at those cumulative CPU seconds, and the team slice's
+# counter:
+# its builder in its scope, a shell in its worktree outside the slice, a process in the builder's
+# scope whose directory is no team path, and another program. The stacks use 50% of a core.
+team_cpu_machine() {
+  local scope
+  scope=$(user_cgroup agent-team-T7-a1b2c3d4.scope agent-team-T7.slice)
+  : >"$TEAM_READING_PROCS"
+  proc 100 99 512 "$2" "$T7_WT" "$scope"
+  proc 102 1 100 "$3" "$T7_WT/src"
+  proc 104 1 10 "$4" /tmp "$scope"
+  proc 400 1 2048 "$5" /
+  sessions "a1b2c3d4 T7-builder 100"
+  docker_state stats 'map(.CPUPerc = (if .Name == "conventioner-2-mongodb-1" then "50.00%" else "0.00%" end))'
+  unit agent-team.slice CPUUsageNSec="$1"000000000
 }
 
-@test "sample on macOS: each task's use is its processes' by directory and descent, each session its tree's but its heavy run, and systemd is not asked" {
+# The newest reading's [team_cpu_nsec, cpu.team == <team CPU seconds> / seconds + 0.5,
+# cpu.others == max(<others' CPU seconds> / seconds - 0.5, 0)], each to hundredths.
+team_cpu_of() {
+  tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c --argjson team "$1" --argjson others "$2" '
+    def h: . * 100 | round / 100;
+    .cpu.seconds as $s
+    | [.team_cpu_nsec, .cpu.team == ($team / $s + 0.5 | h),
+       .cpu.others == ([$others / $s - 0.5, 0] | max | h)]'
+}
+
+@test "sample: the team's CPU is its slice's rise since the newest reading and its processes' outside the slice since the snapshot" {
+  sample_machine
+  team_cpu_machine 1000 60 5 10 100
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c '[.team_cpu_nsec, .cpu]' "$STATE_DIR/readings.jsonl")" '[1000000000000,null]'
+  # Five minutes later the slice used 2,370 s, though its processes alive now used 140 s and 40 s
+  # of their own: the rest ran in processes that ended between the readings. The shell outside
+  # the slice used 25 s, the other program 300 s; the stranger in the slice is the team's.
+  age_by 300
+  team_cpu_machine 3370 200 30 50 400
+  run_bin -0 team-capacity sample
+  assert_equal "$(team_cpu_of 2395 300)" '[3370000000000,true,true]'
+  # team-level shows it as the team's cores.
+  local cores
+  cores=$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -r '.cpu.team * 10 | round / 10 | tostring')
+  run_bin -0 team-level status --stored
+  assert_contains "$output" "the team uses "
+  assert_contains "$output" " and $cores cores"
+}
+
+@test "sample: with a prior reading that has no team_cpu_nsec, the team's CPU is its processes', and the next reading is the slice's" {
+  sample_machine
+  team_cpu_machine 1000 60 5 10 100
+  run_bin -0 team-capacity sample
+  # The reading before this change: no counter.
+  jq -c 'del(.team_cpu_nsec)' "$STATE_DIR/readings.jsonl" >"$STATE_DIR/readings.jsonl.new"
+  mv "$STATE_DIR/readings.jsonl.new" "$STATE_DIR/readings.jsonl"
+  age_by 300
+  team_cpu_machine 3370 200 30 50 400
+  run_bin -0 team-capacity sample
+  # The team's processes, the builder's 140 s and the shell's 25 s; the stranger in the slice is the
+  # others'.
+  assert_equal "$(team_cpu_of 165 340)" '[3370000000000,true,true]'
+  age_by 300
+  team_cpu_machine 4000 260 40 60 700
+  run_bin -0 team-capacity sample
+  assert_equal "$(team_cpu_of 640 300)" '[4000000000000,true,true]'
+}
+
+@test "sample: with the user manager not answering, team_cpu_nsec is null and the team's CPU is its processes'" {
+  sample_machine
+  team_cpu_machine 1000 60 5 10 100
+  run_bin -0 team-capacity sample
+  age_by 300
+  team_cpu_machine 3370 200 30 50 400
+  mkdir -p "$HOME/.fake-systemd"
+  touch "$HOME/.fake-systemd/down"
+  run_bin -0 team-capacity sample
+  assert_equal "$(team_cpu_of 165 340)" '[null,true,true]'
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c .systemd)" false
+}
+
+@test "sample on Linux with no task and no session still asks the user manager for the team's slice" {
+  load_docker
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  docker_stub
+  docker_empty
+  proc 400 1 2048 99 /
+  unit agent-team.slice CPUUsageNSec=5000000000
+  run_bin -0 team-capacity sample
+  assert_equal "$(stub_calls systemctl)" '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice"]'
+  assert_equal "$(jq -c '[.tasks, .team_cpu_nsec, .systemd]' "$STATE_DIR/readings.jsonl")" '[[],5000000000,true]'
+}
+
+@test "memory_now prints the machine's total and available memory in bytes, TEAM_MEMINFO standing for it on both systems" {
+  printf 'MemTotal: 2048 kB\nMemFree: 1 kB\nMemAvailable: 1024 kB\n' >"$TEAM_MEMINFO"
+  local system
+  # uname is replaced once the library is sourced: told Darwin, it would look for Homebrew.
+  for system in Linux Darwin; do
+    run -0 env TEAM_HOME="$TEAM_HOME" bash -c 'source "$1/bin/lib/team.sh" && source "$TEAM_LIB/reading.sh" || exit
+      uname() { echo "$system"; }; system=$2; memory_now' _ "$REPO_ROOT" "$system"
+    assert_equal "$output" "2097152 1048576"
+  done
+}
+
+# take_reading is a library function: the exit action it sets while its stack listing runs is its
+# own, beside the action of the script that calls it, which keeps it and sees the script's exit
+# status as $?, on a normal end, when the reading dies while the listing runs (no MemTotal in
+# the machine's meminfo), and when the script ends with status 0 there (its reading_context
+# redefined as exit 0).
+@test "take_reading keeps its caller's exit action, on a normal end and when the reading fails" {
+  sample_machine
+  local caller=$BATS_TEST_TMPDIR/caller acted=$BATS_TEST_TMPDIR/acted end
+  : >"$BATS_TEST_TMPDIR/no-meminfo"
+  for end in "$TEAM_MEMINFO:0:after caller 0" "$BATS_TEST_TMPDIR/no-meminfo:1:caller 1" "$TEAM_MEMINFO:0:caller 0:exits"; do
+    rm -f "$acted"
+    cat >"$caller" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+source "$REPO_ROOT/bin/lib/team.sh"
+source "\$TEAM_LIB/reading.sh"
+$([[ $end != *:exits ]] || echo 'reading_context() { exit 0; }')
+team_exit_trap 'echo "caller \$?" >>"$acted"'
+build() { echo '{}'; }
+take_reading "$BATS_TEST_TMPDIR/state" build
+echo after >>"$acted"
+SCRIPT
+    chmod +x "$caller"
+    TEAM_HOME=$TEAM_HOME TEAM_MEMINFO=${end%%:*} run "$caller"
+    assert_equal "$end:$status:$(paste -sd ' ' "$acted")" "$end:$(cut -d: -f2 <<<"$end"):$(cut -d: -f3 <<<"$end")"
+  done
+}
+
+@test "sample: a reading lists each run of the table with its use and the live session whose tree holds it" {
+  sample_machine
+  proc 100 99 512 60 "$T7_WT"
+  # The builder's shell, and the team-heavy it started.
+  proc 105 100 10 1 "$T7_WT"
+  proc 101 105 50 1 "$T7_WT"
+  # A run started from a shell no session holds.
+  proc 300 1 50 1 /tmp
+  sessions "a1b2c3d4 T7-builder 100"
+  run_entry 00000000000a heavy:e2e 101 1000
+  run_entry 00000000000b test:bats 300 500 '.task = null | .state = "waiting" | .admitted = null'
+  run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output$stderr" ""
+  assert_equal "$(jq -c --argjson mib "$MIB" '.runs | map(.memory /= $mib)' "$STATE_DIR/readings.jsonl")" \
+    "$(jq -cn '[{id: "00000000000a", kind: "heavy:e2e", task: "T7", exclusive: true, state: "admitted", pid: 101,
+                 memory: 1000, session: "a1b2c3d4"},
+                {id: "00000000000b", kind: "test:bats", task: null, exclusive: false, state: "waiting", pid: 300,
+                 memory: 0, session: null}]')"
+  assert_equal "$(jq -c 'has("heavy")' "$STATE_DIR/readings.jsonl")" false
+}
+
+@test "sample on macOS: each task's use is its processes' by directory and descent, each session its tree's but its admitted runs', and systemd is not asked" {
   sample_machine
   as_macos
   proc 100 99 512 60 "$T7_WT" "/agent.slice/agent-team.slice/agent-team-T7.slice/x.scope"
   proc 101 100 256 30 /tmp
-  # The builder's heavy run, team-heavy (pid 102) and its command: the task's, never the session's.
+  # The builder's heavy run, team-heavy (pid 102) and its command, and its test run (pid 104 and
+  # 105): the task's, never the session's memory.
   proc 102 100 50 1 "$T7_WT"
   proc 103 102 1000 100 "$T7_WT"
-  # The run holds the lock, as team-heavy does.
-  hold_heavy "tests/run all in ~/t7 (pid 102, T7) since 2026-11-01 10:00:00 +0000"
+  proc 104 100 40 1 "$T7_WT"
+  proc 105 104 200 10 "$T7_WT"
+  run_entry 00000000000a heavy:e2e 102 1050
+  local heavy_fd=$RUN_FD
+  run_entry 00000000000b test:bats 104 240
   proc 200 1 300 40 "$T9_WT"
   proc 201 200 20 2 /tmp
   sessions "a1b2c3d4 T7-builder 100"
   run_bin -0 --separate-stderr team-capacity sample
   assert_equal "$output$stderr" ""
   assert_equal "$(jq -c --argjson mib "$MIB" '[.os, .systemd, (.tasks | map([.task, ((.memory - ([.stacks[].memory] | add // 0)) / $mib), .cpu_nsec]))]' \
-    "$STATE_DIR/readings.jsonl")" '["macos",null,[["T7",1818,null],["T9",320,null]]]'
-  assert_equal "$(jq -c --argjson mib "$MIB" '.tasks[0].sessions | map(.memory /= $mib)' "$STATE_DIR/readings.jsonl")" \
-    '[{"id":"a1b2c3d4","role":"builder","memory":768,"cpu_seconds":90}]'
-  # The heavy run's use is its team-heavy's tree.
-  assert_equal "$(jq -c --argjson mib "$MIB" '.heavy | .memory /= $mib' "$STATE_DIR/readings.jsonl")" '{"pid":102,"memory":1050}'
+    "$STATE_DIR/readings.jsonl")" '["macos",null,[["T7",2058,null],["T9",320,null]]]'
+  # The session holds the bytes of its test run beside its own use, and none of its heavy run.
+  assert_equal "$(jq -c --argjson mib "$MIB" '.tasks[0].sessions | map(.memory /= $mib | .runs /= $mib)' "$STATE_DIR/readings.jsonl")" \
+    '[{"id":"a1b2c3d4","role":"builder","memory":768,"swap":0,"cpu_seconds":90,"runs":240}]'
   assert_equal "$(stub_calls systemctl)" ""
 
-  exec {HEAVY_FD}<&-
-  # With the lock free, the holder line is the last run's and its pid is no heavy run: pid 102,
-  # the builder's child now, stays the builder's.
+  # With their locks free the entries are dead: what they ran is the builder's again.
+  exec {heavy_fd}>&- {RUN_FD}>&-
   age_by 120
   run_bin -0 --separate-stderr team-capacity sample
   assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c --argjson mib "$MIB" '.tasks[0].sessions | map(.memory /= $mib | del(.cpu_seconds))')" \
-    '[{"id":"a1b2c3d4","role":"builder","memory":1818}]'
-  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c .heavy)" null
+    '[{"id":"a1b2c3d4","role":"builder","memory":2058,"swap":0,"runs":0}]'
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c .runs)" '[]'
 }
 
 @test "sample: a long task history is read in seconds, each task judged open once, never once per event" {
@@ -780,7 +1392,7 @@ team_reading() {
   run_bin -0 team-capacity sample
   # seconds runs from the first reading that saw it to the last: 300, and the time sample took.
   assert_equal "$(jq -c '[.kind, .peak_bytes / 1048576, .cpu_seconds, (.seconds | . >= 300 and . <= 330), .measure]' "$STATE_DIR/costs.jsonl")" \
-    '["gate",2500,60,true,"working_set"]'
+    '["gate",2500,60,true,"footprint"]'
   assert_equal "$(jq -c '[(.sessions | keys), (.stacks | keys), .gate]' "$STATE_DIR/live.json")" '[["a1b2c3d4"],["conventioner-2"],null]'
 
   # Then, both answering again, the session is gone and the stack stopped.
@@ -793,9 +1405,36 @@ team_reading() {
   # the time sample took) between the two.
   assert_equal "$(tail -n 2 "$STATE_DIR/costs.jsonl" | jq -c '[.kind, .peak_bytes, (.cpu_seconds | if . < 100 then . else . >= 150 and . <= 165 end),
       (.seconds | . >= 300 and . <= 330), .measure]')" \
-    "$(printf '%s\n' "[\"session:builder\",$((1000 * MIB)),95,true,\"working_set\"]" '["stack:conventioner",628935884,true,true,"docker"]')"
+    "$(printf '%s\n' "[\"session:builder\",$((1000 * MIB)),95,true,\"footprint\"]" '["stack:conventioner",628935884,true,true,"docker"]')"
   assert_equal "$(jq -c '[.sessions, .stacks, .gate, .limits]' "$STATE_DIR/live.json")" '[{},{},null,{"conventioner":1879048192}]'
   [[ $(tail -n 1 "$STATE_DIR/costs.jsonl" | jq -r .at) == $(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -r .at) ]]
+}
+
+@test "sample: a session's peak holds the test run one of its readings saw, so its cost line does" {
+  sample_machine
+  as_macos
+  sessions "a1b2c3d4 T7-builder 100"
+  proc 100 99 512 60 "$T7_WT"
+  run_bin -0 team-capacity sample
+
+  # The second reading sees a test run of the session's, 240 MiB beside its own 512.
+  age_by 60
+  proc 104 100 40 1 "$T7_WT"
+  proc 105 104 200 10 "$T7_WT"
+  run_entry 00000000000a test:bats 104 240
+  run_bin -0 team-capacity sample
+
+  age_by 60
+  exec {RUN_FD}>&-
+  : >"$TEAM_READING_PROCS"
+  proc 100 99 512 60 "$T7_WT"
+  run_bin -0 team-capacity sample
+
+  age_by 60
+  : >"$TEAM_READING_PROCS"
+  sessions
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '[.kind, .peak_bytes / $mib]' "$STATE_DIR/costs.jsonl")" '["session:builder",752]'
 }
 
 # sleeper_in <directory>: start a real sleep working in <directory>, noted for teardown, and set
@@ -860,13 +1499,99 @@ sleeper_in() {
     '[7168,true]'
 }
 
-# cost <kind> <peak MiB>...: one cost line of <kind> per peak, its peak a working set.
+# Start team-capacity sample in the background with its memory a FIFO no one writes, and return
+# once its stack listing has ended and been reaped (no timeout child left) and its read of the
+# memory waits on the FIFO (an awk under the subshell memory_now runs in), setting reading to the
+# sample's pid, reader to that awk's and memory_shell to the subshell's, each noted for teardown.
+# The FIFO is $BATS_TEST_TMPDIR/meminfo.fifo.
+reading_waits_on_memory() {
+  mkfifo "$BATS_TEST_TMPDIR/meminfo.fifo"
+  export TEAM_MEMINFO=$BATS_TEST_TMPDIR/meminfo.fifo
+  guard_sandbox
+  "$REPO_ROOT/bin/team-capacity" sample >"$BATS_TEST_TMPDIR/sample.out" 2>&1 3>&- &
+  reading=$!
+  echo "$reading" >>"$BATS_TEST_TMPDIR/sleepers"
+  wait_for_condition 30 "the reading to wait on its memory with its stack listing ended" reading_on_memory || return 1
+  printf '%s\n' "$reader" "$memory_shell" >>"$BATS_TEST_TMPDIR/sleepers"
+}
+
+# The pid and the parent's pid of the awk this test started that reads the FIFO, nothing with none.
+memory_reader() {
+  local pids
+  pids=$(own_pids | paste -sd, -)
+  [[ -n $pids ]] || return 0
+  ps -ww -o pid=,ppid=,args= -p "$pids" |
+    awk -v fifo="$BATS_TEST_TMPDIR/meminfo.fifo" '$3 ~ /(^|\/)g?awk$/ && index($0, fifo) { print $1, $2 }'
+}
+
+# Whether the reading's read of the memory waits on the FIFO (memory_reader's awk, reader and
+# memory_shell set to its pid and its parent's) with its stack listing ended and reaped (no
+# timeout child).
+reading_on_memory() {
+  read -r reader memory_shell < <(memory_reader) && ! reading_child timeout
+}
+
+# The pid of the reading's child that runs <name>, an extended regular expression matched against
+# its command's whole base name, read from the processes this test started (own_pids), and fail
+# with none: reading_child <name>
+reading_child() {
+  local pids
+  pids=$(own_pids | paste -sd, -)
+  [[ -n $pids ]] || return 1
+  ps -o pid=,ppid=,comm= -p "$pids" |
+    awk -v parent="$reading" -v name="^($1)$" '$2 == parent { n = split($3, part, "/"); if (part[n] ~ name) { print $1; found = 1 } } END { exit !found }'
+}
+
+# The directories left directly under the sandbox's TMPDIR, one per line.
+tmp_dirs_left() {
+  find "$TMPDIR" -mindepth 1 -maxdepth 1 -type d
+}
+
+@test "a reading ended by TERM, or by die, after its stack listing has ended leaves no work directory under its TMPDIR" {
+  sample_machine
+  local reading reader memory_shell code=0 writer
+  reading_waits_on_memory
+  kill -TERM "$reading"
+  # The TERM ends the reading while its memory is still being read.
+  gone_or_zombie "$reading"
+  wait "$reading" || code=$?
+  assert_equal "$code" 143
+  assert_equal "$(tmp_dirs_left)" ""
+  # The memory's reader is left waiting, as its run ended; an open and close of the FIFO ends it.
+  exec {writer}>"$BATS_TEST_TMPDIR/meminfo.fifo"
+  exec {writer}>&-
+  gone_or_zombie "$memory_shell"
+  rm "$BATS_TEST_TMPDIR/meminfo.fifo"
+
+  # A memory with no MemTotal fails the reading with die, its stack listing ended.
+  code=0
+  reading_waits_on_memory
+  echo "MemFree: 1 kB" >"$BATS_TEST_TMPDIR/meminfo.fifo"
+  wait "$reading" || code=$?
+  assert_equal "$code" 1
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/sample.out")" "team-capacity: no MemTotal and MemAvailable in $BATS_TEST_TMPDIR/meminfo.fifo"
+  assert_equal "$(tmp_dirs_left)" ""
+}
+
+# cost <kind> <peak MiB>...: one cost line of <kind> per peak, its peak a footprint, the working set
+# plus swap.
 cost() {
+  measured_cost footprint "$@"
+}
+
+# working_set_cost <kind> <peak MiB>...: the same lines in the measure written before swap counted,
+# the working set alone.
+working_set_cost() {
+  measured_cost working_set "$@"
+}
+
+# measured_cost <measure> <kind> <peak MiB>...: one cost line of <kind> per peak, of <measure>.
+measured_cost() {
   local peak
   mkdir -p "$STATE_DIR"
-  for peak in "${@:2}"; do
-    jq -cn --arg kind "$1" --argjson peak "$((peak * MIB))" \
-      '{at: "2026-11-01T10:00:00Z", kind: $kind, peak_bytes: $peak, cpu_seconds: 1, seconds: 60, measure: "working_set"}' \
+  for peak in "${@:3}"; do
+    jq -cn --arg kind "$2" --arg measure "$1" --argjson peak "$((peak * MIB))" \
+      '{at: "2026-11-01T10:00:00Z", kind: $kind, peak_bytes: $peak, cpu_seconds: 1, seconds: 60, measure: $measure}' \
       >>"$STATE_DIR/costs.jsonl"
   done
 }
@@ -890,7 +1615,7 @@ cost() {
   run_bin -0 team-capacity costs --json
   assert_equal "$(jq -c '.schema' <<<"$output")" '"team-capacity-costs/1"'
   assert_equal "$(jq -c '.costs | map([.kind, .source, .samples])' <<<"$output")" \
-    '[["session:builder","seed",4],["session:ops","seed",0],["session:planner","seed",0],["session:reviewer","learned",5],["stack:conventioner","none",0],["gate","seed",0],["heavy:tests-run","learned",25]]'
+    '[["session:builder","seed",4],["session:ops","seed",0],["session:planner","seed",0],["session:reviewer","learned",5],["session:topic","seed",0],["stack:conventioner","none",0],["gate","seed",0],["heavy:tests-run","learned",25]]'
   assert_equal "$(jq -c --argjson mib "$MIB" '.costs | map(select(.kind | IN("session:builder", "session:reviewer", "heavy:tests-run", "gate"))
       | [.estimate_bytes, .range])' <<<"$output")" \
     "$(jq -cn --argjson mib "$MIB" '[[536870912, {min: (400 * $mib), max: (700 * $mib)}], [(500 * $mib * 1.1 | round), {min: (100 * $mib), max: (500 * $mib)}],
@@ -898,9 +1623,61 @@ cost() {
   run_bin -0 team-capacity costs
   assert_equal "$(sed -n 1p <<<"$output")" "session:builder: 0.5 GiB, the seed: session_gib 0.5 GiB, its default (4 samples of 5)"
   assert_equal "$(sed -n 4p <<<"$output")" "session:reviewer: 0.5 GiB, learned from 5 samples, 0.1 GiB to 0.5 GiB"
-  assert_equal "$(sed -n 5p <<<"$output")" "stack:conventioner: no estimate, no seed: no stack of it seen running yet"
-  assert_equal "$(sed -n 6p <<<"$output")" "gate: 2.2 GiB, the seed: gate_gib 2.2 GiB, its default"
-  assert_equal "$(sed -n 7p <<<"$output")" "heavy:tests-run: 1.9 GiB, learned from the last 20 of 25 samples, 0.1 GiB to 2.0 GiB"
+  assert_equal "$(sed -n 5p <<<"$output")" "session:topic: 0.5 GiB, the seed: session_gib 0.5 GiB, its default"
+  assert_equal "$(sed -n 6p <<<"$output")" "stack:conventioner: no estimate, no seed: no stack of it seen running yet"
+  assert_equal "$(sed -n 7p <<<"$output")" "gate: 2.2 GiB, the seed: gate_gib 2.2 GiB, its default"
+  assert_equal "$(sed -n 8p <<<"$output")" "heavy:tests-run: 1.9 GiB, learned from the last 20 of 25 samples, 0.1 GiB to 2.0 GiB"
+}
+
+@test "costs: lines of the measure written before swap counted still count as samples beside footprint lines" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  working_set_cost session:builder 400 500 600
+  cost session:builder 700 800
+  # A line of neither measure never counts.
+  jq -cn '{at: "2026-11-01T09:00:00Z", kind: "session:builder", peak_bytes: 1, cpu_seconds: 1, seconds: 60, measure: "rss"}' \
+    >>"$STATE_DIR/costs.jsonl"
+  run_bin -0 team-capacity costs --json
+  assert_equal "$(jq -c '.costs[] | select(.kind == "session:builder") | [.estimate_bytes, .source, .samples, .range]' <<<"$output")" \
+    "[$((800 * MIB * 11 / 10)),\"learned\",5,{\"min\":$((400 * MIB)),\"max\":$((800 * MIB))}]"
+}
+
+@test "sample: a peak kept as a working set carries over, the sessions' and the gate's peaks and costs are footprints that count their swap" {
+  sample_machine
+  gate_daemon 60757c3c active
+  local scope
+  scope=$(user_cgroup agent-team-T7-a1b2c3d4.scope agent-team-T7.slice)
+  proc 100 99 512 60 "$T7_WT" "$scope"
+  proc 500 1 600 100 "$HOME/.no-mistakes/worktrees/01KQ3V2M8Z/Conventioner/web"
+  sessions "a1b2c3d4 T7-builder 100"
+  unit agent-team-T7-a1b2c3d4.scope CPUUsageNSec=85000000000
+  cgroup_memory agent-team-T7-a1b2c3d4.scope 1000 0 0 agent-team-T7.slice
+  cgroup_swap agent-team-T7-a1b2c3d4.scope 500 agent-team-T7.slice
+  unit no-mistakes-daemon-60757c3c.service CPUUsageNSec=10000000000
+  cgroup_memory no-mistakes-daemon-60757c3c.service 2000 0
+  cgroup_swap no-mistakes-daemon-60757c3c.service 100
+  # The kept state of an older sample: the session's and the gate's peaks are working sets, the
+  # session's above what it uses now.
+  mkdir -p "$STATE_DIR"
+  jq -cn --argjson gib "$GIB" '{sessions: {a1b2c3d4: {kind: "session:builder", task: "T7", first: (now | floor | todate),
+    last: (now | floor | todate), peak: (3 * $gib), cpu_seconds: 1, measure: "working_set"}}, stacks: {},
+    gate: {first: (now | floor | todate), last: (now | floor | todate), peak: (1 * $gib), cpu_first: 0, cpu_seconds: 1, measure: "working_set"},
+    limits: {}}' >"$STATE_DIR/live.json"
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '[.sessions.a1b2c3d4 | .peak / $mib, .measure], [.gate | .peak / $mib, .measure]' "$STATE_DIR/live.json")" \
+    '[3072,"footprint"]
+[2100,"footprint"]'
+
+  # The session and the gate end: their costs keep the peaks, as footprints.
+  age_by 300
+  : >"$TEAM_READING_PROCS"
+  echo '[]' >"$STUB_FIXTURES/agents.json"
+  unit no-mistakes-daemon-60757c3c.service CPUUsageNSec=10000000000
+  cgroup_memory no-mistakes-daemon-60757c3c.service 300 0
+  gate_daemon 60757c3c inactive
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '[.kind, .peak_bytes / $mib, .measure]' "$STATE_DIR/costs.jsonl")" \
+    '["session:builder",3072,"footprint"]
+["gate",2100,"footprint"]'
 }
 
 # old_cost <kind> <peak MiB>...: one cost line of <kind> per peak with no measure, as written
@@ -926,7 +1703,8 @@ old_cost() {
 
 @test "costs: a kind short of 5 working-set samples is held at the lower of its seed and what its lines from before give" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  # 20 old heavy runs at 2000 MiB, their peaks counting page cache: an upper bound below the 5 GiB seed.
+  # 20 old heavy runs at 2000 MiB, their peaks counting page cache: an upper bound below the 5 GiB
+  # seed.
   old_cost heavy:tests-run 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000
   cost heavy:tests-run 800 900
   # Old builders above the 0.5 GiB seed leave the seed; 4 old planners are too few to bound it.
@@ -952,13 +1730,29 @@ old_cost() {
     "gate: 3.0 GiB, the seed: gate_gib 3 GiB in capacity.json")"
 }
 
+@test "costs: a test kind short of 5 samples is held at test_gib, 1.5 by default and capacity.json's where it names one" {
+  cost test:tests-run 100 200 300 400
+  run_bin -0 team-capacity costs
+  assert_contains "$output" "test:tests-run: 1.5 GiB, the seed: test_gib 1.5 GiB, its default (4 samples of 5)"
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"test_gib": 3}' >"$HOME/.config/agent-team/capacity.json"
+  run_bin -0 team-capacity costs
+  assert_contains "$output" "test:tests-run: 3.0 GiB, the seed: test_gib 3 GiB in capacity.json (4 samples of 5)"
+}
+
 @test "a malformed capacity.json is refused by sample, status and costs, naming each problem" {
   mkdir -p "$HOME/.config/agent-team"
   local file=$HOME/.config/agent-team/capacity.json sub
-  echo '{"full_share": 1.5, "session_gib": 0, "slots": 3}' >"$file"
+  echo '{"full_share": 1.5, "session_gib": 0, "test_gib": "1", "slots": 3}' >"$file"
   for sub in sample status costs; do
     run_bin -1 --separate-stderr team-capacity "$sub"
-    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, gate_gib, min_cores, min_gib)"
+    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; test_gib must be a number above 0, not \"1\"; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, test_gib, gate_gib, min_cores, min_gib, load_per_core, quota_reserve)"
+  done
+  local bad
+  for bad in 0 101 '"95"'; do
+    echo "{\"quota_reserve\": $bad}" >"$file"
+    run_bin -1 --separate-stderr team-capacity status
+    assert_equal "$stderr" "team-capacity: $file: quota_reserve must be a number above 0 and at most 100, not $bad"
   done
   echo '[1]' >"$file"
   run_bin -1 --separate-stderr team-capacity status
@@ -969,6 +1763,29 @@ old_cost() {
   [[ ! -e $HOME/.local/state/agent-team/capacity/readings.jsonl ]]
 }
 
+@test "status: the team's swap is said beside its use, and a task's or session's only from 0.05 GiB, and a reading stored before swap counted has none" {
+  # 4 GiB of RAM and 0.5 GiB of swap: 4.5 GiB, 0.5 GiB in swap; T7 holds 0.06 GiB of it and its
+  # builder 0.04 GiB (below the line, so unsaid).
+  busy_reading '.memory.team_swap = (0.5 * '"$GIB"' | floor) | .tasks[0].swap = (0.06 * '"$GIB"' | floor)
+    | .tasks[0].sessions[0].swap = (0.04 * '"$GIB"' | floor)'
+  run_bin -0 team-capacity status --stored
+  assert_contains "$output" "; the team 4.5 GiB (0.5 GiB in swap)"
+  assert_contains "$output" "  T7: 3.0 GiB (0.1 GiB in swap); builder a1b2c3d4 1.0 GiB,"
+  # The builder's 0.5 GiB of swap is said too; the task's 0.04 GiB is not.
+  rm "$STATE_DIR/readings.jsonl"
+  busy_reading '.memory.team_swap = (0.5 * '"$GIB"' | floor) | .tasks[0].swap = (0.04 * '"$GIB"' | floor)
+    | .tasks[0].sessions[0].swap = (0.5 * '"$GIB"' | floor)'
+  run_bin -0 team-capacity status --stored
+  assert_contains "$output" "  T7: 3.0 GiB; builder a1b2c3d4 1.0 GiB (0.5 GiB in swap),"
+  # A reading with no team_swap and no swap in its items: the team's swap is 0 and the team's use
+  # unchanged, and the items say none.
+  rm "$STATE_DIR/readings.jsonl"
+  busy_reading
+  run_bin -0 team-capacity status --stored
+  assert_contains "$output" "; the team 4.0 GiB (0.0 GiB in swap)"
+  assert_contains "$output" "  T7: 3.0 GiB; builder a1b2c3d4 1.0 GiB,"
+}
+
 @test "status: the newest reading's use by the others, the team and each task, taking a reading first only when the newest is over 10 minutes old" {
   sample_machine
   mkdir -p "$HOME/.config/agent-team"
@@ -976,12 +1793,14 @@ old_cost() {
   proc 100 99 512 60 "$T7_WT"
   proc 500 1 600 100 "$HOME/.no-mistakes/worktrees/af267dfa548d/01RUN"
   sessions "a1b2c3d4 T7-builder 100"
+  rm "$HOME/.local/state/agent-team/quota-usage.json"
   run_bin -0 --separate-stderr team-capacity status
   assert_equal "$stderr" ""
   assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
   local at
   at=$(jq -r '.at | fromdateiso8601 | strflocaltime("%H:%M")' "$STATE_DIR/readings.jsonl")
-  assert_equal "$output" "$(printf '%s\n' "home-pc at $at: other programs use 6.0 GiB of 32.0 GiB; the team 2.0 GiB" \
+  assert_equal "$output" "$(printf '%s\n' "home-pc at $at: other programs use 6.0 GiB of 32.0 GiB; the team 2.0 GiB (0.0 GiB in swap)" \
+    "cpu: load 6 on 12 cores over 5 minutes, 0.5 per core; new work waits at 1.5 or more" \
     "  T7: 1.1 GiB; builder a1b2c3d4 0.5 GiB, stack conventioner-2 0.6 GiB" "  T9: 0.0 GiB" \
     "  gate: running a pipeline, 0.6 GiB" "quota: no reading")"
   run_bin -0 team-capacity status --json
@@ -998,14 +1817,259 @@ old_cost() {
   assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 2
 }
 
+@test "status shows the reading's time in Daniel's zone, and in UTC with UTC after it when zone.json is bad" {
+  sample_machine
+  mkdir -p "$HOME/.config/agent-team"
+  echo home-pc >"$HOME/.config/agent-team/machine"
+  run_bin -0 team-capacity status
+  local at
+  at=$(jq -r '.at' "$STATE_DIR/readings.jsonl")
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-capacity status --stored
+  assert_equal "${lines[0]%%: other*}" "home-pc at $(TZ=Pacific/Kiritimati date -d "$at" +%H:%M)"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-capacity status --stored
+  assert_equal "${lines[0]%%: other*}" "home-pc at $(TZ=UTC date -d "$at" +%H:%M) UTC"
+}
+
 @test "status with no reading it can take says so on stderr and goes on with the stored ones" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   printf 'MemTotal:       33554432 kB\n' >"$TEAM_MEMINFO"
+  rm "$HOME/.local/state/agent-team/quota-usage.json"
   run_bin -0 --separate-stderr team-capacity status
   assert_equal "$stderr" "team-capacity: took no reading of the machine's load: no MemTotal and MemAvailable in $TEAM_MEMINFO"
-  assert_equal "$output" "$(printf '%s\n' "this machine: no reading of the machine's load yet" "quota: no reading")"
+  assert_equal "$output" "$(printf '%s\n' "this machine: no reading of the machine's load yet" \
+    "cpu: load 6 on 12 cores over 5 minutes, 0.5 per core; new work waits at 1.5 or more" "quota: no reading")"
   run_bin -0 team-capacity status --stored --json
   assert_equal "$(jq -c '[.stale, .reading]' <<<"$output")" '[true,null]'
+}
+
+# load_file <line>: the load file read in place of the machine's own (TEAM_LOADAVG), holding <line>.
+load_file() {
+  echo "$1" >"$TEAM_LOADAVG"
+}
+
+# loaded_reading <minutes ago> <5-minute load, or null> [<cores>]: a stored reading of that age
+# whose load is that on <cores> (12), or null; with no load key at all for "none".
+loaded_reading() {
+  mkdir -p "$STATE_DIR"
+  jq -cn --argjson ago "$1" --arg five "$2" --argjson cpus "${3:-12}" '
+    {at: (now - $ago * 60 | floor | todate), memory: {total: 1, others: 0}, cpu: null}
+    + if $five == "none" then {} else {load: (if $five == "null" then null else {five: ($five | tonumber), cpus: $cpus} end)} end' \
+    >>"$STATE_DIR/readings.jsonl"
+}
+
+@test "load: the load file's second number over the machine's cores, said and as JSON, taking no reading and no lock" {
+  load_file '1.00 4.80 9.00 1/200 4242'
+  mkdir -p "$HOME/.local/state/agent-team"
+  local fd
+  exec {fd}>>"$HOME/.local/state/agent-team/capacity.lock"
+  flock -x "$fd"
+  run_bin -0 --separate-stderr team-capacity load
+  assert_equal "$output$stderr" "load 4.8 on 12 cores over 5 minutes, 0.4 per core; new work waits at 1.5 or more"
+  run_bin -0 team-capacity load --json
+  assert_equal "$(jq -c . <<<"$output")" '{"load":4.8,"cpus":12,"per_core":0.4,"figure":1.5,"full":false,"since":null,"error":null,"says":"load 4.8 on 12 cores over 5 minutes, 0.4 per core; new work waits at 1.5 or more"}'
+  [[ ! -e $STATE_DIR/readings.jsonl ]]
+  run_bin -2 team-capacity load now
+  assert_contains "$output" "unexpected argument 'now'"
+}
+
+@test "load: the cores are full at load_per_core per core exactly, not just under it, and capacity.json sets the figure" {
+  load_file '0 18.00 0 1/200 4242'
+  run_bin -0 team-capacity load --json
+  assert_equal "$(jq -c '[.full, .per_core]' <<<"$output")" '[true,1.5]'
+  run_bin -0 team-capacity load
+  assert_equal "$output" "the machine's cores are full: load 18 on 12 cores over 5 minutes, 1.5 per core, and new work waits at 1.5 or more"
+  # Judged unrounded: 1.499 per core is shown as 1.5 and is not full.
+  load_file '0 17.99 0 1/200 4242'
+  run_bin -0 team-capacity load --json
+  assert_equal "$(jq -c '[.full, .per_core]' <<<"$output")" '[false,1.5]'
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"load_per_core": 0.4}' >"$HOME/.config/agent-team/capacity.json"
+  load_file '0 4.80 0 1/200 4242'
+  run_bin -0 team-capacity load
+  assert_equal "$output" "the machine's cores are full: load 4.8 on 12 cores over 5 minutes, 0.4 per core, and new work waits at 0.4 or more"
+  local bad
+  for bad in 0 -1 '"1.5"'; do
+    echo "{\"load_per_core\": $bad}" >"$HOME/.config/agent-team/capacity.json"
+    run_bin -1 --separate-stderr team-capacity load
+    assert_equal "$stderr" "team-capacity: $HOME/.config/agent-team/capacity.json: load_per_core must be a number above 0, not $bad"
+  done
+}
+
+@test "load: macOS's braces are dropped, from the load file and from sysctl -n vm.loadavg in the C locale" {
+  load_file '{ 1.20 2.40 3.00 }'
+  run_bin -0 team-capacity load
+  assert_equal "$output" "load 2.4 on 12 cores over 5 minutes, 0.2 per core; new work waits at 1.5 or more"
+  as_macos
+  stub_command sysctl
+  stub_script sysctl <<'EOF'
+[[ $* == "-n vm.loadavg" && ${LC_ALL:-} == C ]] || { echo "sysctl stub: unplanned call: $* (LC_ALL=${LC_ALL:-})" >&2; exit 127; }
+echo "{ 1.00 36.00 3.00 }"
+EOF
+  unset TEAM_LOADAVG
+  run_bin -0 --separate-stderr team-capacity load
+  assert_equal "$output$stderr" "the machine's cores are full: load 36 on 12 cores over 5 minutes, 3 per core, and new work waits at 1.5 or more"
+  stub_script sysctl <<'EOF'
+echo "sysctl: unknown oid 'vm.loadavg'" >&2
+exit 1
+EOF
+  run_bin -0 team-capacity load
+  assert_equal "$output" "the load average could not be read (sysctl -n vm.loadavg failed: sysctl: unknown oid 'vm.loadavg'), so memory alone decides"
+}
+
+@test "load: a load file that is missing, empty or words, or cores that cannot be read, are said with the reason" {
+  local line
+  rm "$TEAM_LOADAVG"
+  run_bin -0 team-capacity load
+  assert_equal "$output" "the load average could not be read ($TEAM_LOADAVG cannot be read), so memory alone decides"
+  run_bin -0 team-capacity load --json
+  assert_equal "$(jq -c '[.load, .per_core, .full, .since, .error]' <<<"$output")" \
+    "[null,null,false,null,\"$TEAM_LOADAVG cannot be read\"]"
+  for line in '' 'one two three' '1.00 2.00'; do
+    load_file "$line"
+    run_bin -0 team-capacity load
+    assert_equal "$output" "the load average could not be read ($TEAM_LOADAVG does not hold three load averages), so memory alone decides"
+  done
+  load_file '6.00 6.00 6.00 1/200 4242'
+  unset TEAM_READING_CPUS
+  stub_command nproc
+  stub_script nproc <<'EOF'
+exit 1
+EOF
+  run_bin -0 team-capacity load
+  assert_equal "$output" "the load average could not be read (nproc --all could not count the machine's cores), so memory alone decides"
+}
+
+@test "load: the machine's cores are nproc --all's, never the cgroup's share, in the load, the reading, check and team-level, and jobs keeps nproc" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  unset TEAM_READING_CPUS
+  stub_command nproc
+  stub_script nproc <<'EOF'
+if [[ $* == --all ]]; then echo 8; else echo 7; fi
+EOF
+  run_bin -0 team-capacity load --json
+  assert_equal "$(jq -c .cpus <<<"$output")" 8
+  run_bin -0 team-capacity sample
+  age_by 120
+  run_bin -0 team-capacity sample
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '[.load.cpus, .cpu.cpus]')" '[8,8]'
+  # With no reading of the CPU, the budget is the share of the machine's cores.
+  jq -c '.cpu = null' "$STATE_DIR/readings.jsonl" >"$STATE_DIR/readings.new"
+  mv "$STATE_DIR/readings.new" "$STATE_DIR/readings.jsonl"
+  run_bin -1 team-capacity check
+  assert_contains "$output" " and 7.2 cores for the team; "
+  run_bin -0 team-level status --stored --json
+  assert_equal "$(jq -c '[.cpus, .budget.cores]' <<<"$output")" '[8,7.2]'
+  rm "$STATE_DIR/readings.jsonl"
+  run_bin -0 team-capacity jobs
+  assert_equal "$output" 7
+}
+
+@test "load: full since the earliest of the latest readings that are each full, at most 15 minutes apart and from now" {
+  load_file '0 24.00 0 1/200 4242'
+  # since <the line of the reading expected, or null> [<its line when the file holds one stamped
+  # ahead first>]
+  since() {
+    local at=null line=${2:-$1}
+    [[ $line == null ]] || at=$(jq -s ".[$line].at" "$STATE_DIR/readings.jsonl")
+    run_bin -0 team-capacity load --json
+    assert_equal "$(jq -c .since <<<"$output")" "$at"
+  }
+  since null
+  # All full: the oldest. A reading is judged at today's figure and its own cores.
+  loaded_reading 30 24
+  loaded_reading 20 12 8
+  loaded_reading 6 24
+  since 0
+  # Today's figure, not the default: at 2 per core the reading of 1.5 per core breaks the run.
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"load_per_core": 2}' >"$HOME/.config/agent-team/capacity.json"
+  since 2
+  rm "$HOME/.config/agent-team/capacity.json"
+  # One under the figure starts the run again.
+  rm "$STATE_DIR/readings.jsonl"
+  loaded_reading 30 24
+  loaded_reading 20 17
+  loaded_reading 10 24
+  since 2
+  # A gap of 16 minutes breaks it.
+  rm "$STATE_DIR/readings.jsonl"
+  loaded_reading 36 24
+  loaded_reading 20 24
+  loaded_reading 4 24
+  since 2
+  # 15 minutes apart holds the run and a second more breaks it. Both stamps come off one clock,
+  # since a gap between two loaded_reading calls may be a second off what their ages say.
+  local gap first
+  for gap in 900:0 901:2; do
+    first=${gap#*:} gap=${gap%:*}
+    jq -cn --argjson gap "$gap" '(now - 300 | floor) as $last | ($last - $gap - 600, $last - $gap, $last)
+      | {at: todate, memory: {total: 1, others: 0}, cpu: null, load: {five: 24, cpus: 12}}' >"$STATE_DIR/readings.jsonl"
+    since "$first"
+  done
+  # A newest reading 16 minutes old leaves none.
+  rm "$STATE_DIR/readings.jsonl"
+  loaded_reading 26 24
+  loaded_reading 16 24
+  since null
+  # A reading with no load, or a null one, is not full.
+  rm "$STATE_DIR/readings.jsonl"
+  loaded_reading 20 24
+  loaded_reading 15 none
+  loaded_reading 10 null
+  loaded_reading 5 24
+  since 3
+  # A reading stamped over 60 seconds ahead of the clock (put back since) is stale: it neither
+  # starts the run nor breaks it. One within those 60 seconds counts.
+  rm "$STATE_DIR/readings.jsonl"
+  loaded_reading -180 24
+  loaded_reading 10 24
+  loaded_reading -0.5 24
+  since 0 1
+  # Not full now: no time, whatever the readings say.
+  load_file '0 6.00 0 1/200 4242'
+  run_bin -0 team-capacity load --json
+  assert_equal "$(jq -c .since <<<"$output")" null
+}
+
+@test "load: the time the cores have been full since is Daniel's zone's, and UTC with UTC after it when zone.json is bad" {
+  load_file '0 29.02 0 1/200 4242'
+  loaded_reading 10 24
+  local at
+  at=$(jq -r .at "$STATE_DIR/readings.jsonl")
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  TEAM_READING_CPUS=8 run_bin -0 team-capacity load
+  assert_equal "$output" "the machine's cores are full since $(TZ=Pacific/Kiritimati date -d "$at" +%H:%M): load 29.02 on 8 cores over 5 minutes, 3.63 per core, and new work waits at 1.5 or more"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  TEAM_READING_CPUS=8 run_bin -0 --separate-stderr team-capacity load
+  assert_contains "$output" "cores are full since $(TZ=UTC date -d "$at" +%H:%M) UTC: load 29.02"
+}
+
+@test "sample: each reading keeps the 5-minute load and the machine's cores, or null when it cannot be read, the reading still going in" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  load_file '1.00 4.80 9.00 1/200 4242'
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c .load "$STATE_DIR/readings.jsonl")" '{"five":4.8,"cpus":12}'
+  age_by 120
+  rm "$TEAM_LOADAVG"
+  run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output$stderr" ""
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '[has("load"), .load, .memory.total > 0]')" '[true,null,true]'
+}
+
+@test "status carries the load: cpu_load in its JSON, and its cpu line after the first" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading '.load = {five: 24, cpus: 12}'
+  load_file '0 24.00 0 1/200 4242'
+  local at
+  at=$(jq -r .at "$STATE_DIR/readings.jsonl")
+  run_bin -0 team-capacity status --stored
+  assert_equal "${lines[1]}" "cpu: the machine's cores are full since $(date -d "$at" +%H:%M): load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more"
+  assert_contains "${lines[2]}" "  T7: "
+  run_bin -0 team-capacity status --stored --json
+  assert_equal "$(jq -c '.cpu_load | [.load, .cpus, .per_core, .figure, .full, .since, .error]' <<<"$output")" \
+    "[24,12,2,1.5,true,\"$at\",null]"
 }
 
 @test "check --holding warns when the newest reading is over 15 minutes old, naming the heartbeat's log or its enable" {
@@ -1014,7 +2078,7 @@ old_cost() {
   level_applied manual full 1080
   run_bin -0 team-capacity check
   run_bin -1 team-capacity check --holding
-  assert_equal "$output" "WARN manual, full (90%): no reading of the machine's load yet, so no budget; no reading of the machine's load in the last 15 minutes, though this machine holds the lease, whose heartbeat takes one every 5; fix: the capacity step's lines in ~/.local/state/agent-team/heartbeat.log say why it takes none"
+  assert_equal "$output" "WARN manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core; no reading of the machine's load in the last 15 minutes, though this machine holds the lease, whose heartbeat takes one every 5; fix: the capacity step's lines in ~/.local/state/agent-team/heartbeat.log say why it takes none"
   run_bin -1 team-capacity check --holding --heartbeat disabled
   assert_contains "$output" "; fix: team-timers enable"
   run_bin -0 team-capacity sample
@@ -1048,7 +2112,7 @@ old_cost() {
   [[ ! -e $STATE_DIR/admitted.json ]]
   run_bin -0 --separate-stderr team-capacity admit --kind stack:other --task T9 --name other-9 --seed-bytes "$room"
   assert_equal "${lines[1]}" "admitted stack:other at minor (30%): a stack of other needs 3.4 GiB, 6.2 GiB of 9.6 GiB reserved before it"
-  assert_equal "$(jq -c 'map(del(.at, .id))' "$STATE_DIR/admitted.json")" "[{\"kind\":\"stack:other\",\"task\":\"T9\",\"name\":\"other-9\",\"bytes\":$room,\"pid\":null}]"
+  assert_equal "$(jq -c 'map(del(.at, .id))' "$STATE_DIR/admitted.json")" "[{\"kind\":\"stack:other\",\"task\":\"T9\",\"name\":\"other-9\",\"bytes\":$room}]"
   # The admission is reserved at its estimate, with no use yet, so nothing more fits.
   run_bin -0 team-capacity status --json
   assert_equal "$(jq -c '.reserved.items[-1] | [.kind, .task, .name, (.admitted | test("Z$")), .estimate_bytes, .use_bytes, .bytes]' <<<"$output")" \
@@ -1061,8 +2125,9 @@ old_cost() {
   run_bin -0 team-capacity admit --kind session:reviewer --task T9
   assert_equal "$(jq -c 'map([.kind, .task, .bytes])' "$STATE_DIR/admitted.json")" '[["session:reviewer","T9",536870912]]'
   # A heavy run's kind costs has no sample of yet is at heavy_gib.
-  run_bin -75 --separate-stderr team-capacity admit --kind heavy:tests-run
-  assert_equal "$stderr" "no room for heavy:tests-run at minor (30%): 6.7 GiB of 9.6 GiB reserved, a heavy run of tests-run needs 5.0 GiB; room comes when the team's work shrinks or the level rises"
+  run_waiter aaaaaaaaaaaa heavy:tests-run 5
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for heavy:tests-run: it needs 5\.0 GiB, and '
 }
 
 # agents <text>: what claude agents --json prints, the setup's stub reading it.
@@ -1130,16 +2195,13 @@ touch "$STUB_FIXTURES/listed"
 echo '[]'
 EOF
   # Admit reads its list, then waits on the lock the test holds.
-  local lock tries=0 slow
+  local lock slow
   exec {lock}>>"$HOME/.local/state/agent-team/capacity.lock"
   flock -x "$lock"
   guard_sandbox
   "$REPO_ROOT/bin/team-capacity" admit --kind session:planner --task T5 >"$BATS_TEST_TMPDIR/admit.out" 2>&1 3>&- {lock}>&- &
   slow=$!
-  until [[ -e $STUB_FIXTURES/listed ]]; do
-    ((++tries < 100))
-    sleep 0.1
-  done
+  wait_for_condition 10 "admit to read its session list ($STUB_FIXTURES/listed)" test -e "$STUB_FIXTURES/listed"
   # A real minute's wait is too slow for the suite, so this launch is 61 seconds old by the time
   # admit judges it and under a minute old at the list's read, three seconds back: as with a later
   # launch, that list cannot say this session has stopped.
@@ -1182,6 +2244,16 @@ EOF
   local took=$((SECONDS - started)) pid
   while read -r pid; do kill "$pid" 2>/dev/null || true; done <"$STUB_FIXTURES/left-behind"
   ((took < 10))
+
+  # Nor does what it leaves behind from the list of a reading the admission takes itself.
+  sample_machine
+  age_by 660
+  run_bin -0 team-capacity admit --kind session:planner --task T7
+  local after_reading
+  after_reading=$(flock -n "$HOME/.local/state/agent-team/capacity.lock" echo free || echo held)
+  while read -r pid; do kill "$pid" 2>/dev/null || true; done <"$STUB_FIXTURES/left-behind"
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 2
+  assert_equal "$after_reading" free
 
   # A list that hangs has the next admission wait for nothing but its own.
   stub_script claude <<'EOF'
@@ -1276,6 +2348,9 @@ EOF
   assert_equal "$(stub_calls claude)" ""
 }
 
+# wall-clock: the list's read is its file's time, which the kernel writes from the real clock, so
+# with the clock moved ahead a list written now reads as older than a launch logged now.
+# bats test_tags=wall-clock
 @test "the plan takes the time of the list it is given as the list's read, so a list older than a launch releases nothing" {
   busy_reading
   level full
@@ -1376,7 +2451,7 @@ EOF
 ["sessions_use","session:builder","T9",2.5]
 ["spike_allowance","session:builder","T9",1.75]'
   # admitted.json keeps what admit wrote, never the session a status paired it with.
-  assert_equal "$(jq -c 'map(keys)' "$STATE_DIR/admitted.json")" '[["at","bytes","id","kind","name","pid","task"],["at","bytes","id","kind","name","pid","task"]]'
+  assert_equal "$(jq -c 'map(keys)' "$STATE_DIR/admitted.json")" '[["at","bytes","id","kind","name","task"],["at","bytes","id","kind","name","task"]]'
   run_bin -0 team-capacity admit --kind session:planner --task T11
   assert_equal "$(jq -c 'map(has("session")) | unique' "$STATE_DIR/admitted.json")" '[false]'
 }
@@ -1415,8 +2490,9 @@ EOF
   assert_equal "$(jq -r '.room.budget_bytes' <<<"$output")" 17609365914
   run_bin -0 team-capacity admit --kind session:builder --task T8
   assert_equal "${lines[1]}" "admitted session:builder at full (90%): a builder needs 2.4 GiB, 3.8 GiB of 16.4 GiB reserved before it"
-  run_bin -0 team-capacity admit --kind heavy:tests-run --task T8
-  assert_equal "${lines[1]}" "admitted heavy:tests-run at full (90%): a heavy run of tests-run needs 5.0 GiB, 6.2 GiB of 16.4 GiB reserved before it"
+  run_waiter aaaaaaaaaaaa heavy:tests-run 5
+  ask 0 aaaaaaaaaaaa
+  assert_regex "$output" '^admitted heavy:tests-run: it needs 5\.0 GiB, [0-9.]+ GiB free for runs before it$'
 }
 
 @test "admit refuses everything at level none, and with no reading to size the budget by fails" {
@@ -1424,7 +2500,7 @@ EOF
   busy_reading
   level none
   local kind
-  for kind in session:planner stack:conventioner heavy:tests-run gate; do
+  for kind in session:planner stack:conventioner gate; do
     run_bin -75 --separate-stderr team-capacity admit --kind "$kind" --task T7
     assert_equal "$stderr" "no room for $kind: the team is at level none: nothing starts; room comes when Daniel raises the level"
   done
@@ -1462,7 +2538,8 @@ team-capacity: no reading of the machine's load, so no budget to admit session:p
   busy_reading
   jq -cn --argjson gib "$GIB" '[{at: (now - 120 | floor | todate), kind: "stack:conventioner", task: "T7", name: "conventioner-2", bytes: (3.5 * $gib), pid: null},
     {at: (now - 60 | floor | todate), kind: "stack:conventioner", task: "T9", name: "conventioner-9", bytes: (3 * $gib), pid: null}]' >"$STATE_DIR/admitted.json"
-  # T7's admission names the stack the reading holds; T9's, not running yet, is reserved as an admission.
+  # T7's admission names the stack the reading holds; T9's, not running yet, is reserved as an
+  # admission.
   assert_equal "$(reserved_items | grep stack:)" '["stacks","stack:conventioner","T7",3.5]
 ["admissions","stack:conventioner","T9",3]'
 }
@@ -1502,36 +2579,456 @@ team-capacity: no reading of the machine's load, so no budget to admit session:p
   assert_equal "$(reserved_items | grep stack:gate)" '["stacks","stack:gate",null,2.75]'
 }
 
-@test "admit counts the running heavy run while its team-heavy holds the lock, at its admission's kind, but not for a heavy run asking" {
+@test "status reserves each admitted run of the table in heavy_runs, at its kind's estimate or its use once higher" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  # The reading saw the heavy run use 6 GiB, above its 5 GiB seed.
-  busy_reading ".heavy = {pid: 4242, memory: (6 * $GIB)}"
-  # A run in another form (Conventioner's) is reserved at heavy_gib, named by its line.
-  hold_heavy "conventioner e2e since 2026-11-01 10:00:00 +0000"
-  run_bin -0 team-capacity status --json
-  assert_equal "$(jq -c '.reserved.items[-1] | [.kind, .task, .name, .estimate_bytes, .use_bytes]' <<<"$output")" \
-    '["heavy",null,"conventioner e2e since 2026-11-01 10:00:00 +0000",5368709120,null]'
-  exec {HEAVY_FD}<&-
-  hold_heavy "tests/run in ~/t7 (pid 4242, T7) since 2026-11-01 10:00:00 +0000"
-  # The holder asks for itself: the running heavy run is not reserved beside it.
-  run_bin -0 team-capacity admit --kind heavy:tests-run --task T7
-  assert_equal "${lines[1]}" "admitted heavy:tests-run at full (90%): a heavy run of tests-run needs 5.0 GiB, 6.2 GiB of 20.0 GiB reserved before it"
-  assert_equal "$(jq -c 'map([.kind, .task, .pid])' "$STATE_DIR/admitted.json")" '[["heavy:tests-run","T7",4242]]'
-  # Every other asker sees it once, at its kind, its use the reading's, never as an admission too.
+  # The reading saw the run use 9 GiB: the reservation reads the table, not the reading.
+  busy_reading ".runs = [{id: \"r1\", kind: \"heavy:tests-run\", task: \"T7\", exclusive: true, state: \"admitted\",
+                          pid: 4242, memory: (9 * $GIB), session: null}]"
+  run_entry r1 heavy:tests-run 4242 0
+  local run=$RUN_FD
+  # A run not yet admitted reserves nothing.
+  run_entry r2 heavy:checks 4300 0 '.state = "waiting" | .admitted = null'
   assert_equal "$(reserved_items)" '["sessions_use","session:builder","T7",1]
 ["spike_allowance","session:builder","T7",0]
 ["stacks","stack:conventioner","T7",3]
 ["gates","gate",null,2.2]
-["heavy_runs","heavy:tests-run","T7",6]'
+["heavy_runs","heavy:tests-run","T7",5]'
   run_bin -0 team-capacity status --json
-  assert_equal "$(jq -c '.reserved.items[-1] | [.name, .estimate_bytes, .use_bytes]' <<<"$output")" "[\"tests/run in ~/t7\",5368709120,$((6 * GIB))]"
-  # It stays reserved past 10 minutes while its team-heavy holds the lock, and goes with the lock.
-  age_admissions 3600
+  assert_equal "$(jq -c '.reserved.items[-1]' <<<"$output")" \
+    '{"part":"heavy_runs","kind":"heavy:tests-run","task":"T7","name":"tests/run in ~/t7","estimate_bytes":5368709120,"use_bytes":0,"bytes":5368709120}'
+  echo "$((6 * GIB)) $((6 * GIB))" >"$STATE_DIR/runs/r1/use"
+  assert_equal "$(reserved_items | grep heavy)" '["heavy_runs","heavy:tests-run","T7",6]'
+  run_bin -0 team-capacity admit --kind session:reviewer --task T9
+  [[ ${lines[1]} == *", 12.2 GiB of 20.0 GiB reserved before it" ]]
+  assert_equal "$(jq -c 'map([.kind, has("pid")])' "$STATE_DIR/admitted.json")" '[["session:reviewer",false]]'
+  # A dead entry reserves nothing.
+  exec {run}>&-
+  assert_equal "$(reserved_items | grep -c heavy || true)" 0
+}
+
+@test "status holds a run that names its estimate at it or its peak, a test run past its first 10 minutes at its peak" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+  run_entry r1 heavy:tests-run 4242 0
+  local heavy=$RUN_FD test
+  run_entry t1 test:tests-run 4300 0
+  test=$RUN_FD
+  reserved_runs() { reserved_items | jq -r 'select(.[0] == "heavy_runs") | "\(.[1]) \(.[3])"'; }
+  # Naming none, each is held at the larger of its kind's estimate and its use.
+  run_uses r1 1 7
+  run_uses t1 2 3
+  assert_equal "$(reserved_runs)" $'heavy:tests-run 5\ntest:tests-run 2'
+  run_change r1 '.estimate_bytes = 4 * $gib'
+  run_change t1 '.estimate_bytes = 4 * $gib'
+  assert_equal "$(reserved_runs)" $'heavy:tests-run 7\ntest:tests-run 4'
+  run_uses r1 1 3
+  run_uses t1 1 5
+  assert_equal "$(reserved_runs)" $'heavy:tests-run 4\ntest:tests-run 5'
+  # Eleven minutes on, the test run holds what it has taken, and the heavy run what it did.
+  run_uses t1 1 2
+  run_change r1 '.admitted |= (fromdateiso8601 - 660 | todate)'
+  run_change t1 '.admitted |= (fromdateiso8601 - 660 | todate)'
+  assert_equal "$(reserved_runs)" $'heavy:tests-run 4\ntest:tests-run 2'
+  exec {heavy}>&- {test}>&-
+  assert_equal "$(reserved_runs)" ""
+}
+
+@test "an admission with a pid, a heavy run's from before the run table, reserves nothing and is kept 10 minutes" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+  # Its team-heavy still holds the heavy-run lock.
+  hold_heavy "tests/run in ~/t7 (pid 4242, T7) since $(date -u +%FT%TZ)"
+  jq -cn '[{id: "0123456789ab", at: (now | floor | todate), kind: "heavy:tests-run", task: "T7", name: null,
+            bytes: 5368709120, pid: 4242}]' >"$STATE_DIR/admitted.json"
+  assert_equal "$(reserved_items | grep -cE 'heavy|admissions' || true)" 0
   run_bin -0 team-capacity admit --kind session:reviewer --task T9
   assert_equal "$(jq -c 'map(.kind)' "$STATE_DIR/admitted.json")" '["heavy:tests-run","session:reviewer"]'
-  assert_equal "$(reserved_items | grep -c heavy)" 1
-  exec {HEAVY_FD}<&-
-  assert_equal "$(reserved_items | grep -c heavy || true)" 0
+  age_admissions 660
+  run_bin -0 team-capacity admit --kind session:reviewer --task T9
+  assert_equal "$(jq -c 'map(.kind)' "$STATE_DIR/admitted.json")" '["session:reviewer"]'
+}
+
+@test "a reading stored with a heavy object and no runs is read as holding none" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading ".heavy = {pid: 4242, memory: (5 * $GIB)} | del(.runs, .tasks[].sessions[].runs)"
+  assert_equal "$(reserved_items)" '["sessions_use","session:builder","T7",1]
+["spike_allowance","session:builder","T7",0]
+["stacks","stack:conventioner","T7",3]
+["gates","gate",null,2.2]'
+  run_bin -0 team-capacity status
+  run_bin -0 team-capacity admit --kind session:reviewer --task T9
+}
+
+# run_waiter <id> <kind> <seconds> [<jq filter>]: a waiting entry of the run table, asked and made
+# <seconds> ago, held as run_entry's, labelled "run <id>"; the filter applied to it.
+run_waiter() {
+  run_entry "$1" "$2" "$$" 0 ".state = \"waiting\" | .admitted = null | .label = \"run $1\"
+    | .asked = (now - $3 | floor | todate) | .since = .asked | ${4:-.}"
+}
+
+# entry_states: [id, state, estimate GiB to one decimal] of each entry of the run table, by id.
+entry_states() {
+  cat "$STATE_DIR"/runs/*/entry.json | jq -sc --argjson gib "$GIB" \
+    '[.[] | [.id, .state, (.estimate_bytes | if . == null then null else . / $gib * 10 | round / 10 end)]] | sort'
+}
+
+# ask <status> <id>: admit --entry <id>, its exit status <status>, stderr apart from stdout.
+ask() {
+  run_bin "-$1" --separate-stderr team-capacity admit --entry "$2"
+}
+
+# pass_change <jq filter>: the filter applied to the pass file.
+pass_change() {
+  local pass=${STATE_DIR:?}/runs/pass
+  jq -c "$1" "$pass" >"$pass.new"
+  mv "$pass.new" "$pass"
+}
+
+# A 32 GiB machine at full with 24 GiB available, its other programs at 8 GiB and nothing of the
+# team's: 20 GiB free for runs. A test:big run is estimated at 11 GiB.
+pass_machine() {
+  team_reading 8
+  level full
+  cost test:big 10240 10240 10240 10240 10240
+}
+
+@test "admit --entry: one asking admits every waiter that fits, and nothing goes to admitted.json" {
+  pass_machine
+  run_waiter aaaaaaaaaaaa test:tests-run 20
+  run_waiter bbbbbbbbbbbb test:tests-run 10
+  ask 0 bbbbbbbbbbbb
+  assert_equal "$output" "admitted test:tests-run: it needs 1.5 GiB, 18.5 GiB free for runs before it"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.5],["bbbbbbbbbbbb","admitted",1.5]]'
+  assert_equal "$(jq -c '[.level_none, .reasons]' "$STATE_DIR/runs/pass")" '[false,{}]'
+  assert_equal "$(jq '[.admitted | fromdateiso8601] | length' "$STATE_DIR/runs/aaaaaaaaaaaa/entry.json")" 1
+  [[ ! -e $STATE_DIR/admitted.json ]]
+  # An entry admitted already is told so, by no new pass.
+  rm "$STATE_DIR/runs/pass"
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted test:tests-run: it was admitted already"
+  [[ ! -e $STATE_DIR/runs/pass ]]
+}
+
+@test "admit --entry: a waiter that does not fit is refused with the room's figures, and of two for the last room the older is admitted" {
+  pass_machine
+  # The older one's id sorts after the younger's.
+  run_waiter bbbbbbbbbbbb test:big 20
+  run_waiter aaaaaaaaaaaa test:big 10
+  local says="no room for test:big: it needs 11.0 GiB, and 9.0 GiB is free for runs now: 24.0 GiB available, 4 GiB kept free, 0.0 GiB promised to stacks, the gate and new sessions, 11.0 GiB held for 1 live run(s); room comes when a run ends or memory frees"
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$output" ''
+  assert_equal "$stderr" "$says"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","admitted",11]]'
+  assert_equal "$(jq -r '.reasons.aaaaaaaaaaaa' "$STATE_DIR/runs/pass")" "$says"
+}
+
+@test "admit --entry: an id that is no 12 hex digits is a usage error, and one the table holds no live entry of cannot be judged" {
+  pass_machine
+  run_bin -2 team-capacity admit --entry nope
+  run_bin -2 team-capacity admit --entry
+  run_bin -2 team-capacity admit --entry aaaaaaaaaaaa --kind gate
+  ask 1 aaaaaaaaaaaa
+  assert_equal "$stderr" "team-capacity: the run table holds no live entry aaaaaaaaaaaa"
+  run_waiter aaaaaaaaaaaa test:tests-run 5
+  exec {RUN_FD}>&-
+  ask 1 aaaaaaaaaaaa
+  assert_equal "$stderr" "team-capacity: the run table holds no live entry aaaaaaaaaaaa"
+}
+
+@test "admit --entry: a small asker passes a waiter short of 2 minutes and is refused behind one past them that fits the idle room" {
+  pass_machine
+  # A live run holding 10 GiB leaves 10 GiB free now and 20 GiB idle.
+  run_entry 111111111111 test:other "$$" 0
+  run_change 111111111111 '.estimate_bytes = 10 * $gib'
+  run_waiter aaaaaaaaaaaa test:big 60
+  # A heavy entry made an hour back and asked 10 seconds back stops nobody.
+  cost heavy:tests-run 10240 10240 10240 10240 10240
+  run_waiter cccccccccccc heavy:tests-run 10 '.since = (now - 3600 | floor | todate)'
+  run_waiter bbbbbbbbbbbb test:tests-run 5
+  ask 0 bbbbbbbbbbbb
+
+  run_waiter dddddddddddd test:tests-run 4
+  run_change aaaaaaaaaaaa '.asked = (now - 121 | floor | todate)'
+  ask 75 dddddddddddd
+  assert_equal "$stderr" "no room for test:tests-run yet: it waits behind run aaaaaaaaaaaa (test:big), which has waited 2 min for 11.0 GiB"
+  # The waiter itself hears what it is short of.
+  assert_regex "$(jq -r '.reasons.aaaaaaaaaaaa' "$STATE_DIR/runs/pass")" '^no room for test:big: it needs 11.0 GiB, and '
+  assert_regex "$(jq -r '.reasons.cccccccccccc' "$STATE_DIR/runs/pass")" '^no room for heavy:tests-run yet: it waits behind '
+}
+
+@test "admit --entry: a waiter that fits not even the idle room is passed, however long it has waited" {
+  pass_machine
+  cost test:huge 30000 30000 30000 30000 30000
+  run_waiter aaaaaaaaaaaa test:huge 600
+  run_waiter bbbbbbbbbbbb test:tests-run 5
+  ask 0 bbbbbbbbbbbb
+}
+
+@test "admit --entry: the idle room counts what the live runs use, which their end gives back" {
+  team_reading 18
+  level full
+  cost test:big 10240 10240 10240 10240 10240
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 14680064 kB\n' >"$TEAM_MEMINFO"
+  run_entry 111111111111 test:other "$$" 10240
+  run_change 111111111111 '.estimate_bytes = 10 * $gib'
+  # 10 GiB free now, and 20 once the live run has ended.
+  run_waiter aaaaaaaaaaaa test:big 121
+  run_waiter bbbbbbbbbbbb test:tests-run 5
+  ask 75 bbbbbbbbbbbb
+  assert_regex "$stderr" '^no room for test:tests-run yet: it waits behind run aaaaaaaaaaaa '
+}
+
+@test "the pass: a waiter is passed by nobody from 120 seconds of waiting for memory on" {
+  local waited
+  for waited in 119 120; do
+    run -0 jq -rn -L "$REPO_ROOT/bin/lib" --argjson waited "$waited" --argjson gib "$GIB" '
+      include "capacity"; include "stack";
+      1000000 as $now
+      | def entry($id; $kind; $state; $asked):
+          {id: $id, kind: $kind, seed_kind: null, exclusive: false, label: $id, state: $state, asked: ($asked | todate), use: 0};
+        capacity_pass({now: $now, id: "b", avail: (24 * $gib), costs: [{kind: "test:big", estimate_bytes: (11 * $gib), samples: 5}],
+          runs: [entry("live"; "test:other"; "admitted"; $now), entry("a"; "test:big"; "waiting"; $now - $waited),
+                 entry("b"; "test:tests-run"; "waiting"; $now)],
+          status: {room: {level: "full", mode: "manual", share: 0.9}, settings: {reserve_gib: 4, test_gib: 1.5},
+                   reading: {memory: {total: (32 * $gib), team: 0}},
+                   reserved: {items: [{part: "heavy_runs", bytes: (10 * $gib), use_bytes: 0}]}}}).result'
+    assert_equal "$waited $output" "$waited $([[ $waited == 119 ]] && echo admitted || echo wait)"
+  done
+}
+
+@test "admit --entry: a dead admitted entry is removed by the pass, and the waiter that needed its room is admitted by it" {
+  pass_machine
+  run_entry 111111111111 test:other "$$" 0
+  run_change 111111111111 '.estimate_bytes = 15 * $gib'
+  exec {RUN_FD}>&-
+  run_waiter aaaaaaaaaaaa test:big 5
+  ask 0 aaaaaaaaaaaa
+  [[ ! -e $STATE_DIR/runs/111111111111 ]]
+}
+
+@test "admit --entry: an exclusive waiter that is not the asker is held, not admitted, and admitted when it asks" {
+  pass_machine
+  cost heavy:tests-run 10240 10240 10240 10240 10240
+  run_waiter aaaaaaaaaaaa heavy:tests-run 20
+  run_waiter bbbbbbbbbbbb test:big 10
+  run_waiter cccccccccccc heavy:other 5
+  ask 75 bbbbbbbbbbbb
+  assert_regex "$stderr" '^no room for test:big: it needs 11.0 GiB, and 9.0 GiB is free for runs now: .* 0.0 GiB held for 0 live run\(s\), 11.0 GiB set aside for run aaaaaaaaaaaa \(heavy:tests-run\), which is next;'
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","waiting",null],["cccccccccccc","waiting",null]]'
+  assert_equal "$(jq -r '.reasons.cccccccccccc' "$STATE_DIR/runs/pass")" "no room for heavy:other yet: heavy runs go one at a time, and run aaaaaaaaaaaa is running or next"
+  # An exclusive asker runs a pass of its own, whatever the last one said of it.
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted heavy:tests-run: it needs 11.0 GiB, 20.0 GiB free for runs before it"
+}
+
+@test "admit --entry: beside an admitted exclusive entry an exclusive waiter takes no room, and hears that heavy runs go one at a time" {
+  pass_machine
+  cost heavy:tests-run 10240 10240 10240 10240 10240
+  run_entry 111111111111 heavy:other "$$" 0 '.label = "the live run"'
+  run_waiter aaaaaaaaaaaa heavy:tests-run 20
+  run_waiter bbbbbbbbbbbb test:big 10
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for heavy:tests-run yet: heavy runs go one at a time, and the live run is running or next"
+  assert_equal "$(entry_states)" '[["111111111111","admitted",null],["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","admitted",11]]'
+}
+
+@test "admit --entry: a queued entry takes no room" {
+  pass_machine
+  run_waiter aaaaaaaaaaaa test:big 20 '.state = "queued"'
+  run_waiter bbbbbbbbbbbb test:big 10
+  ask 0 bbbbbbbbbbbb
+  assert_equal "$output" "admitted test:big: it needs 11.0 GiB, 20.0 GiB free for runs before it"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","queued",null],["bbbbbbbbbbbb","admitted",11]]'
+}
+
+@test "admit --entry: an exclusive asker with no asking yet is last in the walk, and admitted when it fits" {
+  pass_machine
+  run_waiter aaaaaaaaaaaa heavy:tests-run 0 '.asked = null'
+  run_waiter bbbbbbbbbbbb test:big 10
+  run_waiter cccccccccccc test:big 5 '.label = "younger"'
+  # Behind both test waiters, of which the first takes 11 of the 20 GiB.
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted heavy:tests-run: it needs 5.0 GiB, 9.0 GiB free for runs before it"
+}
+
+@test "admit --entry: an exclusive asker with no asking yet is not admitted behind a waiter of 2 minutes that fits the idle room" {
+  pass_machine
+  run_entry 111111111111 test:other "$$" 0
+  run_change 111111111111 '.estimate_bytes = 10 * $gib'
+  run_waiter aaaaaaaaaaaa heavy:tests-run 0 '.asked = null'
+  run_waiter bbbbbbbbbbbb test:big 121
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for heavy:tests-run yet: it waits behind run bbbbbbbbbbbb (test:big), which has waited 2 min for 11.0 GiB"
+}
+
+@test "admit --entry: a live test run holds the larger of its estimate and its peak for 10 minutes and its peak after, a heavy run the larger all along" {
+  pass_machine
+  run_entry 111111111111 test:other "$$" 0
+  run_change 111111111111 '.estimate_bytes = 11 * $gib'
+  run_uses 111111111111 1 3
+  run_waiter aaaaaaaaaaaa test:big 5
+  # 11 GiB held less the 1 GiB used leaves 10.
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" 'and 10.0 GiB is free for runs now: .* 10.0 GiB held for 1 live run'
+  run_change 111111111111 '.admitted = (now - 700 | floor | todate) | .exclusive = true'
+  run_waiter bbbbbbbbbbbb test:big 5
+  ask 75 bbbbbbbbbbbb
+  assert_regex "$stderr" ' 10.0 GiB held for 1 live run'
+  # Not exclusive, it holds its 3 GiB of peak: 2 to grow by.
+  run_change 111111111111 '.exclusive = false'
+  rm "$STATE_DIR/runs/pass"
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted test:big: it needs 11.0 GiB, 18.0 GiB free for runs before it"
+}
+
+@test "admit --entry: a use file missing or malformed reads as no use" {
+  pass_machine
+  run_entry 111111111111 test:other "$$" 0
+  run_change 111111111111 '.estimate_bytes = 11 * $gib'
+  rm "$STATE_DIR/runs/111111111111/use"
+  run_entry 222222222222 test:other "$$" 0
+  run_change 222222222222 '.estimate_bytes = 2 * $gib'
+  echo junk >"$STATE_DIR/runs/222222222222/use"
+  run_waiter aaaaaaaaaaaa test:big 5
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" 'and 7.0 GiB is free for runs now: .* 13.0 GiB held for 2 live run'
+}
+
+@test "admit --entry: a stack's reservation above its use and an admission not yet seen take room from runs" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  level full
+  cost test:huge 30000 30000 30000 30000 30000
+  busy_reading '.tasks[0].sessions = [] | .gate.running = false | (.tasks[0].stacks[0], .stacks[0]).memory = (0.6 * $gib | round)
+    | .stacks[0].limits = (2.8 * $gib | round)'
+  run_waiter aaaaaaaaaaaa test:huge 5
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" 'and 17.8 GiB is free for runs now: 24.0 GiB available, 4 GiB kept free, 2.2 GiB promised'
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"session_gib": 3}' >"$HOME/.config/agent-team/capacity.json"
+  run_bin -0 team-capacity admit --kind session:builder --task T9
+  rm "$STATE_DIR/runs/pass"
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" 'and 14.8 GiB is free for runs now: .* 5.2 GiB promised'
+}
+
+@test "admit --entry: the level's share bounds a run while memory is free" {
+  team_reading 8
+  level minor
+  cost test:big 10240 10240 10240 10240 10240
+  run_waiter aaaaaaaaaaaa test:big 5
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for test:big: it needs 11.0 GiB, and 9.6 GiB is free for runs now, bound by the level's share: 9.6 GiB of minor (30%) left; room comes when a run ends or memory frees"
+
+  # What the team uses comes off the share, less what of it is a run's.
+  team_reading 8 'T7 builder abc 2'
+  rm "$STATE_DIR/runs/pass"
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" " 7.6 GiB of minor \(30%\) left;"
+  tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c --argjson gib "$GIB" '.runs = [{memory: $gib}]' >"$STATE_DIR/readings.new"
+  cat "$STATE_DIR/readings.new" >>"$STATE_DIR/readings.jsonl"
+  rm "$STATE_DIR/runs/pass"
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" " 8.6 GiB of minor \(30%\) left;"
+}
+
+@test "admit --entry: level none admits nobody and exits 69, from a fresh pass too" {
+  team_reading 8
+  level none
+  run_waiter aaaaaaaaaaaa test:tests-run 10
+  run_waiter bbbbbbbbbbbb test:other 5
+  ask 69 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for test:tests-run: the team is at level none: nothing starts; room comes when Daniel raises the level"
+  assert_equal "$(jq -c '[.level_none, (.reasons | keys)]' "$STATE_DIR/runs/pass")" '[true,["aaaaaaaaaaaa","bbbbbbbbbbbb"]]'
+  pass_change '.at = (now | floor | todate)'
+  local at
+  at=$(jq -r .at "$STATE_DIR/runs/pass")
+  ask 69 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:other: the team is at level none: nothing starts; room comes when Daniel raises the level"
+  assert_equal "$(jq -r .at "$STATE_DIR/runs/pass")" "$at"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","waiting",null]]'
+}
+
+@test "admit --entry: with no reading of the machine's load, no share to admit by, exit 1" {
+  level full
+  mkdir -p "$STATE_DIR/readings.jsonl"
+  run_waiter aaaaaaaaaaaa test:tests-run 5
+  ask 1 aaaaaaaaaaaa
+  assert_equal "${stderr_lines[-1]}" "team-capacity: no reading of the machine's load, so no share to admit test:tests-run by: team-capacity sample says why it takes none"
+}
+
+@test "admit --entry: a pass under 5 seconds old answers a run it names, and any other run gets a pass of its own" {
+  pass_machine
+  cost test:huge 30000 30000 30000 30000 30000
+  run_waiter aaaaaaaaaaaa test:huge 5
+  ask 75 aaaaaaaaaaaa
+  local says=$stderr at
+  pass_change '.at = (now | floor | todate)'
+  at=$(jq -r .at "$STATE_DIR/runs/pass")
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "$says"
+  assert_equal "$(jq -r .at "$STATE_DIR/runs/pass")" "$at"
+  # An entry made after that pass, in the same second too.
+  run_waiter bbbbbbbbbbbb test:tests-run 0
+  ask 0 bbbbbbbbbbbb
+  # An older pass answers nothing.
+  pass_change '.at = (now - 10 | floor | todate) | .reasons.aaaaaaaaaaaa = "said before"'
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for test:huge: '
+}
+
+@test "admit --entry: takes a reading first when the newest is over 10 minutes old" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  level full
+  busy_reading '.at = (now - 700 | floor | todate)'
+  run_waiter aaaaaaaaaaaa test:tests-run 5
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$stderr" ''
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 2
+}
+
+@test "admit --entry: a kind short of 5 samples is estimated at its seed_kind's learned figure where lower, and at its own from 5 on" {
+  team_reading 8
+  level full
+  # 4 GiB free for runs, too little for the 5 GiB seed of a heavy run.
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 8388608 kB\n' >"$TEAM_MEMINFO"
+  cost heavy:tests-run 1862 1862 1862 1862 1862
+  run_waiter aaaaaaaaaaaa heavy:tests-run-shellcheck 5 '.seed_kind = "heavy:tests-run"'
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted heavy:tests-run-shellcheck: it needs 2.0 GiB, 4.0 GiB free for runs before it"
+  exec {RUN_FD}>&-
+  cost heavy:tests-run-shellcheck 2793 2793 2793 2793 2793
+  run_waiter bbbbbbbbbbbb heavy:tests-run-shellcheck 5 '.seed_kind = "heavy:tests-run"'
+  ask 0 bbbbbbbbbbbb
+  assert_equal "$output" "admitted heavy:tests-run-shellcheck: it needs 3.0 GiB, 4.0 GiB free for runs before it"
+}
+
+@test "the pass keeps the team within its budget: the spike allowance is what live runs do not already hold" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"session_gib": 1.8}' >"$HOME/.config/agent-team/capacity.json"
+  # A budget of 6 GiB: 0.1 GiB of a builder's use and 1.7 GiB of spike allowance leave 4.2.
+  level full
+  team_reading 22 "T7 builder a1b2c3d4 0.1"
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 10485760 kB\n' >"$TEAM_MEMINFO"
+  local full='{"bytes":1.8,"sessions_use":0.1,"spike_allowance":1.7,"admissions":0,"stacks":0,"heavy_runs":0,"gates":0}'
+  assert_equal "$(reserved_split)" "$full"
+  local id held=()
+  for id in aaaaaaaaaaaa bbbbbbbbbbbb cccccccccccc; do
+    run_waiter "$id" test:tests-run 5
+    held+=("$RUN_FD")
+  done
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.5],["bbbbbbbbbbbb","admitted",1.5],["cccccccccccc","admitted",1.5]]'
+  assert_equal "$(reserved_split)" '{"bytes":4.6,"sessions_use":0.1,"spike_allowance":0,"admissions":0,"stacks":0,"heavy_runs":4.5,"gates":0}'
+  run_bin -0 team-capacity plan
+  assert_equal "$output" "Within budget at full (90%): 4.6 GiB reserved of 6.0 GiB: nothing to stop or stow."
+  # A session's admission counts the same figure, not the 6.3 GiB a full allowance would make.
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder --task T8
+  assert_contains "$stderr" '4.6 GiB of 6.0 GiB reserved'
+  for id in "${held[@]}"; do
+    exec {id}>&-
+  done
+  assert_equal "$(reserved_split)" "$full"
 }
 
 @test "two admits racing for the last room admit one, and the others exit 75" {
@@ -1580,7 +3077,7 @@ admission_items() {
   assert_equal "${lines[1]}" "admitted session:reviewer at full (90%): a reviewer needs 0.5 GiB, 6.2 GiB of 20.0 GiB reserved before it"
   assert_equal "$stderr" ""
   assert_equal "$(admission_ids)" "$id"
-  assert_equal "$(jq -c 'map(keys)' "$STATE_DIR/admitted.json")" '[["at","bytes","id","kind","name","pid","task"]]'
+  assert_equal "$(jq -c 'map(keys)' "$STATE_DIR/admitted.json")" '[["at","bytes","id","kind","name","task"]]'
   # The next admission's rewrite of admitted.json keeps the earlier id, and mints another.
   run_bin -0 team-capacity admit --kind stack:other --task T9 --name other-9 --seed-bytes 1024
   local second=${lines[0]}
@@ -1636,6 +3133,41 @@ $second"
   assert_equal "$(cat "$STATE_DIR/admitted.json")" "$before"
 }
 
+@test "admit refuses a session when the scopes' RAM plus swap plus its estimate passes the budget, where their RAM alone would have admitted it" {
+  sample_machine
+  level minor
+  local scope
+  scope=$(user_cgroup agent-team-T7-a1b2c3d4.scope agent-team-T7.slice)
+  proc 100 99 512 60 "$T7_WT" "$scope"
+  sessions "a1b2c3d4 T7-builder 100"
+  cgroup_memory agent-team-T7.slice 2048 0
+  cgroup_memory agent-team-T7-a1b2c3d4.scope 2048 0 0 agent-team-T7.slice
+  run_bin -0 team-capacity sample
+  run_bin -0 team-capacity status --json
+  local room swap_mib
+  room=$(jq .room.bytes <<<"$output")
+  # By RAM alone a builder, which needs its 0.5 GiB seed, fits the room that is left.
+  run_bin -0 --separate-stderr team-capacity admit --kind session:builder --task T9 --dry-run
+  assert_contains "$output" "room for session:builder at minor (30%): a builder needs 0.5 GiB, "
+
+  # The same scopes with all but a quarter GiB of that room swapped out: the use grows by the swap,
+  # the room shrinks by it, and the builder no longer fits.
+  swap_mib=$(((room - MIB * 256) / MIB))
+  age_by 300
+  cgroup_swap agent-team-T7.slice "$swap_mib"
+  cgroup_swap agent-team-T7-a1b2c3d4.scope "$swap_mib" agent-team-T7.slice
+  run_bin -0 team-capacity sample
+  run_bin -0 team-capacity status --json
+  assert_equal "$(jq .room.bytes <<<"$output")" $((room - swap_mib * MIB))
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder --task T9 --dry-run
+  assert_equal "$output" ""
+  assert_contains "$stderr" "no room for session:builder at minor (30%): "
+  assert_contains "$stderr" " reserved, a builder needs 0.5 GiB; room comes when the team's work shrinks or the level rises"
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder --task T9
+  assert_equal "$output" ""
+  [[ ! -e $STATE_DIR/admitted.json ]]
+}
+
 @test "release ends an admission at once, and says nothing to release for an id it no longer holds" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   busy_reading
@@ -1685,6 +3217,12 @@ $second"
   assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
 }
 
+@test "status and plan on a machine with no run table have nothing to read under capacity.lock, so make no lock file" {
+  run_bin -0 team-capacity status --stored --json
+  run_bin -0 team-capacity plan
+  [[ ! -e $HOME/.local/state/agent-team/capacity.lock ]]
+}
+
 @test "admit, with or without --dry-run, exits 75 naming capacity.lock when it stays held 2 minutes, printing no id and keeping no admission" {
   # The wait for capacity.lock running out, as flock -w 120 ends after 2 minutes.
   fails_on_call flock 120
@@ -1696,6 +3234,186 @@ $second"
   assert_equal "$output" ""
   assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+  # status and plan wait for it too, to read the run table, once there is one.
+  mkdir -p "$HOME/.local/state/agent-team/capacity/runs"
+  run_bin -75 --separate-stderr team-capacity status --stored --json
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
+  run_bin -75 --separate-stderr team-capacity plan
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
+}
+
+# The team binary the stand-in build and checkout_team link: it runs the tests' team.
+team_binary() {
+  shared checkout-team <<'EOF'
+#!/bin/sh
+exec "$TEAM_CLI_FOR_TESTS" "$@"
+EOF
+}
+
+# stand_in_build: cargo, a stand-in for the binaries' build. It marks $STUB_FIXTURES/building,
+# and built-under-lock when capacity.lock is held as it starts, waits for build-go (a minute at
+# most), then links each binary.
+stand_in_build() {
+  local binary
+  binary=$(team_binary)
+  stub_command cargo
+  stub_script cargo <<EOF
+flock -n "\$HOME/.local/state/agent-team/capacity.lock" true || : >"\$STUB_FIXTURES/built-under-lock"
+: >"\$STUB_FIXTURES/building"
+for ((i = 0; i < 600; i++)); do [[ ! -e \$STUB_FIXTURES/build-go ]] || break; sleep 0.1; done
+mkdir -p target/release
+for name in teamd team door-discord; do
+  ln -f '$binary' "target/release/\$name"
+  touch "target/release/\$name"
+done
+EOF
+}
+
+# A current team binary in the test's copy of the checkout.
+checkout_team() {
+  mkdir -p "$REPO_ROOT/target/release"
+  ln -f "$(team_binary)" "$REPO_ROOT/target/release/team"
+  touch "$REPO_ROOT/target/release/team"
+}
+
+# shadow <command> <line>: <command> on PATH runs the Bash <line>, then the machine's own.
+shadow() {
+  local real
+  real=$(command -v "$1")
+  stub_command "$1"
+  stub_script "$1" <<EOF
+$2
+exec $(printf %q "$real") "\$@"
+EOF
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+}
+
+# admit_behind_the_lock <argument>...: with capacity.lock held by the test (on HELD), start an
+# admit of the copied checkout, on its own binary, and return once it waits for the lock: its
+# process is BEHIND, its output $BATS_TEST_TMPDIR/behind.
+admit_behind_the_lock() {
+  local lock=$HOME/.local/state/agent-team/capacity.lock
+  mkdir -p "${lock%/*}"
+  exec {HELD}>>"$lock"
+  flock -x "$HELD"
+  shadow flock "[[ \$* != '-w 120 '* ]] || : >$(printf %q "$STUB_FIXTURES/at-the-lock")"
+  guard_sandbox
+  env -u TEAM_CLI "$REPO_ROOT/bin/team-capacity" admit "$@" >"$BATS_TEST_TMPDIR/behind" 2>&1 {HELD}>&- 3>&- &
+  BEHIND=$!
+  echo "$BEHIND" >>"$BATS_TEST_TMPDIR/sleepers"
+  wait_for_condition --alive "$BEHIND" 30 "the admission to wait for capacity.lock" test -e "$STUB_FIXTURES/at-the-lock"
+}
+
+@test "admit: a checkout whose team binary is not built builds it outside capacity.lock, so another admission goes on meanwhile" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  # A reading with a running stack, so an admission reads the registry, through team.
+  busy_reading
+  level full
+  run_waiter aaaaaaaaaaaa test:tests-run 10
+  stand_in_build
+  guard_sandbox
+  env -u TEAM_CLI "$REPO_ROOT/bin/team-capacity" admit --entry aaaaaaaaaaaa >"$BATS_TEST_TMPDIR/first" 2>&1 3>&- &
+  local first=$!
+  echo "$first" >>"$BATS_TEST_TMPDIR/sleepers"
+  wait_for_condition --alive "$first" 30 "the first admission to reach the build" test -e "$STUB_FIXTURES/building"
+  # An admission with a current binary (the tests' TEAM_CLI), as one of another checkout would have.
+  run -0 timeout 30 "$REPO_ROOT/bin/team-capacity" admit --kind session:builder
+  assert_contains "$output" "admitted session:builder at full (90%): "
+  : >"$STUB_FIXTURES/build-go"
+  wait "$first"
+  assert_contains "$(<"$BATS_TEST_TMPDIR/first")" "admitted test:tests-run: "
+  [[ ! -e $STUB_FIXTURES/built-under-lock ]]
+}
+
+@test "admit: a binary gone while it waits for capacity.lock is not built under it, and the registry read before judges the admission" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+  level full
+  # Conventioner's stack estimate comes from the registry and these limits: without the registry,
+  # a stack of it has no estimate.
+  echo "{\"limits\": {\"conventioner\": $((3 * GIB))}}" >"$STATE_DIR/live.json"
+  checkout_team
+  stand_in_build
+  : >"$STUB_FIXTURES/build-go"
+  admit_behind_the_lock --kind stack:conventioner
+  rm "$REPO_ROOT/target/release/team"
+  flock -u "$HELD"
+  wait "$BEHIND"
+  assert_equal "$(jq '.[-1].bytes' "$STATE_DIR/admitted.json")" $((3 * GIB))
+  [[ ! -e $STUB_FIXTURES/building ]]
+}
+
+@test "admit: a stack first read while it waits for capacity.lock has the registry read with the lock let go" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  level full
+  team_reading 8
+  checkout_team
+  stand_in_build
+  : >"$STUB_FIXTURES/build-go"
+  admit_behind_the_lock --kind session:builder
+  # The reading that took place meanwhile holds a running stack, and the binary is gone, so the
+  # registry it now needs takes a build.
+  busy_reading
+  echo "{\"limits\": {\"conventioner\": $((3 * GIB))}}" >"$STATE_DIR/live.json"
+  rm "$REPO_ROOT/target/release/team"
+  flock -u "$HELD"
+  wait "$BEHIND"
+  [[ -e $STUB_FIXTURES/building && ! -e $STUB_FIXTURES/built-under-lock ]]
+  # The stack is reserved at its 3 GiB estimate, above the 2 GiB it uses.
+  assert_contains "$(<"$BATS_TEST_TMPDIR/behind")" "of 20.0 GiB reserved"
+  assert_equal "$(reserved_items | grep '"stacks"')" '["stacks","stack:conventioner","T7",3]'
+}
+
+@test "no program an admission starts keeps capacity.lock, nor one team-heavy starts to write its run's entry" {
+  local lock=$HOME/.local/state/agent-team/capacity.lock id
+  # Every jq leaves a program running behind it, which keeps whatever it was handed.
+  shadow jq "sleep 120 </dev/null >/dev/null 2>&1 3>&- & echo \$! >>$(printf %q "$BATS_TEST_TMPDIR/sleepers")"
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+  level full
+  run_bin -0 team-capacity admit --kind session:builder
+  id=$(head -n 1 <<<"$output")
+  run ! lock_held "$lock"
+  run_bin -0 team-capacity release "$id"
+  run ! lock_held "$lock"
+  run_waiter aaaaaaaaaaaa test:tests-run 10
+  run_bin -0 team-capacity admit --entry aaaaaaaaaaaa
+  run ! lock_held "$lock"
+  run_bin -0 team-capacity status --stored
+  run ! lock_held "$lock"
+  echo 'critical 50' >"$TEAM_PRESSURE"
+  run_bin -0 team-capacity relieve
+  assert_contains "$output" "aaaaaaaaaaaa the machine is under critical memory pressure"
+  run ! lock_held "$lock"
+  rm "$TEAM_PRESSURE"
+  exec {RUN_FD}>&-
+  run_bin -0 team-heavy run --label probe -- true
+  run ! lock_held "$lock"
+}
+
+@test "status and plan in a session that may not write capacity.lock, a topic one, take it on a descriptor that only reads, and clean nothing" {
+  [[ $EUID -ne 0 ]] || skip "root opens a read-only file for writing"
+  local runs=$HOME/.local/state/agent-team/capacity/runs lock=$HOME/.local/state/agent-team/capacity.lock
+  mkdir -p "$runs/000000000000"
+  touch "$runs/000000000000/lock" "$lock"
+  chmod 444 "$lock"
+  run_bin -0 --separate-stderr team-capacity status --stored --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c '.reserved.heavy_runs' <<<"$output")" 0
+  run_bin -0 --separate-stderr team-capacity plan
+  assert_equal "$stderr" ""
+  # The ended run's entry is left for a reader that may remove it.
+  [[ -f $runs/000000000000/lock ]]
+  # It waits for the lock as any reader does.
+  fails_on_call flock 120
+  run_bin -75 --separate-stderr team-capacity status --stored --json
+  assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
+  # With a lock it cannot read either, it fails as before.
+  chmod 000 "$lock"
+  run_bin -1 --separate-stderr team-capacity plan
+  assert_contains "$stderr" "capacity.lock: Permission denied"
 }
 
 @test "a session admission pairs with the launch that names its id, so a relaunch's newer admission is its session's and the older one bare (E-admission-double)" {
@@ -1782,27 +3500,130 @@ $second"
   assert_equal "$(admission_items | grep -c '"admissions"' || true)" 0
 }
 
-@test "status --json names the admission a stack or heavy run item stands for, null for one with no id, and no other item has one" {
+@test "status --json names the admission a stack item stands for, null for one with no id, and no other item has one" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  busy_reading ".heavy = {pid: 4242, memory: (6 * $GIB)}"
-  hold_heavy "tests/run in ~/t7 (pid 4242, T7) since 2026-11-01 10:00:00 +0000"
-  run_bin -0 team-capacity admit --kind heavy:tests-run --task T7
-  local heavy=${lines[0]}
-  jq -c --argjson gib "$GIB" '. + [{id: "0123456789ab", at: (now - 60 | floor | todate), kind: "stack:conventioner", task: "T7",
-    name: "conventioner-2", bytes: (3.5 * $gib), pid: null}]' "$STATE_DIR/admitted.json" >"$STATE_DIR/admitted.next"
-  mv "$STATE_DIR/admitted.next" "$STATE_DIR/admitted.json"
+  busy_reading
+  run_entry r1 heavy:tests-run 4242 6144
+  jq -cn --argjson gib "$GIB" '[{id: "0123456789ab", at: (now - 60 | floor | todate), kind: "stack:conventioner", task: "T7",
+    name: "conventioner-2", bytes: (3.5 * $gib)}]' >"$STATE_DIR/admitted.json"
   assert_equal "$(admission_items)" "[\"sessions_use\",\"session:builder\",\"T7\",\"a1b2c3d4\",\"-\"]
 [\"spike_allowance\",\"session:builder\",\"T7\",\"a1b2c3d4\",\"-\"]
 [\"stacks\",\"stack:conventioner\",\"T7\",\"conventioner-2\",\"0123456789ab\"]
 [\"gates\",\"gate\",null,\"gate\",\"-\"]
-[\"heavy_runs\",\"heavy:tests-run\",\"T7\",\"tests/run in ~/t7\",\"$heavy\"]"
+[\"heavy_runs\",\"heavy:tests-run\",\"T7\",\"tests/run in ~/t7\",\"-\"]"
   # The same stack admission made before admissions had ids.
   jq -c 'map(if .kind == "stack:conventioner" then del(.id) else . end)' "$STATE_DIR/admitted.json" >"$STATE_DIR/admitted.next"
   mv "$STATE_DIR/admitted.next" "$STATE_DIR/admitted.json"
   assert_equal "$(admission_items | grep '"stacks"')" '["stacks","stack:conventioner","T7","conventioner-2",null]'
   # The text form is unchanged.
   run_bin -0 team-capacity status
-  [[ $output != *0123456789ab* && $output != *"$heavy"* ]]
+  [[ $output != *0123456789ab* ]]
+}
+
+@test "cpu: with the cores full new work waits, a new task, a role new to its task and a stowed task's, while work in flight, stacks, heavy runs, test runs and the gate go" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+  full_cores
+  plan_task T1 10:00
+  plan_task T2 10:00 planner:aaaa0021
+  plan_task T3 10:00 planner:aaaa0031 builder:aaaa0032
+  # A builder whose machine stopped without handing it off: its relaunch after a crash.
+  plan_task T4 10:00
+  plan_event T4 10:30 launch '{role: "builder", session: "aaaa0041", machine: "minor", worktree: "/w/4", toolkits: []}'
+  plan_task T5 10:00 builder:aaaa0051
+  plan_event T5 11:00 stowed '{machine: "home-pc", worktrees: [], cause: "level", roles: ["builder"]}'
+
+  waits builder
+  waits planner T1
+  waits builder T2
+  waits builder T5
+  waits reviewer T5
+  waits planner T5
+  # A task the ledger has no line of is new.
+  waits reviewer T99
+  [[ ! -e $STATE_DIR/admitted.json ]]
+
+  goes session:reviewer T2
+  goes session:planner T2
+  goes session:builder T3
+  goes session:builder T4
+  goes stack:conventioner T1
+  goes gate
+  # A run is asked by its entry, and the one pass admits both kinds.
+  run_waiter aaaaaaaaaaaa heavy:tests-run 10
+  run_waiter bbbbbbbbbbbb test:tests-run 5
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$(entry_states | jq -c 'map(.[:2])')" '[["aaaaaaaaaaaa","admitted"],["bbbbbbbbbbbb","admitted"]]'
+  run_bin -0 team-capacity admit --kind session:builder --task T3
+  assert_equal "$(jq -c 'map([.kind, .task])' "$STATE_DIR/admitted.json")" '[["session:builder","T3"]]'
+  # The same new work goes once the load is low.
+  load_file '0 6.00 0 1/200 4242'
+  goes session:builder
+  goes session:planner T1
+  goes session:builder T5
+}
+
+@test "cpu: admit judges level none, then memory, both in today's words, then the CPU, naming the time the cores have been full since" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading '.load = {five: 24, cpus: 12}'
+  full_cores
+  # The week is held throughout: each refusal judged before it keeps its words.
+  week_resets_in_3_days
+  week_reading 99 0 "$RESETS"
+  level none
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder
+  assert_equal "$stderr" "no room for session:builder: the team is at level none: nothing starts; room comes when Daniel raises the level"
+  level full
+  # A heavier seed than memory has room for.
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"session_gib": 30}' >"$HOME/.config/agent-team/capacity.json"
+  load_file '0 6.00 0 1/200 4242'
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder
+  local today=$stderr
+  assert_contains "$today" "; room comes when the team's work shrinks or the level rises"
+  full_cores
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder
+  assert_equal "$stderr" "$today"
+  rm "$HOME/.config/agent-team/capacity.json"
+
+  local since full
+  since=$(date -d "$(jq -r .at "$STATE_DIR/readings.jsonl")" +%H:%M)
+  full="no room for session:builder: the machine's cores are full since $since: load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more; room comes when the running work eases"
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder
+  assert_equal "$output|$stderr" "|$full"
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder --dry-run
+  assert_equal "$output|$stderr" "|$full"
+  # With the cores eased, the week is what refuses.
+  load_file '0 6.00 0 1/200 4242'
+  week_holds 99 99
+  [[ ! -e $STATE_DIR/admitted.json ]]
+}
+
+@test "cpu: with the load unreadable an admission and a dry run go by memory, their line ending with the reason" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+  rm "$TEAM_LOADAVG"
+  local unread="; the load average could not be read ($TEAM_LOADAVG cannot be read), so memory alone decides"
+  run_bin -0 team-capacity admit --kind session:builder --dry-run
+  assert_equal "$output" "room for session:builder at full (90%): a builder needs 0.5 GiB, 6.2 GiB of 20.0 GiB reserved$unread"
+  run_bin -0 team-capacity admit --kind session:builder
+  assert_equal "${lines[1]}" "admitted session:builder at full (90%): a builder needs 0.5 GiB, 6.2 GiB of 20.0 GiB reserved before it$unread"
+}
+
+@test "cpu: the ledger is read only for a task's session while the cores are full, and one that cannot be read fails the admission" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+  # A directory: no reader can read it, root's neither.
+  rm -f "$TEAM_HOME/ledger.jsonl"
+  mkdir "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-capacity admit --kind session:builder --task T1 --dry-run
+  full_cores
+  goes stack:conventioner T1
+  waits builder
+  run_bin -1 --separate-stderr team-capacity admit --kind session:builder --task T1
+  assert_contains "$stderr" "team-capacity: could not read $TEAM_HOME/ledger.jsonl"
+  assert_equal "$output" ""
+  [[ ! -e $STATE_DIR/admitted.json ]]
 }
 
 # plan_event <task> <time> <kind> [<jq object of more fields>]: a ledger line of <task> at <time>
@@ -1903,6 +3724,65 @@ plan_level() {
     '{ts: $ts, mode: "manual", level: $level, by: "Daniel", machine: "home-pc"}' >>"$TEAM_HOME/level.jsonl"
 }
 
+@test "week: a session's launch is refused at the reserve, naming the use, the reserve and the reset, while stacks, heavy runs and the gate go" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+  week_resets_in_3_days
+  week_holds 96.4 96
+  week_holds 95 95
+  [[ ! -e $STATE_DIR/admitted.json ]]
+
+  week_reading 99 0 "$RESETS"
+  goes stack:conventioner T1
+  run_waiter aaaaaaaaaaaa heavy:tests-run 10
+  ask 0 aaaaaaaaaaaa
+  assert_contains "$output" "admitted heavy:tests-run: "
+  exec {RUN_FD}>&-
+  goes gate
+
+  week_reading 94.9 0 "$RESETS"
+  run_bin -0 --separate-stderr team-capacity admit --kind session:builder
+  assert_equal "$stderr" ""
+  assert_contains "${lines[1]}" "admitted session:builder at full (90%): "
+
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"quota_reserve": 92.5}' >"$HOME/.config/agent-team/capacity.json"
+  week_holds 93 93 92.5
+  # A reserve of 100 turns the check off.
+  echo '{"quota_reserve": 100}' >"$HOME/.config/agent-team/capacity.json"
+  week_reading 100 0 "$RESETS"
+  run_bin -0 --separate-stderr team-capacity admit --kind session:builder --dry-run
+  assert_equal "$stderr" ""
+}
+
+@test "week: a launch is admitted, saying why, when the week's usage is not known" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+
+  week_reading 99 61
+  week_unknown "the week's usage was last read 61 min ago"
+  # Past those 60 minutes a newer reading of any kind says the week, a session's status line too.
+  week_resets_in_3_days
+  week_reading 10 61 "$RESETS"
+  week_resets=$RESETS hour_resets=$RESETS quota_reading 99
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder --dry-run
+  assert_equal "$stderr" "no room for session:builder: the week is at 99%, at its 95% reserve; it resets $RESET"
+  rm "$HOME/.local/state/agent-team/quota.json"
+  week_reading 99 30 "$(date -u -d '-1 minute' +%FT%TZ)"
+  week_unknown "the week has reset since its last reading"
+  rm "$HOME/.local/state/agent-team/quota-usage.json"
+  week_unknown "no reading of the week's usage"
+
+  local code=$BATS_TEST_TMPDIR/code
+  mkdir -p "$code"
+  copy_bin "$code/bin"
+  ln -s "$REPO_ROOT/roles" "$code/roles"
+  ln -f "$(shared capacity-week-fails <<<$'#!/usr/bin/env bash\necho "team-quota: cannot read the readings" >&2\nexit 1')" \
+    "$code/bin/team-quota"
+  week_reading 99
+  CODE_CHECKOUT=$code week_unknown "the week's usage could not be read (cannot read the readings)"
+}
+
 @test "plan: nothing under budget; over it, the finished sessions and idle stacks first, then tasks newest-opened first until the rest fits" {
   plan_machine
   # Full leaves the team 20 GiB, above the 14.5 GiB reserved: nothing to stop or stow.
@@ -1936,6 +3816,43 @@ plan_level() {
 [\"stow\",\"T3\",4]
 [\"stow\",\"T2\",5]
 [\"stow\",\"T1\",1]"
+}
+
+@test "plan: two readings whose RAM plus swap passes the budget confirm it over, and name the newest task to stow, where their RAM alone would not" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  plan_task T1 10:00 builder:aaaa0011
+  plan_task T2 11:00 builder:aaaa0021
+  plan_level 600 minor
+  local t1 t2
+  t1=$(user_cgroup agent-team-T1-aaaa0011.scope agent-team-T1.slice)
+  t2=$(user_cgroup agent-team-T2-aaaa0021.scope agent-team-T2.slice)
+  proc 100 1 512 60 "$HOME/wt/T1" "$t1"
+  proc 200 1 512 60 "$HOME/wt/T2" "$t2"
+  sessions "aaaa0011 T1-builder 100" "aaaa0021 T2-builder 200"
+  local task
+  for task in T1 T2; do
+    cgroup_memory "agent-team-$task.slice" 3072 0
+    cgroup_memory "agent-team-$task-aaaa00${task#T}1.scope" 3072 0 0 "agent-team-$task.slice"
+  done
+  # Two builders at 3 GiB each are 6 GiB of minor's 9.6: within the budget, and so over two
+  # readings of RAM alone.
+  run_bin -0 team-capacity sample
+  age_by 300
+  run_bin -0 team-capacity sample
+  assert_equal "$(plan_verdict)" '[false,false,9.6,6]'
+  assert_equal "$(plan_steps)" ''
+
+  # Each scope also holds 2 GiB of swap: 5 GiB each, 10 GiB, over the budget in two readings.
+  for task in T1 T2; do
+    cgroup_swap "agent-team-$task.slice" 2048
+    cgroup_swap "agent-team-$task-aaaa00${task#T}1.scope" 2048 "agent-team-$task.slice"
+  done
+  age_by 300
+  run_bin -0 team-capacity sample
+  age_by 300
+  run_bin -0 team-capacity sample
+  assert_equal "$(plan_verdict)" '[true,true,9.6,10]'
+  assert_equal "$(plan_steps)" '["stow","T2",5]'
 }
 
 @test "plan: a task stowed since the newest reading, with no live session, is neither named to stow again nor counted" {
@@ -2124,15 +4041,85 @@ Stowed, waiting to resume, oldest stow first:
   plan_task T6 08:00 builder:aaaa0061
   plan_event T6 10:30 waiting '{on: "Daniel", reason: "the merge"}'
   plan_event T6 11:00 paused "$refused"
+  plan_task T7 08:00 planner:aaaa0071
+  plan_event T7 11:30 paused '{cause: "limit", role: "builder", reason: "no room for session:builder: the week is at 96%, at its 95% reserve; it resets Thu 09:00"}'
   team_reading 8
   run_bin -0 team-capacity plan
   assert_equal "$output" "Within budget at full (90%): 0.0 GiB reserved of 20.0 GiB: nothing to stop or stow.
-Refused for room, waiting to launch, oldest refusal first:
+Refused for room or for the week, waiting to launch, oldest refusal first:
   T5 (reviewer): needs 0.5 GiB, fits, on hold, not launched: waiting on Daniel: on hold by Daniel (1500000000000000001)
-  T6 (reviewer): needs 0.5 GiB, fits"
+  T6 (reviewer): needs 0.5 GiB, fits
+  T7 (builder): needs 0.5 GiB, fits"
   run_bin -0 team-capacity plan --json
-  assert_equal "$(jq -c '.launch | map([.task, .hold])' <<<"$output")" \
-    '[["T5","waiting on Daniel: on hold by Daniel (1500000000000000001)"],["T6",null]]'
+  assert_equal "$(jq -c '.launch | map([.task, .cause, .hold])' <<<"$output")" \
+    '[["T5","room","waiting on Daniel: on hold by Daniel (1500000000000000001)"],["T6","room",null],["T7","limit",null]]'
+}
+
+@test "plan: while the cores are full a stowed task and a refused launch of new work do not fit, work in flight's does, and the first line says why" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  plan_task T5 08:00 builder:aaaa0051
+  plan_event T5 09:00 stowed '{machine: "home-pc", worktrees: [], cause: "level", roles: ["builder"]}'
+  # refused <task> <time> <role>: a launch of the task refused for room.
+  refused() {
+    plan_event "$1" "$2" paused "{cause: \"room\", role: \"$3\", reason: \"team-worker: no room for session:$3\"}"
+  }
+  plan_task T6 08:00 builder:aaaa0061
+  refused T6 10:00 reviewer
+  plan_task T7 08:00 planner:aaaa0071
+  refused T7 11:00 builder
+  plan_task T8 08:00 builder:aaaa0081
+  refused T8 12:00 builder
+  # Its first refused role, the one level-launch names, is work in flight.
+  plan_task T9 08:00 planner:aaaa0091
+  refused T9 13:00 reviewer
+  refused T9 13:30 builder
+  team_reading 8
+  full_cores
+  run_bin -0 team-capacity plan --json
+  assert_equal "$(jq -c '.cpu_load | [.full, .per_core]' <<<"$output")" '[true,2]'
+  assert_equal "$(jq -c '[.resume, .launch] | add | map([.task, .fits])' <<<"$output")" \
+    '[["T5",false],["T6",true],["T7",false],["T8",true],["T9",true]]'
+  assert_equal "$(jq -c '.launch[0] | keys' <<<"$output")" '["cause","fits","hold","needs","refused","roles","task"]'
+  run_bin -0 team-capacity plan
+  assert_equal "${lines[0]}" "The ${CORES_FULL#the }."
+  assert_equal "${lines[1]}" "Within budget at full (90%): 0.0 GiB reserved of 20.0 GiB: nothing to stop or stow."
+  assert_contains "$output" "
+  T5 (builder): needs 0.5 GiB, does not fit yet"
+
+  load_file '0 6.00 0 1/200 4242'
+  run_bin -0 team-capacity plan --json
+  assert_equal "$(jq -c '[.resume, .launch] | add | map(.fits) | unique' <<<"$output")" '[true]'
+  run_bin -0 team-capacity plan
+  assert_equal "${lines[0]}" "Within budget at full (90%): 0.0 GiB reserved of 20.0 GiB: nothing to stop or stow."
+}
+
+@test "plan: while the week is held no stowed task and no refused launch fits, and a line says why" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  plan_task T5 08:00 builder:aaaa0051
+  plan_event T5 09:00 stowed '{machine: "home-pc", worktrees: [], cause: "level", roles: ["builder"]}'
+  plan_task T6 08:00 builder:aaaa0061
+  plan_event T6 10:00 paused '{cause: "limit", role: "reviewer", reason: "no room"}'
+  team_reading 8
+  week_resets_in_3_days
+  week_reading 96.4 0 "$RESETS"
+  run_bin -0 team-capacity plan --json
+  assert_equal "$(jq -c '.week | [.used, .reserve, .held, .error]' <<<"$output")" '[96.4,95,true,null]'
+  assert_equal "$(jq -c '[.resume, .launch] | add | map([.task, .fits])' <<<"$output")" \
+    '[["T5",false],["T6",false]]'
+  run_bin -0 team-capacity plan
+  assert_equal "$output" "The week is at 96%, at its 95% reserve; it resets $RESET.
+Within budget at full (90%): 0.0 GiB reserved of 20.0 GiB: nothing to stop or stow.
+Stowed, waiting to resume, oldest stow first:
+  T5 (builder): needs 0.5 GiB, does not fit yet
+Refused for room or for the week, waiting to launch, oldest refusal first:
+  T6 (reviewer): needs 0.5 GiB, does not fit yet"
+
+  week_reading 94 0 "$RESETS"
+  run_bin -0 team-capacity plan --json
+  assert_equal "$(jq -c '[.week.held, ([.resume, .launch] | add | map(.fits) | unique)]' <<<"$output")" \
+    '[false,[true]]'
+  run_bin -0 team-capacity plan
+  assert_equal "${lines[0]}" "Within budget at full (90%): 0.0 GiB reserved of 20.0 GiB: nothing to stop or stow."
 }
 
 @test "plan: a builder is finished only once a later builder launched in its worktree and a ticket-done, pr or done followed it" {
@@ -2158,7 +4145,7 @@ Refused for room, waiting to launch, oldest refusal first:
 # <note hours> ago when given: plan_walk <task> <hours> [<note hours>]
 plan_walk() {
   jq -cn --arg t "$1" --arg ts "$(date -u -d "$2 hours ago" +%FT%TZ)" '{ts: $ts, task: $t, event: "walk", state: "on"}' >>"$TEAM_HOME/ledger.jsonl"
-  [[ -z ${3:-} ]] || jq -cn --arg t "$1" --arg ts "$(date -u -d "$3 hours ago" +%FT%TZ)" '{ts: $ts, task: $t, event: "walk-note"}' >>"$TEAM_HOME/ledger.jsonl"
+  [[ -z ${3:-} ]] || jq -cn --arg t "$1" --arg ts "$(date -u -d "$3 hours ago" +%FT%TZ)" '{ts: $ts, task: $t, event: "walk-message"}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
 @test "plan: a task's walk keeps its stack out of step 2 and stows it after every other task" {
@@ -2204,7 +4191,7 @@ plan_walk() {
   plan_level 60 minor
   assert_equal "$(plan_steps | tail -n 2)" "[\"stop\",\"T3\",\"conventioner-3\",\"$HOME/wt/T3\",3]
 [\"stow\",\"T3\",4]"
-  jq -cn --arg ts "$(date -u -d '1 hour ago' +%FT%TZ)" '{ts: $ts, task: "T3", event: "walk-note"}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn --arg ts "$(date -u -d '1 hour ago' +%FT%TZ)" '{ts: $ts, task: "T3", event: "walk-message"}' >>"$TEAM_HOME/ledger.jsonl"
   assert_equal "$(plan_steps | tail -n 1)" '["stow","T2",5]'
 }
 
@@ -2246,6 +4233,86 @@ plan_walk() {
   assert_equal "$stderr" "team-capacity: $STUB_FIXTURES/agents.json holds no session list (a JSON array, as claude agents --json prints)"
   run_bin -2 team-capacity plan --sessions
   assert_contains "$output" "--sessions takes the file of a session list"
+}
+
+@test "plan: made from the lines of the open tasks alone, a closed one that withdrew the default word adding nothing" {
+  plan_machine
+  # Closed T5 was stowed, and closed T6, opened last, withdrew the word: each has a session live.
+  plan_task T5 12:30 builder:aaaa0051
+  plan_event T5 12:40 stowed '{machine: "home-pc", worktrees: [], roles: ["builder"], cause: "level"}'
+  plan_task T6 13:00 builder:aaaa0061
+  plan_event T6 13:10 merge-default-withdrawn '{scope: "conventioner", message: "1564100000000000001", channel: "1562486564871995482"}'
+  plan_event T5 13:20 closed '{archive: [], returned: [], kept: []}'
+  plan_event T6 13:20 closed '{archive: [], returned: [], kept: []}'
+  live aaaa0051 T5-builder idle
+  live aaaa0061 T6-builder idle
+  plan_level 60 minor
+  # No jq is given the whole ledger.
+  fails_on_call jq "$TEAM_HOME/ledger.jsonl"
+  assert_equal "$(plan_verdict)" '[true,true,9.6,14.5]'
+  assert_equal "$(plan_steps)" "[\"stop\",\"T1\",\"reviewer\",\"aaaa0012\",1]
+[\"stop\",\"T4\",\"planner\",\"aaaa0041\",0.5]
+[\"stop\",\"T3\",\"conventioner-3\",\"$HOME/wt/T3\",3]
+[\"stow\",\"T3\",4]"
+}
+
+@test "plan: reads the ledger once, and not at all with --tasks" {
+  local sessions=$BATS_TEST_TMPDIR/sessions.json tasks=$BATS_TEST_TMPDIR/tasks.json
+  plan_machine
+  echo '[]' >"$sessions"
+  echo '[]' >"$tasks"
+  count_ledger_reads
+  run_bin -0 team-capacity plan --sessions "$sessions" --tasks "$tasks"
+  assert_equal "$(ledger_reads team-capacity)" 0
+  run_bin -0 team-capacity plan
+  assert_equal "$(ledger_reads team-capacity)" 1
+}
+
+@test "plan: a ledger that cannot be read is named" {
+  plan_machine
+  chmod a-r "$TEAM_HOME/ledger.jsonl"
+  [[ ! -r $TEAM_HOME/ledger.jsonl ]] || skip "this user reads any file"
+  run_bin -1 --separate-stderr team-capacity plan
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-capacity: could not read $TEAM_HOME/ledger.jsonl"
+}
+
+@test "plan: --tasks gives the plan that reading the ledger gives, also with the ledger gone" {
+  local sessions=$BATS_TEST_TMPDIR/sessions.json tasks=$BATS_TEST_TMPDIR/tasks.json whole
+  plan_machine
+  plan_level 60 minor
+  cp "$STUB_FIXTURES/agents.json" "$sessions"
+  run_bin -0 team-capacity plan --json --sessions "$sessions"
+  whole=$output
+  assert_equal "$(jq -r '.stow[].task' <<<"$whole")" T3
+  jq -L "$REPO_ROOT/bin/lib" --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" --arg home "$HOME" \
+    --slurpfile sessions "$sessions" -nRc \
+    'include "ledger"; include "upcast"; $contract[0] as $contract | ledger_events | plan_tasks($sessions[0])' \
+    "$TEAM_HOME/ledger.jsonl" >"$tasks"
+  run_bin -0 team-capacity plan --json --sessions "$sessions" --tasks "$tasks"
+  assert_equal "$output" "$whole"
+  rm "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-capacity plan --json --sessions "$sessions" --tasks "$tasks"
+  assert_equal "$output" "$whole"
+}
+
+@test "plan: --tasks takes a file holding a task list, and only with --sessions" {
+  local sessions=$BATS_TEST_TMPDIR/sessions.json tasks=$BATS_TEST_TMPDIR/tasks.json bad
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  echo '[]' >"$sessions"
+  echo '[]' >"$tasks"
+  run_bin -2 team-capacity plan --tasks "$tasks"
+  assert_contains "$output" "--tasks goes with --sessions, whose list the tasks were read against"
+  run_bin -2 team-capacity plan --sessions "$sessions" --tasks
+  assert_contains "$output" "--tasks takes the file of a task list"
+  run_bin -0 team-capacity plan --sessions "$sessions" --tasks "$tasks"
+  for bad in '' '{}' 'not json' '[] []'; do
+    printf '%s' "$bad" >"$tasks"
+    run_bin -1 --separate-stderr team-capacity plan --sessions "$sessions" --tasks "$tasks"
+    assert_equal "$stderr" "team-capacity: $tasks holds no task list (a JSON array)"
+  done
+  run_bin -1 --separate-stderr team-capacity plan --sessions "$sessions" --tasks "$tasks.gone"
+  assert_equal "$stderr" "team-capacity: $tasks.gone holds no task list (a JSON array)"
 }
 
 # A stored reading, taken now, of a 32 GiB, 12-core machine whose other programs use 8 GiB and
@@ -2309,4 +4376,238 @@ cpu_reading() {
   assert_equal "$stderr" "team-capacity: $nproc at once, nproc's: no team home"
   run_bin -2 team-capacity jobs --json
   assert_contains "$output" "unexpected argument '--json'"
+}
+
+# pressure <system>: what memory_pressure prints on a machine whose uname says <system>, which is
+# replaced once the library is sourced.
+pressure() {
+  env TEAM_HOME="$TEAM_HOME" bash -c 'source "$1/bin/lib/team.sh" && source "$TEAM_LIB/reading.sh" || exit
+    uname() { echo "$system"; }; system=$2; memory_pressure' _ "$REPO_ROOT" "$1"
+}
+
+# psi <file> <some avg10> <full avg10>: the pressure stall file, as the kernel writes one.
+psi() {
+  mkdir -p "${1%/*}"
+  printf 'some avg10=%s avg60=0.00 avg300=0.00 total=1\nfull avg10=%s avg60=0.00 avg300=0.00 total=1\n' "$2" "$3" >"$1"
+}
+
+@test "memory_pressure on Linux is the machine's and the team slice's pressure, the higher of the two" {
+  unset TEAM_PRESSURE
+  local machine=$TEAM_CGROUP_ROOT/proc/pressure/memory
+  local slice
+  slice=$TEAM_CGROUP_ROOT/sys/fs/cgroup$(user_cgroup agent-team.slice agent)/memory.pressure
+  local row some full slice_some slice_full want
+  for row in '0.00 0.00 0.00 0.00 normal 0.00' '9.99 0.00 0.00 0.00 normal 0.00' \
+    '10.00 0.00 0.00 0.00 warn 0.00' '50.00 9.99 0.00 0.00 warn 9.99' \
+    '50.00 10.00 0.00 0.00 critical 10.00' '0.00 0.00 20.00 12.50 critical 12.50' \
+    '30.00 20.00 0.00 5.00 critical 20.00' '0.00 0.00 11.00 2.00 warn 2.00'; do
+    read -r some full slice_some slice_full want <<<"$row"
+    psi "$machine" "$some" "$full"
+    psi "$slice" "$slice_some" "$slice_full"
+    run -0 pressure Linux
+    assert_equal "$row: $output" "$row: $want"
+  done
+  rm "$machine"
+  psi "$slice" 11.00 2.00
+  run -0 pressure Linux
+  assert_equal "$output" "warn 2.00"
+  # A signal that cannot be read, or prints something else, is normal.
+  rm "$slice"
+  run -0 pressure Linux
+  assert_equal "$output" "normal 0"
+  mkdir -p "$machine"
+  echo 'full of avg10=99' >"$slice"
+  run -0 pressure Linux
+  assert_equal "$output" "normal 0"
+}
+
+
+@test "memory_pressure on macOS is the kernel's level, and normal when it cannot be read" {
+  unset TEAM_PRESSURE
+  stub_command sysctl
+  stub_script sysctl <<'EOF'
+[[ $* == '-n kern.memorystatus_vm_pressure_level' ]] || { echo "sysctl stub: unplanned call: $*" >&2; exit 127; }
+cat "$STUB_FIXTURES/level"
+EOF
+  local row level want
+  for row in '1 normal 1' '2 warn 2' '4 critical 4' '3 normal 0' 'nonsense normal 0'; do
+    read -r level want <<<"$row"
+    echo "$level" >"$STUB_FIXTURES/level"
+    run -0 pressure Darwin
+    assert_equal "$row: $output" "$row: $want"
+  done
+  rm "$STUB_FIXTURES/level"
+  run -0 --separate-stderr pressure Darwin
+  assert_equal "$output" "normal 0"
+  assert_equal "$stderr" ""
+}
+
+@test "TEAM_PRESSURE stands for the signal on either system, with the figure after its word" {
+  psi "$TEAM_CGROUP_ROOT/proc/pressure/memory" 90.00 90.00
+  local row system word want
+  for system in Linux Darwin; do
+    for row in 'critical 34.5:critical 34.5' 'critical:critical 4' 'warn:warn 2' 'normal:normal 1' \
+      'warn 7:warn 7' 'bogus 3:normal 0'; do
+      word=${row%%:*} want=${row#*:}
+      echo "$word" >"$TEAM_PRESSURE"
+      run -0 pressure "$system"
+      assert_equal "$system $row: $output" "$system $row: $want"
+    done
+    rm "$TEAM_PRESSURE"
+    run -0 pressure "$system"
+    assert_equal "$output" "normal 0"
+  done
+}
+
+@test "admit --entry: under critical memory pressure no waiter is admitted, and under warn one run at a time" {
+  pass_machine
+  local first
+  run_waiter aaaaaaaaaaaa test:tests-run 20
+  first=$RUN_FD
+  run_waiter bbbbbbbbbbbb test:tests-run 10
+  echo 'critical 34.5' >"$TEAM_PRESSURE"
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for test:tests-run: the machine is under critical memory pressure, so no run starts; room comes when it eases"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","waiting",null]]'
+
+  echo 'warn 12' >"$TEAM_PRESSURE"
+  rm "$STATE_DIR/runs/pass"
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:tests-run yet: it waits behind run aaaaaaaaaaaa (test:tests-run)"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.5],["bbbbbbbbbbbb","waiting",null]]'
+  rm "$STATE_DIR/runs/pass"
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:tests-run: the machine is under memory pressure (warn), so runs go one at a time, and run aaaaaaaaaaaa is running"
+
+  # The first is gone: the second is the one run.
+  exec {first}>&-
+  rm "$STATE_DIR/runs/pass"
+  ask 0 bbbbbbbbbbbb
+  assert_equal "$(entry_states)" '[["bbbbbbbbbbbb","admitted",1.5]]'
+}
+
+@test "admit --entry: under warn an exclusive waiter that fits is held for its own asking, and nobody behind it is admitted" {
+  pass_machine
+  cost heavy:tests-run 10240 10240 10240 10240 10240
+  echo warn >"$TEAM_PRESSURE"
+  run_waiter aaaaaaaaaaaa heavy:tests-run 20
+  run_waiter bbbbbbbbbbbb test:tests-run 10
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:tests-run yet: it waits behind run aaaaaaaaaaaa (heavy:tests-run)"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","waiting",null]]'
+  assert_equal "$(jq -r '.reasons.aaaaaaaaaaaa' "$STATE_DIR/runs/pass")" "heavy:tests-run fits, and is admitted at its own asking"
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",11],["bbbbbbbbbbbb","waiting",null]]'
+}
+
+# live_run <id> <estimate GiB> <use GiB> <peak GiB> [<seconds since admitted>]: an admitted test
+# run.
+live_run() {
+  run_entry "$1" test:tests-run "$$" 0
+  run_change "$1" ".estimate_bytes = $2 * \$gib | .admitted = (now - ${5:-0} | floor | todate)"
+  run_uses "$1" "$3" "$4"
+}
+
+# last_relief: [id, pressure] of the relief file.
+last_relief() {
+  jq -c '[.id, .pressure]' "$STATE_DIR/runs/relief"
+}
+
+# relief_age <seconds>: the relief file's decision made that long ago.
+relief_age() {
+  jq -c ".at = (now - $1 | floor | todate)" "$STATE_DIR/runs/relief" >"$STATE_DIR/runs/relief.new"
+  mv "$STATE_DIR/runs/relief.new" "$STATE_DIR/runs/relief"
+}
+
+OVER="the machine is under critical memory pressure and this run is"
+LAST="the machine is under critical memory pressure and it was the last admitted"
+
+@test "relieve names the run furthest over its estimate, logs it, and names nobody new for 10 seconds" {
+  echo 'critical 40' >"$TEAM_PRESSURE"
+  live_run aaaaaaaaaaaa 1 1 2
+  live_run bbbbbbbbbbbb 1 1 3 60
+  live_run cccccccccccc 4 1 1
+  run_bin -0 team-capacity relieve
+  assert_equal "$output" "bbbbbbbbbbbb $OVER 2.0 GiB over its estimate of 1.0 GiB"
+  assert_equal "$(jq -c '[.id, .why, .pressure]' "$STATE_DIR/runs/relief")" \
+    "[\"bbbbbbbbbbbb\",\"$OVER 2.0 GiB over its estimate of 1.0 GiB\",40]"
+  assert_regex "$(cat "$STATE_DIR/runs/relief.log")" \
+    "^[0-9-]+T[0-9:]+Z bbbbbbbbbbbb test:tests-run T7 $OVER 2.0 GiB over its estimate of 1.0 GiB\$"
+
+  run_bin -0 team-capacity relieve
+  assert_equal "$output" "bbbbbbbbbbbb $OVER 2.0 GiB over its estimate of 1.0 GiB"
+  assert_equal "$(wc -l <"$STATE_DIR/runs/relief.log")" 1
+}
+
+@test "relieve with no run over its estimate names the one admitted last, and keeps relief.log to 200 lines" {
+  echo 'critical 40' >"$TEAM_PRESSURE"
+  live_run aaaaaaaaaaaa 4 1 1
+  live_run bbbbbbbbbbbb 4 1 1 30
+  seq 200 >"$STATE_DIR/runs/relief.log"
+  run_bin -0 team-capacity relieve
+  assert_equal "$output" "aaaaaaaaaaaa $LAST"
+  assert_equal "$(wc -l <"$STATE_DIR/runs/relief.log")" 200
+  assert_equal "$(head -n 1 "$STATE_DIR/runs/relief.log")" 2
+  assert_regex "$(tail -n 1 "$STATE_DIR/runs/relief.log")" " aaaaaaaaaaaa test:tests-run T7 $LAST\$"
+}
+
+@test "relieve names nobody while the pressure falls, and the next run when it does not" {
+  local first
+  live_run aaaaaaaaaaaa 1 1 3
+  first=$RUN_FD
+  live_run bbbbbbbbbbbb 1 1 2
+  echo 'critical 40' >"$TEAM_PRESSURE"
+  run_bin -0 team-capacity relieve
+  assert_equal "$(last_relief)" '["aaaaaaaaaaaa",40]'
+  # The named run stops.
+  exec {first}>&-
+
+  echo 'critical 30' >"$TEAM_PRESSURE"
+  relief_age 10
+  run_bin -0 team-capacity relieve
+  assert_equal "$output" ''
+  assert_equal "$(last_relief)" '[null,30]'
+  assert_equal "$(wc -l <"$STATE_DIR/runs/relief.log")" 1
+
+  relief_age 10
+  run_bin -0 team-capacity relieve
+  assert_contains "$output" "bbbbbbbbbbbb $OVER"
+  assert_equal "$(last_relief)" '["bbbbbbbbbbbb",30]'
+
+  echo 'critical 35' >"$TEAM_PRESSURE"
+  relief_age 10
+  run_bin -0 team-capacity relieve
+  assert_contains "$output" "bbbbbbbbbbbb $OVER"
+  assert_equal "$(last_relief)" '["bbbbbbbbbbbb",35]'
+}
+
+@test "relieve compares nothing with the figure of an old episode's relief" {
+  live_run aaaaaaaaaaaa 1 1 3
+  echo 'critical 40' >"$TEAM_PRESSURE"
+  run_bin -0 team-capacity relieve
+  relief_age 3600
+  echo 'critical 12' >"$TEAM_PRESSURE"
+  run_bin -0 team-capacity relieve
+  assert_contains "$output" "aaaaaaaaaaaa $OVER"
+  assert_equal "$(last_relief)" '["aaaaaaaaaaaa",12]'
+}
+
+@test "relieve reads no settings file, reading or level, and does nothing with no run to name or no critical pressure" {
+  mkdir -p "$HOME/.config/agent-team"
+  echo 'not json' >"$HOME/.config/agent-team/capacity.json"
+  echo 'critical 40' >"$TEAM_PRESSURE"
+  run_waiter cccccccccccc test:tests-run 5
+  run_bin -0 team-capacity relieve
+  assert_equal "$output" ''
+  [[ ! -e $STATE_DIR/runs/relief && ! -e $STATE_DIR/runs/relief.log ]]
+
+  live_run aaaaaaaaaaaa 1 1 2
+  echo 'warn 40' >"$TEAM_PRESSURE"
+  run_bin -0 team-capacity relieve
+  assert_equal "$output" ''
+  [[ ! -e $STATE_DIR/runs/relief ]]
+
+  echo 'critical 40' >"$TEAM_PRESSURE"
+  run_bin -0 team-capacity relieve
+  assert_contains "$output" "aaaaaaaaaaaa $OVER 1.0 GiB"
 }

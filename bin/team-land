@@ -2,7 +2,8 @@
 # Land one pull request through its base's merge queue: enqueue it, post agent-review on each trial
 # commit the queue builds for it, wait on that commit's checks, and end once the queue merged it,
 # dropped it, or the deadline came. It is the landing alone, with no merge word and no ledger
-# event: team-merge is how the coordinator merges, and runs this on a base with a queue.
+# event but trial-unmarked and trial-marked (below): team-merge is how the coordinator merges, and
+# runs this on a base with a queue.
 #
 # Usage: team-land [--task T<n>] <pr url> <head>
 #   pr url  https://github.com/<owner>/<name>/pull/<n>, in a registered project's repo
@@ -36,30 +37,71 @@
 #   that commit, has the PR taken out of the queue and ends it, dequeued, so a commit that will
 #   never get agent-review does not hold the queue until its timeout. A PR GitHub does not let
 #   out of the queue is said, and tried again at each look;
+#   each look that did not end in a post (a hold or a post that failed, whatever its exit) is one
+#   line of the PR's look log, ~/.local/state/agent-team/merge/land/<owner>/<name>/<n>.log, beside
+#   the merge lock: "<UTC time>\t<trial sha>\t<hold or post>\t<exit>\t<reason line>", the reason
+#   team-merge --holds or the poster gave; a log that cannot be written is passed over; as a run
+#   starts, the PR's log is cut to its last 1000 lines (LOG_LINES, about two runs to the deadline),
+#   and every look log untouched for 30 days (LOG_DAYS) is removed;
+#   once the same trial commit has stood unmarked with the same step, exit and reason for 10
+#   minutes of looks (UNMARKED_SECONDS, counted as 20 looks WAIT_SECONDS apart, the first such
+#   look at 0), it says so once for that trial commit: it takes one look at the trial commit's
+#   other checks (team-ci-wait --merge-group <trial sha> --look --no-agent-review --json <pr url>),
+#   checks passed (outcome passed or none), pending, failed, or unknown (any other end), and says
+#   "PR <url> has had no agent-review on its merge queue trial commit <short> for 10 minutes, since
+#   <time>: <reason>", then what that look said; with --task it posts that in the task's thread
+#   (team post T<n> --file), a post that fails said on its own line, and logs trial-unmarked (url,
+#   head, trial, reason, since, checks), which team-sweep's trial-unmarked finding reads; while the
+#   checks it logged are pending or unknown, each later unmarked look of that trial commit looks
+#   again, with one read (team-ci-wait's grace 0), so a GitHub it cannot read holds that look no
+#   longer than one read, and logs trial-unmarked once more, with no post, the first time they show
+#   passed. The next post on any trial commit after this run logged trial-unmarked (the queue may
+#   have rebuilt the entry meanwhile) logs trial-marked (url, head, trial: the one posted on);
+#   without --task neither is logged and nothing posted;
 #   once posted, it waits on the trial commit's checks with team-ci-wait --merge-group <trial sha>
 #   --json <pr url>, once per sha, which classes a failure as the PR's own or infrastructure as
-#   on a head, and ends when the entry leaves that commit; team-ci-wait's deadline is what is
-#   left of this script's, at most its own 90 minutes;
+#   on a head, or as rules: a check the base's rules or the registry require that never reported
+#   on the trial commit, with no workflow run of it still open (one not reported while a run is
+#   open, as a roll-up whose shards wait for a runner, is infrastructure, so the PR stays in the
+#   queue); it ends when the entry leaves that commit; team-ci-wait's deadline is
+#   what is left of this script's, at most its own 90 minutes;
+#   a wait that ends with any rules failure, whatever else failed, has the PR taken out of the
+#   queue at once, rather than left to the check's timeout, since no trial commit will make that
+#   check, and ends it, dequeued, its reason "<names> never reported on the trial commit, which
+#   <base>'s rules require", or for the checks the project's required_checks alone require
+#   (team-ci-wait's source) "..., which the project's required_checks require", a clause for each
+#   (rules_reason in bin/lib/ledger.jq); while GitHub does not let it out, it is tried again at
+#   each look, and a drop by the queue meanwhile ends it the same way, that reason after GitHub's;
 #   a merged PR ends it, merged, when its head is still <head>; merged at another head, it ends
 #   refused, naming both;
 #   a PR that left the queue unmerged was dropped: its latest removal (RemovedFromMergeQueueEvent)
 #   is not the one of the first look, or, when GitHub shows no new removal within 2 minutes of
 #   looks, it is taken as dropped with no reason given. When team-ci-wait classed failures on the
-#   trial commit and none is the PR's own (infrastructure, and the roll-ups of such), it enqueues
-#   the same head once more, once per run; else it ends, dequeued.
+#   trial commit and none is the PR's own or rules (infrastructure, and the roll-ups of such), it
+#   enqueues the same head once more, once per run; else it ends, dequeued. A rules drop is never
+#   enqueued again: the next step is the base's rules, the project's required_checks or the
+#   workflow's merge_group trigger, which team-merge names.
 # It prints what it does as it goes, each line starting "team-land: " with the text of a
-# team-ci-wait end indented under its line, and on its last line one JSON object, {schema:
+# team-ci-wait end indented under its line, then each line that wait printed on stderr (as that
+# the base's rules could not be read), and on its last line one JSON object, {schema:
 # "team-land/1", outcome, url, head, merge, reason, failed}:
 #   outcome  merged, dequeued, waiting or refused
 #   url      the PR's, its repo at the end of its moves
 #   head     <head>
 #   merge    the PR's merge commit when merged, else null
-#   reason   null when merged; when dequeued, GitHub's reason for the removal (or that the PR
-#            was closed), then an enqueue once more that failed and an agent-review that could
-#            not be posted on the last trial commit, or why this run took the PR out of the
-#            queue; when waiting or refused, why
+#   reason   null when merged, but when the queue merged it although the checks of its own trial
+#            commit had failed by the look that saw the merge (a check that fails later is not
+#            reported, and a job not completed then, queued or stuck or not yet listed, is no
+#            failure: the queue may have waited it out and passed), "merged-over-failure: ..."
+#            naming the trial commit and the failed jobs, which the failed field lists with their
+#            links; when dequeued, GitHub's reason
+#            for the removal (or that the PR was closed), then a rules drop's reason, an enqueue
+#            once more that failed and an agent-review that could not be posted on the last trial
+#            commit, or why this run took the PR out of the queue; when waiting or refused, why
 #   failed   the failures team-ci-wait classed on the dropped trial commit, each {name, class,
-#            kind, link, step}, as the ledger's ci event carries them; [] on any other end
+#            kind, link, step, and source on a rules failure}, as the ledger's ci event carries
+#            them, and on merged those of the trial commit the PR merged over, completed failures
+#            alone; [] on any other end
 # Exit 0 merged; 1 dequeued or refused; 2 a malformed command line; 75 waiting: the deadline, 4
 # hours from its start (TEAM_LAND_DEADLINE_SECONDS replaces its seconds), came with the PR left in
 # the queue (or, as its reason then says, not shown in it, or GitHub unread at the last look), or
@@ -75,6 +117,8 @@ WAIT_SECONDS=30
 GONE_SECONDS=120
 CI_WAIT_SECONDS=5400
 DEADLINE_SECONDS=${TEAM_LAND_DEADLINE_SECONDS:-14400}
+# How long a trial commit may stand unmarked with one reason before it is said, in looks' seconds.
+UNMARKED_SECONDS=600
 
 [[ $DEADLINE_SECONDS =~ ^[0-9]+$ ]] || usage_error "TEAM_LAND_DEADLINE_SECONDS must be a number of seconds"
 usage="usage: team-land [--task T<n>] <pr url> <head>"
@@ -94,10 +138,22 @@ poster=team-review-status
 bar=$(own_bar "$project") || exit 1
 if [[ $(jq -r '.app? // empty' <<<"$bar") ]]; then poster=team-review-check; fi
 bin=$(dirname "$TEAM_LIB")
+base=$(team_project "$project" base)
 
-dir=$(mktemp -d)
-trap 'rm -rf "$dir"' EXIT
+dir=$(team_mktemp -d)
 echo '[]' >"$dir/failed"
+# The PR's look log, beside the merge lock, bounded as the run starts: its last LOG_LINES lines
+# kept, and every look log untouched for LOG_DAYS removed; neither failing stops the landing.
+LOG_LINES=1000
+LOG_DAYS=30
+land_logs=$HOME/.local/state/agent-team/merge/land
+look_log=$land_logs/$repo/$number.log
+if [[ -d $land_logs ]]; then
+  find "$land_logs" -type f -name '*.log' -mmin +$((LOG_DAYS * 24 * 60)) -delete 2>/dev/null || true
+fi
+if [[ -f $look_log ]] && (($(wc -l <"$look_log") > LOG_LINES)); then
+  { tail -n "$LOG_LINES" "$look_log" >"$look_log.trim" && mv "$look_log.trim" "$look_log"; } 2>/dev/null || rm -f "$look_log.trim"
+fi
 
 note() {
   printf 'team-land: %s\n' "$1"
@@ -109,8 +165,20 @@ finish() {
   jq -cn --arg outcome "$1" --arg url "$url" --arg head "$land_head" --arg reason "$3" --arg merge "${4:-}" \
     --slurpfile failed "$dir/failed" '{schema: "team-land/1", outcome: $outcome, url: $url, head: $head,
       merge: (if $merge == "" then null else $merge end), reason: (if $reason == "" then null else $reason end),
-      failed: (if $outcome == "dequeued" then $failed[0] else [] end)}'
+      failed: (if $outcome == "dequeued" or ($outcome == "merged" and $reason != "") then $failed[0] else [] end)}'
   exit "$2"
+}
+
+# over_failure: the PR merged, and the checks of its own trial commit failed (the failures kept in
+# $dir/failed, less the jobs not completed, which the queue may have waited out and passed): the
+# merge-over-failure note, one line for each failure, and the end as merged with that reason, so a
+# red check that reached the base is never read as a plain merge.
+over_failure() {
+  local names
+  names=$(jq -r 'map(.name) | unique | join(", ")' "$dir/failed")
+  note "merged-over-failure: the checks of its own trial commit ${on_trial:0:7} failed, yet the queue merged it"
+  ledger_jq merged_over_lines -r "$dir/failed"
+  finish merged 0 "merged-over-failure: the checks of its own trial commit ${on_trial:0:7} failed: $names" "$merge"
 }
 
 # Read the PR into pr_id, state, head, merge, entry (its queue entry's state, "" with none), trial
@@ -168,6 +236,88 @@ take_out() {
   return 1
 }
 
+# missed <sha> <step> <exit> <reason>: a look that did not end in a post on the trial commit <sha>,
+# one line of the look log, and what unmarked counts by, in miss_at and miss_key.
+missed() {
+  miss_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) miss_key="$2 $3 $4" miss_reason=$4
+  { mkdir -p "${look_log%/*}" && printf '%s\t%s\t%s\t%s\t%s\n' "$miss_at" "$1" "$2" "$3" "$4" >>"$look_log"; } 2>/dev/null || true
+}
+
+# trial_look <sha> [<grace seconds>]: one look at the trial commit's checks but agent-review, its
+# checks (passed, pending, failed or unknown) in look_checks and what it said in look_text; with
+# <grace seconds>, team-ci-wait's grace for reads that fail is that many seconds (0: one read).
+trial_look() {
+  local out outcome grace=()
+  [[ -z ${2:-} ]] || grace=(TEAM_CI_WAIT_GRACE_SECONDS="$2")
+  out=$(env "${grace[@]}" TEAM_HOME="$TEAM_HOME" "$bin/team-ci-wait" --merge-group "$1" --look --no-agent-review --json "$url" 2>"$dir/look.stderr" | tail -n 1) || true
+  outcome=$(jq -er '.outcome | strings' <<<"$out" 2>/dev/null) || outcome=''
+  case $outcome in
+    passed | none) look_checks=passed ;;
+    pending | failed) look_checks=$outcome ;;
+    *) look_checks=unknown ;;
+  esac
+  look_text=$(jq -er '.text | strings' <<<"$out" 2>/dev/null) ||
+    look_text="team-ci-wait gave no result: $(grep . "$dir/look.stderr" | tail -n 1 || echo "no output")"
+}
+
+# log_trial <kind> <sha> [<checks>]: with --task, log trial-unmarked of the trial commit <sha>, with
+# the reason and time it has stood unmarked since and <checks>, or trial-marked; unmarked_open says
+# a trial-unmarked of this run stands, with no trial-marked since.
+log_trial() {
+  local event
+  [[ -n $task ]] || return 0
+  if [[ $1 == trial-unmarked ]]; then
+    unmarked_open=1
+    event=$(jq -cn --arg task "$task" --arg url "$url" --arg head "$land_head" --arg trial "$2" \
+      --arg reason "$unmarked_reason" --arg since "$unmarked_since" --arg checks "$3" \
+      '{ts: (now | todate), task: $task, event: "trial-unmarked", url: $url, head: $head, trial: $trial,
+        reason: $reason, since: $since, checks: $checks}')
+  else
+    unmarked_open=''
+    event=$(jq -cn --arg task "$task" --arg url "$url" --arg head "$land_head" --arg trial "$2" \
+      '{ts: (now | todate), task: $task, event: "trial-marked", url: $url, head: $head, trial: $trial}')
+  fi
+  # In a subshell, so a ledger that refuses it (its lock held too long, say) does not end the
+  # landing; neither kind is pushed or changes the inbox.
+  (ledger_append "$event" 30) 2>"$dir/ledger.stderr" ||
+    note "$1 of the trial commit ${2:0:7} could not be logged: $(grep . "$dir/ledger.stderr" | tail -n 1 || echo "ledger_append failed")"
+}
+
+# unmarked <sha>: after a look that did not post on the trial commit <sha> (missed), count it, and
+# once that trial commit has stood unmarked with one step, exit and reason for UNMARKED_SECONDS of
+# looks, say so once, as the header says; once said, with --task, look again while its checks
+# were pending or unknown.
+unmarked() {
+  local text
+  if [[ $1 != "$unmarked_trial" || $miss_key != "$unmarked_key" ]]; then
+    unmarked_trial=$1 unmarked_key=$miss_key unmarked_reason=$miss_reason unmarked_since=$miss_at unmarked_n=0
+  else
+    unmarked_n=$((unmarked_n + 1))
+  fi
+  if [[ -z ${alerted[$1]:-} ]]; then
+    ((unmarked_n * WAIT_SECONDS >= UNMARKED_SECONDS)) || return 0
+    trial_look "$1"
+    alerted[$1]=$look_checks
+    text="PR $url has had no agent-review on its merge queue trial commit ${1:0:7} for $((unmarked_n * WAIT_SECONDS / 60)) minutes, since $unmarked_since: $unmarked_reason"
+    note "$text"
+    note "the other checks of the trial commit ${1:0:7}: $look_checks"
+    printf '%s\n' "$look_text" | sed 's/^/  /'
+    [[ -n $task ]] || return 0
+    printf '%s\n\n%s\n\n%s\n' "$text." "Its other checks: $(printf '%s\n' "${look_text#team-ci-wait: }" | sed 's/^ *//' | paste -sd ' ' -)" \
+      "team-land tries again at each look, and logs each in ${look_log/#"$HOME"/\~}." >"$dir/alert"
+    TEAM_HOME=$TEAM_HOME "$bin/team" post "$task" --file "$dir/alert" >/dev/null 2>"$dir/alert.stderr" ||
+      note "the post of that to the thread of $task failed: $(grep . "$dir/alert.stderr" | tail -n 1 || echo "team post failed")"
+    log_trial trial-unmarked "$1" "$look_checks"
+  elif [[ -n $task && ${alerted[$1]} == @(pending|unknown) ]]; then
+    # One read, so a GitHub that cannot be read holds the look no longer than its own interval.
+    trial_look "$1" 0
+    [[ $look_checks == passed ]] || return 0
+    alerted[$1]=passed
+    note "the other checks of the trial commit ${1:0:7} have passed, with still no agent-review there"
+    log_trial trial-unmarked "$1" passed
+  fi
+}
+
 # With --task, hold the merge again before agent-review goes on the trial commit <sha>, once per
 # sha once it holds: team-merge --holds, which changes nothing. A merge that does not hold takes
 # the PR out of the queue (exit 1); one that cannot be told now (any other exit) fails, with why
@@ -182,6 +332,7 @@ hold() {
   fi
   why=$(sed -n '/^  (/d; s/^  //p' "$dir/hold.stderr" | paste -sd '|' | sed 's/|/; /g')
   [[ -n $why ]] || why=$(grep . "$dir/hold.stderr" | tail -n 1) || why="team-merge --holds failed (exit $rc)"
+  missed "$1" hold "$rc" "$why"
   if ((rc == 1)); then
     take_out "the merge of $task does not hold now, so agent-review is not posted on the trial commit ${1:0:7}: $why" || true
   else
@@ -215,6 +366,7 @@ post() {
     fi
   fi
   out=$(grep . "$dir/post.stderr" | tail -n 1) || out="$poster failed"
+  missed "$1" post "$rc" "${out#"$poster": }"
   out="agent-review was not posted on the trial commit ${1:0:7}: ${out#"$poster": }"
   if ((rc == 1)) && read_pr && [[ $state == OPEN && $trial == "$1" ]]; then
     take_out "$out" || true
@@ -225,8 +377,9 @@ post() {
   return 1
 }
 
-# Wait on the checks of the trial commit <sha> with team-ci-wait, for what is left of the
-# deadline; sets ci_outcome, and keeps a failed end's failures in $dir/failed.
+# Wait on the checks of the trial commit <sha> with team-ci-wait, for what is left of the deadline;
+# sets ci_outcome, and keeps the failures of a failed end, or of a closed one that the queue merged
+# over a failed check, in $dir/failed.
 ci_wait() {
   local left=$((DEADLINE_SECONDS - SECONDS)) out
   ((left > 0)) || left=0
@@ -237,11 +390,20 @@ ci_wait() {
     note "team-ci-wait gave no result on the trial commit ${1:0:7}: $(grep . "$dir/ci.stderr" | tail -n 1 || echo "no output")"
     return 0
   fi
-  if [[ $ci_outcome == failed ]]; then
-    jq -c '.failures | map({name, class, kind, link, step})' <<<"$out" >"$dir/failed"
+  if [[ $ci_outcome == failed || $ci_outcome == closed ]]; then
+    # closed carries failures only when the queue merged the PR with a failed check on its trial
+    # commit.
+    jq -c '.failures | map({name, class, kind, link, step} + if .source then {source} else {} end)' <<<"$out" >"$dir/failed"
   fi
   note "the checks of the trial commit ${1:0:7}: $ci_outcome"
   jq -r '.text' <<<"$out" | sed 's/^/  /'
+  # What the wait said on stderr beside its result, as that the base's rules could not be read.
+  grep . "$dir/ci.stderr" | sed 's/^/  /' || true
+  # A required check no workflow makes on a trial commit: the PR comes out of the queue at once.
+  rules_drop=''
+  if [[ $ci_outcome != closed ]]; then
+    rules_drop=$(ledger_jq 'rules_reason($base; "the trial commit")' -r --arg base "$base" "$dir/failed") || rules_drop=''
+  fi
 }
 
 # The end of a drop, with GitHub's reason and what this run adds to it.
@@ -253,8 +415,10 @@ dropped() {
 }
 
 first=true enqueued=false retried=false start_removal='' gone_n='' on_trial='' unposted='' enqueue_error='' ci_outcome=''
+rules_drop=''
 said_last='' seen=''
-declare -A posted=() waited=() held=()
+miss_at='' miss_key='' miss_reason='' unmarked_trial='' unmarked_key='' unmarked_reason='' unmarked_since='' unmarked_n=0 unmarked_open=''
+declare -A posted=() waited=() held=() alerted=()
 while :; do
   if offline=$(offline_hold); then
     finish waiting 75 "$offline"
@@ -280,29 +444,49 @@ while :; do
       finish refused 1 "$url was merged at ${head:0:7}, not at the head ${land_head:0:7} this run lands: check it on GitHub"
     elif [[ $state == MERGED ]]; then
       note "$url merged as ${merge:0:7}"
+      # A job not completed when the wait ended may have finished and passed since: it is no
+      # failure.
+      ledger_jq 'completed_failures' -c "$dir/failed" >"$dir/failed.completed" && mv "$dir/failed.completed" "$dir/failed"
+      if [[ $(jq length "$dir/failed") != 0 ]]; then over_failure; fi
       finish merged 0 "" "$merge"
     elif [[ $state != OPEN ]]; then
       dropped "$url is ${state,,}"
     fi
     if [[ -n $entry ]]; then
       gone_n='' seen=queued
-      if [[ -n $trial ]]; then
+      if [[ -n $rules_drop ]]; then
+        # Out at once, on whatever trial commit the entry is on now: none will make the check.
+        take_out "$rules_drop" || true
+      elif [[ -n $trial ]]; then
         if [[ $trial != "$on_trial" ]]; then
           # A new trial commit: what failed or could not be posted on an earlier one is not its.
           on_trial=$trial unposted=''
           echo '[]' >"$dir/failed"
         fi
-        if [[ -z ${posted[$on_trial]:-} ]] && hold "$on_trial" && post "$on_trial"; then posted[$on_trial]=1 unposted=''; fi
+        if [[ -z ${posted[$on_trial]:-} ]]; then
+          if hold "$on_trial" && post "$on_trial"; then
+            posted[$on_trial]=1 unposted=''
+            [[ -z $unmarked_open ]] || log_trial trial-marked "$on_trial"
+          else
+            unmarked "$on_trial"
+          fi
+        fi
         if [[ -n ${posted[$on_trial]:-} && -z ${waited[$on_trial]:-} ]]; then
           trial=$on_trial
           ci_wait "$trial"
-          case $ci_outcome in
-            passed | none | failed | other-head | closed)
-              waited[$trial]=1
-              # The queue acts on these at once: look again with no wait, but for the deadline.
-              ((SECONDS >= DEADLINE_SECONDS)) || continue
-              ;;
-          esac
+          if [[ -n $rules_drop ]]; then
+            # Out now; where GitHub does not let it out, tried again at the next look's.
+            waited[$trial]=1
+            take_out "$rules_drop" || true
+          else
+            case $ci_outcome in
+              passed | none | failed | other-head | closed)
+                waited[$trial]=1
+                # The queue acts on these at once: look again with no wait, but for the deadline.
+                ((SECONDS >= DEADLINE_SECONDS)) || continue
+                ;;
+            esac
+          fi
         fi
       fi
     elif ! $enqueued; then
@@ -320,7 +504,9 @@ while :; do
           reason="GitHub shows no removal and no reason"
         fi
         note "the merge queue dropped $url: $reason"
-        if ! $retried && jq -e 'any(.[]; .class == "infrastructure") and all(.[]; .class != "pr")' "$dir/failed" >/dev/null; then
+        if [[ -n $rules_drop ]]; then
+          dropped "$reason" "$rules_drop"
+        elif ! $retried && jq -e 'any(.[]; .class == "infrastructure") and all(.[]; .class != "pr" and .class != "rules")' "$dir/failed" >/dev/null; then
           retried=true
           if ! enqueue; then
             dropped "$reason" "enqueuing ${land_head:0:7} once more failed: $enqueue_error"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # team-snapshot: everything open across the team in one view: every open task's state, the live
 # team sessions and strays, open PRs in every registered project, the asks waiting on Daniel, and
-# the coordinator's current items (tasks/current.md) and the queue (team-queue list).
+# the coordinator's current items (tasks/current.md) and the queue (team queue list).
 
 load helpers/common
 
@@ -78,10 +78,10 @@ sessions() {
   stub_reply claude "$(jq -cs . <<<"$*")"
 }
 
-# github: gh answers from files in $STUB_FIXTURES: prs-<owner>_<repo> for gh pr list (a repo
-# with no file fails like GitHub down), view-<n> for gh pr view, checks-<n> for both
-# gh pr checks calls (an empty list when absent), and compare for gh api's compare of a base and
-# head (failing when absent).
+# github: gh answers from files in $STUB_FIXTURES: prs-<owner>_<repo> for gh pr list (a repo with no
+# file fails like GitHub down), view-<n> for gh pr view, checks-<n> for both gh pr checks calls (an
+# empty list when absent), and compare for gh api's compare of a base and head (failing when
+# absent).
 github() {
   stub_script gh <<'EOF'
 repo='' number=''
@@ -145,6 +145,15 @@ section() {
   awk -v heading="$1" 'index($0, heading) == 1 { on = 1; print; next } /^[^ ]/ { on = 0 } on' <<<"$output"
 }
 
+# Make team inbox --json fail as one that cannot reach teamd does, for team-snapshot to show the
+# pending asks in place of what waits on Daniel; every other team command, team project among them,
+# goes to the test's own.
+inbox_down() {
+  printf '#!/usr/bin/env bash\n[[ $1 == inbox ]] || exec %q "$@"\necho "team inbox: could not reach the teamd" >&2\nexit 75\n' "$TEAM_CLI" >"$BATS_TEST_TMPDIR/team-down"
+  chmod +x "$BATS_TEST_TMPDIR/team-down"
+  export TEAM_CLI=$BATS_TEST_TMPDIR/team-down
+}
+
 @test "open tasks are those with events and no closed, each with its team-state line, in number order" {
   opened T12
   launch T12 builder 59709d99
@@ -165,6 +174,24 @@ section() {
   assert_contains "$tasks" "  $output"
 }
 
+@test "an open topic shows topic in place of a phase, in the text and in --json, while team-state names its path and phase" {
+  opened T3
+  event T5 opened '{project: "proj", path: "topic", type: "research", title: "Talk", branch: "research/T5-talk",
+    base: "main", base_sha: "0123456", worktree: "/w/1", message: "1563000000000000005",
+    channel: "1563000000000000006"}'
+  event T5 interview-conversation '{conversation: "1563000000000000007"}'
+  launch T5 topic 5a5a5a5a
+  sessions "$(session 5a5a5a5a T5-topic idle)"
+  run_bin -0 team-snapshot
+  assert_equal "$(section "Open tasks")" "Open tasks (2):
+  T3 proj feature planning | no live worker
+  T5 proj topic | T5-topic idle"
+  run_bin -0 team-state T5
+  assert_equal "$output" "T5 proj topic planning | T5-topic idle"
+  run_bin -0 team-snapshot --json
+  assert_equal "$(jq -c '[.tasks[] | [.task, .path, .phase]]' <<<"$output")" '[["T3","feature","planning"],["T5","topic","topic"]]'
+}
+
 @test "--json carries a schema and each open task's team-state JSON" {
   opened T3
   launch T3 builder 59709d99
@@ -176,7 +203,7 @@ section() {
   run_bin -0 team-snapshot --json
   local snapshot=$output
   assert_equal "$(jq -r .schema <<<"$snapshot")" "team-snapshot/1"
-  assert_equal "$(jq -c 'keys_unsorted' <<<"$snapshot")" '["schema","tasks","level","awaiting_resume","resources","default_withdrawn","production","denials","sessions","strays","prs","pending_asks","waiting","items","queued","queue"]'
+  assert_equal "$(jq -c 'keys_unsorted' <<<"$snapshot")" '["schema","tasks","level","awaiting_resume","resources","default_withdrawn","merge_delegated","production","denials","sessions","strays","prs","pending_asks","waiting","items","queue"]'
   assert_equal "$(jq -r '.tasks | map(.task) | join(" ")' <<<"$snapshot")" "T3 T4"
   run_bin -0 team-state T3 --json
   assert_equal "$(jq -c '.tasks[0]' <<<"$snapshot")" "$(jq -c . <<<"$output")"
@@ -197,11 +224,11 @@ section() {
   assert_equal "$(head -n 5 <<<"$output")" "Open tasks (2):
   T3 proj feature planning | no live worker
   T4 conv feature planning | no live worker
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
 Live team sessions: none"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c 'has("slots")' <<<"$output")" false
-  [[ ! -e $HOME/.local/state/agent-team ]]
+  [[ ! -e $HOME/.local/state/agent-team/capacity/readings.jsonl && ! -e $HOME/.local/state/agent-team/level/applied.json ]]
 }
 
 # passed <task> <number>: the task's PR <number> in owner/proj reviewed and passed at $head.
@@ -268,13 +295,13 @@ Checks waits to arm unless running: team-next T4 --ci (https://github.com/owner/
   run_bin -0 team-snapshot
   # Whole up to 200 columns, as a current item is, so no task it names is cut.
   assert_equal "$(sed -n 8p <<<"$output")" \
-    "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.0 GiB reserved; T4, T5 and T6 stowed, waiting to resume"
+    "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.0 GiB reserved; load 0.5 per core; T4, T5 and T6 stowed, waiting to resume"
   run_bin -0 team-snapshot --json
   local snapshot=$output
   run_bin -0 team-level status --stored --json
   assert_equal "$(jq -c '.level | del(.reading.at, .last_change.ts)' <<<"$snapshot")" "$(jq -c 'del(.reading.at, .last_change.ts)' <<<"$output")"
   assert_equal "$(jq -c '[.awaiting_resume, .resources]' <<<"$snapshot")" \
-    '[["T4","T5","T6"],"Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.0 GiB reserved; T4, T5 and T6 stowed, waiting to resume"]'
+    '[["T4","T5","T6"],"Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.0 GiB reserved; load 0.5 per core; T4, T5 and T6 stowed, waiting to resume"]'
 }
 
 @test "a team-level that fails gives level its error, the text says the resources are unreadable, and the rest is as before" {
@@ -409,6 +436,7 @@ owner/proj"
   assert_equal "$(jq -c .pending_asks <<<"$output")" "$(jq -cn '[
     {task: "T3", id: "q2", text: "Ship it?", ts: "2026-10-22T02:00:00Z"},
     {task: "T12", id: "d15", text: "The November spread question for the organizer", ts: "2026-10-22T02:00:00Z"}]')"
+  inbox_down
   run_bin -0 team-snapshot
   assert_equal "$(section "Pending asks")" "Pending asks (2):
   T3 q2: Ship it?
@@ -417,9 +445,10 @@ owner/proj"
 
 @test "an ops session's pending ask shows by its fixed line, and its question with no text breaks nothing" {
   opened T5
-  event T5 question '{role: "ops", chars: 71, discord_message: "1564000000000000001"}'
-  event T5 asked '{id: "write-1", text: "An ops question of 71 characters, in T5'"'"'s thread.", discord_message: "1564000000000000001"}'
+  event T5 question '{role: "ops", chars: 71, message: "1564000000000000001"}'
+  event T5 asked '{id: "write-1", text: "An ops question of 71 characters, in T5'"'"'s thread.", message: "1564000000000000001"}'
   event T5 question '{role: "ops", chars: 28}'
+  inbox_down
   run_bin -0 team-snapshot
   assert_equal "$(section "Pending asks")" "Pending asks (1):
   T5 write-1: An ops question of 71 characters, in T5's thread."
@@ -431,14 +460,14 @@ owner/proj"
   open_prs owner/conv '[]'
   run_bin -0 team-snapshot
   assert_equal "$output" "Open tasks: none
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
 Live team sessions: none
 Stray sessions: none
 Open PRs:
   proj (owner/proj): none
   conv (owner/conv): none
   agent-team (owner/agent-team): none
-Pending asks: none
+Waiting on Daniel: nothing
 Current items: none"
   rm "$TEAM_HOME/ledger.jsonl"
   run_bin -0 team-snapshot --json
@@ -449,10 +478,11 @@ Current items: none"
 # (merge-default-withdrawn) or its giving back (merge-default-restored) for <scope> (task, a
 # project or all), in #coordinator, logged under <task>.
 said() {
-  event "$1" "$2" "{ts: \"$5\", scope: \"$3\", discord_message: \"$4\", discord_channel: \"1562486564871995482\"}"
+  event "$1" "$2" "{ts: \"$5\", scope: \"$3\", message: \"$4\", channel: \"1562486564871995482\"}"
 }
 
-# The line of a withdrawal of the default word for <whom>, in <message> at <ts>, logged under <task>:
+# The line of a withdrawal of the default word for <whom>, in <message> at <ts>, logged under
+# <task>:
 # withdrawn_line <whom> <message> <ts> <task>
 withdrawn_line() {
   echo "Default merge word withdrawn for $1 since $3 (Discord message $2, $4)"
@@ -467,12 +497,12 @@ withdrawn_line() {
   said T3 merge-default-withdrawn task 1564100000000000001 2026-10-22T03:00:00Z
   said T4 merge-default-withdrawn conv 1564100000000000002 2026-10-22T04:00:00Z
   run_bin -0 team-snapshot
-  assert_equal "$(sed -n 4,7p <<<"$output")" "Resources: manual, full (90%): no reading of the machine's load yet, so no budget
+  assert_equal "$(sed -n 4,7p <<<"$output")" "Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
 $(withdrawn_line T3 1564100000000000001 2026-10-22T03:00:00Z T3)
 $(withdrawn_line "project conv" 1564100000000000002 2026-10-22T04:00:00Z T4)
 Live team sessions: none"
   run_bin -0 team-snapshot --json
-  assert_equal "$(jq -c '.default_withdrawn | map([.task, .scope, .discord_message])' <<<"$output")" \
+  assert_equal "$(jq -c '.default_withdrawn | map([.task, .scope, .message.id])' <<<"$output")" \
     '[["T3","task","1564100000000000001"],["T4","conv","1564100000000000002"]]'
 
   # A withdrawal of every project decides for every PR, so it stands alone; its giving back ends it.
@@ -486,35 +516,77 @@ Live team sessions: none"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c .default_withdrawn <<<"$output")" '[]'
   # The retired standing word's events are history: no line names them.
-  event T4 merge-standing '{project: "all", discord_message: "1564100000000000005", discord_channel: "1562486564871995482"}'
+  event T4 merge-standing '{project: "all", message: "1564100000000000005", channel: "1562486564871995482"}'
   run_bin -0 team-snapshot
   [[ $output != *"merge word"* ]]
 }
 
+@test "a trip of the circuit breaker has a line in place of a withdrawal's until the default word is given back" {
+  reserve_agent_team
+  open_prs owner/proj '[]'
+  opened T3
+  event T3 merge-breaker-tripped '{ts: "2026-10-22T05:00:00Z", scope: "proj", url: "https://github.com/owner/proj/pull/3",
+    merge: "1111111111111111111111111111111111111111", merged_at: "2026-10-22T03:00:00Z",
+    revert: "abcdef0123456789abcdef0123456789abcdef01", reverted_at: "2026-10-22T04:00:00Z"}'
+  run_bin -0 team-snapshot
+  assert_equal "$(sed -n 4,5p <<<"$output")" "Default merge word off for project proj since 2026-10-22T05:00:00Z: the circuit breaker (abcdef0 reverted https://github.com/owner/proj/pull/3, T3)
+Live team sessions: none"
+  run_bin -0 team-snapshot --json
+  assert_equal "$(jq -c '.default_withdrawn | map([.event, .scope, .revert[:7]])' <<<"$output")" '[["merge-breaker-tripped","proj","abcdef0"]]'
+  said T3 merge-default-restored proj 1564100000000000001 2026-10-22T06:00:00Z
+  run_bin -0 team-snapshot
+  assert_equal "$(sed -n 4p <<<"$output")" "Live team sessions: none"
+}
+
+@test "Daniel's standing merge word has a line after the withdrawals while it stands, and --json holds its event" {
+  reserve_agent_team
+  open_prs owner/proj '[]'
+  open_prs owner/conv '[]'
+  opened T3
+  run_bin -0 team-snapshot
+  [[ $output != *"Standing merge word"* ]]
+  run_bin -0 team-snapshot --json
+  assert_equal "$(jq -c .merge_delegated <<<"$output")" null
+  said T3 merge-default-withdrawn task 1564100000000000001 2026-10-22T03:00:00Z
+  event T3 merge-delegated '{ts: "2026-10-22T04:00:00Z", message: "1564100000000000002", channel: "1562486564871995482"}'
+  run_bin -0 team-snapshot
+  assert_equal "$(sed -n 4,6p <<<"$output")" "$(withdrawn_line T3 1564100000000000001 2026-10-22T03:00:00Z T3)
+Standing merge word for the team's own project since 2026-10-22T04:00:00Z (Discord message 1564100000000000002, T3)
+Live team sessions: none"
+  run_bin -0 team-snapshot --json
+  assert_equal "$(jq -c '.merge_delegated | [.task, .message.id]' <<<"$output")" '["T3","1564100000000000002"]'
+  # Its withdrawal ends the line; given again, it stands again.
+  event T3 merge-delegation-withdrawn '{ts: "2026-10-22T05:00:00Z", message: "1564100000000000003", channel: "1562486564871995482", reason: "Daniel withdrew it"}'
+  run_bin -0 team-snapshot
+  [[ $output != *"Standing merge word"* ]]
+  event T3 merge-delegated '{ts: "2026-10-22T06:00:00Z", message: "1564100000000000004", channel: "1562486564871995482"}'
+  run_bin -0 team-snapshot
+  assert_contains "$output" "Standing merge word for the team's own project since 2026-10-22T06:00:00Z (Discord message 1564100000000000004, T3)"
+}
+
 # production_check <project> <name>: an [[<project>.uptime]] check of the registry, on the loopback
-# (no test fetches it: team-snapshot reads only the last results).
+# (no test fetches it: team-snapshot reads only teamd's last counts, team uptime --json).
 production_check() {
   printf '\n[[%s.uptime]]\nname = "%s"\nurl = "http://127.0.0.1:9/%s"\nexpect = "ok"\n' "$1" "$2" "$2" >>"$TEAM_HOME/projects.toml"
 }
 
-# production_state <written> <entries>: team-uptime's state file, written at <written>, its checks
-# the jq object <entries>.
-production_state() {
-  mkdir -p "$HOME/.local/state/agent-team"
-  jq -n --arg written "$1" "{schema: \"team-uptime/1\", written: \$written, checks: ($2)}" \
-    >"$HOME/.local/state/agent-team/uptime.json"
+# Make team uptime --json answer teamd's status object with the line <line>, as teamd answers once
+# its rounds have counted the checks, every other team command going to the test's own:
+# production_reply <line>
+production_reply() {
+  jq -n --arg line "$1" '{schema: "team-uptime/1", written: "2026-12-09T09:15:00Z", line: $line, checks: []}' \
+    >"$BATS_TEST_TMPDIR/production.json"
+  production_team 'cat "$BATS_TEST_TMPDIR/production.json"'
 }
 
-# A check of production_check's as team-uptime run leaves it, checked at <at>: up_check <project>
-# <name> <at>, and down_check <project> <name> <at> <since> <reason> (down, its outage posted).
-up_check() {
-  jq -nc --arg p "$1" --arg n "$2" --arg at "$3" '{("\($p)/\($n)"): {project: $p, name: $n,
-    url: "http://127.0.0.1:9/\($n)", expect: "ok", checked: $at, ok: true, reason: null, failures: 0, since: null, alert: null}}'
-}
-down_check() {
-  jq -nc --arg p "$1" --arg n "$2" --arg at "$3" --arg since "$4" --arg reason "$5" '{("\($p)/\($n)"): {project: $p, name: $n,
-    url: "http://127.0.0.1:9/\($n)", expect: "ok", checked: $at, ok: false, reason: $reason, failures: 3, since: $since,
-    alert: {since: $since, posted: $since, reminded: null, message: "1569000000000000001", back: null}}}'
+# Make team uptime run <shell> in place of the test's team, every other team command going to the
+# test's own (the TEAM_CLI the sandbox set, kept in PRODUCTION_TEAM_CLI): production_team <shell>
+production_team() {
+  PRODUCTION_TEAM_CLI=${PRODUCTION_TEAM_CLI:-$TEAM_CLI}
+  printf '#!/usr/bin/env bash\nif [[ $1 == uptime ]]; then %s; exit; fi\nexec %q "$@"\n' "$1" "$PRODUCTION_TEAM_CLI" \
+    >"$BATS_TEST_TMPDIR/team-production"
+  chmod +x "$BATS_TEST_TMPDIR/team-production"
+  export TEAM_CLI=$BATS_TEST_TMPDIR/team-production
 }
 
 @test "with no production checks there is no Production line, and --json's production has a null line" {
@@ -527,51 +599,50 @@ down_check() {
   assert_equal "$(jq -c .production <<<"$output")" '{"schema":"team-uptime/1","written":null,"line":null,"checks":[]}'
 }
 
-@test "the Production line follows the default word's withdrawals, all up or a check down, and --json carries team-uptime status --json's object" {
+@test "the Production line is teamd's, after the default word's withdrawals, and --json carries team uptime --json's object" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
   opened T3
   said T3 merge-default-withdrawn conv 1564100000000000001 2026-10-22T03:00:00Z
+  # A check no round has counted yet, as the test's own teamd says it.
   production_check proj api
-  production_check conv front-end
-  local at since
-  at=$(date -u -d '-3 minutes' +%FT%TZ)
-  since=$(date -u -d '-40 minutes' +%FT%TZ)
-  production_state "$at" "$(up_check proj api "$at") + $(up_check conv front-end "$at")"
   run_bin -0 team-snapshot
   assert_equal "$(sed -n 4,6p <<<"$output")" "$(withdrawn_line "project conv" 1564100000000000001 2026-10-22T03:00:00Z T3)
-Production: all 2 checks up, last checked $(date -d "$at" +%H:%M)
+Production: proj api not checked yet
 Live team sessions: none"
-
-  production_state "$at" "$(up_check proj api "$at") + $(down_check conv front-end "$at" "$since" 'HTTP 503')"
-  run_bin -0 team-snapshot
-  assert_equal "$(sed -n 5p <<<"$output")" \
-    "Production: conv front-end down since $(date -d "$since" +%H:%M): HTTP 503; 1 more up, last checked $(date -d "$at" +%H:%M)"
   run_bin -0 team-snapshot --json
   local snapshot=$output
-  run_bin -0 team-uptime status --json
+  run_bin -0 team uptime --json
   assert_equal "$(jq -c .production <<<"$snapshot")" "$(jq -c . <<<"$output")"
+  assert_equal "$(jq -c '.production.checks | map([.project, .name, .state])' <<<"$snapshot")" '[["proj","api","unchecked"]]'
+
+  # The line of counted checks, all up or one down, is shown as teamd words it.
+  production_reply "Production: all 2 checks up, last checked 14:05"
+  run_bin -0 team-snapshot
+  assert_equal "$(sed -n 5p <<<"$output")" "Production: all 2 checks up, last checked 14:05"
+  production_reply "Production: conv front-end down since 13:40: HTTP 503; 1 more up, last checked 14:05"
+  run_bin -0 team-snapshot
+  assert_equal "$(sed -n 5p <<<"$output")" "Production: conv front-end down since 13:40: HTTP 503; 1 more up, last checked 14:05"
+  run_bin -0 team-snapshot --json
+  assert_equal "$(jq -c .production <<<"$output")" "$(jq -c . "$BATS_TEST_TMPDIR/production.json")"
 }
 
 @test "the Production line is cut at 200 columns" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
-  local at n entries='{}'
-  at=$(date -u -d '-3 minutes' +%FT%TZ)
-  for n in 1 2 3 4; do
-    production_check proj "check-$n"
-    entries+=" + $(down_check proj "check-$n" "$at" "$at" 'Could not resolve host: api.conventioner.io')"
+  local n
+  for n in 1 2 3 4 5 6 7 8; do
+    production_check proj "check-$n-of-the-conventioner-api"
   done
-  production_state "$at" "$entries"
   run_bin -0 team-snapshot
   local line
   line=$(sed -n 3p <<<"$output")
   assert_equal "${#line}" 200
-  [[ $line == "Production: proj check-1 down since "*... ]] || { echo "line: $line" >&2; return 1; }
+  [[ $line == "Production: proj check-1-of-the-conventioner-api not checked yet; "*... ]] || { echo "line: $line" >&2; return 1; }
 }
 
-# denied <task> <ts> <role> <what> <why>: a denial a worker went past, as team-log --from-message
-# logs a BLOCKED that took its allowed way.
+# denied <task> <ts> <role> <what> <why>: a denial a worker went past, as teamd logs an allowed-way
+# report.
 denied() {
   ledger_line --arg t "$1" --arg ts "$2" --arg role "$3" --arg what "$4" --arg why "$5" \
     '{ts: $ts, task: $t, event: "denied", role: $role, what: $what, why: $why, session: "b0000001"}'
@@ -583,10 +654,8 @@ denied() {
   opened T3
   opened T5
   opened T4
-  production_check proj api
-  local at hour two_hours day_ago
-  at=$(date -u -d '-3 minutes' +%FT%TZ)
-  production_state "$at" "$(up_check proj api "$at")"
+  production_reply "Production: all 1 check up, last checked 14:05"
+  local hour two_hours day_ago
   hour=$(date -u -d '-1 hour' +%FT%TZ)
   two_hours=$(date -u -d '-2 hours' +%FT%TZ)
   day_ago=$(date -u -d '-25 hours' +%FT%TZ)
@@ -596,7 +665,7 @@ denied() {
   denied T4 "$hour" builder command-guard 'a closed task'"'"'s denial'
   event T4 closed '{archive: [], returned: [], kept: []}'
   run_bin -0 team-snapshot
-  assert_equal "$(grep -A 2 '^Production: ' <<<"$output")" "Production: all 1 check up, last checked $(date -d "$at" +%H:%M)
+  assert_equal "$(grep -A 2 '^Production: ' <<<"$output")" "Production: all 1 check up, last checked 14:05
 Denials gone past in the last day: 2: T5 reviewer command-guard: a kill by name or pattern (pkill); T3 builder command-guard: a recursive delete of /tmp/x, which is outside your worktree
 Live team sessions: none"
   run_bin -0 team-snapshot --json
@@ -633,23 +702,38 @@ Live team sessions: none"
     { echo "line: $line" >&2; return 1; }
 }
 
-@test "a team-uptime that fails gives production its error, the text says production is unreadable, and the rest is as before" {
+@test "a denied command of several lines stays on the denials line" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
   opened T3
-  production_check proj api
-  mkdir -p "$HOME/.local/state/agent-team"
-  echo 'not json {' >"$HOME/.local/state/agent-team/uptime.json"
+  denied T3 "$(date -u -d '-1 minute' +%FT%TZ)" builder $'cd src\nrm -rf /tmp/x' $'command-guard:\na recursive delete'
+  run_bin -0 team-snapshot
+  assert_equal "$(grep -A 1 '^Denials' <<<"$output" | head -1)" \
+    "Denials gone past in the last day: 1: T3 builder cd src rm -rf /tmp/x: command-guard: a recursive delete"
+  [[ $output != *$'\nrm -rf'* && $output != *$'\na recursive'* ]] || { echo "$output" >&2; return 1; }
+}
+
+@test "a team uptime that fails gives production its error, the text says production is unreadable, and the rest is as before" {
+  open_prs owner/proj '[]'
+  open_prs owner/conv '[]'
+  opened T3
+  # teamd cannot read the registry: its last line is the error, $HOME as ~.
+  cp "$TEAM_HOME/projects.toml" "$BATS_TEST_TMPDIR/projects.toml"
+  printf '[proj\n' >"$TEAM_HOME/projects.toml"
+  run_bin -1 team uptime --json
+  [[ $output == "the production checks cannot be read: team project: "*": not valid TOML at line "* ]] || { echo "$output" >&2; return 1; }
+  cp "$BATS_TEST_TMPDIR/projects.toml" "$TEAM_HOME/projects.toml"
+  production_team 'echo "something first" >&2; echo "the production checks cannot be read: $HOME/x is not a registry" >&2; exit 1'
   run_bin -0 --separate-stderr team-snapshot --json
   assert_equal "$stderr" ""
-  assert_equal "$(jq -c .production <<<"$output")" '{"error":"~/.local/state/agent-team/uptime.json is not a team-uptime/1 state"}'
+  assert_equal "$(jq -c .production <<<"$output")" '{"error":"the production checks cannot be read: ~/x is not a registry"}'
   assert_equal "$(jq -c '.tasks | length' <<<"$output")" 1
   run_bin -0 team-snapshot
-  assert_equal "$(sed -n 4,5p <<<"$output")" "Production unreadable: ~/.local/state/agent-team/uptime.json is not a team-uptime/1 state
+  assert_equal "$(sed -n 4,5p <<<"$output")" "Production unreadable: the production checks cannot be read: ~/x is not a registry
 Live team sessions: none"
 }
 
-@test "current items are the item lines of tasks/current.md, after the pending asks and in --json" {
+@test "current items are the item lines of tasks/current.md, after what waits on Daniel and in --json" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
   mkdir -p "$TEAM_HOME/tasks"
@@ -667,7 +751,7 @@ EOF
   assert_equal "$(section "Current items")" "Current items (2):
   - owe - the T45 summary, my move | https://discord.com/channels/1/2/3
   - next T45 after it merges, open the Node pin task | tasks/queued/node-pin.md"
-  assert_equal "${lines[-4]}" "Pending asks: none"
+  assert_equal "${lines[-4]}" "Waiting on Daniel: nothing"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c .items <<<"$output")" "$(jq -cn '[
     "owe - the T45 summary, my move | https://discord.com/channels/1/2/3",
@@ -676,27 +760,20 @@ EOF
   assert_equal "$(jq -r .schema <<<"$output")" "team-snapshot/1"
 }
 
-@test "with a waiting list the text shows its first five items, ranked, how many more and the replies owed, in place of the pending asks and current.md's asks" {
+@test "with teamd's inbox the text shows its first five items, ranked, how many more and the replies owed, in place of the pending asks" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
   opened T3
-  event T3 asked '{id: "q1", text: "Which name?"}'
-  mkdir -p "$TEAM_HOME/tasks/queued"
+  local n
+  for n in 1 2 3 4 5 6 7; do event T3 asked "{id: \"q$n\", text: \"Q$n?\"}"; done
+  mkdir -p "$TEAM_HOME/tasks"
   cat >"$TEAM_HOME/tasks/current.md" <<'EOF'
 # Current items
-- ask - open a research task? | https://discord.com/channels/1/2/3
-- owe T4 the weekly report | 1563000000000000045
 - next T45 after it merges, open the Node pin task | tasks/queued/node-pin.md
 - watch - the CI wait on PR 7 | ledger 2026-11-01T07:08:11Z
 - queued - the lease fix | tasks/queued/node-pin.md
 EOF
-  printf '# Node pin\n' >"$TEAM_HOME/tasks/queued/node-pin.md"
-  printf '# Lease fix\n' >"$TEAM_HOME/tasks/queued/lease-fix.md"
-  printf '# Queued work\n' >"$TEAM_HOME/tasks/queued/index.md"
-  jq -n '{schema: "team-waiting/1",
-    items: [range(1; 8) | {n: ., key: "k\(.)", kind: "ask", task: "T3", line: "- **\(.)** T3 q\(.): Q\(.)? - unblocks 1 (1 task)"}],
-    withdrawn: [], owed: [{task: "T4", text: "the weekly report", where: "1563000000000000045"}], posted: null}' \
-    >"$TEAM_HOME/waiting.json"
+  run_bin -0 team owe add T4 the weekly report --where https://discord.com/channels/1/2/3 --review
   run_bin -0 team-snapshot
   assert_equal "$(section "Waiting on Daniel")" "Waiting on Daniel (7), ranked by what each answer unblocks:
   - **1** T3 q1: Q1? - unblocks 1 (1 task)
@@ -704,25 +781,22 @@ EOF
   - **3** T3 q3: Q3? - unblocks 1 (1 task)
   - **4** T3 q4: Q4? - unblocks 1 (1 task)
   - **5** T3 q5: Q5? - unblocks 1 (1 task)
-  and 2 more in waiting.md
+  and 2 more: team inbox --lines
   Owed you: T4 the weekly report"
   assert_equal "$(section "Pending asks")" ""
-  # The asks and owed replies are the waiting list's, and queued work is the index's.
+  # Queued work is the queue's, never a current item the text shows.
   assert_equal "$(section "Current items")" "Current items (2):
   - next T45 after it merges, open the Node pin task | tasks/queued/node-pin.md
   - watch - the CI wait on PR 7 | ledger 2026-11-01T07:08:11Z"
-  assert_equal "${lines[-1]}" "Queue: nothing ready; 0 waiting, 0 opened; no room: no reading of the machine's load, so no budget"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c '.waiting | [(.lines | length), .total, .owed]' <<<"$output")" '[5,7,["T4 the weekly report"]]'
-  assert_equal "$(jq -c '[(.items | length), .queued]' <<<"$output")" '[5,2]'
+  assert_equal "$(jq -c '.items | length' <<<"$output")" 3
 
-  # A waiting list of another schema is unreadable: the pending asks and current.md's asks show.
-  echo '{"schema": "team-waiting/0"}' >"$TEAM_HOME/waiting.json"
+  # An inbox team cannot read shows why, then the pending asks.
+  inbox_down
   run_bin -0 team-snapshot
-  assert_equal "$(section "Waiting on Daniel")" "Waiting on Daniel unreadable: waiting.json is not team-waiting/1"
-  assert_equal "$(section "Pending asks")" "Pending asks (1):
-  T3 q1: Which name?"
-  assert_equal "$(head -n 1 <<<"$(section "Current items")")" "Current items (4):"
+  assert_equal "$(section "Waiting on Daniel")" "Waiting on Daniel unreadable: could not reach the teamd"
+  assert_equal "$(head -n 1 <<<"$(section "Pending asks")")" "Pending asks (7):"
 }
 
 @test "a current items file with no item lines is no current items" {
@@ -792,11 +866,17 @@ EOF
   echo "$output"
   # 50 lines at most.
   [[ ${#lines[@]} -le 50 ]]
-  # An open task's line is cut at 200 columns, any other at 120.
+  # An open task's line and an item of what waits on Daniel are cut at 200 columns, any other at
+  # 120.
   local line
   for line in $(section "Open tasks" | sed 1d | awk '{ print length($0) }'); do [[ $line -le 200 ]]; done
-  for line in "${lines[@]}"; do [[ $line == "  T"[0-9]*" | "* || ${#line} -le 120 ]]; done
+  for line in "${lines[@]}"; do [[ $line == "  T"[0-9]*" | "* || ($line == "  - **"* && ${#line} -le 200) || ${#line} -le 120 ]]; done
   # Long free text is cut, with the cut shown.
+  assert_contains "$(section "Waiting on Daniel")" "  - **1** T1 q1: A long question for Daniel A long question for Daniel"
+  assert_contains "$(section "Waiting on Daniel")" "..."
+  # So is a pending ask, shown while the inbox cannot be read.
+  inbox_down
+  run_bin -0 team-snapshot
   assert_contains "$(section "Pending asks")" "  T1 q1: A long question for Daniel A long question for Daniel"
   assert_contains "$(section "Pending asks")" "..."
 }
@@ -861,7 +941,7 @@ $line"
   assert_equal "$stderr" "team-snapshot: cannot read the live session list (claude agents --json)"
 }
 
-@test "a broken registry is exit 1 with team-project's reasons" {
+@test "a broken registry is exit 1 with team project's reasons" {
   opened T3
   echo '[proj]' >"$TEAM_HOME/projects.toml"
   run_bin -1 --separate-stderr team-snapshot
@@ -879,12 +959,12 @@ $line"
   run_bin -0 --separate-stderr team-snapshot --json
   assert_equal "$stderr" ""
   assert_equal "$(jq -c '.tasks[1]' <<<"$output")" \
-    '{"task":"T4","error":"team-project: unknown project '"'gone'"'; known: proj, conv"}'
+    '{"task":"T4","error":"team project: unknown project '"'gone'"'; known: proj, conv"}'
   assert_equal "$(jq -c '[.tasks[0].task, .pending_asks]' <<<"$output")" '["T3",[]]'
   run_bin -0 team-snapshot
   assert_equal "$(section "Open tasks")" "Open tasks (2):
   T3 proj feature planning | no live worker
-  T4 state unreadable: team-project: unknown project 'gone'; known: proj, conv"
+  T4 state unreadable: team project: unknown project 'gone'; known: proj, conv"
 }
 
 @test "an unknown option or argument is a usage error" {
@@ -893,67 +973,73 @@ $line"
   assert_equal "$(stub_calls claude)$(stub_calls gh)" ""
 }
 
-# queued <name> [<key>: <value>]...: tasks/queued/<name>, its front matter the lines given, then
-# its title.
-queued() {
-  mkdir -p "$TEAM_HOME/tasks/queued"
-  { echo ---; printf '%s\n' "${@:2}"; echo ---; echo "# ${1%.md}"; } >"$TEAM_HOME/tasks/queued/$1"
+# proposed <id> <summary> <project> <priority> <size> [<team queue propose option>]...: <id>
+# proposed and approved by the coordinator, its body "# <id>".
+proposed() {
+  printf '# %s\n' "$1" >"$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 team queue propose "$1" --summary "$2" --project "$3" --priority "$4" --size "$5" \
+    --body "$BATS_TEST_TMPDIR/body.md" "${@:6}"
+  run_bin -0 team queue approve "$1" --by coordinator --reason "a test's"
 }
 
-@test "the queue's line counts the ready, waiting and opened items, with the room and the top item, and the JSON adds queue beside queued" {
+@test "the queue's line counts the ready, waiting and opened proposals, with the room and the top one, and the JSON adds queue" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
   opened T3
   launch T3 builder 59709d99
-  queued second.md "summary: the approved work" "project: conv" "priority: 2" "size: M"
-  queued top.md "summary: the fix that matters most, Daniel asked for it next" "project: proj" "priority: 1" "size: S"
-  queued later.md "summary: after the word" "project: proj" "priority: 1" "size: S" "waits: Daniel's word on the baselines"
-  queued building.md "summary: in T3's hands" "project: proj" "priority: 2" "size: M" "opened: T3"
-  queued bad.md "summary: no priority" "project: proj" "size: S"
-  run_bin -0 team-snapshot
-  assert_equal "${lines[-1]}" "Queue: 2 ready, 1 waiting, 1 opened; no room: no reading of the machine's load, so no budget; next: top.md (proj, priority 1, S): the fix that matters most, Daniel asked for it next"
-  run_bin -0 team-snapshot --json
-  local snapshot=$output
-  assert_equal "$(jq .queued <<<"$snapshot")" 5
-  run_bin -0 team-queue list --json
-  assert_equal "$(jq -c .queue <<<"$snapshot")" "$(jq -c 'del(.findings)' <<<"$output")"
-  assert_equal "$(jq -c '.queue | keys_unsorted' <<<"$snapshot")" '["schema","room","ready","waiting","opened","unranked","problems"]'
-
-  # Nothing ready: the counts and the room, no next.
-  rm "$TEAM_HOME/tasks/queued/top.md" "$TEAM_HOME/tasks/queued/second.md"
-  run_bin -0 team-snapshot
-  assert_equal "${lines[-1]}" "Queue: nothing ready; 1 waiting, 1 opened; no room: no reading of the machine's load, so no budget"
-
-  # No tasks/queued/: no line, and queue null.
-  rm -r "${TEAM_HOME:?}/tasks/queued"
+  # No proposal: no line, and queue null.
   run_bin -0 team-snapshot
   [[ ${lines[-1]} != Queue* ]]
   run_bin -0 team-snapshot --json
-  assert_equal "$(jq -c '[.queued, .queue]' <<<"$output")" '[0,null]'
+  assert_equal "$(jq -c .queue <<<"$output")" null
+  proposed second "the approved work" conv 2 M
+  proposed top "the fix that matters most, Daniel asked for it next" proj 1 S
+  proposed later "after the word" proj 1 S --waits "Daniel's word on the baselines"
+  proposed building "in T3's hands" proj 2 M
+  proposed bad "after a proposal never made" proj 2 S --after never-was
+  run_bin -0 team queue take T3 building
+  run_bin -0 team-snapshot
+  assert_equal "${lines[-1]}" "Queue: 2 ready, 1 waiting, 1 opened; no room: no reading of the machine's load, so no budget; next: top (proj, priority 1, S): the fix that matters most, Daniel asked for it next"
+  run_bin -0 team-snapshot --json
+  local snapshot=$output
+  run_bin -0 --separate-stderr team queue list --json
+  assert_equal "$(jq -c .queue <<<"$snapshot")" "$(jq -c 'del(.findings)' <<<"$output")"
+  assert_equal "$(jq -c '.queue | keys_unsorted' <<<"$snapshot")" "$(jq -c 'del(.findings) | keys_unsorted' <<<"$output")"
+  assert_equal "$(jq -c '[.queue.unranked[].proposal]' <<<"$snapshot")" '["bad"]'
+
+  # Nothing ready: the counts and the room, no next.
+  run_bin -0 team queue drop top --reason "a test's"
+  run_bin -0 team queue drop second --reason "a test's"
+  run_bin -0 team-snapshot
+  assert_equal "${lines[-1]}" "Queue: nothing ready; 1 waiting, 1 opened; no room: no reading of the machine's load, so no budget"
 }
 
-@test "a team-queue that fails is the queue unreadable, naming why, and the snapshot still shows the rest" {
+@test "a team queue that fails is the queue unreadable, naming why, and the snapshot still shows the rest" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
-  queued top.md "summary: the fix" "project: proj" "priority: 1" "size: S"
+  proposed top "the fix" proj 1 S
+  # A code checkout whose team queue fails as the test's fixture says and runs every other call
+  # as this checkout's team does.
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
   copy_bin "$CODE_CHECKOUT/bin"
-  shared_make stub "$REPO_ROOT/tests/helpers/stub"
-  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-queue"
-  stub_script team-queue <<SH
-echo "team-queue: something went first" >&2
-echo "team-queue: cannot read $HOME/queue" >&2
+  rm "$CODE_CHECKOUT/bin/team"
+  printf '#!/bin/sh\nif [ "$1" = queue ]; then echo "$*" >>%q; . %q; fi\nexec %q "$@"\n' \
+    "$BATS_TEST_TMPDIR/queue-calls" "$BATS_TEST_TMPDIR/queue.sh" "$REPO_ROOT/bin/team" >"$CODE_CHECKOUT/bin/team"
+  chmod +x "$CODE_CHECKOUT/bin/team"
+  cat >"$BATS_TEST_TMPDIR/queue.sh" <<SH
+echo "team queue: something went first" >&2
+echo "team queue: cannot read $HOME/queue" >&2
 exit 1
 SH
   run_bin -0 team-snapshot
   assert_equal "${lines[-1]}" "Queue unreadable: cannot read ~/queue"
   assert_contains "$output" "Open tasks: none"
   run_bin -0 team-snapshot --json
-  assert_equal "$(jq -c '[.queued, .queue]' <<<"$output")" '[1,{"error":"cannot read ~/queue"}]'
-  assert_equal "$(stub_calls team-queue | sort -u)" '["list","--json"]'
-  # Exit 0 with no team-queue/1 object is unreadable too.
-  stub_script team-queue <<<'echo "[]"'
+  assert_equal "$(jq -c .queue <<<"$output")" '{"error":"cannot read ~/queue"}'
+  assert_equal "$(sort -u "$BATS_TEST_TMPDIR/queue-calls")" "queue list --json"
+  # Exit 0 with no team-queue/2 object is unreadable too.
+  printf 'echo "[]"\nexit 0\n' >"$BATS_TEST_TMPDIR/queue.sh"
   run_bin -0 team-snapshot
-  assert_equal "${lines[-1]}" "Queue unreadable: team-queue list printed no team-queue/1 object"
+  assert_equal "${lines[-1]}" "Queue unreadable: team queue list printed no team-queue/2 object"
 }

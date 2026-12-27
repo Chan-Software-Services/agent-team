@@ -1,16 +1,17 @@
 # shellcheck shell=bash
-# The load check's sandbox, shared by tests/team-load-check.bats and tests/team-load-check-probe.bats:
-# load it with `load helpers/load-check` after `load helpers/common`, and call load_check_sandbox
-# in setup.
+# The load check's sandbox, shared by tests/team-load-check.bats and the
+# tests/team-load-check-probe-*.bats files: load it with `load helpers/load-check` after `load
+# helpers/common`, and call load_check_sandbox in setup.
 #
-#   load_check_sandbox       sandbox, then the code checkout, code (a sandbox repo ignoring .scratch/
-#                            and .claude/worktrees/, with a CLAUDE.md, pushed to origin/main), which
-#                            TEAM_LOAD_CHECK_CHECKOUT names; wt, the load check's worktree in it,
+#   load_check_sandbox       sandbox and login_off_checkout, then the code checkout, code (a repo of
+#                            the sandbox ignoring .scratch/ and .claude/worktrees/, with a
+#                            CLAUDE.md, pushed to origin/main), which TEAM_LOAD_CHECK_CHECKOUT
+#                            names; wt, the load check's worktree in it,
 #                            its first numbered worktree, .claude/worktrees/1;
 #                            TEAM_DOCTOR, a stub doctor answering --json with the results
-#                            doctor_results last wrote (a PASS of machine until a test calls it), and
-#                            failing when they hold a FAIL, as team-doctor does; the registry; and
-#                            the machine's name, home-pc, which team-drill records a run on
+#                            doctor_results last wrote (a PASS of machine until a test calls it),
+#                            and failing when they hold a FAIL, as team-doctor does; the registry;
+#                            and the machine's name, home-pc, which team-drill records a run on
 #   registry [<proj's pool>] projects.toml with the code checkout's own project, code, and a git
 #                            pool project, site, and, when given, proj, with that pool, listing
 #                            prod-read, prod-write and vercel-read (T0 takes no production toolkit
@@ -35,6 +36,7 @@
 
 load_check_sandbox() {
   sandbox
+  login_off_checkout
   code=$(make_repo code)
   printf '%s\n' .scratch/ .claude/worktrees/ >"$code/.gitignore"
   # The project's instructions, which team-worker gives each session from origin/main.

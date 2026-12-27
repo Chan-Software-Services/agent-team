@@ -1,11 +1,13 @@
-# {{task}} brief (reviewer): verify the notes fixed on {{title}}
+# {{task}} brief (reviewer): verify the findings fixed on {{title}}
 
-Path: {{path}}; you are the reviewer of a fix round whose findings were all plain notes on lines the branch adds or changes, with no PR yet.
+Path: {{path}}; you are the reviewer of a fix round that only edited the PR body, with no PR yet.
 Project: {{project}} (`{{repo}}`), base `{{base}}`.
 Worktree: `{{worktree}}`, branch `{{branch}}`.
+`origin/{{base}}` was fetched into the worktree's repository when this brief was written, and `{{head}}` with it when the repository lacked it, so read them there by those shas: your confinement refuses your own `git fetch`.
+Run `git show` or `git log` with `--remerge-diff`, and `git merge-tree --write-tree`, as `{{team_code}}/bin/lib/git-tmp-objects <the words after git>`, since they make objects your confinement refuses in the shared git directory.
 No PR yet: reviewed at `{{reviewed}}`, now at the local head `{{head}}`.
 Task directory: `{{task_dir}}/` in the worktree: `review.md` with the last review's findings.
-Sent back: the notes numbered {{findings}} in `{{task_dir}}/review.md`, each a plain `note` whose scope is `change`.
+Sent back: the findings numbered {{findings}} in `{{task_dir}}/review.md`.
 
 ## Instruction and settings files
 
@@ -19,25 +21,35 @@ An assertion, test or check the change loosens counts as dropped too (a wider ma
 
 {{dependencies}}
 
-Name each listed dependency in `review.md` with its version; one `spec.md` does not name is a plain `note` of scope `change`, which goes back: the builder removes it, or the PR records Daniel's decision to keep it.
+Name each listed dependency in `review.md` with its version; one `spec.md` does not name is `blocking`: the builder removes it, or the PR records Daniel's decision to keep it.
+
+## Proofs
+
+{{proofs}}
 
 ## Check
 
-1. Run the project's local checks ({{local_checks}}) on `{{head}}` with `{{team_bin}}/team-checks {{project}} {{head}}`, which runs them as `team-merge` does, in a fresh detached worktree of that head; every one must pass, and `{{task_dir}}/rereview.md` says which local checks passed (they set no GitHub status, and with no PR there are no GitHub checks to wait for).
+1. Run the project's local checks ({{local_checks}}) on `{{head}}` with `{{team_bin}}/team-checks {{project}} {{head}}`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head; every one must pass, and `{{task_dir}}/rereview.md` says which local checks passed (they set no GitHub status, and with no PR there are no GitHub checks to wait for).
 {{> rereview}}
    Read nothing else: not the rest of the branch, the spec's or the story's acceptance list, or the knowledge graph; run the UI check only when that diff touches a UI file and your session lists `ui-check`, on the states it touched and their siblings.
-3. Every note sent back ({{findings}}) is fixed at `{{head}}`, and the diff holds nothing but those fixes and their tests.
-   When it changes more than the notes asked, this brief does not fit: send `{{task}} BLOCKED not a notes-only fix: <what else changed>` to `coordinator`.
+3. Every finding sent back ({{findings}}) is fixed at `{{head}}`, and the diff holds nothing but those fixes, their tests and the claims check's sentence fixes.
+   A sentence fix changes a sentence in the PR body or the file the `pr body:` line of `{{task_dir}}/claims-check.md` names (the body as the builder wrote it, or the intent it is drafted from), or in a Markdown doc no session takes as its instructions (never a template, role prompt, skill, SOP, `CLAUDE.md` or `AGENTS.md`), that a finding of that report names and its `## Answers` line marks `fixed` or `cut`, in this round's report, whose `head:` is `{{head}}` or a commit of `git rev-list {{reviewed}}..{{head}}`: the report is the builder's list of them and the claims check's own evidence.
+   Read each against the code at `{{head}}`: one that does not say what the code does is a new finding on its line.
+   When it changes more than that, a code file above all, its comments, docstrings and header included, this brief does not fit: report `blocked` with `what` `notes-only` and `why` `not a notes-only fix: <what else changed>`.
    Raise a new finding only on a line this diff adds or changes, so each new one's scope is `change`.
 {{> review-rules}}
 
 ## Deliver
 
-- Add the result to `{{task_dir}}/review.md` under a heading naming `{{head}}`, its new findings numbered on from the last, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data` or `note`, and its scope, `change`; then write the same result alone to `{{task_dir}}/rereview.md`.
+- Add the result to `{{task_dir}}/review.md` under a heading naming `{{head}}`, its new findings numbered on from the last, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design` or `note`, and its scope, `change`; then write the same result alone to `{{task_dir}}/rereview.md`.
+  Before `## Not verified`, `{{task_dir}}/rereview.md` holds a `## Design` section answering, for the whole change, "does this add a special case where a design change would remove the class?" in one or two sentences (a round that only edited the PR body has no design to judge, and says so in one line), and, when the project keeps `docs/adr/`, naming the ADRs the change touches.
+  A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR (its number, or a dated one's file name); any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
   Before its counts, `{{task_dir}}/rereview.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count.
-  Give in it the count of each kind among the findings that stand at `{{head}}`, its new ones and any note sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `{{team_code}}/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
+  A fix you name and a test plan's expected result are one you have checked as you check the change; where you have not, name only the behaviour that must hold.
+  Give in it the count of each kind among the findings that stand at `{{head}}`, its new ones and any finding sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` counted with them by its scope, the numbers of the `change` notes it counts, the numbers of the `note: design` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `{{team_code}}/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post nothing to GitHub: there is no PR yet, and the re-review of the PR, once the builder opens it, posts the comment and sets the status.
-- Send `{{task}} DONE pass {{head}} findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:0 before=none guarded=<areas, comma-separated, or none>` or `{{task}} DONE findings {{task_dir}}/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:0 before=none guarded=<areas, comma-separated, or none>` to `coordinator`, the counts and areas as `{{task_dir}}/rereview.md` gives them.
+- Report a `verdict`: `verdict` `pass` with `target` `{{head}}`, or `findings` with `target` `{{task_dir}}/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`), `note-before` 0; `change` the change notes' numbers, `before` empty, `design` the design notes' numbers, and `guarded` the areas, each list empty for none; the counts, numbers and areas as `{{task_dir}}/rereview.md` gives them.
+{{> path}}
 
 ## Rules
 

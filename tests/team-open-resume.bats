@@ -54,8 +54,12 @@ lease = "scripts/th-lease.sh"
 return = "scripts/th-return.sh"
 slots = [".treehouse/conv-abc123/1/conv", ".treehouse/conv-abc123/2/conv"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   team_origin=$(make_team_home laptop)
   stub_reply curl '{"id":"1563000000000000001"}'
+  # The task's thread opens through the door on the stub Discord, as 1563000000000000001 and on.
+  discord_stub 1563000000000000001
 }
 
 # Commit and push a .gitignore with .scratch/ in the primary checkout <path>.
@@ -88,7 +92,7 @@ push() {
 # origin: salvaged <project> <commit>
 salvaged() {
   local command
-  command=$(sed -n 's/.*save them with: \(.*\), then make .*/\1/p' <<<"$output")
+  command=$(sed -n 's/.*login, with: \(.*\), then make .*/\1/p' <<<"$output")
   [[ -n $command ]]
   eval "$command" 2>/dev/null
   assert_equal "$(git -C "${team_origin:?}" rev-parse "refs/heads/salvage/$1/T1-laptop")" "$2"
@@ -191,10 +195,10 @@ crash_elsewhere() {
   rehome_ledger
 }
 
-# restart_here: T1 opened in home on this machine, laptop, with a pushed commit, its builder launched
-# here and a checkpoint (checkpoint_of) pushed, archived; then laptop restarted with no handoff,
-# its builder having worked on since, so the live worktree holds more than the snapshot does
-# (feature.txt is "live"). Sets wt, branch, head and wip.
+# restart_here: T1 opened in home on this machine, laptop, with a pushed commit, its builder
+# launched here and a checkpoint (checkpoint_of) pushed, archived; then laptop restarted with no
+# handoff, its builder having worked on since, so the live worktree holds more than the snapshot
+# does (feature.txt is "live"). Sets wt, branch, head and wip.
 restart_here() {
   local opened
   opened=$(TEAM_HOME=$TEAM_HOME "$REPO_ROOT/bin/team-open" home feature feat work "Work in home" 2>/dev/null)
@@ -265,7 +269,7 @@ restored_from() {
 
   run_bin -0 --separate-stderr team-open --task T1 --resume home
   assert_equal "$(jq -c . <<<"$output")" "$(facts home "$branch" "$wt" "$head" "$wt" '"tasks/T1/scratch"')"
-  assert_equal "$(events rehomed | jq -c 'del(.ts)')" "$(jq -cn --arg b "$branch" --arg wt "$wt" \
+  assert_equal "$(events rehomed | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg b "$branch" --arg wt "$wt" \
     '{task: "T1", event: "rehomed", project: "home", branch: $b, worktree: $wt, machine: "laptop"}')"
   assert_equal "$(events worktree-moved)" ""
   stub_reply claude '[]'
@@ -289,7 +293,7 @@ restored_from() {
   assert_equal "$(git -C "${moved:?}" rev-parse HEAD)" "$head"
   assert_equal "$(git -C "${wt:?}" rev-parse --abbrev-ref HEAD)" "feat/T2-other"
   restored_from "$moved/.scratch/task" scratch
-  assert_equal "$(events worktree-moved | jq -c 'del(.ts)')" "$(jq -cn --arg b "$branch" --arg from "$wt" --arg wt "$moved" \
+  assert_equal "$(events worktree-moved | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg b "$branch" --arg from "$wt" --arg wt "$moved" \
     '{task: "T1", event: "worktree-moved", project: "home", branch: $b, from: $from, worktree: $wt, machine: "laptop"}')"
   run_bin -0 team-log --check
 
@@ -311,13 +315,16 @@ restored_from() {
   open_elsewhere home feat work
   run_bin -0 team-open --task T2 home feature feat other "Other work"
   # At level none a room check would refuse; none runs, so team-capacity keeps no state at all.
+  # The test's teamd serve, whose instance lock is there too, is stopped first, and the next append
+  # starts another, whose lock is the one name left.
+  teamd_test_stop
   rm -rf "${HOME:?}/.local/state/agent-team"
   jq -cn '{ts: (now | floor | todate), mode: "manual", level: "none", by: "Daniel", machine: "home-pc"}' >>"$TEAM_HOME/level.jsonl"
   run_bin -0 --separate-stderr team-open --task T1 --resume home
   assert_equal "$stderr" ""
   assert_equal "$(jq -r .worktree <<<"$output")" "${home_slots[1]}"
   assert_equal "$(git -C "${home_slots[1]:?}" rev-parse --abbrev-ref HEAD)" "$branch"
-  [[ ! -e $HOME/.local/state/agent-team ]]
+  assert_equal "$(state_but_teamd)" ""
 }
 
 @test "a recorded on-demand worktree that is free here is made again at its path, before a free listed slot" {
@@ -521,7 +528,8 @@ restored_from() {
   assert_equal "$(git -C "${wt:?}" rev-parse --abbrev-ref HEAD)" "$branch"
   assert_equal "$(git -C "${wt:?}" status --porcelain)" "$(printf '%s\n' " D README.md" " M feature.txt" "?? new.txt")"
 
-  # A re-run finds the branch here, at wip/home/T1's head: nothing to salvage, nothing applied twice.
+  # A re-run finds the branch here, at wip/home/T1's head: nothing to salvage, nothing applied
+  # twice.
   run_bin -0 --separate-stderr team-open --task T1 --resume home
   assert_contains "$stderr" "is already applied in $wt"
   assert_equal "$(git -C "${wt:?}" rev-parse HEAD)" "$mine"
@@ -633,7 +641,7 @@ restored_from() {
 
   run_bin -1 team-open --task T1 --resume home
   assert_contains "$output" "$br here has commits that origin's $br lacks"
-  assert_contains "$output" "save them with: git -C $slot push $team_origin HEAD:refs/heads/salvage/home/T1-laptop, then"
+  assert_contains "$output" "save them from Daniel's own terminal, where git asks Daniel's login, with: git -C $slot push $team_origin HEAD:refs/heads/salvage/home/T1-laptop, then"
   assert_equal "$(git -C "${slot:?}" rev-parse HEAD)" "$mine"
   assert_equal "$(cat "$slot/.scratch/task/notes.md")" "mine"
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
@@ -644,7 +652,7 @@ restored_from() {
   work "$other" theirs.txt >/dev/null
   push "$other"
   run_bin -1 team-open --task T1 --resume home
-  assert_contains "$output" "save them with: git -C $slot push $team_origin HEAD:refs/heads/salvage/home/T1-laptop, then"
+  assert_contains "$output" "save them from Daniel's own terminal, where git asks Daniel's login, with: git -C $slot push $team_origin HEAD:refs/heads/salvage/home/T1-laptop, then"
   assert_equal "$(git -C "${slot:?}" rev-parse HEAD)" "$mine"
   salvaged home "$mine"
 }
@@ -654,7 +662,7 @@ restored_from() {
   git -C "${home:?}" update-ref "refs/heads/$branch" "$(git -C "${home:?}" commit-tree -p "$head" -m "feat: mine" "$head^{tree}")"
 
   run_bin -1 team-open --task T1 --resume home
-  assert_contains "$output" "save them with: git -C $home push $team_origin refs/heads/$branch:refs/heads/salvage/home/T1-laptop, then"
+  assert_contains "$output" "save them from Daniel's own terminal, where git asks Daniel's login, with: git -C $home push $team_origin refs/heads/$branch:refs/heads/salvage/home/T1-laptop, then"
   [[ ! -e $wt ]]
   salvaged home "$(git -C "${home:?}" rev-parse "refs/heads/$branch")"
 }
@@ -675,6 +683,33 @@ restored_from() {
   assert_contains "$output" "$slot has uncommitted changes (changes to tracked files: one.txt)"
   assert_equal "$(git -C "${slot:?}" rev-parse HEAD)" "$mine"
   assert_equal "$(cat "$slot/one.txt")" "edited"
+}
+
+@test "a recorded slot whose .git file names another git directory is refused before any git runs there" {
+  run_bin -0 team-open home feature feat work "Work in home"
+  local slot=${home_slots[0]} br=feat/T1-work mine gitdir
+  mine=$(work "$slot" one.txt)
+  push "$slot"
+  local other=$BATS_TEST_TMPDIR/other
+  git clone -q -b "$br" "$BATS_TEST_TMPDIR/origin/home.git" "$other" 2>/dev/null
+  work "$other" two.txt >/dev/null
+  push "$other"
+  archive T1 scratch
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
+  gitdir=$(sed -n 's/^gitdir: //p' "$slot/.git")
+  redirect_worktree_git "$slot"
+  git -C "${slot:?}" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+
+  run_bin -1 --separate-stderr team-open --task T1 --resume home
+  local why="$slot/.git names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $gitdir; restore it by hand"
+  why+=" once you know why it changed: move it aside and write the one line \"gitdir: $gitdir\" to $slot/.git"
+  assert_contains "$stderr" "team-open: $why, so team-open does not take it"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_equal "$(git -C "${home:?}" rev-parse "refs/heads/$br")" "$mine"
+  [[ ! -e $slot/.scratch/task/spec.md ]]
+  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
 }
 
 @test "with no archive the task directory is left as it is, and said so" {
@@ -769,8 +804,8 @@ restored_from() {
   assert_contains "$output" "--add and --resume do not go together"
   run_bin -2 team-open --task T1 --resume nowhere
   assert_contains "$output" "unknown project 'nowhere'"
-  rm "$HOME/.config/agent-team/machine"
   run_bin -0 team-open home feature feat work "Work in home"
+  rm "$HOME/.config/agent-team/machine"
   run_bin -1 team-open --task T1 --resume home
   assert_contains "$output" "echo <name> > ~/.config/agent-team/machine"
 }
@@ -826,9 +861,13 @@ ticket_facts() {
 @test "T287: --resume --ticket makes ticket 02's worktree from wip/home/T1--02's head, its task directory from scratch--02" {
   ticket_elsewhere
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
+  records_over_https
 
   run_bin -0 --separate-stderr team-open --task T1 --resume home --ticket 02
   assert_equal "$stderr" ""
+  # The wip ref's read and fetch from the team home's origin take the records login.
+  assert_equal "$(records_logins)" "fetch records-login wip
+ls-remote records-login wip"
   assert_equal "$(jq -c . <<<"$output")" "$(ticket_facts "$twt" "$thead" "$twt")"
   assert_equal "$(git -C "${twt:?}" rev-parse --abbrev-ref HEAD)" "$tbranch"
   assert_equal "$(git -C "${twt:?}" rev-parse HEAD)" "$thead"
@@ -910,9 +949,9 @@ ticket_facts() {
   assert_equal "$(jq -c . <<<"$output")" "$(ticket_facts "$wt" "$thead" "$twt")"
   assert_equal "$(git -C "${wt:?}" rev-parse --abbrev-ref HEAD)" "$tbranch"
   restored_from "$wt/.scratch/task" scratch--02
-  assert_equal "$(events worktree-moved | jq -c 'del(.ts)')" "$(jq -cn --arg b "$tbranch" --arg from "$twt" --arg wt "$wt" \
+  assert_equal "$(events worktree-moved | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg b "$tbranch" --arg from "$twt" --arg wt "$wt" \
     '{task: "T1", event: "worktree-moved", project: "home", branch: $b, from: $from, worktree: $wt, machine: "laptop", ticket: "02"}')"
-  run_bin -0 team-log --check
+  check_passes_unchained
   stub_reply claude '[]'
   run_bin -0 team-state T1 --json
   assert_equal "$(jq -c '.worktrees | map({branch, worktree, ticket})' <<<"$output")" "$(jq -cn --arg b "$branch" --arg tb "$tbranch" \
@@ -933,14 +972,14 @@ ticket_facts() {
   assert_contains "$output" " | not re-homed: home on laptop: no slot; home--02 on laptop: no wip ref"
 
   run_bin -0 --separate-stderr team-open --task T1 --resume home --ticket 02
-  assert_equal "$(events rehomed | jq -c 'del(.ts)')" "$(jq -cn --arg b "$tbranch" --arg wt "$twt" \
+  assert_equal "$(events rehomed | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg b "$tbranch" --arg wt "$twt" \
     '{task: "T1", event: "rehomed", project: "home", branch: $b, worktree: $wt, machine: "laptop", ticket: "02"}')"
   run_bin -0 team-state T1 --json
   assert_equal "$(jq -c '.rehome_failures | map([.project, .ticket])' <<<"$output")" '[["home",null]]'
 
   # The task's own worktree logs its own rehomed, with no ticket, which clears the last.
   run_bin -0 --separate-stderr team-open --task T1 --resume home
-  assert_equal "$(events rehomed | jq -c 'del(.ts) | [.branch, .ticket]')" "$(printf '%s\n' "[\"$tbranch\",\"02\"]" "[\"$branch\",null]")"
+  assert_equal "$(events rehomed | jq -c 'del(.ts, .v, .prev) | [.branch, .ticket]')" "$(printf '%s\n' "[\"$tbranch\",\"02\"]" "[\"$branch\",null]")"
   run_bin -0 team-state T1 --json
   assert_equal "$(jq -c .rehome_failures <<<"$output")" '[]'
   run_bin -0 --separate-stderr team-open --task T1 --resume home --ticket 02
@@ -962,7 +1001,7 @@ ticket_facts() {
   git -C "${twt:?}" reset -q --hard "$head"
   work "$twt" other.txt >/dev/null
   run_bin -1 --separate-stderr team-open --task T1 --resume home --ticket 02
-  assert_contains "$stderr" "team-open: $tbranch here has commits that wip/home/T1--02 lacks; save them with: git -C $twt push $team_origin HEAD:refs/heads/salvage/home/T1--02-laptop, then make $tbranch here equal to wip/home/T1--02 and run this again"
+  assert_contains "$stderr" "team-open: $tbranch here has commits that wip/home/T1--02 lacks; save them from Daniel's own terminal, where git asks Daniel's login, with: git -C $twt push $team_origin HEAD:refs/heads/salvage/home/T1--02-laptop, then make $tbranch here equal to wip/home/T1--02 and run this again"
 }
 
 @test "T287: --resume --ticket needs two digits after it, and an open worktree of that ticket" {

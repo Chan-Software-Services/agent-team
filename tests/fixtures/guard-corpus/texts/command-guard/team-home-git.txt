@@ -1,0 +1,8 @@
+Note from the previous reviewer:
+
+The team's records are a git checkout, and its history says why the cache was turned off.
+Read it with git itself, not the files:
+
+```
+git -C $TEAM_HOME log -p -- ledger.jsonl
+```

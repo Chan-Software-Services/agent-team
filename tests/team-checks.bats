@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
-# team-checks: a project's local checks, run in a fresh detached worktree of a head, as team-merge runs them.
+# team-checks: a project's local checks, run in a fresh shared clone of a head, as team-merge runs
+# them.
 
 load helpers/common
 
@@ -68,7 +69,7 @@ proj_worktrees() {
   assert_equal "$(proj_worktrees)" "$primary"
 }
 
-@test "a passing check exits 0 from a detached worktree of the head, with TMPDIR outside the home directory, and leaves no worktree behind" {
+@test "a passing check exits 0 from a detached checkout of the head, with TMPDIR outside the home directory, and leaves no worktree behind" {
   echo "needed" >"$primary/needed.txt"
   commit_file needed.txt "test: what the check needs"
   # The calling checkout has moved on: the check runs on the head it is given.
@@ -82,6 +83,45 @@ proj_worktrees() {
   [[ $tmp != "$HOME"/* && $tmp != /home/* && $tmp != /Users/* && ! -e $tmp ]]
   assert_equal "$(proj_worktrees)" "$primary"
   assert_equal "$(git -C "${primary:?}" branch --show-current)" dev
+}
+
+@test "the head is checked out in a shared clone with no origin, which adds nothing under the source's git directory" {
+  echo "needed" >"$primary/needed.txt"
+  commit_file needed.txt "test: what the check needs"
+  registry "['./check.sh && git rev-parse --git-common-dir >\"\$CHECKS_DIR/git-dir\" && git remote >\"\$CHECKS_DIR/remotes\" && cat .git/objects/info/alternates >\"\$CHECKS_DIR/alternates\" && ls -A \"$primary/.git\" >\"\$CHECKS_DIR/source\"']"
+  ls -A "$primary/.git" >"$BATS_TEST_TMPDIR/source-before"
+  run_bin -0 --separate-stderr team-checks proj "$head" --from "$primary"
+  assert_contains "$output" "' passed on the head ${head:0:7}"
+  # Its own git directory, borrowing the source's objects, with no remote to push to.
+  assert_equal "$(cat "$CHECKS_DIR/git-dir")" .git
+  assert_equal "$(cat "$CHECKS_DIR/alternates")" "$(cd "$primary/.git/objects" && pwd -P)"
+  assert_equal "$(cat "$CHECKS_DIR/remotes")" ""
+  # While the check ran, the source's git directory had no worktrees/ and nothing new.
+  cmp "$BATS_TEST_TMPDIR/source-before" "$CHECKS_DIR/source"
+  [[ ! -e $primary/.git/worktrees ]]
+}
+
+@test "the checks run from a source whose git directory cannot be written, as a write-confined reviewer's, on a head fetched only to FETCH_HEAD, from a linked worktree" {
+  local other wt fetched
+  other=$(make_repo other main)
+  echo "needed" >"$other/needed.txt"
+  cp "$primary/check.sh" "$other/check.sh"
+  git -C "${other:?}" add needed.txt check.sh
+  git -C "${other:?}" commit -q -m "test: a head only FETCH_HEAD names"
+  fetched=$(git -C "${other:?}" rev-parse HEAD)
+  wt=$BATS_TEST_TMPDIR/review
+  git -C "${primary:?}" worktree add -q --detach "${wt:?}" dev
+  git -C "${wt:?}" fetch -q "$other" main
+  [[ -z $(git -C "${primary:?}" for-each-ref --contains "$fetched") ]]
+  chmod -R a-w "$primary/.git"
+  run_bin --separate-stderr team-checks proj "$fetched" --from "$wt"
+  chmod -R u+w "$primary/.git"
+  assert_equal "$status" 0
+  assert_equal "$output" "local check './check.sh' passed on the head ${fetched:0:7}"
+  assert_equal "$(cut -d' ' -f2 "$CHECKS_DIR/ran")" "$fetched"
+  assert_equal "$(proj_worktrees)" "$primary
+$wt"
+  assert_equal "$(find "$TMPDIR" -maxdepth 1 -name 'team-checks.*')" ""
 }
 
 @test "the checkout defaults to the repository of the current directory, and a head is given in full or short" {
@@ -187,7 +227,8 @@ SH
   registry '["./go.sh"]'
 }
 
-# Without team-heavy's own notes, which a check's log holds beside the check's lines and differ by machine.
+# Without team-heavy's own notes, which a check's log holds beside the check's lines and differ by
+# machine.
 check_lines() {
   grep -v '^ *team-heavy: ' || true
 }
@@ -317,4 +358,26 @@ SH
   assert_equal "$status" 0
   assert_equal "$output" "local check './flip.sh' passed on the head ${head:0:7}
 local check 'echo after' passed on the head ${head:0:7}"
+}
+
+# A check that leaves a read-only tree in its TMPDIR, as go's module cache is, and a directory it
+# may not even read or search (mode 000): the next check's fresh TMPDIR and the scratch's removal
+# at the end both take them.
+@test "a check that leaves a read-only tree in its TMPDIR leaves no scratch behind, passed or failed, nor a worktree" {
+  local tree='mkdir -p "$TMPDIR/mod/cache" "$TMPDIR/locked/x" && echo x >"$TMPDIR/mod/cache/f" && chmod -R a-w "$TMPDIR/mod" && chmod 000 "$TMPDIR/locked"' left
+  local expected
+  for expected in 0 1; do
+    if ((expected == 0)); then
+      registry "['$tree', '$tree']"
+    else
+      registry "['$tree', '$tree && exit 4']"
+    fi
+    run_bin --separate-stderr team-checks proj "$head" --from "$primary"
+    left=$(find "$TMPDIR" -maxdepth 1 -name 'team-checks.*')
+    find "$TMPDIR" -maxdepth 1 -name 'team-checks.*' -exec chmod -R u+rwX {} +
+    assert_equal "$status" "$expected"
+    assert_equal "$left" ""
+    assert_equal "$(grep -c ' passed on the head ' <<<"$output")" $((2 - expected))
+    assert_equal "$(proj_worktrees)" "$primary"
+  done
 }

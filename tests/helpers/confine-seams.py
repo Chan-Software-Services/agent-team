@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs bin/lib/confine.py with the two reads a test replaces, since the wrapper has no seam.
+"""Runs bin/lib/confine.py with the reads a test replaces, since the wrapper has no seam.
 
 Usage: python3 -I confine-seams.py <confine.py's arguments>
 
@@ -8,6 +8,12 @@ Read from the environment:
   CONFINE_TEST_ABI   <n>, taken as the kernel's Landlock ABI
   CONFINE_TEST_FAIL  restrict, which makes entering the domain fail as the kernel's refusal
                      would, with "Operation not permitted"
+  CONFINE_TEST_SEATBELT  <path>, a stand-in for /usr/bin/sandbox-exec, which makes this machine a
+                     Mac to the wrapper: macOS's name for the platform and the stand-in's path
+  CONFINE_TEST_SANDBOXED  <n>, what the Mac's sandbox_check answers, which the stand-in sets to 1
+                     for what it runs; unset it is 0, and "missing" is a system without the call
+  CONFINE_TEST_PLATFORM  <name>, the platform's name to the wrapper whatever machine runs it, over
+                     CONFINE_TEST_SEATBELT's too
 """
 import ctypes
 import errno
@@ -42,5 +48,27 @@ if os.environ.get("CONFINE_TEST_FAIL") == "restrict":
             return self.libc.syscall(number, *arguments)
 
     confine._libc = Failing
+
+if os.environ.get("CONFINE_TEST_SEATBELT"):
+    sys.platform = "darwin"
+    confine.SANDBOX_EXEC = os.environ["CONFINE_TEST_SEATBELT"]
+    answer = os.environ.get("CONFINE_TEST_SANDBOXED", "0")
+
+    def sandbox_check(pid, operation, kind):
+        """The Mac's call, asked of this process and of no one operation."""
+        assert (pid, operation, kind) == (os.getpid(), None, 0)
+        return int(answer)
+
+    class Mac:
+        """The C library of a Mac."""
+
+        def __init__(self):
+            if answer != "missing":
+                self.sandbox_check = sandbox_check
+
+    confine._libc = Mac
+
+if os.environ.get("CONFINE_TEST_PLATFORM"):
+    sys.platform = os.environ["CONFINE_TEST_PLATFORM"]
 
 sys.exit(confine.main(sys.argv[1:]))
