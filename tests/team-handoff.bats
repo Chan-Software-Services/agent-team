@@ -681,7 +681,7 @@ SH
 
 @test "a stack that will not go down is said, and the handoff goes on" {
   with_stack
-  docker_down
+  docker_fail "compose down" "Error response from daemon: cannot remove the container"
   run_bin -0 --separate-stderr team-handoff
   assert_contains "$stderr" "team-stow: stacks: T1 home: "
   assert_contains "$stderr" "team-handoff: stow: every task is stowed, but team-stow failed a step, as it says; the handoff goes on"
