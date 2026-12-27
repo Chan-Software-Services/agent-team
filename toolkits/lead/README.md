@@ -1,6 +1,6 @@
 # lead
 
-The builder of a task drawn for the setup `lead` in the trial of builder setups (`sops/model-trials.md`): an Opus lead that writes no code, and Haiku helpers that make each change.
+The builder of a task drawn for the setup `lead` in the trial of builder setups (`CONTEXT.md`, "Setup"): an Opus lead that writes no code, and Haiku helpers that make each change.
 
 ## When a launch has it
 
