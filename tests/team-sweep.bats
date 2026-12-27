@@ -1814,6 +1814,65 @@ SH
   no_github
 }
 
+@test "merge-due: none while a builder is on a merge-base round, until its rereview or its workers are gone" {
+  opened T3
+  launch T3 builder 11111111
+  launch T3 reviewer 22222222
+  passed_pr T3
+  approved T3
+  sessions "$(session 11111111 T3-builder idle)"
+  run_bin -1 team-sweep
+  assert_contains "$output" "T3 merge-due"
+
+  # The holder is sent the brief, and the coordinator logs the resumed naming it. A plain resumed
+  # says nothing of a round.
+  event T3 resumed
+  run_bin -1 team-sweep
+  assert_contains "$output" "T3 merge-due"
+  event T3 resumed '{brief: "brief-merge-base-2"}'
+  sessions "$(session 11111111 T3-builder busy)"
+  run_bin -0 team-sweep
+  no_github
+  # The builder reports its merge, and the rereview is still on it.
+  event T3 'done' '{role: "builder", session: "11111111", report: "merged main f00ba47 conflicts: none"}'
+  launch T3 reviewer 33333333
+  sessions "$(session 11111111 T3-builder idle)" "$(session 33333333 T3-reviewer busy)"
+  run_bin -0 team-sweep
+  # Its worker gone with no review, the round is over, and the finding comes back.
+  sessions "$(session 11111111 T3-builder idle)"
+  run_bin -1 team-sweep
+  assert_contains "$output" "T3 merge-due"
+  # With its reviewer live, its pass ends the round, on the merged head.
+  sessions "$(session 33333333 T3-reviewer busy)"
+  run_bin -0 team-sweep
+  event T3 review '{verdict: "pass", head: "f00ba47", findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}, guarded: []}'
+  ci T3 passed f00ba47
+  run_bin -1 team-sweep
+  assert_contains "$output" "T3 merge-due"
+}
+
+@test "merge-due: a merge-base round is its holder's in the task's worktree, never a later phase's ticket builder launched after it" {
+  opened T3
+  launch T3 builder 11111111
+  launch T3 reviewer 22222222
+  passed_pr T3
+  approved T3
+  # A later phase's ticket 04 builder, in its own worktree, launched after the PR's holder.
+  ledger_line '{ts: "2026-10-22T02:20:00Z", task: "T3", event: "launch", role: "builder", session: "44444444",
+    worktree: "/w/2", toolkits: [], project: "proj", branch: "feat/T3-work--04", ticket: "04", brief: "brief-build-04"}'
+  event T3 resumed '{brief: "brief-merge-base-2"}'
+  # The holder works on the round while the ticket builder is gone: the round is in flight.
+  sessions "$(session 11111111 T3-builder busy)"
+  run_bin -0 team-sweep
+  # The holder gone, the round is over though the ticket builder is live, and one launched since.
+  ledger_line '{ts: "2026-10-22T02:30:00Z", task: "T3", event: "launch", role: "builder", session: "55555555",
+    worktree: "/w/3", toolkits: [], project: "proj", branch: "feat/T3-work--05", ticket: "05", brief: "brief-build-05"}'
+  sessions "$(session 44444444 T3-builder-04 busy)" "$(session 55555555 T3-builder-05 busy)"
+  run_bin -1 team-sweep
+  assert_contains "$output" "T3 merge-due"
+  no_github
+}
+
 @test "merge-due: judged on the latest review, of a head no pr event logged" {
   opened T3
   launch T3 reviewer 11111111
