@@ -153,7 +153,7 @@ fn findings_carry_their_lists_memory_and_guarded_areas_and_send_back() {
     let fields = json!({
         "verdict": "findings", "target": ".scratch/task/findings.md",
         "findings": {"blocking": 1, "correctness": 0, "security": 0, "real-data": 0, "note-change": 2, "note-before": 1},
-        "change": [2, 3], "before": [4], "design": [3], "guarded": ["ci", "secrets"], "widening": [1],
+        "change": [2, 3], "before": [4], "design": [3], "user": [2, 4], "guarded": ["ci", "secrets"], "widening": [1],
         "memory": "  .scratch/task/memories.md "
     });
     let reviewed = verdict(&reviewer(), &facts(), &report(fields)).unwrap();
@@ -162,7 +162,7 @@ fn findings_carry_their_lists_memory_and_guarded_areas_and_send_back() {
         json!({
             "task": "T7", "event": "review", "verdict": "findings", "head": HEAD,
             "findings": {"blocking": 1, "correctness": 0, "security": 0, "real-data": 0, "note-change": 2, "note-before": 1},
-            "change": [2, 3], "before": [4], "design": [3], "guarded": ["ci", "secrets"], "widening": [1],
+            "change": [2, 3], "before": [4], "design": [3], "user": [2, 4], "guarded": ["ci", "secrets"], "widening": [1],
             "memory": ".scratch/task/memories.md"
         })
     );
@@ -194,10 +194,10 @@ fn the_done_carries_the_target_as_sent_and_the_review_less_its_task_and_event() 
 }
 
 #[test]
-fn an_empty_change_before_design_or_widening_list_is_left_out_of_the_review() {
+fn an_empty_change_before_design_user_or_widening_list_is_left_out_of_the_review() {
     let mut fields = with(
         clean("findings", ".scratch/task/findings.md"),
-        json!({"change": [], "before": [], "design": [], "widening": []}),
+        json!({"change": [], "before": [], "design": [], "user": [], "widening": []}),
     );
     fields["findings"]["blocking"] = json!(1);
     let reviewed = verdict(&reviewer(), &facts(), &report(fields)).unwrap();
@@ -374,7 +374,7 @@ fn every_problem_of_a_reviews_lists_is_named_at_once() {
     let fields = json!({
         "verdict": "findings", "target": "f.md",
         "findings": {"blocking": 0, "correctness": 0, "security": 0, "note-change": 2, "note-before": 1, "style": 1},
-        "change": [0, 2, 2], "before": [2, 4], "design": [9], "guarded": ["ci", "docs"], "widening": [0, 4]
+        "change": [0, 2, 2], "before": [2, 4], "design": [4, 9], "user": [4, 8], "guarded": ["ci", "docs"], "widening": [0, 4]
     });
     assert_eq!(
         refusal(&reviewer(), &facts(), fields),
@@ -383,6 +383,8 @@ fn every_problem_of_a_reviews_lists_is_named_at_once() {
             "change lists the numbers of the plain notes on lines the PR changes, each a whole number above 0, once:\n  0: not a finding number\n  2: listed twice",
             "change names note 2, which before lists as on code the PR did not change",
             "design names note 9, which neither change nor before lists: a design note is a plain note of one scope",
+            "user names note 8, which neither change nor before lists: a user note is a plain note of one scope",
+            "user names note 4, which design lists: a note is a design note or a user note, never both",
             "widening lists the numbers of the findings in what the last fix added, each a whole number above 0, once:\n  0: not a finding number",
             "widening names note 4, which before lists as on code the PR did not change",
             "guarded lists the guarded areas the change touches, each one of ci, migrations, deploy, permissions, secrets and guardrails:\n  \"docs\": not a guarded area"
@@ -408,6 +410,13 @@ fn a_count_of_plain_notes_needs_their_numbers_and_findings_need_a_serious_count(
         refusal(&reviewer(), &facts(), design_alone),
         [
             "design lists the numbers of the plain notes that name a design smell, each a whole number above 0, once:\n  0: not a finding number\n  1: listed twice"
+        ]
+    );
+    let user_alone = with(clean("pass", "abc1234"), json!({"user": [0, 1, 1]}));
+    assert_eq!(
+        refusal(&reviewer(), &facts(), user_alone),
+        [
+            "user lists the numbers of the plain notes about a fault a user of the product would hit, each a whole number above 0, once:\n  0: not a finding number\n  1: listed twice"
         ]
     );
 }
