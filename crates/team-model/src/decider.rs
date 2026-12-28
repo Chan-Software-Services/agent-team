@@ -38,8 +38,11 @@ pub fn installed_mark(installed: &str, code: &str) -> String {
         Some(mark) => installed.replace(mark, "@VERSION@"),
         None => installed.to_owned(),
     };
-    let placed = unmarked.replace(code, "@TEAM_CODE@");
-    sha256_hex(placed.as_bytes())
+    short_hash(&unmarked.replace(code, "@TEAM_CODE@"))
+}
+
+fn short_hash(content: &str) -> String {
+    sha256_hex(content.as_bytes())
         .chars()
         .take(MARK_LEN)
         .collect()
@@ -204,10 +207,7 @@ pub fn questions(file: &str) -> Vec<Question> {
 }
 
 fn marked(part: &str, content: &str) -> (String, String) {
-    let mark: String = sha256_hex(content.as_bytes())
-        .chars()
-        .take(MARK_LEN)
-        .collect();
+    let mark = short_hash(content);
     (
         format!("--- {part} {mark} ---"),
         format!("--- end of {part} {mark} ---"),

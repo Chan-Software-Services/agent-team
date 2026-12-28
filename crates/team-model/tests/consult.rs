@@ -152,15 +152,15 @@ fn an_audit_packet_with_no_task_and_leading_blank_lines_parses() -> Result<(), S
 fn a_packet_without_a_mode_line_is_refused() {
     assert_eq!(
         refusal_of_packet("Question: Which?\nOptions:\nA. one\nB. two\n"),
-        "not a consult packet: the first line is not Mode: choose or Mode: audit"
+        "not a consult packet: the first line is not Mode: choose, Mode: audit or Mode: classify"
     );
     assert_eq!(
         refusal_of_packet(""),
-        "not a consult packet: the first line is not Mode: choose or Mode: audit"
+        "not a consult packet: the first line is not Mode: choose, Mode: audit or Mode: classify"
     );
     assert_eq!(
         refusal_of_packet("Mode: review\nQuestion: Which?\n"),
-        "not a consult packet: the first line is not Mode: choose or Mode: audit"
+        "not a consult packet: the first line is not Mode: choose, Mode: audit or Mode: classify"
     );
 }
 

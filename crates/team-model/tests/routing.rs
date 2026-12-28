@@ -198,7 +198,7 @@ fn rule_one_is_not_held_by_an_earlier_ask_of_a_kind_it_names_or_by_a_plan_ask() 
 #[test]
 fn each_other_single_change_of_the_passing_question_gives_daniel_by_its_rule() -> Result<(), String>
 {
-    let changes: [(&str, u8, Change); 35] = [
+    let changes: [(&str, u8, Change); 38] = [
         ("no record of the classifier", 2, |world| {
             world.classified = None;
         }),
@@ -320,6 +320,15 @@ fn each_other_single_change_of_the_passing_question_gives_daniel_by_its_rule() -
         }),
         ("the judge says it is Daniel's", 7, |world| {
             world.consult_says("daniel: no", "daniel: it deletes a record");
+        }),
+        ("a verdict that says both routes", 3, |world| {
+            world.classifier_says("route: judge", "route: daniel\nroute: judge");
+        }),
+        ("the judge names a reason and then none", 7, |world| {
+            world.consult_says("daniel: no", "daniel: it deletes a record\ndaniel: no");
+        }),
+        ("the judge ranks twice", 7, |world| {
+            world.consult_says("ranking: B, A", "ranking: A, B\nranking: B, A");
         }),
         ("another option ranked first", 8, |world| {
             world.consult_says("ranking: B, A", "ranking: A, B");

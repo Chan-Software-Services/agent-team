@@ -335,7 +335,9 @@ fn an_unreadable_verdict_or_packet_is_refused_and_logged_with_what_could_be_read
     let answer = take(&local, &mut writer, request);
     assert_eq!(
         answer.why.as_deref(),
-        Some("not a consult packet: the first line is not Mode: choose or Mode: audit")
+        Some(
+            "not a consult packet: the first line is not Mode: choose, Mode: audit or Mode: classify"
+        )
     );
     assert_eq!(consulted(&local)[1]["mode"], "unknown");
     assert!(files(&local.home.join("tasks/T830/consults")).is_empty());

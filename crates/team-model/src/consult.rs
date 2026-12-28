@@ -252,7 +252,7 @@ impl Packet {
             Some("Mode: classify") => Mode::Classify,
             Some(_) | None => {
                 return Err(packet_refusal(
-                    "the first line is not Mode: choose or Mode: audit",
+                    "the first line is not Mode: choose, Mode: audit or Mode: classify",
                 ));
             }
         };
@@ -510,6 +510,11 @@ fn last_verdict_block(text: &str) -> Result<Vec<&str>, Refusal> {
     }
 }
 
+const LINES_READ_ONCE: [&str; 14] = [
+    "route", "kind", "undo", "doubt", "cost", "ranking", "margin", "stronger", "reason", "weakest",
+    "daniel", "replaces", "rests", "version",
+];
+
 struct Keys<'a>(Vec<(&'a str, &'a str)>);
 
 impl<'a> Keys<'a> {
@@ -530,6 +535,16 @@ impl<'a> Keys<'a> {
             .find(|(name, _)| *name == key)
             .map(|(_, value)| *value)
             .filter(|value| !value.is_empty())
+    }
+
+    fn once(&self) -> Result<(), Refusal> {
+        let repeated = LINES_READ_ONCE
+            .iter()
+            .find(|key| self.0.iter().filter(|(name, _)| name == *key).count() > 1);
+        match repeated {
+            Some(key) => Err(verdict_refusal(format!("two {key}: lines"))),
+            None => Ok(()),
+        }
     }
 
     fn need(&self, key: &str) -> Result<&'a str, Refusal> {
@@ -571,6 +586,7 @@ impl Verdict {
         let read = last_verdict_block(text).map_err(why).and_then(|block| {
             let keys = Keys::of(&block);
             version = keys.get("version").map(str::to_owned);
+            keys.once().map_err(why)?;
             decider::classification(|key| keys.get(key))
                 .map(|(read, reason)| (read, reason.to_owned()))
         });
@@ -601,7 +617,7 @@ impl Verdict {
         }
         let block = last_verdict_block(text).unwrap_or_default();
         let keys = Keys::of(&block);
-        Ok(match judged {
+        Ok(match keys.once().and(judged) {
             Ok(verdict) => Verdict {
                 daniel: keys.get("daniel").map(str::to_owned),
                 replaces: keys.get("replaces").map(ids_of),

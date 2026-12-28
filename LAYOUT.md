@@ -125,8 +125,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `Cargo.toml`: the Cargo workspace at the root, virtual (`members = ["crates/*"]`, resolver 3), its shared package keys, the lints every crate takes (`[workspace.lints]`) and the release profile, whose `overflow-checks` makes an overflow a panic.
 - `CLAUDE.md`: the rules every session of this repository starts with, which `tests/repo.bats` holds to a byte cap.
 - `claude/`: the user config the code ships, which `team-config apply` installs under `~/.claude/`.
-  - `claude/agents/consultant.md`: the consultant's definition: a subagent with no tools and no instruction files, whose own Stop hook records its verdict through `team hook consult-record`; `team-config` fills in its model, effort, guidelines, version mark and the code checkout's path.
   - `claude/agents/classifier.md`: the classifier's definition: a subagent with no tools and no instruction files, which says whether a question is Daniel's, recorded and filled in as the consultant's is.
+  - `claude/agents/consultant.md`: the consultant's definition: a subagent with no tools and no instruction files, whose own Stop hook records its verdict through `team hook consult-record`; `team-config` fills in its model, effort, guidelines, version mark and the code checkout's path.
   - `claude/guidelines/`: the decider's two guidelines, what stays Daniel's and choosing for Daniel, each with one home, which `team-config` puts in place of a definition's `@GUIDELINE <name>@` line.
   - `claude/skills/consult/`: the `consult` skill: how to write a packet, call the consultant, read its record and cite it before a recommendation reaches Daniel.
 - `clippy.toml`: clippy's settings, the one place a test may unwrap, expect, panic and index.
@@ -146,8 +146,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/check.rs`: `team check`, the rule registry's and the doc's tables' check, with `--write`, over the checkout at `--root` (the code checkout by default): the real `Tree` over git's file list and the symbol finders, with `src/check/tests.rs`.
     - `src/codegraph_mcp.rs`: `team codegraph-mcp`, the stand-in for CodeGraph's MCP server: one `codegraph_explore` tool that syncs the index and runs `codegraph explore` under per-call time limits, in arrival order.
     - `src/consult.rs`: `team consult list`, `show` and `check`: `consult_list` printed a line per consult or as JSON, a record's file, and `consult_check`'s text rendered.
-    - `src/decider.rs`: `team decider packet`, which reads a questions file and prints the classifier's packet of one question by the API's `decider_packet`.
     - `src/day.rs`: `team day`: the list and `add`, `done`, `keep`, `drop` and `date` as the API's `day_*` verbs, printed as the day's list or as JSON, and `roll --dry-run`, which replays the team home's ledger itself; its tests are `tests/day.rs`.
+    - `src/decider.rs`: `team decider packet`, which reads a questions file and prints the classifier's packet of one question by the API's `decider_packet`.
     - `src/docs_check.rs`: the project's `docs_check` as `team mcp` runs it in the worktree before a report that gives a head to review: its limit, what each of its ends means and the words the report's answer takes from it.
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook of the sessions launched before T1012's first phase, which refuses nothing, and `team hook consult-record`, the consultant's and the classifier's SubagentStop hook, which sends the finished consult to teamd and always exits 0.

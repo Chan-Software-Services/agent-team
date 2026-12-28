@@ -260,6 +260,10 @@ fn a_missing_or_malformed_verdict_is_recorded_as_daniels_with_the_fault_as_its_r
             CLEAN.replace("cost: one setting is moved twice", "cost:"),
             "no cost: line",
         ),
+        (
+            CLEAN.replace("route: judge", "route: daniel\nroute: judge"),
+            "two route: lines",
+        ),
     ];
     for (answer, fault) in cases {
         let record = classified(&answer)?;
