@@ -242,7 +242,7 @@ impl Home {
     }
 
     pub fn clock_at(&self, time: &str) {
-        *self.set_clock() = Some(Arc::new(FakeClock::new(timestamp(time))));
+        *self.clock_slot() = Some(Arc::new(FakeClock::new(timestamp(time))));
     }
 
     pub fn move_clock(&self, time: &str) {
@@ -250,18 +250,18 @@ impl Home {
     }
 
     pub fn clock(&self) -> Arc<FakeClock> {
-        let set = self.set_clock().clone();
+        let set = self.clock_slot().clone();
         set.expect("the home's clock is the machine's until clock_at sets one")
     }
 
     fn engine_clock(&self) -> SharedClock {
-        match self.set_clock().clone() {
+        match self.clock_slot().clone() {
             Some(fake) => fake,
             None => Arc::new(SystemClock),
         }
     }
 
-    fn set_clock(&self) -> std::sync::MutexGuard<'_, Option<Arc<FakeClock>>> {
+    fn clock_slot(&self) -> std::sync::MutexGuard<'_, Option<Arc<FakeClock>>> {
         self.clock.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

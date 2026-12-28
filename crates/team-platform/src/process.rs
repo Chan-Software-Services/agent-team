@@ -260,7 +260,7 @@ pub(crate) fn spawn_alone_seeing(
 
 fn spawn_by(
     spec: &ProcessSpec,
-    instead_of_this_processs: Option<&[(OsString, OsString)]>,
+    whole_environment: Option<&[(OsString, OsString)]>,
     start: impl FnOnce(&mut Command) -> io::Result<process::Child>,
 ) -> Result<Child, Error> {
     if spec.stdin == Stdio::Capture {
@@ -270,7 +270,7 @@ fn spawn_by(
         }));
     }
     let mut command = Command::new(&spec.program);
-    if let Some(environment) = instead_of_this_processs {
+    if let Some(environment) = whole_environment {
         command
             .env_clear()
             .envs(environment.iter().map(|(name, value)| (name, value)));

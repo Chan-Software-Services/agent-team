@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use team_api::client::{Client, Events};
 
-use super::{Home, program_environment};
+use super::{Home, children_environment, program_environment};
 
 pub const START_WAIT: Duration = Duration::from_secs(20);
 pub const END_WAIT: Duration = Duration::from_secs(20);
@@ -27,7 +27,7 @@ pub struct Program<'home> {
 impl Home {
     pub fn program(&self) -> Program<'_> {
         assert!(
-            self.set_clock().is_none(),
+            self.clock_slot().is_none(),
             "teamd's program has only the machine's clock, and this home's was set"
         );
         Program { home: self }
@@ -39,29 +39,14 @@ impl Program<'_> {
         let Some(teamd) = option_env!("CARGO_BIN_EXE_teamd") else {
             panic!("teamd's program belongs to teamd's own tests");
         };
-        let root = self.home.root();
-        let bin = self.home.bin();
-        let mut path = bin.clone().into_os_string();
-        if let Some(inherited) = std::env::var_os("PATH") {
-            path.push(":");
-            path.push(inherited);
-        }
         let mut command = Command::new(teamd);
         command
             .args(arguments)
             .env_clear()
-            .env("HOME", root.join("home"))
-            .env("TEAM_HOME", self.home.records())
-            .env("XDG_RUNTIME_DIR", root.join("run"))
-            .env("TMPDIR", root.join("tmp"))
-            .env("TEAM_PATH_FIRST", bin)
-            .env("PATH", path)
+            .envs(children_environment(self.home.root()))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if let Some(cli) = std::env::var_os("TEAM_CLI") {
-            command.env("TEAM_CLI", cli);
-        }
         command
     }
 
@@ -177,6 +162,16 @@ impl Service {
 
 impl Drop for Service {
     fn drop(&mut self) {
+        let Some(child) = self.0.as_mut() else { return };
+        if matches!(child.try_wait(), Ok(None)) {
+            let _asked = Command::new("kill")
+                .args(["-TERM", &child.id().to_string()])
+                .status();
+            let deadline = Instant::now() + END_WAIT;
+            while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
         self.kill();
     }
 }

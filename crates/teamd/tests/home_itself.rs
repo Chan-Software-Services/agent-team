@@ -64,8 +64,7 @@ fn an_engine_started_with_no_job_named_has_run_none() {
     asked.stop();
 }
 
-#[test]
-fn a_beat_runs_a_named_beat_job_and_no_other() {
+fn watching_a_site() -> (Home, PathBuf) {
     let home = Home::new();
     home.registry(&[(
         "proj",
@@ -79,17 +78,23 @@ fn a_beat_runs_a_named_beat_job_and_no_other() {
             fetched.display()
         ),
     );
+    (home, fetched)
+}
 
-    let other = home.serve(&[Background::Findings]);
+#[test]
+fn a_beat_runs_a_named_beat_job_and_no_other() {
+    let (quiet, unfetched) = watching_a_site();
+    let (watching, fetched) = watching_a_site();
+    let other = quiet.serve(&[Background::Findings]);
+    let named = watching.serve(&[Background::Uptime]);
+
     other.beat();
     other.client().status().expect("the engine answers");
-    other.stop();
-
-    assert!(!fetched.exists(), "the uptime job ran unnamed");
-
-    let named = home.serve(&[Background::Uptime]);
     named.beat();
-    until(SEEN_WITHIN, || fetched.exists());
+    until(SEEN_WITHIN, || fetched.exists() || unfetched.exists());
+
+    assert!(!unfetched.exists(), "the uptime job ran unnamed");
+    other.stop();
     named.stop();
 }
 
@@ -161,4 +166,15 @@ fn a_temporary_directory_too_long_for_the_socket_sends_the_root_to_tmp() {
 
     assert_eq!(place_of_root(&at_the_limit), at_the_limit);
     assert_eq!(place_of_root(&one_byte_over), PathBuf::from("/tmp"));
+}
+
+#[test]
+fn a_dropped_program_is_asked_to_end_before_it_is_killed() {
+    let home = Home::new();
+    let program = home.program();
+
+    drop(program.serve());
+
+    let log = program.log();
+    assert!(log.contains("teamd begins no effect"), "{log}");
 }
