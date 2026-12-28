@@ -37,8 +37,9 @@ Save each reply whole as `{{task_dir}}/work/result-<shard>.md`, and note the tok
 Read its whole body, `{{team_home}}/<its body column>`, and its fields in the list, then answer:
 
 1. **Is it already done?** Look in the code at `origin/<base>` of its project, in the merged pull requests and in the ledger.
-2. **Is what it waits for right?** Whether it has happened, can still happen as written, and is what the item really needs. An open item's task: whether anything moves it, and what it waits on.
+2. **Is what it waits for right?** Whether it has happened, if only by another way than the ticket or the version it names, can still happen as written, and is what the item really needs. An open item's task: whether anything moves it, and what it waits on.
 3. **Do its facts still hold?** Each file, line, task, pull request and number that a reader would act on, and its priority and size.
+   Also that its summary says what its body says, and that the body holds each finding that a `finding-triaged` event sent to it (the event's `proposal`).
 4. **Does another item hold the same work?** Compare it with every summary of the list, and read the body of each that could be the same.
    Only one of a pair is the `DUP`; the one that stays, judged on the rest, is the one a task opened, else the approved one, else the one that takes others, else the one earlier in the list.
    An opened item always stays, so it is never the `DUP`; where two opened items hold the same work, the later one in the list is `FIX` and `daniel`, the question being which of the two tasks goes on.
@@ -62,6 +63,8 @@ Say every fault you found in the action, not the first alone.
 - A row has one `who`: when any part of its action is Daniel's it is `daniel`, and the action says which part is the coordinator's.
 - A priority or a size is wrong only when a fact you name makes it so: do not rank the queue anew.
 - An item whose readiness is `taken` is no `DUP` of the one that takes it: judge the rest of it.
+  A fault that lies between the two, such as a note of the taken one that its carrier does not hold, goes in the carrier's row alone; the taken one's row is judged without it.
+- A review note with nothing left to build, such as one on a merged pull request's description, is a fault: `FIX` to drop the note, `MOOT` when every note of the item is such.
 - The earlier verdict is no evidence: judge the item anew.
 - An item whose body has a line `Kept by Daniel on <date>` is not asked again, nor is an opened one whose task has that line in a note: quote the line in the evidence and judge the item on the rest.
   Ask again only when a fact that the line does not weigh is against keeping it, and name that fact in the evidence and in the question.

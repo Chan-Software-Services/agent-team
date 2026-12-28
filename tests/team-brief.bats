@@ -2486,6 +2486,12 @@ preference_templates=(planner-feature planner-research planner-interview builder
   assert_contains "$text" 'every copy names that same one, never another copy'
   assert_contains "$text" 'since `--takes` replaces the list, it names every item the other already takes'
   assert_contains "$text" 'An item whose body has a line `Kept by Daniel on <date>` is not asked again'
+  # What two readers of the same items judged apart, until the brief said it.
+  assert_contains "$text" 'by another way than the ticket or the version it names'
+  assert_contains "$text" 'its summary says what its body says'
+  assert_contains "$text" 'the body holds each finding that a `finding-triaged` event sent to it'
+  assert_contains "$text" 'A review note with nothing left to build'
+  assert_contains "$text" "goes in the carrier's row alone"
   # The audit fetches nothing, so its report says which commit it read, and against what.
   assert_contains "$text" 'the commit of `origin/<base>` read for each project, and whether it is GitHub'"'"'s head'
   assert_contains "$text" 'an item with an active task nearly always counts as new'
