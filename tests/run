@@ -51,9 +51,11 @@
 # changed since <base> and in the working tree (the paths bats --changed starts from, below), and
 # each shell script that sources a changed path, by its file name, and each that sources one of
 # those in turn, so a changed library is checked where it is read (tests/shellcheck-passes states
-# the rule); a deleted path is never checked itself, only its sourcers. A changed .shellcheckrc
-# checks every script. It prints the scripts first, checks nothing, and says so, when the change
-# reaches no shell script, and --list prints them, one path per line, and checks none.
+# the rule), and each with a source command or a trap that the rule cannot read when a changed
+# file's name stands near it, though it may source none; a deleted path is never checked itself,
+# only its sourcers. A changed .shellcheckrc checks every script. It prints the scripts first,
+# checks nothing, and says so, when the change reaches no shell script, and --list prints them, one
+# path per line, and checks none.
 # It skips each of those scripts whose check passed on this machine, in any worktree, when nothing
 # that check read has changed since, marks it "(reused)" in the list and counts it in the first
 # line; the lock goes by the scripts left. tests/shellcheck-passes keeps those passes, says what one
