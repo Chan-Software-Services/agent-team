@@ -104,16 +104,21 @@ def gate_stacks_idle($readings; $now):
 # <n> rounded to two decimal places.
 def hundredths: . * 100 | round / 100;
 
+# Whether a cgroup path is below the team's slice (agent.slice/agent-team.slice).
+def in_team_slice: test("/agent\\.slice/agent-team\\.slice/");
+
 # The processes of a reading's input <in> (machine_reading's), each with team (whether its
-# directory is one of the team paths <paths> or below one, or it descends from one that is) and
-# busy (its CPU seconds since the snapshot, all of them for a process new since or whose count is
-# lower, its pid used again; null with no snapshot).
+# directory is one of the team paths <paths> or below one, or it descends from one that is, or its
+# cgroup is below the team's slice, in_team_slice) and busy (its CPU seconds since the snapshot,
+# all of them for a process new since or whose count is lower, its pid used again; null with no
+# snapshot).
 def reading_procs($in; $paths):
   def under: . as $cwd | $cwd != "" and any($paths[]; . as $path | $cwd == $path or ($cwd | startswith($path + "/")));
   ($in.procs | map({key: (.pid | tostring), value: (.ppid | tostring)}) | from_entries) as $parent
   | ($in.procs | map(select(.cwd | under) | {key: (.pid | tostring), value: true}) | from_entries) as $direct
   | [$in.procs[] | ($in.previous.procs[.pid | tostring]) as $then
-     | . + {team: any(limit(64; .pid | tostring | recurse($parent[.] // empty)); $direct[.] // false),
+     | . + {team: (any(limit(64; .pid | tostring | recurse($parent[.] // empty)); $direct[.] // false)
+                   or (.cgroup // "" | in_team_slice)),
             busy: (if $in.previous == null then null
                    elif $then != null and .seconds >= $then then .seconds - $then else .seconds end)}];
 
@@ -129,8 +134,9 @@ def reading_stacks_cpu($in):
 # in KiB, absent as 0)}]), paths (the team paths), stacks (team-stack ls --json's object, or null
 # when Docker did not answer), previous (null, or {seconds: the time since the previous snapshot,
 # procs: {"<pid>": its CPU seconds then}})}. The team's processes are those whose directory is a
-# team path or below one, and every descendant of one; the team's part adds the team and gate
-# stacks' memory and CPU, which the others' part, holding the containers' processes, is less of.
+# team path or below one, every descendant of one, and those in the team's slice; the team's part
+# adds the team and gate stacks' memory and CPU, which the others' part, holding the containers'
+# processes, is less of.
 # memory.team is the team's RAM (the processes' kib and the stacks'), so others is unchanged by
 # swap, and memory.team_swap is the team's processes' swap in bytes (a stored reading without it
 # reads as 0).
@@ -250,7 +256,7 @@ def capacity_reading($in):
   | (reading_procs($in; $in.paths)
      | map(. + {task: (first(limit(64; .pid | tostring | recurse($parent[.] // empty)) | $dir_task[.] // empty) // null),
                 slice: (.cgroup // "" | slice_task),
-                in_team: (.cgroup // "" | test("/agent\\.slice/agent-team\\.slice/")),
+                in_team: (.cgroup // "" | in_team_slice),
                 gate: any(limit(64; .pid | tostring | recurse($parent[.] // empty)); $gate_direct[.] // false)})) as $procs
   | ($procs | map({key: (.pid | tostring), value: .}) | from_entries) as $by_pid
   | ($in.previous != null) as $timed
@@ -264,7 +270,7 @@ def capacity_reading($in):
        | $base.cpu
          + {team: (((if $delta < 0 then $team_nsec else $delta end) / 1e9
                     + ([$procs[] | select(.team and (.in_team | not)) | .busy] | add // 0)) / $seconds + $stacks_cpu | hundredths),
-            others: ([([$procs[] | select((.team or .in_team) | not) | .busy] | add // 0) / $seconds - $stacks_cpu, 0] | max
+            others: ([([$procs[] | select(.team | not) | .busy] | add // 0) / $seconds - $stacks_cpu, 0] | max
                      | hundredths)}
      else $base.cpu end) as $cpu
   | ($in.runs | map(select(.state == "admitted") | {key: (.pid | tostring), value: true}) | from_entries) as $run_pids

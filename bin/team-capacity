@@ -98,7 +98,10 @@
 #          read, a live team session runs outside its task's slice (fixed by team-capacity
 #          place), a process in agent-team.slice runs below oom_score_adj 1000 ("<n> team
 #          process(es) in agent-team.slice run below the team's OOM priority 1000 (the lowest at
-#          <value>)", also fixed by team-capacity place), or, with the slice installed, the
+#          <value>)", also fixed by team-capacity place), with sccache installed something
+#          listens on the compile server's port while the team's unit for it is not active ("a
+#          compile server that is not the team's listens on port <n>, under the limits of whoever
+#          started it"; bin/lib/sccache-server.sh), or, with the slice installed, the
 #          limits team-level last applied
 #          (~/.local/state/agent-team/level/applied.json) are missing or another mode and level's
 #          than the record's, or the slice's CPUQuota is not theirs (each fixed by team-level
@@ -141,7 +144,8 @@
 #          the line is absent and on macOS, which has no per-process swap, and a process's use,
 #          in a session's, a task's, a run's or the gate's tree, is its memory plus its
 #          swap. The team's processes are each one whose directory is a
-#          team path or below one, and every descendant of one by parent pid. The team
+#          team path or below one, every descendant of one by parent pid, and on Linux each one in
+#          agent-team.slice, wherever it runs, as the compile server does. The team
 #          paths: the team home, the code checkout, every registered project's slots (a treehouse
 #          pool's numbered ones beside them too), each held worktree, and ~/.no-mistakes (the
 #          gate's). The team's memory is its processes' memory and the team and gate stacks'
@@ -1140,6 +1144,12 @@ check() {
     if [[ -n $low ]]; then
       problem WARN "${low%% *} team process(es) in $SLICE run below the team's OOM priority $OOM_ADJ (the lowest at ${low##* })" "team-capacity place"
     fi
+    # A server the team's unit did not start runs in the scope of whoever did, or in none of ours.
+    if ((manager)) && command -v sccache >/dev/null && team_sccache_listening &&
+      [[ $(unit_property "$(team_sccache_unit)" ActiveState) != active ]]; then
+      problem WARN "a compile server that is not the team's listens on port $(team_sccache_port), under the limits of whoever started it" \
+        "once no build runs, sccache --stop-server; the next tests/run rust or Rust session starts the team's"
+    fi
   fi
   level_problems "$manager"
   # What the task slots left, which levels replaced: their settings, readings and lock.
@@ -1182,19 +1192,6 @@ check() {
     jq -r '"\(.verdict) \(.reason)" + (if .fix == "" then "" else "; fix: \(.fix)" end)' "$work/check.json"
     [[ $(jq -r .verdict "$work/check.json") == PASS ]] || return 1
   fi
-}
-
-# The slice's CPU quota as a whole percentage, from systemd's CPUQuotaPerSecUSec ("3.600000s",
-# "500ms"), or "none" for infinity or no answer.
-slice_quota() {
-  local value
-  value=$(unit_property "$SLICE" CPUQuotaPerSecUSec) || value=''
-  if [[ -z $value || $value == infinity ]]; then
-    echo none
-    return 0
-  fi
-  jq -rn --arg v "$value" '[$v | scan("([0-9.]+)(min|ms|us|s)") | (.[0] | tonumber) * {min: 60e6, s: 1e6, ms: 1e3, us: 1}[.[1]]]
-    | if . == [] then "none" else add / 1e4 | round end'
 }
 
 # The level's problems for the doctor, and its words into LEVEL_SAYS: capacity.json and
@@ -1252,7 +1249,7 @@ level_problems() {
   if [[ $applied != "$state" ]]; then
     problem WARN "the limits applied are $applied's, not the recorded $state's" "team-level apply"
   else
-    quota=$(slice_quota)
+    quota=$(team_unit_cpu_quota "$SLICE")
     [[ $quota == "$want" ]] ||
       problem WARN "$SLICE's CPU quota is $([[ $quota == none ]] && echo none || echo "$quota%"), not the level's $want%" "team-level apply"
   fi
