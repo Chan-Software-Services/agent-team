@@ -635,6 +635,12 @@ walk_brief() {
   grep -qF "A saved image stays on this machine and goes at the close" "$brief"
 }
 
+# says_when_to_open <brief>: the report that has a prototype opened, and what has no page to open.
+says_when_to_open() {
+  grep -qF 'report `blocked` with `what` `open-prototype` and `why` `<each prototype directory of the round, by its full path> <option>`, and go on waiting in the thread' "$1"
+  grep -qF 'A picture taken over the real app has no page to open: say so in the thread, offer more pictures of it, and send no report.' "$1"
+}
+
 @test "the interview brief draws a question of looks by the skill, and says how to show it and what a stow loses" {
   open_t12
   event T12 interview-conversation '{conversation: "1565400000000000012"}'
@@ -642,8 +648,9 @@ walk_brief() {
   local brief=$TEAM_HOME/tasks/T12/brief.md
   grep -qF 'Draw a question of looks before you ask it, and whatever Daniel asks to see, by the `draw-options` skill' "$brief"
   # What a drawing cannot be, and who hears so.
-  grep -qF "Something Daniel must use by hand is a builder's job in the app" "$brief"
+  grep -qF "What such a page cannot do and Daniel must use by hand is a builder's job in the app" "$brief"
   grep -qF 'report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`' "$brief"
+  says_when_to_open "$brief"
   # The skill alone says how a stack is run for it.
   run grep -F 'team-stack' "$brief"
   assert_equal "$output" ""
@@ -667,6 +674,7 @@ walk_brief() {
   grep -qF "by the \`draw-options\` skill's \"Over the real app\", its letters and its pick" "$brief"
   grep -qF "The stack is the walk's, already up, so start none and stop none for it." "$brief"
   grep -qF 'give each picture to `look shoot` as `taken`' "$brief"
+  says_when_to_open "$brief"
   grep -qF 'report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`' "$brief"
 }
 
@@ -689,6 +697,7 @@ walk_brief() {
   grep -qF 'Draw a question of looks by the `draw-options` skill before you ask it, and whatever Daniel asks to see' "$brief"
   grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --file <file> --attach <picture>\`" "$brief"
   grep -qF 'You have no stack' "$brief"
+  says_when_to_open "$brief"
 }
 
 @test "a partial is picked by the project's delivery, from the directory of its name" {

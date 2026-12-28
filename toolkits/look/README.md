@@ -1,7 +1,7 @@
 # look
 
 The `draw-options` skill, for a session that is about to ask Daniel how something on a screen should look.
-It draws the options as pictures with the project's own styles and made-up data, through the `look` command (`servers/look.mjs`), and keeps the option Daniel picks with the plan.
+It draws the options as pictures with the project's own styles and made-up data, through the `look` command (`servers/look.mjs`), and keeps the option Daniel picks with the plan; when Daniel asks to open one, the coordinator runs `look open`, which gives them a link on the private network.
 A choice that one sentence settles stays in words.
 
 ## When a launch gets it

@@ -321,7 +321,8 @@ A dead assistant alone starts nothing.
 ### The walk view's network
 
 The walk view is a page this host serves on its loopback, showing a headless browser that whoever opens it drives.
-Daniel reaches it from their own devices through Tailscale, or over SSH.
+A prototype opened with `look open` is served at the same address, one of the two at a time, and only over Tailscale.
+Daniel reaches the walk view from their own devices through Tailscale, or over SSH.
 `~/agent-team/toolkits/frontend/scripts/walk-view --help` names its commands, and `walk-view try` starts it on a page made to feel the delay.
 Without the steps below it is reached over SSH alone.
 
@@ -345,7 +346,7 @@ Daniel does these once, in this order.
    The first grant keeps Daniel's own devices as they are with each other, and the test makes Tailscale refuse a later edit that opens one of those seven ports to this host.
    What shuts every other port is that no grant or rule names `tag:team-host` as a source: keep it so.
 2. On this host: `sudo pacman -S --needed tailscale`, `sudo systemctl enable --now tailscaled`, then `sudo tailscale up --advertise-tags=tag:team-host --accept-dns=false --accept-routes=false`, whose link Daniel opens.
-3. On this host: `sudo tailscale serve --bg --http=80 http://127.0.0.1:7979`, which stays through a reboot; with no view running, nothing answers behind it.
+3. On this host: `sudo tailscale serve --bg --http=80 http://127.0.0.1:7979`, which stays through a reboot; with neither a view nor a prototype open, nothing answers behind it.
 4. Tailscale's app on the phone, signed in with the same account.
 5. With the PC, the MacBook and the phone on, the agent runs `~/agent-team/toolkits/frontend/scripts/walk-view check`, which must say `ok` for each of the three; no Tailscale link is printed before that.
    A device added later is tested the same way before a link is printed again, and one no longer used is removed in Tailscale's admin page.
