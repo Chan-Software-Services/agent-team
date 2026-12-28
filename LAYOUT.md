@@ -205,7 +205,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/service/serve.rs`: `serve_on`, the server and the writer loop that the binary and the tests that serve a home run, with the `Outside` trait for what only the process has: signals, scheduler, watchdog and idle exit.
     - `src/service/writing.rs`: the writer loop's jobs, the reconcile at the lease and the lock waits a test caps.
     - `tests/start_order.rs`: serves a home through `serve_on` with an `Outside` that records the socket accepting when `listening` runs, before `standing` is read.
-    - `tests/support/mod.rs`: one served home on fakes, `Layout::serve` on `serve_on`, which the lease, stream, queue, serve and waits tests and `door-discord`'s stream tests share.
+    - `tests/home/`: the test home, the one place a test starts `teamd`'s engine from: inside the test's process on fakes, or as the real program.
+    - `tests/home_itself.rs`: the tests of the test home.
+    - `tests/support/mod.rs`: the test home under its older names, with `Layout`, for the test files that have not moved onto it and `door-discord`'s stream tests.
     - `tests/waits.rs`: the tests that held a real 30 s or 10 s, served in the process with the waits set short.
   - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login; its capabilities report reads `bin/lib/review-app` and `bin/lib/review-app-repos`.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
@@ -370,8 +372,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/rootless-docker.bats`: runs `bin/lib/rootless-docker` on stub machine tools and an archive it builds: each refusal, the install, a stop part-way, a wrong hash, another version and two runs at once.
   - `tests/rust-reads`: a step of `tests/run rust`: finds each file outside `crates/` that a crate names by a literal path, as far as its header says it can see, and fails naming each that `tests/run`'s Rust paths do not match.
   - `tests/rust-reads.bats`: runs `tests/rust-reads` on copies of its fixture tree, on the checkout's own, and on a copy of the checkout whose list lacks, in turn, each path it was written for.
-  - `tests/rust-tree-exceptions`: the direct machine calls and outside names left in `team-core`, the direct file calls and spawns left in `teamd`, and three ports' impls left in crates' tests, a count a file and kind, which `tests/rust-tree-rules` holds the tree to and review holds to going down.
-  - `tests/rust-tree-rules`: a step of `tests/run rust`: holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number that may be a real id, `team-model` to no I/O, and `team-core`, `teamd` and three ports' impls in crates' `tests/` to `tests/rust-tree-exceptions`.
+  - `tests/rust-tree-exceptions`: `team-core`'s direct machine calls and outside names, `teamd`'s direct file calls and spawns, its test files' own homes and starts, port impls in crates' tests, a count a file and kind, which `tests/rust-tree-rules` holds the tree to and review holds going down.
+  - `tests/rust-tree-rules`: a step of `tests/run rust`: holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number that may be a real id, `team-model` to no I/O, and `team-core`, `teamd`, its tests' homes and crates' port impls to `tests/rust-tree-exceptions`.
   - `tests/rust-tree-rules.bats`: runs `tests/rust-tree-rules` on its fixture trees and on the checkout's own.
   - `tests/shards`: splits the bats files into shards by their seconds in the timings, plans CI's count of shards from them (`plan`), and rewrites their Linux seconds from a CI run's shard jobs at its median speed (`update`), keeping the macOS ones; CI's `shard-plan` runs both.
   - `tests/shell-files.bats`: runs the readers of `bin/lib/shell-files.sh`'s rule over one tree and expects the same tests' source files from each, and holds the rule to its one home.

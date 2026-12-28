@@ -5,9 +5,11 @@
 # or has no root, are named; a number of 17 digits or more under crates/ or in a .toml file of the
 # root is named by its path and line, never quoted; the direct calls and outside names of team-core,
 # the direct calls of team-model, the direct file calls of teamd and what it starts, tests apart,
-# and the impls of Platform, Vcs or Harness written in a crate's tests are held to the tree's list
-# of exceptions, both ways, and a bad line of that list is named; with no argument it reads the
-# checkout's own tree, which passes; and a missing tree and a malformed command line are refused.
+# the impls of Platform, Vcs or Harness written in a crate's tests, and the lines of a teamd test
+# file that build a home or start an engine of its own, outside crates/teamd/tests/home/, are held
+# to the tree's list of exceptions, both ways, and a bad line of that list is named; with no
+# argument it reads the checkout's own tree, which passes; and a missing tree and a malformed
+# command line are refused.
 # Each long number is built as its test runs, so no file of the repository holds one.
 
 load helpers/common
@@ -43,6 +45,7 @@ cite="(docs/rust-core.md, Crates and their rules)"
 port="reach the machine through a port $cite"
 outside="the core names no outside system $cite"
 unlisted="start a background job as an entry of the list in crates/teamd/src/background.rs $cite"
+housed="start the engine from the test home of crates/teamd/tests/home/, which has both starts $cite"
 scripted="script the port's fake instead, adding a switch to it if it lacks one (docs/rust-core.md, Ports and adapters)"
 
 # A copy of the listed fixture, at $tree, whose crates hold just what its list says.
@@ -337,6 +340,29 @@ crates/adapter/tests/one.rs: 1 lines of stand-in, 0 in $list: a stand-in for Pla
   crates/teamd/src/background.rs:2
 crates/teamd/src/loose.rs: 1 lines of spawn, 0 in $list: $unlisted
   crates/teamd/src/loose.rs:1"
+}
+
+@test "a test file of teamd that builds a home or starts an engine of its own is held to the list, and the home's own files are not read" {
+  listed_copy
+  mkdir -p "$tree/crates/teamd/tests/home" "$tree/crates/teamd/tests/served" "$tree/crates/team-core/tests"
+  local own=('pub(crate) struct Home {' '    let running = serve_on(parts);'
+    '    let program = env!("CARGO_BIN_EXE_teamd");' 'struct Home; fn f() { serve_on(env!("CARGO_BIN_EXE_teamd")) }')
+  printf '%s\n' "${own[@]}" >"$tree/crates/teamd/tests/home/mod.rs"
+  printf '%s\n' "${own[@]}" >"$tree/crates/team-core/tests/elsewhere.rs"
+  printf '%s\n' 'mod home;' 'use home::Home;' 'impl Home {}' 'struct HomeDir;' 'struct Homes;' \
+    'fn serve_once() { preserve_on(); can_serve_on(); }' 'const EXE: &str = env!("CARGO_BIN_EXE_teamdoor");' \
+    >"$tree/crates/teamd/tests/words.rs"
+  run -0 --separate-stderr "$REPO_ROOT/tests/rust-tree-rules" "$tree"
+  assert_equal "$output" ""
+  printf '%s\n' "${own[@]}" >"$tree/crates/teamd/tests/served/mod.rs"
+  named "crates/teamd/tests/served/mod.rs: 4 lines of home, 0 in $list: $housed
+  crates/teamd/tests/served/mod.rs:1
+  crates/teamd/tests/served/mod.rs:2
+  crates/teamd/tests/served/mod.rs:3
+  crates/teamd/tests/served/mod.rs:4"
+  sed -i '/^crates\/teamd\/src/a crates/teamd/tests/served/mod.rs home 4' "$tree/$list"
+  run -0 --separate-stderr "$REPO_ROOT/tests/rust-tree-rules" "$tree"
+  assert_equal "$output" ""
 }
 
 @test "fewer lines than the list says are refused until the count is lowered or its line taken out, a file that is gone included" {

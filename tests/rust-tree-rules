@@ -46,6 +46,11 @@
 # impl, its generics if any, the port's name, a path before it or not, then for or the line's end.
 # It misses an impl that a macro writes, one of a port imported under another name, and one whose
 # generics or path break over lines, and it reads no test under src/. Those are review's to catch.
+# A test starts the engine from the test home of crates/teamd/tests/home/, so it counts as the kind
+# home, in each .rs file under crates/teamd/tests/ outside that directory, the lines that hold
+# CARGO_BIN_EXE_teamd, serve_on or struct Home, each as a whole word. It misses a layout under
+# another struct's name that finds the program some other way, and an engine started by a helper it
+# does not read. Those are review's to catch.
 # The tree's tests/rust-tree-exceptions, empty when the tree has none, says how many such lines
 # each file may keep: "<path> <kind> <count>", one a line, sorted by path then kind in the C
 # locale, under # lines at its top. A file with more of a kind than the list says is named with
@@ -225,6 +230,23 @@ if ((${#test_dirs[@]})); then
   ((${#tests[@]} == 0)) || counted+=$'\n'$(stand_ins "${tests[@]}") || die "could not read every test of $tree"
 fi
 
+# "<path> home <line>" for each line of the test files given that builds a home of its own or
+# starts the engine itself.
+own_homes() {
+  LC_ALL=C awk '
+    /(^|[^A-Za-z0-9_])(CARGO_BIN_EXE_teamd|serve_on|struct[[:space:]]+Home)([^A-Za-z0-9_]|$)/ {
+      print FILENAME, "home", FNR
+    }
+  ' "$@"
+}
+
+engine_tests=()
+for file in ${tests[@]+"${tests[@]}"}; do
+  [[ $file != crates/teamd/tests/* || $file == crates/teamd/tests/home/* ]] || engine_tests+=("$file")
+done
+((${#engine_tests[@]} == 0)) || counted+=$'\n'$(own_homes "${engine_tests[@]}") ||
+  die "could not read every test of $tree"
+
 # <a> sorts before <b> in the C locale.
 sorts_before() {
   local LC_ALL=C
@@ -248,7 +270,7 @@ if [[ -f $list ]]; then
     number=$((number + 1))
     ((!top)) || [[ $line != '#'* ]] || continue
     top=0
-    if [[ ! $line =~ ^([^ ]+)\ (files|process|env|net|os|clock|names|spawn|stand-in)\ (0|[1-9][0-9]*)$ ]]; then
+    if [[ ! $line =~ ^([^ ]+)\ (files|process|env|net|os|clock|names|spawn|stand-in|home)\ (0|[1-9][0-9]*)$ ]]; then
       broken+=("$list:$number: not \"<path> <kind> <count>\"")
       continue
     fi
@@ -278,6 +300,7 @@ while IFS= read -r key; do
       spawn)
         reason="start a background job as an entry of the list in crates/teamd/src/background.rs $cite"
         ;;
+      home) reason="start the engine from the test home of crates/teamd/tests/home/, which has both starts $cite" ;;
       stand-in)
         reason="a stand-in for ${ports[$key]}: script the port's fake instead, adding a switch to it if it lacks one $ports_cite"
         ;;
