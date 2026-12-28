@@ -13,7 +13,10 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use support::{Layout, Served};
 use team_api::client::{Client, ClientError, Events};
-use team_api::wire::{DoorJob, DoorJobResult, PostAnswer, PostRequest, PostTo, StreamFrame};
+use team_api::wire::{
+    ConversationKind, ConversationOpenRequest, DoorJob, DoorJobResult, PostAnswer, PostRequest,
+    PostTo, StreamFrame,
+};
 use team_clock::{Clock, SystemClock};
 use team_core::sessions::Listed;
 use team_harness::fake::FakeHarness;
@@ -256,6 +259,59 @@ fn an_append_whose_caller_hangs_up_behind_a_next_request_while_it_waits_for_the_
     served.refresh();
 
     assert_eq!(ledger_lines(&served), Vec::<Value>::new());
+}
+
+#[test]
+fn an_opening_whose_caller_goes_while_its_claim_waits_for_the_lock_is_never_made() {
+    let (served, token) = door_served();
+    let door = Client::connect_as_door(&served.platform().runtime_dir(), served.home(), &token)
+        .expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let lock = hold_the_ledger_lock(&served);
+    let asked = ledger_lock_asks(&served);
+    let body = json!({"kind": "assistant", "name": "the gone caller's"}).to_string();
+    let request = format!(
+        "POST /v1/conversations/open HTTP/1.1\r\nHost: teamd\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let mut caller = UnixStream::connect(served.client().socket()).expect("the socket");
+    caller.write_all(request.as_bytes()).expect("the request");
+    let started = Instant::now();
+    while ledger_lock_asks(&served) == asked {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the claim never asked for the lock: {}",
+            served.log.text()
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+
+    drop(caller);
+    drop(lock);
+
+    let client = served.client();
+    let next = thread::spawn(move || {
+        client.conversation_open(&ConversationOpenRequest {
+            kind: ConversationKind::Assistant,
+            task: None,
+            name: "the next one".to_owned(),
+            from: None,
+        })
+    });
+    let job = door_job(&door, &mut jobs);
+    assert_eq!(
+        job.work.fields().expect("its fields")["name"],
+        json!("the next one")
+    );
+    let opened = json!({"conversation": {"door": "discord", "id": "700"}});
+    door.door_result(
+        &job.id,
+        &DoorJobResult(opened.as_object().expect("an object").clone()),
+    )
+    .expect("the result is taken");
+    next.join().expect("the caller ends").expect("opened");
+    let lines = effect_lines(&served);
+    assert_eq!(lines.len(), 2, "{lines:?}");
 }
 
 fn door_served() -> (Served, String) {

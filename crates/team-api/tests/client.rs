@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 use team_api::client::{Client, ClientError, Events, Next, Pace};
 use team_api::fake::{Call, Fake, Reply, hello_of};
 use team_api::wire::{
-    Activity, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, LedgerStatus,
-    NamedSession, ReplayStatus, ReportShowAnswer, ScheduleStatus, SessionsAnswer, Status,
-    StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptakeStopRule, UptakeTool, socket_path,
+    Activity, AppendAnswer, AppendRequest, ConversationKind, ConversationOpenRequest,
+    EffectsStatus, ErrorEnvelope, LedgerStatus, NamedSession, ReplayStatus, ReportShowAnswer,
+    ScheduleStatus, SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery,
+    UptakeStopRule, UptakeTool, socket_path,
 };
 use team_model::error::{Class, Error, FileAction, IdReason, LedgerReason, PlatformReason};
 use team_model::ids::TaskId;
@@ -591,6 +592,7 @@ fn quick() -> Pace {
         every: Duration::from_millis(200),
         misses: 3,
         longest: Duration::from_secs(20),
+        job_ends: Duration::from_millis(200),
     }
 }
 
@@ -785,4 +787,105 @@ fn a_call_whose_connection_teamd_closes_fails_at_once_with_no_check() {
     assert_eq!(error.reason_id(), "teamd_unreachable");
     assert!(!error.to_string().contains("no answer"), "{error}");
     assert_eq!(hellos(&fixture), 1, "the connect's hello alone");
+}
+
+fn an_opening() -> ConversationOpenRequest {
+    ConversationOpenRequest {
+        kind: ConversationKind::Assistant,
+        task: None,
+        name: "a name".to_owned(),
+        from: None,
+    }
+}
+
+fn gives_up_on_an_opening(fixture: &Fixture, client: &Client) -> String {
+    let error = std::thread::scope(|scope| {
+        let call = scope.spawn(|| client.conversation_open(&an_opening()));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !fixture
+            .left()
+            .contains(&"/v1/conversations/open".to_owned())
+        {
+            assert!(Instant::now() < deadline, "left: {:?}", fixture.left());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            !call.is_finished(),
+            "told before the opening's job could have ended"
+        );
+        call.join().expect("the call ends").expect_err("given up")
+    });
+    assert_eq!(error.reason_id(), "teamd_unreachable");
+    assert_eq!(error.exit_code(), 75);
+    error.to_string()
+}
+
+const LOOK_FIRST: &str = "; the conversation may have been opened before that, so look in Discord before you open it again";
+
+#[test]
+fn an_opening_given_up_at_the_long_limit_is_left_and_told_after_its_job_has_ended() {
+    let mut fixture = fixture();
+    serve(&mut fixture, |_| Reply::hold());
+    let client = paced(
+        &fixture,
+        Pace {
+            longest: Duration::from_millis(500),
+            job_ends: Duration::from_millis(1500),
+            ..quick()
+        },
+    );
+
+    let shown = gives_up_on_an_opening(&fixture, &client);
+
+    assert!(
+        shown.ends_with(&format!(": no answer within 0.500 seconds{LOOK_FIRST}")),
+        "{shown}"
+    );
+}
+
+#[test]
+fn an_opening_given_up_on_missed_checks_is_left_and_told_after_its_job_has_ended() {
+    let mut fixture = fixture();
+    serve_hello(
+        &mut fixture,
+        |nth| (nth > 0).then(Reply::hold),
+        |_| Reply::hold(),
+    );
+    let client = paced(
+        &fixture,
+        Pace {
+            job_ends: Duration::from_millis(1500),
+            ..quick()
+        },
+    );
+
+    let shown = gives_up_on_an_opening(&fixture, &client);
+
+    assert!(
+        shown.ends_with(&format!(
+            " seconds: teamd missed 3 checks in a row{LOOK_FIRST}"
+        )),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_verb_other_than_an_opening_given_up_is_told_at_once() {
+    let mut fixture = fixture();
+    serve(&mut fixture, |_| Reply::hold());
+    let job_ends = Duration::from_secs(30);
+    let client = paced(
+        &fixture,
+        Pace {
+            longest: Duration::from_millis(500),
+            job_ends,
+            ..quick()
+        },
+    );
+
+    let started = Instant::now();
+    let error = client.status().expect_err("given up");
+
+    assert!(started.elapsed() < job_ends, "{:?}", started.elapsed());
+    assert!(!error.to_string().contains("look in Discord"), "{error}");
 }

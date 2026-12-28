@@ -119,7 +119,6 @@ impl std::error::Error for ClientError {}
 
 pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
 pub const REPORT_WAIT: Duration = Duration::from_secs(150);
-pub const OPENINGS_WAIT: Duration = Duration::from_secs(20);
 
 pub struct Client {
     runtime: Runtime,
@@ -536,9 +535,12 @@ impl Client {
         &self,
         request: &ConversationOpenRequest,
     ) -> Result<ConversationOpenAnswer, ClientError> {
-        self.call(
+        let body = body(request, &self.socket)?;
+        self.call_watched(
             &Target::ConversationOpen,
-            Some(body(request, &self.socket)?),
+            "",
+            Some(body),
+            Some(self.pace.job_ends),
         )
     }
 
@@ -623,6 +625,16 @@ impl Client {
         query: &str,
         body: Option<Vec<u8>>,
     ) -> Result<T, ClientError> {
+        self.call_watched(target, query, body, None)
+    }
+
+    fn call_watched<T: DeserializeOwned>(
+        &self,
+        target: &Target,
+        query: &str,
+        body: Option<Vec<u8>>,
+        opening_job_ends: Option<Duration>,
+    ) -> Result<T, ClientError> {
         let socket = self.socket.as_path();
         let token = self.token.as_deref();
         let check = async || {
@@ -635,7 +647,16 @@ impl Client {
             .block_on(async {
                 match watched(self.pace, answer, check).await {
                     Ok(answered) => read(answered?),
-                    Err(gave_up) => Err(Failure::from(gave_up)),
+                    Err(gave_up) => {
+                        let cause = gave_up_cause(gave_up);
+                        let Some(job_ends) = opening_job_ends else {
+                            return Err(Failure::Unreachable(cause));
+                        };
+                        tokio::time::sleep(job_ends).await;
+                        Err(Failure::Unreachable(format!(
+                            "{cause}; the conversation may have been opened before that, so look in Discord before you open it again"
+                        )))
+                    }
                 }
             })
             .map_err(|failure| failure.into_error(socket, &self.hello.team_home))
@@ -795,20 +816,22 @@ async fn exchange<T: DeserializeOwned>(
     }
 }
 
-impl From<GaveUp> for Failure {
-    fn from(gave_up: GaveUp) -> Failure {
-        match gave_up {
-            GaveUp::Silent { misses, silent } => Failure::Unreachable(format!(
-                "no answer for {} seconds: teamd missed {misses} checks in a row",
-                silent.as_secs()
-            )),
-            GaveUp::TooLong(longest) => no_answer(longest),
-        }
+fn gave_up_cause(gave_up: GaveUp) -> String {
+    match gave_up {
+        GaveUp::Silent { misses, silent } => format!(
+            "no answer for {} seconds: teamd missed {misses} checks in a row",
+            silent.as_secs()
+        ),
+        GaveUp::TooLong(longest) => no_answer_cause(longest),
     }
 }
 
 fn no_answer(wait: Duration) -> Failure {
-    Failure::Unreachable(format!("no answer within {} seconds", seconds(wait)))
+    Failure::Unreachable(no_answer_cause(wait))
+}
+
+fn no_answer_cause(wait: Duration) -> String {
+    format!("no answer within {} seconds", seconds(wait))
 }
 
 fn seconds(wait: Duration) -> String {

@@ -20,6 +20,7 @@ A caller that names its own wait keeps it: an append and a worker's report.
 
 - A handler may gain or lengthen a step with no change to the client.
 - A step that hangs while the rest of `teamd` answers holds its caller until the long limit.
+- The long limit, 3600 seconds, covers one whole lease call ahead of the caller's own, not two, and an opening given up at it tells its caller at 3635 seconds.
 - `hello` must stay free of the writer, of locks and of slow reads, or the check says less than it seems to.
 - Missed checks do not prove that `teamd` stood still, so an effect that must not happen after its caller was told rests on more: `teamd` looks at the caller once the effect's deadline is fixed, and the client, its connection closed, waits that deadline out before it tells.
 

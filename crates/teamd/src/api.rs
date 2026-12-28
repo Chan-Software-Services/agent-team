@@ -487,7 +487,7 @@ async fn answer(
         }
         Target::ConversationOpen => {
             let request = read(request.into_body()).await?;
-            json(&detached(shared, |shared| posts::open(shared, request)).await?)
+            json(&detached(shared, |shared| posts::open(shared, request, caller.hangup)).await?)
         }
         Target::ConversationArchive => {
             let request = read(request.into_body()).await?;

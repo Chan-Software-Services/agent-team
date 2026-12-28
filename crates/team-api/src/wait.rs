@@ -8,12 +8,14 @@ pub struct Pace {
     pub every: Duration,
     pub misses: u32,
     pub longest: Duration,
+    pub job_ends: Duration,
 }
 
 pub const PACE: Pace = Pace {
     every: Duration::from_secs(30),
     misses: 3,
     longest: Duration::from_secs(60 * 60),
+    job_ends: Duration::from_secs(35),
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
