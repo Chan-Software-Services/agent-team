@@ -72,7 +72,7 @@ The replay has then learned the same in both cases, so it gives one answer for b
 So each new input costs a run of its own.
 
 **The builds: five.**
-The Rust input takes five values over the nine commits, all different from each other: the first 12 digits of the sha256 of its `git ls-tree -r refs/replay/after/<n> -- crates Cargo.toml Cargo.lock rust-toolchain.toml .cargo bin/lib/repo-moves.json`, the last being the one file outside `crates` that a source includes.
+The Rust input takes five values over the nine commits, all different from each other: the first 12 digits of the sha256 of its `git ls-tree -r refs/replay/after/<n> -- crates Cargo.toml Cargo.lock rust-toolchain.toml .cargo bin/lib/repo-moves.json`, the last being the one file outside `crates` that a source under a crate's `src/` includes.
 
 | Commits | Rust input |
 | - | - |
