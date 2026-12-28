@@ -8,7 +8,7 @@
 load helpers/common
 
 # What a builder's tests line ends with when its project routes its test commands.
-WAIT='Run each test command in a call of its own, and it starts once the machine has memory for it: when its call moves to the background, wait for it there and never start it a second time, and when it exits 75, do what its last line says: report paused with that line, or run it again.'
+WAIT='Run each test command in a call of its own, and it starts once the machine has room for it: when its call moves to the background, wait for it there and never start it a second time, and when it exits 75, do what its last line says: report paused with that line, or run it again.'
 
 setup() {
   sandbox
@@ -16,7 +16,7 @@ setup() {
   mkdir -p "$TEAM_HOME/tasks"
   : >"$TEAM_HOME/ledger.jsonl"
   # Neither project routes a test command, so a brief's tests line is its form's own; the test of
-  # the wait for memory drops the key.
+  # the wait for room drops the key.
   cat >"$TEAM_HOME/projects.toml" <<'TOML'
 [conv]
 repo = "Chan-Software-Services/Conventioner"
@@ -3120,7 +3120,7 @@ $nothing
   refute_grep -F -e team-ci-run -e "CI's run" "$output"
 }
 
-@test "a builder's tests line ends with what a wait for memory looks like unless its project's list of test commands is empty, in each of the line's forms" {
+@test "a builder's tests line ends with what a wait for room looks like unless its project's list of test commands is empty, in each of the line's forms" {
   local ran='Run only the tests your change reaches, never the whole suite, which' named='`make test-changed` on the packages you changed'
   local form keys line list name=0
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
