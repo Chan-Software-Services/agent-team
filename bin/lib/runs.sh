@@ -5,10 +5,11 @@
 # An entry is a directory <id>/ of $RUNS_DIR, the id 12 lowercase hex digits:
 #   lock        held by flock(1) from the entry's making to its maker's end
 #   entry.json  {id, kind, seed_kind, exclusive, task, role, label, pid, since, asked,
-#               state, estimate_bytes, admitted}: state is queued (waiting for the
+#               state, estimate_bytes, cores, admitted}: state is queued (waiting for the
 #               heavy-run lock), waiting (for memory) or admitted; since (made), asked
 #               (first waited for memory) and admitted are UTC "YYYY-MM-DDTHH:MM:SSZ";
-#               seed_kind, task, role, asked, estimate_bytes and admitted may be null
+#               seed_kind, task, role, asked, estimate_bytes, cores and admitted may be
+#               null
 #   use         "<use bytes> <peak bytes>", written by the maker's sampler through a
 #               temporary file renamed over it; missing or malformed, both read 0
 # Beside the entries, the file pass is what team-capacity's last pass over the table said.
@@ -72,7 +73,7 @@ runs_make() {
        {id: $id, kind: $kind, seed_kind: null, exclusive: $exclusive, task: ($task | named),
         role: ($role | named), label: $label, pid: $pid, since: $since,
         asked: (if $state == "waiting" then $since else null end),
-        state: $state, estimate_bytes: null, admitted: null}' >"$dir/entry.json"; then
+        state: $state, estimate_bytes: null, cores: null, admitted: null}' >"$dir/entry.json"; then
     # shellcheck disable=SC2034 # the sourcing script reads it
     RUNS_ID=$id
     return 0
