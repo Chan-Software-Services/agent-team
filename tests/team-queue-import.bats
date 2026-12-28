@@ -74,7 +74,7 @@ removed 6 files from tasks/queued/"
 ["proposal-proposed","t5-review-notes-2",null,null,null,null]
 ["finding-recorded","T5/2026-12-01T09:30:00Z/1",null,null,"change",true]'
   # The front matter's fields, the .md left off a proposal named in after or takes.
-  assert_equal "$(jq -c 'select(.event == "proposal-proposed" and .proposal == "bootstrap-drill") | del(.ts, .prev, .v, .body)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed" and .proposal == "bootstrap-drill") | del(.ts, .prev, .v, .writer, .body)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"team","event":"proposal-proposed","proposal":"bootstrap-drill","kind":"work","project":"proj","summary":"drill the bootstrap on a clean machine","priority":3,"size":"M","after":["T2 merged","node-pin"],"waits":"Daniel'"'"'s spare laptop","guarded":"ci, deploy","alone":true,"takes":["drill-notes"]}'
   assert_equal "$(jq -c 'select(.event == "proposal-proposed") | [.proposal, .kind, .from]' "$TEAM_HOME/ledger.jsonl")" \
     '["bootstrap-drill","work",null]

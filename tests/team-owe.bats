@@ -45,7 +45,7 @@ named() {
 
 # The ledger's item-closed lines, with no ts, one per line.
 closes() {
-  jq -c 'select(.event == "item-closed") | del(.ts, .v, .prev, .writer, .machine)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "item-closed") | del(.ts, .v, .writer, .prev, .writer, .machine)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # Append the events given, one JSON object each, to the ledger by hand, so the test's teamd is

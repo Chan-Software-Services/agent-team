@@ -281,14 +281,14 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE=''
 # running teamd serve's, which teamd ledger append asks (crates/teamd/src/client.rs), and an append
 # while it is down dies with "teamd is not running for <home>: ...". The event must meet the ledger
 # contract (team-model's table, generated as bin/lib/ledger-contract.json), the calling script must
-# be its kind's writer, and it may not hold v or prev, which teamd writes: it appends the event's
-# compact line, its keys in the order given, with "v" (the version team-model's rename.rs names, 2)
-# and "prev" (the hash chain) after them. No string in it may hold what the records hook refuses (an
-# address at a public provider), since the ledger is append-only and that line would fail every
-# later commit of it: an event that holds an address is first refused here when it holds no object
-# or more than one, then checked against the contract by teamd ledger check, then for the address,
-# so the refusals come in the order they always did. These checks read the event alone, before the
-# lock.
+# be its kind's writer, and it may not hold v, writer or prev, which teamd writes: it appends the
+# event's compact line, its keys in the order given, with "writer" (the calling script), "v" (the
+# schema version, team-model's CURRENT_VERSION) and "prev" (the hash chain) after them.
+# No string in it may hold what the records hook refuses (an address at a public provider), since
+# the ledger is append-only and that line would fail every later commit of it: an event that holds
+# an address is first refused here when it holds no object or more than one, then checked against
+# the contract by teamd ledger check, then for the address, so the refusals come in the order they
+# always did. These checks read the event alone, before the lock.
 # Under the lock, the event of a writer in bin/lib/lifecycle.json's refusing_writers is checked
 # against the task's state in the replay teamd's writer holds, not the ledger read afresh, so no
 # other writer appends between the check and the append. An event the table takes is appended with

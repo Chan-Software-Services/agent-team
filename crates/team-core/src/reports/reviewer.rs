@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 use team_model::contract::{CONTRACT, FieldType};
+use team_model::event::Review;
 use team_model::report::{Done, Gate, ReviewVerdict, ReviewWord};
 use team_model::role::Role;
 use team_model::session::TaskSession;
@@ -54,7 +55,7 @@ pub struct Reviewed {
 pub fn sends_back(pending: &[Value]) -> bool {
     pending
         .iter()
-        .filter(|event| event.get("event").is_some_and(|kind| kind == "review"))
+        .filter(|event| event.get("event").is_some_and(|kind| kind == Review::KIND))
         .any(|review| {
             SERIOUS.iter().any(|kind| {
                 review

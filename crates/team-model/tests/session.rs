@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use team_model::event::{Event, EventKind};
+use team_model::event::{Event, EventKind, Recorded};
 use team_model::ids::{TaskId, Ts};
 use team_model::role::Role;
 use team_model::session::{
@@ -13,6 +13,7 @@ fn event(task: &str, kind: &str, fields: &Value) -> Event {
     Event {
         ts: Ts::new("2026-12-04T10:00:00Z").expect("a ts"),
         task: TaskId::new(task).expect("a task id"),
+        writer: Recorded::NotRecorded,
         kind: EventKind::read(kind, fields).expect("the event's fields"),
     }
 }
@@ -159,7 +160,7 @@ fn a_launch_holds_its_fields_and_a_later_launch_of_the_same_role_ticket_and_proj
         launch("T7", "bbbb2222", "builder", Some("02"), "brief-build-02"),
         launch("T7", "cccc3333", "reviewer", None, "brief-review"),
         launch("T8", "dddd4444", "builder", Some("01"), "brief-build-01"),
-        event("T7", "no-such-kind", &json!({})),
+        event("T7", "failed", &json!({"reason": "x"})),
         launch(
             "T7",
             "eeee5555",

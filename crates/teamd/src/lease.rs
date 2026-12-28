@@ -8,10 +8,11 @@ use team_api::wire::{
 };
 use team_core::lease::{Done, Leases, Place, Ports, Shown};
 use team_model::error::{Error, TeamdReason};
+use team_model::event::LedgerAccepted;
 use team_model::ids::TaskId;
 use team_model::lease::{Accepted, Anchor, Ask, Typed};
 
-pub const ACCEPTED_KIND: &str = "ledger-accepted";
+pub const ACCEPTED_KIND: &str = LedgerAccepted::KIND;
 pub const WRITER: &str = "teamd";
 
 pub trait LeasePorts {

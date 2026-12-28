@@ -1,14 +1,20 @@
 use std::borrow::Cow;
 
-use serde_json::{Map, Number, Value};
+use serde_json::{Number, Value};
 
-use crate::contract::{CONTRACT, FieldType, whole_number_string};
+use crate::contract::{CONTRACT, FieldType, KindSpec, whole_number_string};
 use crate::error::{Error, LedgerReason};
-use crate::event::{Event, EventKind};
+use crate::event::{Event, EventKind, LegacyKind, Recorded};
 use crate::ids::{TaskId, Ts};
 use crate::rename;
 
-pub const CURRENT_VERSION: u64 = rename::VERSION;
+type Step = fn(Value) -> Value;
+
+const STEPS: [Step; 3] = [numbers_step, names_step, no_writer_step];
+
+pub const CURRENT_VERSION: u64 = STEPS.len() as u64;
+
+const WRITER_RECORDED_FROM: u64 = 3;
 
 pub fn version(number: usize, line: &Value) -> Result<u64, Error> {
     match line.get("v") {
@@ -37,46 +43,62 @@ pub fn upcast(number: usize, line: &Value) -> Result<Event, Error> {
         .map_err(|error| unreadable(number, error.to_string()))?;
     let task = TaskId::new(text(number, line, "task")?)
         .map_err(|error| unreadable(number, error.to_string()))?;
-    let line = rename::wire_upcast(line);
-    let kind = text(number, &line, "event")?;
-    let read = if version == 0 {
-        Cow::Owned(from_version_0(kind, &line))
+    let line = in_the_current_version(version, line);
+    let writer = if version < WRITER_RECORDED_FROM {
+        Recorded::NotRecorded
     } else {
-        Cow::Borrowed(&line)
+        Recorded::Known(text(number, &line, "writer")?.to_owned())
     };
-    let kind = EventKind::read(kind, &read)
-        .map_err(|error| unreadable(number, format!("a {kind}: {error}")))?;
-    Ok(Event { ts, task, kind })
+    let kind = text(number, &line, "event")?;
+    let kind = match LegacyKind::from_name(kind).filter(|_| version == 0) {
+        Some(legacy) => EventKind::Legacy(legacy),
+        None => {
+            EventKind::read(kind, &line).map_err(|error| unreadable(number, error.to_string()))?
+        }
+    };
+    Ok(Event {
+        ts,
+        task,
+        writer,
+        kind,
+    })
 }
 
-fn from_version_0(kind: &str, line: &Value) -> Value {
-    let (Some(spec), Value::Object(object)) = (CONTRACT.kind(kind), line) else {
-        return line.clone();
-    };
-    let types = spec.field_types();
-    let mut upgraded = Map::new();
-    for (name, value) in object {
-        let want = types
-            .iter()
-            .find(|(field, _)| field == name)
-            .map(|(_, want)| *want);
-        let value = match want {
-            Some(FieldType::Numbers) => numbers_from_strings(value),
-            Some(
-                FieldType::Id
-                | FieldType::String
-                | FieldType::Number
-                | FieldType::Array
-                | FieldType::Object
-                | FieldType::Boolean
-                | FieldType::Digits
-                | FieldType::OneOf(_),
-            )
-            | None => value.clone(),
-        };
-        upgraded.insert(name.clone(), value);
+fn in_the_current_version(version: u64, line: &Value) -> Cow<'_, Value> {
+    (0..)
+        .zip(STEPS)
+        .filter(|(from, _)| *from >= version)
+        .fold(Cow::Borrowed(line), |line, (_, step)| {
+            Cow::Owned(step(line.into_owned()))
+        })
+}
+
+fn numbers_step(mut line: Value) -> Value {
+    let types = line
+        .get("event")
+        .and_then(Value::as_str)
+        .and_then(|kind| CONTRACT.kind(rename::new_kind(kind).unwrap_or(kind)))
+        .map(KindSpec::field_types)
+        .unwrap_or_default();
+    for (field, want) in types {
+        if want == FieldType::Numbers
+            && let Some(value) = line.get_mut(field)
+        {
+            *value = numbers_from_strings(value);
+        }
     }
-    Value::Object(upgraded)
+    line
+}
+
+fn names_step(line: Value) -> Value {
+    rename::wire_upcast(&line)
+}
+
+fn no_writer_step(mut line: Value) -> Value {
+    if let Value::Object(fields) = &mut line {
+        fields.remove("writer");
+    }
+    line
 }
 
 fn numbers_from_strings(value: &Value) -> Value {

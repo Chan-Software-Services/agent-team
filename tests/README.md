@@ -163,8 +163,8 @@ For `team post`, `team ask`, `team answer`, `team word`, `team conversation`, `t
 `tests/teamd-build.bats` tests `bin/lib/teamd.sh` itself on a copied code tree with a stub `cargo`, `TEAM_TEAMD`, `TEAM_CLI` and `TEAM_DOOR_DISCORD` unset; it runs none of the real binaries, so it names stand-ins for the three before it loads the helpers, and starts no build of this checkout's.
 `tests/fold-check.bats` unsets `TEAM_TEAMD` once, to run a copy of `tests/fold-check` against a stand-in `teamd` in that copy's `target/`, as a session runs it.
 `with_lifecycle_from <time|null>` sets a test's lifecycle cutover through `TEAM_LIFECYCLE_FROM` alone, which `teamd` reads in place of `lifecycle.json`'s `lifecycle_from` at its start, and stops the home's running service, so the next append's service reads it.
-A test that compares a whole ledger line deletes the chain fields `v` and `prev` with `ts` (`del(.ts, .v, .prev)`), so it holds whichever writer appended the line.
-A test that writes fixture lines into the ledger by hand after appended ones checks it with `check_passes_unchained`, `team-log --check` of a copy without `v` and `prev`, since the chain names a line written after it began outside `teamd`'s append.
+A test that compares a whole ledger line deletes the fields the append adds, `v`, `writer` and `prev`, with `ts` (`del(.ts, .v, .writer, .prev)`), so it holds whichever program logged the line.
+A test that writes fixture lines into the ledger by hand after appended ones checks it with `check_passes_unchained`, `team-log --check` of a copy without `v`, `writer` and `prev`, since the chain names a line written after it began outside `teamd`'s append.
 `tests/helpers/common.bash` documents the helpers.
 A test that needs an address uses `example.com`, `example.invalid` or another fixture domain `bin/lib/data-check`'s header lists, and builds one at a real provider from a variable, so the file never holds one written out.
 No test reaches 1Password or production.

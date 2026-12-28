@@ -83,6 +83,7 @@ LINES
 
 @test "a line in the new names passes unchanged, and so does one that is no event or names no door reference" {
   local given='{"v":2,"prev":"00","ts":"2026-10-01T00:00:00Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"1561000000000000001"}}
+{"ts":"2026-10-01T00:00:30Z","task":"T1","event":"walk-message","message":{"door":"discord","id":"1561000000000000006"},"writer":"team-log","v":3,"prev":"00"}
 {"ts":"2026-10-01T00:01:00Z","task":"T1","event":"attachment-posted","conversation_kind":"task","conversation":{"door":"discord","id":"1561000000000000002"},"message":{"door":"discord","id":"1561000000000000003"},"file":"shot.png"}
 {"ts":"2026-10-01T00:02:00Z","task":"T1","event":"ci","url":"https://github.com/owner/proj/pull/5","head":"1111111","outcome":"pass"}
 {"ts":"2026-10-01T00:03:00Z","task":"T1","event":"asked","id":"ask-1","text":"A fixture question?","discord_message":"not digits"}
