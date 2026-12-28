@@ -149,10 +149,10 @@ Refused, exit 3, and nothing runs: "the session file <file> names a calls that i
 false"; "the session file <file> gives a call a write set of its own, which needs Linux"; a call
 file that a session file's own refusals, above, would refuse; "the call file <file> names no
 writes"; "the call's lock <file> is a link, no regular file, another user's, or writable by group
-or others", "cannot read the call's lock <file>: <error>" and "cannot take the call's lock <file>:
-<error>"; "cannot start the call's keeper: <error>" and "cannot keep what the call leaves behind:
-<error>". "the call's keeper ended before its shell" is exit 3 too, but there the command may have
-run.
+or others", "cannot read the call's lock <file>: <error>", also for one removed while the call
+waited for it, and "cannot take the call's lock <file>: <error>"; "cannot start the call's keeper:
+<error>" and "cannot keep what the call leaves behind: <error>". "the call's keeper ended before its
+shell" is exit 3 too, but there the command may have run.
 Not held: a keeper killed by its pid, which frees the lock while its call's processes run on,
 though still in their domain; and what a broker outside the domain runs for the call, which no
 keeper adopts.
@@ -422,6 +422,10 @@ def call_lock(call):
         fcntl.flock(fd, fcntl.LOCK_SH)
     except OSError as error:
         raise Refused(f"cannot take the call's lock {path}: {error.strerror}") from error
+    # The guard removes a call that has ended under the lock this waited for, and what the call held
+    # may be another's by now.
+    if os.fstat(fd).st_nlink == 0:
+        raise Refused(f"cannot read the call's lock {path}: {os.strerror(errno.ENOENT)}")
     return fd
 
 

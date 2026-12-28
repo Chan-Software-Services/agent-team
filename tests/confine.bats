@@ -2074,6 +2074,18 @@ marked_call() {
   refused_call "the call's lock $lock is a link, no regular file, another user's, or writable by group or others"
 }
 
+@test "calls: a call the guard ends while it waits for its lock is refused, and nothing runs" {
+  needs_writes
+  lead_box
+  local call=$SDIR/calls/toolu_1.json lock=$SDIR/calls/toolu_1.lock
+  call_file toolu_1
+  seams
+  with CONFINE_TEST_CALL_ENDED="$call"
+  confined "$WT" --session "$SFILE" --shell -- -c $'touch .scratch/ran\n# team-agent toolu_1'
+  assert_equal "$status: $stderr" "3: confine: cannot read the call's lock $lock: No such file or directory"
+  [[ ! -e $WT/.scratch/ran && ! -e $call && ! -e $lock ]]
+}
+
 @test "calls: off Linux, which has no keeper, a session file that says calls is refused, and nothing runs" {
   lead_box
   seams
