@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use team_core::findings::{self, DROPPED, Recorded, Recording, Shown};
 use team_core::replay::{Machine, Replay};
 use team_model::error::Class;
-use team_model::event::FindingFate;
+use team_model::event::{FindingFate, NewEvent};
 use team_model::finding::FindingState;
 use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
 use team_model::proposal::ProposalState;
@@ -133,7 +133,7 @@ impl Ledger {
         if let Recorded::Record { body, events, .. } = &recorded {
             self.bodies.insert(BodyHash::of(body), body.clone());
             for event in events {
-                self.line(event);
+                self.line(&value(event));
             }
         }
         recorded
@@ -176,13 +176,21 @@ fn lines(recorded: &Recorded) -> Vec<String> {
     }
 }
 
+fn value(event: &NewEvent) -> Value {
+    Value::Object(event.object().expect("an event"))
+}
+
+fn values(events: &[NewEvent]) -> Vec<Value> {
+    events.iter().map(value).collect()
+}
+
 fn kinds(recorded: &Recorded) -> Vec<String> {
     let Recorded::Record { events, .. } = recorded else {
         return Vec::new();
     };
     events
         .iter()
-        .map(|event| event["event"].as_str().unwrap_or_default().to_owned())
+        .map(|event| event.kind().kind().to_owned())
         .collect()
 }
 
@@ -223,7 +231,7 @@ fn a_design_watch_projects_notes_are_proposed_waiting_on_the_triage_each_copied_
     let Recorded::Record { events, .. } = &recorded else {
         panic!("a record")
     };
-    let mut proposed = events[0].clone();
+    let mut proposed = value(&events[0]);
     let object = proposed.as_object_mut().expect("an object");
     object.remove("body");
     assert_eq!(
@@ -236,7 +244,7 @@ fn a_design_watch_projects_notes_are_proposed_waiting_on_the_triage_each_copied_
         })
     );
     assert_eq!(
-        events[3],
+        value(&events[3]),
         json!({
             "ts": NOW, "task": "T7", "event": "finding-recorded",
             "finding": "T7/2026-11-15T10:00:00Z/7", "proposal": "proj-t7-review-notes",
@@ -292,9 +300,9 @@ fn another_projects_notes_are_approved_by_rule_and_kept_at_once_t713() {
     let Recorded::Record { events, .. } = &recorded else {
         panic!("a record")
     };
-    assert_eq!(events[1]["by"], json!("rule"));
-    assert_eq!(events[3]["fate"], json!("patch"));
-    assert_eq!(events[3]["proposal"], json!("proj-t7-review-notes"));
+    assert_eq!(value(&events[1])["by"], json!("rule"));
+    assert_eq!(value(&events[3])["fate"], json!("patch"));
+    assert_eq!(value(&events[3])["proposal"], json!("proj-t7-review-notes"));
     assert_eq!(
         ledger.proposal_state("proj-t7-review-notes"),
         Some(ProposalState::Approved)
@@ -722,22 +730,26 @@ fn triage_keeps_a_finding_in_a_proposal_or_lets_it_go_once() {
     let three = finding(&format!("T7/{AT}/3"));
     let five = finding(&format!("T7/{AT}/5"));
     let notes = proposal("proj-t7-review-notes");
-    let kept = findings::triage(
-        &ledger.replay,
-        &three,
-        FindingFate::Design,
-        Some(&notes),
-        &ts(NOW),
-    )
-    .expect("kept");
+    let kept = value(
+        &findings::triage(
+            &ledger.replay,
+            &three,
+            FindingFate::Design,
+            Some(&notes),
+            &ts(NOW),
+        )
+        .expect("kept"),
+    );
     assert_eq!(
         kept,
         json!({"ts": NOW, "task": "T7", "event": "finding-triaged", "finding": three,
             "fate": "design", "proposal": "proj-t7-review-notes"})
     );
     ledger.line(&kept);
-    let dropped =
-        findings::triage(&ledger.replay, &five, FindingFate::Drop, None, &ts(NOW)).expect("let go");
+    let dropped = value(
+        &findings::triage(&ledger.replay, &five, FindingFate::Drop, None, &ts(NOW))
+            .expect("let go"),
+    );
     assert_eq!(
         dropped,
         json!({"ts": NOW, "task": "T7", "event": "finding-triaged", "finding": five, "fate": "drop"})
@@ -808,9 +820,10 @@ fn a_pending_finding_expires_14_days_after_its_review_and_its_proposal_left_with
     recorded_pending(&mut ledger);
     assert_eq!(
         findings::expiries(&ledger.replay, at("2026-11-29T09:59:59Z")).expect("expiries"),
-        Vec::<Value>::new()
+        Vec::<NewEvent>::new()
     );
-    let due = findings::expiries(&ledger.replay, at("2026-11-29T10:00:00Z")).expect("expiries");
+    let due =
+        values(&findings::expiries(&ledger.replay, at("2026-11-29T10:00:00Z")).expect("expiries"));
     assert_eq!(
         due,
         [
@@ -836,7 +849,7 @@ fn a_pending_finding_expires_14_days_after_its_review_and_its_proposal_left_with
     assert_eq!(listed[0].ended, Some(ts("2026-11-29T10:00:00Z")));
     assert_eq!(
         findings::expiries(&ledger.replay, at("2026-12-29T10:00:00Z")).expect("expiries"),
-        Vec::<Value>::new()
+        Vec::<NewEvent>::new()
     );
 }
 
@@ -845,25 +858,31 @@ fn a_kept_finding_holds_its_proposal_and_one_let_go_with_the_rest_expired_drops_
     let mut ledger = Ledger::new();
     recorded_pending(&mut ledger);
     let three = finding(&format!("T7/{AT}/3"));
-    let kept = findings::triage(
-        &ledger.replay,
-        &three,
-        FindingFate::Patch,
-        Some(&proposal("proj-t7-review-notes")),
-        &ts(NOW),
-    )
-    .expect("kept");
+    let kept = value(
+        &findings::triage(
+            &ledger.replay,
+            &three,
+            FindingFate::Patch,
+            Some(&proposal("proj-t7-review-notes")),
+            &ts(NOW),
+        )
+        .expect("kept"),
+    );
     ledger.line(&kept);
-    let due = findings::expiries(&ledger.replay, at("2026-12-01T00:00:00Z")).expect("expiries");
+    let due =
+        values(&findings::expiries(&ledger.replay, at("2026-12-01T00:00:00Z")).expect("expiries"));
     assert_eq!(due.len(), 1);
     assert_eq!(due[0]["finding"], json!(format!("T7/{AT}/5")));
 
     let mut ledger = Ledger::new();
     recorded_pending(&mut ledger);
-    let gone = findings::triage(&ledger.replay, &three, FindingFate::Drop, None, &ts(NOW))
-        .expect("let go");
+    let gone = value(
+        &findings::triage(&ledger.replay, &three, FindingFate::Drop, None, &ts(NOW))
+            .expect("let go"),
+    );
     ledger.line(&gone);
-    let due = findings::expiries(&ledger.replay, at("2026-12-01T00:00:00Z")).expect("expiries");
+    let due =
+        values(&findings::expiries(&ledger.replay, at("2026-12-01T00:00:00Z")).expect("expiries"));
     assert_eq!(
         due.iter()
             .map(|event| event["event"].as_str().unwrap_or_default())
@@ -879,7 +898,7 @@ fn an_approved_review_notes_proposal_is_never_dropped_by_expiry() {
     ledger.record(&Ledger::recording(AT, Some(REVIEW), false));
     assert_eq!(
         findings::expiries(&ledger.replay, at("2026-12-29T10:00:00Z")).expect("expiries"),
-        Vec::<Value>::new()
+        Vec::<NewEvent>::new()
     );
 }
 

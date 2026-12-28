@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use serde_json::Value;
 use team_api::wire::{
     PreferenceItem, PreferenceListAnswer, PreferenceProposeAnswer, PreferenceProposeRequest,
     PreferenceSettleAnswer, PreferenceSettleRequest, PushDue,
@@ -12,7 +11,7 @@ use team_core::preferences::{self, Entry, Preferences};
 use team_core::writer::{Batch, Batched, Writer};
 use team_core::{items, ledger};
 use team_model::error::{Error, ItemReason, TeamdReason};
-use team_model::event::PreferenceState;
+use team_model::event::{NewEvent, PreferenceState};
 use team_model::ids::{ActKey, AskId, DoorRef, TEAM_TASK, TaskId, Ts};
 use team_model::lease::PREFERENCES;
 use team_model::preference::{
@@ -369,11 +368,11 @@ fn asked(
         .map(|(id, proposal)| held.listed(*id, proposal))
         .collect();
     let question = question(&listed);
-    let lines: Vec<Value> = numbered
+    let lines: Vec<NewEvent> = numbered
         .iter()
         .map(|(id, proposal)| preferences::proposed_line(at, *id, ask, proposal))
         .collect();
-    append(platform, writer, &lines, None)?;
+    append(platform, writer, lines, None)?;
     write_file(platform, writer);
     Ok(PreferenceProposeAnswer {
         ask: ask.to_owned(),
@@ -423,7 +422,7 @@ fn settled(
         .preferences
         .plan(id.as_str(), &read.verdicts)
         .map_err(|unsettled| refused(unsettled.to_string()))?;
-    let mut lines: Vec<Value> = changes
+    let mut lines: Vec<NewEvent> = changes
         .into_iter()
         .map(|change| preferences::settled_line(at, change, message))
         .collect();
@@ -441,7 +440,7 @@ fn settled(
         lines.push(answered);
     } else {
         let answered = Answered {
-            ts: at.as_str(),
+            ts: at,
             task,
             id: id.as_str(),
             answer: content,
@@ -452,7 +451,7 @@ fn settled(
         };
         lines.extend(answered.lines());
     }
-    let batched = append(platform, writer, &lines, Some(act.as_str()))?;
+    let batched = append(platform, writer, lines, Some(act.as_str()))?;
     write_file(platform, writer);
     Ok(reading(
         &writer.replay().preferences,
@@ -549,12 +548,12 @@ fn summary(held: &Preferences, proposal: &Proposal) -> String {
 fn append(
     platform: &dyn Platform,
     writer: &mut Writer,
-    lines: &[Value],
+    events: Vec<NewEvent>,
     key: Option<&str>,
 ) -> Result<Batched, Error> {
     let batch = Batch {
         writer: WRITER.to_owned(),
-        events: lines.iter().map(Value::to_string).collect(),
+        events,
         wait: Some(APPEND_WAIT),
         key: key.map(str::to_owned),
     };

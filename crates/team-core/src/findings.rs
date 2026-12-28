@@ -1,11 +1,14 @@
 use std::collections::{HashMap, HashSet};
 
 use jiff::Timestamp;
-use serde_json::{Value, json};
 use team_model::error::{Error, ItemReason};
-use team_model::event::{Event, EventKind, FindingFate, FindingNote, ProposalKind};
+use team_model::event::{
+    Event, EventKind, FindingExpired, FindingFate, FindingNote, FindingRecorded, FindingTriaged,
+    NewEvent, ProposalAmended, ProposalApproved, ProposalApprovedBy, ProposalDropped, ProposalKind,
+    ProposalProposed, ProposalSize,
+};
 use team_model::finding::{self, FindingInput, FindingState};
-use team_model::ids::{BodyHash, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
+use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
 use team_model::proposal::ProposalState;
 
 use crate::replay::Replay;
@@ -335,14 +338,14 @@ pub struct Recording {
     pub design_watch: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Recorded {
     Nothing(String),
     Already(String),
     Record {
         proposal: ProposalId,
         body: Vec<u8>,
-        events: Vec<Value>,
+        events: Vec<NewEvent>,
         lines: Vec<String>,
     },
 }
@@ -440,13 +443,22 @@ pub fn record(
     let body = match state {
         None => {
             let body = format!("# {task_id}'s review notes\n\n{section}");
-            events.push(json!({
-                "ts": at, "task": TEAM_TASK, "event": "proposal-proposed", "proposal": proposal,
-                "kind": ProposalKind::ReviewNotes.as_str(), "project": project,
-                "summary": format!("{project}: {task_id}'s review notes, the plain notes its PR merged with, for a follow-up"),
-                "priority": 3, "size": "S", "body": BodyHash::of(body.as_bytes()),
-                "after": [format!("{task_id} merged")], "from": [task_id],
-            }));
+            let proposed = ProposalProposed {
+                after: Some(vec![format!("{task_id} merged")]),
+                from: Some(vec![task_id.clone()]),
+                ..ProposalProposed::new(
+                    proposal.clone(),
+                    ProposalKind::ReviewNotes,
+                    project.to_owned(),
+                    format!(
+                        "{project}: {task_id}'s review notes, the plain notes its PR merged with, for a follow-up"
+                    ),
+                    3,
+                    ProposalSize::Small,
+                    BodyHash::of(body.as_bytes()),
+                )
+            };
+            events.push(NewEvent::team(at, proposed));
             body
         }
         Some(_) => {
@@ -465,30 +477,40 @@ pub fn record(
             }
             body.push('\n');
             body.push_str(&section);
-            events.push(json!({
-                "ts": at, "task": TEAM_TASK, "event": "proposal-amended", "proposal": proposal,
-                "body": BodyHash::of(body.as_bytes()),
-            }));
+            let amended = ProposalAmended {
+                body: Some(BodyHash::of(body.as_bytes())),
+                ..ProposalAmended::new(proposal.clone())
+            };
+            events.push(NewEvent::team(at, amended));
             body
         }
     };
     let approve = !recording.design_watch && state != Some(ProposalState::Approved);
     if approve {
-        events.push(json!({
-            "ts": at, "task": TEAM_TASK, "event": "proposal-approved", "proposal": proposal,
-            "by": "rule",
-        }));
+        let approved = ProposalApproved {
+            proposal: proposal.clone(),
+            by: ProposalApprovedBy::Rule,
+            message: None,
+            note: None,
+        };
+        events.push(NewEvent::team(at, approved));
     }
     for (queued, finding) in notes.iter().zip(&ids) {
-        events.push(json!({
-            "ts": at, "task": task_id, "event": "finding-recorded", "finding": finding,
-            "proposal": proposal, "note": queued.note.as_str(), "design": queued.design,
-        }));
+        let found = FindingRecorded {
+            finding: finding.clone(),
+            proposal: proposal.clone(),
+            note: queued.note,
+            design: queued.design,
+        };
+        events.push(NewEvent::new(at, task_id, found));
         if !recording.design_watch {
-            events.push(json!({
-                "ts": at, "task": task_id, "event": "finding-triaged", "finding": finding,
-                "fate": FindingFate::Patch.as_str(), "proposal": proposal,
-            }));
+            let triaged = FindingTriaged {
+                finding: finding.clone(),
+                fate: FindingFate::Patch,
+                proposal: Some(proposal.clone()),
+                note: None,
+            };
+            events.push(NewEvent::new(at, task_id, triaged));
         }
     }
     let numbers: Vec<String> = notes
@@ -682,7 +704,7 @@ pub fn triage(
     fate: FindingFate,
     proposal: Option<&ProposalId>,
     at: &Ts,
-) -> Result<Value, Error> {
+) -> Result<NewEvent, Error> {
     let input = match fate {
         FindingFate::Patch | FindingFate::Design => FindingInput::Keep,
         FindingFate::Drop => FindingInput::LetGo,
@@ -694,10 +716,6 @@ pub fn triage(
         .get(finding)
         .map(|facts| facts.task.clone())
         .ok_or_else(|| refused(format!("finding {finding} was never recorded")))?;
-    let mut event = json!({
-        "ts": at, "task": task, "event": "finding-triaged", "finding": finding,
-        "fate": fate.as_str(),
-    });
     match (fate, proposal) {
         (FindingFate::Drop, None) => {}
         (FindingFate::Drop, Some(_)) => {
@@ -726,12 +744,15 @@ pub fn triage(
                     )));
                 }
             }
-            if let Some(object) = event.as_object_mut() {
-                object.insert("proposal".to_owned(), json!(proposal));
-            }
         }
     }
-    Ok(event)
+    let triaged = FindingTriaged {
+        finding: finding.clone(),
+        fate,
+        proposal: proposal.cloned(),
+        note: None,
+    };
+    Ok(NewEvent::new(at, &task, triaged))
 }
 
 fn due(review: &Ts, now: Timestamp) -> bool {
@@ -740,7 +761,7 @@ fn due(review: &Ts, now: Timestamp) -> bool {
     })
 }
 
-pub fn expiries(replay: &Replay, now: Timestamp) -> Result<Vec<Value>, Error> {
+pub fn expiries(replay: &Replay, now: Timestamp) -> Result<Vec<NewEvent>, Error> {
     let at = Ts::new(format!("{now:.0}"))?;
     let listed = replay.findings.listed();
     let due: HashSet<&FindingId> = listed
@@ -749,14 +770,15 @@ pub fn expiries(replay: &Replay, now: Timestamp) -> Result<Vec<Value>, Error> {
         .filter(|found| due(&found.review, now))
         .map(|found| &found.finding)
         .collect();
-    let mut events: Vec<Value> = listed
+    let mut events: Vec<NewEvent> = listed
         .iter()
         .filter(|found| due.contains(&found.finding))
         .map(|found| {
-            json!({
-                "ts": at, "task": found.task, "event": "finding-expired",
-                "finding": found.finding,
-            })
+            let expired = FindingExpired {
+                finding: found.finding.clone(),
+                note: None,
+            };
+            NewEvent::new(&at, &found.task, expired)
         })
         .collect();
     for proposal in replay.queue.proposals().proposals() {
@@ -770,10 +792,12 @@ pub fn expiries(replay: &Replay, now: Timestamp) -> Result<Vec<Value>, Error> {
                 && matches!(found.state, FindingState::Pending | FindingState::Kept)
         });
         if recorded && !holds {
-            events.push(json!({
-                "ts": at, "task": TEAM_TASK, "event": "proposal-dropped",
-                "proposal": proposal.id, "reason": DROPPED,
-            }));
+            let dropped = ProposalDropped {
+                proposal: proposal.id.clone(),
+                reason: DROPPED.to_owned(),
+                note: None,
+            };
+            events.push(NewEvent::team(&at, dropped));
         }
     }
     Ok(events)

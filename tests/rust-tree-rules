@@ -25,6 +25,10 @@
 # A word counts only when no letter, digit or underscore stands before it (a name of an outside
 # system, and a word that starts with a dot or ::, counts anywhere). team-core is held for every
 # kind, team-model for every kind but names, and teamd, which is the process, for files alone.
+# Of "The record", it counts as the kind event-key, in each .rs file under src/ of every crate but
+# team-model's event module (src/event.rs and src/event/), whose typed event is the one way a ledger
+# line is built, the lines that write the key by name: "event": in a JSON literal or in a string, or
+# insert("event".
 # Test code is not read: a file named tests.rs, and the item under a #[cfg(test)] in column 1, to
 # the next ] in column 1 when a line of it in column 1 ends in [ (a table), to the next } in
 # column 1 when it opens a block, else to the line that its ; or {} ends. A line that starts or
@@ -71,6 +75,7 @@ cd "$tree"
 
 why="(docs/rust-core.md, Comments and unsafe)"
 cite="(docs/rust-core.md, Crates and their rules)"
+record_cite="(docs/rust-core.md, The record)"
 ports_cite="(docs/rust-core.md, Ports and adapters)"
 broken=()
 
@@ -131,6 +136,7 @@ counted_lines() {
       names = "discord|claude|github|opencode|systemd|launchd|macos|linux"
     }
     function count(kind) { print FILENAME, kind, FNR }
+    BEGIN { event_key = "\\\\?\"event\\\\?\"[[:space:]]*:|insert\\(\"event\"" }
     # Reads a line for raw strings, leaving in raw what closes the one still open after it, else "".
     # A whole string or a quote character is passed over, so that an r" inside one opens nothing.
     function read_raw_strings(line,    at, token) {
@@ -154,6 +160,8 @@ counted_lines() {
       skipping = raw = ""
       daemon = FILENAME ~ /^crates\/teamd\//
       core = FILENAME ~ /^crates\/team-core\//
+      other = !daemon && !core && FILENAME !~ /^crates\/team-model\//
+      typed = FILENAME ~ /^crates\/team-model\/src\/event(\.rs$|\/)/
     }
     skipping != "" {
       began_in_raw = raw != ""
@@ -170,6 +178,8 @@ counted_lines() {
     }
     skipping == "to its close" { if ($0 ~ closer) skipping = ""; next }
     /^#\[cfg\(test\)\]/ { skipping = "to its block"; next }
+    !typed && $0 ~ event_key { count("event-key") }
+    other { next }
     $0 ~ files { count("files") }
     daemon { next }
     $0 ~ process { count("process") }
@@ -182,8 +192,8 @@ counted_lines() {
 }
 
 sources=()
-for crate in team-model team-core teamd; do
-  [[ ! -d crates/$crate/src ]] || sources+=("crates/$crate/src")
+for crate_sources in crates/*/src; do
+  [[ ! -d $crate_sources ]] || sources+=("$crate_sources")
 done
 counted=""
 if ((${#sources[@]})); then
@@ -240,7 +250,7 @@ if [[ -f $list ]]; then
     number=$((number + 1))
     ((!top)) || [[ $line != '#'* ]] || continue
     top=0
-    if [[ ! $line =~ ^([^ ]+)\ (files|process|env|net|os|clock|names|stand-in)\ (0|[1-9][0-9]*)$ ]]; then
+    if [[ ! $line =~ ^([^ ]+)\ (files|process|env|net|os|clock|names|event-key|stand-in)\ (0|[1-9][0-9]*)$ ]]; then
       broken+=("$list:$number: not \"<path> <kind> <count>\"")
       continue
     fi
@@ -267,6 +277,7 @@ while IFS= read -r key; do
   if ((found > may)); then
     case $kind in
       names) reason="the core names no outside system $cite" ;;
+      event-key) reason="build the line as a typed event, team-model's NewEvent $record_cite" ;;
       stand-in)
         reason="a stand-in for ${ports[$key]}: script the port's fake instead, adding a switch to it if it lacks one $ports_cite"
         ;;

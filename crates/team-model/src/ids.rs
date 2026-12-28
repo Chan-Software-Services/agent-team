@@ -154,10 +154,14 @@ string_id!(
 impl Ts {
     #[must_use]
     pub fn at(time: SystemTime) -> Ts {
-        let seconds = time.duration_since(UNIX_EPOCH).map_or(0, |since| {
+        Ts::at_second(time.duration_since(UNIX_EPOCH).map_or(0, |since| {
             i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
-        });
-        Ts(crate::time::whole_second(seconds).to_string())
+        }))
+    }
+
+    #[must_use]
+    pub fn at_second(second: i64) -> Ts {
+        Ts(crate::time::whole_second(second).to_string())
     }
 }
 

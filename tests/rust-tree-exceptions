@@ -1,7 +1,7 @@
 # The lines of team-core that reach the machine directly or name an outside system, the lines of
-# teamd that reach its files directly, and the lines of a crate's tests that open a stand-in for a
-# port, which tests/rust-tree-rules counts and its header describes: "<path> <kind> <count>", sorted
-# by path then kind in the C locale.
+# teamd that reach its files directly, the lines that write a ledger event's key by name, and the
+# lines of a crate's tests that open a stand-in for a port, which tests/rust-tree-rules counts and
+# its header describes: "<path> <kind> <count>", sorted by path then kind in the C locale.
 # A count goes down with the change that takes such a line away, which lowers it here; review
 # holds it from rising.
 # A new line is a ticket's to name, as a new crate is.
@@ -14,8 +14,11 @@ crates/team-core/src/items/owes.rs names 5
 crates/team-core/src/lease.rs names 5
 crates/team-core/src/ledger.rs clock 3
 crates/team-core/src/ledger.rs env 1
+crates/team-core/src/reports.rs event-key 1
 crates/team-core/src/reports.rs names 1
 crates/team-core/src/reports/builder.rs names 2
+crates/team-core/src/reports/recorded.rs event-key 1
+crates/team-core/src/reports/reviewer.rs event-key 1
 crates/team-core/src/words.rs names 2
 crates/team-core/tests/lease.rs stand-in 2
 crates/team-core/tests/reports_facts.rs stand-in 1

@@ -2,7 +2,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use serde_json::Value;
 use team_api::wire::{
     PushDue, QueueAmendRequest, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest,
     QueueFields, QueueProposeRequest, QueueReadyRequest, QueueSetRequest, QueueTakeRequest,
@@ -13,7 +12,7 @@ use team_core::fence::{self, Holds};
 use team_core::proposing::{self, Approver, Changes, Fields, INDEX, Projects, QUEUED};
 use team_core::writer::{Batch, Batched, Writer};
 use team_model::error::{Error, ItemReason, TeamdReason};
-use team_model::event::ProposalSize;
+use team_model::event::{NewEvent, ProposalSize};
 use team_model::ids::{BodyHash, ProposalId, TaskId, Ts};
 use team_model::lease::QUEUE;
 use team_platform::Platform;
@@ -340,10 +339,10 @@ async fn run(shared: &Shared, change: Change) -> Result<Changed, Error> {
     answered.await.map_err(|_| stopped())?
 }
 
-fn batch(events: &[Value], key: Option<String>) -> Batch {
+fn batch(events: Vec<NewEvent>, key: Option<String>) -> Batch {
     Batch {
         writer: WRITER.to_owned(),
-        events: events.iter().map(Value::to_string).collect(),
+        events,
         wait: Some(APPEND_WAIT),
         key,
     }
@@ -360,7 +359,7 @@ fn appended(
     };
     if !changes.events.is_empty() {
         let batched =
-            writer.append_all_unless_gone(platform, &batch(&changes.events, None), &|| false)?;
+            writer.append_all_unless_gone(platform, &batch(changes.events, None), &|| false)?;
         changed.pushed(&batched);
     }
     Ok(changed)
@@ -370,10 +369,10 @@ fn with_body(
     platform: &dyn Platform,
     writer: &mut Writer,
     body: &[u8],
-    event: Value,
+    event: NewEvent,
     line: String,
 ) -> Result<Changed, Error> {
-    let batched = bodies::append(platform, writer, body, &batch(&[event], None), &|| false)?;
+    let batched = bodies::append(platform, writer, body, &batch(vec![event], None), &|| false)?;
     let mut changed = Changed {
         lines: vec![line],
         ..Changed::default()
@@ -589,7 +588,7 @@ fn import_all(platform: &dyn Platform, writer: &mut Writer, at: &Ts) -> Result<C
             text.and_then(|text| proposing::import(writer.replay(), file, &text, &queued, at));
         match imported {
             Ok(imported) => {
-                let batch = batch(&imported.events, Some(key));
+                let batch = batch(imported.events, Some(key));
                 let batched = bodies::append(platform, writer, &imported.body, &batch, &|| false)?;
                 changed.pushed(&batched);
                 changed.lines.extend(imported.lines);

@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use serde_json::Value;
 use team_api::wire::{
     FindingListed, FindingsFate, FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest,
     FindingsTriageAnswer, FindingsTriageRequest,
@@ -12,7 +11,7 @@ use team_core::fence::{self, Holds};
 use team_core::findings::{self, Recorded, Recording, Shown};
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, ItemReason, TeamdReason};
-use team_model::event::{FindingFate, ProposalDropped};
+use team_model::event::{EventKind, FindingFate, NewEvent};
 use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
 use team_model::lease::FINDINGS;
 use team_platform::Platform;
@@ -168,7 +167,7 @@ pub fn changed(
                     events,
                     lines,
                 } => {
-                    bodies::append(platform, writer, &body, &batch(&events), &|| false)?;
+                    bodies::append(platform, writer, &body, &batch(events), &|| false)?;
                     Ok(Changed::Recorded {
                         proposal: Some(proposal),
                         lines,
@@ -182,7 +181,7 @@ pub fn changed(
             proposal,
         } => {
             let event = findings::triage(writer.replay(), &finding, fate, proposal.as_ref(), &at)?;
-            writer.append_all_unless_gone(platform, &batch(&[event]), &|| false)?;
+            writer.append_all_unless_gone(platform, &batch(vec![event]), &|| false)?;
             Ok(Changed::Triaged(match (fate, proposal) {
                 (FindingFate::Drop, _) | (_, None) => format!("let go finding {finding}"),
                 (FindingFate::Patch | FindingFate::Design, Some(proposal)) => format!(
@@ -197,36 +196,37 @@ pub fn changed(
             if events.is_empty() {
                 return Ok(Changed::Expired(Vec::new()));
             }
-            writer.append_all_unless_gone(platform, &batch(&events), &|| false)?;
-            Ok(Changed::Expired(events.iter().map(expired).collect()))
+            let lines = events.iter().filter_map(expired).collect();
+            writer.append_all_unless_gone(platform, &batch(events), &|| false)?;
+            Ok(Changed::Expired(lines))
         }
     }
 }
 
-fn batch(events: &[Value]) -> Batch {
+fn batch(events: Vec<NewEvent>) -> Batch {
     Batch {
         writer: WRITER.to_owned(),
-        events: events.iter().map(Value::to_string).collect(),
+        events,
         wait: Some(APPEND_WAIT),
         key: None,
     }
 }
 
-fn expired(event: &Value) -> String {
-    let text = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
-    if text("event") == ProposalDropped::KIND {
-        format!(
+fn expired(event: &NewEvent) -> Option<String> {
+    if let EventKind::ProposalDropped(dropped) = event.kind() {
+        return Some(format!(
             "proposal {} was dropped: {}",
-            text("proposal"),
-            text("reason")
-        )
-    } else {
-        format!(
-            "finding {} expired: no triage reached it in {} days",
-            text("finding"),
-            findings::KEPT_PENDING_DAYS
-        )
+            dropped.proposal, dropped.reason
+        ));
     }
+    if let EventKind::FindingExpired(expired) = event.kind() {
+        return Some(format!(
+            "finding {} expired: no triage reached it in {} days",
+            expired.finding,
+            findings::KEPT_PENDING_DAYS
+        ));
+    }
+    None
 }
 
 fn listed(platform: &dyn Platform, writer: &Writer) -> Vec<FindingListed> {

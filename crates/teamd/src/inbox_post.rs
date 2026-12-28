@@ -12,6 +12,8 @@ use team_api::wire::{InboxAnswer, PostInboxAnswer, PostInboxRequest};
 use team_core::{effects, ledger};
 use team_model::effect::{EffectKey, EffectKind};
 use team_model::error::{Error, ItemReason, TeamdReason};
+use team_model::event::{InboxPosted, InboxPostedPlace, InboxShown, NewEvent};
+use team_model::ids::{DoorRef, ItemId};
 use team_model::lease::{ASSISTANT_POSTS, POSTS};
 use team_model::lifecycle::{Status, StowState, TABLE};
 use team_platform::{Finished, ProcessSpec, Stdio};
@@ -93,18 +95,18 @@ pub async fn post_list(
     let messages = pack(&lines, MESSAGE_LIMIT);
     scan(&shared, &messages).await?;
     let (channel, place) = if digest.is_some() {
-        (DoorChannel::Assistant, "assistant")
+        (DoorChannel::Assistant, InboxPostedPlace::Assistant)
     } else {
-        (DoorChannel::Coordinator, "coordinator")
+        (DoorChannel::Coordinator, InboxPostedPlace::Coordinator)
     };
     let id = format!("inbox-{}", posts::random_hex()?);
     let key = EffectKey {
         effect: EffectKind::DoorPost.into(),
-        target: place.to_owned(),
+        target: place.as_str().to_owned(),
         key: id.clone(),
     };
     let mut claimed = shared.snapshot.borrow().effects.as_ref().clone();
-    let claim = effects::claim(&mut claimed, "team", &key, &posts::now())?;
+    let claim = effects::claim(&mut claimed, "team", &key, posts::now().as_str())?;
     let _acting = posts::claim(&shared, claim).await?;
     let what = if digest.is_some() {
         "the post of the digest"
@@ -182,10 +184,10 @@ pub async fn post_list(
         "team",
         &key,
         &settle,
-        &posts::now(),
+        posts::now().as_str(),
     )?];
     if !ids.is_empty() {
-        lines.push(posted_line(place, &ids, &shown(&listed, &sent)).to_string());
+        lines.push(posted_line(place, &ids, shown(&listed, &sent)?)?);
     }
     let batched = append_all(&shared, lines, None).await?;
     drop(showing);
@@ -212,7 +214,14 @@ pub async fn post_list(
         unwritten: listed.unwritten,
         links: ids
             .iter()
-            .map(|message| link(guild.as_deref(), channel_id.as_deref(), place, message))
+            .map(|message| {
+                link(
+                    guild.as_deref(),
+                    channel_id.as_deref(),
+                    place.as_str(),
+                    message,
+                )
+            })
             .collect(),
         messages: ids,
         warnings,
@@ -513,8 +522,7 @@ async fn scan(shared: &Arc<Shared>, messages: &[String]) -> Result<(), Error> {
     posts::scan_files(shared, SURFACE, None, &[&staged.path]).await
 }
 
-#[must_use]
-pub fn shown(listed: &InboxAnswer, sent: &[&str]) -> Vec<Value> {
+pub fn shown(listed: &InboxAnswer, sent: &[&str]) -> Result<Vec<InboxShown>, Error> {
     listed
         .items
         .iter()
@@ -524,20 +532,27 @@ pub fn shown(listed: &InboxAnswer, sent: &[&str]) -> Vec<Value> {
                 .iter()
                 .flat_map(|message| message.split('\n'))
                 .find(|line| line.starts_with(&start))?;
-            Some(json!({"number": item.number, "item": item.item, "line": line}))
+            Some(ItemId::new(item.item.as_str()).map(|id| InboxShown {
+                number: item.number,
+                item: Some(id),
+                line: line.to_owned(),
+            }))
         })
         .collect()
 }
 
-fn posted_line(place: &str, ids: &[String], items: &[Value]) -> Value {
-    let messages: Vec<Value> = ids
-        .iter()
-        .map(|id| json!({"door": "discord", "id": id}))
-        .collect();
-    json!({
-        "ts": posts::now(), "task": "team", "event": "inbox-posted",
-        "place": place, "messages": messages, "items": items
-    })
+fn posted_line(
+    place: InboxPostedPlace,
+    ids: &[String],
+    items: Vec<InboxShown>,
+) -> Result<NewEvent, Error> {
+    let posted = InboxPosted {
+        place,
+        messages: ids.iter().map(DoorRef::discord).collect::<Result<_, _>>()?,
+        items,
+        note: None,
+    };
+    Ok(NewEvent::team(&posts::now(), posted))
 }
 
 pub(crate) fn guild(shared: &Shared, channel: Option<&str>) -> Option<String> {

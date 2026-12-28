@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde_json::Value;
 use team_model::chain;
 use team_model::error::{Error, LeaseReason, LedgerReason};
+use team_model::event::NewEvent;
 use team_model::ids::Ts;
 use team_model::lease::{Anchor, PROBE, Probe, RECORD, Reading, State, append_refusal};
 use team_platform::{FileState, Platform};
@@ -18,10 +19,10 @@ pub use team_model::lease::FENCE;
 
 pub const THIS_MACHINE: &str = "this machine";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     pub writer: String,
-    pub event: String,
+    pub event: NewEvent,
     pub wait: Option<Duration>,
     pub key: Option<String>,
 }
@@ -32,10 +33,10 @@ pub struct Answer {
     pub already: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Batch {
     pub writer: String,
-    pub events: Vec<String>,
+    pub events: Vec<NewEvent>,
     pub wait: Option<Duration>,
     pub key: Option<String>,
 }
@@ -191,9 +192,11 @@ impl Writer {
             mut appended,
             already,
         } = self.append_all_unless_gone(platform, &batch, gone)?;
-        let appended = appended
-            .pop()
-            .ok_or_else(|| Error::from(LedgerReason::NotAJsonObject(request.event.clone())))?;
+        let appended = appended.pop().ok_or_else(|| {
+            Error::from(LedgerReason::EventRefused(vec![
+                "the append answered no line".to_owned(),
+            ]))
+        })?;
         Ok(Answer { appended, already })
     }
 
@@ -203,11 +206,11 @@ impl Writer {
         batch: &Batch,
         gone: &dyn Fn() -> bool,
     ) -> Result<Batched, Error> {
-        let mut events = Vec::with_capacity(batch.events.len());
+        let mut objects = Vec::with_capacity(batch.events.len());
         for event in &batch.events {
-            events.push(ledger::contracted(event, &batch.writer)?);
+            objects.push(ledger::contracted(event, &batch.writer)?);
         }
-        if events.is_empty() {
+        if objects.is_empty() {
             return Ok(Batched {
                 appended: Vec::new(),
                 already: false,
@@ -226,7 +229,7 @@ impl Writer {
         let warnings = ledger::lifecycle_warnings(
             &self.replay.lifecycles,
             &batch.writer,
-            &events,
+            &objects,
             self.lifecycle_from.as_deref(),
         )?;
         if gone() {
@@ -234,7 +237,7 @@ impl Writer {
         }
         let written = locked.write(
             platform,
-            events,
+            &batch.events,
             warnings,
             &batch.writer,
             self.replay.prev.clone(),

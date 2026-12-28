@@ -9,7 +9,7 @@ use team_api::wire::{
     QueueTakeRequest,
 };
 use team_model::error::ItemReason;
-use team_model::event::{ProposalSize, proposal_paths};
+use team_model::event::{NewEvent, ProposalSize, QueueReviewed, proposal_paths};
 use team_model::ids::{ProposalId, TaskId};
 use team_platform::Platform;
 
@@ -454,13 +454,11 @@ pub fn run(
             json: _,
         } => {
             let ts = queue_review::now();
-            let mut event = serde_json::Map::new();
-            event.insert("ts".to_owned(), serde_json::json!(ts));
-            event.insert("task".to_owned(), serde_json::json!("team"));
-            event.insert("event".to_owned(), serde_json::json!("queue-reviewed"));
-            if let Some(handoff) = &handoff {
-                event.insert("handoff".to_owned(), serde_json::json!(handoff));
-            }
+            let reviewed = QueueReviewed {
+                handoff: handoff.clone(),
+                note: None,
+            };
+            let event = NewEvent::team(&ts, reviewed).object()?;
             let answer = client(platform)?.append(&AppendRequest {
                 writer: "team".to_owned(),
                 event: serde_json::Value::Object(event),

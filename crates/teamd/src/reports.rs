@@ -4,12 +4,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
+use team_core::ledger;
 use team_core::reports::Context;
 use team_core::reports::facts;
 use team_core::reports::intake::{self, Caller, Handling, Review, Stamp, event_line, refused};
 use team_core::reports::reviewer::{self, Facts, Reviewed};
 use team_core::writer::{Batch, Request};
 use team_model::error::{Class, Error, LedgerReason, Reason, ReportReason, TeamdReason};
+use team_model::event::NewEvent;
 use team_model::ids::TaskId;
 use team_model::report::{Outcome, Report, ReviewVerdict, Verdict, is_report_id};
 use team_model::role::Role;
@@ -295,12 +297,17 @@ async fn append(
     events: &[serde_json::Value],
 ) -> Appended {
     let ts = format!("{:.0}", SystemClock.now());
+    let read: Result<Vec<NewEvent>, Error> = events
+        .iter()
+        .map(|event| ledger::read(&event_line(event, stamp, &ts), WRITER))
+        .collect();
+    let events = match read {
+        Ok(events) => events,
+        Err(error) => return Appended::Refused(error),
+    };
     let batch = Batch {
         writer: WRITER.to_owned(),
-        events: events
-            .iter()
-            .map(|event| event_line(event, stamp, &ts))
-            .collect(),
+        events,
         wait: Some(APPEND_WAIT),
         key: Some(stamp.id.to_owned()),
     };
@@ -411,7 +418,7 @@ async fn owed(jobs: &mpsc::Sender<Job>) -> Option<Result<OwedRead, Error>> {
     answer.await.ok()
 }
 
-fn append_blocking(jobs: &mpsc::Sender<Job>, event: String) -> Result<(), Error> {
+fn append_blocking(jobs: &mpsc::Sender<Job>, event: NewEvent) -> Result<(), Error> {
     let stopped = || Error::from(LedgerReason::WriterStopped);
     let request = Request {
         writer: WRITER.to_owned(),

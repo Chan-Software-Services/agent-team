@@ -20,6 +20,7 @@ use team_api::schema::api_schema_json;
 use team_core::ledger;
 use team_model::contract::contract_json;
 use team_model::error::{Error, PlatformReason};
+use team_model::event::compact;
 use team_model::ids::DoorKind;
 use team_model::lifecycle::lifecycle_json;
 use team_model::rename::upcast_jq;
@@ -353,8 +354,7 @@ fn say(stream: &mut dyn Write, line: &str) -> Result<(), Error> {
 }
 
 fn json_line(value: &impl Serialize) -> String {
-    serde_json::to_value(value)
-        .map_or_else(|error| error.to_string(), |value| ledger::compact(&value))
+    serde_json::to_value(value).map_or_else(|error| error.to_string(), |value| compact(&value))
 }
 
 fn stdin_text(stdin: &mut dyn Read) -> Result<String, Error> {

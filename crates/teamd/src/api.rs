@@ -38,6 +38,7 @@ use team_harness::listing::{RunningCall, StallLimit};
 use team_model::authority::{Principal, Verb, authorize};
 use team_model::effect::Effects;
 use team_model::error::{DoorReason, Error, GuardReason, ReportReason, TeamdReason};
+use team_model::event::compact;
 use team_model::ids::TaskId;
 use team_model::session::Sessions;
 use team_platform::socket::Hangup;
@@ -908,10 +909,13 @@ async fn take(shared: Arc<Shared>, request: LeaseTakeRequest) -> Result<LeaseAns
         shared.rechecks.want(Recheck::All);
     }
     if let Some(record) = taken.record {
-        let line = ledger::compact(&record);
+        let line = record.object().map_or_else(
+            |error| error.to_string(),
+            |object| compact(&serde_json::Value::Object(object)),
+        );
         let request = Request {
             writer: lease::WRITER.to_owned(),
-            event: line.clone(),
+            event: record,
             wait: None,
             key: None,
         };
@@ -965,8 +969,8 @@ async fn append(
         return Err(Error::from(TeamdReason::AppendKeyReserved(key.to_owned())));
     }
     let job = Request {
+        event: ledger::read_value(request.event, &request.writer)?,
         writer: request.writer,
-        event: ledger::compact(&request.event),
         wait: request.wait_seconds.map(Duration::from_secs),
         key: request.key.map(|key| format!("wire/{key}")),
     };
