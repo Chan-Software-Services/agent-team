@@ -3034,6 +3034,138 @@ pass_machine() {
   cost test:big 10240 10240 10240 10240 10240
 }
 
+# pass_cpu <others>: pass_machine on 8 cores, <others> of them busy in other programs.
+pass_cpu() {
+  pass_machine
+  jq -c --argjson others "$1" '.cpu = {cpus: 8, seconds: 300, stacks: 0, team: 0, others: $others}' \
+    "$STATE_DIR/readings.jsonl" >"$STATE_DIR/readings.new"
+  mv "$STATE_DIR/readings.new" "$STATE_DIR/readings.jsonl"
+}
+
+# pass_cores <others>: pass_cpu with no core kept back, so runs may hold twice what <others> leave,
+# 14.4 cores at most.
+pass_cores() {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"reserve_cores": 0}' >"$HOME/.config/agent-team/capacity.json"
+  pass_cpu "$1"
+}
+
+# cores_cost <kind> <cores>: 5 cost lines of <kind>, enough to learn that it uses <cores> cores.
+cores_cost() {
+  local seconds
+  seconds=$(jq -n "$2 * 60")
+  cpu_cost "$1" "$seconds:60" "$seconds:60" "$seconds:60" "$seconds:60" "$seconds:60"
+}
+
+@test "admit --entry: a waiter short of cores waits, and hears what it needs, what is free and what holds the rest" {
+  pass_cores 2.9
+  cores_cost test:shop:pytest 1.5
+  local n
+  for n in 1 2 3 4 5 6 7; do
+    run_entry "11111111111$n" test:other "$$" 0 '.cores = 1.4'
+  done
+  run_waiter aaaaaaaaaaaa test:shop:pytest 10
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for test:shop:pytest: it needs 1.5 cores, and 0.4 of 10.2 are free for runs now: 2 x 5.1 cores, 9.8 held by 7 live runs; room comes when a run ends"
+  assert_equal "$(jq -r .state "$STATE_DIR/runs/aaaaaaaaaaaa/entry.json")" waiting
+}
+
+@test "admit --entry: a waiter larger than the whole limit runs alone, and waits behind a run that is live, admitted or held" {
+  pass_cores 6
+  cores_cost test:wide 12
+  run_waiter aaaaaaaaaaaa test:wide 20
+  ask 0 aaaaaaaaaaaa
+  run_waiter bbbbbbbbbbbb test:wide 10
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:wide: it needs 12.0 cores, and 0.0 of 4.0 are free for runs now: 2 x 2.0 cores, 12.0 held by 1 live run; room comes when a run ends"
+  # One admitted before it in the same walk.
+  rm -r "${STATE_DIR:?}/runs"
+  run_waiter cccccccccccc test:tests-run 20
+  run_waiter dddddddddddd test:wide 10
+  ask 75 dddddddddddd
+  assert_equal "$(entry_states | jq -c 'map([.[0], .[1]])')" '[["cccccccccccc","admitted"],["dddddddddddd","waiting"]]'
+  # One held before it, for its own asking.
+  rm -r "${STATE_DIR:?}/runs"
+  run_waiter eeeeeeeeeeee heavy:other 20
+  run_waiter ffffffffffff test:wide 10
+  ask 75 ffffffffffff
+  assert_equal "$stderr" "no room for test:wide: it needs 12.0 cores, and 1.0 of 4.0 are free for runs now: 2 x 2.0 cores, 0.0 held by 0 live runs, 3.0 set aside for run eeeeeeeeeeee (heavy:other), which is next; room comes when a run ends"
+}
+
+@test "admit --entry: a pass counts each run it admits before it judges the next, and an admitted run holds those cores whatever its kind learns later" {
+  pass_cores 3
+  cores_cost test:pair 2
+  run_entry 111111111111 test:other "$$" 0 '.cores = 5'
+  run_waiter aaaaaaaaaaaa test:pair 30
+  run_waiter bbbbbbbbbbbb test:pair 20
+  run_waiter cccccccccccc test:pair 10
+  ask 75 cccccccccccc
+  assert_equal "$stderr" "no room for test:pair: it needs 2.0 cores, and 1.0 of 10.0 are free for runs now: 2 x 5.0 cores, 9.0 held by 3 live runs; room comes when a run ends"
+  assert_equal "$(entry_states | jq -c 'map([.[0], .[1]])')" \
+    '[["111111111111","admitted"],["aaaaaaaaaaaa","admitted"],["bbbbbbbbbbbb","admitted"],["cccccccccccc","waiting"]]'
+  rm "$STATE_DIR/costs.jsonl" "$STATE_DIR/runs/pass"
+  cores_cost test:pair 0.5
+  run_waiter dddddddddddd test:tests-run 5 '.kind = "test:later"'
+  cores_cost test:later 2
+  ask 75 dddddddddddd
+  assert_regex "$(jq -r '.reasons.dddddddddddd' "$STATE_DIR/runs/pass")" ' and 0\.5 of 10\.0 are free '
+}
+
+@test "admit --entry: smaller waiters pass one short of cores for 2 minutes, and none after until it has started" {
+  pass_cores 3
+  cores_cost test:four 4
+  # Admitted without a pass, so it holds its kind's cores.
+  cores_cost test:other 7
+  run_entry 111111111111 test:other "$$" 0
+  run_waiter aaaaaaaaaaaa test:four 60
+  run_waiter bbbbbbbbbbbb test:tests-run 5
+  ask 0 bbbbbbbbbbbb
+
+  run_waiter cccccccccccc test:tests-run 4
+  run_change aaaaaaaaaaaa '.asked = (now - 121 | floor | todate)'
+  ask 75 cccccccccccc
+  assert_equal "$stderr" "no room for test:tests-run yet: it waits behind run aaaaaaaaaaaa (test:four), which has waited 2 min for 4.0 cores"
+  assert_regex "$(jq -r '.reasons.aaaaaaaaaaaa' "$STATE_DIR/runs/pass")" '^no room for test:four: it needs 4\.0 cores, and 2\.0 of 10\.0 are free '
+
+  rm -r "${STATE_DIR:?}/runs/111111111111" "${STATE_DIR:?}/runs/pass"
+  ask 0 cccccccccccc
+  assert_equal "$(entry_states | jq -c 'map([.[0], .[1]])')" \
+    '[["aaaaaaaaaaaa","admitted"],["bbbbbbbbbbbb","admitted"],["cccccccccccc","admitted"]]'
+}
+
+@test "admit --entry: a waiter short of both memory and cores hears of memory" {
+  pass_cores 3
+  run_entry 111111111111 test:other "$$" 0 '.cores = 10 | .estimate_bytes = 10 * 1073741824'
+  run_waiter aaaaaaaaaaaa test:big 121
+  run_waiter bbbbbbbbbbbb test:tests-run 5
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for test:big: it needs 11\.0 GiB, and 10\.0 GiB is free .*; room comes when a run ends or memory frees$'
+  assert_regex "$(jq -r '.reasons.bbbbbbbbbbbb' "$STATE_DIR/runs/pass")" ' which has waited 2 min for 11\.0 GiB$'
+}
+
+@test "admit --entry: a kind that has not learned its cores takes the lower of its own and its seed_kind's" {
+  pass_cores 3
+  cores_cost test:lean 0.5
+  cores_cost test:fat 4
+  cores_cost test:known 2
+  run_waiter aaaaaaaaaaaa test:new 30 '.seed_kind = "test:lean"'
+  run_waiter bbbbbbbbbbbb test:newer 20 '.seed_kind = "test:fat"'
+  run_waiter cccccccccccc test:known 10 '.seed_kind = "test:lean"'
+  ask 0 cccccccccccc
+  assert_equal "$(cat "$STATE_DIR"/runs/*/entry.json | jq -sc 'map([.id, .cores]) | sort')" \
+    '[["aaaaaaaaaaaa",0.5],["bbbbbbbbbbbb",1],["cccccccccccc",2]]'
+}
+
+@test "admit --entry: with the default settings a second run of 1 core runs beside a live one on a budget of 5" {
+  # 8 cores, 2 busy in other programs and 1 kept back.
+  pass_cpu 2
+  run_entry 111111111111 test:tests-run "$$" 0
+  run_waiter aaaaaaaaaaaa test:tests-run 0
+  ask 0 aaaaaaaaaaaa
+  run_bin -0 team-capacity status --json
+  assert_equal "$(jq -c '.cores | [.budget, .held]' <<<"$output")" '[5,2]'
+}
+
 @test "admit --entry: one asking admits every waiter that fits, and nothing goes to admitted.json" {
   pass_machine
   run_waiter aaaaaaaaaaaa test:tests-run 20
@@ -3131,8 +3263,8 @@ pass_machine() {
         capacity_pass({now: $now, id: "b", avail: (24 * $gib), costs: [{kind: "test:big", estimate_bytes: (11 * $gib), samples: 5}],
           runs: [entry("live"; "test:other"; "admitted"; $now), entry("a"; "test:big"; "waiting"; $now - $waited),
                  entry("b"; "test:tests-run"; "waiting"; $now)],
-          status: {room: {level: "full", mode: "manual", share: 0.9}, settings: {reserve_gib: 4, test_gib: 1.5},
-                   reading: {memory: {total: (32 * $gib), team: 0}},
+          status: {room: {level: "full", mode: "manual", share: 0.9}, settings: {reserve_gib: 4, test_gib: 1.5, test_cores: 1},
+                   reading: {memory: {total: (32 * $gib), team: 0}}, cores: {limit: 10, base: 5, overbook: 2},
                    reserved: {items: [{part: "runs", kind: "test:other", bytes: (10 * $gib), use_bytes: 0}]}}}).result'
     assert_equal "$waited $output" "$waited $([[ $waited == 119 ]] && echo admitted || echo wait)"
   done

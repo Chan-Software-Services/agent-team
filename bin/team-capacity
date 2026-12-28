@@ -272,8 +272,9 @@
 #          workers, and on macOS what workers would be with no reserve_cores; overbook
 #          cores_overbook; limit overbook times base; held the sum of the admitted entries'
 #          cores, an entry with none counting its kind's (costs', else its seed, 0 for a kind with
-#          none); free limit less held, 0 at least. Each to the hundredth. Nothing waits for
-#          cores. What is reserved, by part (the estimates are costs'):
+#          none); free limit less held, 0 at least. Each to the hundredth. A test or heavy run
+#          waits for cores as for memory (admit --entry). What is reserved, by part (the estimates
+#          are costs'):
 #            sessions_use     each live team session of the newest reading, at its use (its scope's
 #                             working set plus swap), its kind's estimate as estimate_bytes;
 #            admissions       each admission of the last 10 minutes but a heavy run's (one left
@@ -419,21 +420,27 @@
 #          behind" text.
 #          A pass admits every waiting entry that fits, the asker included: it removes dead entries,
 #          then walks the waiting ones, never a queued one, oldest first by asked, then id, a null
-#          asked read as now, so last and 0 seconds waited (since counts for nothing here). A
-#          waiter's estimate is its kind's (costs', else test_gib or heavy_gib); one with a
-#          seed_kind and fewer than 5 samples of its own kind is held at the lower of that and the
-#          seed_kind's. It fits within its room, the lower of the free room (the machine's available
-#          memory now, less reserve_gib, what the reserved items of stacks, gates and admissions are
-#          over their use, and what each admitted entry holds over its use) and the share room (the
-#          level's share of the newest reading's total, less the team's memory and swap outside its
-#          runs, those same claims, and what admitted entries hold). An admitted entry holds the
-#          larger of its estimate and its peak, a test run its peak once admitted 10 minutes, and
-#          never less than its use. An exclusive waiter is admitted only at its own asking: one that
-#          fits is held, its estimate off the room, and it stays waiting; while an admitted entry is
-#          exclusive, or an earlier exclusive one was admitted or held in the walk, the next is
-#          passed, taking no room. A waiter that does not fit is passed by those behind it, unless
-#          it has waited 120 seconds since asked and fits the idle room, the room with no run live:
-#          then nobody behind it is admitted. Each waiter admitted has state, estimate_bytes and
+#          asked read as now, so last and 0 seconds waited (since counts for nothing here). A waiter
+#          fits when its memory and its cores both do. Its estimate is its kind's (costs', else
+#          test_gib or heavy_gib), and its cores its kind's (costs', else its seed). One with a
+#          seed_kind takes the lower of that and the seed_kind's: of memory while it has fewer than
+#          5 samples of its own kind, of cores until its kind's are learned. Its cores fit when they
+#          are at most cores.limit less what the admitted entries, and those the walk admitted or
+#          held before it, hold, an admitted entry holding its own cores, else its kind's; with no
+#          run live and none admitted or held before it they always fit, so a run larger than the
+#          limit runs alone. Its memory fits within its room, the lower of the free room (the
+#          machine's available memory now, less reserve_gib, what the reserved items of stacks,
+#          gates and admissions are over their use, and what each admitted entry holds over its use)
+#          and the share room (the level's share of the newest reading's total, less the team's
+#          memory and swap outside its runs, those same claims, and what admitted entries hold). An
+#          admitted entry holds the larger of its estimate and its peak, a test run its peak once
+#          admitted 10 minutes, and never less than its use. An exclusive waiter is admitted only at
+#          its own asking: one that fits is held, its estimate and cores off what is free, and it
+#          stays waiting; while an admitted entry is exclusive, or an earlier exclusive one was
+#          admitted or held in the walk, the next is passed, taking no room. A waiter that does not
+#          fit is passed by those behind it, unless it has waited 120 seconds since asked and its
+#          memory fits the idle room, the room with no run live, where its cores always would: then
+#          nobody behind it is admitted. Each waiter admitted has state, estimate_bytes, cores and
 #          admitted written in its entry; nothing is written to admitted.json. The pass writes
 #          capacity/runs/pass, {at, level_none, reasons: {<id>: <text>}}, by a rename, with the
 #          reason of every waiting entry it did not admit, and an asking that is not exclusive and
@@ -446,14 +453,19 @@
 #            or with the share the lower, its middle ", bound by the level's share: <share room> of
 #            <level> (<percent>) left", and where an exclusive waiter is held, "<held> held for <n>
 #            live run(s), <size> set aside for <label> (<its kind>), which is next";
+#            when its memory fits and its cores do not, "no room for <kind>: it needs <cores> cores,
+#            and <free> of <limit> are free for runs now: <overbook> x <base> cores, <held> held by
+#            <n> live run(s); room comes when a run ends", and where an exclusive waiter is held,
+#            "<held> held by <n> live run(s), <cores> set aside for <label> (<its kind>), which is
+#            next";
 #            "no room for <kind> yet: heavy runs go one at a time, and <label> is running or next";
 #            "no room for <kind>: the machine is under critical memory pressure, so no run starts;
 #            room comes when it eases";
 #            "no room for <kind>: the machine is under memory pressure (warn), so runs go one at a
 #            time, and <label> is running";
 #            "no room for <kind> yet: it waits behind <label> (<its kind>), which has waited <n> min
-#            for <its estimate>", under warn without the part from ", which" on when the run
-#            ahead is the one that may start;
+#            for <its estimate>", or "for <its cores> cores" when only its cores are short, under
+#            warn without the part from ", which" on when the run ahead is the one that may start;
 #            "<kind> fits, and is admitted at its own asking", for an exclusive waiter held;
 #          and at level none "no room for <kind>: the team is at level none: nothing starts; room
 #          comes when Daniel raises the level" ("when the level rises" in auto mode).
@@ -1790,11 +1802,11 @@ entry_pass() {
     capacity_pass({status: $status, costs: $costs.costs, runs: $runs[0], id: $id, avail: $avail,
                    pressure: $pressure, now: now})' \
     -c --arg id "$entry_id" --argjson avail "$avail" --arg pressure "$pressure" >"$work/decided"
-  while read -r id bytes; do
+  while read -r id bytes cores; do
     # shellcheck disable=SC2016 # jq's variables
-    runs_edit "$id" '.state = "admitted" | .estimate_bytes = $bytes | .admitted = $now' \
-      --argjson bytes "$bytes" --arg now "$(runs_now)"
-  done < <(jq -r '.admitted[] | "\(.id) \(.estimate_bytes)"' "$work/decided")
+    runs_edit "$id" '.state = "admitted" | .estimate_bytes = $bytes | .cores = $cores | .admitted = $now' \
+      --argjson bytes "$bytes" --argjson cores "$cores" --arg now "$(runs_now)"
+  done < <(jq -r '.admitted[] | "\(.id) \(.estimate_bytes) \(.cores)"' "$work/decided")
   if jq -e '.pass != null' "$work/decided" >/dev/null; then
     jq -c .pass "$work/decided" >"$RUNS_DIR/pass.$$"
     mv -f "$RUNS_DIR/pass.$$" "$RUNS_DIR/pass"

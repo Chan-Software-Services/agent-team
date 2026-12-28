@@ -907,6 +907,10 @@ def capacity_room($s; $current; $r; $reserved):
   | {mode: $current.mode, level: $current.level, share: $b.share, budget_bytes: $b.memory_bytes,
      bytes: (if $b.memory_bytes == null then null else $b.memory_bytes - $reserved end)};
 
+# The cores the admitted entries of a run table hold: each its own, else its kind's (kind_cores).
+def runs_cores($costs; $s):
+  [.[] | select(.state == "admitted") | .cores // kind_cores($costs; $s; .kind)] | add // 0;
+
 # The cores runs may use and hold at the level <level>, from the settings <s>, the stored readings
 # <readings> (oldest first), capacity_costs' array <costs>, the run table's entries <runs> and the
 # machine's cores <cpus>: {limit, base, budget, stacks, workers, overbook, held, free}.
@@ -917,7 +921,7 @@ def capacity_room($s; $current; $r; $reserved):
 #   base     workers, but by a macOS reading, whose machine holds no quota, the same from the budget
 #            without reserve_cores
 #   limit    cores_overbook (overbook) * base
-#   held     the admitted entries' cores, each its own, else its kind's (kind_cores)
+#   held     the admitted entries' cores (runs_cores')
 #   free     max(0, limit - held)
 def capacity_cores($s; $level; $readings; $costs; $runs; $cpus; $now):
   ([$readings[] | select(.cpu != null)][-1] // null) as $c
@@ -929,7 +933,7 @@ def capacity_cores($s; $level; $readings; $costs; $runs; $cpus; $now):
   | ($budget | less_stacks) as $workers
   | (if $readings[-1].os == "macos" then budget($s + {reserve_cores: 0}) | less_stacks else $workers end) as $base
   | ($s.cores_overbook * $base) as $limit
-  | ([$runs[] | select(.state == "admitted") | .cores // kind_cores($costs; $s; .kind)] | add // 0) as $held
+  | ($runs | runs_cores($costs; $s)) as $held
   | {limit: ($limit | hundredths), base: ($base | hundredths), budget: $budget, stacks: ($stacks | hundredths),
      workers: ($workers | hundredths), overbook: $s.cores_overbook, held: ($held | hundredths),
      free: ([0, $limit - $held] | max | hundredths)};
@@ -1096,6 +1100,15 @@ def waiter_estimate($costs; $s):
      then [$own, kind_estimate($costs; $s; $from; null).bytes] | min
      else $own end);
 
+# The cores a waiter's run is admitted with ($costs as capacity_costs gives it): its kind's, and
+# while that kind has not learned its own no more than its seed_kind's.
+def waiter_cores($costs; $s):
+  (.kind as $kind | .seed_kind as $from
+   | kind_cores($costs; $s; $kind) as $own
+   | if $from != null and (any($costs[]; .kind == $kind and .cores_source == "learned") | not)
+     then [$own, kind_cores($costs; $s; $from)] | min
+     else $own end);
+
 # The answer the newest pass <pass> (capacity/runs/pass's object, or null) still gives the entry
 # <id> at <now>, or null when it gives none: {result, says}.
 def pass_answer($pass; $id; $now):
@@ -1127,8 +1140,8 @@ def relief($prior; $figure):
 # (the asker, a waiting entry), avail (the machine's available memory now, bytes), pressure (the
 # machine's memory pressure now: "normal", "warn" or "critical"), now}. It gives {result, says,
 # admitted, pass}: result "admitted", "wait" or "none" (the level) for the asker, or "unjudged" with
-# no reading to take a share of; says the asker's line; admitted [{id, estimate_bytes}], every entry
-# this pass admits; and pass the pass file's object, or null.
+# no reading to take a share of; says the asker's line; admitted [{id, estimate_bytes, cores}],
+# every entry this pass admits; and pass the pass file's object, or null.
 def capacity_pass($in):
   $in.status as $status | $status.room as $room | $status.settings as $s | $status.reading as $r
   | $in.id as $id
@@ -1162,13 +1175,20 @@ def capacity_pass($in):
       | ($room.share * $r.memory.total - $team - $claims) as $share_idle
       | ([($in.avail + ([$in.runs[] | select(.state == "admitted") | .use] | add // 0) - $reserve - $claims), $share_idle] | min) as $idle
       # growth is what the live runs, and the ones this walk has let in, may still grow by; holds
-      # what they hold in all. aside is the held exclusive waiter, part of both and not yet live.
+      # and cores what they hold in all. aside is the held exclusive waiter, part of all three and
+      # not yet live.
+      | $status.cores.limit as $limit
       | reduce ($waiting | sort_by([.asked == null, .asked, .id])[]) as $w
-          ({holds: $holds, growth: $growth, runs: ($live | length), aside: null, admitted: [], reasons: {},
+          ({holds: $holds, growth: $growth, cores: ($in.runs | runs_cores($in.costs; $s)), runs: ($live | length),
+            aside: null, admitted: [], reasons: {},
             exclusive: ([$in.runs[] | select(.state == "admitted" and .exclusive) | .label][0]), behind: null, fitting: 0};
            ($w.id == $id or ($w.exclusive | not)) as $takes
            | (if $w.asked == null then 0 else $in.now - ($w.asked | fromdateiso8601) end) as $waited
            | ($w | waiter_estimate($in.costs; $s)) as $e
+           | ($w | waiter_cores($in.costs; $s)) as $c
+           | ($limit - .cores) as $spare
+           # A run that is alone always fits by cores, so one larger than the limit runs too.
+           | ((.runs == 0 and .fitting == 0) or (($spare - $c) | hundredths) >= 0) as $cores_fit
            | ($in.avail - $reserve - $claims - .growth) as $free
            | ($share_idle - .holds) as $shared
            | ([$free, $shared] | min) as $fits
@@ -1176,28 +1196,34 @@ def capacity_pass($in):
                .reasons[$w.id] = "no room for \($w.kind) yet: it waits behind \(.behind)"
              elif $w.exclusive and .exclusive != null then
                .reasons[$w.id] = "no room for \($w.kind) yet: heavy runs go one at a time, and \(.exclusive) is running or next"
-             elif $e <= $fits then
+             elif $e <= $fits and $cores_fit then
                (if $w.exclusive then .exclusive = $w.label else . end)
                # Under warn the walk ends here once no further run may start, whether this one is
                # admitted now or held for its own asking.
                | .fitting += 1
                | (if $warn and ($admitted_runs | length) + .fitting >= runs_under_warn
                   then .behind = "\($w.label) (\($w.kind))" else . end)
-               | .holds += $e | .growth += $e
+               | .holds += $e | .growth += $e | .cores += $c
                | if $takes then
-                   .runs += 1 | .admitted += [{id: $w.id, estimate_bytes: $e,
+                   .runs += 1 | .admitted += [{id: $w.id, estimate_bytes: $e, cores: $c,
                                   says: "admitted \($w.kind): it needs \($e | gib), \([$fits, 0] | max | gib) free for runs before it"}]
                  else
-                   .aside = {bytes: $e, name: "\($w.label) (\($w.kind))"}
+                   .aside = {bytes: $e, cores: $c, name: "\($w.label) (\($w.kind))"}
                    | .reasons[$w.id] = "\($w.kind) fits, and is admitted at its own asking" end
              else
-               .reasons[$w.id] = "no room for \($w.kind): it needs \($e | gib), and \([$fits, 0] | max | gib) is free for runs now"
-                 + (if $shared < $free
-                    then ", bound by the level's share: \([$shared, 0] | max | gib) of \($room.level) (\($room.share | percent)) left"
-                    else ": \($in.avail | gib) available, \($s.reserve_gib) GiB kept free, \($claims | gib) promised to stacks, the gate and new sessions, \(.growth - (.aside.bytes // 0) | gib) held for \(.runs) live run(s)\(if .aside == null then "" else ", \(.aside.bytes | gib) set aside for \(.aside.name), which is next" end)" end)
-                 + "; room comes when a run ends or memory frees"
+               # Short of both, a waiter hears of memory.
+               .reasons[$w.id] = if $e > $fits then
+                   "no room for \($w.kind): it needs \($e | gib), and \([$fits, 0] | max | gib) is free for runs now"
+                     + (if $shared < $free
+                        then ", bound by the level's share: \([$shared, 0] | max | gib) of \($room.level) (\($room.share | percent)) left"
+                        else ": \($in.avail | gib) available, \($s.reserve_gib) GiB kept free, \($claims | gib) promised to stacks, the gate and new sessions, \(.growth - (.aside.bytes // 0) | gib) held for \(.runs) live run(s)\(if .aside == null then "" else ", \(.aside.bytes | gib) set aside for \(.aside.name), which is next" end)" end)
+                     + "; room comes when a run ends or memory frees"
+                 else
+                   "no room for \($w.kind): it needs \($c | cores_short), and \([$spare, 0] | max | one_decimal) of \($limit | one_decimal) are free for runs now: \($status.cores.overbook) x \($status.cores.base | one_decimal) cores, \(.cores - (.aside.cores // 0) | one_decimal) held by \(.runs) live run\(if .runs == 1 then "" else "s" end)\(if .aside == null then "" else ", \(.aside.cores | one_decimal) set aside for \(.aside.name), which is next" end); room comes when a run ends"
+                 end
+               # Cores always fit an idle machine, so only memory says whether this one would.
                | if $waited >= waiter_starved_after and $e <= $idle then
-                   .behind = "\($w.label) (\($w.kind)), which has waited \($waited / 60 | floor) min for \($e | gib)"
+                   .behind = "\($w.label) (\($w.kind)), which has waited \($waited / 60 | floor) min for \(if $e > $fits then $e | gib else $c | cores_short end)"
                  else . end
              end)
       | . as $walk
