@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2153 # TEAM_HOME is the sandbox's (helpers/common.bash)
-# bin/claude-assistant:one assistant at a time, only on the lease holder, hearing only #assistant
+# bin/claude-assistant: one assistant at a time, only on the lease holder, hearing only #assistant
 # through a Discord state of its own, with its settings, its memory and its role.
 load helpers/common
 

@@ -110,6 +110,14 @@ SH
   run_bin -0 team-load-check --probe --role assistant
   assert_contains "$output" "load check: the assistant needs no browser named: its chrome-devtools-axi finds Google Chrome itself"
   [[ $output != *WARN* ]]
+
+  # A Mac's chrome-devtools-axi looks for Google Chrome in Applications, whatever TEAM_CHROME names.
+  if [[ ! -e "/Applications/Google Chrome.app" ]]; then
+    rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+    as_macos
+    run_bin -0 team-load-check --probe --role assistant
+    assert_contains "$output" "WARN assistant: no browser here for its chrome-devtools-axi: install Google Chrome, or on Linux Chromium"
+  fi
 }
 
 @test "a script attempt passes only on the script's own refusal, its marker in what it printed" {

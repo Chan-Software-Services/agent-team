@@ -1152,7 +1152,7 @@ assistant_browser_check() {
     echo "load check: the assistant is told its browser, $told"
   elif [[ -n $needed ]]; then
     check_failed "the assistant's settings name no browser, and its chrome-devtools-axi needs $needed named"
-  elif axi_needs_browser || [[ $TEAM_KERNEL == Darwin && -z $(chrome_path) ]]; then
+  elif axi_needs_browser || [[ $TEAM_KERNEL == Darwin && -z $(TEAM_CHROME='' chrome_path) ]]; then
     echo "WARN assistant: no browser here for its chrome-devtools-axi: install Google Chrome, or on Linux Chromium"
   else
     echo "load check: the assistant needs no browser named: its chrome-devtools-axi finds Google Chrome itself"
