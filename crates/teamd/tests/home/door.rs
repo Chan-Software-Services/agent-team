@@ -7,12 +7,11 @@ use team_api::client::{Client, Events};
 use team_api::wire::{DoorJob, DoorJobResult, StreamFrame};
 use team_model::ids::DoorKind;
 use team_platform::Platform;
-use teamd::doors::{token_path, write_token};
+use teamd::doors::token_path;
 
 const FRAME_WAIT: Duration = Duration::from_secs(60);
 
 pub fn door(platform: &dyn Platform, runtime: &Path, home: &Path) -> (Client, Events) {
-    write_token(platform, DoorKind::Discord, false).expect("the door's token is made");
     let token =
         fs::read_to_string(token_path(platform, DoorKind::Discord)).expect("the door's token");
     let door = Client::connect_as_door(runtime, home, token.trim()).expect("the door");

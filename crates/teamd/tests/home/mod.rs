@@ -22,6 +22,7 @@ use team_api::wire::socket_path;
 use team_clock::{Clock, FakeClock, SystemClock, Timestamp};
 use team_core::ledger::ledger_path;
 use team_model::chain;
+use team_model::ids::DoorKind;
 use team_model::lease::{Anchor, LOCK, Lease, PROBE, Probe, RECORD, State};
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
@@ -29,6 +30,7 @@ use team_platform::fake::FakePlatform;
 use team_platform::paths::Environment;
 use team_platform::socket::Peer;
 use teamd::api::SharedClock;
+use teamd::doors::write_token;
 use tempfile::TempDir;
 
 pub use door::{answer, door, door_job, posted};
@@ -41,6 +43,7 @@ pub use program::{END_WAIT, Program, START_WAIT, Service};
 pub const UID: u32 = 4242;
 pub const NOW: &str = "2026-12-07T10:00:00Z";
 pub const MACHINE: &str = "box-1";
+const LEASE_COMMIT: &str = "c1";
 
 const SOCKET_PATH_LIMIT: usize = 103;
 const SHORT_TEMPORARY_DIRECTORY: &str = "/tmp";
@@ -86,6 +89,8 @@ impl Home {
         home.name_the_machine();
         home.stub_the_programs();
         home.hold_the_lease();
+        write_token(home.platform().as_ref(), DoorKind::Discord, false)
+            .expect("the door's token is made");
         home
     }
 
@@ -165,7 +170,7 @@ impl Home {
         let probe = Probe {
             checked_at: now(),
             reachable: true,
-            tip: None,
+            tip: lease.as_ref().map(|_| LEASE_COMMIT.to_owned()),
             lease,
             unchanged_seconds: 0,
         };
@@ -285,7 +290,7 @@ impl Home {
 
     fn hold_the_lease(&self) {
         let now = now();
-        let record = json!({"commit": "c1", "holder": MACHINE, "epoch": 3, "state": State::Held,
+        let record = json!({"commit": LEASE_COMMIT, "holder": MACHINE, "epoch": 3, "state": State::Held,
             "taken_at": now, "written_at": now});
         fs::write(self.state().join(RECORD), record.to_string()).expect("the lease's record");
         self.probe(Some(Lease {
