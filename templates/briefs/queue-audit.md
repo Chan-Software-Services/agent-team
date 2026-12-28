@@ -11,8 +11,7 @@ You change nothing: the coordinator applies the fixes, and Daniel answers the ch
 
 ## 1. Make the list
 
-Read `{{team_code}}/sops/platform-gotchas.md` before your first command.
-Then read `{{team_code}}/sops/fan-out.md`.
+Read `{{team_code}}/sops/fan-out.md`.
 Write the list to a file, and read it whole:
 
 ```bash
@@ -96,6 +95,8 @@ Correct the row that does not hold up, and run the check a last time.
 3. Report `done` with `report` `{{task_dir}}/report.md`.
 
 ## Rules
+
+Read `{{team_code}}/sops/platform-gotchas.md` before your first command.
 
 - Only read: no `team queue` command but `list`, `review`, `check` and `audit`, no change to a record, a task or a pull request, and no post anywhere.
 - Fetch nothing: read another project's code in its checkout at `origin/<base>` as it stands, with `git -C <its path> show` or `grep`, and GitHub with `gh` reads and `git ls-remote`.

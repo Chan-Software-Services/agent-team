@@ -2478,7 +2478,7 @@ preference_templates=(planner-feature planner-research planner-interview builder
     '## 1. Make the list|## 2. Read, by shard|## 3. Join and check|## 4. Deliver, in `.work/task/`|## Rules'
   assert_equal "$(grep -oE '^   - \*\*[^*]+\*\*' "$brief" | sed 's/^   - //' | paste -sd '|')" \
     '**Counts**|**For Daniel**|**For the coordinator**|**Not read**|**Notes**'
-  assert_contains "$text" "Then read \`$REPO_ROOT/sops/fan-out.md\`."
+  assert_contains "$text" "Read \`$REPO_ROOT/sops/fan-out.md\`."
   assert_contains "$text" 'Report `done` with `report` `.work/task/report.md`.'
   # What the check cannot see, so the brief alone holds it: which of two items stays, and what
   # Daniel already kept.

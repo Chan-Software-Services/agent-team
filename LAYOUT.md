@@ -280,10 +280,10 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `zone.md`: Daniel's zone: `zone.json`, how scripts and Rust read it, each use of a machine's zone and whether it follows Daniel's, the rule for a new time, how the zone changes and the doctor's line.
 - `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render; `team-brief` puts Daniel's preferences for the project in for the `{{> preferences}}` line of each brief that has one.
   - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
-  - `briefs/queue-audit.md`: the weekly queue audit's planner, who reads every item of the queue in full and writes a row with a verdict for each, and the report.
   - `briefs/invented-examples/rule.md`: the rule that an example in a plan is invented, never copied from the records, and its check, which `team-brief` puts in for the `{{> invented-examples}}` line of `planner-feature`, `planner-interview`, `planner-research` and `builder-fix`.
   - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound, proof and machine-check duties; a path with no file leaves the line out.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
+  - `briefs/queue-audit.md`: the weekly queue audit's planner, who reads every item of the queue in full and writes a row with a verdict for each, and the report.
   - `briefs/spec-sections/sections.md`: the spec sections `team-tickets --check` requires, listed once, which `team-brief` puts in for the `{{> spec-sections}}` line of `planner-feature`, `planner-interview` and `builder-fix`, but for the team's own project's lines, left out for any other.
   - `briefs/topic.md`: a topic session's brief, its task's facts, its interview thread and what Daniel asked for (`{{about}}`), opening the thread with its understanding of the topic.
   - `plan-path/<path>.md`: the sections `team-open` puts in a plan of that path, where `templates/plan.md` has `{{path_sections}}`; `optimize.md` holds `## Metric and cost model` and `## Proof`.
