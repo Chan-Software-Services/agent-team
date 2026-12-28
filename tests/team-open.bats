@@ -688,11 +688,12 @@ holding() {
   topic_discord
   local word
   word=$(topic_word "$TOPIC_THREAD")
-  # A builder's learned cost is 2.1 GiB, a topic's its seed, 0.5 GiB.
+  # A builder's learned cost, its sessions' average use, is 2.1 GiB, a topic's its seed, 0.5 GiB.
   capacity_room $((768 * 1048576)) full
   for _ in 1 2 3 4 5; do
-    jq -cn '{at: "2026-11-01T09:00:00Z", kind: "session:builder", peak_bytes: (2000 * 1048576), cpu_seconds: 1,
-      seconds: 60, measure: "footprint"}' >>"$HOME/.local/state/agent-team/capacity/costs.jsonl"
+    jq -cn '{at: "2026-11-01T09:00:00Z", kind: "session:builder", peak_bytes: (3000 * 1048576),
+      mean_bytes: (2000 * 1048576), cpu_seconds: 1, seconds: 60, measure: "footprint"}' \
+      >>"$HOME/.local/state/agent-team/capacity/costs.jsonl"
   done
   run_bin -75 --separate-stderr team-open proj feature feat crowded "Crowded"
   assert_equal "$stderr" "team-open: no room to open a task: no room for session:builder at full (90%): 0.0 GiB of 0.8 GiB reserved, a builder needs 2.1 GiB; room comes when the team's work shrinks or the level rises"
