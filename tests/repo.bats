@@ -3226,11 +3226,11 @@ ci_needed() {
   done
 }
 
-# The teamd, team and door-discord every bats job runs are built once per run, by shard-plan on
-# the pinned toolchain once its plan is made, and handed to each shard and to future-clock as an
+# The teamd, team and door-discord that the shards and future-clock run are built once per run, by
+# shard-plan on the pinned toolchain once its plan is made, and handed to each of them as an
 # artifact they download, make executable and name by TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD
-# before they run bats, so tests/helpers/common.bash builds nothing.
-@test "shard-plan ends by building teamd, team and door-discord once for every bats job, which runs them as TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD" {
+# before they run bats, so tests/helpers/common.bash builds nothing in them.
+@test "shard-plan ends by building teamd, team and door-discord once for the shards and future-clock, which run them as TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block id job runs
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
   # The steps after the timings' upload, the last of the plan's own.
@@ -3243,8 +3243,8 @@ ci_needed() {
     | diff - <(printf '            target/release/teamd\n            target/release/team\n            target/release/door-discord\n')
   grep -qxF '          if-no-files-found: error' <<<"$block"
   grep -qxF '          retention-days: 1' <<<"$block"
-  # Every job that runs bats needs it, puts its binaries in the checkout's target/release/, where
-  # teamd service ensure finds them, and names them before the bats run.
+  # Every job that runs tests/run bats needs it, puts its binaries in the checkout's
+  # target/release/, where teamd service ensure finds them, and names them before the bats run.
   while read -r id; do
     job=$(job_block "$id")
     # A job that only lists the files it would run (--list) runs none.

@@ -107,8 +107,9 @@ jobs:
   # successful CI run, else the committed tests/timings.tsv, with one warning naming why; and the count of shards
   # that keeps each within its budget by them (tests/shards plan), and, for future-clock, the base
   # it runs the files touched since and the count of shards those files need (plan --files). Then
-  # the teamd, team and door-discord every bats job runs (TEAM_TEAMD, TEAM_CLI, TEAM_DOOR_DISCORD),
-  # built once on the pinned toolchain. Its limit leaves room for a slow download of the toolchain.
+  # the teamd, team and door-discord that the shards and future-clock run (TEAM_TEAMD, TEAM_CLI,
+  # TEAM_DOOR_DISCORD), built once on the pinned toolchain. Its limit leaves room for a slow
+  # download of the toolchain.
   shard-plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
