@@ -25,7 +25,7 @@ const LOCK: &str = "lead.lock";
 const CALLS: &str = "calls";
 const PS_LIMIT: Duration = Duration::from_secs(5);
 const LOCK_WAIT: Duration = Duration::from_secs(10);
-const STOP_ANYWAY: u8 = 1;
+pub(super) const STOP_ANYWAY: u8 = 1;
 
 pub(crate) struct Options {
     dir: PathBuf,
@@ -89,13 +89,7 @@ pub(crate) fn lead(
             why: format!("its answer could not be written ({error})"),
         })
     });
-    let passed = judged.is_ok();
-    let code = finish(&judge.outcome(judged), settings, stderr);
-    if !passed && matches!(event, Some(HookEvent::SubagentStop(_))) {
-        STOP_ANYWAY
-    } else {
-        code
-    }
+    finish(&judge.outcome(judged), settings, stderr)
 }
 
 struct Judge<'a> {

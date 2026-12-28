@@ -1600,7 +1600,7 @@ fn invoke(
         return answer_line(arguments, os, env, stdin, out);
     };
     let stdout = &mut *out.stdout;
-    guard::held(guard, &env.guard, out.stderr, |stderr| {
+    guard::held(guard, &env.guard, stdin, out.stderr, |stdin, stderr| {
         answer_line(arguments, os, env, stdin, &mut Out { stdout, stderr })
     })
 }
@@ -2097,6 +2097,37 @@ mod tests {
             std::fs::read_to_string(report).expect("the report"),
             "{\"guard\": \"team guard fence\", \"verdict\": \"undecided\", \"checks\": [\"arguments\"], \"at\": \"arguments\"}\n"
         );
+    }
+
+    struct BrokenAfter(&'static [u8]);
+
+    impl Read for BrokenAfter {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            assert!(!self.0.is_empty(), "stdin broke");
+            self.0.read(buffer)
+        }
+    }
+
+    #[test]
+    fn a_panic_in_the_leads_guard_lets_a_helper_stop() {
+        let line = ["team", "guard", "lead", "--dir", "/nonexistent"];
+        for (event, expected) in [
+            (
+                &br#"{"hook_event_name":"SubagentStop","agent_id":"a1"}"#[..],
+                1,
+            ),
+            (
+                &br#"{"hook_event_name":"SubagentStart","agent_id":"a1"}"#[..],
+                2,
+            ),
+        ] {
+            let (code, said) = invoked(&line, guard::Settings::default(), &mut BrokenAfter(event));
+            assert!(
+                said.starts_with("Blocked: team guard lead stopped on a bug (stdin broke); "),
+                "{said}"
+            );
+            assert_eq!(code, expected, "{said}");
+        }
     }
 
     #[test]

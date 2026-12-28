@@ -1,12 +1,13 @@
 use std::any::Any;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use harness_claude_code::hook::{self, HookEvent};
 use serde::de::DeserializeOwned;
 use team_guard::{CANNOT, Guard, Outcome, ReaderFailure, Records, World};
 use team_model::error::Error;
@@ -59,17 +60,47 @@ pub(crate) fn named(arguments: &[OsString]) -> Option<Guard> {
 pub(crate) fn held(
     guard: Guard,
     settings: &Settings,
+    stdin: &mut dyn Read,
     stderr: &mut dyn Write,
-    call: impl FnOnce(&mut dyn Write) -> u8,
+    call: impl FnOnce(&mut dyn Read, &mut dyn Write) -> u8,
 ) -> u8 {
-    panic::catch_unwind(AssertUnwindSafe(|| call(&mut *stderr))).unwrap_or_else(|panic| {
-        let why = format!(
-            "{} stopped on a bug ({}); {CANNOT}",
-            guard.name(),
-            panic_message(panic.as_ref())
-        );
-        finish(&Outcome::unable(guard, &why), settings, stderr)
-    })
+    let mut heard = Heard {
+        stdin,
+        input: Vec::new(),
+    };
+    let code = panic::catch_unwind(AssertUnwindSafe(|| call(&mut heard, &mut *stderr)))
+        .unwrap_or_else(|panic| {
+            let why = format!(
+                "{} stopped on a bug ({}); {CANNOT}",
+                guard.name(),
+                panic_message(panic.as_ref())
+            );
+            finish(&Outcome::unable(guard, &why), settings, stderr)
+        });
+    match guard {
+        Guard::Lead if code != 0 && heard.a_helper_stops() => lead::STOP_ANYWAY,
+        Guard::Lead | Guard::Fence => code,
+    }
+}
+
+struct Heard<'a> {
+    stdin: &'a mut dyn Read,
+    input: Vec<u8>,
+}
+
+impl Read for Heard<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.stdin.read(buffer)?;
+        self.input.extend(buffer.iter().take(count));
+        Ok(count)
+    }
+}
+
+impl Heard<'_> {
+    fn a_helper_stops(&mut self) -> bool {
+        let _ignored = panic::catch_unwind(AssertUnwindSafe(|| self.read_to_end(&mut Vec::new())));
+        matches!(hook::event(&self.input), Some(HookEvent::SubagentStop(_)))
+    }
 }
 
 fn panic_message(panic: &(dyn Any + Send)) -> &str {

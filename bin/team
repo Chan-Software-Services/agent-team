@@ -63,6 +63,7 @@
 #   team preference propose --ask <id> (--file <FILE> | --again)
 #   team preference settle --ask <task>/<id> --message <id>
 #   team guard fence [--coordinator | --assistant]
+#   team guard lead --dir <directory> [--prompt <file>]
 #   team hook codegraph-reminder | consult-record
 #   team render-config mcp --role <role> --task <task> --session <name> --launcher <path>
 #     [--project <name> --worktree <path>]
@@ -81,11 +82,12 @@
 # --help, -h and --help=brief|full, with --json, itself, for every command; the launcher reads the
 # line only to let a help request through with no team home named.
 # team check reads the code checkout and no team home, so it too runs with none named.
-# team guard is a hook's (the settings' PreToolUse lease fence): it runs with no team home named,
-# which the guard judges itself, with TEAM_LIB exported for bin/lib/fence_rules.py. A missing or
-# stale team is never built (team_cli_path 5), since a hook never runs a build: while another
-# process holds the build lock (a build, or a follow moving the code checkout) it waits at most 5
-# seconds for it, and a team still missing or stale is refused.
+# team guard is a hook's (fence, the settings' PreToolUse lease fence, and lead, the guard of a
+# lead's session and its helpers): it runs with no team home named, which the guard judges itself,
+# with TEAM_LIB exported for bin/lib/fence_rules.py. A missing or stale team is never built
+# (team_cli_path 5), since a hook never runs a build: while another process holds the build lock (a
+# build, or a follow moving the code checkout) it waits at most 5 seconds for it, and a team still
+# missing or stale is refused.
 # team hook is a hook's too (the workers' PreToolUse reminder) that only informs and never blocks:
 # it runs with no team home named and is never built (team_cli_path 5), as team guard is, but a
 # missing or stale team, or any failure of the launcher's or of team's, exits 0 with nothing on
@@ -97,8 +99,9 @@
 # serving the team home among them), and 3 team preference list with no preferences.md. The
 # launcher's own refusals, of a team home nothing names or of a team it cannot build, exit 1 with
 # one line on stderr; for team guard its refusal is the guard's, exit 2 with a Blocked: line, the
-# line team guard fence checks: arguments; could not decide at arguments., and an undecided line in
-# TEAM_GUARD_REPORT when that names a file.
+# line <guard> checks: arguments; could not decide at arguments., and an undecided line in
+# TEAM_GUARD_REPORT when that names a file, <guard> being team guard lead or team guard fence. The
+# lead's exits 1 on a SubagentStop, where 2 would keep the helper from stopping.
 set -euo pipefail
 
 team_words=("$@")
@@ -123,13 +126,18 @@ team_asks_help() {
 
 # The guard's refusal when it cannot run team: <why>.
 team_guard_refuse() {
-  printf 'Blocked: team guard fence cannot run team (%s); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.\n' "$1" >&2
-  echo 'team guard fence checks: arguments; could not decide at arguments.' >&2
+  local guard='team guard fence' code=2
+  if [[ ${team_words[1]:-} == lead ]]; then
+    guard='team guard lead'
+    ! jq -e '.hook_event_name == "SubagentStop"' >/dev/null 2>&1 || code=1
+  fi
+  printf 'Blocked: %s cannot run team (%s); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.\n' "$guard" "$1" >&2
+  echo "$guard checks: arguments; could not decide at arguments." >&2
   [[ -z ${TEAM_GUARD_REPORT:-} ]] ||
-    echo '{"guard": "team guard fence", "verdict": "undecided", "checks": ["arguments"], "at": "arguments"}' \
+    echo "{\"guard\": \"$guard\", \"verdict\": \"undecided\", \"checks\": [\"arguments\"], \"at\": \"arguments\"}" \
       >>"$TEAM_GUARD_REPORT" 2>/dev/null || true
   team_tmp_clean
-  exit 2
+  exit "$code"
 }
 
 if [[ ${team_words[0]:-} == hook ]]; then

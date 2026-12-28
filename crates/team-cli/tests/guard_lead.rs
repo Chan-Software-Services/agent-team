@@ -735,6 +735,45 @@ fn a_helper_s_command_ends_in_the_mark_and_keeps_every_other_field() {
 }
 
 #[test]
+fn a_guard_that_cannot_start_lets_a_helper_stop() {
+    let fixture = Fixture::new();
+    let run = |event: &str, words: &[&str], home: bool| {
+        let input = fixture.path("tmp/input.json");
+        let said = json!({
+            "hook_event_name": event,
+            "agent_id": "a1",
+            "agent_type": "lead:helper",
+        });
+        std::fs::write(&input, said.to_string()).expect("input");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_team"));
+        command
+            .args(["guard", "lead"])
+            .args(words)
+            .env("TEAM_HOME", fixture.path("records"))
+            .env_remove("TEAM_GUARD_REPORT")
+            .stdin(File::open(&input).expect("input"));
+        if home {
+            command.env("HOME", fixture.path("user"));
+        } else {
+            command.env_remove("HOME");
+        }
+        Answer::of(command.output().expect("team runs"))
+    };
+    let confine = fixture.name("confine");
+    let whole = ["--dir", confine.as_str(), "--prompt", "/launch/prompt.md"];
+    for (words, home) in [(&whole[..], false), (&whole[..1], true)] {
+        let stopped = run("SubagentStop", words, home);
+        assert_eq!(stopped.code, Some(1), "{stopped:?}");
+        let started = run("SubagentStart", words, home);
+        assert_eq!(started.code, Some(2), "{started:?}");
+        assert!(
+            started.stderr.contains("team guard lead checks: arguments"),
+            "{started:?}"
+        );
+    }
+}
+
+#[test]
 fn an_unreadable_state_refuses_the_call() {
     let fixture = Fixture::new();
     fixture.write("confine/lead.json", "no json");

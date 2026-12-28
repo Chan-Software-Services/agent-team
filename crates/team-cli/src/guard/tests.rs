@@ -113,7 +113,13 @@ fn a_held_panic_is_named_by_the_first_line_of_its_message_or_as_having_none() {
     for (call, why) in calls {
         let mut stderr = Vec::new();
         assert_eq!(
-            held(Guard::Fence, &Settings::default(), &mut stderr, |_| call()),
+            held(
+                Guard::Fence,
+                &Settings::default(),
+                &mut std::io::empty(),
+                &mut stderr,
+                |_, _| call()
+            ),
             2
         );
         let said = String::from_utf8(stderr).expect("text");
