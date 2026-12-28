@@ -83,7 +83,7 @@ path_without() {
 }
 
 # The usage line tests/run prints on a malformed command line.
-clock_usage="run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+clock_usage="run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
 
 @test "a test comparing a date 30 days ahead with the clock passes with no shift and fails a year ahead" {
   needs_shim jq

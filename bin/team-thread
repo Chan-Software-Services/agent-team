@@ -427,15 +427,18 @@ if [[ ${1:-} == archive ]]; then
 
   # The threads whose work is done, as {"<id>": {task, what}}: each a closed event names (a close
   # under the rule), with --all every thread and interview thread of a closed task, and each topic
-  # the assistant closed (team-assistant thread --close).
-  ledger_jq 'ledger_events | by_task | [to_entries[] | .key as $task | .value as $events
+  # the assistant closed (team-assistant thread --close). Only the ledger's closings and
+  # conversations are parsed; with no ledger, for which ledger_read would find no thread, the pass
+  # ends on jq's error instead.
+  [[ -e $TEAM_HOME/ledger.jsonl ]] || ledger_jq 'empty' "$TEAM_HOME/ledger.jsonl"
+  ledger_read threads 'ledger_events | by_task | [to_entries[] | .key as $task | .value as $events
       | select(any($events[]; .event == "closed"))
       | [$events[] | select(.event == "closed") | .conversations // [] | .[] | door_id | strings] as $named
       | $events[] | select(.event | IN("conversation", "interview-conversation"))
       | (.conversation | door_id | strings) as $id | select($all or ($named | index($id)))
       | {key: $id, value: {task: $task,
           what: "\($task)\($q)s \(if .event == "conversation" then "thread" else "interview thread" end)"}}]
-    | from_entries' -nRc --argjson all "$all" --arg q "'" "$TEAM_HOME/ledger.jsonl" >"$scratch/done"
+    | from_entries' -nRc --argjson all "$all" --arg q "'" >"$scratch/done"
   topics=$TEAM_HOME/assistant/topics.jsonl
   if [[ -e $topics ]]; then
     jq -nRc --slurpfile ended "$scratch/done" --arg q "'" '$ended[0] + ([inputs | fromjson? | objects

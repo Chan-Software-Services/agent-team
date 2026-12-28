@@ -10,6 +10,7 @@ use team_model::ids::{TaskId, Ts};
 use team_model::report::{Body, Outcome, Report, Verdict, report_id};
 use team_platform::Platform;
 
+use crate::docs_check;
 use crate::resend::{Clock, Resend, Sent, Sleeper};
 use crate::stdio_mcp::{self, text};
 
@@ -33,6 +34,7 @@ pub struct Server<'a> {
     pub clock: &'a dyn Clock,
     pub sleeper: &'a dyn Sleeper,
     pub unanswered: Vec<Report>,
+    pub docs_check: Option<docs_check::Settings>,
 }
 
 pub fn task_of(text: String) -> Result<Option<TaskId>, Error> {
@@ -84,7 +86,33 @@ impl Server<'_> {
         let Some(task) = self.task.clone() else {
             return text(LOAD_CHECK_REFUSAL, true);
         };
-        let report = self.unanswered_or_new(&task, body);
+        let note = match self.docs_check(&body) {
+            docs_check::Outcome::Passed => None,
+            docs_check::Outcome::Refused(words) => return text(&words, true),
+            docs_check::Outcome::DidNotRun(note) => Some(note),
+        };
+        let (mut words, is_error) = self.deliver(&task, body);
+        if let Some(note) = note {
+            words.push('\n');
+            words.push_str(&note);
+        }
+        text(&words, is_error)
+    }
+
+    fn docs_check(&self, body: &Body) -> docs_check::Outcome {
+        match &self.docs_check {
+            Some(settings)
+                if body.gives_a_head_to_review()
+                    && !self.unanswered.iter().any(|kept| kept.body == *body) =>
+            {
+                settings.run(self.platform)
+            }
+            Some(_) | None => docs_check::Outcome::Passed,
+        }
+    }
+
+    fn deliver(&mut self, task: &TaskId, body: Body) -> (String, bool) {
+        let report = self.unanswered_or_new(task, body);
         let resend = Resend {
             clock: self.clock,
             sleeper: self.sleeper,
@@ -105,10 +133,10 @@ impl Server<'_> {
             }
             Ok(Err(error)) => {
                 self.answered(&report);
-                text(&format!("refused: {error}"), true)
+                (format!("refused: {error}"), true)
             }
-            Err(unanswered) => text(
-                &format!(
+            Err(unanswered) => (
+                format!(
                     "teamd has not answered report {id} in {seconds}s: {error}; it is not recorded yet; report it again with the same kind and fields once teamd serves, which sends it under the same id so it is logged once, and meanwhile follow sops/worker-events.md's \"Report tool\"",
                     id = report.id,
                     seconds = unanswered.passed.as_secs(),
@@ -157,13 +185,13 @@ impl Server<'_> {
     }
 }
 
-fn said(verdict: &Verdict) -> Value {
+fn said(verdict: &Verdict) -> (String, bool) {
     match verdict.outcome {
         Outcome::Recorded => {
             let events: Vec<String> = verdict.events.iter().map(Value::to_string).collect();
-            text(&format!("recorded: {}", events.join("; ")), false)
+            (format!("recorded: {}", events.join("; ")), false)
         }
-        Outcome::Refused => text(&format!("refused: {}", verdict.problems.join("; ")), true),
+        Outcome::Refused => (format!("refused: {}", verdict.problems.join("; ")), true),
     }
 }
 
@@ -196,6 +224,7 @@ mod tests {
             clock: &SystemClock,
             sleeper: &ThreadSleeper,
             unanswered: Vec::new(),
+            docs_check: None,
         };
         let mut input: Vec<u8> = Vec::new();
         for line in lines {

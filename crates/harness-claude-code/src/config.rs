@@ -1,5 +1,5 @@
 use serde_json::{Map, Value, json};
-use team_model::builtin_servers::BuiltinServer;
+use team_model::builtin_servers::{BuiltinServer, Place};
 
 #[must_use]
 pub fn mcp_servers(servers: &[BuiltinServer]) -> Value {
@@ -17,12 +17,18 @@ fn server_entry(server: &BuiltinServer) -> (&'static str, Value) {
             launcher,
             task,
             session,
-        } => (
-            server.name(),
-            json!({
-                "command": launcher.to_string_lossy(),
-                "args": ["mcp", "--task", task, "--session", session],
-            }),
-        ),
+            place,
+        } => {
+            let mut args = vec![json!("mcp"), json!("--task"), json!(task)];
+            args.extend([json!("--session"), json!(session)]);
+            if let Some(Place { project, worktree }) = place {
+                args.extend([json!("--project"), json!(project)]);
+                args.extend([json!("--worktree"), json!(worktree.to_string_lossy())]);
+            }
+            (
+                server.name(),
+                json!({"command": launcher.to_string_lossy(), "args": args}),
+            )
+        }
     }
 }

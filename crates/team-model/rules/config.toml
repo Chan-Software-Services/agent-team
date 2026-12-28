@@ -83,10 +83,10 @@ test = { file = "crates/team-model/tests/registry.rs", name = "each_list_key_mus
 
 [[rule]]
 id = "config.registry-command-key"
-sentence = "A project's local_checks in projects.toml is a list of commands, and each of them, like its changed_tests, is one line that is not empty."
+sentence = "A project's local_checks in projects.toml is a list of commands, and each of them, like its changed_tests and its docs_check, is one line that is not empty."
 decisions = []
 home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
-test = { file = "crates/team-model/tests/registry.rs", name = "local_checks_and_changed_tests_hold_commands_of_one_line_each" }
+test = { file = "crates/team-model/tests/registry.rs", name = "local_checks_changed_tests_and_docs_check_hold_commands_of_one_line_each" }
 
 [[rule]]
 id = "config.registry-word-key"

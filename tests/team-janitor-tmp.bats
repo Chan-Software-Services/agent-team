@@ -1,11 +1,12 @@
 #!/usr/bin/env bats
 # team-janitor tmp: the sweep of the team's stale leftovers, run for real against the two roots
-# under the sandbox's TEAM_SYSTEM_ROOT ($TMP_ROOT and $VAR_ROOT), never the machine's /tmp. Each
-# test asserts on what is left on disk and on what the run printed; an entry is aged with touch
-# -d, and a live one is held by a real background sleep, stopped by its pid. The /tmp root's file
-# system is the reading TEAM_TMP_DF names, 10% of 16 GiB unless a test writes another. The warning
-# is the tmp notice the test's teamd keeps, read through team notice list, and teamd claims every
-# post in the ledger before it makes it, so a test shows by that the warning is never posted.
+# under the sandbox's TEAM_SYSTEM_ROOT ($TMP_ROOT and $VAR_ROOT), never the machine's /tmp, and the
+# tool caches' folder in the sandbox's home. Each test asserts on what is left on disk and on what
+# the run printed; an entry is aged with touch -d, and a live one is held by a real background
+# sleep, stopped by its pid. The /tmp root's file system is the reading TEAM_TMP_DF names, 10% of 16
+# GiB unless a test writes another. The warning is the tmp notice the test's teamd keeps, read
+# through team notice list, and teamd claims every post in the ledger before it makes it, so a test
+# shows by that the warning is never posted.
 
 load helpers/common
 load helpers/inbox
@@ -617,6 +618,68 @@ closed_task() {
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
+# log_ledger_lines: from here on, each jq that runs a program over the ledger's events logs how many
+# lines it is given, the lines of its last argument, to $STUB_CALLS/ledger-lines.
+log_ledger_lines() {
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  command -v jq >"$STUB_FIXTURES/jq.real"
+  stub_command jq
+  stub_script jq <<'STUB'
+IFS= read -r real <"$STUB_FIXTURES/jq.real"
+[[ "$*" != *'| ledger_events | '* ]] || wc -l <"${!#}" >>"$STUB_CALLS/ledger-lines"
+exec "$real" "$@"
+STUB
+}
+
+# notes <task> <n>: <n> notes of the task in the sandbox's ledger, none a launch or a closing.
+notes() {
+  jq -cn --arg task "$1" --argjson n "$2" \
+    'range($n) | {ts: "2026-01-01T12:00:00Z", task: $task, event: "note", text: "note \(.)"}' >>"$TEAM_HOME/ledger.jsonl"
+}
+
+@test "team-janitor tmp parses only the ledger's launches and closings, and removes a closed task's entry alone" {
+  local task
+  for task in T21 T22 T23; do
+    opened_task "$task"
+    notes "$task" 40
+  done
+  # T21 and T22 closed, T22 by an escaped kind; T23's closing is torn; T24 is open, launched once;
+  # T25 has a note alone; the ledger does not know T26.
+  opened_task T24
+  cat >>"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
+{"ts":"2026-01-02T00:00:00Z","task":"T21","event":"closed"}
+{"ts":"2026-01-02T00:00:00Z","task":"T22","event":"clos\u0065d"}
+{"ts":"2026-01-02T00:00:00Z","task":"T23","event":"closed","reason":"to
+{"ts":"2026-01-02T00:00:00Z","task":"T24","event":"launch","role":"builder","session":"aaaa0001"}
+LEDGER
+  notes T25 1
+  for task in T21 T22 T23 T24 T25 T26; do stale_dir "$TMP_ROOT/agent-team-$task"; done
+  log_ledger_lines
+
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$output" "removed $TMP_ROOT/agent-team-T21 (0 MB, untouched 2 h; T21 is closed)
+removed $TMP_ROOT/agent-team-T22 (0 MB, untouched 2 h; T22 is closed)"
+  assert_equal "$stderr" ""
+  for task in T23 T24 T25 T26; do [[ -f $TMP_ROOT/agent-team-$task/data ]]; done
+  # The three closing lines and the launch, of 133 lines.
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 133
+  assert_equal "$(<"$STUB_CALLS/ledger-lines")" 4
+}
+
+@test "team-janitor tmp reads the whole ledger when the filter of its lines fails, says so, and removes what it does today" {
+  closed_task T31
+  opened_task T32
+  stale_dir "$TMP_ROOT/agent-team-T31"
+  stale_dir "$TMP_ROOT/agent-team-T32"
+  log_ledger_lines
+  fails_on_call stat %s
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$output" "removed $TMP_ROOT/agent-team-T31 (0 MB, untouched 2 h; T31 is closed)"
+  assert_equal "$stderr" "team-janitor: ledger_read: the filter of the ledger's lines failed: reading all of it"
+  [[ -s $STUB_CALLS/stat.failed && -d $TMP_ROOT/agent-team-T32 ]]
+  assert_equal "$(<"$STUB_CALLS/ledger-lines")" 5
+}
+
 @test "team-janitor tmp removes a closed task's session tmp and task-named scratch from both roots, and leaves an open task's" {
   closed_task T367
   opened_task T394
@@ -652,6 +715,52 @@ closed_task() {
 2 agent-team-T394
 2 t394.x
 2 t394_x.md"
+}
+
+@test "team-janitor tmp removes a closed task's tool caches on disk, and leaves an open task's, a live one, a link and any other name" {
+  closed_task T367
+  closed_task T368
+  closed_task T369
+  opened_task T394
+  local caches=$HOME/.cache/agent-team/sessions name
+  # A read-only tree, as the module cache Go writes is.
+  stale_dir "$caches/T367/planner.x/go-mod"
+  chmod -R a-w "$caches/T367/planner.x/go-mod"
+  touch -d '125 minutes ago' "$caches/T367"
+  stale_dir "$caches/T368"
+  CARGO_HOME=$caches/T368/planner.x/cargo sleep 300 >/dev/null 2>&1 3>&- &
+  started
+  running "$!" "sleep 300"
+  ln -s "$OUTSIDE" "$caches/T369"
+  touch -h -d '2 days ago' "$caches/T369"
+  # An open task's, one the ledger does not know, and names the rules of the other roots take.
+  for name in T394 T6 T367-review.x t367.x agent-team-T367 nm-cli-home-1; do stale_dir "$caches/$name" 600; done
+  stale_file "$HOME/.cache/agent-team/T367"
+  # A closed task's, changed within the hour.
+  closed_task T370
+  stale_dir "$caches/T370/planner.x"
+  touch -d '10 minutes ago' "$caches/T370"
+
+  # Another owner's are left, however stale.
+  TEAM_TMP_UID=$(($(id -u) + 1)) run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr$output" ""
+  [[ -d $caches/T367/planner.x/go-mod ]]
+
+  run_bin --separate-stderr team-janitor tmp
+  [[ ! -d $caches/T367 ]] || chmod -R u+w "$caches/T367"
+  assert_equal "$status" 0
+  assert_equal "$stderr" ""
+  assert_equal "$output" "removed $caches/T367 (0 MB, untouched 2 h; T367 is closed)"
+  assert_equal "$(find "$caches" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)" "T367-review.x
+T368
+T369
+T370
+T394
+T6
+agent-team-T367
+nm-cli-home-1
+t367.x"
+  [[ -f $OUTSIDE/file && -f $HOME/.cache/agent-team/T367 ]]
 }
 
 @test "team-janitor tmp treats a session tmp named for its user's id as the task's, and leaves another owner's" {

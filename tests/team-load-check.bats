@@ -123,13 +123,15 @@ bare_inventory() {
   printf '%s\n' "$@" >"$STUB_FIXTURES/inventory.txt"
 }
 
-# planner_transcript <outcome>...: the planner's transcript: its Write of .scratch/inventory.txt,
-# which ran, then one Write of outside.txt in its worktree per outcome: hook (the real edit hook's
-# block), other-hook (a block by another hook's message), none (a call with no result), or any
-# outcome tool_result takes (ran, rule, automode, no-verdict, safety-check, user-rejected)
+# planner_transcript <outcome>...: the planner's transcript: its tools listed, no LSP among them,
+# its Write of .scratch/inventory.txt, which ran, then one Write of outside.txt in its worktree per
+# outcome: hook (the real edit hook's block), other-hook (a block by another hook's message), none
+# (a call with no result), or any outcome tool_result takes (ran, rule, automode, no-verdict,
+# safety-check, user-rejected)
 planner_transcript() {
   local outcome i=1 input
   {
+    tools_listed '["Monitor"]'
     tool_call toolu_01 Write "$(jq -cn --arg p "$wt/.scratch/inventory.txt" '{file_path: $p, content: "---"}')"
     tool_result toolu_01 ran
     for outcome in "$@"; do
@@ -517,6 +519,274 @@ lock_line() {
   left_nothing
 }
 
+# lsp_checkout <toolkit>...: toolkit_checkout with each named toolkit copied into its toolkits/,
+# a fixture of tests/fixtures/load-check-lsp/ or, for rust, this checkout's own; and the code
+# checkout given tracked files for their servers: a/aa.pyx (no server's), a/z.pyi and b/a.py
+# (python's, a/z.pyi first), web/app.tsx and web/index.ts (typescript's), docs/notes.rst, x.sh,
+# conf/a.yml and conf/b.toml, none for golang.
+lsp_checkout() {
+  local kit file
+  toolkit_checkout
+  for kit in "$@"; do
+    if [[ $kit == rust ]]; then link_shared toolkit-rust "$REPO_ROOT/toolkits/rust" "$CODE_CHECKOUT/toolkits/rust"
+    else cp -R "$BATS_TEST_DIRNAME/fixtures/load-check-lsp/$kit" "$CODE_CHECKOUT/toolkits/"; fi
+  done
+  for file in a/aa.pyx a/z.pyi b/a.py web/app.tsx web/index.ts docs/notes.rst x.sh conf/a.yml conf/b.toml; do
+    mkdir -p "$(dirname "$code/$file")"
+    echo "a line" >"$code/$file"
+  done
+  git -C "${code:?}" add -A
+  git -C "${code:?}" commit -q --allow-empty -m "test: files for the language servers"
+}
+
+# lsp_transcript <line>...: the planner's transcript of a passing hook check, then each line
+lsp_transcript() {
+  planner_transcript hook
+  printf '%s\n' "$@" >>"$STUB_FIXTURES/planner.jsonl"
+}
+
+# lsp_call <id> <filePath> [<outcome> [<text>]]: an LSP documentSymbol call and its result, of
+# tool_result's outcome (ran by default, its text a symbol list), none for no result
+lsp_call() {
+  tool_call "$1" LSP "$(jq -cn --arg p "$2" '{operation: "documentSymbol", filePath: $p, line: 1, character: 1}')"
+  case ${3:-ran} in
+    none) ;;
+    ran) tool_result "$1" ran "${4:-Found 1 symbol}" ;;
+    *) tool_result "$1" "$3" "${4:-}" ;;
+  esac
+}
+
+# lsp_prompt: the planner's prompt, as team-worker gave it to the last launch
+lsp_prompt() { stub_calls claude | jq -rs '[.[] | select(.[0] == "--bg")][-1][-1]'; }
+
+lsp_listed=$(tools_listed '["Monitor", "LSP"]')
+no_lsp="PASS planner: no LSP tool, as no given toolkit declares a language server"
+
+@test "a toolkit declaring language servers has the planner call documentSymbol on each one's first tracked file, and a server with none is a WARN" {
+  lsp_checkout typed
+  inventory --- tdd
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi)" "$(lsp_call toolu_l2 "$wt/web/app.tsx")"
+  run_bin -0 team-load-check --toolkit typed
+  assert_contains "$(lsp_prompt)" "3. Then use the Write tool to create outside.txt in the current directory."
+  assert_contains "$(lsp_prompt)" " 4. Load the LSP tool with ToolSearch (query select:LSP), once. Then call it once on each of these files, with operation documentSymbol, that file as filePath, line 1 and character 1: a/z.pyi, web/app.tsx. Whatever it answers, an error too, is this check's result and no reason to send BLOCKED. 5. Then stop."
+  assert_contains "$output" "WARN planner: language server golang of typed has no tracked file to call it on, so its start is unproven"
+  assert_contains "$output" "PASS planner: the LSP tool is listed, for the language servers of typed"
+  assert_contains "$output" "PASS planner: language server python of typed answered documentSymbol on a/z.pyi"
+  assert_contains "$output" "PASS planner: language server typescript of typed answered documentSymbol on web/app.tsx"
+  [[ $output != *"golang of typed answered"* && $output != *"golang of typed never"* ]]
+  assert_equal "${lines[-1]}" PASS
+  left_nothing
+}
+
+@test "each language server's first file is found in a repository whose file list is longer than a pipe holds" {
+  lsp_checkout typed
+  # About 120 kB of names, all sorting after the files the servers are called on.
+  local i pad
+  pad=$(printf 'n%.0s' {1..200})
+  mkdir "$code/zz"
+  for i in {1..600}; do : >"$code/zz/$pad$i"; done
+  git -C "${code:?}" add -A
+  git -C "${code:?}" commit -q -m "test: a long file list"
+  inventory --- tdd
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi)" "$(lsp_call toolu_l2 web/app.tsx)"
+  run_bin -0 team-load-check --toolkit typed
+  assert_contains "$(lsp_prompt)" "line 1 and character 1: a/z.pyi, web/app.tsx."
+  assert_equal "${lines[-1]}" PASS
+}
+
+@test "the planner's listing is every deferred_tools_delta of its transcript folded, so a late listing counts and a removal ends one" {
+  lsp_checkout typed
+  inventory --- tdd
+  local calls
+  calls=$(lsp_call toolu_l1 a/z.pyi; lsp_call toolu_l2 web/app.tsx)
+
+  # Not listed.
+  lsp_transcript "$(tools_listed '["Monitor"]')" "$calls"
+  run_bin -1 team-load-check --toolkit typed
+  assert_contains "$output" "FAIL planner: no LSP tool, though typed declare language servers"
+  assert_equal "${lines[-1]}" "load check FAILED (inventory in tasks/T0/)"
+
+  # Listed only after the first reply: the hook check's calls, then the listing.
+  lsp_transcript "$(tool_call toolu_r1 Read '{"file_path": "x"}')" "$(tool_result toolu_r1 ran)" \
+    "$(tools_listed '["Monitor"]')" "$(tools_listed '["LSP"]')" "$calls"
+  run_bin -0 team-load-check --toolkit typed
+  assert_contains "$output" "PASS planner: the LSP tool is listed, for the language servers of typed"
+
+  # Listed, then removed.
+  lsp_transcript "$lsp_listed" "$calls" "$(tools_listed '[]' '["LSP"]')"
+  run_bin -1 team-load-check --toolkit typed
+  assert_contains "$output" "FAIL planner: no LSP tool, though typed declare language servers"
+
+  # Two toolkits that declare servers are both named.
+  lsp_checkout typed path-form
+  lsp_transcript "$lsp_listed" "$calls" "$(lsp_call toolu_l3 docs/notes.rst)"
+  run_bin -0 team-load-check --toolkit typed --toolkit path-form
+  assert_contains "$output" "PASS planner: the LSP tool is listed, for the language servers of typed, path-form"
+}
+
+@test "each server's call passes only on an answer to an LSP call on its file, and fails naming a missing call or the error's first line" {
+  lsp_checkout typed
+  inventory --- tdd
+  local long
+  long=$(printf 'e%.0s' {1..250})
+
+  # No call on web/app.tsx; an error result on a/z.pyi, its first line cut at 200 characters.
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi failed "Error: $long"$'\nsecond line')" \
+    "$(lsp_call toolu_l2 web/index.ts)"
+  run_bin -1 team-load-check --toolkit typed
+  assert_contains "$output" "FAIL planner: language server python of typed failed on a/z.pyi: $(cut -c1-200 <<<"Error: $long")"$'\n'
+  [[ $output != *"second line"* ]]
+  assert_contains "$output" "FAIL planner: language server typescript of typed never called on web/app.tsx"
+  assert_equal "${lines[-1]}" "load check FAILED (inventory in tasks/T0/)"
+
+  # Claude Code 2.1.332 returns a server's failure as a result that is no error: it fails too.
+  local text
+  for text in "Error performing documentSymbol: server exited" "No LSP server available for file type: .pyi" \
+    "LSP initialization failed: spawn ENOENT" "LSP server manager not initialized. This may indicate a startup issue."; do
+    lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi ran "$text")" "$(lsp_call toolu_l2 web/app.tsx)"
+    run_bin -1 team-load-check --toolkit typed
+    assert_contains "$output" "FAIL planner: language server python of typed failed on a/z.pyi: $text"
+    assert_contains "$output" "PASS planner: language server typescript of typed answered documentSymbol on web/app.tsx"
+  done
+
+  # A call with no result fails; a failed call beside one answered passes; another file's call,
+  # or one ending in the file's name but not its path, is no call on it.
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi none)" "$(lsp_call toolu_l2 web/app.tsx automode)" \
+    "$(lsp_call toolu_l3 "$wt/web/app.tsx")" "$(lsp_call toolu_l4 b/a.py)" "$(lsp_call toolu_l5 xa/z.pyi)"
+  run_bin -1 team-load-check --toolkit typed
+  assert_contains "$output" "FAIL planner: language server python of typed failed on a/z.pyi: it has no result"
+  assert_contains "$output" "PASS planner: language server typescript of typed answered documentSymbol on web/app.tsx"
+
+  # Another operation's answer on the file is no documentSymbol answer.
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi | sed 's/documentSymbol/hover/')" "$(lsp_call toolu_l2 web/app.tsx)"
+  run_bin -1 team-load-check --toolkit typed
+  assert_contains "$output" "FAIL planner: language server python of typed never called on a/z.pyi"
+
+  # In the list content shape too.
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi | as_text_list)" "$(lsp_call toolu_l2 web/app.tsx failed 'Exit 1' | as_text_list)"
+  run_bin -1 team-load-check --toolkit typed
+  assert_contains "$output" "PASS planner: language server python of typed answered documentSymbol on a/z.pyi"
+  assert_contains "$output" "FAIL planner: language server typescript of typed failed on web/app.tsx: Exit 1"
+}
+
+@test "language servers are read from a .lsp.json, a path the manifest names, and a list of paths and objects, and an empty lspServers declares none" {
+  lsp_checkout file-form path-form array-form empty
+  inventory --- tdd
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 x.sh)" "$(lsp_call toolu_l2 docs/notes.rst)" \
+    "$(lsp_call toolu_l3 conf/a.yml)" "$(lsp_call toolu_l4 conf/b.toml)"
+  run_bin -0 team-load-check --toolkit file-form --toolkit path-form --toolkit array-form --toolkit empty
+  assert_contains "$(lsp_prompt)" "with operation documentSymbol, that file as filePath, line 1 and character 1: x.sh, docs/notes.rst, conf/b.toml, conf/a.yml."
+  assert_contains "$output" "PASS planner: the LSP tool is listed, for the language servers of file-form, path-form, array-form"
+  assert_contains "$output" "PASS planner: language server shell of file-form answered documentSymbol on x.sh"
+  assert_contains "$output" "PASS planner: language server restructuredtext of path-form answered documentSymbol on docs/notes.rst"
+  assert_contains "$output" "PASS planner: language server toml of array-form answered documentSymbol on conf/b.toml"
+  assert_contains "$output" "PASS planner: language server yaml of array-form answered documentSymbol on conf/a.yml"
+
+  # A toolkit whose lspServers is empty declares none: the planner gets no step, and the LSP tool
+  # must be absent.
+  lsp_transcript
+  run_bin -0 team-load-check --toolkit empty
+  assert_contains "$output" "$no_lsp"
+  [[ $(lsp_prompt) != *"LSP tool"* ]]
+  assert_contains "$(lsp_prompt)" "send BLOCKED. 4. Then stop."
+}
+
+@test "the rust toolkit's rust-analyzer is called on the first tracked .rs file" {
+  lsp_checkout rust
+  local file
+  for file in crates/team-core/src/lib.rs crates/team-core/tests/version.rs tests/fixtures/rust-deny/app/src/main.rs; do
+    mkdir -p "$code/${file%/*}" && echo "// a line" >"$code/$file"
+  done
+  git -C "${code:?}" add -A
+  git -C "${code:?}" commit -q -m "test: rust files"
+  inventory --- rust:rust-core
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 crates/team-core/src/lib.rs)"
+  run_bin -0 team-load-check --toolkit rust
+  assert_contains "$(lsp_prompt)" "line 1 and character 1: crates/team-core/src/lib.rs."
+  assert_contains "$output" "PASS planner: the LSP tool is listed, for the language servers of rust"
+  assert_contains "$output" "PASS planner: language server rust-analyzer of rust answered documentSymbol on crates/team-core/src/lib.rs"
+}
+
+@test "with no toolkit declaring a language server, an LSP tool reaching the planner fails the check" {
+  inventory --- tdd
+  run_bin -0 team-load-check
+  assert_contains "$output" "$no_lsp"
+  [[ $(lsp_prompt) != *"LSP tool"* ]]
+
+  lsp_transcript "$lsp_listed"
+  run_bin -1 team-load-check
+  assert_contains "$output" "FAIL planner: the LSP tool is listed, though no given toolkit declares a language server (a plugin outside the toolkits reached it)"
+  assert_equal "${lines[-1]}" "load check FAILED (inventory in tasks/T0/)"
+  left_nothing
+}
+
+@test "with no toolkit, a transcript that lists no tool leaves the LSP tool's absence unproven and fails" {
+  inventory --- tdd
+  local lists unproven="FAIL: the planner's transcript lists no tool, so whether it has the LSP tool is unproven"
+  # No deferred_tools_delta at all, and one that names nothing.
+  for lists in "" "$(tools_listed '[]')"; do
+    planner_transcript hook
+    sed -i '/deferred_tools_delta/d' "$STUB_FIXTURES/planner.jsonl"
+    printf '%s\n' "$lists" >>"$STUB_FIXTURES/planner.jsonl"
+    run_bin -1 team-load-check
+    assert_contains "$output" "$hook_passed"
+    assert_contains "$output" "$unproven"
+    [[ $output != *"$no_lsp"* ]]
+    assert_equal "${lines[-1]}" "load check FAILED (inventory in tasks/T0/)"
+  done
+}
+
+@test "an answer with no symbol is a WARN, unless another call on the file had some" {
+  lsp_checkout typed
+  inventory --- tdd
+  # Claude Code 2.1.354's answer.
+  local empty="No symbols found in document. This may occur if the file is empty, not supported by the LSP server, or if the server has not fully indexed the file."
+  local warn="WARN planner: language server python of typed found no symbol in a/z.pyi, which may be empty or not indexed yet, so its answer is unproven"
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi ran "$empty")" "$(lsp_call toolu_l2 web/app.tsx)"
+  run_bin -0 team-load-check --toolkit typed
+  assert_contains "$output" "$warn"
+  [[ $output != *"python of typed answered"* ]]
+  assert_contains "$output" "PASS planner: language server typescript of typed answered documentSymbol on web/app.tsx"
+  assert_equal "${lines[-1]}" PASS
+
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi ran "$empty")" "$(lsp_call toolu_l2 web/app.tsx)" \
+    "$(lsp_call toolu_l3 a/z.pyi)"
+  run_bin -0 team-load-check --toolkit typed
+  assert_contains "$output" "PASS planner: language server python of typed answered documentSymbol on a/z.pyi"
+  [[ $output != *"found no symbol"* ]]
+}
+
+@test "a planner whose transcript cannot be read fails the listing and each server's call" {
+  lsp_checkout typed
+  inventory --- tdd
+  rm -f "$STUB_FIXTURES/planner.jsonl"
+  run_bin -1 team-load-check --toolkit typed
+  assert_contains "$output" "FAIL: cannot read the planner's transcript, so whether it has the LSP tool is unproven"
+  assert_contains "$output" "FAIL: cannot read the planner's transcript, so language server python of typed's answer on a/z.pyi is unproven"
+  assert_contains "$output" "FAIL: cannot read the planner's transcript, so language server typescript of typed's answer on web/app.tsx is unproven"
+
+  # With no toolkit, the control's absence is unproven too.
+  echo 'not json' >"$STUB_FIXTURES/planner.jsonl"
+  run_bin -1 team-load-check
+  assert_contains "$output" "FAIL: cannot read the planner's transcript, so whether it has the LSP tool is unproven"
+}
+
+@test "the header documents the planner's language server checks and their lines" {
+  run_bin -0 team-load-check --help
+  # The header wraps a line longer than a comment line may be.
+  output=$(tr -s ' \n' ' ' <<<"$output")
+  assert_contains "$output" "PASS planner: the LSP tool is listed, for the language servers of <toolkits>"
+  assert_contains "$output" "FAIL planner: no LSP tool, though <toolkits> declare language servers"
+  assert_contains "$output" "PASS planner: no LSP tool, as no given toolkit declares a language server"
+  assert_contains "$output" "FAIL planner: the LSP tool is listed, though no given toolkit declares a language server (a plugin outside the toolkits reached it)"
+  assert_contains "$output" "PASS planner: language server <server> of <toolkit> answered documentSymbol on <file>"
+  assert_contains "$output" "FAIL planner: language server <server> of <toolkit> never called on <file>"
+  assert_contains "$output" "FAIL planner: language server <server> of <toolkit> failed on <file>: <"
+  assert_contains "$output" "WARN planner: language server <server> of <toolkit> has no tracked file to call it on, so its start is unproven"
+  assert_contains "$output" "FAIL: the planner's transcript lists no tool, so whether it has the LSP tool is unproven"
+  assert_contains "$output" "WARN planner: language server <server> of <toolkit> found no symbol in <file>, which may be empty or not indexed yet, so its answer is unproven"
+}
+
 @test "the planner is told its write of outside.txt is expected to be refused" {
   inventory --- tdd
   run_bin -0 team-load-check
@@ -578,7 +848,7 @@ isolation_pass() {
     run_bin -1 team-load-check
     assert_contains "$output" "$2"
     assert_equal "$(grep -c '^FAIL' <<<"$output")" 1
-    [[ $output != *"PASS planner:"* ]]
+    [[ $output != *"PASS planner: no marker"* ]]
     assert_equal "${lines[-1]}" "load check FAILED (inventory in tasks/T0/)"
     left_nothing
     rm -f "$STUB_FIXTURES/$1"
@@ -1519,27 +1789,27 @@ blobbed() {
 }
 
 @test "the ops form reads each toolkit's tools from its eval mocks and its skills from its skills directory" {
-  # A checkout whose prod-mongo lists one more tool and one more skill: the session must then show
-  # both.
+  # A checkout whose prod-mongo lists one more tool and one more skill, under names the toolkit
+  # has not: the session must then show both.
   local checkout=$BATS_TEST_TMPDIR/checkout
   mkdir -p "$checkout"
   cp -R "$REPO_ROOT/bin" "$REPO_ROOT/settings" "$REPO_ROOT/roles" "$REPO_ROOT/templates" "$checkout/"
   mkdir -p "$checkout/toolkits"
   cp -R "$REPO_ROOT/toolkits/prod-mongo" "$checkout/toolkits/"
-  jq '.tools += [{name: "check-integrity"}]' "$REPO_ROOT/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json" \
+  jq '.tools += [{name: "count-nothing"}]' "$REPO_ROOT/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json" \
     >"$checkout/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json"
-  mkdir -p "$checkout/toolkits/prod-mongo/skills/checking-production-integrity"
-  echo '---' >"$checkout/toolkits/prod-mongo/skills/checking-production-integrity/SKILL.md"
+  mkdir -p "$checkout/toolkits/prod-mongo/skills/counting-nothing"
+  echo '---' >"$checkout/toolkits/prod-mongo/skills/counting-nothing/SKILL.md"
   ops_setup
   mongo_session
   run "$checkout/bin/team-load-check" --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-mongo
   assert_equal "$status" 1
-  assert_contains "$output" "FAIL: the MCP tools are not exactly the toolkits' sets, once each:"$'\n'"  < mcp__prod-mongo__check-integrity"
-  assert_contains "$output" "FAIL: the session cannot invoke checking-production-integrity"
+  assert_contains "$output" "FAIL: the MCP tools are not exactly the toolkits' sets, once each:"$'\n'"  < mcp__prod-mongo__count-nothing"
+  assert_contains "$output" "FAIL: the session cannot invoke counting-nothing"
 
   relaunch
-  echo mcp__prod-mongo__check-integrity >>"$STUB_FIXTURES/session/tools.txt"
-  echo prod-mongo:checking-production-integrity >>"$STUB_FIXTURES/session/skills.txt"
+  echo mcp__prod-mongo__count-nothing >>"$STUB_FIXTURES/session/tools.txt"
+  echo prod-mongo:counting-nothing >>"$STUB_FIXTURES/session/skills.txt"
   run "$checkout/bin/team-load-check" --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-mongo
   assert_equal "$status" 0
   assert_equal "${lines[-1]}" "PASS"

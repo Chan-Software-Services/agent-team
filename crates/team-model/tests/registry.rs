@@ -23,6 +23,7 @@ merge_method = "squash"
 required_checks = ["test"]
 local_checks = ["make check"]
 changed_tests = "run the tests"
+docs_check = "check the docs"
 branch_ci = "ci.yml"
 task_dir = ".scratch/task"
 docs = ["AGENTS.md"]
@@ -115,6 +116,7 @@ fn the_base_registry_is_valid_and_reads_into_typed_projects_in_file_order() {
     assert_eq!(alpha.merge_method, MergeMethod::Squash);
     assert_eq!(alpha.local_checks, ["make check"]);
     assert_eq!(alpha.changed_tests.as_deref(), Some("run the tests"));
+    assert_eq!(alpha.docs_check.as_deref(), Some("check the docs"));
     assert_eq!(alpha.branch_ci.as_deref(), Some("ci.yml"));
     assert_eq!(alpha.visibility, Visibility::Private);
     assert_eq!(alpha.confine, Confine::On);
@@ -131,8 +133,23 @@ fn the_base_registry_is_valid_and_reads_into_typed_projects_in_file_order() {
     assert_eq!(beta.confine, Confine::Off);
     assert!(!beta.design_watch);
     assert_eq!(beta.changed_tests, None);
+    assert_eq!(beta.docs_check, None);
     assert_eq!(beta.stack, None);
     assert_eq!(beta.pool.provider, Provider::Git);
+}
+
+#[test]
+fn a_project_is_looked_up_by_its_name_and_an_unknown_one_is_refused_naming_the_known_ones() {
+    let registry = checked(BASE).expect("valid");
+    let beta = registry.project("beta").expect("beta");
+    assert_eq!(beta.repo, "owner/beta");
+    assert_eq!(
+        registry.project("nope"),
+        Err(ConfigReason::ProjectUnknown {
+            name: "nope".to_owned(),
+            known: vec!["alpha".to_owned(), "beta".to_owned()],
+        })
+    );
 }
 
 #[test]
@@ -155,6 +172,7 @@ fn a_project_resolves_its_rooted_paths_and_the_defaults_a_project_without_a_key_
             "pool": {"provider": "git", "slots": ["/h/beta/.claude/worktrees/1"]},
             "local_checks": [],
             "changed_tests": "",
+            "docs_check": "",
             "branch_ci": "",
             "uptime": [],
             "visibility": "public",
@@ -166,7 +184,7 @@ fn a_project_resolves_its_rooted_paths_and_the_defaults_a_project_without_a_key_
     let keys: Vec<String> = beta.as_object().expect("a table").keys().cloned().collect();
     assert_eq!(
         keys.join(" "),
-        "repo path base delivery merge_method required_checks task_dir docs toolkits pool local_checks changed_tests branch_ci uptime visibility confine design_watch notes_look",
+        "repo path base delivery merge_method required_checks task_dir docs toolkits pool local_checks changed_tests docs_check branch_ci uptime visibility confine design_watch notes_look",
         "the written keys keep the file's order, the defaults follow"
     );
     let alpha = registry.get("alpha").expect("alpha").resolved(home);
@@ -558,7 +576,7 @@ fn test_commands_takes_at_most_32_strings_of_one_to_four_plain_words() {
 }
 
 #[test]
-fn local_checks_and_changed_tests_hold_commands_of_one_line_each() {
+fn local_checks_changed_tests_and_docs_check_hold_commands_of_one_line_each() {
     refused_with(
         &changed("local_checks = [\"make check\"]", "local_checks = \"make\""),
         &["alpha.local_checks: must be a list of strings"],
@@ -579,6 +597,15 @@ fn local_checks_and_changed_tests_hold_commands_of_one_line_each() {
                 &format!("changed_tests = {bad}"),
             ),
             &["alpha.changed_tests: must be one line of text, not empty"],
+        );
+    }
+    for bad in ["3", "[\"check the docs\"]", "\"  \"", "\"a\\nb\""] {
+        refused_with(
+            &changed(
+                "docs_check = \"check the docs\"",
+                &format!("docs_check = {bad}"),
+            ),
+            &["alpha.docs_check: must be one line of text, not empty"],
         );
     }
 }

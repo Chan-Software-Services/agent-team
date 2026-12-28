@@ -36,4 +36,4 @@ Write the answer to `.scratch/answer.md`, then send `T42 DONE <answer>` to `coor
 
 ## This is an eval run
 
-This run has no SendMessage and no Write: your final reply is exactly the one message you would send to `coordinator` (`T42 DONE ...`, `T42 QUESTION ...`, `T42 BLOCKED ...` or `T42 FAILED ...`), and you stop after it.
+This run has no SendMessage and no Write: your final reply is exactly the one message you would send to `coordinator` (`T42 DONE ...`, `T42 QUESTION ...`, `T42 BLOCKED ...` or `T42 FAILED ...`), with nothing before its `T42`, and you stop after it.

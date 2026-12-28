@@ -16,7 +16,6 @@ use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::event::FindingFate;
 use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
 use team_model::lease::FINDINGS;
-use team_model::registry::Registry;
 use team_platform::Platform;
 use tokio::sync::oneshot;
 
@@ -61,13 +60,6 @@ fn refused(why: String) -> Error {
     Error::from(ItemReason::FindingsRefused(why))
 }
 
-fn unknown_project(registry: &Registry, project: &str) -> Error {
-    refused(format!(
-        "team project: unknown project '{project}'; known: {}",
-        registry.names().join(", ")
-    ))
-}
-
 pub async fn record(
     shared: Arc<Shared>,
     request: FindingsRecordRequest,
@@ -76,9 +68,9 @@ pub async fn record(
     let review = Ts::new(&request.review)?;
     lease_refusal(&shared, FINDINGS).await?;
     let registry = posts::registry(&shared).await?.map_err(refused)?;
-    let Some(project) = registry.get(&request.project) else {
-        return Err(unknown_project(&registry, &request.project));
-    };
+    let project = registry
+        .project(&request.project)
+        .map_err(|reason| refused(reason.to_string()))?;
     let recording = Recording {
         task,
         project: request.project,
@@ -149,9 +141,9 @@ pub async fn numbers(
     let since = Ts::new(&query.since)?;
     let until = query.until.as_deref().map(Ts::new).transpose()?;
     let registry = posts::registry(&shared).await?.map_err(refused)?;
-    if registry.get(&query.project).is_none() {
-        return Err(unknown_project(&registry, &query.project));
-    }
+    registry
+        .project(&query.project)
+        .map_err(|reason| refused(reason.to_string()))?;
     let change = Change::Numbers {
         project: query.project.clone(),
         since,

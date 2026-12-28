@@ -734,6 +734,77 @@ fn report_call(id: u32, kind: &str, fields: Value) -> Value {
 }
 
 #[test]
+fn mcp_with_a_project_and_a_worktree_refuses_a_pr_its_docs_check_fails() {
+    let fixture = fixture();
+    let reports = serve_reports(&fixture, vec![Outcome::Recorded]);
+    let worktree = fixture.user.join("worktree");
+    std::fs::create_dir_all(worktree.join("docs")).expect("worktree");
+    std::fs::write(worktree.join("docs/a.md"), "a wrong line\n").expect("doc");
+    std::fs::write(
+        fixture.home.join("projects.toml"),
+        r#"[proj]
+repo = "owner/proj"
+path = "proj"
+base = "dev"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = []
+docs_check = "read -r line < docs/a.md; echo \"docs/a.md: $line\"; exit 1"
+
+[proj.pool]
+provider = "git"
+slots = ["proj/.claude/worktrees/1"]
+"#,
+    )
+    .expect("registry");
+    let worktree = worktree.to_str().expect("utf-8");
+    let mut child = mcp(&fixture, &["--project", "proj", "--worktree", worktree]);
+
+    let answers = ask(
+        &mut child,
+        &[
+            report_call(
+                1,
+                "pr",
+                serde_json::json!({"url": "https://github.com/owner/proj/pull/7"}),
+            ),
+            report_call(2, "paused", serde_json::json!({"why": "the base moved"})),
+        ],
+    );
+
+    let refusal = answers[0]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("text");
+    assert!(
+        refusal.starts_with("refused: proj's docs check failed, so nothing was sent; ")
+            && refusal.ends_with("said:\ndocs/a.md: a wrong line"),
+        "{refusal}"
+    );
+    assert_eq!(answers[0]["result"]["isError"], true);
+    assert_eq!(answers[1]["result"]["isError"], false);
+    let kinds: Vec<Value> = reports
+        .try_iter()
+        .map(|report| report["kind"].clone())
+        .collect();
+    assert_eq!(kinds, ["paused"]);
+}
+
+#[test]
+fn mcp_takes_a_project_and_a_worktree_together_or_neither() {
+    let fixture = fixture();
+    for alone in [["--project", "proj"], ["--worktree", "/w"]] {
+        let mut line = vec!["mcp", "--task", "T1", "--session", "s"];
+        line.extend(alone);
+        let output = team(&fixture, &line);
+        assert_eq!(output.status.code(), Some(2), "{alone:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{alone:?}: {output:?}");
+    }
+}
+
+#[test]
 fn mcp_over_stdio_sends_each_report_to_teamd_and_answers_its_verdict() {
     let fixture = fixture();
     let reports = serve_reports(&fixture, vec![Outcome::Recorded, Outcome::Refused]);

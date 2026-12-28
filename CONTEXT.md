@@ -66,6 +66,9 @@ It has a team session id, and its harness's own id is an attribute.
 **Report**:
 A work session's typed message to the engine (done, a PR, a question, blocked), which the engine checks before it records the fact.
 
+**Docs check**:
+A project's own command that says whether a branch's docs still match its code, run before a report that a review follows.
+
 **Harness**:
 The program a model session runs in, Claude Code or OpenCode.
 
@@ -152,7 +155,8 @@ A check run before a tool call or a git operation, which can refuse it.
 The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold.
 
 **Standing way**:
-The same act, refused in one form, taken in a form the guards read structurally, which Daniel approved in advance in `sops/denials.md`; a worker takes it once and reports it.
+The same act, refused in one form, taken in a form the guards read structurally, or, after a refusal that gives no reason, once more without what it does not need.
+Daniel approved each in advance in `sops/denials.md`; a worker takes it once and reports it.
 
 **Pre-merge check**:
 A check of a PR's own code that its body lists before the merge word, which the word that merges the head runs in a fresh checkout of that head, when the review that stands for that head listed it.
