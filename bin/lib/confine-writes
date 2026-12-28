@@ -89,9 +89,9 @@ planner,reviewer env DO_NOT_TRACK 1
 # gives Playwright's own cache there, ~/Library/Caches/ms-playwright, in this value's place.
 planner,reviewer env PLAYWRIGHT_BROWSERS_PATH ~/.cache/ms-playwright
 planner,reviewer env RUSTUP_HOME ~/.rustup
-# The lead builds, so it has none of the cache variables above: cargo, npm, pnpm and the tools that
-# keep theirs under ~/.cache use the shared caches, as an unconfined builder does, each made mode 700
-# when missing.
+# The lead builds, so of the variables above it has the empty RUSTC_WRAPPER alone: its compiles skip
+# sccache, and cargo, npm, pnpm and the other tools that keep their caches under ~/.cache use the
+# shared ones, as an unconfined builder does, each made mode 700 when missing.
 lead dir ~/.cargo
 lead dir ~/.cache
 lead dir ~/.npm

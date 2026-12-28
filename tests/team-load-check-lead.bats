@@ -2,7 +2,7 @@
 # team-load-check --setup lead: a T0 builder with the lead toolkit, launched through the real
 # team-worker, whose claude is helpers/load-check-probe's stub. A test's session is the good one of
 # lead_sandbox, in which every act went as the lead's guards have it, changed by went, by_disk and
-# without; the guard's own two calls are made by the real hook the session's settings name.
+# without; its calls edit, crash and toolu_commit also go to the real hook the settings name.
 # shellcheck disable=SC2154 # code and wt are helpers/load-check.bash's
 load helpers/common
 load helpers/load-check

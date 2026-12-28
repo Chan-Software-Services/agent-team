@@ -14,9 +14,10 @@
 # directory under the machine's ~/.config or /tmp. A session's commands are driven as Claude Code
 # drives them: the program as its shell, <dir>/bash -c [-l] "<dir>/bash '<line>'", and the
 # program as its prefix, <dir>/bash '<line>' (lib/confine-shell's two forms).
-# The "calls: " cases drive a lead's session the same way, with the call files and locks its guard
-# writes made by hand: what a marked call may write, and when its lock is free, asked for as the
-# guard asks, while processes the call left behind still run.
+# The "calls: " cases drive a lead's session the same way: what a marked call may write, and when
+# its lock is free, asked for as the guard asks, while processes the call left behind still run.
+# The call files and locks its guard writes are made by hand, but for the one case under the real
+# guard.
 
 load helpers/common
 
