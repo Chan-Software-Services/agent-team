@@ -434,7 +434,7 @@ EOF
 
 @test "every real template renders for each delivery with no placeholder left and no em dash" {
   assert_equal "$(templates | paste -sd ' ')" \
-    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer topic verify"
+    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket ops planner-feature planner-interview planner-research planner-walk queue-audit rereview resume resume-crash retro reviewer topic verify"
   real_tasks
   local task template brief
   for task in T12 T14; do
@@ -2462,6 +2462,53 @@ preference_templates=(planner-feature planner-research planner-interview builder
   assert_contains "$(<"$brief")" "Read \`$REPO_ROOT/sops/platform-gotchas.md\` before your first command."
   assert_equal "$(grep -c '{{' "$brief")" 0
   assert_equal "$(grep -n '^4\. Report' "$brief" | cut -d: -f2-)" '4. Report `done` with `report` `.work/task/report.md`.'
+}
+
+@test "the queue audit brief renders from the task's facts alone, its four parts and its report's five in order, each command a form its script takes" {
+  open_task T60 home queue-audit research/T60-queue-audit-2026-12-07 agent-team/.claude/worktrees/3 "Queue audit 2026-12-07"
+  run_bin -0 team-brief T60 queue-audit
+  local brief=$TEAM_HOME/tasks/T60/brief.md text
+  assert_equal "$output" "$brief"
+  run_bin -0 team-brief --help
+  assert_contains "$output" "queue-audit (the weekly queue audit's planner, whose rows and report.md"
+  text=$(<"$brief")
+  assert_equal "$(head -n 1 "$brief")" "# T60 brief (planner): Queue audit 2026-12-07"
+  refute_grep '{{\|}}' "$brief"
+  assert_equal "$(grep -E '^## ' "$brief" | paste -sd '|')" \
+    '## 1. Make the list|## 2. Read, by shard|## 3. Join and check|## 4. Deliver, in `.work/task/`|## Rules'
+  assert_equal "$(grep -oE '^   - \*\*[^*]+\*\*' "$brief" | sed 's/^   - //' | paste -sd '|')" \
+    '**Counts**|**For Daniel**|**For the coordinator**|**Not read**|**Notes**'
+  assert_contains "$text" "Then read \`$REPO_ROOT/sops/fan-out.md\`."
+  assert_contains "$text" 'Report `done` with `report` `.work/task/report.md`.'
+  # What the check cannot see, so the brief alone holds it: which of two items stays, and what
+  # Daniel already kept.
+  assert_contains "$text" 'An opened item always stays, so it is never the `DUP`'
+  assert_contains "$text" 'every copy names that same one, never another copy'
+  assert_contains "$text" 'since `--takes` replaces the list, it names every item the other already takes'
+  assert_contains "$text" 'An item whose body has a line `Kept by Daniel on <date>` is not asked again'
+  # The audit fetches nothing, so its report says which commit it read, and against what.
+  assert_contains "$text" 'the commit of `origin/<base>` read for each project, and whether it is GitHub'"'"'s head'
+  assert_contains "$text" 'an item with an active task nearly always counts as new'
+  # Each command it names is a form its script takes.
+  local audit amend
+  audit=$("$REPO_ROOT/bin/team" queue audit --help)
+  amend=$("$REPO_ROOT/bin/team" queue amend --help)
+  assert_contains "$text" "$REPO_ROOT/bin/team queue audit --list >"
+  assert_contains "$text" "$REPO_ROOT/bin/team queue audit --check "
+  assert_contains "$text" "/queue-audit/rows.tsv --against "
+  assert_contains "$audit" 'team queue audit [--list] [--check <ROWS>] [--against <LIST>]'
+  # The columns and the verdicts are in the full help alone.
+  assert_contains "$text" "\`$REPO_ROOT/bin/team queue audit --help=full\` says"
+  audit=$("$REPO_ROOT/bin/team" queue audit --help=full)
+  assert_contains "$audit" 'item, shard, project, readiness'
+  assert_contains "$audit" 'STALLED  its task is open and nothing moves it'
+  assert_contains "$amend" '--takes <'
+  assert_contains "$text" "\`$REPO_ROOT/bin/team-capacity jobs\`"
+  "$REPO_ROOT/bin/team-capacity" --help | grep -qE 'team-capacity jobs'
+  local verb
+  for verb in list review check audit; do
+    "$REPO_ROOT/bin/team" queue "$verb" --help >/dev/null
+  done
 }
 
 @test "the resume brief sends a worker relaunched after a handoff, a shutdown or a level stow to its last brief, the handoff note and the branch" {
