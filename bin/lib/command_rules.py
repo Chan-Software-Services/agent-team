@@ -1137,7 +1137,11 @@ def _topic_github_write(command, context):
 
 
 def _lead_services(command, context):
-    """A lead's own gh, gh-axi or git push, the reason naming which."""
+    """A lead's own gh, gh-axi or git push, the reason naming which.
+
+    An exception Daniel approved to the review rule on guard rows: it reads only the program names
+    the walk finds written out, so it misses one held in a variable, run by a script or named by a
+    git alias. A call it misses meets a second lock: the lead's shell has no GitHub login."""
     if context is None or not context.lead_own:
         return None
     for words in heads(command):

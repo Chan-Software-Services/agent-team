@@ -300,4 +300,7 @@ def _broker(command, context):
 
 
 # The row: its id, its test and its allowed way (none).
+# For a lead and its helpers it is an exception Daniel approved to the review rule on guard rows: it
+# reads only the program names the walk finds written out, so it misses one held in a variable or
+# run by a script, and nothing else holds such a call back from Docker or systemctl.
 ROWS = (("broker-write", _broker, None),)
