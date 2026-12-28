@@ -2429,6 +2429,7 @@ drawn_task() {
 
 @test "only the builder of a task drawn for the lead setup, with no rescue launched, takes the lead toolkit, and one passed to any other launch is dropped" {
   needs_write_domain
+  unrouted
   drawn_task lead
   run_bin -0 team-worker T7 reviewer "$wt1" --toolkit lead -- go
   assert_equal "$(launches | tail -n 1 | jq -c '[.role, .toolkits]')" '["reviewer",[]]'
