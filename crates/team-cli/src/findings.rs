@@ -25,7 +25,7 @@ pub enum Command {
         task: TaskId,
         #[arg(value_name = "PROJECT", help = "The project the review is of")]
         project: String,
-        #[arg(value_name = "REVIEW", value_parser = review, help = "The review's time in the ledger")]
+        #[arg(value_name = "REVIEW", value_parser = time, help = "The review's time in the ledger")]
         review: Ts,
         #[arg(
             value_name = "FILE",
@@ -64,9 +64,9 @@ pub enum Command {
     Numbers {
         #[arg(value_name = "PROJECT", help = "A project of the registry")]
         project: String,
-        #[arg(long, value_name = "TS", value_parser = review, help = "Where the window starts, as 2026-12-10T09:30:00Z")]
+        #[arg(long, value_name = "TS", value_parser = time, help = "Where the window starts, as 2026-12-10T09:30:00Z")]
         since: Ts,
-        #[arg(long, value_name = "TS", value_parser = review, help = "Where the window ends; now without it")]
+        #[arg(long, value_name = "TS", value_parser = time, help = "Where the window ends; now without it")]
         until: Option<Ts>,
         #[arg(long, help = "Print one JSON object")]
         json: bool,
@@ -98,7 +98,7 @@ pub enum Fate {
     Drop,
 }
 
-fn review(word: &str) -> Result<Ts, String> {
+fn time(word: &str) -> Result<Ts, String> {
     Ts::new(word).map_err(|error| error.to_string())
 }
 

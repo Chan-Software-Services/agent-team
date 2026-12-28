@@ -50,6 +50,7 @@ impl Wait {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Fields {
     project: String,
+    former_projects: Vec<(Ts, String)>,
     summary: String,
     priority: Number,
     size: ProposalSize,
@@ -203,6 +204,17 @@ impl Queue {
         self.fields
             .get(proposal)
             .map(|fields| fields.project.as_str())
+    }
+
+    #[must_use]
+    pub fn project_at(&self, proposal: &ProposalId, at: &Ts) -> Option<&str> {
+        self.fields.get(proposal).map(|fields| {
+            fields
+                .former_projects
+                .iter()
+                .find(|(left, _)| left > at)
+                .map_or(fields.project.as_str(), |(_, former)| former.as_str())
+        })
     }
 
     #[must_use]
@@ -404,6 +416,7 @@ impl Queue {
                 proposed.proposal.clone(),
                 Fields {
                     project: proposed.project.clone(),
+                    former_projects: Vec::new(),
                     summary: proposed.summary.clone(),
                     priority: proposed.priority.clone(),
                     size: proposed.size,
@@ -431,7 +444,12 @@ impl Queue {
         {
             let waited = (fields.after.clone(), fields.waits.clone());
             let (sound, mut released) = (fields.sound(), fields.takes.clone());
-            set(&mut fields.project, amended.project.as_ref());
+            if let Some(project) = &amended.project
+                && *project != fields.project
+            {
+                let former = std::mem::replace(&mut fields.project, project.clone());
+                fields.former_projects.push((event.ts.clone(), former));
+            }
             set(&mut fields.summary, amended.summary.as_ref());
             set(&mut fields.priority, amended.priority.as_ref());
             set(&mut fields.size, amended.size.as_ref());

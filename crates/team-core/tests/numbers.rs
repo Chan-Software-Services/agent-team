@@ -165,6 +165,33 @@ fn a_task_that_fixes_the_notes_of_two_tasks_takes_the_deeper_one() {
 }
 
 #[test]
+fn a_task_that_takes_a_note_of_a_task_opened_after_it_counts_that_task_s_chain() {
+    let mut ledger = Ledger::new();
+    ledger.task("T1", "the source", DAY2);
+    ledger.task("T2", "takes its notes late", DAY2);
+    ledger.task("T3", "the first fix", DAY3);
+    ledger.holds("first", "T1", 1, DAY3);
+    ledger.opens("T3", "first", DAY3);
+    ledger.holds("second", "T3", 1, DAY3);
+    ledger.opens("T2", "second", DAY3);
+
+    assert_eq!(deepest(&ledger.numbers()), (3, Some("T2")));
+}
+
+#[test]
+fn tasks_that_fix_each_other_s_notes_count_once_each_in_a_chain() {
+    let mut ledger = Ledger::new();
+    ledger.task("T1", "the one", DAY2);
+    ledger.task("T2", "the other", DAY3);
+    ledger.holds("first", "T1", 1, DAY3);
+    ledger.holds("second", "T2", 1, DAY3);
+    ledger.opens("T2", "first", DAY3);
+    ledger.opens("T1", "second", DAY3);
+
+    assert_eq!(deepest(&ledger.numbers()), (2, Some("T1")));
+}
+
+#[test]
 fn a_chain_begun_before_the_window_counts_whole_when_its_last_task_is_in_it() {
     let mut ledger = Ledger::new();
     ledger.task("T1", "the source", BEFORE);
@@ -343,7 +370,6 @@ fn another_projects_tasks_and_notes_are_not_counted() {
     assert_eq!((other.opened, other.fixing, other.recorded), (0, 0, 0));
 }
 
-const AT_UNTIL: &str = UNTIL;
 const AFTER_UNTIL: &str = "2026-12-10T00:00:01Z";
 
 fn late(change: fn(&mut Ledger, &str)) {
@@ -361,7 +387,7 @@ fn late(change: fn(&mut Ledger, &str)) {
         replay: ledger.replay.clone(),
     };
     change(&mut a_second_later, AFTER_UNTIL);
-    change(&mut ledger, AT_UNTIL);
+    change(&mut ledger, UNTIL);
 
     assert_eq!(a_second_later.numbers(), unchanged);
     assert_ne!(ledger.numbers(), unchanged);
@@ -404,6 +430,18 @@ fn a_merge_after_until_changes_nothing() {
             "merged",
             ts,
             &json!({"project": "proj", "url": "https://github.com/o/proj/pull/1"}),
+        );
+    });
+}
+
+#[test]
+fn a_proposal_moved_to_another_project_after_until_changes_nothing() {
+    late(|ledger, ts| {
+        ledger.event(
+            "team",
+            "proposal-amended",
+            ts,
+            &json!({"proposal": "pending", "project": "other"}),
         );
     });
 }

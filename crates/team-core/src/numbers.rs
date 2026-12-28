@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use team_model::event::FindingFate;
 use team_model::ids::{FindingId, ProposalId, TaskId, Ts};
@@ -51,35 +51,31 @@ pub fn numbers(replay: &Replay, project: &str, since: &Ts, until: &Ts) -> Number
         .map(|(task, _)| *task)
         .collect();
 
-    let mut fixing: Vec<&TaskId> = held.keys().copied().collect();
-    fixing.sort_by_key(|task| (openings.get(task).map(|(_, opened)| *opened), *task));
-    let mut depths: HashMap<&TaskId, usize> = HashMap::new();
+    let mut by_opening: Vec<&TaskId> = held
+        .keys()
+        .copied()
+        .filter(|task| opened.contains(task))
+        .collect();
+    by_opening.sort_by_key(|task| (openings.get(task).map(|(_, opened)| *opened), *task));
+    let mut chains = Chains {
+        held: &held,
+        path: BTreeSet::new(),
+        settled: HashMap::new(),
+    };
     let mut deepest = 0;
     let mut deepest_task = None;
     let mut taken: BTreeMap<&FindingId, bool> = BTreeMap::new();
     let mut after_another = 0;
     let (mut fixes, mut merged, mut reviews) = (0, 0, 0);
-    for task in fixing {
-        let notes = held.get(task).into_iter().flatten();
-        let sources = notes
-            .clone()
-            .map(|(_, note)| &note.task)
-            .filter(|source| *source != task);
-        let depth = 1 + sources
-            .map(|source| depths.get(source).copied().unwrap_or(1))
-            .max()
-            .unwrap_or(0);
-        depths.insert(task, depth);
-        if !opened.contains(task) {
-            continue;
-        }
+    for task in by_opening {
+        let (depth, _) = chains.depth(task);
         fixes += 1;
         if depth > deepest {
             deepest = depth;
             deepest_task = Some(task.clone());
         }
         let mut follows = false;
-        for (finding, note) in notes {
+        for (finding, note) in held.get(task).into_iter().flatten() {
             let left = note.task != *task && held.contains_key(&note.task);
             follows |= left;
             *taken.entry(*finding).or_default() |= left;
@@ -89,7 +85,7 @@ pub fn numbers(replay: &Replay, project: &str, since: &Ts, until: &Ts) -> Number
         reviews += replay.findings.reviews_by(task, until);
     }
 
-    let ours = |note: &Listed| replay.queue.project(&note.recorded_in) == Some(project);
+    let ours = |note: &Listed| replay.queue.project_at(&note.recorded_in, until) == Some(project);
     let recorded: Vec<&Listed> = notes
         .iter()
         .filter(|note| within(&note.recorded) && ours(note))
@@ -126,6 +122,44 @@ pub fn numbers(replay: &Replay, project: &str, since: &Ts, until: &Ts) -> Number
         own_left,
         merged,
         reviews,
+    }
+}
+
+struct Chains<'h, 'a> {
+    held: &'h Held<'a>,
+    path: BTreeSet<&'a TaskId>,
+    settled: HashMap<&'a TaskId, usize>,
+}
+
+impl<'a> Chains<'_, 'a> {
+    fn depth(&mut self, task: &'a TaskId) -> (usize, bool) {
+        if let Some(depth) = self.settled.get(task) {
+            return (*depth, false);
+        }
+        let held = self.held;
+        let sources: BTreeSet<&'a TaskId> = held
+            .get(task)
+            .into_iter()
+            .flatten()
+            .map(|(_, note)| &note.task)
+            .filter(|source| *source != task)
+            .collect();
+        self.path.insert(task);
+        let (mut longest, mut looped) = (0, false);
+        for source in sources {
+            if self.path.contains(source) {
+                looped = true;
+                continue;
+            }
+            let (depth, within) = self.depth(source);
+            longest = longest.max(depth);
+            looped |= within;
+        }
+        self.path.remove(task);
+        if !looped {
+            self.settled.insert(task, longest + 1);
+        }
+        (longest + 1, looped)
     }
 }
 
