@@ -42,6 +42,7 @@ use team_model::effect::{EffectKey, EffectKind, EffectState};
 use team_model::error::Class;
 use team_model::ids::{DoorKind, TaskId};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
+use team_model::registry::Triage;
 use team_model::report::Report;
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
@@ -7090,7 +7091,7 @@ fn a_heartbeat_beat_on_the_lease_expires_a_pending_finding_15_days_old_and_off_i
             home: None,
         },
         task_dir: ".scratch/task".to_owned(),
-        design_watch: true,
+        triage: Triage::Architecture,
     };
     teamd::findings::changed(
         platform.as_ref(),

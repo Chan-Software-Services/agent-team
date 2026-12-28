@@ -257,7 +257,7 @@ TABLE
     '[{"project":"string","message":"id","channel":"id"},{"project":"string","message":"id","channel":"id"}]'
   assert_equal "$(jq -c '[.kinds["merge-default-withdrawn", "merge-default-restored"] | [.required, .push]]' "$CONTRACT")" \
     '[[{"scope":"string","message":"id","channel":"id"},true],[{"scope":"string","message":"id","channel":"id"},true]]'
-  assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","guarded":"array","widening":"numbers","checks":"array","memory":"string","report":"string"}'
+  assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","user":"numbers","guarded":"array","widening":"numbers","checks":"array","memory":"string","report":"string"}'
   assert_equal "$(jq -c '.kinds.merged.optional.approval' "$CONTRACT")" '["head","default","plan","standing"]'
   assert_equal "$(jq -c '.kinds.walk.required.state' "$CONTRACT")" '["on","off"]'
   assert_equal "$(jq -c '[.kinds.ci | .required.outcome, .optional]' "$CONTRACT")" '[["passed","failed","infrastructure","pending","conflict"],{"failed":"array","look":"boolean"}]'
@@ -298,7 +298,7 @@ TABLE
     }
   done
   grep -Eq '^  opened +team-open +project, path, type, title, branch, base, base_sha, worktree; optional story, builder_model, builder_setup \(sonnet\|opus\|lead\), caused_by, message \(id\), channel \(id\)  \(story is the backlog story .*team-merge marks done; builder_model is the task.s builder model, .*default .*; message and channel, on a task of the path topic or optimize alone, are door.s references to Daniel.s message asking for the task .*\)$' <<<"$output"
-  grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), checks \(list\), memory, report  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review'"'"'s notes, held for the architecture review'"'"'s triage where the project'"'"'s design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body.s check boxes .*team-merge runs on the word that merges the head; empty or absent for none; memory: the file in the task directory of the memories.*; report: the id of the reviewer'"'"'s verdict report the review was handed on from .*\)$' <<<"$output"
+  grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), user \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), checks \(list\), memory, report  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review'"'"'s notes, held where the project'"'"'s design_watch or notes_look is true, for the architecture review'"'"'s triage or the notes look, and never sent back; empty or absent for none; user: the numbers of the plain notes about a fault a user of the product would hit, .*; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body.s check boxes .*team-merge runs on the word that merges the head; empty or absent for none; memory: the file in the task directory of the memories.*; report: the id of the reviewer'"'"'s verdict report the review was handed on from .*\)$' <<<"$output"
   local retired
   for retired in merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn; do
     grep -Eq "^  $retired +team-log +.*; pushed at once  \\(Retired \\(T276\\): .*team-log refuses a new one.*\\)$" <<<"$output"
@@ -2034,6 +2034,16 @@ null'
   run_bin -1 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=3,5 sent_back=1,3,5
   assert_equal "$output" "team-log: sent_back names design notes 3 and 5: a design note is queued with the notes of its review, held for the architecture review where design_watch is true for the project, and never sent back to the builder"
   assert_equal "$(logged_after 2 | wc -l)" "3"
+}
+
+@test "a review logs its user notes by the contract's type, and one goes back like any plain note" {
+  opened_task T14
+  local notes='findings={"blocking": 1, "correctness": 0, "security": 0, "real-data": 0, "note-change": 2, "note-before": 1}'
+  run_bin -0 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 user=5,7 sent_back=1,5
+  assert_equal "$(logged_after 2 | jq -c 'select(.event == "review") | [.user, .sent_back]')" '[[5,7],[1,5]]'
+  run_bin -0 team-log --check
+  run_bin -1 team-log T14 review verdict=findings head=a1b2c3d user=x
+  assert_equal "$output" "team-log: user: x is not a whole number"
 }
 
 @test "queued_notes marks each queued note of a logged review by whether it is a design note" {

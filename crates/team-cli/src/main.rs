@@ -391,7 +391,7 @@ enum Group {
     Queue(queue::Command),
     #[command(
         subcommand,
-        about = "Record, triage and list the findings reviews left as notes"
+        about = "Record, triage, list and count the findings reviews left as notes"
     )]
     Findings(findings::Command),
     #[command(
@@ -1045,6 +1045,19 @@ impl Command {
                 "memory due",
                 clap::error::ErrorKind::WrongNumberOfValues,
                 "--list takes exactly one project",
+            ));
+        }
+        if let Group::Findings(findings::Command::Numbers {
+            since,
+            until: Some(until),
+            ..
+        }) = &self.group
+            && until < since
+        {
+            return Err(usage_of(
+                "findings numbers",
+                clap::error::ErrorKind::ValueValidation,
+                "--until is before --since",
             ));
         }
         Ok(self)
@@ -1749,6 +1762,7 @@ mod tests {
                 &["team", "findings", "triage", "design"],
                 &["team", "findings", "triage", "drop"],
                 &["team", "findings", "list"],
+                &["team", "findings", "numbers"],
                 &["team", "consult"],
                 &["team", "consult", "list"],
                 &["team", "consult", "show"],

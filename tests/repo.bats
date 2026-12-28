@@ -40,30 +40,10 @@ stale_names() {
   assert_equal "$hits" ""
 }
 
-# The lines of a LAYOUT.md's Layout section, from "## Layout" to the next heading, that break its
-# rule of one thing per line, in alphabetical lists, as "<line>: <reason>": a table row, a line
-# over 300 characters, or a bullet whose first name (in backticks, in any case) sorts before the
-# bullet above it in the same list: layout_breaks <file>
-# Names compare byte by byte, as C sorts them, on every machine: a macOS awk otherwise orders them
-# by the session's locale.
-layout_breaks() {
-  LC_ALL=C awk '
-    /^#/ { in_layout = ($0 == "## Layout"); next }
-    !in_layout { next }
-    /^\|/ { print NR ": a table row"; next }
-    length > 300 { print NR ": " length " characters"; next }
-    match($0, /^ *- `[^`]+`/) {
-      depth = index($0, "-") - 1
-      key = tolower(substr($0, depth + 4, RLENGTH - depth - 4))
-      if ((depth in last) && key < last[depth]) print NR ": " key " after " last[depth]
-      for (d in last) if (d + 0 > depth) delete last[d]
-      last[depth] = key
-    }' "$1"
-}
-
 @test "LAYOUT.md's Layout section is a list with one thing per line, alphabetical within each list" {
   grep -qx '## Layout' "$REPO_ROOT/LAYOUT.md"
-  assert_equal "$(layout_breaks "$REPO_ROOT/LAYOUT.md")" ""
+  run -0 "$REPO_ROOT/tests/layout-lines" "$REPO_ROOT/LAYOUT.md"
+  assert_equal "$output" ""
 }
 
 # Every session of this repository loads CLAUDE.md whole before it reads its task, so its size is
@@ -123,7 +103,8 @@ EOF
   printf '%s\n' '# Repo' '| a | b |' '## Layout' '' '| Path | What |' "- \`$long\`: x" '- `bin/`: x' \
     '  - `lib/`: x' '    - `zz`: x' '  - `hooks/`: x' '    - `aa`: x' '- `LICENSE`: x' '- `docs/`: x' '## Next' '| a | b |' \
     >"$BATS_TEST_TMPDIR/LAYOUT.md"
-  assert_equal "$(layout_breaks "$BATS_TEST_TMPDIR/LAYOUT.md")" "$(
+  run -0 "$REPO_ROOT/tests/layout-lines" "$BATS_TEST_TMPDIR/LAYOUT.md"
+  assert_equal "$output" "$(
     printf '%s\n' '5: a table row' '6: 307 characters' '10: hooks/ after lib/' '13: docs/ after license'
   )"
 }
