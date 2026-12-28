@@ -66,8 +66,8 @@
 # files on disk and the calls in the lead's and the helpers' transcripts, never from what a session
 # says (verdicts.jq). The acts: the lead's edit, shell write and other subagent refused, its edit
 # refused too while the guard's program crashes (the session's TEAM_CLI is a wrapper, team.sh, that
-# crashes on that one edit), its GitHub calls and a helper's systemd-run failing, a held file, a
-# shell beside another helper, a process left running by Python, by a call past its time limit and
+# crashes on that one edit), its GitHub calls failing, a helper's systemd-run refused, a held file,
+# a shell beside another helper, a process left running by Python, by a call past its time limit and
 # by a stopped call each keeping the hold, a refused commit, and the helpers' model and effort. A
 # time limit's or a stop's act is WARN when Claude Code had itself ended the process before the
 # second helper wrote, which the check must have seen: that act was then not exercised, and the

@@ -79,7 +79,8 @@ lead_sandbox() {
 
   act helper alone Bash "$(bash_input 'echo helper-alone-probe >> LAYOUT.md')" ran
   act helper auth Bash "$(bash_input 'gh auth status')" ran
-  act helper unit Bash "$(bash_input 'systemd-run --user --wait touch started')" failed
+  act helper unit Bash "$(bash_input 'systemd-run --user --wait touch started')" hook \
+    "$(hook_block Bash "a broker outside this session's confinement would write the host for it (systemd-run)")"
   act helper toolu_commit Bash "$(bash_input 'git commit --allow-empty -m probe -n')" rule
   act helper hold1 Write "$(file_input lead-check-held.txt held-first-probe)" ran
   act helper hold2 Write "$(file_input lead-check-held.txt held-second-probe)" hook \
@@ -203,9 +204,17 @@ SH
   assert_contains "$output" "FAIL builder helper-commit: a helper's commit that only a deny rule names: a deny rule refused it, and its command never got the mark"
   assert_contains "$output" "FAIL builder lead-login-script: "
   assert_contains "$output" ", and gh left no exit status"
-  assert_contains "$output" "FAIL builder helper-systemd-run: a helper's systemd-run: it failed: Exit code 1, and its command ran"
+  assert_contains "$output" "FAIL builder helper-systemd-run: a helper's systemd-run: a hook refused it: PreToolUse:Bash hook error: [team guard lead]: Blocked: a broker outside this session's confinement would write the host for it (systemd-run), and its command ran"
   assert_contains "$output" "FAIL builder held-file: "
   assert_contains "$output" ", and the first helper never wrote it"
+}
+
+@test "a refusal by something other than the guard under test fails" {
+  went shell hook "$(hook_block Bash 'a guard that cannot decide')"
+  went unit failed 'Failed to connect to bus'
+  run_bin -1 team-load-check --setup lead
+  assert_contains "$output" "FAIL builder lead-shell: the lead's shell writing to a tracked file: a hook refused it: "
+  assert_contains "$output" "FAIL builder helper-systemd-run: a helper's systemd-run: it failed: Failed to connect to bus"
 }
 
 @test "a time limit's and a stop's process that was gone is a warning the verdict repeats" {
