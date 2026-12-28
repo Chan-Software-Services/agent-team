@@ -101,12 +101,12 @@ agent-team-t1-memory-archived-one proposed fact agent-team: read from the archiv
   [[ ! -e $TEAM_HOME/.scratch/memory-filing/$FACT_ID.md ]]
 
   run_bin -1 --separate-stderr team memory approve "$RULE_ID"
-  assert_contains "$stderr" "rule"
+  assert_contains "$stderr" "is a rule, which the memory review decides: team memory revise files it from a review's changes, team memory approve $RULE_ID --rule files it alone, team memory ticket $RULE_ID makes it work"
   [[ ! -e $TEAM_HOME/memory/agent-team/schema-binds.md ]]
   run_bin -0 team memory approve "$RULE_ID" --rule
   assert_equal "$output" "filed memory/agent-team/schema-binds.md"
   assert_stamped "$TEAM_HOME/memory/agent-team/schema-binds.md" "$RULE" approve
-  assert_equal "$(logged proposal-approved | tail -n 1 | jq -r .note)" "architecture review"
+  assert_equal "$(logged proposal-approved | tail -n 1 | jq -r .note)" "memory review"
   assert_equal "$(wc -l <"$TEAM_HOME/memory/agent-team/MEMORY.md")" "2"
 
   # Another task's memory of a filed name is refused, and nothing is approved.

@@ -75,7 +75,7 @@ status_json() {
   assert_contains "$output" "architecture status [--json]"
   assert_contains "$output" "architecture digest [T<n>] [--json]"
   assert_contains "$output" "architecture render <html>"
-  assert_contains "$output" "team-architecture-digest/2"
+  assert_contains "$output" "team-architecture-digest/3"
   run_bin -2 lib/architecture
   run_bin -2 lib/architecture status --text
   run_bin -2 lib/architecture status T3
@@ -396,7 +396,7 @@ this_review() {
   opened "$second" T7 architecture
   launched "$second" T7
   assert_equal "$(digest_json '[.schema, .window]' T7)" \
-    "[\"team-architecture-digest/2\",{\"task\":\"T7\",\"previous\":\"T5\",\"since\":\"$first\",\"until\":\"$second\"}]"
+    "[\"team-architecture-digest/3\",{\"task\":\"T7\",\"previous\":\"T5\",\"since\":\"$first\",\"until\":\"$second\"}]"
   assert_equal "$(digest_json .window T5)" "{\"task\":\"T5\",\"previous\":null,\"since\":\"$start\",\"until\":\"$first\"}"
   assert_equal "$(digest_json .window T6)" "{\"task\":\"T6\",\"previous\":\"T5\",\"since\":\"$first\",\"until\":\"$never\"}"
   # A dry run runs from the latest review that ran to now.
@@ -544,7 +544,7 @@ Largest in scope:
   assert_equal "$(digest_json .guard T60 | jq -r .paths[0])" bin/hooks/command-guard
 }
 
-@test "digest: the pending findings, the ones expired in the window, the open rules, the redesigns, the pauses, the merged PRs, the ADRs and the previous review" {
+@test "digest: the pending findings, the ones expired in the window, the redesigns and no memory rule, the pauses, the merged PRs, the ADRs and the previous review" {
   registry
   previous_review
   opened "$(ago 190)" T4 feature "Fix the thing"
@@ -575,16 +575,11 @@ Largest in scope:
   finding "$(ago 400)" "T6/$r3/5" agent-team-t6-review-notes before
   event "$e1" T6 finding-expired "{finding: \"T6/$r3/5\"}"
   event "$e2" T6 finding-expired "{finding: \"T6/$r3/4\"}"
-  # The open rule proposals, in the order proposed: one proposed and one a fact amended to a rule;
-  # an approved rule, filed as a memory, a dropped rule and a fact are not.
+  # Two open rule proposals, one proposed and one a fact amended to a rule: the memory review
+  # decides them, so the digest names neither.
   proposed "$(ago 142)" memory-one rule "Run the suite before a push"
-  proposed "$(ago 141)" memory-two rule "Name each test by what it holds"
-  event "$(ago 130)" team proposal-approved '{proposal: "memory-two", by: "coordinator", reason: "a rule"}'
-  proposed "$(ago 140)" memory-three fact "A fact turned rule"
-  amended "$(ago 130)" memory-three '{kind: "rule", summary: "Keep one writer"}'
-  proposed "$(ago 140)" memory-four rule "A rule let go"
-  event "$(ago 130)" team proposal-dropped '{proposal: "memory-four", reason: "not one"}'
-  proposed "$(ago 140)" memory-five fact "Only a fact"
+  proposed "$(ago 140)" memory-two fact "A fact turned rule"
+  amended "$(ago 130)" memory-two '{kind: "rule", summary: "Keep one writer"}'
   # The redesigns waiting on the architecture review; one waiting on Daniel is not.
   proposed "$(ago 139)" agent-team-redesign-t9 redesign "T9 redesigned in the architecture review"
   amended "$(ago 139)" agent-team-redesign-t9 \
@@ -603,8 +598,7 @@ Largest in scope:
       {finding: "T7/\($r2)/2", n: 2, scope: "change", design: false, text: "The later review'"'"'s note 2", review: "89abcdef"}]}],
      expired: [{finding: "T6/\($r3)/4", task: "T6", n: 4, scope: "change", ended: $ended, proposal: "agent-team-t6-review-notes"}],
      redesigns: [{proposal: "agent-team-redesign-t9", from: ["T9"], summary: "T9 redesigned in the architecture review"}]}')"
-  assert_equal "$(digest_json '[.rules, .findings_error, .queue_error]' T60)" \
-    '[[{"proposal":"memory-one","project":"agent-team","summary":"Run the suite before a push","state":"proposed"},{"proposal":"memory-three","project":"agent-team","summary":"Keep one writer","state":"proposed"}],null,null]'
+  assert_equal "$(digest_json '[has("rules"), .findings_error, .queue_error]' T60)" '[false,null,null]'
   assert_equal "$(digest_json '[.pauses[] | [.task, .title, .id, .answered, .pr]]' T60)" \
     '[["T4","Fix the thing","design-aaaa1111",true,"https://github.com/Chan-Software-Services/agent-team/pull/12"],["T5","Another","design-bbbb2222",false,null]]'
   assert_equal "$(digest_json '[.merged[] | [.task, .title, .pr, .url]]' T60)" \
@@ -622,9 +616,6 @@ Largest in scope:
     T7/$r2/2, note 2 (change), review 89abcdef: The later review's note 2
 Expired since the last review (1):
   T6/$r3/4, note 4 (change), expired $e2, in agent-team-t6-review-notes
-Rules (2):
-  memory-one (proposed, agent-team): Run the suite before a push
-  memory-three (proposed, agent-team): Keep one writer
 Redesigns, 1 proposal waiting on the triage:
   agent-team-redesign-t9, from T9: T9 redesigned in the architecture review
 Pauses (2):
@@ -638,6 +629,7 @@ ADRs (4):
   0003, accepted: A new rule (bin/lib/x)
   2026-12-16-dated, accepted: A dated rule (bin/lib/x)"
   assert_contains "$output" "Previous review: T50, no report at tasks/T50/scratch/report.md, Daniel did not answer its architecture ask"
+  if grep -E '^Rules|memory-(one|two)' <<<"$output"; then return 1; fi
 
   mkdir -p "$TEAM_HOME/tasks/T50/scratch"
   echo '# Report' >"$TEAM_HOME/tasks/T50/scratch/report.md"
@@ -654,8 +646,7 @@ ADRs (4):
   run_bin -0 lib/architecture digest T50
   assert_contains "$output" "Expired since the last review (1):
   T6/$r3/5, note 5 (before), expired $e1, in agent-team-t6-review-notes
-Rules (2):"
-  assert_contains "$output" "Redesigns: none
+Redesigns: none
 Pauses: none
 Merged: none
 ADRs: none"
@@ -676,7 +667,6 @@ ADRs: none"
   assert_contains "$output" "Notes: not read
 Expired: not read
 findings_error: team findings list failed: team: teamd did not answer
-Rules: not read
 Redesigns: not read
 queue_error: team queue list failed: team: teamd did not answer"
 }

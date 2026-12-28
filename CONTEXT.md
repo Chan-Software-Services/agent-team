@@ -265,6 +265,14 @@ _Avoid_: interface adapter, `adapter-discord`, `adapter-web`
 **Door job**:
 A piece of work `teamd` queues for a door on the event stream (read a word's source, post, edit), done by the door and answered with its result.
 
+**Memory**:
+One fact a session keeps for later sessions, a file of a memory directory, with the day it was last checked once it has been, the end it names when it has one, and the word of Daniel's it records when it records one.
+_Avoid_: memory note
+
+**Standing text**:
+The text a project's sessions load whatever they do: its CLAUDE.md and AGENTS.md, and for the team's own project the role prompts and the team home's CLAUDE.md.
+_Avoid_: always-loaded text
+
 **Topic note**:
 A memory file, `topic-<name>.md`, that lists the memories of one area, one line each; a project's `MEMORY.md` lists its topic notes.
 
@@ -272,6 +280,10 @@ A memory file, `topic-<name>.md`, that lists the memories of one area, one line 
 
 **Architecture review**:
 The weekly task that surfaces design candidates for Daniel to pick.
+
+**Memory review**:
+The task that re-reads a project's due memories against the code and the records, writes each one's fate, decides the project's waiting rules, and, every 14 days, reads the project's standing text whole.
+_Avoid_: notes review
 
 **Candidate**:
 One proposed design change of an architecture review, picked or rejected by Daniel.
