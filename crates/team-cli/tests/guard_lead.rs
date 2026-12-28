@@ -73,6 +73,7 @@ impl Fixture {
             "writes": self.leads_writes(),
             "env": {"GH_CONFIG_DIR": "/x/gh", "KEPT": "1"},
             "calls": true,
+            "session": "0a1b2c",
         })
     }
 
@@ -238,12 +239,12 @@ impl Fixture {
     fn holds(&self, id: &str, name: &str) -> String {
         let path = self.name(name);
         format!(
-            "Blocked: helper {id} holds {path} until it ends; work on another file, or tell the lead. The lead frees it with TaskStop {id}"
+            "Blocked: helper {id} holds {path} until it ends; work on another file, or tell the lead. The lead frees it with TaskStop {id}, or, if {id} has ended, with a message to it, so that it ends again"
         )
     }
 }
 
-const WHOLE_A1: &str = "Blocked: helper a1 holds the whole tree until its shell call ends; wait for it, or tell the lead. The lead frees it with TaskStop a1";
+const WHOLE_A1: &str = "Blocked: helper a1 holds the whole tree until its shell call ends; wait for it, or tell the lead. The lead frees it with TaskStop a1, or, if a1 has ended, with a message to it, so that it ends again";
 const LEFT_A1: &str =
     "Blocked: a process that helper a1 left running still has the whole tree; have it ended";
 const A1: Who<'static> = Who::Helper("a1");

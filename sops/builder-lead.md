@@ -47,5 +47,6 @@ Merging the base, pushing and opening the PR are each such a helper's step too.
 - A process a helper left running keeps its files, or the whole tree, from every other helper until it ends.
   Say in the prompt of a helper that starts a server to stop it before it ends.
 - A refusal names who holds a file: wait for that helper, or free the file with `TaskStop` and the id it names.
+  `TaskStop` fails on a helper that has already ended: send that helper a message with `SendMessage` instead, so that it ends again.
   Where it names a process, have a helper end it, and only one that your helpers started.
 - Before you report to the coordinator or end your turn on a finished step, no helper is live and nothing they started runs.

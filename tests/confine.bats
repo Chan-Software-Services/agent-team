@@ -444,6 +444,31 @@ heavy_in_domain() {
   assert_equal "$(find "$runs" -mindepth 1 -type d)" ''
 }
 
+# A lead whose session ended with its helper a1 live and a1's shell call on the whole tree open,
+# then launched again: that call runs <command>, when one is given, and no event ends it or a1:
+# relaunched_lead [<command>]
+relaunched_lead() {
+  lead_box
+  echo "You are a helper." >"$BOX/helper.md"
+  guard_event SubagentStart a1 "" "" '{}'
+  assert_equal "$status: $stderr" "0: "
+  guard_event PreToolUse a1 Bash toolu_1 "$(jq -n --arg command "${1:-true}" '{command: $command}')"
+  assert_equal "$status: $stderr" "0: "
+  if (($# > 0)); then
+    bash_call "$(jq -r .hookSpecificOutput.updatedInput.command <<<"$output")"
+    assert_equal "$status: $stderr" "0: "
+  fi
+  role_write lead
+  assert_equal "$status" 0
+  guard_event SubagentStart a2 "" "" '{}'
+  assert_equal "$status: $stderr" "0: "
+}
+
+# The guard's answer to a2's edit of README.md: a2_edits <tool_use_id>
+a2_edits() {
+  guard_event PreToolUse a2 Edit "$1" "$(jq -n --arg path "$WT/README.md" '{file_path: $path, old_string: "a", new_string: "b"}')"
+}
+
 @test "spellings: every delete spelling a session's Bash call runs leaves the canary tree outside its roots whole and exits non-zero" {
   session_dir
   each_spelling run_confined canary_whole
@@ -1549,18 +1574,24 @@ lead_writes() {
   assert_equal "$(stat -c %a "$SDIR/calls" "$STMP/gh" "$HOME/.cargo" "$HOME/.cache" "$HOME/.npm" "$HOME/.local/share/pnpm" \
     "$HOME/.local/state/agent-team" | tr '\n' ' ')" "700 700 700 700 700 700 700 "
   assert_equal "$(find "$SDIR/calls" "$STMP/gh" -mindepth 1)" ""
-  # job keeps the key and adds the job tmp.
+  local session
+  session=$(jq -r .session "$SFILE")
+  [[ $session =~ ^[0-9a-f]{12}$ ]]
+  # job keeps the keys and adds the job tmp.
   run -0 "$WRITE" job --dir "$SDIR" --session-id 0badc0de
+  assert_equal "$(jq -r .session "$SFILE")" "$session"
   assert_equal "$(jq -c '[.calls, .writes[-1].path]' "$SFILE")" "[true,\"$JOB/tmp\"]"
-  # A second write keeps calls/ and what is in it, since a call may still run on its lock there.
+  # A second write keeps calls/ and what is in it, since a call may still run on its lock there, and
+  # names another session.
   : >"$SDIR/calls/toolu_1.lock"
   role_write lead
   assert_equal "$status" 0
-  [[ -e $SDIR/calls/toolu_1.lock ]]
-  # No other session has the key or the directory.
+  [[ -e $SDIR/calls/toolu_1.lock && $(jq -r .session "$SFILE") =~ ^[0-9a-f]{12}$ ]]
+  [[ $(jq -r .session "$SFILE") != "$session" ]]
+  # No other session has the keys or the directory.
   rm -rf "${SDIR:?}"
   role_write planner
-  assert_equal "$status: $(jq -c 'has("calls")' "$SFILE")" "0: false"
+  assert_equal "$status: $(jq -c 'has("calls") or has("session")' "$SFILE")" "0: false"
   [[ ! -e $SDIR/calls ]]
 }
 
@@ -1970,6 +2001,35 @@ marked_call() {
   assert_equal "$status: $stderr: $(<"$WT/other")" "0: : two"
   guarded_call a1 toolu_05 'echo one >other'
   [[ $status -ne 0 && $stderr == *"Permission denied"* && $(<"$WT/other") == two ]]
+}
+
+@test "calls: after a relaunch the first helper is alone, whatever helper the last session left live" {
+  needs_writes
+  relaunched_lead
+  guarded_call a2 toolu_2 'echo x >README.md'
+  assert_equal "$status: $stderr: $(<"$WT/README.md")" "0: : x"
+}
+
+@test "calls: after a relaunch a helper edits a file the last session's open call had" {
+  needs_writes
+  relaunched_lead
+  a2_edits toolu_2
+  assert_equal "$status: $stderr" "0: "
+}
+
+@test "calls: a process of the last session's call keeps the tree across a relaunch until it ends" {
+  needs_writes
+  local held
+  mkfifo "$BOX/one"
+  relaunched_lead "bash -c 'read -r _ <\"$BOX/one\"' >/dev/null 2>&1 &"
+  a2_edits toolu_2
+  held="$status: $stderr"
+  timeout 20 bash -c ': >"$1"' _ "$BOX/one"
+  assert_contains "$held" "2: "
+  assert_contains "$held" "a process that helper a1 left running still has the whole tree; have it ended"
+  wait_for_condition 20 "the lock to be free" lock_is_free
+  a2_edits toolu_3
+  assert_equal "$status: $stderr" "0: "
 }
 
 @test "calls: a mark picks its call file for both forms, so a call writes the file and the directory it names and no other" {

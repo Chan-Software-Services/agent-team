@@ -306,6 +306,8 @@ impl<'a> Judge<'a> {
         let mut state = State::read(bytes.as_deref())
             .map_err(|error| undecided(format!("{shown} could not be read: {error}")))?;
         let before = state.clone();
+        let session = session::id(self.platform, &self.options.dir).map_err(undecided)?;
+        state.of_session(&session, now().seconds());
         let mut judged = act(self, &mut state);
         let saved = if state == before {
             Ok(())

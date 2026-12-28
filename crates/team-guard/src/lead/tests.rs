@@ -100,7 +100,7 @@ fn a_held_file_is_refused_to_another_helper_until_its_holder_ends() {
         assert_eq!(
             said(state.write("a2", path)),
             format!(
-                "Blocked: helper a1 holds {path} until it ends; work on another file, or tell the lead. The lead frees it with TaskStop a1"
+                "Blocked: helper a1 holds {path} until it ends; work on another file, or tell the lead. The lead frees it with TaskStop a1, or, if a1 has ended, with a message to it, so that it ends again"
             )
         );
     }
@@ -155,7 +155,7 @@ fn nobody_else_writes_while_a_helper_has_the_whole_tree() {
     assert_eq!(state.write("a1", "/w/a.rs"), Ok(()));
     assert_eq!(
         said(state.write("a2", "/w/b.rs")),
-        "Blocked: helper a1 holds the whole tree until its shell call ends; wait for it, or tell the lead. The lead frees it with TaskStop a1"
+        "Blocked: helper a1 holds the whole tree until its shell call ends; wait for it, or tell the lead. The lead frees it with TaskStop a1, or, if a1 has ended, with a message to it, so that it ends again"
     );
     assert_eq!(state.shell("a2", false), ShellSet::LeadsAlone);
     state.returned("toolu_1", 200);
@@ -219,6 +219,28 @@ fn a_state_reads_back_as_it_was_written() {
 }
 
 #[test]
+fn a_new_session_ends_every_helper_and_call_of_the_last() {
+    let mut state = State::default();
+    state.of_session("s1", 100);
+    state.write("a1", "/w/a.rs").unwrap();
+    state.open("toolu_1", "a1", Grant::Whole, true, START);
+    let kept = state.clone();
+    state.of_session("s1", 200);
+    assert_eq!(state, kept);
+    state.of_session("s2", 200);
+    assert_eq!(state.over(), ["toolu_1"]);
+    assert!(!state.may_still_start("toolu_1", 200));
+    assert_eq!(state.changes_wanted_since("toolu_1"), None);
+    assert_eq!(
+        said(state.write("a2", "/w/a.rs")),
+        "Blocked: a process that helper a1 left running still has the whole tree; have it ended"
+    );
+    state.settled("toolu_1", ["/w/a.rs".to_owned()]);
+    assert_eq!(state.shell("a2", false), ShellSet::Whole);
+    assert_eq!(state.write("a2", "/w/a.rs"), Ok(()));
+}
+
+#[test]
 fn an_unreadable_state_is_an_error() {
     for (text, why) in [
         ("", StateError::NotJson),
@@ -228,13 +250,20 @@ fn an_unreadable_state_is_an_error() {
             r#"{"version":2,"helpers":{},"calls":{}}"#,
             StateError::Version,
         ),
-        (r#"{"version":1,"helpers":{}}"#, StateError::Shape),
         (
-            r#"{"version":1,"helpers":{"a":[1]},"calls":{}}"#,
+            r#"{"version":1,"session":"s","helpers":{}}"#,
             StateError::Shape,
         ),
         (
-            r#"{"version":1,"helpers":{},"calls":{"t":{}}}"#,
+            r#"{"version":1,"helpers":{},"calls":{}}"#,
+            StateError::Shape,
+        ),
+        (
+            r#"{"version":1,"session":"s","helpers":{"a":[1]},"calls":{}}"#,
+            StateError::Shape,
+        ),
+        (
+            r#"{"version":1,"session":"s","helpers":{},"calls":{"t":{}}}"#,
             StateError::Shape,
         ),
     ] {

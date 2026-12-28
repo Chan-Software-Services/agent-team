@@ -58,10 +58,11 @@
 # then imports the server --chrome-mcp names, so chrome-devtools-axi's server, which its bridge
 # starts with few of the session's variables, keeps its temporary files in the session tmp, and its
 # Chromium or Chrome keeps its crash database there, inside the write set. For a lead alone it adds
-# calls (true) to session.json and makes <directory>/calls, mode 700, where a call's own write set
-# and lock are put (confine.py's "Calls"); a second write keeps what is in it, since a call may
-# still run on its lock there. Without --role it writes neither key nor that file, and takes away a
-# file an earlier write left;
+# calls (true) and session (12 random hexadecimal digits, new at each write, by which the lead's
+# guard sees a relaunch; job keeps them) to session.json and makes <directory>/calls, mode 700,
+# where a call's own write set and lock are put (confine.py's "Calls"); a second write keeps what is
+# in it, since a call may still run on its lock there. Without --role it writes none of these keys
+# nor that file, and takes away a file an earlier write left;
 # --axi-session, --ui, --task-dir and --chrome-mcp are taken only with --role (exit 2),
 # --chrome-mcp always, and each of the first two when a kept row names its placeholder.
 #
@@ -439,7 +440,7 @@ chmod 700 "$dir"
 # What a write-confined session's rules need there, each directory made mode 700 down from the
 # first missing one, and the team state's lock files empty; then the rows whose path is still
 # missing left out.
-writes='' env=''
+writes='' env='' session=''
 if [[ -n $has_role ]]; then
   for path in "${make_dirs[@]}"; do
     [[ -e $path || -L $path ]] || (umask 077 && mkdir -p -- "$path")
@@ -453,6 +454,8 @@ if [[ -n $has_role ]]; then
     --args "${ENV_PAIRS[@]}")
   if [[ $role == lead ]]; then
     own_directory "$dir/calls" || mkdir -m 700 -- "$dir/calls"
+    session=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+    [[ $session =~ ^[0-9a-f]{12}$ ]] || refuse "no random id for the session could be read"
   fi
 fi
 
@@ -463,8 +466,8 @@ jq -n --arg task "$task" --arg home "$home" --arg team_home "$team_home" \
   '{version: 1, task: $task, home: $home, kept: [$team_home, $config, $claude], worktree: $worktree,
     git_dir: $git_dir, session_tmp: $session_tmp, shell: $shell}' |
   if [[ -n $has_role ]]; then
-    jq --arg role "$role" --argjson writes "$writes" --argjson env "$env" '. + {role: $role, writes: $writes, env: $env}
-      | if $role == "lead" then .calls = true else . end'
+    jq --arg role "$role" --argjson writes "$writes" --argjson env "$env" --arg session "$session" '. + {role: $role, writes: $writes, env: $env}
+      | if $role == "lead" then . + {calls: true, session: $session} else . end'
   else
     cat
   fi | place session.json 400

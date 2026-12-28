@@ -30,17 +30,33 @@ impl Entry {
     }
 }
 
+fn fields(platform: &dyn Platform, path: &Path) -> Result<Map<String, Value>, String> {
+    let shown = path.display();
+    let bytes = platform
+        .read(path)
+        .map_err(|error| format!("{shown} could not be read ({error})"))?
+        .ok_or_else(|| format!("{shown} is missing"))?;
+    let Ok(Value::Object(fields)) = serde_json::from_slice(&bytes) else {
+        return Err(format!("{shown} is no JSON object"));
+    };
+    Ok(fields)
+}
+
+pub(super) fn id(platform: &dyn Platform, dir: &Path) -> Result<String, String> {
+    let path = dir.join(NAME);
+    fields(platform, &path)?
+        .get("session")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{} names no session", path.display()))
+}
+
 impl Session {
     pub(super) fn read(platform: &dyn Platform, dir: &Path) -> Result<Self, String> {
         let path = dir.join(NAME);
+        let kept = fields(platform, &path)?;
         let shown = path.display();
-        let bytes = platform
-            .read(&path)
-            .map_err(|error| format!("{shown} could not be read ({error})"))?
-            .ok_or_else(|| format!("{shown} is missing"))?;
-        let Ok(Value::Object(kept)) = serde_json::from_slice(&bytes) else {
-            return Err(format!("{shown} is no JSON object"));
-        };
         let named = |key: &str| {
             kept.get(key)
                 .and_then(Value::as_str)

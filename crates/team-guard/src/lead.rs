@@ -165,8 +165,16 @@ struct Call {
     helper_ended: bool,
 }
 
+impl Call {
+    fn end(&mut self, now: i64) {
+        self.over.get_or_insert(now);
+        self.helper_ended = true;
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct State {
+    session: String,
     helpers: BTreeMap<String, BTreeSet<String>>,
     calls: BTreeMap<String, Call>,
 }
@@ -231,8 +239,19 @@ impl State {
             .collect();
         format!(
             "{}\n",
-            json!({"version": VERSION, "helpers": helpers, "calls": calls})
+            json!({"version": VERSION, "session": self.session, "helpers": helpers, "calls": calls})
         )
+    }
+
+    pub fn of_session(&mut self, session: &str, now: i64) {
+        if self.session == session {
+            return;
+        }
+        session.clone_into(&mut self.session);
+        self.helpers.clear();
+        for call in self.calls.values_mut() {
+            call.end(now);
+        }
     }
 
     pub fn live(&mut self, helper: &str) {
@@ -242,8 +261,7 @@ impl State {
     pub fn end(&mut self, helper: &str, now: i64) {
         self.helpers.remove(helper);
         for call in self.calls.values_mut().filter(|call| call.helper == helper) {
-            call.over.get_or_insert(now);
-            call.helper_ended = true;
+            call.end(now);
         }
     }
 
@@ -325,7 +343,8 @@ impl State {
             return Err(Refusal::new(
                 "holds",
                 format!(
-                    "helper {holder} holds the whole tree until its shell call ends; wait for it, or tell the lead. The lead frees it with TaskStop {holder}"
+                    "helper {holder} holds the whole tree until its shell call ends; wait for it, or tell the lead. {}",
+                    freed(holder)
                 ),
             ));
         }
@@ -337,7 +356,8 @@ impl State {
             return Err(Refusal::new(
                 "holds",
                 format!(
-                    "helper {holder} holds {path} until it ends; work on another file, or tell the lead. The lead frees it with TaskStop {holder}"
+                    "helper {holder} holds {path} until it ends; work on another file, or tell the lead. {}",
+                    freed(holder)
                 ),
             ));
         }
@@ -384,6 +404,12 @@ impl State {
     }
 }
 
+fn freed(helper: &str) -> String {
+    format!(
+        "The lead frees it with TaskStop {helper}, or, if {helper} has ended, with a message to it, so that it ends again"
+    )
+}
+
 fn covering(files: &BTreeSet<String>, path: &str) -> bool {
     Path::new(path)
         .ancestors()
@@ -392,6 +418,7 @@ fn covering(files: &BTreeSet<String>, path: &str) -> bool {
 }
 
 fn parsed(value: &Value) -> Option<State> {
+    let session = value.get("session")?.as_str()?.to_owned();
     let helpers = value
         .get("helpers")?
         .as_object()?
@@ -404,7 +431,11 @@ fn parsed(value: &Value) -> Option<State> {
         .iter()
         .map(|(id, call)| Some((id.clone(), parsed_call(call)?)))
         .collect::<Option<_>>()?;
-    Some(State { helpers, calls })
+    Some(State {
+        session,
+        helpers,
+        calls,
+    })
 }
 
 fn parsed_call(value: &Value) -> Option<Call> {
