@@ -66,7 +66,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `inbox-rules`: the inbox's candidates, a jq program over the ledger printing one JSON array in the inbox's rank order, its header naming the kinds whose append makes `teamd` run it, the jq oracle's reading until step 5 ports the fold.
     - `kill_rules.py`: `command_rules.py`'s kill rows, refusing a kill by name or pattern, tmux's `kill-*` off its `-S` socket, a kill of PIDs read from input, of a PID it cannot read, of a process group, every process or PID 0 or 1, or of a literal PID not proven its own, each with its allowed way.
     - `launch.sh`: the launchers' shared parts, which `claude-coordinator` and `claude-assistant` take: the launch lock, the check that no session of the name is live, the writer of the session's settings and MCP config, and the step that turns the user's personal skills off.
-    - `ledger-contract.json` and `ledger.jq`: the ledger contract, generated from `team-model`'s contract table by `teamd generate contract` and held to it by a drift test, and its jq, whose lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle.
+    - `ledger-contract.json`, `ledger.jq`: the ledger contract, generated from `team-model`'s contract table by `teamd generate contract` and held to it by a drift test, and its jq, whose lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle.
     - `ledger-lines.awk`: picks the lines of the ledger that `ledger_read` needs, by the text of each line and the tasks jq says are closed or worded.
     - `ledger-push`: `ledger_push` for the `team` commands whose append `teamd` answered with push, until the records' push moves into the engine.
     - `ledger-read.sh`: how a script reads the ledger with `ledger.jq`, sourced by `team.sh`: `ledger_jq`, which hands jq only the definitions its program reaches, and `ledger_read`, which runs a program over the lines that hold its answer.
@@ -148,6 +148,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/day.rs`: `team day`: the list and `add`, `done`, `keep`, `drop` and `date` as the API's `day_*` verbs, printed as the day's list or as JSON, and `roll --dry-run`, which replays the team home's ledger itself; its tests are `tests/day.rs`.
     - `src/docs_check.rs`: the project's `docs_check` as `team mcp` runs it in the worktree before a report that gives a head to review: its limit, what each of its ends means and the words the report's answer takes from it.
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
+    - `src/guide.rs`: `team guide check` over the checkout at `--root` (the code checkout by default), with `--write`, with no `teamd`: the git reads and file writes, over `team-model/src/guide.rs`'s judgments, with `src/guide/parse.rs`, which reads a page by tree-sitter's HTML grammar; its tests are `tests/guide.rs`.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook of the sessions launched before T1012's first phase, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
     - `src/memory.rs`: `team memory`'s local reads, which need no `teamd`: `regroup --print-map`, `check` (`--json`) and `mark`, over `team-model`'s memory rules and the files on disk, and its verbs' arguments.
     - `src/models.rs`: `team models`, the model config read and checked.
@@ -176,10 +177,11 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-guard/`: the guards' library, which `team-cli` runs as `team guard`: the guard input contract's reading, the fast path, the fence's checks over `team-model`'s lease verdict, the refusal words and the checks line; it depends on `team-model` and `serde_json` alone.
   - `team-harness/`: the Harness port: the session verbs, the session list's types, a session's tool calls (`tool_calls`, `ToolCall`, `SessionCalls`), the fake and the contract suite.
   - `team-model/`: the record's types, no I/O: ids, references, errors (reasons by owner, a file each in `src/error/`), authority, the contract table, the event enum and upcaster, URLs, `zone`, lifecycle, and the plan, effect, item, word, proposal, finding, verifier, report and hash-chain types.
-    - `rules/`: the rule registry's TOML files, one area each (`registry`, `config`, `authority`, `effects`, `doc` and `toolkits`), one `[[rule]]` each with its sentence, decisions, home and test; embedded by `src/rules.rs`, checked by `src/check.rs`; `authority.toml` is guarded.
+    - `rules/`: the rule registry's TOML files, one area each (`registry`, `config`, `authority`, `effects`, `doc`, `toolkits` and `guide`), one `[[rule]]` each with its sentence, decisions, home and test; embedded by `src/rules.rs`, checked by `src/check.rs`; `authority.toml` is guarded.
     - `src/builtin_servers.rs`: the table of the launch's built-in MCP servers.
     - `src/check/`: what `src/check.rs` reads beyond a rule's home and test: `doc.rs` the Rust core doc's five rules, `tables.rs` its generated and checked tables and `toolkits.rs` the toolkits' names.
     - `src/codegraph.rs`: the search reading and the indexed rule.
+    - `src/guide.rs`: the guide's judgments, no I/O: an edition's findings, its list of parts read from `LAYOUT.md`, its digest and the list of editions, with `src/guide/pages.rs`, what one page holds and what it may hold.
     - `src/lease.rs`: the lease machine, its `Anchor` and the fence's verdict.
     - `src/machines.rs`: the machines the doc's machines table's States cells are generated from and its Machine cells are checked against.
     - `src/memory.rs`: the memory index's rules, no I/O: memory proposals read as facts and rules, the load rule, topic notes, `regroup`'s map and plan, and the index check, with `src/memory/`: the due rule (`due.rs`) and `revise`'s changes file and its plan (`revise.rs`).
@@ -210,7 +212,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `tests/waits.rs`: the tests that held a real 30 s or 10 s, served in the process with the waits set short.
   - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login; its capabilities report reads `bin/lib/review-app` and `bin/lib/review-app-repos`.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
-- `docs/`: design docs, beside what a stranger reads first in `README.md`.
+- `docs/`: design docs, beside what a stranger reads first in `README.md`, and, from its first edition, the guide in `docs/guide/`, whose editions searches skip.
   - `adr/`: the team's architecture decisions, one file each, `NNNN-kebab-title.md` for 0001 to 0030 and `YYYY-MM-DD-kebab-title.md` after, and `README.md`, their bar, format, names and index of the numbered ones, which `tests/adr.bats` holds them to.
   - `proofs/`: the proof of each optimize task, one file each from `templates/proof.md`: the least its scripts can cost under a stated model, what they cost, and the gap; a proof with a `## Machine check` has its formal source, tie scripts and planted false versions in `proofs/<slug>/`.
   - `rust-core.md`: the Rust core's design: principles, the glossary's link to `CONTEXT.md`, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each script, event kind and config file, the decisions index.
@@ -239,7 +241,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `shots.mjs`: reads and checks `shots.json`, and names an entry's files.
     - `styles.mjs`: a project's sheets as one text: Tailwind's compiler, a plain sheet's imports, Vue's scoped blocks, and the fonts and images inside.
   - `lsp/`: the `lsp` toolkit's language servers, `typescript-language-server` over TypeScript 6 and `pyright`, a package of its own beside TypeScript 7's, pinned by its `package-lock.json`, on no PATH.
-  - `package.json` and `package-lock.json`: the packages and their pins, among them:
+  - `package.json`, `package-lock.json`: the packages and their pins, among them:
     - `@effect/platform-browser`: the Effect browser platform `foldkit` takes as a peer, for the effect toolkit's fixture Foldkit app.
     - `@effect/tsgo`: Effect's language service on TypeScript 7, whose `effect-tsgo` the effect toolkit's test runs its post-edit hook and the `effect-v4` skill's check against.
     - `@foldkit/devtools-mcp`: Foldkit's DevTools MCP server, the version released with the `foldkit` that the Foldkit app the team builds pins, which the effect toolkit's wrapper starts confined to the session's worktree.
@@ -301,6 +303,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
   - `briefs/spec-sections/sections.md`: the spec sections `team-tickets --check` requires, listed once, which `team-brief` puts in for the `{{> spec-sections}}` line of `planner-feature`, `planner-interview` and `builder-fix`, but for the team's own project's lines, left out for any other.
   - `briefs/topic.md`: a topic session's brief, its task's facts, its interview thread and what Daniel asked for (`{{about}}`), opening the thread with its understanding of the topic.
+  - `guide/`: the skeleton of an edition of the guide: the list of editions' page, an edition's contents page and one empty chapter, with their style sheet and script.
   - `plan-path/<path>.md`: the sections `team-open` puts in a plan of that path, where `templates/plan.md` has `{{path_sections}}`; `optimize.md` holds `## Metric and cost model` and `## Proof`.
   - `plan-rust-core.md`: the `## Rust core` section `team-open` puts in a plan of the team's own project alone, where `templates/plan.md` has `{{rust_core}}`.
   - `proof.md`: the template of a proof under `docs/proofs/`, with `{{covers}}`, `{{task}}`, `{{verified}}` and `{{title}}` to fill and a metric, model, bound, measurement and gap section each; `Proof::parse` refuses it as committed.
@@ -420,7 +423,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/tests-run-clock.bats`: `tests/run bats --clock-ahead` on a checkout of its own: a date 30 days ahead fails a year ahead, a `wall-clock` test is not run, the files a change, a fixture or the clock run's own code touches, and the refusals.
   - `tests/tests-run-rust.bats`: `tests/run rust` on stub Rust tools: its steps, their stop, the missing tool, the jobs and wrapper it sets, `--tests`, `--changed` and `--list`.
   - `tests/timings.tsv`: each bats file's seconds on Linux in one CI run, and on macOS as the last CI run with macOS bats jobs had them, which `tests/shards` weighs it by on a local run, and on CI only when `shard-plan` cannot read the merge queue's latest successful run that landed.
-  - `tests/toolkits/`: the toolkits' Node tests, and those of `servers/fetch-extract.mjs` and `servers/look.mjs`.
+  - `tests/toolkits/`: the toolkits' Node tests, and those of `servers/fetch-extract.mjs`, `servers/look.mjs` and the guide skeleton's `guide.js`.
   - `tests/vendor/`: bats-core, vendored, with the two patches its `VENDOR.md` describes.
   - `tests/wait-for-condition.bats`: `wait_for_condition` (`tests/helpers/common.bash`), the tests' shared bounded wait: its asks and pauses counted, its message when a wait runs out, `!`, `--alive` and its usage errors.
   - `tests/warm-rules.bats`: `tests/helpers/warm-rules.bash` through the unchanged `command-guard`: a warm answer is a fresh start's, one that differs fails its test, and no judge outlives its test.

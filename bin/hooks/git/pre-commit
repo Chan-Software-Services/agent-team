@@ -10,13 +10,14 @@
 # exit status 3 is that finding, and any other non-zero status is gitleaks having stopped, which the
 # refusal says and does not call a secret. With no gitleaks it passes that check, as on a machine
 # without it.
-# When the commit stages docs/rust-core.md, CONTEXT.md, a file under docs/adr/ or one under
+# When the commit stages docs/rust-core.md, CONTEXT.md, or a file under docs/adr/, docs/guide/ or
 # crates/team-model/rules/ (a deletion too), it runs `team check` over the repository, which holds
-# the doc's rules, and refuses with each line it prints. That reads the working tree, not the staged
+# the rules of docs/rust-core.md, the glossary's and the one that keeps a merged edition of the
+# guide as it was, and refuses with each line it prints. That reads the working tree, not the staged
 # bytes, as team check reads a checkout, so a change left unstaged is judged as it stands. It runs
 # the checkout's built team (team_cli_path 1, TEAM_CLI first) and never builds one: with none, or a
 # stale one, it says on stderr that it skipped the check and passes, as CI's tests/team-check.bats
-# then judges the doc.
+# then judges the checkout.
 # After team check, at every commit, it runs `comment-check width --staged`, which holds the comment
 # lines of bin/ and tests/ as staged to the width comment-check width --help states, and refuses
 # with each line it prints; a status but 0 and 1 is the checker having stopped, which the refusal
@@ -86,24 +87,23 @@ then stage it again" ;;
   esac
 fi
 
-# team check, when the commit stages a file the doc's rules read. Its refusal leaves the tests'
+# team check, when the commit stages a file its rules read. Its refusal leaves the tests'
 # checks below to run, as theirs leave each other.
 refused=0
-if ! git diff --cached --quiet -- docs/rust-core.md CONTEXT.md docs/adr crates/team-model/rules; then
+if ! git diff --cached --quiet -- docs/rust-core.md CONTEXT.md docs/adr docs/guide crates/team-model/rules; then
   if cli=$(team_cli_path 1 2>&1); then
     status=0
     found=$("$cli" check --root "$(git rev-parse --show-toplevel)") || status=$?
     case $status in
       0) ;;
       1) refused=1
-        echo "${0##*/}: refused: team check finds a rule of docs/rust-core.md or its glossary broken, which CI's \
-tests/team-check.bats refuses too:
+        echo "${0##*/}: refused: team check finds a broken rule, which CI's tests/team-check.bats refuses too:
   ${found//$'\n'/$'\n'  }" >&2 ;;
-      *) die "refused: team check stopped with status $status before judging the doc's rules" ;;
+      *) die "refused: team check stopped with status $status before judging its rules" ;;
     esac
   else
-    echo "${0##*/}: skipped team check, which holds docs/rust-core.md's rules: $cli; build it with \
-cargo build --release --locked --bin team" >&2
+    echo "${0##*/}: skipped team check, which holds the rules of docs/rust-core.md and the guide's kept \
+editions: $cli; build it with cargo build --release --locked --bin team" >&2
   fi
 fi
 

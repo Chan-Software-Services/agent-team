@@ -570,14 +570,14 @@ team_stub() {
   export TEAM_CLI=$BATS_TEST_TMPDIR/team-stub
 }
 
-DOC_REFUSAL="refused: team check finds a rule of docs/rust-core.md or its glossary broken, which CI's tests/team-check.bats refuses too:"
+CHECK_REFUSAL="refused: team check finds a broken rule, which CI's tests/team-check.bats refuses too:"
 
 @test "a staged doc that cites a task with no row of the decisions index is refused, by team check's line" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   team_stub 1 <<<'docs/rust-core.md:7: doc.decisions-index: T802 is cited, but no row of the decisions index has it'
   stage docs/rust-core.md
   commit -1
-  assert_equal "$stderr" "pre-commit: $DOC_REFUSAL
+  assert_equal "$stderr" "pre-commit: $CHECK_REFUSAL
   docs/rust-core.md:7: doc.decisions-index: T802 is cited, but no row of the decisions index has it"
   assert_equal "$(<"$BATS_TEST_TMPDIR/team-ran")" "check --root $(git -C "${repo:?}" rev-parse --show-toplevel)"
 }
@@ -591,11 +591,11 @@ EOF
   export TEAM_CLI=$TEAM_CLI_FOR_TESTS
   commit -1
   # The fixture repository holds no registry, so team check names every rule's missing home too.
-  assert_contains "$stderr" "pre-commit: $DOC_REFUSAL"
+  assert_contains "$stderr" "pre-commit: $CHECK_REFUSAL"
   assert_contains "$stderr" "  docs/rust-core.md:2: registry.nope: a citation names no rule of the registry"
 }
 
-@test "a staged doc that team check passes commits, and so does each other path the doc's rules read" {
+@test "a staged doc that team check passes commits, and so does each other path its rules read" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   team_stub 0 </dev/null
   stage docs/rust-core.md
@@ -608,9 +608,13 @@ EOF
   git -C "${repo:?}" rm -q docs/adr/0001-a.md
   commit -0
   assert_equal "$(grep -c . "$BATS_TEST_TMPDIR/team-ran")" 3
+  # A merged edition of the guide, which guide.editions-kept reads.
+  stage docs/guide/2026-01-01/index.html
+  commit -0
+  assert_equal "$(grep -c . "$BATS_TEST_TMPDIR/team-ran")" 4
 }
 
-@test "a commit that stages none of the doc's paths does not run team check" {
+@test "a commit that stages none of the paths team check's rules read does not run it" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   team_stub 1 <<<'docs/rust-core.md:1: doc.steps: refused'
   stage bin/team-open docs/other.md crates/team-model/Cargo.toml
@@ -629,13 +633,14 @@ EOF
   git -C "${repo:?}" config core.hooksPath bin/hooks/git
   stage docs/rust-core.md
   commit -0
-  assert_contains "$stderr" "pre-commit: skipped team check, which holds docs/rust-core.md's rules: team is stale: target/release/team is not built"
+  local skipped="skipped team check, which holds the rules of docs/rust-core.md and the guide's kept editions:"
+  assert_contains "$stderr" "pre-commit: $skipped team is stale: target/release/team is not built"
   assert_contains "$stderr" "build it with cargo build --release --locked --bin team"
   # A TEAM_CLI that is no executable is no team either.
   export TEAM_CLI=$BATS_TEST_TMPDIR/no-team
   stage docs/rust-core.md
   commit -0
-  assert_contains "$stderr" "skipped team check, which holds docs/rust-core.md's rules: TEAM_CLI names $BATS_TEST_TMPDIR/no-team, which is not an executable file"
+  assert_contains "$stderr" "$skipped TEAM_CLI names $BATS_TEST_TMPDIR/no-team, which is not an executable file"
 }
 
 @test "a team check that stops with another status is no verdict on the doc, and says so" {
@@ -643,7 +648,7 @@ EOF
   team_stub 75 </dev/null
   stage docs/rust-core.md
   commit -1
-  assert_equal "$stderr" "pre-commit: refused: team check stopped with status 75 before judging the doc's rules"
+  assert_equal "$stderr" "pre-commit: refused: team check stopped with status 75 before judging its rules"
 }
 
 @test "a refused doc and a refused test are both told, and a merge commit that stops for nothing meets team check too" {
@@ -654,7 +659,7 @@ git -C "$dir" status
 EOF
   stage CONTEXT.md
   commit -1
-  assert_contains "$stderr" "pre-commit: $DOC_REFUSAL
+  assert_contains "$stderr" "pre-commit: $CHECK_REFUSAL
   CONTEXT.md:3: doc.no-retired-name: a retired name"
   assert_contains "$stderr" "pre-commit: $UNGUARDED
   tests/a.bash:1: git -C \"\$dir\" status"
@@ -664,7 +669,7 @@ EOF
   git -C "${repo:?}" commit -q --no-verify -m "chore: side"
   git -C "${repo:?}" checkout -q feat/T1-thing
   run -1 --separate-stderr git -C "${repo:?}" merge -q --no-ff --no-edit side
-  assert_contains "$stderr" "pre-merge-commit: $DOC_REFUSAL"
+  assert_contains "$stderr" "pre-merge-commit: $CHECK_REFUSAL"
 }
 
 WIDTH_REFUSAL="refused: a comment line is over 100 characters or cut short mid-sentence; \

@@ -277,6 +277,7 @@ pub fn problems(rules: &[Rule], rows: &[Row], tree: &dyn Tree) -> Vec<Problem> {
     problems.extend(doc::problems(rules, tree));
     problems.extend(tables::problems(rules, tree));
     problems.extend(toolkits::problems(rules, tree));
+    problems.extend(crate::guide::kept_problems(rules, tree));
     problems
 }
 
