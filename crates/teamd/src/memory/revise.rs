@@ -20,15 +20,14 @@ use team_model::proposal::ProposalState;
 use team_platform::{Platform, config};
 
 use super::{
-    Approvable, Approval, Route, SURFACE, approvable, approved, body_of, dropped, filed, is_memory,
-    refused, roomy, ticketed,
+    Approvable, Approval, REVIEW, Route, SURFACE, approvable, approved, body_of, dropped, filed,
+    is_memory, refused, roomy, ticketed,
 };
 use crate::api::Shared;
 use crate::posts;
 use crate::staged::Staged;
 
 const ASK: &str = "memory";
-const REVIEW: &str = "memory review";
 const INDEX_ROW: &str = "index";
 
 #[derive(Debug)]
