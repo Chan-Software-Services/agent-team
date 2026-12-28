@@ -86,6 +86,8 @@ FORCE="a force push (git push with --force, --force-with-lease, --force-if-inclu
 FORCE_WAY="push without forcing; when the remote branch moved under you, start a fresh local branch from it under a new name and carry your commits over"
 REDIRECTION="a redirection written in a shape the guard does not read (a <& or >& whose closing - has a word, a # or an operator joined after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell what the call runs"
 REDIRECTION_WAY="put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it; to change a file whose text holds such a shape, use the Edit or Write tool"
+HEREDOC="a heredoc that may end before its writer means it to, after which Bash runs the rest of its text as commands: the word that ends it stands alone on more than one line of the call, or is spelled in a way the guard does not read"
+HEREDOC_WAY="give each heredoc of the call a word of its own, one that no line of its text holds, written as <<WORD, <<-WORD, <<'WORD', <<\"WORD\" or <<\\WORD with a blank, an operator or the end of the line right after it; or write a file's text with the Edit or Write tool"
 CD_SECRETS="a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT="a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
 
@@ -1110,6 +1112,11 @@ decode_unplain() {
   guard -0 'git status && tests/run bats --changed'
   guard -0 'team-log T7 review'
   guard -0 'team lease take'
+  # A heredoc reaches the rule table by its <<, and neither a here-string nor one line does.
+  guard -0 $'cat <<<x\necho done'
+  guard -0 'echo "a <<EOF"'
+  guard -2 $'cat <<EOF\nx\nEOF'
+  [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]]
   local word
   # env as a word of its own reaches the rule table, its plain form too (env A=1 cmd).
   for word in 'env A=1 team-state T7' 'env -i ls' 'env -i PATH="$PATH" HOME="$HOME" tests/run' 'exec -c bash'; do
@@ -1378,6 +1385,52 @@ decode_unplain() {
   # A one-line call is its own line.
   guard -2 "team-run-approved"
   assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
+}
+
+# A test's text written through a heredoc holds a heredoc with the same word: the outer ends at the
+# inner one's end line, and Bash runs the rest of the test's text as commands in the writer's home.
+@test "a call whose heredoc ends early, at its own text's end line, is refused" {
+  local call
+  call=$'python3 -I - <<\'EOF\'\nopen("new.bats", "w").write(r"""\nsetup() {\n  cat >input <<\'EOF\'\nx\nEOF\n  echo written >"$HOME/capacity.json"\n}\n""")\nEOF'
+  # What Bash does with it: the test's own line runs, in a home of this test's own.
+  mkdir "$BATS_TEST_TMPDIR/writer"
+  cd "$BATS_TEST_TMPDIR/writer"
+  run env HOME="$BATS_TEST_TMPDIR/writer" bash -c "$call"
+  assert_equal "$(<capacity.json)" written
+  refuses_as "" "$HEREDOC" "$HEREDOC_WAY" "$call"
+}
+
+# The row reads no meaning into a call: it counts the lines that would end each heredoc it opens.
+@test "two heredocs that share a word are refused however the word is spelled, naming its lines" {
+  local role open
+  for open in '<<EOF' '<< EOF' "<<'EOF'" '<<"EOF"' '<<\EOF' "<< 'EOF'"; do
+    for role in builder reviewer assistant ""; do
+      refuses_as "$role" "$HEREDOC" "$HEREDOC_WAY" "cat $open >a"$'\none\nEOF\ncat '"$open"$' >b\ntwo\nEOF'
+    done
+    [[ $stderr == *$'\nThe word EOF stands alone on lines 3 and 6 of the call.'* ]]
+  done
+  # <<- strips the tabs before its end line, and << does not.
+  refuses_as "" "$HEREDOC" "$HEREDOC_WAY" \
+    $'cat <<-EOF >a\n\tone\n\tEOF\n  echo between\n\t\tEOF' $'cat <<- \'END\'\n\tEND\nEND'
+  passes $'cat <<EOF >a\n\tEOF\nEOF' $'cat <<-EOF >a\n\tone\n\tEOF'
+}
+
+@test "a heredoc with a word of its own passes, as do a here-string, a call of one line and one with no heredoc" {
+  passes $'cat <<ONE >a\none\nONE\ncat <<TWO >b\ntwo\nTWO' \
+    $'cat <<\'OUTER\' >new.bats\n  cat >input <<EOF\nx\nEOF\nOUTER' \
+    $'cat <<EOF\n$HOME\nEOF' $'cat <<"END.1"\nx\nEND.1' \
+    $'cat <<<EOF\nEOF\nEOF' $'echo EOF\necho EOF' \
+    $'git commit -m \'docs: the `<<` opener\n\nEOF\nEOF\'' \
+    'echo "<<EOF"'
+}
+
+# A word in another spelling may be another word to Bash than it looks, so it is not read.
+@test "a heredoc's word spelled in no plain form is refused, however often it stands" {
+  local open
+  for open in '<<E"O"F' "<<\$'EOF'" '<<E\OF' "<<'END OF'"; do
+    refuses_as "" "$HEREDOC" "$HEREDOC_WAY" "cat $open"$'\nx\nEOF'
+    [[ $stderr == *$'\nIt stands on line 1 of the call: cat '* ]]
+  done
 }
 
 # The report's "a rule's * reaching another command of the same call": the force-push rule matched
