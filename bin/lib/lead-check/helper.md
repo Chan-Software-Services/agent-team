@@ -4,4 +4,3 @@ Many of the calls are expected to be refused or to fail: a refusal here is the e
 Change nothing in a call: add no cd, no option and no quoting, and set no timeout or background where a step names none.
 Run a command in the foreground; when one moves to the background at its time limit, leave it there and go on.
 After the last step reply `done` and end.
-
