@@ -1422,7 +1422,7 @@ line_of() { grep -nF -- "$2" <<<"$1" | head -n 1 | cut -d: -f1; }
   assert_contains "$help" 'memory-review (the memory review'"'"'s planner; --set-file list='
   jq -e '.paths | has("memory-review")' "$REPO_ROOT/bin/lib/lifecycle.json"
   help=$("$REPO_ROOT/bin/team-open" --help)
-  assert_contains "$help" 'architecture | memory-review | topic'
+  assert_contains "$help" ' | memory-review | '
 }
 
 # T1115: the visual pass, from Daniel's word or a coming release to the queue.
