@@ -377,6 +377,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `teamd-start.bash`: the start of a test's own `teamd serve` that both launchers source.
     - `warm-rules.bash`: the inputs of `command-guard`'s tests judged in forks of one Python a test that has the rule table loaded, on Linux alone: `warm_rules`, `real_rules` and `warm_rules_end`, and `WARM_RULES`, which says what a fresh `python3` judges too.
     - `warm-rules/`: the stand-in `python3` that hands the judge the guard's call and the real Python any other, and `judge.py`, the judge.
+  - `tests/layout-lines`: names each table row, over-long line and bullet out of order in a `LAYOUT.md`'s Layout section; `tests/repo.bats` runs it on this file, and the git pre-commit hook on a staged one the commit changes.
   - `tests/lease-spec`: checks `team-core`'s lease spec with `quint typecheck` and Apalache, each invariant in a run of its own at 6 steps, as CI's `rust` job does when a lease path changed, `writer.rs` among them; `--changed` checks only then.
   - `tests/lease-spec.bats`: runs `tests/lease-spec` on stub `quint`, `java` and `cargo`.
   - `tests/leftovers.bats`: what a bats file's tests leave running is ended before bats removes the run directory, and a test that left a process no helper starts is named.
