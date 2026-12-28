@@ -56,9 +56,10 @@
 # only its sourcers. A changed .shellcheckrc checks every script. It prints the scripts first,
 # checks nothing, and says so, when the change reaches no shell script, and --list prints them, one
 # path per line, and checks none.
-# It skips each of those scripts whose check passed on this machine, in any worktree, when no file
-# that the rule follows for it, nor the rest that check read, has changed since, marks it "(reused)"
-# in the list and counts it in the first line; the lock goes by the scripts left.
+# It skips each of those scripts whose check passed on this machine, in any worktree, when neither
+# it, a file that the rule follows for it, shellcheck's version, its flags, SHELLCHECK_OPTS nor the
+# settings file has changed since, marks it "(reused)" in the list and counts it in the first line;
+# the lock goes by the scripts left.
 # tests/shellcheck-passes keeps those passes, says what one covers and which source commands the
 # rule does not follow, and is used with CI=true for the picks alone, so CI checks afresh, as
 # tests/run shellcheck does.
