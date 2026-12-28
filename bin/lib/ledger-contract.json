@@ -1758,7 +1758,7 @@
     },
     "consulted": {
       "writer": "teamd",
-      "about": "a consult taken by consult_record: outcome recorded, its record file named by record, the sha256 of the file in the task's consults/ or, on no open task, the team home's (the task is then team), with first, the choose's first-ranked label, and margin (clear or close), or stronger (claim, negation or neither) for an audit; or outcome refused, with why, and no file; mode is unknown when the packet could not be read; the packet's and the verdict's text are never in a line; written by teamd alone, from step 8",
+      "about": "a consult or a classifier's verdict taken by consult_record: outcome recorded, its record file named by record, the sha256 of the file in the task's consults/ or, on no open task, the team home's (the task is then team), with first, the choose's first-ranked label, and margin (clear or close), or stronger (claim, negation or neither) for an audit, or route (daniel or judge) for a classify, which is daniel where the verdict cannot be read; version is the installed definition's mark that the verdict gave; or outcome refused, with why, and no file; mode is unknown when the packet could not be read; the packet's and the verdict's text are never in a line; written by teamd alone, from step 8",
       "required": {
         "outcome": [
           "recorded",
@@ -1767,6 +1767,7 @@
         "mode": [
           "choose",
           "audit",
+          "classify",
           "unknown"
         ],
         "session": "string"
@@ -1786,6 +1787,11 @@
           "negation",
           "neither"
         ],
+        "route": [
+          "daniel",
+          "judge"
+        ],
+        "version": "string",
         "why": "string"
       },
       "field_when": {
@@ -1816,6 +1822,19 @@
           ],
           "mode": [
             "audit"
+          ]
+        },
+        "route": {
+          "outcome": [
+            "recorded"
+          ],
+          "mode": [
+            "classify"
+          ]
+        },
+        "version": {
+          "outcome": [
+            "recorded"
           ]
         },
         "why": {

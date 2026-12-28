@@ -286,6 +286,7 @@ pub enum Verb {
     ConsultRecord,
     ConsultList,
     ConsultCheck,
+    DeciderPacket,
     ZoneSet,
     DayList,
     DayAdd,
@@ -357,6 +358,7 @@ impl Verb {
         Verb::ConsultRecord,
         Verb::ConsultList,
         Verb::ConsultCheck,
+        Verb::DeciderPacket,
         Verb::ZoneSet,
         Verb::DayList,
         Verb::DayAdd,
@@ -429,6 +431,7 @@ impl Verb {
             Verb::ConsultRecord => "consult_record",
             Verb::ConsultList => "consult_list",
             Verb::ConsultCheck => "consult_check",
+            Verb::DeciderPacket => "decider_packet",
             Verb::ZoneSet => "zone_set",
             Verb::DayList => "day_list",
             Verb::DayAdd => "day_add",
@@ -506,6 +509,7 @@ impl Verb {
             | Verb::ConsultRecord
             | Verb::ConsultList
             | Verb::ConsultCheck
+            | Verb::DeciderPacket
             | Verb::PreferenceList
             | Verb::Events
             | Verb::DoorResult => None,
@@ -576,6 +580,7 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::ConsultRecord,
     Verb::ConsultList,
     Verb::ConsultCheck,
+    Verb::DeciderPacket,
     Verb::ZoneSet,
     Verb::DayList,
     Verb::DayAdd,
@@ -602,6 +607,7 @@ const READERS: &[Verb] = &[
     Verb::ConsultRecord,
     Verb::ConsultList,
     Verb::ConsultCheck,
+    Verb::DeciderPacket,
     Verb::PreferenceList,
 ];
 

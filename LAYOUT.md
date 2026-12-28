@@ -125,7 +125,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `Cargo.toml`: the Cargo workspace at the root, virtual (`members = ["crates/*"]`, resolver 3), its shared package keys, the lints every crate takes (`[workspace.lints]`) and the release profile, whose `overflow-checks` makes an overflow a panic.
 - `CLAUDE.md`: the rules every session of this repository starts with, which `tests/repo.bats` holds to a byte cap.
 - `claude/`: the user config the code ships, which `team-config apply` installs under `~/.claude/`.
-  - `claude/agents/consultant.md`: the consultant's definition: a subagent with no tools and no instruction files, whose own Stop hook records its verdict through `team hook consult-record`; `team-config` fills in its model, effort and the code checkout's path.
+  - `claude/agents/consultant.md`: the consultant's definition: a subagent with no tools and no instruction files, whose own Stop hook records its verdict through `team hook consult-record`; `team-config` fills in its model, effort, guidelines, version mark and the code checkout's path.
+  - `claude/agents/classifier.md`: the classifier's definition: a subagent with no tools and no instruction files, which says whether a question is Daniel's, recorded and filled in as the consultant's is.
+  - `claude/guidelines/`: the decider's two guidelines, what stays Daniel's and choosing for Daniel, each with one home, which `team-config` puts in place of a definition's `@GUIDELINE <name>@` line.
   - `claude/skills/consult/`: the `consult` skill: how to write a packet, call the consultant, read its record and cite it before a recommendation reaches Daniel.
 - `clippy.toml`: clippy's settings, the one place a test may unwrap, expect, panic and index.
 - `comment-check-baseline.json`: the comment lines each file the checker reads may still have, none of them today, which `tests/run rust` holds with `comment-check check` and `comment-check baseline` rewrites downward.
@@ -144,10 +146,11 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/check.rs`: `team check`, the rule registry's and the doc's tables' check, with `--write`, over the checkout at `--root` (the code checkout by default): the real `Tree` over git's file list and the symbol finders, with `src/check/tests.rs`.
     - `src/codegraph_mcp.rs`: `team codegraph-mcp`, the stand-in for CodeGraph's MCP server: one `codegraph_explore` tool that syncs the index and runs `codegraph explore` under per-call time limits, in arrival order.
     - `src/consult.rs`: `team consult list`, `show` and `check`: `consult_list` printed a line per consult or as JSON, a record's file, and `consult_check`'s text rendered.
+    - `src/decider.rs`: `team decider packet`, which reads a questions file and prints the classifier's packet of one question by the API's `decider_packet`.
     - `src/day.rs`: `team day`: the list and `add`, `done`, `keep`, `drop` and `date` as the API's `day_*` verbs, printed as the day's list or as JSON, and `roll --dry-run`, which replays the team home's ledger itself; its tests are `tests/day.rs`.
     - `src/docs_check.rs`: the project's `docs_check` as `team mcp` runs it in the worktree before a report that gives a head to review: its limit, what each of its ends means and the words the report's answer takes from it.
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
-    - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook of the sessions launched before T1012's first phase, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
+    - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook of the sessions launched before T1012's first phase, which refuses nothing, and `team hook consult-record`, the consultant's and the classifier's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
     - `src/memory.rs`: `team memory`'s local reads, which need no `teamd`: `regroup --print-map`, `check` (`--json`) and `mark`, over `team-model`'s memory rules and the files on disk, and its verbs' arguments.
     - `src/models.rs`: `team models`, the model config read and checked.
     - `src/preference.rs`: `team preference`: `list`, which reads the team home's `preferences.md` with no `teamd` unless `--proposed` or `--json` asks it, and `propose` and `settle` as the API's `preference_*` verbs.
@@ -179,6 +182,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/builtin_servers.rs`: the table of the launch's built-in MCP servers.
     - `src/check/`: what `src/check.rs` reads beyond a rule's home and test: `doc.rs` the Rust core doc's five rules, `tables.rs` its generated and checked tables and `toolkits.rs` the toolkits' names.
     - `src/codegraph.rs`: the search reading and the indexed rule.
+    - `src/decider.rs`: the decider's rules, no I/O: a file read into its questions, the classifier's packet and verdict and the routing rule, its own bytes part of the version a test binds.
     - `src/lease.rs`: the lease machine, its `Anchor` and the fence's verdict.
     - `src/machines.rs`: the machines the doc's machines table's States cells are generated from and its Machine cells are checked against.
     - `src/memory.rs`: the memory index's rules, no I/O: memory proposals read as facts and rules, the load rule, topic notes, `regroup`'s map and plan, and the index check, with `src/memory/`: the due rule (`due.rs`) and `revise`'s changes file and its plan (`revise.rs`).
@@ -196,6 +200,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, `consult_list` and `consult_check`, which checks a text's consult lines and logs its citations.
     - `src/day.rs`: `team day`'s verbs, `day_list`, `day_add`, `day_done`, `day_keep`, `day_drop` and `day_date`, each under one day lock, and each but `day_list` on Daniel's word at the command line or an assistant's `--from` their message; its tests are `tests/day.rs`.
     - `src/day_roll.rs`: the day's rule, run at each heartbeat mark on the lease holder and first by every day verb: it archives the ended day's thread, posts today's head with the 3-day questions and opens its thread; its tests are `tests/day_roll.rs`.
+    - `src/decider.rs`: `decider_packet`: the classifier's packet of one question, with the task's project from its ledger lines and the judge's recorded packet that the question cites.
     - `src/findings.rs`: `team findings`' verbs, record, triage and list.
     - `src/lease.rs`: the lease verbs and the one reading the lease watch (`src/watch.rs`, which `teamd serve --no-lease-watch` turns off) takes each minute.
     - `src/memory.rs`: `team memory`'s verbs, collect, list, due, approve (`--topic`, `--standalone` or `--replace`), drop, regroup (`--map`), revise (`--dry-run`) and ticket.

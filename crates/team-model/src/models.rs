@@ -38,6 +38,7 @@ pub const CATEGORIES: &[&str] = &[
     "topic",
     "topic.load-check",
     "consultant",
+    "classifier",
 ];
 
 pub const TEMPLATES: &[(&str, &str)] = &[
@@ -71,9 +72,9 @@ pub const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max", "default
 pub const MODEL_FORM: &str =
     "opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default";
 
-const UNQUALIFIED_ROOTS: &[&str] = &["coordinator", "assistant", "consultant"];
+const UNQUALIFIED_ROOTS: &[&str] = &["coordinator", "assistant", "consultant", "classifier"];
 
-const UNLAUNCHED: &[&str] = &["consultant"];
+const UNLAUNCHED: &[&str] = &["consultant", "classifier"];
 
 const QUALIFIERS: &[&str] = &["project", "path"];
 

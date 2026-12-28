@@ -414,7 +414,12 @@ one_of! {
     ConsultMode {
         Choose = "choose",
         Audit = "audit",
+        Classify = "classify",
         Unknown = "unknown",
+    },
+    ConsultRoute {
+        Daniel = "daniel",
+        Judge = "judge",
     },
     ConsultMargin {
         Clear = "clear",
@@ -1265,6 +1270,8 @@ events! {
         first: Option<String> = "first",
         margin: Option<ConsultMargin> = "margin",
         stronger: Option<ConsultStronger> = "stronger",
+        route: Option<ConsultRoute> = "route",
+        version: Option<String> = "version",
         why: Option<String> = "why",
         note: Option<String> = "note",
     },

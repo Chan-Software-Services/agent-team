@@ -499,6 +499,7 @@ fn a_label_is_read_against_the_packet() -> Result<(), String> {
         let expected = match packet.mode() {
             Mode::Choose => format!("label {text} is not one of A, B"),
             Mode::Audit => format!("label {text} is not one of claim, negation"),
+            Mode::Classify => return Err("a classifier's packet here".to_owned()),
         };
         assert_eq!(refusal.to_string(), expected);
     }
@@ -1672,5 +1673,170 @@ fn a_decision_handoff_needs_only_the_consults_its_recommended_lines_need() -> Re
     let case = Case::handoff("decision")?;
     accepted(case.check(&shelf, "Choose between A and B.\n"))?;
     assert_eq!(problems(case.check(&shelf, "Recommended: A\n"))?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_consult_line_that_cites_a_classifiers_record_is_refused() -> Result<(), String> {
+    let packet_text = team_model::decider::classify_packet(
+        &task("T830")?,
+        "shop",
+        "question-1",
+        "Which log is kept?",
+        None,
+    );
+    let answer = "```verdict
+route: judge
+kind: none
+undo: later
+doubt: none
+cost: one setting is moved twice
+reason: the count is internal
+version: 0123456789ab
+```
+";
+    let mut shelf = Shelf::new();
+    let reference = shelf.add(&packet_text, answer, "2026-11-02T10:00:00Z", Some("T830"))?;
+    for label in ["A", "claim"] {
+        let text = format!("Which?\nConsult: {reference} recommends {label}\n");
+        assert_eq!(
+            problems(Case::ask("q1")?.check(&shelf, &text))?,
+            vec![format!(
+                "consult {reference} is a classifier's record, which no Consult: line cites; cite the consultant's verdict on the question"
+            )]
+        );
+    }
+    Ok(())
+}
+
+const GROUNDED: &str = "Mode: choose
+Task: T830
+Question: Where does the retry count live?
+Options:
+A. In the engine's config file
+B. In the project registry
+
+Decisions:
+D1. \"Each setting has one home, the project registry\" - docs/adr/0031-settings.md
+D2. \"no new service call\" - the plan of T7 that Daniel approved, a limit
+
+Preferences:
+- P3 [all] Keep one home for each setting. (2026-11-02, 1001)
+- P7 [all] permanent: The billing service is never deployed on a Friday. (2026-11-20, 1002)
+
+Evidence:
+E1. \"the engine reads its limits from engine.toml at start\" - docs/engine.md:41
+E2. the file as it stands:
+````
+Decisions: none
+D9. \"not an entry\"
+```
+E9. \"not an entry\"
+````
+
+Reasoning:
+One number for every project.
+";
+
+const GROUNDED_ANSWER: &str = "```verdict
+ranking: B, A
+margin: clear
+reason: one home
+weakest: an old decision
+daniel: no
+replaces: none
+rests: D1, P3
+version: 0123456789ab
+```
+";
+
+#[test]
+fn a_packets_decisions_and_preferences_are_read_and_a_fenced_block_holds_none() -> Result<(), String>
+{
+    let grounds = packet(GROUNDED)?.grounds().ok_or("no grounds")?;
+    let ids: Vec<&str> = grounds
+        .entries
+        .iter()
+        .map(|entry| entry.id.as_str())
+        .collect();
+    assert_eq!(ids, ["D1", "D2", "P3", "P7", "E1", "E2"]);
+    let permanent: Vec<&str> = grounds
+        .entries
+        .iter()
+        .filter(|entry| entry.text.starts_with("permanent:"))
+        .map(|entry| entry.id.as_str())
+        .collect();
+    assert_eq!(permanent, ["P7"]);
+    assert_eq!(
+        grounds.preferences,
+        Some(vec![
+            "- P3 [all] Keep one home for each setting. (2026-11-02, 1001)".to_owned(),
+            "- P7 [all] permanent: The billing service is never deployed on a Friday. (2026-11-20, 1002)".to_owned(),
+        ])
+    );
+
+    let none = GROUNDED
+        .replace("D1. \"Each setting has one home, the project registry\" - docs/adr/0031-settings.md\n", "")
+        .replace("D2. \"no new service call\" - the plan of T7 that Daniel approved, a limit\n", "")
+        .replace("Decisions:\n\nPreferences:\n- P3 [all] Keep one home for each setting. (2026-11-02, 1001)\n- P7 [all] permanent: The billing service is never deployed on a Friday. (2026-11-20, 1002)\n", "Decisions: none\n\nPreferences: none\n");
+    let grounds = packet(&none)?.grounds().ok_or("no grounds")?;
+    assert_eq!(grounds.preferences, Some(Vec::new()));
+    assert_eq!(grounds.entries.len(), 2);
+
+    let without = "Mode: audit\nClaim: a\nNegation: b\n\nEvidence:\n";
+    assert_eq!(packet(without)?.grounds(), None);
+    Ok(())
+}
+
+#[test]
+fn a_verdict_on_grounds_names_who_decides_what_it_replaces_and_what_it_rests_on()
+-> Result<(), String> {
+    let verdict = verdict_of(GROUNDED, GROUNDED_ANSWER)?;
+    assert_eq!(verdict.daniel(), Some("no"));
+    assert_eq!(verdict.replaces(), Some(Vec::new()));
+    assert_eq!(verdict.rests(), Some(vec!["D1", "P3"]));
+    assert_eq!(verdict.version(), Some("0123456789ab"));
+
+    let short = GROUNDED_ANSWER
+        .replace("daniel: no\n", "")
+        .replace("replaces: none\n", "")
+        .replace("rests: D1, P3\n", "");
+    let verdict = verdict_of(GROUNDED, &short)?;
+    assert_eq!(
+        (verdict.daniel(), verdict.replaces(), verdict.rests()),
+        (None, None, None)
+    );
+    assert_eq!(verdict.outcome(&Label::Option('B')), Ok(Outcome::Holds));
+    Ok(())
+}
+
+#[test]
+fn a_faulty_verdict_on_grounds_is_daniels_with_the_fault_and_no_consult_line_cites_it()
+-> Result<(), String> {
+    let cases = [
+        (
+            "I cannot say.".to_owned(),
+            "no fenced block with the info string verdict",
+        ),
+        (
+            GROUNDED_ANSWER.replace("margin: clear\n", ""),
+            "no margin: line",
+        ),
+    ];
+    for (answer, fault) in cases {
+        let verdict = verdict_of(GROUNDED, &answer)?;
+        assert_eq!(verdict.judgement(), &Judgement::Unreadable, "{fault}");
+        assert_eq!(verdict.daniel(), Some(fault));
+
+        let mut shelf = Shelf::new();
+        let reference = shelf.add(GROUNDED, &answer, "2026-11-02T10:00:00Z", Some("T830"))?;
+        let text = format!("Which?\nConsult: {reference} recommends B\n");
+        assert_eq!(
+            problems(Case::ask("q1")?.check(&shelf, &text))?,
+            vec![format!(
+                "consult {reference} has no readable verdict ({fault}), which no Consult: line cites; run a fresh consult by the consult skill"
+            )]
+        );
+    }
     Ok(())
 }

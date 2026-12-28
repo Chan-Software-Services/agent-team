@@ -25,13 +25,18 @@
 #                                         which are on.
 # The code checkout this script runs from ships items of its own, which every machine takes from it
 # and none captures into machine/claude/:
-#   claude/agents/<name>.md               ~/.claude/agents/<name>.md, with @MODEL@ and @EFFORT@
-#                                         filled
-#                                         in from `team models resolve --category <name>` and
-#                                         @TEAM_CODE@ with this checkout's absolute path; a model of
-#                                         none or default refuses that agent ("agent <name>:
-#                                         models.toml names no model for <name>"), and an effort of
-#                                         none or default drops the file's effort: line
+#   claude/agents/<name>.md               ~/.claude/agents/<name>.md, with each line
+#                                         "@GUIDELINE <file>@" replaced by
+#                                         claude/guidelines/<file>.md, @MODEL@ and @EFFORT@ filled
+#                                         in from `team models resolve --category <name>`,
+#                                         @TEAM_CODE@ with this checkout's absolute path and
+#                                         @VERSION@ with the version mark, the first 12 characters
+#                                         of the sha256 of the text before those last two are
+#                                         filled in; a model of none or default refuses that agent
+#                                         ("agent <name>: models.toml names no model for <name>"),
+#                                         an effort of none or default drops the file's effort:
+#                                         line, and a guideline with no file makes apply fail with
+#                                         nothing installed
 #   claude/skills/<name>/                 ~/.claude/skills/<name>/, copied as is
 # memory/<project>/ in the team home holds each registered project's auto memory, so every machine
 # and every worktree of the project shares it: for each project whose primary checkout is here, its
@@ -49,8 +54,9 @@
 #   diff     One line per difference, and exit 1 when there is any:
 #              settings.json differs           (or missing here, or local only)
 #              skill tdd missing               (or differs, or local only)
-#              agent consultant differs        (or missing; the code's, rendered; or no model, when
-#                                              models.toml names none for it)
+#              agent consultant differs        (or missing; the code's, rendered; or no model,
+#                                              when models.toml names none for it; or no
+#                                              guideline <file>)
 #              skill consult is the code's: remove it from machine/claude/
 #                                              (machine/claude/skills/ holds a skill the code ships)
 #              skill-lock.json differs
@@ -216,19 +222,28 @@ code_agents() {
   done
 }
 
-# Render the code's agent <name> into $render_dir/<name>.md: its @MODEL@ and @EFFORT@ from
-# `team models resolve --category <name>` and its @TEAM_CODE@ the code checkout; an effort of none
-# or default drops the effort: line of the front matter. Fails with 1 when the model is none or
-# default, and with 2 when models.toml does not answer (team models says why on stderr):
+# Render the code's agent <name> into $render_dir/<name>.md: each of its lines "@GUIDELINE <file>@"
+# replaced by claude/guidelines/<file>.md, its @MODEL@ and @EFFORT@ from
+# `team models resolve --category <name>`, its @TEAM_CODE@ the code checkout and its @VERSION@ the
+# version mark, the first 12 characters of the sha256 of the text before those last two are filled;
+# an effort of none or default drops the effort: line of the front matter. Fails with 1 when the
+# model is none or default, with 2 when models.toml does not answer (team models says why on
+# stderr), and with 3 when a guideline has no file, naming it in $missing_guideline:
 # render_agent <name>
 render_agent() {
-  local resolved model effort text
+  local resolved model effort line mark text=''
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ $line =~ ^@GUIDELINE\ (.+)@$ ]]; then
+      missing_guideline=${BASH_REMATCH[1]}
+      [[ -f $code/claude/guidelines/$missing_guideline.md ]] || return 3
+      line=$(cat -- "$code/claude/guidelines/$missing_guideline.md")
+    fi
+    text+=$line$'\n'
+  done <"$code/claude/agents/$1.md"
   resolved=$(team_models resolve --category "$1") || return 2
   model=$(jq -r '.model // "default"' <<<"$resolved") || return 2
   effort=$(jq -r '.effort // "default"' <<<"$resolved") || return 2
   [[ $model != default ]] || return 1
-  text=$(cat -- "$code/claude/agents/$1.md"; echo x)
-  text=${text%x}
   if [[ $effort == default ]]; then
     text=$(printf '%s' "$text" | awk 'NR == 1 && $0 == "---" { fm = 1; print; next }
       fm == 1 && $0 == "---" { fm = 2 }
@@ -239,7 +254,9 @@ render_agent() {
   shopt -u patsub_replacement 2>/dev/null || true
   text=${text//@MODEL@/"$model"}
   text=${text//@EFFORT@/"$effort"}
+  mark=$(printf '%s' "$text" | sha256sum) || return 2
   text=${text//@TEAM_CODE@/"$code"}
+  text=${text//@VERSION@/"${mark:0:12}"}
   printf '%s' "$text" >"$render_dir/$1.md"
 }
 
@@ -300,6 +317,7 @@ differences() {
     case $status in
       1) printf 'agent %s\tno model\n' "$name" ;;
       2) printf 'agent %s\tmodels.toml unreadable\n' "$name" ;;
+      3) printf 'agent %s\tno guideline %s\n' "$name" "$missing_guideline" ;;
       *)
         state=$(compare "$render_dir/$name.md" "$claude_dir/agents/$name.md")
         [[ $state == same ]] || printf 'agent %s\t%s\n' "$name" "$state"
@@ -520,7 +538,15 @@ do_diff() {
 }
 
 do_apply() {
-  local item state ours theirs backup='' changed=0 failed=0
+  local item state ours theirs backup='' changed=0 failed=0 all
+  all=$(differences)
+  if [[ $all == *$'\tno guideline '* ]]; then
+    while IFS=$'\t' read -r item state; do
+      [[ $state != 'no guideline '* ]] ||
+        echo "team-config: agent ${item#agent }: claude/guidelines/${state#no guideline }.md is missing, so nothing is installed" >&2
+    done <<<"$all"
+    exit 1
+  fi
   settings=$(team_mktemp)
   while IFS=$'\t' read -r item state; do
     if [[ $item == 'agent '* ]]; then
@@ -557,7 +583,7 @@ do_apply() {
     cp -R -- "$ours" "$theirs"
     if [[ $state == missing ]]; then echo "installed $item"; else echo "replaced $item"; fi
     changed=1
-  done < <(differences)
+  done <<<"$all"
   apply_memory
   if ((!changed)); then
     echo "nothing to apply"

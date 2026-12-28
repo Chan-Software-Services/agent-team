@@ -45,6 +45,7 @@ const READERS: &[Verb] = &[
     Verb::ConsultRecord,
     Verb::ConsultList,
     Verb::ConsultCheck,
+    Verb::DeciderPacket,
     Verb::PreferenceList,
 ];
 
@@ -160,6 +161,7 @@ fn the_verbs_are_steps_three_to_five_and_phases_two_to_fours_by_their_wire_names
             "consult_record",
             "consult_list",
             "consult_check",
+            "decider_packet",
             "zone_set",
             "day_list",
             "day_add",
@@ -240,6 +242,7 @@ fn a_verb_whose_caller_is_resolved_to_its_session_says_what_a_worker_does_not_do
             ("consult_record", None),
             ("consult_list", None),
             ("consult_check", None),
+            ("decider_packet", None),
             ("zone_set", Some("keeps no zone")),
             ("day_list", Some("keeps no day list")),
             ("day_add", Some("keeps no day list")),

@@ -2566,11 +2566,14 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a consult taken by consult_record: outcome recorded, its record file named by record, the sha256 of the file in the task's consults/ or, on no open task, the team home's (the task is then team), with first, the choose's first-ranked label, and margin (clear or close), or stronger (claim, negation or neither) for an audit; or outcome refused, with why, and no file; mode is unknown when the packet could not be read; the packet's and the verdict's text are never in a line; written by teamd alone, from step 8",
+            "a consult or a classifier's verdict taken by consult_record: outcome recorded, its record file named by record, the sha256 of the file in the task's consults/ or, on no open task, the team home's (the task is then team), with first, the choose's first-ranked label, and margin (clear or close), or stronger (claim, negation or neither) for an audit, or route (daniel or judge) for a classify, which is daniel where the verdict cannot be read; version is the installed definition's mark that the verdict gave; or outcome refused, with why, and no file; mode is unknown when the packet could not be read; the packet's and the verdict's text are never in a line; written by teamd alone, from step 8",
         ),
         required: &[
             ("outcome", FieldType::OneOf(&["recorded", "refused"])),
-            ("mode", FieldType::OneOf(&["choose", "audit", "unknown"])),
+            (
+                "mode",
+                FieldType::OneOf(&["choose", "audit", "classify", "unknown"]),
+            ),
             ("session", FieldType::String),
         ],
         optional: &[
@@ -2584,6 +2587,8 @@ const KINDS: &[KindSpec] = &[
                 "stronger",
                 FieldType::OneOf(&["claim", "negation", "neither"]),
             ),
+            ("route", FieldType::OneOf(&["daniel", "judge"])),
+            ("version", FieldType::String),
             ("why", FieldType::String),
         ],
         field_writers: &[],
@@ -2601,6 +2606,11 @@ const KINDS: &[KindSpec] = &[
                 "stronger",
                 &[("outcome", &["recorded"]), ("mode", &["audit"])],
             ),
+            (
+                "route",
+                &[("outcome", &["recorded"]), ("mode", &["classify"])],
+            ),
+            ("version", &[("outcome", &["recorded"])]),
             ("why", &[("outcome", &["refused"])]),
         ],
         one_of: &[],

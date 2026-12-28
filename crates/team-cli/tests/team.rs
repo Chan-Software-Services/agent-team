@@ -107,6 +107,24 @@ fn serve(fixture: &Fixture, path: &'static str, answer: (u16, String)) -> PathBu
 }
 
 #[test]
+fn the_help_of_models_has_a_row_for_every_category() {
+    let fixture = fixture();
+    let out = team(&fixture, &["models", "--help=full"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let help = text(&out.stdout);
+    let rows: HashSet<&str> = help
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    for category in team_model::models::CATEGORIES
+        .iter()
+        .filter(|category| **category != "default")
+    {
+        assert!(rows.contains(category), "{category}");
+    }
+}
+
+#[test]
 fn status_prints_the_services_status_as_lines() {
     let fixture = fixture();
     let socket = serve(&fixture, "/v1/status", (200, json(&status())));
@@ -1493,6 +1511,32 @@ fn consult_show_prints_the_record_file() {
         seen.lock().expect("lock")[0].as_deref(),
         Some("ref=0123456789ab")
     );
+}
+
+#[test]
+fn decider_packet_takes_no_word_of_who_asks() {
+    let fixture = fixture();
+    for flag in ["--from", "--report"] {
+        let output = team(
+            &fixture,
+            &[
+                "decider",
+                "packet",
+                "T7",
+                "q1",
+                "--file",
+                "question.md",
+                flag,
+                "builder",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+        assert!(
+            text(&output.stderr).contains(&format!("unexpected argument '{flag}'")),
+            "{}",
+            text(&output.stderr)
+        );
+    }
 }
 
 #[test]

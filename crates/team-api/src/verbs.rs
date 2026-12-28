@@ -55,6 +55,7 @@ const FINDINGS_LIST: &str = "/v1/findings";
 const CONSULT_RECORD: &str = "/v1/consults/record";
 const CONSULT_LIST: &str = "/v1/consults";
 const CONSULT_CHECK: &str = "/v1/consults/check";
+const DECIDER_PACKET: &str = "/v1/decider/packet";
 const MEMORY_COLLECT: &str = "/v1/memory/collect";
 const MEMORY_LIST: &str = "/v1/memory";
 const MEMORY_DUE: &str = "/v1/memory/due";
@@ -126,6 +127,7 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::ConsultRecord => (Method::Post, CONSULT_RECORD),
         Verb::ConsultList => (Method::Get, CONSULT_LIST),
         Verb::ConsultCheck => (Method::Post, CONSULT_CHECK),
+        Verb::DeciderPacket => (Method::Post, DECIDER_PACKET),
         Verb::MemoryCollect => (Method::Post, MEMORY_COLLECT),
         Verb::MemoryList => (Method::Get, MEMORY_LIST),
         Verb::MemoryDue => (Method::Get, MEMORY_DUE),
@@ -227,6 +229,7 @@ pub enum Target {
     ConsultRecord,
     ConsultList,
     ConsultCheck,
+    DeciderPacket,
     MemoryCollect,
     MemoryList,
     MemoryDue,
@@ -300,6 +303,7 @@ impl Target {
             Target::ConsultRecord => Verb::ConsultRecord,
             Target::ConsultList => Verb::ConsultList,
             Target::ConsultCheck => Verb::ConsultCheck,
+            Target::DeciderPacket => Verb::DeciderPacket,
             Target::MemoryCollect => Verb::MemoryCollect,
             Target::MemoryList => Verb::MemoryList,
             Target::MemoryDue => Verb::MemoryDue,
@@ -378,6 +382,7 @@ impl Target {
             | Target::ConsultRecord
             | Target::ConsultList
             | Target::ConsultCheck
+            | Target::DeciderPacket
             | Target::MemoryCollect
             | Target::MemoryList
             | Target::MemoryDue
@@ -449,6 +454,7 @@ impl Target {
             CONSULT_RECORD => Target::ConsultRecord,
             CONSULT_LIST => Target::ConsultList,
             CONSULT_CHECK => Target::ConsultCheck,
+            DECIDER_PACKET => Target::DeciderPacket,
             MEMORY_COLLECT => Target::MemoryCollect,
             MEMORY_LIST => Target::MemoryList,
             MEMORY_DUE => Target::MemoryDue,

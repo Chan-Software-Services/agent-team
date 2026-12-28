@@ -60,7 +60,8 @@ use crate::uptime;
 use crate::words::{self, Recheck, Rechecks};
 use crate::zone;
 use crate::{
-    consults, findings, inbox, inbox_post, memory, notices, owes, preferences, queue, queue_verbs,
+    consults, decider, findings, inbox, inbox_post, memory, notices, owes, preferences, queue,
+    queue_verbs,
 };
 
 const BODY_LIMIT: usize = 1024 * 1024;
@@ -587,6 +588,10 @@ async fn answer(
         Target::ConsultRecord => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| consults::record(shared, request)).await?)
+        }
+        Target::DeciderPacket => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| decider::packet(shared, request)).await?)
         }
         Target::ConsultCheck => {
             let request = read(request.into_body()).await?;

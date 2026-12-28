@@ -1442,6 +1442,8 @@ pub struct ConsultListed {
     pub margin: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stronger: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
     pub summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -1465,6 +1467,20 @@ pub struct ConsultCheckRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ConsultCheckAnswer {
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct DeciderPacketRequest {
+    pub task: String,
+    pub id: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DeciderPacketAnswer {
     pub text: String,
 }
 

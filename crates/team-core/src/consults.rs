@@ -15,6 +15,7 @@ pub struct Line {
     pub first: Option<String>,
     pub margin: Option<String>,
     pub stronger: Option<String>,
+    pub route: Option<String>,
     pub why: Option<String>,
 }
 
@@ -68,6 +69,7 @@ impl Consults {
             stronger: consulted
                 .stronger
                 .map(|stronger| stronger.as_str().to_owned()),
+            route: consulted.route.map(|route| route.as_str().to_owned()),
             why: consulted.why.clone(),
         });
     }

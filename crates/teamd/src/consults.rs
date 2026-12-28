@@ -12,11 +12,12 @@ use team_core::consults::Line;
 use team_core::replay::Replay;
 use team_core::writer::{Batch, Writer};
 use team_model::consult::{
-    self, Checked, Citation, Consulted, Judgement, Packet, PlanFile, Purpose, Record, RecordFields,
-    Request, Subject, is_plan_ask, ref_of, resolve_ref,
+    self, Checked, Citation, Consulted, Judgement, Mode, Packet, PlanFile, Purpose, Record,
+    RecordFields, Request, Subject, is_plan_ask, ref_of, resolve_ref,
 };
+use team_model::decider::Side;
 use team_model::error::{Error, ItemReason, TeamdReason};
-use team_model::event::{ConsultMargin, ConsultStronger};
+use team_model::event::{ConsultMargin, ConsultRoute, ConsultStronger};
 use team_model::ids::{BodyHash, TaskId, Ts};
 use team_model::lease::POSTS;
 use team_model::lifecycle::Status;
@@ -288,27 +289,36 @@ fn mode_of(request: &ConsultRecordRequest) -> &'static str {
         .map_or(UNKNOWN_MODE, |packet| packet.mode().as_str())
 }
 
+fn agent_of(request: &ConsultRecordRequest) -> &'static str {
+    let mode = request
+        .packet
+        .as_deref()
+        .and_then(|text| Packet::parse(text).ok())
+        .map(|packet| packet.mode());
+    match mode {
+        Some(Mode::Classify) => "classifier",
+        Some(Mode::Choose | Mode::Audit) | None => "consultant",
+    }
+}
+
 fn judged(request: &ConsultRecordRequest, fields: RecordFields) -> Result<Record, String> {
+    let agent = agent_of(request);
     let (Some(tools), Some(prompts)) = (request.tools, request.prompts) else {
-        return Err("no transcript of the consultant".to_owned());
+        return Err(format!("no transcript of the {agent}"));
     };
     if tools > 0 {
-        return Err(format!("the consultant used {tools} tools"));
+        return Err(format!("the {agent} used {tools} tools"));
     }
     if prompts > 1 {
-        return Err(
-            "a consult is one packet and one verdict: a continued consultant is not recorded"
-                .to_owned(),
-        );
+        return Err(format!(
+            "a consult is one packet and one verdict: a continued {agent} is not recorded"
+        ));
     }
     let packet = request
         .packet
         .as_deref()
         .ok_or_else(|| "not a consult packet: there is none".to_owned())?;
-    let verdict = request
-        .verdict
-        .as_deref()
-        .ok_or_else(|| "no readable verdict: there is none".to_owned())?;
+    let verdict = request.verdict.as_deref().unwrap_or_default();
     Record::new(fields, packet, verdict).map_err(|refusal| refusal.to_string())
 }
 
@@ -414,6 +424,17 @@ fn taken(
                 json!(ConsultStronger::from(*stronger)),
             );
         }
+        Judgement::Classify(read) => {
+            let route = match read.as_ref().map(|read| read.side) {
+                Some(Side::Judge) => ConsultRoute::Judge,
+                Some(Side::Daniel) | None => ConsultRoute::Daniel,
+            };
+            event.insert("route".to_owned(), json!(route));
+        }
+        Judgement::Unreadable => {}
+    }
+    if let Some(version) = record.verdict.version() {
+        event.insert("version".to_owned(), json!(version));
     }
     bodies::append_in(
         platform,
@@ -452,6 +473,7 @@ fn question_of(record: &Record) -> &str {
     match record.packet.subject() {
         Subject::Choose { question, .. } => question,
         Subject::Audit { claim, .. } => claim,
+        Subject::Classify { question, .. } => question,
     }
 }
 
@@ -487,6 +509,7 @@ fn entry(platform: &dyn Platform, home: &Path, line: &Line, shown: bool) -> Cons
         first: line.first.clone(),
         margin: line.margin.clone(),
         stronger: line.stronger.clone(),
+        route: line.route.clone(),
         summary,
         text: if shown {
             read.map(|(_, text)| text)

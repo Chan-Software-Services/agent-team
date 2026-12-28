@@ -42,7 +42,7 @@ One unit of building in a plan, with what it waits for.
 A decision the team takes on Daniel's behalf, logged with what, why, what it costs if wrong and a level; listed for Daniel in the merge ask, the close post and the digest unless trivial.
 
 **Preference**:
-A standing choice of Daniel's, entered in the record only on their yes, that later decisions follow.
+A standing choice of Daniel's, entered in the record only on their yes, that later decisions follow: it leans a choice and never outranks a clearly better design, unless it answers the very question asked.
 
 **Toolkit**:
 A collection of docs, skills, scripts and servers a session is given or asks for to do its work; it carries no authority.
@@ -78,6 +78,18 @@ _Avoid_: second opinion.
 
 **Consultant**:
 The subagent that judges a consult's packet alone, with no tools and no instruction files.
+
+**Classifier**:
+The tool-less subagent that says whether a question is Daniel's, by what the recommended option would do.
+
+**Judge**:
+The consultant, where its blind ranking of the recommended option first decides a question that is not Daniel's.
+
+**Decider**:
+The classifier, the judge and the routing rule together, which one command switches off.
+
+**Guideline**:
+A text of the decider's rules with one home under `claude/guidelines/`, included into each definition that reads it.
 
 ### Items
 
