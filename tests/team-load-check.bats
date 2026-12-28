@@ -578,6 +578,22 @@ no_lsp="PASS planner: no LSP tool, as no given toolkit declares a language serve
   left_nothing
 }
 
+@test "each language server's first file is found in a repository whose file list is longer than a pipe holds" {
+  lsp_checkout typed
+  # About 120 kB of names, all sorting after the files the servers are called on.
+  local i pad
+  pad=$(printf 'n%.0s' {1..200})
+  mkdir "$code/zz"
+  for i in {1..600}; do : >"$code/zz/$pad$i"; done
+  git -C "${code:?}" add -A
+  git -C "${code:?}" commit -q -m "test: a long file list"
+  inventory --- tdd
+  lsp_transcript "$lsp_listed" "$(lsp_call toolu_l1 a/z.pyi)" "$(lsp_call toolu_l2 web/app.tsx)"
+  run_bin -0 team-load-check --toolkit typed
+  assert_contains "$(lsp_prompt)" "line 1 and character 1: a/z.pyi, web/app.tsx."
+  assert_equal "${lines[-1]}" PASS
+}
+
 @test "the planner's listing is every deferred_tools_delta of its transcript folded, so a late listing counts and a removal ends one" {
   lsp_checkout typed
   inventory --- tdd
@@ -1773,27 +1789,27 @@ blobbed() {
 }
 
 @test "the ops form reads each toolkit's tools from its eval mocks and its skills from its skills directory" {
-  # A checkout whose prod-mongo lists one more tool and one more skill: the session must then show
-  # both.
+  # A checkout whose prod-mongo lists one more tool and one more skill, under names the toolkit
+  # has not: the session must then show both.
   local checkout=$BATS_TEST_TMPDIR/checkout
   mkdir -p "$checkout"
   cp -R "$REPO_ROOT/bin" "$REPO_ROOT/settings" "$REPO_ROOT/roles" "$REPO_ROOT/templates" "$checkout/"
   mkdir -p "$checkout/toolkits"
   cp -R "$REPO_ROOT/toolkits/prod-mongo" "$checkout/toolkits/"
-  jq '.tools += [{name: "check-integrity"}]' "$REPO_ROOT/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json" \
+  jq '.tools += [{name: "count-nothing"}]' "$REPO_ROOT/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json" \
     >"$checkout/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json"
-  mkdir -p "$checkout/toolkits/prod-mongo/skills/checking-production-integrity"
-  echo '---' >"$checkout/toolkits/prod-mongo/skills/checking-production-integrity/SKILL.md"
+  mkdir -p "$checkout/toolkits/prod-mongo/skills/counting-nothing"
+  echo '---' >"$checkout/toolkits/prod-mongo/skills/counting-nothing/SKILL.md"
   ops_setup
   mongo_session
   run "$checkout/bin/team-load-check" --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-mongo
   assert_equal "$status" 1
-  assert_contains "$output" "FAIL: the MCP tools are not exactly the toolkits' sets, once each:"$'\n'"  < mcp__prod-mongo__check-integrity"
-  assert_contains "$output" "FAIL: the session cannot invoke checking-production-integrity"
+  assert_contains "$output" "FAIL: the MCP tools are not exactly the toolkits' sets, once each:"$'\n'"  < mcp__prod-mongo__count-nothing"
+  assert_contains "$output" "FAIL: the session cannot invoke counting-nothing"
 
   relaunch
-  echo mcp__prod-mongo__check-integrity >>"$STUB_FIXTURES/session/tools.txt"
-  echo prod-mongo:checking-production-integrity >>"$STUB_FIXTURES/session/skills.txt"
+  echo mcp__prod-mongo__count-nothing >>"$STUB_FIXTURES/session/tools.txt"
+  echo prod-mongo:counting-nothing >>"$STUB_FIXTURES/session/skills.txt"
   run "$checkout/bin/team-load-check" --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-mongo
   assert_equal "$status" 0
   assert_equal "${lines[-1]}" "PASS"

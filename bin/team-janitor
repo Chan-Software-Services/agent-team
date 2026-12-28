@@ -48,16 +48,18 @@
 #        team-janitor tmp status [--json]
 #
 # The sweep of temporary files (bin/lib/tmp.sh), which reads nothing of Docker: it removes the
-# team's stale leftovers from /tmp and /var/tmp, each root resolved once (realpath) and a missing
-# one skipped, and nothing outside them. It reads only the entries directly under a root, and
-# those directly inside a session tmp (agent-team-<uid>-T<n>, agent-team-T<n> or
-# agent-team-gate-<8 characters>, a real directory of this user's directly under the /tmp root,
-# never a link), and removes one only when every rule holds, each checked again on the entry itself
-# (lstat) just before the removal:
+# team's stale leftovers from /tmp and /var/tmp, and closed tasks' tool caches from
+# ~/.cache/agent-team/sessions, each root resolved once (realpath) and a missing one skipped, and
+# nothing outside them. It reads only the entries directly under a root, and those directly inside a
+# session tmp (agent-team-<uid>-T<n>, agent-team-T<n> or agent-team-gate-<8 characters>, a real
+# directory of this user's directly under the /tmp root, never a link), and removes one only when
+# every rule holds, its type, owner and age checked again on the entry itself (lstat) just before
+# the removal:
 #   type      a real directory or a regular file; never a symbolic link, whatever it points at,
 #             a socket, a device or a pipe
 #   owner     the user running the sweep
-#   name      one of these rules names it whole; inside a session tmp, only the list:
+#   name      one of these rules names it whole; inside a session tmp, only the list, and in
+#             ~/.cache/agent-team/sessions, only the cache rule:
 #               list  a line of bin/lib/tmp-leftovers, read from this checkout: the names only
 #                     the team's test runs make, each with its maker; a line whose expression
 #                     holds a | (an alternation) is refused, and the run with it
@@ -67,6 +69,9 @@
 #                     kept, and so is every such entry when the ledger cannot be read, which the
 #                     run says once on stderr and which fails nothing
 #               gate  agent-team-gate-<8 letters, digits or dashes>, a gate session's tmp
+#               cache T<n>, a real directory, the folder of the tool caches of task T<n>'s confined
+#                     sessions, when the ledger knows the task and it is not open, as in the task
+#                     rule
 #   age       it was last modified at least 60 minutes ago, or 24 hours for the gate rule
 #   not live  no process of this user names it: its full path, followed by a /, a space, a :, a
 #             line break or the end, is in no process's working directory, open files (a lock,
@@ -85,8 +90,8 @@
 # and its age (in minutes below 120, else in whole hours):
 #   removed /tmp/nm-cli-home-123 (373 MB, untouched 5 h; no-mistakes)
 #
-# whose last part is the list line's maker, "T367 is closed" for the task rule, or "a gate
-# session's tmp" for the gate rule, and the same line, as "- HH:MM <line>" in local time, is
+# whose last part is the list line's maker, "T367 is closed" for the task and cache rules, or "a
+# gate session's tmp" for the gate rule, and the same line, as "- HH:MM <line>" in local time, is
 # appended to the day's file, ~/.local/state/agent-team/janitor/tmp-<local date>.md, made with the
 # title "# Temp files removed on <machine>, <date>" at the day's first removal. A run that removes
 # nothing prints nothing.
@@ -133,10 +138,11 @@
 # options hold usrquota), warning (whether the notice stands), largest ([{name, bytes}], largest
 # first), removed_today (the day's file's removals), report (the day's file, null with none)}.
 #
-# Test seams: TEAM_SYSTEM_ROOT stands for / in both roots, TEAM_TMP_UID for the user's uid as the
-# owner rule and the largest entries read it, TEAM_TMP_AGE_MINUTES for the 60 minutes (never the
-# gate rule's 24 hours), and TEAM_TMP_DF for a file whose one line, "<type> <size bytes> <used
-# bytes> <options>", is read in place of findmnt and df.
+# Test seams: TEAM_SYSTEM_ROOT stands for / in the /tmp and /var/tmp roots, while the tool caches'
+# root follows HOME, TEAM_TMP_UID for the user's uid as the owner rule and the largest entries read
+# it, TEAM_TMP_AGE_MINUTES for the 60 minutes (never the gate rule's 24 hours), and TEAM_TMP_DF for
+# a file whose one line, "<type> <size bytes> <used bytes> <options>", is read in place of findmnt
+# and df.
 #
 # Exit 0 done, nothing to remove included, 1 a removal failed, the processes, a root or the /tmp
 # root's file system could not be read, the day's file could not be written or teamd did not

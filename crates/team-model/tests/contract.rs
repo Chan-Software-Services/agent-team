@@ -80,7 +80,7 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
     assert_eq!(kinds, table);
 }
 
-const TEAM_LOG_KINDS_AFTER_THE_ORIGIN: &[&str] = &["trial", "ruling"];
+const KINDS_AFTER_THE_ORIGIN: &[&str] = &["trial", "ruling", "stow-step-failed"];
 
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
@@ -134,7 +134,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
                 "{kind} is in the table"
             );
         }
-        for kind in TEAM_LOG_KINDS_AFTER_THE_ORIGIN {
+        for kind in KINDS_AFTER_THE_ORIGIN {
             assert!(
                 kinds.shift_remove(*kind).is_some(),
                 "{kind} is in the table"
@@ -1126,7 +1126,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 91);
+    assert_eq!(table.len(), 92);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }

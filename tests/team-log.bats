@@ -198,6 +198,7 @@ ruling team-log on what why cost level
 stowing team-stow machine cause roles
 stowed team-stow machine worktrees roles
 stow-failed team-stow machine reason
+stow-step-failed team-stow machine step reason
 worktree-moved team-open project branch from worktree machine
 injection team-log,teamd role source text
 rehome-failed team-resume project branch machine reason

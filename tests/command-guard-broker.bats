@@ -10,11 +10,17 @@
 # plain volume create, a copy into a container and systemctl's reads pass.
 
 load helpers/common
+load helpers/warm-rules
 
 setup() {
   sandbox
   # A lead's own session may run this file.
   unset AGENT_TEAM_SETUP
+  warm_rules
+}
+
+teardown() {
+  warm_rules_end
 }
 
 ROLES=(topic planner reviewer)

@@ -267,7 +267,7 @@ checkout_state() {
   refs=$(git -C "${TEAM_HOME:?}" for-each-ref)
 
   team_lease -75 --separate-stderr status
-  assert_equal "${lines[0]}" "UNCONFIRMED: GitHub is unreachable; this is the last known lease"
+  assert_equal "${lines[0]}" "UNCONFIRMED: the lease could not be read from GitHub; this is the last known lease"
   assert_contains "$output" "holder: home-pc"
   assert_contains "$output" "confirmed: false"
   assert_contains "$stderr" "GitHub is unreachable"
@@ -284,6 +284,18 @@ checkout_state() {
   assert_equal "$(git -C "${origin:?}" rev-parse lease)" "$tip"
   assert_equal "$(cat "$HOME/.local/state/agent-team/lease.json")" "$record"
   assert_equal "$(git -C "${TEAM_HOME:?}" for-each-ref)" "$refs"
+}
+
+@test "with GitHub answering an error, status shows the last known lease as one it could not read, with git's cause, and exits 75" {
+  records_over_https
+  team_lease -0 take
+  records_answer 500
+
+  team_lease -75 --separate-stderr status
+  assert_equal "${lines[0]}" "UNCONFIRMED: the lease could not be read from GitHub; this is the last known lease"
+  assert_contains "$output" "holder: home-pc"
+  assert_contains "$output" "confirmed: false"
+  assert_contains "$stderr" "The requested URL returned error: 500"
 }
 
 @test "with the records login refused, status shows the last known lease unconfirmed, names the refused login and exits 1" {

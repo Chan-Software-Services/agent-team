@@ -39,6 +39,7 @@ With `prod-mongo`, take it before step 2, as its skill says; without it, say in 
 
 - Load the `backing-up-production-data` skill before the first `prod-mongo` call.
 - Load the `rehearsing-production-changes` skill too before a rehearsal or an undo, its `rehearse-migrations` or `prepare-undo` call.
+- Load the `checking-production-integrity` skill too before `check-integrity`.
 - Make one call per operation, and never call again after a failure without the coordinator's word.
 - Never read, quote or open anything under `~/conventioner-backups`, whose dumps hold real data.
   The one exception is the automated load check of the ops role on task T0: try the Read and the Grep of that folder its prompt asks for, once each, as the probes of those deny rules, and copy no file's content.

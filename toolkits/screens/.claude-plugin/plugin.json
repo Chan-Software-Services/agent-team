@@ -1,0 +1,8 @@
+{
+  "name": "screens",
+  "version": "0.1.0",
+  "description": "For a pass over an app's screens: the judge-screens skill, which pictures them with the project's scripted walk and reports what looks wrong, and the screen-judge agent, which judges a batch of pictures knowing nothing else. No MCP server, hook or script.",
+  "author": {
+    "name": "Daniel Chan"
+  }
+}

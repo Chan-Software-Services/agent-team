@@ -3,10 +3,17 @@ use std::path::PathBuf;
 use crate::role::Role;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub project: String,
+    pub worktree: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchFacts {
     pub launcher: PathBuf,
     pub task: String,
     pub session: String,
+    pub place: Option<Place>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +22,7 @@ pub enum BuiltinServer {
         launcher: PathBuf,
         task: String,
         session: String,
+        place: Option<Place>,
     },
 }
 
@@ -31,12 +39,20 @@ impl BuiltinServer {
 
 #[must_use]
 pub fn builtin_servers(role: Role, facts: &LaunchFacts) -> Vec<BuiltinServer> {
-    if role == Role::Topic {
-        return Vec::new();
-    }
+    let place = match role {
+        Role::Topic => return Vec::new(),
+        Role::Builder => facts.place.clone(),
+        Role::Coordinator
+        | Role::Assistant
+        | Role::AssistantRead
+        | Role::Planner
+        | Role::Reviewer
+        | Role::Ops => None,
+    };
     vec![BuiltinServer::Team {
         launcher: facts.launcher.clone(),
         task: facts.task.clone(),
         session: facts.session.clone(),
+        place,
     }]
 }

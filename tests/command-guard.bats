@@ -13,11 +13,17 @@
 # commits and file writes that only name them pass, the hook and the worker deny list both.
 
 load helpers/common
+load helpers/warm-rules
 
 setup() {
   sandbox
   # A lead's own session may run this file.
   unset AGENT_TEAM_SETUP
+  warm_rules
+}
+
+teardown() {
+  warm_rules_end
 }
 
 OPS="an ops session is the coordinator's to launch, on Daniel's request (team-worker or team-load-check with ops)"

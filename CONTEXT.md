@@ -85,6 +85,9 @@ A helper's sole claim on a file, from its first write there, by a tool or by its
 **Report**:
 A work session's typed message to the engine (done, a PR, a question, blocked), which the engine checks before it records the fact.
 
+**Docs check**:
+A project's own command that says whether a branch's docs still match its code, run before a report that a review follows.
+
 **Harness**:
 The program a model session runs in, Claude Code or OpenCode.
 

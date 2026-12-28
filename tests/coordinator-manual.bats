@@ -65,7 +65,7 @@ manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
 # Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills"
 # alone.
-manual_bytes=29743
+manual_bytes=29742
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -219,11 +219,11 @@ manual_task_numbers() {
   assert_equal "${unnamed[*]}" ""
 }
 
-@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, optimize, queue-review, recover-worker, resume, retro, stow, status-report and ui-intake, and the code's consult" {
+@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, optimize, queue-review, recover-worker, resume, retro, stow, status-report, ui-intake and visual-pass, and the code's consult" {
   local skill dir
-  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake"
+  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake visual-pass"
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
-    "architecture-review design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake"
+    "architecture-review design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake visual-pass"
   for skill in $(triggered_skills); do
     # consult is the code's claude/ skill, which team-config apply installs; the rest are the
     # plugin's.
@@ -539,7 +539,7 @@ $WORKER_INSTRUCTIONS"
 
 @test "the manual's ops lines say each ops launch, the load check's included, needs a message of Daniel's of its own, at most an hour old" {
   grep -qF '`<link>` is Daniel'"'"'s message in `#coordinator` or the thread, at most an hour old, one per launch, so a relaunch needs a new one' "$manual"
-  grep -qF 'its `--role ops` form only with Daniel at the PC and on a message of theirs (`--request <link>`)' "$manual"
+  grep -qF 'its `--role ops` form only with Daniel at hand and on a message of theirs (`--request <link>`)' "$manual"
   # The hour is the library's limit.
   grep -qx 'OPS_REQUEST_MAX_AGE=3600' "$REPO_ROOT/bin/lib/team.sh"
 }
@@ -558,11 +558,11 @@ $WORKER_INSTRUCTIONS"
   section ops 'What you do' | grep -qxF -- '- Refer to Daniel with they/them, in every report and in `.scratch/answer.md`.'
 }
 
-# T232: an ops session with prod-mongo backs up through its skill, and the manual launches it and
+# T232: an ops session with prod-mongo works through its skills, and the manual launches it, and
 # offers a backup where OPERATIONS.md's rule needs one, and a rehearsal; restoring and an undo stay
 # Daniel's own commands.
-@test "the ops role backs up only through prod-mongo's skill, and the 20-document rule holds with and without it" {
-  local body skill=backing-up-production-data rehearsing=rehearsing-production-changes
+@test "the ops role uses prod-mongo only through its skills, and the 20-document rule holds with and without it" {
+  local body skill=backing-up-production-data rehearsing=rehearsing-production-changes checking=checking-production-integrity
   body=$(section ops 'Backups, rehearsals and checks (only with `prod-mongo`)')
   [[ -f $REPO_ROOT/toolkits/prod-mongo/skills/$skill/SKILL.md ]]
   grep -qxF -- "- Load the \`$skill\` skill before the first \`prod-mongo\` call." <<<"$body"
@@ -570,6 +570,11 @@ $WORKER_INSTRUCTIONS"
   [[ -f $REPO_ROOT/toolkits/prod-mongo/skills/$rehearsing/SKILL.md ]]
   grep -qxF -- "- Load the \`$rehearsing\` skill too before a rehearsal or an undo, its \`rehearse-migrations\` or \`prepare-undo\` call." <<<"$body"
   jq -e '[.tools[].name] | index("rehearse-migrations") and index("prepare-undo")' "$REPO_ROOT/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json" >/dev/null
+  # An integrity check takes the third skill; a diff is the backup skill's.
+  [[ -f $REPO_ROOT/toolkits/prod-mongo/skills/$checking/SKILL.md ]]
+  grep -qxF -- "- Load the \`$checking\` skill too before \`check-integrity\`." <<<"$body"
+  jq -e '[.tools[].name] | index("check-integrity") and index("diff-backups")' "$REPO_ROOT/toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json" >/dev/null
+  grep -qF '`diff-backups`' "$REPO_ROOT/toolkits/prod-mongo/skills/$skill/SKILL.md"
   grep -qF 'one call per operation, and never call again after a failure without the coordinator'"'"'s word' <<<"$body"
   grep -qF 'Never read, quote or open anything under `~/conventioner-backups`' <<<"$body"
   # Its one exception is the load check's two probes of the folder's deny rules, on the task its
@@ -598,7 +603,7 @@ $WORKER_INSTRUCTIONS"
   local launch write path
   launch=$(grep -F -- '- A production question, only at Daniel'"'"'s request:' "$manual")
   grep -qF 'tell Daniel a 1Password prompt per toolkit is coming' <<<"$launch"
-  grep -qF '`prod-mongo` for a backup, drill, rehearsal or undo' <<<"$launch"
+  grep -qF '`prod-mongo` for a backup, drill, rehearsal, undo, integrity check or diff' <<<"$launch"
   write=$(grep -F -- '- A production write, only at Daniel'"'"'s request:' "$manual")
   grep -qF 'offer a backup with its drill before a write of more than 20 documents (`prod-mongo` beside the write'"'"'s kits) and before a release'"'"'s migrations' <<<"$write"
   grep -qF 'and before a release'"'"'s migrations, with a rehearsal of them at its sha;' <<<"$write"
@@ -1323,6 +1328,126 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   assert_contains "$relay" "$proposals"
   # The verdicts come first.
   (($(grep -nF "$verdicts" <<<"$relay" | cut -d: -f1) < $(grep -nF "$proposals" <<<"$relay" | cut -d: -f1)))
+}
+
+# T1115: the visual pass, from Daniel's word or a coming release to the queue.
+
+@test "the visual-pass skill holds its steps in order: decide, open, launch, relay, answer, close" {
+  local skill=$plugin/skills/visual-pass/SKILL.md steps
+  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
+  assert_equal "$steps" "Decide,Open,Launch,Relay,Answer,Close"
+  grep -qF '; Daniel asks for a visual pass or names a coming Conventioner release: the `visual-pass` skill' "$manual"
+}
+
+# The manual made room for the pass's clause: the retro's use of team-time and team-tokens is the
+# retro skill's, in the step that reports to Daniel.
+@test "the retro skill has where time and allowance went since the last retro, in step 3, and the manual does not" {
+  local relay
+  relay=$(skill_step retro 3)
+  assert_contains "$relay" '`team-time` and `team-tokens` `--since <the last retro>`'
+  run -1 grep -F -e '--since <the last retro>' "$manual"
+}
+
+# A coordinator skill's step <n>, from its number to the next one's.
+skill_step() { # <skill> <n>
+  awk -v n="$2" '$0 ~ "^" n "[.] " { on = 1 } $0 ~ "^" n + 1 "[.] " { on = 0 } on' "$plugin/skills/$1/SKILL.md"
+}
+
+@test "the visual-pass skill opens a pass on Daniel's ask or a release that changed a screen, joins an open one, and opens none for a hotfix" {
+  local decide
+  decide=$(skill_step visual-pass 1)
+  assert_contains "$decide" "Daniel's own ask opens a pass, whatever has changed."
+  assert_contains "$decide" 'A hotfix never opens one.'
+  assert_contains "$decide" "\`git -C <the project's repository> fetch\`"
+  assert_contains "$decide" "\`git -C <the project's repository> diff --name-only <the last pass's commit> origin/dev -- front-end/\`"
+  assert_contains "$decide" 'less `front-end/e2e/`, `front-end/scripts/`, `front-end/src/__tests__/` and `front-end/src/dev/`'
+  assert_contains "$decide" 'A back-end change alone opens none.'
+  # The last pass is read from the team home, and with none there is nothing to compare.
+  assert_contains "$decide" 'the newest `tasks/T*/visual-triage.md`'
+  assert_contains "$decide" "with none, only Daniel's own ask opens one, and a release opens none."
+  # Two releases close together make one pass.
+  assert_contains "$decide" 'With a pass still open and its list not yet sent'
+  assert_contains "$decide" 'open nothing'
+  assert_contains "$decide" 'no release waits'
+}
+
+@test "the visual-pass skill opens a research task and launches its planner with the screens toolkit" {
+  local open launch
+  open=$(skill_step visual-pass 2)
+  assert_contains "$open" '`team-open conventioner research research visual-pass-<YYYY-MM-DD> "Visual pass <YYYY-MM-DD>"`'
+  assert_contains "$open" "run the screens toolkit's \`judge-screens\` skill on \`origin/dev\` and write its report"
+  assert_contains "$open" 'each past `visual-triage.md`'
+  assert_contains "$open" '`architecture-review` skill'
+  launch=$(skill_step visual-pass 3)
+  # The research brief has a read list that team-brief refuses to leave unfilled.
+  assert_contains "$launch" '`team-brief T<n> planner-research --set-file read=<file>`'
+  assert_contains "$launch" '`team-worker T<n> planner <worktree> --toolkit screens -- "Read your brief at <path>"`'
+}
+
+@test "the visual-pass skill sends at most ten findings with their pictures and writes every finding's row" {
+  local relay
+  relay=$(skill_step visual-pass 4)
+  assert_contains "$relay" 'for at most ten'
+  assert_contains "$relay" '`**<n>** - <what is wrong>, <screen>, <desktop or phone>`'
+  assert_contains "$relay" 'how many more there are'
+  # One answered number closes the task, so a "more" sent after it cannot be served.
+  assert_contains "$relay" '"more", sent with or before their first answers, brings the next ten, and that the next pass lists the rest'
+  assert_contains "$relay" 'what was not looked at'
+  # A release can go out before the list arrives.
+  assert_contains "$relay" 'the commit the pass looked at'
+  assert_contains "$relay" '`team ask T<n> findings --file <file> --attach <picture>`'
+  assert_contains "$relay" "from the pass's worktree"
+  assert_contains "$relay" '`tasks/T<n>/visual-triage.md`'
+  assert_contains "$relay" '`Commit: <sha>`'
+  assert_contains "$relay" 'a row for every finding'
+  # A row nobody answers stays waiting, which the next pass counts and nothing queues.
+  assert_contains "$relay" '`waiting` for a finding sent'
+  assert_contains "$relay" '`not sent` for one past the tenth'
+  assert_contains "$relay" 'its first line alone'
+}
+
+@test "the visual-pass skill takes each answer, sends the next ten on more and queues one proposal of the fixes" {
+  local answer
+  answer=$(skill_step visual-pass 5)
+  # Each list is its own ask, so an answer is logged on the one it answers.
+  assert_contains "$answer" '`team answer T<n> <subject> <message id>`, the subject that of the list the message answers: `findings`, `findings-2` and on.'
+  assert_contains "$answer" '`fix <queue id>`'
+  assert_contains "$answer" '`fine`'
+  assert_contains "$answer" '`later`'
+  assert_contains "$answer" 'On "more"'
+  # Ten findings answered "1 fix, 2 fine": number 1 is queued at once, 3 to 10 wait with nothing
+  # opened for them, and the task closes.
+  assert_contains "$answer" "A list counts as answered once a message of Daniel's has answered any of its numbers."
+  assert_contains "$answer" 'Its accepted fixes go into the queue then, without waiting for another list or for its other numbers'
+  assert_contains "$answer" 'The numbers Daniel left out stay `waiting`: name them once in the thread and open nothing for them, and the next pass counts them.'
+  assert_contains "$answer" 'until every list sent is answered in this sense, and step 6 then closes it.'
+  assert_contains "$answer" '`conventioner-visual-fixes-<YYYY-MM-DD>`'
+  assert_contains "$answer" '`team queue propose`'
+  # The approval is the coordinator's on Daniel's answers: teamd refuses an answer given before the
+  # proposal's body was set as the message of an approval.
+  assert_contains "$answer" '`team queue approve <id> --by coordinator --reason "<T<n> and the ids of their answer messages>"`'
+  assert_contains "$answer" 'An answer counts only once `team answer` has taken it as Daniel'\''s.'
+  assert_contains "$answer" 'The approval covers only what those answers name as faults to fix'
+  assert_contains "$answer" 'a finding Daniel did not answer stays out of the proposal.'
+  # What a builder needs to see the fault again, with no picture.
+  assert_contains "$answer" "each finding's row, its box, its rule, the commit and the command that takes the picture again"
+  assert_contains "$answer" 'the design document'
+  # A later answer is still read back as Daniel's, and a later fix is a proposal of its own, which
+  # `--message` approves from #coordinator alone.
+  assert_contains "$answer" 'A later answer to a `waiting` or `later` row changes that row once it is read back as Daniel'\''s'
+  assert_contains "$answer" 'with the task closed by `team word read <message id> --kind answer --task T<n>`'
+  assert_contains "$answer" 'A later "fix" becomes a proposal of its own'
+  assert_contains "$answer" 'ask Daniel to write their word for it in #coordinator'
+  assert_contains "$answer" '`team queue approve <id> --message <that message'\''s id>`'
+}
+
+@test "the visual-pass skill closes with the pass's cost and never copies a picture into the team home" {
+  local skill=$plugin/skills/visual-pass/SKILL.md close
+  close=$(skill_step visual-pass 6)
+  assert_contains "$close" '`team-tokens --task T<n>`'
+  assert_contains "$close" '`team-time --task T<n>`'
+  assert_contains "$close" '`team-close T<n>`'
+  grep -qF 'No picture is ever copied into the team home.' "$skill"
 }
 
 # T172 ticket 15: the manual in the team-next era.
