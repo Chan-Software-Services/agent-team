@@ -248,7 +248,6 @@ A piece of work `teamd` queues for a door on the event stream (read a word's sou
 
 **Background job**:
 Work `teamd` starts by itself, at its start, at a heartbeat mark or on an event, and not to answer a request.
-_Avoid_: loop, for one that runs once
 
 **Test home**:
 The one layout of a machine and its team home that every test of `teamd` starts the engine from.
@@ -292,3 +291,4 @@ Each of these words keeps its other meaning (T648 Q7 in `docs/rust-core.md`):
 - "Claim" for a worker's report.
 - "Finding" for what a sweep or the reconciler finds, which is an attention item.
 - "Handoff" for a hand-off between sessions; the lease handoff keeps it.
+- "Loop" for a background job that runs once; one that repeats until it is told to stop keeps it.
