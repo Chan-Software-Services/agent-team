@@ -41,6 +41,8 @@ fn start(dir: &Path, lock_wait: Duration) -> (u8, String) {
 fn a_lock_that_stays_taken_refuses_the_call() {
     assert_eq!(LOCK_WAIT, Duration::from_secs(10));
     let home = TempDir::new().expect("a directory");
+    let session = json!({"calls": true, "session": "0a1b2c"}).to_string();
+    std::fs::write(home.path().join("session.json"), session).expect("the session file");
     let holder = FakePlatform::new(home.path()).expect("a fake platform");
     let held = holder
         .lock_exclusive(&home.path().join(LOCK), None)
