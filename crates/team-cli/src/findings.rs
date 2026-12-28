@@ -1,12 +1,15 @@
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
+use serde::Serialize;
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
-    FindingListed, FindingsFate, FindingsListAnswer, FindingsRecordRequest, FindingsTriageRequest,
+    FindingListed, FindingsFate, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
+    FindingsRecordRequest, FindingsTriageRequest,
 };
-use team_model::error::{PlatformReason, TeamdReason};
+use team_model::error::{ItemReason, PlatformReason, TeamdReason};
 use team_model::ids::{FindingId, ProposalId, TaskId, Ts};
+use team_model::memory::valid_name;
 use team_platform::Platform;
 
 use crate::queue::{proposal, task};
@@ -14,15 +17,15 @@ use crate::queue::{proposal, task};
 #[derive(Debug, Subcommand)]
 pub enum Command {
     #[command(
-        about = "Record a review's plain notes as findings in the task's review-notes proposal",
-        after_long_help = "Sends the findings_record verb to teamd, which reads the review from the ledger and its project from the registry: each of its plain notes that it did not send back becomes a finding of the project's open review-notes proposal for the task, <project>-t<n>-review-notes, or the next free -<k> once that one is opened or gone, whose body gets the review's section, each note's text copied from FILE, each review once. In a project that sets design_watch the proposal stays proposed and its findings pending, for the architecture review's triage; in any other it is approved by rule and its findings kept at once. A finding left pending 14 days after its review expires at a heartbeat mark. A finding's id names no project, so a review of another project logged at the same second as one recorded already, its notes holding the same ids, is refused."
+        about = "Record a review's plain notes as findings in the task's proposals for them",
+        after_long_help = "Sends the findings_record verb to teamd, which reads the review from the ledger and its project from the registry: each of its plain notes that it did not send back becomes a finding of the project's open review-notes proposal for the task, <project>-t<n>-review-notes, or the next free -<k> once that one is opened or gone (or, in a notes_look project, approved), whose body gets the review's section, each note's text copied from FILE, each review once. In a project that sets design_watch the proposal stays proposed and its findings pending, for the architecture review's triage; in a project that sets notes_look and not design_watch, the notes the review's user list marks go into <project>-t<n>-user-notes, approved at priority 2, their findings kept at once, held until T<n> merges after the review or closes (the next free -<k> once that has happened or it is opened or gone), and every other note's proposal stays proposed and its findings pending, for the notes look; in any other project it is approved by rule and its findings kept at once. A finding left pending 14 days after its review expires at a heartbeat mark. A finding's id names no project, so a review of another project logged at the same second as one recorded already, its notes holding the same ids, is refused."
     )]
     Record {
         #[arg(value_name = "TASK", value_parser = task, help = "The task, as T<n>")]
         task: TaskId,
         #[arg(value_name = "PROJECT", help = "The project the review is of")]
         project: String,
-        #[arg(value_name = "REVIEW", value_parser = review, help = "The review's time in the ledger")]
+        #[arg(value_name = "REVIEW", value_parser = time, help = "The review's time in the ledger")]
         review: Ts,
         #[arg(
             value_name = "FILE",
@@ -54,6 +57,20 @@ pub enum Command {
         #[arg(long, help = "Print one JSON object")]
         json: bool,
     },
+    #[command(
+        about = "Say how many tasks fix review notes, how long their chains are and what became of the notes",
+        after_long_help = "Reads teamd's findings_numbers answer for the project, from SINCE to UNTIL, now with no --until, from the ledger as it stood at UNTIL: nothing logged after it counts.\nA task fixes review notes when a proposal it opened holds a note kept as a patch, or takes a proposal that does, whatever its title. A chain is counted in tasks, the task whose review left the note, the task that fixed it, and on; it ends in a task opened in the window and is followed back past SINCE.\nPrints five lines: \"<project>, <since> to <until>\"; \"tasks opened: <n>; fix review notes: <f> (<p>%, <q> for each 100 notes recorded); of those, fix notes another such task left: <s>\"; \"deepest chain: <d> tasks, ending in T<n>\", or \"deepest chain: 0 tasks\" with no such task; \"notes: <r> recorded, <u> marked user, <x> dropped, <e> expired; taken by those tasks: <t>, <w> of them left by such tasks (<z>%); left by their reviews: <l>\"; and \"those tasks: <m> merged, <v> reviews\". The notes recorded, dropped and expired are those of the window. A percentage or a rate with nothing to divide by is -.\n--json prints one object of schema team-findings-numbers/1: {schema, project, since, until, tasks_opened, fix_notes, fix_notes_percent, fix_notes_per_hundred_notes, fix_notes_after_another, deepest_chain, deepest_chain_task, notes_recorded, notes_user, notes_dropped, notes_expired, notes_taken, notes_taken_left, notes_taken_left_percent, notes_left_by_their_reviews, tasks_merged, reviews}, null where the text prints - or names no task.\nWrites nothing.\nExits 0, 1 for a project the registry does not hold, naming it, 2 a malformed command line, --until before --since included, 75 when teamd does not answer."
+    )]
+    Numbers {
+        #[arg(value_name = "PROJECT", help = "A project of the registry")]
+        project: String,
+        #[arg(long, value_name = "TS", value_parser = time, help = "Where the window starts, as 2026-12-10T09:30:00Z")]
+        since: Ts,
+        #[arg(long, value_name = "TS", value_parser = time, help = "Where the window ends; now without it")]
+        until: Option<Ts>,
+        #[arg(long, help = "Print one JSON object")]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -81,7 +98,7 @@ pub enum Fate {
     Drop,
 }
 
-fn review(word: &str) -> Result<Ts, String> {
+fn time(word: &str) -> Result<Ts, String> {
     Ts::new(word).map_err(|error| error.to_string())
 }
 
@@ -133,21 +150,84 @@ pub fn run(platform: &dyn Platform, command: Command) -> Result<String, ClientEr
                 client(platform)?.findings_triage(&request)?.line
             ))
         }
+        Command::Numbers {
+            project,
+            since,
+            until,
+            json,
+        } => {
+            if !valid_name(&project) {
+                return Err(ClientError::local(ItemReason::FindingsRefused(format!(
+                    "{project:?} is no project's name"
+                ))));
+            }
+            let query = FindingsNumbersQuery {
+                project,
+                since: since.to_string(),
+                until: until.map(|until| until.to_string()),
+            };
+            let answer = client(platform)?.findings_numbers(&query)?;
+            if json {
+                return printed(&answer);
+            }
+            Ok(numbers(&answer))
+        }
         Command::List { pending, json } => {
             let mut answer = client(platform)?.findings_list()?;
             if pending {
                 answer.findings.retain(|found| found.state == "pending");
             }
             if json {
-                return serde_json::to_string(&answer)
-                    .map(|text| format!("{text}\n"))
-                    .map_err(|error| {
-                        ClientError::local(TeamdReason::AnswerNotSerialized(error.to_string()))
-                    });
+                return printed(&answer);
             }
             Ok(shown(&answer, pending))
         }
     }
+}
+
+fn printed<T: Serialize>(answer: &T) -> Result<String, ClientError> {
+    serde_json::to_string(answer)
+        .map(|text| format!("{text}\n"))
+        .map_err(|error| ClientError::local(TeamdReason::AnswerNotSerialized(error.to_string())))
+}
+
+fn numbers(answer: &FindingsNumbersAnswer) -> String {
+    let count = |found: Option<usize>| found.map_or_else(|| "-".to_owned(), |n| n.to_string());
+    let percent = |found: Option<usize>| found.map_or_else(|| "-".to_owned(), |n| format!("{n}%"));
+    let ending = answer
+        .deepest_chain_task
+        .as_ref()
+        .map(|task| format!(", ending in {task}"))
+        .unwrap_or_default();
+    [
+        format!("{}, {} to {}", answer.project, answer.since, answer.until),
+        format!(
+            "tasks opened: {}; fix review notes: {} ({}, {} for each 100 notes recorded); of those, fix notes another such task left: {}",
+            answer.tasks_opened,
+            answer.fix_notes,
+            percent(answer.fix_notes_percent),
+            count(answer.fix_notes_per_hundred_notes),
+            answer.fix_notes_after_another,
+        ),
+        format!("deepest chain: {} tasks{ending}", answer.deepest_chain),
+        format!(
+            "notes: {} recorded, {} marked user, {} dropped, {} expired; taken by those tasks: {}, {} of them left by such tasks ({}); left by their reviews: {}",
+            answer.notes_recorded,
+            answer.notes_user,
+            answer.notes_dropped,
+            answer.notes_expired,
+            answer.notes_taken,
+            answer.notes_taken_left,
+            percent(answer.notes_taken_left_percent),
+            answer.notes_left_by_their_reviews,
+        ),
+        format!(
+            "those tasks: {} merged, {} reviews",
+            answer.tasks_merged, answer.reviews
+        ),
+    ]
+    .map(|line| format!("{line}\n"))
+    .concat()
 }
 
 fn findings_file(file: &Path) -> Result<(Option<String>, Option<String>), ClientError> {
@@ -185,6 +265,8 @@ fn shown(answer: &FindingsListAnswer, pending: bool) -> String {
 fn line(found: &FindingListed) -> String {
     let scope = if found.design {
         format!("{}, design", found.note)
+    } else if found.user {
+        format!("{}, user", found.note)
     } else {
         found.note.clone()
     };

@@ -584,6 +584,11 @@ async fn answer(
             json(&detached(shared, |shared| findings::triage(shared, request)).await?)
         }
         Target::FindingsList => json(&detached(shared, findings::list).await?),
+        Target::FindingsNumbers => {
+            let query = team_api::wire::FindingsNumbersQuery::parse(request.uri().query())
+                .map_err(|why| Error::from(team_model::error::ItemReason::FindingsRefused(why)))?;
+            json(&detached(shared, |shared| findings::numbers(shared, query)).await?)
+        }
         Target::ConsultRecord => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| consults::record(shared, request)).await?)
