@@ -40,6 +40,9 @@ Read its whole body, `{{team_home}}/<its body column>`, and its fields in the li
 2. **Is what it waits for right?** Whether it has happened, if only by another way than the ticket or the version it names, can still happen as written, and is what the item really needs. An open item's task: whether anything moves it, and what it waits on.
 3. **Do its facts still hold?** Each file, line, task, pull request and number that a reader would act on, and its priority and size.
    Also that its summary says what its body says, and that the body holds each finding that a `finding-triaged` event sent to it (the event's `proposal`).
+   A stale or loose sentence of the body is a fault only when a builder who follows the whole body would act wrongly on it.
+   It is none when a later part of the same body replaces it, when a line number has moved but the body names what stood there, or when what it points to is found through a file the body names.
+   It is one when it sends the builder to an item, a file or a section that is nowhere.
 4. **Does another item hold the same work?** Compare it with every summary of the list, and read the body of each that could be the same.
    Only one of a pair is the `DUP`; the one that stays, judged on the rest, is the one a task opened, else the approved one, else the one that takes others, else the one earlier in the list.
    An opened item always stays, so it is never the `DUP`; where two opened items hold the same work, the later one in the list is `FIX` and `daniel`, the question being which of the two tasks goes on.

@@ -2490,6 +2490,8 @@ preference_templates=(planner-feature planner-research planner-interview builder
   assert_contains "$text" 'by another way than the ticket or the version it names'
   assert_contains "$text" 'its summary says what its body says'
   assert_contains "$text" 'the body holds each finding that a `finding-triaged` event sent to it'
+  assert_contains "$text" 'only when a builder who follows the whole body would act wrongly on it'
+  assert_contains "$text" 'an item, a file or a section that is nowhere'
   assert_contains "$text" 'A review note with nothing left to build'
   assert_contains "$text" "goes in the carrier's row alone"
   # The audit fetches nothing, so its report says which commit it read, and against what.
