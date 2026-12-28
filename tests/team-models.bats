@@ -398,7 +398,7 @@ case_26() {
 TOML
   reader -0 list --json --project agent-team --path small
   local listed=$output
-  assert_equal "$(jq length <<<"$listed")" 30
+  assert_equal "$(jq length <<<"$listed")" 31
   while read -r category; do
     reader -0 resolve --category "$category" --project agent-team --path small
     assert_equal "$(jq -c --arg c "$category" '.[] | select(.category == $c)' <<<"$listed")" "$(jq -c . <<<"$output")"
@@ -471,7 +471,7 @@ TOML
   reader -0 --separate-stderr list
   assert_equal "$stderr" ""
   assert_equal "$(tr -s ' ' <<<"${lines[6]}")" "planner opus default high default subagent_model haiku from planner, subagent_effort low from planner"
-  assert_equal "$(tr -s ' ' <<<"${lines[15]}")" "builder.ticket claude-sonnet-5-5[1m] builder.ticket high default"
+  assert_equal "$(tr -s ' ' <<<"${lines[16]}")" "builder.ticket claude-sonnet-5-5[1m] builder.ticket high default"
 }
 
 CASES=(
