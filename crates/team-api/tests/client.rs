@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use team_api::client::{Client, ClientError, Events, Next, UPTAKE_WAIT};
+use team_api::client::{Client, ClientError, Events, Next, Pace};
 use team_api::fake::{Call, Fake, Reply, hello_of};
 use team_api::wire::{
     Activity, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, LedgerStatus,
@@ -12,7 +12,7 @@ use team_api::wire::{
 };
 use team_model::error::{Class, Error, FileAction, IdReason, LedgerReason, PlatformReason};
 use team_model::ids::TaskId;
-use team_model::report::Report;
+use team_model::report::{Outcome, Report, Verdict};
 
 struct Fixture {
     _root: tempfile::TempDir,
@@ -24,6 +24,10 @@ struct Fixture {
 impl Fixture {
     fn seen(&self) -> Vec<Call> {
         self.fake.as_ref().expect("a served fixture").seen().all()
+    }
+
+    fn left(&self) -> Vec<String> {
+        self.fake.as_ref().expect("a served fixture").seen().left()
     }
 }
 
@@ -123,6 +127,17 @@ fn serve(fixture: &mut Fixture, script: impl Fn(&Call) -> Reply + Send + Sync + 
         Some(Fake::serve(&fixture.runtime, &fixture.home, script).expect("the fake serves"));
 }
 
+fn serve_hello(
+    fixture: &mut Fixture,
+    greeting: impl Fn(usize) -> Option<Reply> + Send + Sync + 'static,
+    script: impl Fn(&Call) -> Reply + Send + Sync + 'static,
+) {
+    fixture.fake = Some(
+        Fake::serve_hello(&fixture.runtime, &fixture.home, greeting, script)
+            .expect("the fake serves"),
+    );
+}
+
 fn healthy(call: &Call) -> Reply {
     match (call.method.as_str(), call.path.as_str()) {
         ("GET", "/v1/status") => Reply::json(200, json(&status())),
@@ -184,7 +199,7 @@ fn connect_reads_hello_and_status_and_sessions_read_the_services_answers() {
 }
 
 #[test]
-fn uptake_posts_the_query_and_waits_up_to_ten_minutes_for_the_answer() {
+fn uptake_posts_the_query_and_reads_the_answer() {
     let mut fixture = fixture();
     serve(&mut fixture, healthy);
     let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
@@ -207,7 +222,6 @@ fn uptake_posts_the_query_and_waits_up_to_ten_minutes_for_the_answer() {
         serde_json::from_str::<UptakeQuery>(&posted.body).expect("posted"),
         query
     );
-    assert_eq!(UPTAKE_WAIT.as_secs(), 10 * 60);
 }
 
 #[test]
@@ -533,6 +547,14 @@ fn a_home_that_does_not_exist_is_unavailable_before_any_connection() {
     assert_eq!(error.reason_id(), "path_unavailable");
 }
 
+fn paused_report() -> Report {
+    serde_json::from_value(serde_json::json!({
+        "id": REPORT_ID, "task": "T1", "session": "T1-builder-01",
+        "kind": "paused", "fields": {"why": "the base moved"}, "at": "2026-12-02T21:33:00Z",
+    }))
+    .expect("a report")
+}
+
 #[test]
 fn a_report_waits_for_its_answer_only_as_long_as_it_is_given() {
     let mut fixture = fixture();
@@ -544,15 +566,10 @@ fn a_report_waits_for_its_answer_only_as_long_as_it_is_given() {
         }
     });
     let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
-    let report: Report = serde_json::from_value(serde_json::json!({
-        "id": REPORT_ID, "task": "T1", "session": "T1-builder-01",
-        "kind": "paused", "fields": {"why": "the base moved"}, "at": "2026-12-02T21:33:00Z",
-    }))
-    .expect("a report");
     let began = Instant::now();
 
     let error = client
-        .report(&report, Duration::from_millis(1_500))
+        .report(&paused_report(), Duration::from_millis(1_500))
         .expect_err("no answer");
 
     let took = began.elapsed();
@@ -567,4 +584,205 @@ fn a_report_waits_for_its_answer_only_as_long_as_it_is_given() {
             .ends_with(": no answer within 1.500 seconds"),
         "{error}"
     );
+}
+
+fn quick() -> Pace {
+    Pace {
+        every: Duration::from_millis(200),
+        misses: 3,
+        longest: Duration::from_secs(20),
+    }
+}
+
+fn paced(fixture: &Fixture, pace: Pace) -> Client {
+    Client::connect(&fixture.runtime, &fixture.home)
+        .expect("connects")
+        .with_pace(pace)
+}
+
+fn hellos(fixture: &Fixture) -> usize {
+    fixture
+        .seen()
+        .iter()
+        .filter(|call| call.path == "/v1/hello")
+        .count()
+}
+
+#[test]
+fn an_answer_that_comes_after_many_paces_is_given_while_teamd_answers_its_checks() {
+    let mut fixture = fixture();
+    serve(&mut fixture, |call| {
+        healthy(call).after(Duration::from_millis(1500))
+    });
+    let client = paced(&fixture, quick());
+
+    assert_eq!(client.status(), Ok(status()));
+    assert!(
+        hellos(&fixture) > 3,
+        "the connect's hello and more than two checks"
+    );
+}
+
+#[test]
+fn three_checks_missed_in_a_row_end_the_wait_as_teamd_unreachable() {
+    let mut fixture = fixture();
+    serve_hello(
+        &mut fixture,
+        |nth| (nth > 0).then(Reply::hold),
+        |_| Reply::hold(),
+    );
+    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
+    let client = paced(&fixture, quick());
+
+    let error = client.status().expect_err("given up");
+
+    assert_eq!(error.class(), Class::Unavailable);
+    assert_eq!(error.reason_id(), "teamd_unreachable");
+    assert_eq!(error.exit_code(), 75);
+    let shown = error.to_string();
+    assert!(
+        shown.starts_with(&format!(
+            "could not reach the teamd at {}: no answer for ",
+            socket.display()
+        )),
+        "{shown}"
+    );
+    assert!(
+        shown.ends_with(" seconds: teamd missed 3 checks in a row"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn one_missed_check_ends_nothing() {
+    let mut fixture = fixture();
+    serve_hello(
+        &mut fixture,
+        |nth| (nth == 1).then(Reply::hold),
+        |call| healthy(call).after(Duration::from_millis(1500)),
+    );
+    let client = paced(&fixture, quick());
+
+    assert_eq!(client.status(), Ok(status()));
+    assert!(hellos(&fixture) > 3, "checks after the missed one");
+}
+
+#[test]
+fn a_check_answered_with_an_error_is_an_answer() {
+    let mut fixture = fixture();
+    serve_hello(
+        &mut fixture,
+        |nth| (nth > 0).then(|| Reply::status(503)),
+        |call| healthy(call).after(Duration::from_millis(1500)),
+    );
+    let client = paced(&fixture, quick());
+
+    assert_eq!(client.status(), Ok(status()));
+}
+
+#[test]
+fn the_long_limit_ends_a_call_held_by_a_teamd_that_answers_its_checks() {
+    let mut fixture = fixture();
+    serve(&mut fixture, |_| Reply::hold());
+    let client = paced(
+        &fixture,
+        Pace {
+            longest: Duration::from_millis(1500),
+            ..quick()
+        },
+    );
+
+    let error = client.status().expect_err("given up");
+
+    assert_eq!(error.reason_id(), "teamd_unreachable");
+    assert_eq!(error.exit_code(), 75);
+    assert!(
+        error
+            .to_string()
+            .ends_with(": no answer within 1.500 seconds"),
+        "{error}"
+    );
+    assert!(hellos(&fixture) > 3, "the checks went on until the limit");
+}
+
+#[test]
+fn a_call_given_up_is_left_while_the_client_still_lives() {
+    let mut fixture = fixture();
+    serve(&mut fixture, |_| Reply::hold());
+    let client = paced(
+        &fixture,
+        Pace {
+            longest: Duration::from_millis(500),
+            ..quick()
+        },
+    );
+
+    client.status().expect_err("given up");
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !fixture.left().contains(&"/v1/status".to_owned()) {
+        assert!(Instant::now() < deadline, "left: {:?}", fixture.left());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(client);
+}
+
+#[test]
+fn an_append_and_a_report_outlast_missed_checks_and_send_none() {
+    let verdict = Verdict {
+        id: REPORT_ID.to_owned(),
+        outcome: Outcome::Recorded,
+        events: Vec::new(),
+        pending: Vec::new(),
+        problems: Vec::new(),
+        next: String::new(),
+    };
+    let answered = verdict.clone();
+    let mut fixture = fixture();
+    serve_hello(
+        &mut fixture,
+        |nth| (nth > 0).then(Reply::hold),
+        move |call| {
+            let reply = if call.path == "/v1/reports" {
+                Reply::json(200, json(&answered))
+            } else {
+                healthy(call)
+            };
+            reply.after(Duration::from_millis(1500))
+        },
+    );
+    let client = paced(&fixture, quick());
+    let request = AppendRequest {
+        writer: "team-log".to_owned(),
+        event: serde_json::json!({"kind": "note"}),
+        wait_seconds: None,
+        key: None,
+    };
+
+    assert_eq!(client.append(&request).expect("appends").kind, "note");
+    assert_eq!(
+        client.report(&paused_report(), Duration::from_secs(20)),
+        Ok(verdict)
+    );
+
+    assert_eq!(hellos(&fixture), 1, "the connect's hello alone");
+}
+
+#[test]
+fn a_call_whose_connection_teamd_closes_fails_at_once_with_no_check() {
+    let mut fixture = fixture();
+    serve(&mut fixture, |_| Reply::close());
+    let client = paced(
+        &fixture,
+        Pace {
+            every: Duration::from_secs(10),
+            ..quick()
+        },
+    );
+
+    let error = client.status().expect_err("closed");
+
+    assert_eq!(error.reason_id(), "teamd_unreachable");
+    assert!(!error.to_string().contains("no answer"), "{error}");
+    assert_eq!(hellos(&fixture), 1, "the connect's hello alone");
 }
