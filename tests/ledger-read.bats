@@ -713,3 +713,28 @@ STUB
     assert_equal "$read: $(ledger_reads reader)" "$read: 1"
   done
 }
+
+@test "each line docs/proofs/ledger-reads.md takes as its example changes the answer it is given for, against a blank line" {
+  local note word line read ledger=$TEAM_HOME/ledger.jsonl
+  local -a lines answers
+  mapfile -t lines < <(sed -nE '/^In the second it is an event padded/{s/`/\n/g;p}' \
+    "$REPO_ROOT/docs/proofs/ledger-reads.md" | grep '^{')
+  assert_equal "${#lines[@]}" 2
+  note=${lines[0]} word=${lines[1]}
+  for read in "$note|task_events T995" "$note|ledger_read open open_ledger_events -nRc" \
+    "$note|ledger_jq ledger_events -nRc \"\$TEAM_HOME/ledger.jsonl\"" "$word|default_events_json"; do
+    answers=()
+    # The shortest line of the ledger the proof measures is 58 bytes, so its example is that long.
+    for line in '' "${read%%|*}"; do
+      printf '%s\n%-58s\n' '{"ts":"2026-12-01T00:00:00Z","task":"T995","event":"opened","project":"p"}' "$line" >"$ledger"
+      assert_equal "$(tail -n 1 "$ledger" | wc -c)" 59
+      run -0 --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; eval "$2"' _ "$REPO_ROOT" "${read#*|}"
+      assert_equal "$stderr" ""
+      answers+=("$output")
+    done
+    if [[ ${answers[0]} == "${answers[1]}" ]]; then
+      echo "one answer for both ledgers, ${read#*|}: ${answers[0]}"
+      return 1
+    fi
+  done
+}
