@@ -400,9 +400,9 @@ a call with no git, kill or delete in it reads neither.
 A row reads every command the walk yields, a shell's script file and a sourced one among them (a
 file named team-worker that bash runs is team-worker), and for a call with a backslash-newline every
 command of the walk of its text with each dropped, read in that text's context, but for
-redirection-unread and heredoc-early-end, which read the call's text alone, the upload and delete
-rows, which read no file's name as curl or rm, and decode-unread, which reads a plain call by its
-segments' own words and by its walk.
+redirection-unread, repo-create, assistant-browser-env and heredoc-early-end, which read the call's
+text alone, the upload and delete rows, which read no file's name as curl or rm, and decode-unread,
+which reads a plain call by its segments' own words and by its walk.
 Contract: the kill and delete rows refuse the forms an agent writes when it means no harm, each
 form tests/command-guard-kill.bats and tests/command-guard-delete.bats hold, plainly spelled, run
 directly or through the walk's wrappers and strings (bash -c, eval, a heredoc or here-string a

@@ -65,7 +65,7 @@ Seen: 167 refusals from 2026-12-07 to 2026-12-21, about 97 of them a relative ta
 ## Give each heredoc of a call a word of its own, one that no line of its text holds, or write a file's text with the Write tool
 
 Why: a heredoc ends at the first line that is its word alone, so a text that holds that line, as a test with a heredoc of its own does, ends it early, and Bash runs the rest of the text as commands, with your own home and files.
-`command-guard` refuses a call in which a heredoc's word stands alone on two lines, but it reads no further than that.
+`command-guard` refuses a call in which a heredoc's word stands alone on two lines, or is quoted or escaped in any way but `'WORD'`, `"WORD"` or `\WORD`, but it does not see every heredoc that ends early.
 
 Seen: a builder's test, written into a `.bats` file by a `python3 -I -` heredoc whose text held a heredoc with the same word; the rest ran with the real home and overwrote the machine's `capacity.json`, which stopped every launch for 3h25m (2026-12-28, `tasks/T1161/plan.md`).
 
