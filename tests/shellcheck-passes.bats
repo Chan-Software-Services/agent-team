@@ -415,6 +415,8 @@ SH
     $'x="a\n# b"; . lib/m.sh' "trap \$'a\\n. lib/m.sh' EXIT" "trap '. '\\''lib/m.sh'\\''' EXIT" '. $(echo "(")/lib/m.sh'
     's\ource lib/m.sh' $'. "$(cat <<E\n)\nE\n)/lib/m.sh"'
     $'case "a\n# b" in x). lib/m.sh ;; esac' $'case a in "a\n# b"). lib/m.sh ;; esac' $'case a in "\n# b") a ;; x\\ y). lib/m.sh ;; esac' $'case a in "a\n# b" | c). lib/m.sh ;; esac'
+    $'echo a\\\\\n. lib/m.sh' $'echo a\\\\\nsource lib/m.sh' $'echo a\\\\\ntrap $\'a\\n. lib/m.sh\' EXIT'
+    $'# a\\\n# b\necho a\\\\\n. lib/m.sh' $'trap "sour\\\\\nce lib/m.sh" EXIT' $'x=`. \\\\\nlib/m.sh`'
   )
   # The tests' CI jobs have the runner's own shellcheck, and one before 0.11.0 reads no -p.
   if printf '%s\n' 0.11.0 "$(shellcheck --version | sed -n 's/^version: //p')" | sort -VC; then

@@ -73,6 +73,11 @@ SETTING = re.compile(r"""(?<![\w-])(source|source-path)=("[^"\n]*"|'[^'\n]*'|[^\
 # A line that goes on in the next. A comment never does, so a text is read both ways: with each such
 # line joined, and with none that has a # where a comment may start.
 CONTINUED = (re.compile(r"()\\\n"), re.compile(r"^(?=.*\\$)(?!(?:.*[\s;&|()`])?#)(.*)\\\n", re.M))
+# The same with only the lines joined that end in an odd number of \, for a text where two end one:
+# they are a \ of the word and join nothing, but in a string that is read again, as a trap's is,
+# they do join, so such a text is read all four ways.
+ESCAPES = (re.compile(r"(?<!\\)((?:\\\\)*)\\\n"),
+           re.compile(r"^(?=.*\\$)(?!(?:.*[\s;&|()`])?#)((?:.*[^\\\n])?(?:\\\\)*)\\\n", re.M))
 # What a line that starts with # holds before a command. It is a comment, unless a string or an
 # expansion that began above ends in it, or it is a here-document's, whose substitutions run. Right
 # after a ) a command starts only when that ends a case's pattern, where a blank is quoted.
@@ -211,7 +216,8 @@ def sourced(text):
     read, searched, unread = set(), set(), []
     if FOREIGN.search(text):
         unread.append(text.replace("\\\n", ""))
-    for whole in {joined(text, line) for line in CONTINUED}:
+    lines = CONTINUED + ESCAPES if "\\\\\n" in text else CONTINUED
+    for whole in {joined(text, line) for line in lines}:
         unread += [whole[trap.start():trap.start() + REACH] for trap in TRAP.finditer(whole)
                    if starts(whole, trap.start())]
         for command in (found for pattern in COMMANDS for found in pattern.finditer(whole)):
