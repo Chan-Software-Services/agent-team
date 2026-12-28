@@ -8,12 +8,14 @@ use team_model::event::{NewEvent, compact};
 use team_model::upcast::upcast;
 
 const TS_LAST: &str = "its writer put ts after the fields";
+const NUMBER_LAST: &str = "its writer put the item's number after the act's key";
 const WORD_FIRST: &str = "its writer put the word before the kind";
 const PLACE_FIRST: &str = "an owe's writer put where before since and key last";
 const BODY_LAST: &str = "the queue's writer put the body after the optional fields";
 const LINE_FIRST: &str = "the move of waiting.json put an item's line before its id";
 
-const REORDERED: [(&str, &str, &str); 12] = [
+const REORDERED: [(&str, &str, &str); 16] = [
+    ("answered", "id answer message act_key item", NUMBER_LAST),
     ("asked", "id text message", TS_LAST),
     ("asked", "id text tickets message", TS_LAST),
     (
@@ -24,8 +26,23 @@ const REORDERED: [(&str, &str, &str); 12] = [
     ("inbox-posted", "place messages items note", LINE_FIRST),
     (
         "item-opened",
+        "item kind owes waits text where since close key",
+        PLACE_FIRST,
+    ),
+    (
+        "item-opened",
         "item kind owes waits text where since key",
         PLACE_FIRST,
+    ),
+    (
+        "item-opened",
+        "item kind owes waits text where since review key",
+        PLACE_FIRST,
+    ),
+    (
+        "proposal-amended",
+        "proposal path after waits from body",
+        BODY_LAST,
     ),
     (
         "proposal-proposed",
