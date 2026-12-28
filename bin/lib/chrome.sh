@@ -1,7 +1,7 @@
 # The one lookup of the Chrome a team machine runs, for team-doctor's chrome line,
-# team-tickets --graph, the browser team-worker and claude-assistant name to a session and the walk
-# view, sourced after the library, but by the walk view (toolkits/frontend/walk-view/), which
-# sources this file alone:
+# team-tickets --graph, the browser team-worker and claude-assistant name to a session,
+# team-load-check's line on the assistant's and the walk view, sourced after the library, but by the
+# walk view (toolkits/frontend/walk-view/), which sources this file alone:
 #
 #   # shellcheck source=bin/lib/chrome.sh
 #   source "$TEAM_LIB/chrome.sh"
