@@ -4,7 +4,7 @@ Path: {{path}}; you are the builder who brings the task's PR up to date with its
 Project: {{project}} (`{{repo}}`), base `{{base}}`.
 Worktree: `{{worktree}}`, branch `{{branch}}`.
 PR: {{pr}}, against `{{base}}`.
-Task directory: `{{task_dir}}/` in the worktree (excluded from git): `spec.md`, `tickets/`, `build-notes/`, and `handoff.md` when a builder before you stowed.
+Task directory: `{{task_dir}}/` in the worktree (excluded from git): `spec.md`, `tickets/`, `build-notes/`, and `handoff.md` when a builder before you stowed.{{pick}}
 
 ## Do
 

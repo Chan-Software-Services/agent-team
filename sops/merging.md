@@ -25,6 +25,7 @@ Every gate holds, or the PR does not merge:
   On agent-team, the team's own project (`own_project` in `bin/lib/team.sh`: by name, by its path being the code checkout, or by its repo being the code checkout's origin), the App must also be on: while it is off the one reason is "the team's own project merges unattended only behind the reviewer App's check, which is not set up".
 - **GitHub's side is ready**: the PR open, not a draft, not conflicting and on the project's base; every required check present and passed on the head, none failing or pending (a check no merge waits on aside, see "The checks no merge waits on"); `agent-review` success on the head, which on agent-team and on a listed project is the App's own check run; and no agent attribution line in its commits or its body.
 - **The steps before the merge are done**: no open box stands in the PR's body ("The boxes before the merge").
+- **The built screen is compared with Daniel's pick**, for a PR that builds one ("What never merges by itself").
 - **The project's local checks pass** on the head, through `team-checks`.
 - **No running session loses a hook**, for the team's own code ("A hooked file that moves").
 
@@ -276,6 +277,10 @@ No merge of another project is watched.
 - A PR of agent-team while the reviewer App is off, or its check is not pinned on the base.
 - A PR of a task whose deliverable is `pr-with-proof`, or that changes a `docs/proofs/*.md` file, with a proof `proof_check` finds wanting: missing, misshapen, covering a path the head lacks, or with no audit, a stale one, one bound to another blob, or one that is split or reversed.
   `team-next T<n> --ci` prints `merge proof:` with the remedy in place of the merge line, and `team-merge` refuses before any effect; with `teamd` not answering, `team-merge --holds` exits 75.
+- A PR that builds a screen Daniel picked (the `Pick:` line in `spec.md`) with something `pick_check` finds wanting: a pick that is not the one the line names, no comparison at the reviewed head, a picture without its pair as it was compared, a pair not in the task's thread, a difference Daniel has not accepted, an ask about an earlier comparison still open, or an answer of Daniel's that asks for fixes at that head.
+  Each reason `team-merge` gives ends with the command that clears it or, for a pick that is not the one the line names, with what to put right; a check that could not be made (the head not fetched, the pick not read) gives only why.
+  A clean merge of the base by `team-catch-up` keeps the comparison; any other new head needs its own.
+  Daniel is asked about the differences, never about the merge: once they keep it as built, the PR merges by itself when the other gates pass.
 
 ## What the coordinator does
 

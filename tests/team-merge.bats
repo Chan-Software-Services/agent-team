@@ -330,7 +330,7 @@ SH
   assert_equal "$(git -C "${team_origin:?}" rev-parse dev^)" "$tip"
   assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: ledger T14 merged"
   assert_equal "$(git -C "${team_origin:?}" diff-tree -r --no-commit-id --name-only dev)" "ledger.jsonl"
-  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | jq -c 'select(.event == "merged") | del(.ts, .v, .prev)')" "$(merged_events)"
+  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | jq -c 'select(.event == "merged") | del(.ts, .v, .writer, .prev)')" "$(merged_events)"
 
   # The story cannot be marked, after the merge.
   merge_again
@@ -340,7 +340,7 @@ SH
   assert_contains "$stderr" "its story E40/F01/S02 is not marked done"
   assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: ledger T14 merged"
   assert_equal "$(git -C "${team_origin:?}" rev-parse dev^)" "$tip"
-  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | jq -c 'select(.event == "merged") | del(.ts, .v, .prev)')" "$(merged_events)"
+  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | jq -c 'select(.event == "merged") | del(.ts, .v, .writer, .prev)')" "$(merged_events)"
 }
 
 @test "the merge writes no waiting.md, which teamd keeps, so one that cannot be written leaves the merge standing and unsaid" {

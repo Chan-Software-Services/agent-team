@@ -9,7 +9,7 @@ use team_model::chain::{self, Break};
 use team_model::contract::CONTRACT;
 use team_model::effect::{EffectInput, EffectKey, EffectKind, Effects};
 use team_model::error::Error;
-use team_model::event::{Event, EventKind};
+use team_model::event::{EffectClaimed, Event, EventKind};
 use team_model::lifecycle::{LifecycleState, Status, TABLE};
 use team_model::plan::{Plan, PlanEvent};
 use team_model::session::Sessions;
@@ -191,7 +191,7 @@ impl Replay {
                 .entry(act.to_owned())
                 .or_insert_with(|| answered(task, kind));
         }
-        if kind == "effect-claimed"
+        if kind == EffectClaimed::KIND
             && text(value, "effect") == EffectKind::DoorPost.word()
             && let Some(key) = value.get("key").and_then(Value::as_str)
         {

@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use serde_json::{Value, json};
 use team_clock::FakeClock;
 use team_core::lease::{Leases, Place, Ports};
 use team_core::ledger::{self, Appended};
@@ -218,6 +219,34 @@ fn each_append_is_written_once_and_folded_in_as_a_full_replay_would() {
     assert_eq!(writer.replay().report.total, 2);
     assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
     assert_folded_as_a_full_replay(&home, &writer);
+}
+
+#[test]
+fn a_line_from_bash_and_a_verbs_line_each_name_the_program_that_wrote_them() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    writer
+        .append(&home.platform, &request("team-open", OPENED, None))
+        .expect("the script's append");
+    writer
+        .append_all_unless_gone(
+            &home.platform,
+            &by_teamd(vec![report_done("T1", "r-1")], None),
+            &|| false,
+        )
+        .expect("the verb's append");
+    let written: Vec<(Value, Value)> = home
+        .text()
+        .lines()
+        .map(|line| {
+            let line: Value = serde_json::from_str(line).expect("a line");
+            (line["writer"].clone(), line["v"].clone())
+        })
+        .collect();
+    assert_eq!(
+        written,
+        [(json!("team-open"), json!(3)), (json!("teamd"), json!(3))]
+    );
 }
 
 #[test]
@@ -691,7 +720,7 @@ fn a_torn_or_newer_last_line_the_file_state_does_not_show_is_refused_from_the_ta
         .expect("the first append");
     let written = home.text();
     let torn = format!("{} ", written.trim_end());
-    let newer = written.replace("\"v\":2", "\"v\":3");
+    let newer = written.replace("\"v\":3", "\"v\":4");
     for (rewritten, class) in [(torn, Class::Bug), (newer, Class::Unavailable)] {
         home.rewrite_keeping_the_time(&rewritten);
         assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
@@ -879,7 +908,7 @@ fn a_torn_or_newer_ledger_refuses_to_open_with_the_appends_words() {
     assert_eq!(torn.exit_code(), 70);
     let newer = format!(
         "{RAN}\n{}\n",
-        r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"conversation","v":3}"#
+        r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"conversation","v":4}"#
     );
     fs::write(home.ledger(), newer).expect("a newer ledger");
     let newer = home.open().expect_err("newer");

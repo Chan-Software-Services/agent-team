@@ -43,7 +43,7 @@ message() {
 
 # The ledger's events after the setup's, without their ts.
 logged() {
-  tail -n +5 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
+  tail -n +5 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)'
 }
 
 # The stub Discord's reads of a message by id, one JSON line each.
@@ -185,7 +185,7 @@ answered 1564000000000000002"
     jq -c '. + {ts: "2026-10-01T10:00:04Z", task: "T7"}' <<<"$park" >>"$TEAM_HOME/l"
     mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
     run_bin -0 team answer T7 sign-in 1564000000000000001
-    assert_equal "$(tail -n +6 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)' | jq -sc 'map([.event, .id])')" '[["answered","sign-in"],["resumed","waiting-1"]]'
+    assert_equal "$(tail -n +6 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)' | jq -sc 'map([.event, .id])')" '[["answered","sign-in"],["resumed","waiting-1"]]'
   done
   # A launch, or an old resumed, ended it already: no resumed is logged.
   for park in \
@@ -402,7 +402,7 @@ listed_again() {
 
 # The ledger's events since listed, without their ts.
 logged_since() {
-  tail -n +"$(($(wc -l <"$BATS_TEST_TMPDIR/ledger") + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
+  tail -n +"$(($(wc -l <"$BATS_TEST_TMPDIR/ledger") + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)'
 }
 
 @test "one reply answering asks of two tasks by number logs each answer whole with its item, and prints each its own part" {
@@ -702,7 +702,7 @@ team_asked() {
 
 # The ledger's events after the team's ask, without their ts.
 logged_after_team_ask() {
-  tail -n +"$(($(grep -n '"event":"item-surfaced"' "$TEAM_HOME/ledger.jsonl" | tail -n 1 | cut -d: -f1) + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
+  tail -n +"$(($(grep -n '"event":"item-surfaced"' "$TEAM_HOME/ledger.jsonl" | tail -n 1 | cut -d: -f1) + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)'
 }
 
 @test "an ask of the team's own is answered by its id from #coordinator, closed as answered with the message, and leaves the inbox" {

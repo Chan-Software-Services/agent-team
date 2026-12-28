@@ -53,6 +53,7 @@ fn now_ms() -> u64 {
 
 fn chained(before: &str, event: &str) -> String {
     let mut object: serde_json::Map<String, Value> = serde_json::from_str(event).expect("an event");
+    object.insert("writer".to_owned(), Value::from("team-log"));
     object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
     object.insert(
         "prev".to_owned(),

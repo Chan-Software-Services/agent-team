@@ -258,7 +258,7 @@ no_merge_call() {
 }
 
 merged_events() {
-  jq -c 'select(.event == "merged") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "merged") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # proj gets local_checks ./check.sh, and PR #5's head becomes a real commit on origin's
@@ -546,7 +546,7 @@ refusal_foot() {
 # The refusals team-merge logged, as merge-word-refused lines without their ts, one per line:
 # word_refusals
 word_refusals() {
-  jq -c 'select(.event == "merge-word-refused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "merge-word-refused") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The ledger without the merge-word-refused lines a refusal logs.
@@ -757,5 +757,5 @@ land() {
 
 # The ledger's queue events and merges of T14, in order, their times left out.
 queue_events() {
-  jq -c 'select(.event | IN("queued", "dequeued", "merged")) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event | IN("queued", "dequeued", "merged")) | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl"
 }

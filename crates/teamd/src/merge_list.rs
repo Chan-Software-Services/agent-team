@@ -6,6 +6,7 @@ use team_api::wire::{InboxItem, InboxPost, InboxShownItem, PostInboxRequest};
 use team_core::fence;
 use team_core::ledger;
 use team_model::error::{Error, ItemReason};
+use team_model::event::InboxPosted;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -16,7 +17,7 @@ pub const HOUR: Duration = Duration::from_secs(3600);
 pub const RETRY: Duration = Duration::from_secs(300);
 pub const RULE: &str = "merge-ready";
 const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
-const POSTED: &str = "inbox-posted";
+const POSTED: &str = InboxPosted::KIND;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spacing {

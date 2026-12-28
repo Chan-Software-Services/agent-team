@@ -38,6 +38,15 @@ A build task's spec and tickets, in versions; an approval names a version.
 **Ticket**:
 One unit of building in a plan, with what it waits for.
 
+**Prototype**:
+A standalone page drawn during planning to ask Daniel how something should look; it is never merged.
+
+**Option**:
+One look a prototype offers, named by a letter, or a letter and a number, that never changes its meaning.
+
+**Pick**:
+The option Daniel chose, kept with the plan as the target of the build.
+
 **Ruling**:
 A decision the team takes on Daniel's behalf, logged with what, why, what it costs if wrong and a level; listed for Daniel in the post on the task's merge, the close post and the digest unless trivial.
 
@@ -207,6 +216,9 @@ Something the core does outside itself: a push, a merge, a post, a launch.
 
 **Claim**:
 The event that says an effect is about to be tried; its **settle** says how it ended.
+
+**Recorded fact**:
+A field an event carries so that no reader infers it, answered "not recorded" for a line from before the field.
 
 **Act key**:
 What names one act, so that a retry of it is known: a word's or an answer's, made from the act and recorded on its ledger line.

@@ -4,8 +4,10 @@
 # (direct-pr); the team home is ~/agent-team-records, so its paths render as ~/... as in production.
 # The code checkout is this one, outside the sandbox HOME, so team_code and team_bin render
 # absolute.
+# shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 
 load helpers/common
+load helpers/pick
 
 # What a builder's tests line ends with when its project routes its test commands.
 WAIT='Run each test command in a call of its own, and it starts once the machine has memory for it: when its call moves to the background, wait for it there and never start it a second time, and when it exits 75, do what its last line says: report paused with that line, or run it again.'
@@ -646,35 +648,60 @@ walk_brief() {
   grep -qF "A saved image stays on this machine and goes at the close" "$brief"
 }
 
-@test "the interview brief says when and how to prototype, how to show it and what a stow loses" {
+@test "the interview brief draws a question of looks by the skill, and says how to show it and what a stow loses" {
   open_t12
   event T12 interview-conversation '{conversation: "1565400000000000012"}'
   run_bin -0 team-brief T12 planner-interview --set 'read=- `AGENTS.md`.'
   local brief=$TEAM_HOME/tasks/T12/brief.md
-  # When, and the one form the planner's hook leaves it.
-  grep -qxF 'Make a prototype when a question is about how something looks, or when Daniel asks to see it.' "$brief"
-  grep -qF 'a throwaway script in `.scratch/task/proto/` that draws the idea over the real app on this worktree'"'"'s own stack, with no repository edit' "$brief"
-  # What it cannot be, and who hears so.
+  grep -qF 'Draw a question of looks before you ask it, and whatever Daniel asks to see, by the `draw-options` skill' "$brief"
+  # What a drawing cannot be, and who hears so.
   grep -qF "Something Daniel must use by hand is a builder's job in the app" "$brief"
   grep -qF 'report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`' "$brief"
-  # The stack: its own, started and stopped by team-stack, and what a refusal means.
-  grep -qF "\`$REPO_ROOT/bin/team-stack up\`, run with Bash \`run_in_background\` as a call of its own" "$brief"
-  grep -qF 'never the primary stack' "$brief"
-  grep -qF 'When `up` exits 75, the team has no room, or a heavy run still holds the machine before a new stack'"'"'s network is made: report `paused` with `why` its reason line' "$brief"
-  grep -qF "\`$REPO_ROOT/bin/team-stack stop\` once the tiles are taken" "$brief"
-  # The tiles: where, numbered and captioned, fixture values only, posted by the allowed form.
-  grep -qF 'Take the tiles into `.scratch/task/shots/`, numbered' "$brief"
-  grep -qF 'with fixture values only' "$brief"
-  grep -qF 'with each tile'"'"'s number and caption in its text' "$brief"
-  grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --file <file> --attach <tile> --attach <tile>\`" "$brief"
+  # The skill alone says how a stack is run for it.
+  run grep -F 'team-stack' "$brief"
+  assert_equal "$output" ""
+  # The pictures, posted by the allowed form.
+  grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --file <file> --attach <picture> --attach <picture>\`" "$brief"
+  grep -qF "with each picture's name and caption in its text" "$brief"
   # The notebook, the mistake, and the rule that no image is committed, with its reason.
   grep -qF "each posted image's message id and file name go in \`.scratch/task/interview.md\`" "$brief"
   grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --retract <message id>\`" "$brief"
   grep -qxF 'Never commit an image.' "$brief"
   grep -qF '`.scratch/task/` is ignored by git, which `team-open` checks' "$brief"
   # What a stow or a handoff loses, and what the handoff names.
-  grep -qF 'Count the tiles as lost on a stow or a handoff, and the script as kept' "$brief"
-  grep -qF '`handoff.md` also names the script and each posted image'"'"'s message id' "$brief"
+  grep -qF 'Count the pictures as lost on a stow or a handoff, and the page, its `shots.json` and any script as kept' "$brief"
+  grep -qF "\`handoff.md\` also names the prototype's directory and each posted image's message id" "$brief"
+}
+
+@test "the walk brief draws a variant by the skill, over the stack the walk already runs" {
+  walk_brief
+  local brief=$TEAM_HOME/tasks/T12/brief.md
+  grep -qF 'Draw a question of looks before you put it to Daniel, and an idea they ask to see,' "$brief"
+  grep -qF "by the \`draw-options\` skill's \"Over the real app\", its letters and its pick" "$brief"
+  grep -qF "The stack is the walk's, already up, so start none and stop none for it." "$brief"
+  grep -qF 'give each picture to `look shoot` as `taken`' "$brief"
+  grep -qF 'report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`' "$brief"
+}
+
+@test "the feature and research briefs draw a question of looks by the skill and name its pictures under it" {
+  local template brief
+  open_t12
+  for template in planner-feature planner-research; do
+    run_bin -0 team-brief T12 "$template" --set 'read=- `AGENTS.md`.' --name "$template"
+    brief=$TEAM_HOME/tasks/T12/brief-$template.md
+    grep -qF 'Draw a question of looks by the `draw-options` skill before you ask it' "$brief"
+    grep -qF '`Pictures: <absolute path>, <absolute path>`, at most 10' "$brief"
+  done
+}
+
+@test "the topic brief draws a question of looks by the skill, and says the session has no stack" {
+  open_t12
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
+  run_bin -0 team-brief T12 topic --set 'about=How the orders page looks.'
+  local brief=$TEAM_HOME/tasks/T12/brief.md
+  grep -qF 'Draw a question of looks by the `draw-options` skill before you ask it, and whatever Daniel asks to see' "$brief"
+  grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --file <file> --attach <picture>\`" "$brief"
+  grep -qF 'You have no stack' "$brief"
 }
 
 @test "a partial is picked by the project's delivery, from the directory of its name" {
@@ -3746,6 +3773,150 @@ Daniel moves it with one command.'
   run_bin -0 team-brief T12 builder-fix --set read='- `AGENTS.md`.' --set commits=fix --set goal=g --force
   grep -qxF -- '  - 50 page captures with no note, the latest `capture-60/`.' "$TEAM_HOME/tasks/T12/brief.md"
   assert_equal "$(grep -c 'capture-[0-9]*/' "$TEAM_HOME/tasks/T12/brief.md")" 2
+}
+
+# Daniel's pick (pick/pick.json in the task directory) is the target of the build: every builder's
+# brief says so once, and where its differences go.
+@test "with a pick, each builder brief has its item once, the note by its ticket; without one, no brief names it" {
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  branch_head T14 main
+  local -A needs=([builder-ticket]="ticket=03" [builder-deliver]="goal=g" [builder-fix]="read=r commits=feat goal=g"
+    [builder-round]="pr=none findings=1 findings_file=f goal=g" [builder-merge-base]="pr=https://github.com/Chan-Software-Services/agent-team/pull/9")
+  local template set sets brief item
+  for template in "${!needs[@]}"; do
+    sets=() && for set in ${needs[$template]}; do sets+=(--set "$set"); done
+    run_bin -0 team-brief T14 "$template" --name "$template" "${sets[@]}"
+    refute_grep -F 'look.mjs' "$TEAM_HOME/tasks/T14/brief-$template.md"
+  done
+  make_pick "$wt/.work/task" B2 C1
+  for template in "${!needs[@]}"; do
+    sets=() && for set in ${needs[$template]}; do sets+=(--set "$set"); done
+    run_bin -0 team-brief T14 "$template" --name "$template-pick" "${sets[@]}"
+    brief=$TEAM_HOME/tasks/T14/brief-$template-pick.md
+    item=$(diff "$TEAM_HOME/tasks/T14/brief-$template.md" "$brief") || true
+    # Nothing but the item differs, and it stands there once.
+    run -1 grep '^<' <<<"$item"
+    assert_equal "$(grep -c '^- Daniel picked how the screens look' "$brief")" 1
+    assert_contains "$item" '`.work/task/pick/pick.md`'
+    assert_contains "$item" "node $REPO_ROOT/servers/look.mjs shoot --dir .work/task/pick/<part>"
+    assert_contains "$item" "another place, order, size, colour, wording or missing part seen at arm's length on the picture, never a pixel of spacing or a font's smoothing; in doubt, list it."
+    if [[ $template == builder-ticket ]]; then
+      assert_contains "$item" '`.work/task/build-notes/03-pick.md`'
+    else
+      assert_contains "$item" '`.work/task/build-notes/pick.md`'
+    fi
+  done
+}
+
+# due_options <task> <template> [<args>...]: the options the brief says are due, "" when it has no
+# pick's item.
+due_options() {
+  run_bin -0 team-brief "$1" "$2" --name "$2" --force --set head="$head" "${@:3}"
+  sed -n 's/^- Daniel picked how the screens look, and these options are due at the head you review: \([^.]*\)\..*/\1/p' \
+    "$TEAM_HOME/tasks/$1/brief-$2.md"
+}
+
+# A reviewer compares what the PR builds now: the options of the tickets done since the project's
+# last phase merged.
+@test "a reviewer brief names the picked options due in the project's PR: by phase, by project, and all with no ticket" {
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  branch_head T14 main
+  local home=$wt/.work/task conv=$HOME/.treehouse/Conventioner-d4c77a/4/Conventioner n pick_hash=''
+  event T14 worktree-added "$(jq -cn --arg wt "$conv" '{project: "conv", branch: "feat/T14-conv", base: "dev", base_sha: "644a76b", worktree: $wt}')"
+  make_pick "$home" B2 C1 D1
+  mkdir -p "$home/tickets" "$conv/.scratch/task/tickets"
+  for n in 01 02; do printf '%s\n' "# $n: a screen" "" "Blocked by: None" "" "Phase: ${n#0}" "" "- [ ] it works" >"$home/tickets/$n-screen.md"; done
+  printf '%s\n' "# 03: a screen" "" "Blocked by: None" "" "Phase: 2" "" "- [ ] it works" >"$conv/.scratch/task/tickets/03-screen.md"
+  # The example in a code block is no line of the plan's, and spaces may end the line, as
+  # team-tickets reads it.
+  printf '%s\n' "# spec" "" '```' "Pick: $pick_hash; B2 by 03, C1 by 01, D1 by 02" '```' "" \
+    "**Pick:** $pick_hash; B2 by 01, D1 by 03, C1 by 02  " >"$home/spec.md"
+  local -a review=(T14 reviewer --project home --set checks=c --set pr=https://github.com/Chan-Software-Services/agent-team/pull/10)
+  assert_equal "$(due_options "${review[@]}")" ""
+  event T14 ticket-done '{ticket: "01", commits: ["1f2f4a1"]}'
+  assert_equal "$(due_options "${review[@]}")" "B2"
+  event T14 merged '{project: "home", pr: "https://github.com/Chan-Software-Services/agent-team/pull/9", merge: "fedcba9", head: "1111111", by: "Daniel", phases_left: [2]}'
+  assert_equal "$(due_options "${review[@]}")" ""
+  event T14 ticket-done '{ticket: "03", commits: ["1f2f4a2"]}'
+  assert_equal "$(due_options "${review[@]}")" ""
+  event T14 ticket-done '{ticket: "02", commits: ["1f2f4a3"]}'
+  assert_equal "$(due_options "${review[@]}")" "C1"
+  # The line of a task with no tickets is the hash alone.
+  printf '%s\n' "# spec" "" "Pick: $pick_hash" >"$home/spec.md"
+  assert_equal "$(due_options "${review[@]}")" "B2, C1, D1"
+}
+
+# team-open --add copies no pick, so a second project's worktree has one only when it is copied
+# there.
+@test "a brief for a project that finishes a picked option stops until its worktree has the plan's pick" {
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  branch_head T14 main
+  local home=$wt/.work/task conv=$HOME/.treehouse/Conventioner-d4c77a/4/Conventioner pick_hash='' copy
+  event T14 worktree-added "$(jq -cn --arg wt "$conv" '{project: "conv", branch: "feat/T14-conv", base: "dev", base_sha: "644a76b", worktree: $wt}')"
+  make_pick "$home" B2 C1
+  mkdir -p "$home/tickets" "$conv/.scratch/task/tickets"
+  printf '%s\n' "# 01: a screen" "" "Blocked by: None" "" "- [ ] it works" >"$home/tickets/01-screen.md"
+  printf '%s\n' "# 02: a screen" "" "Blocked by: None" "" "- [ ] it works" >"$conv/.scratch/task/tickets/02-screen.md"
+  local -a fix=(team-brief T14 builder-fix --project conv --force --set read=r --set commits=feat --set goal=g)
+  local brief=$TEAM_HOME/tasks/T14/brief.md
+
+  # Its tickets finish no picked option.
+  printf '%s\n' "# spec" "" "Pick: $pick_hash; B2 by 01, C1 by 01" >"$home/spec.md"
+  run_bin -0 "${fix[@]}"
+  refute_grep -F 'look.mjs' "$brief"
+
+  # Ticket 02 finishes one, not done yet: the builder needs the pick before that.
+  printf '%s\n' "# spec" "" "Pick: $pick_hash; B2 by 01, C1 by 02" >"$home/spec.md"
+  rm "$brief"
+  run_bin -1 "${fix[@]}"
+  assert_contains "$output" "conv finishes C1, which Daniel picked, and $conv/.scratch/task/pick/pick.json is not there"
+  [[ ! -e $brief ]]
+  run_bin -1 team-brief T14 reviewer --project conv --set head="$head" --set checks=c
+  assert_contains "$output" "conv finishes C1, which Daniel picked"
+  copy=$(sed -n 's/^.*copy the pick with: //p' <<<"$output")
+  # What look compare wrote for the plan's own project is not the other's.
+  echo '{"head": "home"}' >"$home/pick/compare.json"
+  bash -c "$copy"
+  [[ ! -e $conv/.scratch/task/pick/compare.json ]]
+  run_bin -0 "${fix[@]}"
+  assert_equal "$(grep -c '^- Daniel picked how the screens look' "$brief")" 1
+
+  # An older copy stops it too, and the copy keeps the project's own comparison.
+  echo '{"head": "conv"}' >"$conv/.scratch/task/pick/compare.json"
+  echo '{"parts": {}}' >"$conv/.scratch/task/pick/pick.json"
+  run_bin -1 "${fix[@]}"
+  assert_contains "$output" "$conv/.scratch/task/pick/pick.json is not the pick the spec's Pick: line names"
+  bash -c "$(sed -n 's/^.*copy the pick with: //p' <<<"$output")"
+  assert_equal "$(jq -r .head "$conv/.scratch/task/pick/compare.json")" conv
+  run_bin -0 "${fix[@]}"
+
+  # No copy mends a line that names another pick than the plan's own.
+  printf '%s\n' "# spec" "" "Pick: ${pick_hash//[0-9]/a}; B2 by 01, C1 by 02" >"$home/spec.md"
+  run_bin -1 "${fix[@]}"
+  assert_contains "$output" "team-tickets T14 --check"
+  [[ $output != *"copy the pick with"* ]]
+}
+
+@test "a small task's reviewer briefs have every picked option due, before the PR and on it, each with its item once" {
+  open_t12
+  reviewed_branch T12 dev
+  local pr=https://github.com/Chan-Software-Services/Conventioner/pull/700 template brief sets pick_hash=''
+  make_pick "$wt/.scratch/task" B2 C1
+  printf '%s\n' "# spec" "" "Pick: $pick_hash; B2 by 01, C1 by 02" >"$wt/.scratch/task/spec.md"
+  local -A needs=([reviewer]="checks=c" [rereview]="since=s" [verify]="findings=5")
+  for template in "${!needs[@]}"; do
+    for sets in "--set ${needs[$template]}" "--set ${needs[$template]} --set pr=$pr"; do
+      # shellcheck disable=SC2086 # one word an argument
+      assert_equal "$(due_options T12 "$template" $sets)" "B2, C1"
+      brief=$TEAM_HOME/tasks/T12/brief-$template.md
+      assert_equal "$(grep -c 'look.mjs compare --head <the full sha you review> --option B2 --option C1 --built' "$brief")" 1
+      grep -qF 'before you read the builders'"'"' notes, `.scratch/task/build-notes/*pick.md`' "$brief"
+      grep -qF 'look.mjs shoot --dir .scratch/task/pick/<part>' "$brief"
+      grep -qF 'never a pixel of spacing or a font'"'"'s smoothing; in doubt, list it.' "$brief"
+      grep -qF 'A difference with no reason in those notes is a `note: correctness` finding' "$brief"
+      grep -qF 'A pass without `.scratch/task/pick/compare.json` at the head you review is not complete.' "$brief"
+    done
+  done
 }
 
 # T14 opened in home on feat/T14-team-tooling in worktrees/2, with ticket <NN>'s ticket worktree
