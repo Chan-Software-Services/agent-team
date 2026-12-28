@@ -1635,8 +1635,8 @@ autoCompactWindow: 100000"
   done
 }
 
-# The lead's guard rewrites each shell call to name its write set, and Claude Code keeps one hook's
-# updatedInput alone, so a second hook that rewrote a call would drop the set.
+# The lead's guard rewrites each helper's shell call to name its write set, and Claude Code keeps
+# one hook's updatedInput alone, so a second hook that rewrote a call would drop the set.
 @test "no script, settings file or toolkit but the lead's guard answers a hook with updatedInput" {
   run -1 git -C "${REPO_ROOT:?}" grep -l updatedInput -- bin settings toolkits '*.settings.json' ':!toolkits/lead/README.md'
 }

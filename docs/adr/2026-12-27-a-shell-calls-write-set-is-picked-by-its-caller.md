@@ -16,7 +16,7 @@ A call with no mark gets the session's own set, the lead's, so every failure nar
 
 ## Consequences
 
-- One helper at a time can change the whole tree, and helpers side by side change only the files they hold.
+- One helper at a time can change the whole tree, and helpers side by side change, of the files git does not ignore, only those they hold.
 - A call lasts as long as a process holds its lock, so what it leaves running keeps its files.
 - The hook reads no command's text but its own mark.
 

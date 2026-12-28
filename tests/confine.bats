@@ -16,8 +16,8 @@
 # program as its prefix, <dir>/bash '<line>' (lib/confine-shell's two forms).
 # The "calls: " cases drive a lead's session the same way: what a marked call may write, and when
 # its lock is free, asked for as the guard asks, while processes the call left behind still run.
-# The call files and locks its guard writes are made by hand, but for the one case under the real
-# guard.
+# The call files and locks its guard writes are made by hand, but for the case under the real guard
+# and the three after a relaunch, which run the real guard.
 
 load helpers/common
 

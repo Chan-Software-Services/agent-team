@@ -2046,7 +2046,7 @@ lead_memory() (
     }' "$work/procs"
 )
 
-# lead_files: the prompts and scripts of the sessions, in the worktree's .scratch/lead-check
+# lead_files: the helpers' prompts and the sessions' scripts, in the worktree's .scratch/lead-check
 lead_files() {
   local at=$wt/.scratch/lead-check name='' line
   mkdir -p "$at"
@@ -2091,8 +2091,8 @@ lead_facts() {
 }
 
 # lead_check: a T0 builder with the lead toolkit, told to make each call lead.md names and to start
-# helpers that make theirs, and a line per act, by verdicts.jq, from the two transcripts' calls and
-# the disk; then its peak memory.
+# helpers that make theirs, and a line per act, by verdicts.jq, from the calls in the lead's and
+# each helper's transcript and the disk; then its peak memory.
 lead_check() {
   local prompt line base s=working second peak=0 now transcript file verdicts='' total=0 passed=0 guard read_dir
   load_worktree

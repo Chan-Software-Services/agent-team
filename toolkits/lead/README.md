@@ -28,4 +28,4 @@ No other hook of the session may answer a shell call with `updatedInput`: Claude
 
 ## Tests
 
-`tests/team-worker.bats` holds the launch, `tests/repo.bats` the hooks' form, the agent's definition and the manual, and `crates/team-cli/tests/guard_lead.rs` the guard.
+`tests/team-worker.bats` holds the launch and the hooks' form, `tests/repo.bats` the PreToolUse hook's block on failure and timeout, the agent's definition and the manual, and `crates/team-cli/tests/guard_lead.rs` the guard.
