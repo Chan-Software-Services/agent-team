@@ -57,6 +57,7 @@ fn lines(path: &Path) -> Vec<Value> {
             let mut event: Value = serde_json::from_str(line).expect("a JSON line");
             if let Some(fields) = event.as_object_mut() {
                 fields.remove("v");
+                fields.remove("writer");
                 fields.remove("prev");
             }
             event

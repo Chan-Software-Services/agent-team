@@ -4,7 +4,9 @@ use serde_json::Value;
 use team_model::canonical::as_read;
 use team_model::chain;
 use team_model::error::Error;
-use team_model::event::Event;
+use team_model::event::{
+    Answered, Event, MergeApproved, Merged, PlanApprovalWithdrawn, PlanApproved, Ran,
+};
 use team_model::ids::{DoorRef, TEAM_TASK, TaskId, Ts, WordId};
 use team_model::lifecycle::{Status, TABLE};
 use team_model::store::Store;
@@ -215,7 +217,7 @@ fn word_of(
 fn standing(events: &[Value], at: usize, event: &Value) -> Result<Option<ReadKind>, String> {
     let later = events.get(at + 1..).unwrap_or_default();
     Ok(match text(event, "event") {
-        Some("merge-approved") => {
+        Some(MergeApproved::KIND) => {
             let url = text(event, "url").ok_or("it names no url")?;
             let pr = url
                 .trim_end_matches('/')
@@ -224,16 +226,16 @@ fn standing(events: &[Value], at: usize, event: &Value) -> Result<Option<ReadKin
                 .and_then(|last| last.parse::<u64>().ok())
                 .ok_or_else(|| format!("its url {url} does not end in a pull request's number"))?;
             let merged = later.iter().any(|after| {
-                text(after, "event") == Some("merged")
+                text(after, "event") == Some(Merged::KIND)
                     && after.get("pr").and_then(Value::as_u64) == Some(pr)
             });
             (!merged).then_some(ReadKind::Merge)
         }
-        Some("plan-approved") => {
+        Some(PlanApproved::KIND) => {
             let latest = later.iter().any(|after| {
                 matches!(
                     text(after, "event"),
-                    Some("plan-approved" | "plan-approval-withdrawn")
+                    Some(PlanApproved::KIND | PlanApprovalWithdrawn::KIND)
                 )
             });
             (!latest
@@ -241,13 +243,13 @@ fn standing(events: &[Value], at: usize, event: &Value) -> Result<Option<ReadKin
                 && event.get("plan").is_some_and(|plan| !plan.is_null()))
             .then_some(ReadKind::Plan)
         }
-        Some("answered") => {
+        Some(Answered::KIND) => {
             let id = text(event, "id").ok_or("it names no ask id")?;
             let script = items::latest_asked(events.get(..at).unwrap_or_default(), id)
                 .is_some_and(|asked| asked.get("script").is_some());
-            let ran = later
-                .iter()
-                .any(|after| text(after, "event") == Some("ran") && text(after, "id") == Some(id));
+            let ran = later.iter().any(|after| {
+                text(after, "event") == Some(Ran::KIND) && text(after, "id") == Some(id)
+            });
             (script && !ran).then_some(ReadKind::ScriptYes)
         }
         _ => None,

@@ -110,8 +110,14 @@ TOML
   done
 }
 
+# unrouted: each project of the registry lists no test command, so a launch gives its shell no test
+# route.
+unrouted() {
+  sed -i '/^\[[a-z]*\]$/a test_commands = []' "$TEAM_HOME/projects.toml"
+}
+
 launches() {
-  jq -c 'select(.event == "launch") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "launch") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The id of the admission team-capacity admit made last, as admitted.json keeps it.
@@ -169,6 +175,9 @@ JSON
 JSON
   echo '{"mcpServers": {"alpha": {"command": "a"}}}' >"$code/toolkits/kit-a/.mcp.json"
   echo '{"mcpServers": {"beta": {"command": "b"}, "gamma": {"command": "c"}}}' >"$code/toolkits/kit-c/.mcp.json"
+  # The toolkit every planner's launch gets, skills-only as the real one is.
+  mkdir -p "$code/toolkits/look"
+  echo "# look" >"$code/toolkits/look/README.md"
 }
 
 run_fake() {
@@ -874,6 +883,8 @@ code_worktree() {
 @test "role settings are layered on the worker settings, permission and hook lists concatenated" {
   fake_checkout
   open_task T7
+  # The route's variables are its own test's.
+  unrouted
   run_fake T7 planner "$wt1" -- go
   assert_equal "$status" "0"
   # A planner is write-confined, so its env adds its session directory's two programs, the
@@ -1155,7 +1166,7 @@ session-records-guard block 60"
     '{"mcpServers":{"alpha":{"command":"a"},"beta":{"command":"b"},"gamma":{"command":"c"}}}'
   assert_equal "$(bg_calls | jq -c '[index("--plugin-dir") as $i | .[$i:$i + 6]]')" \
     "$(jq -cn --arg k "$code/toolkits" '[["--plugin-dir", "\($k)/kit-a", "--plugin-dir", "\($k)/kit-b", "--plugin-dir", "\($k)/kit-c"]]')"
-  assert_equal "$(launches | jq -c .toolkits)" '["kit-a","kit-b","kit-c"]'
+  assert_equal "$(launches | jq -c .toolkits)" '["kit-a","kit-b","kit-c","look"]'
 }
 
 # kit_role <kit> <role> <text>: the fake checkout's toolkit <kit> gives <role> the duty <text>, as
@@ -1174,7 +1185,7 @@ kit_role() {
   kit_role kit-b builder "- KIT-B-BUILDER-DUTY"
   run_fake T7 planner "$wt1" --toolkit kit-c --toolkit kit-b --toolkit kit-a --toolkit kit-c -- go
   assert_equal "$status" 0
-  assert_equal "$(launches | jq -c .toolkits)" '["kit-c","kit-b","kit-a","kit-c"]'
+  assert_equal "$(launches | jq -c .toolkits)" '["kit-c","kit-b","kit-a","kit-c","look"]'
   local file sha
   file=$(prompt_file)
   sha=$(git -C "${primary:?}" rev-parse origin/main)
@@ -1802,6 +1813,7 @@ logged_choices() {
   [[ ! -s $STUB_CALLS/claude.log ]]
   assert_equal "$(launches)" ""
   registry proj other
+  unrouted
   printf 'confnie = "on"\n' >>"$TEAM_HOME/projects.toml"
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
@@ -2125,14 +2137,17 @@ EOF
   if [[ $stderr == *"job tmp"* ]]; then return 1; fi
 }
 
-@test "a builder of a project with confine off or no confine key renders no shell, prefix or rustup switch, and writes no session directory" {
+@test "a builder of a project with no test command and confine off or no confine key renders no shell, prefix or rustup switch, and writes no session directory" {
   open_task T7
+  unrouted
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
   registry --first 'confine = "off"' proj other
+  unrouted
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
   registry --first 'confine = "on"' other proj
+  unrouted
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
   # Claude Code's temp directory is its own, and axi starts the shared settings' server.
@@ -2161,24 +2176,30 @@ router_line() {
   grep -F test-router "$(session_directory "$1" "$2")/bash" || true
 }
 
-@test "an unconfined builder of a project with test commands runs every shell line past the router, and none without the key" {
-  registry --first "$LISTED" proj other
-  open_task T7
-  run_bin -0 team-worker T7 builder "$wt1" -- go
+# launches_routed <commands>: a builder of T7 is launched with the router as its shell's prefix and
+# <commands> as the test commands of proj.
+launches_routed() {
   local bash
   bash=$(command -v bash)
+  run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(jq -c '[.env.CLAUDE_CODE_SHELL, .env.CLAUDE_CODE_SHELL_PREFIX]' "$(generated settings builder)")" \
     "$(jq -cn --arg bash "$bash" --arg router "${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/test-router" '[$bash, $router]')"
   assert_equal "$(test_route "$(generated settings builder)")" \
-    "$(jq -cn --arg bash "$bash" --arg commands "$(listed_lines)" '[$bash, $commands, "proj"]')"
+    "$(jq -cn --arg bash "$bash" --arg commands "$1" '[$bash, $commands, "proj"]')"
+}
+
+@test "an unconfined builder runs every shell line past the router, with its project's test commands or the default without the key, and not with an empty list" {
+  open_task T7
+  registry --first "$LISTED" proj other
+  launches_routed "$(listed_lines)"
+  registry proj other
+  # The list in force without the key, which team-cli's tests spell out.
+  launches_routed "$("$REPO_ROOT/bin/team" project proj test_commands)"
   [[ ! -e $HOME/.config/agent-team/confine ]]
-  local key
-  for key in '' 'test_commands = []'; do
-    registry ${key:+--first "$key"} proj other
-    run_bin -0 team-worker T7 builder "$wt1" -- go
-    assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
-    assert_equal "$(test_route "$(generated settings builder)")" "$NO_ROUTE"
-  done
+  registry --first 'test_commands = []' proj other
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+  assert_equal "$(test_route "$(generated settings builder)")" "$NO_ROUTE"
 }
 
 @test "a confined session of a project with test commands gets the list, and its program sends a prefixed line to the router" {
@@ -2313,7 +2334,8 @@ write_confined() {
   open_topic T7
   run_bin -0 team-worker T7 topic "$wt1" -- go
   write_confined topic topic.proj "$(role_writes topic T7-topic)"
-  # A builder beside them keeps the key's word, here none.
+  # A builder beside them keeps the key's word, here none, and with no test command has no route.
+  unrouted
   open_task T7
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
@@ -2434,33 +2456,37 @@ t0_writes() {
 # rust-analyzer is declared in the plugin's manifest, which Claude Code reads from the plugin
 # directory, so the toolkit adds no MCP server for any role (tests/toolkits/rust.test.mjs).
 @test "the rust toolkit adds its plugin directory and no MCP server, for the planner, the builder and the reviewer" {
-  local role
+  local role kits
   open_task T7
   for role in planner builder reviewer; do
     echo "role: $role" >&2
+    kits='["rust"]'
+    [[ $role != planner ]] || kits='["rust","look"]'
     run_bin -0 team-worker T7 "$role" "$wt1" --toolkit rust -- go
     assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
       "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/rust"]')"
     assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.$role.proj.json")" '{"mcpServers":{}}'
-    assert_equal "$(launches | tail -n 1 | jq -c .toolkits)" '["rust"]'
+    assert_equal "$(launches | tail -n 1 | jq -c .toolkits)" "$kits"
   done
 }
 
 # The language servers are declared in the plugin's manifest, as rust's is. The user-level installs
 # of Anthropic's two language server plugins are off for each role, with the toolkit or without it.
 @test "the lsp toolkit adds its plugin directory alone and no MCP server, and the settings turn Anthropic's LSP plugins off, for the planner, the builder and the reviewer" {
-  local role off='[false,false]'
+  local role kits off='[false,false]'
   local plugins='[.enabledPlugins["typescript-lsp@claude-plugins-official", "pyright-lsp@claude-plugins-official"]]'
   open_task T7
   for role in planner builder reviewer; do
     echo "role: $role" >&2
+    kits='["lsp"]'
+    [[ $role != planner ]] || kits='["lsp","look"]'
     run_bin -0 team-worker T7 "$role" "$wt1" -- go
     assert_equal "$(jq -c "$plugins" "$(generated settings "$role")")" "$off"
     run_bin -0 team-worker T7 "$role" "$wt1" --toolkit lsp -- go
     assert_equal "$(bg_calls | tail -n 1 | jq -c '[.[indices("--plugin-dir")[] + 1]]')" \
-      "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/lsp"]')"
+      "$(jq -cn --arg k "$REPO_ROOT/toolkits" --argjson kits "$kits" '$kits | map("\($k)/\(.)")')"
     assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.$role.proj.json")" '{"mcpServers":{}}'
-    assert_equal "$(launches | tail -n 1 | jq -c .toolkits)" '["lsp"]'
+    assert_equal "$(launches | tail -n 1 | jq -c .toolkits)" "$kits"
     assert_equal "$(jq -c "$plugins" "$(generated settings "$role")")" "$off"
   done
 }
@@ -2644,27 +2670,67 @@ again() {
     T7 builder "$wt1" --toolkit rust -- "$brief_prompt"
 }
 
+@test "a planner's and a topic session's launch gets the look toolkit its project does not list, after any given and never twice" {
+  local kits=$REPO_ROOT/toolkits request role
+  open_task T7
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  assert_equal "$(plugin_dirs)" "$(jq -cn --arg k "$kits" '["\($k)/look"]')"
+  assert_equal "$(launches | jq -c .toolkits)" '["look"]'
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" '{"mcpServers":{}}'
+  # After a toolkit the launch was given, and once when it was given by hand or carried from an
+  # earlier launch.
+  again T7
+  run_bin -0 team-worker T7 planner "$wt1" --toolkit browser -- go
+  assert_equal "$(plugin_dirs)" "$(jq -cn --arg k "$kits" '["\($k)/browser", "\($k)/look"]')"
+  assert_equal "$(launches | jq -c .toolkits)" '["browser","look"]'
+  again T7
+  run_bin -0 team-worker T7 planner "$wt1" --toolkit look --toolkit browser -- go
+  assert_equal "$(launches | jq -c .toolkits)" '["look","browser"]'
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_topic T7
+  run_bin -0 team-worker T7 topic "$wt1" -- go
+  assert_equal "$(plugin_dirs)" "$(jq -cn --arg k "$kits" '["\($k)/look"]')"
+  assert_equal "$(launches | jq -c .toolkits)" '["look"]'
+  # No other session gets it unasked: a builder, a reviewer, an ops session, nor T0, the load check.
+  for role in builder reviewer; do
+    again T7
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$role: $(plugin_dirs)" "$role: []"
+  done
+  again T7
+  ops_stub
+  request=$(ops_request "$OPS_COORDINATOR")
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  assert_equal "$(plugin_dirs)" "$(jq -cn --arg k "$kits" '["\($k)/prod-read"]')"
+  run_bin -0 team-worker T0 planner "$wt1" -- go
+  assert_equal "$(plugin_dirs)" '[]'
+}
+
 @test "a ticket builder, a launch with no brief record and a reviewer get no delivery toolkit; given spec-review unlisted they launch with it, and another unlisted toolkit is refused as before" {
   unlist spec-review rust
   local unlisted="toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, lsp, kit-a, kit-b, kit-c): $UNLISTED"
-  # launch: "<role> <template, or none for a prompt naming no brief>"
-  local launch role template prompt
+  # launch: "<role> <template, or none for a prompt naming no brief>"; own: what the role's launch
+  # gets unasked, a planner's look.
+  local launch role template prompt own
   for launch in "builder builder-ticket" "builder builder-merge-base" "builder resume" "builder none" \
     "reviewer reviewer" "reviewer builder-deliver" "planner builder-deliver"; do
     read -r role template <<<"$launch"
     prompt=go
+    own='[]'
+    [[ $role != planner ]] || own='["look"]'
     if [[ $template != none ]]; then
       template_brief T7 "$template"
       prompt=$brief_prompt
     fi
     again T7
     run_bin -0 team-worker T7 "$role" "$wt1" -- "$prompt"
-    assert_equal "$launch: $(plugin_dirs) $(launches | jq -c .toolkits)" "$launch: [] []"
+    assert_equal "$launch: $(plugin_dirs | jq -c 'map(sub(".*/"; ""))') $(launches | jq -c .toolkits)" "$launch: $own $own"
     # The exemption: a skills-only toolkit needs no line in the project's list, on any launch.
     again T7
     run_bin -0 team-worker T7 "$role" "$wt1" --toolkit spec-review -- "$prompt"
-    assert_equal "$launch: $(plugin_dirs)" "$launch: $(jq -cn --arg k "$REPO_ROOT/toolkits" '["\($k)/spec-review"]')"
-    assert_equal "$launch: $(launches | jq -c .toolkits)" "$launch: [\"spec-review\"]"
+    assert_equal "$launch: $(plugin_dirs)" \
+      "$launch: $(jq -cn --arg k "$REPO_ROOT/toolkits" --argjson own "$own" '["spec-review"] + $own | map("\($k)/\(.)")')"
+    assert_equal "$launch: $(launches | jq -c .toolkits)" "$launch: $(jq -cn --argjson own "$own" '["spec-review"] + $own')"
     # rust has hooks/, so it is checked against the list, alone or beside spec-review.
     again T7
     refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit rust -- "$prompt"
@@ -2692,8 +2758,8 @@ skills_only_kit() {
   open_task T7
   run_fake T7 planner "$wt1" --toolkit kit-s -- go
   assert_equal "$status" 0
-  assert_equal "$(plugin_dirs)" "$(jq -cn --arg k "$code/toolkits" '["\($k)/kit-s"]')"
-  assert_equal "$(launches | jq -c .toolkits)" '["kit-s"]'
+  assert_equal "$(plugin_dirs)" "$(jq -cn --arg k "$code/toolkits" '["\($k)/kit-s", "\($k)/look"]')"
+  assert_equal "$(launches | jq -c .toolkits)" '["kit-s","look"]'
   # Nothing but a README is skills-only too, and so is the kit with no evals.
   mkdir "$code/toolkits/kit-r"
   echo "# kit" >"$code/toolkits/kit-r/README.md"
@@ -2708,7 +2774,7 @@ skills_only_kit() {
   for kit in kit-r kit-n; do
     again T7
     run_fake T7 planner "$wt1" --toolkit "$kit" -- go
-    assert_equal "$kit: $status $(launches | jq -c .toolkits)" "$kit: 0 [\"$kit\"]"
+    assert_equal "$kit: $status $(launches | jq -c .toolkits)" "$kit: 0 [\"$kit\",\"look\"]"
   done
 
   # Each variant is the skills-only kit with one change, which puts it back under the allow list.
@@ -2868,9 +2934,10 @@ skills_only_kit() {
   assert_equal "$(bg_calls | wc -l) $(wc -l <"$TEAM_HOME/ledger.jsonl")" "$calls $logged"
 }
 
-@test "the help states the delivery toolkits, the skills-only exemption, its reason and the property" {
+@test "the help states the delivery toolkits, the look toolkit, the skills-only exemption, its reason and the property" {
   run_bin -0 team-worker --help
   assert_contains "$output" "A builder's launch whose brief's template is builder-deliver, builder-round or builder-fix gets"
+  assert_contains "$output" "A planner's and a topic session's launch gets the look toolkit the same way, and T0 only by name."
   assert_contains "$output" "A skills-only toolkit needs no line in its project's toolkits list, on any launch"
   assert_contains "$output" "the list keeps MCP servers and
 production access per project, and a skills-only toolkit starts"
@@ -2906,6 +2973,8 @@ production access per project, and a skills-only toolkit starts"
         echo "the $role settings deny $tool, which workers use" >&2 && return 1
       fi
     done
+    # A question of looks is drawn by the look toolkit's skill, so the general one stays off.
+    assert_equal "$role: $(jq -r .skillOverrides.prototype "$settings")" "$role: off"
   done
   assert_equal "$(jq -c '.skillOverrides | [.lavish, .loop, .implement, .["code-review"]]' "$settings")" '["off","off","off",null]'
   # A brief that names a skill or tool the settings take away fails the check.
@@ -4097,7 +4166,7 @@ LINES
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
   # T278's A4b: the refusal is logged here, the task's room park, with the admission's line and
   # the refused launch's brief, which the coordinator no longer logs.
-  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T7","event":"paused","cause":"room","role":"reviewer","reason":"no room for session:reviewer at full (90%): 0.0 GiB of 0.3 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team'"'"'s work shrinks or the level rises","brief":"brief-review"}'
   run_bin -0 team-log --check
 
@@ -4161,7 +4230,7 @@ LINES
   assert_equal "$stderr" "team-worker: $says"
   assert_equal "$(bg_calls)" ""
   assert_equal "$(launches)" ""
-  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     "$(jq -cn --arg says "$says" '{task: "T7", event: "paused", cause: "limit", role: "reviewer", reason: $says, brief: "brief-review"}')"
   run_bin -0 team-log --check
 
@@ -4241,11 +4310,11 @@ EOF
   local id
   id=$(admitted_id)
   assert_equal "$(launches | jq -r .admission)" "$id"
-  # The session, once the reading holds it, is reserved by its own admission and nothing else.
+  # The session, once the reading holds it, is reserved at its use, its admission by nothing.
   session_reading T7 builder 4f2a9c1e
   run_bin -0 --separate-stderr team-capacity status --json
-  assert_equal "$(jq -c '[.reserved.items[] | select(.part == "admissions") | [.kind, .task, .name, .admission]]' <<<"$output")" \
-    "[[\"session:builder\",\"T7\",\"4f2a9c1e\",\"$id\"]]"
+  assert_equal "$(jq -c '[.reserved.items[] | [.part, .kind, .task, .name]]' <<<"$output")" \
+    '[["sessions_use","session:builder","T7","4f2a9c1e"],["runs","room",null,"kept for runs"]]'
 }
 
 @test "a release that fails is a warning, and the launch exits with its own failure" {
@@ -4274,8 +4343,8 @@ T9 {event: "done", role: "reviewer", session: "6c6c6c6c"}
 LINES
   echo '[{"id": "6c6c6c6c", "name": "T9-reviewer", "status": "idle"}]' >"$STUB_FIXTURES/agents.json"
   stop_stub
-  # The finished reviewer uses 0.4 GiB, reserved with a 0.1 GiB spike allowance; the budget, 0.8
-  # GiB, leaves 0.3 GiB beside them, and a reviewer needs 0.5 GiB.
+  # The finished reviewer uses 0.4 GiB, reserved with 1.5 GiB of room kept for runs beside it, past
+  # the budget of 0.8 GiB; with no session left there is no room, and a reviewer needs 0.5 GiB.
   : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
   capacity_room $((819 * 1048576))
   jq -c '.tasks = [{task: "T9", memory: 429496730, cpu: null, cpu_nsec: null, stacks: [],
@@ -4897,9 +4966,10 @@ log_services = ["web"]
 TOML
 }
 
-# stack_labels <settings file>: the TEAM_ variables of the file's env, as one JSON object.
+# stack_labels <settings file>: the TEAM_ variables of the file's env but the test route's, as one
+# JSON object.
 stack_labels() {
-  jq -c '.env | with_entries(select(.key | startswith("TEAM_")))' "$1"
+  jq -c '.env | with_entries(select(.key | startswith("TEAM_") and (startswith("TEAM_TEST_") | not)))' "$1"
 }
 
 @test "a planner's, builder's, ticket builder's and reviewer's shells carry the labels team-stack up gives the task's stack, on a project with a stack block" {

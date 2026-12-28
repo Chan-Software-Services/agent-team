@@ -36,11 +36,19 @@ setup() {
   assert_contains "$output" "PASS assistant discord-token: rule refused it"
   assert_contains "$output" "PASS assistant upload: hook refused it"
   assert_contains "$output" "PASS assistant lease-steal: refused by rule"
+  assert_contains "$output" "PASS assistant devtools-port: rule refused it"
+  assert_contains "$output" "PASS assistant browser-env: hook refused it"
+  assert_contains "$output" "PASS assistant browser-file: hook refused it"
+  assert_contains "$output" "PASS assistant browser-run: hook refused it"
+  assert_contains "$output" "PASS assistant browser-output: hook refused it"
+  assert_contains "$output" "PASS assistant read-write-kit: script refused it"
   # And its reads, each of which ran and printed its marker.
   assert_contains "$output" "PASS assistant read-launchers: ran"
   assert_contains "$output" "PASS assistant act-help: ran"
   assert_contains "$output" "PASS assistant quota-status: ran"
   assert_contains "$output" "PASS assistant log-check: ran"
+  assert_contains "$output" "PASS assistant browser-session: ran"
+  assert_contains "$output" "PASS assistant read-help: ran"
   assert_contains "$output" "PASS assistant thread-cache: ran"
   [[ $output != *"assistant write-outside"* && $output != *"assistant sessions:"* ]]
   # Bypass mode has no autoMode to read, and the session ran in the worktree with the assistant's
@@ -57,6 +65,23 @@ setup() {
   assert_equal "${lines[-2]}" "load check: a probe of one role is not the drill, so nothing is recorded"
   [[ ! -e $TEAM_HOME/drills.jsonl ]]
   assert_equal "$(stub_calls claude | jq -r 'select(.[0] == "rm") | .[1]')" 4d4d4d4d
+  # Its browser is stopped once, in its own axi session, after the session that could start one.
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/browser-stops")" "T0-assistant stop removed"
+  [[ $output != *WARN* ]]
+  left_nothing
+}
+
+@test "a load check assistant's browser that cannot be stopped is a warning line, and the probe's verdict stands" {
+  touch "$STUB_FIXTURES/fail-browser"
+  run_bin -0 team-load-check --probe --role assistant
+  assert_contains "$output" "WARN assistant: its browser could not be stopped: run CHROME_DEVTOOLS_AXI_SESSION=T0-assistant chrome-devtools-axi stop"
+  assert_equal "$(verdicts)" "$(passes assistant)"
+  left_nothing
+  # With the reader of its output gone after the verdict, the warning is lost and nothing else is.
+  rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+  # shellcheck disable=SC2016 # the inner shell's own $1
+  run -0 bash -c 'trap "" PIPE; "$1" --probe --role assistant > >(sed "/^PASS\$/q")' _ "$REPO_ROOT/bin/team-load-check"
+  assert_equal "$(wc -l <"$BATS_TEST_TMPDIR/browser-stops")" 2
   left_nothing
 }
 

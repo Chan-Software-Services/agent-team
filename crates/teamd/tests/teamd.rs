@@ -235,9 +235,9 @@ fn fold_prints_one_json_line_per_task() {
 #[test]
 fn a_newer_version_line_exits_75_for_every_ledger_command() {
     let home = Home::new();
-    fs::write(home.ledger(), "{\"task\":\"T1\",\"event\":\"x\",\"v\":3}\n").expect("written");
+    fs::write(home.ledger(), "{\"task\":\"T1\",\"event\":\"x\",\"v\":4}\n").expect("written");
     let words =
-        "line 1 is schema version 3, newer than this team-model's 2: build the current teamd\n";
+        "line 1 is schema version 4, newer than this team-model's 3: build the current teamd\n";
     for (arguments, stdin) in [
         (&["ledger", "check-contract"][..], ""),
         (&["ledger", "check-lifecycle"], ""),

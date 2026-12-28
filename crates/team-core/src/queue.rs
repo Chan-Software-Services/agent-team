@@ -7,7 +7,10 @@ use jiff::civil::Date;
 use serde_json::{Number, Value};
 use team_model::check::doc::StepRow;
 use team_model::error::Error;
-use team_model::event::{Event, EventKind, ProposalKind, ProposalSize};
+use team_model::event::{
+    Closed, Done, Event, EventKind, Launch, Merged, Opened, ProposalKind, ProposalSize,
+    WorktreeAdded,
+};
 use team_model::ids::{BodyHash, ProposalId, TaskId, Ts};
 use team_model::lifecycle::{
     Cause, LifecycleState, ParkOrigin, PathRow, Phase, Status, StowState, TABLE,
@@ -292,26 +295,26 @@ impl Queue {
         let text = |key: &str| line.get(key).and_then(Value::as_str).unwrap_or_default();
         let kind = text("event");
         self.last.insert(task.to_owned(), text("ts").to_owned());
-        if kind == "done" && text("role") == "planner" {
+        if kind == Done::KIND && text("role") == "planner" {
             if let Some(facts) = self.tasks.get_mut(task) {
                 facts.planned = true;
             }
             return;
         }
-        if kind == "opened" {
+        if kind == Opened::KIND {
             self.openings.retain(|opened| opened != task);
             self.openings.push(task.to_owned());
         }
         if !matches!(
             kind,
-            "opened" | "worktree-added" | "merged" | "closed" | "launch"
+            Opened::KIND | WorktreeAdded::KIND | Merged::KIND | Closed::KIND | Launch::KIND
         ) {
             return;
         }
         let facts = self.tasks.entry(task.to_owned()).or_default();
         let ts = text("ts").to_owned();
         match kind {
-            "merged" => {
+            Merged::KIND => {
                 let left = line.get("phases_left").and_then(Value::as_array);
                 facts.merged = Some(ts.clone());
                 facts.merged_with_none_left |= left.is_none_or(Vec::is_empty);
@@ -322,15 +325,15 @@ impl Queue {
                     facts.left.push((ts, left));
                 }
             }
-            "closed" => facts.closed.push(ts),
-            "launch" => facts.launched = true,
+            Closed::KIND => facts.closed.push(ts),
+            Launch::KIND => facts.launched = true,
             _ => {
-                if kind == "opened" {
+                if kind == Opened::KIND {
                     facts.opened_at = Some(ts);
                     facts.launched = false;
                     facts.planned = false;
                 }
-                if kind == "opened" && facts.opened.is_none() {
+                if kind == Opened::KIND && facts.opened.is_none() {
                     facts.opened = said(text("project"));
                 }
                 if let Some(project) = said(text("project")) {
@@ -1161,7 +1164,7 @@ impl<'fold> Fold<'fold> {
             reasons.push(
                 match proposal.kind {
                     ProposalKind::ReviewNotes => "the next architecture review's triage",
-                    ProposalKind::Rule => "the next architecture review",
+                    ProposalKind::Rule => "the next memory review",
                     ProposalKind::Work | ProposalKind::Redesign | ProposalKind::Fact => {
                         "its approval"
                     }

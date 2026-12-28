@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use team_model::canonical::{RepoMoves, as_read};
 use team_model::error::{Class, Error, PlatformReason};
+use team_model::event::{BranchRenamed, Launch, Merged, Opened, WorktreeAdded};
 use team_model::ids::TaskId;
 use team_model::models::RESUMES;
 use team_model::plan::whole_by_its_pr;
@@ -224,7 +225,7 @@ fn on_the_whole_task(
     let events = task_events(context, task, "ticket-done")?;
     let Some(launch) = events
         .iter()
-        .rfind(|event| kind(event) == "launch" && text(event, "session") == session)
+        .rfind(|event| kind(event) == Launch::KIND && text(event, "session") == session)
     else {
         return Ok(false);
     };
@@ -266,7 +267,7 @@ fn resumed_template<'event>(
         .and_then(|path| Path::new(path).file_stem()?.to_str());
     Ok(events
         .iter()
-        .rfind(|event| kind(event) == "launch" && resumed == Some(text(event, "brief")))
+        .rfind(|event| kind(event) == Launch::KIND && resumed == Some(text(event, "brief")))
         .map_or("", |launch| text(launch, "template")))
 }
 
@@ -332,7 +333,7 @@ fn project_of(
 ) -> Result<String, Unlogged> {
     let mut projects: Vec<&str> = Vec::new();
     for event in events {
-        if matches!(kind(event), "opened" | "worktree-added")
+        if matches!(kind(event), Opened::KIND | WorktreeAdded::KIND)
             && let Some(project) = event.get("project").and_then(Value::as_str)
             && !projects.contains(&project)
         {
@@ -382,8 +383,10 @@ fn task_branch<'event>(events: &'event [Value], project: &str) -> &'event str {
     events
         .iter()
         .rfind(|event| {
-            matches!(kind(event), "opened" | "worktree-added" | "branch-renamed")
-                && event.get("project").and_then(Value::as_str) == Some(project)
+            matches!(
+                kind(event),
+                Opened::KIND | WorktreeAdded::KIND | BranchRenamed::KIND
+            ) && event.get("project").and_then(Value::as_str) == Some(project)
                 && event.get("ticket").is_none_or(Value::is_null)
         })
         .and_then(|event| event.get("branch"))
@@ -464,7 +467,7 @@ fn carried(
     let phases_left = events
         .iter()
         .rfind(|event| {
-            kind(event) == "merged"
+            kind(event) == Merged::KIND
                 && event.get("phases_left").is_some_and(Value::is_array)
                 && event
                     .get("project")

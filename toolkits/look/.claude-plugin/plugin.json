@@ -1,0 +1,8 @@
+{
+  "name": "look",
+  "version": "0.1.0",
+  "description": "For a planner or a topic session: the draw-options skill, which draws a question of looks as pictures of a standalone page and keeps the option Daniel picks. No MCP server, hook or script.",
+  "author": {
+    "name": "Daniel Chan"
+  }
+}

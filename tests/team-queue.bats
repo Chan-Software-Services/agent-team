@@ -93,7 +93,7 @@ logged() {
   local hash
   hash=$(sha256sum "$BATS_TEST_TMPDIR/body.md" | cut -d' ' -f1)
   assert_equal "$(cat "$TEAM_HOME/proposals/$hash.md")" "# a body"
-  assert_equal "$(jq -c 'select(.event == "proposal-proposed") | del(.ts, .prev, .v)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed") | del(.ts, .prev, .v, .writer)' "$TEAM_HOME/ledger.jsonl")" \
     "{\"task\":\"team\",\"event\":\"proposal-proposed\",\"proposal\":\"node-pin\",\"kind\":\"work\",\"project\":\"proj\",\"summary\":\"pin Node 24\",\"priority\":2,\"size\":\"M\",\"body\":\"$hash\"}"
   run_bin -1 --separate-stderr team queue propose node-pin --project proj --summary "again" \
     --body "$BATS_TEST_TMPDIR/body.md"
@@ -554,7 +554,7 @@ d-after: after names T99, which was never proposed"
   run_bin -0 --separate-stderr team queue ready a-one
   assert_equal "$output" "a-one is ready: its waits are cleared"
   assert_equal "$stderr" ""
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .prev, .v)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .prev, .v, .writer)')" \
     '{"task":"team","event":"proposal-amended","proposal":"a-one","after":[],"waits":""}'
   run_bin -0 team queue propose b-two --project proj --summary "the second" \
     --body "$BATS_TEST_TMPDIR/body.md" --after "T5 merged"

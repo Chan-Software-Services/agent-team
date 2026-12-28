@@ -42,7 +42,7 @@ channels() {
 
 # The ledger's lines of <kind>, with no ts, one per line: logged <kind>
 logged() {
-  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The ledger's events from line <n> on, one kind per line: kinds_from <n>

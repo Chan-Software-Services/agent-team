@@ -55,6 +55,7 @@ fn layout(pid: Option<u32>) -> Layout {
 
 fn chained(before: &str, event: &str) -> String {
     let mut object: serde_json::Map<String, Value> = serde_json::from_str(event).expect("an event");
+    object.insert("writer".to_owned(), Value::from("team-log"));
     object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
     object.insert(
         "prev".to_owned(),
@@ -493,7 +494,7 @@ fn effect_lines(served: &Served) -> Vec<Value> {
         .skip(1)
         .map(|mut line| {
             let object = line.as_object_mut().expect("an object");
-            for stamp in ["ts", "v", "prev", "key"] {
+            for stamp in ["ts", "v", "writer", "prev", "key"] {
                 if stamp != "key" || object.get("event") != Some(&json!("effect-claimed")) {
                     object.remove(stamp);
                 }
