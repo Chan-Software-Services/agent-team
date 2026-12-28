@@ -97,7 +97,7 @@ The team's Docker containers are measured by `docker stats`, which has no swap f
 A cgroup's working set (`bin/lib/working-set.awk`) is its `memory.current` less the reclaimable page cache, `memory.stat`'s `file` less `shmem`, never below 0, and its use is that plus its swap, `memory.swap.current` (0 where the file is absent).
 `memory.current` and `MemoryPeak` count that cache too, which the kernel drops first and which outlives the work that read it: on home-pc on 2026-11-09 T239's planner, finished and idle, held 4.7 GiB this way, and its slice, once it stopped, still 4.1 GiB, all `file` and no `anon`, so launches were refused at 16.3 GiB of 17.5 GiB reserved while the team's processes used about 1.3 GiB.
 Every cgroup the team reads is read so: each session's scope, each task's slice, each run's scope and the gate's daemon (`team-capacity`), a run's samples (`team-heavy`), and the team's slice (`team-level`); a cgroup `team-capacity` cannot read counts as off Linux, by its processes' memory as the two next lines say it, a run's look that cannot read its scope reads nothing, and a slice `team-level` cannot read has no known use.
-The reading's `team` total is its processes' memory and its stacks' (`docker stats`' use, which leaves the inactive page cache out), and `others` the total less `MemAvailable` less that, so neither counts the cache either.
+The reading's `team` total is its processes' memory (those in a team path or descended from one, and on Linux every one in `agent-team.slice`) and its stacks' (`docker stats`' use, which leaves the inactive page cache out), and `others` the total less `MemAvailable` less that, so neither counts the cache either.
 A process's memory in a reading is its proportional set size on Linux where it can be read (the `Pss:` line of `/proc/<pid>/smaps_rollup`), else its resident memory: on macOS, and on Linux for a kernel thread, another user's process and one that ended between the reads; its swap is its `SwapPss:` line (0 when missing), which a task's, session's, run's and gate's use add to its memory.
 Resident memory counts a page that several processes map once for each of them, so the sum over the team's processes ran high and `others` low: on home-pc on 2026-11-15, with 101 team processes, the team's memory was 5.5 GiB by resident memory and 3.7 GiB by proportional set size.
 The test seam `TEAM_READING_PSS` names a file read in place of `/proc`'s, one `<pid><TAB><KiB>` per line with an optional third column, the process's swap in KiB, on Linux with no `TEAM_READING_PROCS`.
@@ -178,6 +178,23 @@ The coordinator and Daniel's own sessions are never in the slice.
 A browser a worker starts stays in the scope it was started in, its session's or its `team-heavy` run's, because the session's environment names no D-Bus session bus (`DBUS_SESSION_BUS_ADDRESS` is `disabled:` in every worker's settings but an ops launch's, which starts no browser): Chromium otherwise asks the user manager to move it into an `app-*.scope` in `app.slice`, which has no limit.
 The walk view's unit, `agent-team-walk-view`, is started with the user manager's own environment, bus included, so `walk-view` gives its Chromium none, and it stays in the unit, under its `MemoryMax`.
 
+## The compile server
+
+A compile that goes through sccache runs under sccache's one server on the machine, which every task's builds share.
+On Linux that server runs in the user unit `agent-team-sccache.service`, in `agent-team.slice` and in no session's scope, so a session's end does not end it and the level's limits hold its compiles.
+`bin/lib/sccache-server.sh` starts it before `tests/run rust`, at the start of a session with the rust toolkit and before a `teamd` build whose `RUSTC_WRAPPER` names sccache, and does nothing where the unit already runs, without a user manager, or in a planner's or a reviewer's environment, whose server is its own.
+A client that finds no server starts one in its own session, so the unit never idles out; while a unit that died waits to be started again, such a client's server holds the port until it idles out or is stopped, and `team-capacity check` names it.
+The start never stops or replaces a server it did not start.
+The unit on the machine's port gets none of its starter's `SCCACHE_*` variables: a setting it is to have goes in sccache's config file or in the user manager's environment.
+
+sccache counts its compile jobs once, at its start, from the processors it may use, and reads no setting or `MAKEFLAGS` for them.
+It caps that count at the whole cores of a CPU quota above it, which for a slice of under two cores is one compile at a time for the whole machine.
+So the unit is bound to as many processors as twice the cores the slice's quota allows, rounded up, at least 4 and at most all of them, and the slice's cgroup is hidden from it; the kernel holds the slice's quota all the same.
+The count and the `sccache` binary are read when the unit starts, so a level change or a new `sccache` reaches it at its next start (`systemctl --user stop agent-team-sccache.service` while no build runs, then any of the three starts).
+
+A compile the server runs, and its memory, count to `agent-team.slice` and to no task's own slice, and a reading counts them as the team's.
+The unit's `MemoryMax` is 2 GiB a job and it gets no swap; a compile that meets the limit is killed, its build fails saying "Compiler killed by signal 9", nothing goes in the cache, and the server goes on.
+
 ## Placement
 
 A worker session is the claude daemon's child (the daemon, then the session's `bg-pty-host`, then the session), never `team-worker`'s, so it cannot be started inside the slice.
@@ -202,7 +219,7 @@ The tests use a stub for the `busctl` call; a worker probes the user manager onl
 
 The heartbeat's `capacity` step runs `team-capacity sample` on the lease holder every run, every 5 minutes, then, when that went well, `team-capacity load --json` for the health record ("Full cores" below), then `team-capacity place --quiet`, which places again any live team session outside its slice (one the claude daemon restarted, say, as "Placement" says).
 Each reading goes to `~/.local/state/agent-team/capacity/readings.jsonl`, kept for 24 hours.
-Its machine's part (`bin/lib/reading.sh`) is the memory, what the other programs use, the 5-minute load average (`load: {five, cpus}`, null when it cannot be read) and the team's processes, found by their working directory and their descent, their CPU read against a snapshot of the last reading's, `procs.tsv` beside the readings.
+Its machine's part (`bin/lib/reading.sh`) is the memory, what the other programs use, the 5-minute load average (`load: {five, cpus}`, null when it cannot be read) and the team's processes, found by their working directory, their descent and, on Linux, their place in `agent-team.slice`, their CPU read against a snapshot of the last reading's, `procs.tsv` beside the readings.
 A snapshot misses a process that started and ended between two readings (a test, a compiler, a `shellcheck`), so on Linux the team's CPU is its slice's instead: each reading keeps `agent-team.slice`'s `CPUUsageNSec` as `team_cpu_nsec` (null off Linux, when the user manager does not answer, or with no counter).
 With a snapshot and that counter in this reading and the newest stored one, `cpu.team` is the counter's rise (all of it when it fell), plus the team's processes outside the slice since the snapshot, over the seconds, plus the stacks' share of a core, and `cpu.others` leaves out every process in the slice; else both are the processes' sums.
 On top of it, each reading says each task's use:
@@ -577,6 +594,7 @@ It fails when the user's systemd does not answer or its cgroup does not delegate
 It fails on a `capacity.json` or a `level.jsonl` line that is malformed, naming it.
 It warns when the slice or a gate daemon's drop-in is not installed as `install` writes it (`team-capacity install`, Daniel's yes), when the gate's daemon still runs outside the slice or on another GitHub login than its drop-in names (its restart waits on a pipeline), when a live team session runs outside its task's slice (`team-capacity place`, or the heartbeat's next run), and on the lease holder when no reading is under 15 minutes old (the `capacity` step's lines in the heartbeat log say why).
 It warns, naming `team-capacity place`, when a process in `agent-team.slice` runs below the team's OOM priority 1000 ("<n> team process(es) in agent-team.slice run below the team's OOM priority 1000 (the lowest at <value>)"), on Linux only.
+On Linux it warns when a server listens on the compile server's port while the team's unit is not active ("a compile server that is not the team's listens on port <n>, under the limits of whoever started it"; "The compile server").
 It warns on what the task slots left, which nothing reads since levels replaced them: `~/.config/agent-team/slots.json`, `~/.local/state/agent-team/slots/` (their readings) and `~/.local/state/agent-team/slots.lock`, naming whichever are present, its fix `rm -r` of them.
 On Linux with the slice installed it warns, naming `team-level apply`, when the limits last applied are missing or another mode and level's than the record's, or the slice's CPU quota is not theirs, as after a reboot.
 On Linux the passing reason, after the level's words, is "systemd backend: agent-team.slice holds the team, <n> live team session(s) in it".

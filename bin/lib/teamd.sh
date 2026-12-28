@@ -36,6 +36,8 @@
 # directory is not used, and the worktree builds. The primary checkout always builds its own.
 # Nothing runs from the store, so a build dropped from it is one no process runs.
 # A build runs cargo with no TMPDIR, unless RUSTC_WRAPPER is set empty (teamd_unset_cargo_tmpdir).
+# Where RUSTC_WRAPPER names sccache, it has the team's compile server started first. It sources
+# bin/lib/sccache-server.sh for that, whose header lists what it provides.
 # It sets TEAM_CODE, the code checkout: the directory above this file's bin/, or, when that
 # directory is a copy of a checkout's bin/ that a team-merge runs from (code_snapshot in
 # bin/lib/code-follow.sh), the checkout its snapshot-of file names; and TEAM_SNAPSHOT, that copy's
@@ -66,11 +68,12 @@
 #   teamd_unset_cargo_tmpdir
 #                       unsets TMPDIR, for the shell that is about to run cargo, unless
 #                       RUSTC_WRAPPER is set empty: a build here, and tests/run's Rust check. An
-#                       sccache server keeps the environment of the compile that started it and
-#                       makes every later compile's temporary files, from any session, under that
-#                       TMPDIR, so one that is empty, unwritable or deleted later fails them all
-#                       until the server stops. RUSTC_WRAPPER set empty reaches no server; a
-#                       planner's or reviewer's session, whose writes are confined, sets it so.
+#                       sccache server a compile starts itself (the team's unit takes no TMPDIR)
+#                       keeps that compile's environment and makes every later compile's temporary
+#                       files, from any session, under its TMPDIR, so one that is empty, unwritable
+#                       or deleted later fails them all until the server stops. RUSTC_WRAPPER set
+#                       empty reaches no server; a planner's or reviewer's session, whose writes are
+#                       confined, sets it so.
 #   teamd_current       true when the checkout's teamd, team and door-discord are each current.
 #   teamd_sources_changed <from> <to>
 #                       true when a source differs between the checkout's commits <from> and <to>.
@@ -117,6 +120,11 @@ if [[ -f $TEAM_CODE/snapshot-of ]]; then
   # shellcheck disable=SC2034 # read by team-merge
   TEAM_SNAPSHOT=$TEAM_CODE
   IFS= read -r TEAM_CODE <"$TEAM_SNAPSHOT/snapshot-of" || true
+fi
+# The file beside this one; where this one was copied alone, a build starts no compile server.
+if [[ -f ${BASH_SOURCE[0]%/*}/sccache-server.sh ]]; then
+  # shellcheck source=sccache-server.sh
+  source "${BASH_SOURCE[0]%/*}/sccache-server.sh"
 fi
 # The checkout the binaries built here take for their code directory, when it is not the one they
 # are built in: teamd_prebuild names it in the copy it builds.
@@ -345,6 +353,7 @@ _teamd_locked_build() {
   # The crates compile their code directory in (team_api::paths::code_dir).
   local teamd_build_env=(env -u TEAM_BUILD_CODE_DIR)
   [[ -z $_teamd_serves ]] || teamd_build_env=(env "TEAM_BUILD_CODE_DIR=$_teamd_serves")
+  ! declare -F team_sccache_ensure >/dev/null || team_sccache_ensure
   # cargo's children (an sccache server) may outlive it: none of them holds the lock.
   (cd "$TEAM_CODE" && teamd_unset_cargo_tmpdir && "${teamd_build_env[@]}" cargo build --release --locked --bin teamd --bin team --bin door-discord -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
   if ((rc == 0)) && [[ -x $target/release/$1 ]]; then

@@ -86,7 +86,7 @@ describe("the rust toolkit", () => {
     assert.deepEqual(hooks.hooks.SessionStart, [{ hooks: [{
       type: "command",
       command: '"${CLAUDE_PLUGIN_ROOT}/scripts/rust-session"',
-      timeout: 10,
+      timeout: 20,
     }] }]);
     assert.deepEqual(hooks.hooks.PostToolUse, [{ matcher: "Edit|Write|MultiEdit", hooks: [{
       type: "command",
@@ -415,6 +415,7 @@ cargo-deny() {
   [[ $* != *rust-deny* ]] || { echo 'refused-license GPL-3.0-only'; return 1; }
 }
 budget_jobs() { :; }
+team_sccache_ensure() { :; }
 teamd_unset_cargo_tmpdir() { :; }
 fetch_advisories() { :; }
 run_rust() {
