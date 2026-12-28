@@ -24,7 +24,7 @@ scan_markers() {
 
 # The ledger's lines with no stamps, one JSON line each, an effect's settle with no detail.
 logged_lines() {
-  jq -c 'del(.ts, .v, .prev) | if .event == "effect-settled" then del(.detail) else . end' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'del(.ts, .v, .writer, .prev) | if .event == "effect-settled" then del(.detail) else . end' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The details of the ledger's effect settles, one a line.
@@ -110,7 +110,7 @@ Discord's answer to opening a thread held no thread id"
   assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds a real-data marker of project conventioner (vendor-1); refer to the record by an id or a count instead, and post again.
 content-scan checks: arguments, input, secrets, owner, real-data; refused at real-data:conventioner."
   assert_equal "$(discord_calls)" ""
-  assert_equal "$(jq -c 'select(.task == "T7" and .event != "opened") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.task == "T7" and .event != "opened") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T7","event":"denied","role":"owner","what":"team-thread","why":"content-scan refused at real-data:conventioner"}'
 
   # The name as sent is what is scanned: a marker past the cut at 100 characters is never sent.

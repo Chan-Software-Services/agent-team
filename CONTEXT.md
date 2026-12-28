@@ -38,6 +38,15 @@ A build task's spec and tickets, in versions; an approval names a version.
 **Ticket**:
 One unit of building in a plan, with what it waits for.
 
+**Prototype**:
+A standalone page drawn during planning to ask Daniel how something should look; it is never merged.
+
+**Option**:
+One look a prototype offers, named by a letter, or a letter and a number, that never changes its meaning.
+
+**Pick**:
+The option Daniel chose, kept with the plan as the target of the build.
+
 **Setup**:
 How a build task's builder works in the trial of builder setups: `sonnet`, a Sonnet builder, `opus`, an Opus one, or `lead`, an Opus lead with its helpers.
 Its role is `builder` in all three.
@@ -225,6 +234,9 @@ Something the core does outside itself: a push, a merge, a post, a launch.
 
 **Claim**:
 The event that says an effect is about to be tried; its **settle** says how it ended.
+
+**Recorded fact**:
+A field an event carries so that no reader infers it, answered "not recorded" for a line from before the field.
 
 **Act key**:
 What names one act, so that a retry of it is known: a word's or an answer's, made from the act and recorded on its ledger line.

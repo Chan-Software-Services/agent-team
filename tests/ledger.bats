@@ -38,11 +38,11 @@ after_opened() {
 @test "an event that meets the contract is appended by its writer" {
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
-  assert_equal "$(jq -c 'del(.v, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1563"}}'
-  assert_equal "$(jq -c .v "$TEAM_HOME/ledger.jsonl")" 2
+  assert_equal "$(jq -c 'del(.v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1563"}}'
+  assert_equal "$(jq -c .v "$TEAM_HOME/ledger.jsonl")" 4
   append_as team-thread '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"}}'
   assert_equal "$status" "0"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.prev)')" '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"},"v":2}'
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.prev)')" '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"},"writer":"team-thread","v":4}'
 }
 
 @test "an event is refused, with nothing appended, when it breaks the contract" {
@@ -1386,12 +1386,12 @@ sha256_of() {
   sha256sum | cut -d' ' -f1
 }
 
-@test "a first append to an empty ledger is version 2, its prev the hash of nothing" {
+@test "a first append to an empty ledger is version 4, naming its writer, its prev the hash of nothing" {
   : >"$TEAM_HOME/ledger.jsonl"
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" \
-    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":{\"door\":\"discord\",\"id\":\"1563\"},\"v\":2,\"prev\":\"$(printf '' | sha256_of)\"}"
+    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":{\"door\":\"discord\",\"id\":\"1563\"},\"writer\":\"team-thread\",\"v\":4,\"prev\":\"$(printf '' | sha256_of)\"}"
 }
 
 @test "an append after version 0 lines chains from the hash of every byte before it" {
@@ -1401,7 +1401,7 @@ sha256_of() {
   before=$(sha256_of <"$TEAM_HOME/ledger.jsonl")
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"walk-message","message":"1564"}'
   assert_equal "$status" "0"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '"\(.v) \(.prev)"')" "2 $before"
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '"\(.v) \(.prev)"')" "4 $before"
   # The lines before it are left byte for byte.
   assert_equal "$(head -n 1 "$TEAM_HOME/ledger.jsonl")" '{"ts": "2026-10-22T01:00:00Z", "task": "T7", "event": "conversation", "conversation": "1562"}'
 }
@@ -1417,12 +1417,12 @@ sha256_of() {
   assert_equal "$output" "$TEAM_HOME/ledger.jsonl: 2 lines meet the ledger contract"
 }
 
-@test "an event that already holds v or prev is refused, appending nothing" {
+@test "an event that already holds v, writer or prev is refused, appending nothing" {
   local field
-  for field in '"v":1' '"prev":"00"'; do
+  for field in '"v":1' '"writer":"team-thread"' '"prev":"00"'; do
     append_as team-thread "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":\"1563\",$field}"
     assert_equal "$status" "1"
-    assert_equal "$output" "team-thread: refusing a ledger event: v and prev are written by the Rust append, not given"
+    assert_equal "$output" "team-thread: refusing a ledger event: v, writer and prev are written by the Rust append, not given"
   done
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
@@ -1623,4 +1623,31 @@ a_ruling() {
   assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1 (2) major: w2; why: y2; if wrong: c2 (3) minor: w3; why: y3; if wrong: c3"
   rulings_clause_of "[$(a_ruling trivial 4), $(a_ruling minor 1), $(a_ruling minor 2)]" 1
   assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1; and 1 more; and 1 trivial"
+}
+
+# pick_answers: the answers on stdin, one a line, "<item>|<text>" or "|<text>", as pick_answer reads
+# each with a comparison of 3 differences, one "<n> <fix as JSON>" a line.
+pick_answers() {
+  local answers
+  answers=$(jq -Rnc '[inputs | split("|") | {task: "T7", event: "answered", id: "pick-0badcafe", answer: .[1]}
+    + (if .[0] == "" then {} else {item: (.[0] | tonumber)} end)]')
+  run -0 bash -c 'source "$1/bin/lib/team.sh" && ledger_jq "\$answers[] | [.] | pick_answer(\"pick-0badcafe\"; 3) | \"\(.n) \(.fix)\"" -nr --argjson answers "$2"' \
+    _ "$REPO_ROOT" "$answers"
+}
+
+@test "pick_answer reads a 1, a 2 and a 3 with names of the list, and accepts nothing on any other word beside them" {
+  # What it reads, each answer beside its reading.
+  local -a read=("|1=1 []" "|1 Keep it as built.=1 []" "|T7 1=1 []" "|2=2 [1,2,3]" "|2 Fix them all=2 [1,2,3]"
+    "|3 d1 d3=3 [1,3]" "|3 d1, d3.=3 [1,3]" "|3 D3 and d1=3 [1,3]" "|3 fix d1 only=3 [1]" "|3: just d2 please=3 [2]"
+    "|3 Fix only some: d1 d3=3 [1,3]" "|3 d1, and the rest stay as built=3 [1]" "|**3** d2=3 [2]"
+    "5|5 3 d1 d3=3 [1,3]" "5|4 yes, 5 1=1 []")
+  # Words that turn a name round, ranges, names off the list, and answers by the waiting list's
+  # number that another item may share.
+  local -a unread=("|1, but fix d2" "|1 or 2" "|2, not d1" "|3" "|3 d1 d9" "|3 d0" "|3 d2 can stay" "|3 d1 d2 are intended"
+    "|3 d3 should stay" "|3 d2 is deliberate" "|3 not d1" "|3 all but d2" "|3 d1-d3" "|3 d1 - d3" "|3 d1 to d3" "|3 d1..d3"
+    "|3 d1…d3" "|3 d1?" "|3 d1 2" "|looks good to me" "|" "5|5 1, but fix d2" "5|5 3 d1, 6 d3" "5|5 1, 5 2")
+  pick_answers < <(printf '%s\n' "${read[@]%=*}")
+  assert_equal "$output" "$(printf '%s\n' "${read[@]##*=}")"
+  pick_answers < <(printf '%s\n' "${unread[@]}")
+  assert_equal "$(paste -d'|' <(printf '%s\n' "$output") <(printf '%s\n' "${unread[@]}") | grep -v '^? \[\]|')" ""
 }

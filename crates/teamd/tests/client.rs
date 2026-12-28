@@ -211,7 +211,7 @@ fn append_prints_the_bookkeeping_and_writes_a_chained_line_through_the_service()
         (Some(0), "true T1 ran\n".to_owned(), String::new())
     );
     let line = format!(
-        "{},\"v\":2,\"prev\":\"{NOTHING}\"}}",
+        "{},\"writer\":\"team-run-approved\",\"v\":4,\"prev\":\"{NOTHING}\"}}",
         RAN.trim_end_matches('}')
     );
     assert_eq!(home.text(), format!("{line}\n"));

@@ -155,10 +155,12 @@ ledger_relay_file() {
       ledger_relay_check "$(jq -c .event <<<"$parsed")" "$writer" "$task"
     fi
     if [[ -z $why ]]; then
-      # A line already in the ledger, with or without the chain teamd puts after its keys, is one a
-      # killed run appended.
-      ! RELAY_LINE=$LEDGER_LINE RELAY_CHAINED="${LEDGER_LINE%\}},\"v\":" \
-        awk 'index($0, ENVIRON["RELAY_CHAINED"]) == 1 || $0 == ENVIRON["RELAY_LINE"] { found = 1; exit }
+      # A line already in the ledger, with or without what teamd puts after its keys (its writer,
+      # from version 3 on, then v), is one a killed run appended.
+      ! RELAY_LINE=$LEDGER_LINE RELAY_VERSIONED="${LEDGER_LINE%\}},\"v\":" \
+        RELAY_WRITTEN="${LEDGER_LINE%\}},\"writer\":\"$writer\",\"v\":" \
+        awk 'index($0, ENVIRON["RELAY_WRITTEN"]) == 1 || index($0, ENVIRON["RELAY_VERSIONED"]) == 1 ||
+            $0 == ENVIRON["RELAY_LINE"] { found = 1; exit }
           END { exit !found }' "$ledger" 2>/dev/null || continue
       # In a subshell, since ledger_append dies on a refusal; none of the relayed kinds is push or
       # inbox, so the subshell loses no due push. The ledger's lock is waited on 20 s at most,

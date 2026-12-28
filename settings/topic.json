@@ -324,6 +324,7 @@
     "code-review": "off",
     "implement": "off",
     "no-mistakes": "off",
+    "prototype": "off",
     "resolving-merge-conflicts": "off",
     "security-review": "off",
     "simplify": "off",

@@ -1243,6 +1243,7 @@ fn taken(spec: &KindSpec, line: &Map<String, Value>) -> Option<Value> {
 
 fn unread(mut line: Value) -> Option<String> {
     line["v"] = json!(CURRENT_VERSION);
+    line["writer"] = json!("team-log");
     upcast(1, &line)
         .err()
         .map(|error| format!("{line}: {error}"))
@@ -1336,7 +1337,7 @@ fn a_full_line_of_each_kind_reads_as_its_variant_with_every_field() {
         line.insert("ts".to_owned(), json!("2026-12-01T00:00:00Z"));
         line.insert("task".to_owned(), json!("T1"));
         line.insert("event".to_owned(), json!(spec.name));
-        line.insert("v".to_owned(), json!(2));
+        line.insert("v".to_owned(), json!(CURRENT_VERSION));
         line.insert("unknown_field".to_owned(), json!("ignored"));
         line.extend(fields.clone());
         let read = EventKind::read(spec.name, &Value::Object(line));
@@ -1380,12 +1381,7 @@ fn the_door_neutral_variants_read_the_wire_names_and_door_references_of_version_
     assert!(
         matches!(read, Ok(EventKind::Conversation(ref read)) if read.conversation.id() == "33")
     );
-    assert_eq!(
-        EventKind::read("thread", &json!({"discord_thread": "33"})).ok(),
-        Some(EventKind::Unknown {
-            kind: "thread".to_owned()
-        })
-    );
+    assert!(EventKind::read("thread", &json!({"discord_thread": "33"})).is_err());
     let read = EventKind::read(
         "opened",
         &json!({"project": "p", "path": "topic", "type": "t", "title": "t", "branch": "b", "base": "d",
@@ -1397,14 +1393,14 @@ fn the_door_neutral_variants_read_the_wire_names_and_door_references_of_version_
 }
 
 #[test]
-fn a_kind_the_contract_lacks_reads_as_unknown() {
-    let read = EventKind::read("plan-ready", &json!({"anything": 1}));
-    assert_eq!(
-        read.ok(),
-        Some(EventKind::Unknown {
-            kind: "plan-ready".to_owned()
-        })
-    );
+fn a_kind_the_contract_lacks_is_refused_by_name_a_historical_one_too() {
+    for kind in ["plan-ready", "no-such-kind"] {
+        let read = EventKind::read(kind, &json!({"anything": 1}));
+        assert_eq!(
+            read.map_err(|error| error.to_string()),
+            Err(format!("unknown event kind '{kind}'"))
+        );
+    }
 }
 
 fn cases() -> Vec<Value> {

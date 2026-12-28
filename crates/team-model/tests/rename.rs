@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use serde_json::{Value, json};
 use team_model::contract::{CONTRACT, FieldType, TEAMD_KINDS};
 use team_model::rename::{
-    ABOUT, DOOR, FIELDS, GENERATED, KINDS, On, REFERENCES, Shape, VERSION, new_kind, upcast_jq,
+    ABOUT, DOOR, FIELDS, GENERATED, KINDS, On, REFERENCES, Shape, new_kind, upcast_jq,
     version_1_names,
 };
 
@@ -78,8 +78,7 @@ fn old_kind(new: &str) -> &str {
 }
 
 #[test]
-fn the_wire_takes_its_door_neutral_names_at_version_2_and_older_references_name_discord() {
-    assert_eq!(VERSION, 2);
+fn older_references_name_discord() {
     assert_eq!(DOOR, "discord");
 }
 
