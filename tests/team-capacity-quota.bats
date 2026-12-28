@@ -31,7 +31,7 @@ reading() {
 WEEK='{"seven_day": {"used": 72.4, "resets_at": "2036-11-17T09:00:00Z"}, "five_hour": {"used": 23.9, "resets_at": "2036-11-10T14:00:00Z"}}'
 
 # status's cores line on the sandbox's 12 cores, at full's share with no run.
-CORES="cores: runs hold 0 of 21.6, 21.6 free; the limit is 2 times a base of 10.8, the workers' 10.8, from a budget of 10.8 and stacks at 0"
+CORES="cores: runs hold 0 of 21.6, 21.6 free; the limit is 2 times a base of 10.8; the workers have 10.8, from a budget of 10.8 and stacks at 0"
 
 # Make team-quota, in a code checkout of the test's own, the shared script <name> of <text>:
 # fake_quota <name> <text>

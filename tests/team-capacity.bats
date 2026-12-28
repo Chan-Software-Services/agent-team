@@ -1969,8 +1969,10 @@ cost_cores() {
   # Never under half a core.
   # shellcheck disable=SC2046 # one word per line
   cpu_cost test:idle $(printf '6:60 %.0s' {1..20})
-  # A line with no CPU is no sample, and one of 0 seconds counts as 1 second.
-  cpu_cost test:gaps 120:60 120:60 120:60 120:60 :60
+  # A line with no CPU or no number of seconds is no sample; one of 0 seconds counts as 1 second.
+  cpu_cost test:gaps 120:60 120:60 120:60 120:60 :60 120:
+  echo '{"at":"2026-11-01T10:00:00Z","kind":"test:gaps","peak_bytes":1,"measure":"footprint","cpu_seconds":9,"seconds":"60"}' \
+    >>"$STATE_DIR/costs.jsonl"
   cpu_cost test:instant 2:0 2:0 2:0 2:0 2:0
   run_bin -0 team-capacity costs --json
   run -0 cost_cores "$output"
@@ -2010,7 +2012,7 @@ status_cores() {
   run -0 --separate-stderr status_cores
   assert_equal "$output" '{"limit":8,"base":4,"budget":5,"stacks":1,"workers":4,"overbook":2,"held":2,"free":6}'
   run_bin -0 team-capacity status
-  assert_contains "$output" "cores: runs hold 2 of 8, 6 free; the limit is 2 times a base of 4, the workers' 4, from a budget of 5 and stacks at 1"
+  assert_contains "$output" "cores: runs hold 2 of 8, 6 free; the limit is 2 times a base of 4; the workers have 4, from a budget of 5 and stacks at 1"
 }
 
 @test "status: macOS counts its line from the budget without reserve_cores, still within the level's share" {
@@ -2124,7 +2126,7 @@ status_cores() {
   at=$(jq -r '.at | fromdateiso8601 | strflocaltime("%H:%M")' "$STATE_DIR/readings.jsonl")
   assert_equal "$output" "$(printf '%s\n' "home-pc at $at: other programs use 6.0 GiB of 32.0 GiB; the team 2.0 GiB (0.0 GiB in swap)" \
     "cpu: load 6 on 12 cores over 5 minutes, 0.5 per core; new work waits at 1.5 or more" \
-    "cores: runs hold 0 of 21.6, 21.6 free; the limit is 2 times a base of 10.8, the workers' 10.8, from a budget of 10.8 and stacks at 0" \
+    "cores: runs hold 0 of 21.6, 21.6 free; the limit is 2 times a base of 10.8; the workers have 10.8, from a budget of 10.8 and stacks at 0" \
     "  T7: 1.1 GiB; builder a1b2c3d4 0.5 GiB, stack conventioner-2 0.6 GiB" "  T9: 0.0 GiB" \
     "  gate: running a pipeline, 0.6 GiB" "quota: no reading")"
   run_bin -0 team-capacity status --json
@@ -2164,7 +2166,7 @@ status_cores() {
   assert_equal "$stderr" "team-capacity: took no reading of the machine's load: no MemTotal and MemAvailable in $TEAM_MEMINFO"
   assert_equal "$output" "$(printf '%s\n' "this machine: no reading of the machine's load yet" \
     "cpu: load 6 on 12 cores over 5 minutes, 0.5 per core; new work waits at 1.5 or more" \
-    "cores: runs hold 0 of 21.6, 21.6 free; the limit is 2 times a base of 10.8, the workers' 10.8, from a budget of 10.8 and stacks at 0" \
+    "cores: runs hold 0 of 21.6, 21.6 free; the limit is 2 times a base of 10.8; the workers have 10.8, from a budget of 10.8 and stacks at 0" \
     "quota: no reading")"
   run_bin -0 team-capacity status --stored --json
   assert_equal "$(jq -c '[.stale, .reading]' <<<"$output")" '[true,null]'
@@ -3727,7 +3729,7 @@ admit_behind_the_lock() {
   assert_equal "$(reserved_items | grep '"stacks"')" '["stacks","stack:conventioner","T7",3]'
 }
 
-@test "a new run's entry has cores, null until it is admitted" {
+@test "a new run's entry has cores, null" {
   # shellcheck disable=SC2016 # the inner shell's variables
   run -0 bash -c 'source "$1/bin/lib/team.sh"; source "$1/bin/lib/runs.sh"
     runs_make test:tests-run false "" "" probe $$

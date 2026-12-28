@@ -419,8 +419,8 @@ def well_formed_cost:
 # <bytes> as GiB with one decimal place.
 def gib: "\(. / 1073741824 | one_decimal) GiB";
 
-# A run kind's cores until its cost lines teach them (decision 2 of the spec): test_cores or
-# heavy_cores, and 0 for a kind that is no run's.
+# A run kind's cores until its cost lines teach them: test_cores or heavy_cores, and 0 for a kind
+# that is no run's.
 def seed_cores($s; $kind):
   if $kind | startswith("test:") then $s.test_cores
   elif $kind | startswith("heavy:") then $s.heavy_cores
@@ -433,7 +433,7 @@ def seed_cores($s; $kind):
 # 20 samples, or null), says, recent_test (true, on a test kind of the last 20 test cost lines
 # only)}], the sessions by role, the stacks by project, the gate, then every other kind the costs
 # have. A test or heavy kind also has cores and cores_source: a line's cores are its cpu_seconds
-# over its seconds, taken as 1 when under, and from 5 lines with a number of cpu_seconds on they are
+# over its seconds, taken as 1 when under, and from 5 lines with a number of both on they are
 # the 90th percentile (nearest rank) of the last 20, never under 0.5 ("learned"); else
 # seed_cores ("seed"). A sample (cost_class "sample") is a session line's average use (mean_bytes)
 # and any other line's peak. From 5 samples it is the 90th percentile (nearest rank) of the last 20
@@ -459,13 +459,14 @@ def capacity_costs($in):
         | if $limits == null then {bytes: null, says: "no seed: no stack of it seen running yet"}
           else {bytes: $limits, says: "the seed: its services' mem_limits, \($limits | gib) as last seen running"} end
       else {bytes: null, says: "no seed"} end;
-    def learned: .[-20:] | {bytes: (sort | .[(length * 0.9 | ceil) - 1] * 1.1 | round), min: min, max: max};
+    def p90: sort | .[(length * 0.9 | ceil) - 1];
+    def learned: .[-20:] | {bytes: (p90 * 1.1 | round), min: min, max: max};
     def samples_text($n): if $n > 20 then "the last 20 of \($n)" else "\($n)" end;
     def run_cores($kind):
-      ([$in.costs[] | select(.kind == $kind and (.cpu_seconds | type) == "number")
-        | .cpu_seconds / ([.seconds, 1] | max)][-20:] | sort) as $lines
+      ([$in.costs[] | select(.kind == $kind and (.cpu_seconds | type) == "number" and (.seconds | type) == "number")
+        | .cpu_seconds / ([.seconds, 1] | max)][-20:]) as $lines
       | if ($lines | length) < 5 then {cores: seed_cores($s; $kind), cores_source: "seed"}
-        else {cores: ([0.5, $lines[($lines | length * 0.9 | ceil) - 1]] | max | hundredths), cores_source: "learned"} end;
+        else {cores: ([0.5, ($lines | p90)] | max | hundredths), cores_source: "learned"} end;
   [$kinds[] as $kind
    | ($kind | startswith("session:")) as $session
    | [$in.costs[] | select(.kind == $kind)
@@ -577,8 +578,8 @@ def capacity_status_text:
     end),
     "cpu: \(.cpu_load.says)",
     (.cores
-     | "cores: runs hold \(.held) of \(.limit), \(.free) free; the limit is \(.overbook) times a base of \(.base), "
-       + "the workers' \(.workers), from a budget of \(.budget) and stacks at \(.stacks)"),
+     | "cores: runs hold \(.held) of \(.limit), \(.free) free; the limit is \(.overbook) times a base of \(.base); "
+       + "the workers have \(.workers), from a budget of \(.budget) and stacks at \(.stacks)"),
     ($r.tasks // [] | .[]
        | "  \(.task): \(.memory | gib)\(.swap | in_swap)" + (if .cpu == null then "" else ", \(.cpu | cores_text)" end)
          + ([(.sessions[] | "\(.role) \(.id) \(.memory | gib)\(.swap | in_swap)"), (.stacks[] | "stack \(.name) \(.memory | gib)")]
