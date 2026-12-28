@@ -514,6 +514,7 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
             vec![
                 "consult", "check", "--for", "handoff", "research", "--file", &file,
             ],
+            vec!["decider", "packet", "T1", "q1", "--file", &file],
             vec!["queue", "set", &file],
             vec!["memory", "regroup", "--map", &file, "agent-team"],
             vec!["memory", "revise", "T1", "--file", &rows],
