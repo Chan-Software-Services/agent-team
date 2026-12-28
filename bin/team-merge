@@ -162,7 +162,14 @@
 #   checkout is the code checkout this runs from, the merge of the head into origin's base leaves
 #   every file the base's hooks run in place, or a shim there, since each session started before the
 #   merge keeps running them (bin/lib/hook-paths removed, on the PR's branch and the base fetched
-#   into that checkout).
+#   into that checkout); and, for a task whose spec.md has a Pick: line, pick_check
+#   (bin/lib/team.sh) finds nothing wanting: pick/ is the pick that line names, and, when an option
+#   of it is due in this PR, the comparison of the built screen with it is of the reviewed head (a
+#   clean merge of the base that team-catch-up made on top keeps it), holds a pair for each picture
+#   and is in the task's thread, Daniel accepted each difference it lists, no ask about another
+#   comparison is still open and no answer of theirs asks for fixes at that head, each reason
+#   followed by the command that clears it or by what is wrong. A task whose plan is not on this
+#   machine has no pick to check.
 #   No Markdown is read in that body: no heading, fenced block or HTML block ends what follows the
 #   line ## Before the merge word, and that line counts also where such a block quotes it.
 # Then, for a project with local_checks, team-checks runs them on the PR's head (fetched from
@@ -679,10 +686,11 @@ method=$(team_project "$project" merge_method)
 head_reasons=() default_reasons=() merge_reasons=()
 # The reasons that cannot be told now, a set keyed by each such reason, which later puts it in where
 # it is made, never by reading its text: GitHub unread, a conflict GitHub has not worked out for a
-# PR in no queue or whose queue entry could not be read, the plan's files unread, a head that cannot
-# be fetched for the local checks, and local checks that could not start (team-checks exit 75). A
-# run again may find each gone, so a refusal on these alone leaves a queued PR in the queue; every
-# other reason is a refusal that stands.
+# PR in no queue or whose queue entry could not be read, the plan's files unread, Daniel's pick
+# unread, a head that cannot be fetched for the local checks or for the comparison with that pick,
+# and local checks that could not start (team-checks exit 75). A run again may find each gone, so a
+# refusal on these alone leaves a queued PR in the queue; every other reason is a refusal that
+# stands.
 declare -A untold_reasons=()
 # One reason more of the list <name> that cannot be told now: later <name> <reason>
 later() {
@@ -1325,6 +1333,26 @@ elif [[ -n $proof ]]; then
   if [[ $word == default ]]; then
     add_reasons default_reasons '.proofs[] | select(.audit != null and .audit.outcome != "holds")
       | "the audit of \(.path) is \(.audit.outcome): the waiting list asks Daniel for the per-head word; post the proof and the consultant'"'"'s verdict side by side in the task'"'"'s thread with the merge line'"'"'s notes"' <<<"$proof"
+  fi
+fi
+
+# Daniel's pick (pick_check): each problem of the comparison of the built screen with it is a reason
+# on every word.
+if [[ ${state:-} == open && -n $head ]]; then
+  if picked=$(pick_check "$task" "$project" "$head" 2>"$scratch/pick"); then
+    add_reasons merge_reasons '.problems[]' <<<"$picked"
+    # A comparison of an earlier head holds for one team-catch-up made only while git shows that it
+    # adds clean merges of the base alone.
+    reviewed=$(jq -r '.head // empty' <<<"$picked")
+    if [[ -n $reviewed ]] && ! ledger_jq 'same_head($a; $b)' -ne --arg a "$reviewed" --arg b "$head" >/dev/null; then
+      if ! fetch_pr; then
+        later merge_reasons "the head ${head:0:7} cannot be fetched into $primary to check it against the comparison of ${reviewed:0:7} with Daniel's pick: $fetch_error"
+      elif ! clean_base_merges "$primary" "$reviewed" "$head" "origin/$base" >"$scratch/clean"; then
+        merge_reasons+=("no comparison of ${head:0:8} with Daniel's pick ($(<"$scratch/clean")): render team-brief $task rereview --set since=\"the comparison with the pick is of ${reviewed:0:8}, an earlier head\"")
+      fi
+    fi
+  else
+    later merge_reasons "the built screen cannot be checked against Daniel's pick: $(grep -m 1 . "$scratch/pick" || echo "pick_check failed")"
   fi
 fi
 

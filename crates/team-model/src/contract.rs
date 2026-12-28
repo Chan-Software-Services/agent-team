@@ -187,9 +187,9 @@ pub struct Contract {
 
 pub const GENERATED: &str = "by team-model's contract table (crates/team-model); edit the table, then run teamd generate contract > bin/lib/ledger-contract.json";
 
-pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.";
+pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries writer, the name of the script or of the engine's program that logged it, v, its schema version (3), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, a line below version 3 records no writer, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.";
 
-pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.";
+pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2's names, a reference's digits made the object.";
 
 pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help.";
 
@@ -327,9 +327,10 @@ pub const ACT_KEY_KINDS: &[&str] = &[
 
 pub const ACT_KEY_ABOUT: &str = "act_key, on the kinds that record a word of Daniel's (answered, merge-approved, plan-approved, merge-default-restored, merge-delegated, resumed, retro-schedule and architecture-schedule) and, for a day verb run on a message of Daniel's (--from), on the item-opened line an add writes and the item-closed line a done, keep, drop or date writes, is the key teamd appended the line under, so a word is logged once whatever restart comes between: for a word team word log logs, <word id>/<digest>, the word id <kind>/<task>/<message id> and the digest the first 12 hex digits of the sha256 of the line less ts, its fields sorted by name at every depth, as compact JSON, for an answer team answer logs, answered/<task>/<message id>/<ask id>, with no digest, the resumed logged beside it carrying none, and for a day verb, day/<message id>/<verb>/<digest>, the digest the first 12 hex digits of the sha256 of the verb's arguments (of an add's, its item and not its text), sorted, as compact JSON; teamd alone writes it and on no other kind, a line given to team word log holding it is refused, and a retry of the word finds its line by it and logs nothing.";
 
-pub const APPENDED_FIELDS_REFUSAL: &str = "v and prev are written by the Rust append, not given";
+pub const APPENDED_FIELDS_REFUSAL: &str =
+    "v, writer and prev are written by the Rust append, not given";
 
-pub const APPENDED_FIELDS: &[&str] = &["v", "prev"];
+pub const APPENDED_FIELDS: &[&str] = &["v", "writer", "prev"];
 
 pub static CONTRACT: Contract = Contract {
     about: ABOUT,
@@ -1430,7 +1431,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "verdict: findings whenever sent_back names a finding, whatever the reviewer's word, since a pass whose findings go back is not ready to merge (team-log logs it so); a review that counts no blocking, correctness, security or real-data finding is a pass, which team-log refuses as findings or with a sent_back; sent_back: the numbers of the findings sent back to the builder before the merge, each a blocking finding, a correctness, security or real-data note, or a plain note on a line the PR adds or changes, never one before lists; findings: the count of each kind, exactly blocking, correctness, security, real-data, note-change (plain notes on lines the PR adds or changes) and note-before (plain notes on code it did not change), each a whole number; change: the numbers of the plain notes on lines the PR adds or changes, each one not sent back queued as the task's review-notes follow-up; before: the numbers of the plain notes on code the PR did not change, each queued as a follow-up; design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review's notes, held for the architecture review's triage where the project's design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas the reviewer found the change touching, each one of ci, migrations, deploy, permissions, secrets and guardrails (the team's own guards), the areas of bin/lib/guarded in its order, whose header says what each covers, empty for none; a review logged before T276 may name dependencies or settings, retired areas nothing holds a PR back for; widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body's check boxes the reviewer read and passed, which team-merge runs on the word that merges the head; empty or absent for none; memory: the file in the task directory of the memories the reviewer added there for the coordinator to file in the project's memory at close, since the hook refuses a reviewer the memory directory; report: the id of the reviewer's verdict report the review was handed on from (team-next --report), whose done, appended by teamd under that report_id, names the reviewer's session and so the review's project; absent on a review from before reports",
+            "verdict: findings whenever sent_back names a finding, whatever the reviewer's word, since a pass whose findings go back is not ready to merge (team-log logs it so); a review that counts no blocking, correctness, security or real-data finding is a pass, which team-log refuses as findings or with a sent_back; sent_back: the numbers of the findings sent back to the builder before the merge, each a blocking finding, a correctness, security or real-data note, or a plain note on a line the PR adds or changes, never one before lists; findings: the count of each kind, exactly blocking, correctness, security, real-data, note-change (plain notes on lines the PR adds or changes) and note-before (plain notes on code it did not change), each a whole number; change: the numbers of the plain notes on lines the PR adds or changes, each one not sent back queued as the task's review-notes follow-up; before: the numbers of the plain notes on code the PR did not change, each queued as a follow-up; design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review's notes, held where the project's design_watch or notes_look is true, for the architecture review's triage or the notes look, and never sent back; empty or absent for none; user: the numbers of the plain notes about a fault a user of the product would hit, each in change or before and none in design, sent back as any plain note may be, and one not sent back queued as the task's user-notes follow-up in a project that sets notes_look; empty or absent for none; guarded: the guarded areas the reviewer found the change touching, each one of ci, migrations, deploy, permissions, secrets and guardrails (the team's own guards), the areas of bin/lib/guarded in its order, whose header says what each covers, empty for none; a review logged before T276 may name dependencies or settings, retired areas nothing holds a PR back for; widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body's check boxes the reviewer read and passed, which team-merge runs on the word that merges the head; empty or absent for none; memory: the file in the task directory of the memories the reviewer added there for the coordinator to file in the project's memory at close, since the hook refuses a reviewer the memory directory; report: the id of the reviewer's verdict report the review was handed on from (team-next --report), whose done, appended by teamd under that report_id, names the reviewer's session and so the review's project; absent on a review from before reports",
         ),
         required: &[
             ("verdict", FieldType::OneOf(&["pass", "findings"])),
@@ -1443,6 +1444,7 @@ const KINDS: &[KindSpec] = &[
             ("change", FieldType::Numbers),
             ("before", FieldType::Numbers),
             ("design", FieldType::Numbers),
+            ("user", FieldType::Numbers),
             ("guarded", FieldType::Array),
             ("widening", FieldType::Numbers),
             ("checks", FieldType::Array),
@@ -2513,7 +2515,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a plain note of a review that was not sent back, by its finding id, <task>/<the review's ts>/<its number in the review> (team_model::ids::FindingId), waiting in proposal, the task's review-notes proposal, for its fate; note, here no free text but the list of the review that names it, change or before; design, whether the review's design lists it; written by teamd alone, from step 4",
+            "a plain note of a review that was not sent back, by its finding id, <task>/<the review's ts>/<its number in the review> (team_model::ids::FindingId), in proposal, the task's review-notes proposal, where it waits for its fate in a project that sets design_watch or notes_look and is kept at once in any other, or, for a user note of a notes_look project, the task's user-notes proposal, where it is kept at once; note, here no free text but the list of the review that names it, change or before; design, whether the review's design lists it; user, true where the review's user lists it and design does not, and left out otherwise; written by teamd alone, from step 4",
         ),
         required: &[
             ("finding", FieldType::String),
@@ -2521,7 +2523,7 @@ const KINDS: &[KindSpec] = &[
             ("note", FieldType::OneOf(&["change", "before"])),
             ("design", FieldType::Boolean),
         ],
-        optional: &[],
+        optional: &[("user", FieldType::Boolean)],
         field_writers: &[],
         field_when: &[],
         one_of: &[],

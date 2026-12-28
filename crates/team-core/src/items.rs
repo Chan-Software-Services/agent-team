@@ -9,7 +9,10 @@ use std::path::Path;
 use serde_json::Value;
 use team_model::contract::ACT_KEY_FIELD;
 use team_model::error::Error;
-use team_model::event::Event;
+use team_model::event::{
+    self, Answered, BranchRenamed, Conversation, Event, Opened, Waiting, WordVoided, WorktreeAdded,
+    WorktreeMoved, WorktreeReturned,
+};
 use team_model::ids::{DoorRef, ItemId, TaskId, WordId};
 use team_model::item::{self, Asked, ItemState};
 use team_model::lifecycle::TABLE;
@@ -349,24 +352,24 @@ pub fn open_worktrees_by_project(events: &[Value], home: &str) -> Vec<(String, S
         let worktree = local(event, "worktree");
         let (project, ticket) = (field(event, "project"), field(event, "ticket"));
         match event.get("event").and_then(Value::as_str) {
-            Some("opened" | "worktree-added") => {
+            Some(Opened::KIND | WorktreeAdded::KIND) => {
                 open.push([project, field(event, "branch"), worktree, ticket]);
             }
-            Some("worktree-moved") => {
+            Some(WorktreeMoved::KIND) => {
                 for entry in &mut open {
                     if entry[0] == project && entry[3] == ticket {
                         entry[2] = worktree.clone();
                     }
                 }
             }
-            Some("branch-renamed") => {
+            Some(BranchRenamed::KIND) => {
                 for entry in &mut open {
                     if entry[0] == project && entry[3].is_null() && ticket.is_null() {
                         entry[1] = field(event, "branch");
                     }
                 }
             }
-            Some("worktree-returned") => {
+            Some(WorktreeReturned::KIND) => {
                 open.retain(|entry| {
                     !(entry[0] == project && entry[3] == ticket && entry[2] == worktree)
                 });
@@ -389,7 +392,7 @@ pub fn is_topic(events: &[Value]) -> bool {
     events
         .iter()
         .rev()
-        .find(|event| kind(event) == Some("opened"))
+        .find(|event| kind(event) == Some(Opened::KIND))
         .and_then(|opened| opened.get("path"))
         .and_then(Value::as_str)
         == Some("topic")
@@ -399,7 +402,7 @@ pub fn is_topic(events: &[Value]) -> bool {
 pub fn asked_ids(events: &[Value]) -> Vec<String> {
     let ids: BTreeSet<String> = events
         .iter()
-        .filter(|event| kind(event) == Some("asked"))
+        .filter(|event| kind(event) == Some(event::Asked::KIND))
         .filter_map(|event| event.get("id").and_then(Value::as_str).map(str::to_owned))
         .collect();
     ids.into_iter().collect()
@@ -408,14 +411,15 @@ pub fn asked_ids(events: &[Value]) -> Vec<String> {
 #[must_use]
 pub fn latest_asked<'a>(events: &'a [Value], id: &str) -> Option<&'a Value> {
     events.iter().rev().find(|event| {
-        kind(event) == Some("asked") && event.get("id").and_then(Value::as_str) == Some(id)
+        kind(event) == Some(event::Asked::KIND)
+            && event.get("id").and_then(Value::as_str) == Some(id)
     })
 }
 
 #[must_use]
 pub fn answered_from(events: &[Value], id: &str, message: &str) -> bool {
     events.iter().any(|event| {
-        kind(event) == Some("answered")
+        kind(event) == Some(Answered::KIND)
             && event.get("id").and_then(Value::as_str) == Some(id)
             && event.get("message").map(door_id) == Some(message.to_owned())
     })
@@ -425,15 +429,15 @@ pub fn answered_from(events: &[Value], id: &str, message: &str) -> bool {
 pub fn holds_answer(events: &[Value], task: &TaskId, id: &str) -> bool {
     let voided: BTreeSet<&str> = events
         .iter()
-        .filter(|event| kind(event) == Some("word-voided"))
+        .filter(|event| kind(event) == Some(WordVoided::KIND))
         .filter_map(|event| event.get("word").and_then(Value::as_str))
         .collect();
     events.iter().any(|event| {
         let word = event
             .get("message")
             .and_then(|message| DoorRef::read(message).ok())
-            .and_then(|message| WordId::of("answered", task, &message).ok());
-        kind(event) == Some("answered")
+            .and_then(|message| WordId::of(Answered::KIND, task, &message).ok());
+        kind(event) == Some(Answered::KIND)
             && event.get("id").and_then(Value::as_str) == Some(id)
             && word.is_none_or(|word| !voided.contains(word.to_string().as_str()))
     })
@@ -455,7 +459,7 @@ pub fn act<'a>(events: &'a [Value], key: &str, word: &str) -> Option<Act<'a>> {
         rest.find(|event| event.get(ACT_KEY_FIELD.0).and_then(Value::as_str) == Some(key))?;
     let after = rest.as_slice();
     let voided = std::iter::once(logged).chain(after).any(|event| {
-        kind(event) == Some("word-voided")
+        kind(event) == Some(WordVoided::KIND)
             && event.get("word").and_then(Value::as_str) == Some(word)
     });
     Some(if voided {
@@ -470,7 +474,7 @@ pub fn act<'a>(events: &'a [Value], key: &str, word: &str) -> Option<Act<'a>> {
 
 #[must_use]
 pub fn answered_by_number(event: &Value, message: &str, item: u32) -> bool {
-    kind(event) == Some("answered")
+    kind(event) == Some(Answered::KIND)
         && event.get(ACT_KEY_FIELD.0).is_some()
         && event.get("message").map(door_id) == Some(message.to_owned())
         && event.get("item").and_then(Value::as_u64) == Some(u64::from(item))
@@ -502,7 +506,7 @@ pub fn old_waits(events: &[Value], id: &str) -> Vec<String> {
         .fold(events)
         .parks
         .into_iter()
-        .filter(|park| !park.typed && park.kind == "waiting" && park.reason == reason)
+        .filter(|park| !park.typed && park.kind == Waiting::KIND && park.reason == reason)
         .map(|park| park.id)
         .collect()
 }
@@ -511,7 +515,7 @@ pub fn old_waits(events: &[Value], id: &str) -> Vec<String> {
 pub fn conversations(events: &[Value]) -> Vec<String> {
     events
         .iter()
-        .filter(|event| kind(event) == Some("conversation"))
+        .filter(|event| kind(event) == Some(Conversation::KIND))
         .filter_map(|event| event.get("conversation").map(door_id))
         .filter(|id| !id.is_empty())
         .collect()

@@ -44,7 +44,7 @@ use crate::staged::Staged;
 pub const SURFACE: &str = "team-memory";
 const PRIORITY: u64 = 3;
 const SIZE: &str = "S";
-const REVIEW: &str = "architecture review";
+const REVIEW: &str = "memory review";
 
 #[derive(Debug)]
 pub enum Change {
@@ -522,7 +522,9 @@ fn collected(
             wait: Some(APPEND_WAIT),
             key: None,
         };
-        bodies::append(platform, writer, found.text.as_bytes(), &batch, &|| false)?;
+        bodies::append(platform, writer, &[found.text.as_bytes()], &batch, &|| {
+            false
+        })?;
         if let Some(id) = event.get("proposal").and_then(Value::as_str) {
             answer.opened.push(id.to_owned());
         }
@@ -682,7 +684,7 @@ fn approvable(
     match (proposal.kind, rule) {
         (ProposalKind::Rule, false) => {
             return Err(refused(format!(
-                "{id} is a rule, which the architecture review decides: team memory approve {id} --rule files it, team memory ticket {id} makes it work"
+                "{id} is a rule, which the memory review decides: team memory revise files it from a review's changes, team memory approve {id} --rule files it alone, team memory ticket {id} makes it work"
             )));
         }
         (ProposalKind::Fact, true) => {

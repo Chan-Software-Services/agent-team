@@ -42,6 +42,7 @@ use team_model::effect::{EffectKey, EffectKind, EffectState};
 use team_model::error::Class;
 use team_model::ids::{DoorKind, TaskId};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
+use team_model::registry::Triage;
 use team_model::report::Report;
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
@@ -54,7 +55,7 @@ use tokio::sync::{mpsc, watch};
 const FIXTURE: &str = include_str!("../../../tests/fixtures/fold/ledger.jsonl");
 const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
 const QUEUED: &str = r#"{"ts":"2026-12-01T00:00:01Z","task":"T2","event":"queued","url":"https://github.com/o/r/pull/1","head":"abc"}"#;
-const NEWER: &str = r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"conversation","v":3}"#;
+const NEWER: &str = r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"conversation","v":4}"#;
 const SAFETY_IDLE: &str = "60";
 const START_WAIT: Duration = Duration::from_secs(20);
 const END_WAIT: Duration = Duration::from_secs(20);
@@ -267,6 +268,7 @@ impl Home {
         let text = self.text();
         let mut object: serde_json::Map<String, Value> =
             serde_json::from_str(event).expect("an event");
+        object.insert("writer".to_owned(), Value::from("team-log"));
         object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
         object.insert("prev".to_owned(), Value::from(chain::prev(text.as_bytes())));
         self.write_line_outside(&Value::Object(object).to_string());
@@ -2612,7 +2614,7 @@ fn effect_lines(home: &Home) -> Vec<Value> {
         .skip(1)
         .map(|mut line| {
             let object = line.as_object_mut().expect("an object");
-            for stamp in ["ts", "v", "prev", "key"] {
+            for stamp in ["ts", "v", "writer", "prev", "key"] {
                 if stamp != "key" || object.get("event") != Some(&json!("effect-claimed")) {
                     object.remove(stamp);
                 }
@@ -5131,7 +5133,7 @@ fn an_answer_reads_daniels_message_through_the_door_and_logs_answered_once_verif
     );
     let mut answered = ledger_lines(&home).pop().expect("the answer's line");
     let object = answered.as_object_mut().expect("an object");
-    for stamp in ["ts", "v", "prev", "key"] {
+    for stamp in ["ts", "v", "writer", "prev", "key"] {
         object.remove(stamp);
     }
     assert_eq!(
@@ -5724,7 +5726,7 @@ fn team_word_log_appends_the_word_once_verified_and_logs_nothing_on_a_refusal() 
     assert_eq!(answer.word, format!("merge-approved/T1/{MERGE_WORD}"));
     let mut logged = ledger_lines(&home).pop().expect("the word's line");
     let object = logged.as_object_mut().expect("an object");
-    for stamp in ["v", "prev", "key"] {
+    for stamp in ["v", "writer", "prev", "key"] {
         object.remove(stamp);
     }
     let act = object.remove("act_key").expect("the word's act key");
@@ -6057,7 +6059,7 @@ fn word_lines(home: &Home) -> Vec<Value> {
         })
         .map(|mut line| {
             let object = line.as_object_mut().expect("an object");
-            for stamp in ["ts", "v", "prev", "key"] {
+            for stamp in ["ts", "v", "writer", "prev", "key"] {
                 object.remove(stamp);
             }
             line
@@ -7089,7 +7091,7 @@ fn a_heartbeat_beat_on_the_lease_expires_a_pending_finding_15_days_old_and_off_i
             home: None,
         },
         task_dir: ".scratch/task".to_owned(),
-        design_watch: true,
+        triage: Triage::Architecture,
     };
     teamd::findings::changed(
         platform.as_ref(),

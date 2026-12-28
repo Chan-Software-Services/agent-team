@@ -22,7 +22,7 @@ use team_harness::harness::{
 };
 use team_harness::listing::{Activity, RunningCall, SessionListing, StallLimit};
 use team_model::error::{Error, PlatformReason};
-use team_model::event::{Event, EventKind};
+use team_model::event::{Event, EventKind, Recorded};
 use team_model::ids::{TaskId, Ts};
 use team_model::session::{SessionActivity, SessionLife, Sessions};
 use tracing::{Level, Metadata, Subscriber, span};
@@ -34,6 +34,7 @@ fn event(task: &str, kind: &str, fields: &Value) -> Event {
     Event {
         ts: Ts::new("2026-12-04T10:00:00Z").expect("a ts"),
         task: TaskId::new(task).expect("a task id"),
+        writer: Recorded::NotRecorded,
         kind: EventKind::read(kind, fields).expect("the event's fields"),
     }
 }

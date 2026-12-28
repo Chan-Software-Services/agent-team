@@ -12,7 +12,7 @@ setup() {
 
 # The ledger's lines without their ts, one per line.
 ledger_without_ts() {
-  jq -c 'del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # A Discord message id sent a minute from now, Daniel's message in #coordinator on the stub
@@ -107,7 +107,7 @@ open_t7() {
 
 # The ledger's lines after its first <n>, without their ts: logged_after <n>
 logged_after() {
-  tail -n +"$(($1 + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
+  tail -n +"$(($1 + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)'
 }
 
 # The ruling that the coordinator's plan approval needs first, each worded alone: plan_ruling <task>
@@ -256,7 +256,7 @@ TABLE
     '[{"project":"string","message":"id","channel":"id"},{"project":"string","message":"id","channel":"id"}]'
   assert_equal "$(jq -c '[.kinds["merge-default-withdrawn", "merge-default-restored"] | [.required, .push]]' "$CONTRACT")" \
     '[[{"scope":"string","message":"id","channel":"id"},true],[{"scope":"string","message":"id","channel":"id"},true]]'
-  assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","guarded":"array","widening":"numbers","checks":"array","memory":"string","report":"string"}'
+  assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","user":"numbers","guarded":"array","widening":"numbers","checks":"array","memory":"string","report":"string"}'
   assert_equal "$(jq -c '.kinds.merged.optional.approval' "$CONTRACT")" '["head","default","plan","standing"]'
   assert_equal "$(jq -c '.kinds.walk.required.state' "$CONTRACT")" '["on","off"]'
   assert_equal "$(jq -c '[.kinds.ci | .required.outcome, .optional]' "$CONTRACT")" '[["passed","failed","infrastructure","pending","conflict"],{"failed":"array","look":"boolean"}]'
@@ -297,7 +297,7 @@ TABLE
     }
   done
   grep -Eq '^  opened +team-open +project, path, type, title, branch, base, base_sha, worktree; optional story, builder_model, message \(id\), channel \(id\)  \(story is the backlog story .*team-merge marks done; builder_model is the task.s builder model, .*default .*; message and channel, on a task of the path topic or optimize alone, are door.s references to Daniel.s message asking for the task .*\)$' <<<"$output"
-  grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), checks \(list\), memory, report  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review'"'"'s notes, held for the architecture review'"'"'s triage where the project'"'"'s design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body.s check boxes .*team-merge runs on the word that merges the head; empty or absent for none; memory: the file in the task directory of the memories.*; report: the id of the reviewer'"'"'s verdict report the review was handed on from .*\)$' <<<"$output"
+  grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), user \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), checks \(list\), memory, report  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review'"'"'s notes, held where the project'"'"'s design_watch or notes_look is true, for the architecture review'"'"'s triage or the notes look, and never sent back; empty or absent for none; user: the numbers of the plain notes about a fault a user of the product would hit, .*; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body.s check boxes .*team-merge runs on the word that merges the head; empty or absent for none; memory: the file in the task directory of the memories.*; report: the id of the reviewer'"'"'s verdict report the review was handed on from .*\)$' <<<"$output"
   local retired
   for retired in merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn; do
     grep -Eq "^  $retired +team-log +.*; pushed at once  \\(Retired \\(T276\\): .*team-log refuses a new one.*\\)$" <<<"$output"
@@ -368,7 +368,7 @@ Nothing waits on you."
 
   run_bin -0 team-log T14 resumed all=true
   assert_equal "$(logged_after 2 | wc -l)" "2"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" '{"task":"T14","event":"resumed","all":true}'
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" '{"task":"T14","event":"resumed","all":true}'
 }
 
 @test "a ledger lock that cannot be opened refuses the event, naming the lock, with nothing appended" {
@@ -442,9 +442,9 @@ LINES
   run_bin -0 team-log T14 review verdict=pass head=a1b2c3d "findings=$kinds" change=2,3 before=4 guarded=none
   run_bin -0 team-log T14 review verdict=pass head=a1b2c3d \
     'findings={"blocking": 0, "correctness": 1, "security": 0, "real-data": 0, "note-change": 2, "note-before": 1}' 'change=[2, 3]' 'before=[4]' 'guarded=[]'
-  assert_equal "$(sed -n 3p "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+  assert_equal "$(sed -n 3p "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" \
     '{"task":"T14","event":"review","verdict":"pass","head":"a1b2c3d","findings":{"blocking":0,"correctness":1,"security":0,"real-data":0,"note-change":2,"note-before":1},"change":[2,3],"before":[4],"guarded":[]}'
-  assert_equal "$(sed -n 4p "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" "$(sed -n 3p "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')"
+  assert_equal "$(sed -n 4p "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" "$(sed -n 3p "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')"
   # Each pair trimmed, a value a number when it reads as one.
   run_bin -0 team-log T14 gate-run run=01M5Q9GR head=a1b2c3d outcome=pushed 'minutes=review:3.0, test : 49.9,ci:9'
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c .minutes)" '{"review":3.0,"test":49.9,"ci":9}'
@@ -1016,7 +1016,7 @@ ruling_text_is() {
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   run_bin -0 team-log T165 retro-change retro=T150 'proposals=1, 3'
   run_bin -0 team-log T150 retro-change retro=T150 'proposals=2 and the SOP review'
-  assert_equal "$(tail -n 2 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" "$(
+  assert_equal "$(tail -n 2 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" "$(
     cat <<'LINES'
 {"task":"T165","event":"retro-change","retro":"T150","proposals":"1, 3"}
 {"task":"T150","event":"retro-change","retro":"T150","proposals":"2 and the SOP review"}
@@ -1158,7 +1158,7 @@ LINES
   local first=$output
   run_bin -0 team-log T14 merge-approved url=$five message="$message" head=$HEAD_A
   assert_equal "$output" "$first"
-  assert_equal "$(jq -c 'select(.event == "merge-approved") | del(.ts, .v, .prev, .act_key)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "merge-approved") | del(.ts, .v, .writer, .prev, .act_key)' "$TEAM_HOME/ledger.jsonl")" \
     "$(jq -cn --arg url $five --arg m "$message" --arg head $HEAD_A \
       '{task: "T14", event: "merge-approved", url: $url, message: {door: "discord", id: $m}, head: $head}')"
 }
@@ -1255,21 +1255,21 @@ sha() {
   plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
   assert_equal "$output" ""
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"coordinator\",\"plan\":{\"tasks/T14/plan.md\":\"$(sha "$TEAM_HOME/tasks/T14/plan.md")\"}}"
   echo "# the spec" >"$task_dir/spec.md"
   printf '%s\n' "bin/team-log" "" "  " "tests/" >"$task_dir/scope.txt"
   plan="{\"tasks/T14/plan.md\":\"$(sha "$TEAM_HOME/tasks/T14/plan.md")\",\".scratch/task/spec.md\":\"$(sha "$task_dir/spec.md")\",\".scratch/task/scope.txt\":\"$(sha "$task_dir/scope.txt")\"}"
   plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"coordinator\",\"plan\":$plan,\"scope\":[\"bin/team-log\",\"tests/\"]}"
   # Daniel's names the ask it answers and their message.
   run_bin -0 team-log T14 asked id=plan 'text=Approve the plan?'
   local message
   message=$(soon)
   run_bin -0 team-log T14 plan-approved by=Daniel ask=plan message="$message"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev, .act_key)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev, .act_key)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"Daniel\",\"ask\":\"plan\",\"message\":{\"door\":\"discord\",\"id\":\"$message\"},\"plan\":$plan,\"scope\":[\"bin/team-log\",\"tests/\"]}"
   run_bin -0 team-log --check
   # The worktree the task moved to is the one read.
@@ -1441,7 +1441,7 @@ sha() {
   # An on=plan ruling lets it through, as before, with its plan files recorded.
   run_bin -0 team-log T14 ruling on=plan level=minor what=a why=b cost=c
   run_bin -0 team-log T14 plan-approved by=coordinator
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"coordinator\",\"plan\":{\"tasks/T14/plan.md\":\"$(sha "$TEAM_HOME/tasks/T14/plan.md")\"}}"
   # A rerun of the standing approval asks for no other ruling: it is refused as approved already.
   before=$(cat "$TEAM_HOME/ledger.jsonl")
@@ -1491,7 +1491,7 @@ sha() {
   local message
   message=$(soon)
   run_bin -0 team-log T14 plan-approval-withdrawn message="$message"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approval-withdrawn\",\"message\":{\"door\":\"discord\",\"id\":\"$message\"}}"
   run_bin -1 team-log T14 plan-approval-withdrawn message="$(soon)"
   assert_equal "$output" "team-log: T14 has no plan approval standing, so plan-approval-withdrawn withdraws nothing"
@@ -1628,7 +1628,7 @@ default_events() {
   run_bin -0 --separate-stderr team-log T14 merge-default-withdrawn scope=task message="$message" channel=1563000000000000001
   assert_equal "$output" ""
   assert_equal "$stderr" ""
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"merge-default-withdrawn\",\"scope\":\"task\",\"message\":{\"door\":\"discord\",\"id\":\"$message\"},\"channel\":{\"door\":\"discord\",\"id\":\"1563000000000000001\"}}"
   # A project the task's events never name, and every project, in #coordinator.
   run_bin -0 team-log T14 merge-default-withdrawn scope=conv message="$(soon)" channel=$COORDINATOR
@@ -1765,7 +1765,7 @@ merge-default-restored T14 all"
   assert_equal "$(ledger_events | grep -c branch-renamed)" 0
 
   run_bin -0 team-log T14 branch-renamed project=proj branch=feat/T14-x-fresh
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" \
     '{"task":"T14","event":"branch-renamed","project":"proj","branch":"feat/T14-x-fresh"}'
   # The latest one is the task's branch now: renaming it to itself is refused, back again is not.
   run_bin -1 team-log T14 branch-renamed project=proj branch=feat/T14-x-fresh
@@ -1785,7 +1785,7 @@ merge-default-restored T14 all"
   assert_equal "$(ledger_events | grep -c branch-renamed)" 0
 
   run_bin -0 team-log T14 branch-renamed project=proj branch=feat/T14-x-fresh "replaces=$five/"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"branch-renamed\",\"project\":\"proj\",\"branch\":\"feat/T14-x-fresh\",\"replaces\":\"$five/\"}"
   run_bin -0 team-log --check
 }
@@ -2034,6 +2034,16 @@ null'
   assert_equal "$(logged_after 2 | wc -l)" "3"
 }
 
+@test "a review logs its user notes by the contract's type, and one goes back like any plain note" {
+  opened_task T14
+  local notes='findings={"blocking": 1, "correctness": 0, "security": 0, "real-data": 0, "note-change": 2, "note-before": 1}'
+  run_bin -0 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 user=5,7 sent_back=1,5
+  assert_equal "$(logged_after 2 | jq -c 'select(.event == "review") | [.user, .sent_back]')" '[[5,7],[1,5]]'
+  run_bin -0 team-log --check
+  run_bin -1 team-log T14 review verdict=findings head=a1b2c3d user=x
+  assert_equal "$output" "team-log: user: x is not a whole number"
+}
+
 @test "queued_notes marks each queued note of a logged review by whether it is a design note" {
   opened_task T14
   local notes='findings={"blocking": 1, "correctness": 0, "security": 0, "real-data": 0, "note-change": 2, "note-before": 1}'
@@ -2057,7 +2067,7 @@ null'
   # A decision Daniel gave at the terminal has no message, and is logged as often as it is given.
   run_bin -0 team-log T7 answered id=sign-in answer=five
   run_bin -0 team-log T7 answered id=sign-in answer=five
-  assert_equal "$(jq -c 'select(.event == "answered") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"answered","id":"sign-in","answer":"five"}
+  assert_equal "$(jq -c 'select(.event == "answered") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"answered","id":"sign-in","answer":"five"}
 {"task":"T7","event":"answered","id":"sign-in","answer":"five"}'
 }
 
@@ -2800,7 +2810,7 @@ T14_state() {
   assert_equal "$output" "team-log: no standing merge word stands, so merge-delegation-withdrawn withdraws nothing"
   first=$(soon)
   run_bin -0 team-log T14 merge-delegated message="$first" channel=$COORDINATOR
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev, .act_key)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev, .act_key)')" \
     "{\"task\":\"T14\",\"event\":\"merge-delegated\",\"message\":{\"door\":\"discord\",\"id\":\"$first\"},\"channel\":{\"door\":\"discord\",\"id\":\"$COORDINATOR\"}}"
   # A second word, on any task, while one stands.
   run_bin -1 team-log T14 merge-delegated "${said[@]}"

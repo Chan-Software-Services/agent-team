@@ -7,6 +7,27 @@ setup() {
   sandbox
 }
 
+# The standing text among the paths on stdin, one per line: every file of roles/ and each
+# CLAUDE.md, in any directory.
+standing_text() {
+  grep -E '^roles/|(^|/)CLAUDE\.md$'
+}
+
+# Name each line of the files that holds a task id (but T0, the load check's task), a hand-off id or
+# a date, once for each of the three it holds, and fail when there is one; a placeholder such as
+# T<n> holds no digit, so it is none: stale_names <file>...
+stale_names() {
+  awk '
+    function name(what) {
+      print FILENAME " names " what " on line " FNR ", which goes stale there: " $0
+      found = 1
+    }
+    /(^|[^A-Za-z0-9_])T(0[0-9]+|[1-9][0-9]*)([^A-Za-z0-9_]|$)/ { name("a task") }
+    /(^|[^A-Za-z0-9_])H[0-9]+([^A-Za-z0-9_]|$)/ { name("a hand-off") }
+    /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ { name("a date") }
+    END { if (found) exit 1 }' "$@"
+}
+
 @test "no em dash in tracked Markdown or templates" {
   local files hits
   # The browser toolkit's Vercel rules are vendored byte for byte from upstream and held by their
@@ -19,30 +40,10 @@ setup() {
   assert_equal "$hits" ""
 }
 
-# The lines of a LAYOUT.md's Layout section, from "## Layout" to the next heading, that break its
-# rule of one thing per line, in alphabetical lists, as "<line>: <reason>": a table row, a line
-# over 300 characters, or a bullet whose first name (in backticks, in any case) sorts before the
-# bullet above it in the same list: layout_breaks <file>
-# Names compare byte by byte, as C sorts them, on every machine: a macOS awk otherwise orders them
-# by the session's locale.
-layout_breaks() {
-  LC_ALL=C awk '
-    /^#/ { in_layout = ($0 == "## Layout"); next }
-    !in_layout { next }
-    /^\|/ { print NR ": a table row"; next }
-    length > 300 { print NR ": " length " characters"; next }
-    match($0, /^ *- `[^`]+`/) {
-      depth = index($0, "-") - 1
-      key = tolower(substr($0, depth + 4, RLENGTH - depth - 4))
-      if ((depth in last) && key < last[depth]) print NR ": " key " after " last[depth]
-      for (d in last) if (d + 0 > depth) delete last[d]
-      last[depth] = key
-    }' "$1"
-}
-
 @test "LAYOUT.md's Layout section is a list with one thing per line, alphabetical within each list" {
   grep -qx '## Layout' "$REPO_ROOT/LAYOUT.md"
-  assert_equal "$(layout_breaks "$REPO_ROOT/LAYOUT.md")" ""
+  run -0 "$REPO_ROOT/tests/layout-lines" "$REPO_ROOT/LAYOUT.md"
+  assert_equal "$output" ""
 }
 
 # Every session of this repository loads CLAUDE.md whole before it reads its task, so its size is
@@ -65,13 +66,45 @@ layout_breaks() {
     "roles/builder.md is 100 bytes, over its cap of 99: move material behind a pointer (the brief, a SOP, a skill), and never raise the cap without Daniel's word"
 }
 
+# Standing text is read for stale lines only every 14 days, by a memory review, so none names a
+# task (but T0, the load check's), a hand-off or a date.
+@test "no file of roles/ and no CLAUDE.md names a task, a hand-off or a date, and one added is named with its line" {
+  local files copy=$BATS_TEST_TMPDIR/builder.md added what line
+  cd "${REPO_ROOT:?}"
+  files=$(git ls-files | standing_text)
+  grep -qxF CLAUDE.md <<<"$files"
+  grep -qxF roles/builder.md <<<"$files"
+  # A CLAUDE.md added in a subdirectory is read too, and a file whose name only ends so is not.
+  assert_equal "$({ git ls-files && printf '%s\n' docs/NOT-CLAUDE.md servers/CLAUDE.md; } | standing_text)" \
+    "$files"$'\n'servers/CLAUDE.md
+  mapfile -t files <<<"$files"
+  run -0 stale_names "${files[@]}"
+  assert_equal "$output" ""
+  added=$(($(wc -l <roles/builder.md) + 1))
+  while IFS='|' read -r what line; do
+    { cat roles/builder.md && printf '%s\n' "$line"; } >"$copy"
+    run -1 stale_names CLAUDE.md "$copy"
+    assert_equal "$output" "$copy names $what on line $added, which goes stale there: $line"
+  done <<'EOF'
+a task|Until T301 lands, ask first.
+a task|T0 is the load check's, and T12 is not.
+a hand-off|As H184 says, keep it short.
+a date|Since 2026-12-23 the trial is over.
+EOF
+  # T0 is the load check's task, and a placeholder names nothing.
+  { cat roles/builder.md && echo 'On T0, `team-next T<n>` reads H<n> of <YYYY-MM-DD>, not T<m>.'; } >"$copy"
+  run -0 stale_names "$copy"
+  assert_equal "$output" ""
+}
+
 @test "a table row, a line over 300 characters and a bullet out of order in the Layout section are named" {
   local long
   long=$(printf 'x%.0s' {1..300})
   printf '%s\n' '# Repo' '| a | b |' '## Layout' '' '| Path | What |' "- \`$long\`: x" '- `bin/`: x' \
     '  - `lib/`: x' '    - `zz`: x' '  - `hooks/`: x' '    - `aa`: x' '- `LICENSE`: x' '- `docs/`: x' '## Next' '| a | b |' \
     >"$BATS_TEST_TMPDIR/LAYOUT.md"
-  assert_equal "$(layout_breaks "$BATS_TEST_TMPDIR/LAYOUT.md")" "$(
+  run -0 "$REPO_ROOT/tests/layout-lines" "$BATS_TEST_TMPDIR/LAYOUT.md"
+  assert_equal "$output" "$(
     printf '%s\n' '5: a table row' '6: 307 characters' '10: hooks/ after lib/' '13: docs/ after license'
   )"
 }
@@ -3588,6 +3621,21 @@ CASES
   grep -qxF '          export XDG_RUNTIME_DIR=/run/user/$(id -u)' <<<"$step"
   grep -qxF '          sudo loginctl enable-linger "$(id -un)"' <<<"$step"
   grep -qxF '          node --test --test-timeout=300000 tests/toolkits/browser-scope.test.mjs' <<<"$step"
+}
+
+# The compile server's live cases skip without AGENT_TEAM_LIVE_SYSTEMD=1, so this step alone runs
+# them.
+@test "CI's toolkits job runs the compile server's cases live, in the runner user's systemd manager" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block step
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  toolkits:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  step=$(awk '/^      - /{inside = 0} $0 == "      - name: Hold the team\047s compile server to a unit of its own" {inside = 1} inside' <<<"$block")
+  grep -qxF '          AGENT_TEAM_LIVE_SYSTEMD: "1"' <<<"$step"
+  grep -qxF '          export XDG_RUNTIME_DIR=/run/user/$(id -u)' <<<"$step"
+  grep -qxF '          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0' <<<"$step"
+  grep -qxF '          sudo loginctl enable-linger "$(id -un)"' <<<"$step"
+  grep -qxF '          tests/vendor/bats-core/bin/bats tests/sccache-server-live.bats' <<<"$step"
+  # Where the pinned sccache is installed.
+  (($(grep -nxF '      - name: Install the pinned sccache' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - name: Hold the team'\''s compile server to a unit of its own' <<<"$block" | cut -d: -f1)))
 }
 
 # Every job of ci.yml has a runner, and each is ubuntu-24.04, so no required check waits on a

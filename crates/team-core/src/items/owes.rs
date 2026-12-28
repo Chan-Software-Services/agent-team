@@ -7,7 +7,9 @@ use serde_json::{Map, Value, json};
 use team_model::chain::sha256_hex;
 use team_model::contract::CONTRACT;
 use team_model::error::{ClockReason, Error, ItemReason};
-use team_model::event::{Event, EventKind, ItemOpenedKind, ItemOpenedOwes, ItemOpenedWaits};
+use team_model::event::{
+    Answered, Event, EventKind, ItemOpenedKind, ItemOpenedOwes, ItemOpenedWaits,
+};
 use team_model::ids::{DoorRef, ItemId, TEAM_TASK, TaskId, Ts};
 use team_platform::{FileKind, Platform};
 
@@ -788,7 +790,7 @@ impl Owes {
         let answered: Vec<String> = handoffs
             .lines()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .filter(|line| line.get("event").and_then(Value::as_str) == Some("answered"))
+            .filter(|line| line.get("event").and_then(Value::as_str) == Some(Answered::KIND))
             .filter_map(|line| line.get("id").and_then(Value::as_str).map(str::to_owned))
             .collect();
         self.open

@@ -38,6 +38,15 @@ A build task's spec and tickets, in versions; an approval names a version.
 **Ticket**:
 One unit of building in a plan, with what it waits for.
 
+**Prototype**:
+A standalone page drawn during planning to ask Daniel how something should look; it is never merged.
+
+**Option**:
+One look a prototype offers, named by a letter, or a letter and a number, that never changes its meaning.
+
+**Pick**:
+The option Daniel chose, kept with the plan as the target of the build.
+
 **Ruling**:
 A decision the team takes on Daniel's behalf, logged with what, why, what it costs if wrong and a level; listed for Daniel in the merge ask, the close post and the digest unless trivial.
 
@@ -207,6 +216,9 @@ Something the core does outside itself: a push, a merge, a post, a launch.
 **Claim**:
 The event that says an effect is about to be tried; its **settle** says how it ended.
 
+**Recorded fact**:
+A field an event carries so that no reader infers it, answered "not recorded" for a line from before the field.
+
 **Act key**:
 What names one act, so that a retry of it is known: a word's or an answer's, made from the act and recorded on its ledger line.
 
@@ -246,6 +258,14 @@ _Avoid_: interface adapter, `adapter-discord`, `adapter-web`
 **Door job**:
 A piece of work `teamd` queues for a door on the event stream (read a word's source, post, edit), done by the door and answered with its result.
 
+**Memory**:
+One fact a session keeps for later sessions, a file of a memory directory, with the day it was last checked once it has been, the end it names when it has one, and the word of Daniel's it records when it records one.
+_Avoid_: memory note
+
+**Standing text**:
+The text a project's sessions load whatever they do: its CLAUDE.md and AGENTS.md, and for the team's own project the role prompts and the team home's CLAUDE.md.
+_Avoid_: always-loaded text
+
 **Topic note**:
 A memory file, `topic-<name>.md`, that lists the memories of one area, one line each; a project's `MEMORY.md` lists its topic notes.
 
@@ -253,6 +273,13 @@ A memory file, `topic-<name>.md`, that lists the memories of one area, one line 
 
 **Architecture review**:
 The weekly task that surfaces design candidates for Daniel to pick.
+
+**Memory review**:
+The task that re-reads a project's due memories against the code and the records, writes each one's fate, decides the project's waiting rules, and, every 14 days, reads the project's standing text whole.
+_Avoid_: notes review
+
+**User note**:
+A plain note about a fault a user of the product would hit, marked by the reviewer, so it waits for no notes look.
 
 **Candidate**:
 One proposed design change of an architecture review, picked or rejected by Daniel.

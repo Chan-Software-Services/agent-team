@@ -508,31 +508,27 @@ fn untriaged(view: &View) -> Vec<Finding> {
     if view.triage {
         return Vec::new();
     }
-    [
-        ProposalKind::ReviewNotes,
-        ProposalKind::Rule,
-        ProposalKind::Redesign,
-    ]
-    .into_iter()
-    .filter_map(|kind| {
-        let waiting = proposed(view, |item| item.kind == kind);
-        if waiting.is_empty() {
-            return None;
-        }
-        let says = format!(
-            "no triage task is open for the {} proposals; {}",
-            kind.as_str(),
-            wait_on("one", &waiting)
-        );
-        Some(Finding::new(
-            FindingKind::TriageUnowned,
-            Some(kind.as_str().to_owned()),
-            waiting,
-            &says,
-            "run the architecture-review skill".to_owned(),
-        ))
-    })
-    .collect()
+    [ProposalKind::ReviewNotes, ProposalKind::Redesign]
+        .into_iter()
+        .filter_map(|kind| {
+            let waiting = proposed(view, |item| item.kind == kind);
+            if waiting.is_empty() {
+                return None;
+            }
+            let says = format!(
+                "no triage task is open for the {} proposals; {}",
+                kind.as_str(),
+                wait_on("one", &waiting)
+            );
+            Some(Finding::new(
+                FindingKind::TriageUnowned,
+                Some(kind.as_str().to_owned()),
+                waiting,
+                &says,
+                "run the architecture-review skill".to_owned(),
+            ))
+        })
+        .collect()
 }
 
 fn unapproved(view: &View) -> Vec<Finding> {

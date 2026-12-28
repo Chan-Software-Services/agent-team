@@ -13,6 +13,7 @@ use team_core::items::{self, Act};
 use team_core::sessions::{ASSISTANT, COORDINATOR};
 use team_model::contract::ACT_KEY_FIELD;
 use team_model::error::{Error, ItemReason, TeamdReason, WordReason};
+use team_model::event::{ItemClosed, ItemOpened};
 use team_model::ids::{ActKey, DoorRef, ItemId, TaskId};
 use team_model::lease::Time;
 use team_model::zone::Shown;
@@ -452,12 +453,12 @@ fn follow(
         return None;
     }
     let closed = events.iter().position(|event| {
-        event.get("event").and_then(Value::as_str) == Some("item-closed")
+        event.get("event").and_then(Value::as_str) == Some(ItemClosed::KIND)
             && event.get("item").and_then(Value::as_str) == Some(item.as_str())
     })?;
     let stamp = events.get(closed)?.get("ts")?;
     let opened = events.get(closed + 1..)?.iter().find(|event| {
-        event.get("event").and_then(Value::as_str) == Some("item-opened")
+        event.get("event").and_then(Value::as_str) == Some(ItemOpened::KIND)
             && event.get("ts") == Some(stamp)
     })?;
     let later = ItemId::new(opened.get("item")?.as_str()?).ok()?;
