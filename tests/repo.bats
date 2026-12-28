@@ -3642,6 +3642,21 @@ CASES
   grep -qxF '          node --test --test-timeout=300000 tests/toolkits/browser-scope.test.mjs' <<<"$step"
 }
 
+# The compile server's live cases skip without AGENT_TEAM_LIVE_SYSTEMD=1, so this step alone runs
+# them.
+@test "CI's toolkits job runs the compile server's cases live, in the runner user's systemd manager" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block step
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  toolkits:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  step=$(awk '/^      - /{inside = 0} $0 == "      - name: Hold the team\047s compile server to a unit of its own" {inside = 1} inside' <<<"$block")
+  grep -qxF '          AGENT_TEAM_LIVE_SYSTEMD: "1"' <<<"$step"
+  grep -qxF '          export XDG_RUNTIME_DIR=/run/user/$(id -u)' <<<"$step"
+  grep -qxF '          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0' <<<"$step"
+  grep -qxF '          sudo loginctl enable-linger "$(id -un)"' <<<"$step"
+  grep -qxF '          tests/vendor/bats-core/bin/bats tests/sccache-server-live.bats' <<<"$step"
+  # Where the pinned sccache is installed.
+  (($(grep -nxF '      - name: Install the pinned sccache' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - name: Hold the team'\''s compile server to a unit of its own' <<<"$block" | cut -d: -f1)))
+}
+
 # Every job of ci.yml has a runner, and each is ubuntu-24.04, so no required check waits on a
 # macOS runner.
 @test "every CI job runs on Linux" {
