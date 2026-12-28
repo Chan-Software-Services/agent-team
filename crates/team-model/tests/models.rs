@@ -132,7 +132,7 @@ fn list_is_every_category_in_order_and_its_table_aligns_the_columns() {
         "\"default\" = { model = \"opus\", effort = \"high\" }\n\"reviewer.rereview\" = { model = \"sonnet\" }\n\"planner\" = { subagent_model = \"haiku\" }\n",
     );
     let rows = models.list(None, None);
-    assert_eq!(rows.len(), 30);
+    assert_eq!(rows.len(), 31);
     assert_eq!(
         rows.iter()
             .map(|row| row.category.as_str())
@@ -141,7 +141,7 @@ fn list_is_every_category_in_order_and_its_table_aligns_the_columns() {
     );
     let text = models::table(&rows);
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 31);
+    assert_eq!(lines.len(), 32);
     assert_eq!(
         lines[0],
         "category                      model   from               effort  from"
