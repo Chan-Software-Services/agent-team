@@ -157,6 +157,11 @@ design_section() {
   A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is \`blocking\`, naming the ADR (its number, or a dated one's file name); any other design smell, the hard question answered yes included, is a \`note: design\`, a plain note of its scope, queued with the task's review notes, which a project with \`design_watch\` holds for the weekly architecture review, and never sent back."
 }
 
+# The line after them: which plain note a reviewer marks as a fault a user would hit.
+user_rule() {
+  echo "Settle first whether a finding is \`blocking\`, \`note: correctness\`, \`note: security\` or \`note: real-data\`, so a wrong result or a risk to real data that the change makes is always one of those; of the plain notes left, one about a fault a user of the product would hit (something they cannot read, reach, hear or operate, or, in code the change did not make, a wrong result shown or words or work lost) is a \`note: user\`, a plain note of its scope; a preference, a wording, a comment, a test or a pull request's text is never one, and a project with \`notes_look\` opens it at once while its other plain notes wait for the weekly notes look."
+}
+
 # Everything under the task's directory, for "nothing written".
 task_files() {
   (cd "$TEAM_HOME/tasks" && find . -type f -printf '%P %s\n' | sort)
@@ -771,12 +776,13 @@ the checks
 - Before its counts, `.scratch/task/review.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count.
 - A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold.
 - There is no PR yet: the builder stopped before the no-mistakes gate, which runs once this review passes or its findings are fixed, and reviews the code line by line after you.
-- Write your findings to `.scratch/task/review.md`, numbered, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design` or `note`, and one scope, `change` (a line the branch adds or changes) or `before` (code it did not change).
+- Write your findings to `.scratch/task/review.md`, numbered, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design`, `note: user` or `note`, and one scope, `change` (a line the branch adds or changes) or `before` (code it did not change).
   Before `## Not verified`, it holds a `## Design` section answering, for the whole change, "does this add a special case where a design change would remove the class?" in one or two sentences, and, when the project keeps `docs/adr/`, naming the ADRs the change touches.
   A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR (its number, or a dated one's file name); any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
-  End it with the count of each kind, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` counted with them by its scope, the numbers of the `change` and `before` notes, the numbers of the `note: design` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
+  Settle first whether a finding is `blocking`, `note: correctness`, `note: security` or `note: real-data`, so a wrong result or a risk to real data that the change makes is always one of those; of the plain notes left, one about a fault a user of the product would hit (something they cannot read, reach, hear or operate, or, in code the change did not make, a wrong result shown or words or work lost) is a `note: user`, a plain note of its scope; a preference, a wording, a comment, a test or a pull request's text is never one, and a project with `notes_look` opens it at once while its other plain notes wait for the weekly notes look.
+  End it with the count of each kind, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` and `note: user` counted with them by its scope, the numbers of the `change` and `before` notes, the numbers of the `note: design` ones and of the `note: user` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post nothing to GitHub: the re-review of the gate's PR posts the comment and sets the status.
-- Report a `verdict`: `verdict` `pass` with `target` `@HEAD@`, or `findings` with `target` `.scratch/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, and `guarded` the areas, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge word` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.scratch/task/review.md` gives them.
+- Report a `verdict`: `verdict` `pass` with `target` `@HEAD@`, or `findings` with `target` `.scratch/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, `user` the user notes' numbers, and `guarded` the areas, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge word` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.scratch/task/review.md` gives them.
   A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them) on a head whose review names no guarded area, which the default word may merge, is a `note: security` finding and stays out of `checks`.
 
 ## Rules
@@ -839,7 +845,7 @@ EOF
   assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$CODE_CHECKOUT/bin/team-review-comment $pr .work/task/review.md\`, which refuses a file with no \`## Not verified\` section."
   assert_contains "$brief" "\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
   refute_grep -F 'reviewer App' "$output"
-  assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$pr\`, or \`findings\` with \`target\` \`.work/task/review.md\`; \`findings\` the count of each kind (\`blocking\`, \`correctness\`, \`security\`, \`real-data\`, \`note-change\` and \`note-before\`); \`change\` the change notes' numbers, \`before\` the before notes' numbers, \`design\` the design notes' numbers, and \`guarded\` the areas, each list empty for none$(checks_clause); the counts, numbers and areas as \`.work/task/review.md\` gives them."
+  assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$pr\`, or \`findings\` with \`target\` \`.work/task/review.md\`; \`findings\` the count of each kind (\`blocking\`, \`correctness\`, \`security\`, \`real-data\`, \`note-change\` and \`note-before\`); \`change\` the change notes' numbers, \`before\` the before notes' numbers, \`design\` the design notes' numbers, \`user\` the user notes' numbers, and \`guarded\` the areas, each list empty for none$(checks_clause); the counts, numbers and areas as \`.work/task/review.md\` gives them."
 }
 
 # Where the reviewer App posts agent-review, a reviewer sets no status: team-review-status
@@ -914,7 +920,7 @@ EOF
   heads[T12]=$head
   reviewed_branch T14 main
   heads[T14]=$head
-  local each='each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design` or `note`, and one scope, `change` (a line the PR adds or changes) or `before` (code it did not change)'
+  local each='each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design`, `note: user` or `note`, and one scope, `change` (a line the PR adds or changes) or `before` (code it did not change)'
   local kinds="numbered, $each."
   # Before its PR, a review's change scope is a line the branch adds or changes.
   run_bin -0 team-brief T12 reviewer --name review --set head="${heads[T12]}" --set "checks=the checks"
@@ -948,7 +954,7 @@ EOF
   # from $3, and a 4th word asks for the widening findings' numbers too. A gated first review and a
   # review of a PR ask for the check boxes passed; a re-review before its PR does not.
   verdict() {
-    local lists="\`change\` the change notes' numbers, \`before\` the before notes' numbers, \`design\` the design notes' numbers, and \`guarded\` the areas"
+    local lists="\`change\` the change notes' numbers, \`before\` the before notes' numbers, \`design\` the design notes' numbers, \`user\` the user notes' numbers, and \`guarded\` the areas"
     [[ -z ${4:-} ]] || lists="${lists%, and *}, \`guarded\` the areas and \`widening\` the widening findings' numbers"
     local boxes=""
     [[ $1 != https://* && $3 != */review.md ]] || boxes=$(checks_clause)
@@ -978,10 +984,11 @@ EOF
     run_bin -0 team-brief "$task" rereview --name rereview --set pr=$pr --set head="$at" --set "since=the fix"
     brief=$(<"$output")
     assert_contains "$brief" "$areas"
-    assert_contains "$brief" "the findings that stand at \`$at\`, its new ones and any earlier one sent back and not fixed, the plain notes as \`note-change\` and \`note-before\` (0 for none), each \`note: design\` counted with them by its scope, the numbers of the \`change\` notes it counts and of its new \`before\` notes, the numbers of the \`note: design\` ones among them"
+    assert_contains "$brief" "the findings that stand at \`$at\`, its new ones and any earlier one sent back and not fixed, the plain notes as \`note-change\` and \`note-before\` (0 for none), each \`note: design\` and \`note: user\` counted with them by its scope, the numbers of the \`change\` notes it counts and of its new \`before\` notes, the numbers of the \`note: design\` ones and of the \`note: user\` ones among them"
     assert_contains "$brief" "$(verdict $pr "$dir" "$dir/rereview.md" widening)"
     assert_contains "$brief" "then write the same result alone to \`$dir/rereview.md\`.
   $(design_section "\`$dir/rereview.md\`")
+  $(user_rule)
   $(not_verified "$dir/rereview.md" posts)
   $(marks "${revs[$task]}")
 $(checked)
@@ -994,6 +1001,7 @@ $(checked)
   assert_contains "$brief" "$(verdict "${heads[T12]}" .scratch/task .scratch/task/rereview.md widening)"
   assert_contains "$brief" "then write the same result alone to \`.scratch/task/rereview.md\`.
   $(design_section "\`.scratch/task/rereview.md\`")
+  $(user_rule)
   $(not_verified .scratch/task/rereview.md)
   $(marks "${revs[T12]}")
 $(checked)
@@ -1037,11 +1045,13 @@ $(names_fix)
   run_bin -0 team-brief T14 rereview --name rereview --set pr=$pr --set head="${heads[T14]}" --set "since=the fix"
   assert_contains "$(<"$output")" "$written \`.work/task/rereview.md\`.
   $(design_section "\`.work/task/rereview.md\`")
+  $(user_rule)
   $(not_verified .work/task/rereview.md posts)
   Mark a new finding"
   run_bin -0 team-brief T14 verify --name verify --set pr=$pr --set head="${heads[T14]}" --set findings=5
   assert_contains "$(<"$output")" "$written \`.work/task/rereview.md\`.
   $(design_section "\`.work/task/rereview.md\`" verify)
+  $(user_rule)
   $(not_verified .work/task/rereview.md posts)
   A fix you name and a test plan's expected result are one you have checked as you check the change; where you have not, name only the behaviour that must hold.
   Give in it the count"
@@ -1049,11 +1059,13 @@ $(names_fix)
   run_bin -0 team-brief T12 rereview --name rereview --set head="${heads[T12]}" --set "since=the fix"
   assert_contains "$(<"$output")" "$written \`.scratch/task/rereview.md\`.
   $(design_section "\`.scratch/task/rereview.md\`")
+  $(user_rule)
   $(not_verified .scratch/task/rereview.md)
   Mark a new finding"
   run_bin -0 team-brief T12 verify --name verify --set head="${heads[T12]}" --set findings=5
   assert_contains "$(<"$output")" "$written \`.scratch/task/rereview.md\`.
   $(design_section "\`.scratch/task/rereview.md\`" verify)
+  $(user_rule)
   $(not_verified .scratch/task/rereview.md)
   A fix you name and a test plan's expected result are one you have checked as you check the change; where you have not, name only the behaviour that must hold.
   Give in it the count"
@@ -1090,7 +1102,7 @@ $(names_fix)
   done
 }
 
-@test "each review brief asks for a Design section with the hard question and the ADR rule, and the design notes' numbers after the before ones in its verdict report" {
+@test "each review brief asks for a Design section with the hard question and the ADR rule, marks a fault a user would hit as note: user, and asks for the design and user notes' numbers in its verdict report" {
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   local -A heads=()
@@ -1098,8 +1110,8 @@ $(names_fix)
   heads[T12]=$head
   reviewed_branch T14 main
   heads[T14]=$head
-  local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 run task template rest dir file
-  local design="\`before\` (the before notes' numbers|empty), \`design\` the design notes' numbers, (and )?\`guarded\` the areas"
+  local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 run task template rest dir file mode
+  local design="\`before\` (the before notes' numbers|empty), \`design\` the design notes' numbers, \`user\` the user notes' numbers, (and )?\`guarded\` the areas"
   # Each brief, by task, template and its own --set values: the gated first review, rereview and
   # verify before their PR (T12) and the direct-PR ones on it (T14).
   for run in "T12 reviewer --set head=${heads[T12]} --set checks=c" "T12 rereview --set head=${heads[T12]} --set since=s" \
@@ -1114,16 +1126,19 @@ $(names_fix)
       reviewer) file=it ;;
       *) file="\`$dir/rereview.md\`" ;;
     esac
-    if [[ $template == verify ]]; then
-      assert_contains "$(<"$output")" "$(design_section "$file" verify)"
-    else
-      assert_contains "$(<"$output")" "$(design_section "$file")"
-    fi
-    # The verdict report names the design notes after the before ones and before the guarded areas.
+    mode=""
+    [[ $template != verify ]] || mode=verify
+    assert_contains "$(<"$output")" "$(design_section "$file" $mode)
+  $(user_rule)"
+    assert_contains "$(<"$output")" "\`note: design\`, \`note: user\` or \`note\`"
+    assert_contains "$(<"$output")" "each \`note: design\` and \`note: user\` counted with them by its scope"
+    assert_contains "$(<"$output")" "the numbers of the \`note: design\` ones and of the \`note: user\` ones among them"
+    # The verdict report names the design and user notes after before's and before guarded's.
     assert_equal "$(grep -cE "^- Report a \`verdict\`: .*$design" "$output")" 1
   done
-  # The review partial of a direct-PR project before its PR asks for the same section.
-  grep -qF -- "$(design_section it)" "$REPO_ROOT/templates/briefs/review/direct-pr-before-pr.md"
+  # The review partial of a direct-PR project before its PR asks for the same section and mark.
+  assert_contains "$(<"$REPO_ROOT/templates/briefs/review/direct-pr-before-pr.md")" "$(design_section it)
+  $(user_rule)"
   # The reviewer's role is at its byte cap: a design note is a plain note, which it already covers.
   refute_grep -F 'design' "$REPO_ROOT/roles/reviewer.md"
 }
@@ -1360,6 +1375,10 @@ $(names_fix)
   assert_contains "$brief" "- There is no PR yet: under the plan's Disclosure section the builder pushes nothing until this review passes the branch's wording, so read every commit message, test name, comment and doc on it against that section of \`~/agent-team-records/tasks/T14/plan.md\`; once it passes or its findings are fixed, the builder pushes and opens the PR, which a re-review reads."
   assert_contains "$brief" "  Post nothing to GitHub: the re-review of the PR posts the comment and sets the status."
   assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$head\`, or "
+  assert_contains "$brief" "\`note: design\`, \`note: user\` or \`note\`"
+  assert_contains "$brief" "each \`note: design\` and \`note: user\` counted with them by its scope"
+  assert_contains "$brief" "the numbers of the \`note: design\` ones and of the \`note: user\` ones among them"
+  assert_contains "$brief" "\`design\` the design notes' numbers, \`user\` the user notes' numbers, "
   assert_contains "$brief" "There is no PR yet, so there are no GitHub checks to wait for: under the plan's Disclosure section the builder pushes nothing until this review passes."
   refute_grep -e team-review -e team-ci-wait -e '/pull/' "$output"
   assert_equal "$(jq -c '.values | del(.instruction_files, .dropped_tests, .dependencies, .proofs)' "$TEAM_HOME/tasks/T14/brief-review.json")" \
@@ -1679,16 +1698,17 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 ## Deliver
 
-- Add the result to `.work/task/review.md` under a heading naming `def5678`, its new findings numbered on from the last, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design` or `note`, and its scope, `change`; then write the same result alone to `.work/task/rereview.md`.
+- Add the result to `.work/task/review.md` under a heading naming `def5678`, its new findings numbered on from the last, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design`, `note: user` or `note`, and its scope, `change`; then write the same result alone to `.work/task/rereview.md`.
   Before `## Not verified`, `.work/task/rereview.md` holds a `## Design` section answering, for the whole change, "does this add a special case where a design change would remove the class?" in one or two sentences (a round that only edited the PR body has no design to judge, and says so in one line), and, when the project keeps `docs/adr/`, naming the ADRs the change touches.
   A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR (its number, or a dated one's file name); any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
+  Settle first whether a finding is `blocking`, `note: correctness`, `note: security` or `note: real-data`, so a wrong result or a risk to real data that the change makes is always one of those; of the plain notes left, one about a fault a user of the product would hit (something they cannot read, reach, hear or operate, or, in code the change did not make, a wrong result shown or words or work lost) is a `note: user`, a plain note of its scope; a preference, a wording, a comment, a test or a pull request's text is never one, and a project with `notes_look` opens it at once while its other plain notes wait for the weekly notes look.
   Before its counts, `.work/task/rereview.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count, and `team-review-comment` refuses to post a file without it.
   A fix you name and a test plan's expected result are one you have checked as you check the change; where you have not, name only the behaviour that must hold.
-  Give in it the count of each kind among the findings that stand at `def5678`, its new ones and any finding sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` counted with them by its scope, the numbers of the `change` notes it counts, the numbers of the `note: design` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
+  Give in it the count of each kind among the findings that stand at `def5678`, its new ones and any finding sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` and `note: user` counted with them by its scope, the numbers of the `change` notes it counts, the numbers of the `note: design` ones and of the `note: user` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post that as one PR comment with this exact command, the only comment your settings allow: `@CODE@/bin/team-review-comment https://github.com/Chan-Software-Services/agent-team/pull/9 .work/task/rereview.md`.
 - The status on the head you reviewed, with this exact command, the only status your settings allow: `@CODE@/bin/team-review-status https://github.com/Chan-Software-Services/agent-team/pull/9 def5678 <success|failure> "<one line, at most 140 characters>"`.
   It sets the status on `def5678`, the head you reviewed, and refuses when the PR has moved past it: then set nothing and tell the coordinator.
-- Report a `verdict`: `verdict` `pass` with `target` `https://github.com/Chan-Software-Services/agent-team/pull/9`, or `findings` with `target` `.work/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`), `note-before` 0; `change` the change notes' numbers, `before` empty, `design` the design notes' numbers, and `guarded` the areas, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge word` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.work/task/rereview.md` gives them.
+- Report a `verdict`: `verdict` `pass` with `target` `https://github.com/Chan-Software-Services/agent-team/pull/9`, or `findings` with `target` `.work/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`), `note-before` 0; `change` the change notes' numbers, `before` empty, `design` the design notes' numbers, `user` the user notes' numbers, and `guarded` the areas, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge word` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.work/task/rereview.md` gives them.
   A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them) on a head whose review names no guarded area, which the default word may merge, is a `note: security` finding and stays out of `checks`.
 
 ## Rules
