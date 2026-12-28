@@ -2514,7 +2514,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a plain note of a review that was not sent back, by its finding id, <task>/<the review's ts>/<its number in the review> (team_model::ids::FindingId), in proposal, the task's review-notes proposal, where it waits for its fate, or, for a user note of a notes_look project, the task's user-notes proposal, where it is kept at once; note, here no free text but the list of the review that names it, change or before; design, whether the review's design lists it; user, true where the review's user lists it and design does not, and left out otherwise; written by teamd alone, from step 4",
+            "a plain note of a review that was not sent back, by its finding id, <task>/<the review's ts>/<its number in the review> (team_model::ids::FindingId), in proposal, the task's review-notes proposal, where it waits for its fate in a project that sets design_watch or notes_look and is kept at once in any other, or, for a user note of a notes_look project, the task's user-notes proposal, where it is kept at once; note, here no free text but the list of the review that names it, change or before; design, whether the review's design lists it; user, true where the review's user lists it and design does not, and left out otherwise; written by teamd alone, from step 4",
         ),
         required: &[
             ("finding", FieldType::String),
