@@ -19,17 +19,23 @@ use team_api::wire::{
 };
 use team_clock::{Clock, SystemClock};
 use team_core::sessions::Listed;
+use team_core::writer::Writer;
 use team_harness::fake::FakeHarness;
 use team_harness::listing::SessionListing;
 use team_model::chain;
 use team_model::error::Class;
 use team_model::ids::DoorKind;
 use team_model::lease::{PROBE, Probe, RECORD, State};
+use team_model::lifecycle::TABLE;
 use team_model::report::Report;
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
-use team_platform::fake::Operation;
-use teamd::doors;
+use team_platform::fake::{FakePlatform, Operation};
+use team_platform::socket::Hangup;
+use teamd::api::{Job, Snapshot};
+use teamd::words::Rechecks;
+use teamd::{doors, posts, staged};
+use tokio::sync::{mpsc, watch};
 
 const CAP: Duration = Duration::from_millis(600);
 const ONE_SECOND: Duration = Duration::from_secs(1);
@@ -262,6 +268,78 @@ fn an_append_whose_caller_hangs_up_behind_a_next_request_while_it_waits_for_the_
 }
 
 #[test]
+fn an_opening_whose_caller_goes_once_its_claim_is_written_queues_no_door_job_and_is_settled_failed()
+{
+    let layout = layout(None);
+    let platform = Arc::clone(&layout.platform);
+    probed(&platform);
+    let mut parts = layout.parts();
+    parts.code = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    platform.script_exit(&parts.code.join("bin/lib/content-scan"), 0);
+    parts.wait_cap = Some(CAP);
+    staged::prepare(&layout.home.join("staged")).expect("the staging directory");
+    let mut writer = Writer::open(
+        platform.as_ref(),
+        &layout.home,
+        TABLE.lifecycle_from.map(str::to_owned),
+    )
+    .expect("the writer");
+    let (_published, snapshot) = watch::channel(Arc::new(Snapshot::of(&writer)));
+    let (jobs, mut queued) = mpsc::channel(4);
+    let shared = Arc::new(parts.detached(jobs, snapshot, Rechecks::channel().0));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+
+    let refused = runtime.block_on(async {
+        let (watched, caller) = tokio::net::UnixStream::pair().expect("a pair");
+        let hangup = Arc::new(Hangup::of(&watched).expect("a watched caller"));
+        let request = ConversationOpenRequest {
+            kind: ConversationKind::Assistant,
+            task: None,
+            name: "the gone caller's".to_owned(),
+            from: None,
+        };
+        let opening = tokio::spawn(posts::open(shared, request, Some(hangup)));
+        let Some(Job::Append(claim, _, reply)) = queued.recv().await else {
+            panic!("the claim was not queued first");
+        };
+        let claimed = writer.append(platform.as_ref(), &claim);
+        drop(caller);
+        assert!(reply.send(claimed).is_ok());
+        let Some(Job::AppendAll(settle, reply)) = queued.recv().await else {
+            panic!("the claim was not settled");
+        };
+        let settled = writer.append_all_unless_gone(platform.as_ref(), &settle, &|| false);
+        assert!(reply.send(settled).is_ok());
+        opening.await.expect("the opening's task")
+    });
+
+    let refused = refused.expect_err("an opening whose caller has gone");
+    assert!(
+        refused.to_string().contains(
+            "the caller hung up before the opening of a thread under #assistant was sent to the door, so it was not made"
+        ),
+        "{refused}"
+    );
+    let ledger = fs::read_to_string(layout.home.join("ledger.jsonl")).expect("the ledger");
+    let lines: Vec<(Value, Value)> = ledger
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("a ledger line"))
+        .map(|line| (line["event"].clone(), line["outcome"].clone()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (json!("effect-claimed"), Value::Null),
+            (json!("effect-settled"), json!("failed")),
+        ],
+        "{ledger}"
+    );
+}
+
+#[test]
 fn an_opening_whose_caller_goes_while_its_claim_waits_for_the_lock_is_never_made() {
     let (served, token) = door_served();
     let door = Client::connect_as_door(&served.platform().runtime_dir(), served.home(), &token)
@@ -314,6 +392,25 @@ fn an_opening_whose_caller_goes_while_its_claim_waits_for_the_lock_is_never_made
     assert_eq!(lines.len(), 2, "{lines:?}");
 }
 
+fn probed(platform: &FakePlatform) -> PathBuf {
+    let state = platform.state_dir();
+    fs::create_dir_all(&state).expect("the state directory");
+    let now = SystemClock.now();
+    let probe = Probe {
+        checked_at: format!("{now:.0}"),
+        reachable: true,
+        tip: None,
+        lease: None,
+        unchanged_seconds: 0,
+    };
+    fs::write(
+        state.join(PROBE),
+        serde_json::to_vec(&probe).expect("the probe's bytes"),
+    )
+    .expect("the probe");
+    state
+}
+
 fn door_served() -> (Served, String) {
     door_served_with(&[], false)
 }
@@ -338,21 +435,7 @@ fn door_served_with(more: &[&str], released: bool) -> (Served, String) {
         ),
     )
     .expect("the registry");
-    let state = platform.state_dir();
-    fs::create_dir_all(&state).expect("the state directory");
-    let now = SystemClock.now();
-    let probe = Probe {
-        checked_at: format!("{now:.0}"),
-        reachable: true,
-        tip: None,
-        lease: None,
-        unchanged_seconds: 0,
-    };
-    fs::write(
-        state.join(PROBE),
-        serde_json::to_vec(&probe).expect("the probe's bytes"),
-    )
-    .expect("the probe");
+    let state = probed(&platform);
     if released {
         lease_record(&state, State::Released);
     }

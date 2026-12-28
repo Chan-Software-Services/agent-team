@@ -798,7 +798,8 @@ fn an_opening() -> ConversationOpenRequest {
     }
 }
 
-fn gives_up_on_an_opening(fixture: &Fixture, client: &Client) -> String {
+fn gives_up_on_an_opening(fixture: &Fixture, client: &Client, at_least: Duration) -> String {
+    let started = Instant::now();
     let error = std::thread::scope(|scope| {
         let call = scope.spawn(|| client.conversation_open(&an_opening()));
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -815,6 +816,8 @@ fn gives_up_on_an_opening(fixture: &Fixture, client: &Client) -> String {
         );
         call.join().expect("the call ends").expect_err("given up")
     });
+    let taken = started.elapsed();
+    assert!(taken >= at_least, "told after {taken:?}");
     assert_eq!(error.reason_id(), "teamd_unreachable");
     assert_eq!(error.exit_code(), 75);
     error.to_string()
@@ -826,16 +829,14 @@ const LOOK_FIRST: &str = "; the conversation may have been opened before that, s
 fn an_opening_given_up_at_the_long_limit_is_left_and_told_after_its_job_has_ended() {
     let mut fixture = fixture();
     serve(&mut fixture, |_| Reply::hold());
-    let client = paced(
-        &fixture,
-        Pace {
-            longest: Duration::from_millis(500),
-            job_ends: Duration::from_millis(1500),
-            ..quick()
-        },
-    );
+    let pace = Pace {
+        longest: Duration::from_millis(500),
+        job_ends: Duration::from_millis(1500),
+        ..quick()
+    };
+    let client = paced(&fixture, pace);
 
-    let shown = gives_up_on_an_opening(&fixture, &client);
+    let shown = gives_up_on_an_opening(&fixture, &client, pace.longest + pace.job_ends);
 
     assert!(
         shown.ends_with(&format!(": no answer within 0.500 seconds{LOOK_FIRST}")),
@@ -851,15 +852,13 @@ fn an_opening_given_up_on_missed_checks_is_left_and_told_after_its_job_has_ended
         |nth| (nth > 0).then(Reply::hold),
         |_| Reply::hold(),
     );
-    let client = paced(
-        &fixture,
-        Pace {
-            job_ends: Duration::from_millis(1500),
-            ..quick()
-        },
-    );
+    let pace = Pace {
+        job_ends: Duration::from_millis(1500),
+        ..quick()
+    };
+    let client = paced(&fixture, pace);
 
-    let shown = gives_up_on_an_opening(&fixture, &client);
+    let shown = gives_up_on_an_opening(&fixture, &client, pace.job_ends);
 
     assert!(
         shown.ends_with(&format!(
