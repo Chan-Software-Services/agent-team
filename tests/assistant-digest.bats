@@ -167,9 +167,9 @@ $(twin_line)"
   assert_equal "${lines[-1]}" "$(twin_line)"
 }
 
-@test "assistant.settings.json wires the hook on SessionStart, with its timeout, and no other settings file mentions it" {
-  assert_equal "$(jq -c '.hooks.SessionStart' "$REPO_ROOT/assistant.settings.json")" \
-    '[{"hooks":[{"type":"command","command":"\"@TEAM_CODE@/bin/hooks/assistant-digest\"","timeout":120}]}]'
+@test "assistant.settings.json wires the hook first on SessionStart, with its timeout, and no other settings file mentions it" {
+  assert_equal "$(jq -c '.hooks.SessionStart[0]' "$REPO_ROOT/assistant.settings.json")" \
+    '{"hooks":[{"type":"command","command":"\"@TEAM_CODE@/bin/hooks/assistant-digest\"","timeout":120}]}'
   local file
   for file in "$REPO_ROOT"/settings/*.json "$REPO_ROOT/coordinator.settings.json"; do
     if grep -n assistant-digest "$file"; then
