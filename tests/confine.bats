@@ -2110,7 +2110,8 @@ start_call() {
     both=yes
     shift
   fi
-  line="echo \$\$ >.scratch/pid.new && mv .scratch/pid.new .scratch/pid; $1"$'\n# team-agent toolu_1'
+  # Builtins alone: bash drops an INT that comes while it waits for a program that then ends well.
+  line="echo \$\$ >.scratch/pid; $1"$'\n# team-agent toolu_1'
   [[ -z $both ]] || line="$PROGRAM $(claude_quoted "$line")"
   rm -f "${WT:?}/.scratch/pid"
   env --default-signal=INT,QUIT setsid env -C "$WT" "$PROGRAM" -c -- "$line" \
