@@ -9,7 +9,7 @@ status: accepted
 
 # An event records the fact its readers would guess
 
-A fact a reader needs is a typed field of the event that makes it, written where it happens: the program that wrote a line, the planner's report an approval approved, the ticket a builder was launched on.
+A fact a reader needs is a typed field of the event that makes it, written where it happens: the program that wrote a line, the ticket a builder was launched on.
 A view reads the field and answers "not recorded" for a line from before it.
 A rule that used to infer the fact stays only as the stated answer for such old lines, and is deleted when no open task holds one.
 The writer's name says which program logged a line and grants nothing.

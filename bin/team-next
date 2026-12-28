@@ -1344,8 +1344,8 @@ if [[ -n $report_pr_url ]]; then report_pr_project=$(pr_url_project "$report_pr_
 
 # same($p): whether the event is the parsed event $p, as the ledger holds it: one teamd appended
 # for a report, by its report_id; else (a pending one, which team-log logs) by its kind's keys. A
-# logged line's ts, v, writer and prev, which the append adds, and a report line's report_kind and
-# report_session, which teamd adds beside its report_id, are no part of the event.
+# logged line's ts, its v, writer and prev, which the append adds, and a report line's report_kind
+# and report_session, which teamd adds beside its report_id, are not compared.
 same_def='def same($p): .event == $p.event and
   if $p.report_id then .report_id == $p.report_id and del(.ts, .v, .writer, .prev, .report_kind, .report_session) == ($p | del(.ts))
   elif $p.event == "review" then .verdict == $p.verdict and same_head(.head; $p.head)
