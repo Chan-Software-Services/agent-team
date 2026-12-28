@@ -2236,9 +2236,10 @@ reviewer    45003       3               3            1"
 
 @test "the context form measures the assistant with --role assistant, launched by claude-assistant --load-check, and takes no toolkit for it" {
   context_setup
-  # A Chromium of the test's own and no Google Chrome, whatever the machine has.
+  # Linux with a Chromium of the test's own and no Google Chrome, whatever the machine is and has.
   stub_command chromium
   export TEAM_CHROME=$BATS_TEST_TMPDIR/stubs/chromium
+  stub_command uname && stub_reply uname Linux
   run_bin -0 team-load-check --context --role assistant
   assert_contains "$output" "load check: assistant 4d4d4d4d started"
   assert_contains "$output" "load check: the assistant is told its browser, $TEAM_CHROME"

@@ -353,10 +353,11 @@ named_browsers() {
     "$state/assistant-load-check.settings.json"
 }
 
-# chromium_alone: a Chromium that runs, and no Google Chrome, as setup leaves the machine.
+# chromium_alone: Linux with a Chromium that runs and no Google Chrome, as setup leaves the machine.
 chromium_alone() {
   stub_command chromium
   export TEAM_CHROME=$BATS_TEST_TMPDIR/stubs/chromium
+  stub_command uname && stub_reply uname Linux
 }
 
 @test "on Linux with a Chromium and no Google Chrome, both launches' settings name the Chromium to chrome-devtools-axi" {

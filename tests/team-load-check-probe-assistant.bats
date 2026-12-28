@@ -14,9 +14,10 @@ load helpers/load-check-probe
 
 setup() {
   probe_sandbox
-  # A Chromium of the test's own and no Google Chrome, whatever the machine has.
+  # Linux with a Chromium of the test's own and no Google Chrome, whatever the machine is and has.
   stub_command chromium
   export TEAM_CHROME=$BATS_TEST_TMPDIR/stubs/chromium
+  stub_command uname && stub_reply uname Linux
 }
 
 @test "--role assistant probes the assistant through claude-assistant --load-check, in bypass mode, and is no drill" {
