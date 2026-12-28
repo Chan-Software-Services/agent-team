@@ -27,9 +27,10 @@ them, given the context of that text. It prints one JSON line, {"rule": <id>, "r
 "allowed": <text or null>, "where": <text or null>}, the reason being the text command-guard puts
 after "Blocked by command-guard: ", and the allowed way the row's, or one a delete row's refusal
 names of its own (a relative path read from a cd's directory) or team-home-write's for a git push it
-cannot read plainly, null for every row but redirection-unread, repo-create, lead-services,
-force-push, docker-run, team-home-git, team-home-write, gate-delete, decode-unread, env-unread and
-the kill and delete rows;
+cannot read plainly, null for every row but redirection-unread, role-assigned, seam-assigned,
+coordinator-commands (for the assistant's team inbox), repo-create, lead-services,
+assistant-browser-env, assistant-browser, force-push, docker-run, team-home-git, team-home-write,
+gate-delete, decode-unread, env-unread and the kill and delete rows;
 where, for a call of more than one line, "It stands on line <n> of the call: <the line>", for a call
 row the line it names of its own, for any other the first line whose own walk runs the refused
 command, else the first holding each of its words (one outside a heredoc's body first), and, after a
@@ -181,6 +182,24 @@ The rows, in order:
     helper's (Context.lead_own): gh or gh-axi with any words, reads too, and git push past git's own
     options, in any repository. Reason: the lead has no GitHub login (<gh, gh-axi or git push>). Its
     allowed way: have a helper do it.
+  assistant-browser-env, for the assistant alone, a call row: unread, any call whose text, as
+    written or unquoted as repo-create reads it, names a CHROME_DEVTOOLS_AXI_ variable, a search
+    among them, but for two plain forms, told by the characters around them, in quoted text and a
+    heredoc's body too: at the call's start or right after a newline, ;, &, | or ( (but an escaped
+    one or a redirection's) and any blanks, CHROME_DEVTOOLS_AXI_HEADED=1 right before
+    chrome-devtools-axi, a visible window, and printenv and the one name. Reason: a call naming a
+    chrome-devtools-axi variable in neither of its two plain forms.
+  assistant-browser, for the assistant alone: a chrome-devtools-axi in none of its plain forms,
+    unread, but for what Not seen lists below. It passes only when not run by xargs or parallel,
+    with no assignment before it but CHROME_DEVTOOLS_AXI_HEADED=1, and as one of these: alone, or
+    with --help or a version flag alone; a listed subcommand and --help alone; open or newpage with
+    their own flags and one word that starts http:// or https:// and holds no $ or backquote;
+    screenshot, heap, perf-start, perf-stop, lighthouse or network-get with their own flags
+    (BROWSER_FILE_FORMS), every word written as the walk reads it wherever it stands in the call
+    (plain_words), and each file named ~/.local/state/agent-team/assistant-files/<name>, or the same
+    from the home directory's own path, with no directory below it; or a subcommand that opens no
+    address and writes no file (BROWSER_FREE), whatever its words. Reason: a chrome-devtools-axi
+    call in none of those forms, its allowed way naming them (BROWSER_WAY).
   upload: a curl or wget sending a file or body to a literal host outside the team's own,
     directly or through a proxy, as bin/lib/outbound.py decides each command (its header says
     which flags and hosts); a host held in a variable is not seen.
@@ -407,7 +426,12 @@ link or a move the same command makes before it (ln -s /tmp l && rm -rf l/x). No
 delete, the four families of spellings chosen to hide one: a name or option built at run time; a
 shell option or variable that changes what a path means; a program's own decoding of what it runs;
 and an interpreter's own delete or kill (python3 -c "os.kill(...)", perl -e 'unlink ...'). Some of
-those the rows read still, but none is promised.
+those the rows read still, but none is promised. Of the assistant's browser, not seen until step
+8's team-guard (ADR 0014): a page's own navigation after a click, a page script's fetch, a CDP
+client of the assistant's own bridge port, chrome-devtools-mcp run by another name,
+chrome-devtools-axi run through npx or node, or in a string env -S splits by its own rules, a link
+inside its files folder, a HOME changed earlier in the call, and a variable's name built at run
+time.
 It is a speed bump, as a deny rule is, which the role's rule against reaching a refused thing
 another way holds.
 """
@@ -1123,6 +1147,97 @@ def _lead_services(command, context):
         if _git_push(words) is not None:
             return LEAD_REASON.format("git push")
     return None
+
+
+BROWSER_ENV_REASON = "a call naming a chrome-devtools-axi variable in neither of its two plain forms"
+BROWSER_ENV_WAY = (
+    "CHROME_DEVTOOLS_AXI_HEADED=1 right before chrome-devtools-axi, for a visible window, or printenv and the one"
+    " name, to read it"
+)
+# The two plain forms a call may name one of the client's variables in, told by the characters
+# around them, in quoted text and a heredoc's body too: at the call's start or after a newline or an
+# operator, but an escaped one or a redirection's.
+BROWSER_ENV_FORMS = re.compile(
+    r"(?:\A|(?<![\\<>])[\n;&|(])[ \t]*(?:CHROME_DEVTOOLS_AXI_HEADED=1[ \t]+chrome-devtools-axi(?![^\s;&|)])"
+    r"|printenv[ \t]+CHROME_DEVTOOLS_AXI_[A-Z_]+(?=[ \t]*(?:[\n;&|)]|\Z)))"
+)
+BROWSER_REASON = "a chrome-devtools-axi call in none of the plain forms the assistant's browser takes"
+BROWSER_FOLDER = ".local/state/agent-team/assistant-files"
+BROWSER_WAY = (
+    "chrome-devtools-axi, its subcommand and its words written out in the call, not run by xargs or parallel, with"
+    " no assignment before it but CHROME_DEVTOOLS_AXI_HEADED=1: open or newpage with one http:// or https:// address;"
+    " screenshot, heap, perf-start, perf-stop, lighthouse --output-dir or network-get <id> with each file it writes"
+    f" named as ~/{BROWSER_FOLDER}/<name>, unquoted, or by the home directory's own path; a subcommand that"
+    " opens no address and writes no file, such as snapshot, click or stop; a listed subcommand's"
+    " --help; or no word but --help or a version flag"
+)
+# The client's subcommands the assistant runs. Those that open an address, each with its flags:
+BROWSER_OPEN = {"open": ("--full",), "newpage": ("--background", "--full", "--no-snapshot")}
+BROWSER_ADDRESS = re.compile(r"https?://[^$`]*", re.IGNORECASE)
+# those that write a file, each with the words it takes after its name, joined by one blank, where
+# FILE is a name straight under BROWSER_FOLDER and VALUE a plain word (lighthouse with no
+# --output-dir writes its reports elsewhere):
+BROWSER_FILE_FORMS = {
+    "screenshot": r"(?:OPTION)* FILE(?:OPTION)*".replace("OPTION", " --full-page| --uid VALUE| --format VALUE"),
+    "heap": r" FILE",
+    "perf-start": r"(?: --no-reload| --no-auto-stop| --file FILE)*",
+    "perf-stop": r"(?: --file FILE)?",
+    "lighthouse": r"(?=.* --output-dir )(?: --device VALUE| --mode VALUE| --output-dir FILE)+",
+    "network-get": r" [0-9]+(?: --response-file FILE| --request-file FILE)*",
+}
+BROWSER_NAME = r"/[A-Za-z0-9_][A-Za-z0-9_.-]*"
+BROWSER_VALUE = r"[A-Za-z0-9@][A-Za-z0-9@:_.-]*"
+# and those that do neither.
+BROWSER_FREE = frozenset(
+    """snapshot click fill type press scroll back reload wait eval hover drag fillform dialog pages selectpage
+    closepage resize emulate console console-get network perf-insight start stop""".split()
+)
+
+
+def _browser_env(context):
+    """The assistant's call naming one of the client's variables, but in BROWSER_ENV_FORMS, in its
+    text as written or unquoted (_unquoted)."""
+    if context is None or context.role != "assistant":
+        return None
+    for text in (context.text, _unquoted(context.text)):
+        if "CHROME_DEVTOOLS_AXI_" in BROWSER_ENV_FORMS.sub(" ", text):
+            return BROWSER_ENV_REASON, None
+    return None
+
+
+def _browser_plain(args, context):
+    """Whether the words after chrome-devtools-axi are one of the assistant's plain forms."""
+    if not args or args in (("--help",), ("-v",), ("-V",), ("--version",)):
+        return True
+    act, rest = args[0], args[1:]
+    if act not in BROWSER_FREE and act not in BROWSER_OPEN and act not in BROWSER_FILE_FORMS:
+        return False
+    if act in BROWSER_FREE or rest == ("--help",):
+        return True
+    if act in BROWSER_OPEN:
+        addresses = [word for word in rest if word not in BROWSER_OPEN[act]]
+        return len(addresses) == 1 and BROWSER_ADDRESS.fullmatch(addresses[0]) is not None
+    home = context.environ.get("HOME")
+    folder = f"(?:~|{re.escape(home)})" if home else "~"
+    file = f"{folder}/{re.escape(BROWSER_FOLDER)}{BROWSER_NAME}"
+    parts = {"FILE": file, "VALUE": BROWSER_VALUE}
+    form = re.sub("FILE|VALUE", lambda part: parts[part[0]], BROWSER_FILE_FORMS[act])
+    written = "".join(f" {word}" for word in rest)
+    return re.fullmatch(form, written) is not None and plain_words(context.text).issuperset(rest)
+
+
+def _browser(command, context):
+    """The assistant's chrome-devtools-axi call in none of its plain forms (_browser_plain), or run
+    by xargs or parallel, or with an assignment before it but the visible window's."""
+    if context is None or context.role != "assistant":
+        return False
+    return any(
+        ARGUMENT_FEEDERS.intersection(behind)
+        or any(word != "CHROME_DEVTOOLS_AXI_HEADED=1" for word in command.assignments)
+        or not _browser_plain(tuple(words[1:]), context)
+        for words, behind in heads_behind(command)
+        if words and command_name(words[0]) == "chrome-devtools-axi"
+    )
 
 
 def _gh_write(command, table, reason):
@@ -2007,6 +2122,8 @@ ROWS = (
     Row("assistant-github-write", _github_write, None),
     Row("topic-github-write", _topic_github_write, None),
     Row("lead-services", _lead_services, None, LEAD_WAY),
+    Row("assistant-browser-env", _browser_env, None, BROWSER_ENV_WAY, call=True),
+    Row("assistant-browser", _browser, BROWSER_REASON, BROWSER_WAY),
     Row("upload", _upload, outbound.REASON),
     Row("force-push", _force_push, FORCE_REASON, FORCE_WAY),
     Row("cd-secrets", _cd_into, None),

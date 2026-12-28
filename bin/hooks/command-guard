@@ -30,48 +30,51 @@
 # its last component, nor, for the assistant alone (AGENT_TEAM_ROLE assistant), the coordinator's
 # acts' names (team-checkpoint, team-handoff, team-ops-end, team-records-rewrite, team-resume,
 # team-review-comment, team-stow, claude-coordinator, team-capacity, team-config, team-heavy,
-# team-quota, team-secrets, team-stack and team-timers, and lease, team lease's word), gh or gh-axi
-# as a word (for a topic session and a lead's, AGENT_TEAM_SETUP lead, too), nor, for a topic,
-# planner, reviewer or lead's session, systemd-run, systemctl, busctl, gdbus, dbus-send or
-# docker-compose as a word, as written or with its quotes and backslashes removed (pk''ill, r\m),
-# and holding no $', no brace list or range ({,} or {..}), and no printf or echo with a > or tee, by
-# which a name may be spelled otherwise, at once, with no Python run. Any other is decided by one
-# rule table, bin/lib/command_rules.py, run once on the hook's input: it walks each simple command
-# the call runs (past its wrappers, into the strings its shells, eval, su, script, env -S, flock -c,
-# watch, parallel and find -exec run, and a shell's script or a sourced file by its name), and
-# prints the first row that refuses one, in its table's order: for every session, a redirection
-# written in a shape it does not read (a <& or >& whose closing - has a word, a # or an operator
-# joined after it, or a redirection or its fd number split by a backslash-newline), an ops launch,
-# the frontend toolkit's capture script, an assignment or an unset of AGENT_TEAM_ROLE,
-# AGENT_TEAM_TASK or AGENT_TEAM_SETUP, an assignment or an unset of GH_CONFIG_DIR, GH_TOKEN or
-# GITHUB_TOKEN (the session's GitHub login), an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM (the
-# ledger's test seams), a team script run with its environment emptied, a lease steal or a team
-# lease take --accept-ledger, the coordinator's commands (but the assistant's first --help or -h of
-# each and its team inbox alone or with --json, --lines or --item <n>), unread, any call naming what
-# the coordinator's settings deny for a new repository (repo_words, a read or a mention among them),
-# which the team makes only by bin/team-repo-create, the assistant's run of one of the coordinator's
-# acts (any but a first --help or -h, and for team lease a help word before its --), the assistant's
-# GitHub write by gh or gh-axi (gh api with a writing method, a body, a field with no GET or HEAD,
-# or a GraphQL call that is no query it can read; any other group or subcommand that is no read, an
-# unknown group among them), a topic session's the same, with its fewer reads (no clone, download,
-# gh pr checks, browse or status), in a lead's session any gh, gh-axi or git push of a call that is
-# no helper's (an agent_id with the agent_type lead:helper), an upload of a file or body to a host
-# outside the team's own (as bin/lib/outbound.py reads it), a worker's or the assistant's force push
-# or cd into the team's keys' or the Discord bot's directories, a topic, planner or reviewer
-# session's call, or any call of a lead's session, asking a broker outside its confinement to write
-# the host (systemd-run, systemctl's starts and unit-file writes, a D-Bus call naming systemd, a
-# docker run, create or compose run mounting a host path, a docker volume create binding one, a
-# docker cp to one; bin/lib/broker_rules.py), a planner's, builder's, reviewer's or topic session's
-# docker run or docker create past docker's global options (a container started by hand, which
-# outlives the session), those four roles' git credential, their git that runs in the team home or
-# names its --git-dir there (the team's scripts run the team home's git), any other session's but
-# the assistant's git push, commit, fetch, merge, pull, update-ref or reset run in or at the team
-# home, or push into it, or a git push it cannot read plainly (the assistant, its own writer,
-# passes), a worker's push with a word that is not plain up to its remote word (any word when no
-# operand names the remote), or to the gate's no-mistakes remote in any form but its plain one (a
-# :refspec deletes a branch there), a kill that reaches what is not the session's own (by name or
-# pattern, tmux's kill-*, of PIDs read from input, of a PID it cannot read, of a process group, of a
-# literal PID whose process is not proven its own;
+# team-quota, team-secrets, team-stack and team-timers, and lease, team lease's word),
+# chrome-devtools-axi and CHROME_DEVTOOLS_AXI_, or gh or gh-axi as a word (for a topic session and a
+# lead's, AGENT_TEAM_SETUP lead, too), nor, for a topic, planner, reviewer or lead's session,
+# systemd-run, systemctl, busctl, gdbus, dbus-send or docker-compose as a word, as written or with
+# its quotes and backslashes removed (pk''ill, r\m), and holding no $', no brace list or range ({,}
+# or {..}), and no printf or echo with a > or tee, by which a name may be spelled otherwise, at
+# once, with no Python run. Any other is decided by one rule table, bin/lib/command_rules.py, run
+# once on the hook's input: it walks each simple command the call runs (past its wrappers, into the
+# strings its shells, eval, su, script, env -S, flock -c, watch, parallel and find -exec run, and a
+# shell's script or a sourced file by its name), and prints the first row that refuses one, in its
+# table's order: for every session, a redirection written in a shape it does not read (a <& or >&
+# whose closing - has a word, a # or an operator joined after it, or a redirection or its fd number
+# split by a backslash-newline), an ops launch, the frontend toolkit's capture script, an assignment
+# or an unset of AGENT_TEAM_ROLE, AGENT_TEAM_TASK or AGENT_TEAM_SETUP, an assignment or an unset of
+# GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN (the session's GitHub login), an assignment of TEAM_TEAMD
+# or TEAM_LIFECYCLE_FROM (the ledger's test seams), a team script run with its environment emptied,
+# a lease steal or a team lease take --accept-ledger, the coordinator's commands (but the
+# assistant's first --help or -h of each and its team inbox alone or with --json, --lines or --item
+# <n>), unread, any call naming what the coordinator's settings deny for a new repository
+# (repo_words, a read or a mention among them), which the team makes only by bin/team-repo-create,
+# the assistant's run of one of the coordinator's acts (any but a first --help or -h, and for team
+# lease a help word before its --), the assistant's GitHub write by gh or gh-axi (gh api with a
+# writing method, a body, a field with no GET or HEAD, or a GraphQL call that is no query it can
+# read; any other group or subcommand that is no read, an unknown group among them), a topic
+# session's the same, with its fewer reads (no clone, download, gh pr checks, browse or status), in
+# a lead's session any gh, gh-axi or git push of a call that is no helper's (an agent_id with the
+# agent_type lead:helper), the assistant's call naming a CHROME_DEVTOOLS_AXI_ variable in any form
+# but its two plain ones, its chrome-devtools-axi in any form but its plain ones (command_rules.py's
+# header lists both, and in Not seen what they miss), an upload of a file or body to a host outside
+# the team's own (as bin/lib/outbound.py reads it), a worker's or the assistant's force push or cd
+# into the team's keys' or the Discord bot's directories, a topic, planner or reviewer session's
+# call, or any call of a lead's session, asking a broker outside its confinement to write the host
+# (systemd-run, systemctl's starts and unit-file writes, a D-Bus call naming systemd, a docker run,
+# create or compose run mounting a host path, a docker volume create binding one, a docker cp to
+# one; bin/lib/broker_rules.py), a planner's, builder's, reviewer's or topic session's docker run or
+# docker create past docker's global options (a container started by hand, which outlives the
+# session), those four roles' git credential, their git that runs in the team home or names its
+# --git-dir there (the team's scripts run the team home's git), any other session's but the
+# assistant's git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home,
+# or push into it, or a git push it cannot read plainly (the assistant, its own writer, passes), a
+# worker's push with a word that is not plain up to its remote word (any word when no operand names
+# the remote), or to the gate's no-mistakes remote in any form but its plain one (a :refspec deletes
+# a branch there), a kill that reaches what is not the session's own (by name or pattern, tmux's
+# kill-*, of PIDs read from input, of a PID it cannot read, of a process group, of a literal PID
+# whose process is not proven its own;
 # bin/lib/kill_rules.py), and a recursive delete that reaches what is not the worker's own (outside
 # the worktree and the job's tmp, either of them or its .scratch/task, a repository's .git, a
 # variable left empty, a find with no start path, or a path it cannot read before it runs;
@@ -163,13 +166,14 @@ home_name=${home_name##*/}
 [[ ${AGENT_TEAM_ROLE:-} == @(builder|planner|reviewer|topic) ]] || home_name=
 # The assistant's own trigger words: gh and gh-axi, read for the assistant, a topic session and a
 # lead's alone, whose every call their assistant-github-write, topic-github-write and lead-services
-# rows read, and the coordinator's acts its assistant-acts row refuses, read for the assistant
-# alone.
+# rows read, and, read for the assistant alone, the coordinator's acts its assistant-acts row
+# refuses and its browser's command and variables, which its assistant-browser and
+# assistant-browser-env rows read.
 assistant_words=
 [[ ${AGENT_TEAM_ROLE:-} != topic && ${AGENT_TEAM_SETUP:-} != lead ]] ||
   assistant_words='(^|[^[:alnum:]_.-])gh(-axi)?([^[:alnum:]_.-]|$)'
 [[ ${AGENT_TEAM_ROLE:-} != assistant ]] ||
-  assistant_words='team-(checkpoint|handoff|ops-end|records-rewrite|resume|review-comment|stow|capacity|config|heavy|quota|secrets|stack|timers)|lease|claude-coordinator|(^|[^[:alnum:]_.-])gh(-axi)?([^[:alnum:]_.-]|$)'
+  assistant_words='team-(checkpoint|handoff|ops-end|records-rewrite|resume|review-comment|stow|capacity|config|heavy|quota|secrets|stack|timers)|lease|claude-coordinator|chrome-devtools-axi|CHROME_DEVTOOLS_AXI_|(^|[^[:alnum:]_.-])gh(-axi)?([^[:alnum:]_.-]|$)'
 # The broker row's trigger words, read for a write-confined session alone (a topic's, planner's,
 # reviewer's or lead's): the systemd and D-Bus programs and docker-compose (docker is everyone's
 # below).

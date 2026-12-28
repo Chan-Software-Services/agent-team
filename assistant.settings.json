@@ -295,6 +295,10 @@
       "Bash(*discord/access.json*)",
       "Bash(*discord-assistant/.env*)",
       "Bash(*discord-assistant/access.json*)",
+      "Bash(*:9222*)",
+      "Bash(*port 9222*)",
+      "Bash(*port=9222*)",
+      "Bash(*CHROME_DEVTOOLS_AXI_BROWSER_URL*)",
       "Bash(git push *)",
       "Bash(git -C * push)",
       "Bash(git -C * push *)",
@@ -370,6 +374,7 @@
     "CODEGRAPH_TELEMETRY": "0",
     "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS": "1",
     "CHROME_DEVTOOLS_AXI_MCP_PATH": "@TEAM_CODE@/servers/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js",
+    "CHROME_DEVTOOLS_AXI_SESSION": "assistant",
     "CLAUDE_CODE_RETRY_WATCHDOG": "1",
     "CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS": "900000",
     "CLAUDE_CODE_RETRY_WATCHDOG_MAX_SUBAGENT_MODEL_LIMIT_WAIT_MS": "21600000"
@@ -382,6 +387,15 @@
             "type": "command",
             "command": "\"@TEAM_CODE@/bin/hooks/assistant-digest\"",
             "timeout": 120
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"@TEAM_CODE@/bin/hooks/axi-banner\" chrome-devtools-axi",
+            "timeout": 10
           }
         ]
       }

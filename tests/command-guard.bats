@@ -8,7 +8,8 @@
 # word or to the gate's remote in any form but its plain one, and the assistant's run of the
 # coordinator's acts in place of its deny rules that matched any call naming the script, and its
 # GitHub writes by gh api, release, secret and variable in place of its deny rules that matched
-# their reads too, naming the line a refusal of a call of several lines stands on. Every command
+# their reads too, and its browser's variables, addresses, files, scripts and uploads by
+# chrome-devtools-axi, naming the line a refusal of a call of several lines stands on. Every command
 # those rules refused when run is still refused (a test per rule), and the reads, searches, diffs,
 # commits and file writes that only name them pass, the hook and the worker deny list both.
 
@@ -1947,12 +1948,13 @@ COMMANDS
   done
 }
 
-@test "the acts' names go to Python past the fast path only for the assistant, so fail closed there when Python fails" {
+@test "the acts' and the browser's names go to Python past the fast path only for the assistant, so fail closed there when Python fails" {
   printf '#!/bin/sh\nexit 3\n' >"$BATS_TEST_TMPDIR/stubs/python3"
   chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
   local word
   for word in team-checkpoint team-handoff team-ops-end team-records-rewrite team-resume team-review-comment team-stow \
-    claude-coordinator team-capacity team-config team-heavy team-quota team-secrets team-stack team-timers 'team lease'; do
+    claude-coordinator team-capacity team-config team-heavy team-quota team-secrets team-stack team-timers 'team lease' \
+    chrome-devtools-axi CHROME_DEVTOOLS_AXI_SESSION=x; do
     AGENT_TEAM_ROLE=builder guard -0 "$word x"
     assert_equal "$stderr" ""
     guard -0 "$word x"
@@ -1962,6 +1964,144 @@ COMMANDS
   done
   # An assistant's call naming none of them still exits at once.
   AGENT_TEAM_ROLE=assistant guard -0 'git status && team-state T7'
+}
+
+BROWSER_ENV="a call naming a chrome-devtools-axi variable in neither of its two plain forms"
+BROWSER_ENV_WAY='CHROME_DEVTOOLS_AXI_HEADED=1 right before chrome-devtools-axi, for a visible window, or printenv and the one name, to read it'
+@test "the assistant's call naming a browser variable is refused, but HEADED=1 right before its command and a printenv" {
+  local command
+  refuses_as assistant "$BROWSER_ENV" "$BROWSER_ENV_WAY" 'CHROME_DEVTOOLS_AXI_SESSION=default chrome-devtools-axi open http://localhost:1' \
+    'env CHROME_DEVTOOLS_AXI_PORT=1 chrome-devtools-axi snapshot' 'export CHROME_DEVTOOLS_AXI_CHROME_ARGS=x' \
+    'unset CHROME_DEVTOOLS_AXI_SESSION' 'env -u CHROME_DEVTOOLS_AXI_SESSION chrome-devtools-axi snapshot' \
+    'CHROME_DEVTOOLS_AXI_NEW_NAME=x chrome-devtools-axi snapshot' 'export "CHROME_DEVTOOLS_"AXI_PORT=1' \
+    'unset CHROME_DEVTOOLS_AXI_HEADED' 'export CHROME_DEVTOOLS_AXI_HEADED=1' 'CHROME_DEVTOOLS_AXI_HEADED=0 chrome-devtools-axi snapshot' \
+    'CHROME_DEVTOOLS_AXI_HEADED=1 chrome-devtools-axi stop; CHROME_DEVTOOLS_AXI_PORT=1 chrome-devtools-axi start' \
+    'printenv CHROME_DEVTOOLS_AXI_SESSION CHROME_DEVTOOLS_AXI_PORT' 'grep -rn CHROME_DEVTOOLS_AXI_PORT docs' \
+    'unset printenv CHROME_DEVTOOLS_AXI_SESSION' $'unset \\\nprintenv CHROME_DEVTOOLS_AXI_SESSION' \
+    'unset \; printenv CHROME_DEVTOOLS_AXI_SESSION' 'unset >&printenv CHROME_DEVTOOLS_AXI_SESSION' \
+    'echo CHROME_DEVTOOLS_AXI_HEADED=1 chrome-devtools-axi'
+  for command in 'CHROME_DEVTOOLS_AXI_HEADED=1 chrome-devtools-axi open http://127.0.0.1:8080/' \
+    'chrome-devtools-axi stop && CHROME_DEVTOOLS_AXI_HEADED=1 chrome-devtools-axi start' 'printenv CHROME_DEVTOOLS_AXI_SESSION' \
+    'printenv CHROME_DEVTOOLS_AXI_PORT; printenv CHROME_DEVTOOLS_AXI_HEADED | head -1'; do
+    AGENT_TEAM_ROLE=assistant guard -0 "$command"
+    assert_equal "$stderr" ""
+  done
+}
+
+BROWSER="a chrome-devtools-axi call in none of the plain forms the assistant's browser takes"
+BROWSER_WAY="chrome-devtools-axi, its subcommand and its words written out in the call, not run by xargs or parallel, with no assignment before it but CHROME_DEVTOOLS_AXI_HEADED=1: open or newpage with one http:// or https:// address; screenshot, heap, perf-start, perf-stop, lighthouse --output-dir or network-get <id> with each file it writes named as ~/.local/state/agent-team/assistant-files/<name>, unquoted, or by the home directory's own path; a subcommand that opens no address and writes no file, such as snapshot, click or stop; a listed subcommand's --help; or no word but --help or a version flag"
+@test "the assistant's browser opens no address but http or https" {
+  local word
+  # shellcheck disable=SC2016 # the command as an agent types it
+  for word in file:///etc/hostname data:text/html,x chrome://version view-source:http://x.test 'javascript:alert(1)' about:blank \
+    localhost:5173 /etc/hostname 'http:/x.test' '$URL' '`cat url`' 'http://localhost:$PORT/' 'https://x.test/$(id)'; do
+    refuses_as assistant "$BROWSER" "$BROWSER_WAY" "chrome-devtools-axi open \"$word\"" \
+      "cd /tmp && ~/.nvm/bin/chrome-devtools-axi newpage --background \"$word\""
+  done
+  refuses_as assistant "$BROWSER" "$BROWSER_WAY" 'chrome-devtools-axi open' 'chrome-devtools-axi open http://x.test file:///etc/hostname' \
+    'chrome-devtools-axi open --url http://x.test'
+}
+
+@test "the assistant's browser runs no subcommand but the listed ones, the others' help included" {
+  local act
+  for act in run upload setup update unknown; do
+    refuses_as assistant "$BROWSER" "$BROWSER_WAY" "chrome-devtools-axi $act @g1:1 /etc/hostname" "chrome-devtools-axi $act" \
+      "chrome-devtools-axi $act --help" "timeout 9 chrome-devtools-axi --full $act x" "bash -c 'chrome-devtools-axi $act x'"
+  done
+  refuses_as assistant "$BROWSER" "$BROWSER_WAY" 'chrome-devtools-axi update --check' 'chrome-devtools-axi --full snapshot'
+}
+
+@test "the assistant's browser call is refused with its subcommand built at run time, its words given by xargs or parallel or an assignment before it" {
+  # shellcheck disable=SC2016 # the command as an agent types it
+  refuses_as assistant "$BROWSER" "$BROWSER_WAY" 'a=open; chrome-devtools-axi $a file:///etc/hostname' 'chrome-devtools-axi "`cat act`" x' \
+    'echo file:///etc/hostname | xargs chrome-devtools-axi open' 'echo @g1:2 | xargs chrome-devtools-axi click' \
+    'echo /tmp/x.png | xargs -n 1 env chrome-devtools-axi screenshot' 'parallel chrome-devtools-axi open ::: file:///etc/hostname' \
+    'HOME=/tmp chrome-devtools-axi snapshot' 'env TMPDIR=/x chrome-devtools-axi snapshot'
+}
+
+@test "the assistant's browser writes its files only straight under its own files folder, each path written out" {
+  local form folder=$HOME/.local/state/agent-team/assistant-files
+  while IFS= read -r form; do
+    refuses_as assistant "$BROWSER" "$BROWSER_WAY" "chrome-devtools-axi $form"
+  done <<FORMS
+screenshot
+screenshot /tmp/x.png
+screenshot /tmp/x.png --help
+screenshot x.png
+screenshot -x.png
+screenshot -h
+screenshot -h /tmp/x.png
+screenshot ~/x.png
+screenshot ~root/x.png
+screenshot "~/.local/state/agent-team/assistant-files/p.png"
+screenshot '$folder/p.png'
+screenshot $folder/../x.png
+screenshot $folder/..
+screenshot $folder/sub/x.png
+screenshot $folder-2/x.png
+screenshot $folder/a.png /tmp/x.png
+screenshot --uid @g1:3 --full-page /tmp/x.png
+screenshot $folder/a.png --uid \$U
+screenshot $folder/a.png --uid
+screenshot "\$DIR/x.png"
+screenshot "\`pwd\`/x.png"
+screenshot $folder/*.png
+screenshot $folder/{a,b}.png
+heap
+heap -h
+heap /tmp/x.heapsnapshot
+perf-start --file /tmp/t.json
+perf-stop --file /tmp/t.json
+perf-stop --file=$folder/t.json
+lighthouse
+lighthouse --output-dir /tmp/l
+lighthouse --output-dir ../l
+network-get 3 --response-file /tmp/r
+network-get 3 --request-file=/tmp/q
+network-get 3 --response-file $folder/r --request-file /tmp/q
+FORMS
+  # A relative path is refused wherever the call's cd leaves it.
+  refuses_as assistant "$BROWSER" "$BROWSER_WAY" "cd $folder && chrome-devtools-axi screenshot page.png"
+}
+
+@test "the assistant's browser call in env -S's own splitting is a known limit, as the header's Not seen list says" {
+  local command
+  for command in "env -S 'chrome-devtools-axi perf-stop ; unknown'" "env -S 'chrome-devtools-axi\_unknown'"; do
+    AGENT_TEAM_ROLE=assistant guard -0 "$command"
+    assert_equal "$stderr" ""
+  done
+  # The same words outside env's string are refused.
+  refuses_as assistant "$BROWSER" "$BROWSER_WAY" "chrome-devtools-axi perf-stop ';' unknown" 'chrome-devtools-axi unknown'
+}
+
+@test "the assistant's ordinary browser calls pass its guard and its settings, and a worker's calls pass the browser's rows" {
+  local command role folder=.local/state/agent-team/assistant-files
+  # shellcheck disable=SC2016,SC2088 # the command as an agent types it
+  for command in 'CHROME_DEVTOOLS_AXI_HEADED=1 chrome-devtools-axi open http://127.0.0.1:8080/' \
+    'chrome-devtools-axi open HTTPS://example.com' 'chrome-devtools-axi open "https://example.com/?a=1&b=2" --full' \
+    'chrome-devtools-axi newpage --background http://localhost:5173/' \
+    "chrome-devtools-axi screenshot ~/$folder/page.png" "chrome-devtools-axi screenshot $HOME/$folder/page.png --full-page" \
+    "chrome-devtools-axi screenshot --uid @g1:3 --format png ~/$folder/page.png" "timeout 60 chrome-devtools-axi screenshot ~/$folder/page.png" \
+    "chrome-devtools-axi heap ~/$folder/a.heapsnapshot" "chrome-devtools-axi perf-start --no-reload --file ~/$folder/t.json" \
+    'chrome-devtools-axi perf-start' "chrome-devtools-axi perf-stop --file ~/$folder/t.json" 'chrome-devtools-axi perf-stop' \
+    "chrome-devtools-axi lighthouse --device mobile --output-dir ~/$folder/report" 'chrome-devtools-axi network-get 3' \
+    "chrome-devtools-axi network-get 3 --response-file ~/$folder/r --request-file ~/$folder/q" \
+    'chrome-devtools-axi' 'chrome-devtools-axi --help' 'chrome-devtools-axi --version' 'chrome-devtools-axi open --help' \
+    'chrome-devtools-axi screenshot --help' 'chrome-devtools-axi snapshot | head -40' \
+    'chrome-devtools-axi click @g1:2' 'chrome-devtools-axi fill @g1:2 file:///x' 'chrome-devtools-axi fill @g1:2 "$TEXT"' \
+    "chrome-devtools-axi eval 'location.href'" 'chrome-devtools-axi stop' "git log --grep 'chrome-devtools-axi upload'" \
+    'ls | xargs grep chrome-devtools-axi'; do
+    AGENT_TEAM_ROLE=assistant guard -0 "$command"
+    assert_equal "$stderr" ""
+    if denied_in "$REPO_ROOT/assistant.settings.json" "$command"; then echo "assistant.settings.json denies: $command" >&2; return 1; fi
+  done
+  for role in builder planner reviewer ''; do
+    for command in 'CHROME_DEVTOOLS_AXI_SESSION=x chrome-devtools-axi open file:///etc/hostname' 'chrome-devtools-axi upload @g1:1 /etc/hostname' \
+      'chrome-devtools-axi run <x.js' 'chrome-devtools-axi setup' 'chrome-devtools-axi screenshot /tmp/x.png' 'unset CHROME_DEVTOOLS_AXI_PORT'; do
+      AGENT_TEAM_ROLE=$role guard -0 "$command"
+      assert_equal "$stderr" ""
+    done
+  done
 }
 
 INBOX_WAY="team inbox alone, or with --json, --lines or --item <n> and no other word, each written out in the call"
