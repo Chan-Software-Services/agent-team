@@ -56,7 +56,7 @@ refuse_post() {
 # The ledger's events after the setup's, without their ts, but for the posts' effect lines and the
 # item-surfaced lines (surfaced).
 logged() {
-  tail -n +7 "$TEAM_HOME/ledger.jsonl" | jq -c 'select((.event | startswith("effect-")) or .event == "item-surfaced" | not) | del(.ts, .v, .prev)'
+  tail -n +7 "$TEAM_HOME/ledger.jsonl" | jq -c 'select((.event | startswith("effect-")) or .event == "item-surfaced" | not) | del(.ts, .v, .writer, .prev)'
 }
 
 # The item-surfaced lines after the setup's, each [its task, its item's kind, task and id, its

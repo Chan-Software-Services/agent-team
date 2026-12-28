@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+@theme {
+  --color-moss: rgb(10, 120, 60);
+  --color-clay: rgb(180, 90, 40);
+}

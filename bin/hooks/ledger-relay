@@ -18,10 +18,11 @@
 # writer and an event, the event's task is the session's AGENT_TEAM_TASK, its kind is walk-message,
 # and it meets the ledger contract with the writer one of its kind's writers (teamd ledger check,
 # through bin/lib/ledger-relay.sh's ledger_relay_checked); a line identical to one already in the
-# ledger, but for the hash chain teamd adds, is skipped. Then it removes the taken file. A taken
-# file a killed run left is processed first, the oldest first, so a rerun appends nothing twice; one
-# run at a time in each spool's directory, on its lock. That lock, and a teamd that is being built,
-# are waited for until 20 s from the run's start, for both directories and all their lines together:
+# ledger, its writer included where the ledger's line names one, but for the v and prev teamd adds,
+# is skipped. Then it removes the taken file. A taken file a killed run left is processed first, the
+# oldest first, so a rerun appends nothing twice; one run at a time in each spool's directory, on
+# its lock. That lock, and a teamd that is being built, are waited for until 20 s from the run's
+# start, for both directories and all their lines together:
 # a directory whose lock is still held then keeps its spool for a later run, and a line that finds
 # teamd still stale then is refused. The ledger's lock is waited on 20 s at most, within the hook's
 # 30.

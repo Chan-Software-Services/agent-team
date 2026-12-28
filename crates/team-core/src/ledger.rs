@@ -260,6 +260,7 @@ impl Locked {
         platform: &dyn Platform,
         events: Vec<Map<String, Value>>,
         warnings: Vec<Vec<String>>,
+        writer: &str,
         mut prev: String,
     ) -> Result<Written, Error> {
         let mut appended = Vec::with_capacity(events.len());
@@ -268,7 +269,7 @@ impl Locked {
             let task = text_of(&object, "task").to_owned();
             let kind = text_of(&object, "event").to_owned();
             let spec = CONTRACT.kind(&kind);
-            let line = chained_line(object, prev);
+            let line = chained_line(object, writer, prev);
             prev = chain::sha256_hex(line.as_bytes());
             lines.push(line);
             appended.push(Appended {
@@ -305,14 +306,14 @@ pub fn written(event: Value, writer: &str) -> Result<Value, Error> {
     if !problems.is_empty() {
         return Err(Error::from(LedgerReason::EventRefused(problems)));
     }
-    reads_back(&event)?;
+    reads_back(&event, writer)?;
     Ok(event)
 }
 
-fn reads_back(event: &Value) -> Result<(), Error> {
+fn reads_back(event: &Value, writer: &str) -> Result<(), Error> {
     let mut stored = event.clone();
     if let Value::Object(fields) = &mut stored {
-        fields.insert("v".to_owned(), Value::from(CURRENT_VERSION));
+        stamp(fields, writer);
     }
     let Err(error) = upcast(1, &stored) else {
         return Ok(());
@@ -383,8 +384,13 @@ fn refused_or_warned(
     }
 }
 
-fn chained_line(mut object: Map<String, Value>, prev: String) -> String {
+fn stamp(object: &mut Map<String, Value>, writer: &str) {
+    object.insert("writer".to_owned(), Value::from(writer));
     object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
+}
+
+fn chained_line(mut object: Map<String, Value>, writer: &str, prev: String) -> String {
+    stamp(&mut object, writer);
     object.insert("prev".to_owned(), Value::from(prev));
     compact(&Value::Object(object))
 }

@@ -18,6 +18,8 @@
 #               report.html and report.png are the deliverable),
 #               queue-audit (the weekly queue audit's planner, whose rows and report.md are the
 #               deliverable),
+#               memory-review (the memory review's planner; --set-file list= the output of
+#               team memory due <project> --list),
 #               resume (a worker relaunched after a stow, for a handoff, a shutdown or the level:
 #               --set role=, brief= its last brief, from= what it resumes after, snapshot= what
 #               became of the uncommitted changes the stow found),
@@ -55,7 +57,7 @@
 # test_commands (team project <name> test_commands), each of these ends "Run each test command in a
 # call of its own, and it starts once the machine has memory for it: when its call moves to the
 # background, wait for it there and never start it a second time, and when it exits 75, do what its
-# last line says: report paused with that line, or run it again."), ui, task_branch and
+# last line says: report paused with that line, or run it again."), ui, pick, task_branch and
 # task_worktree (the task worktree's branch and path, the same as branch and worktree without
 # --ticket), parallel, captures, ci and pause, from the ledger and projects.toml.
 # pause is empty unless Daniel answered the design pause (team-next's ask design-<the first 8 of the
@@ -101,6 +103,15 @@
 # it holds ui-pick.md, else page) and, with note.md, that the note holds Daniel's words, and counts
 # the other page captures in one line that names the latest, so a long walk does not bloat each
 # brief.
+# pick is empty unless the brief's task directory holds pick/pick.json, what Daniel picked of how
+# the screens look: then a newline and a reading-list item that names the pick, the command that
+# makes its pictures again and which differences Daniel would notice; in a builder's brief, that the
+# pick is the target and the note in build-notes/ for each difference left, <NN>-pick.md for a
+# ticket's builder and pick.md for any other; in a reviewer's, only when an option is due in the
+# project's PR (pick_due in bin/lib/team.sh), the due options and the look compare to run. A
+# builder's or reviewer's brief for a worktree other than the plan's is refused, with the copy to
+# make, when its project finishes a picked option (pick_due --ever) and its pick/pick.json is
+# missing or not the one the spec's Pick: line names.
 # In a template, {{> <name>}} stands for the partial of the project's delivery,
 # templates/briefs/<name>/<delivery>.md:
 # delivery (how a builder delivers), review and rereview (what a reviewer reads and posts, verify
@@ -243,7 +254,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 code=$TEAM_CODE
 briefs=$code/templates/briefs
 usage="usage: team-brief T<n> <template> [--project <name>] [--ticket <NN>] [--toolkit <name>]... [--set key=value]... [--set-file key=path]... [--name <suffix>] [--force]"
-fact_keys=(task title path project repo base branch worktree task_dir plan thread interview_thread team_home team_code team_bin local_checks tests ui task_branch task_worktree parallel captures ci pause)
+fact_keys=(task title path project repo base branch worktree task_dir plan thread interview_thread team_home team_code team_bin local_checks tests ui pick task_branch task_worktree parallel captures ci pause)
 
 positionals=() project='' ticket='' name='' force='' toolkits=()
 declare -A sets=()
@@ -374,7 +385,7 @@ json_vars --ledger review='. as $events | project_reviews($project) | last | if 
   sent_list='. as $events | project_reviews($project) | last | select(. != null) | $events[.].sent_back // [] | map(tostring)
     | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end' \
   pause_answer='. as $events | project_reviews($project) | last | select(. != null) | $events[.].head[:8] as $h
-    | $events | design_answer("design-\($h)")' \
+    | $events | numbered_answer("design-\($h)"; 5)' \
   ci_round='(project_reviews($project) | last) as $r | select($r != null)
     | failed_ci_after($r; $repo) as $c | select($c != null) | .[$c]
     | {head, names: [(.failed // [])[] | select(.class == "pr") | .name]} | tojson' \
@@ -519,6 +530,61 @@ elif ((${#ui_files[@]})); then
     values[ui]+="."
   fi
   values[ui]+=$'\n'"$ui_outside"$'\n'"$ui_rule"
+fi
+# What Daniel picked of how the screens look (look pick), as the target: a builder's item, with the
+# note its differences go in, a ticket's own by its number, since only that is copied back from a
+# ticket worktree; and a reviewer's, once an option is due (pick_due). A worktree other than the
+# plan's has only a copy of the pick, so a brief that needs one stops until the copy is right; what
+# look compare wrote is each project's own, and is not copied.
+values[pick]='' pick_dir=${values[task_dir]}/pick
+case $template in
+  builder-* | reviewer | rereview | verify)
+    plan_dir=$(plan_task_dir "$task") || die "cannot tell where $task's plan is"
+    plan_dir=${plan_dir%%$'\t'*} own_pick=$chosen_wt/$pick_dir
+    if [[ -n $plan_dir && -f $plan_dir/pick/pick.json && ! $plan_dir/pick -ef $own_pick ]]; then
+      finishes=$(pick_due "$task" "$project" --ever) || die "cannot tell which picked options $project finishes"
+      if [[ -n $finishes ]]; then
+        line_hash=$(pick_line "$plan_dir") && line_hash=${line_hash%%;*}
+        plan_hash=$(sha256sum <"$plan_dir/pick/pick.json") && plan_hash=${plan_hash%% *}
+        [[ -z $line_hash || $line_hash == "$plan_hash" ]] ||
+          die "the Pick: line of $plan_dir/spec.md names another pick than $plan_dir/pick/pick.json: mend it as team-tickets $task --check says"
+        own_hash=''
+        [[ ! -f $own_pick/pick.json ]] || own_hash=$(sha256sum <"$own_pick/pick.json")
+        if [[ ${own_hash%% *} != "$plan_hash" ]]; then
+          why="is not there"
+          [[ -z $own_hash ]] || why="is not the pick the spec's Pick: line names"
+          printf -v copy 'mkdir -p %q && rsync -a --delete --exclude=/compare.json --exclude=/compare.md --exclude=/asked-\*.json --exclude=/pair-\*.png -- %q %q' \
+            "$own_pick" "$plan_dir/pick/" "$own_pick/"
+          die "$project finishes ${finishes//$'\n'/, }, which Daniel picked, and $own_pick/pick.json $why; copy the pick with: $copy"
+        fi
+      fi
+    fi
+    ;;
+esac
+if [[ -f $chosen_wt/$pick_dir/pick.json ]]; then
+  would_notice="Daniel would notice another place, order, size, colour, wording or missing part seen at arm's length on the picture, never a pixel of spacing or a font's smoothing; in doubt, list it."
+  look="node $code/servers/look.mjs"
+  picked="\`$pick_dir/pick.md\` holds Daniel's words, and each \`$pick_dir/<part>/shots/<option>-<view>.png\` is a picture of a picked option; make a part's pictures again, when they are gone, with \`$look shoot --dir $pick_dir/<part>\`."
+  case $template in
+    builder-*)
+      note=pick.md
+      [[ $template != builder-ticket ]] || note=${sets[ticket]:-$ticket}-pick.md
+      values[pick]=$'\n'"- Daniel picked how the screens look, and the pick is the target of your build: $picked"
+      values[pick]+=$'\n'"  Compare each screen you build with its pictures, at the same size and with the same data, and fix each difference Daniel would notice; give each one you leave, with its reason, in \`${values[task_dir]}/build-notes/$note\`."
+      values[pick]+=$'\n'"  $would_notice"
+      ;;
+    reviewer | rereview | verify)
+      due=$(pick_due "$task" "$project") || die "cannot tell which picked options of $task are due"
+      if [[ -n $due ]]; then
+        values[pick]=$'\n'"- Daniel picked how the screens look, and these options are due at the head you review: ${due//$'\n'/, }. $picked"
+        values[pick]+=$'\n'"  Take your own picture of each at that head, at the same size and with the same data, and look at it beside the pick before you read the builders' notes, \`${values[task_dir]}/build-notes/*pick.md\`."
+        values[pick]+=$'\n'"  Then, in the worktree, run \`$look compare --head <the full sha you review> --option ${due//$'\n'/ --option } --built <option>-<view>=<your png> --differences <file>\`, with a \`--built\` for each picture; the file is a JSON list of \`{\"option\", \"view\", \"words\", \"reason\"}\`, one for each difference Daniel would notice, the builder's and yours, a doubtful one too, its reason the notes', or null with none."
+        values[pick]+=$'\n'"  $would_notice"
+        values[pick]+=$'\n'"  A difference with no reason in those notes is a \`note: correctness\` finding; one that \`$pick_dir/asked-*.json\` holds keeps its words when it has not changed, and gets new ones when it has."
+        values[pick]+=$'\n'"  A pass without \`$pick_dir/compare.json\` at the head you review is not complete."
+      fi
+      ;;
+  esac
 fi
 # The UI's captures in the PR body, for a session with the browser toolkit: the toolkits given with
 # --toolkit, else the task's latest launch of the template's role, a reviewer template's else its

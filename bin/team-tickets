@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # List a task's tickets with each one's state, or check their Blocked by:, Waits for:, Phase: and
-# Touches: lines, the spec's Parallel: line and its failure modes and assumptions section.
+# Touches: lines, the spec's Parallel: and Pick: lines and its failure modes and assumptions
+# section.
 #
 # Usage: team-tickets T<n> [--check | --json [--events <file>] | --html <file> | --graph]
 # The tickets are the files tickets/NN-<slug>.md in the task directory (the project's task_dir) of
@@ -25,9 +26,14 @@
 # tickets of each phase that build at once, one from 1 to 3 per phase in phase order, the last
 # holding for any later phase:
 #   Parallel: 2, 1
+#
+# and, when the task directory keeps a pick (pick/pick.json, which look pick writes), one Pick:
+# line, that file's sha256, then each picked option by the ticket that finishes its screen, the
+# hash alone for a task with no tickets:
+#   Pick: <sha256>; B2 by 06, C1 by 08
 # A line counts as one of them when its text, after any indent, list marker and bold or italic
-# marks, starts with "Blocked by" or "Waits for" in any case, or with "Phase", "Touches" or
-# "Parallel" and a colon, outside a fenced code block; so a mention inside a sentence or a "- [ ]"
+# marks, starts with "Blocked by" or "Waits for" in any case, or with "Phase", "Touches", "Parallel"
+# or "Pick" and a colon, outside a fenced code block; so a mention inside a sentence or a "- [ ]"
 # item is none.
 # Its state, from the ledger: running (a builder's launch with the brief brief-build-NN, and no
 # ticket-done of NN since), built (a ticket-done of NN, but NN's ticket worktree is open and no
@@ -88,6 +94,10 @@
 # special case where a design change would remove the class?"), and name the ADRs the plan
 # follows, contradicts or adds, or none; a project without design_watch, or a worktree without
 # that directory, needs none.
+# A task directory with a pick or a Pick: line, one with no tickets too, has its spec.md held to the
+# pick: it refuses a pick/pick.json with no Pick: line, a line with no pick/pick.json, a second or
+# malformed line, one whose hash is not the file's, and one that names an option not picked, a
+# ticket the task lacks, or, for a task with tickets, a picked option by no ticket or by two.
 # A clean set prints how many tickets it read; one with none says so on stderr.
 # --html <file> writes the tickets as one self-contained HTML page of their dependency graph
 # (bin/lib/ticket_graph.py draws it, its header says how): each ticket a box by level, top to
@@ -182,32 +192,43 @@ declare -A seen=()
 while IFS=$'\t' read -r project worktree; do
   [[ -d $worktree ]] || { echo "${0##*/}: skipping $worktree: not on this machine" >&2; continue; }
   task_dir=$worktree/$(team_project "$project" task_dir)
-  [[ -d $task_dir/tickets ]] || continue
-  key=$(realpath -- "$task_dir/tickets")
+  # One with no tickets is read by --check alone, for its spec's Pick: line.
+  listed=1 key=$task_dir/tickets
+  if [[ ! -d $key ]]; then
+    [[ -n $check && -d $task_dir ]] || continue
+    listed=0 key=$task_dir
+  fi
+  key=$(realpath -- "$key")
   [[ -z ${seen[$key]:-} ]] || continue
   seen[$key]=1
-  while IFS= read -r -d '' file; do
-    files+=("$file")
-    projects+=("$project")
-    task_dirs+=("$task_dir")
-  done < <(find "$task_dir/tickets" -mindepth 1 -maxdepth 1 -name '*.md' -print0 | sort -z)
-  scope='' spec=''
-  [[ ! -f $task_dir/scope.txt ]] || { scope=$task_dir/scope.txt; scopes+=("$scope"); }
+  scope='' spec='' own=0 adr=0
   [[ ! -f $task_dir/spec.md ]] || { spec=$task_dir/spec.md; specs+=("$spec"); }
-  own=0
-  [[ -z $check ]] || ! own_project "$project" || own=1 own_any=1
-  adr=0
-  if [[ -n $check && -d $worktree/docs/adr ]]; then
-    watch=$(team_project "$project" design_watch) || exit 1
-    [[ $watch != true ]] || adr=1 adr_any=1
+  if ((listed)); then
+    while IFS= read -r -d '' file; do
+      files+=("$file")
+      projects+=("$project")
+      task_dirs+=("$task_dir")
+    done < <(find "$task_dir/tickets" -mindepth 1 -maxdepth 1 -name '*.md' -print0 | sort -z)
+    [[ ! -f $task_dir/scope.txt ]] || { scope=$task_dir/scope.txt; scopes+=("$scope"); }
+    [[ -z $check ]] || ! own_project "$project" || own=1 own_any=1
+    if [[ -n $check && -d $worktree/docs/adr ]]; then
+      watch=$(team_project "$project" design_watch) || exit 1
+      [[ $watch != true ]] || adr=1 adr_any=1
+    fi
   fi
-  dirs_tsv+="$project"$'\t'"$task_dir"$'\t'"$scope"$'\t'"$spec"$'\t'"$own"$'\t'"$adr"$'\n'
+  pick='' options=''
+  if [[ -n $check && -f $task_dir/pick/pick.json ]]; then
+    pick=$(sha256sum <"$task_dir/pick/pick.json") && pick=${pick%% *}
+    options=$(jq -r '[.parts[].options[]] | join(",")' "$task_dir/pick/pick.json") ||
+      die "$task_dir/pick/pick.json is no pick look pick wrote"
+  fi
+  dirs_tsv+="$project"$'\t'"$task_dir"$'\t'"$scope"$'\t'"$spec"$'\t'"$own"$'\t'"$adr"$'\t'"$listed"$'\t'"$pick"$'\t'"$options"$'\n'
 done < <(ledger_jq 'open_worktrees(.[]; $home) | select(.ticket == null) | [.project, .worktree] | @tsv' -r <<<"$events")
 
-# Each line of the files that counts as a Blocked by:, Waits for:, Phase:, Touches: or Parallel:
-# line, as "<file>\t<line>\t<blocked, waits, phase, touches or parallel>\t<1 when well-formed, else
-# 0>\t<value>", the value the blockers, the condition, the phase, the paths or the caps when
-# well-formed, else the whole line: read_lines <file>...
+# Each line of the files that counts as a Blocked by:, Waits for:, Phase:, Touches:, Parallel: or
+# Pick: line, as "<file>\t<line>\t<blocked, waits, phase, touches, parallel or pick>\t<1 when
+# well-formed, else 0>\t<value>", the value the blockers, the condition, the phase, the paths, the
+# caps or the hash and its options when well-formed, else the whole line: read_lines <file>...
 read_lines() {
   awk '
     # A Touches: path: a repository path, a directory ending in /, with no leading /, no . or ..
@@ -244,6 +265,9 @@ read_lines() {
       } else if (probe ~ /^parallel[[:space:]]*(\*\*|__|\*|_)?[[:space:]]*:/) {
         label = "parallel"
         good = text ~ /^(\*\*Parallel:\*\*|Parallel:) +[1-3](, [1-3])* *$/
+      } else if (probe ~ /^pick[[:space:]]*(\*\*|__|\*|_)?[[:space:]]*:/) {
+        label = "pick"
+        good = text ~ /^(\*\*Pick:\*\*|Pick:) +[0-9a-f]+(; [A-Z][0-9]* by [0-9][0-9](, [A-Z][0-9]* by [0-9][0-9])*)? *$/
       } else next
       value = text
       if (good) { sub(/^(\*\*[^*]*\*\*|[^:]*:) +/, "", value); sub(/ +$/, "", value) }
@@ -253,6 +277,7 @@ read_lines() {
         for (i = 1; i <= n; i++) if (!good_path(paths[i])) good = 0
         if (!good) value = text
       }
+      if (good && label == "pick" && match(value, /^[0-9a-f]+/) && RLENGTH != 64) { good = 0; value = text }
       printf "%s\t%d\t%s\t%d\t%s\n", FILENAME, FNR, label, good, value
     }' "$@"
 }
@@ -304,7 +329,7 @@ read_scopes() {
 files_tsv=''
 for i in "${!files[@]}"; do files_tsv+="${projects[$i]}"$'\t'"${files[$i]}"$'\t'"${task_dirs[$i]}"$'\n'; done
 marks_tsv=''
-((${#files[@]} == 0)) || marks_tsv=$(read_lines "${files[@]}" "${specs[@]}")
+((${#files[@]} + ${#specs[@]} == 0)) || marks_tsv=$(read_lines "${files[@]}" "${specs[@]}")
 scope_tsv=''
 ((${#scopes[@]} == 0)) || scope_tsv=$(read_scopes "${scopes[@]}")
 sections_tsv=''
@@ -341,6 +366,27 @@ def section_problems($spec; $name; $heading; $missing):
     else .[0].line as $first | to_entries[] | .key as $k | .value
       | (select($k > 0) | "\(where(.)): a second \($heading) section (the first is line \($first))"),
         (select(.items | not) | "\(where(.)): the \($heading) section is empty: list its items, or write none")
+    end;
+# The problems of the spec's Pick: line, for a task whose tickets are $numbers, against the pick of
+# the task directory, the input, whose pick.json has the hash .pick, "" with none.
+def pick_problems($numbers):
+  .pick as $pick | .options as $options | "\(.dir)/pick/pick.json" as $file | .spec as $spec
+  | [$marks[] | select(.file == $spec and .label == "pick")] as $lines
+  | if $lines == [] then
+      select($pick != "")
+      | "\(.dir)/spec.md: no Pick: line, and \($file) is there: write 'Pick: \($pick)', then '; B2 by 06, C1 by 08', each picked option by the ticket that finishes its screen"
+    else $lines[0] as $m
+      | ($lines[1:][] | "\(where(.)): a second Pick: line (the first is line \($m.line))"),
+        ($m | if (.good | not) then "\(where(.)): a malformed Pick: line; write 'Pick: <sha256 of pick/pick.json>; B2 by 06, C1 by 08', each picked option by one ticket, the label optionally bold, nothing else on the line, and the hash alone for a task with no tickets"
+          elif $pick == "" then "\(where(.)): a Pick: line, and no \($file): keep the pick with look pick, or cut the line"
+          elif .value[:64] != $pick then "\(where(.)): the Pick: line names another pick: \($file) is \($pick)"
+          else (.value[66:] | [splits(", ") | select(. != "") | split(" by ") | {option: .[0], ticket: .[1]}]) as $by
+            | ($by[] | select(.option | IN($options[]) | not) | "\(where($m)): \(.option) is not a picked option"),
+              ($by[] | select(.ticket | IN($numbers[]) | not) | "\(where($m)): \(.option) is by \(.ticket), which is no ticket of \($task)"),
+              ($options[] as $o | [$by[] | select(.option == $o) | .ticket] | select($numbers != [] and length != 1)
+                | if . == [] then "\(where($m)): picked option \($o) is by no ticket"
+                  else "\(where($m)): picked option \($o) is by \(length) tickets (\(join(", "))): name the one that finishes its screen" end)
+          end)
     end;
 def touches_malformed: "a malformed Touches: line; write 'Touches: bin/team-next, tests/team-next.bats', repository paths as scope.txt has them (a directory ending in /) joined by ', ', with no leading /, no . or .., no glob and no space, the label optionally bold";
 # Whether path $p is under the directory $d (a path ending in /); whether it is in the scope line
@@ -424,7 +470,7 @@ def cycle($g; $start):
       | $dirs[] | .dir as $dir | [$bounded[] | select(.dir == $dir) | .paths[]] as $paths
       | $scope_of[$dir] // [] | .[] | . as $s | select([$paths[] | select(in_line(.; $s.path))] == [])
       | "\(where($s)): \($s.path) is in no ticket's Touches: line"),
-    ($dirs[] | .spec as $spec | select($spec != "") | [$marks[] | select(.file == $spec and .label == "parallel")]
+    ($dirs[] | select(.listed) | .spec as $spec | select($spec != "") | [$marks[] | select(.file == $spec and .label == "parallel")]
       | (.[1:][] as $m | "\(where($m)): a second Parallel: line (the first is line \(.[0].line))"),
         (.[] | select(.good | not)
           | "\(where(.)): a malformed Parallel: line; write 'Parallel: 2' or 'Parallel: 2, 1', a cap from 1 to 3 per phase, the label optionally bold, nothing else on the line"),
@@ -443,7 +489,8 @@ def cycle($g; $start):
             (select(.own and names_role_prompt($scope_of[$dir])) | section_problems($spec; "standing"; standing_section; "a spec whose scope.txt names a role prompt says, for each role prompt it changes, its bytes at the base, its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it, or the raise: covered by a line Daniel approved for that prompt, or asked of Daniel")),
             (select(.adr) | section_problems($spec; "design"; design_section; "the project keeps ADRs (docs/adr/): answer the design question, and name the ADRs the plan follows, contradicts or adds, or none")),
             (select($proof != "") | metric_problems($spec))
-        end)
+        end),
+    (select($check != "") | $dirs[] | pick_problems($numbers))
   ] as $problems
 | ($events | to_entries) as $indexed
 | (reduce ($named[] | .ticket) as $n ({};
@@ -494,7 +541,7 @@ out=$(jq -r --argjson built "$built" --arg task "$task" --arg files_tsv "$files_
   --arg mode "$mode" '
   def rows: split("\n") | map(select(. != "") | split("\t"));
   ($files_tsv | rows | map({project: .[0], file: .[1], dir: .[2]})) as $files
-  | ($dirs_tsv | rows | map({project: .[0], dir: .[1], scope: (.[2] // ""), spec: (.[3] // ""), own: (.[4] == "1"), adr: (.[5] == "1")})) as $dirs
+  | ($dirs_tsv | rows | map({project: .[0], dir: .[1], scope: (.[2] // ""), spec: (.[3] // ""), own: (.[4] == "1"), adr: (.[5] == "1"), listed: (.[6] == "1"), pick: (.[7] // ""), options: ((.[8] // "") | split(","))})) as $dirs
   | ($scope_tsv | rows | map({file: .[0], line: (.[1] | tonumber), path: .[2]})) as $scope
   | ($sections_tsv | rows | map({file: .[0], line: (.[1] | tonumber), items: (.[2] == "1"), name: .[3], listed: (.[4] == "1"), proof: (.[5] == "1")})) as $sections
   | ($marks_tsv | rows | map({file: .[0], line: (.[1] | tonumber), label: .[2], good: (.[3] == "1"), value: .[4]})) as $marks

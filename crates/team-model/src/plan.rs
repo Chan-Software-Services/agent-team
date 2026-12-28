@@ -2,7 +2,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::canonical::RepoMoves;
-use crate::event::{WordConfirmed, WordDeferred, WordVoided};
+use crate::event::{Launch, Opened, PlanApproved, WordConfirmed, WordDeferred, WordVoided};
 use crate::ids::{DoorRef, TaskId, WordId};
 use crate::lifecycle::{get, named, or_null, same};
 use crate::word::{WordInput, WordState, Words};
@@ -341,14 +341,14 @@ pub fn whole_by_its_pr<'event>(events: impl IntoIterator<Item = &'event Value>) 
     for event in events {
         let role = event.get("role").and_then(Value::as_str);
         match event.get("event").and_then(Value::as_str) {
-            Some("opened") if small.is_none() => {
+            Some(Opened::KIND) if small.is_none() => {
                 small = Some(event.get("path").and_then(Value::as_str) == Some("small"));
             }
-            Some("launch") if role == Some("planner") => planned = true,
-            Some("launch") if role == Some("builder") => {
+            Some(Launch::KIND) if role == Some("planner") => planned = true,
+            Some(Launch::KIND) if role == Some("builder") => {
                 builders_spec.get_or_insert(true);
             }
-            Some("plan-approved") => {
+            Some(PlanApproved::KIND) => {
                 spec_approved = names_spec(event);
                 if spec_approved {
                     builders_spec.get_or_insert(false);

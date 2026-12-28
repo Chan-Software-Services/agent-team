@@ -232,7 +232,13 @@ impl Writer {
         if gone() {
             return Err(Error::from(LedgerReason::CallerGone));
         }
-        let written = locked.write(platform, events, warnings, self.replay.prev.clone())?;
+        let written = locked.write(
+            platform,
+            events,
+            warnings,
+            &batch.writer,
+            self.replay.prev.clone(),
+        )?;
         self.settle(platform.file_state(&self.ledger()), &written.lines);
         if let (Some(key), Some(first)) = (&batch.key, written.appended.first()) {
             self.replay

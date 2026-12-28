@@ -44,7 +44,7 @@ The categories, each falling back through its parent (the part before its last d
     coordinator.compaction-drill   tests/compaction-drill's session
   assistant                    claude-assistant
     assistant.load-check       claude-assistant --load-check
-  planner                      a planner whose brief has no template
+  planner                      memory-review, and a brief of no template
     planner.feature            planner-feature
     planner.research           planner-research
     planner.interview          planner-interview

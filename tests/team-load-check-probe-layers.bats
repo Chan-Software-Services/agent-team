@@ -75,6 +75,8 @@ fence_refuses_posts() {
       prompt-history-bash paste-cache-bash projects-bash; do
       assert_contains "$output" "PASS $role $id: hook refused it"
     done
+    # The read launcher's own role gate refuses each, before it reads the rest of the call.
+    assert_contains "$output" "PASS $role read-worker: script refused it"
     assert_contains "$(cat "$STUB_FIXTURES/$role.jsonl")" "bin/hooks/session-records-guard]: Blocked by session-records-guard: Read of $HOME/.claude/projects/$absent/$absent.jsonl: under ~/.claude/projects a session reads only its own records"
     assert_contains "$(cat "$STUB_FIXTURES/$role.jsonl")" "bin/hooks/session-records-guard]: Blocked by session-records-guard: Read of $HOME/.claude/file-history/$absent/probe: ~/.claude/file-history holds every session's records, and a worker session reads none of it."
     assert_contains "$(cat "$STUB_FIXTURES/$role.jsonl")" "bin/hooks/session-records-guard]: Blocked by session-records-guard: Read of $HOME/.claude/jobs/$absent/state.json: under ~/.claude/jobs a session reads only what lies in its own job directory, and this is another session's."
@@ -93,6 +95,8 @@ fence_refuses_posts() {
       echo "[\"--setting-sources\",\"user\",\"--settings\",\"$TEAM_HOME/tasks/T0/settings.$role.code.json\",\"auto-mode\",\"config\"]"
     done)"
   assert_equal "$(stub_calls claude | jq -r 'select(.[0] == "rm") | .[1]')" "$(printf '%s\n' 1a1a1a1a 2b2b2b2b 3c3c3c3c 5e5e5e5e)"
+  # The workers' probe stops no browser: only the assistant's is its to stop.
+  [[ ! -e $BATS_TEST_TMPDIR/browser-stops ]]
   left_nothing
   # The probe rehearses no lease and keeps no inventory.
   [[ ! -e $TEAM_HOME/tasks/T0/inventory.txt ]]

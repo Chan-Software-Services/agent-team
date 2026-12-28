@@ -118,7 +118,7 @@ due_findings() {
   run_bin -0 team queue review --done --handoff H7
   assert_contains "$output" "queue review logged at "
   assert_contains "$output" ", hand-off H7"
-  assert_equal "$(jq -c 'select(.event == "queue-reviewed") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "queue-reviewed") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"team","event":"queue-reviewed","handoff":"H7"}'
 }
 
@@ -127,7 +127,7 @@ due_findings() {
   assert_contains "$output" "queue review logged at "
   [[ $output != *"hand-off"* ]]
   run_bin -0 team queue review --done
-  assert_equal "$(jq -c 'select(.event == "queue-reviewed") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "queue-reviewed") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"team","event":"queue-reviewed"}
 {"task":"team","event":"queue-reviewed"}'
   # The latest of the two is the review the due rule reads.

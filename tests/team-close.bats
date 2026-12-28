@@ -126,7 +126,7 @@ launch() {
 }
 
 events() {
-  jq -c --arg e "$1" 'select(.event == $e) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+  jq -c --arg e "$1" 'select(.event == $e) | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The claude calls other than reading the session list.
@@ -1580,10 +1580,11 @@ SH
   cp "$BATS_TEST_TMPDIR/claude.sh.setup" "$STUB_FIXTURES/claude.sh"
 }
 
-# builder_shell_env: the TEAM_ variables of T1's builder's composed settings' env, one NAME=value a
-# line: what each shell command of that builder has of the team's labels, and nothing else of them.
+# builder_shell_env: the TEAM_ variables of T1's builder's composed settings' env, one NUL-ended
+# NAME=value each (a value can span lines): what each shell command of that builder has of the
+# team's labels, and nothing else of them.
 builder_shell_env() {
-  jq -r '.env | to_entries[] | select(.key | startswith("TEAM_")) | "\(.key)=\(.value)"' \
+  jq -j '.env | to_entries[] | select(.key | startswith("TEAM_")) | "\(.key)=\(.value)\u0000"' \
     "$TEAM_HOME/tasks/T1/settings.builder.home.json"
 }
 
@@ -1596,7 +1597,7 @@ builder_shell_env() {
   local before shell_env
   before=$(jq -c '[.[] | select(.Config.Labels["com.docker.compose.project"] == "stackfix-1") | {Id, labels: .Config.Labels}]' "$DOCKER_STATE/containers.json")
   start_builder "$slot_wt"
-  mapfile -t shell_env < <(builder_shell_env)
+  mapfile -d '' -t shell_env < <(builder_shell_env)
   # The builder runs the project's wrapper by hand, with the environment its shells have: the
   # container it finds is the one team-stack made, and it leaves it as it is.
   TH_DIR=$slot_wt run env "${shell_env[@]}" "$slot_wt/scripts/compose.sh" up -d --wait

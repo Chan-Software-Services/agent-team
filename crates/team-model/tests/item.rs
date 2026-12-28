@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use team_model::error::{Class, IdReason, Reason};
-use team_model::event::{Event, EventKind};
+use team_model::event::{Event, EventKind, Recorded};
 use team_model::ids::{ItemId, ItemKind, TaskId, Ts};
 use team_model::item::{ItemInput, ItemRefusal, ItemState, Items, TABLE, transition};
 
@@ -21,6 +21,7 @@ fn event(ts: &str, task: &str, kind: &str, fields: &Value) -> Result<Event, Stri
     Ok(Event {
         ts: Ts::new(ts).map_err(|error| error.to_string())?,
         task: TaskId::new(task).map_err(|error| error.to_string())?,
+        writer: Recorded::NotRecorded,
         kind: EventKind::read(kind, fields).map_err(|error| error.to_string())?,
     })
 }
@@ -389,7 +390,12 @@ fn the_fold_opens_a_tasks_ask_by_its_asked_time_and_steps_the_item_lines() -> Re
             "item-expired",
             &json!({"item": "request/T12/plan/2026-12-07T10:04:00Z"}),
         )?,
-        event("2026-12-07T10:09:00Z", "T12", "thread", &json!({}))?,
+        event(
+            "2026-12-07T10:09:00Z",
+            "T12",
+            "failed",
+            &json!({"reason": "x"}),
+        )?,
     ];
     let items = Items::fold(&events);
     assert_eq!(

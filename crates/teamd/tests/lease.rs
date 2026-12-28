@@ -256,6 +256,7 @@ impl Teamd {
                 let mut event: Value = serde_json::from_str(line).expect("the event is JSON");
                 if let Value::Object(fields) = &mut event {
                     fields.remove("v");
+                    fields.remove("writer");
                     fields.remove("prev");
                 }
                 event

@@ -196,6 +196,12 @@
 {"roles": ["assistant"], "tool": "Bash", "input": {"command": "~/agent-team/bin/claude-assistant-read start --request https://example.com/channels/1/2/3 --toolkit prod-read --toolkit vercel-read --file ~/.local/state/agent-team/assistant-files/read-question.md"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["assistant"], "tool": "Bash", "input": {"command": "~/agent-team/bin/claude-assistant-read answer"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["assistant", "coordinator"], "tool": "Bash", "input": {"command": "~/agent-team/bin/claude-assistant-read end"}, "cwd": "@TEAM_HOME@"}
+{"roles": ["assistant"], "tool": "Bash", "input": {"command": "chrome-devtools-axi open http://localhost:5173/"}, "cwd": "@TEAM_HOME@"}
+{"roles": ["assistant"], "tool": "Bash", "input": {"command": "chrome-devtools-axi open https://example.com"}, "cwd": "@TEAM_HOME@"}
+{"roles": ["assistant"], "tool": "Bash", "input": {"command": "chrome-devtools-axi click @g1:2"}, "cwd": "@TEAM_HOME@"}
+{"roles": ["assistant"], "tool": "Bash", "input": {"command": "chrome-devtools-axi screenshot ~/.local/state/agent-team/assistant-files/page.png"}, "cwd": "@TEAM_HOME@"}
+{"roles": ["assistant"], "tool": "Bash", "input": {"command": "CHROME_DEVTOOLS_AXI_HEADED=1 chrome-devtools-axi open http://127.0.0.1:8080/"}, "cwd": "@TEAM_HOME@"}
+{"roles": ["assistant"], "tool": "Bash", "input": {"command": "chrome-devtools-axi stop"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["gate"], "tool": "Bash", "input": {"command": "rm -rf \"@WORKTREE@/.scratch/gate/web.Ab12Cd\""}, "local": true}
 {"roles": ["gate"], "tool": "Bash", "input": {"command": "kill @GATE_PID@"}, "local": true}
 {"roles": ["reviewer"], "tool": "Bash", "input": {"command": "docker ps --filter name=t12 --format '{{.Names}} {{.Status}}'"}, "local": true}
