@@ -37,7 +37,7 @@
 # which the lock's wait, up to hours behind a suite, would cost more than.
 # Rust alone, with --changed, --tests or neither, and a shellcheck of one or two scripts are test
 # runs (team-heavy test, kinds agent-team:tests-run-rust and agent-team:shellcheck): they take no
-# lock and share the machine, but wait for memory; under a run already (TEAM_RUN_ENTRY set) they run
+# lock and share the machine, but wait for room; under a run already (TEAM_RUN_ENTRY set) they run
 # at once. When team-heavy exits 75 (a wait for the lock or for room ran out, or it stopped the run
 # to free memory), tests/run ends with that exit and team-heavy's line.
 #
@@ -146,7 +146,7 @@
 # third step alone, cargo nextest run, with the same tool check, job counts, TEAM_CLI and lines, as
 # CI's rust job does on a trial commit that reaches no Rust path; it takes no --changed. With
 # --changed, it runs only when a Rust path changed since <base> (the paths bats --changed starts
-# from), printing those paths first and waiting for no memory when none did: it then prints "rust:
+# from), printing those paths first and waiting for no room when none did: it then prints "rust:
 # no Rust path changed, nothing to check" and passes; --list prints the paths, one per line, and
 # runs nothing. The Rust paths, each group with why it is one:
 # - Cargo.toml, Cargo.lock, clippy.toml, deny.toml, rust-toolchain.toml, .config/nextest.toml,
