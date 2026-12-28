@@ -244,15 +244,23 @@ pub(crate) fn output_alone(command: &mut Command) -> io::Result<Output> {
 }
 
 pub fn spawn(spec: &ProcessSpec) -> Result<Child, Error> {
-    spawn_by(spec, Command::spawn)
+    spawn_by(spec, None, Command::spawn)
 }
 
 pub fn spawn_alone(spec: &ProcessSpec) -> Result<Child, Error> {
-    spawn_by(spec, start_alone)
+    spawn_by(spec, None, start_alone)
+}
+
+pub(crate) fn spawn_alone_seeing(
+    spec: &ProcessSpec,
+    environment: &[(OsString, OsString)],
+) -> Result<Child, Error> {
+    spawn_by(spec, Some(environment), start_alone)
 }
 
 fn spawn_by(
     spec: &ProcessSpec,
+    instead_of_this_processs: Option<&[(OsString, OsString)]>,
     start: impl FnOnce(&mut Command) -> io::Result<process::Child>,
 ) -> Result<Child, Error> {
     if spec.stdin == Stdio::Capture {
@@ -262,6 +270,11 @@ fn spawn_by(
         }));
     }
     let mut command = Command::new(&spec.program);
+    if let Some(environment) = instead_of_this_processs {
+        command
+            .env_clear()
+            .envs(environment.iter().map(|(name, value)| (name, value)));
+    }
     for name in &spec.unset_environment {
         command.env_remove(name);
     }

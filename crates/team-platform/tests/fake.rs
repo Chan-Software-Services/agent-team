@@ -192,6 +192,38 @@ fn the_fake_plays_a_scripted_exit_and_records_each_spawn() {
 }
 
 #[test]
+fn a_child_sees_only_the_environment_the_fake_was_given_and_the_calls_own() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let mut call = ProcessSpec::new("/usr/bin/env");
+    call.environment = vec![("CALLS_OWN".into(), "call".into())];
+    call.unset_environment = vec!["UNSET_BY_THE_CALL".into()];
+    call.stdout = Stdio::Capture;
+    let seen = || {
+        let child = fake.spawn(&call).expect("a spawn");
+        let finished = fake.finish(child, None).expect("env ends");
+        let mut lines: Vec<String> = finished.stdout.lines().map(str::to_owned).collect();
+        lines.sort();
+        lines
+    };
+    let mine = std::env::var("CARGO_MANIFEST_DIR").expect("cargo names the crate");
+    let mine = format!("CARGO_MANIFEST_DIR={mine}");
+
+    let inherited = seen();
+    assert!(inherited.contains(&mine), "{inherited:?}");
+    assert!(
+        inherited.contains(&"CALLS_OWN=call".to_owned()),
+        "{inherited:?}"
+    );
+
+    fake.give_children(vec![
+        ("GIVEN".into(), "given".into()),
+        ("UNSET_BY_THE_CALL".into(), "given".into()),
+    ]);
+    assert_eq!(seen(), ["CALLS_OWN=call", "GIVEN=given"]);
+}
+
+#[test]
 fn the_fake_keeps_a_service_table() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let fake = FakePlatform::new(root.path()).expect("the fake");

@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::env;
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::mem;
 use std::os::unix::process::ExitStatusExt;
@@ -217,6 +218,7 @@ struct Tables {
     failing_read: Option<PathBuf>,
     failing_append: Option<PathBuf>,
     held_replace: Option<Hold>,
+    children_environment: Option<Vec<(OsString, OsString)>>,
     keep_running_on_stop: bool,
     drain_stops: bool,
     draining: BTreeMap<String, bool>,
@@ -318,6 +320,10 @@ impl FakePlatform {
 
     pub fn script_exit(&self, program: &Path, code: i32) {
         self.tables().scripted.insert(program.to_path_buf(), code);
+    }
+
+    pub fn give_children(&self, environment: Vec<(OsString, OsString)>) {
+        self.tables().children_environment = Some(environment);
     }
 
     pub fn set_peer(&self, peer: Option<Peer>) {
@@ -918,7 +924,13 @@ impl Platform for FakePlatform {
                 tables.next_pid += 1;
                 Child::exited(pid, ExitStatus::from_raw(code << 8))
             }
-            None => process::spawn_alone(spec)?,
+            None => {
+                let given = self.tables().children_environment.clone();
+                match given {
+                    Some(environment) => process::spawn_alone_seeing(spec, &environment)?,
+                    None => process::spawn_alone(spec)?,
+                }
+            }
         };
         self.tables().processes.push((child.id(), spec.clone()));
         Ok(child)
