@@ -12,7 +12,7 @@ status: accepted
 Each verb's wait was the sum of the steps its handler could take, kept by hand in the client.
 A step added to a handler made the sum wrong, and the caller was told "no answer" while the act went on.
 
-While it waits, the client asks `teamd` at a steady pace whether it answers, by `hello`, which needs neither the writer nor a lock.
+While it waits, the client asks `teamd` at a steady pace whether it answers, by `hello`, whose handler needs neither the writer nor a lock.
 It waits on while `teamd` answers, and gives up after several missed checks in a row, or at one long limit that holds for every verb.
 A caller that names its own wait keeps it: an append and a worker's report.
 
