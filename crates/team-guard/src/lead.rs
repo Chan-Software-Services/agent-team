@@ -126,10 +126,11 @@ pub fn call_id(id: &str) -> bool {
 
 #[must_use]
 pub fn marked(command: &str, call: &str) -> String {
-    let end = match command.as_bytes().last() {
-        Some(b'\n') => "",
-        Some(b'\\') => "\n\n",
-        Some(_) | None => "\n",
+    let end = match command.as_bytes() {
+        [.., b'\\'] => "\n\n",
+        [.., b'\\', b'\n'] => "\n",
+        [.., b'\n'] => "",
+        _ => "\n",
     };
     format!("{command}{end}{MARK} {call}")
 }

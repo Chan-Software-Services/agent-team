@@ -75,6 +75,7 @@ fn the_mark_is_the_last_line_of_the_command() {
         ("cat <<E\na\nE", "cat <<E\na\nE\n# team-agent toolu_1"),
         ("ls\n", "ls\n# team-agent toolu_1"),
         ("ls \\", "ls \\\n\n# team-agent toolu_1"),
+        ("ls \\\n", "ls \\\n\n# team-agent toolu_1"),
         ("", "\n# team-agent toolu_1"),
     ] {
         assert_eq!(marked(command, "toolu_1"), expected);
