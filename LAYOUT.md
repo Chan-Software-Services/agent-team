@@ -204,9 +204,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/queue_verbs.rs`: `team queue`'s other verbs, `import` among them.
     - `src/service/serve.rs`: `serve_on`, the server and the writer loop that the binary and the tests that serve a home run, with the `Outside` trait for what only the process has: signals, scheduler, watchdog and idle exit.
     - `src/service/writing.rs`: the writer loop's jobs, the reconcile at the lease and the lock waits a test caps.
-    - `tests/start_order.rs`: serves a home through `serve_on` with an `Outside` that records the socket accepting when `listening` runs, before `standing` is read.
     - `tests/home/`: the test home, the one place a test starts `teamd`'s engine from: inside the test's process on fakes, or as the real program.
     - `tests/home_itself.rs`: the tests of the test home.
+    - `tests/start_order.rs`: serves a home through `serve_on` with an `Outside` that records the socket accepting when `listening` runs, before `standing` is read.
     - `tests/support/mod.rs`: the test home under its older names, with `Layout`, for the test files that have not moved onto it and `door-discord`'s stream tests.
     - `tests/waits.rs`: the tests that held a real 30 s or 10 s, served in the process with the waits set short.
   - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login; its capabilities report reads `bin/lib/review-app` and `bin/lib/review-app-repos`.
