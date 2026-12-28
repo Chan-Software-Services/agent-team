@@ -1,5 +1,5 @@
 use team_model::consult::{Record, RecordFields};
-use team_model::decider::{self, Asked, Current, Facts, Inputs, Judged, Route};
+use team_model::decider::{self, Asked, Current, Facts, Inputs, Judged, Reading, Route};
 use team_model::ids::{TaskId, Ts};
 
 pub const CLASSIFIER_MARK: &str = "aaaaaaaaaaaa";
@@ -311,6 +311,7 @@ impl World {
             cite: decider::cite_of(&question, &records),
             judged: &judged,
             preferences: &preferences,
+            reading: Reading::Live,
         }))
     }
 }

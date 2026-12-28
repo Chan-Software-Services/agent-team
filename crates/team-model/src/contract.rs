@@ -1,6 +1,6 @@
 use serde_json::{Map, Value};
 
-use crate::event::{PreferenceState, PreferenceTopic};
+use crate::event::{PreferenceState, PreferenceTopic, ScoreBar};
 use crate::ids::{DoorRef, TEAM_TASK};
 use crate::role::Role;
 
@@ -225,6 +225,7 @@ pub const TEAMD_KINDS: &[&str] = &[
     "consult-cited",
     "ledger-accepted",
     "preference",
+    "decider-scored",
 ];
 
 pub const TEAM_KINDS: &[&str] = &[
@@ -238,6 +239,7 @@ pub const TEAM_KINDS: &[&str] = &[
     "queue-reviewed",
     "ledger-accepted",
     "preference",
+    "decider-scored",
 ];
 
 pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
@@ -274,7 +276,7 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "consult-cited",
 ];
 
-pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed, ledger-accepted and preference are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed, ledger-accepted, preference and decider-scored are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -2691,6 +2693,34 @@ const KINDS: &[KindSpec] = &[
             ("replaces", ON_PROPOSED),
             ("retires", ON_PROPOSED),
             ("message", &[("state", &["set", "dropped", "retired"])]),
+        ],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "decider-scored",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "one run of the decider's test, the team's: the fingerprint of the decider it scored, the bar's result, the test's task, the number of cases, the case file's sha256 and each agent's model id, with the sha256 of each failed case's question on a not met line and of each case a met line holds with a corrected label; written by teamd alone, by decider_score",
+        ),
+        required: &[
+            ("fingerprint", FieldType::String),
+            ("bar", FieldType::OneOf(ScoreBar::CHOICES)),
+            ("test", FieldType::String),
+            ("cases", FieldType::Number),
+            ("case_file", FieldType::String),
+            ("models", FieldType::Object),
+        ],
+        optional: &[
+            ("failed", FieldType::Array),
+            ("corrected", FieldType::Array),
+        ],
+        field_writers: &[],
+        field_when: &[
+            ("failed", &[("bar", &["not met"])]),
+            ("corrected", &[("bar", &["met"])]),
         ],
         one_of: &[],
     },

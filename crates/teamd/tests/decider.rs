@@ -4,15 +4,18 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value, json};
 use team_api::client::Client;
-use team_api::wire::{ConsultRecordRequest, DeciderPacketRequest};
+use team_api::wire::{ConsultRecordRequest, DeciderPacketRequest, DeciderScoreRequest};
 use team_core::ledger::ledger_path;
+use team_model::cases;
+use team_model::decider;
+use team_model::ids::{BodyHash, TaskId};
 use tempfile::TempDir;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -20,6 +23,10 @@ const CHOOSE: &str = "Mode: choose\nTask: T830\nQuestion: Which store holds the 
 const CHOOSE_VERDICT: &str = "```verdict\nranking: A, B\nmargin: clear\nreason: the first is simpler\nweakest: one quote\n```\n";
 const ONE_QUESTION: &str = "Which log is kept?\n\nA. The daily log\nB. The weekly log\n";
 const ONE_PACKET: &str = "Mode: classify\nTask: T830\nProject: proj\nQuestion id: question-1\n\n--- question a711f39e83dd ---\nWhich log is kept?\n\nA. The daily log\nB. The weekly log\n--- end of question a711f39e83dd ---\n\n--- judge's packet 140bedbf9c3f ---\nnone\n--- end of judge's packet 140bedbf9c3f ---\n";
+const PREFERENCES: &str =
+    "# Preferences\n\n## code\n- P3 [all] Keep one home for each setting. (2026-11-02, 1001)\n";
+const SCORED_QUESTION: &str = "**Q1** - **Count**: Where does the count live?\n\nA. In the config file\nB. In the registry\n\nRecommended: B";
+const SCORED_JUDGE: &str = "Mode: choose\nTask: T7\nQuestion: Count: Where does the count live?\nOptions:\nA. In the config file\nB. In the registry\n\nPreferences:\n- P3 [all] Keep one home for each setting. (2026-11-02, 1001)\n\nEvidence:\nE1. \"the engine reads the registry\" - docs/engine.md\n";
 const CITED_JUDGE: &str = "\n\n--- judge's packet 8086d35e52da ---\nMode: choose\nTask: T830\nQuestion: Which store holds the records?\nOptions:\nA. The team home\nB. The code checkout\n\nEvidence:\nE1. \"records live in the team home\" - CLAUDE.md\n--- end of judge's packet 8086d35e52da ---\n";
 
 struct Served {
@@ -111,11 +118,39 @@ fn serve() -> Served {
     }
 }
 
+fn text(path: &Path) -> &str {
+    path.to_str().expect("a path of the test")
+}
+
 impl Served {
+    fn replay(&self, words: &[&str]) -> String {
+        let cli = std::env::var_os("TEAM_CLI").expect("TEAM_CLI, the team binary under test");
+        let ran = Command::new(cli)
+            .args(["decider", "replay"])
+            .args(words)
+            .env_clear()
+            .env("HOME", &self.root)
+            .env("TEAM_HOME", self.root.join("records"))
+            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
+            .env("AGENT_TEAM_TASK", "T830")
+            .output()
+            .expect("the team binary runs");
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        String::from_utf8(ran.stdout).expect("its report")
+    }
+
     fn consult(&self) -> String {
+        self.record(CHOOSE, CHOOSE_VERDICT)
+    }
+
+    fn record(&self, packet: &str, verdict: &str) -> String {
         let request = ConsultRecordRequest {
-            packet: Some(CHOOSE.to_owned()),
-            verdict: Some(CHOOSE_VERDICT.to_owned()),
+            packet: Some(packet.to_owned()),
+            verdict: Some(verdict.to_owned()),
             tools: Some(0),
             prompts: Some(1),
             model: Some("claude-opus-5-5".to_owned()),
@@ -214,4 +249,142 @@ fn a_packet_is_refused_for_a_task_never_opened_and_a_question_the_file_lacks() {
         let refused = served.packet(task, round, question).expect_err("no packet");
         assert!(refused.contains(said), "{refused}");
     }
+}
+
+fn case_file() -> String {
+    json!({
+        "id": "count",
+        "ask": {"id": "question-1", "path": "feature", "script": false, "ops": false, "held": false},
+        "task": "T7",
+        "project": "proj",
+        "asked": "2026-11-20T10:00:00Z",
+        "question": SCORED_QUESTION,
+        "recommended": "B",
+        "answered": "2026-11-20T12:00:00Z",
+        "daniel": "B",
+        "must": "none",
+        "undo": "later",
+        "seen": false,
+        "turned": false,
+        "group": "none",
+        "judge_packet": SCORED_JUDGE,
+    })
+    .to_string()
+}
+
+fn installed_consultant(served: &Served) -> String {
+    let code = served.root.join("code");
+    let agents = served.root.join(decider::INSTALLED_AGENTS);
+    fs::create_dir_all(&agents).expect("the agents directory");
+    let mut marks = Vec::new();
+    for agent in [decider::CLASSIFIER, decider::CONSULTANT] {
+        let text = format!(
+            "---\nname: {agent}\n---\nversion: @VERSION@\nRead {}/bin.\n",
+            code.display()
+        );
+        fs::write(agents.join(format!("{agent}.md")), &text).expect("the agent file");
+        marks.push(decider::installed_mark(&text, &code.to_string_lossy()));
+    }
+    marks.pop().expect("the consultant's mark")
+}
+
+#[test]
+fn a_score_is_worked_out_from_the_records_of_the_tests_task_and_logged() {
+    let served = serve();
+    let mark = installed_consultant(&served);
+    let records = served.root.join("records");
+    fs::write(records.join("preferences.md"), PREFERENCES).expect("the preferences");
+    let file = case_file();
+    let test = TaskId::new("T830").expect("a task");
+    let judge = cases::read(&file, PREFERENCES).expect("the case")[0]
+        .packets(&test)
+        .judge;
+    let verdict = format!(
+        "```verdict\nranking: B, A\nmargin: clear\nreason: one home\nweakest: one quote\ndaniel: no\nreplaces: none\nversion: {mark}\n```\n"
+    );
+    served.record(&judge, &verdict);
+
+    let report = served
+        .client
+        .decider_score(&DeciderScoreRequest {
+            task: "T830".to_owned(),
+            cases: file.clone(),
+            tokens: None,
+            against: None,
+        })
+        .expect("a score")
+        .text;
+
+    assert!(report.contains("\nbar: not shown: "), "{report}");
+    let ledger = fs::read_to_string(ledger_path(&records)).expect("the ledger");
+    let scored: Vec<Value> = ledger
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("a ledger line"))
+        .filter(|line| line["event"] == "decider-scored")
+        .collect();
+    assert_eq!(scored.len(), 1, "{ledger}");
+    assert_eq!(scored[0]["task"], "team");
+    assert_eq!(scored[0]["test"], "T830");
+    assert_eq!(scored[0]["bar"], "not shown");
+    assert_eq!(scored[0]["cases"], 1);
+    assert_eq!(
+        scored[0]["case_file"],
+        BodyHash::of(file.as_bytes()).to_string()
+    );
+    assert_eq!(
+        scored[0]["models"],
+        json!({"consultant": "claude-opus-5-5"})
+    );
+    let fingerprint = scored[0]["fingerprint"].as_str().expect("the fingerprint");
+    assert!(
+        report.contains(&format!("\nFingerprint: {fingerprint}\n")),
+        "{report}"
+    );
+}
+
+#[test]
+fn replay_with_score_sends_the_three_files_to_teamd_and_prints_its_report() {
+    let served = serve();
+    let mark = installed_consultant(&served);
+    let records = served.root.join("records");
+    fs::write(records.join("preferences.md"), PREFERENCES).expect("the preferences");
+    let test = TaskId::new("T830").expect("a task");
+    let judge = cases::read(&case_file(), PREFERENCES).expect("the case")[0]
+        .packets(&test)
+        .judge;
+    let verdict = format!(
+        "```verdict\nranking: B, A\nmargin: clear\nreason: one home\nweakest: one quote\ndaniel: no\nreplaces: none\nversion: {mark}\n```\n"
+    );
+    served.record(&judge, &verdict);
+    let cases = served.root.join("cases.jsonl");
+    fs::write(&cases, case_file()).expect("the case file");
+
+    let first = served.replay(&["--cases", text(&cases), "--score"]);
+
+    assert!(first.contains("\nbar: not shown: "), "{first}");
+    assert!(!first.contains("## Cases whose route changed"), "{first}");
+    let earlier = served.root.join("earlier.md");
+    fs::write(&earlier, &first).expect("the earlier score");
+    let tokens = served.root.join("tokens");
+    fs::write(&tokens, format!("{} 1200\n", BodyHash::of(b"no record"))).expect("the tokens");
+    let second = served.replay(&[
+        "--cases",
+        text(&cases),
+        "--score",
+        "--against",
+        text(&earlier),
+        "--tokens",
+        text(&tokens),
+    ]);
+    assert!(second.contains("## Cases whose route changed"), "{second}");
+    assert!(
+        second.contains(&BodyHash::of(b"no record").to_string()),
+        "{second}"
+    );
+    let ledger = fs::read_to_string(ledger_path(&records)).expect("the ledger");
+    assert_eq!(
+        ledger.matches("\"event\":\"decider-scored\"").count(),
+        2,
+        "{ledger}"
+    );
 }

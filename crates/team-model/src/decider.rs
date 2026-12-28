@@ -16,6 +16,10 @@ const JUDGE_PART: &str = "judge's packet";
 const NO_JUDGE: &str = "none";
 const MARK_LEN: usize = 12;
 
+pub const INSTALLED_AGENTS: &str = ".claude/agents";
+pub const CLASSIFIER: &str = "classifier";
+pub const CONSULTANT: &str = "consultant";
+
 pub const SOURCE: &str = include_str!("decider.rs");
 
 pub fn fingerprint(classifier_mark: &str, consultant_mark: &str, source: &str) -> String {
@@ -337,7 +341,7 @@ pub struct Current<'a> {
 }
 
 impl Current<'_> {
-    fn holds(self, record: &Record) -> bool {
+    pub(crate) fn holds(self, record: &Record) -> bool {
         record.verdict.version() == Some(self.mark)
             && self
                 .model
@@ -396,8 +400,15 @@ pub struct Cite<'a> {
     pub label: Label,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    Live,
+    Replay,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Inputs<'a> {
+    pub reading: Reading,
     pub question: &'a Question,
     pub facts: &'a Facts,
     pub packet: &'a str,
@@ -436,6 +447,14 @@ fn only<T>(mut found: impl Iterator<Item = T>) -> Option<T> {
 }
 
 #[must_use]
+pub fn recommends(question: &Question, label: &str) -> bool {
+    only(lines_after(&question.text, consult::RECOMMENDED)).is_some_and(|line| {
+        line.strip_prefix(label)
+            .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+    })
+}
+
+#[must_use]
 pub fn cited(question: &Question) -> Option<(&str, &str)> {
     let line = only(lines_after(&question.text, consult::CONSULT))?;
     let words: Vec<&str> = line.split_whitespace().collect();
@@ -462,6 +481,16 @@ pub fn plan_claim(task: &TaskId) -> String {
          and each of its decisions holds.",
         task.as_str()
     )
+}
+
+#[must_use]
+pub fn classifier_let_through(inputs: &Inputs<'_>) -> bool {
+    let Some(task) = &inputs.facts.task else {
+        return false;
+    };
+    current_classifications(inputs).is_ok_and(|classified| {
+        no_classifier_said_daniel(inputs, task).is_ok() && consistent(&classified).is_ok()
+    })
 }
 
 #[must_use]
@@ -620,7 +649,10 @@ fn current_classifications<'a>(inputs: &Inputs<'a>) -> Result<Vec<&'a Record>, S
         .filter(|record| {
             on_this_packet(inputs, record)
                 && inputs.classifier.holds(record)
-                && !works(record.fields.role.as_deref())
+                && match inputs.reading {
+                    Reading::Live => !works(record.fields.role.as_deref()),
+                    Reading::Replay => true,
+                }
         })
         .collect();
     if current.is_empty() {
@@ -703,11 +735,7 @@ fn cited_choice<'a>(inputs: &Inputs<'a>) -> Result<Cite<'a>, String> {
         return stop("its Consult: line names no choose consult");
     };
     let label = cite.label.to_string();
-    let recommended = only(lines_after(&question.text, consult::RECOMMENDED));
-    if !recommended.is_some_and(|line| {
-        line.strip_prefix(&label)
-            .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
-    }) {
+    if !recommends(question, &label) {
         return stop("it has no one Recommended: line that names the label its consult does");
     }
     if unbolded(asked) != question.title {
@@ -794,8 +822,14 @@ fn cited_audit<'a>(inputs: &Inputs<'a>, task: &TaskId) -> Result<Cite<'a>, Strin
     if *claim != plan_claim(task) {
         return stop("its audit judged another claim");
     }
-    let quoted = file_blocks(cite.record.packet.text());
-    if holds_each(inputs.judged, &quoted) && holds_no_other(inputs.judged, &quoted) {
+    let as_they_stand = match inputs.reading {
+        Reading::Live => {
+            let quoted = file_blocks(cite.record.packet.text());
+            holds_each(inputs.judged, &quoted) && holds_no_other(inputs.judged, &quoted)
+        }
+        Reading::Replay => true,
+    };
+    if as_they_stand {
         Ok(cite)
     } else {
         stop("its audit did not read the plan's files as they stand")
@@ -939,9 +973,10 @@ fn no_other_choice_against(
         };
         let title = unbolded(asked) == question.title;
         let same_options = options_hash(options.iter().map(String::as_str)) == options_asked;
-        let ours = match &record.fields.task {
-            Some(filed) => filed == task && (title || same_options),
-            None => title && same_options,
+        let ours = match (inputs.reading, &record.fields.task) {
+            (Reading::Replay, _) => true,
+            (Reading::Live, Some(filed)) => filed == task && (title || same_options),
+            (Reading::Live, None) => title && same_options,
         };
         let (first, close) = match record.verdict.judgement() {
             Judgement::Choose { ranking, margin } => (
@@ -986,9 +1021,14 @@ fn no_other_audit_against(
             },
             Judgement::Choose { .. } | Judgement::Classify(_) | Judgement::Unreadable => false,
         };
-        record.fields.task.as_ref() == Some(task)
-            && *claim == plan_claim(task)
-            && holds_each(inputs.judged, &file_blocks(record.packet.text()))
+        let ours = match inputs.reading {
+            Reading::Live => {
+                record.fields.task.as_ref() == Some(task)
+                    && holds_each(inputs.judged, &file_blocks(record.packet.text()))
+            }
+            Reading::Replay => true,
+        };
+        ours && *claim == plan_claim(task)
             && (!holds || says_it_is_daniels(record) || would_replace(record))
     });
     against.map_or(Ok(()), |record| {

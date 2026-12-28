@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and
 # conversations through the door, the inbox, owes, notices and production checks, the queue,
-# findings, the decider's packets, memories and Daniel's preferences, MCP server, its guard hooks,
-# the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher
+# findings, the decider's packets and test, memories and Daniel's preferences, MCP server, its guard
+# hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link
+# fetcher
 #
 #   team status [--json]
 #   team lease status [--json] | check | renew | anchor --commit <sha>
@@ -52,6 +53,8 @@
 #   team findings triage <finding> (patch <proposal> | design <proposal> | drop) | list [--pending]
 #     [--json]
 #   team decider packet T<n> <id> --file <question> [--question Q<n>]
+#   team decider replay --cases <file> (--packets <dir> | --score [--tokens <file>]
+#     [--against <earlier score>])
 #   team memory collect T<n> [--file <project>:<path>]... | list [T<n>] [--json]
 #   team memory approve <id> [--rule] [--topic <name> | --standalone | --replace] |
 #     drop <id> --reason <text> | ticket <id> --summary <text>

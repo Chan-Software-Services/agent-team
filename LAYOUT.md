@@ -147,7 +147,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/codegraph_mcp.rs`: `team codegraph-mcp`, the stand-in for CodeGraph's MCP server: one `codegraph_explore` tool that syncs the index and runs `codegraph explore` under per-call time limits, in arrival order.
     - `src/consult.rs`: `team consult list`, `show` and `check`: `consult_list` printed a line per consult or as JSON, a record's file, and `consult_check`'s text rendered.
     - `src/day.rs`: `team day`: the list and `add`, `done`, `keep`, `drop` and `date` as the API's `day_*` verbs, printed as the day's list or as JSON, and `roll --dry-run`, which replays the team home's ledger itself; its tests are `tests/day.rs`.
-    - `src/decider.rs`: `team decider packet`, which reads a questions file and prints the classifier's packet of one question by the API's `decider_packet`.
+    - `src/decider.rs`: `team decider packet`, one question's classifier packet, and `replay`, the test on past cases, with `decider_score`.
     - `src/docs_check.rs`: the project's `docs_check` as `team mcp` runs it in the worktree before a report that gives a head to review: its limit, what each of its ends means and the words the report's answer takes from it.
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook of sessions launched before T1012's first phase, which refuses nothing, and `team hook consult-record`, the consultant's and classifier's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
@@ -168,6 +168,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/bodies.rs`: the body store: a proposal's body written once under the team home's `proposals/`, named by its sha256, and its check.
     - `src/consults.rs`: the consults the ledger's `consulted` lines record, folded from the replay: each line's task, time, outcome and record, for `consult_list`.
     - `src/findings.rs`: findings, a review's plain notes held in a review-notes proposal: recording, triage and the expiry 14 days after the review.
+    - `src/installed.rs`: the models the installed `classifier` and `consultant` agent files name, read for the decider's fingerprint.
     - `src/memory.rs`: memory filing, staged in `.scratch/memory-filing/`, the staged names and the directory reader, over the memory rules of `team-model/src/memory.rs`, which it re-exports.
     - `src/preferences.rs`: Daniel's preferences folded from the ledger's `preference` lines, and what a reading of their answer makes of each listed entry, with the cap on those set.
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.
@@ -180,6 +181,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-model/`: the record's types, no I/O: ids, references, errors (reasons by owner, a file each in `src/error/`), authority, the contract table, the event enum and upcaster, URLs, `zone`, lifecycle, and the plan, effect, item, word, proposal, finding, verifier, report and hash-chain types.
     - `rules/`: the rule registry's TOML files, one area each (`registry`, `config`, `authority`, `effects`, `doc` and `toolkits`), one `[[rule]]` each with its sentence, decisions, home and test; embedded by `src/rules.rs`, checked by `src/check.rs`; `authority.toml` is guarded.
     - `src/builtin_servers.rs`: the table of the launch's built-in MCP servers.
+    - `src/cases.rs`: the decider's test cases, no I/O: a case file read and checked, and each case's classifier and judge packets.
     - `src/check/`: what `src/check.rs` reads beyond a rule's home and test: `doc.rs` the Rust core doc's five rules, `tables.rs` its generated and checked tables and `toolkits.rs` the toolkits' names.
     - `src/codegraph.rs`: the search reading and the indexed rule.
     - `src/decider.rs`: the decider's rules, no I/O: a file read into its questions, the classifier's packet and verdict and the routing rule, its own bytes part of the version a test binds.
@@ -190,6 +192,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/preference.rs`: a preference's proposal file and Daniel's answer, both read and checked, and the text of the list asked, of `preferences.md` and of its lines.
     - `src/proof.rs`: a proof doc's shape and the match of a recorded audit to its blob, the claim and negation worded once, and the audit packet's fixed head.
     - `src/registry.rs`: the reading and checks of the project registry, `projects.toml`.
+    - `src/score.rs`, `src/score/`: the test's score, no I/O, from a case file and the consult records: its bar, its report and what it logs.
   - `team-platform-linux/`: Platform's Linux adapter, with the user services `agent-team-teamd` and `agent-team-door-discord` by `systemctl --user` (`systemd`) and its notify socket, the socket's peer credentials and the process primitive; an empty crate on any other OS.
   - `team-platform-macos/`: Platform's macOS adapter, with the LaunchAgents `agent-team-teamd` and `agent-team-door-discord` by `launchctl` in the user's `gui/<uid>` domain, `F_FULLFSYNC` after each append and replace, and a socket path limit of 103 bytes; an empty crate on any other OS.
   - `team-platform/`: the Platform port: paths, locks and file operations, the capabilities report, finding a program on `PATH` (`find_program`), the fake (a file tree that refuses any path outside its root) and the contract suite, behind the `contract-suite` feature.

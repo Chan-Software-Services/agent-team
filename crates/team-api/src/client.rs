@@ -21,19 +21,19 @@ use crate::wire::{
     ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
     ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
     DayAnswer, DayDateRequest, DayNumberRequest, DeciderPacketAnswer, DeciderPacketRequest,
-    DoorJobResult, DoorResultAnswer, ErrorBody, ErrorEnvelope, FindingsListAnswer,
-    FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
-    FrameFault, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer,
-    LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest,
-    MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
-    MemoryDropAnswer, MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery, MemoryListAnswer,
-    MemoryRegroupAnswer, MemoryRegroupRequest, MemoryReviseAnswer, MemoryReviseRequest,
-    MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
-    NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweListAnswer,
-    OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest,
-    PreferenceListAnswer, PreferenceProposeAnswer, PreferenceProposeRequest,
-    PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest, QueueAnswer,
-    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
+    DeciderScoreAnswer, DeciderScoreRequest, DoorJobResult, DoorResultAnswer, ErrorBody,
+    ErrorEnvelope, FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest,
+    FindingsTriageAnswer, FindingsTriageRequest, FrameFault, Hello, InboxAnswer,
+    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
+    LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest,
+    MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest,
+    MemoryDueAnswer, MemoryDueQuery, MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest,
+    MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketAnswer, MemoryTicketRequest,
+    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
+    OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer,
+    PostInboxAnswer, PostInboxRequest, PostRequest, PreferenceListAnswer, PreferenceProposeAnswer,
+    PreferenceProposeRequest, PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest,
+    QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
     QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
     ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery,
     UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home,
@@ -435,6 +435,17 @@ impl Client {
     ) -> Result<ConsultRecordAnswer, ClientError> {
         self.call(
             &Target::ConsultRecord,
+            Some(body(request, &self.socket)?),
+            CONSULT_WAIT,
+        )
+    }
+
+    pub fn decider_score(
+        &self,
+        request: &DeciderScoreRequest,
+    ) -> Result<DeciderScoreAnswer, ClientError> {
+        self.call(
+            &Target::DeciderScore,
             Some(body(request, &self.socket)?),
             CONSULT_WAIT,
         )

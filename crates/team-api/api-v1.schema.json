@@ -529,6 +529,16 @@
         "$ref": "#/$defs/DeciderPacketAnswer"
       }
     },
+    "decider_score": {
+      "method": "POST",
+      "path": "/v1/decider/score",
+      "request": {
+        "$ref": "#/$defs/DeciderScoreRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DeciderScoreAnswer"
+      }
+    },
     "zone_set": {
       "method": "POST",
       "path": "/v1/zone/set",
@@ -6414,6 +6424,44 @@
       ]
     },
     "DeciderPacketAnswer": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "DeciderScoreRequest": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "cases": {
+          "type": "string"
+        },
+        "tokens": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "against": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "cases"
+      ]
+    },
+    "DeciderScoreAnswer": {
       "type": "object",
       "properties": {
         "text": {

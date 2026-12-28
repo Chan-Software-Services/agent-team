@@ -54,7 +54,7 @@ use vcs_github::git::SharedPlatform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes, notices and production checks, the queue, findings, the decider's packets, memories and Daniel's preferences, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes, notices and production checks, the queue, findings, the decider's packets and test, memories and Daniel's preferences, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher",
     disable_version_flag = true
 )]
 struct Command {
@@ -410,7 +410,7 @@ enum Group {
     Proof(proof::Command),
     #[command(
         subcommand,
-        about = "Print the packet that asks the classifier whether a question is Daniel's"
+        about = "Print a question's classifier packet, and replay the decider's test"
     )]
     Decider(decider::Command),
     #[command(
@@ -1743,6 +1743,7 @@ mod tests {
                 &["team", "proof", "packet"],
                 &["team", "decider"],
                 &["team", "decider", "packet"],
+                &["team", "decider", "replay"],
                 &["team", "memory"],
                 &["team", "memory", "collect"],
                 &["team", "memory", "list"],
@@ -2420,6 +2421,8 @@ mod tests {
             "team decider packet T7 question-1 --file q.md --question Qx",
             "team decider packet T7 question-1 --file q.md --from builder",
             "team decider packet T7 question-1 --file q.md --report 20260101T000000Z-abc123",
+            "team decider replay --cases c.jsonl",
+            "team decider replay --packets p",
             "team proof",
             "team proof check",
             "team proof check --task 7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md",

@@ -321,6 +321,11 @@ pub const LEGACY_GAPS: &[(&str, &str)] = &[
 ];
 
 one_of! {
+    ScoreBar {
+        Met = "met",
+        NotMet = "not met",
+        NotShown = "not shown",
+    },
     LaunchModelFrom {
         Task = "task",
         Launch = "launch",
@@ -1301,6 +1306,17 @@ events! {
         replaces: Option<String> = "replaces",
         retires: Option<String> = "retires",
         message: Option<DoorRef> = "message",
+        note: Option<String> = "note",
+    },
+    DeciderScored = "decider-scored" {
+        fingerprint: String = "fingerprint",
+        bar: ScoreBar = "bar",
+        test: String = "test",
+        cases: Number = "cases",
+        case_file: String = "case_file",
+        models: Map<String, Value> = "models",
+        failed: Option<Vec<Value>> = "failed",
+        corrected: Option<Vec<Value>> = "corrected",
         note: Option<String> = "note",
     },
 }

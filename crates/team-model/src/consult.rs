@@ -153,7 +153,18 @@ fn preference_entry(line: &str) -> Option<Entry> {
     })
 }
 
+#[must_use]
+pub fn quoted_preferences(text: &str) -> Vec<String> {
+    let (_, grounds) = read_grounds(text);
+    grounds.preferences.unwrap_or_default()
+}
+
 fn grounds_of(text: &str) -> Option<Grounds> {
+    let (decisions, grounds) = read_grounds(text);
+    decisions.then_some(grounds)
+}
+
+fn read_grounds(text: &str) -> (bool, Grounds) {
     let mut section = Section::Head;
     let mut fence = None;
     let mut decisions = false;
@@ -198,10 +209,13 @@ fn grounds_of(text: &str) -> Option<Grounds> {
             },
         }
     }
-    decisions.then_some(Grounds {
-        entries,
-        preferences,
-    })
+    (
+        decisions,
+        Grounds {
+            entries,
+            preferences,
+        },
+    )
 }
 
 fn value_of<'a>(lines: &[&'a str], key: &str) -> Option<&'a str> {

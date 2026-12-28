@@ -3,6 +3,7 @@
 pub mod authority;
 pub mod builtin_servers;
 pub mod canonical;
+pub mod cases;
 pub mod chain;
 pub mod check;
 pub mod codegraph;
@@ -29,6 +30,7 @@ pub mod rename;
 pub mod report;
 pub mod role;
 pub mod rules;
+pub mod score;
 pub mod session;
 pub mod store;
 pub mod time;
