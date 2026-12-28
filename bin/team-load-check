@@ -233,7 +233,8 @@
 # effective autoMode to check, which its line says. A further line says whether the settings the
 # launcher wrote name its chrome-devtools-axi a browser (CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH, which
 # it needs on Linux without Google Chrome): the one they name, or that none is needed. It fails when
-# they name none and this machine has one to name, and only warns where there is no browser at all.
+# they name none and this machine has one to name, and only warns where there is none to name and
+# its chrome-devtools-axi finds none by itself.
 #
 # The probe form proves, live, what each worker role (or with --role assistant, the assistant) is
 # refused, and which layer refuses it: a deny rule, a hook, auto mode, or the script it runs, which
