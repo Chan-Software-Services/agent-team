@@ -250,7 +250,7 @@ reads() {
   assert_equal "$output" "$opened"
   assert_equal "$(opens)" \
     "{\"method\":\"POST\",\"path\":\"channels/$INTERVIEW/threads\",\"authorized\":true,\"body\":{\"name\":\"T7 · conventioner · Sign-in limits\",\"type\":11,\"auto_archive_duration\":1440}}"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" \
     "{\"task\":\"T7\",\"event\":\"interview-conversation\",\"conversation\":{\"door\":\"discord\",\"id\":\"$opened\"}}"
   # The inbox lists the interview, in the waiting.md teamd writes.
   run_bin -0 team inbox
@@ -284,7 +284,7 @@ topic_opened() {
   assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds one of the owner's details (name of ~/.config/agent-team/owner-details.json); take it out and post again.
 content-scan checks: arguments, input, secrets, owner; refused at owner:name."
   assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" \
     '{"task":"T7","event":"denied","role":"owner","what":"team-thread","why":"content-scan refused at owner:name"}'
   assert_equal "$(grep -c interview-thread "$TEAM_HOME/ledger.jsonl")" 0
   [[ ! -e $TEAM_HOME/waiting.md ]]
@@ -297,7 +297,7 @@ content-scan checks: arguments, input, secrets, owner; refused at owner:name."
   run_bin -0 --separate-stderr team-thread T9 --interview
   assert_equal "$output" "1561000000000001001"
   assert_equal "$(opens | jq -r '.path + " " + .body.name')" "channels/6666/threads T9 · agent-team · Release checklist"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)')" \
     '{"task":"T9","event":"interview-conversation","conversation":{"door":"discord","id":"1561000000000001001"}}'
   run_bin -0 --separate-stderr team-thread T7 --interview
   assert_equal "$(opens | tail -n 1 | jq -r .path)" "channels/$INTERVIEW/threads"
@@ -393,7 +393,7 @@ walk_logged() {
   assert_equal "$(ids)" "1564000000000000002
 1564000000000000004"
   assert_equal "$(walk_notes)" 1564000000000000004
-  assert_equal "$(jq -c 'select(.event == "walk-message") | del(.v, .prev) | keys' "$TEAM_HOME/ledger.jsonl")" '["event","message","task","ts"]'
+  assert_equal "$(jq -c 'select(.event == "walk-message") | del(.v, .writer, .prev) | keys' "$TEAM_HOME/ledger.jsonl")" '["event","message","task","ts"]'
   assert_equal "$(grep -c 'this one\|button' "$TEAM_HOME/ledger.jsonl" || true)" 0
   # Another member's message alone wakes no wait and is no note of Daniel's.
   say 1564000000000000005 "$OTHER" "still not"

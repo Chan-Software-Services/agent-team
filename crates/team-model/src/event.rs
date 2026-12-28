@@ -1,5 +1,7 @@
 use std::fmt;
 
+use serde::de::IntoDeserializer;
+use serde::de::value::{Error as NameUnread, StrDeserializer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 
@@ -265,7 +267,7 @@ macro_rules! events {
         #[derive(Debug, Clone, PartialEq)]
         pub enum EventKind {
             $($variant(Box<$variant>),)+
-            Unknown { kind: String },
+            Legacy(LegacyKind),
         }
 
         pub const KINDS: &[(&str, &str, &[FieldSpec])] = &[$(($kind, stringify!($variant), $variant::FIELDS),)+];
@@ -275,7 +277,7 @@ macro_rules! events {
             pub fn kind(&self) -> &str {
                 match self {
                     $(EventKind::$variant(_) => $kind,)+
-                    EventKind::Unknown { kind } => kind,
+                    EventKind::Legacy(kind) => kind.as_str(),
                 }
             }
 
@@ -283,32 +285,80 @@ macro_rules! events {
             pub fn variant(&self) -> &'static str {
                 match self {
                     $(EventKind::$variant(_) => stringify!($variant),)+
-                    EventKind::Unknown { .. } => "Unknown",
+                    EventKind::Legacy(_) => "Legacy",
                 }
             }
 
-            pub fn read(kind: &str, line: &Value) -> Result<EventKind, serde_json::Error> {
+            pub fn read(kind: &str, line: &Value) -> Result<EventKind, EventUnread> {
                 match kind {
-                    $($kind => $variant::deserialize(line).map(|fields| EventKind::$variant(Box::new(fields))),)+
-                    other => Ok(EventKind::Unknown { kind: other.to_owned() }),
+                    $($kind => $variant::deserialize(line)
+                        .map(|fields| EventKind::$variant(Box::new(fields)))
+                        .map_err(|error| EventUnread::Fields { kind: $kind, error }),)+
+                    other => Err(EventUnread::UnknownKind { kind: other.to_owned() }),
                 }
             }
 
             pub fn fields(&self) -> Result<Value, serde_json::Error> {
                 match self {
                     $(EventKind::$variant(fields) => serde_json::to_value(fields),)+
-                    EventKind::Unknown { .. } => Ok(Value::Object(Map::new())),
+                    EventKind::Legacy(_) => Ok(Value::Object(Map::new())),
                 }
             }
         }
     };
 }
 
+#[derive(Debug)]
+pub enum EventUnread {
+    UnknownKind {
+        kind: String,
+    },
+    Fields {
+        kind: &'static str,
+        error: serde_json::Error,
+    },
+}
+
+impl fmt::Display for EventUnread {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EventUnread::UnknownKind { kind } => write!(out, "unknown event kind '{kind}'"),
+            EventUnread::Fields { kind, error } => write!(out, "a {kind}: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for EventUnread {}
+
+impl LegacyKind {
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<LegacyKind> {
+        let name: StrDeserializer<'_, NameUnread> = name.into_deserializer();
+        LegacyKind::deserialize(name).ok()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
     pub ts: Ts,
     pub task: TaskId,
+    pub writer: Recorded<String>,
     pub kind: EventKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recorded<T> {
+    Known(T),
+    NotRecorded,
+}
+
+impl<T: fmt::Display> fmt::Display for Recorded<T> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Recorded::Known(fact) => fact.fmt(out),
+            Recorded::NotRecorded => out.write_str("not recorded"),
+        }
+    }
 }
 
 pub const LEGACY_GAPS: &[(&str, &str)] = &[
@@ -321,6 +371,10 @@ pub const LEGACY_GAPS: &[(&str, &str)] = &[
 ];
 
 one_of! {
+    LegacyKind {
+        PlanReady = "plan-ready",
+        TicketPartial = "ticket-partial",
+    },
     LaunchModelFrom {
         Task = "task",
         Launch = "launch",

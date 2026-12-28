@@ -402,9 +402,9 @@ running_task() {
   [[ -z ${2:-} ]] || launched "$1" "$2"
 }
 
-# The ledger's paused and resumed lines, one per line, without ts, v and prev.
+# The ledger's paused and resumed lines, one per line, without ts, v, writer and prev.
 parks() {
-  jq -c 'select(.event == "paused" or .event == "resumed") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "paused" or .event == "resumed") | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The park the heartbeat logs for <task>, the week having run out at <at>: week_park <task> <at>

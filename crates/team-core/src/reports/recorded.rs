@@ -4,6 +4,7 @@ use serde_json::{Map, Value};
 use team_model::contract::{
     APPENDED_FIELDS, REPORT_ID_FIELD, REPORT_KIND_FIELD, REPORT_SESSION_FIELD,
 };
+use team_model::event::Done;
 use team_model::report::{Outcome, Verdict};
 
 use super::intake;
@@ -65,7 +66,7 @@ pub fn fold(reports: &mut BTreeMap<String, Recorded>, line: &Value) {
         review: None,
         target: None,
     });
-    if text(fields, "event") == Some("done") {
+    if text(fields, "event") == Some(Done::KIND) {
         if let Some(review) = fields.get("review") {
             recorded.review = Some(review.clone());
         }

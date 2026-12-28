@@ -115,7 +115,7 @@ open_task() {
     assert_equal "$(cat "$ticket_wt/.scratch/task/$file")" "$(cat "$wt/.scratch/task/$file")"
   done
 
-  assert_equal "$(events worktree-added | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg wt "$ticket_wt" --arg sha "$tip" '{
+  assert_equal "$(events worktree-added | jq -c 'del(.ts, .v, .writer, .prev)')" "$(jq -cn --arg wt "$ticket_wt" --arg sha "$tip" '{
     task: "T1", event: "worktree-added", project: "home", branch: "feat/T1-one--02",
     base: "feat/T1-one", base_sha: $sha, worktree: $wt, ticket: "02"}')"
   mv "$BATS_TEST_TMPDIR/away.git" "$BATS_TEST_TMPDIR/origin/home.git"
@@ -130,6 +130,15 @@ open_task() {
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief-build-01.md")" "feat/T1-one"
   run grep -c 'feat/T1-one--02' "$TEAM_HOME/tasks/T1/brief-build-01.md"
   assert_equal "$output" "0"
+}
+
+@test "--ticket copies the task's pick, its pictures too" {
+  open_task home
+  mkdir -p "$wt/.scratch/task/pick/home/shots"
+  echo '{"parts": {}}' >"$wt/.scratch/task/pick/pick.json"
+  echo "a picture" >"$wt/.scratch/task/pick/home/shots/B2-390.png"
+  run_bin -0 --separate-stderr team-open --task T1 --ticket 02
+  run -0 diff -r "$wt/.scratch/task/pick" "${home_slots[1]}/.scratch/task/pick"
 }
 
 @test "--ticket leases a treehouse slot held as T<n>--NN" {
