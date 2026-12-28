@@ -363,6 +363,33 @@ reloaded the user manager"
   run_bin -0 team-capacity check
 }
 
+@test "a compile server that is not the team's is named" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  run_bin -0 team-capacity install
+  level_applied manual full 1080
+  stub_command sccache
+  listen_on_a_port
+  export SCCACHE_SERVER_PORT=$PORT
+  local unit=agent-team-sccache-$SCCACHE_SERVER_PORT.service
+
+  # The team's own unit holds the port: nothing to say.
+  user_unit_shows "$unit" ActiveState active
+  run_bin -0 team-capacity check
+  [[ $output != *"compile server"* ]]
+
+  # The port is another's.
+  user_unit_shows "$unit" ActiveState inactive
+  run_bin -1 team-capacity check
+  assert_contains "$output" "WARN "
+  assert_contains "$output" "a compile server that is not the team's listens on port $SCCACHE_SERVER_PORT, under the limits of whoever started it; fix: once no build runs, sccache --stop-server; the next tests/run rust or Rust session starts the team's"
+
+  # A port nothing listens on: nothing to say.
+  kill "$LISTENER"
+  wait "$LISTENER" || true
+  run_bin -0 team-capacity check
+  [[ $output != *"compile server"* ]]
+}
+
 @test "with the worker login on but not usable, install writes today's drop-in and check passes, each naming why the daemon stays on the machine's own login" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   worker_login_on
@@ -909,9 +936,10 @@ team_reading() {
     '[390,[{"id":"b1b2c3d4","role":"reviewer","memory":320,"swap":0,"cpu_seconds":42,"runs":0}],[]]'
   assert_equal "$(jq -c --arg home "$HOME" '.stacks | map(.worktree |= sub("^" + $home; "~"))' <<<"$reading")" \
     '[{"name":"conventioner-2","class":"team","task":"T7","project":"conventioner","worktree":"~/.treehouse/Conventioner-d4c77a/1/Conventioner","kind":"dev","memory":628935884,"cpu":0,"limits":1879048192,"in_use":null},{"name":"nmtest-1895520","class":"gate","task":null,"project":null,"worktree":"~/.no-mistakes/worktrees/01KQ3V2M8Z/Conventioner","kind":"gate","memory":315621376,"cpu":0,"limits":536870912,"in_use":false}]'
-  # The machine's part: the team's processes by directory and descent.
+  # The machine's part: the team's processes by directory, descent and slice, the heavy run in T9's
+  # slice among them though its directory cannot be read.
   assert_equal "$(jq -c --argjson mib "$MIB" '[.memory.total, .memory.team - 628935884 - 315621376, .cpu]' <<<"$reading" |
-    jq -c --argjson mib "$MIB" '.[1] /= $mib')" '[34359738368,1638,null]'
+    jq -c --argjson mib "$MIB" '.[1] /= $mib')" '[34359738368,1702,null]'
   # One systemctl call for the team's slice, every task's slice and every live team session's scope.
   assert_equal "$(stub_calls systemctl)" \
     '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4.scope","agent-team-T9-b1b2c3d4.scope"]'
@@ -1030,6 +1058,22 @@ team_reading() {
   run_bin -0 team-capacity sample
   assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '.memory | [.team, .others]')" "$with_swap"
   assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '[.memory.team_swap, ([.tasks[].swap] | add)]')" '[0,0]'
+}
+
+@test "sample: a process in the team's slice is the team's whatever its directory, as the compile server's are" {
+  sample_machine
+  run_bin -0 team-capacity sample
+  local without
+  without=$(jq -c '.memory | [.team, .others]' "$STATE_DIR/readings.jsonl")
+  # The server in the user's home, where the user manager starts it, and a compile of its in a
+  # dependency's source: neither directory is a team path, and neither descends from one.
+  local server=/agent.slice/agent-team.slice/agent-team-sccache.service
+  proc 300 1 1024 0 "$HOME" "$server"
+  proc 301 300 512 0 "$HOME/.cargo/registry/src/x" "$server"
+  age_by 120
+  run_bin -0 team-capacity sample
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c --argjson was "$without" --argjson mib "$MIB" \
+    '.memory | [(.team - $was[0]) / $mib, ($was[1] - .others) / $mib]')" '[1536,1536]'
 }
 
 @test "sample: the gate's use adds its processes' swap, and a session read by its tree leaves out an admitted run's" {
@@ -1154,9 +1198,9 @@ team_cpu_of() {
   age_by 300
   team_cpu_machine 3370 200 30 50 400
   run_bin -0 team-capacity sample
-  # The team's processes, the builder's 140 s and the shell's 25 s; the stranger in the slice is the
-  # others'.
-  assert_equal "$(team_cpu_of 165 340)" '[3370000000000,true,true]'
+  # The team's processes, the builder's 140 s, the shell's 25 s and the 40 s of the stranger in the
+  # slice.
+  assert_equal "$(team_cpu_of 205 300)" '[3370000000000,true,true]'
   age_by 300
   team_cpu_machine 4000 260 40 60 700
   run_bin -0 team-capacity sample
@@ -1172,7 +1216,7 @@ team_cpu_of() {
   mkdir -p "$HOME/.fake-systemd"
   touch "$HOME/.fake-systemd/down"
   run_bin -0 team-capacity sample
-  assert_equal "$(team_cpu_of 165 340)" '[null,true,true]'
+  assert_equal "$(team_cpu_of 205 300)" '[null,true,true]'
   assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c .systemd)" false
 }
 
