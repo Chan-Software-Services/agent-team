@@ -122,7 +122,7 @@ update_calls() {
   assert_equal "$(wc -l <"$RECORD")" 1
   assert_equal "$(jq -c '[.mode, .level, .by, .machine, .discord_message]' "$RECORD")" '["manual","minor","Daniel","home-pc","1234567890"]'
   jq -e '.ts | fromdateiso8601 > now - 60' "$RECORD" >/dev/null
-  assert_equal "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.5 GiB reserved; load 0.5 per core; nothing needs to stow."
+  assert_equal "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 2.0 GiB reserved; load 0.5 per core; nothing needs to stow."
 
   run_bin -0 team-level minor
   assert_equal "${lines[0]}" "Nothing recorded: the team is already manual, minor."
@@ -215,7 +215,7 @@ update_calls() {
   printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
   when=$(TZ=Pacific/Kiritimati date -d "$at" +%H:%M)
   run_bin -0 team-level minor
-  line="Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.5 GiB reserved; load 2 per core, full since $when, so new work waits"
+  line="Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 2.0 GiB reserved; load 2 per core, full since $when, so new work waits"
   assert_equal "$output" "$line; nothing needs to stow."
   run_bin -0 --separate-stderr team-level status --stored --json
   assert_equal "$(jq -c '.cpu_load | [.full, .per_core, .since]' <<<"$output")" "[true,2,\"$at\"]"
@@ -266,17 +266,17 @@ update_calls() {
   assert_equal "$(update_calls)" "update --cpus 3.6 $(jq -r '[.[] | select(.State.Running and .Config.Labels["io.github.chanjdaniel.team.owner"] == "agent-team")] | sort_by(.Created) | reverse | map(.Id) | join(" ")' "$DOCKER_STATE/containers.json")"
   assert_equal "$(jq -c '[.[] | select(.HostConfig.NanoCpus != null) | .Name]' "$DOCKER_STATE/containers.json")" '["/conventioner-2-mongodb-1","/conventioner-2-backend-1"]'
   assert_equal "$(jq -c '{mode, level, cpu_quota_percent, cpus}' "$HOME/.local/state/agent-team/level/applied.json")" '{"mode":"manual","level":"minor","cpu_quota_percent":360,"cpus":3.6}'
-  assert_equal "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 2.5 GiB reserved; load 0.5 per core; nothing needs to stow."
+  assert_equal "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 4.0 GiB reserved; load 0.5 per core; nothing needs to stow."
   assert_equal "$stderr" ""
 
-  # status splits what is reserved: the builder's use, its allowance (its 0.5 GiB seed less that
-  # use) and the stack's 2 GiB of mem_limits.
+  # status splits what is reserved: the builder's use, the room kept for runs beside it (test_gib's
+  # one test run of 1.5 GiB) and the stack's 2 GiB of mem_limits.
   run_bin -0 --separate-stderr team-level status --json
   assert_equal "$(jq -c '.reserved_split' <<<"$output")" \
-    "{\"sessions_use\":536870912,\"spike_allowance\":0,\"admissions\":0,\"stacks\":$((2 * GIB)),\"heavy_runs\":0,\"gates\":0}"
+    "{\"sessions_use\":536870912,\"runs\":1610612736,\"admissions\":0,\"stacks\":$((2 * GIB)),\"gates\":0}"
   run_bin -0 team-level status
   assert_contains "$output" "
-  reserved 2.5 GiB: sessions' use 0.5 GiB, spike allowance 0.0 GiB, admissions 0.0 GiB, stacks 2.0 GiB, heavy runs 0.0 GiB, gates 0.0 GiB
+  reserved 4.0 GiB: sessions' use 0.5 GiB, runs 1.5 GiB, admissions 0.0 GiB, stacks 2.0 GiB, gates 0.0 GiB
 "
 
   # apply says each limit it set.
@@ -425,7 +425,7 @@ CPUQuota=360% MemoryHigh=$((21 * GIB / 2)) MemoryMax=$((12 * GIB))"
 @test "auto records automatic mode at the level it picks now and acknowledges it" {
   reading 1 16 2
   run_bin -0 team-level auto --message 1234567890
-  assert_equal "$output" "Resources: auto, now minor (30%): 9.6 GiB and 3.6 cores for the team; 0.5 GiB reserved; load 0.5 per core; nothing needs to stow."
+  assert_equal "$output" "Resources: auto, now minor (30%): 9.6 GiB and 3.6 cores for the team; 2.0 GiB reserved; load 0.5 per core; nothing needs to stow."
   assert_equal "$(jq -c '[.mode, .level, .by, .machine, .discord_message, .reading.pick, .reading.free]' "$RECORD")" \
     '["auto","minor","Daniel","home-pc","1234567890","minor",0.38]'
   assert_equal "$(jq -r .reason "$RECORD")" "other programs use 16.0 GiB of 32.0 GiB and 2.0 of 12 cores"
@@ -615,12 +615,12 @@ SH
   work_task T9 planner:b9b9b9b9
   live_sessions_are a1b2c3d4 T7-builder busy b9b9b9b9 T9-planner idle
   run_bin -0 team-level minor
-  assert_equal "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.5 GiB reserved; load 0.5 per core; nothing needs to stow."
+  assert_equal "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 2.0 GiB reserved; load 0.5 per core; nothing needs to stow."
   # At none every task with a live worker stows, said in task number order.
   run_bin -0 team-level none
-  assert_equal "$output" "Resources: manual, none (0%): 0.0 GiB and 0.0 cores for the team; 0.5 GiB reserved; load 0.5 per core; T7 and T9 stow."
+  assert_equal "$output" "Resources: manual, none (0%): 0.0 GiB and 0.0 cores for the team; 2.0 GiB reserved; load 0.5 per core; T7 and T9 stow."
   run_bin -0 team-level none
-  assert_equal "${lines[1]}" "Resources: manual, none (0%): 0.0 GiB and 0.0 cores for the team; 0.5 GiB reserved; load 0.5 per core; T7 and T9 stow."
+  assert_equal "${lines[1]}" "Resources: manual, none (0%): 0.0 GiB and 0.0 cores for the team; 2.0 GiB reserved; load 0.5 per core; T7 and T9 stow."
   # The automatic change's line names them too.
   change 30 auto full auto
   reading 0 25 2
@@ -632,7 +632,7 @@ SH
   echo 'not json' >"$STUB_FIXTURES/agents.json"
   run_bin -0 --separate-stderr team-level minor
   assert_equal "$(levels | tail -n 1)" '["minor","Daniel"]'
-  assert_equal "$output" "Resources: manual, minor (30%): 3.0 GiB and 3.6 cores for the team; 0.5 GiB reserved; load 0.5 per core; what must stow is unknown."
+  assert_equal "$output" "Resources: manual, minor (30%): 3.0 GiB and 3.6 cores for the team; 2.0 GiB reserved; load 0.5 per core; what must stow is unknown."
   assert_equal "$stderr" "team-level: the stow plan failed: team-capacity: cannot read the live session list (claude agents --json)"
 }
 
