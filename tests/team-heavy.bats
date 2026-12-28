@@ -1379,7 +1379,8 @@ start_form() {
   start_test first
   wait_for "$BATS_TEST_TMPDIR/first.held"
   run_bin -75 team-heavy test --wait 0.05 --label suite -- touch "$BATS_TEST_TMPDIR/ran"
-  assert_regex "$output" $'\n''team-heavy: no room after 0\.05 minutes: no room for test:suite: it needs 1\.0 core, and 0\.0 of [0-9.]+ are free for runs now: .*, 100\.0 held by 1 live run; room comes when a run ends; report paused with this line$'
+  # No newline before it: an asking that outlasts the wait prints no waiting line.
+  assert_regex "$output" 'team-heavy: no room after 0\.05 minutes: no room for test:suite: it needs 1\.0 core, and 0\.0 of [0-9.]+ are free for runs now: .*, 100\.0 held by 1 live run; room comes when a run ends; report paused with this line$'
   [[ ! -e $BATS_TEST_TMPDIR/ran ]]
 }
 
@@ -1388,7 +1389,7 @@ start_form() {
   # 1 GiB free for runs, under a new kind's 1.5 GiB.
   available $((5 * 1048576))
   run_bin -75 team-heavy test --wait 0.05 --label suite -- touch "$BATS_TEST_TMPDIR/ran"
-  assert_regex "$output" $'\n''team-heavy: no room after 0\.05 minutes: no room for test:suite: it needs 1\.5 GiB, .*; report paused with this line$'
+  assert_regex "$output" 'team-heavy: no room after 0\.05 minutes: no room for test:suite: it needs 1\.5 GiB, .*; report paused with this line$'
   [[ ! -e $BATS_TEST_TMPDIR/ran ]]
   run_bin -0 team-heavy runs
   [[ $output == "no run" ]]
@@ -1433,10 +1434,7 @@ start_form() {
 }
 
 @test "a test run that cannot read the machine's memory runs without admission, at the estimate its kind has learned" {
-  mkdir -p "${COSTS%/*}"
-  for _ in 1 2 3 4 5; do
-    jq -cn '{at: "2026-01-01T00:00:00Z", kind: "test:suite", peak_bytes: 1073741824, cpu_seconds: 1, seconds: 1, measure: "footprint"}'
-  done >"$COSTS"
+  learns_cores test:suite 1
   echo 'no reading here' >"$TEAM_MEMINFO"
   start_test first --kind suite
   wait_for "$BATS_TEST_TMPDIR/first.held"

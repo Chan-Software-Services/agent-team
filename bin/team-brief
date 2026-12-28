@@ -448,7 +448,7 @@ elif [[ -n $changed_tests ]]; then
   values[tests]="Run only the tests your change reaches, never the whole suite, which CI runs on every head you push: $changed_tests"
 fi
 # The shell of a builder of a project with test_commands routes each of them through a wait for
-# memory (team-worker), so its brief says what that wait looks like.
+# room (team-worker), so its brief says what that wait looks like.
 test_commands=$(team_project "$project" test_commands)
 if [[ -n $test_commands ]]; then
   [[ ${values[tests]} == *. ]] || values[tests]+=.

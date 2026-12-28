@@ -17,7 +17,7 @@
 #
 # The table is read and changed only under capacity.lock, which each of these is called with:
 #   runs_make <kind> <exclusive> <task> <role> <label> <pid> [waiting]
-#       Make a queued entry, or with waiting one already waiting for memory, asked when
+#       Make a queued entry, or with waiting one already waiting for room, asked when
 #       made, setting RUNS_ID to its id and RUNS_FD to the descriptor that holds its
 #       lock, so never call it in a subshell. <exclusive> is true or false, and an
 #       empty <task> or <role> is null.
