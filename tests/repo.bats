@@ -4791,7 +4791,7 @@ SH
 }
 
 # One or two scripts are never more than two checks, and a lock's wait, behind a suite or a gate's
-# end-to-end run, would cost more than they do, so they wait for memory alone, as a test run; three
+# end-to-end run, would cost more than they do, so they wait for room alone, as a test run; three
 # or more wait for the lock, which names the run it holds for.
 @test "tests/run shellcheck waits for the heavy-run lock for three scripts or more, and runs one or two as a test run" {
   local copy=$BATS_TEST_TMPDIR/copy call

@@ -487,7 +487,8 @@ These runs and spikes are the stated limits:
 - a test run whose entry could not be made;
 - a session launched before its project had a route, until it ends;
 - a session's CPU outside its runs, which the runs' limit does not count;
-- the CPU total on macOS, which nothing holds, whatever the limit admits.
+- the CPU total on macOS, which nothing holds, whatever the limit admits;
+- a compile the compile server's unit runs ("The compile server" above): it is outside the run's scope, so the run's cost line counts neither its CPU nor its memory, and the learned estimate and cores of its kind can be low.
 
 ## Full cores
 
