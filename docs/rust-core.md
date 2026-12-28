@@ -926,6 +926,7 @@ Rust is installed under the home directory with rustup, the toolchain and its ru
 Each worktree builds into its own `target/`, and worktrees share compiled dependencies only through sccache: in one shared target directory cargo gives a workspace member the same unit in every worktree and judges it fresh by file times, so one worktree ran another's build ([the ADR](adr/2026-12-15-each-worktree-builds-rust-into-its-own-target-directory.md), T859).
 The three release binaries bash runs are the exception: a linked worktree whose sources, toolchain and build settings are those of a stored build of the primary checkout's takes a copy of that build from a store on the machine, keyed by their content (`bin/lib/teamd.sh`, [the ADR](adr/2026-12-26-a-worktree-takes-the-primary-checkouts-build-of-the-same-sources.md)).
 Each binary holds its code directory in one slot of fixed size (`CODE_DIR_SLOT`, `crates/team-api/src/paths.rs`), so the copy is made to serve the worktree by writing the worktree's path there.
+Where there is a systemd user manager, sccache's server runs in a user unit of its own in `agent-team.slice`, so that it is not in the session that first compiled, unless another server already holds the port or the unit does not come up; `bin/lib/sccache-server.sh` starts it, and `sops/resources.md` says how many compiles it runs at once.
 The dev profile keeps line tables alone of the debug info, and `team-janitor disk` trims a worktree's profile directories past a cap (`sops/disk.md`).
 
 ### Comments and `unsafe`
@@ -1462,6 +1463,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/role-settings.jq` | `harness-claude-code` | `harness` | 5c | The launch's settings rendering, which the load check's start-up form takes too |
 | `bin/lib/rootless-docker` | `team-cli` | `platform` | 8 | The team account's own Docker on Linux |
 | `bin/lib/runs.sh` | `team-platform` | `platform` | 5d | The run table: an entry per heavy or test run, live while its lock is held |
+| `bin/lib/sccache-server.sh` | `retires` | `platform` | 8 | The compile server's user unit, which `tests/run rust` and bash's `teamd` build start first when they go through sccache, and a Rust session at its start; a build `teamd` runs itself is to start it the same way |
 | `bin/lib/session-purge.sh` | `harness-claude-code` | `harness` | 5c | The records operation |
 | `bin/lib/session_records.py` | `harness-claude-code` | `harness` | 8 | The table is the adapter's records operation; the rule on it is `team-guard`'s, for a file tool's path; its reading of a shell command retires on Linux, and macOS keeps it until its confinement is decided |
 | `bin/lib/shell-files.sh` | `team-guard` | `vcs` | 8 | The rule of which files are shell files, which the pre-commit hook's port keeps; `tests/run` and `tests/helpers/shell_source.py` read it from bash |

@@ -672,7 +672,7 @@ file_reasons() {
     bin/lib/team.sh bin/lib/guard.sh bin/lib/temp-files.sh bin/lib/platform.sh bin/lib/ledger.jq bin/lib/review-app bin/lib/review-app-repos bin/lib/advisory-checks bin/team-next \
     bin/team-catch-up bin/team-review-check bin/team-land bin/team-log bin/lib/lifecycle.json roles/reviewer.md \
     roles/coordinator.md deny.toml rust-toolchain.toml .cargo/config.toml rust-toolchain .cargo/config \
-    crates/team-core/.cargo/config.toml crates/team-core/rust-toolchain.toml bin/lib/teamd.sh \
+    crates/team-core/.cargo/config.toml crates/team-core/rust-toolchain.toml bin/lib/teamd.sh bin/lib/sccache-server.sh \
     crates/team-model/src/contract.rs crates/team-core/src/ledger.rs crates/team-platform/src/lock.rs \
     crates/team-platform-linux/src/lib.rs crates/teamd/src/main.rs crates/team-clock/src/clock.rs \
     crates/team-api/src/lib.rs crates/harness-claude-code/src/transcript.rs crates/team-model/rules/authority.toml bin/team; do

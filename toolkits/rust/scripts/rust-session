@@ -14,9 +14,12 @@
 #   2. when CLAUDE_ENV_FILE names a file, it appends to it `export CARGO_BUILD_JOBS=<n>` and
 #      `export NEXTEST_TEST_THREADS=<n>` when there is a count, and `export RUSTC_WRAPPER=sccache`
 #      when sccache is on PATH, so the session's Bash calls take them;
-#   3. it prints the banner
+#   3. when sccache is on PATH, it has the team's compile server started
+#      (team_sccache_ensure of that checkout's bin/lib/sccache-server.sh);
+#   4. it prints the banner
 #      `rust: toolchain <channel>; cargo jobs <n|default>; sccache <on|off>; end on the checks your change reaches, CI runs the rest (skill rust-core)`,
-#      the channel read from rust-toolchain.toml.
+#      the channel read from rust-toolchain.toml, and under it what step 3 said, when it said
+#      anything.
 # The count is read once per session: a level change after it reaches tests/run rust, which reads
 # it per run, and not the session's own cargo calls.
 # Always exits 0, so a session always starts.
@@ -53,6 +56,14 @@ if [[ -n ${CLAUDE_ENV_FILE:-} ]]; then
   } >>"$CLAUDE_ENV_FILE" 2>/dev/null || true
 fi
 
+# The team's compile server is up before the session's first compile would start one of its own.
+note=
+if [[ $sccache == on && -n $root && -f $root/bin/lib/sccache-server.sh ]]; then
+  source "$root/bin/lib/sccache-server.sh"
+  note=$(RUSTC_WRAPPER=sccache team_sccache_ensure 2>&1)
+fi
+
 channel=$(sed -n 's/^channel *= *"\(.*\)" *$/\1/p' "$dir/rust-toolchain.toml" 2>/dev/null | head -n 1)
 echo "rust: toolchain ${channel:-unknown}; cargo jobs ${count:-default}; sccache $sccache; end on the checks your change reaches, CI runs the rest (skill rust-core)"
+[[ -z $note ]] || echo "$note"
 exit 0
