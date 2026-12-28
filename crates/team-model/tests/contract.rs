@@ -821,15 +821,19 @@ fn the_consulted_kind_has_the_specs_fields_and_takes_team_or_a_task() {
         fields_of("consulted"),
         json!({"writer": "teamd",
                "required": {"outcome": ["recorded", "refused"],
-                            "mode": ["choose", "audit", "unknown"], "session": "string"},
+                            "mode": ["choose", "audit", "classify", "unknown"],
+                            "session": "string"},
                "optional": {"role": "string", "model": "string", "agent": "string",
                             "record": "string", "first": "string",
                             "margin": ["clear", "close"],
-                            "stronger": ["claim", "negation", "neither"], "why": "string"},
+                            "stronger": ["claim", "negation", "neither"],
+                            "route": ["daniel", "judge"], "version": "string", "why": "string"},
                "field_when": {"record": {"outcome": ["recorded"]},
                               "first": {"outcome": ["recorded"], "mode": ["choose"]},
                               "margin": {"outcome": ["recorded"], "mode": ["choose"]},
                               "stronger": {"outcome": ["recorded"], "mode": ["audit"]},
+                              "route": {"outcome": ["recorded"], "mode": ["classify"]},
+                              "version": {"outcome": ["recorded"]},
                               "why": {"outcome": ["refused"]}}})
     );
     assert!(TEAM_OR_TASK_KINDS.contains(&"consulted"));
