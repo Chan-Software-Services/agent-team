@@ -114,7 +114,11 @@ pub fn state(path: &Path) -> Result<Option<FileState>, Error> {
     let fail = |error: io::Error| unavailable(FileAction::Read, path, &error);
     let metadata = match fs::metadata(path) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound && fs::symlink_metadata(path).is_err() =>
+        {
+            return Ok(None);
+        }
         Err(error) => return Err(fail(error)),
     };
     let kind = if metadata.is_file() {

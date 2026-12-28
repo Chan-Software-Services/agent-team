@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use jiff::civil::Date;
-use team_model::error::Error;
+use team_model::error::{Error, FileAction};
 use team_model::ids::{ProposalId, TaskId};
 use team_model::memory::revise::is_daniels;
 use team_platform::Platform;
+use team_platform::files::unavailable;
 
 pub use team_model::memory::*;
 
@@ -486,20 +488,19 @@ pub fn indexed_projects(platform: &dyn Platform, home: &Path) -> Result<Vec<Stri
 
 pub fn has_index(platform: &dyn Platform, home: &Path, project: &str) -> Result<bool, Error> {
     let directory = home.join(directory(project)?);
+    platform.file_state(&directory)?;
     let index = directory.join(INDEX);
-    if platform.file_state(&index)?.is_some() {
-        return Ok(true);
+    if platform.file_state(&index)?.is_none() {
+        return Ok(false);
     }
-    refuse_dead_link(platform, &directory)?;
-    refuse_dead_link(platform, &index)?;
-    Ok(false)
-}
-
-fn refuse_dead_link(platform: &dyn Platform, path: &Path) -> Result<(), Error> {
-    if platform.file_state(path)?.is_none() {
-        platform.directories_in(path)?;
+    if !platform.files_in(&directory)?.contains(&index) {
+        return Err(unavailable(
+            FileAction::Read,
+            &index,
+            &io::Error::other("it is no plain file, so the memories are not checked"),
+        ));
     }
-    Ok(())
+    Ok(true)
 }
 
 pub fn read_directory(
@@ -508,7 +509,7 @@ pub fn read_directory(
     project: &str,
 ) -> Result<Directory, Error> {
     let path = home.join(directory(project)?);
-    refuse_dead_link(platform, &path)?;
+    platform.file_state(&path)?;
     let mut files = Vec::new();
     for path in platform.files_in(&path)? {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
