@@ -393,9 +393,10 @@ SH
 
 # Each form sources a file that does not exist, so shellcheck names each one it tried to read. A
 # form it follows and the rule does not would let a pass outlive a change to the file.
-# The rule picks one it cannot read by the file's name in it, and keeps no pass of it.
-@test "the rule follows a file by every form the real shellcheck follows it by" {
-  local forms=() at followed picked
+# The rule picks one it cannot read by the file's name in it, and keeps no pass of it. The last form
+# stands for those its header names as its limit: whoever lifts that changes the header too.
+@test "the rule follows a file by each listed form the real shellcheck follows it by, and misses the one its header names" {
+  local forms=() at followed picked missed
   rm "$BATS_TEST_TMPDIR/stubs/shellcheck"
   needs_command shellcheck "the rule must follow each file it reads"
   forms=(
@@ -426,6 +427,11 @@ SH
   cd "$BATS_TEST_TMPDIR/forms"
   for at in "${!forms[@]}"; do printf '#!/usr/bin/env bash\n%s\n' "${forms[at]}" >"$at"; done
   followed=$(shellcheck -x -f gcc -- * | sed -n 's/^\([0-9]*\):.*Not following: \(\.\/\)\{0,1\}lib\/m\.sh: .*/\1/p' | LC_ALL=C sort -u)
+  missed=${#forms[@]}
+  printf '#!/usr/bin/env bash\n%s\n' $'trap "source\\\\\n lib/m.sh" EXIT' >"$missed"
+  assert_contains "$(shellcheck -x -f gcc "$missed")" 'Not following: '
+  assert_equal "$(printf '%s\n' lib/m.sh '' "$missed" | "$REPO_ROOT/tests/shellcheck-passes" pick)" ''
+  rm "$missed"
   picked=$({ printf '%s\n' lib/m.sh ''; printf '%s\n' *; } | "$REPO_ROOT/tests/shellcheck-passes" pick)
   for at in "${!forms[@]}"; do
     grep -qx "$at" <<<"$followed" || echo "shellcheck does not follow: ${forms[at]}" >&2

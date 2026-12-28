@@ -304,7 +304,7 @@ What the CPU seconds above the bound are made of (`gap.py`):
   Six are of `tests/command-guard.bats`, at commits 4 to 9: it names paths outside the checkout, so the key cannot hold all it might read, and it is checked every time and never kept.
   One is of `tests/team-assistant.bats` at commit 4: a file its text names had changed, one that shellcheck does not open.
   The key follows names, so it can take in more than shellcheck opens, and these seven are what that costs: about 4% of the bound.
-  That it takes in no less is its design, which `tests/shellcheck-passes.bats` holds; this replay shows only that all twenty-one new inputs were checked and none was answered from a kept pass.
+  It can also miss a file, one that only a source command or trap in a spelling its patterns do not recognise names, which the header of `tests/shellcheck-passes` states as its limit; so this replay shows only that all twenty-one new inputs were checked and none was answered from a kept pass.
 - **Finding out that nothing changed costs about 7 CPU seconds over the nine commits.**
   About 0.04 of it is each build that has nothing to do, and most of the rest is the scripts' list, the picks and their keys, about 0.7 a commit.
   Before, listing the scripts alone started a process for each file, and the same part cost 64.
@@ -454,7 +454,8 @@ The replays ran at `75f079c19`.
 **The rule for shellcheck's passes.**
 A review found forms of `source` and `.` that shellcheck follows and the rule of `75f079c19` missed.
 The rule now reads those forms, and a script with a source command or trap that it cannot read to its end, or that follows a file with one, is always checked.
-It also lets a check be picked and not reused where the old rule gave a pass, so it moves the figures of the checks, and these alone were measured again: the replayed side after against the same with only `tests/shellcheck-passes` replaced by that of `4e4ff066e`, one right after the other at each commit, in two rounds, the side that goes first changing at each commit and each round.
+A source command or trap in a spelling its patterns do not recognise is still missed, as the header of `tests/shellcheck-passes` says.
+The new rule also lets a check be picked and not reused where the old rule gave a pass, so it moves the figures of the checks, and these alone were measured again: the replayed side after against the same with only `tests/shellcheck-passes` replaced by that of `4e4ff066e`, one right after the other at each commit, in two rounds, the side that goes first changing at each commit and each round.
 Four rounds were asked of the script, and it was stopped after two, which was settled before the second began, since the run holds the machine's lock for heavy work and was slow by the clock.
 
 CPU seconds of the nine checks, the replayed rule and then the new one:

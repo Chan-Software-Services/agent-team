@@ -3,20 +3,30 @@
 # alone, of which files a shell script follows, and the passes a machine keeps by it.
 #
 # A pass is an empty file in ${XDG_CACHE_HOME:-~/.cache}/agent-team/shellcheck/, shared by the
-# machine's worktrees, named by the SHA-256 of all that a check reads (key, below). It says that
-# shellcheck, given that and, but for the case under keep, nothing else, exited 0 and printed
-# nothing. Each use renews a pass's time, and find removes those not used for 14 days.
+# machine's worktrees, named by the SHA-256 of what a check reads by the rule (key, below). It says
+# that shellcheck, given that, exited 0 and printed nothing; what else it may have read is under
+# "The rule's limit" and under keep. Each use renews a pass's time, and find removes those not used
+# for 14 days.
 #
 # The rule goes by file names: a script follows each file of the tree that has the file name of a
 # word a source or . command of its may read, or of a "# shellcheck source=" directive, and what
-# those files follow in turn. So it takes in more files than shellcheck -x reads, never fewer. The
-# tree is what git lists: the tracked files and the untracked ones it does not ignore.
+# those files follow in turn. So it can take in files that shellcheck -x does not read. The tree is
+# what git lists: the tracked files and the untracked ones it does not ignore.
 #
-# A script is always checked, and no pass of it kept, when what shellcheck reads for it may lie
-# outside that: when it, or a file it follows, names a path outside the tree but /dev/null, or one
-# that leads to an ignored file or through a link; when a search path does (a source-path directive,
-# the settings file's); when SHELLCHECK_OPTS holds more than options known to name no file; or when
-# a file it follows cannot be read. So is one that has, or follows a file that has, a source command
+# The rule's limit: it can take in fewer files too. It finds a script's commands by patterns over
+# its text, where shellcheck parses it, and parses a trap's string or a backquoted one again once
+# the backslashes in it are read. So a source, . or trap spelled in a way the patterns do not
+# recognise is not followed, nor taken for one the rule cannot read, though shellcheck may follow
+# it: one with two backslashes before a letter, or between it and its line's end, in a string that
+# is read twice. When a file that only such a command names has changed, pick may leave the script
+# out, and a pass kept here may stand though the check would now fail. CI checks every script
+# afresh, so a mistake that such a pass hides on a machine is found there.
+#
+# A script is always checked, and no pass of it kept, when what the rule finds may lead outside the
+# tree: when it, or a file it follows, names a path outside the tree but /dev/null, or one that
+# leads to an ignored file or through a link; when a search path does (a source-path directive, the
+# settings file's); when SHELLCHECK_OPTS holds more than options known to name no file; or when a
+# file it follows cannot be read. So is one that has, or follows a file that has, a source command
 # or a trap whose words the rule cannot read to their end, such as a path whose command substitution
 # holds a quote or a here-document: the rule does not guess the file.
 #
@@ -140,9 +150,10 @@ def starts(text, at):
 
 
 def spelled(stretches, sought):
-    """Whether a file's name stands whole in one of the stretches: shellcheck follows no path whose
-    file name the script does not spell. A \\ is read as the shell drops it, and with what is after
-    it as a blank, as a \\n may be in a trap's string; a variable's name is no part of a file's."""
+    """Whether a file's name stands whole in one of the stretches. One spelled with a character's
+    number, as in $'m\\x2esh', is not seen, so pick may miss it; its script has no pass. A \\ is
+    read as the shell drops it, and with what is after it as a blank, as a \\n may be in a trap's
+    string; a variable's name is no part of a file's."""
     whole = re.compile(r"(?<![\w.-])" + re.escape(sought) + r"(?![\w.-])")
     for text in stretches:
         text = re.sub(r"\$(?:\d|[A-Za-z_]\w*)", " ", text)
@@ -366,10 +377,10 @@ class Tree:
         return False
 
     def key(self, script):
-        """The script's key, which names all that shellcheck 0.11 reads for a check, and what tells
-        that none of it was written since; None when the script is always to be checked. Whoever
-        moves the pin in bin/lib/tools.lock to a version that reads more, such as another settings
-        file, adds that here."""
+        """The script's key, which names all that shellcheck 0.11 reads for a check, but for what the
+        rule's limit leaves out, and what tells that none of it was written since; None when the
+        script is always to be checked. Whoever moves the pin in bin/lib/tools.lock to a version
+        that reads more, such as another settings file, adds that here."""
         if not OPTIONS.fullmatch(self.options):
             return None
         try:
