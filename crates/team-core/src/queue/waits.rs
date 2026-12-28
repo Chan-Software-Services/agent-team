@@ -139,7 +139,10 @@ impl Fold<'_> {
                 self.replay.queue.proposals.state(id),
                 Some(ProposalState::Dropped | ProposalState::Expired)
             ),
-            Condition::Closed(_) | Condition::Date(_) | Condition::Malformed => false,
+            Condition::MergedAfter(..)
+            | Condition::Closed(_)
+            | Condition::Date(_)
+            | Condition::Malformed => false,
         }
     }
 

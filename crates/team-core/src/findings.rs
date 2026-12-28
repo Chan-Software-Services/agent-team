@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use jiff::Timestamp;
 use serde_json::{Value, json};
@@ -7,7 +7,9 @@ use team_model::event::{Event, EventKind, FindingFate, FindingNote, ProposalKind
 use team_model::finding::{self, FindingInput, FindingState};
 use team_model::ids::{BodyHash, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::proposal::ProposalState;
+use team_model::registry::Triage;
 
+use crate::queue;
 use crate::replay::Replay;
 
 pub const KEPT_PENDING_DAYS: i64 = 14;
@@ -19,9 +21,11 @@ struct Facts {
     task: TaskId,
     review: Ts,
     number: u64,
+    recorded: Ts,
     recorded_in: ProposalId,
     note: FindingNote,
     design: bool,
+    user: bool,
     fate: Option<FindingFate>,
     ended: Option<Ts>,
 }
@@ -34,6 +38,7 @@ struct Review {
     change: Vec<u64>,
     before: Vec<u64>,
     design: Vec<u64>,
+    user: Vec<u64>,
     sent_back: Vec<u64>,
     report: Option<String>,
 }
@@ -75,6 +80,7 @@ impl Mark {
             change: review.change.clone().unwrap_or_default(),
             before: review.before.clone().unwrap_or_default(),
             design: review.design.clone().unwrap_or_default(),
+            user: review.user.clone().unwrap_or_default(),
             sent_back: review.sent_back.clone().unwrap_or_default(),
             report: review.report.clone(),
         })))
@@ -92,6 +98,7 @@ impl Mark {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct Task {
     project: Option<String>,
+    opened: Option<Ts>,
     marks: Vec<Mark>,
 }
 
@@ -112,6 +119,8 @@ pub struct Listed {
     pub state: FindingState,
     pub note: FindingNote,
     pub design: bool,
+    pub user: bool,
+    pub recorded: Ts,
     pub recorded_in: ProposalId,
     pub proposal: Option<ProposalId>,
     pub fate: Option<FindingFate>,
@@ -147,9 +156,11 @@ impl Findings {
                     task: event.task.clone(),
                     review,
                     number,
+                    recorded: event.ts.clone(),
                     recorded_in: recorded.proposal.clone(),
                     note: recorded.note,
                     design: recorded.design,
+                    user: recorded.user == Some(true),
                     fate: None,
                     ended: None,
                 },
@@ -173,6 +184,7 @@ impl Findings {
         if let EventKind::Opened(opened) = &event.kind {
             let task = self.tasks.entry(event.task.clone()).or_default();
             task.project.get_or_insert_with(|| opened.project.clone());
+            task.opened.get_or_insert_with(|| event.ts.clone());
             return;
         }
         let Some(mark) = Mark::of(event) else {
@@ -200,6 +212,8 @@ impl Findings {
                     state: known.state,
                     note: facts.note,
                     design: facts.design,
+                    user: facts.user,
+                    recorded: facts.recorded.clone(),
                     recorded_in: facts.recorded_in.clone(),
                     proposal: known.proposal.clone(),
                     fate: facts.fate,
@@ -214,10 +228,36 @@ impl Findings {
         self.machine.state(finding)
     }
 
-    fn recorded(&self, findings: &[FindingId]) -> Option<&ProposalId> {
-        findings
+    pub fn openings(&self) -> impl Iterator<Item = (&TaskId, &str, &Ts)> {
+        self.tasks
             .iter()
-            .find_map(|id| self.facts.get(id).map(|facts| &facts.recorded_in))
+            .filter_map(|(id, task)| Some((id, task.project.as_deref()?, task.opened.as_ref()?)))
+    }
+
+    #[must_use]
+    pub fn reviews_by(&self, task: &TaskId, until: &Ts) -> usize {
+        self.tasks.get(task).map_or(0, |task| {
+            task.marks
+                .iter()
+                .filter_map(Mark::review)
+                .filter(|review| review.ts <= *until)
+                .count()
+        })
+    }
+
+    fn recorded(&self, findings: &[FindingId]) -> Vec<&ProposalId> {
+        let mut proposals = Vec::new();
+        for facts in self
+            .order
+            .iter()
+            .filter(|id| findings.contains(id))
+            .filter_map(|id| self.facts.get(id))
+        {
+            if !proposals.contains(&&facts.recorded_in) {
+                proposals.push(&facts.recorded_in);
+            }
+        }
+        proposals
     }
 }
 
@@ -295,6 +335,7 @@ pub struct Queued {
     pub number: u64,
     pub note: FindingNote,
     pub design: bool,
+    pub user: bool,
 }
 
 fn queued(review: &Review) -> Vec<Queued> {
@@ -310,10 +351,14 @@ fn queued(review: &Review) -> Vec<Queued> {
         );
     notes
         .filter(|(number, _)| !review.sent_back.contains(number))
-        .map(|(number, note)| Queued {
-            number,
-            note,
-            design: review.design.contains(&number),
+        .map(|(number, note)| {
+            let design = review.design.contains(&number);
+            Queued {
+                number,
+                note,
+                design,
+                user: !design && review.user.contains(&number),
+            }
         })
         .collect()
 }
@@ -332,7 +377,7 @@ pub struct Recording {
     pub review: Ts,
     pub file: Shown,
     pub task_dir: String,
-    pub design_watch: bool,
+    pub triage: Triage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -340,8 +385,8 @@ pub enum Recorded {
     Nothing(String),
     Already(String),
     Record {
-        proposal: ProposalId,
-        body: Vec<u8>,
+        proposals: Vec<ProposalId>,
+        bodies: Vec<Vec<u8>>,
         events: Vec<Value>,
         lines: Vec<String>,
     },
@@ -351,13 +396,66 @@ fn refused(why: String) -> Error {
     Error::from(ItemReason::FindingsRefused(why))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Filing {
+    User,
+    Kept,
+    HeldForArchitecture,
+    HeldForLook,
+}
+
+impl Filing {
+    fn of(triage: Triage, note: &Queued) -> Filing {
+        match triage {
+            Triage::Architecture => Filing::HeldForArchitecture,
+            Triage::Notes if note.user => Filing::User,
+            Triage::Notes => Filing::HeldForLook,
+            Triage::Nobody => Filing::Kept,
+        }
+    }
+
+    fn name(self, project: &str, task: &TaskId, k: usize) -> String {
+        match self {
+            Filing::User => numbered_name(project, task, "user-notes", k),
+            Filing::Kept | Filing::HeldForArchitecture | Filing::HeldForLook => {
+                proposal_name(project, task, k)
+            }
+        }
+    }
+
+    fn kept_at_once(self) -> bool {
+        match self {
+            Filing::Kept | Filing::User => true,
+            Filing::HeldForArchitecture | Filing::HeldForLook => false,
+        }
+    }
+}
+
+struct Filed {
+    proposal: ProposalId,
+    body: Vec<u8>,
+    events: Vec<Value>,
+    line: String,
+    missing: Vec<String>,
+}
+
+struct Free {
+    proposal: ProposalId,
+    state: Option<ProposalState>,
+    after: Option<Vec<String>>,
+}
+
 #[must_use]
 pub fn proposal_name(project: &str, task: &TaskId, k: usize) -> String {
+    numbered_name(project, task, "review-notes", k)
+}
+
+fn numbered_name(project: &str, task: &TaskId, name: &str, k: usize) -> String {
     let task = task.as_str().to_ascii_lowercase();
     if k > 1 {
-        format!("{project}-{task}-review-notes-{k}")
+        format!("{project}-{task}-{name}-{k}")
     } else {
-        format!("{project}-{task}-review-notes")
+        format!("{project}-{task}-{name}")
     }
 }
 
@@ -400,114 +498,254 @@ pub fn record(
         .iter()
         .map(|queued| FindingId::of(task_id, ts, queued.number))
         .collect::<Result<Vec<_>, _>>()?;
-    if let Some(proposal) = replay.findings.recorded(&ids) {
-        let theirs = replay.queue.project(proposal).unwrap_or(project);
-        if theirs != project {
-            return Err(refused(format!(
-                "{named} in project {project} was logged at {ts}, as was a review of project {theirs} whose notes hold the same finding ids in proposal {proposal}; a finding's id names no project, so its notes are not recorded: keep them by hand with team queue propose"
-            )));
+    let already = replay.findings.recorded(&ids);
+    if !already.is_empty() {
+        for proposal in &already {
+            let theirs = replay.queue.project(proposal).unwrap_or(project);
+            if theirs != project {
+                return Err(refused(format!(
+                    "{named} in project {project} was logged at {ts}, as was a review of project {theirs} whose notes hold the same finding ids in proposal {proposal}; a finding's id names no project, so its notes are not recorded: keep them by hand with team queue propose"
+                )));
+            }
         }
+        let held: Vec<String> = already.iter().map(ToString::to_string).collect();
+        let noun = if held.len() == 1 {
+            "proposal"
+        } else {
+            "proposals"
+        };
         return Ok(Recorded::Already(format!(
-            "already recorded {named} in proposal {proposal}"
+            "already recorded {named} in {noun} {}",
+            list(&held)
         )));
     }
-    let proposals = replay.queue.proposals();
-    let (proposal, state) = (1..)
-        .map(|k| ProposalId::new(proposal_name(project, task_id, k)))
-        .find_map(|id| match id {
-            Err(error) => Some(Err(error)),
-            Ok(id) => match proposals.state(&id) {
-                None | Some(ProposalState::Proposed | ProposalState::Approved) => {
-                    let state = proposals.state(&id);
-                    Some(Ok((id, state)))
-                }
-                Some(_) => None,
-            },
-        })
-        .unwrap_or_else(|| Err(refused(format!("{task_id} has no free proposal name"))))?;
     let folder = if task.project.as_deref() == Some(project) {
         "scratch".to_owned()
     } else {
         format!("scratch-{project}")
     };
     let (shown, archived) = shown(recording, &folder);
-    let (entries, missing) = entries(&notes, recording.file.text.as_deref(), &shown);
-    let section = format!(
-        "## The review of {head8}, {}\n\nReview: {ts}, head {}, {shown}{archived}\n\n{entries}",
+    let heading = format!(
+        "## The review of {head8}, {}\n\nReview: {ts}, head {}, {shown}{archived}",
         review.verdict, review.head
     );
-    let mut events = Vec::new();
-    let body = match state {
-        None => {
-            let body = format!("# {task_id}'s review notes\n\n{section}");
-            events.push(json!({
-                "ts": at, "task": TEAM_TASK, "event": "proposal-proposed", "proposal": proposal,
-                "kind": ProposalKind::ReviewNotes.as_str(), "project": project,
-                "summary": format!("{project}: {task_id}'s review notes, the plain notes its PR merged with, for a follow-up"),
-                "priority": 3, "size": "S", "body": BodyHash::of(body.as_bytes()),
-                "after": [format!("{task_id} merged")], "from": [task_id],
-            }));
-            body
-        }
-        Some(_) => {
-            let current = proposals
-                .get(&proposal)
-                .map(|known| known.body.clone())
-                .and_then(|hash| body_of(&hash))
-                .ok_or_else(|| {
-                    refused(format!(
-                        "the body of proposal {proposal} cannot be read, so the review's section cannot be added to it"
-                    ))
-                })?;
-            let mut body = String::from_utf8_lossy(&current).into_owned();
-            if !body.is_empty() && !body.ends_with('\n') {
-                body.push('\n');
-            }
-            body.push('\n');
-            body.push_str(&section);
-            events.push(json!({
-                "ts": at, "task": TEAM_TASK, "event": "proposal-amended", "proposal": proposal,
-                "body": BodyHash::of(body.as_bytes()),
-            }));
-            body
-        }
+    let filing = Recorder {
+        replay,
+        recording,
+        body_of,
+        at,
+        named: &named,
+        shown: &shown,
+        heading: &heading,
     };
-    let approve = !recording.design_watch && state != Some(ProposalState::Approved);
-    if approve {
-        events.push(json!({
-            "ts": at, "task": TEAM_TASK, "event": "proposal-approved", "proposal": proposal,
-            "by": "rule",
-        }));
+    let mut ways: BTreeMap<Filing, Vec<Queued>> = BTreeMap::new();
+    for note in &notes {
+        ways.entry(Filing::of(recording.triage, note))
+            .or_default()
+            .push(note.clone());
     }
-    for (queued, finding) in notes.iter().zip(&ids) {
-        events.push(json!({
-            "ts": at, "task": task_id, "event": "finding-recorded", "finding": finding,
-            "proposal": proposal, "note": queued.note.as_str(), "design": queued.design,
-        }));
-        if !recording.design_watch {
-            events.push(json!({
-                "ts": at, "task": task_id, "event": "finding-triaged", "finding": finding,
-                "fate": FindingFate::Patch.as_str(), "proposal": proposal,
-            }));
-        }
+    let mut proposals = Vec::new();
+    let mut bodies = Vec::new();
+    let mut events = Vec::new();
+    let mut lines = Vec::new();
+    let mut missing = Vec::new();
+    for (way, theirs) in ways {
+        let one = filing.file(way, &theirs)?;
+        proposals.push(one.proposal);
+        bodies.push(one.body);
+        events.extend(one.events);
+        lines.push(one.line);
+        missing.extend(one.missing);
     }
-    let numbers: Vec<String> = notes
-        .iter()
-        .map(|queued| queued.number.to_string())
-        .collect();
-    let mut lines = vec![format!(
-        "recorded notes {} of {named} in proposal {proposal}",
-        list(&numbers)
-    )];
-    lines.extend(missing.iter().map(|number| {
-        format!("note {number} of {named} was not found in {shown}: its entry says so")
-    }));
+    lines.append(&mut missing);
     Ok(Recorded::Record {
-        proposal,
-        body: body.into_bytes(),
+        proposals,
+        bodies,
         events,
         lines,
     })
+}
+
+struct Recorder<'record> {
+    replay: &'record Replay,
+    recording: &'record Recording,
+    body_of: &'record dyn Fn(&BodyHash) -> Option<Vec<u8>>,
+    at: &'record Ts,
+    named: &'record str,
+    shown: &'record str,
+    heading: &'record str,
+}
+
+impl Recorder<'_> {
+    fn free(&self, way: Filing) -> Result<Free, Error> {
+        let Recording {
+            task,
+            project,
+            review,
+            ..
+        } = self.recording;
+        let proposals = self.replay.queue.proposals();
+        for k in 1.. {
+            let proposal = ProposalId::new(way.name(project, task, k))?;
+            let state = proposals.state(&proposal);
+            let after = match state {
+                None => None,
+                Some(ProposalState::Proposed | ProposalState::Approved) => match way {
+                    Filing::User => {
+                        let Some((since, mut after)) =
+                            queue::awaited_merge(self.replay, &proposal, task)
+                        else {
+                            continue;
+                        };
+                        let latest = since.max(review.clone());
+                        after.push(format!("{task} merged after {latest}"));
+                        Some(after)
+                    }
+                    Filing::HeldForLook if state == Some(ProposalState::Approved) => continue,
+                    Filing::Kept | Filing::HeldForArchitecture | Filing::HeldForLook => None,
+                },
+                Some(ProposalState::Opened | ProposalState::Dropped | ProposalState::Expired) => {
+                    continue;
+                }
+            };
+            return Ok(Free {
+                proposal,
+                state,
+                after,
+            });
+        }
+        Err(refused(format!("{task} has no free proposal name")))
+    }
+
+    fn file(&self, way: Filing, notes: &[Queued]) -> Result<Filed, Error> {
+        let Recording {
+            task: task_id,
+            project,
+            review: ts,
+            ..
+        } = self.recording;
+        let Recorder {
+            at, named, shown, ..
+        } = self;
+        let Free {
+            proposal,
+            state,
+            after,
+        } = self.free(way)?;
+        let (entries, missing) = entries(notes, self.recording.file.text.as_deref(), shown);
+        let section = format!("{}\n\n{entries}", self.heading);
+        let mut events = Vec::new();
+        let body = match state {
+            None => {
+                let (opening, summary, priority, after) = match way {
+                    Filing::User => (
+                        format!(
+                            "When the base lacks the code a note is about while {task_id} is open, its pull request has not merged yet: report a `question`, and do not take the fault for gone."
+                        ),
+                        format!(
+                            "{project}: {task_id}'s user notes, faults a user would hit that its reviews left"
+                        ),
+                        2,
+                        format!("{task_id} merged after {ts}"),
+                    ),
+                    Filing::Kept | Filing::HeldForArchitecture | Filing::HeldForLook => (
+                        format!("# {task_id}'s review notes"),
+                        format!(
+                            "{project}: {task_id}'s review notes, the plain notes its PR merged with, for a follow-up"
+                        ),
+                        3,
+                        format!("{task_id} merged"),
+                    ),
+                };
+                let body = format!("{opening}\n\n{section}");
+                events.push(json!({
+                    "ts": at, "task": TEAM_TASK, "event": "proposal-proposed", "proposal": proposal,
+                    "kind": ProposalKind::ReviewNotes.as_str(), "project": project,
+                    "summary": summary, "priority": priority, "size": "S",
+                    "body": BodyHash::of(body.as_bytes()), "after": [after], "from": [task_id],
+                }));
+                body
+            }
+            Some(_) => {
+                let body = self.added(&proposal, &section)?;
+                let mut amended = json!({
+                    "ts": at, "task": TEAM_TASK, "event": "proposal-amended", "proposal": proposal,
+                    "body": BodyHash::of(body.as_bytes()),
+                });
+                if let (Some(after), Some(fields)) = (after, amended.as_object_mut()) {
+                    fields.insert("after".to_owned(), json!(after));
+                }
+                events.push(amended);
+                body
+            }
+        };
+        if way.kept_at_once() && state != Some(ProposalState::Approved) {
+            events.push(json!({
+                "ts": at, "task": TEAM_TASK, "event": "proposal-approved", "proposal": proposal,
+                "by": "rule",
+            }));
+        }
+        for queued in notes {
+            let finding = FindingId::of(task_id, ts, queued.number)?;
+            let mut recorded = json!({
+                "ts": at, "task": task_id, "event": "finding-recorded", "finding": finding,
+                "proposal": proposal, "note": queued.note.as_str(), "design": queued.design,
+            });
+            if queued.user
+                && let Some(fields) = recorded.as_object_mut()
+            {
+                fields.insert("user".to_owned(), Value::Bool(true));
+            }
+            events.push(recorded);
+            if way.kept_at_once() {
+                events.push(json!({
+                    "ts": at, "task": task_id, "event": "finding-triaged", "finding": finding,
+                    "fate": FindingFate::Patch.as_str(), "proposal": proposal,
+                }));
+            }
+        }
+        let numbers: Vec<String> = notes
+            .iter()
+            .map(|queued| queued.number.to_string())
+            .collect();
+        Ok(Filed {
+            line: format!(
+                "recorded notes {} of {named} in proposal {proposal}",
+                list(&numbers)
+            ),
+            missing: missing
+                .iter()
+                .map(|number| {
+                    format!("note {number} of {named} was not found in {shown}: its entry says so")
+                })
+                .collect(),
+            proposal,
+            body: body.into_bytes(),
+            events,
+        })
+    }
+
+    fn added(&self, proposal: &ProposalId, section: &str) -> Result<String, Error> {
+        let current = self
+            .replay
+            .queue
+            .proposals()
+            .get(proposal)
+            .map(|known| known.body.clone())
+            .and_then(|hash| (self.body_of)(&hash))
+            .ok_or_else(|| {
+                refused(format!(
+                    "the body of proposal {proposal} cannot be read, so the review's section cannot be added to it"
+                ))
+            })?;
+        let mut body = String::from_utf8_lossy(&current).into_owned();
+        if !body.is_empty() && !body.ends_with('\n') {
+            body.push('\n');
+        }
+        body.push('\n');
+        body.push_str(section);
+        Ok(body)
+    }
 }
 
 fn shown(recording: &Recording, folder: &str) -> (String, String) {

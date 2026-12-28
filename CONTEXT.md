@@ -278,6 +278,9 @@ The weekly task that surfaces design candidates for Daniel to pick.
 The task that re-reads a project's due memories against the code and the records, writes each one's fate, decides the project's waiting rules, and, every 14 days, reads the project's standing text whole.
 _Avoid_: notes review
 
+**User note**:
+A plain note about a fault a user of the product would hit, marked by the reviewer, so it waits for no notes look.
+
 **Candidate**:
 One proposed design change of an architecture review, picked or rejected by Daniel.
 

@@ -33,6 +33,7 @@ When the digest names no previous review, the first candidate checks step 8's pl
    - **The numbers**: the digest's table of the four numbers against their baselines, each with a sentence on what moved it.
    - **Candidates**: at most six, numbered from 1, each with its title, files, problem, solution, benefits in locality and leverage and what tests improve, strength `Strong`, `Worth exploring` or `Speculative`, the inputs that pointed at it (hot spots, notes, pauses, the guard's fixes), and any ADR it contradicts, with why it is worth reopening.
    - **Notes triage**: each pending finding by its id, `patch`, `design (candidate <n>)` or `drop`, with a reason; and each redesign proposal, `candidate <n>` or why not.
+     A finding whose proposal is another project's belongs to that project's notes look: leave it alone.
    - **Pauses**: what each paused task says about the design.
    - **ADR drift**: each merged PR in the digest that bends or contradicts an ADR, naming both, or `none`.
    - **Top recommendation**: which candidate to take first, and why.

@@ -797,7 +797,8 @@ fn the_proposal_and_finding_kinds_have_the_specs_fields() {
             "finding-recorded",
             json!({"writer": "teamd",
                    "required": {"finding": "string", "proposal": "string",
-                                "note": ["change", "before"], "design": "boolean"}}),
+                                "note": ["change", "before"], "design": "boolean"},
+                   "optional": {"user": "boolean"}}),
         ),
         (
             "finding-triaged",
