@@ -5,18 +5,19 @@ mod home;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use home::{END_WAIT, Engine, Home, MACHINE, NOW, answer, lease_on_origin, posted, until};
+use home::{
+    END_WAIT, Engine, Home, MACHINE, NOW, answer, executable, lease_on_origin, now, posted, until,
+};
 use serde_json::json;
 use team_api::client::{Client, Events};
 use team_api::wire::{AppendRequest, StreamFrame};
-use team_clock::{Clock as _, SystemClock};
+use team_clock::SystemClock;
 use team_core::lease::Ports;
 use team_harness::fake::FakeHarness;
 use team_model::chain;
@@ -99,7 +100,7 @@ fn held(anchor: Anchor) -> Lease {
 }
 
 fn held_from_now() -> Lease {
-    let now = format!("{:.0}", SystemClock.now());
+    let now = now();
     Lease {
         taken_at: Some(now.clone()),
         renewed_at: Some(now),
@@ -130,7 +131,7 @@ fn the_watch_read(home: &Home, lease: &Lease) -> bool {
         .is_some_and(|read| read.taken_at == lease.taken_at)
 }
 
-fn every_job(home: &Home) -> Engine {
+fn serve_every_job(home: &Home) -> Engine {
     let origin = Arc::new(github());
     let lease = held_from_now();
     let Ok(RecordWrite::Written(tip)) = origin.write_record(
@@ -173,7 +174,7 @@ fn ran(number: usize) -> AppendRequest {
     }
 }
 
-fn whole_with_each_append_once(home: &Home, appends: usize) {
+fn assert_whole_with_each_append_once(home: &Home, appends: usize) {
     let breaks = chain::verify(home.text().as_bytes());
     assert!(breaks.is_empty(), "{breaks:?}");
     let ran = home.events("ran");
@@ -184,13 +185,25 @@ fn whole_with_each_append_once(home: &Home, appends: usize) {
     }
 }
 
+fn assert_no_job_cut(logged: &str) {
+    for cut in [
+        "are cut",
+        "was still reading",
+        "were still open",
+        "were not settled",
+        "ended badly",
+    ] {
+        assert!(!logged.contains(cut), "{logged}");
+    }
+}
+
 #[test]
 fn each_accepted_append_is_once_in_a_whole_ledger_while_beats_run_every_job() {
     let home = Home::new();
-    let engine = every_job(&home);
+    let engine = serve_every_job(&home);
     let client = engine.client();
-    let beaten = Arc::new(AtomicBool::new(false));
-    let beats_done = Arc::clone(&beaten);
+    let beats_over = Arc::new(AtomicBool::new(false));
+    let beats_done = Arc::clone(&beats_over);
     let (appended, landed) = channel();
     let writer = thread::spawn(move || {
         let mut appends = 0;
@@ -207,10 +220,10 @@ fn each_accepted_append_is_once_in_a_whole_ledger_while_beats_run_every_job() {
         while landed.recv_timeout(WAIT).expect("an append lands") <= beat * APPENDS / BEATS {}
         engine.beat();
     }
-    beaten.store(true, Ordering::SeqCst);
+    beats_over.store(true, Ordering::SeqCst);
     let appends = writer.join().expect("the writer ends");
     engine.stop();
-    whole_with_each_append_once(&home, appends);
+    assert_whole_with_each_append_once(&home, appends);
 }
 
 type Posts = Arc<Mutex<Vec<String>>>;
@@ -218,7 +231,7 @@ type Posts = Arc<Mutex<Vec<String>>>;
 fn answering(door: Client, mut events: Events) -> (Posts, JoinHandle<()>) {
     let posts = Posts::default();
     let heard = Arc::clone(&posts);
-    let answers = AtomicUsize::new(600);
+    let mut answers = 600;
     let answerer = thread::spawn(move || {
         while let Ok(Some(frame)) = door.next_frame(&mut events, WAIT) {
             let job = match frame {
@@ -230,7 +243,8 @@ fn answering(door: Client, mut events: Events) -> (Posts, JoinHandle<()>) {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(text);
-            let id = answers.fetch_add(1, Ordering::SeqCst).to_string();
+            let id = answers.to_string();
+            answers += 1;
             door.door_result(&job.id, &answer(&posted(&id)))
                 .expect("the result is taken");
         }
@@ -248,7 +262,7 @@ fn posts_of(posts: &Posts, task: &str) -> usize {
         .count()
 }
 
-fn closed_the_notice_of(home: &Home, task: &str) -> bool {
+fn notice_closed(home: &Home, task: &str) -> bool {
     let key = format!("reply-{task}/");
     home.events("item-closed").iter().any(|line| {
         line["item"]
@@ -267,11 +281,10 @@ fn a_notice_that_stays_open_over_three_beats_is_posted_once() {
             "effect": "door-post", "target": "1001", "key": format!("reply-{task}/1")});
         home.append_outside(&claim.to_string());
     }
-    let scanner = home.code().join("bin/lib/content-scan");
-    fs::create_dir_all(home.code().join("bin/lib")).expect("the scanner's directory");
-    fs::write(&scanner, "#!/bin/sh\nexit 0\n").expect("the scanner");
-    fs::set_permissions(&scanner, fs::Permissions::from_mode(0o755)).expect("the scanner runs");
-    let engine = every_job(&home);
+    let library = home.code().join("bin/lib");
+    fs::create_dir_all(&library).expect("the scanner's directory");
+    executable(&library.join("content-scan"), "#!/bin/sh\nexit 0\n");
+    let engine = serve_every_job(&home);
     let (door, events) = engine.door();
     let (posts, answerer) = answering(door, events);
     until(WAIT, || {
@@ -293,7 +306,7 @@ fn a_notice_that_stays_open_over_three_beats_is_posted_once() {
             })
             .expect("the task closes");
         engine.beat();
-        until(WAIT, || closed_the_notice_of(&home, task));
+        until(WAIT, || notice_closed(&home, task));
     }
     engine.stop();
     answerer
@@ -301,26 +314,17 @@ fn a_notice_that_stays_open_over_three_beats_is_posted_once() {
         .expect("the door answers until its stream ends");
 
     assert_eq!(posts_of(&posts, kept), 1, "{posts:?}");
-    assert!(!closed_the_notice_of(&home, kept), "{}", home.text());
+    assert!(!notice_closed(&home, kept), "{}", home.text());
 }
 
 #[test]
 fn a_stop_right_after_a_beat_cuts_no_job() {
     let home = Home::new();
-    let engine = every_job(&home);
+    let engine = serve_every_job(&home);
     let log = engine.log.clone();
     engine.beat();
     engine.stop();
-    let logged = log.text();
-    for cut in [
-        "are cut",
-        "was still reading",
-        "were still open",
-        "were not settled",
-        "ended badly",
-    ] {
-        assert!(!logged.contains(cut), "{logged}");
-    }
+    assert_no_job_cut(&log.text());
 }
 
 #[test]
@@ -328,13 +332,10 @@ fn the_program_with_every_job_on_appends_and_stops_on_term_with_a_whole_ledger()
     let home = Home::new();
     fs::write(home.state().join("heartbeat-enabled"), "").expect("the heartbeat is enabled");
     let timers_ran = home.root().join("timers-ran");
-    let timers = home.code().join("bin/team-timers");
-    fs::write(
-        &timers,
-        format!("#!/bin/sh\n: >'{}'\n", timers_ran.display()),
-    )
-    .expect("the timers");
-    fs::set_permissions(&timers, fs::Permissions::from_mode(0o755)).expect("the timers run");
+    executable(
+        &home.code().join("bin/team-timers"),
+        &format!("#!/bin/sh\n: >'{}'\n", timers_ran.display()),
+    );
     let lease = held_from_now();
     let tip = lease_on_origin(home.root(), &home.records(), &lease);
     record_the_lease(
@@ -355,7 +356,10 @@ fn the_program_with_every_job_on_appends_and_stops_on_term_with_a_whole_ledger()
     let status = service.wait(END_WAIT);
 
     assert_eq!(status.code(), Some(0), "{}", service.stderr());
-    whole_with_each_append_once(&home, 1);
+    assert_whole_with_each_append_once(&home, 1);
+    let logged = program.log();
+    assert!(logged.contains("teamd stopped"), "{logged}");
+    assert_no_job_cut(&logged);
 }
 
 #[test]
@@ -391,14 +395,5 @@ fn the_lease_watch_keeps_a_probe_written_while_it_cannot_read_origin() {
     writer.join().expect("the probe's writer ends");
     drop(common::lock_lease(&state));
 
-    engine
-        .client()
-        .append(&AppendRequest {
-            writer: "team-run-approved".to_owned(),
-            event: json!({"ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "ran",
-                "id": "a1", "exit": 0}),
-            wait_seconds: Some(5),
-            key: None,
-        })
-        .expect("the append");
+    engine.client().append(&ran(1)).expect("the append");
 }

@@ -138,9 +138,7 @@ impl Home {
     }
 
     pub fn stub(&self, name: &str, script: &str) {
-        let path = self.bin().join(name);
-        fs::write(&path, script).expect("the stub");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("the stub runs");
+        executable(&self.bin().join(name), script);
     }
 
     pub fn released(&self) {
@@ -403,7 +401,12 @@ fn children_environment(root: &Path) -> Vec<(OsString, OsString)> {
     environment
 }
 
-fn now() -> String {
+pub fn executable(path: &Path, script: &str) {
+    fs::write(path, script).expect("the script");
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("the script runs");
+}
+
+pub fn now() -> String {
     format!("{:.0}", SystemClock.now())
 }
 
