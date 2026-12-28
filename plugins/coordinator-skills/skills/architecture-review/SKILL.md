@@ -6,7 +6,7 @@ description: Run agent-team's weekly architecture review from opening to close. 
 # Run an architecture review
 
 An architecture review is a small task of path `architecture`: a planner reads the digest of the design's evidence since the last review and writes a report of design candidates, and Daniel picks which to grill.
-It also triages what waits on it: the pending findings, a review's plain notes that `team findings record` keeps in a proposed review-notes proposal of a project with the design watch; the redesign proposals a design pause queued; and the memory proposals of kind `rule`.
+It also triages what waits on it: the pending findings, a review's plain notes that `team findings record` keeps in a proposed review-notes proposal of a project with the design watch; and the redesign proposals a design pause queued.
 The review itself changes no code; a candidate Daniel picks becomes its own work through a topic and a feature task.
 
 1. **Open.** Run `~/agent-team/bin/lib/architecture status`, and go on only when it says the review is due.
@@ -17,7 +17,7 @@ The review itself changes no code; a candidate Daniel picks becomes its own work
    Write the question to a file (`mktemp`): a first line asking Daniel to pick a candidate by number to grill, or none, and to give the reason for one they reject for good.
    Then one line of the four numbers against their baselines, from the report's "The numbers".
    Then one line per candidate, `**<n>** - <title>, <strength>`, the numbers bold and never a Markdown ordered list, which Discord renumbers.
-   Then one line of the triage's counts: findings to patch, design findings, dropped findings, redesign proposals, and rules filed, ticketed and dropped.
+   Then one line of the triage's counts: findings to patch, design findings, dropped findings and redesign proposals.
    Put it with `team ask T<n> architecture --file <file> --attach <report.png>`, with no `--attach` when there is no PNG, which posts it in the review's thread, pings Daniel in `#coordinator` and logs the ask and its wait.
 4. **Answer.** Take each message of Daniel's on it with `team answer T<n> architecture <message id>`, which checks the message is theirs, logs it as the answer, clears the wait and prints its text.
    A topic is the assistant's, opened on Daniel's word in `#assistant`, so you open none: for each candidate Daniel picks, write a body file with the candidate's card from `report.md` (title, files, problem, solution, benefits, strength, inputs, any ADR it contradicts), the report's path, the slug `architecture-<slug>`, the title, and a last line asking the assistant to answer `H<n>` once the topic's report is filed, naming the path it is filed at, or, when no report will be filed (Daniel's no, or the topic closed with `--no-report`), to answer saying so, and hand it on with `team-assistant send spike --file <body> --task T<n>`, then send `COORDINATOR H<n> spike` to `assistant` and tell Daniel in a line to go to `#assistant`.
@@ -33,7 +33,6 @@ The review itself changes no code; a candidate Daniel picks becomes its own work
    Approve each proposal the batch takes, `team queue approve <id> --by coordinator --reason <text>`, since the triage was its wait, so the next digest does not triage it again.
    Drop each review-notes proposal whose findings are all design findings or dropped, `team queue drop <id> --reason <text>`: its design findings live on in the report's candidates, which the archive keeps.
    Each redesign proposal (`agent-team-redesign-t<n>`) whose candidate Daniel picked is taken by the task that candidate became, `team queue take T<new> <id>`, once it is open; drop one whose candidate Daniel did not pick, or that the report folded into no candidate.
-   For each rule the digest lists, as the report triaged it: `team memory approve <id> --rule` files it as a memory; `team memory ticket <id> --summary <text>` turns one a script or a hook could hold into work, the summary naming that script or hook; `team memory drop <id> --reason <text>` lets it go.
 6. **Close.** Once Daniel's answer is taken and the triage acted on, run `team-close T<n>`: it archives the report to `tasks/T<n>/scratch/report.md`, where the next review's digest names it.
    A picked candidate's topic, its feature task and the take of its redesign proposals come later, as the assistant answers, and need the review no longer open.
    Post the outcome in the thread: the candidates Daniel picked and their topics, any ADR proposal, and the batch proposal with the count of findings it patches.

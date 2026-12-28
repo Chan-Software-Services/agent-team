@@ -1264,7 +1264,7 @@ impl<'fold> Fold<'fold> {
         if proposal.state == ProposalState::Proposed {
             reasons.push(match proposal.kind {
                 ProposalKind::ReviewNotes => self.awaited_triage(&fields.project),
-                ProposalKind::Rule => "the next architecture review".to_owned(),
+                ProposalKind::Rule => "the next memory review".to_owned(),
                 ProposalKind::Work | ProposalKind::Redesign | ProposalKind::Fact => {
                     "its approval".to_owned()
                 }
