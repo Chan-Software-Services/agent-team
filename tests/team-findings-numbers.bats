@@ -45,14 +45,19 @@ note() {
     '{finding: $finding, proposal: $proposal, note: "change", design: false}')"
 }
 
+# A proposal of proj, which a note's recording always proposes: proposed <proposal>
+proposed() {
+  event team 2026-01-02T00:00:00Z proposal-proposed "$(jq -cn --arg proposal "$1" \
+    '{proposal: $proposal, kind: "work", project: "proj", summary: "s", priority: 3, size: "S",
+      body: ("0" * 64)}')"
+}
+
 # An approved proposal that holds notes of one source task, kept as patches, and the task that
 # opened it: fixes <task> <proposal> <source task> <note numbers...>
 fixes() {
   local task=$1 proposal=$2 source=$3 number
   shift 3
-  event team 2026-01-02T00:00:00Z proposal-proposed "$(jq -cn --arg proposal "$proposal" \
-    '{proposal: $proposal, kind: "work", project: "proj", summary: "s", priority: 3, size: "S",
-      body: ("0" * 64)}')"
+  proposed "$proposal"
   event team 2026-01-02T00:00:00Z proposal-approved "{\"proposal\":\"$proposal\",\"by\":\"daniel\"}"
   for number in "$@"; do
     note "$source" "$number" "$proposal"
@@ -75,6 +80,7 @@ a_chain_of_three() {
     '{"verdict":"pass","head":"abcdef1234567890abcdef1234567890abcdef12"}'
   event T2 2026-01-05T00:00:00Z merged \
     '{"project":"proj","url":"https://github.com/owner/proj/pull/1"}'
+  proposed left
   note T3 1 left
   teamd_test_stop
 }
@@ -104,7 +110,7 @@ those tasks: 1 merged, 1 reviews"
   a_chain_of_three
   run_bin -0 --separate-stderr team findings numbers proj --since "$since" --json
   run jq -r --arg until "$until" '[.tasks_opened, .fix_notes, .until > $until] | @csv' <<<"$output"
-  assert_output "3,2,true"
+  assert_equal "$output" "3,2,true"
 }
 
 @test "a window with nothing in it prints a dash for what it cannot divide and names no task" {
