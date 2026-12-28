@@ -95,7 +95,7 @@ surfaced() {
 
 @test "--tickets logs the ask with the tickets it holds, which parks the task only once none of its work is unfinished" {
   run_bin -0 team ask T7 prune --file "$BATS_TEST_TMPDIR/q.md" --tickets 03,04
-  assert_equal "$(logged)" '{"task":"T7","event":"asked","id":"prune","text":"Which of the two sign-in limits stays?","tickets":["03","04"],"message":{"door":"discord","id":"1561000000000001001"}}'
+  assert_equal "$(logged)" '{"task":"T7","event":"asked","id":"prune","text":"Which of the two sign-in limits stays?","message":{"door":"discord","id":"1561000000000001001"},"tickets":["03","04"]}'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map(select(.task == "T7")) | parked' "$TEAM_HOME/ledger.jsonl")" true
@@ -146,8 +146,8 @@ sha256: $hash
 It runs only on a reply in Discord with a line that starts with yes, or, by its number on the waiting list, \"<number> yes\"."
   assert_equal "$(logged | jq -c 'select(.event == "asked")')" \
     "$(jq -cn --arg path "$path" --arg hash "$hash" '{task: "T7", event: "asked", id: "fix",
-      text: "Which of the two sign-in limits stays?", script: $path, sha256: $hash,
-      message: {door: "discord", id: "1561000000000001001"}}')"
+      text: "Which of the two sign-in limits stays?",
+      message: {door: "discord", id: "1561000000000001001"}, script: $path, sha256: $hash}')"
   assert_equal "$(logged | jq -r .event)" "question
 asked"
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
