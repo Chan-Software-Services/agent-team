@@ -220,9 +220,23 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `README.md`, `SETUP.md`: what a stranger reads first, with the sentence Daniel types on a new machine, and the agent's entry point for "set up as host".
 - `roles/`: the role prompts each session's system prompt is appended with, one per role, the coordinator's, the assistant's and its read session's included; `team-worker` follows a planner's, builder's, reviewer's or topic's with its project's root `CLAUDE.md` and `AGENTS.md` at `origin/<base>`.
 - `rust-toolchain.toml`: the Rust toolchain every checkout builds with, its channel, profile and components, which rustup reads below the root and `team-doctor`'s `tool rust-toolchain` line checks.
-- `servers/`: the toolkits' and sessions' MCP servers, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, the link fetcher's page reader, and the packages of the effect toolkit's tests and the frontend toolkit's host, walk view and Vue fixture.
+- `servers/`: the toolkits' and sessions' MCP servers, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, the link fetcher's page reader, the prototype command `look.mjs`, and the packages the effect and frontend toolkits use.
   - `fetch-extract.mjs`: reads one page on stdin into one JSON object, its title, author, date and text, for `team fetch`, which runs it in a stage with no network.
   - `install`: puts them in the gitignored `servers/node_modules/`, and `lsp/`'s in `servers/lsp/node_modules/`, staged and swapped in together, as `team-bootstrap` does while `team-doctor`'s `servers` line fails.
+  - `look.mjs`: `look`, the command a session builds a prototype page with from a project's own styles, takes its labelled pictures, keeps the ones picked and sets the built screen beside them; its header is its `--help`.
+  - `look/`: its modules, one per subcommand and what they share:
+    - `allowed.mjs`: the elements and attributes a prototype's markup may have, which `markup.mjs` refuses by and `page.js` draws by.
+    - `build.mjs`: `look page`: the recipes, the app's files read at the named commit, and `page.json`.
+    - `common.mjs`: refusals, JSON, hashes, whole-file writes and the pinned packages.
+    - `compare.mjs`: `look compare`: the pairs, `compare.json` and `compare.md`, the picked side drawn again from what `pick.json` hashes.
+    - `markup.mjs`: reads `page.html` into the page's data, and names what it refuses.
+    - `page.js`: the script of the drawn page, the only one its headers let run.
+    - `pick.mjs`: `look pick`: the parts of the pick, `pick.json`'s hashes, taking over another pick, and `--drop`.
+    - `pictures.mjs`: the browser: a page's picture with what went wrong in it, the strip above a picture, and two pictures side by side.
+    - `server.mjs`: serves a page on the loopback at an address that works once, with the headers that keep it to its own data.
+    - `shoot.mjs`: `look shoot`: each picture of a list, written whole.
+    - `shots.mjs`: reads and checks `shots.json`, and names an entry's files.
+    - `styles.mjs`: a project's sheets as one text: Tailwind's compiler, a plain sheet's imports, Vue's scoped blocks, and the fonts and images inside.
   - `lsp/`: the `lsp` toolkit's language servers, `typescript-language-server` over TypeScript 6 and `pyright`, a package of its own beside TypeScript 7's, pinned by its `package-lock.json`, on no PATH.
   - `package.json` and `package-lock.json`: the packages and their pins, among them:
     - `@effect/platform-browser`: the Effect browser platform `foldkit` takes as a peer, for the effect toolkit's fixture Foldkit app.
@@ -237,9 +251,10 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `code-inspector-plugin`: the build plugin whose source attributes the fixture Vue app also writes, for the host's `attr` adapter.
     - `effect`: the Effect version whose exports the effect toolkit's test holds the `effect-v4` skill's trap table to.
     - `foldkit`: the framework of the effect toolkit's fixture app, which may run ahead of the one the Foldkit app the team builds pins.
-    - `linkedom`: the document `fetch-extract.mjs` reads a page into, which runs none of its scripts.
+    - `linkedom`: the document `fetch-extract.mjs` reads a page into, and `look/markup.mjs` a prototype's markup, which runs none of its scripts.
     - `mongodb`: the driver the prod-mongo server counts and checks its dumps with, at the version the pinned MongoDB MCP server installs.
-    - `playwright-core`: the engine API of the frontend toolkit's prototyping host and the browser toolkit's engine tiles, whose own installer fetches its pinned Chromium, Firefox and WebKit, never `servers/install`.
+    - `playwright-core`: the engine API of the frontend toolkit's prototyping host and the browser toolkit's engine tiles, and what `look.mjs` takes its pictures with, whose own installer fetches its pinned Chromium, Firefox and WebKit, never `servers/install`.
+    - `tailwindcss`: the compiler `look/styles.mjs` builds a Tailwind project's sheet with, for the classes a prototype uses.
     - `typescript`: TypeScript 7, which `effect-tsgo diagnostics` needs installed beside it, though `@effect/tsgo` declares no peer.
     - `vite`: the Vite that runs both fixture apps' dev servers, moved with an eye on the one that Foldkit app pins, which it may run ahead of.
     - `vite-plugin-vue-devtools`: the plugin that brings the Vue inspector to the fixture Vue app, the one Conventioner runs.
@@ -350,6 +365,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `leftovers.bash`: the `teardown_file` of every bats file, which ends the processes its tests left running and fails the file, naming the test, for one neither a helper nor bats starts that is still running after 10 seconds.
     - `opencode-driver.mjs`: calls the plugin directory `bin/lib/opencode-guard/` on one tool call as OpenCode 2 does, through `opencode-host.mjs`, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
     - `opencode-host.mjs`: loads an OpenCode 2 plugin directory as OpenCode 2.5.1 does (`server.js`, else `index.js`; a default `{id, setup}`; its `ctx` and `execute.before` hooks run in order), shared by `opencode-driver.mjs` and the doctor's fake OpenCode.
+    - `pick.bash`: a task's pick for the tests of what reads it: `make_pick` writes `pick/pick.json` alone, `picked` a pick with its list of pictures, `compared` its whole comparison, `differ` a difference in one, and `pair_names` lists the pairs' files.
     - `proof.bash`: the proof gate's fixtures for `team-next` and `team-merge`'s tests: a proof text, its commit pushed to the PR's branch, a consultant's audit logged, and a log of the `team proof` calls.
     - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths`, `tests/bound-kills`, `tests/bare-negations`, `tests/bounded-waits` and `tests/test-executables` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file, and a command run with a stderr that is a pipe nobody reads any more (`unread_stderr`).
@@ -401,7 +417,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/tests-run-clock.bats`: `tests/run bats --clock-ahead` on a checkout of its own: a date 30 days ahead fails a year ahead, a `wall-clock` test is not run, the files a change, a fixture or the clock run's own code touches, and the refusals.
   - `tests/tests-run-rust.bats`: `tests/run rust` on stub Rust tools: its steps, their stop, the missing tool, the jobs and wrapper it sets, `--tests`, `--changed` and `--list`.
   - `tests/timings.tsv`: each bats file's seconds on Linux in one CI run, and on macOS as the last CI run with macOS bats jobs had them, which `tests/shards` weighs it by on a local run, and on CI only when `shard-plan` cannot read the merge queue's latest successful run that landed.
-  - `tests/toolkits/`: the toolkits' Node tests.
+  - `tests/toolkits/`: the toolkits' Node tests, and those of `servers/fetch-extract.mjs` and `servers/look.mjs`.
   - `tests/vendor/`: bats-core, vendored, with the two patches its `VENDOR.md` describes.
   - `tests/wait-for-condition.bats`: `wait_for_condition` (`tests/helpers/common.bash`), the tests' shared bounded wait: its asks and pauses counted, its message when a wait runs out, `!`, `--alive` and its usage errors.
   - `tests/warm-rules.bats`: `tests/helpers/warm-rules.bash` through the unchanged `command-guard`: a warm answer is a fresh start's, one that differs fails its test, and no judge outlives its test.
@@ -417,6 +433,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `scripts/walk-view`: the walk view's command: a headless Chromium on a host with no screen, shown live on a web page that sends back what its viewer does; it starts and stops the view as a user unit and checks its Tailscale setup, which `team-doctor`'s `walk view` line runs.
     - `walk-view/`: the walk view's modules: its server, with the key and the one viewer, its browser, which pages may open, the unit's start, stop and status, the network check, the runtime and state directories, the view's own page and, in `try/`, the page a try of the view's delay is made on.
   - `learning-media/`: for Daniel's own session alone, quizzes, interactive explainers and Manim videos made in rounds with Daniel: the `media` command, each medium's kind under `lib/kinds/`, and the rounds doc; pieces live in Daniel's private media home, never in this repository.
+  - `look/`: on every planner's and topic session's launch but T0's, the `draw-options` skill, which draws a question of looks with `servers/look.mjs` and keeps Daniel's pick, and its evals.
   - `lsp/`: for the LSP trial's arm, a TypeScript and JavaScript server and a Python server, pinned in `servers/lsp/`, and a two-line session-start banner; no MCP server.
   - `prod-mongo/`: for the ops role only, backups of Conventioner's production database into `~/conventioner-backups`, restore drills, rehearsals of a release's migrations on a dump, undos for Daniel, diffs of two dumps and integrity checks, on the read user's connection string from 1Password.
   - `prod-read/`: for the ops role and the assistant's read session (`claude-assistant-read`) only, read-only access to Conventioner's production database through the pinned MongoDB MCP server, on a read-only Atlas user whose connection string comes from 1Password at server start.

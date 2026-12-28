@@ -507,6 +507,8 @@ $WORKER_INSTRUCTIONS"
 @test "the assistant's role says when a topic session is right and points at sops/topic-sessions.md" {
   grep -qxF -- '- A deep, long design or research conversation may run as a topic session, never a quick question, status or walk: before you offer, open or close one, and on a topic'"'"'s `SUMMARY`, `HANDOFF` or `REPORT`, read `~/agent-team/sops/topic-sessions.md` and do as it says.' \
     <<<"$(section assistant 'Topic sessions')"
+  # A drawing is offered as one: the assistant draws none itself.
+  grep -qF 'a question of theirs is about looks, offer a topic session' "$REPO_ROOT/sops/topic-sessions.md"
 }
 
 @test "the builder, planner and reviewer point at docker.md's rules for agents, which hold the stack rules" {

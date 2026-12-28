@@ -7,6 +7,7 @@
 load helpers/common
 load helpers/inbox
 load helpers/merge
+load helpers/pick
 load helpers/proof
 
 COORDINATOR=1562486564871995482
@@ -952,6 +953,230 @@ caught_up_default() {
     "the latest review of the head ${head:0:7}, at 2026-10-22T05:00:00Z, found the change touching guarded areas: secrets" \
     "$(ask_per_head ledger)"
   [[ $stderr != *"caught up to"* ]]
+}
+
+# T14's plan holds Daniel's pick of <option>..., each due in this PR, and is approved, and the
+# review of $head passed: picked_default <option>...
+picked_default() {
+  default_word
+  with_pick "$@"
+}
+
+# The plan's pick alone, on the default word a test has set up: with_pick <option>...
+with_pick() {
+  wt=$BATS_TEST_TMPDIR/wt
+  picked "$@"
+  pick_named "Pick: $pick_hash"
+}
+
+# The approved spec's Pick: line is <line>, or it has none: pick_named [<line>]
+pick_named() {
+  printf '%s\n' "# T14 spec" "" "$@" >"$(SPEC)"
+  plan_approved coordinator
+}
+
+# The comparison's pairs are in T14's thread.
+pairs_posted() {
+  local file
+  for file in $(pair_names | jq -r '.[]'); do
+    event T14 attachment-posted "{conversation_kind: \"task\", conversation: {door: \"discord\", id: \"1563\"},
+      message: {door: \"discord\", id: \"1570000000000000001\"}, file: \"$file\"}"
+  done
+}
+
+# Daniel is asked about the comparison's differences, as team-next asks: asked_about [<ask id>]
+asked_about() {
+  jq -c .differences "$wt/.scratch/task/pick/compare.json" >"$wt/.scratch/task/pick/asked-$c8.json"
+  event T14 asked "{id: \"${1:-pick-$c8}\"}"
+}
+
+# Daniel's answer to an ask of it: answers <text> [<ask id>]
+answers() {
+  event T14 answered "{id: \"${2:-pick-$c8}\", answer: \"$1\", message: \"1570000000000000003\"}"
+}
+
+# team-merge T14 merges on the default word.
+merges_by_itself() {
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r '[.approval, .head] | join(" ")')" "default $head"
+}
+
+@test "a PR that builds Daniel's pick is refused while no comparison is of the reviewed head" {
+  picked_default B2
+  refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"there is no comparison of B2 with the pick yet\""
+  compared 1234567890123456789012345678901234567890 '[]' B2/phone B2/desktop
+  pairs_posted
+  refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"the comparison of B2 with the pick is of 12345678, an earlier head\""
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1562661774950400000"}'
+  refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"the comparison of B2 with the pick is of 12345678, an earlier head\""
+}
+
+@test "a comparison that lacks a pair, or whose pair is no longer on disk, refuses the merge" {
+  picked_default B2
+  compared "$head" '[]' B2/phone
+  pairs_posted
+  refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"the comparison has no pair of B2 desktop\""
+  compared "$head" '[]' B2/phone B2/desktop
+  pairs_posted
+  rm "${wt:?}"/.scratch/task/pick/pair-B2-phone-*.png
+  refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"the comparison has no pair of B2 phone\""
+}
+
+@test "a pair's picture changed since the comparison refuses the merge" {
+  picked_default B2
+  compared "$head" '[]' B2/phone B2/desktop
+  pairs_posted
+  echo "another picture" | tee "${wt:?}"/.scratch/task/pick/pair-B2-phone-*.png >/dev/null
+  refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"the comparison has no pair of B2 phone\""
+}
+
+@test "a comparison with no difference merges by itself once each of its pairs is in the thread" {
+  picked_default B2
+  compared "$head" '[]' B2/phone B2/desktop
+  refused "the comparison of ${head:0:8} is not in the thread: run team-next T14 --report <the passing review's report id>, which posts it"
+  pairs_posted
+  merges_by_itself
+}
+
+@test "listed differences refuse the merge until an answer of Daniel's accepts each of them" {
+  picked_default B2
+  compared "$head" "$(differ 'B2/phone/the header is taller' 'B2/desktop/no shadow')" B2/phone B2/desktop
+  pairs_posted
+  refused "Daniel has not answered pick-$c8, which lists 2 differences: run team-next T14 --report <the passing review's report id>, which asks them"
+  asked_about
+  refused "Daniel has not answered pick-$c8, which lists 2 differences: take their answer with team answer T14 pick-$c8 <message id>"
+  answers "what?"
+  refused "Daniel has not answered pick-$c8, which lists 2 differences: run team-next T14 --report <the passing review's report id>, which asks them"
+  asked_about "pick-$c8-2"
+  refused "Daniel has not answered pick-$c8-2, which lists 2 differences: take their answer with team answer T14 pick-$c8-2 <message id>"
+  answers 1 "pick-$c8-2"
+  merges_by_itself
+}
+
+@test "an answer that asks for fixes refuses the merge, and one kept as built opens it later" {
+  picked_default B2
+  compared "$head" "$(differ 'B2/phone/the header is taller')" B2/phone B2/desktop
+  pairs_posted
+  asked_about
+  answers 2
+  refused "Daniel asked for fixes in pick-$c8: run team-next T14 --report <the passing review's report id>, which hands them to the builder"
+  answers 1
+  merges_by_itself
+}
+
+@test "an answer that asks for fixes holds the merge at its head whatever the comparison says once made again" {
+  local answer asked
+  local -a differences
+  picked_default B2
+  for answer in 2 "3 d2"; do
+    differences=('B2/desktop/no shadow')
+    [[ $answer == 2 ]] || differences=('B2/phone/the header is taller' 'B2/desktop/no border')
+    compared "$head" "$(differ "${differences[@]}")" B2/phone B2/desktop
+    pairs_posted
+    asked_about
+    asked=pick-$c8
+    answers "$answer"
+    compared "$head" '[]' B2/phone B2/desktop
+    pairs_posted
+    refused "Daniel asked for fixes in $asked: run team-next T14 --report <the passing review's report id>, which hands them to the builder"
+    # Nor does another difference listed in its place, or no comparison at all, let it go.
+    compared "$head" "$(differ 'B2/phone/the title is blue')" B2/phone B2/desktop
+    refused "Daniel asked for fixes in $asked: run team-next T14 --report <the passing review's report id>, which hands them to the builder"
+    rm "${wt:?}/.scratch/task/pick/compare.json"
+    refused "Daniel asked for fixes in $asked: run team-next T14 --report <the passing review's report id>, which hands them to the builder"
+    answers 1 "$asked"
+  done
+  compared "$head" '[]' B2/phone B2/desktop
+  merges_by_itself
+}
+
+@test "an ask about an earlier comparison holds the merge until Daniel answers it" {
+  local asked
+  picked_default B2
+  compared "$head" "$(differ 'B2/phone/the header is taller')" B2/phone B2/desktop
+  asked_about
+  asked=$c8
+  compared "$head" '[]' B2/phone B2/desktop
+  pairs_posted
+  refused "Daniel has not answered pick-$asked, asked about another comparison: take their answer with team answer T14 pick-$asked <message id>"
+  answers 1 "pick-$asked"
+  merges_by_itself
+}
+
+@test "a pick that is not the one the approved plan names, or is gone, refuses the merge" {
+  local reason="the pick is not the one the plan names: put .scratch/task/pick back as the plan's approval had it, or write the line team-tickets T14 --check names in spec.md and have the plan approved again"
+  picked_default B2
+  compared "$head" '[]' B2/phone B2/desktop
+  pairs_posted
+  picked B2 C1
+  refused "$reason"
+  rm "${wt:?}/.scratch/task/pick/pick.json"
+  refused "$reason"
+}
+
+@test "a head team-catch-up made cleanly keeps its review's comparison with the pick" {
+  caught_up_default base
+  with_pick B2
+  compared "$approved" '[]' B2/phone B2/desktop
+  pairs_posted
+  merges_by_itself
+}
+
+@test "a caught-up head git shows to change more than the base's merge needs its own comparison" {
+  caught_up_default base evil
+  with_pick B2
+  compared "$approved" '[]' B2/phone B2/desktop
+  pairs_posted
+  refused "no comparison of ${head:0:8} with Daniel's pick (${head:0:7} changes more than the merge of its parents): render team-brief T14 rereview --set since=\"the comparison with the pick is of ${approved:0:8}, an earlier head\""
+}
+
+@test "a caught-up head git shows to change more, with no comparison, is refused for that alone" {
+  caught_up_default base evil
+  with_pick B2
+  refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"there is no comparison of B2 with the pick yet\""
+  assert_equal "$(grep -c "no comparison of" <<<"$stderr")" 1
+}
+
+@test "what a caught-up head's comparison wants is cleared by a rereview, since its pass is of an earlier head" {
+  local again
+  caught_up_default base
+  with_pick B2
+  again="render team-brief T14 rereview --set since=\"the comparison with the pick is of ${approved:0:8}, an earlier head\""
+  compared "$approved" "$(differ 'B2/phone/the header is taller')" B2/phone B2/desktop
+  refused "the comparison of ${head:0:8} is not in the thread: $again" \
+    "Daniel has not answered pick-$c8, which lists 1 difference: $again"
+  asked_about
+  refused "Daniel has not answered pick-$c8, which lists 1 difference: take their answer with team answer T14 pick-$c8 <message id>"
+  answers 2
+  refused "Daniel asked for fixes in pick-$c8: $again"
+}
+
+@test "a caught-up head that cannot be fetched is not judged against the pick yet" {
+  caught_up_default base
+  with_pick B2
+  compared "$approved" '[]' B2/phone B2/desktop
+  pairs_posted
+  git -C "${HOME:?}/projects/proj" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  the head ${head:0:7} cannot be fetched into $HOME/projects/proj to check it against the comparison of ${approved:0:7} with Daniel's pick: "
+}
+
+@test "a phase that builds no picked screen merges with no comparison, and the phase that builds it is held" {
+  default_word
+  with_pick B2
+  mkdir -p "$wt/.scratch/task/tickets"
+  printf '# 01\n\nBlocked by: None\n' >"$wt/.scratch/task/tickets/01-store.md"
+  printf '# 02\n\nBlocked by: None\nPhase: 2\n' >"$wt/.scratch/task/tickets/02-screen.md"
+  pick_named "Pick: $pick_hash; B2 by 02"
+  event T14 ticket-done '{ticket: "01", commits: ["a1b2c3d"]}'
+  merges_by_itself
+  assert_equal "$(merged_events | jq -c .phases_left)" "[2]"
+
+  # The next phase's PR, as GitHub shows it.
+  rm -f "${STUB_CALLS:?}/gh.log"
+  green_pr
+  event T14 ticket-done '{ticket: "02", commits: ["a1b2c3e"]}'
+  refused "no comparison of ${head:0:8} with Daniel's pick: render team-brief T14 rereview --set since=\"there is no comparison of B2 with the pick yet\""
 }
 
 # T14's PR of agent-team (by name) with the reviewer App on (app_on), its plan approved by

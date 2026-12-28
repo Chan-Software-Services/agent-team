@@ -1,0 +1,16 @@
+/* A font from its own directory and an image from the site's root. */
+@font-face {
+  font-family: Block;
+  src: url("../fonts/block.ttf") format("truetype");
+}
+
+.card.card {
+  color: rgb(0, 0, 200);
+  padding-top: 7px;
+  font-family: Block;
+}
+
+.banner {
+  height: 40px;
+  background: url(/dot.png);
+}
