@@ -5644,13 +5644,16 @@ executables_judge() {
 }
 
 # test-shards' checkout is a shallow one, deep enough for HEAD^1, which the whole-tree test above
-# reads its base from, on a pull request's merge commit and on a merge queue's trial commit.
-@test "CI's test-shards job checks out two commits, so the whole-tree executables test has its base" {
+# reads its base from, on a pull request's merge commit and on a merge queue's trial commit. A run
+# by hand checks out a branch's own head, which may be a merge of dev: its base is then the merge
+# base with origin/dev, so there the checkout holds all of history.
+@test "CI's test-shards job checks out two commits, or all of history by hand, so the whole-tree executables test has its base" {
   local block
   block=$(sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" | sed -n '/^  test-shards:$/,/^  [a-z_-]*:$/p' | grep -v '^ *#')
   [[ -n $block ]] || { echo "ci.yml has no test-shards job" >&2; return 1; }
   grep -qx '      - uses: actions/checkout@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
-  grep -qxF '          fetch-depth: 2' <<<"$block"
+  # '0' is a string, since the number is false to the expression and would give the 2.
+  grep -qxF "          fetch-depth: \${{ github.event_name == 'workflow_dispatch' && '0' || '2' }}" <<<"$block"
   [[ $(grep -c 'fetch-depth' <<<"$block") == 1 ]]
 }
 

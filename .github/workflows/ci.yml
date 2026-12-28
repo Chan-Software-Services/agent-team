@@ -209,8 +209,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Deep enough for HEAD^1, the base tests/repo.bats judges the tests' executables from.
-          fetch-depth: 2
+          # Deep enough for HEAD^1, the base tests/repo.bats judges the tests' executables from; a
+          # run by hand checks out a branch's own head, which may be a merge of dev, so there it
+          # takes all of history, for the merge base with origin/dev.
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '0' || '2' }}
           persist-credentials: false
       # The runner's own jq is 1.7.1, older than any team machine's; bin/lib/tools.lock's floor is
       # the version installed here, which tests/repo.bats holds.
