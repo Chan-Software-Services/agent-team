@@ -14,7 +14,7 @@
 #
 # The manual, roles/coordinator.md, is appended to the system prompt, and the coordinator's own
 # skills (architecture-review, design-pause, handoff, level, memory-review, optimize, queue-review,
-# recover-worker, resume, retro, status-report, stow, ui-intake) load from
+# recover-worker, resume, retro, status-report, stow, ui-intake, visual-pass) load from
 # plugins/coordinator-skills; no worker loads either. Its settings are coordinator.settings.json
 # with @TEAM_CODE@ (in its hook commands) naming this checkout, written to
 # ~/.local/state/agent-team/coordinator.settings.json;

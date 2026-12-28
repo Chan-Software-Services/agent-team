@@ -1,7 +1,7 @@
 # prod-mongo
 
-Verified backups of Conventioner's production database, drills that prove they restore, rehearsals of a release's migrations on a dump, and undos of one document or one collection prepared for Daniel to run, for the `ops` role only.
-The backups, and everything derived from them, land in `~/conventioner-backups` on Daniel's machine, and every answer is counts, sizes, ids, field names and paths, never a document.
+Verified backups of Conventioner's production database, drills that prove they restore, diffs that say what changed between two of them, rehearsals of a release's migrations on a dump, integrity checks of production against Conventioner's saved invariants, and undos of one document or one collection prepared for Daniel to run, for the `ops` role only.
+The backups, and everything derived from them, land in `~/conventioner-backups` on Daniel's machine, and no answer holds a document: a tool answers with counts, sizes, ids, field names and paths, and `check-integrity` with its verdicts, invariant names and error lines too.
 `team-worker` refuses it, the ops load check's launch included, in a worktree of a project whose `toolkits` in `projects.toml` do not list it, so it runs in a worktree of Conventioner, whose database it backs up, once Daniel's yes has put it in that project's line.
 
 ## What loads
@@ -10,6 +10,8 @@ The MCP tools, from the server's own `tools/list` (`evals/mocks/prod-mongo/_tool
 
 ```text
 mcp__prod-mongo__backup
+mcp__prod-mongo__check-integrity
+mcp__prod-mongo__diff-backups
 mcp__prod-mongo__list-backups
 mcp__prod-mongo__prepare-undo
 mcp__prod-mongo__rehearse-migrations
@@ -17,20 +19,20 @@ mcp__prod-mongo__restore-drill
 ```
 
 Nothing else: no tool writes to the database, restores to production, or takes a path or a connection string; `prepare-undo` reads production and prepares the `mongoimport` or `mongorestore` Daniel runs, never running it, and writes the document it would import only into the dump's folder.
-The skills are `backing-up-production-data`, for `backup`, `restore-drill` and `list-backups`, and `rehearsing-production-changes`, for `rehearse-migrations` and `prepare-undo` (`skills/`), the only ones this toolkit adds.
+The skills are `backing-up-production-data`, for `backup`, `restore-drill`, `list-backups` and `diff-backups`, `rehearsing-production-changes`, for `rehearse-migrations` and `prepare-undo`, and `checking-production-integrity`, for `check-integrity` (`skills/`), the only ones this toolkit adds.
 This list is the server's, not yet a live session's: the ops load check's inventory (`team-load-check --role ops --toolkit prod-mongo`), once it has run on Daniel's real credential, replaces it.
-`docs/access.md` says what the toolkit can and cannot reach; `docs/rehearsing.md` what a rehearsal builds and runs, where its logs are and what its report holds; and `docs/restoring.md`, for Daniel, where the dumps are, how to drill one by hand, how to restore one to production or delete it, and how to run a prepared undo.
+`docs/access.md` says what the toolkit can and cannot reach; `docs/rehearsing.md` what a rehearsal builds and runs, where its logs are and what its report holds; `docs/restoring.md`, for Daniel, where the dumps are, how to drill one by hand, how to restore one to production or delete it, and how to run a prepared undo; and `docs/integrity.md`, for Conventioner's builders, the invariants file `check-integrity` reads, its format and its read-only rule.
 
 ## Its credential
 
 The read user's connection string, the same as `prod-read`'s, lives only in 1Password, at `op://agent-team/conventioner-prod-read/uri` (vault `agent-team`, item `conventioner-prod-read`, field `uri`); this toolkit holds the reference, never the value.
-Each launch raises one 1Password prompt, even for a session that only drills, lists or rehearses.
+Each launch raises one 1Password prompt, even for a session that only drills, lists, diffs or rehearses.
 
 ## What it runs
 
 - One stdio MCP server, `prod-mongo`, declared in `.mcp.json`: `node @TEAM_CODE@/toolkits/prod-mongo/scripts/start-server.mjs`, with a 90-minute `timeout`, which raises Claude Code's 30-minute idle limit for a long call.
   `team-worker` replaces `@TEAM_CODE@` with its checkout, since Claude Code does not substitute `${CLAUDE_PLUGIN_ROOT}` under `--mcp-config`.
-- The launcher holds only the settings (`scripts/settings.mjs`: the name, the reference, the database `conventioner`, the folder `~/conventioner-backups` and the repository whose migrations a rehearsal runs), and calls the body, `servers/prod-mongo/prod-mongo-mcp.mjs`.
+- The launcher holds only the settings (`scripts/settings.mjs`: the name, the reference, the database `conventioner`, the folder `~/conventioner-backups` and the repository whose migrations a rehearsal runs and whose invariants a check reads), and calls the body, `servers/prod-mongo/prod-mongo-mcp.mjs`.
   Before it reads the secret, the body checks `mongodump` is on `PATH` (the lock's MongoDB Database Tools, which `team-doctor` names the install of), so no prompt is spent on a launch that cannot back up; it then reads the reference with `op read`, signs `op` out, and keeps the value in its own memory only.
 - `backup` connects with the pinned MongoDB driver (`servers/package.json`), counts every collection before and after, and runs `mongodump --config=<fifo> --db conventioner --gzip`, the connection string written once to a FIFO inside the dump's own 0700 folder and unlinked at once, so it is never in an argument list, an environment, a file at rest or a log.
   It then counts the documents in each dumped file and reads its index names, and removes a dump that does not match.
@@ -43,6 +45,8 @@ Each launch raises one 1Password prompt, even for a session that only drills, li
   It writes each run's output to `rehearsals/<at>/<n>-<script>.<dry-run|run>.log` and the comparisons to `rehearsals/<at>/report.json` in the dump's folder (mode 0600), answers with counts, ids and field names only, and removes the throwaway, the network and the image, at a stop and on SIGINT, SIGTERM and SIGHUP too.
 - `prepare-undo` connects with the driver as `backup` does and only reads: for one document it scans the dump's `.bson.gz` for the id and reads production's document of that `_id` (or scans production's collection for it when the dump has none), and for a collection it hashes every document and reads the index names on both sides (`servers/prod-mongo/undo.mjs`).
   It writes the dump's document as canonical Extended JSON (or its `_id` alone, for a delete) to `undo/<at>/<collection>.json` and the full comparison to `undo/<at>/report.json` in the dump's folder, and answers with a `mongoimport --mode upsert` or `--mode delete`, or a `mongorestore --drop` of the one collection, in a fenced block that reads Daniel's own connection string at a `read -rs` prompt; it starts neither tool, and when production already matches the dump it writes nothing.
+- `diff-backups` reads only two verified dumps under the folder, no database and no child process: it takes every document's hash in each, as a rehearsal does (`servers/prod-mongo/changes.mjs`), writes the comparison with every id to `diffs/<from>.json` in the newer dump's folder and answers with counts, ids (at most 50 of each kind, fewer in an answer that would pass 10,000 characters), field names and index names (`servers/prod-mongo/diff.mjs`).
+- `check-integrity` takes only a checkout of Conventioner as its worktree, as `rehearse-migrations` does, and resolves the ref the same way; it reads `back-end/integrity/invariants.json` at that commit with `git show`, refuses a malformed or writing file before it connects, then runs each invariant's pipeline on production with the driver and answers PASS or FAIL with counts and ids, or ERROR with why it could not run (`servers/prod-mongo/integrity.mjs`); it takes no lock and writes no file but what its `git fetch` updates in the checkout's `.git` (`docs/integrity.md`).
 - Every child process gets an environment built from a short list (`childEnv`, `servers/prod-mongo/children.mjs`), never the server's own, and every child's error reaches an answer only scrubbed of connection strings, the secret and its hosts.
 - Only an ops launch starts it: every other session's settings deny a shell command that runs a `start-server.mjs` (with `node`, `bun`, `deno` or `env`, or by its path, though no file here is executable), one that names the server's body (`servers/prod-mongo/prod-mongo-mcp.mjs`, whose start a `node -e` import could call), the launcher's settings (`scripts/settings.mjs`) or the 1Password read every server body shares (`servers/op-secret.mjs`, whose `readSecrets` takes any reference) after `node`, or behind `env`, `bun` or `deno`, and a `claude` given a production toolkit by `--plugin-dir` or `--mcp-config`; reading the files stays allowed, and the refusal probe (`team-load-check --probe`) proves each worker role's shell is refused the body's import and the 1Password read's.
   The 1Password read every server body shares (`servers/op-secret.mjs`) checks that it runs in an ops launch: it exits 1 before it runs `op` unless `AGENT_TEAM_ROLE` is `ops`, which `bin/team-worker` gives an ops launch in its settings and in each server's environment.
@@ -56,7 +60,7 @@ Each launch raises one 1Password prompt, even for a session that only drills, li
 
 ## What it leaves behind
 
-- On disk, only under `~/conventioner-backups` (mode 0700): each dump's folder, `<stamp>/`, holding `manifest.json`, `dump/conventioner/` (each collection's `.bson.gz` and `.metadata.json.gz`), `drills/<at>.json`, each drill's verdict, `rehearsals/<at>/`, each rehearsal's logs and `report.json`, and `undo/<at>/`, each prepared undo's `report.json` and, for one document, the file it imports, every directory 0700 and every file 0600.
+- On disk, what a rehearsal's or an integrity check's `git fetch` updates in the session checkout's `.git`, and otherwise only under `~/conventioner-backups` (mode 0700): each dump's folder, `<stamp>/`, holding `manifest.json`, `dump/conventioner/` (each collection's `.bson.gz` and `.metadata.json.gz`), `drills/<at>.json`, each drill's verdict, `rehearsals/<at>/`, each rehearsal's logs and `report.json`, `diffs/<from>.json`, each comparison with an older dump, and `undo/<at>/`, each prepared undo's `report.json` and, for one document, the file it imports, every directory 0700 and every file 0600.
   A dump that fails its check leaves nothing; a server killed mid-dump may leave a `.<stamp>.partial/`, which `list-backups` names as left unfinished.
   The toolkit never deletes a dump: `backup` and `list-backups` name those past the rule that keeps the 5 newest verified ones, for Daniel to delete by hand.
 - In Docker, nothing once a drill ends: its throwaway (`prod-mongo-drill-<hex>`, labelled `owner=agent-team`, `kind=drill`, `toolkit=prod-mongo` and an `expires` an hour on) is removed on every path, on SIGINT, SIGTERM and SIGHUP too, and one whose drill was killed outright ends itself within the hour; the next drill or rehearsal removes any container, network or image of the toolkit past its `expires` (`sops/docker.md`).
@@ -80,7 +84,7 @@ Each launch raises one 1Password prompt, even for a session that only drills, li
 `tests/run toolkits` starts this server exactly as `.mcp.json` declares it, with `op` stubbed, a throwaway MongoDB 8.0 in Docker for production and another to restore into, the lock's Database Tools from the test's own `PATH` (CI's `toolkits` job installs them), and spies on `mongodump`, `mongorestore`, `mongoimport` and `docker` first on the server's `PATH` (`tests/toolkits/prod-mongo.test.mjs`).
 It checks the tool set, each tool's answers and files with their modes, that the connection string never reaches an argument list, an environment, a file or an answer, the backups folder's rules, the drill's container and its removal on every path, and the scripts by hand.
 The rehearsal's tests run on a fixture Conventioner repository (a pinned Python back end and migrations that change, leak, write in a dry run, fail and probe the network) and check the answer quotes no log line, that a migration reaches nothing but its throwaway, each stop, and that nothing is left in Docker; the undo's run each prepared command with bash against the "production" MongoDB, as Daniel would, and check it then matches the dump, and that the tool's own call wrote nothing there.
-`evals/` holds the skill's eval cases (`claude plugin eval`): each prompt is a rendered ops brief, and every `prod-mongo` call is answered by a fixed mock (`evals/mocks/prod-mongo/`, one case's own under `evals/<case>/mocks/`), never by the real server, which a run starts only with `--allow-real-servers` or `--mocks off`.
+`evals/` holds the skills' eval cases (`claude plugin eval`): each prompt is written as an ops brief, and every `prod-mongo` call is answered by a fixed mock (`evals/mocks/prod-mongo/`, one case's own under `evals/<case>/mocks/`), never by the real server, which a run starts only with `--allow-real-servers` or `--mocks off`.
 `evals/mocks/prod-mongo/_tools.json` is the server's own `tools/list`, which the toolkit test above keeps in step.
 Run them against this directory, keeping the report local: `claude plugin eval toolkits/prod-mongo --no-publish`.
 Results go to `evals/results/`, which is gitignored.

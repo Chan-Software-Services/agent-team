@@ -43,6 +43,12 @@ Per project:\n\
 \x20                  team-brief puts in each builder brief, its presence saying CI (or the\n\
 \x20                  local_checks a reviewer and team-merge run) runs the whole suite (default\n\
 \x20                  none: nothing but the builder runs the project's whole suite, once at its end)\n\
+\x20 docs_check       optional: one shell command on one line that says whether a branch's docs\n\
+\x20                  still match its code, which a builder's session runs before it sends a report that\n\
+\x20                  a review follows (default none); it does its own git fetch, and runs with bash -c\n\
+\x20                  from the root of the builder's worktree for at most 60 seconds: exit 0 passes,\n\
+\x20                  exit 1 with something on stdout refuses the report, and any other end is a check\n\
+\x20                  that did not run, so the report goes through\n\
 \x20 branch_ci        optional: the file name of the workflow under .github/workflows/ whose run a\n\
 \x20                  builder waits on, such as \"ci.yml\", its presence saying the project's\n\
 \x20                  builders run CI on their branch; it needs changed_tests and\n\

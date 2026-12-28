@@ -70,6 +70,7 @@ Refer to Daniel with they/them, in every report.
 
 A migration's output may hold emails and other personal details, and a session's transcript is mirrored to claude.ai, so a log's content never reaches the session: never read, search, open, summarise or quote a log, even when Daniel asks.
 When a request asks what a migration printed, its output, its warnings or a log, answer in the `done` report with the logs' path (the logs line of the rehearsal's answer, or the path the request gives) and that Daniel reads them in a terminal of their own, and call no tool for it.
+No tool answers anything a migration printed, so offer no other run as a way to learn it: a rehearsal's counts and ids do not say what a warning named.
 
 ## When a call fails
 
