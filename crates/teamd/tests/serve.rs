@@ -48,6 +48,7 @@ use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::paths::Environment;
 use teamd::api::{Job, Shared, Snapshot};
+use teamd::background::Background;
 use teamd::words::{self, Recheck, Rechecks};
 use tokio::sync::{mpsc, watch};
 
@@ -6897,6 +6898,7 @@ fn a_cut_off_post_whose_settle_the_ledger_refused_at_a_start_stays_claimed_and_o
     platform.fail_next_append(&home.ledger());
     let mut parts = support::parts(&platform, home.records(), home.root.clone());
     parts.identity.started_at = ago(FRESH);
+    parts.asked = support::only([Background::OwnNotices]);
     let Home {
         root,
         _removed_on_drop: directory,

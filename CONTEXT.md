@@ -246,6 +246,13 @@ _Avoid_: interface adapter, `adapter-discord`, `adapter-web`
 **Door job**:
 A piece of work `teamd` queues for a door on the event stream (read a word's source, post, edit), done by the door and answered with its result.
 
+**Background job**:
+Work `teamd` starts by itself, at its start, at a heartbeat mark or on an event, and not to answer a request.
+_Avoid_: loop, for one that runs once
+
+**Test home**:
+The one layout of a machine and its team home that every test of `teamd` starts the engine from.
+
 **Topic note**:
 A memory file, `topic-<name>.md`, that lists the memories of one area, one line each; a project's `MEMORY.md` lists its topic notes.
 

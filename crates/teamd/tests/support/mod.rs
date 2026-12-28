@@ -1,6 +1,7 @@
 #![allow(dead_code, reason = "each test file uses its own part of this module")]
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -19,6 +20,7 @@ use team_platform::Platform;
 use team_platform::fake::FakePlatform;
 use team_platform::socket::Peer;
 use teamd::api::{Identity, Job, Shared};
+use teamd::background::{Asked, Background};
 use teamd::lease::{LeasePorts, PortsFactory};
 use teamd::service::{self, Flow, Outside, Parts, Running};
 use teamd::words::Recheck;
@@ -75,6 +77,10 @@ impl Gate {
     }
 }
 
+pub fn only<const JOBS: usize>(jobs: [Background; JOBS]) -> Asked {
+    Asked::Only(BTreeSet::from(jobs))
+}
+
 pub fn parts(platform: &Arc<FakePlatform>, home: PathBuf, code: PathBuf) -> Parts {
     Parts {
         platform: platform.clone(),
@@ -95,8 +101,7 @@ pub fn parts(platform: &Arc<FakePlatform>, home: PathBuf, code: PathBuf) -> Part
         settle_wait: team_core::door::SETTLE_WAIT,
         wait_cap: None,
         notice_poll: team_core::sessions::POLL_EVERY,
-        lease_watch: false,
-        inbox: false,
+        asked: only([]),
         merge_list: teamd::merge_list::Spacing::default(),
         clock: Arc::new(SystemClock),
     }
@@ -164,6 +169,7 @@ impl Layout {
     }
 
     pub fn serve(self, parts: Parts) -> Served {
+        let rechecked = parts.asked.holds(Background::WordRechecks);
         let log = Log::default();
         let (stop, stopped) = oneshot::channel();
         let (ready, listening) = std_mpsc::channel();
@@ -184,14 +190,7 @@ impl Layout {
                     })
                     .build()
                     .expect("a runtime");
-                runtime.block_on(service::serve_on(
-                    parts,
-                    Stage {
-                        stopped,
-                        ready,
-                        wanted: None,
-                    },
-                ))
+                runtime.block_on(service::serve_on(parts, Stage { stopped, ready }))
             })
         };
         let Ok((shared, wanted)) = listening.recv_timeout(LISTEN_WAIT) else {
@@ -208,21 +207,22 @@ impl Layout {
             stop: Some(stop),
             server: Some(server),
         };
-        assert_eq!(
-            served.rechecks(),
-            [Recheck::All],
-            "teamd's start reads the words once"
-        );
+        if !rechecked {
+            assert_eq!(
+                served.rechecks(),
+                [Recheck::All],
+                "teamd's start reads the words once"
+            );
+        }
         served
     }
 }
 
-type Heard = (Arc<Shared>, mpsc::UnboundedReceiver<Recheck>);
+type Heard = (Arc<Shared>, Option<mpsc::UnboundedReceiver<Recheck>>);
 
 struct Stage {
     stopped: oneshot::Receiver<()>,
     ready: std_mpsc::Sender<Heard>,
-    wanted: Option<mpsc::UnboundedReceiver<Recheck>>,
 }
 
 impl Outside for Stage {
@@ -236,18 +236,9 @@ impl Outside for Stage {
         )
     }
 
-    fn rechecks(
-        &mut self,
-        wanted: mpsc::UnboundedReceiver<Recheck>,
-    ) -> Option<mpsc::UnboundedReceiver<Recheck>> {
-        self.wanted = Some(wanted);
-        None
-    }
-
     fn ready(&mut self, shared: &Arc<Shared>) {
-        if let Some(wanted) = self.wanted.take() {
-            let _ignored = self.ready.send((Arc::clone(shared), wanted));
-        }
+        let heard = (Arc::clone(shared), shared.rechecks.take_wanted());
+        let _ignored = self.ready.send(heard);
     }
 
     async fn next(&mut self, _running: &Running<'_>) -> Flow {
@@ -260,7 +251,7 @@ pub struct Served {
     pub layout: Layout,
     pub shared: Arc<Shared>,
     pub log: Log,
-    rechecks: Mutex<mpsc::UnboundedReceiver<Recheck>>,
+    rechecks: Mutex<Option<mpsc::UnboundedReceiver<Recheck>>>,
     stop: Option<oneshot::Sender<()>>,
     server: Option<JoinHandle<Result<(), Error>>>,
 }
@@ -292,6 +283,9 @@ impl Served {
 
     pub fn rechecks(&self) -> Vec<Recheck> {
         let mut wanted = self.rechecks.lock().unwrap_or_else(PoisonError::into_inner);
+        let wanted = wanted
+            .as_mut()
+            .expect("a test that names WordRechecks reads no signal of its own");
         std::iter::from_fn(|| wanted.try_recv().ok()).collect()
     }
 

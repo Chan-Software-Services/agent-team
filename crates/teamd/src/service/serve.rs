@@ -12,7 +12,7 @@ use team_core::sessions::Poll;
 use team_core::writer::{self, Writer};
 use team_model::error::{Error, TeamdReason};
 use tokio::sync::{Notify, mpsc, watch};
-use tokio::task::{AbortHandle, JoinHandle, JoinSet};
+use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::Instant;
 use tokio::time::error::Elapsed;
 
@@ -22,6 +22,7 @@ use crate::api::{
     self, Activity, HarnessFactory, Identity, Job, Observe, Publisher, Shared, SharedClock,
     SharedPlatform, Snapshot, VcsFactory,
 };
+use crate::background::{Asked, Background, Runner};
 use crate::doors::Doors;
 use crate::inbox::Keeper;
 use crate::lease::{LeaseService, PortsFactory};
@@ -49,8 +50,7 @@ pub struct Parts {
     pub settle_wait: Duration,
     pub wait_cap: Option<Duration>,
     pub notice_poll: Duration,
-    pub lease_watch: bool,
-    pub inbox: bool,
+    pub asked: Asked,
     pub merge_list: crate::merge_list::Spacing,
     pub clock: SharedClock,
 }
@@ -134,6 +134,7 @@ pub enum Flow {
 pub struct Running<'engine> {
     pub shared: &'engine Arc<Shared>,
     pub draining: bool,
+    runner: &'engine Runner,
     queue_beat: &'engine Notify,
     beats: &'engine watch::Sender<Option<u32>>,
     scheduled: &'engine watch::Sender<ScheduleStatus>,
@@ -145,11 +146,13 @@ impl Running<'_> {
         shared.rechecks.want(Recheck::Deferred);
         shared.inbox.beat();
         self.queue_beat.notify_one();
-        tokio::spawn(notices::beat(Arc::clone(shared)));
-        tokio::spawn(uptime::beat(Arc::clone(shared)));
-        tokio::spawn(crate::day_roll::beat(Arc::clone(shared)));
-        tokio::spawn(findings::beat(Arc::clone(shared)));
-        tokio::spawn(queue_verbs::beat(Arc::clone(shared)));
+        let engine = || Arc::clone(shared);
+        let runner = self.runner;
+        runner.start(Background::BeatNotices, || notices::beat(engine()));
+        runner.start(Background::Uptime, || uptime::beat(engine()));
+        runner.start(Background::DayRoll, || crate::day_roll::beat(engine()));
+        runner.start(Background::Findings, || findings::beat(engine()));
+        runner.start(Background::Proposals, || queue_verbs::beat(engine()));
     }
 
     pub fn publish(&self, beating: Option<u32>, status: ScheduleStatus) {
@@ -166,14 +169,6 @@ pub trait Outside {
     fn ready(&mut self, _shared: &Arc<Shared>) {}
 
     fn stopping(&mut self) {}
-
-    #[cfg(feature = "fake")]
-    fn rechecks(
-        &mut self,
-        wanted: mpsc::UnboundedReceiver<Recheck>,
-    ) -> Option<mpsc::UnboundedReceiver<Recheck>> {
-        Some(wanted)
-    }
 
     fn next(&mut self, running: &Running<'_>) -> impl Future<Output = Flow>;
 }
@@ -240,10 +235,8 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     let (status, beat) = outside.standing();
     let (scheduled, schedule) = watch::channel(status);
     let (beats, beating) = watch::channel(beat);
-    let lease_on = parts.lease_watch;
-    let inbox_on = parts.inbox;
+    let runner = Runner::new(parts.asked.clone(), STOP);
     let merge_spacing = parts.merge_list;
-    let (rechecks, wanted) = Rechecks::channel();
     let shared = Arc::new(assemble(
         parts,
         Channels {
@@ -253,57 +246,43 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
             schedule,
             beating,
             doors,
-            rechecks,
+            rechecks: Rechecks::keeping_what_is_wanted(),
         },
     ));
     let (stop, stopping) = watch::channel(false);
-    let notifying = tokio::spawn(reports::send_notices(
-        Arc::clone(&shared),
-        notices,
-        stopping.clone(),
-        notice_poll,
-    ));
-    let watching = lease_on.then(|| {
-        tokio::spawn(lease_watch::run(
-            shared.lease.clone(),
-            lease_watch::INTERVAL,
-            stopping.clone(),
-        ))
+    let engine = || Arc::clone(&shared);
+    let until = || stopping.clone();
+    runner.start(Background::CoordinatorNotices, || {
+        reports::send_notices(engine(), notices, until(), notice_poll)
     });
-    let keeping =
-        inbox_on.then(|| tokio::spawn(crate::inbox::keep(Arc::clone(&shared), stopping.clone())));
-    let merging = inbox_on.then(|| {
-        tokio::spawn(crate::merge_list::keep(
-            Arc::clone(&shared),
-            merge_spacing,
-            stopping.clone(),
-        ))
+    runner.start(Background::LeaseWatch, || {
+        lease_watch::run(shared.lease.clone(), lease_watch::INTERVAL, until())
+    });
+    runner.start(Background::Inbox, || crate::inbox::keep(engine(), until()));
+    runner.start(Background::MergeList, || {
+        crate::merge_list::keep(engine(), merge_spacing, until())
     });
     let queue_beat = Arc::new(Notify::new());
-    let queueing = tokio::spawn(queue::keep(
-        Arc::clone(&shared),
-        Arc::clone(&queue_beat),
-        stopping.clone(),
-    ));
-    let filing = tokio::spawn(memory::finish(Arc::clone(&shared)));
-    let recording = tokio::spawn(preferences::finish(Arc::clone(&shared)));
-    #[cfg(feature = "fake")]
-    let wanted = outside.rechecks(wanted);
-    #[cfg(not(feature = "fake"))]
-    let wanted = Some(wanted);
-    let rechecking = wanted.map(|wanted| {
-        tokio::spawn(crate::words::rechecking(
-            Arc::clone(&shared),
-            wanted,
-            stopping.clone(),
-        ))
+    runner.start(Background::Queue, || {
+        queue::keep(engine(), Arc::clone(&queue_beat), until())
+    });
+    runner.start(Background::StagedMemories, || memory::finish(engine()));
+    runner.start(Background::PreferencesRecord, || {
+        preferences::finish(engine())
+    });
+    runner.start(Background::WordRechecks, || {
+        let wanted = shared.rechecks.take_wanted();
+        let (shared, stopping) = (engine(), until());
+        async move {
+            if let Some(wanted) = wanted {
+                crate::words::rechecking(shared, wanted, stopping).await;
+            }
+        }
     });
     shared.rechecks.want(Recheck::All);
-    let owning = tokio::spawn(notices::move_and_own(
-        Arc::clone(&shared),
-        interrupted,
-        notices::hold(),
-    ));
+    runner.start(Background::OwnNotices, || {
+        notices::move_and_own(engine(), interrupted, notices::hold())
+    });
     let mut connections = JoinSet::new();
     let mut draining: Option<Draining> = None;
     tracing::info!("serving {} on {}", home.display(), socket.display());
@@ -312,6 +291,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
         let running = Running {
             shared: &shared,
             draining: draining.is_some(),
+            runner: &runner,
             queue_beat: &queue_beat,
             beats: &beats,
             scheduled: &scheduled,
@@ -328,7 +308,9 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
             },
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
             Some(interrupted) = late_interrupted.recv() => {
-                tokio::spawn(notices::own(Arc::clone(&shared), interrupted));
+                runner.start(Background::LateNotices, || {
+                    notices::own(Arc::clone(&shared), interrupted)
+                });
             }
             drained = until_drained(&mut draining), if draining.is_some() => {
                 if drained.is_err() {
@@ -358,32 +340,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     drop(listener);
     remove_socket(shared.platform.as_ref(), &socket);
     stop.send_replace(true);
-    let mut loops = Vec::new();
-    loops.extend(rechecking.map(|rechecking| ("the re-check of Daniel's words", rechecking)));
-    loops.extend(keeping.map(|keeping| ("the inbox's keeping", keeping)));
-    loops.extend(merging.map(|merging| ("the merge list's keeping", merging)));
-    loops.push(("the queue's keeping", queueing));
-    loops.push(("the filing of staged memories", filing));
-    loops.push(("the writing of the preferences record", recording));
-    loops.push(("the notices to the coordinator", notifying));
-    if !owning.is_finished() {
-        owning.abort();
-    }
-    end_loops(loops).await;
-    let written = end_writer(&jobs, writing).await;
-    if let Some(watching) = watching {
-        let watch_stop = watching.abort_handle();
-        if tokio::time::timeout(STOP.lease_watch, watching)
-            .await
-            .is_err()
-        {
-            watch_stop.abort();
-            tracing::warn!(
-                "the lease watch was still reading {} seconds after teamd stopped serving",
-                STOP.lease_watch.as_secs()
-            );
-        }
-    }
+    let written = runner.end(end_writer(&jobs, writing)).await;
     let drained = tokio::time::timeout(STOP.connections, async {
         while connections.join_next().await.is_some() {}
     })
@@ -431,27 +388,6 @@ async fn until_drained(draining: &mut Option<Draining>) -> Result<(), Elapsed> {
     match draining {
         Some(draining) => draining.await,
         None => future::pending().await,
-    }
-}
-
-async fn end_loops(loops: Vec<(&'static str, JoinHandle<()>)>) {
-    let stops: Vec<AbortHandle> = loops.iter().map(|(_, task)| task.abort_handle()).collect();
-    let ended = tokio::time::timeout(STOP.loops, async {
-        for (named, task) in loops {
-            if let Err(error) = task.await {
-                tracing::warn!("{named} ended badly: {error}");
-            }
-        }
-    })
-    .await;
-    if ended.is_err() {
-        tracing::warn!(
-            "teamd's loops had not ended {} seconds after it stopped serving, so they are cut",
-            STOP.loops.as_secs()
-        );
-        for stop in stops {
-            stop.abort();
-        }
     }
 }
 

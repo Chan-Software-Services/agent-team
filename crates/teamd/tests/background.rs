@@ -19,6 +19,7 @@ use team_platform::Platform;
 use team_platform::fake::FakePlatform;
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
 use team_vcs::types::{Login, LoginKind, RateLimit};
+use teamd::background::Background;
 use teamd::lease::{LeasePorts, PortsFactory};
 
 const MACHINE: &str = "home-pc";
@@ -121,7 +122,7 @@ fn the_lease_watch_keeps_a_probe_written_while_it_cannot_read_origin() {
 
     let mut parts = layout.parts();
     parts.lease = unreachable_origin(&platform);
-    parts.lease_watch = true;
+    parts.asked = support::only([Background::LeaseWatch]);
     let served = layout.serve(parts);
     assert!(
         watch_write.reached(WAIT),
