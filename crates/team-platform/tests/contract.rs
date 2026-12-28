@@ -21,3 +21,8 @@ impl Subject for Fake {
 }
 
 team_platform::contract_suite!(Fake);
+
+#[test]
+fn a_short_child_that_ends_late_is_not_read_as_held() {
+    team_platform::contract::a_short_child_that_ends_late_is_not_read_as_held::<Fake>();
+}

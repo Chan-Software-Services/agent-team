@@ -45,7 +45,8 @@ def task_branch_task:
 # worktree on a task's branch, or a ticket branch of it, whose task has no closed event and no
 # open worktree of that project and ticket (null for a task's branch), as half open, by task
 # number, then project. The program reads the ledger as bin/lib/reading.sh does (READING_HELD),
-# through ledger_jq with this module and stack included:
+# through ledger_read open with this module and stack included, whose lines hold each closed
+# task's closed event, but few of its others:
 #   ledger_events as $events | ($events | by_task) as $tasks
 #   | held_worktrees($tasks; [open_worktrees($events | open_task_events | .[]; $home)]; $worktrees)
 def held_worktrees($tasks; $open; $worktrees):
@@ -338,7 +339,9 @@ def capacity_reading($in):
 # session list no longer has, a stack Docker no longer runs and a gate no longer running a pipeline
 # end, each one cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure}, seconds from the
 # first reading that saw it to the last, measure "docker" for a stack (docker stats' use) and
-# "footprint" for the rest; what a reading could not read (the session list, Docker) ends nothing.
+# "footprint" for the rest; a session's line also has session, the id it was kept under, and task,
+# the task the readings placed it in, so its peak joins its launch; what a reading could not read
+# (the session list, Docker) ends nothing.
 def capacity_track($live; $r):
   ($live // {}) as $live
   | $r.at as $at | ($at | fromdateiso8601) as $now
@@ -373,7 +376,8 @@ def capacity_track($live; $r):
             gate: $gate,
             limits: (($live.limits // {}) + ([$r.stacks[] | select(.project != null and .limits != null)
                                               | {key: .project, value: .limits}] | from_entries))},
-     costs: ((if $r.sessions then [$gone_sessions[] | cost(.kind)] else [] end)
+     costs: ((if $r.sessions then [$gone_sessions | to_entries[] | .key as $id | .value | cost(.kind) + {session: $id, task}]
+              else [] end)
              + (if $r.docker then [$gone_stacks[] | cost(.kind)] else [] end)
              + (if $was_gate != null and ($r.gate.running | not) then
                   [$was_gate | .cpu_seconds = ([.cpu_seconds - .cpu_first, 0] | max) | cost("gate")]

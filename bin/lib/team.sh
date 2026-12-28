@@ -5,8 +5,9 @@
 # Before anything else, a working directory that no longer exists (a folder deleted under the
 # caller's shell) is left for HOME, saying so on stderr, since Claude Code, Node and others fail
 # without one. It then applies bin/lib/platform.sh (Bash 5 or later; on macOS, Homebrew's GNU tools
-# first on PATH), and after --help puts the tool directories of bin/lib/tools.lock on PATH
-# (team_tool_path), exported, so every script and every session it starts runs with that one PATH.
+# first on PATH), and after --help puts the tool directories of bin/lib/tools.lock, which
+# bin/lib/tool-dirs holds, on PATH (team_tool_path), exported, so every script and every session it
+# starts runs with that one PATH.
 # It sets TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under HOME) and
 # TEAM_HOME_FROM, answers --help with the calling script's header (then runs the script's help_more,
 # if it defined one before sourcing), and provides die, usage_error, team_project, daniel_zone,
@@ -14,37 +15,44 @@
 # ledger_append, teamd_run, ledger_push, records_push, task_events, task_event_array,
 # known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files,
 # script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir, times_ms,
-# machine_name, os_release, team_os, host_headless, boot_time, running_pids, op_approver_refusal,
-# claude_cache_dir, tool_dirs, team_tool_path, fence_reason, offline_since, offline_hold,
-# lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs,
-# path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check,
-# worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded,
-# detached, docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry,
-# pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths,
-# snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin,
-# borrow_objects, only_records, records_list, records_pathspecs, origin_git, origin_reason,
-# commit_records, records_pushed, records_push_locked, fast_forward, follow_base, render_template,
-# own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos,
-# review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json,
-# registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix,
-# team_home_url, attribution_lines, strip_attribution, live_sessions, session_context,
-# machine_level, image_magic, image_type, discord_token, discord_api, discord_link, daniel_message,
-# assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules,
-# base_merge, host_merge, breaker_trips, clean_base_merges, queue_commit_problems,
-# queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked, merge_lock_held,
-# merge_locks_held, pr_task, review_refusal, pr_part, guarded_path_reasons, pr_file_reasons,
-# tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size,
-# story_file and findings_file, and sets IMAGE_TYPE, DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER,
-# PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL,
-# OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and LEDGER_TASKS, LEDGER_KINDS and
-# LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
+# machine_name, os_release_value, os_release, os_name, team_os, host_headless, boot_time,
+# running_pids, op_approver_refusal, claude_cache_dir, tool_dir_list, tool_dirs, team_tool_path,
+# fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal,
+# capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, plain_path,
+# worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch,
+# worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached,
+# docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry, pool_slot,
+# pool_slots, pool_trusted, pool_add_worktree, slot_changes, file_text, secret_targets,
+# secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot,
+# wip_origin, borrow_objects, only_records, records_list, records_pathspecs, origin_git,
+# origin_reason, commit_records, records_pushed, records_push_locked, fast_forward, follow_base,
+# render_template, own_project, own_projects, own_bar, advisory_checks, review_app,
+# review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api,
+# default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin,
+# pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions,
+# session_context, machine_level, image_magic, image_type, discord_token, discord_api, discord_link,
+# daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github,
+# base_rules, base_rules_once, base_merge, host_merge, breaker_trips, clean_base_merges,
+# queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked,
+# merge_locks_open, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part,
+# guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json,
+# pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
+# DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL,
+# TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
+# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, TEAMD_OUT for teamd_run,
+# OS_RELEASE_VALUE for os_release_value, OS_NAME for os_name, TOOL_DIRS for tool_dir_list, FILE_TEXT
+# for file_text, SECRET_TARGETS and SECRET_TARGETS_TEXT for secret_targets, which it sets empty and
+# never exports, and three it sets empty, for a run that keeps one answer for all its reads to set,
+# as only team-snapshot does, never exported: DEFAULT_EVENTS_FILE for default_events_json,
+# BASE_RULES_DIR for base_rules_once and MERGE_LOCKS_HELD for merge_lock_held.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins'
 # functions and arrays, and bin/lib/temp-files.sh, whose header lists its own: team_mktemp,
-# team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap, team_exit_action and
-# session_tmp_dir; and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path,
-# door_discord_path, teamd_build, teamd_stale, teamd_current, teamd_sources_changed, teamd_prebuild
-# and teamd_move, and TEAM_CODE, the code checkout, and TEAM_SNAPSHOT; and bin/lib/ledger-read.sh,
-# whose header lists its own: ledger_jq and ledger_read;
+# team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap, team_exit_action,
+# session_tmp_dir and session_cache_dir; and bin/lib/teamd.sh, whose header lists its own:
+# teamd_path, team_cli_path, door_discord_path, teamd_build, teamd_unset_cargo_tmpdir, teamd_stale,
+# teamd_current, teamd_sources_changed, teamd_prebuild and teamd_move, and TEAM_CODE, the code
+# checkout, and TEAM_SNAPSHOT; and bin/lib/ledger-read.sh, whose header lists its own: ledger_jq and
+# ledger_read;
 # and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided,
 # guard_at, guard_failed and guard_outcome;
 # and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its
@@ -53,6 +61,12 @@
 # that sets team_guard (below) exits 2 for every exit of its but 0.
 # shellcheck shell=bash
 
+# This library's directory, which holds the ledger contract: code, never the team home's data. Here
+# it is as the caller named it, and below it is made absolute. Every script's start runs both, so
+# neither starts a process for an absolute path. Read by Bash 3.2 too.
+TEAM_LIB=${BASH_SOURCE[0]%/*}
+[[ $TEAM_LIB != "${BASH_SOURCE[0]}" ]] || TEAM_LIB=.
+
 # A guard hook decides or refuses: a PreToolUse hook of bin/hooks/ sets team_guard to its name
 # before sourcing, and bin/lib/guard.sh, sourced first, gives it its checks report and the EXIT
 # trap that ends any exit of its but 0 and 2, this library's own refusals and a failed command
@@ -60,7 +74,7 @@
 # even where its settings entry does not block on a failure. Read by Bash 3.2 too.
 if [[ -n ${team_guard:-} ]]; then
   # shellcheck source=bin/lib/guard.sh
-  source "$(dirname "${BASH_SOURCE[0]}")/guard.sh"
+  source "$TEAM_LIB/guard.sh"
 fi
 
 # PWD names a directory other than ".", or none, once the one the shell is in is deleted. Read by
@@ -70,8 +84,14 @@ if [[ -z ${PWD:-} || ! $PWD -ef . ]]; then
   cd "$HOME" || exit 1
 fi
 
+# An absolute path with no empty, . or .. part is what cd and pwd print for it, a link in it
+# included. Read by Bash 3.2 too.
+if [[ $TEAM_LIB != /* || $TEAM_LIB/ == *//* || $TEAM_LIB/ == */./* || $TEAM_LIB/ == */../* ]]; then
+  TEAM_LIB=$(cd "$TEAM_LIB/" && pwd)
+fi
+
 # shellcheck source=bin/lib/platform.sh
-source "$(dirname "${BASH_SOURCE[0]}")/platform.sh"
+source "$TEAM_LIB/platform.sh"
 
 # The team home, where the records live: TEAM_HOME when set; else the first line of
 # ~/.config/agent-team/home, a path relative to HOME unless it is absolute; never the code
@@ -98,8 +118,6 @@ elif [[ -z ${TEAM_HOME:-} ]]; then
   TEAM_HOME_FROM=none TEAM_HOME=''
   TEAM_HOME_PROBLEM="neither TEAM_HOME nor ~/.config/agent-team/home names the team home; $TEAM_HOME_FIX"
 fi
-# This library's directory, which holds the ledger contract: code, never the team home's data.
-TEAM_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # The GitHub logins, the worker login's and the owner's: where each lives and how a script runs gh
 # on it.
 # shellcheck source=bin/lib/github-login.sh
@@ -587,7 +605,7 @@ local_path() {
 # scripts that archive, and their docs, point here.
 # One find looks at the whole directory first, asking of each path what the rules below ask, and a
 # rule's own walk runs only when some path answered it, so a directory of plain text costs that look
-# and the two walks that read its files.
+# and one walk that lists its files, whose bytes and names are then looked at.
 # A missing directory has none: archive_left_out <dir>
 archive_left_out() {
   (
@@ -689,16 +707,28 @@ archive_left_out() {
     # crowd_count[<dir>]: how many files <dir> holds through its subdirectories, none inside what
     # skip or a directory rule names, counted in one walk; a directory holding none has no entry,
     # and none has when seen holds at most 200 letters, so at most 200 files (it has a letter or
-    # more for each).
-    local -A crowd_count=()
-    local crowd_dir
-    while IFS= read -r -d '' crowd_dir; do
+    # more for each). The walk prints the directory of each file, and a run of the same directory
+    # adds its length once to that one and each above it. crowd_names holds each directory counted
+    # and crowd_subs_of[<dir>] the places there of those right under <dir>, "." being the root,
+    # noted when a directory is first counted, so no later step goes through them all for one.
+    local -A crowd_count=() crowd_subs_of=()
+    local crowd_dir crowd_up crowd_i crowd_run=0 crowd_files=() crowd_names=()
+    ((${#seen} <= 200)) || mapfile -d '' -t crowd_files < <(walk . ! -type d -printf '%h\0')
+    for crowd_i in "${!crowd_files[@]}"; do
+      crowd_dir=${crowd_files[crowd_i]} crowd_run=$((crowd_run + 1))
+      [[ $crowd_dir != "${crowd_files[crowd_i + 1]:-}" ]] || continue
       crowd_dir=${crowd_dir#.} crowd_dir=${crowd_dir#/}
       while [[ -n $crowd_dir ]]; do
-        crowd_count[$crowd_dir]=$((${crowd_count[$crowd_dir]:-0} + 1))
-        if [[ $crowd_dir == */* ]]; then crowd_dir=${crowd_dir%/*}; else crowd_dir=''; fi
+        if [[ $crowd_dir == */* ]]; then crowd_up=${crowd_dir%/*}; else crowd_up=''; fi
+        if [[ -z ${crowd_count[$crowd_dir]:-} ]]; then
+          crowd_subs_of[${crowd_up:-.}]+=" ${#crowd_names[@]}"
+          crowd_names+=("$crowd_dir")
+        fi
+        crowd_count[$crowd_dir]=$((${crowd_count[$crowd_dir]:-0} + crowd_run))
+        crowd_dir=$crowd_up
       done
-    done < <(((${#seen} <= 200)) || walk . ! -type d -printf '%h\0')
+      crowd_run=0
+    done
     # crowd_cut <dir>: leave <dir> out, taking what it still holds off its count and each
     # enclosing directory's.
     local -a crowded_dirs=()
@@ -721,9 +751,7 @@ archive_left_out() {
     crowded() {
       local crowd_at=$1 crowd_sub crowd_subs=() crowd_most crowd_left crowd_picked=() crowd_cap=10
       ((${crowd_count[$crowd_at]:-0} > 200)) || return 0
-      for crowd_sub in "${!crowd_count[@]}"; do
-        [[ $crowd_sub != "$crowd_at"/* || $crowd_sub == "$crowd_at"/*/* ]] || crowd_subs+=("$crowd_sub")
-      done
+      for crowd_i in ${crowd_subs_of[$crowd_at]:-}; do crowd_subs+=("${crowd_names[crowd_i]}"); done
       ((${#crowd_subs[@]} == 0)) || mapfile -d '' -t crowd_subs < <(printf '%s\0' "${crowd_subs[@]}" | sort -z)
       for crowd_sub in "${crowd_subs[@]}"; do crowded "$crowd_sub"; done
       [[ $crowd_at != work ]] || ((${crowd_count[work/probes]:-0} == 0)) || crowd_cap=${#crowd_subs[@]}
@@ -749,7 +777,7 @@ archive_left_out() {
       fi
     }
     while IFS= read -r -d '' crowd_dir; do crowded "$crowd_dir"; done < <(
-      for crowd_dir in "${!crowd_count[@]}"; do [[ $crowd_dir == */* ]] || printf '%s\0' "$crowd_dir"; done | sort -z
+      for crowd_i in ${crowd_subs_of[.]:-}; do printf '%s\0' "${crowd_names[crowd_i]}"; done | sort -z
     )
     # Each directory left out is named once, never inside another one left out, and no later rule
     # looks inside it.
@@ -778,40 +806,72 @@ archive_left_out() {
     }
     [[ $seen != *p* ]] || file_rule 'Playwright output' is_playwright is_trace
     [[ $seen != *b* ]] || file_rule 'build output' is_build_output is_bundle
+    # archive_files: the files whose bytes and names are looked at below, listed once: each that no
+    # rule above names and that is no image by its extension. A list that grows with the directory
+    # is read by mapfile, since read takes a pipe a byte at a time.
+    local -a archive_files=() archive_found=()
+    mapfile -d '' -t archive_files < <(walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -printf '%P\0')
     # An image by its extension, or by its first bytes, which image_magic reads only in the files
     # that could start with an image's signature: those grep takes for binary (a NUL byte, as tiff's
     # and ico's signatures hold) or empty, and the text files a line of which starts as png's,
     # jpeg's, gif's (GIF8, whatever byte follows), webp's (RIFF) or bmp's (BM) signature does, or
-    # that hold heif's ftyp, so a directory of other text starts no process per file. A file grep
-    # cannot read is left to the mirror, which names it (grep -s).
-    local -A image=() candidate=() secret=()
-    local path owner small=() signature=$'^(\x89PNG|\xff\xd8\xff|GIF8|RIFF|BM)|ftyp'
-    while IFS= read -r -d '' path; do image[$path]=1; done < <([[ $seen != *i* ]] || walk . -type f "${is_image[@]}" -printf '%P\0')
-    while IFS= read -r -d '' path; do candidate[$path]=1; done < <(
-      walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -printf '%P\0' |
+    # that hold heif's ftyp, so other text is not read a third time for them. A file grep cannot
+    # read is left to the mirror, which names it (grep -s).
+    local -A image=() candidate=() archive_over=() secret=()
+    local path type owner small=() signature=$'^(\x89PNG|\xff\xd8\xff|GIF8|RIFF|BM)|ftyp'
+    [[ $seen != *i* ]] || mapfile -d '' -t archive_found < <(walk . -type f "${is_image[@]}" -printf '%P\0')
+    for path in "${archive_found[@]}"; do image[$path]=1; done
+    archive_found=()
+    ((${#archive_files[@]} == 0)) || mapfile -d '' -t archive_found < <(
+      printf '%s\0' "${archive_files[@]}" |
         xargs -0r sh -c 'grep -sILZ -e "" -- "$@"; grep -slZE -e "$0" -- "$@"' "$signature" || true
     )
-    for path in "${!candidate[@]}"; do
-      [[ -z $(image_magic <"$path") ]] || image[$path]=1
-    done
+    for path in "${archive_found[@]}"; do candidate[$path]=1; done
+    # One subshell reads them all, and prints each path and then its type, empty for none.
+    ((${#candidate[@]} == 0)) || while IFS= read -r -d '' path && IFS= read -r -d '' type; do
+      [[ -z $type ]] || image[$path]=1
+    done < <(
+      for path in "${!candidate[@]}"; do
+        printf '%s\0' "$path"
+        image_magic <"$path" || true
+        printf '\0'
+      done
+    )
     ((${#image[@]} == 0)) || printf 'image\t%s\0' "${!image[@]}" | sort -z
-    while IFS= read -r -d '' path; do
+    archive_found=()
+    [[ $seen != *s* ]] || mapfile -d '' -t archive_found < <(walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -size +1048576c -printf '%P\0' | sort -z)
+    for path in "${archive_found[@]}"; do
+      archive_over[$path]=1
       [[ -n ${image[$path]:-} ]] || printf 'over 1 MiB\t%s\0' "$path"
-    done < <([[ $seen != *s* ]] || walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -size +1048576c -printf '%P\0' | sort -z)
-    while IFS= read -r -d '' path; do
-      [[ -n ${image[$path]:-} ]] || small+=("$path")
-    done < <(walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -size -1048577c -printf '%P\0' | sort -z)
+    done
+    for path in "${archive_files[@]}"; do
+      [[ -n ${image[$path]:-} || -n ${archive_over[$path]:-} ]] || small+=("$path")
+    done
     ((${#small[@]} == 0)) || while IFS= read -r path; do
       secret[$path]=1
       printf 'may hold a secret\t%s\0' "$path"
     done < <(printf '%s\0' "${small[@]}" | secret_paths | sort)
-    # An address the records hook refuses, read with refused_emails only in the files one grep
-    # finds an address in, the owner being the team home's git user.email, as the hook's is.
+    # A file with an address refused_emails records counts, the owner being the team home's git
+    # user.email, as the hook's is. One grep prints, for each address, its file's path, a NUL byte,
+    # the address and a line break, so archive_found holds the first path, and then an address and
+    # the next one's path a line below it. An address is judged once, wherever it stands.
     owner=$(git -C "$TEAM_HOME" config user.email 2>/dev/null) || owner=''
-    ((${#small[@]} == 0)) || while IFS= read -r -d '' path; do
-      [[ -n ${secret[$path]:-} || -z $(refused_emails records "${owner,,}" <"$path") ]] ||
-        printf 'email at a public provider\t%s\0' "$path"
-    done < <(printf '%s\0' "${small[@]}" | xargs -0r grep -slaEZ -e "$DATA_EMAIL" -- | sort -z || true)
+    local addr entry
+    local -A archive_kinds=() archive_refused=()
+    archive_found=()
+    ((${#small[@]} == 0)) || mapfile -d '' -t archive_found < <(
+      printf '%s\0' "${small[@]}" | xargs -0r grep -saoEZH -e "$DATA_EMAIL" -- || true
+    )
+    path=${archive_found[0]:-}
+    for entry in "${archive_found[@]:1}"; do
+      addr=${entry%%$'\n'*}
+      if [[ -z ${secret[$path]:-} && -z ${archive_refused[$path]:-} ]]; then
+        [[ -n ${archive_kinds[$addr]:-} ]] || archive_kinds[$addr]=$(email_kind "$addr" "${owner,,}")
+        [[ ${archive_kinds[$addr]} != provider ]] || archive_refused[$path]=1
+      fi
+      path=${entry#*$'\n'}
+    done
+    ((${#archive_refused[@]} == 0)) || printf 'email at a public provider\t%s\0' "${!archive_refused[@]}" | sort -z
   )
 }
 
@@ -839,7 +899,7 @@ rsync_rule() {
 # <listed>, when named, in that shell, so the caller learns that the copy begins:
 # archive_task_dir <dir> <project> <archive> [<times file> [<listed>]]
 archive_task_dir() {
-  local dir=$1 why path rules err reason
+  local dir=$1 why path archive_rules=() reason rc=0
   if [[ ! -d $dir ]]; then
     echo "$dir is missing, so nothing was archived from $2"
     return 1
@@ -847,11 +907,9 @@ archive_task_dir() {
     echo "$dir is empty, so nothing was archived from $2"
     return 1
   fi
-  rules=$(team_mktemp)
-  err=$(team_mktemp)
   while IFS=$'\t' read -r -d '' why path; do
     echo "left out of $3: $path ($why)"
-    rsync_rule "$path" >>"$rules"
+    archive_rules+=("$path")
   done < <(archive_left_out "$dir")
   if [[ -n ${4:-} ]]; then
     # Bash counts a process's time once it has waited for it.
@@ -859,14 +917,20 @@ archive_task_dir() {
     times >"$4"
     [[ -z ${5:-} ]] || "$5"
   fi
-  if ! mkdir -p "$TEAM_HOME/$3" 2>"$err" ||
-    ! rsync -a --delete --delete-excluded --from0 --exclude-from="$rules" -- "$dir/" "$TEAM_HOME/$3/" 2>"$err"; then
-    reason=$(grep -m1 . "$err" || echo "no reason given")
-    echo "cannot mirror $dir into $3: $reason" >&2
-    team_tmp_rm "$rules" "$err"
-    return 2
-  fi
-  team_tmp_rm "$rules" "$err"
+  # rsync reads the rules on its stdin. It may fail before it has read them all, so what writes
+  # them says nothing: reason holds only what mkdir and rsync say on stderr.
+  {
+    reason=$({
+      mkdir -p "$TEAM_HOME/$3" &&
+        rsync -a --delete --delete-excluded --from0 --exclude-from=- -- "$dir/" "$TEAM_HOME/$3/" \
+          < <(for path in "${archive_rules[@]}"; do rsync_rule "$path"; done 2>/dev/null)
+    } 2>&1 >&3) || rc=$?
+  } 3>&1
+  ((rc)) || return 0
+  while [[ $reason == $'\n'* ]]; do reason=${reason#$'\n'}; done
+  reason=${reason%%$'\n'*}
+  echo "cannot mirror $dir into $3: ${reason:-no reason given}" >&2
+  return 2
 }
 
 # Set TIMES_MS to the CPU time that <file>, the output of Bash's times, holds, in milliseconds: the
@@ -900,31 +964,56 @@ machine_name() {
   printf '%s\n' "$name"
 }
 
-# A value of the os-release file, unquoted: os_release <key>. TEAM_OS_RELEASE names the file to
-# read instead of /etc/os-release (the tests' seam).
-# Read with builtins, as it runs at every script's start (team_os); a file it cannot read fails
-# with 2, as sed did.
-os_release() {
-  local file=${TEAM_OS_RELEASE:-/etc/os-release} line value
+# A value of the os-release file, unquoted, into OS_RELEASE_VALUE: os_release_value <key>. It is
+# empty and 1 is returned for a key the file does not name, 2 for a file that cannot be read.
+# TEAM_OS_RELEASE names the file to read instead of /etc/os-release (the tests' seam).
+# Every script's start on Linux runs it (os_name), so it starts no process and no subshell.
+os_release_value() {
+  local file=${TEAM_OS_RELEASE:-/etc/os-release} line
+  OS_RELEASE_VALUE=''
   [[ -f $file && -r $file ]] || return 2
   while IFS= read -r line || [[ -n $line ]]; do
     [[ $line == "$1="* ]] || continue
-    value=${line#"$1="}
-    if [[ $value =~ ^\"(.*)\"$ ]]; then value=${BASH_REMATCH[1]}; fi
-    if [[ $value =~ ^\'(.*)\'$ ]]; then value=${BASH_REMATCH[1]}; fi
-    printf '%s\n' "$value"
+    OS_RELEASE_VALUE=${line#"$1="}
+    if [[ $OS_RELEASE_VALUE =~ ^\"(.*)\"$ ]]; then OS_RELEASE_VALUE=${BASH_REMATCH[1]}; fi
+    if [[ $OS_RELEASE_VALUE =~ ^\'(.*)\'$ ]]; then OS_RELEASE_VALUE=${BASH_REMATCH[1]}; fi
     return 0
   done <"$file"
+  return 1
 }
 
-# This machine's OS as the team names it: arch (Arch Linux, or a derivative whose ID_LIKE names
-# arch, like EndeavourOS) or macos; fails on any other.
-team_os() {
-  case ${TEAM_KERNEL:-$(uname -s)} in
-    Darwin) echo macos ;;
-    Linux) [[ $(os_release ID) == arch || " $(os_release ID_LIKE) " == *" arch "* ]] && echo arch ;;
-    *) return 1 ;;
+# Print a value of the os-release file, or nothing for a key it does not name: os_release <key>. A
+# file that cannot be read fails with 2.
+os_release() {
+  local rc=0
+  os_release_value "$1" || rc=$?
+  case $rc in
+    0) printf '%s\n' "$OS_RELEASE_VALUE" ;;
+    1) ;;
+    *) return "$rc" ;;
   esac
+}
+
+# This machine's OS as the team names it, into OS_NAME: arch (Arch Linux, or a derivative whose
+# ID_LIKE names arch, like EndeavourOS) or macos; empty, and it fails, on any other.
+os_name() {
+  OS_NAME=''
+  case ${TEAM_KERNEL:-$(uname -s)} in
+    Darwin) OS_NAME=macos ;;
+    Linux)
+      if os_release_value ID && [[ $OS_RELEASE_VALUE == arch ]]; then
+        OS_NAME=arch
+      elif os_release_value ID_LIKE && [[ " $OS_RELEASE_VALUE " == *" arch "* ]]; then
+        OS_NAME=arch
+      fi
+      ;;
+  esac
+  [[ -n $OS_NAME ]]
+}
+
+# Print it.
+team_os() {
+  os_name && echo "$OS_NAME"
 }
 
 # Whether this host has no graphical login: Linux whose systemd default target is
@@ -999,18 +1088,42 @@ claude_cache_dir() {
 }
 
 # The directories the tools of bin/lib/tools.lock are installed into on this OS, in the lock's
-# order, one per line, whether or not they exist (tool_dirs in bin/lib/tools.jq): nvm's under
-# NVM_DIR, else ~/.nvm, and Homebrew's under the prefix bin/lib/platform.sh found. None without jq
-# (a fresh machine's preflight) or on an OS the team does not run on. Test seam: TEAM_SYSTEM_ROOT
-# stands for / in a system directory (treehouse's /usr/local/bin on Arch), so the test sandbox,
-# which sets it, never puts the machine's own system tools (its 1Password CLI) back on a PATH a
-# test trimmed.
+# order, whether or not they exist, into the array TOOL_DIRS. They are bin/lib/tool-dirs' lines for
+# it, "<os> <directory>" each, which bin/lib/tools.jq writes from the lock and tests/repo.bats holds
+# to it: ~ is HOME, @NVM_DIR@ is NVM_DIR, else ~/.nvm, and @HOMEBREW_PREFIX@ the prefix
+# bin/lib/platform.sh found, a directory under it left out when there is none. None without jq (a
+# fresh machine's preflight), on an OS the team does not run on, or, saying so on stderr, when that
+# file cannot be read. Test seam: TEAM_SYSTEM_ROOT stands for / in a system directory (treehouse's
+# /usr/local/bin on Arch), so the test sandbox, which sets it, never puts the machine's own system
+# tools (its 1Password CLI) back on a PATH a test trimmed.
+# Every script's start runs it, so it starts no process and no subshell.
+tool_dir_list() {
+  local file=$TEAM_LIB/tool-dirs os dir
+  TOOL_DIRS=()
+  command -v jq >/dev/null && os_name || return 0
+  if [[ ! -f $file || ! -r $file ]]; then
+    echo "${0##*/}: cannot read $file, so no tool directory is put on PATH" >&2
+    return 0
+  fi
+  while read -r os dir; do
+    [[ $os == "$OS_NAME" ]] || continue
+    case $dir in
+      '~'/*) dir=$HOME${dir#'~'} ;;
+      @NVM_DIR@/*) dir=${NVM_DIR:-$HOME/.nvm}${dir#@NVM_DIR@} ;;
+      @HOMEBREW_PREFIX@/*)
+        [[ -n $TEAM_BREW_PREFIX ]] || continue
+        dir=$TEAM_BREW_PREFIX${dir#@HOMEBREW_PREFIX@}
+        ;;
+      /*) dir=${TEAM_SYSTEM_ROOT:-}$dir ;;
+    esac
+    TOOL_DIRS+=("$dir")
+  done <"$file"
+}
+
+# Print them, one per line.
 tool_dirs() {
-  local os
-  command -v jq >/dev/null && os=$(team_os) || return 0
-  jq -L "$TEAM_LIB" -r --arg os "$os" --arg home "$HOME" --arg nvm "${NVM_DIR:-$HOME/.nvm}" \
-    --arg brew "$TEAM_BREW_PREFIX" --arg root "${TEAM_SYSTEM_ROOT:-}" \
-    'include "tools"; tool_dirs($os; $home; $nvm; $brew; $root)' "$TEAM_LIB/tools.lock"
+  tool_dir_list
+  ((${#TOOL_DIRS[@]} == 0)) || printf '%s\n' "${TOOL_DIRS[@]}"
 }
 
 # Put the tool directories that exist on PATH, exported, so every script, the sessions it starts
@@ -1022,14 +1135,15 @@ tool_dirs() {
 team_tool_path() {
   local dir front='' back=''
   team_path_without_first
-  while IFS= read -r dir; do
+  tool_dir_list
+  for dir in "${TOOL_DIRS[@]}"; do
     [[ -d $dir ]] || continue
     if [[ $dir == "$HOME"/* || (-n $TEAM_BREW_PREFIX && $dir == "$TEAM_BREW_PREFIX"/*) ]]; then
       front+=$dir:
     elif [[ :$PATH: != *:"$dir":* ]]; then
       back+=:$dir
     fi
-  done < <(tool_dirs)
+  done
   front=$TEAM_PLATFORM_FRONT$front
   [[ $PATH == "$front"* ]] || PATH=$front${PATH#"$TEAM_PLATFORM_FRONT"}
   PATH+=$back
@@ -1270,6 +1384,17 @@ lease_gate() {
   die "$1 starts only on the machine that holds the lease"
 }
 
+# Whether <path> is what realpath -m makes of it, seen by Bash alone: absolute, with no empty, . or
+# .. part, no part of it a link and no line break in it: plain_path <path>
+plain_path() {
+  local plain_at='' plain_rest=${1#/}/
+  [[ $1 == /?* && $1 != *$'\n'* && $1/ != *//* && $1/ != */./* && $1/ != */../* ]] || return 1
+  while [[ -n $plain_rest ]]; do
+    plain_at+=/${plain_rest%%/*} plain_rest=${plain_rest#*/}
+    [[ ! -L $plain_at ]] || return 1
+  done
+}
+
 # The linked worktree at or containing <path>, taken from its repository's record alone, never from
 # the worktree's own .git file: each <common>/worktrees/<id>/gitdir file of a trusted common git
 # directory names its worktree's <root>/.git, absolute or relative to <common>/worktrees/<id>, and
@@ -1279,22 +1404,38 @@ lease_gate() {
 # Sets WORKTREE_ROOT (<root>) and WORKTREE_GIT_DIR (<common>/worktrees/<id>), both resolved; fails,
 # printing nothing, with WORKTREE_GIT_WHY set, "<path> is no linked worktree of <project>'s
 # repository", or "... of a registered project's repository or of the code checkout's" with no
-# <project>. A success is kept for the process, so a script calls it once in its top-level shell
-# before its git in the worktree, and the calls in its command substitutions read it:
+# <project>, which is a refusal's alone: after an answer it is not to be read.
+# The first call reads every record, and keeps, for <project> or for none, each one whose <root>
+# and git directory it gives as plain_path has them. A later call for such a <root> itself reads
+# that one record again and answers from it while its line is the same; it starts no process when
+# <path> is plain too. Any other call, for a folder inside a worktree, for a record not kept or
+# after a kept one changed, reads them all again. So an answer is the records' of that moment, but
+# for two things the next process sees: a repository new to the list of common git directories,
+# read once, and a second record that comes to name a kept <root> while the first stands unchanged.
+# A script calls it once in its top-level shell before its git in the worktree, so the calls in its
+# command substitutions find the records kept:
 # worktree_git_dir <path> [<project>]
 # shellcheck disable=SC2034 # WORKTREE_ROOT, WORKTREE_GIT_DIR and WORKTREE_GIT_WHY are the caller's
 # to read
-declare -gA WORKTREE_GIT_FOUND=() WORKTREE_GIT_COMMONS=()
+# WORKTREE_GIT_KEPT[<project>, a line break, <root>]: the git directory, a line break and the line
+# its gitdir file held; empty for a record that cannot be kept.
+declare -gA WORKTREE_GIT_KEPT=() WORKTREE_GIT_COMMONS=()
 worktree_git_dir() {
-  local path=$1 project=${2:-} want key name checkout common record line root best=0 i
-  local wt_projects=() wt_checkouts=() wt_dirs=() wt_roots=() wt_resolved=()
+  local path=$1 project=${2:-} want kept name checkout common record line root best=0 i
+  local wt_projects=() wt_checkouts=() wt_dirs=() wt_roots=() wt_lines=() wt_resolved=()
+  local -A wt_read=()
   WORKTREE_ROOT='' WORKTREE_GIT_DIR='' WORKTREE_GIT_WHY="$path is no linked worktree of a registered project's repository or of the code checkout's"
   [[ -z $project ]] || WORKTREE_GIT_WHY="$path is no linked worktree of $project's repository"
   [[ -n $path ]] || return 1
-  want=$(realpath -m -- "$path") key=$want$'\n'$project
-  if [[ -n ${WORKTREE_GIT_FOUND[$key]+set} ]]; then
-    WORKTREE_ROOT=${WORKTREE_GIT_FOUND[$key]%%$'\n'*} WORKTREE_GIT_DIR=${WORKTREE_GIT_FOUND[$key]#*$'\n'}
-    return 0
+  if plain_path "$path"; then want=$path; else want=$(realpath -m -- "$path"); fi
+  kept=${WORKTREE_GIT_KEPT[$project$'\n'$want]:-}
+  if [[ -n $kept ]]; then
+    record=${kept%%$'\n'*}/gitdir line=''
+    [[ ! -f $record ]] || { IFS= read -r line <"$record"; } 2>/dev/null || true
+    if [[ $line == "${kept#*$'\n'}" ]]; then
+      WORKTREE_ROOT=$want WORKTREE_GIT_DIR=${record%/gitdir}
+      return 0
+    fi
   fi
   if [[ -z ${WORKTREE_GIT_COMMONS[x$project]+set} ]]; then
     if [[ -n $project ]]; then
@@ -1323,6 +1464,7 @@ worktree_git_dir() {
       line=''
       IFS= read -r line <"$record" 2>/dev/null || true
       [[ -n $line ]] || continue
+      wt_lines+=("$line")
       [[ $line == /* ]] || line=${record%/gitdir}/$line
       wt_dirs+=("${record%/gitdir}") wt_roots+=("${line%/*}")
     done
@@ -1331,6 +1473,12 @@ worktree_git_dir() {
   mapfile -t wt_resolved < <(realpath -m -- "${wt_roots[@]}" "${wt_dirs[@]}")
   for i in "${!wt_roots[@]}"; do
     root=${wt_resolved[i]}
+    # The first of two records of one root answers for it, so it alone is kept, or none is.
+    if [[ -z ${wt_read[x$root]:-} ]]; then
+      wt_read[x$root]=1 kept=''
+      if plain_path "${wt_roots[i]}" && plain_path "${wt_dirs[i]}"; then kept=${wt_dirs[i]}$'\n'${wt_lines[i]}; fi
+      WORKTREE_GIT_KEPT[$project$'\n'$root]=$kept
+    fi
     [[ $want == "$root" || $want == "${root%/}"/* ]] || continue
     if ((${#root} > best)); then
       best=${#root} WORKTREE_ROOT=$root WORKTREE_GIT_DIR=${wt_resolved[i + ${#wt_roots[@]}]}
@@ -1338,7 +1486,6 @@ worktree_git_dir() {
   done
   [[ -n $WORKTREE_ROOT ]] || return 1
   WORKTREE_GIT_WHY=''
-  WORKTREE_GIT_FOUND[$key]=$WORKTREE_ROOT$'\n'$WORKTREE_GIT_DIR
 }
 
 # Run <command...> in the linked worktree at or containing <path> with its git directory taken from
@@ -1820,13 +1967,48 @@ slot_changes() {
   fi
 }
 
+# The text of <file> into FILE_TEXT, read by Bash alone, so a caller that kept what a file gave can
+# see whether it still says the same. Fails, FILE_TEXT empty, for a file that is missing, cannot
+# be read, is empty or holds a NUL byte, so none of them is ever the same: file_text <file>
+file_text() {
+  FILE_TEXT=''
+  [[ -f $1 && -r $1 ]] || return 1
+  # A read that meets its delimiter, the NUL byte, is the one that succeeds.
+  ! { IFS= read -r -d '' FILE_TEXT <"$1"; } 2>/dev/null || FILE_TEXT=''
+  [[ -n $FILE_TEXT ]]
+}
+
+# The targets of the team home's machine/secrets.json as a JSON array into SECRET_TARGETS, with the
+# file's text they were taken from in SECRET_TARGETS_TEXT, kept while the file says the same, so
+# jq is asked again only once it changed. A file that file_text or jq cannot read leaves both
+# empty, and secret_paths then reads it itself, so no failure is ever kept. A run that checks many
+# paths calls it in its top-level shell first, before each part of its work that must follow a
+# change; what the environment holds of either is never read: secret_targets
+export -n SECRET_TARGETS='' SECRET_TARGETS_TEXT=''
+SECRET_TARGETS_FILTER='[.secrets[]?.target | strings]'
+secret_targets() {
+  if file_text "$TEAM_HOME/machine/secrets.json"; then
+    [[ -z $SECRET_TARGETS || $FILE_TEXT != "$SECRET_TARGETS_TEXT" ]] || return 0
+    SECRET_TARGETS_TEXT=$FILE_TEXT
+    if SECRET_TARGETS=$(jq -c "$SECRET_TARGETS_FILTER" <<<"$FILE_TEXT" 2>/dev/null) && [[ -n $SECRET_TARGETS ]]; then
+      return 0
+    fi
+  fi
+  SECRET_TARGETS='' SECRET_TARGETS_TEXT=''
+}
+
 # Of the relative paths on stdin, NUL-separated, those that may hold a secret, one per line: a
 # name that starts with .env or ends with .pem or .key, or a path that a secret file's target in
 # the team home's machine/secrets.json ends with. A snapshot and a task directory's archive both
-# leave them out: secret_paths
+# leave them out. It takes the targets a secret_targets of the run kept when the file still says the
+# same at this call, and else reads the file: secret_paths
 secret_paths() {
   local targets
-  targets=$(jq -c '[.secrets[]?.target | strings]' "$TEAM_HOME/machine/secrets.json" 2>/dev/null) || targets='[]'
+  if [[ -n $SECRET_TARGETS ]] && file_text "$TEAM_HOME/machine/secrets.json" && [[ $FILE_TEXT == "$SECRET_TARGETS_TEXT" ]]; then
+    targets=$SECRET_TARGETS
+  else
+    targets=$(jq -c "$SECRET_TARGETS_FILTER" "$TEAM_HOME/machine/secrets.json" 2>/dev/null) || targets='[]'
+  fi
   jq -Rrs --argjson targets "$targets" 'split("\u0000")[] | select(. != "") | . as $path
     | select((split("/") | last | test("^\\.env|\\.(pem|key)$"))
       or any($targets[]; . == $path or endswith("/" + $path)))'
@@ -1924,7 +2106,7 @@ borrow_objects() {
     done
   fi
   if worktree_git_dir "$2"; then
-    borrow_common=$(dirname "$(dirname "$WORKTREE_GIT_DIR")")
+    borrow_common=${WORKTREE_GIT_DIR%/*/*}
   else
     borrow_common=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir) || return 1
   fi
@@ -2420,10 +2602,15 @@ unset _team_channels _team_channel_line
 # Print the type of the image whose bytes are on stdin, by its first 16, png, jpeg, gif, webp, bmp,
 # tiff, ico or heif, or nothing: the images the data rules refuse (data-check) and the archive
 # leaves out (archive_left_out), whatever a file's name, which image_type below narrows to those a
-# worker may post: image_magic <bytes
+# worker may post. It starts no process and reads nothing past those 16: image_magic <bytes
 image_magic() {
-  local hex
-  hex=$(head -c 16 | od -An -tx1 | tr -d ' \n')
+  # Under LC_ALL=C a character is a byte. An empty one is a zero byte, which ends a read here, and
+  # printf may give one of 128 or over as a negative number, whose last two digits are the byte's.
+  local LC_ALL=C hex='' byte
+  while ((${#hex} < 32)) && IFS= read -r -d '' -n 1 byte; do
+    if [[ -z $byte ]]; then byte=00; else printf -v byte '%02x' "'$byte"; fi
+    hex+=${byte: -2}
+  done
   case $hex in
     89504e47*) echo png ;;
     ffd8ff*) echo jpeg ;;
@@ -2936,8 +3123,14 @@ review_app_api() {
 # The ledger's merge-default-withdrawn, merge-default-restored, merge-delegated,
 # merge-delegation-withdrawn and merge-breaker-tripped events, every task's, as one JSON array
 # (default_events in bin/lib/ledger.jq: each giving back with the thread of the task it was logged
-# under), merge_authority's $withdrawals: default_events_json
+# under), merge_authority's $withdrawals. A run that set DEFAULT_EVENTS_FILE to a file of that array
+# has it printed in place of a read; one the environment holds is never read: default_events_json
+export -n DEFAULT_EVENTS_FILE=''
 default_events_json() {
+  if [[ -n $DEFAULT_EVENTS_FILE ]]; then
+    cat "$DEFAULT_EVENTS_FILE"
+    return
+  fi
   ledger_read worded 'ledger_events | default_events' -nRc
 }
 
@@ -3069,6 +3262,35 @@ base_rules() (
   done
   ledger_jq 'base_rules($rules; $rulesets[0])' -c --slurpfile rules "$rules_dir/rules" --slurpfile rulesets "$rules_dir/rulesets" "$rules_dir/branch"
 )
+
+# base_rules, asked once for each repository and base in a run that set BASE_RULES_DIR to a
+# directory of its own: the first to ask reads GitHub under a lock there and keeps its output, its
+# error and its exit code, which every later one gets, a failure too. The exit code is written last
+# and tells a kept answer, so one who asks after a first that was cut short asks GitHub again. With
+# no BASE_RULES_DIR, or one it cannot make the lock in, it is base_rules; one the environment holds
+# is never read: base_rules_once <repo> <base>
+export -n BASE_RULES_DIR=''
+base_rules_once() {
+  local kept="$1 $2" rules_fd rules_status=0
+  # One file name for each repository and base, a base's own slashes written out.
+  kept=${kept//%/%25}
+  kept=$BASE_RULES_DIR/${kept//\//%2F}
+  if [[ -z $BASE_RULES_DIR ]] || ! { exec {rules_fd}>>"$kept.lock"; } 2>/dev/null; then
+    base_rules "$1" "$2"
+    return
+  fi
+  flock "$rules_fd"
+  if [[ -s $kept.status ]]; then
+    rules_status=$(<"$kept.status")
+  else
+    base_rules "$1" "$2" >"$kept.out" 2>"$kept.err" {rules_fd}>&- || rules_status=$?
+    echo "$rules_status" >"$kept.status"
+  fi
+  exec {rules_fd}>&-
+  cat "$kept.out"
+  cat "$kept.err" >&2
+  return "$rules_status"
+}
 
 # The merge of <base ref> into <head>, judged in <checkout> by git merge-tree, which writes its
 # objects but changes no ref, worktree or index; the caller has fetched both. A clean merge prints
@@ -3453,7 +3675,7 @@ pr_part() {
     }; then
     if jq -e '.state == "OPEN"' "$dir/view" >/dev/null; then
       base=$(jq -r .baseRefName "$dir/view")
-      if base_rules "$repo" "$base" >"$dir/rules" 2>"$dir/rules.error"; then
+      if base_rules_once "$repo" "$base" >"$dir/rules" 2>"$dir/rules.error"; then
         queue=$(jq -c .queue "$dir/rules")
         rules_required=$(jq -c '[.required[].context]' "$dir/rules")
         rm -f "$dir/rules.error"
@@ -3659,37 +3881,63 @@ fetch_locked() (
   run "$@" {fetch_fd}>&-
 )
 
+# Those of the merge lock files <lock>... that a process has open, one path a line in the order
+# given, by one look at the processes however many files there are: on Linux at each process's open
+# files (/proc/<pid>/fd, its own user's), elsewhere by one lsof, and none when lsof cannot be run.
+# Test seam: TEAM_PROC, the /proc to read, one with no self/fd being a machine that has none:
+# merge_locks_open <lock>...
+merge_locks_open() {
+  local proc=${TEAM_PROC:-/proc} real locks_real=() locks_found=()
+  local -A locks_opened=()
+  # A process's open file is named by its real path. With -m, a file that is gone has its line too,
+  # so each line stands for the argument in its place.
+  mapfile -t locks_real < <(realpath -m -- "$@")
+  # No listing's exit code is read, and what it printed stands: find fails on another user's
+  # processes, and lsof when only some of the files are open.
+  if [[ -d $proc/self/fd ]]; then
+    mapfile -t locks_found < <(find "$proc"/[0-9]*/fd -maxdepth 1 -type l -printf '%l\n' 2>/dev/null |
+      grep -xF -f <(printf '%s\n' "${locks_real[@]}"))
+  else
+    # With -F n, an open file is a line of n and its name, after its process's and descriptor's.
+    mapfile -t locks_found < <(lsof -F n -- "${locks_real[@]}" 2>/dev/null | sed -n 's/^n//p')
+  fi
+  for real in "${locks_found[@]}"; do locks_opened[$real]=1; done
+  for real in "${locks_real[@]}"; do
+    [[ -z ${locks_opened[$real]:-} ]] || printf '%s\n' "$1"
+    shift
+  done
+}
+
 # Whether a process holds a task's merge lock, ~/.local/state/agent-team/merge/T<n>.lock, which
 # team-merge keeps for as long as it lands the task's PR through the merge queue (for a PR a queued
 # stands for, from its start when no other run holds it then), and team-land under it. Read without
 # taking it, since a reader that took it, for an instant, would have a team-merge started in that
 # instant say another one is landing the PR: the lock counts as held while a process has the file
-# open, since only team-merge opens it, to lock it and to write or read the holder's pid, so on
-# Linux it reads each process's open files (/proc/<pid>/fd, its own user's) and elsewhere lsof's.
-# Not held with no such file, and when lsof cannot be run. Test seam: TEAM_PROC, the /proc to
-# read, one with no self/fd being a machine that has none: merge_lock_held T<n>
+# open (merge_locks_open), since only team-merge opens it, to lock it and to write or read the
+# holder's pid. Not held with no such file. Each call looks afresh, so it sees a lock taken just
+# before, but in a run that set MERGE_LOCKS_HELD to what merge_locks_held printed, which is then
+# the answer ([] too) for the rest of that run; one the environment holds is never read:
+# merge_lock_held T<n>
+export -n MERGE_LOCKS_HELD=''
 merge_lock_held() {
-  local lock=$HOME/.local/state/agent-team/merge/$1.lock proc=${TEAM_PROC:-/proc} real
-  [[ -f $lock ]] || return 1
-  real=$(realpath -- "$lock") || return 1
-  if [[ -d $proc/self/fd ]]; then
-    # Counted, never cut short: find fails on another user's processes, and the count stands all the
-    # same.
-    (($(find "$proc"/[0-9]*/fd -maxdepth 1 -type l -printf '%l\n' 2>/dev/null | grep -cxF -- "$real" || true) > 0))
-  else
-    [[ -n $(lsof -t -- "$real" 2>/dev/null) ]]
+  if [[ -n $MERGE_LOCKS_HELD ]]; then
+    [[ $MERGE_LOCKS_HELD == *"\"$1\""* ]]
+    return
   fi
+  local lock=$HOME/.local/state/agent-team/merge/$1.lock
+  [[ -f $lock && -n $(merge_locks_open "$lock") ]]
 }
 
 # The tasks whose merge lock a process holds (merge_lock_held), as one JSON array of their ids,
-# [] with none: merge_locks_held
+# [] with none, always by a fresh look: merge_locks_held
 merge_locks_held() {
-  local locks_file locks_task locks_tasks=()
-  for locks_file in "$HOME"/.local/state/agent-team/merge/T*.lock; do
-    locks_task=${locks_file##*/} locks_task=${locks_task%.lock}
-    if [[ $locks_task =~ ^T[1-9][0-9]*$ ]] && merge_lock_held "$locks_task"; then locks_tasks+=("$locks_task"); fi
+  local lock locks_files=() locks_tasks=()
+  for lock in "$HOME"/.local/state/agent-team/merge/T*.lock; do
+    if [[ ${lock##*/} =~ ^T[1-9][0-9]*\.lock$ && -f $lock ]]; then locks_files+=("$lock"); fi
   done
-  jq -cn '$ARGS.positional' --args "${locks_tasks[@]}"
+  if ((${#locks_files[@]})); then mapfile -t locks_tasks < <(merge_locks_open "${locks_files[@]}"); fi
+  locks_tasks=("${locks_tasks[@]##*/}")
+  jq -cn '$ARGS.positional' --args "${locks_tasks[@]%.lock}"
 }
 
 # A task's state, as team-state --json prints it but compact, from its events (one JSON array in
@@ -3700,9 +3948,11 @@ merge_locks_held() {
 # null when it has none, in place of the task's latest pr event. The pr part's queued is the PR's
 # place in the merge queue, {since, head, waited_on} while the task's latest queued, dequeued or
 # merged of it is a queued (queue_state in bin/lib/ledger.jq), waited_on whether a process holds
-# the task's merge lock (merge_lock_held), else null: task_state_json '<events>' [<project>]
+# the task's merge lock (merge_lock_held), else null. A caller that keeps the events in a file too
+# names it, and team-tickets then reads them there and not in the ledger ("" for no project):
+# task_state_json '<events>' [<project> [<events file>]]
 task_state_json() (
-  local events=$1 pr_project=${2:-} pr_repo='' state pr dir session_id context contexts=() out authority
+  local events=$1 pr_project=${2:-} events_file=${3:-} pr_repo='' state pr dir session_id context contexts=() out authority
   local in_queue waited_on
   local task tickets graph_dir html png fresh page_digest
   live_sessions
@@ -3732,7 +3982,8 @@ task_state_json() (
   # The ticket total: the ticket files team-tickets reads, null when it refuses them. The graph:
   # the page team-tickets --graph wrote in the task directory of the first ticket, fresh while it
   # was drawn from the tickets as they stand and its PNG is no older than it; null with no page.
-  if tickets=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json 2>/dev/null </dev/null) &&
+  if tickets=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json \
+    ${events_file:+--events "$events_file"} 2>/dev/null </dev/null) &&
     out=$(jq -cn 'input as $tickets | input | .progress.tickets.total = ($tickets | length)' 2>/dev/null \
       <<<"$tickets"$'\n'"$state"); then
     state=$out

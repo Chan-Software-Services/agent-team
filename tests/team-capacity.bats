@@ -1313,6 +1313,128 @@ SCRIPT
     "$STATE_DIR/readings.jsonl")" '[["T7",0],["T9",400]]'
 }
 
+# sample_machine with nine more worktrees that git lists in agent-team's primary checkout, four of
+# T9 and one of each of five more tasks, and a ledger of 99 lines. Open T9 has worktree 2, ticket 02
+# in worktree 3, ticket 04 moved from 9 to 5 and ticket 05, returned, whose worktree 6 git still
+# lists, as it does 4, on ticket 03's branch, which the ledger does not hold. T30, in worktree 10,
+# is not in the ledger. Closed T40 and T42 returned their worktrees, 11 and 13, and closed T41 and
+# T43 never did, 12 and 14; T40 and T41 have forty notes each, and T42 and T43 withdrew the default
+# merge word.
+held_machine() {
+  sample_machine
+  local primary=$HOME/agent-team pool=$HOME/agent-team/.claude/worktrees spec branch number task
+  git init -q -b dev "$primary"
+  git -C "${primary:?}" commit -q --allow-empty -m "chore: start"
+  for spec in T9-work--02:3 T9-work--03:4 T9-work--04:5 T9-work--05:6 T30-lost:10 T40-work:11 T41-work:12 T42-work:13 T43-work:14; do
+    branch=feat/${spec%:*} number=${spec#*:}
+    git -C "${primary:?}" worktree add -q -b "$branch" "$pool/$number"
+  done
+  held_event T9 worktree-added 3 02
+  held_event T9 worktree-added 9 04
+  held_event T9 worktree-moved 5 04
+  held_event T9 worktree-added 6 05
+  held_event T9 worktree-returned 6 05
+  for spec in T40:11 T41:12 T42:13 T43:14; do
+    task=${spec%:*} number=${spec#*:}
+    opened "$task" agent-team "$pool/$number"
+    case $task in
+      T40 | T41) jq -cn --arg task "$task" 'range(40) | {ts: "2026-11-01T10:01:00Z", task: $task, event: "note", text: "note \(.)"}' >>"$TEAM_HOME/ledger.jsonl" ;;
+      *) jq -cn --arg task "$task" '{ts: "2026-11-01T10:02:00Z", task: $task, event: "merge-default-withdrawn", scope: "agent-team",
+        message: "1564100000000000001", channel: "1562486564871995482"}' >>"$TEAM_HOME/ledger.jsonl" ;;
+    esac
+    [[ $task != T4[02] ]] || held_event "$task" worktree-returned "$number"
+    jq -cn --arg task "$task" '{ts: "2026-11-01T11:00:00Z", task: $task, event: "closed", archive: [], returned: [], kept: []}' \
+      >>"$TEAM_HOME/ledger.jsonl"
+  done
+}
+
+# held_event <task> <kind> <worktree number> [<ticket>]: an event of an agent-team worktree.
+held_event() {
+  jq -cn --arg task "$1" --arg kind "$2" --arg wt "$HOME/agent-team/.claude/worktrees/$3" --arg ticket "${4:-}" \
+    '{ts: "2026-11-01T10:05:00Z", task: $task, event: $kind, project: "agent-team", branch: "feat/\($task)-work", worktree: $wt}
+      + (if $ticket == "" then {} else {ticket: $ticket} end)' >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# held: the worktrees held that a reading gives its caller, one "<task> <folder> [half open]" per
+# line; what the reading says on stderr is in $BATS_TEST_TMPDIR/held.err.
+held() {
+  local caller=$BATS_TEST_TMPDIR/held-caller
+  cat >"$caller" <<SCRIPT
+set -euo pipefail
+source "$REPO_ROOT/bin/lib/team.sh"
+source "\$TEAM_LIB/reading.sh"
+build() { cp "\$work/held.json" "$BATS_TEST_TMPDIR/held.json"; echo '{}'; }
+take_reading "\$(team_mktemp -d)" build
+SCRIPT
+  TEAM_HOME=$TEAM_HOME bash "$caller" 2>"$BATS_TEST_TMPDIR/held.err"
+  jq -r '.[] | "\(.task) \(.worktree | split("/") | last)\(if .half_open then " half open" else "" end)"' "$BATS_TEST_TMPDIR/held.json"
+}
+
+# What held prints on held_machine.
+HELD="T7 Conventioner
+T9 2
+T9 3
+T9 4 half open
+T9 5
+T9 6 half open
+T30 10 half open"
+
+# log_held_lines: from here on, the jq that runs the program of the worktrees held logs how many
+# lines it is given, the lines of its last argument, to $STUB_CALLS/held-lines.
+log_held_lines() {
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  command -v jq >"$STUB_FIXTURES/jq.real"
+  stub_command jq
+  stub_script jq <<'STUB'
+IFS= read -r real <"$STUB_FIXTURES/jq.real"
+[[ "$*" != *'| held_worktrees('* ]] || wc -l <"${!#}" >>"$STUB_CALLS/held-lines"
+exec "$real" "$@"
+STUB
+}
+
+@test "a reading's worktrees held come from the open tasks' lines, the closings and the lines of a closed task that logged a default word alone" {
+  held_machine
+  log_held_lines
+  assert_equal "$(held)" "$HELD"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/held.err")" ""
+  # The seven lines of T7 and T9, the closings of T40 and T41, and the seven of T42 and T43.
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 99
+  assert_equal "$(<"$STUB_CALLS/held-lines")" 16
+}
+
+@test "sample: a reading whose filter of the ledger's lines fails reads the whole ledger and says so, with the same worktrees held" {
+  held_machine
+  log_held_lines
+  fails_on_call stat %s
+  proc 200 1 300 40 "$HOME/agent-team/.claude/worktrees/3"
+  proc 201 1 100 10 "$HOME/agent-team/.claude/worktrees/10"
+  assert_equal "$(held)" "$HELD"
+  run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-capacity: ledger_read: the filter of the ledger's lines failed: reading all of it"
+  assert_equal "$(jq -c --argjson mib "$MIB" '.tasks | map([.task, ((.memory - ([.stacks[].memory] | add // 0)) / $mib)])' \
+    "$STATE_DIR/readings.jsonl")" '[["T7",0],["T9",300],["T30",100]]'
+  [[ -s $STUB_CALLS/stat.failed ]]
+  assert_equal "$(<"$STUB_CALLS/held-lines")" $'99\n99'
+}
+
+@test "sample: with no ledger each worktree on a task's branch is half open, and nothing is said" {
+  held_machine
+  rm "$TEAM_HOME/ledger.jsonl"
+  assert_equal "$(held)" "T9 3 half open
+T9 4 half open
+T9 5 half open
+T9 6 half open
+T30 10 half open
+T40 11 half open
+T41 12 half open
+T42 13 half open
+T43 14 half open"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/held.err")" ""
+  run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output$stderr" ""
+}
+
 @test "sample: a git pool's unregistered numbered worktree is the team's, and a folder of another name is not" {
   sample_machine
   # agent-team's pool registers worktrees 1 to 5; 7 is made on demand, 07 and load-check are not
@@ -1393,6 +1515,8 @@ SCRIPT
   # seconds runs from the first reading that saw it to the last: 300, and the time sample took.
   assert_equal "$(jq -c '[.kind, .peak_bytes / 1048576, .cpu_seconds, (.seconds | . >= 300 and . <= 330), .measure]' "$STATE_DIR/costs.jsonl")" \
     '["gate",2500,60,true,"footprint"]'
+  # The gate's line names no session and no task.
+  assert_equal "$(jq -c '[has("session"), has("task")]' "$STATE_DIR/costs.jsonl")" '[false,false]'
   assert_equal "$(jq -c '[(.sessions | keys), (.stacks | keys), .gate]' "$STATE_DIR/live.json")" '[["a1b2c3d4"],["conventioner-2"],null]'
 
   # Then, both answering again, the session is gone and the stack stopped.
@@ -1406,6 +1530,10 @@ SCRIPT
   assert_equal "$(tail -n 2 "$STATE_DIR/costs.jsonl" | jq -c '[.kind, .peak_bytes, (.cpu_seconds | if . < 100 then . else . >= 150 and . <= 165 end),
       (.seconds | . >= 300 and . <= 330), .measure]')" \
     "$(printf '%s\n' "[\"session:builder\",$((1000 * MIB)),95,true,\"footprint\"]" '["stack:conventioner",628935884,true,true,"docker"]')"
+  # The session's line names the session as live.json kept it and the task the reading placed it
+  # in, so its peak joins its launch; the stack's names neither.
+  assert_equal "$(tail -n 2 "$STATE_DIR/costs.jsonl" | jq -c '[.session, .task, has("session"), has("task")]')" \
+    "$(printf '%s\n' '["a1b2c3d4","T7",true,true]' '[null,null,false,false]')"
   assert_equal "$(jq -c '[.sessions, .stacks, .gate, .limits]' "$STATE_DIR/live.json")" '[{},{},null,{"conventioner":1879048192}]'
   [[ $(tail -n 1 "$STATE_DIR/costs.jsonl" | jq -r .at) == $(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -r .at) ]]
 }
@@ -1689,6 +1817,22 @@ old_cost() {
     jq -cn --arg kind "$1" --argjson peak "$((peak * MIB))" \
       '{at: "2026-11-01T09:00:00Z", kind: $kind, peak_bytes: $peak, cpu_seconds: 1, seconds: 60}' >>"$STATE_DIR/costs.jsonl"
   done
+}
+
+@test "costs: a session's line with its session and task and one from before them are both samples" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  # Three lines that name their session and task, in the measure from before swap was counted, and
+  # two that name neither.
+  local peak
+  mkdir -p "$STATE_DIR"
+  for peak in 100 200 300; do
+    jq -cn --argjson peak "$((peak * MIB))" '{at: "2026-11-30T10:00:00Z", kind: "session:planner", peak_bytes: $peak,
+      cpu_seconds: 1, seconds: 60, measure: "working_set", session: "a1b2c3d4", task: "T7"}' >>"$STATE_DIR/costs.jsonl"
+  done
+  cost session:planner 400 500
+  run_bin -0 team-capacity costs --json
+  assert_equal "$(jq -c '.costs[] | select(.kind == "session:planner") | [.estimate_bytes, .source, .samples, .range]' <<<"$output")" \
+    "[$((500 * MIB * 11 / 10)),\"learned\",5,{\"min\":$((100 * MIB)),\"max\":$((500 * MIB))}]"
 }
 
 @test "costs: a stack's lines from before the working set still count, since Docker's measure never counted page cache" {

@@ -816,6 +816,31 @@ logged_after_team_ask() {
   assert_contains "$output" "note team "
 }
 
+@test "an answer to an ask of the team's own, sent again after the team asked the same id anew, is the first answer by its number and by its id, and the newer ask stands" {
+  team_asked retention
+  run_bin -0 team inbox --json
+  local n
+  n=$(jq -r '.items[] | select(.name | startswith("note team ")) | .number' <<<"$output")
+  message "$COORDINATOR" 1564000000000000020 757 "$n Five a minute."
+  run_bin -0 team answer --item "$n" 1564000000000000020
+  team_asked retention
+  local before
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team answer --item "$n" 1564000000000000020
+  assert_equal "$output" "$n Five a minute."
+  assert_equal "$stderr" ""
+  run_bin -0 --separate-stderr team answer team retention 1564000000000000020
+  assert_equal "$output" "$n Five a minute."
+  assert_equal "$stderr" ""
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
+  run_bin -0 team inbox
+  assert_equal "$(waiting_items_shown | grep -c "Which cache does the team keep")" 1
+  message "$COORDINATOR" 1564000000000000023 757 "Six a minute."
+  run_bin -0 --separate-stderr team answer team retention 1564000000000000023
+  assert_equal "$output" "Six a minute."
+  assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | [.reason, .message.id] | join(" ")')" "answered 1564000000000000023"
+}
+
 @test "an ask of the team's own is not answered by a number its message does not name, as a task's ask is not, and nothing is logged" {
   team_asked sign-in
   run_bin -0 team inbox --json

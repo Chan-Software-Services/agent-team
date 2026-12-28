@@ -531,7 +531,7 @@ fn a_registry_that_cannot_be_read_is_a_problem_of_no_proposal() {
     assert_eq!(
         problems[0].problem,
         format!(
-            "projects not checked: team project: no registry at {}",
+            "projects not checked: no registry at {}",
             home.records().join("projects.toml").display()
         )
     );
@@ -551,9 +551,10 @@ fn a_registry_with_a_problem_is_read_as_the_check_names_it() {
     let problems = served.queue().problems;
     assert_eq!(problems.len(), 1);
     assert!(
-        problems[0]
-            .problem
-            .starts_with("projects not checked: team project: "),
+        problems[0].problem.starts_with(&format!(
+            "projects not checked: {}: ",
+            home.records().join("projects.toml").display()
+        )),
         "{problems:?}"
     );
     assert!(

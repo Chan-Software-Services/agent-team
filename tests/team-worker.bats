@@ -101,7 +101,7 @@ merge_method = "merge"
 required_checks = []
 task_dir = ".scratch/task"
 docs = []
-toolkits = ["prod-read", "prod-write", "vercel-read", "prod-mongo", "browser", "effect", "rust", "spec-review", "kit-a", "kit-b", "kit-c"]
+toolkits = ["prod-read", "prod-write", "vercel-read", "prod-mongo", "browser", "effect", "rust", "lsp", "spec-review", "kit-a", "kit-b", "kit-c"]
 $extra
 pool = { provider = "git", slots = ["slots/$name/1", "slots/$name/2"] }
 
@@ -321,11 +321,13 @@ run_fake() {
   assert_equal "$(jq -c "del(.mcpServers.team)" "$t/mcp.builder.proj.json")" '{"mcpServers":{}}'
 }
 
-@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session and is allowed its report tool" {
+@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session, a builder's alone told its project and worktree, and is allowed its report tool" {
   open_task T7
   ops_stub
-  local role t=$TEAM_HOME/tasks/T7 stem
+  local role t=$TEAM_HOME/tasks/T7 stem place
   for role in planner builder reviewer ops; do
+    place='[]'
+    [[ $role != builder ]] || place=$(jq -cn --arg wt "$(realpath "$wt1")" '["--project", "proj", "--worktree", $wt]')
     if [[ $role == ops ]]; then
       run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
       stem=ops
@@ -333,14 +335,15 @@ run_fake() {
       run_bin -0 team-worker T7 "$role" "$wt1" -- go
       stem=$role.proj
     fi
-    assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" \
-      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-\($role)"]}')"
+    assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" --argjson place "$place" \
+      '{command: "\($code)/bin/team", args: (["mcp", "--task", "T7", "--session", "T7-\($role)"] + $place)}')"
     jq -e '.permissions.allow | index("mcp__team__report")' "$t/settings.$stem.json" >/dev/null
   done
-  # A ticket's builder reports as its own session.
+  # A ticket's builder reports as its own session, from its own worktree.
   ticket_worktree 03
   run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
-  assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" '["mcp","--task","T7","--session","T7-builder-03"]'
+  assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" \
+    "$(jq -cn --arg wt "$(realpath "$twt")" '["mcp", "--task", "T7", "--session", "T7-builder-03", "--project", "proj", "--worktree", $wt]')"
 }
 
 @test "a planner, builder or reviewer has the team's server alone, no codegraph call and no word of CodeGraph, though codegraph is on PATH and its index in the worktree" {
@@ -368,7 +371,8 @@ run_fake() {
   assert_equal "$status" 0
   local mcp=$TEAM_HOME/tasks/T7/mcp.planner.proj.json
   assert_equal "$(jq -c .mcpServers.team "$mcp")" \
-    "$(jq -cn --arg code "$code" '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-planner"]}')"
+    "$(jq -cn --arg code "$code" \
+      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-planner"]}')"
   assert_equal "$(jq -c .mcpServers.beta "$mcp")" '{"command":"b"}'
 }
 
@@ -737,13 +741,14 @@ code_worktree() {
   assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse origin/main)" "$old"
 }
 
-@test "a launch with no project gets no memory directory and no project instructions, said on stderr" {
+@test "a launch with no project gets no memory directory and no project instructions, said on stderr, and a team server told no project or worktree" {
   code_worktree
   base_files "$CODE_CHECKOUT" CLAUDE.md "LOOSE-MARKER"
   run_bin -0 --separate-stderr team-worker T0 planner "$HOME/slots/loose/1" -- go
   assert_equal "$(without_no_proc "$stderr")" "team-worker: $HOME/slots/loose/1 is a worktree of $CODE_CHECKOUT, which is no registered project's primary checkout in projects.toml, so T0-planner gets no project instructions and no memory directory"
   assert_equal "$(jq -c 'has("autoMemoryDirectory")' "$TEAM_HOME/tasks/T0/settings.planner.json")" false
   assert_equal "$(jq -c .worktree "$TEAM_HOME/tasks/T0/settings.planner.json")" '{"bgIsolation":"none"}'
+  assert_equal "$(jq -c .mcpServers.team.args "$TEAM_HOME/tasks/T0/mcp.planner.json")" '["mcp","--task","T0","--session","T0-planner"]'
   assert_equal "$(prompt_file)" "$HOME/.local/state/agent-team/prompts/T0/planner.md"
   assert_equal "$(cat "$(prompt_file)")" "$(cat "$REPO_ROOT/roles/planner.md")"
 }
@@ -2258,7 +2263,7 @@ role_writes() {
   fi
   [[ $1 == reviewer ]] || entries+=(dir "$TEAM_HOME/tasks/T7/ui")
   [[ $1 == topic ]] || entries+=(dir "$wt" dir "$state/stacks" dir "$state/capacity" file "$state/stacks.lock"
-    file "$state/capacity.lock" file "$state/heavy.lock")
+    file "$state/capacity.lock" file "$state/heavy.lock" dir "$HOME/.cache/agent-team/sessions/T7/$1.proj")
   # The job tmp the stub claude makes, as a running session has, which the launch adds once it has
   # the session's id.
   entries+=(dir "$HOME/.claude/jobs/4f2a9c1e/tmp")
@@ -2274,9 +2279,9 @@ write_confined() {
   dir=$(session_directory T7 "$2")
   assert_equal "$(confinement "$settings")" "$(confined_as T7 "$2")"
   session_written T7 "$2" "$wt1" 4f2a9c1e
-  [[ $1 == topic ]] || env=$(jq -cn --arg tmp "$tmp" --arg home "$HOME" '{XDG_CACHE_HOME: "\($tmp)/cache",
-    npm_config_cache: "\($tmp)/cache/npm", npm_config_store_dir: "\($tmp)/cache/pnpm-store", GOMODCACHE: "\($tmp)/cache/go-mod",
-    CARGO_HOME: "\($tmp)/cache/cargo", PIP_CACHE_DIR: "\($tmp)/cache/pip", UV_CACHE_DIR: "\($tmp)/cache/uv", RUSTC_WRAPPER: "",
+  [[ $1 == topic ]] || env=$(jq -cn --arg tmp "$tmp" --arg cache "$HOME/.cache/agent-team/sessions/T7/$2" --arg home "$HOME" '{XDG_CACHE_HOME: $cache,
+    npm_config_cache: "\($cache)/npm", npm_config_store_dir: "\($cache)/pnpm-store", GOMODCACHE: "\($cache)/go-mod",
+    CARGO_HOME: "\($cache)/cargo", PIP_CACHE_DIR: "\($cache)/pip", UV_CACHE_DIR: "\($cache)/uv", RUSTC_WRAPPER: "",
     SCCACHE_SERVER_UDS: "\($tmp)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($home)/.cache/ms-playwright",
     RUSTUP_HOME: "\($home)/.rustup"}')
   assert_equal "$(jq -c '[.role, .writes, .env // {}]' "$dir/session.json")" "$(jq -cn --arg role "$1" --argjson writes "$3" \
@@ -2297,10 +2302,10 @@ write_confined() {
     assert_equal "$(notes "$stderr")" ""
     write_confined "$role" "$role.proj" "$(role_writes "$role" "T7-$role")"
   done
-  # The places the launch made for the set: the task directory, the session tmp and its caches,
-  # axi's session directory and the task's ui/, each mode 700.
+  # The places the launch made for the set: the task directory, the session tmp, the folder of its
+  # caches, axi's session directory and the task's ui/, each mode 700.
   local made
-  for made in "$wt1/.scratch" "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7" "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7/cache" \
+  for made in "$wt1/.scratch" "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7" "$HOME/.cache/agent-team/sessions/T7/planner.proj" \
     "$HOME/.chrome-devtools-axi/sessions/T7-planner" "$TEAM_HOME/tasks/T7/ui"; do
     assert_equal "$(stat -c '%F %a' "$made")" "directory 700"
   done
@@ -2448,6 +2453,25 @@ t0_writes() {
       "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/rust"]')"
     assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.$role.proj.json")" '{"mcpServers":{}}'
     assert_equal "$(launches | tail -n 1 | jq -c .toolkits)" '["rust"]'
+  done
+}
+
+# The language servers are declared in the plugin's manifest, as rust's is. The user-level installs
+# of Anthropic's two language server plugins are off for each role, with the toolkit or without it.
+@test "the lsp toolkit adds its plugin directory alone and no MCP server, and the settings turn Anthropic's LSP plugins off, for the planner, the builder and the reviewer" {
+  local role off='[false,false]'
+  local plugins='[.enabledPlugins["typescript-lsp@claude-plugins-official", "pyright-lsp@claude-plugins-official"]]'
+  open_task T7
+  for role in planner builder reviewer; do
+    echo "role: $role" >&2
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$(jq -c "$plugins" "$(generated settings "$role")")" "$off"
+    run_bin -0 team-worker T7 "$role" "$wt1" --toolkit lsp -- go
+    assert_equal "$(bg_calls | tail -n 1 | jq -c '[.[indices("--plugin-dir")[] + 1]]')" \
+      "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/lsp"]')"
+    assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.$role.proj.json")" '{"mcpServers":{}}'
+    assert_equal "$(launches | tail -n 1 | jq -c .toolkits)" '["lsp"]'
+    assert_equal "$(jq -c "$plugins" "$(generated settings "$role")")" "$off"
   done
 }
 
@@ -2626,13 +2650,13 @@ again() {
   # A toolkit that is not skills-only still needs the project's line, on a delivery too.
   unlist rust
   again T7
-  refused_launch "toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, kit-a, kit-b, kit-c): $UNLISTED" \
+  refused_launch "toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, lsp, kit-a, kit-b, kit-c): $UNLISTED" \
     T7 builder "$wt1" --toolkit rust -- "$brief_prompt"
 }
 
 @test "a ticket builder, a launch with no brief record and a reviewer get no delivery toolkit; given spec-review unlisted they launch with it, and another unlisted toolkit is refused as before" {
   unlist spec-review rust
-  local unlisted="toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, kit-a, kit-b, kit-c): $UNLISTED"
+  local unlisted="toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, lsp, kit-a, kit-b, kit-c): $UNLISTED"
   # launch: "<role> <template, or none for a prompt naming no brief>"
   local launch role template prompt
   for launch in "builder builder-ticket" "builder builder-merge-base" "builder resume" "builder none" \
@@ -2816,7 +2840,7 @@ skills_only_kit() {
     calls=$(bg_calls | wc -l) logged=$(wc -l <"$TEAM_HOME/ledger.jsonl")
     run_fake T7 planner "$wt1" --toolkit "$kit" -- go
     assert_equal "$change: $status" "$change: 1"
-    assert_equal "$change: $output" "$change: team-worker: toolkit '$kit' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, rust, spec-review, kit-a, kit-b, kit-c): $UNLISTED"
+    assert_equal "$change: $output" "$change: team-worker: toolkit '$kit' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, rust, lsp, spec-review, kit-a, kit-b, kit-c): $UNLISTED"
     assert_equal "$change: $(bg_calls | wc -l) $(wc -l <"$TEAM_HOME/ledger.jsonl")" "$change: $calls $logged"
   done
   # The toolkit's own name is in that text too: one that is not lowercase letters, digits and
@@ -3441,7 +3465,7 @@ assert_prod_write_gated() {
   # ticket 09's second live check), which the worker settings turn off for every worker, as they
   # do the built-in easel plugin and its chart tool.
   assert_equal "$(jq -c .enabledPlugins "$s")" \
-    '{"discord@claude-plugins-official":false,"mongodb-atlas@claude-plugins-official":false,"cc-plugin-plugin-authoring@builtin":false,"cc-plugin-easel@builtin":false}'
+    '{"discord@claude-plugins-official":false,"mongodb-atlas@claude-plugins-official":false,"typescript-lsp@claude-plugins-official":false,"pyright-lsp@claude-plugins-official":false,"cc-plugin-plugin-authoring@builtin":false,"cc-plugin-easel@builtin":false}'
   # The shared hooks come first (team guard fence on Bash, a tool ops lacks, and the session records
   # guard on its reads and on Bash), then the role's own.
   assert_equal "$(jq -r '.hooks.PreToolUse[] | "\(.matcher) \(.hooks[0].command)"' "$s" | sed -n 1,3p)" \

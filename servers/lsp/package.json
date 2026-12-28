@@ -1,0 +1,11 @@
+{
+  "name": "agent-team-language-servers",
+  "private": true,
+  "description": "The language servers the lsp toolkit's sessions run: typescript-language-server over TypeScript 6 (TypeScript 7 ships no tsserver and its own server pushes no diagnostics) and pyright, kept apart from servers/package.json, whose typescript is 7, pinned by package-lock.json and installed by servers/install.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "pyright": "1.1.414",
+    "typescript": "6.0.3",
+    "typescript-language-server": "6.1.0"
+  }
+}

@@ -21,6 +21,7 @@ struct Mac;
 
 impl Subject for Mac {
     type Platform = MacPlatform;
+    const LONG_ROUNDS: usize = 10;
 
     fn platform(_root: &Path, environment: Environment) -> Result<MacPlatform, Error> {
         Ok(MacPlatform::new(environment))
