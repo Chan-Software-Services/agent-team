@@ -339,6 +339,16 @@ fn each_problem_of_a_table_is_named_with_its_key() {
             "table 1: source is over 200 characters",
         ),
         (
+            "source",
+            Some(r#""docs/notes.md (2026-11-05, draft)""#.into()),
+            "table 1: source starts with \"(\", or holds \" (\", before a date and \", \", which reads as the day the entry was said",
+        ),
+        (
+            "source",
+            Some(r#""(2026-11-05, draft)""#.into()),
+            "table 1: source starts with \"(\", or holds \" (\", before a date and \", \", which reads as the day the entry was said",
+        ),
+        (
             "replaces",
             Some(r#""3""#.into()),
             "table 1: replaces is not an entry's id such as P3",

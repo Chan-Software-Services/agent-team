@@ -1,6 +1,6 @@
 ---
 name: classifier
-description: Reads a classify packet and says whether its question is Daniel's or may go to the judge. Call it only with the whole packet that `team decider packet` prints as the prompt.
+description: Reads a classify packet and says whether its question is Daniel's or may go to the judge. Call it only with a whole classify packet as the prompt: what `team decider packet` prints, or a `<id>.classify.md` that `team decider replay --packets` writes.
 tools: []
 model: @MODEL@
 effort: @EFFORT@

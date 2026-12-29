@@ -407,6 +407,7 @@ pub enum Fault {
     Lines(&'static str),
     TooLong(&'static str, usize),
     Said,
+    SaidInSource,
     NotAnId(&'static str),
     NotAlone(String),
 }
@@ -449,6 +450,9 @@ impl fmt::Display for Fault {
             Fault::Lines(key) => write!(formatter, "{key} is on more than one line"),
             Fault::TooLong(key, cap) => write!(formatter, "{key} is over {cap} characters"),
             Fault::Said => formatter.write_str("said is not a date such as 2026-12-01"),
+            Fault::SaidInSource => formatter.write_str(
+                "source starts with \"(\", or holds \" (\", before a date and \", \", which reads as the day the entry was said",
+            ),
             Fault::NotAnId(key) => write!(formatter, "{key} is not an entry's id such as P3"),
             Fault::NotAlone(key) => write!(
                 formatter,
@@ -559,6 +563,13 @@ fn unmarked(text: String) -> Result<String, Fault> {
     }
 }
 
+fn undated(source: String) -> Result<String, Fault> {
+    match said_day(&format!(" {source}")) {
+        Some(_) => Err(Fault::SaidInSource),
+        None => Ok(source),
+    }
+}
+
 fn named_entry(table: &Table, key: &'static str) -> Result<PreferenceId, Fault> {
     table
         .get(key)
@@ -597,7 +608,10 @@ fn proposal(table: &Table, registry: &[&str]) -> Result<Proposal, Vec<Fault>> {
     );
     let words = kept(line(table, "words", WORDS_CHARACTERS), &mut faults);
     let said = kept(said(table), &mut faults);
-    let source = kept(filled(table, "source", SOURCE_CHARACTERS), &mut faults);
+    let source = kept(
+        filled(table, "source", SOURCE_CHARACTERS).and_then(undated),
+        &mut faults,
+    );
     let replaces = if table.contains_key("replaces") {
         kept(named_entry(table, "replaces"), &mut faults)
     } else {
