@@ -52,7 +52,7 @@ const languageServer = {
     extensionToLanguage: { ".rs": "rust" },
     diagnostics: false,
     startupTimeout: 60000,
-    requestTimeout: 180000,
+    requestTimeout: 240000,
     env: { CARGO_BUILD_JOBS: "2", RUSTC_WRAPPER: "sccache" },
     initializationOptions: { checkOnSave: false, cachePriming: { enable: false } },
   },

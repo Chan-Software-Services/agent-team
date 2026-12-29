@@ -3,11 +3,12 @@
 // (fixtures/stand-in-rust-analyzer.mjs) and a short idle time: an idle server ends, one that
 // answers or loads does not, the next lookup starts another and is answered once that has loaded,
 // with the documents the session has open, a lookup that cannot be answered gets one plain line,
-// the server ends with its session, and no process but the wrapper's own child is signalled.
+// a server whose first load failed or never ends is ended, the server ends with its session, and no
+// process but the wrapper's own child is signalled.
 // The real rust-analyzer is not run here.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -116,8 +117,56 @@ describe("the rust toolkit's language server", { concurrency: 4 }, () => {
     assert.equal(answer?.loaded, true);
   });
 
+  test("says in one line that the workspace did not load, and serves the next lookup once it can", async (t) => {
+    const health = join(tempDir("rust-lsp-health"), "health");
+    writeFileSync(health, "error");
+    const { server, starts } = await session(t, { idleMs: 60_000, env: { STAND_IN_HEALTH: health, STAND_IN_LOAD_MS: "300" } });
+    const [symbols, hover] = await Promise.allSettled([
+      server.request("textDocument/documentSymbol", at),
+      server.request("textDocument/hover", at),
+    ]);
+    assert.equal(symbols.value?.loaded, false);
+    assert.equal(hover.reason?.message, "rust-analyzer could not load the workspace, as when a Cargo.toml does not parse: "
+      + "once `cargo metadata` gives no error, make the same lookup again");
+    const [failed] = starts();
+    await until("the end of the server with no workspace", () => !alive(failed));
+    assert.equal((await server.request("textDocument/documentSymbol", at)).loaded, false);
+
+    rmSync(health);
+    const mended = await server.request("textDocument/hover", at);
+    assert.equal(mended.loaded, true);
+    assert.notEqual(mended.pid, failed);
+  });
+
+  test("goes on with a server that loaded with a warning, or that a later load failed", async (t) => {
+    const health = join(tempDir("rust-lsp-health"), "health");
+    writeFileSync(health, "warning");
+    const { server, starts } = await session(t, { idleMs: 60_000, env: { STAND_IN_HEALTH: health } });
+    const { pid, loaded } = await server.request("textDocument/hover", at);
+    assert.equal(loaded, true);
+    writeFileSync(health, "error");
+    await server.request("test/reload", {});
+    assert.deepEqual(await server.request("textDocument/hover", at), { pid, loaded: true, text: null });
+    assert.deepEqual(starts(), [pid]);
+  });
+
+  test("gives up on a load that never ends, and does not send the session round with the same words", async (t) => {
+    const { server, starts } = await session(t, { idleMs: 60_000, env: {
+      STAND_IN_LOAD_MS: "600000", RUST_LSP_WAIT_MS: "300", RUST_LSP_LOAD_MS: "3000",
+    } });
+    const hover = () => server.request("textDocument/hover", at);
+    const [stuck] = starts();
+    const first = "rust-analyzer is still loading the workspace: make the same lookup again, which waits for it";
+    const again = "rust-analyzer has still not loaded the workspace: search the files' text instead, since the same lookup may only wait again";
+    assert.deepEqual((await Promise.allSettled([hover(), hover()])).map(({ reason }) => reason?.message), [first, first]);
+    await assert.rejects(hover(), { message: again });
+    await until("the end of the server that does not load", () => !alive(stuck));
+    await assert.rejects(hover(), { message: again });
+    assert.equal(starts().length, 2);
+  });
+
   test("says in one line that the server ended before its answer, and serves the next lookup", async (t) => {
-    const { server, starts } = await session(t);
+    const { server, starts } = await session(t, { idleMs: 60_000 });
     const { pid } = await server.request("textDocument/hover", at);
     await assert.rejects(server.request("test/crash", {}),
       { message: "rust-analyzer ended (exit code 3) before it answered: make the same lookup again, which starts it again" });

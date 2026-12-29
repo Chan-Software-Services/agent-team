@@ -12,14 +12,17 @@
 //   textDocument/documentSymbol   the same
 //   test/slow                     the same, after params.ms
 //   test/crash                    no answer: it exits with code 3
+//   test/reload                   the same as hover, once it has loaded again
 //   test/ask                      what the client answered to a workspace/configuration request
 //
 // Environment:
 //   STAND_IN_LOG        the log's path
 //   STAND_IN_LOAD_MS    how long it loads after `initialized`; 0 when unset
+//   STAND_IN_HEALTH     a file's path: while the file is there, a load ends with the health it holds
+//                       ("warning" or "error"), and a first load that ends in "error" loads nothing
 //   STAND_IN_STUBBORN   set, it does not end on SIGTERM
 //   STAND_IN_BROKEN     set, it exits with code 4 when asked to initialize
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
 const log = (line) => appendFileSync(process.env.STAND_IN_LOG, `${JSON.stringify({ pid: process.pid, ...line })}\n`);
 const documents = new Map();
@@ -32,9 +35,20 @@ function send(message) {
   process.stdout.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
 }
 
-function status(quiescent) {
-  loaded = quiescent;
-  if (reportsStatus) send({ method: "experimental/serverStatus", params: { health: "ok", quiescent } });
+function status(quiescent, health = "ok") {
+  const message = health === "error" ? "Failed to load workspaces." : null;
+  if (reportsStatus) send({ method: "experimental/serverStatus", params: { health, quiescent, message } });
+}
+
+function load(done = () => {}) {
+  status(false);
+  setTimeout(() => {
+    const file = process.env.STAND_IN_HEALTH;
+    const health = file && existsSync(file) ? readFileSync(file, "utf8") : "ok";
+    loaded ||= health !== "error";
+    status(true, health);
+    done();
+  }, Number(process.env.STAND_IN_LOAD_MS ?? 0));
 }
 
 const view = (params) => ({ pid: process.pid, loaded, text: documents.get(params.textDocument?.uri) ?? null });
@@ -45,16 +59,14 @@ const handlers = {
     reportsStatus = params.capabilities.experimental?.serverStatusNotification === true;
     send({ id, result: { capabilities: { hoverProvider: true, textDocumentSync: { openClose: true, change: 2 } } } });
   },
-  initialized() {
-    status(false);
-    setTimeout(() => status(true), Number(process.env.STAND_IN_LOAD_MS ?? 0));
-  },
+  initialized: () => load(),
   "textDocument/didOpen": ({ params }) => documents.set(params.textDocument.uri, params.textDocument.text),
   "textDocument/didChange": ({ params }) => documents.set(params.textDocument.uri, params.contentChanges.at(-1).text),
   "textDocument/didClose": ({ params }) => documents.delete(params.textDocument.uri),
   "textDocument/hover": ({ id, params }) => send({ id, result: view(params) }),
   "textDocument/documentSymbol": ({ id, params }) => send({ id, result: view(params) }),
   "test/slow": ({ id, params }) => setTimeout(() => send({ id, result: view(params) }), params.ms),
+  "test/reload": ({ id, params }) => load(() => send({ id, result: view(params) })),
   "test/crash": () => process.exit(3),
   "test/ask"({ id }) {
     asked = id;
