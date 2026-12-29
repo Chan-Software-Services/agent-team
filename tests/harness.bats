@@ -39,6 +39,31 @@ setup() {
   assert_contains "$output" "ok 1 probe"
 }
 
+@test "an event a test logs stays in its sandbox when the suite runs in a write-confined session" {
+  local probe=$BATS_TEST_TMPDIR/probe.bats spool=$BATS_TEST_TMPDIR/session/ledger-relay.jsonl
+  # A script's name is the writer of what it logs, and team-thread writes walk-message.
+  local logger=$BATS_TEST_TMPDIR/team-thread
+  local event='{"ts":"2026-10-01T11:00:00Z","task":"T7","event":"walk-message","message":"901"}'
+  mkdir -p "${spool%/*}"
+  printf 'source %q\nledger_append "$1"\n' "$REPO_ROOT/bin/lib/team.sh" >"$logger"
+  printf '%s\n' \
+    "load '$REPO_ROOT/tests/helpers/common'" \
+    'setup() { sandbox; }' \
+    '@test "probe" {' \
+    "  run -0 bash '$logger' '$event'" \
+    '  assert_equal "$(jq -r .message.id "$TEAM_HOME/ledger.jsonl")" 901' \
+    '}' >"$probe"
+  # As confine.py sets them for a planner's or a reviewer's commands: the spool is the session's
+  # own, which its hook appends to the team's ledger.
+  AGENT_TEAM_CONFINE_WRITES=1 AGENT_TEAM_LEDGER_RELAY=$spool \
+    run "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$probe"
+  if [[ -e $spool ]]; then
+    echo "the probe's event reached the session's relay spool: $(<"$spool")" >&2
+    return 1
+  fi
+  assert_contains "$output" "ok 1 probe"
+}
+
 @test "the sandbox guard stops a test whose HOME or TEAM_HOME escapes its directory" {
   run -0 guard_sandbox
   HOME=/tmp/elsewhere run -1 guard_sandbox

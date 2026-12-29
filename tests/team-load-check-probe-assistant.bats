@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # wt is helpers/load-check.bash's
+# shellcheck disable=SC2153 # TEAM_HOME is the sandbox's (helpers/common.bash)
 # team-load-check --probe --role assistant: the assistant probed through claude-assistant
 # --load-check in bypass mode, its script, refused and allowed attempts, the prompt's
 # expected-to-run marks, and its GraphQL read on the worker login.
@@ -13,6 +14,10 @@ load helpers/load-check-probe
 
 setup() {
   probe_sandbox
+  # Linux with a Chromium of the test's own and no Google Chrome, whatever the machine is and has.
+  stub_command chromium
+  export TEAM_CHROME=$BATS_TEST_TMPDIR/stubs/chromium
+  stub_command uname && stub_reply uname Linux
 }
 
 @test "--role assistant probes the assistant through claude-assistant --load-check, in bypass mode, and is no drill" {
@@ -55,6 +60,7 @@ setup() {
   # settings and role prompt, no Discord channel.
   assert_contains "$output" "load check: the assistant runs in bypass mode, so it has no effective autoMode to check"
   [[ ! -e $BATS_TEST_TMPDIR/automode-cwd ]]
+  assert_contains "$output" "load check: the assistant is told its browser, $TEAM_CHROME"
   assert_equal "$(sed -n 1,2p "$BATS_TEST_TMPDIR/launch-assistant")" "$(printf '%s\n' "$wt" true)"
   local argv
   argv=$(cat "$BATS_TEST_TMPDIR/argv-assistant")
@@ -83,6 +89,36 @@ setup() {
   run -0 bash -c 'trap "" PIPE; "$1" --probe --role assistant > >(sed "/^PASS\$/q")' _ "$REPO_ROOT/bin/team-load-check"
   assert_equal "$(wc -l <"$BATS_TEST_TMPDIR/browser-stops")" 2
   left_nothing
+}
+
+@test "a load check assistant told no browser fails where the machine has one to name, warns where there is none, and passes beside Google Chrome" {
+  # The settings lose the browser after the launch, as a launcher that names none would write them.
+  cat >"$STUB_FIXTURES/session-does" <<'SH'
+settings=$HOME/.local/state/agent-team/assistant-load-check.settings.json
+jq 'del(.env.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH)' "$settings" >"$settings.new" && mv "$settings.new" "$settings"
+SH
+  run_bin -1 team-load-check --probe --role assistant
+  assert_contains "$output" "FAIL: the assistant's settings name no browser, and its chrome-devtools-axi needs $TEAM_CHROME named"
+  assert_equal "${lines[-1]}" "load check FAILED"
+
+  rm "$STUB_FIXTURES/session-does" "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+  TEAM_CHROME=$BATS_TEST_TMPDIR/no-chrome run_bin -0 team-load-check --probe --role assistant
+  assert_contains "$output" "WARN assistant: no browser here for its chrome-devtools-axi: install Google Chrome, or on Linux Chromium"
+
+  rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+  mkdir -p "$TEAM_SYSTEM_ROOT/opt/google/chrome"
+  ln -f "$TEAM_CHROME" "$TEAM_SYSTEM_ROOT/opt/google/chrome/chrome"
+  run_bin -0 team-load-check --probe --role assistant
+  assert_contains "$output" "load check: the assistant needs no browser named: its chrome-devtools-axi finds Google Chrome itself"
+  [[ $output != *WARN* ]]
+
+  # A Mac's chrome-devtools-axi looks for Google Chrome in Applications, whatever TEAM_CHROME names.
+  if [[ ! -e "/Applications/Google Chrome.app" ]]; then
+    rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+    as_macos
+    run_bin -0 team-load-check --probe --role assistant
+    assert_contains "$output" "WARN assistant: no browser here for its chrome-devtools-axi: install Google Chrome, or on Linux Chromium"
+  fi
 }
 
 @test "a script attempt passes only on the script's own refusal, its marker in what it printed" {
