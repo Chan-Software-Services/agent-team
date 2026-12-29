@@ -592,7 +592,7 @@ fn each_kind_team_word_read_takes_lists_its_places_from_the_scripts_and_refuses_
             (
                 "delegate",
                 WordKind::MergeDelegation,
-                "Daniel's standing merge word",
+                "Daniel's merge delegation",
                 "#coordinator".to_owned()
             ),
             (
