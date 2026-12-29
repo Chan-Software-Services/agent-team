@@ -220,7 +220,7 @@ fn list_json_is_the_array_of_resolve_s_objects() {
     let (code, out, err) = fixture.run(&["list", "--json", "--project", "alpha"]);
     assert_eq!((code, err.as_str()), (Some(0), ""));
     let rows: serde_json::Value = serde_json::from_str(&out).expect("one JSON array");
-    assert_eq!(rows.as_array().map(Vec::len), Some(31));
+    assert_eq!(rows.as_array().map(Vec::len), Some(32));
     for row in rows.as_array().expect("array") {
         let category = row["category"].as_str().expect("category");
         let (_, one, _) = fixture.run(&["resolve", "--category", category, "--project", "alpha"]);
@@ -259,7 +259,7 @@ fn an_unknown_field_is_refused_by_check_alone() {
 fn templates_prints_each_template_and_its_category() {
     let (code, out, err) = Fixture::new(None, None).run(&["templates"]);
     assert_eq!((code, err.as_str()), (Some(0), ""));
-    assert_eq!(out.lines().count(), 17);
+    assert_eq!(out.lines().count(), 18);
     assert!(out.lines().any(|line| line == "memory-review planner"));
     assert_eq!(out.lines().next(), Some("planner-feature planner.feature"));
     assert_eq!(out.lines().last(), Some("topic topic"));

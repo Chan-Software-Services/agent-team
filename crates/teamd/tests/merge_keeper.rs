@@ -19,6 +19,7 @@ use team_model::ids::DoorKind;
 use team_model::lease::{PROBE, Probe, RECORD};
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
+use teamd::background::{Asked, Background};
 use teamd::doors;
 use teamd::merge_list::Spacing;
 
@@ -63,7 +64,7 @@ fn chained(before: &str, event: &str) -> String {
 }
 
 struct Setup {
-    inbox: bool,
+    asked: Asked,
     holder: &'static str,
     ledger: Vec<String>,
     spacing: Spacing,
@@ -72,7 +73,7 @@ struct Setup {
 impl Default for Setup {
     fn default() -> Setup {
         Setup {
-            inbox: true,
+            asked: support::only([Background::Inbox, Background::MergeList]),
             holder: "box-1",
             ledger: Vec::new(),
             spacing: Spacing {
@@ -149,7 +150,7 @@ fn world(setup: Setup, candidates: &Value) -> World {
         .fold(String::new(), |text, event| chained(&text, event));
     let layout = layout.ledger(&text);
     let mut parts = layout.parts();
-    parts.inbox = setup.inbox;
+    parts.asked = setup.asked;
     parts.merge_list = setup.spacing;
     parts.code = layout.code.clone();
     let served = layout.serve(parts);
@@ -279,7 +280,7 @@ fn noted_at(ms: u64) -> String {
 fn a_serve_with_the_inbox_off_posts_no_list() {
     let mut world = world(
         Setup {
-            inbox: false,
+            asked: support::only([]),
             ..Setup::default()
         },
         &json!([candidate("abc1234")]),

@@ -2,12 +2,14 @@
 // manager and no real Tailscale: stub systemd-run, systemctl, journalctl and tailscale on PATH,
 // and a tailnet whose connections go nowhere real (fake-tailnet.cjs). The stub systemd-run runs
 // the unit's command for real, detached, with the --setenv variables alone, its output kept as
-// the unit's journal.
+// the unit's journal. `look open`, `close` and `status` meet the same host.
 //
 //   const host = fakeHost(t);         a host set up as sops/machine-setup.md says: tag
 //                                     tag:team-host, one Serve handler, and three devices of one
 //                                     login that answer no connection; every unit ends with `t`
 //   await host.run(args, { env });    walk-view run to its end there: { status, stdout, stderr }
+//   await host.look(args, { env })    servers/look.mjs the same way, on a free port, its runtime
+//                                     directory host.lookDir
 //   host.tailnet(change)              `change(t)` edits { status, serve, connects }, what the
 //                                     stub tailscale prints and each "address:port" meets
 //   host.withoutTailscale()           no tailscale on PATH from now on
@@ -15,26 +17,31 @@
 //   host.anotherStartAtJournal()      another start takes the unit's name when the journal is
 //                                     next read, before it answers
 //   host.units()                      the arguments of each systemd-run call
-//   host.running()                    the pid of the unit's process, or null
+//   host.running(name)                the pid of that unit's process, the walk view's when no name
+//                                     is given, or null
 //   host.connects()                   each "address:port" a check connected to
-//   host.home, host.dir, host.stateDir
+//   host.home, host.dir, host.stateDir, host.lookDir
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { repoRoot, tempDir } from "./mcp.mjs";
 import { ownedPid } from "./process.mjs";
-import { pathWithoutTailscale, runView } from "./walk-view.mjs";
+import { runScript } from "./proto.mjs";
+import { pathWithoutTailscale, runView, viewEnv } from "./walk-view.mjs";
 
 const tailnetPreload = join(repoRoot, "tests", "toolkits", "helpers", "fake-tailnet.cjs");
+const lookCli = join(repoRoot, "servers", "look.mjs");
 
-// Shared by the stubs: the unit is the file unit.pid in the directory above theirs, empty while it
-// starts.
+// Shared by the stubs: a unit is the file <name>.pid in the directory above theirs, empty while it
+// starts, and its journal <name>.journal. systemd-run is given the name, the others <name>.service.
 const common = `
 const fs = require("node:fs");
 const path = require("node:path");
 const dir = path.dirname(__dirname);
-const unitFile = path.join(dir, "unit.pid");
-const journal = path.join(dir, "journal");
 const args = process.argv.slice(2);
+const name = args.includes("--unit") ? args[args.indexOf("--unit") + 1]
+  : /([\\w-]+)\\.service/.exec(args.join(" "))?.[1];
+const unitFile = path.join(dir, name + ".pid");
+const journal = path.join(dir, name + ".journal");
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const unit = () => {
   let text;
@@ -50,7 +57,7 @@ fs.appendFileSync(path.join(dir, "units.jsonl"), JSON.stringify(args) + "\\n");
 const claim = () => fs.writeFileSync(unitFile, "", { flag: "wx" });
 try { claim(); } catch {
   if (unit()) {
-    process.stderr.write("Failed to start transient service unit: Unit agent-team-walk-view.service was already loaded or has a fragment file.\\n");
+    process.stderr.write("Failed to start transient service unit: Unit " + name + ".service was already loaded or has a fragment file.\\n");
     process.exit(1);
   }
   fs.rmSync(unitFile, { force: true });
@@ -178,21 +185,31 @@ export function fakeHost(t) {
     }
   };
 
+  const lookDir = join(home, "look");
+  const environment = {
+    HOME: home,
+    PATH: `${bin}${delimiter}${pathWithoutTailscale()}`,
+    TEAM_KERNEL: "Linux",
+    WALK_VIEW_STATE_DIR: stateDir,
+    NODE_OPTIONS: `--require=${tailnetPreload}`,
+    FAKE_TAILNET: tailnetFile,
+    LOOK_RUNTIME_DIR: lookDir,
+    LOOK_PORT: "0",
+  };
+
   return {
     dir,
     home,
     stateDir,
+    lookDir,
     async run(args, { env = {} } = {}) {
-      const result = await runView(t, args, {
-        env: {
-          HOME: home,
-          PATH: `${bin}${delimiter}${pathWithoutTailscale()}`,
-          TEAM_KERNEL: "Linux",
-          WALK_VIEW_STATE_DIR: stateDir,
-          NODE_OPTIONS: `--require=${tailnetPreload}`,
-          FAKE_TAILNET: tailnetFile,
-          ...env,
-        },
+      const result = await runView(t, args, { env: { ...environment, ...env } });
+      own();
+      return result;
+    },
+    async look(args, { env = {} } = {}) {
+      const result = await runScript(t, process.execPath, [lookCli, ...args], {
+        env: viewEnv({ ...environment, ...env }),
       });
       own();
       return result;
@@ -205,9 +222,9 @@ export function fakeHost(t) {
     noUserManager: () => writeFileSync(join(dir, "no-user-manager"), ""),
     anotherStartAtJournal: () => writeFileSync(join(dir, "another-start"), ""),
     units: () => lines("units.jsonl").map((line) => JSON.parse(line)),
-    running() {
+    running(name = "agent-team-walk-view") {
       try {
-        const pid = Number(readFileSync(join(dir, "unit.pid"), "utf8"));
+        const pid = Number(readFileSync(join(dir, `${name}.pid`), "utf8"));
         process.kill(pid, 0);
         return pid;
       } catch {

@@ -59,6 +59,7 @@ A prototype is one of two forms:
 6. **Look at every picture** with the Read tool before Daniel sees it: the right option, nothing overlapping or cut off but by the bottom of the screen (`"full": true` in an entry takes the whole page), the app's own fonts and colours, made-up names and values only.
    Fix the page and shoot again until each one passes.
 7. **Show them as your brief says**, naming each option and its difference in a line, your recommendation first.
+   Daniel can also open a standalone page on their own device and click around in it, by "When Daniel asks to open one" below.
 8. **Another round** is new states on the same page and new entries with the next `round`: `look shoot --round 2` takes those alone.
    Leave earlier options as they are, so their pictures can be taken again.
 9. **Keep what Daniel chose**, by "The pick" below.
@@ -118,6 +119,15 @@ Each planner has its own worktree's stack; a topic session has none, so it says 
 4. Stop the stack with `~/agent-team/bin/team-stack stop` once the pictures are taken, unless your brief keeps it up: it keeps its data, and the next `up` starts it again.
 
 Then go on from step 6 above.
+
+## When Daniel asks to open one
+
+The coordinator opens it and posts the link, never you: it runs the pages of the round on the private network, with a button for each option.
+
+- With a thread of your own (an interview, a walk or a topic), when Daniel asks there to open an option, report `blocked` with `what` `open-prototype` and `why` `<each prototype directory of the round, by its full path> <option>`, and go on waiting in the thread.
+  Name a helper's directory too when the round has options there; each one needs its `page.json`.
+- With an ask that has pictures, send no report: the coordinator has the commands beside your question.
+- A picture taken over the real app has no page to open: say so, and offer more pictures of it.
 
 ## The pick
 

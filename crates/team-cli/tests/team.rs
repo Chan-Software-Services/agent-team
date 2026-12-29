@@ -347,6 +347,7 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
     ],
     &["memory", "ticket", "--summary", "a summary", "M1"],
     &["queue", "review", "--json"],
+    &["queue", "audit"],
     &["status"],
     &["sessions"],
     &["report", "show", "T1", "20261204T101500Z-0a1b2c"],

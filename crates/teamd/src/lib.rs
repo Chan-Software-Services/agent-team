@@ -4,6 +4,7 @@ pub mod acting;
 pub mod api;
 pub mod ask_consults;
 pub mod asks;
+pub mod background;
 pub mod consults;
 pub mod day;
 pub mod day_roll;

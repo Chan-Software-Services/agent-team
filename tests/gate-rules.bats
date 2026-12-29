@@ -56,8 +56,9 @@ gate_rules_drift() {
     '^(Read|Edit)\(//\*\*/\.env(\.(\*\.)?local)?\)$'
     # The prototype browser of a builder.
     '9222|CHROME_DEVTOOLS|agent-team[-/]proto|host\.sock'
-    # The walk view of a headless host: its port, unit and runtime directory.
-    ':7979|agent-team-walk-view'
+    # The walk view of a headless host and an opened prototype: their port, units and runtime
+    # directories.
+    ':7979|agent-team-(walk-view|look)'
   )
   while IFS= read -r rule; do of_gate[$rule]=1; done < <(jq -r '.permissions.deny[]' "$gate")
   while IFS= read -r rule; do

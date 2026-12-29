@@ -1,24 +1,21 @@
 #![cfg(test)]
 
-mod common;
+mod home;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
+use home::{Home, Service, until};
 use serde_json::{Value, json};
 use team_api::client::Client;
 use team_api::wire::{
     ConsultRecordRequest, DeciderPacketRequest, DeciderScoreRequest, PreferenceProposeRequest,
 };
-use team_core::ledger::ledger_path;
 use team_model::cases;
 use team_model::decider;
 use team_model::ids::{BodyHash, TaskId};
-use tempfile::TempDir;
 
 const WAIT: Duration = Duration::from_secs(20);
 const CHOOSE: &str = "Mode: choose\nTask: T830\nQuestion: Which store holds the records?\nOptions:\nA. The team home\nB. The code checkout\n\nEvidence:\nE1. \"records live in the team home\" - CLAUDE.md\n";
@@ -32,17 +29,9 @@ const SCORED_JUDGE: &str = "Mode: choose\nTask: T7\nQuestion: Count: Where does 
 const CITED_JUDGE: &str = "\n\n--- judge's packet 8086d35e52da ---\nMode: choose\nTask: T830\nQuestion: Which store holds the records?\nOptions:\nA. The team home\nB. The code checkout\n\nEvidence:\nE1. \"records live in the team home\" - CLAUDE.md\n--- end of judge's packet 8086d35e52da ---\n";
 
 struct Served {
-    service: Child,
+    _service: Service,
     client: Client,
-    root: PathBuf,
-    _removed_on_drop: TempDir,
-}
-
-impl Drop for Served {
-    fn drop(&mut self) {
-        let _ignored = self.service.kill();
-        let _ignored = self.service.wait();
-    }
+    home: Home,
 }
 
 fn serve() -> Served {
@@ -50,84 +39,34 @@ fn serve() -> Served {
 }
 
 fn serve_listing(sessions: &str, more: &str) -> Served {
-    let directory = common::home();
-    let root = directory.path().to_path_buf();
-    for made in [
-        "records",
-        "code/bin/lib",
-        "bin",
-        ".config/agent-team",
-        ".local/state/agent-team",
-    ] {
-        fs::create_dir_all(root.join(made)).expect("the directory");
-    }
-    fs::create_dir_all(common::xdg_runtime_dir(&root)).expect("the runtime directory");
-    fs::write(root.join(".config/agent-team/machine"), "m1\n").expect("the machine");
-    let claude = root.join("bin/claude");
-    fs::write(&claude, format!("#!/bin/sh\nprintf '%s\\n' '{sessions}'\n")).expect("the stub");
-    fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("its mode");
-    let records = root.join("records");
-    common::write_registry(&records, &[("proj", "")]);
-    let at = format!("{:.0}", team_clock::Timestamp::now());
-    for (name, record) in [
-        (
-            "probe.json",
-            json!({"checked_at": at, "reachable": true, "tip": null, "lease": null}),
-        ),
-        (
-            "lease.json",
-            json!({"commit": "c0ffee", "holder": "m1", "epoch": 1, "state": "held",
-                "taken_at": at, "written_at": at}),
-        ),
-    ] {
-        fs::write(
-            root.join(".local/state/agent-team").join(name),
-            record.to_string(),
-        )
-        .expect("the state file");
-    }
+    let home = Home::new();
+    home.stub(
+        "claude",
+        &format!("#!/bin/sh\nprintf '%s\\n' '{sessions}'\n"),
+    );
+    home.registry(&[("proj", "")]);
     let opened = json!({"ts": "2026-11-01T00:00:00Z", "task": "T830", "event": "opened",
         "project": "proj", "path": "feature", "type": "feat", "title": "X",
         "branch": "feat/T830-x", "base": "dev", "base_sha": "0".repeat(40),
         "worktree": "/w/T830"});
-    fs::write(ledger_path(&records), format!("{opened}\n{more}")).expect("the ledger");
-    let path = std::env::var("PATH").expect("the tests' PATH");
-    let service = Command::new(env!("CARGO_BIN_EXE_teamd"))
-        .args(["serve", "--idle-exit", "60", "--no-heartbeat"])
-        .args(["--no-lease-watch", "--no-inbox", "--code"])
-        .arg(root.join("code"))
-        .env_clear()
-        .env("HOME", &root)
-        .env("TEAM_HOME", &records)
-        .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&root))
-        .env("PATH", format!("{}:{path}", root.join("bin").display()))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("teamd serve starts");
-    let started = Instant::now();
-    let client = loop {
-        match Client::connect(&common::runtime_dir(&root), &records) {
-            Ok(client) => break client,
-            Err(error) => {
-                assert!(started.elapsed() < WAIT, "teamd does not answer: {error}");
-                thread::sleep(Duration::from_millis(20));
-            }
-        }
-    };
-    while !records.join("preferences.md").is_file() {
-        assert!(
-            started.elapsed() < WAIT,
-            "teamd writes no preferences.md at its start"
-        );
-        thread::sleep(Duration::from_millis(20));
-    }
+    home.write_ledger(&format!("{opened}\n{more}"));
+    let code = home.code();
+    let program = home.program();
+    let service = program.serve_with(&[
+        "--no-lease-watch",
+        "--no-inbox",
+        "--no-heartbeat",
+        "--idle-exit",
+        "60",
+        "--code",
+        text(&code),
+    ]);
+    let client = program.client();
+    until(WAIT, || home.records().join("preferences.md").is_file());
     Served {
-        service,
+        _service: service,
         client,
-        root,
-        _removed_on_drop: directory,
+        home,
     }
 }
 
@@ -136,15 +75,19 @@ fn text(path: &Path) -> &str {
 }
 
 impl Served {
+    fn user_home(&self) -> PathBuf {
+        self.home.root().join("home")
+    }
+
     fn replay(&self, words: &[&str]) -> String {
         let cli = std::env::var_os("TEAM_CLI").expect("TEAM_CLI, the team binary under test");
         let ran = Command::new(cli)
             .args(["decider", "replay"])
             .args(words)
             .env_clear()
-            .env("HOME", &self.root)
-            .env("TEAM_HOME", self.root.join("records"))
-            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
+            .env("HOME", self.user_home())
+            .env("TEAM_HOME", self.home.records())
+            .env("XDG_RUNTIME_DIR", self.home.root().join("run"))
             .env("AGENT_TEAM_TASK", "T830")
             .output()
             .expect("the team binary runs");
@@ -228,7 +171,7 @@ fn a_work_session_is_printed_the_packet_of_a_question() {
 #[test]
 fn the_packet_of_a_question_is_the_same_whoever_raised_it() {
     let served = serve();
-    let ledger = ledger_path(&served.root.join("records"));
+    let ledger = served.home.ledger();
     for role in ["builder", "planner"] {
         let raised = json!({"ts": "2026-11-01T00:01:00Z", "task": "T830", "event": "question",
             "role": role, "text": ONE_QUESTION});
@@ -265,7 +208,7 @@ fn the_packet_of_one_question_of_a_round_holds_it_alone_and_the_consult_it_cites
     assert!(packet.ends_with(CITED_JUDGE), "{packet}");
 
     fs::write(
-        served.root.join("records/preferences.md"),
+        served.home.records().join("preferences.md"),
         "[[preference]]\ntopic = \"code\"\nprojects = [\"all\"]\ntext = \"Keep one store.\"\n",
     )
     .expect("a changed record");
@@ -323,8 +266,8 @@ fn case_file() -> String {
 }
 
 fn installed_consultant(served: &Served) -> String {
-    let code = served.root.join("code");
-    let agents = served.root.join(decider::INSTALLED_AGENTS);
+    let code = served.home.code();
+    let agents = served.user_home().join(decider::INSTALLED_AGENTS);
     fs::create_dir_all(&agents).expect("the agents directory");
     let mut marks = Vec::new();
     for agent in [decider::CLASSIFIER, decider::CONSULTANT] {
@@ -342,7 +285,7 @@ fn installed_consultant(served: &Served) -> String {
 fn a_score_is_worked_out_from_the_records_of_the_tests_task_and_logged() {
     let served = serve();
     let mark = installed_consultant(&served);
-    let records = served.root.join("records");
+    let records = served.home.records();
     fs::write(records.join("preferences.md"), PREFERENCES).expect("the preferences");
     let file = case_file();
     let test = TaskId::new("T830").expect("a task");
@@ -366,7 +309,7 @@ fn a_score_is_worked_out_from_the_records_of_the_tests_task_and_logged() {
         .text;
 
     assert!(report.contains("\nbar: not shown: "), "{report}");
-    let ledger = fs::read_to_string(ledger_path(&records)).expect("the ledger");
+    let ledger = fs::read_to_string(served.home.ledger()).expect("the ledger");
     let scored: Vec<Value> = ledger
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).expect("a ledger line"))
@@ -396,7 +339,7 @@ fn a_score_is_worked_out_from_the_records_of_the_tests_task_and_logged() {
 fn a_score_of_a_task_never_opened_is_refused_and_logs_nothing() {
     let served = serve();
     installed_consultant(&served);
-    let records = served.root.join("records");
+    let records = served.home.records();
     fs::write(records.join("preferences.md"), PREFERENCES).expect("the preferences");
 
     let refused = served
@@ -411,7 +354,7 @@ fn a_score_of_a_task_never_opened_is_refused_and_logs_nothing() {
         .to_string();
 
     assert!(refused.contains("T999 was never opened"), "{refused}");
-    let ledger = fs::read_to_string(ledger_path(&records)).expect("the ledger");
+    let ledger = fs::read_to_string(served.home.ledger()).expect("the ledger");
     assert!(!ledger.contains("decider-scored"), "{ledger}");
 }
 
@@ -419,7 +362,7 @@ fn a_score_of_a_task_never_opened_is_refused_and_logs_nothing() {
 fn replay_with_score_sends_the_three_files_to_teamd_and_prints_its_report() {
     let served = serve();
     let mark = installed_consultant(&served);
-    let records = served.root.join("records");
+    let records = served.home.records();
     fs::write(records.join("preferences.md"), PREFERENCES).expect("the preferences");
     let test = TaskId::new("T830").expect("a task");
     let judge = cases::read(&case_file(), PREFERENCES).expect("the case")[0]
@@ -429,16 +372,16 @@ fn replay_with_score_sends_the_three_files_to_teamd_and_prints_its_report() {
         "```verdict\nranking: B, A\nmargin: clear\nreason: one home\nweakest: one quote\ndaniel: no\nreplaces: none\nversion: {mark}\n```\n"
     );
     served.record(&judge, &verdict);
-    let cases = served.root.join("cases.jsonl");
+    let cases = served.home.root().join("cases.jsonl");
     fs::write(&cases, case_file()).expect("the case file");
 
     let first = served.replay(&["--cases", text(&cases), "--score"]);
 
     assert!(first.contains("\nbar: not shown: "), "{first}");
     assert!(!first.contains("## Cases whose route changed"), "{first}");
-    let earlier = served.root.join("earlier.md");
+    let earlier = served.home.root().join("earlier.md");
     fs::write(&earlier, &first).expect("the earlier score");
-    let tokens = served.root.join("tokens");
+    let tokens = served.home.root().join("tokens");
     fs::write(&tokens, format!("{} 1200\n", BodyHash::of(b"no record"))).expect("the tokens");
     let second = served.replay(&[
         "--cases",
@@ -454,7 +397,7 @@ fn replay_with_score_sends_the_three_files_to_teamd_and_prints_its_report() {
         second.contains(&BodyHash::of(b"no record").to_string()),
         "{second}"
     );
-    let ledger = fs::read_to_string(ledger_path(&records)).expect("the ledger");
+    let ledger = fs::read_to_string(served.home.ledger()).expect("the ledger");
     assert_eq!(
         ledger.matches("\"event\":\"decider-scored\"").count(),
         2,
