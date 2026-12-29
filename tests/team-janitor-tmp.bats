@@ -1214,8 +1214,18 @@ EOF
   open_task_cache T396 abab0003
   open_task_cache T397 abab0004
   open_task_cache T398 abab0005
+  # A task with an ended session and then a running one.
+  open_task_cache T399 abab0006
+  jq -cn '{ts: "2026-01-02T00:00:00Z", task: "T399", event: "launch", role: "builder", session: "abab0007"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  # A closed task's session tmp goes whole or not at all, so a fresh one keeps its idle cache.
+  open_task_cache T400 abab0008
+  jq -cn '{ts: "2026-01-02T00:00:00Z", task: "T400", event: "closed", archive: [], returned: [], kept: []}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  touch -d "@$(date +%s)" "$TMP_ROOT/agent-team-T400"
   # An interactive session, such as a worker's resumed by hand, has no short id.
   listed_sessions '[{"id": "abab0001", "state": "working", "pid": 1},
+    {"id": "abab0006", "state": "done"}, {"id": "abab0007", "state": "working", "pid": 1},
     {"kind": "interactive", "sessionId": "abab0005-1111-4222-8333-444455556666", "pid": 1}]'
   tail -f "$TMP_ROOT/agent-team-T395/cache/cargo/registry/crate.rs" >/dev/null 3>&- &
   started
@@ -1228,6 +1238,8 @@ EOF
   [[ -f $TMP_ROOT/agent-team-T395/cache/cargo/registry/crate.rs ]]
   [[ -f $TMP_ROOT/agent-team-T396/cache/cargo/registry/crate.rs ]]
   [[ -f $TMP_ROOT/agent-team-T398/cache/cargo/registry/crate.rs ]]
+  [[ -f $TMP_ROOT/agent-team-T399/cache/cargo/registry/crate.rs ]]
+  [[ -f $TMP_ROOT/agent-team-T400/cache/cargo/registry/crate.rs ]]
 }
 
 @test "team-janitor tmp keeps an open task's cache when the ledger has no session it launched" {
