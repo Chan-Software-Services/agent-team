@@ -360,6 +360,7 @@ To undo it:
 What the setup leaves open:
 
 - A view's link holds its key, and is in the output of the `walk-view try` that started it: whoever reads it there and reaches the page can use the view while it runs.
+- A prototype's link holds its key, and is in the task's thread and in the output of the `look open` that gave it: whoever reads it there and reaches the page can see the prototype while it is open.
 - Any account on this host, not only the team's user, can reach port 9222, the view's browser, while a view runs.
 
 ### What waits, and what is shared
