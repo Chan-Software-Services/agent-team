@@ -97,16 +97,21 @@ asked_at() {
   jq -r --arg id "$1" 'select(.event == "asked" and .id == $id) | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1
 }
 
-# The refusal of a reply with no line that starts with yes to ask <id>, Discord message <m>:
-# no_yes <id> <m>
-no_yes() {
-  echo "T7's ask $1, at $(asked_at "$1"), runs nothing: Daniel's latest answer, Discord message $2, has no line that starts with yes, and the script runs only on a reply with a line that starts with the word yes, in any case, after an optional list marker (1., 2), - or *) and this task's id, no other (T7, T7: or T7,); ask again with team ask T7 $1 --file <question> --script <path>"
+# The refusal of an answer to ask <id>, Discord message <m>, that does not approve it, saying
+# <why>: not_approved <id> <m> <why>
+not_approved() {
+  echo "T7's ask $1, at $(asked_at "$1"), runs nothing: Daniel's latest answer, Discord message $2, does not plainly approve it: $3; ask again with team ask T7 $1 --file <question> --script <path>"
 }
 
-# The refusal of a reply by number <n> whose parts numbered <n> do not all say yes to ask <id>,
-# Discord message <m>: no_item_yes <id> <m> <n>
+# The refusal of a reply that is neither a yes nor a plain approval: no_yes <id> <m>
+no_yes() {
+  not_approved "$1" "$2" "it is neither a yes nor a plain approval"
+}
+
+# The refusal of a reply by number <n> whose parts numbered <n> do not all approve:
+# no_item_yes <id> <m> <n>
 no_item_yes() {
-  echo "T7's ask $1, at $(asked_at "$1"), runs nothing: Daniel's latest answer, Discord message $2, answers item $3 with no yes, and the script runs only on a reply whose every part numbered $3 starts with the word yes, in any case, after an optional task id, this task's alone; ask again with team ask T7 $1 --file <question> --script <path>"
+  not_approved "$1" "$2" "its part $3 is neither a yes nor a plain approval"
 }
 
 # The ledger's events of T7 after the opened, without ts, one per line.
@@ -359,11 +364,12 @@ SCRIPT
 ran"
 }
 
-@test "a reply with a line that starts with yes runs the script, whatever else it says" {
+@test "a reply with a line that starts with yes, or a plain approval, runs the script" {
   approved_script "$WT/scripts/ok.sh" 0
   local n=0 reply
   for reply in "yes" "Yes, run it" "YES." "t7 yes" "T7: yes" "T7, Yes please" $'1. yes\n2. go with rec\n3. later' \
-    "2) yes" "- yes" "* yes" "  yes" $'Thanks.\nyes, go ahead'; do
+    "2) yes" "- yes" "* yes" "  yes" $'Thanks.\nyes, go ahead' \
+    "ok, yes" "approved" "T7: go ahead" "do it as recommended. The rest can stay."; do
     n=$((n + 1))
     approve "ok$n" "$WT/scripts/ok.sh" "$reply"
     run_bin -0 team-run-approved T7 "ok$n"
@@ -372,10 +378,11 @@ ran"
   assert_equal "$(wc -l <"$MARK")" "$n"
 }
 
-@test "refused with nothing run: a reply with no line that starts with yes, quoting the rule" {
+@test "refused with nothing run: a reply that is neither a yes nor a plain approval" {
   local n=0 reply m
   for reply in "no" "No, wait" "not yet" "yesterday's plan" "go with rec" "wait" "yess" $'1. no\n2. not that one either' \
-    "ok, yes" "T7 no" "T7yes" "1.5 yes"; do
+    "T7 no" "T7yes" "1.5 yes" "do it as recommended. Let's wait for Friday." "approved. Do it on Monday." \
+    "not approved" $'Don\'t run it yet.\nok' $'approved\nTomorrow, after the release.' $'approved\nnot the other'; do
     n=$((n + 1))
     asked_about "no$n" run-it "$WT/scripts/fix.sh"
     m=$(answer "no$n" "$reply")
@@ -444,11 +451,24 @@ ran"
   [[ ! -e $MARK ]]
 }
 
-@test "an answer by number runs the script when every part with its number starts with yes" {
+@test "refused with nothing run: a team that cannot judge the answer" {
+  approve fix "$WT/scripts/fix.sh"
+  export REAL_TEAM_CLI=$TEAM_CLI
+  TEAM_CLI=$(
+    shared failing-team <<'STUB'
+#!/usr/bin/env bash
+[[ "${1-} ${2-}" != "word approves" ]] || { echo "no verdict" >&2; exit 101; }
+exec "$REAL_TEAM_CLI" "$@"
+STUB
+  )
+  refuses "T7's ask fix, at $(asked_at fix), runs nothing: team word approves gave no verdict on Daniel's latest answer, exit 101: no verdict" fix
+}
+
+@test "an answer by number runs the script when every part with its number approves" {
   approved_script "$WT/scripts/ok.sh" 0
   local n=0 reply
   for reply in "3 no, 5 yes" "5 yes" "#5: Yes, run it" "5) yes" $'3 later\n- 5 yes' "3 and 5 yes" "3, 5: yes" \
-    "5 T7 yes" "5 t7: yes" $'5 yes\n5 yes, go'; do
+    "5 T7 yes" "5 t7: yes" $'5 yes\n5 yes, go' "3 no, 5 approved"; do
     n=$((n + 1))
     asked_about "ok$n" run-it "$WT/scripts/ok.sh"
     answer "ok$n" "$reply" 5 >/dev/null
@@ -458,14 +478,23 @@ ran"
   assert_equal "$(wc -l <"$MARK")" "$n"
 }
 
-@test "refused with nothing run: an answer by number whose parts with its number do not all start with yes" {
+@test "refused with nothing run: an answer by number whose parts with its number do not all approve" {
   local n=0 reply m
-  for reply in "3 yes, 5 no" $'5 yes\n5 no' "5 T8 yes" "5 T70 yes" "3 yes" "yes" "5" "5 yesterday" "5 not yet, yes later" \
-    "T7 5 yes" "1-5 yes"; do
+  for reply in "3 yes, 5 no" $'5 yes\n5 no' "5 T8 yes" "5 T70 yes" "5 yesterday" "5 not yet, yes later" "5 ok later" "5"; do
     n=$((n + 1))
     asked_about "no$n" run-it "$WT/scripts/fix.sh"
     m=$(answer "no$n" "$reply" 5)
     refuses "$(no_item_yes "no$n" "$m" 5)" "no$n"
+  done
+}
+
+@test "refused with nothing run: an answer by number with no part of its number" {
+  local n=0 reply m
+  for reply in "3 yes" "yes" "T7 5 yes" "1-5 yes"; do
+    n=$((n + 1))
+    asked_about "none$n" run-it "$WT/scripts/fix.sh"
+    m=$(answer "none$n" "$reply" 5)
+    refuses "$(not_approved "none$n" "$m" "it has no part numbered 5")" "none$n"
   done
 }
 

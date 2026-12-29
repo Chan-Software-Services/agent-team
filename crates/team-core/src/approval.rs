@@ -1,0 +1,268 @@
+use std::fmt;
+
+use team_model::consult;
+use team_model::ids::TaskId;
+
+use crate::items::numbered_parts;
+
+const OPENINGS: &[&str] = &[
+    "ok",
+    "okay",
+    "approved",
+    "go ahead",
+    "permission granted",
+    "do it",
+    "run it",
+    "as recommended",
+];
+
+const RECOMMENDATION_OPENINGS: &[&str] = &[
+    "fix it as recommended",
+    "do it as recommended",
+    "run it as recommended",
+];
+
+const WORDS_BESIDE_AN_OPENING: &[&str] = &[
+    "to", "this", "that", "please", "thanks", "now", "the", "script", "yes",
+];
+
+const PLAIN_MARKS: &str = ",.!:;'-";
+
+const DOUBTS: &[&str] = &[
+    "not",
+    "no",
+    "never",
+    "cannot",
+    "dont",
+    "but",
+    "however",
+    "actually",
+    "instead",
+    "until",
+    "till",
+    "unless",
+    "except",
+    "only",
+    "if",
+    "when",
+    "once",
+    "after",
+    "before",
+    "first",
+    "later",
+    "tomorrow",
+    "tonight",
+    "hold",
+    "stop",
+    "cancel",
+    "skip",
+    "change",
+    "edit",
+    "replace",
+    "remove",
+    "check",
+    "moment",
+    "maybe",
+    "perhaps",
+    "yet",
+    "soon",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "minute",
+    "minutes",
+    "hour",
+    "hours",
+    "day",
+    "days",
+    "week",
+    "weeks",
+];
+
+const WAITS: &[&str] = &["wait", "waiting"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    NeitherYesNorPlainApproval,
+    NoPart(u32),
+    PartNotApproval(u32),
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Refusal::NeitherYesNorPlainApproval => {
+                formatter.write_str("it is neither a yes nor a plain approval")
+            }
+            Refusal::NoPart(item) => write!(formatter, "it has no part numbered {item}"),
+            Refusal::PartNotApproval(item) => {
+                write!(
+                    formatter,
+                    "its part {item} is neither a yes nor a plain approval"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+pub fn approves(text: &str, task: &TaskId, item: Option<u32>) -> Result<(), Refusal> {
+    let Some(number) = item else {
+        return if answer_approves(text, task) {
+            Ok(())
+        } else {
+            Err(Refusal::NeitherYesNorPlainApproval)
+        };
+    };
+    let mut mine = numbered_parts(text)
+        .into_iter()
+        .filter(|part| part.n == number)
+        .peekable();
+    if mine.peek().is_none() {
+        return Err(Refusal::NoPart(number));
+    }
+    if mine.all(|part| answer_approves(&part.text, task)) {
+        Ok(())
+    } else {
+        Err(Refusal::PartNotApproval(number))
+    }
+}
+
+#[must_use]
+pub fn recommends_running(question: &str) -> bool {
+    question
+        .split('\n')
+        .filter_map(consult::recommendation)
+        .all(says_run_it)
+}
+
+fn says_run_it(recommended: &str) -> bool {
+    let text = recommended.trim().to_lowercase();
+    let Some(rest) = after_word(&text, "run it") else {
+        return false;
+    };
+    if matches!(rest.trim(), "" | ".") {
+        return true;
+    }
+    let reason = rest.strip_prefix(',').unwrap_or(rest).trim_start();
+    ["since", "because"]
+        .iter()
+        .any(|word| after_word(reason, word).is_some())
+}
+
+fn answer_approves(text: &str, task: &TaskId) -> bool {
+    let answer = text.replace('’', "'").to_lowercase();
+    let task = task.as_str().to_lowercase();
+    let lines: Vec<&str> = answer
+        .split('\n')
+        .map(|line| unaddressed(line, &task).trim())
+        .collect();
+    if lines.iter().any(|line| starts_with_yes(line)) {
+        return true;
+    }
+    let answer = lines.join("\n");
+    let answer = answer.trim_start();
+    is_a_plain_approval(answer) || names_the_recommendation(answer)
+}
+
+fn unaddressed<'a>(line: &'a str, task: &str) -> &'a str {
+    let line = line.trim_start();
+    let line = unmarked(line).trim_start();
+    let Some(rest) = line.strip_prefix(task) else {
+        return line;
+    };
+    if let Some(after) = rest.strip_prefix([':', ',']) {
+        after
+    } else if rest.starts_with(char::is_whitespace) {
+        rest
+    } else {
+        line
+    }
+}
+
+fn unmarked(line: &str) -> &str {
+    if let Some(rest) = line.strip_prefix(['-', '*']) {
+        return rest;
+    }
+    let after_digits = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    if after_digits.len() == line.len() {
+        return line;
+    }
+    after_digits.strip_prefix(['.', ')']).unwrap_or(line)
+}
+
+fn starts_with_yes(line: &str) -> bool {
+    line.strip_prefix("yes")
+        .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+}
+
+fn after_word<'a>(text: &'a str, words: &str) -> Option<&'a str> {
+    let mut rest = text;
+    for (at, word) in words.split(' ').enumerate() {
+        if at > 0 {
+            let spaced = rest.trim_start_matches([' ', '\t', '\r']);
+            if spaced.len() == rest.len() {
+                return None;
+            }
+            rest = spaced;
+        }
+        rest = rest.strip_prefix(word)?;
+        if rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '\'' | '-')) {
+            return None;
+        }
+    }
+    Some(rest)
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .map(|word| word.trim_matches('\''))
+        .filter(|word| !word.is_empty())
+}
+
+fn goes_beside_an_opening(word: &str) -> bool {
+    WORDS_BESIDE_AN_OPENING.contains(&word)
+        || OPENINGS
+            .iter()
+            .any(|opening| opening.split(' ').any(|part| part == word))
+}
+
+fn is_a_plain_approval(answer: &str) -> bool {
+    OPENINGS
+        .iter()
+        .any(|opening| after_word(answer, opening).is_some())
+        && answer
+            .chars()
+            .all(|c| c.is_alphanumeric() || c.is_whitespace() || PLAIN_MARKS.contains(c))
+        && words(answer).all(goes_beside_an_opening)
+}
+
+fn names_the_recommendation(answer: &str) -> bool {
+    let Some(rest) = RECOMMENDATION_OPENINGS
+        .iter()
+        .find_map(|opening| after_word(answer, opening))
+    else {
+        return false;
+    };
+    let first_sentence = rest.split(['.', '!', '\n']).next().unwrap_or_default();
+    words(first_sentence).all(goes_beside_an_opening)
+        && !answer.contains('?')
+        && !answer.split(['.', '!', '\n']).any(holds_a_doubt)
+}
+
+fn holds_a_doubt(sentence: &str) -> bool {
+    let mut without = false;
+    for word in words(sentence) {
+        let word = word.strip_suffix("'s").unwrap_or(word);
+        if word.ends_with("n't") || DOUBTS.contains(&word) || (!without && WAITS.contains(&word)) {
+            return true;
+        }
+        without = without || word == "without";
+    }
+    false
+}

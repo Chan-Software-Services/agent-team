@@ -161,7 +161,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/uptake.rs`: `team uptake codegraph`, the API's `uptake` printed as a table by role.
     - `src/zone.rs`: `team zone`, Daniel's zone read from the team home's `zone.json` (`--name`, `--json`), with no `teamd`; its tests are `tests/zone.rs`.
   - `team-clock/`: the Clock port: the trait, schedules in an IANA zone, Daniel's zone read from the team home (`zone`), deadlines, the system clock, the fake a test moves, and the contract suite both run.
-  - `team-core/`: the engine over ports: its `ledger` module (the append's contract, lifecycle check, hash chain, lock, `fsync`, checks and fold), the single writer, effects, replay with its conversations, items, words, door jobs, reports, sessions and the lease; only its tests use an adapter.
+  - `team-core/`: the engine over ports: its `ledger` module (the append's contract, lifecycle check, hash chain, lock, `fsync`, checks and fold), the single writer, effects, replay with its conversations, items, words, door jobs, reports, sessions, the lease and `approval`, which judges whether Daniel's words approve a script; only its tests use an adapter.
     - `spec/lease.qnt`: the lease's Quint spec, its seven invariants checked with Apalache by `tests/lease-spec`.
     - `src/bodies.rs`: the body store: a proposal's body written once under the team home's `proposals/`, named by its sha256, and its check.
     - `src/consults.rs`: the consults the ledger's `consulted` lines record, folded from the replay: each line's task, time, outcome and record, for `consult_list`.
@@ -357,6 +357,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `approver.bash`: `team-op-approve`'s place under `TEAM_SYSTEM_ROOT`, with a listener at its socket or the real approver behind it, for the tests of what asks it.
     - `clockshift.c`: the clock shim `tests/run bats --clock-ahead` builds and loads with `LD_PRELOAD`, moving each process's wall clock ahead by `CLOCKSHIFT_SECONDS`; its header says what it does not move.
     - `confine-seams.py`: runs `bin/lib/confine.py`, which has no test seam, on another ABI, a domain that cannot be entered, or a Mac with a stand-in `sandbox-exec`.
+    - `consult.bash`: `recorded_consult`, a consult recorded as the consultant's stop hook records it, for the tests of what cites one.
     - `discord-stub`: the sandbox's Discord for `door-discord`, a Python HTTP server on the loopback answering Discord's routes from a fixture directory and recording each call, which `discord_stub` starts.
     - `discord-threads.bash`: the fake Discord of the thread archive's tests, its threads, the bot's user, their archiving and what the inbox answers `team inbox --json` with.
     - `docker.bash`: the opt-in stub `docker`.

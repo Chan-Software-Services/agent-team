@@ -488,7 +488,7 @@ fn a_question_is_its_files_text_trimmed_and_its_ping_line_is_its_first_or_the_op
     );
     assert_eq!(
         items::with_script("Run it?", Path::new("/w/run.sh"), "ab12"),
-        "Run it?\n\nScript: /w/run.sh\nsha256: ab12\nIt runs only on a reply in Discord with a line that starts with yes, or, by its number on the waiting list, \"<number> yes\"."
+        "Run it?\n\nScript: /w/run.sh\nsha256: ab12\nIt runs only on a reply in Discord that plainly approves it, such as \"yes\", \"approved\" or \"do it as recommended\", or, by its number on the waiting list, \"<number> yes\"."
     );
 }
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and
-# conversations through the door, the inbox, owes, notices and production checks, the queue,
-# findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook that only
-# informs, a launch's rendered config, CodeGraph's uptake and the link fetcher
+# conversations through the door, Daniel's words, the inbox, owes, notices and production checks,
+# the queue, findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook
+# that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher
 #
 #   team status [--json]
 #   team lease status [--json] | check | renew | anchor --commit <sha>
@@ -17,6 +17,10 @@
 #   team ask (T<n> | team) <id> --file <question> [--from <role>] [--script <path>] [--tickets
 #     <NN,...>] [--attach <image>]...
 #   team answer (T<n> | team) <id> <message id> [--channel <channel id>] | --item <n> <message id>
+#   team word read <message id> --kind <kind> [--task T<n>] [--place <place>]... [--since
+#     <time|message id>]
+#   team word log <line>
+#   team word approves T<n> [--item <n>] < <answer>, which needs no teamd
 #   team inbox [--lines | --item <n> | --json | --adopt]
 #   team inbox --post [--assistant [--head <file>] [--tail <file>] [--unblocks]]
 #   team owe add (T<n> | -) <text> --where <detail> (--until <condition> | --review | --review-by

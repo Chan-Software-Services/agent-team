@@ -77,7 +77,7 @@ impl Items {
 
 pub const PING_LINE: usize = 200;
 
-const SCRIPT_RULE: &str = "It runs only on a reply in Discord with a line that starts with yes, or, by its number on the waiting list, \"<number> yes\".";
+const SCRIPT_RULE: &str = "It runs only on a reply in Discord that plainly approves it, such as \"yes\", \"approved\" or \"do it as recommended\", or, by its number on the waiting list, \"<number> yes\".";
 
 #[must_use]
 pub fn question_text(raw: &str) -> String {

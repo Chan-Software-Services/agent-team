@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod approval;
 pub mod bodies;
 pub mod consults;
 pub mod conversations;
