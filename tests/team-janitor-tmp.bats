@@ -966,6 +966,31 @@ removed today: 0"
   assert_equal "$(stub_calls curl)" ""
 }
 
+@test "team-janitor tmp status answers for a /tmp whose entries overfill a pipe" {
+  local entry pad
+  # 500 empty entries under names of 200 characters: the sorted sizes and names are over the
+  # 64 KiB a pipe holds, so a reader that stopped after five lines would kill the sort.
+  printf -v pad '%0200d' 0
+  touch "$TMP_ROOT/$pad-"{1..500}
+  (($(find "$TMP_ROOT" -mindepth 1 -maxdepth 1 -printf '%f\n' | wc -c) > 65536))
+  for entry in 1 2 3 4 5; do head -c $((entry * 1048576)) /dev/zero >"$TMP_ROOT/entry-$entry"; done
+  reading 12
+
+  run_bin -0 --separate-stderr team-janitor tmp status --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c '[.largest[].name]' <<<"$output")" '["entry-5","entry-4","entry-3","entry-2","entry-1"]'
+
+  run_bin -0 --separate-stderr team-janitor tmp status
+  assert_equal "$stderr" ""
+  assert_equal "$output" "/tmp is 12% full (1.9 GiB of 16.0 GiB)
+largest: entry-5 5 MB
+largest: entry-4 4 MB
+largest: entry-3 3 MB
+largest: entry-2 2 MB
+largest: entry-1 1 MB
+removed today: 0"
+}
+
 @test "team-janitor tmp status counts the day's removals and names its file, and a quiet /tmp has no past clause" {
   stale_dir "$TMP_ROOT/nm-cli-home-1"
   stale_file "$TMP_ROOT/git-template-2"
