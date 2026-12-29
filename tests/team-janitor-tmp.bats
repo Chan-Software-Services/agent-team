@@ -1213,7 +1213,10 @@ EOF
   open_task_cache T395 abab0002
   open_task_cache T396 abab0003
   open_task_cache T397 abab0004
-  listed_sessions '[{"id": "abab0001", "state": "working", "pid": 1}]'
+  open_task_cache T398 abab0005
+  # An interactive session, such as a worker's resumed by hand, has no short id.
+  listed_sessions '[{"id": "abab0001", "state": "working", "pid": 1},
+    {"kind": "interactive", "sessionId": "abab0005-1111-4222-8333-444455556666", "pid": 1}]'
   tail -f "$TMP_ROOT/agent-team-T395/cache/cargo/registry/crate.rs" >/dev/null 3>&- &
   started
   running "$!" tail
@@ -1224,6 +1227,7 @@ EOF
   [[ -f $TMP_ROOT/agent-team-T394/cache/cargo/registry/crate.rs ]]
   [[ -f $TMP_ROOT/agent-team-T395/cache/cargo/registry/crate.rs ]]
   [[ -f $TMP_ROOT/agent-team-T396/cache/cargo/registry/crate.rs ]]
+  [[ -f $TMP_ROOT/agent-team-T398/cache/cargo/registry/crate.rs ]]
 }
 
 @test "team-janitor tmp keeps an open task's cache when the ledger has no session it launched" {

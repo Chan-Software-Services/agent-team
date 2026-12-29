@@ -167,11 +167,12 @@ tmp_task_closed() {
   [[ $TMP_LEDGER == read && ${TMP_TASKS[$1]:-} == closed ]]
 }
 
-# Whether a session of open task <task> runs: `claude agents --json --all` gives a pid for one the
-# ledger has a launch of. The list is read once, at the first call, and when it cannot be read every
-# task's counts as running, which the run says once: tmp_task_runs <task>
+# Whether a session of open task <task> runs: an entry of `claude agents --json --all` with a pid
+# has the short id of a launch in the ledger as its id or as the start of its sessionId. The list is
+# read once, at the first call, and when it cannot be read every task's counts as running, which the
+# run says once: tmp_task_runs <task>
 tmp_task_runs() {
-  local tmp_id tmp_ids
+  local tmp_id tmp_ids tmp_session
   if [[ -z $TMP_AGENTS ]]; then
     TMP_AGENTS=none
     if ! declare -F disk_read_sessions >/dev/null; then
@@ -191,6 +192,9 @@ tmp_task_runs() {
   read -ra tmp_ids <<<"${TMP_LAUNCHED[$1]:-}"
   for tmp_id in "${tmp_ids[@]}"; do
     [[ -z ${DISK_PIDS[$tmp_id]:-} ]] || return 0
+    for tmp_session in "${DISK_SESSIONS[@]}"; do
+      [[ $tmp_session != "$tmp_id"* ]] || return 0
+    done
   done
   return 1
 }
