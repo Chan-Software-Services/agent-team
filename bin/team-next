@@ -215,10 +215,11 @@
 # those stay and the ticket's goes into ticket-NN/ beside it (ticket-NN-2/ and so on), "copied back
 # <path>, keeping <path> as it was". Left in the ticket worktree and lost with it, "left behind
 # <path>: <why>" each: a link, a video, a trace, build or Playwright output, installed packages, a
-# nested repository, stack logs, Lighthouse reports, and a path the task worktree cannot take
-# without writing through a link or a file ("left behind <path>: <path> is not a directory"). A
-# folder the archive names "over 200 files", and a top ui/, give their pictures alone, and one line,
-# "left behind <path>: <why>, but for its pictures", names the rest.
+# nested repository, stack logs, Lighthouse reports, a file that may hold a secret whose place
+# beside the archive would keep, and a path the task worktree cannot take without writing through a
+# link or a file ("left behind <path>: <path> is not a directory"). A folder the archive names "over
+# 200 files", and a top ui/, give their pictures alone, and one line, "left behind <path>: <why>,
+# but for its pictures", names the rest.
 # Then the report's events are logged, the ticket-done with head, the head the ticket landed as (the
 # task branch's new tip but on such a rerun); and the ticket worktree is returned (below). While the
 # task branch takes none of the ticket's phase (as --fill says above), only the first three checks
@@ -3085,10 +3086,13 @@ land() {
 # repository, logs, reports): it is left behind, named, and so is a link, and a file left out as
 # what a run recorded or built.
 # <to>'s file of the same name with other bytes stays, and the ticket's goes into ticket-NN/ beside
-# it, ticket-NN-2/ and so on when that is taken too, under its own name, by which the archive
-# knows some files. Nothing is written through a link in <to>.
+# it, ticket-NN-2/ and so on when that is taken too, under its own name. The archive knows some
+# secrets by more of their path than that: a file left out as one that may hold a secret, which the
+# archive would keep at its place beside, is not copied, and is named.
+# Each file is copied into a folder beside <to> and moved in once whole, so a cut-off run leaves no
+# part of one under its name, or where the archive reads. Nothing is written through a link in <to>.
 carry_left_out() {
-  local from=$1 to=$2 under=${3:-} list why path base dir dest n part
+  local from=$1 to=$2 under=${3:-} list why path base dir dest n part new=''
   list=$(team_mktemp) || exit 1
   # Not through a process substitution, which would lose a failure, and the files with it.
   archive_left_out "$from/$under" >"$list"
@@ -3114,7 +3118,12 @@ carry_left_out() {
       ((n == 1)) || dest+=-$n
       dest+=/$base n=$((n + 1))
     done
-    # mkdir and cp would follow a link on the way, and fail on a file there.
+    if [[ $why == 'may hold a secret' && $dest != "$path" &&
+      -z $(printf '%s\0' "$dest" | secret_paths) ]]; then
+      echo "left behind $from/$path: $why, which the archive would keep at $to/$dest"
+      continue
+    fi
+    # mkdir and mv would follow a link on the way, and fail on a file there.
     part=$dest
     while [[ $part == */* ]]; do
       part=${part%/*}
@@ -3123,14 +3132,23 @@ carry_left_out() {
         continue 2
       fi
     done
-    mkdir -p "$(dirname "$to/$dest")"
-    cp -p -- "$from/$path" "$to/$dest"
+    # Not $(dirname), which drops the line breaks a folder's name may end in.
+    part=$to/$dest
+    mkdir -p -- "${part%/*}"
+    if [[ -z $new ]]; then
+      new=$(team_mktemp -d "${to%/}.new.XXXXXX") || exit 1
+      # So git passes over one a kill left, whatever the project ignores.
+      echo '*' >"$new/.gitignore"
+    fi
+    cp -p -- "$from/$path" "$new/file"
+    mv -- "$new/file" "$to/$dest"
     if [[ $dest == "$path" ]]; then
       echo "copied back $to/$dest"
     else
       echo "copied back $to/$dest, keeping $to/$path as it was"
     fi
   done <"$list"
+  team_tmp_rm "$new"
 }
 
 if [[ -n $sender_ticket ]]; then

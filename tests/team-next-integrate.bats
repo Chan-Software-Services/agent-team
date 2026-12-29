@@ -128,20 +128,45 @@ nothing to launch: 03 running in session c0000002; 04 blocked on 03"
 }
 
 @test "a ticket's picture, which the archive leaves out, is copied back into the task worktree" {
-  local head tw rel=.scratch/task/negative-controls/green/diff.png
+  local head tw rel=.scratch/task/negative-controls/green/diff.png src dst path provider=gmail.com
   integrate_ready
   tw=$(ticket_wt 02)
   head=$(built 02 two.txt)
-  mkdir -p "$tw/${rel%/*}"
+  src=$tw/.scratch/task dst=$wt/.scratch/task
+  mkdir -p "$tw/${rel%/*}" "$src/work/odd"$'\n' "$BATS_TEST_TMPDIR/had"
   printf '\x89PNG\r\n\x1a\n' >"$tw/$rel"
   cp "$tw/$rel" "$BATS_TEST_TMPDIR/diff.png"
+  # A file the archive leaves out for its size, one that may hold a secret, one with an address, one
+  # in no folder, and one in a folder whose name ends in a line break.
+  head -c 1100000 /dev/zero >"$src/work/big.bin"
+  echo "TOKEN=1" >"$src/work/.env"
+  printf 'from someone@%s\n' "$provider" >"$src/work/contact.md"
+  printf '\x89PNG\r\n\x1a\ntop' >"$src/top.png"
+  printf '\x89PNG\r\n\x1a\nodd' >"$src/work/odd"$'\n'/a.png
+  for path in work/big.bin work/.env work/contact.md top.png work/odd$'\n'/a.png; do
+    (cd "$src" && cp --parents "$path" "$BATS_TEST_TMPDIR/had")
+  done
   sends builder:02 ticket-done ticket=02 commits="[\"$head\"]" "line=two"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_contains "$output" "returned $tw for ticket 02"
   cmp "$wt/$rel" "$BATS_TEST_TMPDIR/diff.png"
   assert_contains "$output" "copied back $wt/$rel"
+  for path in work/big.bin work/.env work/contact.md top.png work/odd$'\n'/a.png; do
+    assert_contains "$output" "copied back $dst/$path"
+    cmp "$dst/$path" "$BATS_TEST_TMPDIR/had/$path"
+  done
   # The archive takes no image, so nothing of it is in the team home.
   [[ -z $(find "$TEAM_HOME" -name '*.png') ]]
+  # A later ticket's file of the same name goes beside the first's.
+  head=$(built 03 three.txt)
+  head=$(tip_merged 03)
+  tw=$(ticket_wt 03)
+  mkdir -p "$tw/${rel%/*}"
+  printf '\x89PNG\r\n\x1a\nthree' >"$tw/$rel"
+  sends builder:03 ticket-done ticket=03 commits="[\"$head\"]" "line=three"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  cmp "$wt/$rel" "$BATS_TEST_TMPDIR/diff.png"
+  cmp "$wt/${rel%/*}/ticket-03/diff.png" <(printf '\x89PNG\r\n\x1a\nthree')
 }
 
 @test "heavy files and links the archive leaves out stay behind, each named, and no link is followed" {
@@ -155,6 +180,7 @@ nothing to launch: 03 running in session c0000002; 04 blocked on 03"
   for i in {1..201}; do : >"$src/work/profile/$i"; done
   echo frames >"$src/work/walk.webm"
   echo map >"$src/work/app.js.map"
+  echo zip >"$src/work/trace.zip"
   echo outside >"$BATS_TEST_TMPDIR/outside"
   ln -s "$BATS_TEST_TMPDIR/outside" "$src/work/link"
   ln -s "$BATS_TEST_TMPDIR/outside" "$src/build-notes/02-outside"
@@ -165,8 +191,9 @@ left behind $src/work/profile: over 200 files, but for its pictures
 left behind $src/build-notes/02-outside: link
 left behind $src/work/link: link
 left behind $src/work/walk.webm: video
+left behind $src/work/trace.zip: Playwright output
 left behind $src/work/app.js.map: build output"
-  for path in work/node_modules work/profile work/link work/walk.webm work/app.js.map build-notes/02-outside; do
+  for path in work/node_modules work/profile work/link work/walk.webm work/app.js.map work/trace.zip build-notes/02-outside; do
     [[ ! -e $dst/$path && ! -L $dst/$path ]]
   done
 }
@@ -214,40 +241,82 @@ left behind $src/work/app.js.map: build output"
     echo "task $path" >"$dst/$path"
   done
   ln -s "$BATS_TEST_TMPDIR/outside" "$dst/linked"
+  # A plain file stands where a folder is needed.
+  mkdir "$src/filed"
+  cp "$src/linked/c.png" "$src/filed/d.png"
+  echo task >"$dst/filed"
+  # A secret by the whole path under the task directory, which no path beside it ends like.
+  mkdir -p "$TEAM_HOME/machine"
+  echo '{"secrets": [{"id": "discord-access-json", "target": ".claude/channels/discord/access.json"}]}' \
+    >"$TEAM_HOME/machine/secrets.json"
+  echo '{"a":1}' >"$src/access.json"
+  echo '{}' >"$dst/access.json"
   sends builder:02 ticket-done ticket=02 commits="[\"$head\"]" "line=two"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_contains "$output" "left behind $src/linked/c.png: $dst/linked is not a directory
 copied back $dst/work/shots/ticket-02/a.png, keeping $dst/work/shots/a.png as it was
 copied back $dst/work/shots/ticket-02-2/b.png, keeping $dst/work/shots/b.png as it was"
+  local copied=$output
+  assert_contains "$output" "left behind $src/filed/d.png: $dst/filed is not a directory"
+  [[ $(<"$dst/filed") == task ]]
   for path in work/shots/a.png work/shots/b.png work/shots/ticket-02/b.png; do
     [[ $(<"$dst/$path") == "task $path" ]]
   done
   cmp "$dst/work/shots/ticket-02/a.png" <(printf '\x89PNG\r\n\x1a\nticket %s' work/shots/a.png)
   cmp "$dst/work/shots/ticket-02-2/b.png" <(printf '\x89PNG\r\n\x1a\nticket %s' work/shots/b.png)
   [[ -z $(find "$BATS_TEST_TMPDIR/outside" -mindepth 1) ]]
+  # The next checkpoint mirrors the task directory into the team home.
+  run_bin -0 team-checkpoint --force
+  [[ -f $TEAM_HOME/tasks/T7/scratch/build-notes/02.md ]]
+  run -1 grep -rlF '{"a":1}' "$TEAM_HOME/tasks/T7/scratch"
+  assert_contains "$copied" "left behind $src/access.json: may hold a secret"
 }
 
-@test "a run again after the copies stopped partway copies nothing twice" {
+@test "a run again after a copy was cut short keeps no broken file and copies nothing twice" {
   local head tw src dst
   integrate_ready
+  # A project that ignores the task directory alone.
+  echo ".scratch/task/" >"$wt/.gitignore"
+  git -C "${wt:?}" commit -q -m "chore: ignore the task directory alone" .gitignore
   tw=$(ticket_wt 02)
-  head=$(built 02 two.txt)
+  built 02 two.txt
+  head=$(tip_merged 02)
   src=$tw/.scratch/task/work dst=$wt/.scratch/task/work
   mkdir -p "$src" "$dst"
   printf '\x89PNG\r\n\x1a\nticket' >"$src/a.png"
   cp "$src/a.png" "$src/b.png"
   cp "$src/a.png" "$src/z.png"
   echo task >"$dst/a.png"
-  [[ $EUID -ne 0 ]] || skip "root reads every file"
-  chmod 000 "$src/z.png"
   sends builder:02 ticket-done ticket=02 commits="[\"$head\"]" "line=two"
+  REAL_CP=$(type -P cp)
+  export REAL_CP
+  stub_command cp
+  # The disk fills on z.png, which is left a byte short.
+  stub_script cp <<'SH'
+"$REAL_CP" "$@" || exit
+from=${@: -2:1} into=${!#}
+[[ $from == */z.png ]] || exit 0
+[[ -d $into ]] && into=$into/z.png
+truncate -s -1 "$into"
+exit 1
+SH
   run_bin -1 team-next T7 --report "$id"
   [[ -f $dst/ticket-02/a.png && -f $dst/b.png && -d $tw ]]
-  chmod 644 "$src/z.png"
+  assert_equal "$(ls -A "$wt/.scratch")" task
+  # A kill, which runs no cleanup, as the copy is cut.
+  sed -i 's/^exit 1$/kill -9 "$PPID"/' "$STUB_FIXTURES/cp.sh"
+  run_bin -137 team-next T7 --report "$id"
+  [[ -z $(git -C "${wt:?}" status --porcelain) && ! -e $dst/z.png ]]
+  rm "$BATS_TEST_TMPDIR/stubs/cp"
   run_bin -0 team-next T7 --report "$id"
   assert_contains "$output" "copied back $dst/z.png"
   [[ $output != *"copied back $dst/b.png"* && $output != *"copied back $dst/ticket-02/"* ]]
   [[ $(<"$dst/a.png") == task && ! -e $dst/ticket-02-2 ]]
+  cmp "$dst/z.png" <(printf '\x89PNG\r\n\x1a\nticket')
+  assert_equal "$(cd "$dst" && find . -type f | sort)" "./a.png
+./b.png
+./ticket-02/a.png
+./z.png"
 }
 
 @test "a DONE whose base moved, whose last sha is not its HEAD, or from a dirty worktree prints the line to send, changing nothing" {
