@@ -339,9 +339,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `injection/`: one file per guard, the calls an injected agent would make, each hook's outcome and what ends the act after the Rust core's step 8, its first line the guard's check list; a scanner's file (`content-scan.jsonl`) holds the posting scripts' calls and the scanner's outcome.
     - `README.md`: the corpus's format, its placeholders and what its files may hold.
     - `texts/`: the outside texts that ask for those calls, in ASCII with `@U+XXXX@` for any other character, a text's slug its path there without `.txt`.
-  - `tests/fixtures/ledger-shapes/`: ledger lines of each kind and field set, with fixture ids.
+  - `tests/fixtures/ledger-shapes/`: ledger lines of the kinds and field sets named below, with fixture ids.
     - `v0-v1.jsonl`: the real ledger's version 0 and 1 shapes that the renames reach, which `tests/upcast.bats` and `crates/team-model/tests/upcast.rs` read, and `tests/fold-check` folds by hand.
-    - `written-v3.jsonl`: the shapes the crates write, in the bytes they wrote before every writer built a typed event, which `crates/team-model/tests/line.rs` holds the serializer to.
+    - `written-v3.jsonl`: shapes the crates write outside the reports, in the bytes they wrote before those writers built typed events, which `crates/team-model/tests/line.rs` holds the serializer to, the shapes it names as reordered by fields and values alone.
   - `tests/fixtures/queue/`: queue files as `tasks/queued/` held them before phase 4, of each shape the import meets (opened, waiting and taking another, review notes waiting on the triage and approved), with their `index.md`, for `tests/team-queue-import.bats`.
   - `tests/fixtures/reports/builder/`: one builder report a file, its kind and fields, the PR GitHub gives, the ticket files and ledger lines it reads, and the events or refusals it gives, which `crates/team-core/tests/reports_builder.rs` holds the builder's report handling to.
   - `tests/fixtures/reports/reviewer/`: one verdict, gate or done report a file, its kind and fields, its sender's role, whether the reviewer's brief record is set aside, and the events, pending review or refusals it gives, which `tests/team-reports-reviewer.bats` holds `teamd` to.
