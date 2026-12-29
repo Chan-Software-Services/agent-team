@@ -272,12 +272,12 @@
 # the merge in #assistant): the task and its title, the PR's URL; the PR's paths that match
 # bin/lib/guarded, at most five and how many more, with their areas, or, when none does, the guarded
 # areas its review named, if any; every path outside the approved scope that its review confirmed,
-# each with its reason; the merge commit; and how to revert: the PR page's Revert button, or on the
-# base git revert -m 1 <merge> for a merge, git revert <merge> for a squash, and for a rebase git
-# revert <merge>~<n>..<merge>, the PR's n commits less its merges. With no thread, it posts nothing,
-# saying so on stderr. A post that fails (teamd refuses it on a fenced machine, or door-discord is
-# down or Discord refuses it) is said on stderr with its full text, for the coordinator to post with
-# team post; the merge stands and the exit stays 0.
+# each with its reason and, when it is guarded, its areas; the merge commit; and how to revert: the
+# PR page's Revert button, or on the base git revert -m 1 <merge> for a merge, git revert <merge>
+# for a squash, and for a rebase git revert <merge>~<n>..<merge>, the PR's n commits less its
+# merges. With no thread, it posts nothing, saying so on stderr. A post that fails (teamd refuses it
+# on a fenced machine, or door-discord is down or Discord refuses it) is said on stderr with its
+# full text, for the coordinator to post with team post; the merge stands and the exit stays 0.
 # Then, when the project's primary checkout is the code checkout, that checkout follows the base, so
 # merged code reaches the scripts, whatever other team-merge is landing. Every run holds
 # ~/.local/state/agent-team/merge/code-follow.lock shared from its start, after the worker check,
@@ -1730,9 +1730,9 @@ fi
 # Daniel hears of every merge at once, with how to revert it: one post in the task's thread, through
 # team post, and the posted digest's Merged section. It names the PR's paths that match the short
 # list, at most five, with their areas, or else the areas the review that stands for the head named;
-# and every path outside the approved scope which that review confirmed, each with its reason,
-# however many. A post that fails is said on stderr with its text, for the coordinator to post; the
-# merge stands and the exit stays 0.
+# and every path outside the approved scope which that review confirmed, each with its reason and,
+# when it is guarded, its areas, however many. A post that fails is said on stderr with its text,
+# for the coordinator to post; the merge stands and the exit stays 0.
 thread=$(jq -r 'map(select(.event == "conversation")) | last
   | (.conversation | if type == "object" then .id else . end) // empty' <<<"$events")
 if [[ -z $thread ]]; then
@@ -1756,8 +1756,10 @@ else
         | "It changes guarded paths: \($paths) (\([$guarded[].areas[]] | unique | join(", ")))."
       elif $named != [] then "Its review names guarded areas: \($named | join(", "))."
       else empty end' -r --arg head "$head" --slurpfile guarded <(printf '%s' "$guarded") <<<"$events") || touches=''
-  beyond=$(ledger_jq 'select(. != []) | "It changes \(length) \(if length == 1 then "path" else "paths" end) outside the approved scope that the review confirmed the change needs:",
-    (.[] | "- \(.path | shown_path): \(.reason)")' -r <<<"$confirmed") || beyond=''
+  beyond=$(ledger_jq '(INDEX($guarded[0][]; .path)) as $areas
+    | select(. != []) | "It changes \(length) \(if length == 1 then "path" else "paths" end) outside the approved scope that the review confirmed the change needs:",
+    (.[] | "- \(.path | shown_path)\(if $areas[.path] then " (guarded: \($areas[.path].areas | join(", ")))" else "" end): \(.reason)")' \
+    -r --slurpfile guarded <(printf '%s' "$guarded") <<<"$confirmed") || beyond=''
   printf '%s\n' "$task${title:+ $title}: merged $url." ${touches:+"$touches"} ${beyond:+"$beyond"} \
     "Merge commit: $merge on $base." \
     "To revert: the Revert button on the PR's page opens a revert PR; or, on $base, $revert." >"$scratch/post"

@@ -41,8 +41,8 @@ A revert of a merge on the team's own project within 7 days stops merges there u
 - Keeping the word for guarded paths alone: they are three merges in five.
 - Keeping the ask for each file outside the scope: it brings back the wait for a question the review already has the change open to answer.
 - Letting the coordinator widen the scope past Daniel's approval: it would change what Daniel approved, and by a session that has not reviewed the change.
-- Keeping the ask for a guarded file outside the scope: the post names it as guarded already.
+- Keeping the ask for a guarded file outside the scope: the post says beside its reason that it is guarded.
 
 ## Superseded
 
-This replaces [2026-12-27-a-pull-request-merges-once-its-gates-pass](2026-12-27-a-pull-request-merges-once-its-gates-pass.md), whose scope gate let through no file outside the approved scope but by Daniel's yes.
+This replaces [2026-12-27-a-pull-request-merges-once-its-gates-pass](2026-12-27-a-pull-request-merges-once-its-gates-pass.md), whose scope gate let through no file outside the approved scope.

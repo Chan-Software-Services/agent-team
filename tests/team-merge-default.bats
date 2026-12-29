@@ -836,14 +836,19 @@ CASES
     paths+=("$path")
     named+=("$path" "it documents the flag")
   done
-  files src/tooling.py "${paths[@]}" .github/workflows/deploy.yml
-  confirmed "${named[@]}" .github/workflows/deploy.yml "the deploy passes the new flag" docs/gone.md "it was there before"
+  # Six guarded paths, one past the five the post's guarded line names.
+  local guarded=(.github/workflows/{a,b,c,d,e,f}.yml)
+  for path in "${guarded[@]}"; do
+    named+=("$path" "it passes the new flag")
+  done
+  files src/tooling.py "${paths[@]}" "${guarded[@]}"
+  confirmed "${named[@]}" docs/gone.md "it was there before"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(posted | jq -r .content)" "$(merge_post "\`git revert $MERGE_SHA\`" \
-    "It changes guarded paths: .github/workflows/deploy.yml (ci, deploy).
-It changes 8 paths outside the approved scope that the review confirmed the change needs:
+    "It changes guarded paths: $(printf '%s, ' "${guarded[@]:0:4}")${guarded[4]} and 1 more (ci).
+It changes 13 paths outside the approved scope that the review confirmed the change needs:
 $(printf -- '- %s: it documents the flag\n' "${paths[@]}")
-- .github/workflows/deploy.yml: the deploy passes the new flag")"
+$(printf -- '- %s (guarded: ci): it passes the new flag\n' "${guarded[@]}")")"
 }
 
 @test "the post's revert is the project's merge method's: git revert -m 1 for a merge, the rebased commits' range for a rebase" {
