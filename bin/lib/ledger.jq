@@ -203,8 +203,8 @@ def finding_numbers_problems:
 # How a review's guarded, a list, holds something other than guarded areas.
 def guarded_problems: .[] | select(IN(guarded_areas[]) | not) | "\(tojson): not a guarded area";
 
-# How a review's confirmed, a list, is not one of changed paths outside the approved plan's scope,
-# each {path, reason} with a path named once and a reason of one line.
+# How a review's confirmed, a list, is not one of {path, reason}, each path named once and each
+# reason one line of text.
 def confirmed_problems:
   (.[] | select((type == "object" and (keys == ["path", "reason"]) and (.path | type == "string" and . != "")) | not)
     | "\(tojson): not {path, reason}"),
