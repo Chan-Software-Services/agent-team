@@ -55,6 +55,9 @@ RUNS_DIR=$HOME/.local/state/agent-team/capacity/runs
 # shellcheck disable=SC2034 # read here and by team-heavy and team-capacity
 RELIEF_SECONDS=10
 RUNS_ID='' RUNS_FD=''
+# What runs_list's program is run by: nothing, or team-capacity's while it holds capacity.lock
+# under a bound (in_bound).
+runs_bound=()
 
 runs_now() {
   date -u +%FT%TZ
@@ -124,7 +127,7 @@ relief_within() {
 }
 
 runs_list() {
-  local dir id entry use peak entries=''
+  local dir id use peak entry found=()
   for dir in "$RUNS_DIR"/*/; do
     dir=${dir%/}
     [[ -d $dir ]] || continue
@@ -140,11 +143,17 @@ runs_list() {
       read -r use peak <"$dir/use" || true
       [[ $use =~ ^[0-9]+$ && $peak =~ ^[0-9]+$ ]] || use=0 peak=0
     fi
-    entry=$(jq -ce --arg id "$id" --argjson use "$use" --argjson peak "$peak" \
-      'select(type == "object" and .id == $id and (.state | IN("queued", "waiting", "admitted"))
-              and ([.kind, .since] | all(type == "string")) and (.pid | type == "number"))
-       | . + {use: $use, peak: $peak}' "$dir/entry.json" 2>/dev/null) || continue
-    entries+=$entry$'\n'
+    { [[ -f $dir/entry.json ]] && entry=$(<"$dir/entry.json"); } 2>/dev/null || continue
+    found+=("$id" "$use" "$peak" "$entry")
   done
-  jq -cs 'sort_by(.since, .id)' <<<"$entries"
+  # One program for the whole table, four arguments to an entry: a program for each would cost a
+  # start each under capacity.lock.
+  # shellcheck disable=SC2016 # jq's variables
+  ${runs_bound[@]+"${runs_bound[@]}"} jq -cn '$ARGS.positional as $f
+    | [range(0; $f | length; 4) as $i
+       | ($f[$i + 3] | fromjson? // empty)
+       | select(type == "object" and .id == $f[$i] and (.state | IN("queued", "waiting", "admitted"))
+                and ([.kind, .since] | all(type == "string")) and (.pid | type == "number"))
+       | . + {use: ($f[$i + 1] | tonumber), peak: ($f[$i + 2] | tonumber)}]
+    | sort_by(.since, .id)' --args ${found[@]+"${found[@]}"}
 }
