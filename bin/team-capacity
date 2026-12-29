@@ -354,15 +354,16 @@
 #          what was read before, so what another admission wrote meanwhile is reserved. It counts
 #          an admission's 10 minutes to when the stored readings were read, not to now, so however
 #          long it then waits for the lock, one made after a reading that was under 10 minutes old
-#          then still reserves. The jq programs that read the run table and judge have 30 seconds
-#          from taking the lock: with one still running then, or to be started after, the admission
-#          lets the lock go, keeps no admission and exits 75, "team-capacity: held
-#          ~/.local/state/agent-team/capacity.lock past its bound of 30 s; nothing was admitted,
-#          try again". The bound cuts nothing else short there, such as the flock that asks each
-#          run table entry whether it is held, --entry's read of the memory and pressure, and the
-#          writes after a judgment, so a hold can pass 30 seconds by what those take. No program
-#          the work under the lock starts is given its descriptor, so none of those keeps it past
-#          its holder.
+#          then still reserves; for that, an admission's write keeps each entry for an hour past its
+#          10 minutes, though it reserves nothing to one that reads it then. The jq programs that
+#          read the run table and judge have 30 seconds from taking the lock: with one still running
+#          then, or to be started after, the admission lets the lock go, keeps no admission and
+#          exits 75, "team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of
+#          30 s; nothing was admitted, try again". The bound cuts nothing else short there, such as
+#          the flock that asks each run table entry whether it is held, --entry's read of the memory
+#          and pressure, and the writes after a judgment, so a hold can pass 30 seconds by what
+#          those take. No program the work under the lock starts is given its descriptor, so none of
+#          those keeps it past its holder.
 #          The week is Claude Code's seven_day usage window, read as team-quota status --json's
 #          week, and not at all when quota_reserve is 100. It is held
 #          while a fresh reading of a window that has not reset has its use at or over
@@ -373,8 +374,8 @@
 #          "team-capacity: the week's usage was last read 61 min ago, so its reserve is not held".
 #          When the reserved memory plus the estimate is at most the budget and neither the CPU
 #          nor the week holds the launch, it exits 0, printing the admission's id (12 lowercase hex
-#          digits from /dev/urandom, a second drawn with it for a clash with a kept one) alone on
-#          its first line and saying so on its second, and keeps the admission in
+#          digits from /dev/urandom, a second drawn with it for a clash with one in the file) alone
+#          on its first line and saying so on its second, and keeps the admission in
 #          ~/.local/state/agent-team/capacity/admitted.json ({id, at, kind, task, name (a stack's,
 #          else null), bytes}, every earlier entry keeping its id), which reserves it for 10 minutes
 #          as status --json's admissions say (a session's until its session stops), or until release
@@ -476,10 +477,11 @@
 # release  Ends the admission <admission id> (admit's first line) at once: under the exclusive
 #          flock on capacity.lock (a lock still held after 2 minutes is exit 75, naming it), it
 #          removes the entry with that id from admitted.json, printing "released admission <id>:
-#          <kind> of <task>" ("<kind>" for no task); with no such entry (released, expired, never
-#          made, or an admitted.json that is missing or not an array) it prints "no admission <id>:
-#          nothing to release". Both exit 0. It reads no reading, level or session list. An id
-#          not of 12 lowercase hex digits, or any other argument, is a usage error.
+#          <kind> of <task>" ("<kind>" for no task); for one over its 10 minutes, as with no such
+#          entry (released, dropped, never made, or an admitted.json that is missing or not an
+#          array), it prints "no admission <id>: nothing to release". Both exit 0. It reads no
+#          reading, level or session list. An id not of 12 lowercase hex digits, or any other
+#          argument, is a usage error.
 # plan     What brings the team back under the level's memory budget, and what may come back,
 #          from the stored readings only (it takes none, so the sweep and the heartbeat read it
 #          fast), the load now, the week as admit reads it, the ledger and the session list
@@ -1612,9 +1614,8 @@ take_admit_lock() {
 
 # End an admission that held capacity.lock past its bound: the exit lets the lock go, and the 75
 # says to try again. Its line does not start "no room for", the start team-open's room check reads
-# as an answer (to it any other 75 is "cannot tell yet"). The other callers do not tell the two
-# apart: team-worker parks its launch cause=room for any 75 but the week's reserve, and team-stack
-# waits and asks again, then says "no room for <stack>" with this line as the reason.
+# as an answer (to it any other 75 is "cannot tell yet"). The other callers, team-worker,
+# team-stack, team-heavy and team-sweep, take both alike.
 past_bound() {
   echo "${0##*/}: held $(tilde "$ADMIT_LOCK") past its bound of $LOCK_SECONDS s; nothing was admitted, try again" >&2
   exit 75
@@ -1677,7 +1678,10 @@ admission_inputs() {
   fi
   costs_json "$read"
   echo '[]' >"$work/launches.json"
-  if jq -e 'any(.[]; .kind | startswith("session:"))' "$ADMITTED" >/dev/null 2>&1; then
+  # One over its 10 minutes (admission_kept's, inline: loading the library costs ten times this)
+  # reserves nothing, so it asks for neither.
+  if jq -e --argjson at "$samples_read_at" 'any(.[]; (.kind | startswith("session:"))
+      and (.at | try fromdateiso8601 catch 0) >= $at - 600)' "$ADMITTED" >/dev/null 2>&1; then
     read_launches
     # However long the lock then takes, stopped_admissions judges only a launch a minute older than
     # list_read_at, so never a session launched since.
@@ -1689,11 +1693,11 @@ admission_inputs() {
 
 # One jq program under capacity.lock: it reads the level and admitted.json and judges by them, the
 # run table (read_runs's $work/runs.json) and what admission_inputs read: decide <tail> [<jq
-# option>...] runs <tail> with $costs, $status and $runs bound as status_program binds them and
-# $admitted, the admissions kept (released_admissions), an admission's 10 minutes counted to when
-# the samples were read, so that waiting for the lock drops none made after a fresh reading. Its
-# output is on stdout. A level.jsonl with a line that is no level record is refused, as read_level
-# refuses it.
+# option>...] runs <tail> with $costs, $status and $runs bound as status_program binds them, $kept,
+# admitted.json's entries that still reserve (admissions_kept), and $admitted, those but for stopped
+# sessions' (released_admissions), an admission's 10 minutes counted to when the samples were read,
+# so that waiting for the lock drops none made after a fresh reading. Its output is on stdout. A
+# level.jsonl with a line that is no level record is refused, as read_level refuses it.
 decide() {
   local tail=$1 record=$RECORD admitted=$ADMITTED
   shift
@@ -1709,7 +1713,8 @@ decide() {
     ($record | split("\n") | level_records) as $level
     | if $level.broken != [] then "\($me): \(level_broken_text($path; $level.broken))\n" | halt_error(1) else . end
     | $costs_file[0] as $costs
-    | ($admitted_text | admissions_kept($kept_at) | released_admissions($launches[0]; $sessions[0]; $read_at)) as $released
+    | ($admitted_text | admissions_kept($kept_at)) as $kept
+    | ($kept | released_admissions($launches[0]; $sessions[0]; $read_at)) as $released
     | $released.admitted as $admitted
     | capacity_status_object({given: $given, machine: $machine, level: ($level | level_current), costs: $costs.costs,
                               runs: $runs[0], admitted: $admitted, samples: $samples[0], now: now,
@@ -1761,11 +1766,14 @@ judge_admission() {
     kind_estimate($costs.costs; $status.settings; $kind; $seed) as $estimate
     | if $status.room.budget_bytes == null and $status.room.level != "none" then false, false, "", "", "", ""
       else capacity_admit($status; $kind; $estimate.bytes; $cpu; $new; $week) as $admit
-      | (if any($admitted[]; .id == $ids[0:12]) then $ids[12:24] else $ids[0:12] end) as $id
+      # What the file keeps: every entry up to an hour past its 10 minutes, since a waiting
+      # admission counts them to an earlier time, but for a stopped session released here.
+      | (($admitted_text | admissions_kept(now - 3600)) - ($kept - ($admitted | map(del(.session))))) as $filed
+      | (if any($filed[]; .id == $ids[0:12]) then $ids[12:24] else $ids[0:12] end) as $id
       | true, $admit.admitted, $id,
         (if $admit.admitted and $dry then ""
          elif $admit.admitted then
-           ($admitted | map(del(.session))) + [{id: $id, at: (now | floor | todate), kind: $kind, task: ($task | select(. != "") // null),
+           $filed + [{id: $id, at: (now | floor | todate), kind: $kind, task: ($task | select(. != "") // null),
                             name: ($name | select(. != "") // null), bytes: $estimate.bytes}] | tojson
          else "" end),
         (if $admit.admitted and $week.error != null then $week.says else "" end),
@@ -1901,7 +1909,11 @@ release_admission() {
   fi
   jq -c --arg id "$release_id" 'map(select(type != "object" or .id != $id))' "$ADMITTED" >"$ADMITTED.$$"
   mv -f "$ADMITTED.$$" "$ADMITTED"
-  jq -r '"released admission \(.id): \(.kind)" + (if (.task | type) == "string" then " of \(.task)" else "" end)' <<<"$entry"
+  # One over its 10 minutes, which a write kept for a waiting admission, is removed all the same.
+  jq -r -L "$TEAM_LIB" 'include "capacity"; include "stack";
+    if (try admission_kept(now) catch false) then
+      "released admission \(.id): \(.kind)" + (if (.task | type) == "string" then " of \(.task)" else "" end)
+    else "no admission \(.id): nothing to release" end' <<<"$entry"
 }
 
 # Name the run to stop under critical memory pressure, as the header's relieve says.

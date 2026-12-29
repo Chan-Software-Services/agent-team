@@ -323,6 +323,7 @@ A lock still held after 2 minutes is exit 75 for `release` and for `admit` alike
 An admission, `--dry-run` and `--entry` included, gives the `jq` programs that read the run table and judge 30 seconds from taking the lock: with one still running then, or to be started after, it lets the lock go, keeps no admission and exits 75, with `team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of 30 s; nothing was admitted, try again` on stderr.
 The bound does not cut short the `flock` that asks each run table entry whether it is held, `--entry`'s read of the memory and pressure, or the writes after a judgment, so a hold can pass 30 seconds by what those take.
 An admission nobody releases still ends 10 minutes after it was made, as before, though `admit` counts those 10 minutes to when it read the stored readings, not to when it got the lock, so that a long wait for the lock drops none made after a fresh reading.
+For that, an admission's write keeps each entry in `capacity/admitted.json` for an hour past its 10 minutes, though it reserves nothing to one that reads it then, and `release` removes such an entry and answers `no admission`.
 
 Who asks:
 
