@@ -617,15 +617,16 @@ fn a_process_left_running_beside_another_helper_keeps_its_files() {
 #[test]
 fn a_refusal_names_the_process_left_running() {
     let fixture = Fixture::new();
-    fixture.granted("a1", "toolu_a");
-    let _lock = fixture.lock("toolu_a");
-    fixture.returned("a1", "toolu_a");
+    let call_no_other_test_uses = format!("toolu_{}", std::process::id());
+    fixture.granted("a1", &call_no_other_test_uses);
+    let _lock = fixture.lock(&call_no_other_test_uses);
+    fixture.returned("a1", &call_no_other_test_uses);
     fixture.write("confine/confine.py", "sleep 60 &\necho $! >\"$1\"\nwait\n");
     let named = fixture.path("tmp/child");
     let mut keeper = Command::new("sh")
         .arg(fixture.path("confine/confine.py"))
         .arg(&named)
-        .arg("true\n# team-agent toolu_a")
+        .arg(format!("true\n# team-agent {call_no_other_test_uses}"))
         .spawn()
         .expect("sh runs");
     let deadline = Instant::now() + Duration::from_secs(10);
