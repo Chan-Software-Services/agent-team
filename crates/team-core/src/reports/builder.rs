@@ -15,7 +15,6 @@ use team_platform::{Finished, ProcessSpec, Stdio};
 
 use super::simple::{Check, Events, text_value};
 use super::{Context, Fields, PULL_HOST, Sender, Unlogged, is_sha, pr_url};
-use crate::ledger::ledger_path;
 
 const CHILD_LIMIT: Duration = Duration::from_secs(60);
 
@@ -306,19 +305,14 @@ fn unlogged(error: Error, refusal: impl FnOnce(&Error) -> String) -> Unlogged {
 }
 
 fn task_events(context: &Context<'_>, task: &TaskId, report: &str) -> Result<Vec<Value>, Unlogged> {
-    let path = ledger_path(context.home);
-    let bytes = context
-        .platform
-        .read(&path)
-        .map_err(|error| {
-            unlogged(error, |error| {
-                format!("cannot read the ledger, so the {report} report logged nothing: {error}")
-            })
-        })?
-        .unwrap_or_default();
-    Ok(String::from_utf8_lossy(&bytes)
-        .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+    let ledger = context.held.look(context.platform).map_err(|error| {
+        unlogged(error, |error| {
+            format!("cannot read the ledger, so the {report} report logged nothing: {error}")
+        })
+    })?;
+    Ok(ledger
+        .may_name(task.as_str())
+        .filter_map(|(_, line)| serde_json::from_slice::<Value>(line).ok())
         .map(|event| as_read(&event))
         .filter(|event| event.get("task").and_then(Value::as_str) == Some(task.as_str()))
         .collect())

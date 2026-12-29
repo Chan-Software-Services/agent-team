@@ -53,8 +53,8 @@
 # Prints what it merged, then, when the head lacked required checks, "the head lacked the required
 # check(s) <names>, which the checks of the merge <short> must bring: team-merge refuses it while
 # one is missing", the merge's full sha, and last the next step: arm team-next T<n> --ci, the checks
-# wait on the merge, which then prints the merge ask at the reviewed head (or the default word's
-# merge, when it covers it).
+# wait on the merge, which then runs team-merge at the reviewed head when its gates hold, and says
+# what holds the merge when they do not.
 # The coordinator runs it; team guard fence blocks it on a machine that lost the lease, as its git
 # push and team-merge.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
@@ -252,4 +252,4 @@ if [[ -n $lacked ]]; then
   echo "team-catch-up: the head lacked the required $lacked, which the checks of the merge ${merge:0:7} must bring: team-merge refuses it while one is missing"
 fi
 echo "$merge"
-echo "next: arm team-next $task --ci with Bash run_in_background: it waits on the checks of the merge ${merge:0:7} and prints the merge ask at ${reviewed:0:7}, whose word holds through this merge"
+echo "next: arm team-next $task --ci with Bash run_in_background: it waits on the checks of the merge ${merge:0:7} and then merges what was reviewed at ${reviewed:0:7}, or says what holds the merge"

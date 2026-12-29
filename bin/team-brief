@@ -136,18 +136,20 @@
 # reviewer App posts (own_bar in bin/lib/team.sh), else commit-status.md, the team-review-status
 # command. A {{> spec-sections}} line, in planner-feature, planner-interview and builder-fix, is the
 # sections a spec carries for team-tickets --check, from templates/briefs/spec-sections/sections.md,
-# the one place that lists them, but for its lines that start "   On agent-team, ", which only the
-# team's own project (own_project) gets. A {{> invented-examples}} line, in planner-feature,
+# the one place that lists them, but for its indented lines that start "On agent-team, ", which only
+# the team's own project (own_project) gets. A {{> invented-examples}} line, in planner-feature,
 # planner-interview, planner-research and builder-fix, is the rule that an example in a plan is
-# invented, with the comparison that checks it, from templates/briefs/invented-examples/rule.md,
-# the one place that states it. A {{> review-rules}} line, in the reviewer, rereview and
-# verify templates where their checks are listed, is the project's standing review rules, the team
-# home's projects/<project>/review-rules.md: the coordinator's records, never code, read as written
-# before the placeholders, so they may use any, and put in as a paragraph of their own, but for its
-# ## Gate parks section (to its next ## heading); with no file, or nothing left, the line is left
-# out. One that cannot be read is refused. A {{> gate-parks}} line, in the no-mistakes delivery
-# after the parks a gated builder approves itself, is that section's lines but the blank ones, each
-# at the line's indent; with none, the
+# invented, with the comparison that checks it, from templates/briefs/invented-examples/rule.md, the
+# one place that states it. A {{> guards}} line, in the reviewer and rereview templates, is what a
+# review says of a change to a guarded area, from templates/briefs/guards.md, a partial and no
+# template of its own. A {{> review-rules}} line, in the reviewer, rereview and verify templates
+# where their checks are listed, is the project's standing review rules, the team home's
+# projects/<project>/review-rules.md: the coordinator's records, never code, read as written before
+# the placeholders, so they may use any, and put in as a paragraph of their own, but for its ## Gate
+# parks section (to its next ## heading); with no file, or nothing left, the line is left out. One
+# that cannot be read is refused. A {{> gate-parks}} line, in the no-mistakes delivery after the
+# parks a gated builder approves itself, is that section's lines but the blank ones, each at the
+# line's indent; with none, the
 # line is left out. Each of its lines that starts "- " starts "- `<id>`: ", the id in kebab case,
 # and names an id neither the section nor the bullets just above the line name already, or it is
 # refused naming it.
@@ -306,7 +308,7 @@ done
 task=${positionals[0]} template=${positionals[1]}
 [[ $task =~ ^T[1-9][0-9]*$ ]] || usage_error "task must look like T<n>, got '$task'"
 
-known=$(find "$briefs" -maxdepth 1 -name '*.md' -printf '%f\n' | sed 's/\.md$//' | sort)
+known=$(find "$briefs" -maxdepth 1 -name '*.md' ! -name guards.md -printf '%f\n' | sed 's/\.md$//' | sort)
 grep -qxF -- "$template" <<<"$known" ||
   die "unknown template '$template'; known: $(paste -sd ',' <<<"$known" | sed 's/,/, /g')"
 for key in "${fact_keys[@]}"; do
@@ -630,7 +632,7 @@ fi
 template_file=$briefs/$template.md
 [[ -z $before_pr || ! -f $briefs/before-pr/$template.md ]] || template_file=$briefs/before-pr/$template.md
 text=$(<"$template_file")
-mapfile -t partials < <(grep -oE '\{\{> [a-z]+\}\}' <<<"$text" | sed 's/^{{> //; s/}}$//' | grep -vxE 'path|preferences' | sort -u || true)
+mapfile -t partials < <(grep -oE '\{\{> [a-z]+\}\}' <<<"$text" | sed 's/^{{> //; s/}}$//' | grep -vxE 'path|guards|preferences' | sort -u || true)
 if ((${#partials[@]})); then
   for partial in "${partials[@]}"; do
     partial_delivery=$delivery
@@ -685,6 +687,13 @@ fi
 examples_line='{{> invented-examples}}'
 if grep -qxF -- "$examples_line" <<<"$text"; then
   text=${text//"$examples_line"/"$(<"$briefs/invented-examples/rule.md")"}
+fi
+
+# What a review says of a change to a guarded area, in place of a {{> guards}} line: the one text,
+# templates/briefs/guards.md, the reviewer and rereview briefs' alike.
+guards_line='{{> guards}}'
+if grep -qxF -- "$guards_line" <<<"$text"; then
+  text=${text//"$guards_line"/"$(<"$briefs/guards.md")"}
 fi
 
 # The agent-review a reviewer posts in place of a {{> review-status}} line: none, where the

@@ -4,7 +4,7 @@ mod support;
 
 mod common;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -21,6 +21,7 @@ use team_core::ledger::ledger_path;
 use team_core::writer::{Request, Writer};
 use team_model::ids::BodyHash;
 use team_model::lifecycle::TABLE;
+use team_model::registry::Triage;
 use team_platform::fake::FakePlatform;
 use team_platform::{Environment, Platform};
 use teamd::api::{Job, Shared, Snapshot};
@@ -652,7 +653,7 @@ impl Local {
 
     fn read(&self, pass: Pass) -> Seen {
         let reading = Reading {
-            projects: Ok(vec!["proj".to_owned()]),
+            projects: Ok(BTreeMap::from([("proj".to_owned(), Triage::Architecture)])),
             steps: Vec::new(),
             pass,
             now: SystemTime::now(),

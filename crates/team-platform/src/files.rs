@@ -1,5 +1,5 @@
 use std::fs::{self, File, Metadata, OpenOptions, Permissions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process;
@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use team_model::error::{Error, FileAction, PlatformReason};
+
+const READ_PART_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileIdentity {
@@ -110,6 +112,38 @@ pub fn read_tail(path: &Path, max: u64) -> Result<Option<Vec<u8>>, Error> {
     Ok(Some(tail))
 }
 
+pub fn read_from(
+    path: &Path,
+    from: u64,
+    take: &mut dyn FnMut(&[u8]),
+) -> Result<Option<FileState>, Error> {
+    let fail = |error: io::Error| unavailable(FileAction::Read, path, &error);
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(fail(error)),
+    };
+    let state = stated(&file.metadata().map_err(fail)?).map_err(fail)?;
+    file.seek(SeekFrom::Start(from)).map_err(fail)?;
+    let mut parts = BufReader::with_capacity(
+        READ_PART_BYTES,
+        file.take(state.length.saturating_sub(from)),
+    );
+    loop {
+        let part = match parts.fill_buf() {
+            Ok(part) => part,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(fail(error)),
+        };
+        if part.is_empty() {
+            return Ok(Some(state));
+        }
+        take(part);
+        let taken = part.len();
+        parts.consume(taken);
+    }
+}
+
 pub fn state(path: &Path) -> Result<Option<FileState>, Error> {
     let fail = |error: io::Error| unavailable(FileAction::Read, path, &error);
     let metadata = match fs::metadata(path) {
@@ -117,6 +151,10 @@ pub fn state(path: &Path) -> Result<Option<FileState>, Error> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(fail(error)),
     };
+    stated(&metadata).map(Some).map_err(fail)
+}
+
+fn stated(metadata: &Metadata) -> io::Result<FileState> {
     let kind = if metadata.is_file() {
         FileKind::File
     } else if metadata.is_dir() {
@@ -124,12 +162,12 @@ pub fn state(path: &Path) -> Result<Option<FileState>, Error> {
     } else {
         FileKind::Other
     };
-    Ok(Some(FileState {
-        identity: FileIdentity::in_metadata(&metadata),
+    Ok(FileState {
+        identity: FileIdentity::in_metadata(metadata),
         kind,
         length: metadata.len(),
-        modified: metadata.modified().map_err(fail)?,
-    }))
+        modified: metadata.modified()?,
+    })
 }
 
 pub fn real(path: &Path) -> Result<Option<PathBuf>, Error> {

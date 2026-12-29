@@ -216,6 +216,8 @@ pub struct ReviewVerdict {
     pub before: Vec<u32>,
     #[serde(default)]
     pub design: Vec<u32>,
+    #[serde(default)]
+    pub user: Vec<u32>,
     pub guarded: Vec<String>,
     #[serde(default)]
     pub widening: Vec<u32>,

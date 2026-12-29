@@ -25,7 +25,7 @@ review_app_check() {
     return
   fi
   if [[ -z $app ]]; then
-    report "review app" PASS "off, since no bin/lib/review-app names the reviewer App: the team's own project merges on the per-head word alone"
+    report "review app" PASS "off, since no bin/lib/review-app names the reviewer App: the team's own project merges nothing, since its gates need the App's check"
     return
   fi
   read -r app_id app_slug <<<"$app"

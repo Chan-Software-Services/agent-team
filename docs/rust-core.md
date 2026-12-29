@@ -131,7 +131,7 @@ While a holding machine's ledger does not extend the anchor, its `teamd` refuses
 No append is written before this machine's lease record is read under the ledger's lock, and an append is refused with the reason unless that record says this machine holds the lease.
 The one exception is a home where no lease is known yet, with no lease record and either no probe or one that has seen no lease commit on origin, so a new clone of a team that has one appends until its watch's first read of origin.
 A release or a fence does not take the ledger's lock, so one that lands while an append is being made, or whose file on this machine is not written yet, does not stop that append.
-`teamd` checks the anchor again whenever the ledger changed outside it, so a rewrite or a cut below the anchor while it runs refuses the next append.
+`teamd` checks the anchor again whenever it reads the whole ledger again, so a cut below the anchor, or a rewrite of the anchor's own line, refuses the next append after that reading.
 There is one append path, and from step 3 `teamd` is the only writer ([Migration](#migration)).
 
 Each side store becomes ledger events, a projection, a declared metric or text, but the lease, which is none of these (H272 Q9):
@@ -208,7 +208,8 @@ A task's path is one row of the lifecycle table: the phase its `opened` sets, wh
 
 A proposal still proposed 30 days after it was proposed expires at a heartbeat mark, and an approved one never does, so approved work stays Daniel's to drop (T738 Q7).
 An opened proposal leaves the queue once its task merges whole or closes, but one whose task built by merging closed with no whole merge stays until `team queue drop` drops it, the only time an opened proposal may be dropped, and its work may then be proposed again under a new id (T738 f8).
-A finding the architecture review's triage has not reached 14 days after its review expires at a heartbeat mark too, and the next review's digest lists it once; a proposed review-notes proposal left with no finding pending or kept is dropped (T738 Q6).
+A finding still pending 14 days after its review expires at a heartbeat mark too, whoever was to triage it, and the next architecture review's digest lists it once; a proposed review-notes proposal left with no finding pending or kept is dropped (T738 Q6).
+A project's registry entry says who triages its plain notes, the architecture review (`design_watch`), the notes look (`notes_look`) or nobody, and in a project with the look a note marked as a fault a user would hit waits for no triage.
 
 A memory proposal is a proposal of kind `fact` or `rule`; a `rule` is checked for whether a script or a hook could enforce it and becomes a ticket if one can; `MEMORY.md` has a size cap and is scanned for invisible Unicode (H259 r8).
 From step 4, `team-close` runs `team memory collect`, which opens one proposal per memory of the task's `memory.md` files, `rule` for a `feedback` memory and `fact` otherwise; the coordinator approves a fact at the close (T738 Q8), and a rule waits for its project's memory review, due by its own age (T1011 Q1); the coordinator's `team memory approve` content-scans a memory, stamps it with the day of the approval and files it as `memory/<project>/<name>.md` with its line in the topic note `--topic` names, `memory/<project>/topic-<name>.md`, or with `--standalone` in `MEMORY.md`, which a project that keeps topic notes must choose and which is refused past the index's headroom ([ADR 2026-12-18-a-memory-index-lists-topic-notes](adr/2026-12-18-a-memory-index-lists-topic-notes.md)), a `rule` only with `--rule`, the memory review's word, and `team memory ticket` turns a `rule` into a `work` proposal.
@@ -254,14 +255,14 @@ The placement is what names the caller, and it is no boundary until step 8 close
 On a platform whose report says it cannot adopt a process into a limit ([Platform](#platform)), a caller is found by its parents, as today.
 macOS, which has no cgroups, is one, and how that becomes a boundary there is part of how its workers are confined ([Open](#open)).
 
-The authority policy is a guarded path in each of its forms, the authority tables of `team-model` and the rule registry's authority file, so a change to either needs Daniel's per-head word (H262 Q4).
-Each goes on `bin/lib/guarded`'s short list in the PR that creates it, the tables' file with step 2's authority types and the registry's authority file at step 5a.
-The tables of `team-model` that list the engine's checks (step 5e) and the guard's checks are guarded paths too, since a removed row would change which check runs, and each goes on `bin/lib/guarded` in the PR that creates it, so a later edit of a table needs the per-head word as well.
+The authority policy is a guarded path in each of its forms, the authority tables of `team-model` and the rule registry's authority file, so a change to either is named to Daniel when it merges (H262 Q4).
+Each goes on `bin/lib/guarded`'s list in the PR that creates it, the tables' file with step 2's authority types and the registry's authority file at step 5a.
+The tables of `team-model` that list the engine's checks (step 5e) and the guard's checks are guarded paths too, since a removed row would change which check runs, and each goes on `bin/lib/guarded` in the PR that creates it, so a later edit of a table is named to them as well.
 
 The words that grant count only from a door, never from a turn typed into a session, but for "hand off", and nothing a session says counts as one (H1 d7).
-A merge word, a plan approval or a script's yes that Daniel types in the coordinator's own session is a request: the coordinator says in a door what it is about to do, and Daniel's reply there is the word, since no harness proves to a program who typed a turn (T1010 Q1).
+A plan approval or a script's yes that Daniel types in the coordinator's own session is a request: the coordinator says in a door what it is about to do, and Daniel's reply there is the word, since no harness proves to a program who typed a turn (T1010 Q1).
 "Hand off" typed there counts by the coordinator's own reading of the turn: no program checks it from a door either, and it stops every worker here and releases the lease, which another machine takes on Daniel's own command.
-The command line carries none of the words a door reads back either (a merge word, a plan approval of Daniel's, a script's yes, a giving back, the standing merge word, a hold's lift or a schedule), until confinement separates a session from Daniel's shell, since any process of the team's user can run it; the lease steal, which Daniel types at a terminal, is none of them.
+The command line carries none of the words a door reads back either (a plan approval of Daniel's, a script's yes, a giving back, a hold's lift or a schedule), until confinement separates a session from Daniel's shell, since any process of the team's user can run it; the lease steal, which Daniel types at a terminal, is none of them.
 
 An `Attestation` carries its target and a validity rule, and no HMAC (H259 r2).
 Each word has its own validity rule:
@@ -269,7 +270,7 @@ Each word has its own validity rule:
 | Word | Validity rule |
 | - | - |
 | The merge word for a head | That exact head, a head that adds only clean merges of the base to it, or, on the team's own project with the reviewer App on, a head the branch's own commits and merges of the base alone reach from it, while neither head changes a path on the guarded list and neither head's latest review named a guarded area, each head's latest review passed, the new head's after the word, no review of the task counted a security or real-data finding or left out its counts, every audit of the proofs the PR carries holds, and the default merge word is not withdrawn |
-| The default merge word, an approved plan | The plan's digest, with the PR inside its scope and off the guarded list |
+| The approved plan a PR merges on | The plan's digest, with the PR inside its scope |
 | A plan approval | The plan's digest |
 | A script's yes | Single use, bound to the approved bytes |
 | The lease handoff and the steal | Single use |
@@ -278,13 +279,15 @@ Each word has its own validity rule:
 | An answer to a request | Bound to that request |
 | A hold's lift | Bound to that hold |
 | A default merge word's restore | Bound to its scope |
-| Daniel's standing merge word | Bound to the team's own project while the reviewer App is on, until it is withdrawn |
+| Daniel's merge delegation | Bound to the team's own project while the reviewer App is on, until it is withdrawn |
 | A schedule word | Bound to its kind |
 | A proposal approval | The proposal's body hash |
 
-The word that merges a head also runs, until it has passed once at that head and before the merge, in a fresh checkout of that head, each check its PR's body lists before the merge word that the review that stands for that head listed (T955 Q2), with the owner's environment under Daniel's per-head word and a cleaned one with a fresh home under the default word (T955 Q3), and with the cleaned one too under a per-head word on a head that adds more than clean merges of the base to the one it names, a carried word's among them (T938 Q3).
+The rows of the merge word for a head and of Daniel's merge delegation are retired: neither word is logged any more, and no merge reads one.
 
-The reference to a word's source, opaque to the core, lives in its `Attestation`, which the verifier builds and which no code reads again until step 5d builds the one evaluator, keyed on the rule, that `give_merge_word` and a proposal approval's body hash need; the rules that clean merges and single use state stay in `bin/team-merge` and `bin/lib/team.sh` until then.
+A merge also runs, until it has passed once at that head and before the merge, in a fresh checkout of that head, each check its PR's body lists before the merge that the review that stands for that head listed (T955 Q2), always with a cleaned environment and a fresh home.
+
+The reference to a word's source, opaque to the core, lives in its `Attestation`, which the verifier builds and which no code reads again until step 5d builds the one evaluator, keyed on the rule, that the merge gates and a proposal approval's body hash need; the rules that clean merges and single use state stay in `bin/team-merge` and `bin/lib/team.sh` until then.
 The door of its kind re-reads the source when the word is first logged, at every merge until step 5d (T738 Q5), and after a lease take, not before every action; `teamd` also re-checks every word in force at each of its starts, and only a merge word, Daniel's plan approval and a script's yes count as in force.
 The re-check takes each word's state from the replay's words with the ledger's lines the replay has not folded yet folded on, a word the replay does not hold is read again as logged, and a line the word's state refuses, as a second void, is logged by none and named in `teamd`'s log; the plan's fold steps its approval's word through the same machine, `team_model::word::Words`; a line that should be a word but does not read, as a merge word whose url ends in no number, and a conversation line whose reference does not read, of a task with a word in force, are named in `teamd`'s log, with their task and why, at each start's and take's re-check, which runs at the next beat when the lease could not be read then, and at no other beat.
 An edited or deleted source voids the word, every word, since an edit means the text is not the one Daniel sent (T738 Q4), and a door that cannot be reached at a re-check of a logged word defers it with a `word-deferred` line, never voided and never passed unchecked, until a later re-check confirms or voids it (H259 r3); a word whose door cannot be reached at its first read is refused, not logged.
@@ -321,7 +324,7 @@ Daniel answers it through a door, as a message with Approve and Deny buttons, ne
 Four things are not taken (H259 not-taken):
 
 - a model that grants or checks Daniel's words;
-- single use for every word, which is wrong for the merge words;
+- single use for every word, which is wrong for a word that holds until something ends it, as a plan approval does;
 - an HMAC on approvals, since before confinement any process of the same user reads the key and after it no worker reaches the ledger;
 - a model fallback chain for the weekly allowance, since the allowance is shared across models and a cheaper model for one category is a `models.toml` line.
 
@@ -548,6 +551,10 @@ The ensure waits for `teamd` before it turns to the door, and does not wait for 
 It ensures the door whatever `teamd`'s ensure gave, prints the line of each that succeeded, and when either failed exits with `teamd`'s error, or the door's when `teamd`'s succeeded, the other error on stderr before it.
 
 One writer task in `teamd` owns the log, and everything else reads snapshots (T648 gap4).
+`teamd` holds one copy of the ledger's bytes, which the writer and its readers share, and a ledger that grew costs a reading of its last line and what follows it.
+The lease's take, steal and `--accept-ledger` and the uptake answer read the file themselves.
+A ledger that was cut or replaced, or whose last line changed, is read again whole at the next reading, and so is one rewritten in place at its old length.
+A line rewritten in place just before an outside append shows in neither, so the first beat after a growth from outside compares the copy with the file, and one that differs is read again whole.
 An append is one write and one `fsync`, and a torn last line, one with no newline at its end, is cut at the start, whose log names the file in the state directory that keeps the cut bytes, `ledger-torn-<byte>-<hash>`.
 A start that cannot keep the bytes or cut the line fails with the ledger as it was, and a broken line that ends in a newline is never cut.
 A start replays the ledger and checks the chain before it serves, and then runs the reconciler too when this machine holds the lease or no lease is known yet; otherwise the reconciler runs with the writer's first job after the take.
@@ -574,7 +581,7 @@ A session lives for one brief and ends when it would wait on Daniel or on a merg
 
 A judgment session wakes only on an attention item, read from the read model.
 An item has a priority and can expire, and the items feed the digest and post nothing themselves.
-A door may say Daniel is mid-conversation, which defers an item but never a merge-ready ping or a real blocker (H259 r5).
+A door may say Daniel is mid-conversation, which defers an item but never a real blocker (H259 r5).
 There are no standing team leads: the coordinator takes every attention item to begin with, then an item goes to a judgment session started with its project's rules and its task's facts.
 How long an item waits, how many arrive per project a day and how often the coordinator compacts decide later (H1 d5).
 
@@ -816,8 +823,9 @@ The first half is built, a service of its own beside `teamd` ([The engine and it
 
 The API has a command side and an event side.
 The command side is typed requests with typed refusals.
-The built verbs include `hello`, `append`, `status` (`teamd`'s own health alone), `sessions`, `report_show`, `uptake`, `report`, the six `lease_*` verbs (`lease_status`, `lease_check`, `lease_take`, `lease_renew`, `lease_release` and `lease_anchor`), `events`, `door_result`, `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word`, `log_word`, `list_inbox`, `adopt_inbox`, `post_inbox`, `owe_add`, `owe_done`, `owe_renew`, `owe_list`, `notice_judge`, `notice_list`, `uptime_status`, `uptime_run`, `consult_record`, `consult_list`, `consult_check`, `preference_propose`, `preference_settle`, `preference_list`, and the six day-list verbs `day_list`, `day_add`, `day_done`, `day_keep`, `day_drop` and `day_date`; `append` and `log_word` carry untyped JSON, which the generated schema cannot hold against a breaking change.
-The design's other names have a step: `approve_plan` and `withdraw_approval` at step 5b and `give_merge_word` at step 5d are the typed forms that replace `log_word`, `hand_off_lease` is `lease_release` and `lease_take`, built at step 7's phases 1 and 2 and ported in 7b, `answer_permission` and `send_to_session` are step 6's, and the task verbs, which return a task's state, are step 5b's read model views, and of the verbs step 8 needs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)), `stack`, `process_stop` and `ops_record` are step 5c's and `github_get`, `push`, `pr_open`, `pr_edit` and `review_post` are step 5d's.
+The built verbs include `hello`, `append`, `status` (`teamd`'s own health alone), `sessions`, `report_show`, `uptake`, `report`, the six `lease_*` verbs (`lease_status`, `lease_check`, `lease_take`, `lease_renew`, `lease_release` and `lease_anchor`), `events`, `door_result`, `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word`, `log_word`, `list_inbox`, `adopt_inbox`, `post_inbox`, `owe_add`, `owe_done`, `owe_renew`, `owe_list`, `notice_judge`, `notice_list`, `uptime_status`, `uptime_run`, `consult_record`, `consult_list`, `consult_check`, `preference_propose`, `preference_settle`, `preference_list`, the four `findings_*` verbs (`findings_record`, `findings_triage`, `findings_list` and `findings_numbers`), and the six day-list verbs `day_list`, `day_add`, `day_done`, `day_keep`, `day_drop` and `day_date`; `append` and `log_word` carry untyped JSON, which the generated schema cannot hold against a breaking change.
+No merge reads a merge word, though `read_word` and `log_word` still know its kinds until they are taken out.
+The design's other names have a step: `approve_plan` and `withdraw_approval` at step 5b are the typed forms that replace `log_word`, `hand_off_lease` is `lease_release` and `lease_take`, built at step 7's phases 1 and 2 and ported in 7b, `answer_permission` and `send_to_session` are step 6's, and the task verbs, which return a task's state, are step 5b's read model views, and of the verbs step 8 needs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)), `stack`, `process_stop` and `ops_record` are step 5c's and `github_get`, `push`, `pr_open`, `pr_edit` and `review_post` are step 5d's.
 The event side is a resumable stream by sequence number, built at step 4 as `GET /v1/events?after=<line>`, Server-Sent Events of two frames: `ledger`, a ledger line with its line number as the frame's id, and `job`, a door job for the door that asked.
 A door job (read a word's source, post, edit, retract, open or archive a conversation) is queued by `teamd`, sent on its door's stream and answered on `door_result`; a job no door takes in time answers its caller unavailable ([ADR 0021](adr/0021-teamd-never-calls-a-door.md)).
 A door job is typed in the schema: its id, its deadline and one branch for each kind, tagged by `kind`, and each kind's job type names its answer's type, so `teamd`'s call takes the job alone and gives that answer, and a kind with another kind's answer does not compile.
@@ -1045,7 +1053,7 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 5a | The crates' base (the error reasons by owner, typed roles and effect kinds, one test harness), the config readers (`projects.toml` and `models.toml` as `team project` and `team models`, a reviewer's verdict facts) and the rule registry with `team check` (rules, citations, the doc's tables, the toolkits' names) | 4 | `teamd` runs no `bin/team-project` and no verdict script, the doc's bats file is deleted in favour of `team check`'s rules, and the port map holds no script row of step 5a | T768 |
 | 5b | The read model as the readers' fold: events read once as typed, version-checked events, a view per question, `team-snapshot`, `team-state`, `team-time`, `team-retro`, `team-tickets` and the inbox's rules as views, the Ticket and Drill machines, `team-sweep`'s rules as attention items, health problems, the session machine's events | 5a | `bin/lib/ledger.jq` and `tests/fold-check` are deleted, and the port map holds no script row of step 5b | - |
 | 5c | The engine's handlers and the launch: the runtime of [The engine's handlers](#the-engines-handlers), the principal resolved once, the launch as an action with its admission, level, limits and placement, the Docker stacks and provider ports, briefs, toolkits and grants as data, stow and resume of a session, the usage record, hand-off delivery, the review cycle's routing, the coordinator as a launch | 5b | No script under `bin/` runs `claude` but those of steps 5d, 6, 7 and 8, and the port map holds no script row of step 5c | - |
-| 5d | Merge and close in the engine: `give_merge_word` and the evaluator of the words' validity rules, the merge queue with a merge judged as the base's host makes it, the checks wait, the catch-up, the reviewer App's check and a review's posts, open, close, the checkpoint and the records' push, the code checkout's follow | 5c | The coordinator runs no command in the background to wait, no session is given a GitHub login, and the port map holds no script row of step 5d | - |
+| 5d | Merge and close in the engine: the merge gates and the evaluator of the words' validity rules, the merge queue with a merge judged as the base's host makes it, the checks wait, the catch-up, the reviewer App's check and a review's posts, open, close, the checkpoint and the records' push, the code checkout's follow | 5c | The coordinator runs no command in the background to wait, no session is given a GitHub login, and the port map holds no script row of step 5d | - |
 | 5e | The manual holds judgment only: an engine check with a registry id for each mechanical rule of the coordinator's manual, the tier table for `teamd`'s own actions, the content scan as `team-guard`'s check of `teamd`'s outbound commands, judgment sessions woken by attention items | 5d | Every row of T662's inventory a script can decide has a registry id whose home is an engine check, `team check` finds each cited in the manual, and the port map holds no script row of steps 5a to 5e | - |
 | 6 | The assistant's commands and researchers, hand-offs as items with their decision links, the decision check, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5b, 5c | `bin/team-thread` and `bin/lib/threads.sh` are deleted and no settings file loads the channel plugin | - |
 | 7a | Phases 1 and 2: the lease and the fence in `team-core` with their Quint spec, the hash chain anchored in the lease, the macOS platform adapter | 3's phase 1 | The lease and the fence in Rust, the anchor and the macOS adapter are merged | T716 |
@@ -1116,11 +1124,11 @@ Each row names the requirement and the step that builds it, and its note names t
 | 3 | No worker credential can push to the team home, so no append bypasses `teamd` | Kept: T652's check that none can |
 | 3, 5c | The engine delivers its own hand-offs: a fix round goes to the live holder's session, the reviewer it hands off from is stopped, and the round is logged as that holder's running round | Paused: the queued item that `team-next` delivers its hand-offs |
 | 4 | A task's plan links a queued proposal to the task only by a "From the queue:" line naming it, never by another mention | Kept: T723, tested by `tests/team-queue-tidy.bats` |
-| 4 | In a project whose registry key `design_watch` is true, a review's notes wait for the weekly architecture review's triage and leave as one batch, a design note as a candidate; other projects' notes do not wait | Kept: T713, as `team findings record`'s Proposed review-notes proposal, which waits for `team findings triage`, tested by `tests/team-queue-notes.bats` |
+| 4 | In a project whose registry key `design_watch` is true, a review's notes wait for the weekly architecture review's triage and leave as one batch, a design note as a candidate; in one whose `notes_look` is true they wait for a weekly notes look, all but those a user would hit; other projects' notes do not wait | Kept: T713, as `team findings record`'s Proposed review-notes proposal, which waits for `team findings triage` or the notes look, beside the approved proposal for a user's faults, tested by `tests/team-queue-notes.bats` and `tests/team-open.bats` |
 | 4 | Opening a task on a ready review-notes item with `team-open --queued` takes the project's other ready review-notes items into that task too | Kept: T723, tested by `tests/team-open.bats` |
-| 4 | A merge is refused while the PR's own list of steps before the merge word has one not done | Kept: T723, tested by `tests/team-merge.bats` |
+| 4 | A merge is refused while the PR's own list of steps before the merge has one not done | Kept: T723, tested by `tests/team-merge.bats` |
 | 5d | A merge is refused while the PR's body carries an agent attribution line, the lines no commit message may carry | Kept: T916, in `bin/team-merge` through `ATTRIBUTION_RE`, tested by `tests/team-merge.bats` |
-| 4 | An ask for Daniel's OK to run a script stays open until its own answer, never settled by a merge word for a PR its text names | Kept: T733, tested by `tests/team-ask.bats` |
+| 4 | An ask for Daniel's OK to run a script stays open until its own answer, never settled by an old merge word on a PR its text names | Kept: T733, tested by `tests/team-ask.bats` |
 | 5b | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |
 | 5b | The findings `team queue list --json` makes (`queue-ready`, `queue`, `queue-review-due`) become attention items, with the same texts and next steps | Kept: T843's `queue-review-due`, made in Rust by `team queue list` and passed on by `team-sweep`'s queue relay, tested by `tests/team-queue-review.bats` |
 | 5b | An architecture review is due weekly and when a Rust step lands, as an attention item | Kept: T713's `bin/lib/architecture` and `architecture-due` |
@@ -1179,10 +1187,12 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | A checks wait on a pull request GitHub reports as conflicting with its base ends as a conflict, not as the PR's failed checks, when a required check was not reported and every reported check passed, and the checks wait's next step is the builder's merge-base step, with the wait logged as its own `ci` outcome, `conflict`, which ends it, never as a failure; a mergeable GitHub has not computed yet is read again, never taken as a conflict | Kept: T880's `conflict` outcome in `team-ci-wait` and `team-next --ci` |
 | 5d | `teamd` alone follows the code checkout, and "a merge is due" is derived from the ledger's `merged` events, so no script follows the checkout it runs from | Kept: T729's behaviour in `team-merge`, whose lock protocol this replaces |
 | 5d | A move of the code checkout to a commit that changes a build source puts that commit's binaries in place with it, when they build and no source has a local change, so a command hooked meanwhile meets no stale binary, and then ensures the services unless the machine is fenced | Kept: T789's `follow_code` |
-| 5d | The reviewer App posts `agent-review` for each repository a committed, guarded list names beside the team's own, whose merges are then held to that check while the project keeps its own default word | Kept: T687's `bin/lib/review-app-repos` |
+| 5d | The reviewer App posts `agent-review` for each repository a committed, guarded list names beside the team's own, whose merges are then held to that check | Kept: T687's `bin/lib/review-app-repos` |
 | 5d, 8 | A change that would leave a script the running sessions' hooks run gone or unable to run, with no shim in its place, is refused on its pull request and at its merge, and a merge that changed a session's hooks names the sessions to relaunch | Kept: T736's `bin/lib/hook-paths` and `team-merge` |
-| 5d | A PR's proofs are checked at its merge: each proof under `docs/proofs/` that it adds, changes or renames has its shape, its covered paths at the head and a holding audit bound to its blob at the head, and a split or reversed audit leaves only the per-head word | Kept: T895's `proof_check` in `bin/lib/team.sh` |
-| 5d | On the team's own project a coordinator-approved plan is the default word under Daniel's standing merge word, Daniel's per-head word carries through the branch's own commits once the new head's review passes clean, where the word's head's review passed too, while neither head changes a path on the guarded list or has a review that named a guarded area, no review of the task counted a security or real-data finding or left out its counts, every audit of the proofs the PR carries holds and the default word stands, and a revert of an unattended merge within 7 days withdraws the project's default word until Daniel gives it back | Kept: T938, tested by `tests/team-merge-default.bats` and `tests/team-merge.bats` |
+| 5d | A PR's proofs are checked at its merge: each proof under `docs/proofs/` that it adds, changes or renames has its shape, its covered paths at the head and a holding audit bound to its blob at the head, and a split or reversed audit holds the merge | Kept: T895's `proof_check` in `bin/lib/team.sh` |
+| 5d | A PR merges by itself, on every project and path, once its gates pass: an approved plan unchanged since, every changed path inside that plan's scope and the PR from the task's branch, a passed review of the exact head, or of the head a clean catch-up of the base was made from, that counted no blocking, correctness, security or real-data finding, the required checks, the project's local checks and the reviewer App's, a holding audit of every proof the PR carries, and no stop of merges or hold of Daniel's | Kept: T1093, tested by `tests/merge-authority.bats`, `tests/team-merge-default.bats` and `tests/team-merge.bats` |
+| 5d | A coordinator's plan approval is refused when its scope holds a path that Daniel's latest approval of the task does not cover | Kept: T1093, tested by `tests/team-log.bats` |
+| 5d | On the team's own project a revert of a merge no word of Daniel's named, within 7 days of it, stops the project's merges until Daniel gives them back | Kept: T938, tested by `tests/team-merge-default.bats` |
 | 5d | The gate is reached through the Vcs port, as a git remote and a status read, with no port of its own (T767 Q7) | Ported |
 | 5d | No session holds a GitHub login: it reads through `github_get` (GET alone, a REST path under a registered repository, no GraphQL, the answer marked as outside text) and writes through `push`, `pr_open`, `pr_edit` and `review_post`, each held to the caller's own task and the content scan; a script still in bash reads through the same verb | New: T779 |
 | 5d | `push` sends the task's own branch to the origin or to the gate, fast-forward only, and refuses on a fenced machine or while offline; `fetch` brings a branch or a pull request of the task's repository | New: T779 |
@@ -1193,7 +1203,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | A small task with no approved ticket plan merges whole, its merged event logging no `phases_left`, and its builder's `pr` report reads no tickets, whatever spec and tickets the builder wrote, an approval after its launch that records that spec included | Kept: `team-merge` by `whole_by_its_pr` in `bin/lib/ledger.jq`, tested by `tests/team-merge.bats`; `teamd`'s `pr` report by `team_model::plan::whole_by_its_pr`, which `crates/team-model/tests/plan.rs` holds equal to the jq rule |
 | 5d | A close is refused while a PR the task logged is not merged (a closed one that a later merged PR of its repository replaced aside), or a phase of its tickets, or one its latest `merged` left, is not built and merged, naming each; a task whose PR is its whole scope, or whose path delivers a report or an answer and that launched no builder, has no phase to check; a task said to be dropped closes all the same, with a reason that goes into `closed`'s note, after `unchecked:` when the check found only what it cannot tell, else after `dropped:`; this check asks GitHub only about a PR the ledger does not show as merged, and refuses when GitHub cannot tell or the tickets cannot be read | Kept: `team-close`'s `undelivered_problems` and `--drop`, tested by `tests/team-close.bats` |
 | 5d | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/lib/github-api.sh`, `bin/team-heavy`, `bin/team-open` and `bin/lib/records-push`, tested by each script's bats file |
-| 5d | A check a PR's body lists before the merge word runs in a fresh detached worktree of the head the merge's word covers, under the heavy-run lock, once every other condition holds, and only when the review that stands for that head listed it, with the owner's environment under Daniel's per-head word on a head that adds no more than clean merges of the base to the one it names, else a cleaned one with a fresh home; a failure merges nothing | Kept: T955's pre-merge checks in `bin/team-merge` |
+| 5d | A check a PR's body lists before the merge runs in a fresh detached worktree of the head that merges, under the heavy-run lock, once every other condition holds, and only when the review that stands for that head listed it, always with a cleaned environment and a fresh home; a failure merges nothing | Kept: T955's pre-merge checks in `bin/team-merge` |
 | 5d | A heavy or test run is admitted by the machine's available memory read at that moment, less the reserve, what the stacks, the gate and new sessions are promised and what the live runs may still grow by, within the level's share, first come first served with a waiter that would fit an idle machine passed for at most two minutes; under memory pressure runs go one at a time, and under critical pressure one stops itself | Kept: T968 |
 | 5d | A test run of a whole test file is refused unless told why, by data with a row per runner | Kept: T1088 |
 | 5e | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
@@ -1244,7 +1254,7 @@ A playbook is two files, its data in `playbook.toml`, which the engine reads, an
 Its run is a task on the `playbook` path, each step a checkpoint and each outside step an effect, gated auto, propose or Daniel's, with a step's gate no weaker than the tier table's minimum for what it touches, and a step needing a grant run as its own ops launch.
 The run's session has a role of its own, `runner`, which stops at every gate, reports every step and writes no code (T764 Q4).
 A run starts on a word, Daniel's or the coordinator's, or on a schedule; triggers on an event come later, once a playbook needs one (T764 Q5).
-A playbook's data file, which holds its gates, grants and what each step touches, is a guarded path, so an edit of it needs Daniel's per-head word, while its prose merges on the default word (T764 Q7).
+A playbook's data file, which holds its gates, grants and what each step touches, is a guarded path, so an edit of it is named to Daniel when it merges, and an edit of its prose is not (T764 Q7).
 The first playbook is Conventioner's release, then a production backfill and a dependency update, and onboarding a project after; the retro stays its own path and the digest `teamd`'s code, and a lease move and worker recovery stay the coordinator's skills (T764 Q8).
 
 A link inbox: Daniel shares a link into its own channel, and each link starts a research task, whose fetchers are a port (H180).
@@ -1318,7 +1328,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-level` | `team-core` | `platform` | 5c | The resource level, a declared metric |
 | `bin/team-load-check` | `team-cli` | `harness`, `platform`, `vcs` | 8 | Probes what a worker reaches |
 | `bin/team-log` | `team-core` | `api` | 3 to 5e | The append goes through `teamd` from step 3, and a worker's reports are `teamd`'s (`--from-message` deleted); Daniel's words through `teamd`'s verifier from step 4 (`team word log`), the rest by step 5e; `--check` and `--check-lifecycle` read `teamd`'s reports from step 2 |
-| `bin/team-merge` | `team-core` | `vcs`, `api` | 5d | `give_merge_word`; it reads Daniel's words through `team word read`, step 4's verifier |
+| `bin/team-merge` | `team-core` | `vcs`, `api` | 5d | It reads Daniel's words through `team word read`, step 4's verifier |
 | `bin/team-next` | `team-core` | `api`, `vcs` | 5c to 5e | Lifecycle actions |
 | `bin/team-op-approve` | `stays` | `none` | - | Reads from 1Password what Daniel approves, in their own account on a headless host, from a copy with no checkout beside it |
 | `bin/team-open` | `team-core` | `vcs`, `api` | 5d | |
@@ -1426,7 +1436,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/github-api.sh` | `vcs-github` | `vcs` | 5d | |
 | `bin/lib/github-login.sh` | `vcs-github` | `vcs` | 5d | |
 | `bin/lib/guard.sh` | `team-guard` | `harness` | 8 | The guard hooks' checks report and exit trap |
-| `bin/lib/guarded` | `team-model` | `none` | 5d | Config: the short list |
+| `bin/lib/guarded` | `team-model` | `none` | 5d | Config: the guarded paths |
 | `bin/lib/health.jq` | `team-model` | `none` | 5b | Health problems, their own machine |
 | `bin/lib/hook-paths` | `team-guard` | `vcs` | 8 | Holds a merge to leaving each script that running sessions' hooks run, or a shim in its place, and names the settings whose hooks a move changed |
 | `bin/lib/inbox-rules` | `team-model` | `none` | 5b | The inbox's derived items, the jq oracle's reading until step 5b ports the fold; it reads the ledger once and hands `team-tickets` each task's events; it folds each open task once a run, which step 5b has by its stored fold and need not keep |
@@ -1540,13 +1550,10 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `item-surfaced` | `teamd` | an item's surfaced transition (step 4 for requests and notices, T870 for to-dos, 5b for attention items, 6 for hand-offs) | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
 | `ledger-accepted` | `teamd` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
-| `merge-approved` | `teamd` | `give_merge_word` | `api` |
 | `merge-breaker-tripped` | `team-merge` | `team-core` | `vcs` |
 | `merge-default-restored` | `teamd` | `team-core`, on Daniel's word | `api` |
 | `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `api` |
-| `merge-delegated` | `teamd` | `team-core`, on Daniel's word | `api` |
-| `merge-delegation-withdrawn` | `team-log`, `team-merge` | `withdraw_approval` | `api` |
-| The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired | none: retired, read only | `none` |
+| The seven retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired | none: retired, read only | `none` |
 | `merge-word-refused` | `team-merge` | `team-core` | `vcs` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
 | `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |
@@ -1914,15 +1921,19 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T938 Q1 | `teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list post, the digest's included, did not show has joined it | - | [The engine and its processes](#the-engine-and-its-processes) |
 | T955 Q1 | A worker takes a standing way of `sops/denials.md` itself and reports it, as it takes a hook's named way | - | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
 | T955 Q2 | The word that merges a head runs that head's own listed pre-merge checks, through `team-merge` | - | [Authority](#authority) |
-| T955 Q3 | A pre-merge check runs with the owner's environment only under Daniel's per-head word, and with a cleaned one with a fresh home under the default word | - | [Authority](#authority) |
-| T938 Q3 | Under a per-head word too, a pre-merge check runs with the cleaned environment on a head that adds more than clean merges of the base to the one the word names, a carried word's among them | - | [Authority](#authority) |
+| T955 Q3 | A pre-merge check runs with the owner's environment only under Daniel's per-head word, and with a cleaned one with a fresh home under the default word | - | superseded |
+| T938 Q3 | Under a per-head word too, a pre-merge check runs with the cleaned environment on a head that adds more than clean merges of the base to the one the word names, a carried word's among them | - | superseded |
 | T1004 | The team runs in an OS account of its own on each host, one that is no administrator, with a Docker of its own on Linux, and it enters and leaves that account by a lease handoff | - | [ADR 2026-12-23-the-team-runs-in-an-os-account-of-its-own](adr/2026-12-23-the-team-runs-in-an-os-account-of-its-own.md) |
 | T1010 Q1 | A merge word, a plan approval or a script's yes typed in the coordinator's session is a request that Daniel confirms in a door; "hand off" typed there counts by itself | H1 d7's "never from a turn typed into a session", for "hand off" | [Authority](#authority) |
 | T1011 Q1 | Each memory review decides its project's waiting rules, due by their own age | T738 Q8 | [The machines](#the-machines) |
 | T1011 Q2 | A memory of Daniel's word changes only on their answer, or is retired at the end their own words named | - | [The machines](#the-machines) |
 | T1011 Q3 | A memory is re-read every 14 days, a bound on how long a stale one stays in force, with 30 days the fallback if the first reviews run late | - | [The machines](#the-machines) |
 | T1034 verdict | The doc takes of built code only what another part relies on, and names no task or done step that added a thing | - | [How it is kept](#how-it-is-kept) |
+| T1093 | A PR merges by itself once its gates pass, on every project and path, and no merge reads a merge word of Daniel's | T938 Q3, T955 Q3, and for the merge words H262 Q4, T764 Q7, T895 Q2, T938 Q1 and T1010 Q1 | [ADR 2026-12-27-a-pull-request-merges-once-its-gates-pass](adr/2026-12-27-a-pull-request-merges-once-its-gates-pass.md) |
 | T1043 Q5 | Daniel's preferences are one record in the team home, a section per topic, each entry marked with the projects it covers | - | [ADR 2026-12-25-daniels-preferences-are-one-record-entered-only-on-their-yes](adr/2026-12-25-daniels-preferences-are-one-record-entered-only-on-their-yes.md) |
 | T1043 Q6 | An agent proposes a preference with the words of Daniel's it rests on, and it goes in or changes only on their yes | - | [ADR 2026-12-25-daniels-preferences-are-one-record-entered-only-on-their-yes](adr/2026-12-25-daniels-preferences-are-one-record-entered-only-on-their-yes.md) |
+| T1125 Q1 | The notes look drops a note by itself only within stated limits, never a fault a user would hit, a false statement in a doc or a test that misses its fault, and Daniel sees each drop and can call it back | - | [ADR 2026-12-27-plain-notes-wait-for-one-weekly-sorting](adr/2026-12-27-plain-notes-wait-for-one-weekly-sorting.md) |
+| T1125 Q2 | A notes look reads every waiting note, and tells the number of notes and the cost | - | [ADR 2026-12-27-plain-notes-wait-for-one-weekly-sorting](adr/2026-12-27-plain-notes-wait-for-one-weekly-sorting.md) |
+| T1125 Q3 | A search of the whole code starts by itself as far as a plan, at most one a look, and Daniel approves the plan before anything is fixed | - | [ADR 2026-12-27-plain-notes-wait-for-one-weekly-sorting](adr/2026-12-27-plain-notes-wait-for-one-weekly-sorting.md) |
 
 <!-- /data: decisions -->

@@ -92,6 +92,9 @@ Per project:\n\
 \x20                  team-next pauses a churning task with a design-<head8> ask, and team-tickets\n\
 \x20                  --check requires the spec's ## Design section where the worktree keeps docs/adr/\n\
 \x20                  (default false)\n\
+\x20 notes_look       optional: true or false, whether the project's weekly notes look sorts its\n\
+\x20                  reviews' plain notes (team findings record), a user note aside; --check\n\
+\x20                  refuses a project that sets both it and design_watch (default false)\n\
 Per project pool ([<name>.pool]), where task worktrees come from:\n\
 \x20 provider         \"treehouse\" (leased pre-warmed slots) or \"git\" (plain git worktrees)\n\
 \x20 lease, return    treehouse only: the lease and return commands, run from the primary\n\
@@ -119,10 +122,9 @@ group such as a lookaround.\n\
 Paths in the file are relative to $HOME, except pool.lease and pool.return (relative to the\n\
 primary checkout) and task_dir, docs, stack.compose and stack.seed (relative to a worktree, so\n\
 they stay relative).\n\
-A new key goes in this list and in the reader's key lists. A retired key is refused by --check alone: merge_with_plan, retired by T276, since the\n\
-approved plan is every project's merge word; models, which moved to the team home's\n\
-models.toml (sops/models.md), where every session category's model and effort is chosen\n\
-(team models).\n\
+A new key goes in this list and in the reader's key lists. A retired key is refused by --check alone: merge_with_plan, retired by T276, since a PR\n\
+merges once its gates pass; models, which moved to the team home's models.toml\n\
+(sops/models.md), where every session category's model and effort is chosen (team models).\n\
 \n\
 Every command refuses a registry that fails --check, but for an unknown key, a retired key and a repo that moved owner, which only --check refuses.\n\
 Exit 0 done, 1 refused or a check failed, 2 usage error.";

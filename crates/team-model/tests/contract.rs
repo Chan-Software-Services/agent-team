@@ -93,6 +93,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     without_report_id(&mut generated);
     without_act_key(&mut generated);
     as_before_the_week_stop(&mut generated);
+    as_before_the_gates(&mut generated, &origin);
     as_before_the_standing_word(&mut generated, &origin);
     as_before_reports(&mut generated, &origin);
     as_before_rounds(&mut generated, &origin);
@@ -177,6 +178,31 @@ fn names_version_1(text: &str) -> bool {
     .any(|name| text.contains(name))
 }
 
+fn as_before_the_gates(generated: &mut Value, origin: &Value) {
+    for (kind, field) in [
+        ("merge-preapproved", "retired"),
+        ("merge-preapproval-withdrawn", "retired"),
+        ("merge-standing", "retired"),
+        ("merge-standing-withdrawn", "retired"),
+        ("pre-merge-check", "about"),
+        ("merge-default-withdrawn", "about"),
+    ] {
+        let text = &mut generated["kinds"][kind][field];
+        assert_ne!(*text, origin["kinds"][kind][field], "{kind}'s {field}");
+        *text = origin["kinds"][kind][field].clone();
+    }
+    let inbox = |about: &Value| {
+        about.as_array().into_iter().flatten().position(|line| {
+            line.as_str()
+                .is_some_and(|text| text.starts_with("A kind marked inbox"))
+        })
+    };
+    let (Some(now), Some(before)) = (inbox(&generated["about"]), inbox(&origin["about"])) else {
+        unreachable!("the about says what marks a kind inbox");
+    };
+    generated["about"][now] = origin["about"][before].clone();
+}
+
 fn as_before_the_standing_word(generated: &mut Value, origin: &Value) {
     let Some(Value::Object(kinds)) = generated.get_mut("kinds") else {
         unreachable!("the contract has kinds");
@@ -190,6 +216,14 @@ fn as_before_the_standing_word(generated: &mut Value, origin: &Value) {
         assert!(kinds.shift_remove(kind).is_some(), "{kind} is in the table");
         assert!(origin["kinds"].get(kind).is_none(), "{kind} is new");
     }
+    assert!(
+        kinds
+            .get_mut("merge-approved")
+            .and_then(Value::as_object_mut)
+            .and_then(|spec| spec.shift_remove("retired"))
+            .is_some(),
+        "merge-approved is retired"
+    );
     for (kind, field) in [
         ("merged", "carried"),
         ("merged", "delegation"),
@@ -797,7 +831,8 @@ fn the_proposal_and_finding_kinds_have_the_specs_fields() {
             "finding-recorded",
             json!({"writer": "teamd",
                    "required": {"finding": "string", "proposal": "string",
-                                "note": ["change", "before"], "design": "boolean"}}),
+                                "note": ["change", "before"], "design": "boolean"},
+                   "optional": {"user": "boolean"}}),
         ),
         (
             "finding-triaged",
@@ -1561,6 +1596,7 @@ fn standing_word_line(event: &str, fields: Value) -> Value {
 #[test]
 fn the_standing_word_and_the_breakers_kinds_have_their_writers_fields_and_inbox_and_push_flags() {
     for (kind, writers, inbox, push) in [
+        ("merge-approved", vec!["teamd"], true, true),
         ("merge-delegated", vec!["teamd"], true, true),
         (
             "merge-delegation-withdrawn",
@@ -1576,7 +1612,15 @@ fn the_standing_word_and_the_breakers_kinds_have_their_writers_fields_and_inbox_
         };
         assert_eq!(spec.writers(), writers, "{kind}");
         assert_eq!((spec.inbox, spec.push), (inbox, push), "{kind}");
-        assert!(spec.retired.is_none(), "{kind}");
+        let retired = matches!(
+            kind,
+            "merge-approved" | "merge-delegated" | "merge-delegation-withdrawn"
+        );
+        assert_eq!(
+            spec.retired,
+            retired.then_some("T1093, since a PR merges once its gates pass (sops/merging.md)"),
+            "{kind}"
+        );
     }
     let id = json!({"door": "discord", "id": "1001"});
     let delegated = standing_word_line(
