@@ -209,17 +209,18 @@
 # integrated ..." when it is there, or when the tip holds it, as after a run that ended past its
 # fast-forward with another ticket landed on top since, the fourth check then passing); the ticket's
 # file and its build notes NN.md and NN-* are copied back from the ticket worktree's task directory
-# into the task worktree's, "copied back <path>" each. So is each file there that the archive leaves
-# out (archive_left_out): a picture, a file over 1 MiB, one that may hold a secret, or one with an
-# email address at a public provider. Where the task worktree holds other bytes under that name,
-# those stay and the ticket's goes into ticket-NN/ beside it (ticket-NN-2/ and so on), "copied back
-# <path>, keeping <path> as it was". Left in the ticket worktree and lost with it, "left behind
-# <path>: <why>" each: a link, a video, a trace, build or Playwright output, installed packages, a
-# nested repository, stack logs, Lighthouse reports, a file that may hold a secret whose place
-# beside the archive would keep, and a path the task worktree cannot take without writing through a
-# link or a file ("left behind <path>: <path> is not a directory"). A folder the archive names "over
-# 200 files", and a top ui/, give their pictures alone, and one line, "left behind <path>: <why>,
-# but for its pictures", names the rest.
+# into the task worktree's, "copied back <path>" each, over what is there. So is each other file
+# there that the archive leaves out (archive_left_out): a picture, a file over 1 MiB, one that may
+# hold a secret, or one with an email address at a public provider. Where the task worktree holds
+# other bytes under such a file's name, those stay and the ticket's goes into ticket-NN/ beside it
+# (ticket-NN-2/ and so on), "copied back <path>, keeping <path> as it was". Left in the ticket
+# worktree and lost with it, "left behind <path>: <why>" each: a link, a video, a trace, build or
+# Playwright output, installed packages, a nested repository, stack logs, Lighthouse reports, a file
+# that may hold a secret whose place beside the archive would keep, and one of those other files
+# that the task worktree cannot take without writing through a link or a file ("left behind <path>:
+# <path> is not a directory"). A folder the archive names "over 200 files", and a top ui/, give
+# their pictures alone, and one line, "left behind <path>: <why>, but for its pictures", names the
+# rest.
 # Then the report's events are logged, the ticket-done with head, the head the ticket landed as (the
 # task branch's new tip but on such a rerun); and the ticket worktree is returned (below). While the
 # task branch takes none of the ticket's phase (as --fill says above), only the first three checks
