@@ -74,7 +74,7 @@ fn asked(words: &[String]) -> Option<Asked> {
     (!(asked.write && asked.rule.is_some())).then_some(asked)
 }
 
-fn default_root() -> Option<PathBuf> {
+pub(crate) fn default_root() -> Option<PathBuf> {
     let lib = crate::ask::lib();
     Some(lib.parent()?.parent()?.to_path_buf())
 }

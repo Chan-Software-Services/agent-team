@@ -157,6 +157,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/queue_review.rs`: the queue review's due rule and line, and the review `team queue review` prints: each proposal's hint, its sections, its clocks, its counts and its JSON.
     - `src/render.rs`: `team render-config mcp`, the built-in MCP servers' config for `team-worker` and `team-load-check`.
     - `src/resend.rs`: the sending again of a call whose answer is lost, which `team post`, `team ask` and `team mcp` share: the waits and the clock and sleeper a test stubs, with the 60 s window of `team post` and `team ask`.
+    - `src/screens.rs`: `team screens`, a project's kept pictures compared at two commits, read from its primary checkout with no `teamd`, and the text and the joined images written; its tests are `tests/screens.rs`.
+    - `src/screens/picture.rs`: the pixels of `team screens` over byte buffers, with no file access: a PNG read, two compared, a pair joined and the PNG written.
     - `src/stdio_mcp.rs`: the line framing and the answers `team mcp` and `team codegraph-mcp` share: reading a request, writing a whole answer line, `initialize`, `tools/list` and the unknown-method and unknown-tool errors.
     - `src/uptake.rs`: `team uptake codegraph`, the API's `uptake` printed as a table by role.
     - `src/zone.rs`: `team zone`, Daniel's zone read from the team home's `zone.json` (`--name`, `--json`), with no `teamd`; its tests are `tests/zone.rs`.
@@ -173,6 +175,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.
     - `src/queue.rs`: the queue: the proposals ranked ready, waiting, opened and unranked, which `tasks/queue.md` projects.
     - `src/queue/waits.rs`: what the queue answer says of an item's waits: an `after` that can never be met, the tasks, dates and proposals its waits text names with their states, the steps and Daniel it names, its expiry and its pending findings' clock.
+    - `src/screens.rs`: which changed kept pictures a merge's post shows, their order, and its text.
     - `src/uptake.rs`: CodeGraph's uptake, by role, from the sessions' tool calls, which `teamd` serves as the API's `uptake` and `team uptake codegraph` prints.
   - `team-fetch/`: the Fetchers port: a link's kind and its rebuilt address, the refused addresses, the failures and their words, the moments and looks, the cleaned text and the record, with the fake and the contract suite; it depends on `team-model` alone among members.
   - `team-guard/`: the guards' library, which `team-cli` runs as `team guard`: the guard input contract's reading, the fast path, the fence's checks over `team-model`'s lease verdict, the refusal words and the checks line; it depends on `team-model` and `serde_json` alone.

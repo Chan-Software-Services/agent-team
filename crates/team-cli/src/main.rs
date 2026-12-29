@@ -24,6 +24,7 @@ mod queue_list;
 mod queue_review;
 mod render;
 mod report;
+mod screens;
 mod sessions;
 mod status;
 mod uptake;
@@ -433,6 +434,20 @@ enum Group {
             allow_hyphen_values = true,
             trailing_var_arg = true,
             help = "<name> [<key>], --list, --find <key> <value> or --check"
+        )]
+        words: Vec<OsString>,
+    },
+    #[command(
+        about = "Compare the pictures a project keeps of its screens at two commits, and write the text and the before and after images of a post about them",
+        after_long_help = screens::HELP
+    )]
+    Screens {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 0..,
+            allow_hyphen_values = true,
+            trailing_var_arg = true,
+            help = "<project> --before <commit> --after <commit> --out <directory>"
         )]
         words: Vec<OsString>,
     },
@@ -1535,6 +1550,12 @@ fn run(
             &words,
             out,
         )),
+        Group::Screens { words } => Ok(screens::run(
+            &env.project,
+            || shared_platform(os),
+            &words,
+            out,
+        )),
         Group::Check { words } => Ok(check::run(&env.check, || shared_platform(os), &words, out)),
         Group::Fetch(asked) => Ok(fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out)?),
         Group::FetchInside { program } => Ok(fetch::inside(program)?),
@@ -1761,6 +1782,7 @@ mod tests {
                 &["team", "preference", "settle"],
                 &["team", "fetch"],
                 &["team", "project"],
+                &["team", "screens"],
                 &["team", "check"],
                 &["team", "models"],
                 &["team", "zone"],

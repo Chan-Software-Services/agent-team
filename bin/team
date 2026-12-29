@@ -28,6 +28,7 @@
 #   team notice judge --source <source> --problems <file> [--remind <minutes>]
 #   team notice list [--digest] [--json]
 #   team project <name> [<key>] | --list | --find <key> <value> | --check
+#   team screens <project> --before <commit> --after <commit> --out <dir>
 #   team check [--root <dir>] [--rule <id> | --write]
 #   team models --check [--file <path>] | resolve (--category <c> | --role <r> [--template <t>]
 #     [--load-check]) [--project <p>] [--path <p>] [--file <path>] | list [--json] [--project <p>]

@@ -245,6 +245,9 @@ One still of a video at a time the assistant named.
 **Picture**:
 One image of a photo post, named by its place in the post.
 
+**Kept picture**:
+A picture of one screen at one width that a project keeps in its repository and draws again when the screen's look changes.
+
 **Stage**:
 One program run in a fetch's sandbox.
 
