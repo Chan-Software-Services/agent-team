@@ -112,6 +112,22 @@ fn swap(edits: &mut Vec<Edit>, bytes: &[u8], element: &Element, old: &str, new: 
     }
 }
 
+fn shown(bytes: &[u8], element: &Range<usize>, text: &str, tail: usize) -> Option<Range<usize>> {
+    let mut before = std::str::from_utf8(bytes.get(element.clone())?)
+        .ok()?
+        .trim_end();
+    while let Some((head, closing)) = before.rsplit_once("</") {
+        if !closing.ends_with('>') || closing.contains('<') {
+            break;
+        }
+        before = head.trim_end();
+    }
+    if !before.ends_with(text) {
+        return None;
+    }
+    let end = element.start + before.len();
+    Some(end.checked_sub(tail)?..end)
+}
 fn cite(
     edits: &mut Vec<Edit>,
     tally: &mut Tally,
@@ -137,8 +153,7 @@ fn cite(
                 } else {
                     format!(":{first}")
                 };
-                if let Some(span) = occurrences(bytes, &element.span, &format!(":{written}")).pop()
-                {
+                if let Some(span) = shown(bytes, &element.span, &text, written.len() + 1) {
                     edits.push(Edit {
                         span,
                         with: numbers,

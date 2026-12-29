@@ -48,7 +48,7 @@ team guide new <date> --at <sha> [--root <dir>]
                     start docs/guide/<date>/ of the same checkout from the newest edition, its cites carried over to the commit <sha>, or, with no edition yet, from templates/guide/ (chapter.html as 01-chapter.html), with docs/guide/index.html and docs/guide/.ignore
                     Each page's guide-base becomes <sha> and the date and commit its header shows become the new ones. A cite whose lines stand at the same place is kept, one whose lines stand in exactly one other place has its numbers rewritten, and any other (the lines changed or stand twice, the file is gone) gets data-changed=\"<the old commit>\", which check names. The parts table is left as it is, for check --write to make anew.
                     It prints, for each page, how many cites were kept, moved and have changed, then the check to run next. The edition is built in docs/guide/.new-<date> and renamed into place last, so a run that dies leaves no edition; a second run replaces what it left.
-                    It refuses, changing no file: a date that has an edition or is not later than the newest; a --at that is not the checkout's HEAD or not on origin/dev; and a newest edition that docs/guide/index.html does not list or that differs from its digest there. A date that is no real day written YYYY-MM-DD, or a --at that is not 40 hex digits, is a malformed command line.
+                    It refuses, changing no file: a date that has an edition or is not later than the newest; a --at that is not the checkout's HEAD or not on origin/dev; a newest edition that docs/guide/index.html does not list, that differs from its digest there or whose guide-base is no commit of this checkout; and, with no edition yet, a file of templates/guide/ that is not there. A date that is no real day written YYYY-MM-DD, or a --at that is not 40 hex digits, is a malformed command line.
 Both read the checkout itself and never need a team home; check writes only with --write.
 Exit 0 done or clean, 1 with findings or refused (no such edition, a --root that is no directory, what new refuses), 2 a malformed command line, 75 when git does not answer, with nothing written.";
 
@@ -133,7 +133,7 @@ fn date(word: &str) -> Result<String, &'static str> {
 }
 
 fn sha(word: &str) -> Result<String, &'static str> {
-    if word.len() == 40 && word.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if guide::is_commit(word) {
         Ok(word.to_ascii_lowercase())
     } else {
         Err("--at takes a full sha, 40 hex digits")
@@ -320,7 +320,7 @@ impl Checkout<'_> {
             return Ok(versions);
         }
         let base = edition.base().ok_or_else(|| no_commit(&edition.date))?;
-        if found(self.vcs.is_ancestor(self.root, &base, &base))?.is_none() {
+        if !self.has_commit(&base)? {
             return Err(no_commit(&edition.date));
         }
         for path in cited {
@@ -331,11 +331,14 @@ impl Checkout<'_> {
         Ok(versions)
     }
 
+    fn has_commit(&self, commit: &str) -> Result<bool, Error> {
+        Ok(found(self.vcs.is_ancestor(self.root, commit, commit))?.is_some())
+    }
     fn at_base(&self, edition: &Edition) -> Result<Option<AtBase>, Error> {
         let Some(base) = edition.base() else {
             return Ok(None);
         };
-        if found(self.vcs.is_ancestor(self.root, &base, &base))?.is_none() {
+        if !self.has_commit(&base)? {
             return Ok(None);
         }
         let layout = found(self.vcs.file_at(self.root, &base, LAYOUT))?
@@ -514,7 +517,7 @@ fn start(
     if dates.contains(date) || target.exists() {
         return Err(Stop::Refused(format!("{date} already has an edition")));
     }
-    let (previous, first) = match dates.last() {
+    let (previous, first_list) = match dates.last() {
         Some(newest) if date < newest.as_str() => {
             return Err(Stop::Refused(format!(
                 "{date} is not later than {newest}, the newest edition"
@@ -530,7 +533,7 @@ fn start(
     let carried = previous.carried(date, at, &versions);
     let building = root.join(format!("{EDITIONS}.new-{date}"));
     build(platform.as_ref(), &building, &carried)?;
-    if let Some(list) = first {
+    if let Some(list) = first_list {
         platform.replace_atomically(&root.join(LIST), &list)?;
         platform.replace_atomically(&root.join(EDITIONS).join(IGNORE), IGNORE_ALL)?;
     }
@@ -547,10 +550,10 @@ fn start(
             )?;
         }
     }
-    let checkout = asked.map_or_else(String::new, |root| format!(" --root {}", root.display()));
+    let root_flag = asked.map_or_else(String::new, |root| format!(" --root {}", root.display()));
     say(
         out,
-        &format!("team guide: next, team guide check {date} --write{checkout}"),
+        &format!("team guide: next, team guide check {date} --write{root_flag}"),
     )?;
     Ok(0)
 }

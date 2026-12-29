@@ -13,6 +13,7 @@ mod carry;
 mod pages;
 
 pub use carry::{Carried, Tally, Versions};
+pub use pages::is_commit;
 
 pub const KEPT: &str = "guide.editions-kept";
 pub const EDITIONS: &str = "docs/guide/";

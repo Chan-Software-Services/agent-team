@@ -189,7 +189,7 @@ fn cited_path(text: &str) -> &str {
     cite_parts(text).map_or(text, |(path, _, _)| path)
 }
 
-fn is_commit(text: &str) -> bool {
+pub fn is_commit(text: &str) -> bool {
     text.len() == 40 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 

@@ -317,7 +317,7 @@ fn a_cite_is_kept_moved_or_marked_changed_by_where_its_lines_stand() {
     };
     let old: &[u8] = b"x\ny\nz\n";
     let marked = format!("<cite data-changed=\"{OLD_COMMIT}\">");
-    let rows: [(&str, &str, &[u8], &str, Tally); 10] = [
+    let rows: [(&str, &str, &[u8], &str, Tally); 11] = [
         ("the same place", "a:2", b"x\ny\nz\nw\n", "a:2", kept),
         ("there and elsewhere", "a:2", b"x\ny\ny\n", "a:2", kept),
         ("one other place", "a:2-3", b"w\nx\ny\nz\n", "a:3-4", moved),
@@ -328,6 +328,13 @@ fn a_cite_is_kept_moved_or_marked_changed_by_where_its_lines_stand() {
         ("two other places", "a:2", b"y\nx\ny\n", "", changed),
         ("a carriage return", "a:2", b"x\ny\r\nz\n", "", changed),
         ("past the end", "a:3-4", old, "", changed),
+        (
+            "numbers again in a comment",
+            "a:2<!-- :2 -->",
+            b"y\n",
+            "",
+            changed,
+        ),
     ];
     for (row, cited, new, becomes, tally) in rows {
         let page = format!("<cite>{cited}</cite>");

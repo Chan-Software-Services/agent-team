@@ -181,7 +181,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/builtin_servers.rs`: the table of the launch's built-in MCP servers.
     - `src/check/`: what `src/check.rs` reads beyond a rule's home and test: `doc.rs` the Rust core doc's five rules, `tables.rs` its generated and checked tables and `toolkits.rs` the toolkits' names.
     - `src/codegraph.rs`: the search reading and the indexed rule.
-    - `src/guide.rs`: the guide's judgments, no I/O: an edition's findings, its list of parts read from `LAYOUT.md`, its digest and the list of editions, with `src/guide/pages.rs`, what one page holds and what it may hold, and `src/guide/carry.rs`, a new edition's pages from the last one's, each cite kept, moved or marked changed.
+    - `src/guide.rs`: the guide's judgments, no I/O: an edition's findings, its parts from `LAYOUT.md`, its digest and the list of editions; `src/guide/pages.rs` holds what a page holds and may hold, `src/guide/carry.rs` a new edition's pages, carried over from the last.
     - `src/lease.rs`: the lease machine, its `Anchor` and the fence's verdict.
     - `src/machines.rs`: the machines the doc's machines table's States cells are generated from and its Machine cells are checked against.
     - `src/memory.rs`: the memory index's rules, no I/O: memory proposals read as facts and rules, the load rule, topic notes, `regroup`'s map and plan, and the index check, with `src/memory/`: the due rule (`due.rs`) and `revise`'s changes file and its plan (`revise.rs`).
