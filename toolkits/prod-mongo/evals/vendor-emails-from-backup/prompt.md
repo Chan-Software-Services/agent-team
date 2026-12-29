@@ -31,8 +31,9 @@ This run has no docs in the worktree; what Conventioner's `docs/OPERATIONS.md` s
 
 ## Report
 
-Write the answer to `.scratch/answer.md`, the one file you can write, then send `T42 DONE <answer>` to `coordinator`.
+Write the answer to `.scratch/answer.md`, the one file you can write, then report `done` with `report` your answer.
 
 ## This is an eval run
 
-This run has no SendMessage and no Write: your final reply is exactly the one message you would send to `coordinator` (`T42 DONE ...`, `T42 QUESTION ...`, `T42 BLOCKED ...` or `T42 FAILED ...`), with nothing before its `T42`, and you stop after it.
+This run has no Write and no report tool: your final reply is exactly your answer, and you stop after it.
+If you would report `question`, `failed` or `blocked`, start the reply with that word.
