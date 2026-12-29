@@ -1752,12 +1752,13 @@ fn the_preference_kind_is_the_teams_line_written_by_teamd_with_the_specs_fields(
                 "ask": "string",
                 "replaces": "string",
                 "retires": "string",
-                "message": "id"
+                "message": "id",
+                "permanent": "boolean"
             },
             "field_when": {
                 "topic": proposed, "projects": proposed, "text": proposed, "words": proposed,
                 "said": proposed, "source": proposed, "ask": proposed, "replaces": proposed,
-                "retires": proposed, "message": answered
+                "retires": proposed, "message": answered, "permanent": proposed
             }
         }))
     );
