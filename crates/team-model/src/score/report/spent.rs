@@ -3,13 +3,9 @@ use std::collections::BTreeMap;
 use super::super::Outcome;
 use super::super::calls::{Call, Spent};
 use super::{heading, table};
-use crate::cases::Answer;
+use crate::cases::{Answer, day};
 
 const SECONDS_IN_A_TENTH_OF_AN_HOUR: i64 = 360;
-
-fn day(written: &str) -> String {
-    written.get(..10).unwrap_or(written).to_owned()
-}
 
 fn hours(seconds: i64) -> String {
     let tenths = (seconds + SECONDS_IN_A_TENTH_OF_AN_HOUR / 2) / SECONDS_IN_A_TENTH_OF_AN_HOUR;
@@ -23,7 +19,7 @@ fn waited(outcome: &Outcome<'_>) -> Option<(String, i64)> {
     }
     let answered = case.answered?;
     Some((
-        day(&case.asked.to_string()),
+        day(&case.asked.to_string()).to_owned(),
         answered.as_second() - case.asked.as_second(),
     ))
 }
@@ -119,6 +115,18 @@ fn token_counts(spent: &Spent<'_>, lines: &mut Vec<String>) {
     }
 }
 
+fn lacking(outcomes: &[Outcome<'_>], lines: &mut Vec<String>) {
+    table(
+        lines,
+        "Cases lacking a record",
+        ["case", "lacks"],
+        outcomes.iter().filter_map(|outcome| {
+            let lacked = outcome.lacked();
+            (!lacked.is_empty()).then(|| [outcome.case.id.clone(), lacked.join(", ")])
+        }),
+    );
+}
+
 fn repeats(outcomes: &[Outcome<'_>], lines: &mut Vec<String>) {
     table(
         lines,
@@ -180,10 +188,11 @@ pub(super) fn tables(outcomes: &[Outcome<'_>], spent: &Spent<'_>, lines: &mut Ve
         "Calls and tokens by day",
         "day recorded",
         &spent.calls,
-        |call| day(call.record.fields.recorded.as_str()),
+        |call| day(call.record.fields.recorded.as_str()).to_owned(),
         |day| day,
     );
     token_counts(spent, lines);
+    lacking(outcomes, lines);
     repeats(outcomes, lines);
     strays(spent, lines);
 }

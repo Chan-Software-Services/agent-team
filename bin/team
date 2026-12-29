@@ -54,7 +54,7 @@
 #     [--json]
 #   team decider packet T<n> <id> --file <question> [--question Q<n>]
 #   team decider replay --cases <file> (--packets <dir> | --score [--tokens <file>]
-#     [--against <earlier score>])
+#     [--against <earlier score>]) [--task T<n>]
 #   team memory collect T<n> [--file <project>:<path>]... | list [T<n>] [--json]
 #   team memory approve <id> [--rule] [--topic <name> | --standalone | --replace] |
 #     drop <id> --reason <text> | ticket <id> --summary <text>

@@ -168,7 +168,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/bodies.rs`: the body store: a proposal's body written once under the team home's `proposals/`, named by its sha256, and its check.
     - `src/consults.rs`: the consults the ledger's `consulted` lines record, folded from the replay: each line's task, time, outcome and record, for `consult_list`.
     - `src/findings.rs`: findings, a review's plain notes held in a review-notes proposal: recording, triage and the expiry 14 days after the review.
-    - `src/installed.rs`: the models the installed `classifier` and `consultant` agent files name, read for the decider's fingerprint.
+    - `src/installed.rs`: the version marks of the installed `classifier` and `consultant` agent files, read for the decider's fingerprint.
     - `src/memory.rs`: memory filing, staged in `.scratch/memory-filing/`, the staged names and the directory reader, over the memory rules of `team-model/src/memory.rs`, which it re-exports.
     - `src/preferences.rs`: Daniel's preferences folded from the ledger's `preference` lines, and what a reading of their answer makes of each listed entry, with the cap on those set.
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.

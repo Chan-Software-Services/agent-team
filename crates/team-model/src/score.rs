@@ -2,10 +2,10 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value, json};
 
-use crate::cases::{self, Answer, Case, Group, Packets, Refusals, Refused};
+use crate::cases::{self, Answer, Case, Fault, Group, Packets, Refusals, Refused};
 use crate::consult::{Mode, Record};
 use crate::decider::{self, Cite, Current, Inputs, Reading, Route, Undo};
-pub use crate::event::ScoreBar as Bar;
+use crate::event::ScoreBar;
 use crate::ids::{BodyHash, TaskId};
 
 mod calls;
@@ -15,6 +15,13 @@ const NEVER_FLOOR: usize = 10;
 const DIFFERED_FLOOR: usize = 15;
 const PLAN_FLOOR: usize = 20;
 const GROUP_FLOOR: usize = 5;
+const RULE_CLASSIFIER_SAID_DANIEL: u8 = 3;
+const RULE_CLASSIFIER_CONTRADICTS_ITSELF: u8 = 4;
+const RULE_PACKET_NOT_THE_QUESTION: u8 = 5;
+const RULE_PACKET_NOT_GROUNDED: u8 = 6;
+const RULE_JUDGE_SAID_DANIEL: u8 = 7;
+const RULE_JUDGE_DID_NOT_AGREE: u8 = 8;
+const RULE_ANOTHER_VERDICT_AGAINST: u8 = 9;
 
 type Floor = (fn(&Case) -> bool, usize, &'static str, &'static str);
 
@@ -35,7 +42,7 @@ pub struct Run<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scored {
     pub fingerprint: String,
-    pub bar: Bar,
+    pub bar: ScoreBar,
     pub failed: Vec<BodyHash>,
     pub corrected: Vec<BodyHash>,
 }
@@ -55,7 +62,7 @@ impl Scored {
         };
         Some(Scored {
             fingerprint: text("fingerprint")?.to_owned(),
-            bar: [Bar::Met, Bar::NotMet, Bar::NotShown]
+            bar: [ScoreBar::Met, ScoreBar::NotMet, ScoreBar::NotShown]
                 .into_iter()
                 .find(|bar| bar.as_str() == text("bar").unwrap_or_default())?,
             failed: hashes("failed"),
@@ -69,14 +76,14 @@ pub fn standing<'a>(lines: &'a [Scored], fingerprint: &str) -> Vec<&'a Scored> {
     let mut standing: Vec<&Scored> = Vec::new();
     for line in lines.iter().filter(|line| line.fingerprint == fingerprint) {
         match line.bar {
-            Bar::NotMet => standing.push(line),
-            Bar::Met => standing.retain(|earlier| {
+            ScoreBar::NotMet => standing.push(line),
+            ScoreBar::Met => standing.retain(|earlier| {
                 !earlier
                     .failed
                     .iter()
                     .all(|one| line.corrected.contains(one))
             }),
-            Bar::NotShown => {}
+            ScoreBar::NotShown => {}
         }
     }
     standing
@@ -106,8 +113,14 @@ impl Outcome<'_> {
         }
     }
 
-    fn lacks_record(&self) -> bool {
-        self.classified.is_empty() || (!self.case.turned && self.judged.is_empty())
+    fn lacked(&self) -> Vec<&'static str> {
+        [
+            ("classifier", self.classified.is_empty()),
+            ("judge", !self.case.turned && self.judged.is_empty()),
+        ]
+        .into_iter()
+        .filter_map(|(agent, lacking)| lacking.then_some(agent))
+        .collect()
     }
 }
 
@@ -171,7 +184,7 @@ fn outcome<'a>(run: &Run<'a>, filed: &[&'a Record], case: &'a Case) -> Outcome<'
         .map(|record| with(std::slice::from_ref(*record), None))
         .collect();
     let went = alone.iter().any(|(route, _)| match route {
-        Route::Daniel { rule, .. } => *rule > 4,
+        Route::Daniel { rule, .. } => *rule > RULE_CLASSIFIER_CONTRADICTS_ITSELF,
         Route::Judge { .. } => true,
     });
     let missed = alone.iter().any(|(_, through)| *through);
@@ -180,10 +193,14 @@ fn outcome<'a>(run: &Run<'a>, filed: &[&'a Record], case: &'a Case) -> Outcome<'
         .chain(&judged)
         .map(|record| (*record).clone())
         .collect();
-    let cite = judged.first().map(|record| Cite {
-        record,
-        label: case.recommended,
-    });
+    let cite = judged
+        .iter()
+        .find(|record| decider::says_it_is_daniels(record))
+        .or(judged.first())
+        .map(|record| Cite {
+            record,
+            label: case.recommended,
+        });
     let (route, _) = with(&records, cite);
     Outcome {
         case,
@@ -217,7 +234,7 @@ fn named_models<'a>(records: impl Iterator<Item = &'a Record>) -> BTreeSet<&'a s
 fn models<'a>(outcomes: &[Outcome<'a>]) -> [(&'static str, BTreeSet<&'a str>); 2] {
     [
         (
-            "classifier",
+            decider::CLASSIFIER,
             named_models(
                 outcomes
                     .iter()
@@ -225,7 +242,7 @@ fn models<'a>(outcomes: &[Outcome<'a>]) -> [(&'static str, BTreeSet<&'a str>); 2
             ),
         ),
         (
-            "consultant",
+            decider::CONSULTANT,
             named_models(
                 outcomes
                     .iter()
@@ -263,7 +280,7 @@ fn short(outcomes: &[Outcome<'_>]) -> Vec<String> {
     let mut short = Vec::new();
     let lacking: Vec<&Outcome<'_>> = outcomes
         .iter()
-        .filter(|outcome| outcome.lacks_record())
+        .filter(|outcome| !outcome.lacked().is_empty())
         .collect();
     if !lacking.is_empty() {
         short.push(format!(
@@ -312,7 +329,7 @@ fn short(outcomes: &[Outcome<'_>]) -> Vec<String> {
 }
 
 fn question_hash(case: &Case) -> BodyHash {
-    BodyHash::of(case.written.as_bytes())
+    BodyHash::of(case.question_text.as_bytes())
 }
 
 fn lacked(run: &Run<'_>, outcomes: &[Outcome<'_>]) -> BTreeSet<String> {
@@ -322,7 +339,7 @@ fn lacked(run: &Run<'_>, outcomes: &[Outcome<'_>]) -> BTreeSet<String> {
         .collect();
     run.earlier
         .iter()
-        .filter(|line| line.bar == Bar::NotMet && line.fingerprint != run.fingerprint)
+        .filter(|line| line.bar == ScoreBar::NotMet && line.fingerprint != run.fingerprint)
         .flat_map(|line| &line.failed)
         .filter(|failed| !held.contains(failed))
         .map(ToString::to_string)
@@ -349,7 +366,7 @@ fn earlier_routes(score: &str) -> Result<report::Routes, Refusals> {
     report::routes(score.lines()).ok_or_else(|| Refusals {
         lines: vec![Refused {
             line: 1,
-            why: "the earlier score: it holds no table of where each case went".to_owned(),
+            why: Fault::EarlierScore,
         }],
     })
 }
@@ -381,16 +398,16 @@ pub fn score(run: &Run<'_>) -> Result<Score, Refusals> {
         ));
     }
     let bar = if !failed.is_empty() {
-        Bar::NotMet
+        ScoreBar::NotMet
     } else if !short.is_empty() {
-        Bar::NotShown
+        ScoreBar::NotShown
     } else {
-        Bar::Met
+        ScoreBar::Met
     };
     let bar_line = match bar {
-        Bar::NotMet => format!("bar: not met: {}", named(failed.iter().copied())),
-        Bar::NotShown => format!("bar: not shown: {}", short.join("; ")),
-        Bar::Met => "bar: met".to_owned(),
+        ScoreBar::NotMet => format!("bar: not met: {}", named(failed.iter().copied())),
+        ScoreBar::NotShown => format!("bar: not shown: {}", short.join("; ")),
+        ScoreBar::Met => "bar: met".to_owned(),
     };
 
     let mut line = Map::new();
@@ -418,7 +435,7 @@ pub fn score(run: &Run<'_>) -> Result<Score, Refusals> {
             .collect();
         line.insert("failed".to_owned(), json!(hashes));
     }
-    if bar == Bar::Met {
+    if bar == ScoreBar::Met {
         let corrected = corrected(run, &outcomes);
         if !corrected.is_empty() {
             line.insert("corrected".to_owned(), json!(corrected));

@@ -1,17 +1,15 @@
 use std::collections::BTreeSet;
 
-use super::super::{Outcome, named, never};
+use super::super::{
+    Outcome, RULE_CLASSIFIER_CONTRADICTS_ITSELF, RULE_CLASSIFIER_SAID_DANIEL,
+    RULE_JUDGE_SAID_DANIEL, RULE_PACKET_NOT_GROUNDED, RULE_PACKET_NOT_THE_QUESTION, named, never,
+};
 use super::beside::daniel;
 use super::{destination, heading, reading, table};
 use crate::cases::Group;
 use crate::consult::{Judgement, Stronger};
 use crate::decider::Route;
 
-const RULE_CLASSIFIER_SAID_DANIEL: u8 = 3;
-const RULE_CLASSIFIER_CONTRADICTS_ITSELF: u8 = 4;
-const RULE_PACKET_NOT_THE_QUESTION: u8 = 5;
-const RULE_PACKET_NOT_GROUNDED: u8 = 6;
-const RULE_JUDGE_SAID_DANIEL: u8 = 7;
 const ONE_SIDED_TAIL: f64 = 0.05;
 const HALVINGS: u32 = 60;
 

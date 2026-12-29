@@ -485,11 +485,9 @@ pub fn plan_claim(task: &TaskId) -> String {
 
 #[must_use]
 pub fn classifier_let_through(inputs: &Inputs<'_>) -> bool {
-    let Some(task) = &inputs.facts.task else {
-        return false;
-    };
     current_classifications(inputs).is_ok_and(|classified| {
-        no_classifier_said_daniel(inputs, task).is_ok() && consistent(&classified).is_ok()
+        no_classifier_said_daniel(inputs, inputs.facts.task.as_ref()).is_ok()
+            && consistent(&classified).is_ok()
     })
 }
 
@@ -504,7 +502,7 @@ fn judge_or_why(inputs: &Inputs<'_>) -> Result<Route, (u8, String)> {
     };
     known_to_be_daniels(inputs).map_err(|why| (1, why))?;
     let classified = current_classifications(inputs).map_err(|why| (2, why))?;
-    no_classifier_said_daniel(inputs, task).map_err(|why| (3, why))?;
+    no_classifier_said_daniel(inputs, Some(task)).map_err(|why| (3, why))?;
     consistent(&classified).map_err(|why| (4, why))?;
     let cite = if is_plan_ask(&inputs.facts.id) {
         cited_audit(inputs, task)
@@ -677,11 +675,13 @@ fn same_question(inputs: &Inputs<'_>, record: &Record) -> bool {
         })
 }
 
-fn no_classifier_said_daniel(inputs: &Inputs<'_>, task: &TaskId) -> Result<(), String> {
+fn no_classifier_said_daniel(inputs: &Inputs<'_>, task: Option<&TaskId>) -> Result<(), String> {
     let said = classifiers(inputs.records)
         .filter(|record| {
             on_this_packet(inputs, record)
-                || (record.fields.task.as_ref() == Some(task) && same_question(inputs, record))
+                || (task.is_some()
+                    && record.fields.task.as_ref() == task
+                    && same_question(inputs, record))
         })
         .find(|record| match record.verdict.judgement() {
             Judgement::Classify(read) => read.as_ref().is_none_or(|read| match read.side {
@@ -935,7 +935,7 @@ fn agreed(inputs: &Inputs<'_>, cite: Cite<'_>, replaced: &[Entry]) -> Result<boo
     }
 }
 
-fn says_it_is_daniels(record: &Record) -> bool {
+pub(crate) fn says_it_is_daniels(record: &Record) -> bool {
     record.verdict.daniel().is_some_and(|why| why != NO_REASON)
 }
 

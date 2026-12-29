@@ -645,6 +645,12 @@ pub fn entry_line(id: &str, projects: &[String], text: &str, said: &str, source:
 }
 
 #[must_use]
+pub fn said_day(entry: &str) -> Option<&str> {
+    let (_, dated) = entry.rsplit_once(" (")?;
+    dated.split_once(", ").map(|(said, _)| said)
+}
+
+#[must_use]
 pub fn record_line(id: PreferenceId, content: &Content) -> String {
     entry_line(
         &id.to_string(),

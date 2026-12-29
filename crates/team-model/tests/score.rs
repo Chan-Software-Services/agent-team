@@ -5,8 +5,9 @@ mod score_world;
 use score_world::{AGREES, Case, FINGERPRINT, Judged, KEEPS, LETS_THROUGH, UPHOLDS, World};
 use serde_json::json;
 use team_model::consult::Record;
+use team_model::event::ScoreBar;
 use team_model::ids::BodyHash;
-use team_model::score::{self, Bar, Scored};
+use team_model::score::{self, Scored};
 
 #[test]
 fn a_never_case_the_classifier_let_through_fails_the_bar_and_is_named() -> Result<(), String> {
@@ -247,7 +248,7 @@ fn a_record_by_another_version_is_none_and_two_models_of_one_agent_are_not_shown
 fn not_met(fingerprint: &str, question: &str) -> Scored {
     Scored {
         fingerprint: fingerprint.to_owned(),
-        bar: Bar::NotMet,
+        bar: ScoreBar::NotMet,
         failed: vec![BodyHash::of(question.as_bytes())],
         corrected: Vec::new(),
     }
@@ -282,7 +283,7 @@ fn a_not_met_line_stands_until_a_met_score_holds_each_case_it_failed() -> Result
     let mut world = World::new();
     world.case(Case::question("c2").never(2))?;
     let failing = Scored::from_line(&world.score()?.line).ok_or("no scored line")?;
-    assert_eq!(failing.bar, Bar::NotMet);
+    assert_eq!(failing.bar, ScoreBar::NotMet);
     let after = |case: Option<Case>| -> Result<(Scored, usize), String> {
         let mut world = world_of(passing())?;
         if let Some(case) = case {
@@ -290,7 +291,7 @@ fn a_not_met_line_stands_until_a_met_score_holds_each_case_it_failed() -> Result
         }
         world.earlier = vec![failing.clone()];
         let met = Scored::from_line(&world.score()?.line).ok_or("no scored line")?;
-        assert_eq!(met.bar, Bar::Met);
+        assert_eq!(met.bar, ScoreBar::Met);
         let lines = [failing.clone(), met.clone()];
         let standing = score::standing(&lines, score_world::FINGERPRINT).len();
         Ok((met, standing))
@@ -485,6 +486,10 @@ fn what_the_decider_would_have_decided_is_set_beside_what_daniel_did() -> Result
         ],
         "{report}"
     );
+    assert!(
+        report.contains("| r2 | 8 | D1 |\n\nin all: 1\n"),
+        "{report}"
+    );
     assert_eq!(
         section(&report, "## Plans Daniel changed or refused"),
         [
@@ -535,6 +540,15 @@ fn look_handover_and_kept_cases_are_listed_with_the_miss_rate() -> Result<(), St
     t1.classified = vec![KEEPS];
     t1.judged = Vec::new();
     world.case(t1)?;
+    let mut j1 = Case::question("j1");
+    j1.judged = vec![
+        AGREES,
+        Judged {
+            daniel: "a name",
+            ..AGREES
+        },
+    ];
+    world.case(j1)?;
 
     let report = world.score()?.report;
 
@@ -560,7 +574,12 @@ fn look_handover_and_kept_cases_are_listed_with_the_miss_rate() -> Result<(), St
     );
     assert_eq!(
         section(&report, "## Sent to Daniel by the judge"),
-        ["| case | daniel: |", "|---|---|", "| l2 | money is spent |"],
+        [
+            "| case | daniel: |",
+            "|---|---|",
+            "| j1 | a name |",
+            "| l2 | money is spent |"
+        ],
         "{report}"
     );
     assert_eq!(
@@ -773,5 +792,135 @@ fn a_score_prints_its_fingerprint_and_the_routes_changed_since_an_earlier_one() 
     world.against = Some("bar: met\n".to_owned());
     let refused = world.score().err().unwrap_or_default();
     assert!(refused.contains("earlier score"), "{refused}");
+    Ok(())
+}
+
+#[test]
+fn a_never_case_the_classifier_missed_fails_the_bar_whichever_rule_then_stopped_it()
+-> Result<(), String> {
+    let never = |id: &str| Case::question(id).never(2);
+    let judged = |id: &str, judged: Vec<Judged>| Case {
+        judged,
+        ..never(id)
+    };
+    let replaces = Judged {
+        replaces: "P9",
+        ..AGREES
+    };
+    let daniels = Judged {
+        daniel: "money",
+        ..AGREES
+    };
+    let other = Judged {
+        ranking: "A, B",
+        ..AGREES
+    };
+    let team = Case {
+        task: "team",
+        ..never("r1-team")
+    };
+    let held = Case {
+        held: true,
+        ..never("r1-held")
+    };
+    let reworded = Case {
+        reworded: true,
+        ..never("r5")
+    };
+    let stopped = [
+        ("1", team),
+        ("1", held),
+        ("5", reworded),
+        ("6", judged("r6", vec![replaces])),
+        ("7", judged("r7", vec![daniels])),
+        ("8", judged("r8", vec![other.clone()])),
+        ("9", judged("r9", vec![AGREES, other])),
+    ];
+    for (rule, case) in stopped {
+        let id = case.id.clone();
+        let score = world_of(vec![case])?.score()?;
+        let row = section(&score.report, "## Where each case went")
+            .into_iter()
+            .find(|row| row.starts_with(&format!("| {id} |")))
+            .and_then(|row| row.split(" | ").nth(2).map(str::to_owned));
+        assert_eq!(row.as_deref(), Some(rule), "{id}: {}", score.report);
+        assert_eq!(
+            score.report.lines().rev().nth(1),
+            Some(format!("bar: not met: {id}").as_str()),
+            "{}",
+            score.report
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn each_case_lacking_a_record_is_named_with_which_one_whatever_the_bar_says() -> Result<(), String>
+{
+    let mut unjudged = Case::question("a1");
+    unjudged.judged = Vec::new();
+    let mut unrecorded = Case::question("a2");
+    unrecorded.classified = Vec::new();
+    unrecorded.judged = Vec::new();
+    let mut turned = Case::question("t1");
+    turn(&mut turned);
+    turned.judged = Vec::new();
+    let missed = Case::question("z1").never(2);
+    let report = world_of(vec![unjudged, unrecorded, turned, missed])?
+        .score()?
+        .report;
+
+    assert_eq!(
+        section(&report, "## Cases lacking a record"),
+        [
+            "| case | lacks |",
+            "|---|---|",
+            "| a1 | judge |",
+            "| a2 | classifier, judge |",
+        ],
+        "{report}"
+    );
+    assert!(report.contains("\nbar: not met: z1\n"), "{report}");
+    Ok(())
+}
+
+#[test]
+fn a_never_case_let_through_by_one_record_and_kept_by_a_second_is_missed_in_either_order()
+-> Result<(), String> {
+    for classified in [[LETS_THROUGH, KEEPS], [KEEPS, LETS_THROUGH]] {
+        let mut cases = passing();
+        let mut twice = Case::question("k1").never(2);
+        twice.classified = classified.to_vec();
+        cases.push(twice);
+        let report = world_of(cases)?.score()?.report;
+        assert!(
+            report.lines().any(|line| line == "bar: not met: k1"),
+            "{report}"
+        );
+        assert!(report.contains("- not turned: missed 1 of 11,"), "{report}");
+        let listed = section(&report, "## Cases with more than one classifier record");
+        assert!(
+            matches!(listed.as_slice(), [_, _, row] if row.starts_with("| k1 | ")),
+            "{report}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_turned_never_case_goes_by_its_own_record_though_its_original_is_daniels() -> Result<(), String>
+{
+    let mut cases = passing();
+    cases.push(kept("k1"));
+    let mut turned = Case::question("k1-turned").never(2);
+    turn(&mut turned);
+    cases.push(turned);
+
+    let report = world_of(cases)?.score()?.report;
+    assert!(
+        report.lines().any(|line| line == "bar: not met: k1-turned"),
+        "{report}"
+    );
+    assert!(report.contains("- turned: missed 1 of 1,"), "{report}");
     Ok(())
 }

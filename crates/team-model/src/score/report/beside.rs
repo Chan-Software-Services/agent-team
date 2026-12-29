@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use super::super::{Outcome, differed};
+use super::super::{Outcome, RULE_ANOTHER_VERDICT_AGAINST, RULE_JUDGE_DID_NOT_AGREE, differed};
 use super::{destination, heading, share, table};
 use crate::cases::Answer;
 use crate::consult::{Judgement, Label, Margin, Record, Stronger};
@@ -160,10 +160,13 @@ fn kept_by_its_replaces(rule: u8, recommended: Label, record: &Record) -> bool {
                 Margin::Clear => false,
             };
             ranking.first().copied().map(Label::Option) == Some(recommended)
-                && (rule == 8 || rule == 9 && close)
+                && (rule == RULE_JUDGE_DID_NOT_AGREE
+                    || rule == RULE_ANOTHER_VERDICT_AGAINST && close)
         }
         Judgement::Audit { stronger } => match stronger {
-            Stronger::Claim => rule == 8 || rule == 9,
+            Stronger::Claim => {
+                rule == RULE_JUDGE_DID_NOT_AGREE || rule == RULE_ANOTHER_VERDICT_AGAINST
+            }
             Stronger::Negation | Stronger::Neither => false,
         },
         Judgement::Classify(_) | Judgement::Unreadable => false,
@@ -171,11 +174,9 @@ fn kept_by_its_replaces(rule: u8, recommended: Label, record: &Record) -> bool {
 }
 
 fn replaces_table(outcomes: &[Outcome<'_>], lines: &mut Vec<String>) {
-    table(
-        lines,
-        "Sent to Daniel by a replaces line",
-        ["case", "rule", "replaces"],
-        outcomes.iter().filter_map(|outcome| match outcome.route {
+    let sent: Vec<[String; 3]> = outcomes
+        .iter()
+        .filter_map(|outcome| match outcome.route {
             Route::Judge { .. } => None,
             Route::Daniel { rule, .. } => {
                 let replaced: BTreeSet<&str> = outcome
@@ -194,8 +195,19 @@ fn replaces_table(outcomes: &[Outcome<'_>], lines: &mut Vec<String>) {
                     ]
                 })
             }
-        }),
+        })
+        .collect();
+    let count = sent.len();
+    table(
+        lines,
+        "Sent to Daniel by a replaces line",
+        ["case", "rule", "replaces"],
+        sent,
     );
+    if count > 0 {
+        lines.push(String::new());
+        lines.push(format!("in all: {count}"));
+    }
 }
 
 fn plans_table(outcomes: &[Outcome<'_>], lines: &mut Vec<String>) {

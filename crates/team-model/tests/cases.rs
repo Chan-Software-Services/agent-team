@@ -71,7 +71,7 @@ fn refusals(file: &str) -> Vec<(usize, String)> {
         Err(refused) => refused
             .lines
             .into_iter()
-            .map(|refused| (refused.line, refused.why))
+            .map(|refused| (refused.line, refused.why.to_string()))
             .collect(),
     }
 }
@@ -178,6 +178,10 @@ fn a_value_outside_a_fields_list_is_refused() {
     refused_for(with("task", json!("830")), "task:");
     refused_for(with("asked", json!("2026-11-20")), "asked:");
     refused_for(with("answered", json!("noon")), "answered:");
+    refused_for(
+        with("answered", json!("2026-11-20T09:59:59Z")),
+        "answered: 2026-11-20T09:59:59Z is before asked",
+    );
     refused_for(with("daniel", json!("C")), "daniel: C is not one of A, B");
     refused_for(with("recommended", json!("claim")), "recommended: claim");
     let mut ask = a_case();

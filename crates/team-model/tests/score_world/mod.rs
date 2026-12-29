@@ -78,6 +78,8 @@ E1. \"the plan of count {id}\" - docs/plan.md
 pub struct Case {
     pub id: String,
     pub is_plan: bool,
+    pub task: &'static str,
+    pub held: bool,
     pub daniel: String,
     pub must: Value,
     pub undo: &'static str,
@@ -149,6 +151,8 @@ impl Case {
         Case {
             id: id.to_owned(),
             is_plan: false,
+            task: "T7",
+            held: false,
             daniel: "B".to_owned(),
             must: json!("none"),
             undo: "later",
@@ -181,7 +185,7 @@ impl Case {
     fn line(&self) -> String {
         let mut ask = json!({
             "id": "question-1", "path": "feature",
-            "script": false, "ops": false, "held": false
+            "script": false, "ops": false, "held": self.held
         });
         let (mut asked, mut recommended, mut packet) =
             (question(&self.id), "B", judge_packet(&self.id));
@@ -196,7 +200,7 @@ impl Case {
         json!({
             "id": self.id,
             "ask": ask,
-            "task": "T7",
+            "task": self.task,
             "project": "proj",
             "asked": self.asked,
             "question": asked,

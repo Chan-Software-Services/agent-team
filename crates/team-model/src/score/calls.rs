@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Outcome, on_its_packet};
-use crate::cases::{Refusals, Refused};
+use crate::cases::{Fault, Refusals, Refused};
 use crate::consult::{self, Record};
 use crate::ids::BodyHash;
 
@@ -50,7 +50,7 @@ fn counts(file: &str, hashes: &[BodyHash]) -> Result<Counts, Refusals> {
         .filter_map(|(index, line)| {
             count(&mut counts, line, hashes).err().map(|why| Refused {
                 line: index + 1,
-                why: format!("the tokens file: {why}"),
+                why: Fault::Tokens(why),
             })
         })
         .collect();
