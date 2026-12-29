@@ -3,19 +3,18 @@ use std::sync::Arc;
 use serde_json::json;
 use team_api::door::{
     ConversationArchiveJob, ConversationOpenJob, DoorChannel, DoorFailure, DoorFailureClass,
-    DoorMentions, DoorPlace, PostJob,
 };
-use team_core::effects::{self, Settle};
+use team_core::effects::Settle;
 use team_core::fence::{self, Holds};
 use team_core::items::todos::{self, Archive, Head, Open, Plan};
-use team_model::effect::{EffectKey, EffectKind, Effects};
+use team_model::effect::EffectKind;
 use team_model::error::Error;
-use team_model::ids::{DoorRef, TaskId};
+use team_model::ids::DoorRef;
 use team_model::lease::Time;
 use team_model::zone::Shown;
 
-use crate::acting::Token;
 use crate::api::Shared;
+use crate::claimed::{self, Claimed};
 use crate::day;
 use crate::notices;
 use crate::posts::{self, Failure};
@@ -66,67 +65,6 @@ pub(crate) async fn roll(
         thread(shared, &day, from).await?;
     }
     Ok(None)
-}
-
-struct Claimed {
-    key: EffectKey,
-    effects: Effects,
-    _acting: Token,
-}
-
-impl Claimed {
-    async fn claim(
-        shared: &Arc<Shared>,
-        effect: EffectKind,
-        target: &str,
-        key: String,
-    ) -> Result<Claimed, Error> {
-        let key = EffectKey {
-            effect: effect.into(),
-            target: target.to_owned(),
-            key,
-        };
-        let mut effects = shared.snapshot.borrow().effects.as_ref().clone();
-        let claimed = effects::claim(
-            &mut effects,
-            TaskId::team().as_str(),
-            &key,
-            &day::stamp(shared),
-        )?;
-        let acting = posts::claim(shared, claimed).await?;
-        Ok(Claimed {
-            key,
-            effects,
-            _acting: acting,
-        })
-    }
-
-    async fn settle(
-        mut self,
-        shared: &Arc<Shared>,
-        settle: &Settle,
-        messages: &[DoorRef],
-        logged: Vec<String>,
-    ) -> Result<(), Error> {
-        let task = TaskId::team();
-        let ts = day::stamp(shared);
-        let settled = if messages.is_empty() {
-            effects::settle(&mut self.effects, task.as_str(), &self.key, settle, &ts)?
-        } else {
-            effects::settle_posted(
-                &mut self.effects,
-                task.as_str(),
-                &self.key,
-                settle,
-                messages,
-                &ts,
-            )?
-        };
-        let mut lines = vec![settled];
-        lines.extend(logged);
-        posts::append_all(shared, lines, None).await?;
-        Ok(())
-    }
 }
 
 fn answered<T>(
@@ -211,29 +149,13 @@ async fn post(shared: &Arc<Shared>, head: Head) -> Result<Option<String>, Error>
         format!("{}/{}", todos::POST_KEY, head.day),
     )
     .await?;
-    let sent = match cleared(shared, &head).await {
+    let message = match cleared(shared, &head).await {
         Ok(text) => {
-            let job = PostJob {
-                place: DoorPlace::Channel(DoorChannel::Assistant),
-                text,
-                attachments: Vec::new(),
-                mentions: DoorMentions::None,
-                mention_owner: false,
-                flags: 0,
-            };
             let what = format!("the head post of {}", head.day);
-            answered(posts::run(shared, &what, job).await, |answer| {
-                answer.failure.as_ref()
-            })
+            claimed::posted(shared, DoorChannel::Assistant, &what, text).await
         }
         Err(error) => Err(Failure::Teamd(error)),
     };
-    let message =
-        sent.and_then(|answer| {
-            answer.messages.first().cloned().ok_or_else(|| {
-                Failure::Teamd(posts::refused("the door named no message for the post"))
-            })
-        });
     match message {
         Ok(message) => {
             let ts = day::stamp(shared);

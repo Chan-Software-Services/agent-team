@@ -150,6 +150,7 @@ impl Running<'_> {
         tokio::spawn(crate::day_roll::beat(Arc::clone(shared)));
         tokio::spawn(findings::beat(Arc::clone(shared)));
         tokio::spawn(queue_verbs::beat(Arc::clone(shared)));
+        tokio::spawn(crate::settings::beat(Arc::clone(shared)));
     }
 
     pub fn publish(&self, beating: Option<u32>, status: ScheduleStatus) {

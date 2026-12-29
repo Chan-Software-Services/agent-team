@@ -320,6 +320,9 @@ A permission request is a request: it names the session and the call, shows in t
 Daniel answers it through a door, as a message with Approve and Deny buttons, never through a harness's own web UI, a tunnel or a VPN (H269 Q7).
 `teamd` delivers the answer through the harness port's answer-permission.
 
+Daniel has given a lasting yes to repairs, which puts back a state that held before and never sets a new value.
+`teamd` alone repairs a machine setting, at its heartbeat on the lease holder, and no command starts such a repair ([the ADR](adr/2026-12-29-teamd-puts-a-broken-machine-setting-back-itself.md)).
+
 Four things are not taken (H259 not-taken):
 
 - a model that grants or checks Daniel's words;
@@ -1657,8 +1660,8 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.claude/settings.json` | the machine | `harness-claude-code` | `harness` | 8 | Claude Code's user settings |
 | `~/.config/agent-team/home` | the machine | `team-platform` | `platform` | 2 | Paths: the team home, which Platform's paths read |
 | `~/.config/agent-team/machine` | the machine | `team-platform` | `platform` | 2 | The machine's name, which Platform's paths read |
-| `~/.config/agent-team/capacity.json` | the machine | `team-core` | `platform` | 5c | Config |
-| `~/.config/agent-team/stack.json` | the machine | `team-core` | `stacks` | 5c | Config |
+| `~/.config/agent-team/capacity.json` | the machine | `team-core` | `platform` | 5c | Config; `teamd` keeps its good copy and puts a broken text back |
+| `~/.config/agent-team/stack.json` | the machine | `team-core` | `stacks` | 5c | Config; `teamd` keeps its good copy and puts a broken text back |
 | `~/.config/agent-team/review-app.pem` | the machine | `vcs-github` | `vcs` | 5d | A secret |
 | `~/.config/agent-team/owner-details.json` | the machine | `team-guard` | `platform` | 5e | A secret file: the owner's details the content scan looks for, which `SecretStore` restores |
 | `~/.config/agent-team/gh-worker/` | the machine | `vcs-github` | `vcs` | 3 | The worker login |
@@ -1666,6 +1669,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5c | Each confined session's roots, write set and wrappers |
 | `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log, the torn ledger lines it cut (`ledger-torn-*`), the `heartbeat-enabled` flag and the note of the heartbeat run under way (`heartbeat-run.json`), the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota readings, locks, and on a headless host the record of the heartbeat's coordinator starts (`coordinator-restart.json`), their output (`coordinator-starts.log`) and the stop marker (`coordinator-stopped`) |
 | `~/.local/state/agent-team/capacity/runs/` | the machine | `team-platform` | `platform` | 5d | The run table, its last pass and its relief log; a declared metric, rebuilt from nothing |
+| `~/.local/state/agent-team/settings/` | the machine | `teamd` | `platform` | - | The texts of the machine settings that were in force, each named by its hash and written once, which the ledger's `setting` lines name |
 | `~/.local/state/agent-team/nightly-suite/` | the machine | `teamd` | `platform` | 5c | A declared metric: each night's record and log, written by `bin/lib/nightly-suite`, which removes those older than 14 nights, and while a run goes its note of what it started, which it removes as it ends, or its `step` once the run has died |
 | `~/.local/state/agent-team/rust-builds/` | the machine | `stays` | `platform` | - | A cache: the newest 10 builds of `teamd`, `team` and `door-discord` that a follow or `team-bootstrap` made for the primary checkout, each under the key of what it was built from, with their sha256, written and read by `bin/lib/teamd.sh` |
 | `~/.local/state/agent-team/walk-view/` | the machine | `stays` | `platform` | - | A declared metric: the walk view's tries (`tries.jsonl`); and, in `checked.json`, the day each of Daniel's devices last passed the view's network check and whether it has failed since |

@@ -197,6 +197,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `teamd/`: the `teamd` binary, wiring `team-core` to adapters: `teamd serve` on its socket, heartbeat, watchdog, reports, notices, door jobs, reconcile and these; `teamd service`, units, the door's token; `teamd ledger`, client, checks; `generate`, `session`, `vcs`; elsewhere `generate` alone.
     - `Cargo.toml`: the feature `fake`, which only dev-dependencies turn on, for what only tests use: `Parts::detached` and `Outside::rechecks` of `src/service/serve.rs`.
     - `src/ask_consults.rs`: the consult check `ask` and `team_ask` run on a question before anything is posted: its `Consult:` lines against the ledger's consults, the plan's files and the record files, and the `consult-cited` lines the ask logs.
+    - `src/claimed.rs`: a door post made once under its key, claimed in the effects so that a post a stop left open is settled and never made twice, which `src/day_roll.rs` and `src/settings.rs` use.
     - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, `consult_list` and `consult_check`, which checks a text's consult lines and logs its citations.
     - `src/day.rs`: `team day`'s verbs, `day_list`, `day_add`, `day_done`, `day_keep`, `day_drop` and `day_date`, each under one day lock, and each but `day_list` on Daniel's word at the command line or an assistant's `--from` their message; its tests are `tests/day.rs`.
     - `src/day_roll.rs`: the day's rule, run at each heartbeat mark on the lease holder and first by every day verb: it archives the ended day's thread, posts today's head with the 3-day questions and opens its thread; its tests are `tests/day_roll.rs`.
@@ -208,6 +209,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/queue_verbs.rs`: `team queue`'s other verbs, `import` among them.
     - `src/service/serve.rs`: `serve_on`, the server and the writer loop that the binary and the tests that serve a home run, with the `Outside` trait for what only the process has: signals, scheduler, watchdog and idle exit.
     - `src/service/writing.rs`: the writer loop's jobs, the reconcile at the lease and the lock waits a test caps.
+    - `src/settings.rs`: the machine's settings looked after at each heartbeat mark on the lease holder: each valid text kept under its hash in the state directory's `settings/`, a broken one put back, and one post for it; its tests are `tests/settings.rs`.
     - `tests/start_order.rs`: serves a home through `serve_on` with an `Outside` that records the socket accepting when `listening` runs, before `standing` is read.
     - `tests/support/mod.rs`: one served home on fakes, `Layout::serve` on `serve_on`, which the lease, stream, queue, serve and waits tests and `door-discord`'s stream tests share.
     - `tests/waits.rs`: the tests that held a real 30 s or 10 s, served in the process with the waits set short.

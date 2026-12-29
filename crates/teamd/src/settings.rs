@@ -1,0 +1,517 @@
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::iter;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+use team_api::door::DoorChannel;
+use team_clock::Timestamp;
+use team_core::effects::Settle;
+use team_core::fence::{self, Holds};
+use team_core::settings::{self as rules, Act, Judged, Seen, Settings, Standing, Text, Told};
+use team_model::chain::sha256_hex;
+use team_model::effect::{EffectKey, EffectKind, EffectState};
+use team_model::error::{Error, TeamdReason};
+use team_model::event::{Setting as SettingLine, SettingState, SettingWhy};
+use team_model::ids::{TaskId, Ts};
+use team_model::setting::MachineSetting;
+use team_model::time;
+use team_model::zone::Shown;
+use team_platform::{FileKind, Finished, Platform, ProcessSpec, Stdio};
+use tokio::sync::{Mutex, oneshot};
+
+use crate::api::{Job, Shared};
+use crate::claimed::{self, Claimed};
+use crate::posts::{self, Failure};
+use crate::staged::Staged;
+use crate::{day, notices};
+
+const LARGEST_SETTING: u64 = 1024 * 1024;
+const JQ_LIMIT: Duration = Duration::from_secs(10);
+const STEPS: usize = 4;
+const PROBLEM_CHARS: usize = 200;
+const SHOWN_CHARS: usize = 300;
+const GONE: &str = "(its kept copy is gone)";
+const WITHHELD: &str = "(withheld: it looks like a secret)";
+const CAPACITY_RULE: &str = r#"include "capacity"; include "stack"; capacity_problems"#;
+const STACK_RULE: &str = r#"include "stack"; settings_problems(settings_kinds)"#;
+
+static BEAT: Mutex<()> = Mutex::const_new(());
+
+struct Looked {
+    path: PathBuf,
+    seen: Seen,
+}
+
+pub async fn beat(shared: Arc<Shared>) {
+    if posts::on_lease(&shared, fence::holds_here).await != Holds::Here {
+        return;
+    }
+    let _one = BEAT.lock().await;
+    for name in MachineSetting::ALL {
+        let kept = keep(&shared, name).await;
+        let told = tell(&shared, name).await;
+        if let Err(error) = kept.and(told) {
+            tracing::warn!(
+                setting = name.file(),
+                "the setting was not looked after, so the next beat tries again: {error}"
+            );
+        }
+    }
+}
+
+async fn keep(shared: &Arc<Shared>, name: MachineSetting) -> Result<(), Error> {
+    let machine = shared.platform.machine()?;
+    for _ in 0..STEPS {
+        let settings = folded(shared).await?;
+        let looked = look(shared, settings.clone(), machine.clone(), name).await?;
+        let standing = settings.get(&machine, name);
+        match rules::decide(standing, &looked.seen, shared.clock.now()) {
+            Act::Nothing => return Ok(()),
+            Act::Log(line) => append(shared, *line).await?,
+            Act::Repair { starts, target } => repair(shared, &looked, *starts, &target).await?,
+        }
+    }
+    Ok(())
+}
+
+async fn folded(shared: &Shared) -> Result<Settings, Error> {
+    let (reply, answered) = oneshot::channel();
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
+    shared
+        .jobs
+        .send(Job::Settings(reply))
+        .await
+        .map_err(|_| stopped())?;
+    answered.await.map_err(|_| stopped())?
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))
+}
+
+async fn look(
+    shared: &Shared,
+    settings: Settings,
+    machine: String,
+    name: MachineSetting,
+) -> Result<Looked, Error> {
+    let platform = Arc::clone(&shared.platform);
+    let rules = shared.code.join("bin/lib");
+    blocking(move || {
+        let platform = platform.as_ref();
+        let path = platform.config_dir().join(name.file());
+        let (file, written) = read_setting(platform, &path);
+        let standing = settings.get(&machine, name);
+        let mut copies = kept_copies(platform, standing);
+        let judged = match &file {
+            Text::Held(bytes) => {
+                let sha = file.sha();
+                let copy = keep_copy(platform, &sha, bytes)?;
+                copies.insert(sha, bytes.clone());
+                judge(platform, &rules, name, &copy)
+            }
+            Text::Absent => Judged::Valid,
+            Text::Unread => Judged::Unclear,
+        };
+        let mut seen = Seen {
+            machine,
+            name,
+            file,
+            judged,
+            written,
+            copies,
+            target: None,
+        };
+        if !matches!(seen.judged, Judged::Valid) {
+            seen.target = standing
+                .and_then(|standing| standing.target(&seen))
+                .filter(|sha| seen.copies.contains_key(*sha))
+                .map(|sha| judge(platform, &rules, name, &copies_of(platform).join(sha)));
+        }
+        Ok(Looked { path, seen })
+    })
+    .await
+}
+
+fn read_setting(platform: &dyn Platform, path: &Path) -> (Text, Option<Timestamp>) {
+    let modified = |path: &Path| {
+        platform.file_state(path).map(|state| {
+            state.map(|state| {
+                (
+                    state.kind,
+                    state.length,
+                    Timestamp::try_from(state.modified).ok(),
+                )
+            })
+        })
+    };
+    match modified(path) {
+        Ok(None) => {
+            let directory = path.parent().and_then(|parent| modified(parent).ok());
+            (
+                Text::Absent,
+                directory.flatten().and_then(|(_, _, written)| written),
+            )
+        }
+        Ok(Some((FileKind::File, length, written))) if length <= LARGEST_SETTING => {
+            let text = match platform.read(path) {
+                Ok(Some(bytes)) => Text::Held(bytes),
+                Ok(None) => Text::Absent,
+                Err(_) => Text::Unread,
+            };
+            (text, written)
+        }
+        Ok(Some((FileKind::File | FileKind::Directory | FileKind::Other, _, written))) => {
+            (Text::Unread, written)
+        }
+        Err(_) => (Text::Unread, None),
+    }
+}
+
+fn copies_of(platform: &dyn Platform) -> PathBuf {
+    platform.state_dir().join("settings")
+}
+
+fn kept_copy(platform: &dyn Platform, sha: &str) -> Option<Vec<u8>> {
+    platform
+        .read(&copies_of(platform).join(sha))
+        .ok()
+        .flatten()
+        .filter(|bytes| sha256_hex(bytes) == sha)
+}
+
+fn keep_copy(platform: &dyn Platform, sha: &str, bytes: &[u8]) -> Result<PathBuf, Error> {
+    let directory = copies_of(platform);
+    let path = directory.join(sha);
+    if kept_copy(platform, sha).is_none() {
+        platform.create_dir_all(&directory)?;
+        platform.make_private(&directory)?;
+        platform.replace_private(&path, bytes)?;
+    }
+    Ok(path)
+}
+
+fn kept_copies(platform: &dyn Platform, standing: Option<&Standing>) -> BTreeMap<String, Vec<u8>> {
+    standing
+        .into_iter()
+        .flat_map(named)
+        .filter_map(|sha| kept_copy(platform, sha).map(|bytes| (sha.to_owned(), bytes)))
+        .collect()
+}
+
+fn named(standing: &Standing) -> impl Iterator<Item = &str> {
+    let kept = standing
+        .good
+        .iter()
+        .chain(&standing.settled)
+        .map(|kept| kept.sha.as_str());
+    let asked = standing
+        .asking
+        .iter()
+        .chain(&standing.earlier)
+        .map(|question| question.line.said.sha.as_str());
+    let doubted = standing.doubts.iter().flat_map(|doubt| {
+        iter::once(&doubt.sha)
+            .chain(&doubt.settled_since)
+            .map(String::as_str)
+    });
+    kept.chain(asked).chain(doubted)
+}
+
+fn judge(platform: &dyn Platform, rules: &Path, name: MachineSetting, copy: &Path) -> Judged {
+    let Some(jq) = platform.find_program("jq") else {
+        tracing::warn!("a setting could not be judged: there is no jq");
+        return Judged::Unclear;
+    };
+    let rule = match name {
+        MachineSetting::Capacity => CAPACITY_RULE,
+        MachineSetting::Stack => STACK_RULE,
+    };
+    let mut spec = ProcessSpec::new(jq).args([
+        OsString::from("-rs"),
+        "-L".into(),
+        rules.into(),
+        rule.into(),
+        copy.into(),
+    ]);
+    spec.stdin = Stdio::Null;
+    spec.stdout = Stdio::Capture;
+    spec.stderr = Stdio::Capture;
+    let finished = platform
+        .spawn(&spec)
+        .and_then(|child| platform.finish(child, Some(JQ_LIMIT)));
+    let judged = match &finished {
+        Ok(finished) => verdict(name.file(), finished),
+        Err(_) => Judged::Unclear,
+    };
+    if matches!(judged, Judged::Unclear) {
+        tracing::warn!(
+            setting = name.file(),
+            "a setting could not be judged: jq said {finished:?}"
+        );
+    }
+    judged
+}
+
+fn verdict(file: &str, finished: &Finished) -> Judged {
+    let Some(status) = finished.status else {
+        return Judged::Unclear;
+    };
+    if status.success() {
+        return match finished.stdout.lines().find(|line| !line.is_empty()) {
+            Some(line) => Judged::Broken(cut(&format!("{file}{line}"), PROBLEM_CHARS)),
+            None => Judged::Valid,
+        };
+    }
+    let unparsed = ["jq: parse error", "parse error"]
+        .iter()
+        .any(|start| finished.stderr.starts_with(start));
+    if unparsed {
+        Judged::Broken(format!("{file} is not JSON"))
+    } else {
+        Judged::Unclear
+    }
+}
+
+fn cut(text: &str, chars: usize) -> String {
+    text.chars().take(chars).collect()
+}
+
+async fn repair(
+    shared: &Arc<Shared>,
+    looked: &Looked,
+    starts: SettingLine,
+    target: &str,
+) -> Result<(), Error> {
+    let platform = Arc::clone(&shared.platform);
+    let path = looked.path.clone();
+    let now = blocking(move || Ok(read_setting(platform.as_ref(), &path).0.sha())).await?;
+    if now != looked.seen.file.sha() {
+        return Ok(());
+    }
+    append(shared, starts.clone()).await?;
+    let platform = Arc::clone(&shared.platform);
+    let path = looked.path.clone();
+    let bytes = looked.seen.copies.get(target).cloned();
+    let wanted = target.to_owned();
+    let put = blocking(move || Ok(put_back(platform.as_ref(), &path, bytes, &wanted))).await?;
+    let line = match put {
+        Ok(()) => rules::repaired(&starts),
+        Err(why) => Some(SettingLine {
+            problem: starts.problem.as_ref().map(|problem| {
+                let why = cut(&why, PROBLEM_CHARS);
+                format!("{problem}; putting it back failed: {why}")
+            }),
+            why: Some(SettingWhy::Failed),
+            ..starts
+        }),
+    };
+    match line {
+        Some(line) => append(shared, line).await,
+        None => Ok(()),
+    }
+}
+
+fn put_back(
+    platform: &dyn Platform,
+    path: &Path,
+    bytes: Option<Vec<u8>>,
+    target: &str,
+) -> Result<(), String> {
+    let said = |error: Error| error.to_string();
+    let real = platform
+        .real_path(path)
+        .map_err(said)?
+        .unwrap_or_else(|| path.to_path_buf());
+    match bytes {
+        Some(bytes) => platform.replace_atomically(&real, &bytes).map_err(said)?,
+        None => platform.remove(&real).map_err(said)?,
+    }
+    if read_setting(platform, path).0.sha() == target {
+        Ok(())
+    } else {
+        Err("the file read back is another text".to_owned())
+    }
+}
+
+async fn scanned(shared: &Arc<Shared>, text: &str) -> Result<(), Error> {
+    let staged = Staged::write(shared, text.as_bytes())?;
+    posts::scan_files(shared, notices::SURFACE, None, &[&staged.path]).await
+}
+
+async fn append(shared: &Arc<Shared>, mut line: SettingLine) -> Result<(), Error> {
+    if let Some(problem) = &line.problem
+        && let Err(error) = scanned(shared, problem).await
+    {
+        tracing::warn!("a setting's problem is logged withheld: {error}");
+        line.problem = Some(WITHHELD.to_owned());
+    }
+    let mut event = serde_json::to_value(&line)
+        .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))?;
+    if let Value::Object(fields) = &mut event {
+        fields.insert("ts".to_owned(), day::stamp(shared).into());
+        fields.insert("task".to_owned(), TaskId::team().as_str().into());
+        fields.insert("event".to_owned(), SettingLine::KIND.into());
+    }
+    posts::append_one(shared, event.to_string()).await
+}
+
+async fn tell(shared: &Arc<Shared>, name: MachineSetting) -> Result<(), Error> {
+    let machine = shared.platform.machine()?;
+    let settings = folded(shared).await?;
+    let Some(standing) = settings.get(&machine, name) else {
+        return Ok(());
+    };
+    for told in &standing.to_tell {
+        let key = EffectKey {
+            effect: EffectKind::DoorPost.into(),
+            target: DoorChannel::Coordinator.name().to_owned(),
+            key: format!("setting/{}/{}", name.as_str(), told.line.ts.as_str()),
+        };
+        let done = shared.snapshot.borrow().effects.state(&key) == Some(EffectState::Done);
+        if !done {
+            post(shared, told, key.key).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn post(shared: &Arc<Shared>, told: &Told, key: String) -> Result<(), Error> {
+    let zone = day::zone_of(shared).await?;
+    let claimed = Claimed::claim(
+        shared,
+        EffectKind::DoorPost,
+        DoorChannel::Coordinator.name(),
+        key,
+    )
+    .await?;
+    let sent = match cleared(shared, told, &zone).await {
+        Ok(text) => {
+            let what = format!("the post about {}", told.line.said.name.file());
+            claimed::posted(shared, DoorChannel::Coordinator, &what, text).await
+        }
+        Err(error) => Err(Failure::Teamd(error)),
+    };
+    match sent {
+        Ok(message) => {
+            claimed
+                .settle(
+                    shared,
+                    &Settle::Done,
+                    std::slice::from_ref(&message),
+                    Vec::new(),
+                )
+                .await
+        }
+        Err(failure) => {
+            claimed
+                .settle(shared, &Settle::Failed(failure.reason()), &[], Vec::new())
+                .await
+        }
+    }
+}
+
+async fn cleared(shared: &Arc<Shared>, told: &Told, zone: &Shown) -> Result<String, Error> {
+    let platform = Arc::clone(&shared.platform);
+    let restored = told.line.said.sha.clone();
+    let settings = blocking(move || Ok(kept_copy(platform.as_ref(), &restored))).await?;
+    let home = shared.platform.config_dir();
+    let home = home.ancestors().nth(2);
+    let words = |shown: Option<&str>| words(shared.platform.as_ref(), home, told, zone, shown);
+    let shown = (told.line.said.sha != Text::Absent.sha())
+        .then(|| settings.as_deref().map_or_else(|| GONE.to_owned(), shown));
+    let text = words(shown.as_deref());
+    match scanned(shared, &text).await {
+        Ok(()) => Ok(text),
+        Err(error) if refused(&error) => {
+            let text = words(shown.as_ref().map(|_| WITHHELD));
+            scanned(shared, &text).await?;
+            Ok(text)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn refused(error: &Error) -> bool {
+    notices::scan_why(&error.to_string()).is_some_and(|why| why.starts_with("refused at "))
+}
+
+fn shown(bytes: &[u8]) -> String {
+    let compact = serde_json::from_slice::<Value>(bytes).map_or_else(
+        |_| String::from_utf8_lossy(bytes).trim().to_owned(),
+        |value| value.to_string(),
+    );
+    cut(&compact, SHOWN_CHARS)
+}
+
+fn words(
+    platform: &dyn Platform,
+    home: Option<&Path>,
+    told: &Told,
+    zone: &Shown,
+    shown: Option<&str>,
+) -> String {
+    let line = &told.line.said;
+    let file = line.name.file();
+    let machine = &line.machine;
+    let at = |ts: &Ts, show: fn(&Shown, Timestamp) -> String| {
+        time::utc(ts.as_str()).map_or_else(|| ts.as_str().to_owned(), |at| show(zone, at))
+    };
+    match line.state {
+        SettingState::Good => {
+            let now = shown.unwrap_or("no file, every setting at its default");
+            format!(
+                "Since your answer, `{file}` on {machine} is taken as you want it: {now}. \
+                 If it is not, say so here."
+            )
+        }
+        SettingState::Broken | SettingState::Repaired => {
+            let clock = at(&told.line.ts, Shown::clock);
+            let problem = told.problem.as_deref().unwrap_or_default();
+            let since = told.was_good_since.as_ref().map(|ts| at(ts, Shown::stamp));
+            let put = match (shown, since) {
+                (Some(shown), Some(since)) => {
+                    format!("the settings in force since {since}: {shown}")
+                }
+                (Some(shown), None) => {
+                    format!("the settings from before the change you did not confirm: {shown}")
+                }
+                (None, Some(since)) => {
+                    format!("no file, so every setting is at its default again, as since {since}")
+                }
+                (None, None) => "no file, so every setting is at its default again, \
+                                 as before the change you did not confirm"
+                    .to_owned(),
+            };
+            let broken = line.was.as_deref().unwrap_or_default();
+            let kept = from_home(home, &copies_of(platform).join(broken));
+            let setting = from_home(home, &platform.config_dir().join(file));
+            format!(
+                "`{file}` on {machine} was broken, so I put it back at {clock}.\n\
+                 What broke: {problem}\n\
+                 Put back: {put}\n\
+                 To undo: take the text kept in `{kept}`, correct it, and save it as \
+                 `{setting}`. A text that is still broken is not kept: I put the file back at \
+                 most twice in 24 hours, and then ask."
+            )
+        }
+    }
+}
+
+fn from_home(home: Option<&Path>, path: &Path) -> String {
+    match home.and_then(|home| path.strip_prefix(home).ok()) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
