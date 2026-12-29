@@ -400,13 +400,13 @@
 #          option and reads no load, a run being work in flight. Under capacity.lock it first asks
 #          the run table and the last pass, so an entry already admitted, or one not exclusive that
 #          a fresh pass left waiting, is answered with no reading. For a pass it lets the lock go,
-#          reads what admit reads before the lock (the reading it takes when the newest is over 10
-#          minutes old, the estimates and, with a stored reading that holds a running stack, the
+#          reads what admit reads before the lock but the load and the week (the reading it takes
+#          when the newest is over 10 minutes old, the estimates, with a session admission kept the
+#          launches and the session list, and, with a stored reading that holds a running stack, the
 #          registry), takes the lock again and asks once more, under admit's 30 second bound. It
-#          exits 0 when
-#          the entry is admitted, 75 when not now, the reason on stderr, 69 at level none, the
-#          reason on stderr,
-#          and 1 when it cannot judge: above level none with no reading ("no reading of the
+#          exits 0 when the entry is admitted, 75 when not now, the reason on stderr, 69 at level
+#          none, the reason on stderr, and 1 when it cannot judge: above level none with no reading
+#          ("no reading of the
 #          machine's load, so no share to admit <kind> by: team-capacity sample says why it takes
 #          none"), or with no live waiting or admitted entry of that id ("the run table holds no
 #          live entry <id>", "the entry <id> is queued, so it is not waiting for memory"). An entry

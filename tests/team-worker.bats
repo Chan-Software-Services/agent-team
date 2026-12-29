@@ -4220,7 +4220,7 @@ LINES
   assert_equal "$(launches | jq -rs 'map(.role) | join(" ")')" "reviewer builder"
 }
 
-@test "a launch whose admission judged nothing exits 75 with its line, parked for room so the sweep tries it again" {
+@test "a launch whose admission judged nothing exits 75 with its line, parked for room so the sweep names it again" {
   open_task T7
   fake_checkout
   local says="team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of 30 s; nothing was admitted, try again"
