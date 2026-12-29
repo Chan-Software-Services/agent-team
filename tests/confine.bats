@@ -1371,7 +1371,7 @@ pairs() {
   assert_equal "$rows" 'topic,planner,reviewer dir @SCRATCH@
 topic,planner,reviewer dir @SESSION_TMP@
 topic env NODE_COMPILE_CACHE @SESSION_TMP@/node-compile-cache
-topic env PWTEST_CACHE_DIR @SESSION_TMP@/playwright-transform-cache
+topic env PWTEST_CACHE_DIR @SESSION_TMP@/playwright-transform
 topic env PUPPETEER_TMP_DIR @SESSION_TMP@
 topic,planner,reviewer dir @JOB_TMP@
 topic,planner,reviewer file /dev/null
@@ -1458,7 +1458,7 @@ $SFILE"
   assert_equal "$status: $stderr" "0: "
   assert_equal "$(jq -c '[.role, .writes, .env]' "$SFILE")" "[\"topic\",$(pairs dir "$wt/.scratch" dir "$STMP" file /dev/null \
     tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$TASK-topic" dir "$TEAM_HOME/tasks/$TASK/ui"),$(jq -cn --arg t "$STMP" '{NODE_COMPILE_CACHE: "\($t)/node-compile-cache",
-    PWTEST_CACHE_DIR: "\($t)/playwright-transform-cache", PUPPETEER_TMP_DIR: $t}')]"
+    PWTEST_CACHE_DIR: "\($t)/playwright-transform", PUPPETEER_TMP_DIR: $t}')]"
   # A topic's session tmp is made, and no folder for caches, since no row of its names
   # @SESSION_CACHE@.
   [[ -d $STMP && ! -e $HOME/.cache/agent-team/sessions ]]

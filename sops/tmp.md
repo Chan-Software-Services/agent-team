@@ -68,7 +68,7 @@ A further exception takes its own reason here and its own line in `tests/repo.ba
 - A closed task's session tmp is removed whole, read-only trees included, and a gate session's once it is a day old.
 - An open task's session tmp is never removed whole: the list applies to the entries directly inside it, and its `cache/`, which holds what tools make again by themselves (Cargo's, npm's and `gh`'s caches of a confined session), goes whole when all of these hold:
   - it is a real directory of this user's, and neither it nor anything in it was modified in the last 60 minutes;
-  - no session of the task runs: `claude agents --json --all` gives no `pid` to any session the ledger has a launch of for the task;
+  - the ledger has a session the task launched, and none runs: `claude agents --json --all` gives no `pid` to any of them;
   - no process names it (the not-live rule above).
 
   Every other entry of the session tmp stays.

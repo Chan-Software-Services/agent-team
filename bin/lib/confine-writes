@@ -40,7 +40,7 @@ topic,planner,reviewer dir @SESSION_TMP@
 # A topic's settings put these tools' caches on disk, outside its write set, so its shell's stay
 # in its session tmp.
 topic env NODE_COMPILE_CACHE @SESSION_TMP@/node-compile-cache
-topic env PWTEST_CACHE_DIR @SESSION_TMP@/playwright-transform-cache
+topic env PWTEST_CACHE_DIR @SESSION_TMP@/playwright-transform
 topic env PUPPETEER_TMP_DIR @SESSION_TMP@
 # The job's own tmp.
 topic,planner,reviewer dir @JOB_TMP@

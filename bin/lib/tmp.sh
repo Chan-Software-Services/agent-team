@@ -136,10 +136,9 @@ tmp_named() {
   return 1
 }
 
-# Whether the ledger has a closing of <task>; its launches and closings are read once, at the first
-# call, and when it cannot be read no task is closed, which the run says once:
-# tmp_task_closed <task>
-tmp_task_closed() {
+# Each task's state and launched sessions, from the ledger's launches and closings, read once, at
+# the first call; when it cannot be read no task has a state, which the run says once.
+tmp_read_ledger() {
   local tmp_file=$TEAM_HOME/ledger.jsonl tmp_states tmp_id tmp_state tmp_launched
   if [[ -z $TMP_LEDGER ]]; then
     TMP_LEDGER=none
@@ -160,6 +159,11 @@ tmp_task_closed() {
     fi
     tmp_cpu ledger
   fi
+}
+
+# Whether the ledger has a closing of <task>: tmp_task_closed <task>
+tmp_task_closed() {
+  tmp_read_ledger
   [[ $TMP_LEDGER == read && ${TMP_TASKS[$1]:-} == closed ]]
 }
 
@@ -192,8 +196,9 @@ tmp_task_runs() {
 }
 
 # Add <session tmp>/cache to the candidates when <name>, the session tmp's, is an open task's, the
-# cache is a real directory of this user's, stale itself, and no session of the task runs;
-# tmp_remove judges what is inside it: tmp_open_cache <session tmp> <named> <name>
+# cache is a real directory of this user's, stale itself, and the ledger has a session the task
+# launched, none of which runs; tmp_remove judges what is inside it:
+# tmp_open_cache <session tmp> <named> <name>
 tmp_open_cache() {
   local tmp_task tmp_cache=$1/cache tmp_stat tmp_type tmp_owner tmp_modified
   local tmp_minutes=${TEAM_TMP_AGE_MINUTES:-60}
@@ -203,8 +208,8 @@ tmp_open_cache() {
   IFS='|' read -r tmp_type tmp_owner tmp_modified <<<"$tmp_stat"
   [[ $tmp_type == directory ]] || return 0
   tmp_removable "$tmp_type" "$tmp_owner" "$tmp_modified" "$tmp_minutes" || return 0
-  ! tmp_task_closed "$tmp_task" || return 0
-  [[ ${TMP_TASKS[$tmp_task]:-} == open ]] || return 0
+  tmp_read_ledger
+  [[ ${TMP_TASKS[$tmp_task]:-} == open && -n ${TMP_LAUNCHED[$tmp_task]:-} ]] || return 0
   ! tmp_task_runs "$tmp_task" || return 0
   TMP_PATHS+=("$tmp_cache")
   TMP_ALIASES+=("$2/cache")

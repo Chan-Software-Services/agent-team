@@ -2314,7 +2314,7 @@ write_confined() {
   assert_equal "$(confinement "$settings")" "$(confined_as T7 "$2")"
   session_written T7 "$2" "$wt1" 4f2a9c1e
   env=$(jq -cn --arg tmp "$tmp" '{NODE_COMPILE_CACHE: "\($tmp)/node-compile-cache",
-    PWTEST_CACHE_DIR: "\($tmp)/playwright-transform-cache", PUPPETEER_TMP_DIR: $tmp}')
+    PWTEST_CACHE_DIR: "\($tmp)/playwright-transform", PUPPETEER_TMP_DIR: $tmp}')
   [[ $1 == topic ]] || env=$(jq -cn --arg tmp "$tmp" --arg cache "$HOME/.cache/agent-team/sessions/T7/$2" --arg home "$HOME" '{XDG_CACHE_HOME: $cache,
     npm_config_cache: "\($cache)/npm", npm_config_store_dir: "\($cache)/pnpm-store", GOMODCACHE: "\($cache)/go-mod",
     CARGO_HOME: "\($cache)/cargo", PIP_CACHE_DIR: "\($cache)/pip", UV_CACHE_DIR: "\($cache)/uv",

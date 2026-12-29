@@ -1226,6 +1226,26 @@ EOF
   [[ -f $TMP_ROOT/agent-team-T396/cache/cargo/registry/crate.rs ]]
 }
 
+@test "team-janitor tmp keeps an open task's cache when the ledger has no session it launched" {
+  open_task_cache T398 ''
+  listed_sessions '[]'
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$output" ""
+  [[ -f $TMP_ROOT/agent-team-T398/cache/cargo/registry/crate.rs ]]
+}
+
+@test "team-janitor tmp keeps an open task's cache when not all of it can be read, and says so" {
+  open_task_cache T399 abab0001
+  listed_sessions '[]'
+  local own=$TMP_ROOT/agent-team-T399
+  fails_on_call find -newermt
+  run_bin -1 --separate-stderr team-janitor tmp
+  assert_equal "$output" ""
+  assert_contains "$stderr" "team-janitor: could not read all of $own/cache, so it was kept: "
+  [[ -f $own/cache/cargo/registry/crate.rs ]]
+}
+
 @test "team-janitor tmp keeps an open task's cache when the sessions, the processes or the ledger cannot be read" {
   open_task_cache T394 abab0001
   local own=$TMP_ROOT/agent-team-T394

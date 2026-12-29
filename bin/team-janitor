@@ -90,9 +90,9 @@
 # takes its entries with it; one kept, an open task's or a live one, has the list applied inside.
 # An open task's session tmp also loses its cache/, which holds what tools make again by
 # themselves, whole, when it is a real directory of this user's, neither it nor anything in it was
-# modified in the last 60 minutes, no session the ledger has a launch of for the task runs (claude
-# agents --json --all gives it no pid) and no process names it. When the session list cannot be
-# read, or not all of a cache/ can, it is kept, which the run says on stderr and exits 1.
+# modified in the last 60 minutes, the ledger has a session the task launched and none of them runs
+# (claude agents --json --all gives none a pid) and no process names it. When the session list
+# cannot be read, or not all of a cache/ can, it is kept, which the run says on stderr and exits 1.
 # Each removal is one line on stdout, with the entry's size (du, in MB below 1024 MB, else in GiB)
 # and its age (in minutes below 120, else in whole hours):
 #   removed /tmp/nm-cli-home-123 (373 MB, untouched 5 h; no-mistakes)
