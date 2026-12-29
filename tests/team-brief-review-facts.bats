@@ -630,6 +630,28 @@ proof_doc() {
 - \`docs/proofs/tree.md\` covers \`lib/\`, which this change touches: say in \`review.md\` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change; a proof with a \`## Machine check\` is checked again at the new code, or loses that section and its directory in the same PR, and a recorded blob that differs from the one at the head is **blocking**"
 }
 
+@test "proofs: a proof whose covers name several paths the range changes has each of them named in its one line" {
+  open_t14
+  task_repo T14 main
+  proof_doc two 'idle.txt, src/scan.rs, lib/'
+  proof_doc three 'src/scan.rs, lib/deep/a.txt, other.txt'
+  put src/scan.rs 'fn scan() {}'
+  put lib/deep/a.txt a
+  put idle.txt idle
+  put other.txt o
+  on_base T14 main
+  put src/scan.rs 'fn scan() { read() }'
+  put lib/deep/a.txt b
+  put other.txt p
+  head=$(commit_all "perf: scan")
+  review "$head"
+  local value
+  value=$(proofs "$output")
+  assert_contains "$value" "- \`docs/proofs/two.md\` covers \`src/scan.rs\` and \`lib/\`, which this change touches:"
+  assert_contains "$value" "- \`docs/proofs/three.md\` covers \`src/scan.rs\`, \`lib/deep/a.txt\` and \`other.txt\`, which this change touches:"
+  [[ $(grep -c '^- ' <<<"$value") -eq 2 ]]
+}
+
 @test "proofs: a proof the range edits is listed for a fresh audit, and also as touched when it covers a path the range changes" {
   open_t14
   task_repo T14 main

@@ -209,20 +209,31 @@
 # integrated ..." when it is there, or when the tip holds it, as after a run that ended past its
 # fast-forward with another ticket landed on top since, the fourth check then passing); the ticket's
 # file and its build notes NN.md and NN-* are copied back from the ticket worktree's task directory
-# into the task worktree's, "copied back <path>" each; the report's events are logged, the
-# ticket-done with head, the head the ticket landed as (the task branch's new tip but on such a
-# rerun); and the ticket worktree is returned (below). While the task branch takes none of the
-# ticket's phase (as --fill says above), only the first three checks run and the events are logged,
-# the ticket-done with no head: nothing is integrated, the ticket is built, its worktree is kept,
-# and --fill, which the hand-off then is, says why. Then the lock is released, and the hand-off is
-# read again: once the phase's tickets are all done, its deliverer as above, unless a builder launch
-# of a deliver brief follows the phase's last ticket-done, "already handed off: <that launch>", exit
-# 0; else --fill's, none ready being no refusal, and the refusal above, exit 1, coming after the
-# events are logged. A rerun once the ticket-done is logged skips the checks and the logging
-# ("already logged ..."), and goes on from the return, unless the ticket is built: then it is
-# checked again and, once the branch takes it, integrated and its ticket-done logged again with its
-# head. The "already handed off" refusal above holds for a DONE from the task worktree only. Nothing
-# is pushed: the task branch reaches origin with the deliverer's push.
+# into the task worktree's, "copied back <path>" each, over what is there. So is each other file
+# there that the archive leaves out (archive_left_out): a picture, a file over 1 MiB, one that may
+# hold a secret, or one with an email address at a public provider. Where the task worktree holds
+# other bytes under such a file's name, those stay and the ticket's goes into ticket-NN/ beside it
+# (ticket-NN-2/ and so on), "copied back <path>, keeping <path> as it was". Left in the ticket
+# worktree and lost with it, "left behind <path>: <why>" each: a link, a video, a trace, build or
+# Playwright output, installed packages, a nested repository, stack logs, Lighthouse reports, a file
+# that may hold a secret whose place beside the archive would keep, and one of those other files
+# that the task worktree cannot take without writing through a link or a file ("left behind <path>:
+# <path> is not a directory"). A folder the archive names "over 200 files", and a top ui/, give
+# their pictures alone, and one line, "left behind <path>: <why>, but for its pictures", names the
+# rest.
+# Then the report's events are logged, the ticket-done with head, the head the ticket landed as (the
+# task branch's new tip but on such a rerun); and the ticket worktree is returned (below). While the
+# task branch takes none of the ticket's phase (as --fill says above), only the first three checks
+# run and the events are logged, the ticket-done with no head: nothing is integrated, the ticket is
+# built, its worktree is kept, and --fill, which the hand-off then is, says why. Then the lock is
+# released, and the hand-off is read again: once the phase's tickets are all done, its deliverer as
+# above, unless a builder launch of a deliver brief follows the phase's last ticket-done, "already
+# handed off: <that launch>", exit 0; else --fill's, none ready being no refusal, and the refusal
+# above, exit 1, coming after the events are logged. A rerun once the ticket-done is logged skips
+# the checks and the logging ("already logged ..."), and goes on from the return, unless the ticket
+# is built: then it is checked again and, once the branch takes it, integrated and its ticket-done
+# logged again with its head. The "already handed off" refusal above holds for a DONE from the task
+# worktree only. Nothing is pushed: the task branch reaches origin with the deliverer's push.
 # Every run but --ci's, before its hand-off (once its events are logged, or in --fill before it
 # launches), returns each open ticket worktree on this machine whose ticket is done (a ticket-done
 # since the worktree was given to it and its latest launch there, the ticket not built) through
@@ -2959,11 +2970,11 @@ else
 fi
 
 # integrate: ticket NN's tested head fast-forwards the task branch, under the task's lock, as the
-# header says: the five checks, the fast-forward, the copy back of the ticket's file and build
-# notes, the events with the ticket-done's head, and the return of its worktree. While the task
-# branch takes none of its phase's tickets (phase_busy), it stops after the first three checks and
-# logs the events with no head, which leaves the ticket built. A rerun after the ticket-done is
-# logged skips to the return, unless the ticket is built.
+# header says: the five checks, the fast-forward, the copy back of the ticket's file, its build
+# notes and what its archive leaves out, the events with the ticket-done's head, and the return of
+# its worktree. While the task branch takes none of its phase's tickets (phase_busy), it stops after
+# the first three checks and logs the events with no head, which leaves the ticket built. A rerun
+# after the ticket-done is logged skips to the return, unless the ticket is built.
 integrate() {
   local wait=${TEAM_NEXT_LOCK_SECONDS:-60} lock lock_fd ticket_line tw branch task_wt task_branch name
   local head last tip old dirty on rel src dst file landed busy own_phase is_built
@@ -3061,13 +3072,89 @@ land() {
     "build-notes/$ticket.md")
   for file in "$src/build-notes/$ticket"-*; do copies+=("build-notes/${file##*/}"); done
   for file in "${copies[@]}"; do
-    [[ -f $src/$file ]] || continue
+    [[ -f $src/$file && ! -L $src/$file ]] || continue
     mkdir -p "$(dirname "$dst/$file")"
     cp -p -- "$src/$file" "$dst/$file"
     echo "copied back $dst/$file"
   done
+  carry_left_out "$src" "$dst"
   held=$(jq -c --arg head "$head" \
     '.events |= map(if .event.event == "ticket-done" then .event.head = $head | .event |= del(.report_id) | .at = null else . end)' <<<"$held")
+}
+
+# carry_left_out <from> <to> [<folder>/]: copies into the task worktree's task directory <to> what
+# ticket NN's task directory <from> holds and its archive leaves out, read from archive_left_out
+# alone: the worktree's return keeps the rest in the team home.
+# A folder left out for its many files, or as a UI capture, may be a pile of pictures or a browser
+# profile, so it gives its images alone, at any depth but inside a directory left out for another
+# reason, and is named for the rest (<folder>/ is such a folder, or one inside it). Any other
+# directory left out is what a tool made (installed packages, a build's or a test run's output, a
+# repository, logs, reports): it is left behind, named, and so is a link, and a file left out as
+# what a run recorded or built.
+# <to>'s file of the same name with other bytes stays, and the ticket's goes into ticket-NN/ beside
+# it, ticket-NN-2/ and so on when that is taken too, under its own name. The archive knows some
+# secrets by more of their path than that: a file left out as one that may hold a secret, which the
+# archive would keep at its place beside, is not copied, and is named.
+# Each file is copied into a folder beside <to> and moved in once whole, so a cut-off run leaves no
+# part of one under its name, or where the archive reads. Nothing is written through a link in <to>.
+carry_left_out() {
+  local from=$1 to=$2 under=${3:-} list why path base dir dest n part new=''
+  list=$(team_mktemp) || exit 1
+  # Not through a process substitution, which would lose a failure, and the files with it.
+  archive_left_out "$from/$under" >"$list"
+  while IFS=$'\t' read -r -d '' why path; do
+    path=$under$path
+    if [[ ($why == 'over 200 files' || $why == 'UI capture') && ! -L $from/$path ]]; then
+      [[ -n $under ]] || echo "left behind $from/$path: $why, but for its pictures"
+      carry_left_out "$from" "$to" "$path/"
+      continue
+    fi
+    # Inside such a folder, its own line says the rest is left.
+    [[ -z $under || $why == image ]] || continue
+    if [[ -L $from/$path || ! -f $from/$path || $why == video || $why == 'build output' ||
+      $why == 'Playwright output' ]]; then
+      echo "left behind $from/$path: $why"
+      continue
+    fi
+    base=${path##*/} dir=${path%"$base"} dest=$path n=1
+    while [[ -e $to/$dest || -L $to/$dest ]]; do
+      # The same bytes are there already, as on a second run.
+      [[ -L $to/$dest || ! -f $to/$dest ]] || ! cmp -s -- "$from/$path" "$to/$dest" || continue 2
+      dest=${dir}ticket-$ticket
+      ((n == 1)) || dest+=-$n
+      dest+=/$base n=$((n + 1))
+    done
+    if [[ $why == 'may hold a secret' && $dest != "$path" &&
+      -z $(printf '%s\0' "$dest" | secret_paths) ]]; then
+      echo "left behind $from/$path: $why, which the archive would keep at $to/$dest"
+      continue
+    fi
+    # mkdir and mv would follow a link on the way, and fail on a file there.
+    part=$dest
+    while [[ $part == */* ]]; do
+      part=${part%/*}
+      if [[ -L $to/$part || (-e $to/$part && ! -d $to/$part) ]]; then
+        echo "left behind $from/$path: $to/$part is not a directory"
+        continue 2
+      fi
+    done
+    # Not $(dirname), which drops the line breaks a folder's name may end in.
+    part=$to/$dest
+    mkdir -p -- "${part%/*}"
+    if [[ -z $new ]]; then
+      new=$(team_mktemp -d "${to%/}.new.XXXXXX") || exit 1
+      # So git passes over one a kill left, whatever the project ignores.
+      echo '*' >"$new/.gitignore"
+    fi
+    cp -p -- "$from/$path" "$new/file"
+    mv -- "$new/file" "$to/$dest"
+    if [[ $dest == "$path" ]]; then
+      echo "copied back $to/$dest"
+    else
+      echo "copied back $to/$dest, keeping $to/$path as it was"
+    fi
+  done <"$list"
+  team_tmp_rm "$new"
 }
 
 if [[ -n $sender_ticket ]]; then
