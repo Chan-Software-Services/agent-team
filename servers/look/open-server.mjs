@@ -4,7 +4,8 @@
 //
 //   GET /, /<file of view/>    the team's page, to anyone: it holds nothing of the prototype
 //   GET /once?option=<option>  { address }, which answers for one load
-//   GET /status                { options, option, since, idle_seconds }, `option` the one to draw first
+//   GET /status                { options, option, since, idle_seconds }, `option` the one to draw first,
+//                              `idle_seconds` since the last load, null before the first
 //   GET /page/<random>         a page, once (server.mjs)
 //
 // /once and /status need the start's key in the header Look-Key. What Tailscale marks as from the
@@ -114,12 +115,13 @@ export async function serveOpen({ directories, option, env = process.env }) {
   checkRuntimeDir(dir);
   const key = newKey();
   const since = new Date().toISOString();
-  let lastLoad = Date.now();
+  const start = Date.now();
+  let lastLoad = null;
   const server = createServer(answerer({
     key,
     options,
     since,
-    idleSeconds: () => Math.floor((Date.now() - lastLoad) / 1000),
+    idleSeconds: () => (lastLoad === null ? null : Math.floor((Date.now() - lastLoad) / 1000)),
     loaded: () => { lastLoad = Date.now(); },
   }));
   const asked = portOf(env);
@@ -135,7 +137,7 @@ export async function serveOpen({ directories, option, env = process.env }) {
   writeState(dir, { key, pid: process.pid, port, since });
   const pollMs = numberFrom(env.LOOK_POLL_MS, 60_000);
   setInterval(() => {
-    if (Date.now() - lastLoad < IDLE_POLLS * pollMs) return;
+    if (Date.now() - (lastLoad ?? start) < IDLE_POLLS * pollMs) return;
     say("no option loaded for too long, so the prototype closes");
     end();
   }, pollMs);

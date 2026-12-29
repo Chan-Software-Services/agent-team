@@ -85,10 +85,10 @@ export const close = named(async (env = process.env) => {
 
 export const status = named(async (env = process.env) => {
   const found = (await ask(env))?.status;
-  say(found
-    ? `look: a prototype is open since ${found.since}, options ${found.options.join(", ")}, `
-      + `the last one loaded ${found.idle_seconds} s ago`
-    : "look: no prototype is open");
+  if (!found) return say("look: no prototype is open");
+  const { since, options, idle_seconds: idle } = found;
+  say(`look: a prototype is open since ${since}, options ${options.join(", ")}, `
+    + (idle === null ? "no option loaded yet" : `the last one loaded ${idle} s ago`));
 });
 
 export const serve = named(async ({ directories, option, env = process.env }) => {
