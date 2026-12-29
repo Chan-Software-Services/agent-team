@@ -3,7 +3,7 @@ use std::fmt;
 use team_model::consult;
 use team_model::ids::TaskId;
 
-use crate::items::numbered_parts;
+use crate::items::{Part, numbered_parts, text_before_parts};
 
 const OPENINGS: &[&str] = &[
     "ok",
@@ -90,6 +90,7 @@ pub enum Refusal {
     NeitherYesNorPlainApproval,
     NoPart(u32),
     PartNotApproval(u32),
+    TextOutsideParts(u32),
 }
 
 impl fmt::Display for Refusal {
@@ -103,6 +104,12 @@ impl fmt::Display for Refusal {
                 write!(
                     formatter,
                     "its part {item} is neither a yes nor a plain approval"
+                )
+            }
+            Refusal::TextOutsideParts(item) => {
+                write!(
+                    formatter,
+                    "it holds text outside its numbered parts, so part {item} needs \"{item} yes\""
                 )
             }
         }
@@ -119,18 +126,31 @@ pub fn approves(text: &str, task: &TaskId, item: Option<u32>) -> Result<(), Refu
             Err(Refusal::NeitherYesNorPlainApproval)
         };
     };
-    let mut mine = numbered_parts(text)
+    let mine: Vec<Part> = numbered_parts(text)
         .into_iter()
         .filter(|part| part.n == number)
-        .peekable();
-    if mine.peek().is_none() {
+        .collect();
+    if mine.is_empty() {
         return Err(Refusal::NoPart(number));
     }
-    if mine.all(|part| answer_approves(&part.text, task)) {
-        Ok(())
-    } else {
-        Err(Refusal::PartNotApproval(number))
+    if !mine.iter().all(|part| answer_approves(&part.text, task)) {
+        return Err(Refusal::PartNotApproval(number));
     }
+    let every_part_says_yes = mine
+        .iter()
+        .all(|part| says_yes(&read_lines(&part.text, task)));
+    if !every_part_says_yes && holds_text_outside_its_parts(text, task) {
+        return Err(Refusal::TextOutsideParts(number));
+    }
+    Ok(())
+}
+
+fn holds_text_outside_its_parts(text: &str, task: &TaskId) -> bool {
+    text.split('\n').any(|line| {
+        !read_lines(&text_before_parts(line), task)
+            .concat()
+            .is_empty()
+    })
 }
 
 #[must_use]
@@ -156,18 +176,26 @@ fn says_run_it(recommended: &str) -> bool {
 }
 
 fn answer_approves(text: &str, task: &TaskId) -> bool {
-    let answer = text.replace('’', "'").to_lowercase();
-    let task = task.as_str().to_lowercase();
-    let lines: Vec<&str> = answer
-        .split('\n')
-        .map(|line| unaddressed(line, &task).trim())
-        .collect();
-    if lines.iter().any(|line| starts_with_yes(line)) {
+    let lines = read_lines(text, task);
+    if says_yes(&lines) {
         return true;
     }
     let answer = lines.join("\n");
     let answer = answer.trim_start();
     is_a_plain_approval(answer) || names_the_recommendation(answer)
+}
+
+fn read_lines(text: &str, task: &TaskId) -> Vec<String> {
+    let task = task.as_str().to_lowercase();
+    text.replace('’', "'")
+        .to_lowercase()
+        .split('\n')
+        .map(|line| unaddressed(line, &task).trim().to_owned())
+        .collect()
+}
+
+fn says_yes(lines: &[String]) -> bool {
+    lines.iter().any(|line| starts_with_yes(line))
 }
 
 fn unaddressed<'a>(line: &'a str, task: &str) -> &'a str {
@@ -178,7 +206,7 @@ fn unaddressed<'a>(line: &'a str, task: &str) -> &'a str {
     };
     if let Some(after) = rest.strip_prefix([':', ',']) {
         after
-    } else if rest.starts_with(char::is_whitespace) {
+    } else if rest.is_empty() || rest.starts_with(char::is_whitespace) {
         rest
     } else {
         line
@@ -249,10 +277,14 @@ fn names_the_recommendation(answer: &str) -> bool {
     else {
         return false;
     };
-    let first_sentence = rest.split(['.', '!', '\n']).next().unwrap_or_default();
+    let first_sentence = sentences(rest).next().unwrap_or_default();
     words(first_sentence).all(goes_beside_an_opening)
         && !answer.contains('?')
-        && !answer.split(['.', '!', '\n']).any(holds_a_doubt)
+        && !sentences(answer).any(holds_a_doubt)
+}
+
+fn sentences(text: &str) -> impl Iterator<Item = &str> {
+    text.split(['.', '!', '\n'])
 }
 
 fn holds_a_doubt(sentence: &str) -> bool {

@@ -385,8 +385,8 @@ def list_shown($url; $head; $number; $at_ms):
 # by T276), or, for an ask with no script, a merge-approved whose url (a trailing slash aside) the
 # ask's text names, not followed by a digit, since the coordinator logs a merge answer as
 # merge-approved alone as often as not; the url and the text are compared with each moved repo
-# under its new owner (canonical_url, canonical_text). A script ask is owed its own yes, which
-# team-run-approved runs it on.
+# under its new owner (canonical_url, canonical_text). A script ask is owed its own approval,
+# which team-run-approved runs it on.
 def settles($ask):
   (.event == "answered" and .id == $ask.id)
   or (.event == "merge-preapproved" and .ask == $ask.id)

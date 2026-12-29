@@ -163,6 +163,20 @@ pub fn numbered_parts(text: &str) -> Vec<Part> {
     parts
 }
 
+#[must_use]
+pub fn text_before_parts(line: &str) -> String {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let mut before = String::new();
+    for (piece, separator) in split_parts(&unbulleted(line)) {
+        before.push_str(&separator);
+        if part(&piece).is_some() {
+            break;
+        }
+        before.push_str(&piece);
+    }
+    before
+}
+
 fn unbulleted(line: &str) -> String {
     let chars: Vec<char> = line.chars().collect();
     let mut at = 0;

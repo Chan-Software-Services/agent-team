@@ -2084,6 +2084,11 @@ fn word_approves_exits_0_on_an_approval_and_1_saying_why_on_any_other_answer() {
             "5 no",
             "its part 5 is neither a yes nor a plain approval",
         ),
+        (
+            &["T7", "--item", "5"],
+            "Not now, 5 ok",
+            "it holds text outside its numbered parts, so part 5 needs \"5 yes\"",
+        ),
     ];
 
     for (words, answer, why) in cases {

@@ -161,8 +161,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/uptake.rs`: `team uptake codegraph`, the API's `uptake` printed as a table by role.
     - `src/zone.rs`: `team zone`, Daniel's zone read from the team home's `zone.json` (`--name`, `--json`), with no `teamd`; its tests are `tests/zone.rs`.
   - `team-clock/`: the Clock port: the trait, schedules in an IANA zone, Daniel's zone read from the team home (`zone`), deadlines, the system clock, the fake a test moves, and the contract suite both run.
-  - `team-core/`: the engine over ports: its `ledger` module (the append's contract, lifecycle check, hash chain, lock, `fsync`, checks and fold), the single writer, effects, replay with its conversations, items, words, door jobs, reports, sessions, the lease and `approval`, which judges whether Daniel's words approve a script; only its tests use an adapter.
+  - `team-core/`: the engine over ports: its `ledger` module (the append's contract, lifecycle check, hash chain, lock, `fsync`, checks and fold), the single writer, effects, replay with its conversations, items, words, door jobs, reports, sessions and the lease; only its tests use an adapter.
     - `spec/lease.qnt`: the lease's Quint spec, its seven invariants checked with Apalache by `tests/lease-spec`.
+    - `src/approval.rs`: the rule of which of Daniel's answers approve a script, which `team word approves` offers; its tests are `tests/approval.rs`.
     - `src/bodies.rs`: the body store: a proposal's body written once under the team home's `proposals/`, named by its sha256, and its check.
     - `src/consults.rs`: the consults the ledger's `consulted` lines record, folded from the replay: each line's task, time, outcome and record, for `consult_list`.
     - `src/findings.rs`: findings, a review's plain notes held in a review-notes proposal: recording, triage and the expiry 14 days after the review.

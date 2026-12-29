@@ -498,7 +498,7 @@ STUB
   done
 }
 
-@test "the number is the latest answered's: a later answer with no number reads by the line rule again" {
+@test "the number is the latest answered's: a later answer with no number is read whole again" {
   asked_about fix run-it "$WT/scripts/fix.sh"
   local m
   m=$(answer fix "3 yes, 5 no" 5)
@@ -506,7 +506,7 @@ STUB
   answer fix "yes" >/dev/null
   run_bin -3 team-run-approved T7 fix
   rm "$MARK"
-  # And a line rule's yes is superseded by a later answer by number.
+  # And a whole answer's yes is superseded by a later answer by number.
   approve again "$WT/scripts/fix.sh"
   m=$(answer again "5 no, 3 yes" 5)
   refuses "$(no_item_yes again "$m" 5)" again

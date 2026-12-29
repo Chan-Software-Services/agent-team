@@ -22,6 +22,7 @@ const APPROVING: &[&str] = &[
 const APPROVING_OVER_LINES: &[&str] = &[
     "ok.\nRun it now, please.",
     "T7:\napproved",
+    "T7\napproved",
     "no idea what the second one is\nyes",
 ];
 
@@ -126,6 +127,44 @@ fn by_number_there_is_a_part_with_the_number_and_every_such_part_approves() {
     assert_eq!(by_five("5 ok later"), Err(Refusal::PartNotApproval(5)));
     assert_eq!(by_five("3 ok"), Err(Refusal::NoPart(5)));
     assert_eq!(by_five("yes"), Err(Refusal::NoPart(5)));
+}
+
+#[test]
+fn by_number_a_plain_approval_runs_only_when_the_whole_answer_is_numbered_parts() {
+    let by_five = |answer: &str| {
+        approval::approves(answer, &t7(), Some(5)).map_err(|refusal| refusal.to_string())
+    };
+    let outside =
+        Err("it holds text outside its numbered parts, so part 5 needs \"5 yes\"".to_owned());
+    for answer in [
+        "5 approved\nTomorrow, after the release.",
+        "Not yet.\n5 approved",
+        "5 yes\n5 ok\nthanks",
+        "Not now, 5 ok",
+        "Tomorrow, 5 approved",
+        "- Not now, 5 ok",
+        "3 no\nbut first, 5 ok",
+        "and 5 ok",
+        "T7 and 5 ok",
+        "5 ok\nT7: 5 no",
+        "5 ok\n-5 no",
+    ] {
+        assert_eq!(by_five(answer), outside, "{answer}");
+    }
+    for answer in [
+        "5 ok",
+        "- 5 ok",
+        "* 5 ok\r\n",
+        "5 approved",
+        "3 no\n5 approved\n6 ok",
+        "T7:\n\n- 5 approved\n",
+        "T7, 5 ok",
+        "- T7, 5 ok",
+        "5 yes\nTomorrow, after the release.",
+        "Not now, 5 yes",
+    ] {
+        assert_eq!(by_five(answer), Ok(()), "{answer}");
+    }
 }
 
 #[test]

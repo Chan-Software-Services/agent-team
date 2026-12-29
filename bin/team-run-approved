@@ -26,12 +26,15 @@
 #     the recommendation, which team ask --script lets be only to run it: for T7, "yes",
 #     "approved" and "do it as recommended" pass, and "no", "not yet", "ok, but tomorrow" and
 #     "T8 yes", a line that names another task, run nothing, the refusal saying why; so a later
-#     answer, such as "no, wait" after a "yes", supersedes an earlier one;
+#     answer, such as "no, wait" after a "yes", supersedes an earlier one; with no team binary
+#     that judges it, nothing runs;
 #   - when that answered names item <n>, as team answer --item <n> logs it for a reply by the
 #     waiting list's numbers, the message has at least one part numbered <n> and every such part
 #     approves so: with item 5, "3 no, 5 yes" and "5 approved" pass, and "3 yes, 5 no" and
-#     "3 yes" run nothing;
-#     with no team binary that judges it, nothing runs;
+#     "3 yes" run nothing; unless every such part is a yes, the whole message is also numbered
+#     parts, a list marker and the T<n> aside, since text outside them is read by no part and may
+#     take the approval back: "Not now, 5 ok", and "5 approved" with a next line "Tomorrow,
+#     after the release.", run nothing, and "5 yes" settles it;
 #   - no other run of the ask holds its lock, and no run of it started on this machine: a run
 #     that was killed, or could not log its ran, still used the OK.
 # So one OK runs the script once on one machine, never twice there: the mark of a started run is
