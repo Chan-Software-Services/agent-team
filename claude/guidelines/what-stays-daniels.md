@@ -26,7 +26,7 @@ Never judge by a word: a question that mentions a secret, a release, a login or 
    The answer is a fact only they have, such as what they meant, what they own or when they are free; or the question is whether or when they do something with their own hands; or a plan's ask puts another question to them beside its approval.
 5. **Their word.**
    Three things, and nothing else:
-   - The question asks for one of the six approvals that a script holds for Daniel's own message, whichever answer is recommended: a script's yes, which lets one named script run once, a release, a production write, an install on one of the machines, a secret, or the "hand off" that starts new work.
+   - The question asks for one of these six approvals of Daniel's, whichever answer is recommended: a script's yes, which lets one named script run once, a release, a production write, an install on one of the machines, a secret, or the "hand off" that starts new work.
      No other approval is of this kind: that something waits for Daniel's yes today by a rule, a habit or a file's own words does not make it one, and neither does what a product is built with or which session does a task.
    - The option to be taken goes against a decision that Daniel made permanent: an entry of the judge's packet, under `Preferences:`, whose text starts with `permanent:`, or a decision that the packet quotes with words of Daniel's that call it permanent or that say nothing may change it without them.
      Such words are Daniel's own, quoted with where they said them; a line of a rule, an ADR or a plan that says who may change it, and does not quote Daniel, is not.
