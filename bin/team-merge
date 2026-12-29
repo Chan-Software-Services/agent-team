@@ -279,10 +279,11 @@
 # pictures go to the thread as one message, when a file of the PR is under it or GitHub's list of
 # its files was not read in full: the base is fetched, team screens compares the merge with the base
 # as it was before the PR, and team post sends its post.md with its images, or nothing when no
-# picture changed. Each of the fetch and team screens has 60 seconds. When the pictures cannot be
-# made or sent, one line in the thread says so with the link to the PR's files, and stderr says why,
-# with that line's text too when it cannot be posted; when the merge's own post failed, none is made
-# and stderr says how to make and post them. The merge stands and the exit stays 0.
+# picture changed, was added or was removed. Each of the fetch and team screens has 60 seconds. When
+# the pictures cannot be made or sent, one line in the thread says so with the link to the PR's
+# files, and stderr says why, with that line's text too when it cannot be posted; when the merge's
+# own post failed, none is made and stderr says how to make and post them. The merge stands and the
+# exit stays 0.
 # Then, when the project's primary checkout is the code checkout, that checkout follows the base, so
 # merged code reaches the scripts, whatever other team-merge is landing. Every run holds
 # ~/.local/state/agent-team/merge/code-follow.lock shared from its start, after the worker check,
@@ -1765,7 +1766,7 @@ pictures_reason() {
 }
 
 # Fetch the base into the primary checkout, so it holds the merge: a fetch of its own, since
-# fetch_pr's came before the merge. Fails with pictures_error saying why.
+# fetch_pr's may have come before the merge. Fails with pictures_error saying why.
 fetch_merged_base() {
   local rc=0
   TEAM_FETCH_LOCK_WAIT=60 without_merge_lock fetch_locked --stderr "$scratch/fetch-error" "$primary" \

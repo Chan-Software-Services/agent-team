@@ -306,7 +306,7 @@ No merge of another project is watched.
   A second `--ci` armed beside a running one says the wait is already running and ends, waiting on nothing (`team-next`'s per-task lock).
 - `team-merge` posts every merge in the task's thread alone: the PR, a line "It changes guarded paths: <paths> (<areas>)." when a path is on the list of "The paths a merge post names", else "Its review names guarded areas: <areas>." when the review named one, the merge commit and how to revert it.
   The assistant's posted digest lists the merge under "Merged"; with no thread `team-merge` posts nothing; the coordinator posts with `team post` the text of any post it says failed.
-  Under that post, when the merge changed, added or removed a picture under the directory the project's `kept_pictures` names, it posts one more message: the before and after of the most changed ones, with what each shows.
+  Under that post, when the merge changed, added or removed a picture under the directory the project's `kept_pictures` names, it posts one more message: the before and after of the most changed ones, with what each shows, and how many are new or gone, or that count alone when none changed.
   When those pictures cannot be made or sent, one line in the thread says so with the link to the pull request's files, and `team-merge` says why on stderr; the merge stands and nothing waits on it.
   When the merge's own post failed, it makes no pictures and says on stderr the two commands, `team screens` then `team post`, which the coordinator runs once it has posted the text.
 - On a refusal, `team-merge` names every reason it cannot merge, each once, and merges nothing.
