@@ -56,7 +56,7 @@ No MCP server: none of the read-only crate-docs servers is worth a pin (each bui
 - rust-analyzer starts on the session's first `LSP` call, never before.
   On this workspace of 224,000 lines of Rust, on the team's VPS under load (2026-12-29), it held 1,344 MB after a first `goToDefinition` and 1,704 MB after a `findReferences`, with 81 to 86 MB more in its `rust-analyzer-proc-macro-srv` processes, for 12 s of CPU time in all.
   It holds that until ten minutes have passed with no lookup, and then nothing: only `scripts/rust-lsp.mjs` stays, at about 51 MB.
-- The first lookup after a start, the session's first or one after an idle end, waits for the load: 39 s and 30 s in that run, for 8 to 9 s of CPU time.
+- The first lookup after a start, the session's first or one after an idle end, waits for the load unless it is a `documentSymbol`: 39 s and 30 s in that run, for 8 to 9 s of CPU time.
   The wall time follows the machine's load.
 - Filling the caches at the start took it to 1,749 MB and 15 s of CPU time before any lookup.
   Of the other settings tried, fewer cached syntax trees (`lru.capacity` 32), no build scripts, one proc macro server, no `--all-targets` and two threads left it at 1,750 MB or more, and no proc macros lost the definitions behind a derive, so none is set.
