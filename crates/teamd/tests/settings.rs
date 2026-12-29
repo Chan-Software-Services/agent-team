@@ -577,7 +577,18 @@ fn a_repair_stopped_before_its_write_is_made_by_the_next_beat_as_the_second_of_t
             said("broken twice", BROKEN),
         ]
     );
-    assert_eq!(town.posts().len(), 1);
+    let posts = town.posts();
+    let [put_back, asked] = posts.as_slice() else {
+        panic!("not the put back and the question: {posts:?}");
+    };
+    assert!(
+        put_back.contains("so I put it back at 14:05."),
+        "{put_back}"
+    );
+    assert!(
+        asked.contains("I began to put it back twice in the last 24 hours"),
+        "{asked}"
+    );
 }
 
 #[test]
