@@ -76,7 +76,7 @@ No tool answers anything a migration printed, so offer no other run as a way to 
 
 An answer that is an error (`rehearse-migrations: failed: ...`, `prepare-undo: failed: ...`) is reported as it is, in a `failed` report, and nothing is called again: never retry, never rehearse with another ref, dump or set of scripts to see whether it passes.
 The report's `why` is one line that holds every line of the answer, in order, with `; ` between them: never the first line alone, which may not say what failed.
-A refusal is an error too: the worktree is not Conventioner's, the ref names no commit of its origin's, a script is not at that commit, the collection or the id is not in the dump, or the undo of one document points to the collection's undo instead.
+A refusal is an error too: the worktree is not Conventioner's, the ref names no commit of its origin's, a script is not at that commit, the collection is not in the dump, the id is in neither the dump nor production, or the undo of one document points to the collection's undo instead.
 A failed image build is the release's or the network's, not the dump's: report it as it is.
 `rehearse-migrations: the machine is busy: <why>; ask again later` is not a failure: report it as `blocked`, `what` `rehearse-migrations` and `why` that the machine is busy, with the backup's lines when this session took one, all in that one line with `; ` between them.
 `a backup is already running` (or a drill or a rehearsal) means a long call of this session has not answered yet: wait for that answer.
