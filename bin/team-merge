@@ -1737,10 +1737,11 @@ fi
 
 # Daniel hears of every merge at once, with how to revert it: one post in the task's thread, through
 # team post, and the posted digest's Merged section. It names the PR's paths that match the short
-# list, at most five, with their areas, or else the areas the review that stands for the head named;
-# and every path outside the approved scope which that review confirmed, each with its reason and,
-# when it is guarded, its areas, however many. A post that fails is said on stderr with its text,
-# for the coordinator to post; the merge stands and the exit stays 0.
+# list, at most five, with their areas, or else the areas the latest review that stands for the head
+# named, a guard review too; and every path outside the approved scope which the latest such review
+# that is no guard review confirmed (confirmed_paths), each with its reason and, when it is guarded,
+# its areas, however many. A post that fails is said on stderr with its text, for the coordinator to
+# post; the merge stands and the exit stays 0.
 thread=$(jq -r 'map(select(.event == "conversation")) | last
   | (.conversation | if type == "object" then .id else . end) // empty' <<<"$events")
 if [[ -z $thread ]]; then
