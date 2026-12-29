@@ -16,6 +16,8 @@ Task directory: `{{task_dir}}/` in the worktree: `spec.md`, `tickets/`, and `rev
 
 {{instruction_files}}
 
+On agent-team, a role prompt under `roles/` that the change grows by anything but a line Daniel approved for that prompt in a plan is `blocking` (`{{team_code}}/sops/coordinator-manual.md`, "What holds a cap down").
+
 ## Tests and dependencies
 
 {{dropped_tests}}
@@ -41,6 +43,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 ## Deliver
 
+{{> guards}}
 - Add the result to `{{task_dir}}/review.md` under a heading naming `{{head}}`, its new findings numbered on from the last, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design`, `note: user` or `note`, and one scope, `change` (a line the PR adds or changes) or `before` (code it did not change); then write the same result alone to `{{task_dir}}/rereview.md`.
   Before `## Not verified`, `{{task_dir}}/rereview.md` holds a `## Design` section answering, for the whole change, "does this add a special case where a design change would remove the class?" in one or two sentences, and, when the project keeps `docs/adr/`, naming the ADRs the change touches.
   A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR (its number, or a dated one's file name); any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
@@ -51,8 +54,8 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
   Give in it the count of each kind among the findings that stand at `{{head}}`, its new ones and any earlier one sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` and `note: user` counted with them by its scope, the numbers of the `change` notes it counts and of its new `before` notes, the numbers of the `note: design` ones and of the `note: user` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `{{team_code}}/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post that as one PR comment with this exact command, the only comment your settings allow: `{{team_bin}}/team-review-comment {{pr}} {{task_dir}}/rereview.md`.
 {{> review-status}}
-- Report a `verdict`: `verdict` `pass` with `target` `{{pr}}`, or `findings` with `target` `{{task_dir}}/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, `user` the user notes' numbers, `guarded` the areas and `widening` the widening findings' numbers, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge word` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `{{task_dir}}/rereview.md` gives them.
-  A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them) on a head whose review names no guarded area, which the default word may merge, is a `note: security` finding and stays out of `checks`.
+- Report a `verdict`: `verdict` `pass` with `target` `{{pr}}`, or `findings` with `target` `{{task_dir}}/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, `user` the user notes' numbers, `guarded` the areas and `widening` the widening findings' numbers, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `{{task_dir}}/rereview.md` gives them.
+  A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them), whatever the change touches, is a `note: security` finding and stays out of `checks`.
 {{> path}}
 {{> preferences}}
 

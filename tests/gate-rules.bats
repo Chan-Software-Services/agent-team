@@ -20,16 +20,16 @@ setup() {
 
 # gate_rules_drift <gate settings file> [<workers' settings file>]: a line for each way the file's
 # deny rules differ from the rules of the workers' file, settings/worker.json unless one is named,
-# that guard production and real data, which are all of the workers' rules but the groups left out
-# below. It prints nothing when the two lists agree.
+# that deny a whole tool or guard production and real data, which are all of the workers' rules but
+# the groups left out below. It prints nothing when the two lists agree.
 gate_rules_drift() {
   local gate=$1 workers_file=${2:-$REPO_ROOT/settings/worker.json} rule pattern left
   local -A of_gate=() of_workers=()
   # A pattern for each group of the workers' rules the gate's file leaves out, read as an extended
-  # regular expression against the whole rule. None of them guards production or real data.
+  # regular expression against the whole rule. None of them guards production or real data. A whole
+  # tool that is denied to the workers and that a gate step needs gets a pattern of its own here,
+  # its name alone ('^Name$'), with the reason; none does today.
   local -a workers=() left_out=(
-    # Whole tools a worker session has no use for.
-    '^[A-Za-z]+$'
     # A worker's branch and history: the base branch, the lease, a reset, a clean, a skipped hook.
     '^Bash\(git (-C \* )?push '
     '^Bash\(git (reset |clean|branch -D)'
@@ -120,8 +120,9 @@ gate_rules_drift() {
 }
 
 # The gate's Claude loads no user settings and is not started by team-worker, so no deny rule of
-# settings/worker.json reaches it: its own settings file holds a copy of those that guard
-# production and real data. Conventioner's email migration rewrites every account's address.
+# settings/worker.json reaches it: its own settings file holds a copy of those that deny a whole
+# tool or guard production and real data. Conventioner's email migration rewrites every account's
+# address.
 @test "a Claude Code gate's agents are denied running the email migration script, while reading and searching it and an ordinary test run stay allowed" {
   local settings=$REPO_ROOT/bin/lib/gate-claude-settings.json command
   while IFS= read -r command; do
@@ -183,7 +184,7 @@ COMMANDS
 
 # The gate's list is a copy, so it is checked against its source: a rule settings/worker.json
 # gains that matches no left-out pattern, or one the gate's file loses, fails here by name.
-@test "a Claude Code gate's deny rules are the workers' rules that guard production and real data, and a rule taken out, added or of a left-out group is named" {
+@test "a Claude Code gate's deny rules are the workers' whole tools and their rules that guard production and real data, and a rule taken out, added or of a left-out group is named" {
   local settings=$REPO_ROOT/bin/lib/gate-claude-settings.json copy=$BATS_TEST_TMPDIR/gate.json
   run -0 gate_rules_drift "$settings"
   assert_equal "$output" ''
@@ -191,6 +192,14 @@ COMMANDS
   jq '.permissions.deny -= ["Bash(*uv run* *migrate_user_emails*)"]' "$settings" >"$copy"
   run -0 gate_rules_drift "$copy"
   assert_equal "$output" "the gate lacks the workers' rule: Bash(*uv run* *migrate_user_emails*)"
+
+  # A whole tool: one the gate's list loses, and one the workers' list alone gains.
+  jq '.permissions.deny -= ["RemoteTrigger"]' "$settings" >"$copy"
+  run -0 gate_rules_drift "$copy"
+  assert_equal "$output" "the gate lacks the workers' rule: RemoteTrigger"
+  jq '.permissions.deny += ["SendPostcard"]' "$REPO_ROOT/settings/worker.json" >"$copy"
+  run -0 gate_rules_drift "$settings" "$copy"
+  assert_equal "$output" "the gate lacks the workers' rule: SendPostcard"
 
   jq '.permissions.deny += ["Bash(*pytest*)"]' "$settings" >"$copy"
   run -0 gate_rules_drift "$copy"

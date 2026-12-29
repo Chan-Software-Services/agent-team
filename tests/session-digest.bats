@@ -186,7 +186,7 @@ Checks waits to arm unless running: team-next T3 --ci (https://github.com/owner/
 "
   [[ $output != *"team-next T5"* ]]
   assert_equal "$(tail -n 5 <<<"$output")" "$(watch_lines)
-Arm each checks wait the same way unless it is already running; it ends when its checks do, and what it prints is the next step (the merge ask, the round, or a re-arm):
+Arm each checks wait the same way unless it is already running; it ends when its checks do, and what it prints is what it did or the next step (the merge, why none was made, the round, or a re-arm):
   checks wait of T3, ends when the checks of https://github.com/owner/proj/pull/3 at a1b2c3d4 do: \"$REPO_ROOT/bin/team-next\" T3 --ci"
   [[ -x $REPO_ROOT/bin/team-next ]]
 

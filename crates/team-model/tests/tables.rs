@@ -153,6 +153,9 @@ fn the_real_source_has_every_enum_kind_sorted_and_the_machines_team_model_holds(
     assert_eq!(
         retired,
         [
+            "merge-approved",
+            "merge-delegated",
+            "merge-delegation-withdrawn",
             "merge-preapproval-withdrawn",
             "merge-preapproved",
             "merge-standing",

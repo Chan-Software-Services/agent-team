@@ -1327,9 +1327,11 @@ Reply with the number of one:"
   assert_equal "$(bg_calls | wc -l)" 1
 }
 
-@test "team-next reaches Discord only through to_discord's team ask and team post, never team-merge, and the manual's steps 5 and 6 name the verdicts and the stow" {
-  if grep -En 'sibling team-(post|merge|answer|inbox|thread)|sibling team (ask|post|answer|conversation)|/team-(post|merge|ask|answer|inbox|thread)\b|discord_api|\bcurl\b' \
+@test "team-next reaches Discord only through to_discord's team ask and team post, and team-merge only at a passed checks wait, and the manual's steps 5 and 6 name the verdicts and the stow" {
+  if grep -En 'sibling team-(post|answer|inbox|thread)|sibling team (ask|post|answer|conversation)|/team-(post|merge|ask|answer|inbox|thread)\b|discord_api|\bcurl\b' \
     "$REPO_ROOT/bin/team-next"; then return 1; fi
+  # Its one team-merge is a passed checks wait's.
+  assert_equal "$(grep -c 'sibling team-merge' "$REPO_ROOT/bin/team-next")" 1
   assert_equal "$(grep -c 'sibling team "$@"' "$REPO_ROOT/bin/team-next")" 1
   assert_equal "$(grep -oE 'to_discord "[^"]*" [a-z]+' "$REPO_ROOT/bin/team-next" | sed 's/.* //' | sort)" "ask
 ask

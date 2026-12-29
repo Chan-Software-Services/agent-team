@@ -477,7 +477,7 @@ listed_pin() {
 @test "with no bin/lib/review-app the review app line passes, saying the App is off, and reads nothing from GitHub" {
   only_checks 112-review-app.sh
   run_bin -0 team-doctor
-  assert_equal "$(line_of 'review app')" "PASS review app: off, since no bin/lib/review-app names the reviewer App: the team's own project merges on the per-head word alone"
+  assert_equal "$(line_of 'review app')" "PASS review app: off, since no bin/lib/review-app names the reviewer App: the team's own project merges nothing, since its gates need the App's check"
   assert_equal "$(stub_calls gh)" ""
 }
 
@@ -636,7 +636,7 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   assert_equal "$(line_of 'review app')" "$fail"
   review_app_off
   run_bin -0 team-doctor
-  assert_equal "$(line_of 'review app')" "PASS review app: off, since no bin/lib/review-app names the reviewer App: the team's own project merges on the per-head word alone"
+  assert_equal "$(line_of 'review app')" "PASS review app: off, since no bin/lib/review-app names the reviewer App: the team's own project merges nothing, since its gates need the App's check"
 }
 
 @test "the review app line warns, once every base passes, on each listed repository no registered project has" {

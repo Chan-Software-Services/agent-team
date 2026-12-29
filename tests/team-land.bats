@@ -676,24 +676,24 @@ SH
 T14 --pr $url --holds $head"
   assert_equal "$(posted_on | wc -l)" 2
   assert_equal "$(dequeues)" ""
-  # The word withdrawn while it waited: the second trial commit gets no agent-review, and the PR
-  # is taken out of the queue with team-merge's reasons.
+  # The task held while it waited: the second trial commit gets no agent-review, and the PR is taken
+  # out of the queue with team-merge's reasons.
   echo 0 >"$GH_DIR/look"
   rm "$STUB_CALLS/team-merge.log" "$STUB_CALLS/team-review-status.log"
   stub_script team-merge <<'SH'
 if (($(cat "$GH_DIR/look") < 2)); then exit 0; fi
 {
   echo "team-merge: T14 cannot merge PR #5, so nothing changed:"
-  echo "  Daniel withdrew the default word for T14 at 2026-11-15T10:00:00Z"
+  echo "  Daniel holds T14 since 2026-11-15T10:00:00Z: wait for the demo"
   echo "  the latest review of a1b2c3d has findings"
-  echo "  (Daniel's default word does not hold: ask them for the per-head word)"
+  echo "  (clear each reason, then run team-merge T14 again)"
 } >&2
 exit 1
 SH
   run_bin team-land --task T14 "$url" "$head"
   assert_equal "$status" 1
   assert_equal "$(ended_at)" 2
-  assert_equal "$(end_json)" '["dequeued",null,"the merge of T14 does not hold now, so agent-review is not posted on the trial commit 6f6f6f6: Daniel withdrew the default word for T14 at 2026-11-15T10:00:00Z; the latest review of a1b2c3d has findings",[]]'
+  assert_equal "$(end_json)" '["dequeued",null,"the merge of T14 does not hold now, so agent-review is not posted on the trial commit 6f6f6f6: Daniel holds T14 since 2026-11-15T10:00:00Z: wait for the demo; the latest review of a1b2c3d has findings",[]]'
   assert_equal "$(posted_on)" "--merge-group $url $t1"
   assert_equal "$(dequeues)" "-f pr=PR_kwDOtest5"
   # A merge that cannot be told now (GitHub unread) posts nothing and takes nothing out: held

@@ -39,7 +39,7 @@ watch_lines() {
   echo "  offline watch, ends when the hold starts or ends: \"$bin/team-timers\" watch --once"
   [[ -z $snapshot ]] || ledger_jq 'checks_waits_to_arm | select(. != [])
     | "Arm each checks wait the same way unless it is already running; it ends when its checks do,"
-      + " and what it prints is the next step (the merge ask, the round, or a re-arm):",
+      + " and what it prints is what it did or the next step (the merge, why none was made, the round, or a re-arm):",
       (.[] | "  checks wait of \(.task), ends when the checks of \(.url) at \(.head[:8]) do: \"\($bin)/team-next\" \(.task) --ci")' \
     -r --arg bin "$bin" <<<"$snapshot" || echo "The checks waits to arm could not be listed; run team-snapshot by hand."
 }

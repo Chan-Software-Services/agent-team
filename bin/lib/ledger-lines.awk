@@ -1,14 +1,14 @@
 # Drop the ledger's lines that a read of every open task's events, the sweep's among them, or of the
-# default merge word's, has no use for, as text, so that jq parses the few that are left; run by
+# stops of merges, has no use for, as text, so that jq parses the few that are left; run by
 # ledger_read (bin/lib/ledger-read.sh) in its modes open, sweep and worded, never by hand:
 #
 #   LC_ALL=C awk -v mode=open|sweep|worded -v kinds="closed launch" -f ledger-lines.awk
 #
 # On stdin, first what jq told of the tasks, a line "closed <task>" for each that closed and
-# "worded <task>" for each that logged an event of the default merge word, then an empty line, then
-# the ledger's lines. Modes open and sweep pass on the lines of each task that has not closed, or is
-# worded, and every line that holds one of <kinds>, in quotes, the kind that closes a task among
-# them; mode worded those of the worded tasks, with no need of <kinds>.
+# "worded <task>" for each that logged an event that stops merges or gives them back, then an empty
+# line, then the ledger's lines. Modes open and sweep pass on the lines of each task that has not
+# closed, or is worded, and every line that holds one of <kinds>, in quotes, the kind that closes a
+# task among them; mode worded those of the worded tasks, with no need of <kinds>.
 #
 # A line goes only when its first key, or the first after a leading "ts", is a "task" that may go:
 # teamd writes {"ts":"...","task":"T<n>". Any other shape stays, for jq to read: another key first,
