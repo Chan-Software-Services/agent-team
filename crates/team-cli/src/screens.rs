@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use team_core::screens::{self, ChangedPicture};
 use team_model::error::{ConfigReason, Error, FileAction, PlatformReason};
 use team_model::registry::Registry;
+use team_platform::Platform;
 use team_platform::config::registry_text;
 use team_vcs::types::Change;
 use team_vcs::vcs::Vcs;
@@ -33,7 +34,7 @@ What it reads: projects.toml in the team home, for the project's primary checkou
 A picture has changed when both commits have it and at least one pixel differs: other bytes with the same pixels are no change. The changed ones are ranked by the share of their pixels that differ, ties by path, and three are shown, no screen twice while another is left. A new or removed picture is counted in the text alone. A file's name says its screen and, after a last -, its width in pixels: gift-card-390.png is Gift card on a phone, and a width over 640 is on a computer.
 What it writes: <directory>/<n>-<file name> for each shown picture, <n> its number in the text, its before and after joined with a grey gap, side by side up to 640 pixels wide and one above the other when wider; then <directory>/post.md, the text, last, so a post.md means that all of it is there. With nothing changed, new or removed, or a project with no kept_pictures, it writes nothing and exits 0.
 What it refuses, with one line on stderr: a project projects.toml does not name; a commit git does not know; a <directory> that holds anything or is no directory; and, naming its path, a changed picture that is no PNG image inside, is cut short, has over 40 million pixels, or would have over 120 million once joined. One such picture fails the whole run, and no post.md is written.
-Exit 0 done, 1 refused, 2 a malformed command line, 75 git did not answer.";
+Exit 0 done, 1 refused, 2 a malformed command line, 75 git did not answer or <directory> cannot be read or written.";
 
 struct Asked {
     project: String,
@@ -85,13 +86,14 @@ enum Failure {
     Team(Error),
     Picture { path: String, error: PictureError },
     DirectoryInUse { path: PathBuf },
+    NoDirectory { path: PathBuf },
 }
 
 impl Failure {
     fn exit_code(&self) -> u8 {
         match self {
             Self::Team(error) => error.exit_code(),
-            Self::Picture { .. } | Self::DirectoryInUse { .. } => 1,
+            Self::Picture { .. } | Self::DirectoryInUse { .. } | Self::NoDirectory { .. } => 1,
         }
     }
 }
@@ -106,6 +108,11 @@ impl fmt::Display for Failure {
                 "{} already holds something: name a new or empty directory",
                 path.display()
             ),
+            Self::NoDirectory { path } => write!(
+                formatter,
+                "{} is no directory: name a new or empty one",
+                path.display()
+            ),
         }
     }
 }
@@ -115,7 +122,7 @@ impl std::error::Error for Failure {
         match self {
             Self::Team(error) => Some(error),
             Self::Picture { error, .. } => Some(error),
-            Self::DirectoryInUse { .. } => None,
+            Self::DirectoryInUse { .. } | Self::NoDirectory { .. } => None,
         }
     }
 }
@@ -182,7 +189,7 @@ fn make(
         cause: "TEAM_LIB names no directory inside a checkout".to_owned(),
     })?;
     let pairs = Pairs {
-        vcs: &GitHub::new(&GitHubSettings::new(&home, &code), platform)?,
+        vcs: &GitHub::new(&GitHubSettings::new(&home, &code), platform.clone())?,
         repo: PathBuf::from(project.primary(&home)),
         asked,
     };
@@ -214,7 +221,7 @@ fn make(
         "post.md".to_owned(),
         format!("{}\n", post.text).into_bytes(),
     ));
-    write_all(&asked.out, &files)
+    write_all(platform.as_ref(), &asked.out, &files)
 }
 
 struct Pairs<'a> {
@@ -260,15 +267,6 @@ fn unusable(path: &str, error: PictureError) -> Failure {
     }
 }
 
-fn unavailable(action: FileAction, path: &Path, cause: &std::io::Error) -> Failure {
-    PlatformReason::PathUnavailable {
-        action,
-        path: path.to_path_buf(),
-        cause: cause.to_string(),
-    }
-    .into()
-}
-
 fn refuse_a_directory_in_use(directory: &Path) -> Result<(), Failure> {
     match std::fs::read_dir(directory) {
         Ok(mut entries) => match entries.next() {
@@ -278,17 +276,26 @@ fn refuse_a_directory_in_use(directory: &Path) -> Result<(), Failure> {
             }),
         },
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(unavailable(FileAction::Read, directory, &error)),
+        Err(error) if error.kind() == ErrorKind::NotADirectory => Err(Failure::NoDirectory {
+            path: directory.to_path_buf(),
+        }),
+        Err(error) => Err(PlatformReason::PathUnavailable {
+            action: FileAction::Read,
+            path: directory.to_path_buf(),
+            cause: error.to_string(),
+        }
+        .into()),
     }
 }
 
-fn write_all(directory: &Path, files: &[(String, Vec<u8>)]) -> Result<(), Failure> {
-    std::fs::create_dir_all(directory)
-        .map_err(|error| unavailable(FileAction::CreateDirectory, directory, &error))?;
+fn write_all(
+    platform: &dyn Platform,
+    directory: &Path,
+    files: &[(String, Vec<u8>)],
+) -> Result<(), Failure> {
+    platform.create_dir_all(directory)?;
     for (name, bytes) in files {
-        let path = directory.join(name);
-        std::fs::write(&path, bytes)
-            .map_err(|error| unavailable(FileAction::Replace, &path, &error))?;
+        platform.replace_atomically(&directory.join(name), bytes)?;
     }
     Ok(())
 }

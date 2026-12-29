@@ -362,7 +362,7 @@ fn a_file_in_place_of_the_directory_an_unknown_project_and_an_unknown_commit_are
     let head = fixture.commit(&[("basket-390.png", Some(plain(2, &[RED])))]);
     let refused = |run: Run, part: &str| {
         let (code, stdout, stderr) = run;
-        assert!(code.is_some_and(|code| code != 0), "{stderr}");
+        assert_eq!(code, Some(1), "{stderr}");
         assert_eq!(stdout, "");
         assert!(stderr.starts_with("team screens: "), "{stderr}");
         assert!(stderr.contains(part), "{stderr}");
@@ -376,7 +376,7 @@ fn a_file_in_place_of_the_directory_an_unknown_project_and_an_unknown_commit_are
     );
     refused(fixture.compare("nosuchcommit", &head), "nosuchcommit");
     std::fs::write(fixture.path("out"), "a file").expect("file");
-    refused(fixture.compare(&head, &head), "out");
+    refused(fixture.compare(&head, &head), "is no directory");
 }
 
 #[test]
