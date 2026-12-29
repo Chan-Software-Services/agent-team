@@ -391,6 +391,10 @@ sandbox() {
   # sandbox's HOME is, and so is Go's build cache (GOCACHE, or one an env file GOENV names sets),
   # which every heartbeat run's team-janitor disk trims.
   unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR GOCACHE GOENV
+  # A write-confined session running the suite gives its commands the marks of its confinement and
+  # the paths of its own session (bin/lib/confine.py): with them a test's ledger_append would spool
+  # to that session's real relay. The toolchain and tool cache directories it also names stay.
+  unset AGENT_TEAM_CONFINE_WRITES AGENT_TEAM_CONFINE_SHELL AGENT_TEAM_CONFINE_PREFIX AGENT_TEAM_LEDGER_RELAY MAC_CHROMIUM_TMPDIR CHROME_DEVTOOLS_AXI_CHROME_ARGS
   guard_sandbox
 }
 
