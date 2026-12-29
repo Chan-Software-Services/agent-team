@@ -13,9 +13,9 @@ status: accepted
 In a test each of those runs beside what the test does, and a test failed in CI because the lease watch wrote over a file the test had just written.
 Switches for single jobs, added when one of them got in the way, left the others running and every new job on in every test.
 
-So every background job is an entry of one list, started and stopped through it.
-The shipped program asks for all but what its flags leave out, and a test's engine for only what the test names, so a new job runs in the program and in no test until one names it.
-A start outside the list is refused by `tests/rust-tree-rules`.
+So each background job the engine runs as a task is an entry of one list, which starts it and says what a stop does with it.
+The shipped program asks for all but what its flags leave out, and a test that starts the engine inside itself asks for what it names, so a new job runs in the program, and in an engine inside a test only once that test names it or asks for every job.
+`tests/rust-tree-rules` refuses a line that starts a task or a thread above its file's count in `tests/rust-tree-exceptions`, but does not see a start called on a runtime, a handle or a `JoinSet`.
 
 ## Consequences
 

@@ -1,7 +1,8 @@
 # The lines of team-core that reach the machine directly or name an outside system, the lines of
-# teamd that reach its files directly or start a task or a thread, the lines of a crate's tests
-# that open a stand-in for a port, and the lines of teamd's tests that build a home or start the
-# engine outside the test home, which tests/rust-tree-rules counts and its header describes:
+# teamd that reach its files directly or start a task or a thread (not one started on a runtime,
+# a handle or a JoinSet), the lines of a crate's tests that open a stand-in for a port, and the
+# lines of teamd's tests that build a home or start the engine outside the test home, which
+# tests/rust-tree-rules counts and its header describes:
 # "<path> <kind> <count>", sorted by path then kind in the C locale.
 # A count goes down with the change that takes such a line away, which lowers it here; review
 # holds it from rising.
