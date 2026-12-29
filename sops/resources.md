@@ -123,7 +123,7 @@ Daniel's programs' swap is not counted in what they use, since their swapped pag
 
 ### The cores runs may use
 
-A heavy or test run also has expected cores ("Learned costs" below), and the pass admits runs only while their cores stay within a limit ("The pass" below).
+A heavy or test run also has expected cores ("Learned costs" below), and the pass admits runs only while their cores stay within a limit, but for a run that goes alone ("The pass" below).
 With `B_c` the CPU budget above, and `D` the mean of the team's stacks' cores over the readings of the last 15 minutes, a reading without the figure counting as 0:
 
 - the workers' cores are `max(min_cores, B_c - D)`, since the stacks use the same machine's cores from outside the slice, so when the stacks use the whole budget the workers keep `min_cores`;
@@ -342,7 +342,7 @@ The floor of 0.5 is there because a run on a crowded machine gets fewer cores th
 
 A worker launch and a stack each start only when their learned cost fits the level's memory budget beside what is already reserved, and a heavy run or a test run only when the pass over the run table admits it ("The run table" below), so the team never takes room it has not been given.
 No launch reserves CPU: the slice's quota holds what the team uses, and new work alone also waits while the machine's cores are full ("Full cores" below).
-Only the pass counts a run's expected cores.
+Of the admissions, only the pass counts a run's expected cores.
 
 `team-capacity admit --kind <kind> [--task T<n>]` decides, under an exclusive lock, `~/.local/state/agent-team/capacity.lock`, around its read and its decision, so two launches never both take the last room.
 It takes a reading first when the newest is over 10 minutes old, as `status` does.
