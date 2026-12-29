@@ -1,7 +1,7 @@
 # look
 
 The `draw-options` skill, for a session that is about to ask Daniel how something on a screen should look.
-It draws the options as pictures with the project's own styles and made-up data, through the `look` command (`servers/look.mjs`), and keeps the option Daniel picks with the plan.
+It draws the options as pictures with the project's own styles and made-up data, through the `look` command (`servers/look.mjs`), and keeps the option Daniel picks with the plan; when Daniel asks to open one, the coordinator runs `look open`, which gives them a link on the private network.
 A choice that one sentence settles stays in words.
 
 ## When a launch gets it
@@ -20,7 +20,8 @@ Before the first launch that loads a new or changed skill of it, the coordinator
 
 - The skill's description, about 120 tokens, in the starting context of every planner and topic session.
 - Its body, about 2,000 tokens, once, in a session that draws.
-- No server or process; `look shoot` starts a headless Chromium and ends it.
+- No server or process in a session; `look shoot` starts a headless Chromium and ends it.
+- While a prototype is open for Daniel, one user unit with at most 256 MB of memory, which `look close` ends, or four hours in which no option was loaded.
 
 ## Tests
 

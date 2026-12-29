@@ -25,6 +25,8 @@ Topic thread: Discord thread `{{interview_thread}}`, the task's interview thread
 - Answer from what you read: cite the file and line, the record, or the page for each claim, and say plainly when you have not read something.
 - A long answer goes in two or three posts rather than one wall of text; each post is its own file in `{{task_dir}}/posts/`.
 - Draw a question of looks by the `draw-options` skill before you ask it, and whatever Daniel asks to see, and post its pictures with `{{team_bin}}/team post --interview {{task}} --file <file> --attach <picture>`, one `--attach` each and ten or fewer at a time.
+  When Daniel asks to open one and click around in it, report `blocked` with `what` `open-prototype` and `why` `<each prototype directory of the round, by its full path> <option>`, and go on waiting in the thread: the coordinator posts the link there.
+  A picture taken over the real app has no page to open: say so in the thread, offer more pictures of it, and send no report.
   You have no stack: draw what the skill's standalone page can show, and say what is left to the planner of the task that follows.
 - `team-thread wait` exits 75 with the hold's message when the team holds offline: write `handoff.md` with the last message id you read, send `{{task}} PAUSED offline <the hold>`, and wait.
 

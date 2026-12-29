@@ -369,6 +369,23 @@ fn a_lease_status_without_the_unchanged_minutes_of_this_machine_reads_them_as_no
 }
 
 #[test]
+fn an_older_teamds_queue_carries_no_audits_and_no_time_an_item_moved() {
+    let older = serde_json::json!({
+        "items": [{
+            "proposal": "a-item", "kind": "work", "state": "approved", "readiness": "ready",
+            "body": "sha256:0", "project": "proj", "summary": "do it", "priority": 2,
+            "size": "S", "after": [], "from": [], "takes": [], "alone": false, "citing": [],
+            "unblocks": 0, "reasons": [], "problems": [],
+        }],
+        "left": [], "problems": [], "text": "",
+    });
+    let answer: team_api::wire::QueueAnswer =
+        serde_json::from_value(older).expect("an older teamd's answer");
+    assert_eq!(answer.audits, []);
+    assert_eq!(answer.items[0].moved, None);
+}
+
+#[test]
 fn sessions_carries_the_specs_shape() {
     use team_api::wire::{
         Activity, CallLimit, Life, NamedSession, Running, SessionRow, SessionsAnswer,

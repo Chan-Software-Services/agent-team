@@ -48,7 +48,7 @@ export async function take(dir, entries, { isQuiet = false } = {}) {
 async function pictureFor(entry, camera, server) {
   if (entry.kept) return { picture: entry.picture, found: [] };
   if (isDrawn(entry)) {
-    const { picture, problems } = await camera.draw(server.address("page"), entry);
+    const { picture, problems } = await camera.draw(() => server.address("page"), entry);
     return { picture: await camera.labelled(picture, entry), found: problems };
   }
   const found = await camera.isFlat(entry.picture) ? ["it is one flat colour"] : [];
