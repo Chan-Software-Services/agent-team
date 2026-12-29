@@ -687,7 +687,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **Operations**: the fourteen of this table.
   Built are launch, list, stop, remove and logs, T656's verbs, and send, which writes to the session's messaging socket, found among the Unix sockets the session's process has bound (Platform's `bound_sockets`, given the time the send has left, which bounds the `lsof` read on macOS) whatever directory the session's own `TMPDIR` put it in, with `teamd`'s own runtime or temp directory as the place when the process has bound no socket named for its pid or its bound sockets cannot be read, and a send that fails on that place names the socket it tried and what the process has bound or why that could not be read; each other operation is built at its step.
   Read-transcript returns a session's activity: the seconds its transcript has been quiet and the tool calls still running.
-  Built too are render-config's MCP servers (`team render-config mcp`), read-transcript's tool calls in order (`tool_calls`) and the search reminder hook.
+  Built too are render-config's MCP servers (`team render-config mcp`) and the search reminder hook.
   Every operation takes a limit, a plain `Duration`, so no caller can ask for none; the adapter's verbs end at it through the process primitive, and a transcript read checks it between lines and is `unavailable` past it.
   A transcript that is found but cannot be stat'ed, opened or read to its end is `unavailable`, not a short transcript, so its session reads as unknown with a warning, while one that does not exist is none, and a projects directory or a session's subagents directory that cannot be listed reads as holding none; a background call a subagent made no later than the completed result of its foreground `Agent` call is not running, while one it made after that result is; a line longer than 64 MiB is skipped, read past without being kept, with a warning naming the file.
   One observation of the sessions, the list and every transcript read with it, has 20 seconds from its start, each read the time left, and a transcript not read in time is unknown with a warning; with at most 2 seconds more for the kill, a caller's 30 seconds leave `teamd` room to answer.
@@ -705,7 +705,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 | send | Put text into a running session's next turn |
 | answer-permission | Answer a session's pending permission request |
 | guard-tool-call | Render the harness's pre-tool event into the guard input contract, and the guard's refusal into the harness's block |
-| read-transcript | Read the session's usage records, its running tool calls and its tool calls in order |
+| read-transcript | Read the session's usage records and its running tool calls |
 | render-config | Write permissions, MCP servers, skills, toolkits and subagents in the harness's own format |
 | records | Say where a session's own files live, to fence and to purge |
 | compaction | Hold or schedule a compaction |

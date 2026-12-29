@@ -18,7 +18,7 @@ use harness_claude_code::verbs::ClaudeCode;
 use serde_json::{Value, json};
 use team_harness::contract::Subject;
 use team_harness::fake::{ScriptedCall, ScriptedTranscript};
-use team_harness::harness::{Harness, SessionCalls, ToolCall};
+use team_harness::harness::Harness;
 use team_harness::listing::{RunningCall, SessionListing, StallLimit};
 use team_model::error::{Class, Error, FileAction, PlatformReason, Reason};
 
@@ -163,10 +163,6 @@ impl Subject for ClaudeCodeStub {
         }
     }
 
-    fn script_calls(harness: &ClaudeCode, _root: &Path, harness_id: &str, calls: &SessionCalls) {
-        common::write_session(&harness.places().projects, harness_id, calls);
-    }
-
     fn listen(harness: &ClaudeCode, _root: &Path, session: &SessionListing) -> JoinHandle<Vec<u8>> {
         let sockets = &harness.places().sockets;
         fs::create_dir_all(sockets).expect("the sockets directory");
@@ -200,97 +196,10 @@ impl Subject for ClaudeCodeStub {
 
 team_harness::contract_suite!(ClaudeCodeStub);
 
-fn assistant(tool: &str, input: &Value) -> Value {
-    json!({
-        "type": "assistant",
-        "message": {
-            "role": "assistant",
-            "content": [{"type": "tool_use", "id": "toolu_1", "name": tool, "input": input}],
-        },
-    })
-}
-
 fn stub_harness() -> (tempfile::TempDir, ClaudeCode) {
     let root = tempfile::tempdir().expect("a temporary directory");
     let harness = ClaudeCodeStub::harness(root.path());
     (root, harness)
-}
-
-#[test]
-fn a_prefix_that_names_two_transcripts_has_no_tool_calls() {
-    let (_root, harness) = stub_harness();
-    let projects = &harness.places().projects;
-    let line = [assistant("Bash", &json!({"command": "ls"}))];
-    for (project, name) in [
-        ("-home-w", "0b5e7a1d-0000-4000-8000-000000000000.jsonl"),
-        ("-home-x", "0b5e7a1d-1111-4000-8000-000000000000.jsonl"),
-    ] {
-        fs::create_dir_all(projects.join(project)).expect("the project directory");
-        write_lines(&projects.join(project).join(name), &line);
-    }
-    assert_eq!(
-        harness.tool_calls("0b5e7a1d", LIMIT).expect("the read"),
-        None
-    );
-    assert!(
-        harness
-            .tool_calls("0b5e7a1d-1111", LIMIT)
-            .expect("the read")
-            .is_some()
-    );
-}
-
-#[test]
-fn a_malformed_transcript_line_is_skipped() {
-    let (_root, harness) = stub_harness();
-    let project = harness.places().projects.join("-home-w");
-    fs::create_dir_all(&project).expect("the project directory");
-    let path = project.join("0b5e7a1d-0000-4000-8000-000000000000.jsonl");
-    let first = assistant("Bash", &json!({"command": "ls"}));
-    let last = assistant("Read", &json!({"file_path": "/home/w/a"}));
-    fs::write(
-        &path,
-        format!("{first}\n{{\"type\": \"assistant\", tool_use\n{last}\n"),
-    )
-    .expect("the transcript");
-    assert_eq!(
-        harness.tool_calls("0b5e7a1d", LIMIT).expect("the read"),
-        Some(SessionCalls {
-            calls: vec![
-                ToolCall {
-                    tool: "Bash".to_owned(),
-                    command: Some("ls".to_owned()),
-                    subagent: false,
-                },
-                ToolCall {
-                    tool: "Read".to_owned(),
-                    command: None,
-                    subagent: false,
-                },
-            ],
-            end_context: None,
-        })
-    );
-}
-
-#[test]
-fn a_command_is_read_only_from_a_bash_call() {
-    let (_root, harness) = stub_harness();
-    let project = harness.places().projects.join("-home-w");
-    fs::create_dir_all(&project).expect("the project directory");
-    write_lines(
-        &project.join("0b5e7a1d-0000-4000-8000-000000000000.jsonl"),
-        &[
-            assistant("Monitor", &json!({"command": "tail -f /w/log"})),
-            assistant("Bash", &json!({"command": ["ls"]})),
-        ],
-    );
-    let read = harness
-        .tool_calls("0b5e7a1d", LIMIT)
-        .expect("the read")
-        .expect("the session's calls");
-    let commands: Vec<Option<String>> = read.calls.into_iter().map(|call| call.command).collect();
-    assert_eq!(commands, [None, None]);
 }
 
 const SESSION_ID: &str = "0b5e7a1d-0000-4000-8000-000000000000";
@@ -552,22 +461,12 @@ fn a_transcript_that_does_not_read_to_its_end_is_an_error_and_none_is_still_none
             .expect("no transcript"),
         None
     );
-    assert_eq!(
-        harness.tool_calls("0b5e7a1d", LIMIT).expect("no calls"),
-        None
-    );
     fs::create_dir_all(&subagent).expect("a subagent transcript that is a directory");
     write_lines(&main, &[background_call("toolu_1", "make")]);
     unread(
         &subagent,
         &harness
             .read_transcript(&session, Duration::ZERO, LIMIT)
-            .expect_err("the subagent's transcript does not read"),
-    );
-    unread(
-        &subagent,
-        &harness
-            .tool_calls("0b5e7a1d", LIMIT)
             .expect_err("the subagent's transcript does not read"),
     );
     fs::remove_file(&main).expect("the main transcript goes");
