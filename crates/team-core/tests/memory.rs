@@ -76,8 +76,12 @@ fn ci() -> Place {
     }
 }
 
-fn held(filing: &memory::Filing<'_>) -> Vec<team_model::ids::ProposalId> {
-    filing.held().expect("held").into_iter().collect()
+fn staged_proposals(filing: &memory::Filing<'_>) -> Vec<team_model::ids::ProposalId> {
+    filing
+        .staged_proposals()
+        .expect("staged")
+        .into_iter()
+        .collect()
 }
 
 fn id(text: &str) -> team_model::ids::ProposalId {
@@ -93,7 +97,7 @@ fn a_staged_memory_is_finished_into_its_file_and_one_index_line_then_unstaged() 
     filing
         .stage(&proposal, &first, &Place::Index {})
         .expect("staged");
-    assert_eq!(held(&filing), std::slice::from_ref(&proposal));
+    assert_eq!(staged_proposals(&filing), std::slice::from_ref(&proposal));
     std::fs::create_dir_all(home.home.join("memory/proj")).expect("the directory");
     std::fs::write(
         home.home.join("memory/proj/MEMORY.md"),
@@ -114,7 +118,7 @@ fn a_staged_memory_is_finished_into_its_file_and_one_index_line_then_unstaged() 
     );
     let index = format!("- [other](other.md) - x\n{}\n", memory::index_line(&first));
     assert_eq!(home.text("memory/proj/MEMORY.md"), Some(index.clone()));
-    assert_eq!(held(&filing), Vec::new());
+    assert_eq!(staged_proposals(&filing), Vec::new());
 
     assert_eq!(
         filing.finish(&proposal, "proj").expect("nothing staged"),
@@ -206,7 +210,7 @@ fn a_staged_memory_is_not_finished_over_another_memorys_file_and_its_own_file_pa
         Some("another memory's text\n")
     );
     assert_eq!(home.text("memory/proj/MEMORY.md"), None);
-    assert_eq!(held(&filing), std::slice::from_ref(&proposal));
+    assert_eq!(staged_proposals(&filing), std::slice::from_ref(&proposal));
 
     std::fs::write(
         home.home.join("memory/proj/drain-at-the-claim.md"),
@@ -254,7 +258,7 @@ fn a_memory_staged_as_a_replace_is_finished_over_the_one_of_its_name_and_reliste
                 },
             )
             .expect("staged");
-        assert_eq!(held(&filing), std::slice::from_ref(&proposal));
+        assert_eq!(staged_proposals(&filing), std::slice::from_ref(&proposal));
         assert_eq!(
             filing.finish(&proposal, "proj").expect("finished"),
             Some(std::path::PathBuf::from(
@@ -270,7 +274,7 @@ fn a_memory_staged_as_a_replace_is_finished_over_the_one_of_its_name_and_reliste
             Some(before.replace("an old account", "count effects from claim to settle"))
         );
         assert_eq!(home.text("memory/proj/MEMORY.md").as_deref(), Some(index));
-        assert_eq!(held(&filing), Vec::new());
+        assert_eq!(staged_proposals(&filing), Vec::new());
     }
     let directory = home.home.join("memory/proj");
     assert_eq!(
@@ -297,7 +301,7 @@ fn unstaging_removes_a_staged_memory_and_passes_over_none() {
         .stage(&proposal, &first, &Place::Index {})
         .expect("staged");
     filing.unstage(&proposal).expect("unstaged");
-    assert_eq!(held(&filing), Vec::new());
+    assert_eq!(staged_proposals(&filing), Vec::new());
     assert_eq!(home.text("memory/proj/MEMORY.md"), None);
 }
 
@@ -404,7 +408,7 @@ fn a_staged_memory_is_its_text_and_one_record_written_first_and_removed_last() {
                 ("remove", format!("{PROPOSAL}.json"))
             ]
         );
-        assert_eq!(held(&filing), Vec::new());
+        assert_eq!(staged_proposals(&filing), Vec::new());
     }
 }
 
@@ -437,7 +441,7 @@ fn a_record_with_an_unknown_key_or_place_or_a_refused_topic_is_an_error_naming_i
         );
         assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
         filing.unstage(&proposal).expect("unstaged");
-        assert_eq!(held(&filing), Vec::new(), "{record}");
+        assert_eq!(staged_proposals(&filing), Vec::new(), "{record}");
     }
 }
 
@@ -447,7 +451,7 @@ fn a_record_with_no_text_is_nothing_staged() {
     let filing = home.filing();
     let proposal = id(PROPOSAL);
     write_staged(&home, &format!("{PROPOSAL}.json"), r#"{"place":"index"}"#);
-    assert_eq!(held(&filing), std::slice::from_ref(&proposal));
+    assert_eq!(staged_proposals(&filing), std::slice::from_ref(&proposal));
     assert_eq!(filing.finish(&proposal, "proj").expect("nothing"), None);
 }
 
@@ -489,7 +493,7 @@ fn turning_a_marked_copy_writes_the_record_then_the_text_then_removes_the_copy_a
                 .as_deref(),
             Some(record)
         );
-        assert_eq!(held(&filing), std::slice::from_ref(&proposal));
+        assert_eq!(staged_proposals(&filing), std::slice::from_ref(&proposal));
     }
 }
 
@@ -531,6 +535,43 @@ fn turning_one_proposal_leaves_another_and_a_name_that_is_no_proposal() {
             format!("{other}@ci.md"),
         ]
     );
+}
+
+#[test]
+fn a_marked_copy_whose_removal_fails_is_filed_by_nothing_until_a_later_turn() {
+    let first = memory::split(TWO).memories.remove(0);
+    let proposal = id(PROPOSAL);
+    let home = Home::new();
+    let filing = home.filing();
+    let copy = format!("{PROPOSAL}@ci.md");
+    note_in(&home, "ci", &[]);
+    write_staged(&home, &copy, &first.text);
+    home.platform
+        .fail_next_remove(&home.home.join(in_filing(&copy)));
+
+    let unturned = filing.turn(None).expect("turned");
+    assert!(unturned.contains_key(&proposal), "{unturned:?}");
+    let refused = filing.finish(&proposal, "proj").expect_err("refused");
+    assert!(refused.to_string().contains("old name"), "{refused}");
+    assert!(!home.home.join("memory/proj/drain-at-the-claim.md").exists());
+    assert_eq!(
+        staged_files(&home),
+        [format!("{PROPOSAL}.json"), format!("{PROPOSAL}.md"), copy]
+    );
+
+    assert!(filing.turn(None).expect("turned").is_empty());
+    assert_eq!(
+        staged_files(&home),
+        [format!("{PROPOSAL}.json"), format!("{PROPOSAL}.md")]
+    );
+    let filed = filing.finish(&proposal, "proj").expect("finished");
+    assert_eq!(
+        filed,
+        Some(std::path::PathBuf::from(
+            "memory/proj/drain-at-the-claim.md"
+        ))
+    );
+    assert_eq!(filing.finish(&proposal, "proj").expect("finished"), None);
 }
 
 #[test]
@@ -578,7 +619,7 @@ fn finishing_into_a_topic_appends_its_line_to_the_note_and_leaves_memory_md_as_i
         home.text("memory/proj/drain-at-the-claim.md").as_deref(),
         Some(first.text.as_str())
     );
-    assert_eq!(held(&filing), Vec::new());
+    assert_eq!(staged_proposals(&filing), Vec::new());
 
     filing.stage(&one, &first, &ci()).expect("staged again");
     filing
@@ -608,7 +649,7 @@ fn a_topic_note_gone_at_finish_leaves_the_copy_staged_and_the_refusal_names_the_
         "{refused}"
     );
     assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
-    assert_eq!(held(&filing), [proposal]);
+    assert_eq!(staged_proposals(&filing), [proposal]);
 }
 
 #[test]

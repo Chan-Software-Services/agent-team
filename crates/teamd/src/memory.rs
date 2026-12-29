@@ -986,16 +986,16 @@ fn finished(platform: &dyn Platform, home: &Path, replay: &Replay) -> Result<Vec
     let unturned = filing.turn(None)?;
     for (id, why) in &unturned {
         said.push(format!(
-            "{id}'s staged memory is left as it is and not filed: {why}"
+            "{id}'s staged copy cannot be turned from its old names, so nothing is filed from it: {why}"
         ));
     }
-    for id in filing.held()? {
-        if unturned.contains_key(&id) {
-            continue;
-        }
+    for id in filing.staged_proposals()? {
         let proposal = replay.queue.proposals().get(&id);
         match (proposal, replay.queue.project(&id)) {
             (Some(proposal), Some(project)) if filed(proposal) => {
+                if unturned.contains_key(&id) {
+                    continue;
+                }
                 match filing.finish(&id, project) {
                     Ok(Some(file)) => said.push(format!(
                         "{id} was approved before teamd stopped: filed {}",

@@ -186,6 +186,7 @@ struct Tables {
     waits_fail: bool,
     failing_read: Option<PathBuf>,
     failing_append: Option<PathBuf>,
+    failing_remove: Option<PathBuf>,
     keep_running_on_stop: bool,
     drain_stops: bool,
     draining: BTreeMap<String, bool>,
@@ -400,6 +401,10 @@ impl FakePlatform {
 
     pub fn set_capabilities(&self, capabilities: Capabilities) {
         self.tables().capabilities = Some(capabilities);
+    }
+
+    pub fn fail_next_remove(&self, path: &Path) {
+        self.tables().failing_remove = Some(path.to_path_buf());
     }
 
     pub fn socket_pair(&self) -> io::Result<(UnixStream, UnixStream)> {
@@ -620,6 +625,14 @@ impl Platform for FakePlatform {
             path: path.to_path_buf(),
         });
         self.inside(path)?;
+        let failing = self
+            .tables()
+            .failing_remove
+            .take_if(|failing| failing.as_path() == path);
+        if failing.is_some() {
+            let error = io::Error::other("the fake platform fails this removal");
+            return Err(unavailable(FileAction::Remove, path, &error));
+        }
         files::remove(path)
     }
 

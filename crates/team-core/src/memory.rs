@@ -72,6 +72,18 @@ fn old_name(file: &str) -> Option<(ProposalId, OldName)> {
     ))
 }
 
+fn line_in(listing: &Path, memory: &Memory) -> String {
+    if listing.ends_with(INDEX) {
+        index_line(memory)
+    } else {
+        topic_line(memory)
+    }
+}
+
+fn remedy(proposal: &ProposalId) -> String {
+    format!("drop {proposal}, which removes its staged copy and puts the index right")
+}
+
 pub struct Filing<'a> {
     pub platform: &'a dyn Platform,
     pub home: &'a Path,
@@ -121,8 +133,9 @@ impl Filing<'_> {
         let written = self.text(&path)?.unwrap_or_default();
         serde_json::from_str(&written).map_err(|error| {
             refused(format!(
-                "{} does not read as the record of a staged memory ({error}): drop {proposal}, which removes its staged copy and puts the index right",
-                path.display()
+                "{} does not read as the record of a staged memory ({error}): {}",
+                path.display(),
+                remedy(proposal)
             ))
         })
     }
@@ -149,7 +162,7 @@ impl Filing<'_> {
             .collect())
     }
 
-    pub fn held(&self) -> Result<BTreeSet<ProposalId>, Error> {
+    pub fn staged_proposals(&self) -> Result<BTreeSet<ProposalId>, Error> {
         Ok(self
             .staged_files()?
             .iter()
@@ -164,7 +177,7 @@ impl Filing<'_> {
 
     pub fn turn(&self, only: Option<&ProposalId>) -> Result<BTreeMap<ProposalId, Error>, Error> {
         let mut found: BTreeMap<ProposalId, Vec<(String, OldName)>> = self
-            .held()?
+            .staged_proposals()?
             .into_iter()
             .map(|proposal| (proposal, Vec::new()))
             .collect();
@@ -217,6 +230,19 @@ impl Filing<'_> {
         Ok(())
     }
 
+    fn no_old_copy(&self, proposal: &ProposalId) -> Result<(), Error> {
+        if self
+            .staged_files()?
+            .iter()
+            .any(|file| old_name(file).is_some_and(|(of, _)| of == *proposal))
+        {
+            return Err(refused(format!(
+                "{STAGED} holds a copy of {proposal} under an old name: nothing of it is filed until a start of teamd has turned it, whose log names why one could not be"
+            )));
+        }
+        Ok(())
+    }
+
     pub fn topics(&self, project: &str) -> Result<Vec<String>, Error> {
         Ok(self.topic_notes(project)?.into_keys().collect())
     }
@@ -256,9 +282,7 @@ impl Filing<'_> {
         proposal: &ProposalId,
         project: &str,
     ) -> Result<Option<(Memory, Place, PathBuf)>, Error> {
-        if let Some(error) = self.turn(Some(proposal))?.remove(proposal) {
-            return Err(error);
-        }
+        self.no_old_copy(proposal)?;
         let Some(text) = self.text(&staged(proposal))? else {
             return Ok(None);
         };
@@ -343,16 +367,18 @@ impl Filing<'_> {
             }
         };
         Err(refused(format!(
-            "{} {why}: read both, and drop {proposal}, which removes its staged copy and puts the index right",
-            filed.display()
+            "{} {why}: read both, and {}",
+            filed.display(),
+            remedy(proposal)
         )))
     }
 
     fn untaken(&self, proposal: &ProposalId, filed: &Path, memory: &Memory) -> Result<(), Error> {
         if self.text(filed)?.is_some_and(|there| there != memory.text) {
             return Err(refused(format!(
-                "{} is there already: read both, and drop {proposal}, which removes its staged copy and puts the index right",
-                filed.display()
+                "{} is there already: read both, and {}",
+                filed.display(),
+                remedy(proposal)
             )));
         }
         Ok(())
@@ -377,12 +403,11 @@ impl Filing<'_> {
             let Some(there) = self.text(&listing)? else {
                 continue;
             };
-            let line = if listing.ends_with(INDEX) {
-                index_line
-            } else {
-                topic_line
-            };
-            let wanted = replaced(&there, &line(&dropped), &line(&held));
+            let wanted = replaced(
+                &there,
+                &line_in(&listing, &dropped),
+                &line_in(&listing, &held),
+            );
             self.listed(&listing, Some(&there), &wanted)?;
         }
         Ok(())
@@ -453,11 +478,7 @@ impl Filing<'_> {
             let Some(there) = self.text(&listing)? else {
                 continue;
             };
-            let line = if listing.ends_with(INDEX) {
-                index_line(memory)
-            } else {
-                topic_line(memory)
-            };
+            let line = line_in(&listing, memory);
             self.listed(&listing, Some(&there), &relisted(&there, name, &line))?;
         }
         Ok(())

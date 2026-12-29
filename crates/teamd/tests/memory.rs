@@ -2096,8 +2096,16 @@ fn a_start_removes_the_staged_copy_of_a_proposal_not_approved_whose_record_does_
     let home = Home::new(&[opened("T7"), proposed(FACT_ID, "fact", FACT)]);
     home.body(FACT);
     home.stage(FACT_ID, "no record", &by_approve(FACT));
+    let marked = format!("{FACT_ID}=.mark");
+    fs::create_dir(
+        home.records()
+            .join(format!(".scratch/memory-filing/{marked}")),
+    )
+    .expect("a directory no file removal takes");
     let _served = home.serve();
-    until("the staged copy is removed", || home.staged().is_empty());
+    until("the staged copy is removed", || {
+        home.staged() == [marked.clone()]
+    });
 }
 
 #[test]
@@ -3497,6 +3505,27 @@ fn revise_run_again_files_a_rule_it_approved_and_could_not_file() {
         "filed r-1 as memory/proj/one.md: already done"
     );
     assert_eq!(home.text("memory/proj/one.md"), None);
+}
+
+#[test]
+fn revise_turns_no_old_staged_copy_and_files_no_rule_from_one() {
+    let (home, served) = rule_home(&[]);
+    home.with_directory_closed(|| served.revise("file\tr-1\tindex\n", &[]))
+        .expect_err("the filing fails");
+    fs::remove_file(home.records().join(".scratch/memory-filing/r-1.json")).expect("the record");
+    fs::rename(
+        home.records().join(".scratch/memory-filing/r-1.md"),
+        home.records().join(".scratch/memory-filing/r-1@ci.md"),
+    )
+    .expect("the old name");
+    let before = tree(&home);
+
+    for dry_run in [true, false] {
+        let refused = said(served.revise_as("T7", "file\tr-1\tindex\n", &[], dry_run));
+        assert!(refused.contains("old name"), "{refused}");
+        assert_eq!(tree(&home), before);
+        assert_eq!(home.staged(), ["r-1@ci.md"]);
+    }
 }
 
 #[test]
