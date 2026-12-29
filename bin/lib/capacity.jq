@@ -898,8 +898,8 @@ def capacity_room($s; $current; $r; $reserved):
 #                      kernel counts those files as the slice's use, so a limit that also lost
 #                      them to the others would count them twice and put the slice over it, where
 #                      each program it starts is slowed. While the slice uses more than its part,
-#                      never below that use, so a drop reclaims through stops and stows, never by
-#                      throttling live sessions, and lowered as the use falls
+#                      never below the lower of that use and its MemoryHigh before, so a drop
+#                      reclaims through stops and stows, and lowered as the use falls
 #   memory_max         max(memory_high, current) + 1 GiB, so a drop never kills a worker
 def level_limits($state; $current; $previous):
   $state.settings as $s | $state.budget as $budget | $state.reading as $r
