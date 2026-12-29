@@ -19,7 +19,7 @@ Checking MCP server health…
 
 claude.ai Claude Docs: https://api.anthropic.com/v1/pages/mcp - ✔ Connected
 plugin:mongodb-atlas:mongodb-atlas: https://mcp.mongodb.com/ (HTTP) - ! Needs authentication
-codegraph: codegraph serve --mcp - ✔ Connected
+codesearch: codesearch serve --mcp - ✔ Connected
 vercel: https://mcp.vercel.com (HTTP) - ✔ Connected
 resend: https://mcp.resend.com/mcp (HTTP) - ✔ Connected
 playwright: npx -y @playwright/mcp@0.0.83 - ✗ Failed to connect
@@ -323,7 +323,7 @@ denied() {
   printf '%s\n' 'claude.ai Gmail: https://gmail.mcp.claude.com/mcp - ✔ Connected' >>"$BATS_TEST_TMPDIR/mcp-list.txt"
   run_bin -0 claude-coordinator
   assert_equal "$(cat "$STUB_CALLS/claude.mcp-cwd")" "$TEAM_HOME"
-  assert_equal "$(denied)" "$(printf '%s\n' 'claude.ai Claude Docs' 'claude.ai Gmail' codegraph playwright \
+  assert_equal "$(denied)" "$(printf '%s\n' 'claude.ai Claude Docs' 'claude.ai Gmail' codesearch playwright \
     plugin:mongodb-atlas:mongodb-atlas resend vercel)"
   # Its toolkit keeps no connector, by Daniel's choice of 2026-10-27: its records stay in local
   # files and the team home.
@@ -401,7 +401,7 @@ JSON
 }
 
 @test "a list it cannot read refuses the launch, naming its first line, so a changed format never starts it with every server" {
-  printf '%s\n' '' 'Checking MCP server health…' '' '✔ codegraph (codegraph serve --mcp)' \
+  printf '%s\n' '' 'Checking MCP server health…' '' '✔ codesearch (codesearch serve --mcp)' \
     '✔ vercel (https://mcp.vercel.com)' >"$BATS_TEST_TMPDIR/mcp-list.txt"
   run_bin -1 --separate-stderr claude-coordinator
   assert_equal "$stderr" "claude-coordinator: claude mcp list printed lines but named no server in its format (\"<name>: <what it runs> - <health>\"), so the servers to deny are unknown; its first line: Checking MCP server health…"
@@ -409,7 +409,7 @@ JSON
   assert_equal "$(find "$HOME/.local/state/agent-team" -name 'coordinator.settings.json*')" ""
   # One server it reads is enough: the lines it cannot read are not servers.
   printf '%s\n' 'Checking MCP server health…' '' 'vercel: https://mcp.vercel.com (HTTP) - ✔ Connected' \
-    '✔ codegraph (codegraph serve --mcp)' >"$BATS_TEST_TMPDIR/mcp-list.txt"
+    '✔ codesearch (codesearch serve --mcp)' >"$BATS_TEST_TMPDIR/mcp-list.txt"
   run_bin -0 claude-coordinator
   assert_equal "$(denied)" vercel
 }

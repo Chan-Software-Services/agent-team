@@ -1356,7 +1356,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/hooks/assistant-discord-guard` | `retires` | `harness` | 6 | Step 6 retires the channel plugin, so a session has no door tool to guard; a session's post is a typed command, and the door's channel allow-list is its own config (`bin/lib/discord-channels`) |
 | `bin/hooks/assistant-stop` | `retires` | `harness` | 6 | The assistant wakes on its items instead |
 | `bin/hooks/axi-banner` | `harness-claude-code` | `harness` | 5c | inject-context |
-| `bin/hooks/codegraph-sync` | `retires` | `harness` | 5c | An exit 0 shim for the sessions launched before T1012's first phase; its second phase removes it |
 | `bin/hooks/command-guard` | `retires` | `harness` | 8 | On Linux, as [What the kernel cannot hold](#what-the-kernel-cannot-hold) says; macOS keeps it until its confinement is decided |
 | `bin/hooks/compact-hold` | `harness-claude-code` | `harness` | 5c | The compaction operation |
 | `bin/hooks/denial-log` | `harness-claude-code` | `harness` | 5c | Reports each denial, which `teamd` logs as `denied` |

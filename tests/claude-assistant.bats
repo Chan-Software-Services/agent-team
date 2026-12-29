@@ -25,7 +25,7 @@ Checking MCP server health…
 claude.ai Claude Docs: https://api.anthropic.com/v1/pages/mcp - ✔ Connected
 plugin:discord:discord: bun run start - ✔ Connected
 plugin:mongodb-atlas:mongodb-atlas: https://mcp.mongodb.com/ (HTTP) - ! Needs authentication
-codegraph: codegraph serve --mcp - ✔ Connected
+codesearch: codesearch serve --mcp - ✔ Connected
 vercel: https://mcp.vercel.com (HTTP) - ✔ Connected
 TXT
   stub_script claude <<'EOF'
@@ -293,7 +293,7 @@ assert_nothing_written() {
   run_bin -0 claude-assistant
   assert_equal "$(jq -c . "$state/assistant.mcp.json")" '{"mcpServers":{}}'
   assert_equal "$(jq -r '.deniedMcpServers[].serverName' "$state/assistant.settings.json" | sort)" \
-    "$(printf '%s\n' 'claude.ai Claude Docs' codegraph plugin:mongodb-atlas:mongodb-atlas vercel)"
+    "$(printf '%s\n' 'claude.ai Claude Docs' codesearch plugin:mongodb-atlas:mongodb-atlas vercel)"
 }
 
 @test "its settings keep the coordinator's keys and compaction and name no model or effort, and with no models.toml its launch names none" {
@@ -650,7 +650,7 @@ load_check_argv() {
     "$(jq -cn --arg hooks "$REPO_ROOT/bin/hooks" '[["\"\($hooks)/axi-banner\" chrome-devtools-axi", 10]]')"
   jq -e '[.. | strings | select(test("assistant-stop|assistant-digest"))] == []' "$settings" >/dev/null
   assert_equal "$(jq -r '.deniedMcpServers[].serverName' "$settings" | sort)" \
-    "$(printf '%s\n' 'claude.ai Claude Docs' codegraph plugin:discord:discord plugin:mongodb-atlas:mongodb-atlas vercel)"
+    "$(printf '%s\n' 'claude.ai Claude Docs' codesearch plugin:discord:discord plugin:mongodb-atlas:mongodb-atlas vercel)"
   assert_equal "$(jq -c . "$state/assistant-load-check.mcp.json")" '{"mcpServers":{}}'
   # Nothing of the live assistant's: its settings, its MCP config and its Discord state.
   [[ ! -e $discord_state && ! -e $state/assistant.settings.json && ! -e $state/assistant.mcp.json ]]

@@ -1392,7 +1392,6 @@ planner,reviewer env PIP_CACHE_DIR @SESSION_CACHE@/pip
 planner,reviewer env UV_CACHE_DIR @SESSION_CACHE@/uv
 planner,reviewer env RUSTC_WRAPPER
 planner,reviewer env SCCACHE_SERVER_UDS @SESSION_TMP@/sccache.sock
-planner,reviewer env CODEGRAPH_TELEMETRY 0
 planner,reviewer env DO_NOT_TRACK 1
 planner,reviewer env PLAYWRIGHT_BROWSERS_PATH ~/.cache/ms-playwright
 planner,reviewer env RUSTUP_HOME ~/.rustup'
@@ -1422,7 +1421,7 @@ planner,reviewer env RUSTUP_HOME ~/.rustup'
   assert_equal "$(jq -c .env "$SFILE")" "$(jq -cn --arg t "$STMP" --arg c "$cache" --arg h "$HOME" '{XDG_CACHE_HOME: $c,
     npm_config_cache: "\($c)/npm", npm_config_store_dir: "\($c)/pnpm-store", GOMODCACHE: "\($c)/go-mod",
     CARGO_HOME: "\($c)/cargo", PIP_CACHE_DIR: "\($c)/pip", UV_CACHE_DIR: "\($c)/uv", RUSTC_WRAPPER: "",
-    SCCACHE_SERVER_UDS: "\($t)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($h)/.cache/ms-playwright",
+    SCCACHE_SERVER_UDS: "\($t)/sccache.sock", DO_NOT_TRACK: "1",PLAYWRIGHT_BROWSERS_PATH: "\($h)/.cache/ms-playwright",
     RUSTUP_HOME: "\($h)/.rustup"}')"
   # The rest of the file is today's, version 1 still, and the job tmp joins only by job.
   assert_equal "$(jq -c 'del(.shell, .role, .writes, .env)' "$SFILE")" "$(jq -cn --arg task "$TASK" --arg home "$HOME" \

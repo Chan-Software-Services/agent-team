@@ -22,7 +22,7 @@ guarded() {
 # do.
 user_settings() {
   jq -n '{hooks: {SessionStart: [$ARGS.positional[] | {matcher: "", hooks: [{type: "command", command: ., timeout: 10}]}],
-    UserPromptSubmit: [{hooks: [{type: "command", command: "codegraph prompt-hook"}]}]}}' --args "$@" \
+    UserPromptSubmit: [{hooks: [{type: "command", command: "team hook consult-record"}]}]}}' --args "$@" \
     >"$HOME/.claude/settings.json"
 }
 

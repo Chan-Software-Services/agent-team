@@ -244,11 +244,6 @@ ledger.jsonl: a record
 sops/machine-setup.md: a record"
 }
 
-# A worktree made before the team dropped CodeGraph (T1012) may still hold its index, about 100 MB.
-@test "a leftover CodeGraph index at the root is ignored" {
-  run -0 git -C "${REPO_ROOT:?}" check-ignore .codegraph/codegraph.db
-}
-
 # The toolchain rustup installs in every checkout: the pinned stable release, with the components
 # rust-analyzer resolves the standard library with and the check runs.
 @test "rust-toolchain.toml pins Rust 1.100.0, the minimal profile, rustfmt, clippy, rust-analyzer and rust-src" {
@@ -1757,12 +1752,12 @@ skill_shell_files() {
 }
 
 # The tools the sessions run send usage data off the machine unless told not to (T43's audit):
-# lavish-axi's analytics, codegraph's telemetry and Chrome DevTools MCP's Google usage statistics.
+# lavish-axi's analytics and Chrome DevTools MCP's Google usage statistics.
 @test "the worker, coordinator and assistant settings turn off the tools' telemetry" {
   local file
   for file in "${SETTINGS[@]}"; do
-    assert_equal "$(jq -c '.env | {LAVISH_AXI_TELEMETRY, CODEGRAPH_TELEMETRY, CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS}' "$REPO_ROOT/$file")" \
-      '{"LAVISH_AXI_TELEMETRY":"0","CODEGRAPH_TELEMETRY":"0","CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS":"1"}'
+    assert_equal "$(jq -c '.env | {LAVISH_AXI_TELEMETRY, CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS}' "$REPO_ROOT/$file")" \
+      '{"LAVISH_AXI_TELEMETRY":"0","CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS":"1"}'
   done
 }
 

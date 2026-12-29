@@ -15,9 +15,8 @@
 # a file or directory of the tree outside crates/ is one the crate reads; the root itself is no
 # read, as "../.." names it only to join the rest on it. A file read must match the Rust paths, and
 # a directory read (a jq -L or TEAM_LIB directory, whose files are not named) at least one file
-# under it, the .git, target, node_modules, .scratch, .claude and .codegraph directories apart: a
-# directory the Rust paths name in part is one they name, and which of its files a crate reads is
-# review's.
+# under it, the .git, target, node_modules, .scratch and .claude directories apart: a directory the
+# Rust paths name in part is one they name, and which of its files a crate reads is review's.
 # It is blind to a path built at run time (a join of two literals, a format!), to a block comment
 # that holds a quote (it does not know /* */, so it takes that quote to open a string that closes at
 # the next quote, and the pairing of every later string in the file is off), to a file that a script
@@ -59,7 +58,7 @@ paths=$(sed -n "s/^rust_paths='\(.*\)'\$/\1/p" tests/run)
 
 listing=$(team_mktemp)
 sources=$(team_mktemp)
-find . \( -name .git -o -name target -o -name node_modules -o -name .scratch -o -name .claude -o -name .codegraph \) -prune \
+find . \( -name .git -o -name target -o -name node_modules -o -name .scratch -o -name .claude \) -prune \
   -o -type f -print | LC_ALL=C sort | sed 's|^\./||' >"$listing"
 grep -E '^crates/.*\.rs$' "$listing" >"$sources" || (($? == 1))
 mapfile -t source_files <"$sources"

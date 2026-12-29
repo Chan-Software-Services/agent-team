@@ -32,13 +32,13 @@
 {"ts":"2026-10-28T01:00:00Z","task":"T100","event":"launch","role":"planner","session":"p1000001","worktree":"/home/danielc/wt/x","toolkits":[]}
 {"ts":"2026-10-28T01:30:00Z","task":"T100","event":"done","role":"planner","session":"p1000001"}
 {"ts":"2026-10-28T01:40:00Z","task":"T100","event":"plan-approved","by":"coordinator"}
-{"ts":"2026-10-28T02:00:00Z","task":"T100","event":"launch","role":"builder","session":"b1000001","worktree":"/home/danielc/wt/x","toolkits":["codegraph"]}
+{"ts":"2026-10-28T02:00:00Z","task":"T100","event":"launch","role":"builder","session":"b1000001","worktree":"/home/danielc/wt/x","toolkits":["rust"]}
 {"ts":"2026-10-28T03:00:00Z","task":"T100","event":"done","role":"builder","session":"b1000001"}
-{"ts":"2026-10-28T03:00:00Z","task":"T100","event":"launch","role":"reviewer","session":"r1000001","worktree":"/home/danielc/wt/x","toolkits":["codegraph"]}
+{"ts":"2026-10-28T03:00:00Z","task":"T100","event":"launch","role":"reviewer","session":"r1000001","worktree":"/home/danielc/wt/x","toolkits":["rust"]}
 {"ts":"2026-10-28T03:40:00Z","task":"T100","event":"review","verdict":"findings","head":"aaaaaaa"}
 {"ts":"2026-10-28T04:30:00Z","task":"T100","event":"gate-run","run":"R1","head":"bbbbbbb","outcome":"pushed","cause":"review","minutes":{"review":5,"test":15}}
 {"ts":"2026-10-28T05:00:00Z","task":"T100","event":"done","role":"builder","session":"b1000001"}
-{"ts":"2026-10-28T05:00:00Z","task":"T100","event":"launch","role":"reviewer","session":"r1000002","worktree":"/home/danielc/wt/x","toolkits":["codegraph","browser","codegraph"]}
+{"ts":"2026-10-28T05:00:00Z","task":"T100","event":"launch","role":"reviewer","session":"r1000002","worktree":"/home/danielc/wt/x","toolkits":["rust","browser","rust"]}
 {"ts":"2026-10-28T05:20:00Z","task":"T100","event":"review","verdict":"findings","head":"aaaaaaa"}
 {"ts":"2026-10-28T05:20:00Z","task":"T100","event":"done","role":"reviewer","session":"r1000002"}
 {"ts":"2026-10-28T07:00:00Z","task":"T100","event":"done","role":"builder","session":"b1000001"}
@@ -50,8 +50,8 @@
 {"ts":"2026-10-28T09:10:00Z","task":"T100","event":"merged","pr":9,"merge":"m","head":"h","by":"team-merge"}
 {"ts":"2026-10-28T09:10:00Z","task":"T100","event":"closed","archive":[],"returned":[],"kept":[]}
 {"ts":"2026-10-28T10:00:00Z","task":"T101","event":"opened","project":"conventioner","path":"small","type":"feat","title":"T101 fixture","branch":"feat/T101-fixture","base":"dev","base_sha":"0123456789abcdef","worktree":"/home/danielc/wt/T101"}
-{"ts":"2026-10-28T10:00:00Z","task":"T101","event":"launch","role":"builder","session":"b1010001","worktree":"/home/danielc/wt/x","toolkits":["codegraph"],"model":"claude-sonnet-5-5"}
-{"ts":"2026-10-28T11:00:00Z","task":"T101","event":"launch","role":"builder","session":"b1010002","worktree":"/home/danielc/wt/x","toolkits":["codegraph"]}
+{"ts":"2026-10-28T10:00:00Z","task":"T101","event":"launch","role":"builder","session":"b1010001","worktree":"/home/danielc/wt/x","toolkits":["rust"],"model":"claude-sonnet-5-5"}
+{"ts":"2026-10-28T11:00:00Z","task":"T101","event":"launch","role":"builder","session":"b1010002","worktree":"/home/danielc/wt/x","toolkits":["rust"]}
 {"ts":"2026-10-28T11:20:00Z","task":"T101","event":"ticket-done","ticket":"01","commits":["ccccccc"]}
 {"ts":"2026-10-28T11:46:00Z","task":"T101","event":"done","role":"builder","session":"b1010002"}
 {"ts":"2026-10-28T12:00:00Z","task":"T101","event":"launch","role":"builder","session":"b1010003","worktree":"/home/danielc/wt/x"}

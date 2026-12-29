@@ -79,8 +79,7 @@ planner,reviewer env RUSTC_WRAPPER
 # this socket, in its own confinement and cache, never on the machine's TCP port, where a builder's
 # compile would reach it and have a confined session's server serve and cache it.
 planner,reviewer env SCCACHE_SERVER_UDS @SESSION_TMP@/sccache.sock
-# A by-hand codegraph call writes no telemetry or cache under ~/.codegraph/.
-planner,reviewer env CODEGRAPH_TELEMETRY 0
+# A tool that honours it sends no usage data off the machine.
 planner,reviewer env DO_NOT_TRACK 1
 # The installed browsers are still read from the real cache, and the toolchain from the real
 # ~/.rustup once CARGO_HOME has moved. On macOS, once its Seatbelt switch is on, confine.py

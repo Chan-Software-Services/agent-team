@@ -58,7 +58,7 @@ fn the_fake_records_each_operation() {
         fake.runtime_dir(),
         fake.temp_dir(),
     );
-    assert_eq!(fake.find_program("codegraph"), None);
+    assert_eq!(fake.find_program("jq"), None);
     let _ = fake.capabilities();
     let service = spec("teamd");
     fake.service_install(&service).expect("an install");
@@ -125,7 +125,7 @@ fn the_fake_records_each_operation() {
             Operation::RuntimeDir,
             Operation::TempDir,
             Operation::FindProgram {
-                name: "codegraph".to_owned()
+                name: "jq".to_owned()
             },
             Operation::Capabilities,
             Operation::ServiceInstall { spec: service },
