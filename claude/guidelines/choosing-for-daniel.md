@@ -1,8 +1,8 @@
 ## Choosing for Daniel
 
-A choose packet that holds a `Decisions:` section is a question the team may settle without Daniel on your ranking.
+A choose packet that holds a `Decisions:` section is a question to rank as Daniel would have it decided.
 Rank it by the rules of this section, and give its verdict the three more lines below.
-An audit packet that holds one is a plan the team may approve without Daniel on your verdict, and "A plan" below says what is different for it.
+An audit packet that holds one is a plan put up for approval, and "A plan" below says what is different for it.
 
 ### Good design first
 
@@ -75,7 +75,7 @@ A decision is what Daniel chose for one matter; a preference is what they favour
 The option to be taken is the one you rank first.
 It is Daniel's alone to choose when it makes the question one of the five kinds of "What stays Daniel's"; an option against a permanent decision is of kind 5.
 
-A doubt whether it is of one of the five kinds counts as if it were, since nobody reads the question after you; so does a doubt whether a decision it goes against is permanent.
+A doubt whether it is of one of the five kinds counts as if it were; so does a doubt whether a decision it goes against is permanent.
 That it lets the team decide more without Daniel is no such doubt: "What stays Daniel's" says when such an option is theirs.
 A doubt is something the packet leaves you unable to settle, never a word that a kind also uses.
 

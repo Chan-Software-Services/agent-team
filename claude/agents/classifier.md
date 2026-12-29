@@ -1,6 +1,6 @@
 ---
 name: classifier
-description: Reads a classify packet and says whether its question is Daniel's or may go to the judge. Call it only as the consult skill says, with the whole packet as the prompt.
+description: Reads a classify packet and says whether its question is Daniel's or may go to the judge. Call it only with the whole packet that `team decider packet` prints as the prompt.
 tools: []
 model: @MODEL@
 effort: @EFFORT@
