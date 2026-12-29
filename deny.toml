@@ -1,7 +1,7 @@
 # The dependency policy, for cargo-deny 0.20.2 (tools.lock's pin): tests/run rust runs
 # `cargo-deny --locked --config deny.toml check` on the workspace, so a crate outside it fails the
 # check. A crate is added only by a ticket that names it. Guarded
-# (bin/lib/guarded): the post of a merge that changes this file names it to Daniel.
+# (bin/lib/guarded): a merge's post names the guarded paths to Daniel, at most five and how many more.
 
 [advisories]
 # A vulnerability always fails. An unsound crate fails too, a yanked version fails, and an
