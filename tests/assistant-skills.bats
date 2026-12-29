@@ -121,7 +121,7 @@ holds_spans() {
     "team owe add - \"the summary of a walk of <n> waiting items (<their short names>)\" --where <the walk's thread id> --review" \
     "team owe add T<n> \"Tell Daniel what H<n> (<item>) became\" --where <the walk's thread id> --until \"handoff H<n> answered\"" \
     'team owe done' 'team-assistant thread --close' 'ASSISTANT H<n> decision' \
-    'team inbox --json' merge-ready pending_asks pr.state pr.merge_authority.words[0].facts.approval.ts unblocks interview walk fetch_messages; do
+    'team inbox --json' pending_asks unblocks interview walk fetch_messages; do
     grep -qF -- "$span" <<<"$spans" || missing+=("$span")
   done
   assert_equal "$(printf '%s\n' "${missing[@]}")" ""
@@ -134,12 +134,6 @@ holds_spans() {
   grep -qF 'for an interview, while its `interview` is not null' "$walk"
   if grep -nF '`planning`' "$walk"; then
     echo "the skill re-checks an interview by its phase" >&2
-    return 1
-  fi
-  # A PR is re-checked by when its latest word was given, never by merge_approved, which stays true
-  # once any word is given, though a review since asks for it again.
-  if grep -nF merge_approved "$walk"; then
-    echo "the skill re-checks a PR on merge_approved" >&2
     return 1
   fi
   grep -qx '## Starting again' "$walk"

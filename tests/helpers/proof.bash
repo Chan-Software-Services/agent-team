@@ -33,7 +33,8 @@ proof_commit() {
 
 # merge_proof <path> <text>: team-merge's T14 with <path> committed to its branch on proj's origin
 # (made as with_local_checks makes it) from a clone of its own, $BATS_TEST_TMPDIR/author, the new
-# head $head being the PR's, PR #5 green on it and listing <path> alone; wt names the clone.
+# head $head being the PR's, reviewed and PR #5 green on it, listing <path> alone, which the plan's
+# scope takes in; wt names the clone.
 merge_proof() {
   local origin=$BATS_TEST_TMPDIR/origin/proj.git
   if [[ ! -d $origin ]]; then make_repo proj dev >/dev/null; fi
@@ -46,6 +47,8 @@ merge_proof() {
   head=$sha
   green_pr
   files "$1"
+  scope src/ docs/
+  passed
 }
 
 # proof_audit <task> <path> <stronger> [<blob> [<claim edit>]]: the audit of <path> at the

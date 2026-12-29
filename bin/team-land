@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Land one pull request through its base's merge queue: enqueue it, post agent-review on each trial
 # commit the queue builds for it, wait on that commit's checks, and end once the queue merged it,
-# dropped it, or the deadline came. It is the landing alone, with no merge word and no ledger
-# event but trial-unmarked and trial-marked (below): team-merge is how the coordinator merges, and
-# runs this on a base with a queue.
+# dropped it, or the deadline came. It is the landing alone: it reads no gate of the merge itself
+# and logs no ledger event but trial-unmarked and trial-marked (below). team-merge is how a PR
+# merges, and runs this on a base with a queue.
 #
 # Usage: team-land [--task T<n>] <pr url> <head>
 #   pr url  https://github.com/<owner>/<name>/pull/<n>, in a registered project's repo
 #   head    the full 40-hex sha of the PR's head to land, the reviewed one
-#   --task  the task whose merge word the landing stands on, which team-merge gives: before
+#   --task  the task whose merge the landing is, whose gates team-merge reads: before
 #           agent-review goes on a trial commit, team-merge T<n> --pr <pr url> --holds <head> must
-#           say the word and the checks still hold
+#           say the gates and the checks still hold
 # Refused, exit 1, before it reads or changes anything, with no JSON: a worker session (an
 # AGENT_TEAM_ROLE but coordinator; worker_refusal in bin/lib/team.sh), a PR in no registered
 # project's repo (registered_pr there), and a project whose bar cannot be read (own_bar there);
@@ -23,8 +23,8 @@
 #   and expectedHeadOid <head>, which errors where gh pr merge would turn auto-merge on; a PR
 #   already in the queue is not enqueued again; an enqueue GitHub refuses ends it, refused;
 #   on each trial commit the entry names (its headCommit), once per sha, with --task it first
-#   holds the merge again (team-merge --holds): a merge that no longer holds (exit 1: the word
-#   withdrawn, a later review with findings, a check gone) has the PR taken out of the queue
+#   holds the merge again (team-merge --holds): a merge that no longer holds (exit 1: merges
+#   stopped, a later review with findings, a check gone) has the PR taken out of the queue
 #   (GraphQL's dequeuePullRequest; dequeue_pr in bin/lib/team.sh) and ends it, dequeued, and one
 #   that cannot be told now (exit 75, or any other exit but 0 and 1, a team-merge that could not
 #   run) is said and held again at each look, nothing posted;

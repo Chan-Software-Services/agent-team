@@ -420,8 +420,8 @@ log_event() {
 }
 
 # Four tasks of home with a worktree and a spec each: T1 open, T2 whose closed is its last event, T3
-# whose closed is followed by events, an opened among them, and T4, closed, which withdrew the
-# default merge word.
+# whose closed is followed by events, an opened among them, and T4, closed, which logged
+# Daniel's stop of its merge.
 open_and_closed_tasks() {
   local n
   for n in 1 2 3 4; do

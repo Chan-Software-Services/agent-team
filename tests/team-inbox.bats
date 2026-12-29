@@ -39,8 +39,8 @@ setup() {
 
 # A ledger with something of every kind waiting, and as much that does not: T3's two open asks
 # (one with its question's message, one logged by hand) and its settled one, T5's ask with no
-# thread to link, T4's PR ready to merge, T6's in review, T8's approved, T9's interview, T10's
-# finished one, and closed T11's ask.
+# thread to link, T4's ask that names its PR, T9's interview, T10's finished one, and closed T11's
+# ask. No PR waits: T4's and T8's, passed, merge on their gates, and T6's is in review.
 waiting_ledger() {
   opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T3","event":"conversation","conversation":"3333"}' \
@@ -53,7 +53,8 @@ waiting_ledger() {
   opened T4 "Four" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T4","event":"conversation","conversation":"4444"}' \
     '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"abc1234def"}' \
-    '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}'
+    '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}' \
+    '{"task":"T4","event":"asked","id":"export","text":"Keep the export of https://github.com/owner/proj/pull/4?"}'
   opened T6 "Six" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T6","event":"pr","url":"https://github.com/owner/proj/pull/6","head":"6666666aaa"}'
   opened T8 "Eight" >>"$TEAM_HOME/ledger.jsonl"
@@ -151,13 +152,14 @@ Nothing waits on you."
   [[ ! -e $TEAM_HOME/waiting.json && ! -e $DISCORD_STUB_DIR/calls.jsonl ]]
 }
 
-@test "it numbers each open task's unsettled asks with their links, its PRs ready to merge and its interviews under way" {
+@test "it numbers each open task's unsettled asks with their links and its interviews under way" {
   waiting_ledger
   run_bin -0 --separate-stderr team inbox
   assert_equal "$output" "wrote waiting.md: 5 items"
   assert_equal "$stderr" ""
-  # T4's PR, which holds its task and a merge, leads; the rest each hold a task, all asked at once.
-  assert_equal "$(waiting_items_shown)" "- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
+  # T4's ask, which holds its task and names its PR, leads; the rest each hold a task, all asked at
+  # once.
+  assert_equal "$(waiting_items_shown)" "- **1** T4 export: Keep the export of https://github.com/owner/proj/pull/4? <#4444> - unblocks 2 (1 task, 1 PR)
 - **2** T3 plan: Approve the plan? <https://discord.com/channels/$INBOX_GUILD/3333/1564000000000000003> - unblocks 1 (1 task)
 - **3** T3 port: Which port? <#3333> - unblocks 1 (1 task)
 - **4** T5 keep: Keep it? - unblocks 1 (1 task)
@@ -167,7 +169,7 @@ $RANKED"
   # waiting.md shows them.
   run_bin -0 team inbox --json
   assert_equal "$(jq -c '.items[0], .items[1], .items[4]' <<<"$output")" \
-    "{\"number\":1,\"item\":\"request/pr/https://github.com/owner/proj/pull/4\",\"key\":\"pr https://github.com/owner/proj/pull/4\",\"rule\":\"merge-ready\",\"task\":\"T4\",\"text\":\"T4 Four: ready to merge at abc1234\",\"link\":\"https://github.com/owner/proj/pull/4\",\"since\":\"2026-10-01T11:00:00Z\",\"unblocks\":{\"tasks\":1,\"tickets\":0,\"prs\":1},\"name\":\"pr T4 https://github.com/owner/proj/pull/4 at abc1234\",\"line\":\"- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)\"}
+    "{\"number\":1,\"item\":\"request/T4/export/2026-10-01T11:00:00Z\",\"key\":\"ask T4 export 2026-10-01T11:00:00Z\",\"rule\":\"ask\",\"task\":\"T4\",\"text\":\"T4 export: Keep the export of https://github.com/owner/proj/pull/4?\",\"link\":\"#4444\",\"since\":\"2026-10-01T11:00:00Z\",\"unblocks\":{\"tasks\":1,\"tickets\":0,\"prs\":1},\"name\":\"ask T4 export\",\"line\":\"- **1** T4 export: Keep the export of https://github.com/owner/proj/pull/4? <#4444> - unblocks 2 (1 task, 1 PR)\"}
 {\"number\":2,\"item\":\"request/T3/plan/2026-10-01T11:00:00Z\",\"key\":\"ask T3 plan 2026-10-01T11:00:00Z\",\"rule\":\"ask\",\"task\":\"T3\",\"text\":\"T3 plan: Approve the plan?\",\"link\":\"https://discord.com/channels/$INBOX_GUILD/3333/1564000000000000003\",\"since\":\"2026-10-01T11:00:00Z\",\"unblocks\":{\"tasks\":1,\"tickets\":0,\"prs\":0},\"name\":\"ask T3 plan\",\"line\":\"- **2** T3 plan: Approve the plan? <https://discord.com/channels/$INBOX_GUILD/3333/1564000000000000003> - unblocks 1 (1 task)\"}
 {\"number\":5,\"item\":\"request/interview/T9/9999\",\"key\":\"interview T9 9999\",\"rule\":\"interview\",\"task\":\"T9\",\"text\":\"T9 Nine: interview under way\",\"link\":\"#9999\",\"since\":\"2026-10-01T11:00:00Z\",\"unblocks\":{\"tasks\":1,\"tickets\":0,\"prs\":0},\"name\":\"interview T9 9999\",\"line\":\"- **5** T9 Nine: interview under way <#9999> - unblocks 1 (1 task)\"}"
   assert_equal "$(jq -r '.items[] | .line' <<<"$output")" "$(waiting_items_shown | grep '^- ')"
@@ -306,136 +308,66 @@ $RANKED"
 - **3** T25 c: C? - unblocks 1 (1 task)"
 }
 
-@test "a PR ready to merge counts its merge, as does an ask naming it, and a task whose tickets cannot be read counts none" {
+@test "an ask naming a PR ready to merge counts its merge, and a task whose tickets cannot be read counts none" {
   registry
   ready_pr T4 proj 4
   log_events '{"ts":"2026-10-01T12:00:00Z","task":"T4","event":"asked","id":"merge","text":"Merge https://github.com/owner/proj/pull/4?"}'
   ticketed T7 "01-a None" "bad"
   log_events '{"ts":"2026-10-01T10:30:00Z","task":"T7","event":"asked","id":"x","text":"X?"}'
   run_bin -0 team inbox
-  # The PR, its first pr event at 11:00, is older than the ask about it.
-  assert_equal "$(waiting_items_shown | sed -n 1,3p)" "- **1** T4 Task T4: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
-- **2** T4 merge: Merge https://github.com/owner/proj/pull/4? - unblocks 2 (1 task, 1 PR)
-- **3** T7 x: X? - unblocks 1 (1 task)"
+  assert_equal "$(waiting_items_shown | sed -n 1,2p)" "- **1** T4 merge: Merge https://github.com/owner/proj/pull/4? - unblocks 2 (1 task, 1 PR)
+- **2** T7 x: X? - unblocks 1 (1 task)"
 }
 
-@test "an ask naming a PR is listed with the PR, and a merge-approved of it settles both" {
+@test "an ask naming a PR is listed and its PR is not, and a merge-approved of an old ledger settles it" {
   opened T4 "Four" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"abc1234def"}' \
     '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}' \
     '{"task":"T4","event":"asked","id":"merge","text":"Merge https://github.com/owner/proj/pull/4?"}'
   run_bin -0 team inbox
   assert_equal "$(waiting_items_shown)" "- **1** T4 merge: Merge https://github.com/owner/proj/pull/4? - unblocks 2 (1 task, 1 PR)
-- **2** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 $RANKED"
   log_events '{"task":"T4","event":"merge-approved","url":"https://github.com/owner/proj/pull/4","message":"1564000000000000004","head":"abc1234def"}'
   run_bin -0 team inbox
   assert_equal "$(waiting_items_shown)" "Nothing waits on you."
 }
 
-@test "a PR whose latest review, a pass logged through team-log, sent findings back is not ready to merge until a pass sends none" {
-  opened T4 "Four" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"abc1234def"}'
-  local counts='findings=blocking:0,correctness:1,security:0,real-data:0,note-change:0,note-before:0'
-  run_bin -0 team-log T4 review verdict=pass head=abc1234def "$counts" sent_back=1 guarded=none
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown)" "Nothing waits on you."
-  run_bin -0 team-log T4 review verdict=pass head=abc1234def "$counts" sent_back=none guarded=none
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown)" "- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
-$RANKED"
+@test "a PR ready to merge is no item, whatever its approval, a stop of merges or an unreadable registry" {
+  registry
+  approved_pr T4 proj 4
+  approved_pr T6 agent-team 6
+  ready_pr T7 proj 7
+  approved_pr T8 conv 8
+  said merge-default-withdrawn task 1564100000000000001 "$COORDINATOR" T8
+  run_bin -0 --separate-stderr team inbox --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c .items <<<"$output")" '[]'
+  rm "$TEAM_HOME/projects.toml"
+  run_bin -0 --separate-stderr team inbox
+  assert_equal "$output" "wrote waiting.md: 0 items"
+  assert_equal "$stderr" ""
 }
 
-@test "a PR whose head passed only before the PR was opened is not ready to merge until a review of the PR passes" {
-  # A gated project's order: the head is reviewed, then the gate pushes it and opens the PR.
+@test "an interview its plan's approval ended and a closed task leave the list, and what stands keeps its number" {
   opened T4 "Four" >>"$TEAM_HOME/ledger.jsonl"
-  local pr='{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"abc1234def"}'
-  log_events '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}' \
-    '{"task":"T4","event":"gate-run","run":"gate-1","head":"abc1234def","outcome":"pushed"}' \
-    "$pr"
-  local nothing="**Waiting on you**
-Nothing waits on you."
-  run_bin -0 team inbox --lines
-  assert_equal "$output" "$nothing"
-
-  log_events '{"task":"T4","event":"review","head":"abc1234def","verdict":"findings","sent_back":[2]}'
-  run_bin -0 team inbox --lines
-  assert_equal "$output" "$nothing"
-
-  # Reported again after a round that only edited its body: still no review of the PR passed.
-  log_events "$pr"
-  run_bin -0 team inbox --lines
-  assert_equal "$output" "$nothing"
-
-  log_events '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}'
-  run_bin -0 team inbox --lines
-  assert_contains "$output" "T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4>"
-
-  # Logged again over a head a review of the PR passed, a merge of the base's say, it stays ready,
-  # whether or not the URL ends in a slash.
-  log_events '{"task":"T4","event":"review","head":"fed9876cba","verdict":"pass"}' \
-    '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4/","head":"fed9876cba"}'
-  run_bin -0 team inbox --lines
-  assert_contains "$output" "T4 Four: ready to merge at fed9876 <https://github.com/owner/proj/pull/4/>"
-
-  # Another PR takes its place, and no review of that one has passed.
-  log_events '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/9","head":"fed9876cba"}'
-  run_bin -0 team inbox --lines
-  assert_equal "$output" "$nothing"
-}
-
-@test "a merged PR, a later commit under review, and a closed task leave the list, and what stands keeps its number" {
-  opened T4 "Four" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"abc1234def"}' \
-    '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}'
+  log_events '{"task":"T4","event":"asked","id":"a","text":"A?"}'
   opened T6 "Six" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T6","event":"pr","url":"https://github.com/owner/proj/pull/6/","head":"6666666aaa"}' \
-    '{"task":"T6","event":"review","head":"6666666aaa","verdict":"pass"}'
+  log_events '{"task":"T6","event":"asked","id":"b","text":"B?"}'
   opened T9 "Nine" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T9","event":"interview-conversation","conversation":"9999"}'
   run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown)" "- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
-- **2** T6 Six: ready to merge at 6666666 <https://github.com/owner/proj/pull/6/> - unblocks 2 (1 task, 1 PR)
+  assert_equal "$(waiting_items_shown)" "- **1** T4 a: A? - unblocks 1 (1 task)
+- **2** T6 b: B? - unblocks 1 (1 task)
 - **3** T9 Nine: interview under way <#9999> - unblocks 1 (1 task)
 $RANKED"
-  # A PR's key drops its URL's trailing slash.
-  assert_equal "$(numbers | sed -n 2p)" "2 pr https://github.com/owner/proj/pull/6"
-  # Approved at an older head, a PR still waits on Daniel's word for the new one.
-  log_events '{"task":"T4","event":"merge-approved","url":"https://github.com/owner/proj/pull/4","message":"1564000000000000004","head":"abc1234def"}' \
-    '{"task":"T4","event":"merged","pr":4,"merge":"9999999aaa","head":"abc1234def","by":"x","url":"https://github.com/owner/proj/pull/4"}' \
-    '{"task":"T6","event":"merge-approved","url":"https://github.com/owner/proj/pull/6","message":"1564000000000000006","head":"5555555aaa"}' \
+  log_events '{"task":"T4","event":"closed","archive":[],"returned":[],"kept":[]}' \
     '{"task":"T9","event":"plan-approved","by":"Daniel"}'
   run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown)" "- **2** T6 Six: ready to merge at 6666666 <https://github.com/owner/proj/pull/6/> - unblocks 2 (1 task, 1 PR)
+  assert_equal "$(waiting_items_shown)" "- **2** T6 b: B? - unblocks 1 (1 task)
 $RANKED"
   log_events '{"task":"T6","event":"closed","archive":[],"returned":[],"kept":[]}'
   run_bin -0 team inbox
   assert_equal "$(waiting_items_shown)" "Nothing waits on you."
-}
-
-@test "a PR whose per-head word stands through a passing review of a new head is left out, and a review that found something after the word lists it" {
-  opened T4 "Four" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"abc1234def"}' \
-    '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}' \
-    '{"task":"T4","event":"merge-approved","url":"https://github.com/owner/proj/pull/4/","message":"1564000000000000004","head":"abc1234def"}'
-  opened T6 "Six" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T6","event":"pr","url":"https://github.com/owner/proj/pull/6","head":"6666666aaa"}' \
-    '{"task":"T6","event":"review","head":"6666666aaa","verdict":"pass"}' \
-    '{"task":"T6","event":"merge-approved","url":"https://github.com/owner/proj/pull/6","message":"1564000000000000006","head":"6666666aaa"}'
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown)" "Nothing waits on you."
-
-  # A merge of the base moves each head on: T4's re-review passes, so the word stands; T6's finds
-  # something before it passes, which ends the word, so T6 waits on Daniel's word again.
-  log_events '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"4444444bbb"}' \
-    '{"task":"T4","event":"review","head":"4444444bbb","verdict":"pass"}' \
-    '{"task":"T6","event":"pr","url":"https://github.com/owner/proj/pull/6","head":"7777777bbb"}' \
-    '{"task":"T6","event":"review","head":"7777777bbb","verdict":"findings","sent_back":["1"]}' \
-    '{"task":"T6","event":"pr","url":"https://github.com/owner/proj/pull/6","head":"8888888ccc"}' \
-    '{"task":"T6","event":"review","head":"8888888ccc","verdict":"pass"}'
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown)" "- **1** T6 Six: ready to merge at 8888888 <https://github.com/owner/proj/pull/6> - unblocks 2 (1 task, 1 PR)
-$RANKED"
 }
 
 @test "an item keeps its number while it stands, and a new item takes the lowest number no standing item holds" {
@@ -463,20 +395,6 @@ $RANKED"
 - **3** T3 c: C? <#3333> - unblocks 1 (1 task)
 - **4** T3 e: E? <#3333> - unblocks 1 (1 task)
 $RANKED"
-}
-
-@test "a PR of a moved repo is keyed and linked under its new owner" {
-  opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T3","event":"asked","id":"a","text":"A?"}'
-  opened T4 "Four" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T4","event":"pr","url":"https://github.com/chanjdaniel/Conventioner/pull/4","head":"abc1234def"}' \
-    '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}'
-  assert_equal "$(numbers)" "1 pr https://github.com/Chan-Software-Services/Conventioner/pull/4
-2 ask T3 a 2026-10-01T11:00:00Z"
-  assert_equal "$(waiting_items_shown | sed -n 1p)" \
-    "- **1** T4 Four: ready to merge at abc1234 <https://github.com/Chan-Software-Services/Conventioner/pull/4> - unblocks 2 (1 task, 1 PR)"
-  run_bin -0 team inbox --item 1
-  assert_equal "$output" "pr T4 https://github.com/Chan-Software-Services/Conventioner/pull/4 at abc1234"
 }
 
 @test "a number a post on its way out shows goes to no other item, before the post is logged and after" {
@@ -553,7 +471,7 @@ $RANKED"
   run -1 grep -q '<t:' "$TEAM_HOME/waiting.md"
 }
 
-@test "with no guild kept it links each ask to its thread alone, and names a withdrawal's message in its channel" {
+@test "with no guild kept it links each ask to its thread alone, and names the message of a stop of merges in its channel" {
   rm "$HOME/.local/state/agent-team/inbox.json"
   waiting_ledger
   said merge-default-withdrawn all 1564100000000000001
@@ -561,7 +479,7 @@ $RANKED"
   assert_equal "$stderr" ""
   assert_equal "$(waiting_items_shown | sed -n 2p)" "- **2** T3 plan: Approve the plan? <#3333> - unblocks 1 (1 task)"
   assert_equal "$(waiting_items_shown | tail -n 1)" \
-    "-# Default merge word withdrawn for every project since message 1564100000000000001 in <#$COORDINATOR>"
+    "-# Merges stopped for every project since message 1564100000000000001 in <#$COORDINATOR>"
 }
 
 @test "--post writes the list, then posts it as a new message with the resources line and the foot, pinging no one and previewing nothing" {
@@ -592,26 +510,6 @@ posted https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/156100000000000100
   [[ -f $DISCORD_STUB_DIR/message-$COORDINATOR-1561000000000001001.json ]]
 }
 
-@test "--post shows a PR's latest head, so a head logged after a post shows in the next one and the posted line keeps the head it asked on" {
-  discord_stub
-  opened T4 "Four" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"abc1234def"}' \
-    '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}'
-  run_bin -0 team inbox --post
-  assert_equal "$(last_posted | jq -r '.items[0].line')" "- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)"
-  # A fix logs a new head, and a review of it: the PR keeps its number, and the next list names the
-  # new head.
-  log_events '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"def5678abc"}' \
-    '{"task":"T4","event":"review","head":"def5678abc","verdict":"pass"}'
-  run_bin -0 team inbox --post
-  assert_equal "$(last_posted | jq -r '.items[0].line')" "- **1** T4 Four: ready to merge at def5678 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)"
-  assert_equal "$(logged inbox-posted | jq -r '.items[0].line | capture("at (?<head>[0-9a-f]+) ").head' | paste -sd ' ')" "abc1234 def5678"
-  # A review of a head no pr event logs (a fix after findings) is the head the PR asks on too.
-  log_events '{"task":"T4","event":"review","head":"0123abc9999","verdict":"pass"}'
-  run_bin -0 team inbox --json
-  assert_equal "$(jq -r '.items[0] | "\(.name) | \(.text)"' <<<"$output")" "pr T4 https://github.com/owner/proj/pull/4 at 0123abc | T4 Four: ready to merge at 0123abc"
-}
-
 @test "--post with no guild kept names each message by its id and channel" {
   rm "$HOME/.local/state/agent-team/inbox.json"
   discord_stub
@@ -634,7 +532,7 @@ Resources: manual, full (90%): no reading of the machine's load yet, so no budge
   # A withdrawal's line is no item, so nothing waits still.
   said merge-default-withdrawn all 1564100000000000001
   run_bin -0 team inbox --post
-  assert_equal "$(posted_shown | sed -n 3p)" "-# Default merge word withdrawn for every project since <https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/1564100000000000001>"
+  assert_equal "$(posted_shown | sed -n 3p)" "-# Merges stopped for every project since <https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/1564100000000000001>"
   post_foot "$(posted_shown | tail -n 1)"
 }
 
@@ -684,7 +582,7 @@ digest_parts() {
   printf '%s\n' "**Merged**" "- T2 Two: <https://github.com/owner/proj/pull/2>" "" "Production: all 2 checks up" >"$BATS_TEST_TMPDIR/tail"
 }
 
-DIGEST_FOOT="-# Answer by number in #coordinator, or in the linked thread; the four words count there, not here."
+DIGEST_FOOT="-# Answer by number in #coordinator, or in the linked thread; the three words count there, not here."
 
 @test "--post --assistant posts the head, the digest's waiting lines and the tail in #assistant, and logs inbox-posted with its place" {
   discord_stub
@@ -910,7 +808,7 @@ approved_pr() {
   log_events "{\"task\":\"$1\",\"event\":\"plan-approved\",\"by\":\"coordinator\",\"plan\":{\"tasks/$1/plan.md\":\"0000\"}}"
 }
 
-# said <kind> <scope> <message> [<channel>] [<task>]: Daniel's withdrawal of the default merge word
+# said <kind> <scope> <message> [<channel>] [<task>]: Daniel's stop of merges
 # (merge-default-withdrawn) or its giving back (merge-default-restored) for <scope> (task, a
 # project or all), in #coordinator by default, logged under T4.
 said() {
@@ -918,208 +816,57 @@ said() {
     --arg task "${5:-T4}" '{task: $task, event: $kind, scope: $scope, message: $message, channel: $channel}')"
 }
 
-@test "a PR the default word covers waits on no word of Daniel's, while the team's own project's and one with no approval are listed" {
+@test "each stop of merges that stands is named after the items until it is given back" {
   registry
   approved_pr T4 proj 4
   approved_pr T5 conv 5
-  approved_pr T6 agent-team 6
-  ready_pr T7 proj 7
-  run_bin -0 --separate-stderr team inbox
-  assert_equal "$stderr" ""
-  assert_equal "$(waiting_items_shown)" "- **1** T6 Task T6: ready to merge at abc1234 <https://github.com/owner/agent-team/pull/6> - unblocks 2 (1 task, 1 PR)
-- **2** T7 Task T7: ready to merge at abc1234 <https://github.com/owner/proj/pull/7> - unblocks 2 (1 task, 1 PR)
-$RANKED"
-
-  # A refused default merge comes back as an ask naming the PR's URL, which merge-approved settles.
-  log_events '{"task":"T4","event":"asked","id":"merge-4","text":"Merge https://github.com/owner/proj/pull/4 at abc1234?"}'
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown | head -n 1)" \
-    "- **3** T4 merge-4: Merge https://github.com/owner/proj/pull/4 at abc1234? - unblocks 2 (1 task, 1 PR)"
-  assert_equal "$(waiting_items_shown | grep -c 'pull/4')" 1
-  log_events '{"task":"T4","event":"merge-approved","url":"https://github.com/owner/proj/pull/4","message":"1564000000000000003","head":"abc1234def"}'
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown | grep -c 'pull/4')" 0
-
-  # A review that found a guarded area brings its PR back.
-  log_events '{"task":"T5","event":"review","head":"abc1234def","verdict":"pass","guarded":["ci"],
-    "findings":{"blocking":0,"correctness":0,"security":0,"real-data":0,"note-change":0,"note-before":0}}'
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown | grep 'pull/5')" "- **3** T5 Task T5: ready to merge at abc1234 <https://github.com/owner/conv/pull/5> - unblocks 2 (1 task, 1 PR)"
-}
-
-@test "a PR in the merge queue is left out of the PRs ready to merge, until the queue drops it" {
-  registry
-  ready_pr T7 proj 7
-  ready_pr T8 conv 8
-  # Listed while no word covers it on the ledger, as a PR whose default word was withdrawn since
-  # team-merge queued it would be.
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown | grep -c 'pull/7')" 1
-  log_events '{"task":"T7","event":"queued","url":"https://github.com/owner/proj/pull/7","head":"abc1234def","project":"proj"}'
-  run_bin -0 --separate-stderr team inbox
-  assert_equal "$stderr" ""
-  assert_equal "$(waiting_items_shown | grep -c 'pull/7')" 0
-  assert_equal "$(waiting_items_shown | grep -c 'pull/8')" 1
-  log_events '{"task":"T7","event":"dequeued","url":"https://github.com/owner/proj/pull/7","head":"abc1234def","reason":"GitHub gives no reason"}'
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown | grep -c 'pull/7')" 1
-}
-
-@test "a PR the merge queue dropped for a failure of its own is not listed as ready to merge, until a head is logged after the drop" {
-  registry
-  ready_pr T7 proj 7
-  log_events '{"task":"T7","event":"queued","url":"https://github.com/owner/proj/pull/7","head":"abc1234def","project":"proj"}' \
-    '{"task":"T7","event":"dequeued","url":"https://github.com/owner/proj/pull/7","head":"abc1234def","reason":"GitHub gives no reason",
-      "failed":[{"name":"test","class":"pr","kind":"check","link":"","step":""}]}'
-  # The round is the builder's: Daniel's word on the head that failed its trial merge is not asked
-  # for.
-  run_bin -0 --separate-stderr team inbox
-  assert_equal "$stderr" ""
-  assert_equal "$(waiting_items_shown | grep -c 'pull/7')" 0
-  # The fixed head, reviewed and passed, waits on the word again.
-  log_events '{"task":"T7","event":"pr","url":"https://github.com/owner/proj/pull/7","head":"bcd2345efa"}' \
-    '{"task":"T7","event":"review","head":"bcd2345efa","verdict":"pass","guarded":[],
-      "findings":{"blocking":0,"correctness":0,"security":0,"real-data":0,"note-change":0,"note-before":0}}'
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown | grep -c 'pull/7')" 1
-}
-
-@test "a PR the merge queue dropped for a check the base's rules require is not listed as ready to merge, until it is queued again, and Daniel's word on its head still stands" {
-  registry
-  ready_pr T7 proj 7
-  ready_pr T8 proj 8
-  # T8 has Daniel's per-head word; T7 none, so it waits on one.
-  log_events '{"task":"T8","event":"merge-approved","url":"https://github.com/owner/proj/pull/8","message":"1564000000000000008","head":"abc1234def"}'
-  local pr
-  for pr in 7 8; do
-    log_events "{\"task\":\"T$pr\",\"event\":\"queued\",\"url\":\"https://github.com/owner/proj/pull/$pr\",\"head\":\"abc1234def\",\"project\":\"proj\"}" \
-      "{\"task\":\"T$pr\",\"event\":\"dequeued\",\"url\":\"https://github.com/owner/proj/pull/$pr\",\"head\":\"abc1234def\",
-        \"reason\":\"Analyze (python) never reported on the trial commit, which main's rules require\",
-        \"failed\":[{\"name\":\"Analyze (python)\",\"class\":\"rules\",\"kind\":\"missing\",\"link\":\"\",\"step\":\"\"}]}"
-  done
-  # The fix is the base's rules or a workflow: no word is asked on the PR until it is queued again.
-  run_bin -0 --separate-stderr team inbox
-  assert_equal "$stderr" ""
-  assert_equal "$(waiting_items_shown | grep -c 'pull/[78]')" 0
-  # Queued again once the rules are fixed and dropped for no failure of its own, T7 waits on the
-  # word again, while Daniel's word on T8's same head still stands.
-  for pr in 7 8; do
-    log_events "{\"task\":\"T$pr\",\"event\":\"queued\",\"url\":\"https://github.com/owner/proj/pull/$pr\",\"head\":\"abc1234def\",\"project\":\"proj\"}" \
-      "{\"task\":\"T$pr\",\"event\":\"dequeued\",\"url\":\"https://github.com/owner/proj/pull/$pr\",\"head\":\"abc1234def\",\"reason\":\"GitHub gives no reason\"}"
-  done
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown | grep -c 'pull/7')" 1
-  assert_equal "$(waiting_items_shown | grep -c 'pull/8')" 0
-}
-
-@test "a PR whose queued names a head it has since moved past is listed as ready to merge again, with no dequeued logged" {
-  registry
-  ready_pr T7 proj 7
-  log_events '{"task":"T7","event":"queued","url":"https://github.com/owner/proj/pull/7","head":"abc1234def","project":"proj"}'
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown | grep -c 'pull/7')" 0
-  # A push took it out of the queue while no team-merge waited; its new head is reviewed and passed.
-  log_events '{"task":"T7","event":"pr","url":"https://github.com/owner/proj/pull/7","head":"bcd2345efa"}' \
-    '{"task":"T7","event":"review","head":"bcd2345efa","verdict":"pass","guarded":[],
-      "findings":{"blocking":0,"correctness":0,"security":0,"real-data":0,"note-change":0,"note-before":0}}'
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown | grep -c 'pull/7')" 1
-}
-
-@test "the team's own project's PR is listed whatever approval it has, by its repo or its path as well as by its name" {
-  registry
-  approved_pr T4 proj 4
-  approved_pr T5 conv 5
-  # conv's path is the code checkout the test's teamd runs from, whose origin is proj's repo.
-  export CODE_CHECKOUT
-  # shellcheck disable=SC2030 # each test is a subshell of its own
-  CODE_CHECKOUT=$(make_repo conv)
-  copy_bin "$CODE_CHECKOUT/bin"
-  git -C "${CODE_CHECKOUT:?}" remote set-url origin https://github.com/Owner/proj/
-  teamd_test_stop
-  run_bin -0 --separate-stderr team inbox
-  assert_equal "$stderr" ""
-  assert_equal "$(waiting_items_shown)" "- **1** T4 Task T4: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
-- **2** T5 Task T5: ready to merge at abc1234 <https://github.com/owner/conv/pull/5> - unblocks 2 (1 task, 1 PR)
-$RANKED"
-}
-
-@test "each withdrawal that stands is named after the items, and its PRs are listed until it is given back" {
-  registry
-  approved_pr T4 proj 4
-  approved_pr T5 conv 5
-  log_events '{"task":"T5","event":"conversation","conversation":"5555"}'
+  log_events '{"task":"T5","event":"conversation","conversation":"5555"}' \
+    '{"task":"T5","event":"asked","id":"a","text":"A?"}'
   said merge-default-withdrawn proj 1564100000000000001
   said merge-default-withdrawn task 1564100000000000002 5555 T5
   run_bin -0 --separate-stderr team inbox
   assert_equal "$stderr" ""
   assert_equal "$(waiting_shown)" "**Waiting on you**
-- **1** T4 Task T4: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
-- **2** T5 Task T5: ready to merge at abc1234 <https://github.com/owner/conv/pull/5> - unblocks 2 (1 task, 1 PR)
+- **1** T5 a: A? <#5555> - unblocks 1 (1 task)
 $RANKED
--# Default merge word withdrawn for project proj since <https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/1564100000000000001>
--# Default merge word withdrawn for T5 since <https://discord.com/channels/$INBOX_GUILD/5555/1564100000000000002>"
+-# Merges stopped for project proj since <https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/1564100000000000001>
+-# Merges stopped for T5 since <https://discord.com/channels/$INBOX_GUILD/5555/1564100000000000002>"
   run_bin -0 team inbox --json
   assert_equal "$(jq -c '.withdrawals | map(.task)' <<<"$output")" '["T4","T5"]'
 
-  # T5's giving back leaves proj's withdrawal standing, and T5's PR merges on the default word.
+  # T5's giving back leaves proj's stop standing.
   said merge-default-restored task 1564100000000000003 5555 T5
+  log_events '{"task":"T5","event":"answered","id":"a","answer":"yes"}'
   run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown)" "- **1** T4 Task T4: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
-$RANKED
--# Default merge word withdrawn for project proj since <https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/1564100000000000001>"
+  assert_equal "$(waiting_items_shown)" "Nothing waits on you.
+-# Merges stopped for project proj since <https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/1564100000000000001>"
 
-  # A withdrawal of every project is one line, and a giving back of all ends every withdrawal.
+  # A stop of every project is one line, and a giving back of all ends every stop.
   said merge-default-withdrawn all 1564100000000000004
   run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown)" "- **1** T4 Task T4: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
-- **2** T5 Task T5: ready to merge at abc1234 <https://github.com/owner/conv/pull/5> - unblocks 2 (1 task, 1 PR)
-$RANKED
--# Default merge word withdrawn for every project since <https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/1564100000000000004>"
+  assert_equal "$(waiting_items_shown)" "Nothing waits on you.
+-# Merges stopped for every project since <https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/1564100000000000004>"
   said merge-default-restored all 1564100000000000005
   run_bin -0 team inbox
   assert_equal "$(waiting_shown)" "**Waiting on you**
 Nothing waits on you."
 }
 
-@test "a trip of the circuit breaker is named after the items, linking the reverted PR, and its project's PRs are listed until it is given back" {
+@test "a trip of the circuit breaker is named, linking the reverted PR, until it is given back" {
   registry
   approved_pr T4 proj 4
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown | grep -c 'pull/4')" 0
   log_events "$(jq -nc '{task: "T4", event: "merge-breaker-tripped", ts: "2026-10-22T05:00:00Z", scope: "proj",
     url: "https://github.com/owner/proj/pull/3", merge: "1111111111111111111111111111111111111111", merged_at: "2026-10-22T03:00:00Z",
     revert: "abcdef0123456789abcdef0123456789abcdef01", reverted_at: "2026-10-22T04:00:00Z"}')"
   run_bin -0 --separate-stderr team inbox
   assert_equal "$stderr" ""
   assert_equal "$(waiting_shown)" "**Waiting on you**
-- **1** T4 Task T4: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
-$RANKED
--# Default merge word off for project proj since 2026-10-22T05:00:00Z: the circuit breaker, abcdef0 reverted <https://github.com/owner/proj/pull/3>"
+Nothing waits on you.
+-# Merges stopped for project proj since 2026-10-22T05:00:00Z: the circuit breaker, abcdef0 reverted <https://github.com/owner/proj/pull/3>"
   said merge-default-restored proj 1564100000000000003
   run_bin -0 team inbox
   assert_equal "$(waiting_shown)" "**Waiting on you**
 Nothing waits on you."
-}
-
-@test "the retired words' events are history: they leave no PR out and name nothing" {
-  registry
-  ready_pr T4 proj 4
-  log_events "{\"task\":\"T4\",\"event\":\"merge-standing\",\"project\":\"all\",\"message\":\"1564100000000000001\",\"channel\":\"$COORDINATOR\"}" \
-    '{"task":"T4","event":"merge-preapproved","project":"proj","ask":"plan","message":"1564000000000000001","scope":["src/"]}'
-  run_bin -0 --separate-stderr team inbox
-  assert_equal "$stderr" ""
-  assert_equal "$(waiting_shown)" "**Waiting on you**
-- **1** T4 Task T4: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
-$RANKED"
-}
-
-@test "with an approved plan awaiting merge and the registry unreadable, every PR ready to merge is listed" {
-  rm "$TEAM_HOME/projects.toml"
-  approved_pr T4 proj 4
-  run_bin -0 team inbox
-  assert_equal "$(waiting_items_shown)" "- **1** T4 Task T4: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
-$RANKED"
 }
 
 @test "the post's resources line follows the items, naming the open tasks stowed, waiting to resume" {
@@ -1251,8 +998,7 @@ EOF
   local n
   opened T3 "$(printf 'Title %.0s' {1..30})" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T3","event":"conversation","conversation":"3333"}' \
-    '{"task":"T3","event":"pr","url":"https://github.com/owner/proj/pull/3","head":"abc1234def"}' \
-    '{"task":"T3","event":"review","head":"abc1234def","verdict":"pass"}'
+    '{"task":"T3","event":"interview-conversation","conversation":"9999"}'
   for n in $(seq 1 30); do
     log_events "$(jq -nc --arg id "q$n" --arg text "$(printf "Question $n %.0s" {1..20})" \
       '{task: "T3", event: "asked", id: $id, text: $text, message: "1564000000000000001"}')"
@@ -1261,12 +1007,12 @@ EOF
   assert_equal "$output" "wrote waiting.md: 31 items"
   (($(wc -c <"$TEAM_HOME/waiting.md") > 2000))
   assert_equal "$(grep -c '^- \*\*[0-9]*\*\* T3 q' "$TEAM_HOME/waiting.md")" 30
-  # An ask's text is cut to 150 characters, a title to 80; the PR, which also counts its merge,
-  # ranks first.
-  assert_equal "$(grep -m 1 '^- \*\*2\*\* ' "$TEAM_HOME/waiting.md")" \
-    "- **2** T3 q1: $(printf "Question 1 %.0s" {1..20} | cut -c 1-147)... <https://discord.com/channels/$INBOX_GUILD/3333/1564000000000000001> - unblocks 1 (1 task)"
-  assert_equal "$(grep 'pull/3' "$TEAM_HOME/waiting.md")" \
-    "- **1** T3 $(printf 'Title %.0s' {1..30} | cut -c 1-77)...: ready to merge at abc1234 <https://github.com/owner/proj/pull/3> - unblocks 2 (1 task, 1 PR)"
+  # An ask's text is cut to 150 characters, a title to 80; the interview, as old as the asks, is
+  # numbered after them.
+  assert_equal "$(grep -m 1 '^- \*\*1\*\* ' "$TEAM_HOME/waiting.md")" \
+    "- **1** T3 q1: $(printf "Question 1 %.0s" {1..20} | cut -c 1-147)... <https://discord.com/channels/$INBOX_GUILD/3333/1564000000000000001> - unblocks 1 (1 task)"
+  assert_equal "$(grep '9999' "$TEAM_HOME/waiting.md")" \
+    "- **31** T3 $(printf 'Title %.0s' {1..30} | cut -c 1-77)...: interview under way <#9999> - unblocks 1 (1 task)"
 }
 
 @test "a fenced machine posts nothing and logs nothing, while it still prints and names the list it numbered and leaves waiting.md as it was" {
@@ -1312,7 +1058,7 @@ EOF
   run_bin -0 team inbox --item 4
   assert_equal "$output" "ask T5 keep"
   run_bin -0 team inbox --item 1
-  assert_equal "$output" "pr T4 https://github.com/owner/proj/pull/4 at abc1234"
+  assert_equal "$output" "ask T4 export"
   run_bin -0 team inbox --item 5
   assert_equal "$output" "interview T9 9999"
   [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]]
@@ -1358,7 +1104,7 @@ EOF
   waiting_ledger
   run_bin -0 team inbox
   assistant_reads 0 team inbox --item 1
-  assert_equal "$output" "pr T4 https://github.com/owner/proj/pull/4 at abc1234"
+  assert_equal "$output" "ask T4 export"
   assistant_reads 1 team inbox --item 999
   assert_contains "$stderr" "no item 999 waits; the list holds "
   assistant_reads 0 team inbox --lines
@@ -1417,47 +1163,6 @@ Nothing waits on you."
   run_bin -1 team inbox --item 999
 }
 
-
-# <task>'s PR <n> at the head aaaaaaa, passed with every findings count 0 and no guarded area,
-# Daniel's word on it, then a fix reviewed with findings (at most <counts> of them) and a second
-# reviewed clean at ccccccc: worded_then_fixed <task> <n> [<findings counts JSON object>]
-worded_then_fixed() {
-  local url=https://github.com/owner/proj/pull/$2 counts
-  counts=$(jq -cn --argjson more "${3:-{\}}" '{blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0} + $more')
-  opened "$1" "Task $1" >>"$TEAM_HOME/ledger.jsonl"
-  log_events "{\"task\":\"$1\",\"event\":\"pr\",\"url\":\"$url\",\"head\":\"aaaaaaa\"}" \
-    "{\"task\":\"$1\",\"event\":\"review\",\"head\":\"aaaaaaa\",\"verdict\":\"pass\",\"guarded\":[],\"findings\":$counts}" \
-    "{\"task\":\"$1\",\"event\":\"merge-approved\",\"url\":\"$url\",\"message\":\"156400000000000000$2\",\"head\":\"aaaaaaa\"}" \
-    "{\"task\":\"$1\",\"event\":\"review\",\"head\":\"bbbbbbb\",\"verdict\":\"findings\",\"sent_back\":[\"1\"],\"findings\":$counts}" \
-    "{\"task\":\"$1\",\"event\":\"pr\",\"url\":\"$url\",\"head\":\"ccccccc\"}" \
-    "{\"task\":\"$1\",\"event\":\"review\",\"head\":\"ccccccc\",\"verdict\":\"pass\",\"guarded\":[],\"findings\":$counts}"
-}
-
-# The PRs the waiting list says are ready to merge, their tasks on one line.
-ready_tasks() {
-  run_bin -0 team inbox
-  waiting_items_shown | grep -o 'T[0-9]* Task T[0-9]*: ready to merge' | cut -d' ' -f1 | sort -V | tr '\n' ' '
-}
-
-@test "on the team's own project with the App on, the waiting list leaves out a PR whose word carries on the ledger and lists one whose word does not" {
-  review_app_on
-  worded_then_fixed T4 4
-  worded_then_fixed T6 6 '{"security": 1}'
-  worded_then_fixed T8 8
-  # team-merge refused to carry T8's word to its latest head.
-  log_events '{"task":"T8","event":"merge-word-refused","url":"https://github.com/owner/proj/pull/8","head":"ccccccc","word":"carried","carried":"aaaaaaa","reasons":["x"]}'
-  worded_then_fixed T12 12
-  log_events '{"task":"T12","event":"merge-default-withdrawn","scope":"task","message":"1564000000000000099","channel":"1562486564871995482"}'
-  assert_equal "$(ready_tasks)" "T6 T8 T12 "
-  # A head logged after a refusal is judged again.
-  log_events '{"task":"T8","event":"review","head":"ddddddd","verdict":"pass","guarded":[],"findings":{"blocking":0,"correctness":0,"security":0,"real-data":0,"note-change":0,"note-before":0}}'
-  assert_equal "$(ready_tasks)" "T6 T12 "
-  # With the App off the word carries nowhere.
-  review_app_off
-  log_events '{"task":"T4","event":"review","head":"eeeeeee","verdict":"pass"}'
-  assert_equal "$(ready_tasks)" "T4 T6 T8 T12 "
-}
-
 @test "inbox-rules folds each open task's events once, however many of its rules read the state" {
   local task
   for task in T3 T4 T5; do
@@ -1470,7 +1175,7 @@ ready_tasks() {
   log_events '{"task":"T4","event":"denied"}' '{"task":"T5","event":"walk-message"}'
   count_lifecycle_folds
   run -0 --separate-stderr "$FOLDS_BIN/lib/inbox-rules"
-  assert_equal "$(jq -c 'map(.rule) | group_by(.) | map([.[0], length])' <<<"$output")" '[["ask",3],["merge-ready",3]]'
+  assert_equal "$(jq -c 'map(.rule) | group_by(.) | map([.[0], length])' <<<"$output")" '[["ask",3]]'
   assert_equal "$(lifecycle_folds)" 3
 }
 
@@ -1499,7 +1204,7 @@ STUB
   assert_equal "$stderr" ""
   said=$output
   assert_equal "$(jq -r 'map("\(.task) \(.rule)") | sort | join(", ")' <<<"$said")" \
-    "T11 withdrawal, T12 topic, T14 walk, T3 ask, T3 ask, T4 merge-ready, T5 ask, T9 interview"
+    "T11 withdrawal, T12 topic, T14 walk, T3 ask, T3 ask, T4 ask, T5 ask, T9 interview"
   [[ $said != *"kept fold"* ]]
   run -0 --separate-stderr "$FOLDS_BIN/lib/inbox-rules"
   assert_equal "$output" "$said"

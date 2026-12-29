@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # The repositories that moved owner (bin/lib/repo-moves.json) across the ledger's readers: a PR
 # logged under the old owner and under the new one is one PR, under the new, for team-state,
-# merge_authority and teamd's inbox, with the ledger's own lines kept as written; and the rule of a
+# merge_gates and teamd's inbox, with the ledger's own lines kept as written; and the rule of a
 # table's chain of moves, on a table of the test's own in a copy of bin/.
 
 load helpers/common
@@ -31,15 +31,17 @@ slots = ["slots/conv/1"]
 TOML
   stub_reply claude '[]'
   head=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
-  # gh answers PR #7 only on the new owner's repo, open on dev at the head with its check green.
+  # gh answers PR #7 only on the new owner's repo, open on dev at the head from T14's branch,
+  # with one file changed and its check green.
   export GH_HEAD=$head
   stub_script gh <<'EOF'
 case "$*" in
   "pr view 7 --repo Chan-Software-Services/Conventioner "*)
-    echo "{\"number\": 7, \"state\": \"OPEN\", \"baseRefName\": \"dev\", \"headRefOid\": \"$GH_HEAD\"}" ;;
+    echo "{\"number\": 7, \"state\": \"OPEN\", \"baseRefName\": \"dev\", \"headRefOid\": \"$GH_HEAD\", \"headRefName\": \"feat/T14-move\", \"changedFiles\": 1}" ;;
   "pr checks 7 --repo Chan-Software-Services/Conventioner --required "*) echo '[]' ;;
   "pr checks 7 --repo Chan-Software-Services/Conventioner "*) echo '[{"name": "test", "bucket": "pass", "state": "SUCCESS"}]' ;;
   "api repos/Chan-Software-Services/Conventioner/compare/"*) echo 0 ;;
+  "api repos/Chan-Software-Services/Conventioner/pulls/7/files"*) echo '[{"filename": "src/export.py"}]' ;;
   *) echo "unplanned gh call: $*" >&2; exit 1 ;;
 esac
 EOF
@@ -60,13 +62,14 @@ opened() {
     project: "conv", branch: "feat/'"$1"'-move"}'
 }
 
-# T14's PR #7 across the move: its pr, review and merge-approved under the old owner, then the
+# T14's PR #7 across the move, on an approved plan: its pr and review under the old owner, then the
 # builder's pr and the checks wait's ci under the new, all at one head.
 across_the_move() {
   opened T14
   event T14 pr "{url: \"$old\", head: \"$head\", project: \"conv\"}"
-  event T14 review "{head: \"$head\", verdict: \"pass\"}"
-  event T14 merge-approved "{url: \"$old\", message: \"1562661774950400000\", head: \"$head\"}"
+  event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "cd34"}, scope: ["src/"]}'
+  event T14 review "{url: \"$old\", head: \"$head\", verdict: \"pass\", guarded: [],
+    findings: {security: 0, \"real-data\": 0, correctness: 0, blocking: 0}}"
   event T14 pr "{url: \"$new\", head: \"$head\", project: \"conv\"}"
   event T14 ci "{url: \"$new\", head: \"$head\", outcome: \"passed\"}"
 }
@@ -77,14 +80,15 @@ all_new_owner() {
     "$TEAM_HOME/ledger.jsonl"
 }
 
-@test "team-state reads a PR logged under both owners as one PR under the new, with the merge authority it has under one owner" {
+@test "team-state reads a PR logged under both owners as one PR under the new, with the merge gates it has under one owner" {
+  review_app_off
   across_the_move
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.before"
   run_bin -0 team-state T14 --json
   local mixed=$output
   assert_equal "$(jq -c '.pr | [.url, .repo, .number, .ledger_head]' <<<"$mixed")" \
     "[\"$new\",\"Chan-Software-Services/Conventioner\",7,\"$head\"]"
-  assert_equal "$(jq -c '[.pr.merge_authority.words[] | select(.word == "head") | .holds]' <<<"$mixed")" '[true]'
+  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons]' <<<"$mixed")" '[true,[]]'
   # Read by team-state, the ledger keeps its old lines as written.
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.before"
   # The same ledger logged under the new owner alone reads the same in every field.
@@ -93,17 +97,12 @@ all_new_owner() {
   assert_equal "$(jq -S 'del(.now)' <<<"$mixed")" "$(jq -S 'del(.now)' <<<"$output")"
 }
 
-@test "the inbox lists a PR logged under both owners once, under the new, and an ask naming the old URL is settled by the new one's word" {
-  # T14: ready to merge, its pr logged under both owners.
+@test "the inbox counts the merge of a PR logged under both owners once in an ask naming its old URL, and an ask naming the old URL is settled by the new one's word" {
+  # T14: a PR logged under both owners, and an ask that names it by the old.
   opened T14
   event T14 pr "{url: \"$old\", head: \"$head\", project: \"conv\"}"
-  event T14 review "{head: \"$head\", verdict: \"pass\"}"
   event T14 pr "{url: \"$new\", head: \"$head\", project: \"conv\"}"
-  # T15: Daniel's word, logged under the new owner, on a PR logged under the old.
-  opened T15
-  event T15 pr "{url: \"${old%7}8\", head: \"$head\", project: \"conv\"}"
-  event T15 review "{head: \"$head\", verdict: \"pass\"}"
-  event T15 merge-approved "{url: \"${new%7}8\", message: \"1562661774950400001\", head: \"$head\"}"
+  event T14 asked "{id: \"keep\", text: \"Keep the export of $old?\"}"
   # T16: an ask naming the old URL, answered by a merge-approved of the new.
   opened T16
   event T16 asked "{id: \"merge\", text: \"Merge ${old%7}9 at ${head:0:7}?\"}"
@@ -111,16 +110,15 @@ all_new_owner() {
   run_bin -0 team inbox
   assert_equal "$output" "wrote waiting.md: 1 item"
   run_bin -0 team inbox --json
-  assert_equal "$(jq -r '.items[] | "\(.number) \(.key)"' <<<"$output")" "1 pr $new"
-  assert_equal "$(grep -c 'pull/7' "$TEAM_HOME/waiting.md")" 1
-  [[ $(<"$TEAM_HOME/waiting.md") != *chanjdaniel* ]]
+  assert_equal "$(jq -c '.items[] | [.number, .name, .unblocks]' <<<"$output")" '[1,"ask T14 keep",{"tasks":1,"tickets":0,"prs":1}]'
   local mixed
   mixed=$(<"$TEAM_HOME/waiting.md")
-  # A teamd that reads the rewritten ledger afresh.
+  # A teamd that reads the rewritten ledger afresh: the same list, but for the URL in the ask's
+  # text.
   teamd_test_stop
   all_new_owner
   run_bin -0 team inbox
-  assert_equal "$(<"$TEAM_HOME/waiting.md")" "$mixed"
+  assert_equal "$(<"$TEAM_HOME/waiting.md")" "${mixed//"$old"/"$new"}"
 }
 
 @test "canonical_repo, canonical_url and canonical_text follow a chain of moves, compare from in any case, and leave anything else alone" {
