@@ -131,7 +131,7 @@ While a holding machine's ledger does not extend the anchor, its `teamd` refuses
 No append is written before this machine's lease record is read under the ledger's lock, and an append is refused with the reason unless that record says this machine holds the lease.
 The one exception is a home where no lease is known yet, with no lease record and either no probe or one that has seen no lease commit on origin, so a new clone of a team that has one appends until its watch's first read of origin.
 A release or a fence does not take the ledger's lock, so one that lands while an append is being made, or whose file on this machine is not written yet, does not stop that append.
-`teamd` checks the anchor again whenever it reads the whole ledger again, so a rewrite or a cut below the anchor while it runs refuses the next append.
+`teamd` checks the anchor again whenever it reads the whole ledger again, so a cut below the anchor, or a rewrite of the anchor's own line, refuses the next append after that reading.
 There is one append path, and from step 3 `teamd` is the only writer ([Migration](#migration)).
 
 Each side store becomes ledger events, a projection, a declared metric or text, but the lease, which is none of these (H272 Q9):
@@ -549,7 +549,8 @@ The ensure waits for `teamd` before it turns to the door, and does not wait for 
 It ensures the door whatever `teamd`'s ensure gave, prints the line of each that succeeded, and when either failed exits with `teamd`'s error, or the door's when `teamd`'s succeeded, the other error on stderr before it.
 
 One writer task in `teamd` owns the log, and everything else reads snapshots (T648 gap4).
-`teamd` holds one copy of the ledger's bytes, which the writer and every reader share, and a ledger that grew costs a reading of its last line and what follows it.
+`teamd` holds one copy of the ledger's bytes, which the writer and its readers share, and a ledger that grew costs a reading of its last line and what follows it.
+The lease's take, steal and `--accept-ledger` and the uptake answer read the file themselves.
 A ledger that was cut or replaced, or whose last line changed, is read again whole at the next reading, and so is one rewritten in place at its old length.
 A line rewritten in place just before an outside append shows in neither, so the first beat after a growth from outside compares the copy with the file, and one that differs is read again whole.
 An append is one write and one `fsync`, and a torn last line, one with no newline at its end, is cut at the start, whose log names the file in the state directory that keeps the cut bytes, `ledger-torn-<byte>-<hash>`.
