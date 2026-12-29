@@ -21,6 +21,7 @@ pub mod queue;
 pub mod replay;
 pub mod reports;
 pub mod sessions;
+pub mod settings;
 pub mod uptake;
 pub mod words;
 pub mod writer;

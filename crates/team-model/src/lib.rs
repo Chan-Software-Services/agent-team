@@ -29,6 +29,7 @@ pub mod report;
 pub mod role;
 pub mod rules;
 pub mod session;
+pub mod setting;
 pub mod store;
 pub mod time;
 pub mod upcast;

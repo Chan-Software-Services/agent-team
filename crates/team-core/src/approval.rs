@@ -185,7 +185,7 @@ fn answer_approves(text: &str, task: &TaskId) -> bool {
     is_a_plain_approval(answer) || names_the_recommendation(answer)
 }
 
-fn read_lines(text: &str, task: &TaskId) -> Vec<String> {
+pub(crate) fn read_lines(text: &str, task: &TaskId) -> Vec<String> {
     let task = task.as_str().to_lowercase();
     text.replace('’', "'")
         .to_lowercase()
@@ -247,7 +247,7 @@ fn after_word<'a>(text: &'a str, words: &str) -> Option<&'a str> {
     Some(rest)
 }
 
-fn words(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !(c.is_alphanumeric() || c == '\''))
         .map(|word| word.trim_matches('\''))
         .filter(|word| !word.is_empty())

@@ -29,6 +29,7 @@ use crate::ledger::{Appended, not_newer, read_ledger, reader_problem, torn};
 use crate::preferences::Preferences;
 use crate::queue::Queue;
 use crate::reports::recorded::{self, Recorded};
+use crate::settings::Settings;
 use crate::words::Words;
 
 const NOT_JSON: &str = "not JSON";
@@ -102,6 +103,7 @@ pub struct Replay {
     pub findings: Findings,
     pub consults: Consults,
     pub preferences: Preferences,
+    pub settings: Settings,
 }
 
 impl Replay {
@@ -143,6 +145,7 @@ impl Replay {
             findings: Findings::new(),
             consults: Consults::new(),
             preferences: Preferences::new(),
+            settings: Settings::new(),
         }
     }
 
@@ -273,6 +276,7 @@ impl Replay {
                 }
                 self.consults.apply(&event);
                 self.preferences.apply(&event);
+                self.settings.apply(&event);
             }
             Err(error) => self.note_unreadable(number, reader_problem(&error)),
         }

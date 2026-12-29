@@ -172,6 +172,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.
     - `src/queue.rs`: the queue: the proposals ranked ready, waiting, opened and unranked, which `tasks/queue.md` projects.
     - `src/queue/waits.rs`: what the queue answer says of an item's waits: an `after` that can never be met, the tasks, dates and proposals its waits text names with their states, the steps and Daniel it names, its expiry and its pending findings' clock.
+    - `src/settings.rs`: the machine settings' good copy and settled text folded from the ledger's `setting` lines, the pure decision for what a beat sees of one, and which answers are a plain yes; its tests are `tests/settings.rs`.
     - `src/uptake.rs`: CodeGraph's uptake, by role, from the sessions' tool calls, which `teamd` serves as the API's `uptake` and `team uptake codegraph` prints.
   - `team-fetch/`: the Fetchers port: a link's kind and its rebuilt address, the refused addresses, the failures and their words, the moments and looks, the cleaned text and the record, with the fake and the contract suite; it depends on `team-model` alone among members.
   - `team-guard/`: the guards' library, which `team-cli` runs as `team guard`: the guard input contract's reading, the fast path, the fence's checks over `team-model`'s lease verdict, the refusal words and the checks line; it depends on `team-model` and `serde_json` alone.
@@ -188,6 +189,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/preference.rs`: a preference's proposal file and Daniel's answer, both read and checked, and the text of the list asked, of `preferences.md` and of its lines.
     - `src/proof.rs`: a proof doc's shape and the match of a recorded audit to its blob, the claim and negation worded once, and the audit packet's fixed head.
     - `src/registry.rs`: the reading and checks of the project registry, `projects.toml`.
+    - `src/setting.rs`: the closed list of a machine's settings and the file each name stands for.
   - `team-platform-linux/`: Platform's Linux adapter, with the user services `agent-team-teamd` and `agent-team-door-discord` by `systemctl --user` (`systemd`) and its notify socket, the socket's peer credentials and the process primitive; an empty crate on any other OS.
   - `team-platform-macos/`: Platform's macOS adapter, with the LaunchAgents `agent-team-teamd` and `agent-team-door-discord` by `launchctl` in the user's `gui/<uid>` domain, `F_FULLFSYNC` after each append and replace, and a socket path limit of 103 bytes; an empty crate on any other OS.
   - `team-platform/`: the Platform port: paths, locks and file operations, the capabilities report, finding a program on `PATH` (`find_program`), the fake (a file tree that refuses any path outside its root) and the contract suite, behind the `contract-suite` feature.
