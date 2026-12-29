@@ -1141,7 +1141,8 @@ def _lead_services(command, context):
 
     An exception Daniel approved to the review rule on guard rows: it reads only the program names
     the walk finds written out, so it misses one held in a variable, run by a script or named by a
-    git alias. A call it misses meets a second lock: the lead's shell has no GitHub login."""
+    git alias. A call it misses meets a second lock: in the lead's shell GH_TOKEN is a word that is
+    no token, which gh and its credential helper take before any login, unless the call clears it."""
     if context is None or not context.lead_own:
         return None
     for words in heads(command):

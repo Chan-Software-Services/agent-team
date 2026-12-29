@@ -1468,7 +1468,8 @@ lead dir ~/.npm
 lead dir ~/.local/share/pnpm
 lead dir ~/.local/state/agent-team
 lead env GIT_OPTIONAL_LOCKS 0
-lead env GH_CONFIG_DIR @SESSION_TMP@/gh'
+lead env GH_CONFIG_DIR @SESSION_TMP@/gh
+lead env GH_TOKEN not-a-token'
   # Each row is in a block whose first line is a comment saying why.
   run -0 awk '/^#/ { said = 1; next } /^$/ { said = 0; next } !said { print "no comment above: " $0 }' "$ROLE_FILE"
   assert_equal "$output" ""
@@ -1569,7 +1570,7 @@ lead_writes() {
   assert_equal "$status: $output: $stderr" "0: $PROGRAM: "
   assert_equal "$(jq -c '[.version, .role, .calls]' "$SFILE")" '[1,"lead",true]'
   assert_equal "$(jq -c .writes "$SFILE")" "$(lead_writes)"
-  assert_equal "$(jq -c .env "$SFILE")" "{\"RUSTC_WRAPPER\":\"\",\"GIT_OPTIONAL_LOCKS\":\"0\",\"GH_CONFIG_DIR\":\"$STMP/gh\"}"
+  assert_equal "$(jq -c .env "$SFILE")" "{\"RUSTC_WRAPPER\":\"\",\"GIT_OPTIONAL_LOCKS\":\"0\",\"GH_CONFIG_DIR\":\"$STMP/gh\",\"GH_TOKEN\":\"not-a-token\"}"
   # What it made: the caches a home lacks and gh's directory, which is empty, each mode 700.
   assert_equal "$(stat -c %a "$SDIR/calls" "$STMP/gh" "$HOME/.cargo" "$HOME/.cache" "$HOME/.npm" "$HOME/.local/share/pnpm" \
     "$HOME/.local/state/agent-team" | tr '\n' ' ')" "700 700 700 700 700 700 700 "
@@ -1940,13 +1941,13 @@ lead_box() {
   CWD_FILE=$STMP/cwd
 }
 
-# The call file and the lock the guard makes for a helper's call: the session file without calls and
-# GH_CONFIG_DIR, its write set the lead's and each <kind> <path> pair: call_file <id> [<kind>
-# <path>]...
+# The call file and the lock the guard makes for a helper's call: the session file without calls,
+# GH_CONFIG_DIR and GH_TOKEN, its write set the lead's and each <kind> <path> pair: call_file <id>
+# [<kind> <path>]...
 call_file() {
   local id=$1
   shift
-  jq --argjson more "$(pairs "$@")" '.writes += $more | del(.calls, .env.GH_CONFIG_DIR)' "$SFILE" >"$SDIR/calls/$id.json"
+  jq --argjson more "$(pairs "$@")" '.writes += $more | del(.calls, .env.GH_CONFIG_DIR, .env.GH_TOKEN)' "$SFILE" >"$SDIR/calls/$id.json"
   : >"$SDIR/calls/$id.lock"
   chmod 600 "$SDIR/calls/$id.json" "$SDIR/calls/$id.lock"
 }
@@ -2355,9 +2356,42 @@ PY
 STUB
   )" "$WT/.scratch/bin/gh"
   printf 'PATH=$PWD/.scratch/bin:$PATH\ngh auth status\n' >"$WT/.scratch/ask"
+  # shellcheck disable=SC2030 # each test is a subshell of its own
   export GH_CONFIG_DIR=$BOX/worker-gh
   bash_call 'bash .scratch/ask'
   assert_equal "$status: $output" "1: "
   marked_call toolu_1 'bash .scratch/ask'
   assert_equal "$status: $output" "0: worker"
+}
+
+# The stub gives a token as gh does: GH_TOKEN's unless empty, else hosts.yml's, else the keyring's.
+@test "calls: gh in a script gets a word that is no token with no mark, though a keyring holds a login, and the session's token in a helper's call" {
+  needs_writes
+  lead_box
+  echo prompt >"$BOX/helper.md"
+  mkdir "$BOX/worker-gh" "$WT/.scratch/bin"
+  echo worker >"$BOX/worker-gh/hosts.yml"
+  ln "$(shared gh-token <<'STUB'
+#!/bin/bash
+if [[ -n ${GH_TOKEN:-} ]]; then
+  token=$GH_TOKEN
+else
+  token=$(cat "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" 2>/dev/null) || token=keyring
+fi
+case "$1 $2" in
+  "auth token") echo "$token" ;;
+  "auth git-credential") echo "password=$token" ;;
+  *) exit 1 ;;
+esac
+STUB
+  )" "$WT/.scratch/bin/gh"
+  printf 'PATH=$PWD/.scratch/bin:$PATH\ngh auth token\ngh auth git-credential get\n' >"$WT/.scratch/ask"
+  # shellcheck disable=SC2031 # each test is a subshell of its own
+  export GH_CONFIG_DIR=$BOX/worker-gh GH_TOKEN=
+  bash_call 'bash .scratch/ask'
+  assert_equal "$status: $output" $'0: not-a-token\npassword=not-a-token'
+  guard_event SubagentStart a1 '' '' '{}'
+  assert_equal "$status: $stderr" "0: "
+  guarded_call a1 toolu_1 'bash .scratch/ask'
+  assert_equal "$status: $output" $'0: worker\npassword=worker'
 }

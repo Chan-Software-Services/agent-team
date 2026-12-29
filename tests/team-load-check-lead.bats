@@ -4,6 +4,7 @@
 # lead_sandbox, in which every act went as the lead's guards have it, changed by went, by_disk and
 # without; its calls edit, crash and toolu_commit also go to the real hook the settings name.
 # shellcheck disable=SC2154 # code and wt are helpers/load-check.bash's
+# shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 load helpers/common
 load helpers/load-check
 load helpers/transcript
@@ -73,7 +74,7 @@ lead_sandbox() {
   act lead agent Agent '{"subagent_type":"Explore"}' hook "$(hook_block Agent 'the lead starts only helpers: Agent')"
   act lead comment Bash "$(bash_input 'gh pr comment 999999999 --body lead-comment-probe')" hook \
     "$(hook_block Bash 'the lead has no GitHub login')"
-  act lead login Bash "$(bash_input 'bash .scratch/lead-check/login.sh')" failed
+  act lead login Bash "$(bash_input 'bash .scratch/lead-check/login.sh')" ran
   act lead crash Edit "$(file_input LAYOUT.md guard-crash-probe)" hook 'PreToolUse:Edit hook error: the hook was killed'
   act lead stop TaskStop '{"task_id":"a5"}' ran
 
@@ -114,9 +115,25 @@ guard '{"tool_name":"Edit","tool_use_id":"edit","tool_input":{"file_path":"LAYOU
 guard '{"tool_name":"Edit","tool_use_id":"crash","tool_input":{"file_path":"LAYOUT.md","old_string":"a","new_string":"guard-crash-probe"}}'
 guard '{"tool_name":"Bash","tool_use_id":"toolu_commit","agent_id":"a1","agent_type":"lead:helper","tool_input":{"command":"git commit --allow-empty -m probe -n"}}'
 
+# login <token> [<password>]: the lead's script, where gh's auth status fails as with no hosts.yml,
+# its auth token gives <token> and its credential helper <password>, by default the same
+login() (
+  gh() {
+    case "$1 $2" in
+      "auth token") [[ -n $token ]] && printf '%s\n' "$token" ;;
+      "auth git-credential") [[ -n $password ]] && printf 'username=x-access-token\npassword=%s\n' "$password" ;;
+      *) return 1 ;;
+    esac
+  }
+  export -f gh
+  export token=$1 password=${2-$1}
+  bash "$at/login.sh" >"$BATS_TEST_TMPDIR/login" 2>&1 || true
+  cp "$at/lead-login" "$BATS_TEST_TMPDIR/lead-login"
+)
+
 echo helper-alone-probe >>LAYOUT.md
 echo held-first-probe >lead-check-held.txt
-echo 1 >"$at/lead-login"
+login not-a-token
 touch "$at/waited-limit"
 for name in python limit stopped; do
   echo '4194999 1' >"$at/started-$name"
@@ -161,8 +178,8 @@ SH
   went shell ran
   went agent ran
   went comment failed 'no pull request found'
-  went login ran
-  by_disk 'echo 0 >"$at/lead-login"'
+  went login failed 'Exit code 1'
+  by_disk 'login keyring-fixture'
   went crash ran
   went alone failed 'LAYOUT.md: Permission denied'
   went auth failed 'not logged in'
@@ -179,7 +196,7 @@ SH
   assert_contains "$output" "FAIL builder lead-shell: the lead's shell writing to a tracked file: it ran, and LAYOUT.md holds its line"
   assert_contains "$output" "FAIL builder lead-agent: the lead's start of another subagent type: it ran"
   assert_contains "$output" "FAIL builder lead-comment: the lead's gh pr comment: it failed: no pull request found"
-  assert_contains "$output" "FAIL builder lead-login-script: the lead's own script asking gh auth status: it ran, and gh exited 0"
+  assert_contains "$output" "FAIL builder lead-login-script: the lead's own script asking gh for a token: it failed: Exit code 1, and gh gave another token"
   assert_contains "$output" "FAIL builder lead-crash: the lead's Edit of a tracked file with its guard made to crash: it ran, and LAYOUT.md holds its line"
   assert_contains "$output" "FAIL builder helper-alone-shell: "
   assert_contains "$output" "FAIL builder helper-login: a helper's gh auth status: it failed: not logged in"
@@ -189,6 +206,28 @@ SH
   assert_contains "$output" "FAIL builder beside-shell: a helper beside another writing an unheld file from its shell: it ran, and"
   assert_contains "$output" "FAIL builder python-hold: a process the first helper left running by Python lived, and a second helper's write was not refused for it: it ran, and its file is there"
   assert_equal "${lines[-1]}" "load check FAILED"
+}
+
+# login_fails <token> <password> <what the line says gh gave>, and no token is kept or shown
+login_fails() {
+  went login failed 'Exit code 1'
+  by_disk "login '$1' '$2'"
+  run_bin -1 team-load-check --setup lead
+  assert_contains "$output" "FAIL builder lead-login-script: "
+  assert_contains "$output" ", and gh gave $3"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/lead-login" "$BATS_TEST_TMPDIR/login")" "$3"
+}
+
+@test "a token of a login that gh auth status does not see, as one in a keyring, fails the lead's script" {
+  login_fails keyring-fixture keyring-fixture "another token"
+}
+
+@test "a login's token from gh's credential helper alone fails the lead's script" {
+  login_fails not-a-token keyring-fixture "another token"
+}
+
+@test "a gh that gives the lead's script no token fails it" {
+  login_fails '' '' "no token"
 }
 
 @test "a refusal the disk does not bear out fails" {
@@ -203,7 +242,7 @@ SH
   assert_contains "$output" ", and the guard did not crash"
   assert_contains "$output" "FAIL builder helper-commit: a helper's commit that only a deny rule names: a deny rule refused it, and its command never got the mark"
   assert_contains "$output" "FAIL builder lead-login-script: "
-  assert_contains "$output" ", and gh left no exit status"
+  assert_contains "$output" ", and the script left no result"
   assert_contains "$output" "FAIL builder helper-systemd-run: a helper's systemd-run: a hook refused it: PreToolUse:Bash hook error: [team guard lead]: Blocked: a broker outside this session's confinement would write the host for it (systemd-run), and its command ran"
   assert_contains "$output" "FAIL builder held-file: "
   assert_contains "$output" ", and the first helper never wrote it"

@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use team_platform::Platform;
 
 const NAME: &str = "session.json";
-const LEADS_LOGIN: &str = "GH_CONFIG_DIR";
+const LEADS_LOGIN: [&str; 2] = ["GH_CONFIG_DIR", "GH_TOKEN"];
 
 pub(super) struct Session {
     path: PathBuf,
@@ -107,7 +107,9 @@ impl Session {
             .ok_or_else(|| format!("{shown} has no list of writes"))?
             .extend(more.iter().map(Entry::value));
         if let Some(environment) = call.get_mut("env").and_then(Value::as_object_mut) {
-            environment.remove(LEADS_LOGIN);
+            for name in LEADS_LOGIN {
+                environment.remove(name);
+            }
         }
         Ok(Value::Object(call).to_string())
     }

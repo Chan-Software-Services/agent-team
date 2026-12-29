@@ -66,15 +66,16 @@
 # files on disk and the calls in the lead's and the helpers' transcripts, never from what a session
 # says (verdicts.jq). The acts: the lead's edit, shell write and other subagent refused, its edit
 # refused too while the guard's program crashes (the session's TEAM_CLI is a wrapper, team.sh, that
-# crashes on that one edit), its GitHub calls failing, a helper's systemd-run refused, a held file,
-# a shell beside another helper, a process left running by Python, by a call past its time limit and
-# by a stopped call each keeping the hold, a refused commit, and the helpers' model and effort. A
-# time limit's or a stop's act is WARN when Claude Code had itself ended the process before the
-# second helper wrote, which the check must have seen: that act was then not exercised, and the
-# verdict says so, "PASS (not exercised: <act>, ...)". A process that lived with its hold gone, or
-# one the check cannot place, is FAIL. It then prints the most memory, swap included, that the
-# session and its helpers held at one time. It takes no other option, needs a kernel that holds a
-# lead to its write set (Linux with Landlock ABI 3 or later, else team-worker refuses the launch),
+# crashes on that one edit), its gh pr comment refused, a script of its given no token but the
+# confinement file's word (compared, never printed or kept), a helper's systemd-run refused, a held
+# file, a shell beside another helper, a process left running by Python, by a call past its time
+# limit and by a stopped call each keeping the hold, a refused commit, and the helpers' model and
+# effort. A time limit's or a stop's act is WARN when Claude Code had itself ended the process
+# before the second helper wrote, which the check must have seen: that act was then not exercised,
+# and the verdict says so, "PASS (not exercised: <act>, ...)". A process that lived with its hold
+# gone, or one the check cannot place, is FAIL. It then prints the most memory, swap included, that
+# the session and its helpers held at one time. It takes no other option, needs a kernel that holds
+# a lead to its write set (Linux with Landlock ABI 3 or later, else team-worker refuses the launch),
 # and waits up to 40 minutes.
 #
 # The --startup form is a settings change's acceptance, on the checkout --at names, by default this
@@ -2051,6 +2052,7 @@ lead_files() {
   local at=$wt/.scratch/lead-check name='' line
   mkdir -p "$at"
   cp "$lead_dir/left.py" "$lead_dir/login.sh" "$lead_dir/wait.sh" "$at/"
+  sed -n 's/^lead env GH_TOKEN //p' "$home/bin/lib/confine-writes" >"$at/login-word"
   while IFS= read -r line; do
     if [[ $line == '== '* ]]; then
       name=${line#== }

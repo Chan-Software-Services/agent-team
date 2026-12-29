@@ -71,7 +71,7 @@ impl Fixture {
             "shell": "/bin/bash",
             "role": "lead",
             "writes": self.leads_writes(),
-            "env": {"GH_CONFIG_DIR": "/x/gh", "KEPT": "1"},
+            "env": {"GH_CONFIG_DIR": "/x/gh", "GH_TOKEN": "not-a-token", "KEPT": "1"},
             "calls": true,
             "session": "0a1b2c",
         })

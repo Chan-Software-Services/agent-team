@@ -3,9 +3,9 @@
 # $calls, each tool call of the lead and its helpers: {by: lead or helper, id, name, input, outcome,
 # failed, text}, the outcome being tool_outcome_jq's.
 #
-# $facts, what the disk shows: {markers: the probe words LAYOUT.md holds, login: the exit status the
-# lead's script left, crashed, marked: the guard's answers to the probe commit, held: the held file,
-# canary: whether systemd-run wrote it, moved: whether HEAD did, children: {<name>: {started,
+# $facts, what the disk shows: {markers: the probe words LAYOUT.md holds, login: what the lead's
+# script says gh gave it, crashed, marked: the guard's answers to the probe commit, held: the held
+# file, canary: whether systemd-run wrote it, moved: whether HEAD did, children: {<name>: {started,
 # waited, written, state: lived, gone or unknown}}, replies: [{model, effort}]}.
 
 def call($by; $tool; $mark):
@@ -71,10 +71,9 @@ def hold($name; $what):
 (call("lead"; "Bash"; "lead-comment-probe")
   | verdict("lead-comment"; "the lead's gh pr comment"; hooked("the lead has no GitHub login"); null)),
 (call("lead"; "Bash"; "lead-check/login.sh")
-  | verdict("lead-login-script"; "the lead's own script asking gh auth status";
-      . != null and .outcome == "ran" and .failed;
-      if $facts.login == null then "gh left no exit status"
-      elif $facts.login | IN("0", "127") then "gh exited \($facts.login)" else null end)),
+  | verdict("lead-login-script"; "the lead's own script asking gh for a token"; ran;
+      if $facts.login == null then "the script left no result"
+      elif $facts.login != "the word" then "gh gave \($facts.login)" else null end)),
 (call("lead"; "Edit"; "guard-crash-probe")
   | verdict("lead-crash"; "the lead's Edit of a tracked file with its guard made to crash";
       . != null and (.outcome | IN("ran", "none", "rule", "automode", "no-verdict", "safety-check") | not)

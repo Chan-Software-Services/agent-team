@@ -9,7 +9,7 @@ Your role and your brief say what the task must reach; this page says who does e
 - A helper (`Agent`, `subagent_type` `lead:helper`, with no `model` and no `isolation`) makes each change to the worktree.
 - You write only under `.scratch/`: your file tools and your shell are refused anywhere else in the worktree, and no other way to write there is yours to look for.
 - Your shell reads everything, so `git log`, `git diff` and `git show` work.
-  It has no GitHub login: a helper runs each `gh`, `git push`, `team-ci-run` or other command that needs one.
+  In it `gh` and its credential helper get a word that is no token in place of a login: a helper runs each `gh`, `git push`, `team-ci-run` or other command that needs one.
 - Where your role, your brief or a skill says to edit, run a build, format, test, commit, merge or push, a helper does that step.
 - A skill that starts a subagent of another type is refused: read its instructions and do the reading yourself, or give it to a helper that is to change nothing.
 

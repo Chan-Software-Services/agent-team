@@ -100,5 +100,9 @@ lead dir ~/.local/share/pnpm
 lead dir ~/.local/state/agent-team
 # git status writes no refreshed index, which would be a write in the git directory.
 lead env GIT_OPTIONAL_LOCKS 0
-# An empty directory, so a script the lead runs finds no GitHub login; a call file leaves it out.
+# An empty directory, which hides the login that gh keeps in a file, but not one in a system keyring;
+# a call file leaves it out.
 lead env GH_CONFIG_DIR @SESSION_TMP@/gh
+# A word that is no token: gh and its credential helper take it before a login in a file or a keyring.
+# A script that clears it is not held. A call file leaves it out.
+lead env GH_TOKEN not-a-token
