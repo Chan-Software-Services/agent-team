@@ -402,8 +402,8 @@ $(checks arguments "could not decide at arguments")"
   assert_equal "$stderr" "Blocked by assistant-discord-guard: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way."$'\n'"$(checks "$FILES_CHECKS" "could not decide at files")"
 }
 
-# The guard's reads, and every script's call of Discord, go through discord_api, with real curl
-# here, its connection turned to a port nothing listens on, so nothing leaves the machine.
+# The guard's reads, and every script's call of Discord's API, go through discord_api, with real
+# curl here, its connection turned to a port nothing listens on, so nothing leaves the machine.
 @test "discord_api reads no ~/.curlrc, so none can trace or add to the call that carries the token" {
   local real
   real=$(PATH=${PATH//"$BATS_TEST_TMPDIR/stubs:"/} command -v curl)
