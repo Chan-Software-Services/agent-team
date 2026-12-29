@@ -187,9 +187,9 @@ pub struct Contract {
 
 pub const GENERATED: &str = "by team-model's contract table (crates/team-model); edit the table, then run teamd generate contract > bin/lib/ledger-contract.json";
 
-pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.";
+pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries writer, the name of the script or of the engine's program that logged it, v, its schema version (3), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, a line below version 3 records no writer, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.";
 
-pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.";
+pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2's names, a reference's digits made the object.";
 
 pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help.";
 
@@ -329,9 +329,10 @@ pub const ACT_KEY_KINDS: &[&str] = &[
 
 pub const ACT_KEY_ABOUT: &str = "act_key, on the kinds that record a word of Daniel's (answered, merge-approved, plan-approved, merge-default-restored, merge-delegated, resumed, retro-schedule and architecture-schedule) and, for a day verb run on a message of Daniel's (--from), on the item-opened line an add writes and the item-closed line a done, keep, drop or date writes, is the key teamd appended the line under, so a word is logged once whatever restart comes between: for a word team word log logs, <word id>/<digest>, the word id <kind>/<task>/<message id> and the digest the first 12 hex digits of the sha256 of the line less ts, its fields sorted by name at every depth, as compact JSON, for an answer team answer logs, answered/<task>/<message id>/<ask id>, with no digest, the resumed logged beside it carrying none, and for a day verb, day/<message id>/<verb>/<digest>, the digest the first 12 hex digits of the sha256 of the verb's arguments (of an add's, its item and not its text), sorted, as compact JSON; teamd alone writes it and on no other kind, a line given to team word log holding it is refused, and a retry of the word finds its line by it and logs nothing.";
 
-pub const APPENDED_FIELDS_REFUSAL: &str = "v and prev are written by the Rust append, not given";
+pub const APPENDED_FIELDS_REFUSAL: &str =
+    "v, writer and prev are written by the Rust append, not given";
 
-pub const APPENDED_FIELDS: &[&str] = &["v", "prev"];
+pub const APPENDED_FIELDS: &[&str] = &["v", "writer", "prev"];
 
 pub static CONTRACT: Contract = Contract {
     about: ABOUT,
@@ -678,7 +679,7 @@ const ABOUT: &[&str] = &[
     "The ledger contract: every event kind in ledger.jsonl, the script that writes it (or the list of scripts that do), and its fields.",
     "Each field's type is string, number, array (a list), numbers (a list of whole numbers, 0 or more), object, boolean, id (a door's reference: the object {\"door\": <its door's name, discord>, \"id\": <its id, for discord a string of digits>}, which teamd reads from a version 0 or 1 line's string of digits or whole number) or digits (any other whole number kept as a string of digits, as a GitHub run or job id is), or a list of the strings it may be.",
     "Every line has ts (UTC, like 2026-10-22T01:00:00Z), task (T<n>) and event; note (a string) is allowed on every kind, and other fields are allowed.",
-    "A kind marked inbox changes what waits on Daniel or how it ranks (an ask, an answer, a merge word or its withdrawal, a plan's approval, a PR, its review or merge, a close, a worker's done, a ticket done, an interview conversation, a walk's start or stop, a park or its end), so teamd runs bin/lib/inbox-rules again after one is appended, before it next answers list_inbox, and writes waiting.md; bin/lib/inbox-rules' header names the kinds it runs again on, a launch among them, since a launch also moves the counts (past an ask, onto a ready ticket, ending a park on another task) though it is not marked.",
+    "A kind marked inbox changes what waits on Daniel or how it ranks (an ask, an answer, a stop of merges or its giving back, a plan's approval, a PR, its review or merge, a close, a worker's done, a ticket done, an interview conversation, a walk's start or stop, a park or its end), so teamd runs bin/lib/inbox-rules again after one is appended, before it next answers list_inbox, and writes waiting.md; bin/lib/inbox-rules' header names the kinds it runs again on, a launch among them, since a launch also moves the counts (past an ask, onto a ready ticket, ending a park on another task) though it is not marked.",
     "A kind's field_writers names the one script that may append a line holding each field it lists, among the kind's writers; the others append the kind without it.",
     "A kind with push true records Daniel's word or an outside fact, so the script that appends it commits the ledger and pushes it to the team home's origin at once (ledger_push), not at the next checkpoint.",
     "A kind's field_when names, for each field it lists, the values another field must hold for a line to carry it, as {\"message\": {\"role\": [\"ops\"]}}: a line holding the field with any other value there is refused.",
@@ -872,7 +873,7 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "approval: the word it merged on, head (a merge-approved of the PR at its head) or default (the task's approved plan), and for history plan (a merge-preapproved of its project, retired) or standing (Daniel's merge-standing, retired); carried, on a merge on a per-head word carried through the branch's own commits (approval head), the full sha of the word's head, which the merged head is not; delegation, on a merge on the plan the coordinator approved under Daniel's standing merge word (approval default), the door's reference to that word's message, and a merge with either is an unattended merge the circuit breaker watches; by, message and channel name Daniel's message, door's references to it and its channel, or on a plan the coordinator approved, by says so with the approval's time and the two are left out; a merge the queue landed while no team-merge waited is logged by the next run, and when its word no longer holds then, by names the queued event it stood on and approval, message and channel are left out, while carried or delegation can still be there; phases_left: the phases of the task with a ticket not done when the PR merged, from team-tickets, [] when every ticket was done, absent for a task with no tickets, whose tickets could not be read, or that is a small one with no approved ticket plan (its latest plan-approved names no spec.md, or the spec.md is its builder's own: a builder launched before any approval named one, and no planner ever), whose PR is its whole scope; a non-empty list makes the task a merged part (bin/lib/lifecycle.json), whose next phase is still to build; check_run: the id of the reviewer App's agent-review check run on the head, when the team's own project merged behind it",
+            "approval: default, a merge on its gates, and on older lines the word it merged on too: head (a merge-approved of the PR at its head), plan (a merge-preapproved of its project) or standing (Daniel's merge-standing), each retired; carried and delegation, on older lines alone: the full sha of the head of a per-head word carried through the branch's own commits, and the door's reference to the message of Daniel's standing merge word; by, message and channel name Daniel's message that approved the plan, door's references to it and its channel, or on a plan the coordinator approved, by says so with the approval's time and the two are left out; a merge the queue landed while no team-merge waited is logged by the next run, and when a gate no longer holds then, by names the queued event it stood on and message and channel are left out, on an older line approval too; phases_left: the phases of the task with a ticket not done when the PR merged, from team-tickets, [] when every ticket was done, absent for a task with no tickets, whose tickets could not be read, or that is a small one with no approved ticket plan (its latest plan-approved names no spec.md, or the spec.md is its builder's own: a builder launched before any approval named one, and no planner ever), whose PR is its whole scope; a non-empty list makes the task a merged part (bin/lib/lifecycle.json), whose next phase is still to build; check_run: the id of the reviewer App's agent-review check run on the head, on a project whose agent-review the reviewer App posts",
         ),
         required: &[
             ("pr", FieldType::Number),
@@ -1204,7 +1205,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a PR's own check, listed in its body before the merge word, run by team-merge in a fresh detached worktree of head on the word that merges that head: exit its exit code, 124 a timeout that TERM ended; its log is in the machine's ${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/, never in the records",
+            "a PR's own check, listed in its body, run by team-merge in a fresh detached worktree of head before it merges that head: exit its exit code, 124 a timeout that TERM ended; its log is in the machine's ${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/, never in the records",
         ),
         required: &[
             ("url", FieldType::String),
@@ -1432,7 +1433,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "verdict: findings whenever sent_back names a finding, whatever the reviewer's word, since a pass whose findings go back is not ready to merge (team-log logs it so); a review that counts no blocking, correctness, security or real-data finding is a pass, which team-log refuses as findings or with a sent_back; sent_back: the numbers of the findings sent back to the builder before the merge, each a blocking finding, a correctness, security or real-data note, or a plain note on a line the PR adds or changes, never one before lists; findings: the count of each kind, exactly blocking, correctness, security, real-data, note-change (plain notes on lines the PR adds or changes) and note-before (plain notes on code it did not change), each a whole number; change: the numbers of the plain notes on lines the PR adds or changes, each one not sent back queued as the task's review-notes follow-up; before: the numbers of the plain notes on code the PR did not change, each queued as a follow-up; design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review's notes, held for the architecture review's triage where the project's design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas the reviewer found the change touching, each one of ci, migrations, deploy, permissions, secrets and guardrails (the team's own guards), the areas of bin/lib/guarded in its order, whose header says what each covers, empty for none; a review logged before T276 may name dependencies or settings, retired areas nothing holds a PR back for; widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body's check boxes the reviewer read and passed, which team-merge runs on the word that merges the head; empty or absent for none; memory: the file in the task directory of the memories the reviewer added there for the coordinator to file in the project's memory at close, since the hook refuses a reviewer the memory directory; report: the id of the reviewer's verdict report the review was handed on from (team-next --report), whose done, appended by teamd under that report_id, names the reviewer's session and so the review's project; absent on a review from before reports",
+            "verdict: findings whenever sent_back names a finding, whatever the reviewer's word, since a pass whose findings go back is not ready to merge (team-log logs it so); a review that counts no blocking, correctness, security or real-data finding is a pass, which team-log refuses as findings or with a sent_back; sent_back: the numbers of the findings sent back to the builder before the merge, each a blocking finding, a correctness, security or real-data note, or a plain note on a line the PR adds or changes, never one before lists; findings: the count of each kind, exactly blocking, correctness, security, real-data, note-change (plain notes on lines the PR adds or changes) and note-before (plain notes on code it did not change), each a whole number; change: the numbers of the plain notes on lines the PR adds or changes, each one not sent back queued as the task's review-notes follow-up; before: the numbers of the plain notes on code the PR did not change, each queued as a follow-up; design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review's notes, held where the project's design_watch or notes_look is true, for the architecture review's triage or the notes look, and never sent back; empty or absent for none; user: the numbers of the plain notes about a fault a user of the product would hit, each in change or before and none in design, sent back as any plain note may be, and one not sent back queued as the task's user-notes follow-up in a project that sets notes_look; empty or absent for none; guarded: the guarded areas the reviewer found the change touching, each one of ci, migrations, deploy, permissions, secrets and guardrails (the team's own guards), the areas of bin/lib/guarded in its order, whose header says what each covers, empty for none; a review logged before T276 may name dependencies or settings, retired areas nothing holds a PR back for; widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body's check boxes the reviewer read and passed, which team-merge runs on the word that merges the head; empty or absent for none; memory: the file in the task directory of the memories the reviewer added there for the coordinator to file in the project's memory at close, since the hook refuses a reviewer the memory directory; report: the id of the reviewer's verdict report the review was handed on from (team-next --report), whose done, appended by teamd under that report_id, names the reviewer's session and so the review's project; absent on a review from before reports",
         ),
         required: &[
             ("verdict", FieldType::OneOf(&["pass", "findings"])),
@@ -1445,6 +1446,7 @@ const KINDS: &[KindSpec] = &[
             ("change", FieldType::Numbers),
             ("before", FieldType::Numbers),
             ("design", FieldType::Numbers),
+            ("user", FieldType::Numbers),
             ("guarded", FieldType::Array),
             ("widening", FieldType::Numbers),
             ("checks", FieldType::Array),
@@ -1543,9 +1545,9 @@ const KINDS: &[KindSpec] = &[
         writer: Writers::One("teamd"),
         inbox: true,
         push: true,
-        retired: None,
+        retired: Some("T1093, since a PR merges once its gates pass (sops/merging.md)"),
         about: Some(
-            "Daniel's word on the PR, appended by teamd for team word log (team-log's line) once its verifier read message back, at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number; item, the waiting list's number Daniel's message answered by, in #coordinator; absent for \"merge all\" or a word naming the PR",
+            "Retired (T1093): Daniel's word on the PR at url, at head, the full sha the ask named (a line without it held for any head; legacy lines name only the number), said in message; item, the waiting list's number the message answered by, in #coordinator; team-log refuses a new one, a merge asks for no word, and --check still passes the lines logged before",
         ),
         required: &[("url", FieldType::String), ("message", FieldType::Id)],
         optional: &[
@@ -1563,7 +1565,7 @@ const KINDS: &[KindSpec] = &[
         inbox: false,
         push: true,
         retired: Some(
-            "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
+            "T276: a PR merges once its gates pass; Daniel stops merges with merge-default-withdrawn",
         ),
         about: Some(
             "Retired (T276): Daniel's plan-time word on the task's PR in project, an answer to the task's asked of id ask, over scope, the paths the plan might change; team-log refuses a new one, and the lines logged before are read only for history: each still settles the ask of its id (settles in bin/lib/ledger.jq) and puts a passing review in merging in team-time",
@@ -1585,7 +1587,7 @@ const KINDS: &[KindSpec] = &[
         inbox: false,
         push: true,
         retired: Some(
-            "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
+            "T276: a PR merges once its gates pass; Daniel stops merges with merge-default-withdrawn",
         ),
         about: Some(
             "Retired (T276): Daniel withdrew the task's latest merge-preapproved of project, in message; team-log refuses a new one, and only team-time reads the lines logged before, for history",
@@ -1602,7 +1604,7 @@ const KINDS: &[KindSpec] = &[
         inbox: false,
         push: true,
         retired: Some(
-            "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
+            "T276: a PR merges once its gates pass; Daniel stops merges with merge-default-withdrawn",
         ),
         about: Some(
             "Retired (T276): Daniel's standing word that the team might merge a ready PR of project, or of every project but the team's own when project is all, said in message in channel; team-log refuses a new one, and no script reads the lines logged before, which --check still passes",
@@ -1623,7 +1625,7 @@ const KINDS: &[KindSpec] = &[
         inbox: false,
         push: true,
         retired: Some(
-            "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
+            "T276: a PR merges once its gates pass; Daniel stops merges with merge-default-withdrawn",
         ),
         about: Some(
             "Retired (T276): Daniel withdrew the standing word on project, or on every project when project is all, in message in channel; team-log refuses a new one, and no script reads the lines logged before, which --check still passes",
@@ -1645,7 +1647,7 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "Daniel withdrew the default merge word, the approved plan, for scope: task, the task the line is logged under, a registered project's name, every task's PRs in it, or all, every project; said in message in channel, door's references to the message and to #coordinator's channel or the task's conversation, a message team-merge never reads back, since a withdrawal only stops merges; read across the whole ledger with merge-default-restored: for a PR, the latest of the two whose scope covers it (its task's, its project's or all) decides, and the default stands unless that is a withdrawal (merge_authority in bin/lib/ledger.jq)",
+            "Daniel stopped merges for scope: task, the task the line is logged under, a registered project's name, every task's PRs in it, or all, every project; said in message in channel, door's references to the message and to #coordinator's channel or the task's conversation, a message team-merge never reads back, since a stop only holds merges back; read across the whole ledger with merge-default-restored: for a PR, the latest of the two whose scope covers it (its task's, its project's or all) decides, and its merge is stopped while that is a merge-default-withdrawn (merge_gates in bin/lib/ledger.jq)",
         ),
         required: &[
             ("scope", FieldType::String),
@@ -1664,7 +1666,7 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "Daniel gave the default merge word back for scope (task, a registered project or all, as a merge-default-withdrawn's) in message in channel, door's references to the message and to #coordinator's channel or the conversation of the task the line is logged under; team-log refuses one when no withdrawal stands that it covers, and teamd appends it for team word log once its verifier reads the message there as Daniel's, unedited, and so does team-merge before it acts, so a giving back of all gives back a project or task withdrawn by name before it",
+            "Daniel gave merges back for scope (task, a registered project or all, as a merge-default-withdrawn's) in message in channel, door's references to the message and to #coordinator's channel or the conversation of the task the line is logged under; team-log refuses one when no stop stands that it covers, and teamd appends it for team word log once its verifier reads the message there as Daniel's, unedited, and so does team-merge before it acts, so a giving back of all gives back a project or task stopped by name before it",
         ),
         required: &[
             ("scope", FieldType::String),
@@ -1681,9 +1683,9 @@ const KINDS: &[KindSpec] = &[
         writer: Writers::One("teamd"),
         inbox: true,
         push: true,
-        retired: None,
+        retired: Some("T1093, since a PR merges once its gates pass (sops/merging.md)"),
         about: Some(
-            "Daniel's standing merge word: while it stands, a plan the coordinator approved counts as the default merge word on the team's own project, said in message in channel, door's references to the message and to #coordinator's channel; team-log refuses one outside #coordinator, with an id that is no Discord id, or while one stands, and teamd appends it for team word log once its verifier reads the message there as Daniel's, unedited; it stands while the latest merge-delegated or merge-delegation-withdrawn of the whole ledger is a merge-delegated, and team-merge reads the message back at each merge that rests on it",
+            "Retired (T1093): Daniel's standing merge word, under which a plan the coordinator approved merged on the team's own project, said in message in channel, door's references to the message and to #coordinator's channel; team-log refuses a new one, a merge asks for no word, and --check still passes the lines logged before",
         ),
         required: &[("message", FieldType::Id), ("channel", FieldType::Id)],
         optional: &[ACT_KEY_FIELD],
@@ -1696,9 +1698,9 @@ const KINDS: &[KindSpec] = &[
         writer: Writers::List(&["team-log", "team-merge"]),
         inbox: true,
         push: true,
-        retired: None,
+        retired: Some("T1093, since a PR merges once its gates pass (sops/merging.md)"),
         about: Some(
-            "Daniel's standing merge word withdrawn, said in message in channel, door's references to the message and to #coordinator's channel or the task's conversation: team-log appends it at once and never reads it back, as it does a merge-default-withdrawn; team-merge appends it itself, with reason, when a standing merge-delegated does not read back (not Daniel's, edited, deleted, out of place), with the standing word's own message and channel",
+            "Retired (T1093): Daniel's standing merge word withdrawn, said in message in channel, door's references to the message and to #coordinator's channel or the task's conversation, or, with reason, by team-merge when the standing word did not read back; team-log refuses a new one, a merge asks for no word, and --check still passes the lines logged before",
         ),
         required: &[("message", FieldType::Id), ("channel", FieldType::Id)],
         optional: &[("reason", FieldType::String)],
@@ -1713,7 +1715,7 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "the circuit breaker tripped: a revert of an unattended merge (a merged with delegation or carried) of the team's own project, made within 7 days of the merge, withdrawing the default merge word for scope as a merge-default-withdrawn does until a merge-default-restored gives it back; scope the project's registry name, url the reverted PR, merge its merge commit, merged_at its merged event's ts, revert the reverting commit's full sha and reverted_at that commit's committer date; logged under the task of the reverted merge",
+            "the circuit breaker tripped: a revert of an unattended merge (a merged with approval default, or an older one with delegation or carried) of the team's own project, made within 7 days of the merge, stopping the merges of scope as a merge-default-withdrawn does until a merge-default-restored gives it back; scope the project's registry name, url the reverted PR, merge its merge commit, merged_at its merged event's ts, revert the reverting commit's full sha and reverted_at that commit's committer date; logged under the task of the reverted merge",
         ),
         required: &[
             ("scope", FieldType::String),
@@ -1735,7 +1737,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "team-merge refused a word, the default word or a per-head word, on any project, for a reason the ledger alone may not show, so the PR at head (a full sha) reaches Daniel for the per-head word: word default, the default merge word (the short list, the scope, a changed plan, the branch, a catch-up head, the reviewer App's pin, a proof audit, a giving back that did not read back), or carried, a per-head word, at its own head or one it does not reach, with carried the word's head when the word names one, which no default refusal holds; reasons the texts of the refusal's reasons; logged once per PR, word and head while it stands, which it does while it names the PR's latest head and nothing that fixes its cause was logged after it",
+            "team-merge refused the PR at head (a full sha), on any project, for a gate that does not hold though the ledger showed every one holding (the scope, a changed plan, the branch, a catch-up head, the reviewer App's pin, a proof audit, a giving back that did not read back): word default, or, on older lines, carried, a per-head word, with carried the word's head when the word names one; reasons the texts of the refusal's reasons, of those that could be told; logged once per PR and head while it stands with the same reasons, which it does while it names the PR's latest head and nothing that may fix its cause was logged after it (a plan-approved, a branch-renamed, a passing review of that head or a merge-default-restored that covers it)",
         ),
         required: &[
             ("url", FieldType::String),
@@ -1845,7 +1847,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a decision the team takes on Daniel's behalf, logged by the coordinator with team-log T<n> ruling: on what it rules on (question: an answer to a worker's question, ref its report id; plan: the coordinator's own plan approval; past-ask: a launch past an open ask, ref the ask's id; other: a default it takes), what it decided, why, and cost, what it costs if wrong, each one line of at most 150 characters, and level, the ruler's own judgment by these tests: trivial: if wrong, it is undone inside the task before its merge, by a fix round or the review, and nothing outside the PR changes; minor: if wrong, it costs a follow-up task, a fix after the merge or some of Daniel's time, and can be undone; major: if wrong, it costs more than a day's work, or reaches production, users' data, money, security or another project; a ruling is listed for Daniel in the merge ask, the close post and the digest unless trivial, which are only counted; the coordinator logs one for each decision it takes on Daniel's behalf (an answer to a worker's question, its own plan approval, a launch past an open ask, a default it takes)",
+            "a decision the team takes on Daniel's behalf, logged by the coordinator with team-log T<n> ruling: on what it rules on (question: an answer to a worker's question, ref its report id; plan: the coordinator's own plan approval; past-ask: a launch past an open ask, ref the ask's id; other: a default it takes), what it decided, why, and cost, what it costs if wrong, each one line of at most 150 characters, and level, the ruler's own judgment by these tests: trivial: if wrong, it is undone inside the task before its merge, by a fix round or the review, and nothing outside the PR changes; minor: if wrong, it costs a follow-up task, a fix after the merge or some of Daniel's time, and can be undone; major: if wrong, it costs more than a day's work, or reaches production, users' data, money, security or another project; a ruling is listed for Daniel in the post on the task's merge, the close post and the digest unless trivial, which are only counted; the coordinator logs one for each decision it takes on Daniel's behalf (an answer to a worker's question, its own plan approval, a launch past an open ask, a default it takes)",
         ),
         required: &[
             (
@@ -2515,7 +2517,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a plain note of a review that was not sent back, by its finding id, <task>/<the review's ts>/<its number in the review> (team_model::ids::FindingId), waiting in proposal, the task's review-notes proposal, for its fate; note, here no free text but the list of the review that names it, change or before; design, whether the review's design lists it; written by teamd alone, from step 4",
+            "a plain note of a review that was not sent back, by its finding id, <task>/<the review's ts>/<its number in the review> (team_model::ids::FindingId), in proposal, the task's review-notes proposal, where it waits for its fate in a project that sets design_watch or notes_look and is kept at once in any other, or, for a user note of a notes_look project, the task's user-notes proposal, where it is kept at once; note, here no free text but the list of the review that names it, change or before; design, whether the review's design lists it; user, true where the review's user lists it and design does not, and left out otherwise; written by teamd alone, from step 4",
         ),
         required: &[
             ("finding", FieldType::String),
@@ -2523,7 +2525,7 @@ const KINDS: &[KindSpec] = &[
             ("note", FieldType::OneOf(&["change", "before"])),
             ("design", FieldType::Boolean),
         ],
-        optional: &[],
+        optional: &[("user", FieldType::Boolean)],
         field_writers: &[],
         field_when: &[],
         one_of: &[],

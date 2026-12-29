@@ -2,11 +2,14 @@
 # shellcheck disable=SC2154 # wt, sha, url and id are helpers/team-next.bash's
 # team-next's verdicts: a reviewer's findings verdict goes back to the holding builder as a round,
 # with the findings round's look at the reviewed head, the design pause and the fix round's stow,
-# and a pass with no PR yet sends the builder on. The sandbox is helpers/team-next's.
+# a pass with no PR yet sends the builder on, and a pass of a task with a pick first puts the built
+# screen beside it in the task's thread. The sandbox is helpers/team-next's.
 
 load helpers/common
 load helpers/github-api
 load helpers/team-next
+load helpers/ask-stub
+load helpers/pick
 
 setup() {
   team_next_sandbox
@@ -34,6 +37,12 @@ look_own() {
   local job=https://github.com/owner/proj/actions/runs/7/job
   jq -cn --arg j "$job" '[{name: "test-shards (2)", class: "pr", kind: "failed", link: "\($j)/8", step: "Run the tests"},
     {name: "lint", class: "pr", kind: "failed", link: "\($j)/11", step: "Lint"}]'
+}
+
+# hands_on <expected last line>: team-next takes the report $id and ends on that line.
+hands_on() {
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "$1"
 }
 
 @test "a pass with no PR yet, a gated project's, tells the holding builder to go on" {
@@ -978,12 +987,355 @@ brief $TEAM_HOME/tasks/T7/brief-round-1.md
 launched T7-builder c0000001"
 }
 
-@test "team-next never runs team post, team-merge or Discord but the design pause's one team ask, and the manual's steps 5 and 6 name the verdicts and the stow" {
-  if grep -En 'sibling team-(post|merge|answer|inbox|thread)|sibling team (post|answer|conversation)|/team-(post|merge|ask|answer|inbox|thread)\b|discord_api|\bcurl\b' \
+# attached <call as JSON>: the names of the pictures a team ask or team post call attaches, in
+# order.
+attached() {
+  jq -c '[range(length) as $i | select(.[$i] == "--attach") | .[$i + 1] | split("/") | last]' <<<"$1"
+}
+
+# pass_reported <head> [<n>]: the reviewer's pass of <head> on PR 9, which GitHub has there; with
+# <n>, the n-th review, of a head no pr event names yet. $id is the report's.
+pass_reported() {
+  if [[ -z ${2:-} ]]; then
+    reviewing "$1"
+    pr_on_github "$1"
+    sends_verdict r0000002 pass "$url"
+  else
+    event pr "$(jq -cn --arg url "$url" --arg h "$1" '{url: $url, head: $h}')"
+    jq -cn --arg url "$url" --arg h "$1" '{template: "rereview", project: "proj", values: {pr: $url, head: $h}}' \
+      >"$TEAM_HOME/tasks/T7/brief-rereview-$2.json"
+    launched "r000001$2" "brief-rereview-$2" '["browser"]' reviewer
+    pr_on_github "$1"
+    sends_verdict "r000001$2" pass "$url"
+  fi
+}
+
+# pick_asked <id> <differences>: the line team-next prints having asked Daniel <id>.
+pick_asked() {
+  echo "paused: asked Daniel $1 (the build differs from their pick in $2); take their answer with team answer T7 $1 <message id>, then run this same command again"
+}
+
+# pick_awaited <id>: the line a rerun prints while the ask <id> is unanswered.
+pick_awaited() {
+  echo "paused: Daniel's answer to $1 is awaited; nothing is handed on until then"
+}
+
+# pick_fix_line <differences> <id> <answer>: the fix message to the holder b0000001 at 120k for
+# those differences of the comparison $c8.
+pick_fix_line() {
+  echo "send to T7-builder (b0000001, 120k): T7 fix $1, the differences from Daniel's pick they want fixed (their answer to $2: $3), listed in .scratch/task/pick/asked-$c8.json on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
+}
+
+# missing_line <head> <what>: the line of a pass whose comparison lacks <what>.
+missing_line() {
+  echo "merge pick: no comparison of ${1:0:8} with Daniel's pick: render team-brief T7 rereview --set since=\"$2\""
+}
+
+@test "a pass of a task with a pick and no whole comparison at the reviewed head prints the merge pick line alone, and with no option due it hands on" {
+  local pick=$wt/.scratch/task/pick
+  live b0000001 120000
+  ask_stub
+  picked B2 C1
+  pass_reported "$sha"
+  hands_on "$(missing_line "$sha" "there is no comparison of B2 and C1 with the pick yet")"
+  assert_equal "$(grep -c 'checks: arm' <<<"$output")" 0
+  compared 1234567890123456789012345678901234567890 '[]' B2/phone B2/desktop C1/phone C1/desktop
+  hands_on "$(missing_line "$sha" "the comparison of B2 and C1 with the pick is of 12345678, an earlier head")"
+  # A picture of the pick with no pair, and a pair whose file is gone.
+  compared "$sha" '[]' B2/phone B2/desktop C1/phone
+  rm "$pick"/pair-B2-desktop-*.png
+  hands_on "$(missing_line "$sha" "the comparison has no pair of B2 desktop and C1 desktop")"
+  assert_equal "$(post_calls)$(ask_calls)" ""
+  # An option whose ticket is not done is not due, so nothing is compared.
+  rm "$pick/compare.json"
+  printf '%s\n' "# Spec" "" "Pick: $pick_hash; B2 by 01, C1 by 01" >"$wt/.scratch/task/spec.md"
+  hands_on "$(arm_line "$sha")"
+  assert_equal "$(post_calls)$(ask_calls)" ""
+}
+
+@test "a comparison with no difference is posted once, 10 pairs in a message, and the pass goes on; Discord down is exit 75 and a rerun posts the rest" {
+  live b0000001 120000
+  ask_stub
+  picked A1 A2 A3 A4 A5 A6
+  compared "$sha" '[]' A{1..6}/{phone,desktop}
+  pass_reported "$sha"
+  post_ends 75 "Discord is down" 2
+  run_bin -75 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$stderr" "posting the comparison with Daniel's pick waits on Discord: Discord is down; run the same command again"
+  [[ $output != *"checks: arm"* ]]
+  hands_on "$(arm_line "$sha")"
+  assert_equal "$(post_calls | wc -l)" 3
+  assert_equal "$(attached "$(post_calls | sed -n 1p)")" "$(pair_names | jq -c '.[:10]')"
+  assert_equal "$(attached "$(post_calls | sed -n 3p)")" "$(pair_names | jq -c '.[10:]')"
+  assert_equal "$(<"$STUB_FIXTURES/post-1")" "Your pick beside the built screen at ${sha:0:8}."
+  hands_on "$(arm_line "$sha")"
+  assert_equal "$(post_calls | wc -l)" 3
+  assert_equal "$(ask_calls)" ""
+  # Another failure of the post hands nothing on.
+  compared "$sha" '[]' A{1..6}/{phone,desktop} A1/wide
+  post_ends 1 "no such thread"
+  run_bin -1 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$stderr" "no such thread"
+  [[ $output != *"checks: arm"* ]]
+}
+
+@test "a comparison with differences is asked once with its pairs; a 1 hands on, for a later head too whatever the reason, and one made again at the same head is asked anew" {
+  local ask later first
+  live b0000001 120000
+  ask_stub 75 "Discord is down"
+  picked B2
+  compared "$sha" "$(differ "B2/phone/the button is lower/the bar is fixed" "B2/desktop/no shadow")" B2/phone B2/desktop
+  pass_reported "$sha"
+  run_bin -75 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$stderr" "asking Daniel pick-$c8 waits on Discord: Discord is down; run the same command again"
+  ask_stub
+  hands_on "$(pick_asked "pick-$c8" "2 places")"
+  ask=$(ask_calls | tail -n 1)
+  assert_equal "$(jq -c '.[:2]' <<<"$ask")" "[\"T7\",\"pick-$c8\"]"
+  assert_equal "$(attached "$ask")" "$(pair_names)"
+  assert_equal "$(<"$STUB_FIXTURES/question-2")" "T7 is built, and differs from your pick in 2 places.
+PR: $url, reviewed at ${sha:0:8}.
+**d1** B2 phone: the button is lower (the reason: the bar is fixed)
+**d2** B2 desktop: no shadow (no reason was given)
+Reply with the number of one:
+**1** Keep it as built.
+**2** Fix them all.
+**3** Fix only some: write 3 and their names, such as \`3 d1\`, and the rest stay as built."
+  assert_equal "$(jq -c . "$wt/.scratch/task/pick/asked-$c8.json")" \
+    "$(differ "B2/phone/the button is lower/the bar is fixed" "B2/desktop/no shadow")"
+  hands_on "$(pick_awaited "pick-$c8")"
+  assert_equal "$(ask_calls | wc -l)" 2
+  answered_ask "pick-$c8" "1 Keep it as built"
+  hands_on "$(arm_line "$sha")"
+  assert_equal "$(post_calls)" ""
+  # The same differences at a later head, one for another reason, post their pictures and ask
+  # nothing.
+  later=$(commit later.txt "feat: later")
+  compared "$later" "$(differ "B2/phone/the button is lower/another reason" "B2/desktop/no shadow")" B2/phone B2/desktop
+  pass_reported "$later" 2
+  hands_on "$(arm_line "$later")"
+  assert_equal "$(post_calls | wc -l)" 1
+  assert_equal "$(attached "$(post_calls)")" "$(pair_names)"
+  # Made again there with a new difference, only that one is asked.
+  first=$c8
+  compared "$later" "$(differ "B2/phone/the button is lower" "B2/phone/the title is blue")" B2/phone B2/desktop
+  [[ $c8 != "$first" ]]
+  hands_on "$(pick_asked "pick-$c8" "1 place")"
+  assert_equal "$(sed -n 3,4p "$STUB_FIXTURES/question-3")" "**d1** B2 phone: the title is blue (no reason was given)
+Reply with the number of one:"
+}
+
+@test "in a task of two projects each pass is held to the comparison in its own project's worktree" {
+  local line
+  second_repo
+  live b0000001 120000 b0000002 80000
+  ask_stub
+  picked B2
+  mkdir -p "$wt_other/.scratch/task/pick"
+  wt=$wt_other compared "$head_other" "$(differ "B2/phone/no shadow")" B2/phone B2/desktop
+  pass_reported "$sha"
+  hands_on "$(missing_line "$sha" "there is no comparison of B2 with the pick yet")"
+  jq -cn --arg h "$head_other" '{template: "reviewer", project: "other", values: {head: $h}}' >"$TEAM_HOME/tasks/T7/brief-review-2.json"
+  launched_in other r0000003 brief-review-2 reviewer
+  sends_verdict r0000003 pass "$head_other"
+  hands_on "$(pick_asked "pick-$c8" "1 place")"
+  assert_equal "$(attached "$(ask_calls)")" "$(wt=$wt_other pair_names)"
+  assert_equal "$(sed -n 2p "$STUB_FIXTURES/question-1")" "No PR yet: feat/T7-toil, reviewed at ${head_other:0:8}."
+  answered_ask "pick-$c8" "3 d1"
+  line=$(pick_fix_line "d1 (B2 phone: no shadow)" "pick-$c8" "3 d1" | sed 's/(b0000001, 120k)/(b0000002, 80k)/')
+  # With no PR there is no branch to bring up to date first.
+  hands_on "${line%"$(ff_step)"}"
+}
+
+@test "a 2 hands the builder every difference, and 3 d1 d3 those two, the third accepted at that head and later ones" {
+  local later first d1="d1 (B2 phone: the button is lower)" d2="d2 (B2 phone: the title is blue)" d3="d3 (B2 desktop: no shadow)"
+  local -a all=("B2/phone/the button is lower" "B2/phone/the title is blue" "B2/desktop/no shadow")
+  live b0000001 120000
+  ask_stub
+  picked B2
+  compared "$sha" "$(differ "${all[@]}")" B2/phone B2/desktop
+  pass_reported "$sha"
+  hands_on "$(pick_asked "pick-$c8" "3 places")"
+  assert_contains "$(<"$STUB_FIXTURES/question-1")" 'such as `3 d1 d3`, and'
+  answered_ask "pick-$c8" 2
+  hands_on "$(pick_fix_line "$d1, $d2 and $d3" "pick-$c8" 2)"
+  # The latest answer counts.
+  answered_ask "pick-$c8" "3 d1 d3"
+  hands_on "$(pick_fix_line "$d1 and $d3" "pick-$c8" "3 d1 d3")"
+  [[ $output != *"checks: arm"* ]]
+  # The builder fixed d1: d2 is accepted, d3 is asked again.
+  later=$(commit later.txt "fix: d1")
+  compared "$later" "$(differ "${all[1]}" "${all[2]}")" B2/phone B2/desktop
+  pass_reported "$later" 2
+  hands_on "$(pick_asked "pick-$c8" "1 place")"
+  assert_equal "$(sed -n 3p "$STUB_FIXTURES/question-2")" "**d1** B2 desktop: no shadow (no reason was given)"
+  # Made again with d3 fixed too, while that ask is open: the comparison is posted, and the pass
+  # waits for the answer, since an open ask refuses what comes after it.
+  first=$c8
+  compared "$later" "$(differ "${all[1]}")" B2/phone B2/desktop B2/wide
+  hands_on "$(pick_awaited "pick-$first")"
+  assert_equal "$(attached "$(post_calls | tail -n 1)")" "$(pair_names | jq -c '.[2:]')"
+  answered_ask "pick-$first" 1
+  hands_on "$(arm_line "$later")"
+  assert_equal "$(post_calls | wc -l)" 1
+  # The rest is accepted at the head after too, whose pairs are posted.
+  later=$(commit later.txt "fix: d3")
+  compared "$later" "$(differ "${all[1]}")" B2/phone B2/desktop
+  pass_reported "$later" 3
+  hands_on "$(arm_line "$later")"
+  assert_equal "$(attached "$(post_calls | tail -n 1)")" "$(pair_names)"
+  # A holder with little room left is stowed.
+  compared "$later" "$(differ "B2/desktop/the page scrolls")" B2/phone B2/desktop
+  hands_on "$(pick_asked "pick-$c8" "1 place")"
+  answered_ask "pick-$c8" 2
+  live b0000001 250000
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$(tail -n 1 <<<"$output")" "T7 STOW; its paused stowed report goes to team-next --report, which launches the round"
+}
+
+@test "a 2 or a 3 hands the builder its fixes at its head whatever the comparison says once made again" {
+  local answer asked line
+  local -a differences
+  live b0000001 120000
+  ask_stub
+  picked B2
+  for answer in 2 "3 d2"; do
+    differences=("B2/desktop/no shadow")
+    [[ $answer == 2 ]] || differences=("B2/phone/the button is lower" "B2/desktop/no border")
+    compared "$sha" "$(differ "${differences[@]}")" B2/phone B2/desktop
+    [[ -n ${asked:-} ]] || pass_reported "$sha"
+    hands_on "$(pick_asked "pick-$c8" "$([[ $answer == 2 ]] && echo "1 place" || echo "2 places")")"
+    asked=pick-$c8
+    answered_ask "$asked" "$answer"
+    line=$(pick_fix_line "$([[ $answer == 2 ]] && echo "d1 (B2 desktop: no shadow)" || echo "d2 (B2 desktop: no border)")" "$asked" "$answer")
+    compared "$sha" '[]' B2/phone B2/desktop
+    hands_on "$line"
+    # Nor does another difference listed in its place, or no comparison at all, let it go.
+    compared "$sha" "$(differ "B2/phone/the title is blue")" B2/phone B2/desktop
+    hands_on "$line"
+    rm "$wt/.scratch/task/pick/compare.json"
+    hands_on "$line"
+    answered_ask "$asked" 1
+  done
+  compared "$sha" '[]' B2/phone B2/desktop
+  hands_on "$(arm_line "$sha")"
+}
+
+@test "the list asked about is never written through a link, in its name or in a directory above it" {
+  local pick=$wt/.scratch/task/pick outside=$BATS_TEST_TMPDIR/outside name
+  live b0000001 120000
+  ask_stub
+  picked B2
+  compared "$sha" "$(differ "B2/phone/no shadow")" B2/phone B2/desktop
+  pass_reported "$sha"
+  # A list team-next can read, so that it comes as far as writing its own.
+  echo "[]" >"$outside"
+  for name in "asked-$c8.json.new" "asked-$c8.json"; do
+    ln -s "$outside" "$pick/$name"
+    run_bin -1 --separate-stderr team-next T7 --report "$id"
+    assert_contains "$stderr" "is a link"
+    assert_equal "$(<"$outside")" "[]"
+    rm "$pick/$name"
+  done
+  mv "$pick" "$BATS_TEST_TMPDIR/pick"
+  ln -s "$BATS_TEST_TMPDIR/pick" "$pick"
+  run_bin -1 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$stderr" "is reached through a link"
+  run -1 compgen -G "$BATS_TEST_TMPDIR/pick/asked-*"
+  assert_equal "$(ask_calls)" ""
+}
+
+@test "an answer about the differences that is not plainly one choice accepts nothing and is asked once more under the next id, quoting it" {
+  local answer n=1 ask
+  live b0000001 120000
+  ask_stub
+  picked B2
+  compared "$sha" "$(differ "B2/phone/the button is lower" "B2/phone/the title is blue" "B2/desktop/no shadow")" B2/phone B2/desktop
+  pass_reported "$sha"
+  hands_on "$(pick_asked "pick-$c8" "3 places")"
+  ask=pick-$c8
+  for answer in "1, but fix d2" "2, not d1" 3 "3 d1 d9" "3 d2 can stay" "looks good to me"; do
+    answered_ask "$ask" "$answer"
+    n=$((n + 1)) ask=pick-$c8-$n
+    hands_on "$(pick_asked "$ask" "3 places")"
+    assert_equal "$(sed -n 1p "$STUB_FIXTURES/question-$n")" \
+      "I could not read \"$answer\", so nothing is accepted yet: T7 differs from your pick in 3 places."
+    assert_equal "$(tail -n +2 "$STUB_FIXTURES/question-$n")" "$(tail -n +2 "$STUB_FIXTURES/question-1")"
+    [[ $output != *"checks: arm"* && $output != *"send to"* ]]
+    hands_on "$(pick_awaited "$ask")"
+  done
+  assert_equal "$(ask_calls | wc -l)" 7
+  # The pairs went with the first ask alone.
+  assert_equal "$(ask_calls | tail -n +2 | grep -c -- --attach)" 0
+  answered_ask "$ask" 1
+  hands_on "$(arm_line "$sha")"
+}
+
+@test "twelve pairs with a difference are one post of two and one ask with ten" {
+  live b0000001 120000
+  ask_stub
+  picked A1 A2 A3 A4 A5 A6
+  compared "$sha" "$(differ "A1/phone/no shadow")" A{1..6}/{phone,desktop}
+  pass_reported "$sha"
+  hands_on "$(pick_asked "pick-$c8" "1 place")"
+  assert_equal "$(post_calls | wc -l)" 1
+  assert_equal "$(attached "$(post_calls)")" "$(pair_names | jq -c '.[:2]')"
+  assert_equal "$(ask_calls | wc -l)" 1
+  assert_equal "$(attached "$(ask_calls)")" "$(pair_names | jq -c '.[2:]')"
+  # Once the comparison is in the thread, an ask of it posts nothing more.
+  answered_ask "pick-$c8" "no idea"
+  hands_on "$(pick_asked "pick-$c8-2" "1 place")"
+  assert_equal "$(post_calls | wc -l)" 1
+}
+
+@test "a pass with a pick and no PR yet, a gated project's, asks about the differences and, once kept, sends the builder on" {
+  sed -i 's/^delivery = "direct-pr"/delivery = "no-mistakes"/' "$TEAM_HOME/projects.toml"
+  jq -cn --arg h "$sha" '{template: "reviewer", project: "proj", values: {head: $h}}' >"$TEAM_HOME/tasks/T7/brief-review.json"
+  launched r0000002 brief-review '[]' reviewer
+  live b0000001 90000
+  ask_stub
+  picked B2
+  compared "$sha" "$(differ "B2/phone/no shadow")" B2/phone B2/desktop
+  sends_verdict r0000002 pass "$sha"
+  hands_on "$(pick_asked "pick-$c8" "1 place")"
+  assert_equal "$(sed -n 2p "$STUB_FIXTURES/question-1")" "No PR yet: feat/T7-toil, reviewed at ${sha:0:8}."
+  answered_ask "pick-$c8" 1
+  hands_on "send to T7-builder (b0000001, 90k): T7 the review of ${sha:0:8} passed: go on with your delivery"
+}
+
+@test "a PAUSED stowed after Daniel's 3 on the differences launches the round's builder with those to fix, once, though the holder compared again" {
+  local asked
+  live b0000001 250000
+  ask_stub
+  picked B2
+  compared "$sha" "$(differ "B2/phone/the button is lower" "B2/desktop/no shadow")" B2/phone B2/desktop
+  pass_reported "$sha"
+  hands_on "$(pick_asked "pick-$c8" "2 places")"
+  answered_ask "pick-$c8" "3 d2"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$(tail -n 1 <<<"$output")" "T7 STOW"
+  # The holder began the fix: its own look compare replaced the comparison Daniel answered.
+  asked=$c8
+  compared 1234567890123456789012345678901234567890 '[]' B2/phone
+  sends builder paused "why=stowed"
+  hands_on "launched T7-builder c0000001"
+  assert_equal "$(record round-1 | jq -c '[.template, .values.findings, .values.findings_file]')" "$(jq -cn --arg c8 "$asked" '["builder-round",
+    "d2 (B2 desktop: no shadow), the differences from Daniel'\''s pick they want fixed (their answer to pick-\($c8): 3 d2)",
+    ".scratch/task/pick/asked-\($c8).json"]')"
+  sends builder paused "why=stowed"
+  hands_on "no hand-off for PAUSED stowed: no review's sent-back findings or failed checks wait for a round"
+  assert_equal "$(bg_calls | wc -l)" 1
+}
+
+@test "team-next reaches Discord only through to_discord's team ask and team post, and team-merge only at a passed checks wait, and the manual's steps 5 and 6 name the verdicts and the stow" {
+  if grep -En 'sibling team-(post|answer|inbox|thread)|sibling team (ask|post|answer|conversation)|/team-(post|merge|ask|answer|inbox|thread)\b|discord_api|\bcurl\b' \
     "$REPO_ROOT/bin/team-next"; then return 1; fi
-  # Its one team ask is the design pause's, under its own design-<head8> id.
-  assert_equal "$(grep -c 'sibling team ask' "$REPO_ROOT/bin/team-next")" 1
-  grep -qF 'sibling team ask "$task" "$id" --file "$question"' "$REPO_ROOT/bin/team-next"
+  # Its one team-merge is a passed checks wait's.
+  assert_equal "$(grep -c 'sibling team-merge' "$REPO_ROOT/bin/team-next")" 1
+  assert_equal "$(grep -c 'sibling team "$@"' "$REPO_ROOT/bin/team-next")" 1
+  assert_equal "$(grep -oE 'to_discord "[^"]*" [a-z]+' "$REPO_ROOT/bin/team-next" | sed 's/.* //' | sort)" "ask
+ask
+post"
   local manual=$REPO_ROOT/roles/coordinator.md
   grep -qF '`team-next` logs the pass, refusing a pass whose PR head moved, and says to arm the checks wait, `team-next T<n> --ci`' "$manual"
   grep -qF '`team-next` takes a `findings` verdict with `--sent-back <list>`' "$manual"

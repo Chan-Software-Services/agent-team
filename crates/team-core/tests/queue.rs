@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -12,6 +12,7 @@ use team_core::replay::{Machine, Replay};
 use team_model::check::doc::StepRow;
 use team_model::ids::{BodyHash, ProposalId, TaskId};
 use team_model::proposal::Readiness;
+use team_model::registry::Triage;
 
 const START: &str = "2026-01-01T00:00:00Z";
 const HEADER: &str = "# Queued work
@@ -46,7 +47,10 @@ impl Ledger {
         Ledger {
             replay: Replay::empty(),
             outside: Outside {
-                projects: Ok(vec!["proj".to_owned(), "other".to_owned()]),
+                projects: Ok(BTreeMap::from([
+                    ("proj".to_owned(), Triage::Architecture),
+                    ("other".to_owned(), Triage::Nobody),
+                ])),
                 cites: Vec::new(),
                 listed: HashSet::new(),
                 store: Store::default(),
@@ -395,6 +399,45 @@ fn each_after_condition_is_met_and_unmet() {
 }
 
 #[test]
+fn after_a_merge_later_than_a_time_holds_with_a_later_merge_or_a_closed_task() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T1", "T2", "T3", "T4"]);
+    ledger.merged("T1", "2026-11-01T00:00:00Z", &json!([2]));
+    ledger.merged("T2", "2026-11-05T00:00:00Z", &json!([2]));
+    ledger.merged("T3", "2026-11-01T00:00:00Z", &json!([2]));
+    ledger.merged("T3", "2026-11-10T00:00:00Z", &json!([]));
+    ledger.closed("T4", START);
+    for (proposal, task) in [("a-before", "T1"), ("b-at", "T2"), ("c-later", "T3")] {
+        let after = format!("{task} merged after 2026-11-05T00:00:00Z");
+        ledger.ready(proposal, 2, "S", &[&after]);
+    }
+    ledger.ready(
+        "d-closed",
+        2,
+        "S",
+        &["T4 merged after 2026-11-05T00:00:00Z"],
+    );
+    let view = ledger.view();
+    assert_eq!(names(&view.ready), ["c-later", "d-closed"]);
+    assert_eq!(names(&view.waiting), ["a-before", "b-at"]);
+    assert_eq!(
+        view.waiting[0].reasons,
+        ["T1 merged after 2026-11-05T00:00:00Z"]
+    );
+    assert_eq!(view.problems, []);
+
+    for (proposal, task) in [("e-own-phase", "T1"), ("f-two-later", "T3")] {
+        let after = format!("{task} merged after 2026-10-31T00:00:00Z");
+        ledger.ready(proposal, 2, "S", &[&after]);
+    }
+    for proposal in ["e-own-phase", "f-two-later"] {
+        let item = ledger.item(proposal);
+        assert_eq!(item.readiness, Readiness::Ready, "{proposal}");
+        assert_eq!(item.free_since, "2026-11-01T00:00:00Z", "{proposal}");
+    }
+}
+
+#[test]
 fn a_taken_proposal_leaves_the_queue_with_its_taker() {
     let mut ledger = Ledger::new();
     ledger.opened(&["T1"]);
@@ -545,6 +588,7 @@ fn each_malformed_field_is_a_problem_and_its_proposal_unranked() {
             "T99 merged",
             "T5 phase 0 merged",
             "T5 merged soon",
+            "T5 merged after 2026-11-05",
             "2026-02-30",
             "nowhere",
         ],
@@ -563,7 +607,7 @@ fn each_malformed_field_is_a_problem_and_its_proposal_unranked() {
         "k-lines",
         &json!({"summary": "a\nb", "waits": "c\nd", "guarded": "e\nf"}),
     );
-    let malformed = "is not T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id";
+    let malformed = "is not T<n> merged, T<n> merged after <ts>, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id";
     assert_eq!(
         ledger.problems(),
         [
@@ -572,6 +616,7 @@ fn each_malformed_field_is_a_problem_and_its_proposal_unranked() {
             "e-after: after names T99, which the ledger does not hold".to_owned(),
             format!("e-after: after \"T5 phase 0 merged\" {malformed}"),
             format!("e-after: after \"T5 merged soon\" {malformed}"),
+            format!("e-after: after \"T5 merged after 2026-11-05\" {malformed}"),
             format!("e-after: after \"2026-02-30\" {malformed}"),
             "e-after: after names nowhere, which was never proposed".to_owned(),
             "f-links: from names T98, which the ledger does not hold".to_owned(),
@@ -783,13 +828,52 @@ fn a_proposed_one_waits_on_what_approves_it_and_is_never_ready() {
         reasons,
         [
             "the next architecture review's triage",
-            "the next architecture review",
+            "the next memory review",
             "its approval",
             "its approval"
         ]
     );
     ledger.approve("a-review-notes");
     assert_eq!(names(&ledger.view().ready), ["a-review-notes"]);
+}
+
+#[test]
+fn a_held_note_says_who_triages_its_projects_notes() {
+    let mut ledger = Ledger::new();
+    if let Ok(projects) = &mut ledger.outside.projects {
+        projects.insert("looked".to_owned(), Triage::Notes);
+    }
+    let projects = ["proj", "looked", "other"];
+    for project in projects {
+        ledger.propose(
+            &format!("a-{project}"),
+            &json!({"kind": "review-notes", "project": project}),
+        );
+    }
+    let reasons = projects.map(|project| ledger.item(&format!("a-{project}")).reasons.join(", "));
+    assert_eq!(
+        reasons,
+        [
+            "the next architecture review's triage",
+            "the next notes look",
+            "a triage: other sets neither notes_look nor design_watch",
+        ]
+    );
+    ledger.outside.projects = Err("projects.toml is not there".to_owned());
+    assert_eq!(ledger.item("a-looked").reasons, ["its triage"]);
+}
+
+#[test]
+fn a_notes_look_projects_held_notes_are_named_unowned_too() {
+    let mut ledger = Ledger::new();
+    if let Ok(projects) = &mut ledger.outside.projects {
+        projects.insert("looked".to_owned(), Triage::Notes);
+    }
+    ledger.propose(
+        "a-looked",
+        &json!({"kind": "review-notes", "project": "looked"}),
+    );
+    assert_eq!(ledger.found(), ["triage-unowned:review-notes"]);
 }
 
 #[test]
@@ -1764,7 +1848,6 @@ fn a_kind_that_waits_on_a_triage_is_unowned_until_an_architecture_task_is_open()
         ledger.found(),
         [
             "triage-unowned:review-notes",
-            "triage-unowned:rule",
             "triage-unowned:redesign",
             "approvals-waiting",
         ]
@@ -1778,7 +1861,7 @@ fn a_kind_that_waits_on_a_triage_is_unowned_until_an_architecture_task_is_open()
     ledger.task_of("T5", "architecture");
     assert_eq!(ledger.found(), ["approvals-waiting"]);
     ledger.closed("T5", "2026-02-01T00:00:00Z");
-    assert_eq!(ledger.found().len(), 4);
+    assert_eq!(ledger.found().len(), 3);
 }
 
 #[test]

@@ -1,0 +1,6 @@
+{
+  "sheets": ["styles/app.css"],
+  "public": "public",
+  "scoped": ["components/Panel.vue"],
+  "images": { "dot": "public/dot.png" }
+}

@@ -11,11 +11,11 @@ Its rules are `roles/assistant.md`'s, and it copies no line of them: "Daniel's w
 1. **Sync.** The ledger is the truth, and `waiting.md` lags it.
    Run `team-snapshot --json` and take its `pending_asks` ({task, id, text, ts}): the open tasks' asks that no later event settles, read from the ledger now.
    Run `team-current reconcile`, which closes the items of both lists whose condition holds, the coordinator's and yours.
-   Before each item of step 4, check it again: for a task's ask, `team-state T<n> --json`, the item standing while its `pending_asks` holds the ask's id; for a PR to merge, while its `pr.state` is `open` and no word on it was logged since the walk began (`pr.merge_authority.words[0].facts.approval.ts`, the latest one's time, is null or earlier); for a QC walk, while its `walk` is not null; for an interview, while its `interview` is not null; for an ask of either list, while `team inbox --json` holds its `note` item.
+   Before each item of step 4, check it again: for a task's ask, `team-state T<n> --json`, the item standing while its `pending_asks` holds the ask's id; for a QC walk, while its `walk` is not null; for an interview, while its `interview` is not null; for an ask of either list, while `team inbox --json` holds its `note` item.
    A queue item stands while `team queue list --json` shows its proposal still waiting (not opened, dropped or expired).
    Drop an item that no longer stands, and say in the thread that it was answered meanwhile.
 2. **Collect.** Every item waiting on Daniel, in four groups.
-   The coordinator's: each of `pending_asks`, and each item of `team inbox --json` whose `rule` is `merge-ready` (a PR ready to merge) that `team-state` still shows open; an ask and a `merge-ready` item of the same PR are one item.
+   The coordinator's: each of `pending_asks`.
    Then each `interview`, `topic` and `walk` item of `team inbox --json` (an interview, a topic or a QC walk under way), presented as the thread to go to, with no answer to route; and each `note` item of `team inbox --json` whose `name` does not end in `assistant`, an ask of the coordinator's own.
    Yours: each `note` item of `team inbox --json` whose `name` ends in `assistant`, an ask of your list's; your owes and your `next` and `watch` items wait on you, not on Daniel, and stay out.
    The due manual steps: each open step (`- [ ]`) of the team home's `manual-steps.md` whose day has come (a date today or earlier in Daniel's zone, `team zone --json`'s `day`) or whose trigger the records show has happened (a PR merged, a task's plan approved), and each with neither; one whose day or trigger is still ahead waits.
@@ -30,7 +30,7 @@ Its rules are `roles/assistant.md`'s, and it copies no line of them: "Daniel's w
    Then post one message per item, under 2000 characters: what it is; the facts read from the task's own records (`tasks/T<n>/scratch/questions-<round>.md`, `tasks/T<n>/scratch/report.md`, `tasks/T<n>/plan.md`, the ask's text), linking a file too long to quote; a recommendation, the records' own when they give one; and the exact reply form.
    Wait for Daniel's answer before the next item, unless they skip it ("skip", "later"), which moves it to the end once.
 5. **Route.** Route each answer as it comes, before the next item.
-   For a word "Daniel's words" keeps first-hand (the merge word, a plan approval, a script's yes, "hand off"), relay nothing: the item names the words, the ask's own (`T<n> yes` for a plan, `merge it` for a PR), and links the task's thread, `team-state`'s `thread`.
+   For a word "Daniel's words" keeps first-hand (a plan approval, a script's yes, "hand off"), relay nothing: the item names the words, the ask's own (`T<n> yes` for a plan), and links the task's thread, `team-state`'s `thread`.
    When Daniel says such a word in the walk's thread anyway, point them again at the thread where it counts.
    Hand on any other decision at once: write a body naming each item the message answers (the task and the ask's id, as `T586 q1`) and the answer's place in it.
    Then run `team-assistant send decision --task T<n> --file <body> --daniel <their message id> --channel <the walk's thread id>`, and send `coordinator` the line `ASSISTANT H<n> decision`.

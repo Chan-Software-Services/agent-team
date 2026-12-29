@@ -93,6 +93,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     without_report_id(&mut generated);
     without_act_key(&mut generated);
     as_before_the_week_stop(&mut generated);
+    as_before_the_gates(&mut generated, &origin);
     as_before_the_standing_word(&mut generated, &origin);
     as_before_reports(&mut generated, &origin);
     as_before_rounds(&mut generated, &origin);
@@ -177,6 +178,31 @@ fn names_version_1(text: &str) -> bool {
     .any(|name| text.contains(name))
 }
 
+fn as_before_the_gates(generated: &mut Value, origin: &Value) {
+    for (kind, field) in [
+        ("merge-preapproved", "retired"),
+        ("merge-preapproval-withdrawn", "retired"),
+        ("merge-standing", "retired"),
+        ("merge-standing-withdrawn", "retired"),
+        ("pre-merge-check", "about"),
+        ("merge-default-withdrawn", "about"),
+    ] {
+        let text = &mut generated["kinds"][kind][field];
+        assert_ne!(*text, origin["kinds"][kind][field], "{kind}'s {field}");
+        *text = origin["kinds"][kind][field].clone();
+    }
+    let inbox = |about: &Value| {
+        about.as_array().into_iter().flatten().position(|line| {
+            line.as_str()
+                .is_some_and(|text| text.starts_with("A kind marked inbox"))
+        })
+    };
+    let (Some(now), Some(before)) = (inbox(&generated["about"]), inbox(&origin["about"])) else {
+        unreachable!("the about says what marks a kind inbox");
+    };
+    generated["about"][now] = origin["about"][before].clone();
+}
+
 fn as_before_the_standing_word(generated: &mut Value, origin: &Value) {
     let Some(Value::Object(kinds)) = generated.get_mut("kinds") else {
         unreachable!("the contract has kinds");
@@ -190,6 +216,14 @@ fn as_before_the_standing_word(generated: &mut Value, origin: &Value) {
         assert!(kinds.shift_remove(kind).is_some(), "{kind} is in the table");
         assert!(origin["kinds"].get(kind).is_none(), "{kind} is new");
     }
+    assert!(
+        kinds
+            .get_mut("merge-approved")
+            .and_then(Value::as_object_mut)
+            .and_then(|spec| spec.shift_remove("retired"))
+            .is_some(),
+        "merge-approved is retired"
+    );
     for (kind, field) in [
         ("merged", "carried"),
         ("merged", "delegation"),
@@ -797,7 +831,8 @@ fn the_proposal_and_finding_kinds_have_the_specs_fields() {
             "finding-recorded",
             json!({"writer": "teamd",
                    "required": {"finding": "string", "proposal": "string",
-                                "note": ["change", "before"], "design": "boolean"}}),
+                                "note": ["change", "before"], "design": "boolean"},
+                   "optional": {"user": "boolean"}}),
         ),
         (
             "finding-triaged",
@@ -1217,6 +1252,7 @@ fn taken(spec: &KindSpec, line: &Map<String, Value>) -> Option<Value> {
 
 fn unread(mut line: Value) -> Option<String> {
     line["v"] = json!(CURRENT_VERSION);
+    line["writer"] = json!("team-log");
     upcast(1, &line)
         .err()
         .map(|error| format!("{line}: {error}"))
@@ -1310,7 +1346,7 @@ fn a_full_line_of_each_kind_reads_as_its_variant_with_every_field() {
         line.insert("ts".to_owned(), json!("2026-12-01T00:00:00Z"));
         line.insert("task".to_owned(), json!("T1"));
         line.insert("event".to_owned(), json!(spec.name));
-        line.insert("v".to_owned(), json!(2));
+        line.insert("v".to_owned(), json!(CURRENT_VERSION));
         line.insert("unknown_field".to_owned(), json!("ignored"));
         line.extend(fields.clone());
         let read = EventKind::read(spec.name, &Value::Object(line));
@@ -1354,12 +1390,7 @@ fn the_door_neutral_variants_read_the_wire_names_and_door_references_of_version_
     assert!(
         matches!(read, Ok(EventKind::Conversation(ref read)) if read.conversation.id() == "33")
     );
-    assert_eq!(
-        EventKind::read("thread", &json!({"discord_thread": "33"})).ok(),
-        Some(EventKind::Unknown {
-            kind: "thread".to_owned()
-        })
-    );
+    assert!(EventKind::read("thread", &json!({"discord_thread": "33"})).is_err());
     let read = EventKind::read(
         "opened",
         &json!({"project": "p", "path": "topic", "type": "t", "title": "t", "branch": "b", "base": "d",
@@ -1371,14 +1402,14 @@ fn the_door_neutral_variants_read_the_wire_names_and_door_references_of_version_
 }
 
 #[test]
-fn a_kind_the_contract_lacks_reads_as_unknown() {
-    let read = EventKind::read("plan-ready", &json!({"anything": 1}));
-    assert_eq!(
-        read.ok(),
-        Some(EventKind::Unknown {
-            kind: "plan-ready".to_owned()
-        })
-    );
+fn a_kind_the_contract_lacks_is_refused_by_name_a_historical_one_too() {
+    for kind in ["plan-ready", "no-such-kind"] {
+        let read = EventKind::read(kind, &json!({"anything": 1}));
+        assert_eq!(
+            read.map_err(|error| error.to_string()),
+            Err(format!("unknown event kind '{kind}'"))
+        );
+    }
 }
 
 fn cases() -> Vec<Value> {
@@ -1569,6 +1600,7 @@ fn standing_word_line(event: &str, fields: Value) -> Value {
 #[test]
 fn the_standing_word_and_the_breakers_kinds_have_their_writers_fields_and_inbox_and_push_flags() {
     for (kind, writers, inbox, push) in [
+        ("merge-approved", vec!["teamd"], true, true),
         ("merge-delegated", vec!["teamd"], true, true),
         (
             "merge-delegation-withdrawn",
@@ -1584,7 +1616,15 @@ fn the_standing_word_and_the_breakers_kinds_have_their_writers_fields_and_inbox_
         };
         assert_eq!(spec.writers(), writers, "{kind}");
         assert_eq!((spec.inbox, spec.push), (inbox, push), "{kind}");
-        assert!(spec.retired.is_none(), "{kind}");
+        let retired = matches!(
+            kind,
+            "merge-approved" | "merge-delegated" | "merge-delegation-withdrawn"
+        );
+        assert_eq!(
+            spec.retired,
+            retired.then_some("T1093, since a PR merges once its gates pass (sops/merging.md)"),
+            "{kind}"
+        );
     }
     let id = json!({"door": "discord", "id": "1001"});
     let delegated = standing_word_line(

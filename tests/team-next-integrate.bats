@@ -203,7 +203,7 @@ feat: ticket 03"
   # report, still in $tw2, is refused naming that one.
   event worktree-returned "$(jq -cn --arg wt "$tw2" '{project: "proj", worktree: $wt, ticket: "02"}')"
   event worktree-added "$(jq -c --arg wt "$HOME/slots/proj/9" 'select(.event == "worktree-added" and .ticket == "02")
-    | del(.ts, .task, .event, .v, .prev) | .worktree = $wt' "$TEAM_HOME/ledger.jsonl" | tail -n 1)"
+    | del(.ts, .task, .event, .v, .writer, .prev) | .worktree = $wt' "$TEAM_HOME/ledger.jsonl" | tail -n 1)"
   sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
   refused "ticket 02's worktree $HOME/slots/proj/9 is not on this machine, so nothing is integrated" T7 --report "$id"
   assert_equal "$(refs)" "$before"

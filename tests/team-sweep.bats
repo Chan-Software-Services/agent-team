@@ -1122,9 +1122,9 @@ coordinator-twin: coordinator 5e7b1c04 (background, blocked, started 2025-10-22T
 @test "awaiting merge parks a task; a later findings review on the same head does not" {
   opened T3
   launch T3 reviewer 11111111
-  event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
-  event T3 review '{verdict: "pass", head: "a1b2c3d4e5"}'
-  ci T3 passed
+  approved_pr T3
+  # Merges stopped for the task, so the sweep names no merge either.
+  said T3 merge-default-withdrawn task 1563000000000000005
   run_bin -0 team-sweep
   event T3 review '{verdict: "findings", head: "a1b2c3d"}'
   run_bin -1 team-sweep
@@ -1152,16 +1152,16 @@ approved() {
   event "$1" plan-approved '{by: "coordinator", plan: {"tasks/T3/plan.md": "0000"}, scope: ["src/"]}'
 }
 
-# Task <task>'s PR 5 of proj reviewed and passed at its head, its plan approved: the default word
-# holds on the ledger.
+# Task <task>'s PR 5 of proj reviewed and passed at its head, its plan approved: its gates
+# hold on the ledger.
 approved_pr() {
   approved "$1"
   passed_pr "$1"
 }
 
-# said <task> <kind> <scope> <message>: Daniel's withdrawal of the default word
-# (merge-default-withdrawn) or its giving back (merge-default-restored) for <scope> (task, a
-# project or all), logged under <task>, in #coordinator.
+# said <task> <kind> <scope> <message>: Daniel's stop of merges (merge-default-withdrawn) or their
+# giving them back (merge-default-restored) for <scope> (task, a project or all), logged under
+# <task>, in #coordinator.
 said() {
   event "$1" "$2" "{scope: \"$3\", message: \"$4\", channel: \"1562000000000000000\"}"
 }
@@ -1175,10 +1175,15 @@ register() {
 
 # T3's merge-due line for PR 5.
 due() {
-  echo "T3 merge-due: awaiting the merge of https://github.com/owner/proj/pull/5 on the default word, the approved plan, with no ask open; next: run team-merge T3; on a refusal, the PR joins the waiting list"
+  echo "T3 merge-due: awaiting the merge of https://github.com/owner/proj/pull/5, whose gates hold; next: run team-merge T3"
 }
 
-@test "merge-due: an awaiting-merge task whose default word holds and nothing else parking it" {
+# T3's merge-held line for PR 5, whose first reason is <reason>: merge_held <reason> [<head7>]
+merge_held() {
+  echo "T3 merge-held: https://github.com/owner/proj/pull/5 at ${2:-a1b2c3d} does not merge: $1; next: clear it (sops/merging.md, \"When a gate does not hold\"), then run team-merge T3"
+}
+
+@test "merge-due: an awaiting-merge task whose gates hold and nothing else parking it" {
   opened T3
   launch T3 reviewer 11111111
   approved_pr T3
@@ -1187,10 +1192,11 @@ due() {
   assert_equal "$output" "$(due)"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c 'map([.task, .kind, .session, .name, .next])' <<<"$output")" \
-    '[["T3","merge-due",null,null,"run team-merge T3; on a refusal, the PR joins the waiting list"]]'
+    '[["T3","merge-due",null,null,"run team-merge T3"]]'
   no_github
 
-  # The per-head ask naming the PR's URL parks it again, until the merge-approved settles it.
+  # An ask naming the PR's URL, as one logged before merges asked nobody, parks it again, until the
+  # merge-approved settles it.
   event T3 asked '{id: "merge", text: "Merge https://github.com/owner/proj/pull/5 at a1b2c3d?"}'
   run_bin -0 team-sweep
   event T3 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1563000000000000002", head: "a1b2c3d"}'
@@ -1325,7 +1331,7 @@ due() {
   assert_equal "$output" "T3 trial-failed: PR $url failed test on the merge queue's trial merge, which dropped it at 2026-10-22T03:30:00Z; next: run team-next T3 --ci, which names the builder-merge-base step and who takes it, then a rereview; never team-merge T3 on the same head"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c 'map([.task, .kind, .session, .name])' <<<"$output")" '[["T3","trial-failed",null,null]]'
-  # The round's rereview ends it: the default word's merge is due again.
+  # The round's rereview ends it: the merge is due again.
   event T3 review '{verdict: "pass", head: "c3d4e5f6a7", findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}, guarded: []}'
   ci T3 passed c3d4e5f6a7
   run_bin -1 team-sweep
@@ -1372,8 +1378,8 @@ rules_drop() {
   ledger_line --arg url "$url" '{ts: "2026-10-22T04:00:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "proj"}'
   run_bin -1 team-sweep
   assert_equal "$output" "T3 queue-wait: PR $url is in the merge queue since 2026-10-22T04:00:00Z with no team-merge waiting on it; next: run team-merge T3 with Bash run_in_background, which goes on waiting and logs how it ends"
-  # The default word still holds on the same head, with no review or pr event since the rules
-  # drop: once the queue drops it for no failure of its own, it is merge-due again.
+  # The gates still hold on the same head, with no review or pr event since the rules drop: once the
+  # queue drops it for no failure of its own, it is merge-due again.
   ledger_line --arg url "$url" '{ts: "2026-10-22T04:30:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5", reason: "GitHub gives no reason"}'
   run_bin -1 team-sweep
   assert_equal "$output" "$(due)"
@@ -1432,7 +1438,7 @@ rules_drop() {
   local runners="the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T3 again once they say the runners are back"
   # backlog <time>: merge-due after a runner backlog drop of PR 5 at <time>.
   backlog() {
-    echo "T3 merge-due: awaiting the merge of $url on the default word, the approved plan, with no ask open; the merge queue dropped $url at $1; next: $runners; on a refusal, the PR joins the waiting list"
+    echo "T3 merge-due: awaiting the merge of $url, whose gates hold; the merge queue dropped $url at $1; next: $runners"
   }
   opened T3
   launch T3 reviewer 11111111
@@ -1445,7 +1451,7 @@ rules_drop() {
   assert_equal "$output" "$(backlog 2026-10-22T03:30:00Z)"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c 'map([.task, .kind, .next])' <<<"$output")" \
-    "$(jq -cn --arg next "$runners; on a refusal, the PR joins the waiting list" '[["T3", "merge-due", $next]]')"
+    "$(jq -cn --arg next "$runners" '[["T3", "merge-due", $next]]')"
   # The queue's own check timeout, with no failure read on the trial commit.
   ledger_line --arg url "$url" '{ts: "2026-10-22T04:00:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "proj"}'
   ledger_line --arg url "$url" '{ts: "2026-10-22T04:30:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5", reason: "checks_timed_out"}'
@@ -1469,8 +1475,7 @@ rules_drop() {
   step() {
     echo "the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of $1's merge queue while the backlog stands, and run team-merge T3 --pr $2 again once they say the runners are back"
   }
-  local due="T3 merge-due: awaiting the merge of $url, $other on the default word, the approved plan, with no ask open; the merge queue dropped $url at 2026-10-22T03:30:00Z"
-  local ask="on a refusal, the PR joins the waiting list"
+  local due="T3 merge-due: awaiting the merge of $url, $other, whose gates hold; the merge queue dropped $url at 2026-10-22T03:30:00Z"
   register other
   opened T3
   event T3 worktree-added '{project: "other", branch: "feat/T3-work", base: "dev", base_sha: "0123456", worktree: "/w/2"}'
@@ -1482,22 +1487,22 @@ rules_drop() {
   sessions "$(session 11111111 T3-reviewer idle)"
   # team-merge T3 alone takes the latest pr event's PR, the other one, so each step names its PR.
   run_bin -1 team-sweep
-  assert_equal "$output" "T3 merge-due: awaiting the merge of $url, $other on the default word, the approved plan, with no ask open; next: run team-merge T3 --pr $url; run team-merge T3 --pr $other; $ask"
+  assert_equal "$output" "T3 merge-due: awaiting the merge of $url, $other, whose gates hold; next: run team-merge T3 --pr $url; run team-merge T3 --pr $other"
   ledger_line --arg url "$url" '{ts: "2026-10-22T03:00:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "proj"}'
   run_bin -1 team-sweep
   assert_equal "$(grep queue-wait <<<"$output")" "T3 queue-wait: PR $url is in the merge queue since 2026-10-22T03:00:00Z with no team-merge waiting on it; next: run team-merge T3 --pr $url with Bash run_in_background, which goes on waiting and logs how it ends"
   ledger_line --arg url "$url" '{ts: "2026-10-22T03:30:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5", reason: "checks_timed_out"}'
   run_bin -1 team-sweep
-  assert_equal "$output" "$due; next: run team-merge T3 --pr $other; $(step owner/proj "$url"); $ask"
+  assert_equal "$output" "$due; next: run team-merge T3 --pr $other; $(step owner/proj "$url")"
   # Both dropped: each its own runners step.
   ledger_line --arg url "$other" '{ts: "2026-10-22T03:40:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "other"}'
   ledger_line --arg url "$other" '{ts: "2026-10-22T04:00:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5", reason: "checks_timed_out"}'
   run_bin -1 team-sweep
-  assert_equal "$output" "$due; the merge queue dropped $other at 2026-10-22T04:00:00Z; next: $(step owner/proj "$url"); $(step owner/other "$other"); $ask"
+  assert_equal "$output" "$due; the merge queue dropped $other at 2026-10-22T04:00:00Z; next: $(step owner/proj "$url"); $(step owner/other "$other")"
   # The other merged, the dropped one alone is due, and still named with --pr.
   ledger_line --arg url "$other" '{ts: "2026-10-22T05:00:00Z", task: "T3", event: "merged", url: $url, pr: 9, head: "a1b2c3d4e5", project: "other"}'
   run_bin -1 team-sweep
-  assert_equal "$(grep merge-due <<<"$output")" "T3 merge-due: awaiting the merge of $url on the default word, the approved plan, with no ask open; the merge queue dropped $url at 2026-10-22T03:30:00Z; next: $(step owner/proj "$url"); $ask"
+  assert_equal "$(grep merge-due <<<"$output")" "T3 merge-due: awaiting the merge of $url, whose gates hold; the merge queue dropped $url at 2026-10-22T03:30:00Z; next: $(step owner/proj "$url")"
   no_github
 }
 
@@ -1519,34 +1524,44 @@ rules_drop() {
   opened T3
   launch T3 builder 11111111
   approved_pr T3
-  local counts='findings=blocking:0,correctness:1,security:0,real-data:0,note-change:0,note-before:0'
-  run_bin -0 team-log T3 review verdict=pass head=a1b2c3d4e5 "$counts" sent_back=1 guarded=none
+  local counts=',security:0,real-data:0,note-change:0,note-before:0'
+  run_bin -0 team-log T3 review verdict=pass head=a1b2c3d4e5 "findings=blocking:0,correctness:1$counts" sent_back=1 guarded=none
   # The builder's live session holds the fix round.
   sessions "$(session 11111111 T3-builder busy)"
   run_bin -0 team-sweep
   assert_equal "$output" ""
   # The verify pass that sends nothing back makes it due again.
-  run_bin -0 team-log T3 review verdict=pass head=a1b2c3d4e5 "$counts" sent_back=none guarded=none
+  run_bin -0 team-log T3 review verdict=pass head=a1b2c3d4e5 "findings=blocking:0,correctness:0$counts" sent_back=none guarded=none
   ci T3 passed
   run_bin -1 team-sweep
   assert_contains "$output" "T3 merge-due"
   no_github
 }
 
-@test "merge-due: none with no plan approved or the approval withdrawn, while another park stands, or before the review passed" {
+@test "merge-held: with no plan approved or the approval withdrawn, and neither it nor merge-due while another park stands or before the review passed" {
   opened T3
   launch T3 builder 11111111
   passed_pr T3
-  # No plan approved: the task waits on Daniel's per-head word.
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(merge_held "T3 has no approved plan: no plan-approved is logged")"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind, .session, .name, .next])' <<<"$output")" \
+    '[["T3","merge-held",null,null,"clear it (sops/merging.md, \"When a gate does not hold\"), then run team-merge T3"]]'
+  # With no approval, an ask, a pause or Daniel's hold is what the task waits on.
+  event T3 asked '{id: "q0", text: "Which name?"}'
   run_bin -0 team-sweep
+  event T3 answered '{id: "q0", answer: "Kim"}'
+  event T3 paused '{reason: "rate limit"}'
+  run_bin -0 team-sweep
+  event T3 resumed
   # A plan-approved logged before T276, with no plan, is the coordinator's and holds for proj.
   event T3 plan-approved '{by: "Daniel"}'
   run_bin -1 team-sweep
   assert_equal "$output" "$(due)"
 
-  # A withdrawn approval leaves the task awaiting Daniel's per-head word: parked.
   event T3 plan-approval-withdrawn '{message: "1563000000000000002"}'
-  run_bin -0 team-sweep
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(merge_held "T3's plan approval was withdrawn at 2026-10-22T02:00:00Z in Discord message 1563000000000000002: approve the plan again")"
   approved T3
   run_bin -1 team-sweep
   assert_contains "$output" "T3 merge-due"
@@ -1579,7 +1594,7 @@ rules_drop() {
   assert_equal "$output" "T3 no-worker: no live session among its 1 launch (latest T3-builder 11111111); next: read claude logs 11111111 for how it ended, then launch the next worker with team-worker or log what is known with team-log"
 }
 
-@test "merge-due: none while the default word is withdrawn for the task, its project or all, by any task, until it is given back" {
+@test "merge-due: neither it nor merge-held while merges are stopped for the task, its project or all, by any task, until they are given back" {
   opened T3
   launch T3 reviewer 11111111
   approved_pr T3
@@ -1611,21 +1626,23 @@ rules_drop() {
   no_github
 }
 
-@test "merge-due: none for the team's own project, by name, repo or path, whoever approved the plan" {
-  # The queued note's case: an agent-team task with the coordinator's approval is never due.
+@test "merge-held: the team's own project, by name, repo or path, with no reviewer App, whoever approved the plan" {
+  local bar="the team's own project merges unattended only behind the reviewer App's check, which is not set up"
+  review_app_off
   register agent-team
   event T3 opened '{project: "agent-team", path: "feature", type: "feat", title: "Work",
     branch: "feat/T3-work", base: "main", base_sha: "0123456", worktree: "/w/1"}'
   launch T3 reviewer 11111111
   approved_pr T3
   sessions "$(session 11111111 T3-reviewer idle)"
-  run_bin -0 --separate-stderr team-sweep
-  assert_equal "$output" ""
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$output" "$(merge_held "$bar")"
   assert_equal "$stderr" ""
-  # Nor with Daniel's.
   event T3 asked '{id: "plan", text: "Approve the plan?"}'
+  event T3 answered '{id: "plan", answer: "yes", message: "1563000000000000001"}'
   event T3 plan-approved '{by: "Daniel", ask: "plan", message: "1563000000000000001", plan: {"tasks/T3/plan.md": "0000"}}'
-  run_bin -0 team-sweep
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(merge_held "$bar")"
 
   # proj is the team's own by the code checkout's repo, and conv by its path.
   : >"$TEAM_HOME/ledger.jsonl"
@@ -1638,9 +1655,10 @@ rules_drop() {
   CODE_CHECKOUT=$(make_repo proj)
   copy_bin "$CODE_CHECKOUT/bin"
   git -C "${CODE_CHECKOUT:?}" remote set-url origin git@github.com:owner/proj.git
-  run_bin -0 team-sweep
-  # conv is, by its path, the code checkout, whose origin is no project's: its PR is never due,
-  # while proj's is.
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(merge_held "$bar")"
+  # conv is, by its path, the code checkout, whose origin is no project's: its PR is held,
+  # while proj's is due.
   register conv
   CODE_CHECKOUT=$(make_repo conv)
   copy_bin "$CODE_CHECKOUT/bin"
@@ -1651,10 +1669,11 @@ rules_drop() {
   event T3 ci '{url: "https://github.com/owner/conv/pull/7", head: "c3d4e5f", outcome: "passed"}'
   event T3 worktree-added '{project: "conv", branch: "feat/T3-work", worktree: "/w/2"}'
   run_bin -1 team-sweep
-  assert_equal "$output" "$(due | sed 's|run team-merge T3;|run team-merge T3 --pr https://github.com/owner/proj/pull/5;|')"
+  assert_equal "$output" "$(due | sed 's|run team-merge T3$|& --pr https://github.com/owner/proj/pull/5|')
+$(merge_held "$bar" c3d4e5f | sed 's|owner/proj/pull/5|owner/conv/pull/7|; s|run team-merge T3$|& --pr https://github.com/owner/conv/pull/7|')"
 }
 
-@test "merge-due: with the registry unreadable, none, and stderr says why" {
+@test "merge-due: with the registry unreadable, neither it nor merge-held, and stderr says why" {
   opened T3
   launch T3 reviewer 11111111
   approved_pr T3
@@ -1662,7 +1681,7 @@ rules_drop() {
   rm "$TEAM_HOME/projects.toml"
   run_bin -0 --separate-stderr team-sweep
   assert_equal "$output" ""
-  assert_equal "$stderr" "team-sweep: finds no task merge-due, since the registry cannot be read: team project: no registry at $TEAM_HOME/projects.toml"
+  assert_equal "$stderr" "team-sweep: finds no task merge-due or merge-held, since the registry cannot be read: team project: no registry at $TEAM_HOME/projects.toml"
 }
 
 @test "a look reads the ledger once, its stow plan's tasks included" {
@@ -1803,8 +1822,8 @@ T21 ticket-worktree-left
 T23 no-worker
 T44 stray"
 
-  # The default word of another task, closed since, holds T3's merge back: a withdrawal, then,
-  # given back, a trip of the breaker.
+  # A stop of merges logged under another task, closed since, holds T3's merge back: a withdrawal,
+  # then, given back, a trip of the breaker.
   opened T90
   said T90 merge-default-withdrawn proj 1564100000000000001
   event T90 closed "$closed"
@@ -1897,7 +1916,7 @@ SH
   assert_contains "$output" "T3 queue-wait"
 }
 
-@test "merge-due: a registry that cannot be read is not named while no open task awaits merge on an approved plan" {
+@test "merge-due: a registry that cannot be read is not named while no open task awaits merge" {
   opened T3
   launch T3 reviewer 11111111
   sessions "$(session 11111111 T3-reviewer busy working)"
@@ -1906,41 +1925,92 @@ SH
   assert_equal "$output$stderr" ""
 }
 
-@test "merge-due: none for a head the word does not cover, as team-state reads it" {
+@test "merge-held: a head whose latest review leaves a gate open, as team-state reads it" {
   opened T3
   launch T3 reviewer 11111111
   sessions "$(session 11111111 T3-reviewer idle)"
   approved T3
   event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
   local counts='{blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}'
-  # The reviewer found guarded areas, or logged none, or an earlier review counted a security
-  # finding: team-merge would refuse the word, so the coordinator is not sent to it.
+  # Guarded areas the reviewer named hold nothing back.
   event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts, guarded: [\"ci\"]}"
   ci T3 passed a1b2c3d4e5
-  run_bin -0 team-sweep
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(due)"
+  # A pass that logged no such list, or one that counted a security finding, does.
+  local latest="the latest review of the head a1b2c3d, at 2026-10-22T02:00:00Z,"
   event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts}"
   ci T3 passed a1b2c3d4e5
-  run_bin -0 team-sweep
-  # A pass that names none is covered again, until a review that counted a security finding.
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(merge_held "$latest logged no guarded areas, so no reviewer has said the change touches none")"
   event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts, guarded: []}"
   ci T3 passed a1b2c3d4e5
   run_bin -1 team-sweep
   assert_equal "$output" "$(due)"
   event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: ($counts + {security: 1}), guarded: []}"
   ci T3 passed a1b2c3d4e5
-  run_bin -0 team-sweep
-  : >"$TEAM_HOME/ledger.jsonl"
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(merge_held "$latest counted 1 security finding: fix each and have the head reviewed again")"
+  # A second gate is counted behind the first.
+  event T3 plan-approval-withdrawn '{message: "1563000000000000002"}'
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(merge_held "T3's plan approval was withdrawn at 2026-10-22T02:00:00Z in Discord message 1563000000000000002: approve the plan again (and 1 more)")"
+  no_github
+}
+
+@test "merge-held: a PR team-merge refused at its head, in merge-due's place, until a new pass" {
+  local url=https://github.com/owner/proj/pull/5 pid
   opened T3
   launch T3 reviewer 11111111
   approved_pr T3
-  event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts, guarded: [\"secrets\"]}"
-  ci T3 passed a1b2c3d4e5
-  run_bin -0 team-sweep
-  # An area retired since (T276), which a review logged before may name, holds nothing back.
-  event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts, guarded: [\"settings\", \"dependencies\"]}"
-  ci T3 passed a1b2c3d4e5
+  sessions "$(session 11111111 T3-reviewer idle)"
   run_bin -1 team-sweep
   assert_equal "$output" "$(due)"
+  local refusal="{url: \"$url\", head: \"a1b2c3d4e5\", word: \"default\", reasons: [\"plan.md changed since its approval\", \"the audit of docs/x.md is split\"]}"
+  event T3 merge-word-refused "$refusal"
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(merge_held "plan.md changed since its approval (and 1 more)")"
+  # A team-merge run again holds the task's lock: nothing to clear while it lands the PR.
+  pid=$(hold_merge_lock T3)
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  release_merge_lock "$pid"
+  # The fixed head's pass, with nothing refused of it, is due again.
+  event T3 review '{verdict: "pass", head: "c3d4e5f", findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}, guarded: []}'
+  ci T3 passed c3d4e5f
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(due)"
+  no_github
+}
+
+@test "merge-held: none for a refused PR in the merge queue, which is queue-wait's alone" {
+  local url=https://github.com/owner/proj/pull/5
+  opened T3
+  launch T3 reviewer 11111111
+  approved_pr T3
+  sessions "$(session 11111111 T3-reviewer idle)"
+  event T3 merge-word-refused "{url: \"$url\", head: \"a1b2c3d4e5\", word: \"default\", reasons: [\"plan.md changed since its approval\"]}"
+  ledger_line --arg url "$url" '{ts: "2026-10-22T03:00:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "proj"}'
+  run_bin -1 team-sweep
+  assert_contains "$output" "T3 queue-wait:"
+  [[ $output != *merge-held* ]]
+  no_github
+}
+
+@test "merge-held: none for a refused PR while merges are stopped, or Daniel holds the task" {
+  local url=https://github.com/owner/proj/pull/5
+  opened T3
+  launch T3 reviewer 11111111
+  approved_pr T3
+  sessions "$(session 11111111 T3-reviewer idle)"
+  event T3 merge-word-refused "{url: \"$url\", head: \"a1b2c3d4e5\", word: \"default\", reasons: [\"plan.md changed since its approval\"]}"
+  said T3 merge-default-withdrawn proj 1563000000000000001
+  run_bin -0 team-sweep
+  said T3 merge-default-restored proj 1563000000000000002
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(merge_held "plan.md changed since its approval")"
+  event T3 held '{reason: "after the release", cause: "daniel-hold", message: "1563000000000000003"}'
+  run_bin -0 team-sweep
   no_github
 }
 
@@ -2017,11 +2087,12 @@ SH
   # A review of a newer head sends findings back: the pass on the pr event's head no longer counts.
   event T3 review "{verdict: \"findings\", head: \"b2c3d4e\", findings: ($counts + {correctness: 1}), sent_back: [1], guarded: []}"
   run_bin -0 team-sweep
-  # The fix passes, naming a guarded area, which the word does not cover.
-  event T3 review "{verdict: \"pass\", head: \"c3d4e5f\", findings: $counts, guarded: [\"ci\"]}"
+  # The fix passes with a security finding counted: its gate is the new head's.
+  event T3 review "{verdict: \"pass\", head: \"c3d4e5f\", findings: ($counts + {security: 1}), guarded: []}"
   ci T3 passed c3d4e5f
-  run_bin -0 team-sweep
-  # The next pass names none: the word covers it again.
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(merge_held "the latest review of the head c3d4e5f, at 2026-10-22T02:00:00Z, counted 1 security finding: fix each and have the head reviewed again" c3d4e5f)"
+  # The next pass counts none: due again.
   event T3 review "{verdict: \"pass\", head: \"d4e5f6a\", findings: $counts, guarded: []}"
   ci T3 passed d4e5f6a
   run_bin -1 team-sweep
@@ -2048,7 +2119,7 @@ SH
   assert_contains "$output" "T3 merge-due"
 }
 
-@test "merge-due: under a withdrawal for another project, and parked by an ask, a pause, a wait or a withdrawal of all" {
+@test "merge-due: under a stop for another project, and none under an ask, a pause, a wait or a stop of all" {
   opened T3
   launch T3 builder 11111111
   approved_pr T3
@@ -2070,7 +2141,7 @@ SH
   run_bin -1 team-sweep
   assert_contains "$output" "T3 merge-due"
 
-  # A withdrawal for every project parks it.
+  # A stop for every project holds it back.
   said T3 merge-default-withdrawn all 1563000000000000003
   run_bin -0 team-sweep
 }
@@ -2152,13 +2223,18 @@ passed_at() {
   run_bin -1 team-sweep
   assert_equal "$output" "$(ci_due 1h40m)"
 
-  # A wait that ended green, red or as infrastructure leaves none to arm.
+  # A wait that ended red or as infrastructure leaves none to arm, nor does one that ended green,
+  # whose PR the task's missing plan holds.
   local outcome
-  for outcome in passed failed infrastructure; do
+  for outcome in failed infrastructure; do
     passed_at 300
     ci T3 "$outcome" a1b2c3d4e5 "$(minutes_ago 200)"
     run_bin -0 team-sweep
   done
+  passed_at 300
+  ci T3 passed a1b2c3d4e5 "$(minutes_ago 200)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind])' <<<"$output")" '[["T3","merge-held"]]'
 
   # After a catch-up, the wait on the merge dates from it.
   passed_at 300
@@ -2905,13 +2981,14 @@ level_record() {
     roles: ["builder", "reviewer"], cause: "level"}'
   for t in T3 T4; do event "$t" paused '{reason: "stowed"}'; done
   level_record minor
-  # Minor leaves 9.6 GiB and a closed task's session uses 9.3: neither T3's planner (0.5 GiB) nor
-  # T4's two (1 GiB) fit.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:9.3
+  # Minor leaves 9.6 GiB, a closed task's session uses 7.8 and 1.5 is kept for a test run beside
+  # it: neither T3's planner (0.5 GiB) nor T4's two (1 GiB) fit.
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.8
   run_bin -0 --separate-stderr team-sweep
   assert_equal "$output$stderr" ""
-  # At 8.9 GiB T3's planner fits, T4's two still do not: the finding names the first that fits.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  # At 7.4 GiB of use T3's planner fits, T4's two still do not: the finding names the first that
+  # fits.
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.4
   run_bin -1 team-sweep
   assert_equal "$output" "level: T3 fits again: relaunch its planner"
   # With room for both, the oldest stow comes first, after the task findings and before retro-due.
@@ -3157,12 +3234,13 @@ relaunch_t4() {
   ledger_line '{ts: "2026-10-22T04:40:00Z", task: "T5", event: "paused",
     reason: "team-worker: no room for session:reviewer at minor (30%): 9.3 GiB of 9.6 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team'"'"'s work shrinks or the level rises"}'
   level_record minor
-  # A closed task's session leaves 0.3 GiB: no room yet, and T5, paused, finds nothing else.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:9.3
+  # A closed task's session, with the room for a test run, leaves 0.3 GiB: no room yet, and T5,
+  # paused, finds nothing else.
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.8
   run_bin -0 --separate-stderr team-sweep
   assert_equal "$output$stderr" ""
   # Room for a reviewer: the finding names T5's launch.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.4
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c . <<<"$output")" '[{"task":null,"kind":"level-launch","session":null,"name":null,"next":"launch its reviewer","text":"level: T5 has room again: launch its reviewer, refused for room at 2026-10-22T04:40:00Z"}]'
   # At none nothing fits.
@@ -3184,7 +3262,7 @@ relaunch_t4() {
   ledger_line '{ts: "2026-10-22T04:40:00Z", task: "T5", event: "paused", cause: "limit", role: "reviewer",
     reason: "no room for session:reviewer: the week is at 96%, at its 95% reserve; it resets Thu 09:00"}'
   level_record minor
-  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.4
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c . <<<"$output")" '[{"task":null,"kind":"level-launch","session":null,"name":null,"next":"launch its reviewer","text":"level: T5 is under the week'"'"'s reserve again: launch its reviewer, refused for the week at 2026-10-22T04:40:00Z"}]'
   ledger_line '{ts: "2026-10-22T05:00:00Z", task: "T5", event: "launch", role: "reviewer", session: "5e5e5e5e",
@@ -3251,7 +3329,7 @@ refused_t5() {
 @test "level-launch: a refused launch held, or waiting or blocked since its refusal, is never named, until resumed" {
   level_record minor
   # Room for a reviewer.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.4
   local level='.[] | select(.task == null) | .text'
   # Held after the refusal: no level finding.
   refused_t5 -- 'held:{reason: "on hold by Daniel (1500000000000000001)"}'
@@ -3828,6 +3906,138 @@ SH
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
   assert_equal "$(sed -n '2,$p' <<<"$output")" ""
+}
+
+# memory_room: queue_room, a team home with a memory/, and a code checkout whose team memory due
+# runs as memory.sh says and team queue list as queue.sh says, when it is there, every other call
+# as this checkout's team does.
+memory_room() {
+  queue_room
+  mkdir -p "$TEAM_HOME/memory"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team"
+  stub_script team <<SH
+case "\$1 \${2:-}" in
+  "memory due") . "$BATS_TEST_TMPDIR/memory.sh" ;;
+  "queue list") [[ ! -e "$BATS_TEST_TMPDIR/queue.sh" ]] || . "$BATS_TEST_TMPDIR/queue.sh" ;;
+esac
+exec "$REPO_ROOT/bin/team" "\$@"
+SH
+}
+
+# memory_view <project>...: team memory due prints a view holding one finding for each.
+memory_view() {
+  jq -cn '{schema: "team-memory-due/1", limits: {}, projects: [], findings: [$ARGS.positional[]
+      | {task: null, kind: "memory-due", session: ., name: null, next: "run the memory-review skill",
+         text: "memory review due for \(.): 6 due of 9 memories: run the memory-review skill"}]}' \
+    --args "$@" >"$BATS_TEST_TMPDIR/memory.json"
+  printf 'cat %q\nexit 0\n' "$BATS_TEST_TMPDIR/memory.json" >"$BATS_TEST_TMPDIR/memory.sh"
+}
+
+@test "a memory review that is due is a finding for each project, in team memory due's order" {
+  memory_room
+  memory_view proj
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$output" \
+    "memory review due for proj: 6 due of 9 memories: run the memory-review skill"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c '.[] | del(.text)' <<<"$output")" \
+    '{"task":null,"kind":"memory-due","session":"proj","name":null,"next":"run the memory-review skill"}'
+  memory_view zed proj
+  run_bin -1 team-sweep
+  assert_equal "$output" \
+    "memory review due for zed: 6 due of 9 memories: run the memory-review skill
+memory review due for proj: 6 due of 9 memories: run the memory-review skill"
+  memory_view
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+}
+
+@test "a team memory due that fails is one finding, after the queue's and before the current items'" {
+  memory_room
+  opened T3
+  launch T3 builder 4f2a9c1e
+  queued_ready top 1 "the fix"
+  printf '%s\n' '# Current items' >"$TEAM_HOME/tasks/current.md"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-current"
+  stub_script team-current <<'SH'
+echo "team-current: the ledger is not JSON" >&2
+exit 2
+SH
+  cat >"$BATS_TEST_TMPDIR/queue.sh" <<'SH'
+echo "team queue: cannot read the queue" >&2
+exit 2
+SH
+  cat >"$BATS_TEST_TMPDIR/memory.sh" <<'SH'
+echo "team memory due: teamd did not answer" >&2
+exit 75
+SH
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$(sed -n '2,$p' <<<"$output")" \
+    "queue: team queue: cannot read the queue: fix what team queue names
+memory: team memory due: teamd did not answer: fix what team memory names
+current: team-current: the ledger is not JSON: fix what team-current names"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c '.[] | select(.kind == "memory") | del(.text)' <<<"$output")" \
+    '{"task":null,"kind":"memory","session":null,"name":null,"next":"fix what team memory names"}'
+  printf 'echo %q\nexit 0\n' '{"schema":"team-queue/2","findings":[]}' >"$BATS_TEST_TMPDIR/memory.sh"
+  run_bin -1 team-sweep
+  assert_equal "$(sed -n '2,$p' <<<"$output")" \
+    "queue: team queue: cannot read the queue: fix what team queue names
+memory: team memory due printed no team-memory-due/1 view: fix what team memory names
+current: team-current: the ledger is not JSON: fix what team-current names"
+}
+
+@test "a team memory due slower than its time bound is the memory finding, and the sweep still finds the rest" {
+  memory_room
+  opened T3
+  launch T3 builder 4f2a9c1e
+  queued_ready top 1 "the fix"
+  cat >"$BATS_TEST_TMPDIR/queue.sh" <<'SH'
+echo "team queue: cannot read the queue" >&2
+exit 2
+SH
+  memory_view proj
+  sed -i '1i sleep 6' "$BATS_TEST_TMPDIR/memory.sh"
+  TEAM_SWEEP_MEMORY_SECONDS=1 run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_contains "${lines[0]}" "T3"
+  assert_equal "$(sed -n '2,$p' <<<"$output")" \
+    "queue: team queue: cannot read the queue: fix what team queue names
+memory: team memory due timed out after 1 s: fix what team memory names"
+}
+
+@test "a memory/ that is a file is the memory finding, in team memory due's words" {
+  memory_room
+  rmdir "$TEAM_HOME/memory"
+  : >"$TEAM_HOME/memory"
+  cat >"$BATS_TEST_TMPDIR/memory.sh" <<'SH'
+echo "team memory due: cannot read memory/: not a directory" >&2
+exit 75
+SH
+  run_bin -1 team-sweep
+  assert_equal "$output" \
+    "memory: team memory due: cannot read memory/: not a directory: fix what team memory names"
+}
+
+@test "a team home with no memory/ runs no team memory due" {
+  memory_room
+  memory_view proj
+  queued_ready top 1 "the fix"
+  rmdir "$TEAM_HOME/memory"
+  run_bin -1 team-sweep
+  [[ $output != *memory* ]]
+  # The stub is the team the sweep runs: it logged the queue's call.
+  assert_equal "$(stub_calls team | grep -c '"queue","list"')" 1
+  assert_equal "$(stub_calls team | grep -c '"memory"')" 0
+}
+
+@test "team-sweep --help names the memory-due finding" {
+  run_bin -0 team-sweep --help
+  assert_contains "$output" "memory-due"
+  assert_contains "$output" "memory review due"
+  assert_contains "$output" "run the memory-review skill"
 }
 
 @test "assistant-twin: each session named assistant but the one started first, after the coordinator-twin findings" {

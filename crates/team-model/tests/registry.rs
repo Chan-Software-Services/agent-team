@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use team_model::canonical::RepoMoves;
 use team_model::error::{ConfigReason, Reason};
 use team_model::registry::{
-    CodeCheckout, Confine, Delivery, MergeMethod, Provider, Registry, Visibility, normpath,
+    CodeCheckout, Confine, Delivery, MergeMethod, Provider, Registry, Triage, Visibility, normpath,
     python_json,
 };
 
@@ -177,13 +177,15 @@ fn a_project_resolves_its_rooted_paths_and_the_defaults_a_project_without_a_key_
             "uptime": [],
             "visibility": "public",
             "confine": "off",
-            "design_watch": false
+            "design_watch": false,
+            "notes_look": false,
+            "test_commands": DEFAULT_TEST_COMMANDS
         })
     );
     let keys: Vec<String> = beta.as_object().expect("a table").keys().cloned().collect();
     assert_eq!(
         keys.join(" "),
-        "repo path base delivery merge_method required_checks task_dir docs toolkits pool local_checks changed_tests docs_check branch_ci uptime visibility confine design_watch",
+        "repo path base delivery merge_method required_checks task_dir docs toolkits pool local_checks changed_tests docs_check branch_ci uptime visibility confine design_watch notes_look test_commands",
         "the written keys keep the file's order, the defaults follow"
     );
     let alpha = registry.get("alpha").expect("alpha").resolved(home);
@@ -288,11 +290,11 @@ fn a_reserved_project_name_is_refused() {
         ),
         (
             "task",
-            "the default merge word's withdrawals, whose scope=task is the task they are logged under",
+            "the stops of merges, whose scope=task is the task they are logged under",
         ),
         (
             "all",
-            "the default merge word's withdrawals, whose scope=all is every project",
+            "the stops of merges, whose scope=all is every project",
         ),
         (
             "own",
@@ -370,7 +372,7 @@ fn an_unknown_key_and_a_retired_key_are_refused_by_check_alone() {
     assert_eq!(
         checked(&retired).unwrap_err(),
         [
-            "alpha.merge_with_plan: retired by T276, since the approved plan is every project's merge word: remove the key",
+            "alpha.merge_with_plan: retired by T276, since a PR merges once its gates pass: remove the key",
             "alpha.models: moved to the team home's models.toml (sops/models.md)",
         ]
     );
@@ -500,22 +502,63 @@ fn each_list_key_must_be_a_list_of_strings() {
     );
 }
 
+const DEFAULT_TEST_COMMANDS: [&str; 22] = [
+    "cargo test",
+    "cargo nextest",
+    "cargo build",
+    "cargo check",
+    "cargo clippy",
+    "bats",
+    "shellcheck",
+    "pytest",
+    "go test",
+    "npm test",
+    "npm run test",
+    "node --test",
+    "vitest",
+    "jest",
+    "tsc",
+    "make test",
+    "npx vitest",
+    "npx jest",
+    "npx tsc",
+    "python -m pytest",
+    "python3 -m pytest",
+    "uv run pytest",
+];
+
 #[test]
-fn test_commands_is_an_optional_list_read_as_written_and_empty_without_the_key() {
-    let registry = checked(&changed(
-        "local_checks = [\"make check\"]",
-        "test_commands = [\"cargo nextest\", \"pytest\"]",
-    ))
-    .expect("valid");
-    let alpha = registry.get("alpha").expect("alpha");
-    assert_eq!(alpha.test_commands, ["cargo nextest", "pytest"]);
+fn a_project_without_test_commands_has_the_default_list_and_a_written_key_replaces_it() {
+    let registry = checked(BASE).expect("valid");
     let beta = registry.get("beta").expect("beta");
-    assert!(beta.test_commands.is_empty());
-    assert!(
-        beta.resolved(Path::new("/h"))
-            .get("test_commands")
-            .is_none()
+    assert_eq!(beta.test_commands, DEFAULT_TEST_COMMANDS);
+    assert_eq!(
+        beta.resolved(Path::new("/h"))["test_commands"],
+        json!(DEFAULT_TEST_COMMANDS)
     );
+    for (written, listed) in [
+        (
+            "[\"cargo nextest\", \"pytest\"]",
+            &["cargo nextest", "pytest"][..],
+        ),
+        ("[]", &[]),
+    ] {
+        let registry = checked(&with_test_commands(written)).expect("valid");
+        let alpha = registry.get("alpha").expect("alpha");
+        assert_eq!(alpha.test_commands, listed);
+        assert_eq!(
+            alpha.resolved(Path::new("/h"))["test_commands"],
+            json!(listed)
+        );
+    }
+}
+
+#[test]
+fn every_command_of_the_default_list_passes_the_keys_own_check() {
+    let registry = checked(BASE).expect("valid");
+    let default = &registry.get("beta").expect("beta").test_commands;
+    assert!(!default.is_empty());
+    assert!(checked(&with_test_commands(&format!("{default:?}"))).is_ok());
 }
 
 fn with_test_commands(value: &str) -> String {
@@ -637,7 +680,7 @@ fn a_branch_ci_is_a_workflows_file_name_and_needs_changed_tests_and_direct_pr() 
 }
 
 #[test]
-fn visibility_confine_and_design_watch_hold_their_words() {
+fn visibility_confine_design_watch_and_notes_look_hold_their_words() {
     refused_with(
         &changed("visibility = \"private\"", "visibility = \"secret\""),
         &["alpha.visibility: must be one of public, private"],
@@ -650,6 +693,51 @@ fn visibility_confine_and_design_watch_hold_their_words() {
         &changed("design_watch = true", "design_watch = \"yes\""),
         &["alpha.design_watch: must be true or false"],
     );
+    refused_with(
+        &changed("design_watch = true", "notes_look = \"yes\""),
+        &["alpha.notes_look: must be true or false"],
+    );
+    let both = changed(
+        "design_watch = true",
+        "design_watch = true\nnotes_look = true",
+    );
+    assert_eq!(
+        checked(&both).unwrap_err(),
+        [
+            "alpha: design_watch and notes_look are both true: a project's notes are triaged by one of them, so set one to false"
+        ]
+    );
+    assert!(parsed(&both).is_ok(), "a read still answers");
+    for one in [
+        "notes_look = true",
+        "design_watch = true\nnotes_look = false",
+    ] {
+        assert!(
+            checked(&changed("design_watch = true", one)).is_ok(),
+            "{one}"
+        );
+    }
+}
+
+#[test]
+fn a_projects_notes_are_triaged_by_the_review_the_look_or_nobody() {
+    for (keys, triage) in [
+        ("design_watch = true", Triage::Architecture),
+        ("notes_look = true", Triage::Notes),
+        ("design_watch = false", Triage::Nobody),
+        (
+            "design_watch = true\nnotes_look = true",
+            Triage::Architecture,
+        ),
+    ] {
+        let text = changed("design_watch = true", keys);
+        let registry = Registry::parse(Path::new("projects.toml"), &text).expect("read");
+        assert_eq!(
+            registry.get("alpha").expect("alpha").triage(),
+            triage,
+            "{keys}"
+        );
+    }
 }
 
 #[test]

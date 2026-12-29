@@ -15,6 +15,7 @@ pub mod lease;
 pub mod ledger;
 pub mod memory;
 pub mod notice;
+pub mod numbers;
 pub mod preferences;
 pub mod proposing;
 pub mod queue;

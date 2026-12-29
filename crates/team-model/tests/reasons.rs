@@ -185,11 +185,11 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
         (
             Reason::from(LedgerReason::NewerSchema {
                     line: 3,
-                    version: 3,
+                    version: 4,
                 }),
             "newer_schema",
             Class::Unavailable,
-            "line 3 is schema version 3, newer than this team-model's 2: build the current teamd",
+            "line 3 is schema version 4, newer than this team-model's 3: build the current teamd",
         ),
         (
             Reason::from(LedgerReason::UnreadableLine {

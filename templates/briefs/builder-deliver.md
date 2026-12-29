@@ -3,7 +3,7 @@
 Path: {{path}}; you are the builder who delivers: {{tickets}} is done and pushed on `{{branch}}`.
 Project: {{project}} (`{{repo}}`), base `{{base}}`.
 Worktree: `{{worktree}}`, branch `{{branch}}`.
-Task directory: `{{task_dir}}/` in the worktree (excluded from git): `spec.md`, `tickets/`, `build-notes/`.
+Task directory: `{{task_dir}}/` in the worktree (excluded from git): `spec.md`, `tickets/`, `build-notes/`.{{pick}}
 
 ## Do
 

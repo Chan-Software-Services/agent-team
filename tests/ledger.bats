@@ -38,11 +38,11 @@ after_opened() {
 @test "an event that meets the contract is appended by its writer" {
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
-  assert_equal "$(jq -c 'del(.v, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1563"}}'
-  assert_equal "$(jq -c .v "$TEAM_HOME/ledger.jsonl")" 2
+  assert_equal "$(jq -c 'del(.v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1563"}}'
+  assert_equal "$(jq -c .v "$TEAM_HOME/ledger.jsonl")" 3
   append_as team-thread '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"}}'
   assert_equal "$status" "0"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.prev)')" '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"},"v":2}'
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.prev)')" '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"},"writer":"team-thread","v":3}'
 }
 
 @test "an event is refused, with nothing appended, when it breaks the contract" {
@@ -371,19 +371,18 @@ approval_of() {
   assert_equal "$(stands <<<"$coordinator")" '[null,true]'
 }
 
-# merge_authority over the events read from stdin, as approval_of reads them, for PR 5 of proj at
-# the head a1b2c3d4e5, held to the bar <own> (merge_authority's $own, as own_bar gives it: false,
-# the team's own project as {"own": true, "app": <the reviewer App's id or null>}, or a project the
-# App posts for beside it as {"own": false, "app": <the App's id>}), with the ledger's
-# merge-default-withdrawn and merge-default-restored events <withdrawals> (a JSON array, default
-# none, read in version 2's names too), a string printed raw: authority_of [<own>] [<filter>]
-# [<withdrawals>]
-authority_of() {
+# merge_gates over the events read from stdin, as approval_of reads them, for PR 5 of proj at the
+# head a1b2c3d4e5, held to the bar <own> (merge_gates' $own, as own_bar gives it: false, the team's
+# own project as {"own": true, "app": <the reviewer App's id or null>}, or a project the App posts
+# for beside it as {"own": false, "app": <the App's id>}), with the ledger's merge-default-withdrawn
+# and merge-default-restored events <withdrawals> (a JSON array, default none, read in version 2's
+# names too), a string printed raw: gates_of [<own>] [<filter>] [<withdrawals>]
+gates_of() {
   jq -L "$REPO_ROOT/bin/lib" -src --argjson own "${1:-false}" --argjson withdrawals "${3:-[]}" 'include "ledger"; include "upcast";
     [{event: "opened", path: "feature", project: "proj", branch: "feat/T1-x", worktree: "/w/1"},
      {event: "pr", url: "https://github.com/o/p/pull/5", head: "a1b2c3d4"}] + . | to_entries
     | map(.key as $n | {ts: ("2026-11-01T00:00:00Z" | fromdate + $n * 60 | todate), task: "T1"} + .value | wire_upcast)
-    | merge_authority("https://github.com/o/p/pull/5"; "a1b2c3d4e5"; "proj"; $own; $withdrawals | map(wire_upcast))
+    | merge_gates("https://github.com/o/p/pull/5"; "a1b2c3d4e5"; "proj"; $own; $withdrawals | map(wire_upcast))
     | '"${2:-.}"
 }
 
@@ -527,64 +526,39 @@ rerun_of() {
   assert_equal "$(printf '%s\n' "$review" "$failed" | jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; failed_ci_after(0; "o/q")')" null
 }
 
-@test "merge_authority gives the per-head word and then the default word, each with its ledger reasons and facts, and the first that holds" {
-  local pass='{"event": "review", "verdict": "pass", "head": "a1b2c3d4", "findings": {"security": 0, "real-data": 0}, "guarded": []}'
+@test "merge_gates holds with each gate the ledger shows, gives a reason for each that does not, and the facts team-merge checks the rest with" {
+  local pass='{"event": "review", "verdict": "pass", "head": "a1b2c3d4", "findings": {"blocking": 0, "correctness": 0, "security": 0, "real-data": 0}, "guarded": []}'
   local coordinator='{"event": "plan-approved", "by": "coordinator", "plan": {"tasks/T1/plan.md": "cd34"}, "scope": ["src/"]}'
   local asked='{"event": "asked", "id": "plan"}'
   local daniel='{"event": "plan-approved", "by": "Daniel", "ask": "plan", "message": "1563", "plan": {"tasks/T1/plan.md": "ab12"}}'
+  local legacy='{"event": "plan-approved", "by": "Daniel"}'
   local approved='{"event": "merge-approved", "url": "https://github.com/o/p/pull/5/", "message": "1566", "head": "a1b2c3d4"}'
-  local words='[.words[] | [.word, .applies, .holds, .reasons]], .word'
-  # Nothing recorded: neither word applies, each saying why.
-  assert_equal "$(authority_of false "$words" </dev/null)" \
-    '[["head",false,false,["no merge-approved event for https://github.com/o/p/pull/5: Daniel'"'"'s word is not recorded"]],["default",false,false,["T1 has no approved plan: no plan-approved is logged"]]]
-null'
-  # The coordinator's approval and a passing review: the default word holds, its facts what
-  # team-merge checks.
-  assert_equal "$(printf '%s\n' "$coordinator" "$pass" | authority_of false '.word, .words[1].facts')" \
-    'default
-{"by":"coordinator","ts":"2026-11-01T00:02:00Z","legacy":false,"plan":{"tasks/T1/plan.md":"cd34"},"scope":["src/"],"branch":"feat/T1-x","restored":null,"withdrawn":null,"delegation":null}'
+  local unapproved="T1 has no approved plan: no plan-approved is logged"
+  local unreviewed="no review of the head a1b2c3d is logged, so no reviewer has passed it"
+  # Nothing recorded, and an old ledger's merge-approved, which is no gate's.
+  assert_equal "$(gates_of </dev/null)" "{\"holds\":false,\"reasons\":[\"$unapproved\",\"$unreviewed\"],\"stopped\":null,\"refused\":null,\"facts\":null}"
+  assert_equal "$(echo "$approved" | gates_of false .reasons)" "[\"$unapproved\",\"$unreviewed\"]"
+  # The coordinator's approval and a passing review hold.
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" | gates_of)" \
+    '{"holds":true,"reasons":[],"stopped":null,"refused":null,"facts":{"by":"coordinator","ts":"2026-11-01T00:02:00Z","legacy":false,"plan":{"tasks/T1/plan.md":"cd34"},"scope":["src/"],"branch":"feat/T1-x","restored":null,"withdrawn":null}}'
   # Daniel's approval names the ask it answers, as logged before it.
-  assert_equal "$(printf '%s\n' "$asked" "$daniel" "$pass" | authority_of false '.words[1].facts | [.by, .ask, .message, .asked.ts]')" \
-    '["Daniel","plan",{"door":"discord","id":"1563"},"2026-11-01T00:02:00Z"]'
-  # A per-head word on the URL, a trailing slash aside, is tried first and holds on the ledger with
-  # the event its message is timed against; the default word still says its own.
-  assert_equal "$(printf '%s\n' "$coordinator" "$approved" | authority_of false '.word, (.words[] | [.word, .holds]), .words[0].facts.logged')" \
-    'head
-["head",true]
-["default",false]
-{"ts":"2026-11-01T00:01:00Z","event":"pr"}'
-  # A per-head word naming a head nothing logged does not hold, and the default word is next.
-  assert_equal "$(printf '%s\n' "$coordinator" "$pass" "${approved/a1b2c3d4/0fedcba9}" | authority_of false '.word, .words[0].reasons[]')" \
-    "default
-merge-approved names the head 0fedcba, which no pr event of https://github.com/o/p/pull/5, nor a review since, logged: ask again on the PR's head"
-  # A withdrawn approval, and the reviews and branch while one stands.
-  assert_equal "$(printf '%s\n' "$coordinator" '{"event": "plan-approval-withdrawn", "message": "1564"}' | authority_of false '.words[1] | [.applies, .reasons, .facts]')" \
-    '[false,["T1'"'"'s plan approval was withdrawn at 2026-11-01T00:03:00Z in Discord message 1564: approve the plan again"],null]'
-  assert_equal "$(printf '%s\n' "$coordinator" | authority_of false '.words[1].reasons[]')" \
-    "no review of the head a1b2c3d is logged, so no reviewer has passed it"
-  # The team's own project: the one reason, whoever approved.
-  assert_equal "$(printf '%s\n' "$asked" "$daniel" "$pass" | authority_of '{"own": true, "app": null}' '.word, .words[1].reasons')" \
-    'null
-["the team'"'"'s own project merges unattended only behind the reviewer App'"'"'s check, which is not set up"]'
-  # With the reviewer App on: Daniel's approval holds, the coordinator's and a legacy one do not,
-  # and the other reasons are given as for any project.
-  assert_equal "$(printf '%s\n' "$asked" "$daniel" "$pass" | authority_of '{"own": true, "app": 123456}' '.word, .words[1].reasons')" \
-    'default
-[]'
-  assert_equal "$(printf '%s\n' "$coordinator" | authority_of '{"own": true, "app": 123456}' '.words[1].reasons[]')" \
-    "the team's own project merges unattended on a plan the coordinator approved only under Daniel's standing merge word, which is not given: ask Daniel to approve T1's plan, or for the per-head word
-no review of the head a1b2c3d is logged, so no reviewer has passed it"
-  assert_equal "$(printf '%s\n' '{"event": "plan-approved", "by": "Daniel"}' "$pass" | authority_of '{"own": true, "app": 123456}' '.words[1].reasons[]')" \
-    "the team's own project merges unattended only on a plan Daniel approved, and T1's approval at 2026-11-01T00:02:00Z is a legacy one, logged with no plan: ask Daniel to approve it"
-  # A project the App posts for beside the team's own gets exactly the reasons any other project
-  # gets: the coordinator's approval holds, and the rest is said as for false.
-  assert_equal "$(printf '%s\n' "$coordinator" "$pass" | authority_of '{"own": false, "app": 123456}' '.word, .words[1].reasons')" \
-    'default
-[]'
-  local bar
-  for bar in false '{"own": false, "app": 123456}'; do
-    assert_equal "$(printf '%s\n' "$coordinator" | authority_of "$bar" '.words[1].reasons[]')" \
-      "no review of the head a1b2c3d is logged, so no reviewer has passed it"
+  assert_equal "$(printf '%s\n' "$asked" "$daniel" "$pass" | gates_of false '.holds, (.facts | [.by, .ask, .message, .asked.ts])')" \
+    'true
+["Daniel","plan",{"door":"discord","id":"1563"},"2026-11-01T00:02:00Z"]'
+  # A withdrawn approval has no facts, and a head with no review its reason.
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" '{"event": "plan-approval-withdrawn", "message": "1564"}' | gates_of false '[.holds, .reasons, .facts]')" \
+    '[false,["T1'"'"'s plan approval was withdrawn at 2026-11-01T00:04:00Z in Discord message 1564: approve the plan again"],null]'
+  assert_equal "$(echo "$coordinator" | gates_of false '.reasons[]')" "$unreviewed"
+  # The team's own project needs the reviewer App, whoever approved the plan, and nothing else more
+  # than another project does; one the App posts for beside it needs no more than that.
+  local plan bar
+  for plan in "$coordinator" "$daniel" "$legacy"; do
+    assert_equal "$(printf '%s\n' "$plan" "$pass" | gates_of '{"own": true, "app": null}' .reasons)" \
+      '["the team'"'"'s own project merges unattended only behind the reviewer App'"'"'s check, which is not set up"]'
+    for bar in '{"own": true, "app": 123456}' '{"own": false, "app": 123456}'; do
+      assert_equal "$(printf '%s\n' "$plan" "$pass" | gates_of "$bar" '[.holds, .reasons]')" '[true,[]]'
+      assert_equal "$(echo "$plan" | gates_of "$bar" '.reasons[]')" "$unreviewed"
+    done
   done
   # own_in gives that bar from own_projects' answer: listed while the App is on, and none while it
   # is off or the object has no listed.
@@ -595,8 +569,34 @@ no review of the head a1b2c3d is logged, so no reviewer has passed it"
     '[{"own":false,"app":123456},{"own":true,"app":123456},{"own":true,"app":123456},false,false,{"own":true,"app":null},false]'
 }
 
-@test "merge_authority's default word is withdrawn when the latest withdrawal or giving back covering the PR is a withdrawal" {
-  local pass='{"event": "review", "verdict": "pass", "head": "a1b2c3d4", "findings": {"security": 0, "real-data": 0}, "guarded": []}'
+@test "merge_gates counts only the reviews logged since the PR's first pr event, under a moved owner too" {
+  local pass='{"event": "review", "verdict": "pass", "head": "a1b2c3d4", "findings": {"blocking": 0, "correctness": 0, "security": 0, "real-data": 0}, "guarded": []}'
+  local coordinator='{"event": "plan-approved", "by": "coordinator", "plan": {"tasks/T1/plan.md": "cd34"}, "scope": ["src/"]}'
+  local again='{"event": "pr", "url": "https://github.com/o/p/pull/5/", "head": "a1b2c3d4"}'
+  # The gates of the PR, PR 5 when none is named, over the events read from stdin with no pr event
+  # put before them: unopened [<url>]
+  unopened() {
+    jq -L "$REPO_ROOT/bin/lib" -src --arg url "${1:-https://github.com/o/p/pull/5}" 'include "ledger"; include "upcast";
+      [{event: "opened", path: "feature", project: "proj", branch: "feat/T1-x", worktree: "/w/1"}] + . | to_entries
+      | map(.key as $n | {ts: ("2026-11-01T00:00:00Z" | fromdate + $n * 60 | todate), task: "T1"} + .value | wire_upcast)
+      | merge_gates($url; "a1b2c3d4e5"; "proj"; false; []) | [.holds, .reasons]'
+  }
+  # A gated project's order: the head passed before its gate opened the PR owes the PR's review.
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" "$again" | unopened)" \
+    '[false,["no review of the head a1b2c3d is logged since its PR opened, so no reviewer has passed it"]]'
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" "$again" "$pass" | unopened)" '[true,[]]'
+  # Another PR's pr event starts nothing for this one, and with none of its own every review counts.
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" "${again/pull\/5/pull/6}" | unopened)" '[true,[]]'
+  # A pr event logged under the owner the repo moved from opened the PR of the owner it moved to.
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" '{"event": "pr", "url": "https://github.com/chanjdaniel/Conventioner/pull/7", "head": "a1b2c3d4"}' |
+    unopened https://github.com/Chan-Software-Services/Conventioner/pull/7)" \
+    '[false,["no review of the head a1b2c3d is logged since its PR opened, so no reviewer has passed it"]]'
+  # The same PR logged again over a passed head, its url spelled with a slash, keeps the pass.
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" "$again" | gates_of false '[.holds, .reasons]')" '[true,[]]'
+}
+
+@test "merge_gates holds no PR whose latest stop or giving back covering it is a stop" {
+  local pass='{"event": "review", "verdict": "pass", "head": "a1b2c3d4", "findings": {"blocking": 0, "correctness": 0, "security": 0, "real-data": 0}, "guarded": []}'
   local coordinator='{"event": "plan-approved", "by": "coordinator", "plan": {"tasks/T1/plan.md": "cd34"}, "scope": ["src/"]}'
   # <kind> <task> <scope> <minute>: one of the ledger's merge-default events, logged at that minute.
   said() {
@@ -604,36 +604,33 @@ no review of the head a1b2c3d is logged, so no reviewer has passed it"
       '{ts: ("2026-11-01T00:00:00Z" | fromdate + $n * 60 | todate), task: $t, event: $e, scope: $s,
         message: "15\($n)", channel: "1562"}'
   }
-  local filter='.word, .words[1].reasons, .words[1].facts.restored'
+  local filter='.holds, .reasons, .facts.restored'
   covered() {
     local withdrawals
     withdrawals=$(jq -sc .)
-    printf '%s\n' "$coordinator" "$pass" | authority_of false "$filter" "$withdrawals"
+    printf '%s\n' "$coordinator" "$pass" | gates_of false "$filter" "$withdrawals"
   }
-  # Each scope that covers T1's PR of proj withdraws it, naming the scope, the time and the message.
-  assert_equal "$(said withdrawn T1 task 9 | covered)" 'null
-["the default word was withdrawn for T1 at 2026-11-01T00:09:00Z in Discord message 159, and not given back since"]
+  # Each scope that covers T1's PR of proj stops it, naming the scope, the time and the message.
+  assert_equal "$(said withdrawn T1 task 9 | covered)" 'false
+["merges were stopped for T1 at 2026-11-01T00:09:00Z in Discord message 159, and not given back since"]
 null'
   assert_equal "$(said withdrawn T5 proj 9 | covered | sed -n 2p)" \
-    '["the default word was withdrawn for project proj at 2026-11-01T00:09:00Z in Discord message 159, and not given back since"]'
+    '["merges were stopped for project proj at 2026-11-01T00:09:00Z in Discord message 159, and not given back since"]'
   assert_equal "$(said withdrawn T5 all 9 | covered | sed -n 2p)" \
-    '["the default word was withdrawn for every project at 2026-11-01T00:09:00Z in Discord message 159, and not given back since"]'
-  # Another task's or another project's withdrawal does not touch it.
-  assert_equal "$({ said withdrawn T5 task 9; said withdrawn T1 conv 10; } | covered)" 'default
+    '["merges were stopped for every project at 2026-11-01T00:09:00Z in Discord message 159, and not given back since"]'
+  # Another task's or another project's stop does not touch it.
+  assert_equal "$({ said withdrawn T5 task 9; said withdrawn T1 conv 10; } | covered)" 'true
 []
 null'
-  # A giving back of all after the project's withdrawal gives it back (T278 C3), its event in the
-  # facts for team-merge to read back; a later withdrawal withdraws it again.
-  assert_equal "$({ said withdrawn T5 proj 9; said restored T6 all 10; } | covered)" 'default
+  # A giving back of all after the project's stop ends it (T278 C3), its event in the facts for
+  # team-merge to read back; a later stop stops it again.
+  assert_equal "$({ said withdrawn T5 proj 9; said restored T6 all 10; } | covered)" 'true
 []
 {"ts":"2026-11-01T00:10:00Z","task":"T6","event":"merge-default-restored","scope":"all","message":{"door":"discord","id":"1510"},"channel":{"door":"discord","id":"1562"}}'
-  assert_equal "$({ said withdrawn T5 all 9; said restored T1 task 10; said withdrawn T5 proj 11; } | covered | sed -n 1p)" null
-  # A giving back of another project after a withdrawal of all leaves the PR withdrawn.
+  assert_equal "$({ said withdrawn T5 all 9; said restored T1 task 10; said withdrawn T5 proj 11; } | covered | sed -n 1p)" false
+  # A giving back of another project after a stop of all leaves the PR stopped.
   assert_equal "$({ said withdrawn T5 all 9; said restored T5 conv 10; } | covered | sed -n 2p)" \
-    '["the default word was withdrawn for every project at 2026-11-01T00:09:00Z in Discord message 159, and not given back since"]'
-  # The team's own project gives its one reason alone, withdrawn or not.
-  assert_equal "$(printf '%s\n' "$coordinator" "$pass" | authority_of '{"own": true, "app": null}' '.words[1].reasons' "$(said withdrawn T1 all 9 | jq -sc .)")" \
-    '["the team'"'"'s own project merges unattended only behind the reviewer App'"'"'s check, which is not set up"]'
+    '["merges were stopped for every project at 2026-11-01T00:09:00Z in Discord message 159, and not given back since"]'
 }
 
 @test "default_restore_withdrawn says whether a giving back covers a PR whose latest covering event is a withdrawal" {
@@ -1372,12 +1369,12 @@ sha256_of() {
   sha256sum | cut -d' ' -f1
 }
 
-@test "a first append to an empty ledger is version 2, its prev the hash of nothing" {
+@test "a first append to an empty ledger is version 3, naming its writer, its prev the hash of nothing" {
   : >"$TEAM_HOME/ledger.jsonl"
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" \
-    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":{\"door\":\"discord\",\"id\":\"1563\"},\"v\":2,\"prev\":\"$(printf '' | sha256_of)\"}"
+    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":{\"door\":\"discord\",\"id\":\"1563\"},\"writer\":\"team-thread\",\"v\":3,\"prev\":\"$(printf '' | sha256_of)\"}"
 }
 
 @test "an append after version 0 lines chains from the hash of every byte before it" {
@@ -1387,7 +1384,7 @@ sha256_of() {
   before=$(sha256_of <"$TEAM_HOME/ledger.jsonl")
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"walk-message","message":"1564"}'
   assert_equal "$status" "0"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '"\(.v) \(.prev)"')" "2 $before"
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '"\(.v) \(.prev)"')" "3 $before"
   # The lines before it are left byte for byte.
   assert_equal "$(head -n 1 "$TEAM_HOME/ledger.jsonl")" '{"ts": "2026-10-22T01:00:00Z", "task": "T7", "event": "conversation", "conversation": "1562"}'
 }
@@ -1403,12 +1400,12 @@ sha256_of() {
   assert_equal "$output" "$TEAM_HOME/ledger.jsonl: 2 lines meet the ledger contract"
 }
 
-@test "an event that already holds v or prev is refused, appending nothing" {
+@test "an event that already holds v, writer or prev is refused, appending nothing" {
   local field
-  for field in '"v":1' '"prev":"00"'; do
+  for field in '"v":1' '"writer":"team-thread"' '"prev":"00"'; do
     append_as team-thread "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":\"1563\",$field}"
     assert_equal "$status" "1"
-    assert_equal "$output" "team-thread: refusing a ledger event: v and prev are written by the Rust append, not given"
+    assert_equal "$output" "team-thread: refusing a ledger event: v, writer and prev are written by the Rust append, not given"
   done
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
@@ -1609,4 +1606,31 @@ a_ruling() {
   assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1 (2) major: w2; why: y2; if wrong: c2 (3) minor: w3; why: y3; if wrong: c3"
   rulings_clause_of "[$(a_ruling trivial 4), $(a_ruling minor 1), $(a_ruling minor 2)]" 1
   assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1; and 1 more; and 1 trivial"
+}
+
+# pick_answers: the answers on stdin, one a line, "<item>|<text>" or "|<text>", as pick_answer reads
+# each with a comparison of 3 differences, one "<n> <fix as JSON>" a line.
+pick_answers() {
+  local answers
+  answers=$(jq -Rnc '[inputs | split("|") | {task: "T7", event: "answered", id: "pick-0badcafe", answer: .[1]}
+    + (if .[0] == "" then {} else {item: (.[0] | tonumber)} end)]')
+  run -0 bash -c 'source "$1/bin/lib/team.sh" && ledger_jq "\$answers[] | [.] | pick_answer(\"pick-0badcafe\"; 3) | \"\(.n) \(.fix)\"" -nr --argjson answers "$2"' \
+    _ "$REPO_ROOT" "$answers"
+}
+
+@test "pick_answer reads a 1, a 2 and a 3 with names of the list, and accepts nothing on any other word beside them" {
+  # What it reads, each answer beside its reading.
+  local -a read=("|1=1 []" "|1 Keep it as built.=1 []" "|T7 1=1 []" "|2=2 [1,2,3]" "|2 Fix them all=2 [1,2,3]"
+    "|3 d1 d3=3 [1,3]" "|3 d1, d3.=3 [1,3]" "|3 D3 and d1=3 [1,3]" "|3 fix d1 only=3 [1]" "|3: just d2 please=3 [2]"
+    "|3 Fix only some: d1 d3=3 [1,3]" "|3 d1, and the rest stay as built=3 [1]" "|**3** d2=3 [2]"
+    "5|5 3 d1 d3=3 [1,3]" "5|4 yes, 5 1=1 []")
+  # Words that turn a name round, ranges, names off the list, and answers by the waiting list's
+  # number that another item may share.
+  local -a unread=("|1, but fix d2" "|1 or 2" "|2, not d1" "|3" "|3 d1 d9" "|3 d0" "|3 d2 can stay" "|3 d1 d2 are intended"
+    "|3 d3 should stay" "|3 d2 is deliberate" "|3 not d1" "|3 all but d2" "|3 d1-d3" "|3 d1 - d3" "|3 d1 to d3" "|3 d1..d3"
+    "|3 d1…d3" "|3 d1?" "|3 d1 2" "|looks good to me" "|" "5|5 1, but fix d2" "5|5 3 d1, 6 d3" "5|5 1, 5 2")
+  pick_answers < <(printf '%s\n' "${read[@]%=*}")
+  assert_equal "$output" "$(printf '%s\n' "${read[@]##*=}")"
+  pick_answers < <(printf '%s\n' "${unread[@]}")
+  assert_equal "$(paste -d'|' <(printf '%s\n' "$output") <(printf '%s\n' "${unread[@]}") | grep -v '^? \[\]|')" ""
 }

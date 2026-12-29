@@ -240,11 +240,11 @@ shared_stubs() {
   rm -rf "${new:?}"
 }
 
-# check_passes_unchained: team-log --check passes the team home's ledger read with v and prev
-# deleted, for a test that writes fixture lines by hand after appended ones, outside the Rust
+# check_passes_unchained: team-log --check passes the team home's ledger read with v, writer and
+# prev deleted, for a test that writes fixture lines by hand after appended ones, outside the Rust
 # append, which the chain would name; its output names the copy, unchained.jsonl.
 check_passes_unchained() {
-  jq -c 'del(.v, .prev)' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/unchained.jsonl"
+  jq -c 'del(.v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/unchained.jsonl"
   run_bin -0 team-log --check "$BATS_TEST_TMPDIR/unchained.jsonl"
 }
 
@@ -301,6 +301,10 @@ sandbox() {
   # Its HOME goes with the test too, so a real cargo in one starts no compiler cache server, which
   # would keep both.
   export RUSTC_WRAPPER=
+  # A test that does set it reaches for a server on a port nothing listens on, never the
+  # machine's, nor the socket or slice a session gave its own.
+  export SCCACHE_SERVER_PORT=1
+  unset SCCACHE_SERVER_UDS TEAM_SCCACHE_SLICE
   mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$HOME/.config/agent-team" "$STUB_CALLS" "$STUB_FIXTURES" \
     "$TEAM_CGROUP_ROOT/proc" "$TMPDIR" "$XDG_RUNTIME_DIR"
   : >"$TEAM_HOME/ledger.jsonl"
@@ -782,6 +786,9 @@ state_but_teamd() {
 # and exiting <status> (default 0) on every call, for a test of a script that waits with it
 # (team-next T<n> --ci). It is CODE_CHECKOUT when a test made one (code_checkout first), else a
 # copy of bin/ made here, as with_lifecycle_from's; its calls are stub_calls team-ci-wait.
+# The checkout's team-merge, which a passed end runs, is the logging stub too, silent with exit 0
+# until the test gives it a reply (stub_reply or stub_script team-merge), its calls stub_calls
+# team-merge; REAL_TEAM_MERGE=1 leaves the checkout its own.
 ci_wait_ends() {
   if [[ -z ${CODE_CHECKOUT:-} ]]; then
     export CODE_CHECKOUT=$BATS_TEST_TMPDIR/ci-wait-code
@@ -790,6 +797,10 @@ ci_wait_ends() {
   fi
   shared_make stub "$REPO_ROOT/tests/helpers/stub"
   ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-ci-wait"
+  if [[ -z ${REAL_TEAM_MERGE:-} ]]; then
+    ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-merge"
+    [[ -e $STUB_FIXTURES/team-merge.status || -e $STUB_FIXTURES/team-merge.sh ]] || echo 0 >"$STUB_FIXTURES/team-merge.status"
+  fi
   stub_reply team-ci-wait "$(jq -cn --arg o "$1" --arg h "$2" --arg t "${4:-team-ci-wait: $1}" --argjson f "${5:-[]}" \
     '{schema: "team-ci-wait/1", outcome: $o, head: (if $h == "" then null else $h end), text: $t, failures: $f}')" "${3:-0}"
 }
@@ -1209,7 +1220,7 @@ daniel_said() {
 }
 
 # What a session may hold in place of the id of Daniel's message: each is refused as the message of
-# a merge word, a plan approval and a script's yes.
+# a plan approval and a script's yes.
 # shellcheck disable=SC2034 # read by the tests
 NOT_MESSAGES=(typed terminal 3f0c2a51-7b1e-4d0a-9c58-2f6f0e1d7a90 coordinator
   uds:/run/user/1000/cc-socks/1.sock task-notification hook H508)
@@ -1285,6 +1296,40 @@ comment_check_pin() {
 # The stub <cmd> runs the Bash read from stdin, with the call's arguments as "$@".
 stub_script() {
   cat >"$STUB_FIXTURES/$1.sh"
+}
+
+# compile_server_stubs: what bin/lib/sccache-server.sh starts the team's unit with, stubbed: a
+# sccache on PATH, a user manager that shows the files of $HOME/.fake-systemd (user_unit_shows) and
+# has the unit of the sandbox's port not running, a systemd-run that only logs its call, and a
+# sleep that returns at once, so a wait for a server that never listens takes no time.
+compile_server_stubs() {
+  stub_command sccache sleep
+  stub_script sleep <<<':'
+  stub_script systemd-run <<<':'
+  stub_script systemctl <<'SH'
+[[ $2 != show || ! -f $HOME/.fake-systemd/$5.$4 ]] || print_file "$HOME/.fake-systemd/$5.$4"
+SH
+  user_unit_shows "agent-team-sccache-$SCCACHE_SERVER_PORT.service" ActiveState inactive
+}
+
+# user_unit_shows <unit> <property> <value>: what the stubbed user manager shows of the unit.
+user_unit_shows() {
+  mkdir -p "$HOME/.fake-systemd"
+  echo "$3" >"$HOME/.fake-systemd/$1.$2"
+}
+
+# listen_on_a_port: a listener on a free port of this machine's loopback, which ends with the test
+# at the latest. It sets PORT to the port and LISTENER to the process's id.
+listen_on_a_port() {
+  python3 -I -c 'import socket, time
+server = socket.create_server(("127.0.0.1", 0))
+print(server.getsockname()[1], flush=True)
+time.sleep(60)' >"$BATS_TEST_TMPDIR/port" 3>&- &
+  LISTENER=$!
+  echo "$LISTENER" >>"$BATS_TEST_TMPDIR/sleepers"
+  wait_for_condition 10 "the listener's port" test -s "$BATS_TEST_TMPDIR/port"
+  # shellcheck disable=SC2034 # read by the tests
+  PORT=$(<"$BATS_TEST_TMPDIR/port")
 }
 
 # fails_on_call <cmd> [<text>]: put on PATH a <cmd> that exits 5, printing nothing, on every call
@@ -2152,17 +2197,22 @@ ledger_anchor() {
     '{lines: $lines, head: $head}'
 }
 
+# lease_commit <filter>: a commit after the lease branch's head on the team home's origin, with the
+# jq <filter> applied to lease.json, which the branch does not yet point at.
+lease_commit() {
+  local origin=$BATS_TEST_TMPDIR/origin/agent-team.git blob tree
+  blob=$(lease_json | jq -c "$1" | git -C "${origin:?}" hash-object -w --stdin)
+  tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
+  git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: rewrite the lease"
+}
+
 # Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago, or, for
 # `null`, with no renewal time at all, as a lease edited by hand may be: a new commit on the
 # branch, so a renewal, which makes the lease stale on no machine (unrenewed does).
 age_lease() {
-  local origin blob tree commit
-  origin=$BATS_TEST_TMPDIR/origin/agent-team.git
-  blob=$(lease_json | jq -c --argjson m "$1" '.renewed_at = if $m == null then null else (now - $m * 60 | floor | todate) end' |
-    git -C "${origin:?}" hash-object -w --stdin)
-  tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
-  commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: age the lease")
-  git -C "${origin:?}" update-ref refs/heads/lease "$commit"
+  local commit
+  commit=$(lease_commit "$1 as \$m | .renewed_at = if \$m == null then null else (now - \$m * 60 | floor | todate) end")
+  git -C "${BATS_TEST_TMPDIR:?}/origin/agent-team.git" update-ref refs/heads/lease "$commit"
 }
 
 # Make this machine have seen the lease on the team home's origin unrenewed for <minutes>: it reads

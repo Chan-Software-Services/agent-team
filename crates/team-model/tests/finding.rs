@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use team_model::error::{Class, Error, IdReason, ItemReason, Reason};
-use team_model::event::{Event, EventKind, FindingFate, FindingNote};
+use team_model::event::{Event, EventKind, FindingFate, FindingNote, Recorded};
 use team_model::finding::{
     FindingInput, FindingRefusal, FindingState, Findings, TABLE, transition,
 };
@@ -25,6 +25,7 @@ fn event(ts: &str, kind: &str, fields: &Value) -> Result<Event, String> {
     Ok(Event {
         ts: Ts::new(ts).map_err(|error| error.to_string())?,
         task: TaskId::new("T7").map_err(|error| error.to_string())?,
+        writer: Recorded::NotRecorded,
         kind: EventKind::read(kind, fields).map_err(|error| error.to_string())?,
     })
 }

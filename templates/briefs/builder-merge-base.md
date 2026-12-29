@@ -4,7 +4,7 @@ Path: {{path}}; you are the builder who brings the task's PR up to date with its
 Project: {{project}} (`{{repo}}`), base `{{base}}`.
 Worktree: `{{worktree}}`, branch `{{branch}}`.
 PR: {{pr}}, against `{{base}}`.
-Task directory: `{{task_dir}}/` in the worktree (excluded from git): `spec.md`, `tickets/`, `build-notes/`, and `handoff.md` when a builder before you stowed.
+Task directory: `{{task_dir}}/` in the worktree (excluded from git): `spec.md`, `tickets/`, `build-notes/`, and `handoff.md` when a builder before you stowed.{{pick}}
 
 ## Do
 
@@ -13,7 +13,7 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git): `spec.md`, 
 3. Merge `origin/{{base}}` with a merge commit (`git merge origin/{{base}}`, never a rebase), and note each file that conflicted.
    If `git merge-base --is-ancestor origin/{{base}} HEAD` already holds, there is nothing to merge: after a conflict, nothing to push either, so make step 7's report with no conflicts; after a failed trial merge, go to step 4's fix of what failed.
 4. Resolve each conflict so both sides keep what they meant; a resolution that is a judgment call on behaviour goes to the coordinator as a `question` report, `<the conflict> | options: ...`.
-   Then find what the merge made false, a file, command, flag, setting or path that one side renames or removes and the other still names, and fix it before you commit the merge, so the fix is part of the merge commit; when git committed a clean merge already, or a fix step 5 needs comes later, put it into that commit while it is unpushed (`git commit --amend --no-edit`): Daniel's merge word holds through a merge of the base, never through a commit of its own after it.
+   Then find what the merge made false, a file, command, flag, setting or path that one side renames or removes and the other still names, and fix it before you commit the merge, so the fix is part of the merge commit; when git committed a clean merge already, or a fix step 5 needs comes later, put it into that commit while it is unpushed (`git commit --amend --no-edit`).
    After a failed trial merge what it made false is what failed: `coordinator` sends you each check the trial merge failed, with its link, so reproduce each on the merged head and fix it there, as a commit of its own when step 3 found nothing to merge; when you were sent none, report a `question`, `which checks failed on the trial merge`.
 5. Run the tests the merge reaches, those of each file that conflicted and of step 4's fixes: {{tests}}
    Fix the branch until they pass on one head.

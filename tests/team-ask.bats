@@ -56,7 +56,7 @@ refuse_post() {
 # The ledger's events after the setup's, without their ts, but for the posts' effect lines and the
 # item-surfaced lines (surfaced).
 logged() {
-  tail -n +7 "$TEAM_HOME/ledger.jsonl" | jq -c 'select((.event | startswith("effect-")) or .event == "item-surfaced" | not) | del(.ts, .v, .prev)'
+  tail -n +7 "$TEAM_HOME/ledger.jsonl" | jq -c 'select((.event | startswith("effect-")) or .event == "item-surfaced" | not) | del(.ts, .v, .writer, .prev)'
 }
 
 # The item-surfaced lines after the setup's, each [its task, its item's kind, task and id, its
@@ -118,11 +118,10 @@ surfaced() {
   TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 pr "url=$url" head=abc1234def
   run_bin -0 team ask T7 startup --file "$BATS_TEST_TMPDIR/startup.md" --script "$TEAM_HOME/tasks/T7/scripts/fix.sh"
   run_bin -0 team ask T7 merge --file "$BATS_TEST_TMPDIR/merge.md"
-  # A reply of Daniel's in T7's thread, where the asks are, sent after the pr event: a message id of
-  # a minute from now. A word there is not held to the lists posted in #coordinator.
-  local reply=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
-  daniel_said "$reply" 2222
-  TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 merge-approved "url=$url" "message=$reply" head=abc1234def
+  # A kind team-log takes no more, so an old line of it is written here.
+  jq -cn --arg url "$url" --arg ts "$(date -u +%FT%TZ)" '
+    {ts: $ts, task: "T7", event: "merge-approved", url: $url, message: "1563000000000000001", head: "abc1234def"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 team inbox --json
   assert_equal "$(jq -r '.items[].key | split(" ")[:3] | join(" ")' <<<"$output")" "ask T7 startup"
   TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 answered id=startup answer=yes
@@ -203,7 +202,8 @@ asked"
 \"<@757> T7 has a question for you in <#2222>: $line\""
   assert_equal "$(logged)" "{\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":71,\"message\":{\"door\":\"discord\",\"id\":\"1561000000000001001\"}}
 {\"task\":\"T7\",\"event\":\"asked\",\"id\":\"write-1\",\"text\":\"$line\",\"message\":{\"door\":\"discord\",\"id\":\"1561000000000001001\"}}"
-  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré|1187'; then
+  # The id as the question writes it, since four digits alone can stand in an effect's hex key.
+  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré|_id: 1187'; then
     echo "the ledger holds the ops question's text" >&2
     return 1
   fi

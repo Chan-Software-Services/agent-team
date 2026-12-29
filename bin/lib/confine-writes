@@ -5,8 +5,8 @@
 # rename only inside those entries; the kernel refuses every other write with "Permission denied",
 # or on macOS, once its Seatbelt switch is on, "Operation not permitted", where confine.py also lets
 # them write /dev/fd/<n>, /dev/tty, /dev/zero and /dev/dtracehelper.
-# This file is a guarded path (bin/lib/guarded), so each change comes back to Daniel for the
-# per-head word.
+# This file is a guarded path (bin/lib/guarded), so the merge's post tells Daniel that a
+# guarded path changed.
 #
 # One row per line: <roles> <kind> <path>, or <roles> env <NAME> <value>.
 #   <roles>  a comma-joined list of topic, planner and reviewer.
@@ -72,7 +72,7 @@ planner,reviewer env CARGO_HOME @SESSION_CACHE@/cargo
 planner,reviewer env PIP_CACHE_DIR @SESSION_CACHE@/pip
 planner,reviewer env UV_CACHE_DIR @SESSION_CACHE@/uv
 # Empty, so neither tests/run rust (which sets sccache only when it is unset) nor cargo hands a
-# compile to an sccache server a builder started outside the domain, which would write the shared
+# compile to the machine's sccache server, which runs outside the domain and would write the shared
 # ~/.cache/sccache for the session.
 planner,reviewer env RUSTC_WRAPPER
 # A by-hand sccache call that starts a server (a compile through it, or --start-server) runs it on

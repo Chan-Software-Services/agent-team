@@ -1,10 +1,11 @@
-# The short list: the changes that still come back to Daniel for the per-head word when a PR would
-# merge on a word given on no head, whatever the plan's scope. team-merge refuses such a merge when
-# a path the PR changes (each rename's old path too) matches a line that applies to the PR's
-# project, naming the path and the line's area. The list is kept short on purpose: what it leaves
-# out (test configs, scripts, dependencies, the agents' instruction files, names that merely hold
-# an auth word) merges on the approved plan, and a reviewer still names an area by what the code
-# does, so a change the list misses, an auth check in a file of any name say, comes back too.
+# The guarded paths: the changes a merge is named to Daniel for. No merge is refused for them:
+# team-merge's post to the task's thread names the paths the PR changes (each rename's old path
+# too) that match a line that applies to the PR's project, at most five and how many more, with
+# their areas, and the review says what a change to them lets through. The list is kept short on
+# purpose: what it leaves out (test configs, scripts, dependencies, the agents' instruction files,
+# names that merely hold an auth word) is not named, and a reviewer still names an area by what the
+# code does, so a change the list misses, an auth check in a file of any name say, is named by its
+# area.
 # One pattern per line: its area, optionally followed by @<project>, the registry name of the one
 # project the line applies to, or @own, the team's own project (own_project in bin/lib/team.sh);
 # a line with no @ applies to every project. Then one space, then an extended regular expression
@@ -33,7 +34,8 @@
 # the ledger contract, the loader that hands jq its rules (bin/lib/ledger-read.sh and its
 # bin/lib/ledger-slice.awk and bin/lib/ledger-lines.awk) and the lifecycle table (lifecycle.json)
 # the ledger holds events to, and the Rust append that applies them: bin/lib/teamd.sh, which picks
-# the binary bash runs, bin/team, which runs the team binary, the sources of every crate and the
+# the binary bash runs, with the bin/lib/sccache-server.sh it sources, which starts a service of
+# the user manager's, bin/team, which runs the team binary, the sources of every crate and the
 # rule file of the authority (crates/team-model/rules/authority.toml, whose rules state who may
 # call which verb, which role sends which report and when a word is valid),
 # data-check, hook-paths, which holds a merge from taking a script that running sessions' hooks
@@ -78,7 +80,7 @@ guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check
 guardrails@own bin/hooks/.*
 guardrails@own settings/[^/]*\.json
 guardrails@own (coordinator|assistant|assistant-read)\.settings\.json
-guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|ledger\.jq|ledger-read\.sh|ledger-slice\.awk|ledger-lines\.awk|role-settings\.jq|review-app|review-app-repos|worker-login|advisory-checks|own-user|op-ask|doctor\.d/038-own-user\.sh)
+guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|sccache-server\.sh|ledger\.jq|ledger-read\.sh|ledger-slice\.awk|ledger-lines\.awk|role-settings\.jq|review-app|review-app-repos|worker-login|advisory-checks|own-user|op-ask|doctor\.d/038-own-user\.sh)
 guardrails@own bin/team-(next|catch-up|review-check|land)
 guardrails@own bin/team
 guardrails@own roles/.*

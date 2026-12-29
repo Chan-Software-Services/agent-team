@@ -43,7 +43,7 @@ message() {
 
 # The ledger's events after the setup's, without their ts.
 logged() {
-  tail -n +5 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
+  tail -n +5 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)'
 }
 
 # The stub Discord's reads of a message by id, one JSON line each.
@@ -185,7 +185,7 @@ answered 1564000000000000002"
     jq -c '. + {ts: "2026-10-01T10:00:04Z", task: "T7"}' <<<"$park" >>"$TEAM_HOME/l"
     mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
     run_bin -0 team answer T7 sign-in 1564000000000000001
-    assert_equal "$(tail -n +6 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)' | jq -sc 'map([.event, .id])')" '[["answered","sign-in"],["resumed","waiting-1"]]'
+    assert_equal "$(tail -n +6 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)' | jq -sc 'map([.event, .id])')" '[["answered","sign-in"],["resumed","waiting-1"]]'
   done
   # A launch, or an old resumed, ended it already: no resumed is logged.
   for park in \
@@ -372,29 +372,25 @@ LEDGER
 
 COORDINATOR=1562486564871995482
 
-# An inbox as a post left it: T7's ask sign-in numbered 3, T8's ask port 5, T9's PR ready to merge
-# 2 and T10's interview 4, the numbers teamd's inbox adopts from a waiting.json left so; the
-# ledger's lines so far, the numbers' among them, are kept in $BATS_TEST_TMPDIR/ledger for
-# listed_again.
+# An inbox as a post left it: T7's ask sign-in numbered 3, T8's ask port 5 and T10's interview 4,
+# the numbers teamd's inbox adopts from a waiting.json left so; the ledger's lines so far, the
+# numbers' among them, are kept in $BATS_TEST_TMPDIR/ledger for listed_again.
 listed() {
   cat >>"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
 {"ts":"2026-10-01T10:00:00Z","task":"T8","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"y","branch":"feat/T8-y","base":"dev","base_sha":"0123456","worktree":"/w/8"}
 {"ts":"2026-10-01T10:00:01Z","task":"T8","event":"conversation","conversation":"8888"}
 {"ts":"2026-10-01T10:00:02Z","task":"T8","event":"asked","id":"port","text":"Which port?"}
 {"ts":"2026-10-01T10:00:03Z","task":"T8","event":"waiting","on":"Daniel","reason":"ask port"}
-{"ts":"2026-10-01T10:00:00Z","task":"T9","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"Nine","branch":"feat/T9-z","base":"dev","base_sha":"0123456","worktree":"/w/9"}
-{"ts":"2026-10-01T10:00:01Z","task":"T9","event":"pr","url":"https://github.com/o/r/pull/9","head":"9999999aaa"}
-{"ts":"2026-10-01T10:00:02Z","task":"T9","event":"review","head":"9999999aaa","verdict":"pass"}
 {"ts":"2026-10-01T10:00:00Z","task":"T10","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"Ten","branch":"feat/T10-w","base":"dev","base_sha":"0123456","worktree":"/w/10"}
 {"ts":"2026-10-01T10:00:01Z","task":"T10","event":"interview-conversation","conversation":"1010"}
 LEDGER
   jq -n '{schema: "team-waiting/1", withdrawn: [], owed: [], posted: null, items: [
     {n: 3, key: "ask T7 sign-in 2026-10-01T10:00:02Z"}, {n: 5, key: "ask T8 port 2026-10-01T10:00:02Z"},
-    {n: 2, key: "pr https://github.com/o/r/pull/9"}, {n: 4, key: "interview T10 1010"}]}' >"$TEAM_HOME/waiting.json"
+    {n: 4, key: "interview T10 1010"}]}' >"$TEAM_HOME/waiting.json"
   run_bin -0 team inbox --adopt
   run_bin -0 team inbox --json
   # shellcheck disable=SC2031 # output is set by bats' run
-  assert_equal "$(jq -r '[.items[] | "\(.number) \(.task)"] | sort | join(", ")' <<<"$output")" "2 T9, 3 T7, 4 T10, 5 T8"
+  assert_equal "$(jq -r '[.items[] | "\(.number) \(.task)"] | sort | join(", ")' <<<"$output")" "3 T7, 4 T10, 5 T8"
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger"
 }
 
@@ -406,7 +402,7 @@ listed_again() {
 
 # The ledger's events since listed, without their ts.
 logged_since() {
-  tail -n +"$(($(wc -l <"$BATS_TEST_TMPDIR/ledger") + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
+  tail -n +"$(($(wc -l <"$BATS_TEST_TMPDIR/ledger") + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)'
 }
 
 @test "one reply answering asks of two tasks by number logs each answer whole with its item, and prints each its own part" {
@@ -433,11 +429,11 @@ $COORDINATOR"
   assert_equal "$status" 0
   # The answered asks leave the list, and what stands keeps its number.
   run_bin -0 team inbox --json
-  assert_equal "$(jq -r '[.items[] | "\(.number) \(.task)"] | join(", ")' <<<"$output")" "2 T9, 4 T10"
+  assert_equal "$(jq -r '[.items[] | "\(.number) \(.task)"] | join(", ")' <<<"$output")" "4 T10"
   # A number answered leaves the list, and the same answer sent again is found by its item and
   # message in the ledger: its part printed, with no read and nothing logged.
   run_bin -1 --separate-stderr team inbox --item 5
-  assert_equal "$stderr" "no item 5 waits; the list holds 2 and 4"
+  assert_equal "$stderr" "no item 5 waits; the list holds 4"
   local read_before logged_before
   read_before=$(reads | wc -l)
   logged_before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
@@ -562,7 +558,7 @@ TABLE
   assert_equal "$stderr" "Discord message 1564000000000000010 names no item 3 (it names no item by number); log it with team answer T7 sign-in 1564000000000000010 if it answers that ask"
 }
 
-@test "a PR's, an interview's or a list's ask's number is refused, naming what to do instead, with nothing read or logged" {
+@test "an interview's or a list's ask's number is refused, naming what to do instead, with nothing read or logged" {
   listed
   # The coordinator's ask a request with no asked, and the assistant's, moved from the lists.
   local end=" | review 2026-10-04 | added 2026-10-01T10:00:00Z"
@@ -576,9 +572,7 @@ TABLE
   ours_n=$(jq -r --arg name "note team $ours_id" '.items[] | select(.name == $name) | .number' <<<"$output")
   theirs_n=$(jq -r --arg name "note team $theirs_id assistant" '.items[] | select(.name == $name) | .number' <<<"$output")
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger"
-  message "$COORDINATOR" 1564000000000000010 757 "2 yes, 4 yes, $ours_n yes, $theirs_n yes"
-  run_bin -1 --separate-stderr team answer --item 2 1564000000000000010
-  assert_equal "$stderr" "item 2 is T9's PR https://github.com/o/r/pull/9, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url=https://github.com/o/r/pull/9 message=1564000000000000010 head=9999999 item=2, then run team-merge T9"
+  message "$COORDINATOR" 1564000000000000010 757 "4 yes, $ours_n yes, $theirs_n yes"
   run_bin -1 --separate-stderr team answer --item 4 1564000000000000010
   assert_equal "$stderr" "item 4 is T10's interview, which Daniel answers in <#1010>; nothing is logged"
   run_bin -1 --separate-stderr team answer --item "$ours_n" 1564000000000000010
@@ -621,7 +615,7 @@ LEDGER
   head -n 4 "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/setup" && mv "$BATS_TEST_TMPDIR/setup" "$TEAM_HOME/ledger.jsonl"
   listed
   run_bin -1 --separate-stderr team answer --item 7 1564000000000000010
-  assert_equal "$stderr" "no item 7 waits; the list holds 2, 3, 4 and 5"
+  assert_equal "$stderr" "no item 7 waits; the list holds 3, 4 and 5"
   assert_equal "$(reads)" ""
   assert_equal "$(logged_since)" ""
 }
@@ -643,7 +637,7 @@ LEDGER
   message "$COORDINATOR" 1564000000000000010 757 "3 yes"
   run_bin -0 team answer T7 sign-in 1564000000000000010
   run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
-  assert_equal "$stderr" "no item 3 waits; the list holds 2, 4 and 5"
+  assert_equal "$stderr" "no item 3 waits; the list holds 4 and 5"
   # A message sent before the ask it numbers: 1564000000000000010 was sent on 2026-10-25.
   listed_again
   echo '{"ts":"2026-10-30T10:00:00Z","task":"T7","event":"asked","id":"sign-in","text":"Again?"}' >>"$TEAM_HOME/ledger.jsonl"
@@ -708,7 +702,7 @@ team_asked() {
 
 # The ledger's events after the team's ask, without their ts.
 logged_after_team_ask() {
-  tail -n +"$(($(grep -n '"event":"item-surfaced"' "$TEAM_HOME/ledger.jsonl" | tail -n 1 | cut -d: -f1) + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
+  tail -n +"$(($(grep -n '"event":"item-surfaced"' "$TEAM_HOME/ledger.jsonl" | tail -n 1 | cut -d: -f1) + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev)'
 }
 
 @test "an ask of the team's own is answered by its id from #coordinator, closed as answered with the message, and leaves the inbox" {

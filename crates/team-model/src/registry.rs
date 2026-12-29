@@ -19,11 +19,11 @@ const RESERVED: &[(&str, &str)] = &[
     ),
     (
         "task",
-        "the default merge word's withdrawals, whose scope=task is the task they are logged under",
+        "the stops of merges, whose scope=task is the task they are logged under",
     ),
     (
         "all",
-        "the default merge word's withdrawals, whose scope=all is every project",
+        "the stops of merges, whose scope=all is every project",
     ),
     (
         "own",
@@ -61,11 +61,12 @@ const PROJECT_OPTIONAL: &[&str] = &[
     "visibility",
     "confine",
     "design_watch",
+    "notes_look",
 ];
 const RETIRED: &[(&str, &str)] = &[
     (
         "merge_with_plan",
-        "retired by T276, since the approved plan is every project's merge word: remove the key",
+        "retired by T276, since a PR merges once its gates pass: remove the key",
     ),
     (
         "models",
@@ -74,6 +75,30 @@ const RETIRED: &[(&str, &str)] = &[
 ];
 const MOST_TEST_COMMANDS: usize = 32;
 const MOST_TEST_WORDS: usize = 4;
+const DEFAULT_TEST_COMMANDS: &[&str] = &[
+    "cargo test",
+    "cargo nextest",
+    "cargo build",
+    "cargo check",
+    "cargo clippy",
+    "bats",
+    "shellcheck",
+    "pytest",
+    "go test",
+    "npm test",
+    "npm run test",
+    "node --test",
+    "vitest",
+    "jest",
+    "tsc",
+    "make test",
+    "npx vitest",
+    "npx jest",
+    "npx tsc",
+    "python -m pytest",
+    "python3 -m pytest",
+    "uv run pytest",
+];
 const UPTIME_KEYS: &[&str] = &["name", "url", "expect"];
 const LOOPBACK: &[&str] = &["127.0.0.1", "localhost", "::1"];
 const VISIBILITIES: &[&str] = &["public", "private"];
@@ -201,9 +226,17 @@ pub struct Project {
     pub visibility: Visibility,
     pub confine: Confine,
     pub design_watch: bool,
+    pub notes_look: bool,
     pub pool: Pool,
     pub stack: Option<Stack>,
     written: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Triage {
+    Architecture,
+    Notes,
+    Nobody,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -370,6 +403,17 @@ impl Registry {
 
 impl Project {
     #[must_use]
+    pub fn triage(&self) -> Triage {
+        if self.design_watch {
+            Triage::Architecture
+        } else if self.notes_look {
+            Triage::Notes
+        } else {
+            Triage::Nobody
+        }
+    }
+
+    #[must_use]
     pub fn primary(&self, home: &Path) -> String {
         normpath(&format!("{}/{}", home.display(), self.path))
     }
@@ -386,6 +430,8 @@ impl Project {
             ("visibility", Value::String("public".to_owned())),
             ("confine", Value::String("off".to_owned())),
             ("design_watch", Value::Bool(false)),
+            ("notes_look", Value::Bool(false)),
+            ("test_commands", Value::from(self.test_commands.clone())),
         ] {
             if !project.contains_key(key) {
                 project.insert(key.to_owned(), default);
@@ -1065,6 +1111,20 @@ fn problems_of(registry: &Table) -> Vec<Problem> {
         {
             problems.push(hard(format!("{name}.design_watch: must be true or false")));
         }
+        if project
+            .get("notes_look")
+            .is_some_and(|value| !value.is_bool())
+        {
+            problems.push(hard(format!("{name}.notes_look: must be true or false")));
+        }
+        if ["design_watch", "notes_look"]
+            .iter()
+            .all(|key| project.get(*key).and_then(toml::Value::as_bool) == Some(true))
+        {
+            problems.push(soft(format!(
+                "{name}: design_watch and notes_look are both true: a project's notes are triaged by one of them, so set one to false"
+            )));
+        }
         if let Some(docs) = project.get("docs")
             && strings(docs)
         {
@@ -1197,7 +1257,14 @@ fn build(registry: &Table) -> Registry {
                 },
                 required_checks: list_of(project, "required_checks"),
                 local_checks: list_of(project, "local_checks"),
-                test_commands: list_of(project, "test_commands"),
+                test_commands: if project.contains_key("test_commands") {
+                    list_of(project, "test_commands")
+                } else {
+                    DEFAULT_TEST_COMMANDS
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect()
+                },
                 changed_tests: project
                     .get("changed_tests")
                     .and_then(toml::Value::as_str)
@@ -1224,6 +1291,10 @@ fn build(registry: &Table) -> Registry {
                 },
                 design_watch: project
                     .get("design_watch")
+                    .and_then(toml::Value::as_bool)
+                    .unwrap_or(false),
+                notes_look: project
+                    .get("notes_look")
                     .and_then(toml::Value::as_bool)
                     .unwrap_or(false),
                 pool: Pool {

@@ -6,7 +6,9 @@ use team_model::effect::{
     transition,
 };
 use team_model::error::{Class, EffectReason, Reason};
-use team_model::event::{EffectClaimed, EffectSettled, EffectSettledOutcome, EventKind};
+use team_model::event::{
+    EffectClaimed, EffectSettled, EffectSettledOutcome, EventKind, LegacyKind,
+};
 
 fn key(effect: &str, target: &str, name: &str) -> EffectKey {
     EffectKey {
@@ -160,9 +162,7 @@ fn the_fold_reads_claims_and_settles_by_key_skips_refused_ones_and_other_events_
     let label = key("label", "T2", "x");
     let events = [
         claimed(&merge),
-        EventKind::Unknown {
-            kind: "thread".to_owned(),
-        },
+        EventKind::Legacy(LegacyKind::PlanReady),
         settled(&post, EffectSettledOutcome::Done),
         claimed(&post),
         settled(&merge, EffectSettledOutcome::Done),
@@ -170,9 +170,7 @@ fn the_fold_reads_claims_and_settles_by_key_skips_refused_ones_and_other_events_
         claimed(&label),
         settled(&label, EffectSettledOutcome::Failed),
         settled(&label, EffectSettledOutcome::Done),
-        EventKind::Unknown {
-            kind: "effect-claimed".to_owned(),
-        },
+        EventKind::Legacy(LegacyKind::PlanReady),
     ];
     let effects = Effects::fold(&events);
     assert_eq!(
@@ -196,10 +194,8 @@ fn the_fold_reads_claims_and_settles_by_key_skips_refused_ones_and_other_events_
     );
     assert_eq!(more.interrupted(), [&post, &label]);
     assert!(
-        more.apply(&EventKind::Unknown {
-            kind: "x".to_owned()
-        })
-        .is_none()
+        more.apply(&EventKind::Legacy(LegacyKind::PlanReady))
+            .is_none()
     );
 }
 

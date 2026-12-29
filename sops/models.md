@@ -36,7 +36,7 @@ Each category falls back through its parent, the part before its last dot, to `d
 | `coordinator.compaction-drill` | `tests/compaction-drill`'s session |
 | `assistant` | `claude-assistant` |
 | `assistant.load-check` | `claude-assistant --load-check` |
-| `planner` | a planner whose brief has no template |
+| `planner` | the template `memory-review`, and a planner whose brief has no template |
 | `planner.feature`, `planner.research`, `planner.interview`, `planner.walk` | the templates `planner-feature`, `planner-research`, `planner-interview`, `planner-walk` |
 | `planner.retro` | the template `retro` |
 | `planner.architecture` | the template `architecture` |

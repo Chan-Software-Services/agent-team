@@ -1,26 +1,27 @@
 #!/usr/bin/env bash
 # Find what the coordinator must not leave unattended, from the ledger, the live session list, the
-# team's stow plan, the heartbeat's health view, the queue, the current items and the assistant's
-# hand-offs.
+# team's stow plan, the heartbeat's health view, the queue, the memory reviews due, the current
+# items and the assistant's hand-offs.
 #
 # Usage: team-sweep [--json | --wait]
 # Reads only ledger.jsonl (parsed once a look, which also gives the stow plan its tasks), the steps
 # table of this checkout's docs/rust-core.md, claude agents --json, the registry, bin/lib/review-app
 # and, while the reviewer App is on, bin/lib/review-app-repos (which projects are the team's own and
-# whether the App is on, for merge-due, below; a registry it cannot read is named on stderr only
-# while an open task awaits merge with its plan approved), team-capacity plan --json (from the
-# stored readings, with the open tasks the look read), team-capacity admit --dry-run for the waiting
-# tasks that plan says fit (below, at level-resume), team-timers health --json (the health view,
-# from the heartbeat's health record, the lease record and the fence file, asked for at most 10 s,
-# and only on a machine with a team name), team queue list --json --plan <its plan> while the ledger
-# holds a proposal (teamd's queue, the registry and team-capacity costs --json), team-current check
-# --json and team-current due --json --list coordinator while tasks/current.md exists,
-# team-assistant list --open --to coordinator --json while assistant/handoffs.jsonl exists, and,
-# through teamd session activity, the live sessions' transcripts: their modification times, and from
-# a session's quiet past the default limit only its times, tool names, tool call ids, commands and
-# background task marks (never GitHub, never a tool's output or a message's text). It reserves
-# nothing, and takes a new reading of the machine's load only through a dry-run admission, once the
-# newest is over 10 minutes old.
+# whether the App is on, for merge-due and merge-held, below; a registry it cannot read is named on
+# stderr only while an open task awaits merge), team-capacity plan --json (from the stored readings,
+# with the open tasks the look read), team-capacity admit --dry-run for the waiting tasks that plan
+# says fit (below, at level-resume), team-timers health --json (the health view, from the
+# heartbeat's health record, the lease record and the fence file, asked for at most 10 s, and only
+# on a machine with a team name), team queue list --json --plan <its plan> while the ledger holds a
+# proposal (teamd's queue, the registry and team-capacity costs --json), team memory due --json
+# while the team home has a memory/ (asked for at most 20 s), team-current check --json and
+# team-current due --json --list coordinator while tasks/current.md exists, team-assistant list
+# --open --to coordinator --json while assistant/handoffs.jsonl exists, and, through teamd session
+# activity, the live sessions' transcripts: their modification times, and from a session's quiet
+# past the default limit only its times, tool names, tool call ids, commands and background task
+# marks (never GitHub, never a tool's output or a message's text). It reserves nothing, and takes a
+# new reading of the machine's load only through a dry-run admission, once the newest is over 10
+# minutes old.
 # A task is open when it has events and no closed; it is parked when its phase is held, blocked or
 # awaiting-merge, when it has an ask nothing settled (no answered or merge-preapproved with its id
 # and, unless it carries a script, no merge-approved whose url its text names; one that names
@@ -32,8 +33,8 @@
 # team-worker's refusal, for room or for the week, of its brief-build-NN, or of a relaunch's
 # brief-resume-build-NN, while its ticket worktree is open) parks the task only while every running
 # ticket's builder has one or a stowed after its launch, so the tickets building beside it are still
-# watched; an awaiting-merge task that nothing else parks is merge-due instead while the default
-# merge word, the approved plan, holds for one of its PRs and the checks of its pass have passed,
+# watched; an awaiting-merge task that nothing else parks, once the checks of its pass have passed,
+# is merge-due while the gates of one of its PRs hold and merge-held for one whose gates do not,
 # and ci-due while no wait of those checks has ended, and none of them was rerun, for 100 minutes.
 # Findings, one line each with the task, the session and the next step:
 #   no-worker      an open task, not parked, with an opened or launch event and no live session
@@ -45,20 +46,19 @@
 #                  with a ticket not done) to start the next phase with team-next T<n> --fill
 #   waiting-input  a live session of an open task whose state is blocked. One with a dialog open
 #                  (its status waiting, or a waitingFor), a permission prompt say, is found whatever
-#                  parks the task and beside a merge-due, since nothing the task waits on answers
-#                  it, and its next step is the recover-worker skill's dialog rung, but for an ops
-#                  session, whose production write prompt Daniel answers on their phone. Any other
-#                  is found only while the task is neither parked nor merge-due, and never, while
-#                  its status is idle with no waitingFor, a builder that delivered: a
-#                  pr since its launch, and since the latest one only launches of a reviewer,
-#                  what another session logged of itself, an event that opens a park (held,
-#                  blocked, waiting, paused) and does not name the builder's session, and a
-#                  resumed with no brief after one (no review, ask, answer or builder's launch),
-#                  which Claude Code calls blocked for a last summary that says it waits on the
-#                  merge, and which is idle with a ledger event since its launch; nor one, but a
-#                  ticket's builder, that a later builder launch of its worktree superseded; nor
-#                  the latest launch of a built ticket (team-tickets), which team-next --fill
-#                  asks for it
+#                  parks the task, an awaiting-merge one's too, since nothing the task waits on
+#                  answers it, and its next step is the recover-worker skill's dialog rung, but for
+#                  an ops session, whose production write prompt Daniel answers on their phone. Any
+#                  other is found only while the task is neither parked nor merge-due, and never,
+#                  while its status is idle with no waitingFor, a builder that delivered: a pr since
+#                  its launch, and since the latest one only launches of a reviewer, what another
+#                  session logged of itself, an event that opens a park (held, blocked, waiting,
+#                  paused) and does not name the builder's session, and a resumed with no brief
+#                  after one (no review, ask, answer or builder's launch), which Claude Code calls
+#                  blocked for a last summary that says it waits on the merge, and which is idle
+#                  with a ledger event since its launch; nor one, but a ticket's builder, that a
+#                  later builder launch of its worktree superseded; nor the latest launch of a built
+#                  ticket (team-tickets), which team-next --fill asks for it
 #   silent         a live, idle session of an open task, not parked, with no ledger event for the
 #                  task after that session's latest launch but denied ones (one waiting for input
 #                  is not also silent); a ticket's builder by its own events: none since its
@@ -100,29 +100,20 @@
 #                  of outcome passed for the head the pass waits on), no merge-base round in flight
 #                  (its latest builder launch or
 #                  resumed naming a merge-base brief, with no review, caught-up or merged since and
-#                  a worker on it live with no done since) and a PR not merged whose default word
-#                  holds on the ledger (merge_authority in bin/lib/ledger.jq, the derivation
-#                  team-merge and team-state read too: the plan approved and not withdrawn, the
-#                  PR's project, its latest pr event's or else the task's opened one's, not the
-#                  team's own, by own_project in bin/lib/team.sh, or the team's own with the
-#                  reviewer App on, on a plan Daniel approved or one the coordinator approved
-#                  while Daniel's standing merge word stands (merge-delegated, not withdrawn by a
-#                  merge-delegation-withdrawn), the default not withdrawn for the
-#                  task, its project or every project by the latest merge-default-withdrawn,
-#                  merge-breaker-tripped or merge-default-restored of any task covering it, the
-#                  task's branch logged, and
-#                  the latest review of the latest head the task logged for the PR a pass that
-#                  found no guarded area, with no review of the task that counted a security or
-#                  real-data finding or left its counts out, and no merge-word-refused of the
-#                  default word that names the head and stands), with session null:
-#                  "awaiting the merge of <those PRs' URLs> on the default word, the approved
-#                  plan, with no ask open; next: run team-merge T<n>; on a refusal, the PR joins
-#                  the waiting list", and no other finding of the task's but a
-#                  waiting-input for a dialog open. GitHub,
-#                  Discord and the plan's files are not read: team-merge says when a changed path
-#                  is guarded or outside the plan's scope, the plan changed since its approval, or
-#                  a message does not read back. When the registry cannot be read, no task is
-#                  merge-due and a line on stderr says why. A PR that stands in the merge queue
+#                  a worker on it live with no done since), no merge lock of the task held and a PR
+#                  not merged whose gates hold on the ledger (merge_gates in bin/lib/ledger.jq, the
+#                  derivation team-next, team-state and team-merge read too: merges not stopped for
+#                  the task, its project or every project, no hold of Daniel's, the plan approved
+#                  and not withdrawn, for the team's own project the reviewer App on, the task's
+#                  branch logged, and the review of the latest head the task logged for the PR a
+#                  pass that logged its guarded areas and counted no serious finding), with no
+#                  merge-word-refused of that head standing, with session null: "awaiting the merge
+#                  of <those PRs' URLs>, whose gates hold; next: run team-merge T<n>". It names a
+#                  merge no checks wait made: team-next T<n> --ci runs team-merge itself. GitHub,
+#                  Discord and the plan's files are not read: team-merge says when the plan changed
+#                  since its approval, a changed path is outside its scope, or a message does not
+#                  read back. When the registry cannot be read, no task is merge-due or merge-held
+#                  and a line on stderr says why. A PR that stands in the merge queue
 #                  (queue_state in bin/lib/ledger.jq: the task's latest queued, dequeued or merged
 #                  of it is a queued, with no other head logged since, by a pr event of the PR
 #                  or by any review of the task) is
@@ -131,17 +122,24 @@
 #                  which trial-rules names, nor any PR of a task whose merge lock a process holds,
 #                  which team-merge is landing. A named PR the queue dropped for a runner backlog,
 #                  with no pr event of it and no review since (queue_state's runners_due), is said
-#                  after "with no ask open" as "; the merge queue dropped <url> at <the dequeued's
+#                  after "whose gates hold" as "; the merge queue dropped <url> at <the dequeued's
 #                  time>", and the next step is the runners' in team-merge's words (runner_step in
 #                  bin/lib/ledger.jq), "next: the queue gave up waiting on checks the runners
 #                  had not run: tell Daniel, who may raise the check timeout of <repo>'s merge
 #                  queue while the backlog stands, and run team-merge T<n> again once they say the
-#                  runners are back; on a refusal, ...", one such step for each PR so dropped, after
+#                  runners are back", one such step for each PR so dropped, after
 #                  "run team-merge T<n>" for each PR named that was not, "; " between them. In this
-#                  finding, queue-wait and trial-rules, "team-merge T<n>" is "team-merge T<n>
-#                  --pr <url>" of the PR in a task with more than one PR, or when the task's latest
-#                  pr event is another URL's, which team-merge T<n> alone would take (merge_args in
-#                  bin/lib/ledger.jq)
+#                  finding, merge-held, queue-wait and trial-rules, "team-merge T<n>" is
+#                  "team-merge T<n> --pr <url>" of the PR in a task with more than one PR, or when
+#                  the task's latest pr event is another URL's, which team-merge T<n> alone would
+#                  take (merge_args in bin/lib/ledger.jq)
+#   merge-held     a PR not merged, its task in the state merge-due needs and the PR in no queue as
+#                  there, whose gates do not hold on the ledger or that team-merge refused at its
+#                  head for what it alone can see (a merge-word-refused that stands), with session
+#                  null: "<url> at <head7> does not merge: <first reason>
+#                  (and <n> more); next: clear it (sops/merging.md, "When a gate does not hold"),
+#                  then run team-merge T<n>", with no "(and <n> more)" for one reason. None while
+#                  merges are stopped for it or Daniel holds the task, which Daniel means
 #   queue-wait     an open task's PR that stands in the merge queue while no process holds the
 #                  task's merge lock, ~/.local/state/agent-team/merge/T<n>.lock, read without
 #                  taking it (merge_lock_held in bin/lib/team.sh), its queued logged before the
@@ -320,7 +318,15 @@
 #                  reset has passed with no queue review since it, or, with no quota reading, 7
 #                  days after the last review: the due line, then "run the queue-review skill"
 #                  (team queue review --help has its words)
-#   current-stale  after it, with task and session null: the current items whose task closed, and
+#   memory-due     after the queue's, with task null: one for each project whose memory review is
+#                  due, in team memory due's order, with session the project: "memory review due
+#                  for <project>: <d> due of <n> memories and <w> waiting rules, oldest check <l>
+#                  days late, <reason>: run the memory-review skill"
+#   memory         in their place, with task and session null: team memory due fails, takes over
+#                  20 s (TEAM_SWEEP_MEMORY_SECONDS replaces its seconds, the tests' seam) or prints
+#                  no team-memory-due/1 view: "memory: <its last line on stderr, or that it timed
+#                  out>: fix what team memory names"
+#   current-stale  after them, with task and session null: the current items whose task closed, and
 #                  the until items on a task T<m> merged that closed with no merge (each by T<m>),
 #                  as team-current check --json names them: "current: <n> item(s) name a closed
 #                  task: <id> (T181, closed 2026-11-02), ...; next: team-current done <id> for each
@@ -573,17 +579,31 @@ health_view() {
   rm -f "$out" "$err"
 }
 
+# The most team memory due may take, in seconds: well under the 60 s at which the heartbeat stops a
+# sweep, so a slow one costs its own finding and not every other; it takes under 1 s as a rule.
+# TEAM_SWEEP_MEMORY_SECONDS is the tests' seam.
+MEMORY_TIMEOUT=${TEAM_SWEEP_MEMORY_SECONDS:-20}
+
 # The view of one of the scripts whose findings follow health's, as one compact line: its JSON
 # object when it prints one of <schema> (exit 1 with problems is a view all the same), or {error}
 # with the last line it said on stderr (~ for the home directory), naming the script and its
-# subcommand, team's by its first two words: script_view <schema> <script> <args>...
+# subcommand, team's by its first two words. With --within, a script that takes longer than
+# <seconds> is stopped, and {error} says that it timed out:
+# script_view [--within <seconds>] <schema> <script> <args>...
 script_view() {
-  local schema=$1 script=$2 out err rc=0 name="$2 $3"
+  local schema script out err rc=0 name within=''
+  if [[ $1 == --within ]]; then
+    within=$2
+    shift 2
+  fi
+  schema=$1 script=$2 name="$2 $3"
   [[ $script != team ]] || name+=" $4"
   run_file out "$script.out"
   run_file err "$script.err"
-  TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/$script" "${@:3}" >"$out" 2>"$err" </dev/null || rc=$?
-  if ((rc > 1)) || ! jq -ce --arg schema "$schema" 'select(type == "object" and .schema == $schema)' "$out" 2>/dev/null; then
+  TEAM_HOME=$TEAM_HOME ${within:+bounded "$within"} "$(dirname "$TEAM_LIB")/$script" "${@:3}" >"$out" 2>"$err" </dev/null || rc=$?
+  if [[ -n $within ]] && ((rc == 124)); then
+    error_view /dev/null "$name timed out after $within s"
+  elif ((rc > 1)) || ! jq -ce --arg schema "$schema" 'select(type == "object" and .schema == $schema)' "$out" 2>/dev/null; then
     error_view "$err" "$name $(if ((rc)); then echo "exited $rc with no reason given"; else echo "printed no $schema view"; fi)"
   fi
   rm -f "$out" "$err"
@@ -605,7 +625,7 @@ handoffs_view() {
 
 # The registered projects that are the team's own and the reviewer App's id, own_projects' JSON in
 # bin/lib/team.sh; null with a registry it cannot read, saying why on stderr. It runs as a view on
-# each look, since whether the registry is needed (default_may_hold) is known only from the ledger,
+# each look, since whether the registry is needed (merge_awaited) is known only from the ledger,
 # which is read after it; the look prints what it said only when it was needed.
 own_registry() {
   local found err
@@ -613,7 +633,7 @@ own_registry() {
   if found=$(own_projects 2>"$err"); then
     printf '%s\n' "$found"
   else
-    echo "team-sweep: finds no task merge-due, since the registry cannot be read: $(grep -m 1 . "$err" || echo "team project failed")" >&2
+    echo "team-sweep: finds no task merge-due or merge-held, since the registry cannot be read: $(grep -m 1 . "$err" || echo "team project failed")" >&2
     echo null
   fi
   rm -f "$err"
@@ -624,12 +644,13 @@ own_registry() {
 # list cannot be read, and with the sweep's exit code when its jq fails.
 look() {
   local sessions plan activity plan_file health plan_pid health_pid activity_pid own_pid queue current
-  local due handoffs admit_pid queue_pid='' current_pid='' due_pid='' handoffs_pid='' found queued landing
-  local steps read='' tasks rc=0
+  local due handoffs memory admit_pid queue_pid='' memory_pid='' current_pid='' due_pid=''
+  local handoffs_pid='' found queued landing steps read='' tasks rc=0
   sessions=$(LIVE_SESSIONS='' && live_sessions && printf '%s' "$LIVE_SESSIONS") || return 1
   run_file plan_file plan
   printf '%s\n' "$sessions" >"$plan_file.sessions"
   echo null >"$plan_file.queue"
+  echo null >"$plan_file.memory"
   echo null >"$plan_file.current"
   echo null >"$plan_file.due"
   echo null >"$plan_file.handoffs"
@@ -637,6 +658,11 @@ look() {
   own_pid=$!
   TMPDIR=$run_tmp health_view >"$plan_file.health" &
   health_pid=$!
+  # A memory/ that is no directory is asked about too: team memory due says what is wrong with it.
+  if [[ -e $TEAM_HOME/memory ]]; then
+    TMPDIR=$run_tmp script_view --within "$MEMORY_TIMEOUT" team-memory-due/1 team memory due --json >"$plan_file.memory" &
+    memory_pid=$!
+  fi
   if [[ -f $TEAM_HOME/tasks/current.md ]]; then
     script_view team-current-check/1 team-current check --json >"$plan_file.current" &
     current_pid=$!
@@ -676,7 +702,7 @@ look() {
     read=$(ledger_read sweep --include architecture '$sessions_f[0] as $sessions | $activity_f[0] as $activity
         | $own_f[0] as $own | $landing_f[0] as $landing
         | ledger_events | with_folds
-        | default_may_hold as $needed
+        | merge_awaited as $needed
         | sweep_read($sessions; $activity; (if $needed then $own else {projects: [], app: null} end); $landing;
             [queued_logged($queued)]; [architecture_status(architecture_steps($steps)) | architecture_due_finding]) as $read
         | {needed: $needed, tasks: plan_tasks($sessions), read: $read}' -nRc \
@@ -710,33 +736,37 @@ look() {
   # A failed read of the ledger still waits for the views, whose files are then removed.
   wait "$health_pid" || true
   [[ -z $queue_pid ]] || wait "$queue_pid" || true
+  [[ -z $memory_pid ]] || wait "$memory_pid" || true
   [[ -z $current_pid ]] || wait "$current_pid" || true
   [[ -z $due_pid ]] || wait "$due_pid" || true
   [[ -z $handoffs_pid ]] || wait "$handoffs_pid" || true
   if ((rc == 0)); then
     health=$(cat "$plan_file.health")
     queue=$(cat "$plan_file.queue")
+    memory=$(cat "$plan_file.memory")
     current=$(cat "$plan_file.current")
     due=$(cat "$plan_file.due")
     handoffs=$(cat "$plan_file.handoffs")
     [[ -n $health ]] || health='{"error": "team-timers health printed nothing"}'
     [[ -n $queue ]] || queue='{"error": "team queue list printed nothing"}'
+    [[ -n $memory ]] || memory='{"error": "team memory due printed nothing"}'
     [[ -n $current ]] || current='{"error": "team-current check printed nothing"}'
     [[ -n $due ]] || due='{"error": "team-current due printed nothing"}'
     [[ -n $handoffs ]] || handoffs='{"error": "team-assistant list printed nothing"}'
     printf '%s\n' "$plan" >"$plan_file"
     printf '%s\n' "$health" >"$plan_file.health"
     printf '%s\n' "$queue" >"$plan_file.queue"
+    printf '%s\n' "$memory" >"$plan_file.memory"
     printf '%s\n' "$current" >"$plan_file.current"
     printf '%s\n' "$due" >"$plan_file.due"
     printf '%s\n' "$handoffs" >"$plan_file.handoffs"
     found=$(ledger_jq '$sessions_f[0] as $sessions | $activity_f[0] as $activity
         | .read
         | sweep($sessions; $plan_f[0]; $activity; $health_f[0]; $self)
-          + sweep_views($queue_f[0]; $current_f[0]; $due_f[0]; $handoffs_f[0]; $at | if . == "" then now else fromdate end)' -c \
+          + sweep_views($queue_f[0]; $memory_f[0]; $current_f[0]; $due_f[0]; $handoffs_f[0]; $at | if . == "" then now else fromdate end)' -c \
       --slurpfile sessions_f "$plan_file.sessions" --slurpfile plan_f "$plan_file" --slurpfile activity_f "$plan_file.activity" \
       --slurpfile health_f "$plan_file.health" --arg self "${CLAUDE_CODE_SESSION_ID:-}" --slurpfile queue_f "$plan_file.queue" \
-      --slurpfile current_f "$plan_file.current" --slurpfile due_f "$plan_file.due" \
+      --slurpfile memory_f "$plan_file.memory" --slurpfile current_f "$plan_file.current" --slurpfile due_f "$plan_file.due" \
       --slurpfile handoffs_f "$plan_file.handoffs" --arg at "$SWEEP_NOW" "$plan_file.read") || rc=$?
   fi
   rm -f "$plan_file" "$plan_file".*

@@ -18,6 +18,7 @@ use team_model::chain::sha256_hex;
 use team_model::contract::ACT_KEY_FIELD;
 use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::{DoorReason, Error, ItemReason, TeamdReason, WordReason};
+use team_model::event::{ItemClosed, ItemNumbered, ItemOpened, ItemSurfaced, Resumed};
 use team_model::ids::{ActKey, AskId, CallId, DoorRef, ItemId, TEAM_TASK, TaskId, Ts, WordId};
 use team_model::lease::{ANSWERS, POSTS};
 use team_model::lifecycle::{Status, TABLE};
@@ -512,7 +513,7 @@ async fn team_asked_before(
     let item = events
         .iter()
         .find(|event| {
-            event.get("event").and_then(Value::as_str) == Some("item-surfaced")
+            event.get("event").and_then(Value::as_str) == Some(ItemSurfaced::KIND)
                 && event.get("place").and_then(Value::as_str) == Some("coordinator")
                 && event.get("messages") == Some(&posted)
         })
@@ -784,7 +785,7 @@ fn logged_answer(
     if after
         .iter()
         .take_while(|event| event.get("ts") == ts)
-        .any(|event| event.get("event").and_then(Value::as_str) == Some("resumed"))
+        .any(|event| event.get("event").and_then(Value::as_str) == Some(Resumed::KIND))
     {
         kinds.push("resumed".to_owned());
     }
@@ -1052,10 +1053,10 @@ fn team_answered_from(events: &[Value], id: &str, message: &DoorRef) -> Option<(
     let message = json!(message);
     events
         .iter()
-        .filter(|opened| opened["event"] == "item-opened" && opened["key"] == key.as_str())
+        .filter(|opened| opened["event"] == ItemOpened::KIND && opened["key"] == key.as_str())
         .find(|opened| {
             events.iter().any(|closed| {
-                closed["event"] == "item-closed"
+                closed["event"] == ItemClosed::KIND
                     && closed["item"] == opened["item"]
                     && closed["reason"] == "answered"
                     && closed["message"] == message
@@ -1072,7 +1073,7 @@ fn team_answered_from(events: &[Value], id: &str, message: &DoorRef) -> Option<(
 fn team_answered_by_number(events: &[Value], number: u32, message: &DoorRef) -> Option<String> {
     let message = json!(message);
     events.iter().enumerate().rev().find_map(|(at, closed)| {
-        if closed["event"] != "item-closed"
+        if closed["event"] != ItemClosed::KIND
             || closed["reason"] != "answered"
             || closed["message"] != message
         {
@@ -1084,10 +1085,10 @@ fn team_answered_by_number(events: &[Value], number: u32, message: &DoorRef) -> 
                 .iter()
                 .rfind(|event| event["event"] == kind && event["item"] == closed["item"])
         };
-        if last("item-numbered")?["number"] != number {
+        if last(ItemNumbered::KIND)?["number"] != number {
             return None;
         }
-        let key = last("item-opened")?["key"].as_str()?;
+        let key = last(ItemOpened::KIND)?["key"].as_str()?;
         key.strip_prefix(TEAM_ASK_KEY).map(str::to_owned)
     })
 }

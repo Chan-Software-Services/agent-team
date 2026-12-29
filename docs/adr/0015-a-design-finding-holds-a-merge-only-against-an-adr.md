@@ -4,7 +4,7 @@ kind: adr
 describes: [templates/briefs/review/, crates/teamd/src/findings.rs, bin/team-next]
 verified: 2026-12-16
 sources: [H313 Q3, H313 Q9, H313 Q11, H313 Q16, T713 Q1]
-status: accepted
+status: superseded by 2026-12-27-plain-notes-wait-for-one-weekly-sorting
 ---
 
 # A design finding holds a merge only when the change contradicts an ADR; under `design_watch`, the rest go to the weekly architecture review and a pause offers a redesign

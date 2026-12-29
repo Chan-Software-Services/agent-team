@@ -12,8 +12,8 @@
 #   - of one task's events;
 #   - of every open task's events, as bin/lib/inbox-rules reads them, and with them which tasks
 #     closed, as the capacity reading does (bin/lib/reading.sh);
-#   - of the default merge word's, its standing withdrawals among them (default_withdrawals), which
-#     look up the projects of the tasks that logged its events alone;
+#   - of the stops of merges, those that stand among them (default_withdrawals), which look up the
+#     projects of the tasks that logged such an event alone;
 #   - of which tasks are closed and each launch (team-janitor's tmp and disk steps);
 #   - the sweep's, of every open task's events and of a closed task's openings, launches, closings
 #     and review schedules;
@@ -108,13 +108,12 @@ ledger_jq() {
 }
 
 # The words ledger_read's filter looks for: the kind that closes a task and the kind of a launch
-# (the lifecycle table's "close" and "launch" effects), and the default merge word's kinds
-# (default_kinds in ledger.jq). A kind the wire renames to one of them goes here too;
+# (the lifecycle table's "close" and "launch" effects), and the kinds that stop merges or give them
+# back (default_kinds in ledger.jq). A kind the wire renames to one of them goes here too;
 # tests/ledger-read.bats holds the list to the tables.
 LEDGER_CLOSE_KIND=closed
 LEDGER_LAUNCH_KIND=launch
-LEDGER_DEFAULT_KINDS=(merge-default-withdrawn merge-default-restored merge-delegated
-  merge-delegation-withdrawn merge-breaker-tripped)
+LEDGER_DEFAULT_KINDS=(merge-default-withdrawn merge-default-restored merge-breaker-tripped)
 
 # The kinds of a closed task's events that the sweep's findings read: a task's status and opening,
 # its launches, and the schedules of the retro and the architecture review. A finding that reads
@@ -179,9 +178,9 @@ _ledger_grep() {
 # Run <program> as ledger_jq does, over the ledger's lines that hold its answer, which it is given
 # last, as a file; /dev/null when there is no ledger:
 # ledger_read <mode> [--include <module>]... <program> [jq options...], <mode> one of
-#   open      the lines of each task that is not closed, or that logged an event of the default
-#             merge word, and each line that holds a closing: the open tasks' events
-#             (open_ledger_events), and which tasks closed
+#   open      the lines of each task that is not closed, or that logged an event that stops
+#             merges or gives them back, and each line that holds a closing: the open tasks'
+#             events (open_ledger_events), and which tasks closed
 #   sweep     open's lines, and of each other task the lines that hold one of the kinds the sweep's
 #             findings read of a closed task: closed, launch, opened, retro-schedule and
 #             architecture-schedule

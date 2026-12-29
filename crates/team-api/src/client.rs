@@ -22,18 +22,19 @@ use crate::wire::{
     ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
     DayAnswer, DayDateRequest, DayNumberRequest, DeciderPacketAnswer, DeciderPacketRequest,
     DeciderScoreAnswer, DeciderScoreRequest, DoorJobResult, DoorResultAnswer, ErrorBody,
-    ErrorEnvelope, FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest,
-    FindingsTriageAnswer, FindingsTriageRequest, FrameFault, Hello, InboxAnswer,
-    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
-    LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest,
-    MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest,
-    MemoryDueAnswer, MemoryDueQuery, MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest,
-    MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketAnswer, MemoryTicketRequest,
-    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
-    OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer,
-    PostInboxAnswer, PostInboxRequest, PostRequest, PreferenceListAnswer, PreferenceProposeAnswer,
-    PreferenceProposeRequest, PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest,
-    QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
+    ErrorEnvelope, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
+    FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
+    FrameFault, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer,
+    LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest,
+    MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
+    MemoryDropAnswer, MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery, MemoryListAnswer,
+    MemoryRegroupAnswer, MemoryRegroupRequest, MemoryReviseAnswer, MemoryReviseRequest,
+    MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
+    NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweListAnswer,
+    OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest,
+    PreferenceListAnswer, PreferenceProposeAnswer, PreferenceProposeRequest,
+    PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest, QueueAnswer,
+    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
     QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
     ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery,
     UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home,
@@ -427,6 +428,18 @@ impl Client {
 
     pub fn findings_list(&self) -> Result<FindingsListAnswer, ClientError> {
         self.call(&Target::FindingsList, None, QUEUE_WAIT)
+    }
+
+    pub fn findings_numbers(
+        &self,
+        query: &FindingsNumbersQuery,
+    ) -> Result<FindingsNumbersAnswer, ClientError> {
+        self.call_at(
+            &Target::FindingsNumbers,
+            &query.to_query(),
+            None,
+            QUEUE_WAIT,
+        )
     }
 
     pub fn consult_record(
