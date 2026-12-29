@@ -102,8 +102,8 @@ set -euo pipefail
 team_words=("$@")
 team_home_report=1
 set --
-# team hook exits 0, silent, however it ends, the library's refusals included, which an EXIT trap
-# set before the library takes as the script's exit action.
+# team hook exits 0 however it ends, with nothing on stderr, the library's refusals included, which
+# an EXIT trap set before the library takes as the script's exit action.
 if [[ ${team_words[0]:-} == hook ]]; then
   exec 2>/dev/null
   trap 'exit 0' EXIT
