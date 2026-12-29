@@ -3,7 +3,7 @@ use serde_json::{Map, Value};
 use crate::event::{PreferenceState, PreferenceTopic, SettingSettled, SettingState, SettingWhy};
 use crate::ids::{DoorRef, TEAM_TASK};
 use crate::role::Role;
-use crate::setting::Setting;
+use crate::setting::MachineSetting;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldType {
@@ -2698,7 +2698,7 @@ const KINDS: &[KindSpec] = &[
             "a line of what teamd saw of one of a machine's settings, the team's: good is the text in force, now the good copy; broken is a text that is not valid, with why it is not repaired, or without why as its repair starts; repaired is the text the repair wrote; written by teamd alone",
         ),
         required: &[
-            ("name", FieldType::OneOf(Setting::CHOICES)),
+            ("name", FieldType::OneOf(MachineSetting::CHOICES)),
             ("machine", FieldType::String),
             ("state", FieldType::OneOf(SettingState::CHOICES)),
             ("sha", FieldType::String),

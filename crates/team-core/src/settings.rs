@@ -8,7 +8,7 @@ use team_model::event::{
     Setting as SettingLine, SettingSettled, SettingState, SettingWhy,
 };
 use team_model::ids::{ItemId, TaskId, Ts};
-use team_model::setting::Setting;
+use team_model::setting::MachineSetting;
 use team_model::time;
 
 use crate::approval;
@@ -77,7 +77,7 @@ pub enum Judged {
 #[derive(Debug, Clone)]
 pub struct Seen {
     pub machine: String,
-    pub name: Setting,
+    pub name: MachineSetting,
     pub file: Text,
     pub judged: Judged,
     pub written: Option<Timestamp>,
@@ -134,12 +134,6 @@ fn under_an_hour_ago(at: &Ts, now: Timestamp) -> bool {
     time::utc(at.as_str()).is_some_and(|at| now.duration_since(at) < TO_DO_WHAT_WAS_ANSWERED)
 }
 
-fn settling(seen: &Seen, sha: String, settled: Option<SettingSettled>) -> SettingLine {
-    let mut line = logged(seen, SettingState::Good, sha);
-    line.settled = settled;
-    line
-}
-
 impl Standing {
     fn unconfirmed(&self, seen: &Seen, sha: &str) -> bool {
         self.doubts.iter().any(|doubt| {
@@ -169,7 +163,13 @@ impl Standing {
         })
     }
 
-    fn valid(&self, seen: &Seen, sha: &str, now: Timestamp) -> Option<Option<SettingSettled>> {
+    fn valid(&self, seen: &Seen, sha: &str, now: Timestamp) -> Act {
+        let log = |settled| {
+            let mut line = logged(seen, SettingState::Good, sha.to_owned());
+            line.settled = settled;
+            line.was = self.good.as_ref().map(|good| good.sha.clone());
+            Act::Log(Box::new(line))
+        };
         let answered = self
             .asking
             .as_ref()
@@ -182,10 +182,10 @@ impl Standing {
                 let repaired_to_this =
                     self.last.said.state == SettingState::Repaired && self.last.said.sha == sha;
                 if seen.same_settings(sha, &asking.line.said.sha) || repaired_to_this {
-                    return None;
+                    return Act::Nothing;
                 }
                 if !unconfirmed {
-                    return Some(Some(SettingSettled::Answer));
+                    return log(Some(SettingSettled::Answer));
                 }
             } else {
                 answered_long_ago = true;
@@ -195,16 +195,20 @@ impl Standing {
             !answer.plain_yes_to_a_change && under_an_hour_ago(&answer.at, now)
         });
         if another_than_good && answered_about_it_lately && !unconfirmed {
-            return Some(Some(SettingSettled::Answer));
+            return log(Some(SettingSettled::Answer));
         }
         let settled_again = self
             .settled
             .as_ref()
             .is_some_and(|settled| seen.same_settings(sha, &settled.sha));
         if settled_again && (another_than_good || self.asking.is_some()) {
-            return Some(Some(SettingSettled::Back));
+            return log(Some(SettingSettled::Back));
         }
-        (another_than_good || answered_long_ago || self.asked_about_a_broken_file()).then_some(None)
+        if another_than_good || answered_long_ago || self.asked_about_a_broken_file() {
+            log(None)
+        } else {
+            Act::Nothing
+        }
     }
 
     fn asked_about_a_broken_file(&self) -> bool {
@@ -333,17 +337,11 @@ pub fn decide(standing: Option<&Standing>, seen: &Seen, now: Timestamp) -> Act {
         return broken(standing, seen, sha, now);
     }
     let Some(standing) = standing else {
-        let line = settling(seen, sha, Some(SettingSettled::First));
+        let mut line = logged(seen, SettingState::Good, sha);
+        line.settled = Some(SettingSettled::First);
         return Act::Log(Box::new(line));
     };
-    match standing.valid(seen, &sha, now) {
-        None => Act::Nothing,
-        Some(settled) => {
-            let mut line = settling(seen, sha, settled);
-            line.was = standing.good.as_ref().map(|good| good.sha.clone());
-            Act::Log(Box::new(line))
-        }
-    }
+    standing.valid(seen, &sha, now)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -389,6 +387,7 @@ pub struct Doubt {
 pub struct Told {
     pub line: Line,
     pub was_good_since: Option<Ts>,
+    pub problem: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -405,7 +404,7 @@ pub struct Standing {
 }
 
 #[must_use]
-pub fn question_id(machine: &str, name: Setting, ts: &Ts) -> String {
+pub fn question_id(machine: &str, name: MachineSetting, ts: &Ts) -> String {
     let named = format!("{machine}/{}/{}", name.as_str(), ts.as_str());
     let hex: String = sha256_hex(named.as_bytes())
         .chars()
@@ -452,7 +451,7 @@ impl Standing {
                     self.ask(&line);
                 }
                 if line.said.settled == Some(SettingSettled::Answer) {
-                    self.tell(&line, None);
+                    self.tell(&line, None, None);
                 }
             }
             SettingState::Broken => match line.said.why {
@@ -465,7 +464,8 @@ impl Standing {
                     .as_ref()
                     .filter(|good| good.sha == line.said.sha)
                     .map(|good| good.since.clone());
-                self.tell(&line, was_good_since);
+                let problem = self.last.said.problem.clone();
+                self.tell(&line, was_good_since, problem);
                 keep(&mut self.good, &line);
             }
         }
@@ -483,10 +483,11 @@ impl Standing {
         self.earlier.extend(self.asking.replace(question));
     }
 
-    fn tell(&mut self, line: &Line, was_good_since: Option<Ts>) {
+    fn tell(&mut self, line: &Line, was_good_since: Option<Ts>, problem: Option<String>) {
         self.to_tell.push(Told {
             line: line.clone(),
             was_good_since,
+            problem,
         });
     }
 
@@ -548,7 +549,7 @@ impl Standing {
 
 #[derive(Debug, Clone, Default)]
 pub struct Settings {
-    standings: BTreeMap<(String, Setting), Standing>,
+    standings: BTreeMap<(String, MachineSetting), Standing>,
 }
 
 impl Settings {
@@ -558,7 +559,7 @@ impl Settings {
     }
 
     #[must_use]
-    pub fn get(&self, machine: &str, name: Setting) -> Option<&Standing> {
+    pub fn get(&self, machine: &str, name: MachineSetting) -> Option<&Standing> {
         self.standings.get(&(machine.to_owned(), name))
     }
 

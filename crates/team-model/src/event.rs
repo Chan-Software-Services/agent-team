@@ -9,7 +9,7 @@ use crate::contract::FieldType;
 use crate::ids::{BodyHash, DoorRef, FindingId, ItemId, ProposalId, TaskId, Ts, WordId, digits};
 use crate::lifecycle::TABLE;
 use crate::role::Role;
-use crate::setting::Setting as SettingName;
+use crate::setting::MachineSetting;
 
 pub trait WireField {
     const FIELD_TYPE: FieldType;
@@ -1371,7 +1371,7 @@ events! {
         note: Option<String> = "note",
     },
     Setting = "setting" {
-        name: SettingName = "name",
+        name: MachineSetting = "name",
         machine: String = "machine",
         state: SettingState = "state",
         sha: String = "sha",

@@ -11,7 +11,7 @@ use team_core::settings::{self, Act, Answer, Judged, Kept, LastAnswer, Seen, Sta
 use team_model::chain::sha256_hex;
 use team_model::event::Setting as SettingLine;
 use team_model::ids::{ItemId, Ts};
-use team_model::setting::Setting;
+use team_model::setting::MachineSetting;
 
 #[test]
 fn a_plain_yes_to_whether_a_change_was_meant_is_read_as_one() {
@@ -111,7 +111,7 @@ impl Ledger {
     fn standing(&self) -> Standing {
         self.replay()
             .settings
-            .get("box-1", Setting::Capacity)
+            .get("box-1", MachineSetting::Capacity)
             .expect("a line of the setting")
             .clone()
     }
@@ -154,14 +154,14 @@ fn the_fold_holds_the_good_copy_the_settled_text_and_the_line_that_asks() {
         ledger
             .replay()
             .settings
-            .get("box-2", Setting::Capacity)
+            .get("box-2", MachineSetting::Capacity)
             .is_none()
     );
     assert!(
         ledger
             .replay()
             .settings
-            .get("box-1", Setting::Stack)
+            .get("box-1", MachineSetting::Stack)
             .is_none()
     );
 }
@@ -293,7 +293,7 @@ fn the_fold_holds_the_repairs_and_the_lines_to_tell() {
         CHANGED,
         "broken",
         "bad",
-        json!({"was": "aaa", "problem": "no"}),
+        json!({"was": "aaa", "problem": "first break"}),
     );
     ledger.setting(CHANGED, "repaired", "aaa", json!({"was": "bad"}));
     ledger.setting(
@@ -306,7 +306,7 @@ fn the_fold_holds_the_repairs_and_the_lines_to_tell() {
         LATEST,
         "broken",
         "bad",
-        json!({"was": "aaa", "problem": "no"}),
+        json!({"was": "aaa", "problem": "second break"}),
     );
     ledger.setting(LATEST, "repaired", "aaa", json!({"was": "bad"}));
 
@@ -323,6 +323,12 @@ fn the_fold_holds_the_repairs_and_the_lines_to_tell() {
         told,
         [("aaa", Some(ts(FIRST))), ("bbb", None), ("aaa", None)]
     );
+    let broke: Vec<Option<&str>> = standing
+        .to_tell
+        .iter()
+        .map(|told| told.problem.as_deref())
+        .collect();
+    assert_eq!(broke, [Some("first break"), None, Some("second break")]);
     assert_eq!(standing.asking, None);
 
     ledger.setting(
@@ -397,7 +403,7 @@ fn seen_as(file: Text) -> Seen {
         .collect();
     Seen {
         machine: "box-1".to_owned(),
-        name: Setting::Capacity,
+        name: MachineSetting::Capacity,
         file,
         judged,
         written: Some(now() - SignedDuration::from_hours(3)),
@@ -412,7 +418,7 @@ fn holding(text: &str) -> Seen {
 
 fn decided(ledger: &Ledger, seen: &Seen) -> Act {
     let replayed = ledger.replay();
-    let standing = replayed.settings.get("box-1", Setting::Capacity);
+    let standing = replayed.settings.get("box-1", MachineSetting::Capacity);
     settings::decide(standing, seen, now())
 }
 
@@ -542,7 +548,7 @@ impl Ledger {
     }
 
     fn answered(mut self, asked_at: &str, at: &str, answer: &str) -> Ledger {
-        let id = settings::question_id("box-1", Setting::Capacity, &ts(asked_at));
+        let id = settings::question_id("box-1", MachineSetting::Capacity, &ts(asked_at));
         let item = format!("request/team/{:06x}", self.lines.len());
         self.opened(asked_at, &item, &format!("ask {id}"));
         self.closed(at, &item, "answered", answer);
@@ -816,7 +822,7 @@ fn a_broken_file_is_put_back_to_the_good_copy() {
         panic!("a repair");
     };
     assert_eq!(target, sha(B));
-    assert_eq!(starts.name, Setting::Capacity);
+    assert_eq!(starts.name, MachineSetting::Capacity);
     assert_eq!(starts.machine, "box-1");
     assert_eq!(word(starts.state), "broken");
     assert_eq!(starts.sha, sha(BAD));
@@ -935,7 +941,7 @@ impl World {
     fn standing(&self) -> Option<Standing> {
         self.replayed
             .settings
-            .get("box-1", Setting::Capacity)
+            .get("box-1", MachineSetting::Capacity)
             .cloned()
     }
 

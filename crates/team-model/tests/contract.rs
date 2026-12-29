@@ -17,7 +17,7 @@ use team_model::contract::{
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
 use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On, wire_upcast};
 use team_model::role::Role;
-use team_model::setting::Setting;
+use team_model::setting::MachineSetting;
 use team_model::upcast::{CURRENT_VERSION, upcast};
 
 fn repo_file(path: &str) -> String {
@@ -1784,7 +1784,7 @@ fn the_setting_kind_is_the_teams_line_written_by_teamd_with_the_specs_fields() {
     assert!(TEAM_KINDS.contains(&"setting"));
     assert!(TEAMD_KINDS.contains(&"setting"));
     assert_eq!(
-        Setting::ALL.map(|setting| (setting.as_str(), setting.file())),
+        MachineSetting::ALL.map(|setting| (setting.as_str(), setting.file())),
         [("capacity", "capacity.json"), ("stack", "stack.json")]
     );
 }
