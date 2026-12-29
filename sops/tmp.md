@@ -79,7 +79,7 @@ A further exception takes its own reason here and its own line in `tests/repo.ba
 
 ## The sessions' tool caches
 
-Caches are made on disk, under `~/.cache/agent-team/sessions`, not in `/tmp`, which is memory where it is a tmpfs, but for a topic's shell and a confined builder (below).
+The caches named below are made on disk, under `~/.cache/agent-team/sessions`, not in `/tmp`, which is memory where it is a tmpfs, but for a topic's shell and a confined builder (below).
 
 - Every worker but a confined builder, the coordinator, the assistant and a production read get `NODE_COMPILE_CACHE`, `PWTEST_CACHE_DIR` and `PUPPETEER_TMP_DIR` in their settings' env, so Node's compile cache, Playwright's transform cache and Puppeteer's browser profiles are made in a `tools` folder there (`session_tool_env`, `bin/lib/temp-files.sh`).
   A task's sessions share `<task>/tools`; the coordinator, the assistant and a production read have `coordinator/tools`, `assistant/tools` and `assistant-read/tools`.
