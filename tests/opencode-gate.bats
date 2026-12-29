@@ -205,8 +205,8 @@ EOF
 
 @test "the plugin refuses a command-guard that runs past the settings' time, with its checks line" {
   local refused="refused: Blocked by command-guard: it was ended by SIGTERM; a guardrail, so do not reach it another way."$'\nopencode-guard checks: command, guard; could not decide at guard.'
-  # The second guard is the one that passes at 5 seconds in the next test, so no limit of the
-  # plugin's own, whatever its length, gives both outcomes.
+  # The second guard runs 2 seconds, as long as the one that passes at 5 seconds in the next test,
+  # so no limit of the plugin's own, whatever its length, gives both outcomes.
   local body
   for body in 'exec sleep 30' 'exec sleep 2'; do
     fake_guard "$body"
