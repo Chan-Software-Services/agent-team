@@ -1,3 +1,5 @@
+use team_core::held::Held;
+use team_core::ledger::ledger_path;
 use team_core::reports::Context;
 use team_platform::fake::FakePlatform;
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
@@ -23,8 +25,10 @@ pub fn with_context<R>(then: impl FnOnce(&Context<'_>) -> R) -> R {
     });
     let home = root.path().join("team-home");
     let code = root.path().join("code");
+    let held = Held::new(ledger_path(&home));
     then(&Context {
         platform: &platform,
+        held: &held,
         home: &home,
         code: &code,
         vcs: &vcs,

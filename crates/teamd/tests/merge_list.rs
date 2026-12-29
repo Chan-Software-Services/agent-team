@@ -5,6 +5,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use team_api::wire::Unblocks;
 use team_api::wire::{InboxItem, InboxShownItem};
+use team_core::held::Text;
 use teamd::merge_list::{Due, HOUR, Latest, MergeItem, due, merge_items, snowflake_ms, start_age};
 
 const EPOCH_MS: u64 = 1_420_070_400_000;
@@ -162,10 +163,10 @@ fn note(id: &str) -> String {
     .to_string()
 }
 
-fn ledger(lines: &[String]) -> Vec<u8> {
+fn ledger(lines: &[String]) -> Text {
     let mut text = lines.join("\n");
     text.push('\n');
-    text.into_bytes()
+    Text::of(text.as_bytes())
 }
 
 #[test]
@@ -240,7 +241,7 @@ fn a_ledger_with_no_post_or_no_readable_id_gives_no_age() {
         start_age(&ledger(&[note(&id_at(T0))]), HOUR),
         Duration::ZERO
     );
-    assert_eq!(start_age(b"", HOUR), Duration::ZERO);
+    assert_eq!(start_age(&Text::of(b""), HOUR), Duration::ZERO);
     let lines = [post("2026-12-01T10:00:00Z", "not-an-id"), note(&id_at(T0))];
     assert_eq!(start_age(&ledger(&lines), HOUR), Duration::ZERO);
 }

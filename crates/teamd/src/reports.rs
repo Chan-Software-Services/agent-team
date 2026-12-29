@@ -184,6 +184,7 @@ async fn review(
     let home = platform.team_home()?;
     let read = {
         let running = Arc::clone(platform);
+        let held = Arc::clone(&shared.held);
         let github = Arc::clone(&shared.vcs);
         let (code, home, task, word, target) = (
             shared.code.clone(),
@@ -196,6 +197,7 @@ async fn review(
             let vcs: Box<dyn Vcs> = github().unwrap_or_else(|error| Box::new(Unready(error)));
             let context = Context {
                 platform: running.as_ref(),
+                held: &held,
                 home: &home,
                 code: &code,
                 vcs: vcs.as_ref(),
@@ -250,6 +252,7 @@ async fn judge(
     known: &[TaskSession],
 ) -> Result<Handling, Error> {
     let platform = Arc::clone(&shared.platform);
+    let held = Arc::clone(&shared.held);
     let github = Arc::clone(&shared.vcs);
     let (code, report, launch, session_id, known) = (
         shared.code.clone(),
@@ -263,6 +266,7 @@ async fn judge(
         let vcs: Box<dyn Vcs> = github().unwrap_or_else(|error| Box::new(Unready(error)));
         let context = Context {
             platform: platform.as_ref(),
+            held: &held,
             home: &home,
             code: &code,
             vcs: vcs.as_ref(),

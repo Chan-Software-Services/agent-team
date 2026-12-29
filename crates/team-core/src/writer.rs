@@ -1,19 +1,21 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
-use team_model::chain;
+use team_model::chain::Break;
 use team_model::error::{Error, LeaseReason, LedgerReason};
 use team_model::event::NewEvent;
 use team_model::ids::Ts;
 use team_model::lease::{Anchor, PROBE, Probe, RECORD, Reading, State, append_refusal};
-use team_platform::{FileState, Platform};
+use team_platform::Platform;
 
 use crate::fence::reading;
+use crate::held::{Held, Text};
 use crate::ledger::{self, Appended, Locked};
-use crate::replay::{self, Replay, Report};
+use crate::replay::{self, Replay, Report, Unreadable};
 
 pub use team_model::lease::FENCE;
 
@@ -82,12 +84,19 @@ pub struct Replayed {
 pub struct Writer {
     home: PathBuf,
     lifecycle_from: Option<String>,
+    held: Arc<Held>,
+    generation: u64,
     replay: Replay,
-    state: Option<FileState>,
     stale: bool,
     checked: Option<Anchor>,
     unextended: Option<Unextended>,
     replays: u64,
+}
+
+enum Followed {
+    Same,
+    Grown(u64),
+    Whole,
 }
 
 impl Writer {
@@ -99,16 +108,18 @@ impl Writer {
         let mut writer = Writer {
             home: home.to_path_buf(),
             lifecycle_from,
+            held: Arc::new(Held::new(ledger::ledger_path(home))),
+            generation: 0,
             replay: Replay::empty(),
-            state: None,
             stale: false,
             checked: None,
             unextended: None,
             replays: 0,
         };
-        writer.replay_whole(platform)?;
+        let text = writer.held.look(platform)?;
+        writer.follow(&text)?;
         writer.checked = held_anchor(platform)?;
-        writer.unextended = extending(platform, home, writer.checked.clone())?;
+        writer.unextended = extending(platform, &writer.held, writer.checked.clone())?;
         if let Some(held) = &writer.unextended {
             tracing::warn!(
                 "{}",
@@ -133,6 +144,11 @@ impl Writer {
     }
 
     #[must_use]
+    pub fn held(&self) -> Arc<Held> {
+        Arc::clone(&self.held)
+    }
+
+    #[must_use]
     pub fn replay(&self) -> &Replay {
         &self.replay
     }
@@ -149,27 +165,72 @@ impl Writer {
 
     pub fn refresh(&mut self, platform: &dyn Platform) -> Result<Option<Replayed>, Error> {
         let cause = if self.stale {
+            self.held.forget();
             Cause::Stale
-        } else if platform.file_state(&self.ledger())? == self.state {
-            return Ok(None);
         } else {
             Cause::Outside
         };
-        self.replayed(platform, cause).map(Some)
+        self.caught_up(platform, cause)
     }
 
-    fn replayed(&mut self, platform: &dyn Platform, cause: Cause) -> Result<Replayed, Error> {
-        self.replay_whole(platform)?;
+    fn caught_up(
+        &mut self,
+        platform: &dyn Platform,
+        cause: Cause,
+    ) -> Result<Option<Replayed>, Error> {
+        let text = self.held.look(platform)?;
+        let followed = self.follow(&text)?;
         let lines = self.replay.report.total;
-        match cause {
-            Cause::Outside => {
+        match (followed, cause) {
+            (Followed::Same, Cause::Outside | Cause::Stale) => return Ok(None),
+            (Followed::Grown(new), Cause::Outside | Cause::Stale) => {
+                tracing::info!(
+                    "the ledger changed outside teamd: read {new} new lines, {lines} in all"
+                );
+            }
+            (Followed::Whole, Cause::Outside) => {
                 tracing::info!("the ledger changed outside teamd: replayed {lines} lines");
             }
-            Cause::Stale => {
+            (Followed::Whole, Cause::Stale) => {
                 tracing::info!("the writer's own state was stale: replayed {lines} lines");
             }
         }
-        Ok(Replayed { lines, cause })
+        Ok(Some(Replayed { lines, cause }))
+    }
+
+    fn follow(&mut self, text: &Text) -> Result<Followed, Error> {
+        text.whole()?;
+        if text.generation() != self.generation {
+            let mut replayed = replay::replay_lines(text.after(0).map(|(_, line)| line))?;
+            for (key, appended) in self.replay.keys.drain() {
+                replayed.keys.entry(key).or_insert(appended);
+            }
+            warn_of_new_breaks_and_unreadable(&self.replay.report, &replayed.report);
+            self.replay = replayed;
+            self.generation = text.generation();
+            self.stale = false;
+            self.checked = None;
+            self.replays += 1;
+            return Ok(Followed::Whole);
+        }
+        let held = self.replay.report.total;
+        if text.lines() == held {
+            return Ok(Followed::Same);
+        }
+        for (number, line) in text.after(held) {
+            ledger::not_newer_raw(ledger::line_number(number), line)?;
+        }
+        let breaks = self.replay.report.breaks.len();
+        let unreadable = self.replay.report.unreadable.len();
+        for (_, line) in text.after(held) {
+            self.replay.fold_line(line)?;
+        }
+        let report = &self.replay.report;
+        warn_of(
+            report.breaks.iter().skip(breaks),
+            report.unreadable.iter().skip(unreadable),
+        );
+        Ok(Followed::Grown(text.lines() - held))
     }
 
     pub fn append(&mut self, platform: &dyn Platform, request: &Request) -> Result<Answer, Error> {
@@ -235,22 +296,22 @@ impl Writer {
         if gone() {
             return Err(Error::from(LedgerReason::CallerGone));
         }
-        let written = locked.write(
+        let appended = locked.write(
             platform,
             &batch.events,
             warnings,
             &batch.writer,
             self.replay.prev.clone(),
         )?;
-        self.settle(platform.file_state(&self.ledger()), &written.lines);
-        if let (Some(key), Some(first)) = (&batch.key, written.appended.first()) {
+        self.settle(platform);
+        if let (Some(key), Some(first)) = (&batch.key, appended.first()) {
             self.replay
                 .keys
                 .entry(key.clone())
                 .or_insert_with(|| first.clone());
         }
         Ok(Batched {
-            appended: written.appended,
+            appended,
             already: false,
         })
     }
@@ -258,29 +319,21 @@ impl Writer {
     fn catch_up(&mut self, platform: &dyn Platform, locked: &Locked) -> Result<(), Error> {
         if self.refresh(platform)?.is_none() && locked.tail_head(platform)? != self.replay.prev {
             self.stale = true;
-            self.replayed(platform, Cause::Outside)?;
+            self.held.forget();
+            self.caught_up(platform, Cause::Outside)?;
         }
         Ok(())
     }
 
-    fn settle(&mut self, state: Result<Option<FileState>, Error>, lines: &[String]) {
-        if let Err(error) = state.and_then(|state| self.fold_written(state, lines)) {
+    fn settle(&mut self, platform: &dyn Platform) {
+        let folded = self
+            .held
+            .look_after_own_write(platform)
+            .and_then(|text| self.follow(&text));
+        if let Err(error) = folded {
             tracing::warn!("the ledger lines were written but not folded in: {error}");
             self.stale = true;
         }
-    }
-
-    fn fold_written(&mut self, state: Option<FileState>, lines: &[String]) -> Result<(), Error> {
-        for line in lines {
-            self.replay.fold_line(line.as_bytes())?;
-            self.replay.prev = chain::sha256_hex(line.as_bytes());
-        }
-        self.state = state;
-        Ok(())
-    }
-
-    fn ledger(&self) -> PathBuf {
-        ledger::ledger_path(&self.home)
     }
 
     fn hold_unextended(&mut self, platform: &dyn Platform) -> Result<(), Error> {
@@ -289,7 +342,7 @@ impl Writer {
             return Ok(());
         }
         let was = self.unextended.is_some();
-        self.unextended = extending(platform, &self.home, anchor.clone())?;
+        self.unextended = extending(platform, &self.held, anchor.clone())?;
         self.checked = anchor;
         match &self.unextended {
             None => {
@@ -311,29 +364,23 @@ impl Writer {
             }
         }
     }
-
-    fn replay_whole(&mut self, platform: &dyn Platform) -> Result<(), Error> {
-        let state = platform.file_state(&self.ledger())?;
-        let ledger = platform.read(&self.ledger())?.unwrap_or_default();
-        let mut replayed = replay::replay(&ledger)?;
-        for (key, appended) in self.replay.keys.drain() {
-            replayed.keys.entry(key).or_insert(appended);
-        }
-        warn_of_new_breaks_and_unreadable(&self.replay.report, &replayed.report);
-        self.replay = replayed;
-        self.state = state;
-        self.stale = false;
-        self.checked = None;
-        self.replays += 1;
-        Ok(())
-    }
 }
 
 fn warn_of_new_breaks_and_unreadable(held: &Report, found: &Report) {
-    for broken in not_held(&held.breaks, &found.breaks) {
+    warn_of(
+        not_held(&held.breaks, &found.breaks),
+        not_held(&held.unreadable, &found.unreadable),
+    );
+}
+
+fn warn_of<'found>(
+    breaks: impl Iterator<Item = &'found Break>,
+    unreadable: impl Iterator<Item = &'found Unreadable>,
+) {
+    for broken in breaks {
         tracing::warn!("line {} breaks the chain: {}", broken.line, broken.problem);
     }
-    for skipped in not_held(&held.unreadable, &found.unreadable) {
+    for skipped in unreadable {
         tracing::warn!("line {} is unreadable: {}", skipped.line, skipped.problem);
     }
 }
@@ -346,8 +393,8 @@ fn not_held<'found, T: Eq + Hash>(
     found.iter().filter(move |item| !held.contains(item))
 }
 
-pub fn unextended(platform: &dyn Platform, home: &Path) -> Result<Option<Unextended>, Error> {
-    extending(platform, home, held_anchor(platform)?)
+pub fn unextended(platform: &dyn Platform, held: &Held) -> Result<Option<Unextended>, Error> {
+    extending(platform, held, held_anchor(platform)?)
 }
 
 fn held_anchor(platform: &dyn Platform) -> Result<Option<Anchor>, Error> {
@@ -364,21 +411,19 @@ fn held_anchor(platform: &dyn Platform) -> Result<Option<Anchor>, Error> {
 
 fn extending(
     platform: &dyn Platform,
-    home: &Path,
+    held: &Held,
     anchor: Option<Anchor>,
 ) -> Result<Option<Unextended>, Error> {
     let Some(anchor) = anchor else {
         return Ok(None);
     };
-    let bytes = platform
-        .read(&ledger::ledger_path(home))?
-        .unwrap_or_default();
-    if anchor.extends(&bytes) {
+    let text = held.look(platform)?;
+    if text.extends(&anchor) {
         return Ok(None);
     }
     Ok(Some(Unextended {
         anchor,
-        ledger: Anchor::of(&bytes),
+        ledger: text.anchor(),
     }))
 }
 
@@ -440,9 +485,9 @@ mod tests {
         let from = TABLE.lifecycle_from.map(str::to_owned);
         let mut writer = Writer::open(&platform, root.path(), from).expect("the writer");
         let line = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":1,"v":2,"prev":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}"#;
-        fs::write(writer.ledger(), format!("{line}\n")).expect("the written line");
+        fs::write(writer.held.path(), format!("{line}\n")).expect("the written line");
         platform.fail_next_file_state();
-        writer.settle(platform.file_state(&writer.ledger()), &[line.to_owned()]);
+        writer.settle(&platform);
         assert!(writer.stale);
         assert_eq!(writer.replay().report.total, 0);
         assert_eq!(

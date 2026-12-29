@@ -25,6 +25,7 @@ use team_api::wire::{
 use team_clock::Clock;
 use team_core::conversations::TaskConversations;
 use team_core::effects::Claim;
+use team_core::held::Held;
 use team_core::items::notices::Notices;
 use team_core::items::todos::Todos;
 use team_core::ledger;
@@ -206,6 +207,7 @@ pub struct Identity {
 
 pub struct Shared {
     pub platform: SharedPlatform,
+    pub held: Arc<Held>,
     pub identity: Identity,
     pub jobs: mpsc::Sender<Job>,
     pub snapshot: watch::Receiver<Arc<Snapshot>>,
@@ -229,6 +231,19 @@ pub struct Shared {
     pub acting: Acting,
     pub openings: tokio::sync::Mutex<()>,
     pub clock: SharedClock,
+}
+
+impl Shared {
+    pub(crate) async fn read_held<T: Send + 'static>(
+        &self,
+        read: impl FnOnce(&Held, &dyn Platform) -> Result<T, Error> + Send + 'static,
+    ) -> Result<T, Error> {
+        let held = Arc::clone(&self.held);
+        let platform = Arc::clone(&self.platform);
+        tokio::task::spawn_blocking(move || read(&held, platform.as_ref()))
+            .await
+            .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))
+    }
 }
 
 pub type SharedClock = Arc<dyn Clock + Send + Sync>;
@@ -720,7 +735,7 @@ fn status(shared: &Shared) -> Result<Status, Error> {
     let snapshot = Arc::clone(&shared.snapshot.borrow());
     let fenced = writer::fenced(shared.platform.as_ref())?;
     let unextended = if snapshot.unextended {
-        writer::unextended(shared.platform.as_ref(), &shared.identity.team_home)?
+        writer::unextended(shared.platform.as_ref(), &shared.held)?
     } else {
         None
     };

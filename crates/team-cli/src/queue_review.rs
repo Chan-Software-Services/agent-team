@@ -39,50 +39,66 @@ pub struct Due {
     pub last: Option<Last>,
 }
 
-fn stamp(second: i64) -> String {
+#[must_use]
+pub fn stamp(second: i64) -> String {
     Timestamp::from_second(second).map_or_else(|_| String::new(), |at| at.to_string())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Basis {
+    Reset,
+    Weekly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Turn {
+    pub due: bool,
+    pub basis: Basis,
+    pub since: i64,
+    pub next: i64,
+}
+
+#[must_use]
+pub fn turn(reading: Option<Timestamp>, last: Option<Timestamp>, now: Timestamp) -> Option<Turn> {
+    if let Some(reading) = reading {
+        let behind = now.as_second() - reading.as_second();
+        let reset = reading.as_second() + behind.div_euclid(WEEK) * WEEK;
+        return Some(Turn {
+            due: last.is_none_or(|at| at.as_second() < reset),
+            basis: Basis::Reset,
+            since: reset,
+            next: reset + WEEK,
+        });
+    }
+    let from = last?.as_second() + WEEK;
+    Some(Turn {
+        due: now.as_second() >= from,
+        basis: Basis::Weekly,
+        since: from,
+        next: from,
+    })
 }
 
 #[must_use]
 pub fn due(reading: Option<Timestamp>, last: Option<&QueueReviewed>, now: Timestamp) -> Due {
     let reviewed = last.and_then(|review| review.ts.parse::<Timestamp>().ok());
-    let last_review = last.map(|review| Last {
-        ts: review.ts.clone(),
-        handoff: review.handoff.clone(),
-    });
-    if let Some(reading) = reading {
-        let behind = now.as_second() - reading.as_second();
-        let reset = reading.as_second() + behind.div_euclid(WEEK) * WEEK;
-        let met = reviewed.is_some_and(|at| at.as_second() >= reset);
-        return Due {
-            due: !met,
-            since: Some(stamp(reset)),
-            basis: Some("reset"),
-            reset: Some(stamp(reset)),
-            next: Some(stamp(reset + WEEK)),
-            last: last_review,
-        };
-    }
-    match reviewed {
-        Some(at) => {
-            let from = at.as_second() + WEEK;
-            Due {
-                due: now.as_second() >= from,
-                since: Some(stamp(from)),
-                basis: Some("weekly"),
-                reset: None,
-                next: Some(stamp(from)),
-                last: last_review,
-            }
-        }
-        None => Due {
-            due: false,
-            since: None,
-            basis: None,
-            reset: None,
-            next: None,
-            last: last_review,
-        },
+    let turn = turn(reading, reviewed, now);
+    Due {
+        due: turn.is_some_and(|turn| turn.due),
+        since: turn.map(|turn| stamp(turn.since)),
+        basis: turn.map(|turn| match turn.basis {
+            Basis::Reset => "reset",
+            Basis::Weekly => "weekly",
+        }),
+        reset: turn.and_then(|turn| match turn.basis {
+            Basis::Reset => Some(stamp(turn.since)),
+            Basis::Weekly => None,
+        }),
+        next: turn.map(|turn| stamp(turn.next)),
+        last: last.map(|review| Last {
+            ts: review.ts.clone(),
+            handoff: review.handoff.clone(),
+        }),
     }
 }
 
@@ -620,6 +636,7 @@ mod tests {
             project: "proj".to_owned(),
             summary: "a summary".to_owned(),
             proposed: String::new(),
+            moved: None,
             priority: Number::from(2),
             size: "M".to_owned(),
             path: None,
@@ -836,6 +853,7 @@ mod tests {
             reviewed: None,
             findings: Vec::new(),
             roots: Vec::new(),
+            audits: Vec::new(),
         }
     }
 

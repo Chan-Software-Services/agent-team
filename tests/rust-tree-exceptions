@@ -1,7 +1,9 @@
 # The lines of team-core that reach the machine directly or name an outside system, the lines of
-# teamd that reach its files directly, the lines that write a ledger event's key by name, and the
-# lines of a crate's tests that open a stand-in for a port, which tests/rust-tree-rules counts and
-# its header describes: "<path> <kind> <count>", sorted by path then kind in the C locale.
+# teamd that reach its files directly or start a task or a thread (not one started on a runtime,
+# a handle or a JoinSet), the lines that write a ledger event's key by name, the lines of a crate's
+# tests that open a stand-in for a port, and the lines of teamd's tests that build a home or start
+# the engine outside the test home, which tests/rust-tree-rules counts and its header describes:
+# "<path> <kind> <count>", sorted by path then kind in the C locale.
 # A count goes down with the change that takes such a line away, which lowers it here; review
 # holds it from rising.
 # A new line is a ticket's to name, as a new crate is.
@@ -24,12 +26,36 @@ crates/team-core/tests/lease.rs stand-in 2
 crates/team-core/tests/reports_facts.rs stand-in 1
 crates/team-core/tests/sessions.rs stand-in 1
 crates/team-core/tests/uptake.rs stand-in 1
+crates/teamd/src/api.rs spawn 1
 crates/teamd/src/asks.rs files 10
+crates/teamd/src/background.rs spawn 1
 crates/teamd/src/inbox.rs files 5
 crates/teamd/src/inbox_post.rs files 4
 crates/teamd/src/notices.rs files 6
 crates/teamd/src/serve.rs files 1
 crates/teamd/src/service.rs files 1
+crates/teamd/src/service/serve.rs spawn 2
 crates/teamd/src/staged.rs files 6
-crates/teamd/src/stream.rs files 2
+crates/teamd/src/stream.rs spawn 1
 crates/teamd/src/uptime.rs files 2
+crates/teamd/src/uptime.rs spawn 1
+crates/teamd/src/watchdog.rs spawn 1
+crates/teamd/tests/client.rs home 2
+crates/teamd/tests/day.rs home 1
+crates/teamd/tests/findings.rs home 2
+crates/teamd/tests/generate.rs home 1
+crates/teamd/tests/inbox.rs home 2
+crates/teamd/tests/intake.rs home 2
+crates/teamd/tests/launchd.rs home 1
+crates/teamd/tests/memory.rs home 2
+crates/teamd/tests/notices.rs home 2
+crates/teamd/tests/owes.rs home 2
+crates/teamd/tests/post_sender.rs home 2
+crates/teamd/tests/preferences.rs home 3
+crates/teamd/tests/queue.rs home 2
+crates/teamd/tests/queue_verbs.rs home 2
+crates/teamd/tests/serve.rs home 2
+crates/teamd/tests/served/mod.rs home 2
+crates/teamd/tests/start_order.rs home 1
+crates/teamd/tests/teamd.rs home 3
+crates/teamd/tests/worker_login.rs home 1

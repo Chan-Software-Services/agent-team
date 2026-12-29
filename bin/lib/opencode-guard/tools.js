@@ -6,8 +6,7 @@
 // - refused: the call is refused, and why is what the agent is told.
 // A name with no row is refused too, with one general reason (server.js), so a tool a new OpenCode
 // release adds, or an MCP server's or another plugin's tool, is off on the gate until Daniel judges
-// it and gives it a row here: this directory is a guarded path, changed only by a PR Daniel merges
-// by their own word.
+// it and gives it a row here: this directory is a guarded path, changed only by a reviewed PR.
 // The name the hook sees is the name the model called for a top-level call, which OpenCode hands
 // over before it looks the tool up, so it can be any text; for a call made inside Code Mode or by
 // another tool it is the tool's registry name, <namespace>_<name> with every character outside

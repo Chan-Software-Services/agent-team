@@ -19,6 +19,7 @@ use team_model::ids::DoorKind;
 use team_model::lease::{PROBE, Probe, RECORD};
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
+use teamd::background::{Asked, Background};
 use teamd::doors;
 use teamd::merge_list::Spacing;
 
@@ -63,7 +64,7 @@ fn chained(before: &str, event: &str) -> String {
 }
 
 struct Setup {
-    inbox: bool,
+    asked: Asked,
     holder: &'static str,
     ledger: Vec<String>,
     spacing: Spacing,
@@ -72,7 +73,7 @@ struct Setup {
 impl Default for Setup {
     fn default() -> Setup {
         Setup {
-            inbox: true,
+            asked: support::only([Background::Inbox, Background::MergeList]),
             holder: "box-1",
             ledger: Vec::new(),
             spacing: Spacing {
@@ -149,7 +150,7 @@ fn world(setup: Setup, candidates: &Value) -> World {
         .fold(String::new(), |text, event| chained(&text, event));
     let layout = layout.ledger(&text);
     let mut parts = layout.parts();
-    parts.inbox = setup.inbox;
+    parts.asked = setup.asked;
     parts.merge_list = setup.spacing;
     parts.code = layout.code.clone();
     let served = layout.serve(parts);
@@ -221,13 +222,28 @@ impl World {
         self.served.shared.inbox.beat();
     }
 
-    fn posted(&self) -> Vec<Value> {
+    fn logged(&self, kind: &str) -> Vec<Value> {
         fs::read_to_string(ledger_path(self.served.home()))
             .unwrap_or_default()
             .lines()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .filter(|event| event["event"] == "inbox-posted")
+            .filter(|event| event["event"] == kind)
             .collect()
+    }
+
+    fn posted(&self) -> Vec<Value> {
+        self.logged("inbox-posted")
+    }
+
+    fn until_closed(&self) -> Value {
+        let until = Instant::now() + WAIT;
+        loop {
+            if let Some(closed) = self.logged("item-closed").pop() {
+                return closed;
+            }
+            assert!(Instant::now() < until, "no item closed in the ledger");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     fn until_posted(&self, count: usize) {
@@ -264,7 +280,7 @@ fn noted_at(ms: u64) -> String {
 fn a_serve_with_the_inbox_off_posts_no_list() {
     let mut world = world(
         Setup {
-            inbox: false,
+            asked: support::only([]),
             ..Setup::default()
         },
         &json!([candidate("abc1234")]),
@@ -368,6 +384,36 @@ fn a_new_head_of_a_listed_pr_is_posted_again_and_the_same_head_is_not() {
     );
     world.went(&again, "7005");
     world.until_posted(2);
+}
+
+#[test]
+fn a_held_pr_item_the_rules_no_longer_give_closes_at_the_next_read_and_no_list_is_posted_for_it() {
+    let mut world = world(
+        Setup {
+            ledger: vec![old_post()],
+            spacing: Spacing {
+                hour: HOUR * 3,
+                retry: RETRY,
+            },
+            ..Setup::default()
+        },
+        &json!([candidate("abc1234")]),
+    );
+    let until = Instant::now() + WAIT;
+    while world.logged("item-opened").is_empty() {
+        assert!(Instant::now() < until, "the item is never held");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    world.rules(&json!([]));
+    let closed = world.until_closed();
+    assert_eq!(closed["item"], json!(format!("request/pr/{URL}")));
+    assert_eq!(closed["reason"], json!("settled"));
+    assert!(
+        world.job_within(HOUR * 3 + QUIET).is_none(),
+        "the hour passed with no PR to name"
+    );
+    assert_eq!(world.posted().len(), 1);
 }
 
 #[test]

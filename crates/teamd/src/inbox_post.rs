@@ -9,6 +9,7 @@ use team_api::door::{
     DoorChannel, DoorFailure, DoorFailureClass, DoorMentions, DoorPlace, PostJob,
 };
 use team_api::wire::{InboxAnswer, PostInboxAnswer, PostInboxRequest};
+use team_core::held::Text;
 use team_core::{effects, ledger};
 use team_model::effect::{EffectKey, EffectKind};
 use team_model::error::{Error, ItemReason, TeamdReason};
@@ -32,7 +33,7 @@ pub const TIMERS: &str = "bin/team-timers";
 pub const HEALTH_LIMIT: Duration = Duration::from_secs(10);
 pub const HEALTH_CUT: usize = 150;
 pub const SURFACE: &str = "team-inbox";
-pub const DIGEST_FOOT: &str = "-# Answer by number in #coordinator, or in the linked thread; the four words count there, not here.";
+pub const DIGEST_FOOT: &str = "-# Answer by number in #coordinator, or in the linked thread; the three words count there, not here.";
 const GUILD_FILE: &str = "inbox.json";
 
 pub async fn post(
@@ -400,30 +401,35 @@ async fn resources(
 }
 
 async fn stowed(shared: &Arc<Shared>) -> Result<Vec<String>, Error> {
-    let path = ledger::ledger_path(&shared.platform.team_home()?);
-    let platform = Arc::clone(&shared.platform);
-    let tasks = tokio::task::spawn_blocking(move || ledger::by_task(platform.as_ref(), &path))
+    shared
+        .read_held(|held, platform| stowed_awaiting_resume(&held.present(platform)?))
         .await
-        .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))?;
-    Ok(stowed_awaiting_resume(&tasks))
 }
 
-#[must_use]
-pub fn stowed_awaiting_resume(tasks: &[(String, Vec<Value>)]) -> Vec<String> {
-    let mut stowed: Vec<(u64, String)> = tasks
-        .iter()
-        .filter_map(|(task, events)| {
-            let number = task.strip_prefix('T')?.parse::<u64>().ok()?;
-            let state = TABLE.fold(events);
-            let stow = state.stow.as_ref()?;
-            let waits = state.status == Status::Open
-                && matches!(stow.state, StowState::Stowed | StowState::Failed)
-                && stow.roles != json!([]);
-            waits.then(|| (number, task.clone()))
-        })
-        .collect();
+pub fn stowed_awaiting_resume(ledger: &Text) -> Result<Vec<String>, Error> {
+    let mut stowed = Vec::new();
+    for task in ledger.tasks() {
+        let Some(number) = task
+            .strip_prefix('T')
+            .and_then(|digits| digits.parse::<u64>().ok())
+        else {
+            continue;
+        };
+        if waits_to_resume(&ledger::task_events(ledger, &task)?) {
+            stowed.push((number, task));
+        }
+    }
     stowed.sort();
-    stowed.into_iter().map(|(_, task)| task).collect()
+    Ok(stowed.into_iter().map(|(_, task)| task).collect())
+}
+
+fn waits_to_resume(events: &[Value]) -> bool {
+    let state = TABLE.fold(events);
+    state.stow.as_ref().is_some_and(|stow| {
+        state.status == Status::Open
+            && matches!(stow.state, StowState::Stowed | StowState::Failed)
+            && stow.roles != json!([])
+    })
 }
 
 async fn health(shared: &Arc<Shared>, warnings: &mut Vec<String>) -> Result<Option<String>, Error> {

@@ -1,7 +1,7 @@
 # The roots every confined session has beside its own: bin/lib/confine.py --session <file> lets
-# a worker's or gate agent's commands remove and rename a directory entry only under a root, and
-# each line here is one more, on every machine and for every task. A session's own roots are in
-# its session file, which bin/lib/confine-session wrote at its launch. Where the kernel holds
+# a worker's commands remove and rename a directory entry only under a root, and each line here
+# is one more, on every machine and for every task. A session's own roots are in its session
+# file, which bin/lib/confine-session wrote at its launch. Where the kernel holds
 # writes (Landlock ABI 3 or more, or Seatbelt), a write-confined session (a topic, planner or
 # reviewer, whose session file names writes) gets none of these: its write set,
 # bin/lib/confine-writes, is the whole of what it may change, beside the few devices confine.py
@@ -9,8 +9,8 @@
 # One path per line, absolute or starting with ~/ for the home directory the session file names,
 # never the environment's HOME; a line naming nothing
 # on a machine is skipped there, and one naming a link or anything but a directory is refused.
-# This file is a guarded path (bin/lib/guarded), so each change comes back to Daniel for the
-# per-head word.
+# This file is a guarded path (bin/lib/guarded), so the merge's post tells Daniel that a
+# guarded path changed.
 # No path of the team home, of another worktree or of ~/.config/agent-team may be a root:
 # confine.py refuses to run a command while a line is, holds or is under the team home,
 # ~/.config/agent-team or ~/.claude, as the session file names them.

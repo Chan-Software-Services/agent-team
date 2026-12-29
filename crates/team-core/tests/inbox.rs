@@ -319,7 +319,7 @@ fn an_ask_never_listed_is_not_closed_and_a_withdrawal_is_shown_after_the_items_w
         "withdrawal",
         "",
         "T4",
-        "Default merge word withdrawn for project proj since",
+        "Merges stopped for project proj since",
     );
     withdrawal.item = None;
     withdrawal.link = Some("https://discord.com/channels/1/2/3".to_owned());
@@ -328,14 +328,14 @@ fn an_ask_never_listed_is_not_closed_and_a_withdrawal_is_shown_after_the_items_w
     assert_eq!(kinds(&plan), Vec::<String>::new());
     assert_eq!(
         inbox::text(&plan.listed, &[], &plan.withdrawals),
-        "**Waiting on you**\nNothing waits on you.\n-# Default merge word withdrawn for project proj since <https://discord.com/channels/1/2/3>\n"
+        "**Waiting on you**\nNothing waits on you.\n-# Merges stopped for project proj since <https://discord.com/channels/1/2/3>\n"
     );
     let a = ledger.asked("T3", "a");
     let listed = ledger.run(&[a, withdrawal]);
     assert_eq!(
         inbox::text(&listed.listed, &[], &listed.withdrawals),
         format!(
-            "**Waiting on you**\n- **1** T3 a: a? - unblocks 1 (1 task)\n{}\n-# Default merge word withdrawn for project proj since <https://discord.com/channels/1/2/3>\n",
+            "**Waiting on you**\n- **1** T3 a: a? - unblocks 1 (1 task)\n{}\n-# Merges stopped for project proj since <https://discord.com/channels/1/2/3>\n",
             inbox::RANKING
         )
     );
