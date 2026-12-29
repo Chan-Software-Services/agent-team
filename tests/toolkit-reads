@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+# Holds tests/toolkit-inward true: no inward test, which tests/run toolkits --changed leaves out
+# when no toolkit path changed, uses a file of the repository outside toolkits/, servers/ and
+# tests/toolkits/, but as an apart line allows.
+#
+# Usage: tests/toolkit-reads [<tree>]    check <tree>, a git checkout (default: this one): print
+#                                        each finding on a line and exit 1, or print nothing and
+#                                        exit 0
+#
+# The list's lines are tab-separated, and a # line or an empty one is none:
+#   inward  <test file>
+#   apart   <file>  <the outside paths it names, joined by ", ">  <why no inward test uses them>
+#
+# It starts from each inward test and follows the files it uses, and theirs in turn. A file that
+# names a path outside the three directories needs an apart line with exactly those paths. A finding
+# gives the way there from an inward test: "<test> > <file> > <file>: names <paths>, ...". It also
+# finds an inward test that does not exist, an apart line whose file no inward test reaches, and a
+# line of neither kind.
+#
+# A file uses each path it names that git has, tracked or new and not ignored:
+# - a relative one, "./x" or "../x", from the file's directory;
+# - one written whole from the root, also after a variable, a / or a climb ($0/bin/lib/x,
+#   ../../bin/hooks/x); what a variable or a glob ends counts as the directory before it;
+# - the quoted arguments after the first one of a join( or resolve(, and that one too if it is
+#   quoted and not alone, up to the first that is no plain string and as far as they lead to
+#   something git has, from the root or from the file's directory.
+# A directory stands for every file under it, and is written with a / at its end. One of the three
+# directories alone, which means that a variable picks what is under it, is an outside path. In
+# running text a file or directory of the root is a path only beside a variable or a glob
+# ($root/README.md, bin/*), since its name alone may be any word.
+# Lines that are only a comment do not count, nor do *.md files, lock files, images, fonts and
+# anything under node_modules.
+#
+# What it cannot see: a path put together from variables, one that is only climbs (join(here, "..",
+# "..")), a bare name beside the file (new URL("x.json", import.meta.url)), and an inward test that
+# comes to use a file whose apart line says that none does. The merge queue runs every toolkit
+# test, so such a case fails there. tests/toolkit-reads.bats runs the check on the tree.
+
+import os
+import posixpath
+import re
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "helpers"))
+from shell_source import usage  # noqa: E402
+
+LIST = "tests/toolkit-inward"
+INSIDE = ("toolkits/", "servers/", "tests/toolkits/")
+UNREAD = re.compile(
+    r"\.md$|(^|/)(package-lock\.json|[^/]+\.lock)$|(^|/)node_modules/"
+    r"|\.(png|jpe?g|gif|svg|ico|webp|woff2?|ttf|otf)$")
+HASH_COMMENTS = re.compile(r"\.(py|sh|bash|bats|ya?ml|toml)$")
+RUN = re.compile(r"[\w./@-]+")
+RELATIVE = re.compile(r"""["'`(](\.\.?/[\w./@-]*)""")
+CALL = re.compile(r"\b(?:join|resolve)\(")
+LITERAL = re.compile(r"""\s*(?:"([^"\\]*)"|'([^'\\]*)'|`([^`\\]*)`)\s*$""")
+
+
+class Tree:
+    """The files git has in a checkout, and the directories they make."""
+
+    def __init__(self, root):
+        self.root = root
+        listed = subprocess.run(
+            ["git", "-C", root, "ls-files", "-z", "-co", "--exclude-standard"],
+            stdout=subprocess.PIPE, check=True).stdout.decode("utf-8", "surrogateescape")
+        self.files = {p for p in listed.split("\0") if p and os.path.isfile(os.path.join(root, p))}
+        self.dirs = set()
+        for path in self.files:
+            while "/" in path:
+                path = path.rpartition("/")[0]
+                self.dirs.add(path)
+        self.tops = {p for p in self.files | self.dirs if "/" not in p}
+
+    def has(self, path):
+        return path in self.files or path in self.dirs
+
+    def shown(self, path):
+        return path + "/" if path in self.dirs else path
+
+    def code(self, path):
+        """The file's text without the lines that are only a comment."""
+        with open(os.path.join(self.root, path), encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        first = text.partition("\n")[0]
+        script = "." not in posixpath.basename(path) and "node" not in first
+        if script or HASH_COMMENTS.search(path):
+            return re.sub(r"(?m)^[ \t]*#(?!!).*$", "", text)
+        text = re.sub(r"(?ms)^[ \t]*/\*.*?\*/", "", text)
+        return re.sub(r"(?m)^[ \t]*//.*$", "", text)
+
+
+def written_whole(tree, text):
+    """The paths from the root that the text writes in one piece."""
+    for m in RUN.finditer(text):
+        parts = m[0].split("/")
+        if "node_modules" in parts:
+            continue
+        before, after = text[m.start() - 1:m.start()], text[m.end():m.end() + 1]
+        cut = after in ("$", "*", "{") and after != ""
+        if cut:
+            parts.pop()
+        else:
+            parts[-1] = parts[-1].rstrip(".-@")
+        while parts and parts[-1] == "":
+            parts.pop()
+        # Where the variable or glob ends, for a file or directory of the root right after one.
+        if before == "$":
+            picked = 1
+        elif before in ("}", "*") and parts and parts[0] == "":
+            picked = 1
+        else:
+            picked = None
+        for k, part in enumerate(parts):
+            if part not in tree.tops:
+                continue
+            path = "/".join(parts[k:])
+            if k + 1 == len(parts):
+                if cut or k == picked:
+                    yield path
+            elif tree.has(path):
+                yield path
+                break
+            elif cut and tree.has(posixpath.dirname(path)):
+                yield posixpath.dirname(path)
+                break
+
+
+def relative(tree, path, text):
+    """The paths a string gives from the file's directory."""
+    for m in RELATIVE.finditer(text):
+        found = posixpath.normpath(posixpath.join(posixpath.dirname(path), m[1]))
+        if "node_modules" not in found and tree.has(found):
+            # Climbs alone name nothing.
+            if m[1].strip("./"):
+                yield found
+
+
+def arguments(text, start):
+    """The arguments of the call whose parenthesis opened before start, or None without its end."""
+    depth, quote, begin, args, k = 0, "", start, [], start
+    while k < len(text):
+        c = text[k]
+        if quote:
+            if c == "\\":
+                k += 1
+            elif c == quote:
+                quote = ""
+        elif c in "\"'`":
+            quote = c
+        elif text.startswith("//", k):
+            end = text.find("\n", k)
+            text = text[:k] + " " * ((len(text) if end < 0 else end) - k) + ("" if end < 0 else text[end:])
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                args.append(text[begin:k])
+                return [a for a in args if a.strip()]
+            depth -= 1
+        elif c == "," and depth == 0:
+            args.append(text[begin:k])
+            begin = k + 1
+        k += 1
+    return None
+
+
+def joined(tree, path, text):
+    """The paths the quoted arguments of a join( or resolve( lead to."""
+    for m in CALL.finditer(text):
+        args = arguments(text[m.end():m.end() + 2000], 0) or []
+        parts = []
+        for n, arg in enumerate(args):
+            literal = LITERAL.match(arg)
+            if not literal:
+                if n == 0:
+                    continue
+                break
+            if len(args) == 1:
+                break
+            value = next(g for g in literal.groups() if g is not None)
+            head, variable, _ = value.partition("${") if literal[3] is not None else (value, "", "")
+            if variable:
+                parts += head.split("/")[:-1]
+                break
+            parts += value.split("/")
+        parts = [p for p in parts if p not in ("", ".")]
+        if "node_modules" in parts:
+            continue
+        climbs = next((k for k, p in enumerate(parts) if p != ".."), len(parts))
+        for base, names in (("", parts[climbs:]), (posixpath.dirname(path), parts)):
+            least = 0 if base == "" else climbs
+            for end in range(len(names), least, -1):
+                found = posixpath.normpath(posixpath.join(base, *names[:end]))
+                if tree.has(found):
+                    yield found
+                    break
+
+
+def named(tree, path):
+    """Each path a file names."""
+    text = tree.code(path)
+    return {*written_whole(tree, text), *relative(tree, path, text), *joined(tree, path, text)}
+
+
+def read_list(tree):
+    """The inward tests, the apart lines as {file: paths}, and the lines that are neither."""
+    inward, apart, findings = [], {}, []
+    with open(os.path.join(tree.root, LIST), encoding="utf-8") as f:
+        lines = f.read().split("\n")
+    for number, line in enumerate(lines, 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        kind, file = fields[0], fields[1] if len(fields) > 1 else ""
+        if kind == "inward" and len(fields) == 2 and re.fullmatch(r"tests/toolkits/[^/]+\.test\.mjs", file):
+            known = file in inward
+            inward.append(file)
+        elif kind == "apart" and len(fields) == 4 and all(f.strip() for f in fields):
+            known = file in apart
+            apart[file] = set(fields[2].split(", "))
+        else:
+            findings.append(f"{LIST}:{number}: neither an inward line nor an apart one: {line}")
+            continue
+        if known:
+            findings.append(f"{LIST}:{number}: a second {kind} line for {file}")
+    return inward, apart, findings
+
+
+def check(tree):
+    inward, apart, findings = read_list(tree)
+    for test in inward:
+        if test not in tree.files:
+            findings.append(f"{LIST}: no test file {test}")
+    # Breadth first, so that the way kept to a file is a shortest one.
+    way = {test: test for test in inward if test in tree.files}
+    queue = list(way)
+    for path in queue:
+        outside = set()
+        for found in sorted(named(tree, path)):
+            shown = tree.shown(found)
+            if shown in INSIDE or not shown.startswith(INSIDE):
+                outside.add(shown)
+                continue
+            below = [found] if found in tree.files else sorted(f for f in tree.files if f.startswith(shown))
+            for file in below:
+                if file not in way and not UNREAD.search(file):
+                    way[file] = f"{way[path]} > {file}"
+                    queue.append(file)
+        if outside != apart.get(path, set()):
+            names = ", ".join(sorted(outside)) or "nothing outside"
+            has = f"its apart line has {', '.join(sorted(apart[path]))}" if path in apart else "has no apart line"
+            findings.append(f"{way[path]}: names {names}, and {has}")
+    for file in apart:
+        if file not in way:
+            findings.append(f"{LIST}: no inward test reaches {file}, so its apart line goes")
+    return findings
+
+
+def main(argv):
+    if argv and argv[0] in ("-h", "--help"):
+        print(usage(__file__))
+        return 0
+    if len(argv) > 1 or argv and argv[0].startswith("-"):
+        print("usage: tests/toolkit-reads [<tree>]", file=sys.stderr)
+        return 2
+    root = argv[0] if argv else os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    if not os.path.isfile(os.path.join(root, LIST)):
+        print(f"tests/toolkit-reads: no {root}/{LIST}", file=sys.stderr)
+        return 2
+    findings = check(Tree(root))
+    for finding in findings:
+        print(finding)
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

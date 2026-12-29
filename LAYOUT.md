@@ -428,7 +428,11 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/test-executables`: names each line a change adds to the tests' source that makes an executable (a `chmod +x`, an `install`, a `cp` of a program, a stub written), but a move, which macOS assesses on its first run.
   - `tests/tests-run-clock.bats`: `tests/run bats --clock-ahead` on a checkout of its own: a date 30 days ahead fails a year ahead, a `wall-clock` test is not run, the files a change, a fixture or the clock run's own code touches, and the refusals.
   - `tests/tests-run-rust.bats`: `tests/run rust` on stub Rust tools: its steps, their stop, the missing tool, the jobs and wrapper it sets, `--tests`, `--changed` and `--list`.
+  - `tests/tests-run-toolkits.bats`: `tests/run toolkits` on a checkout of its own with a stub `node`: `--changed`'s pick by path, its first line and refusals, and each failed file the pick would have left out.
   - `tests/timings.tsv`: each bats file's seconds on Linux in one CI run, and on macOS as the last CI run with macOS bats jobs had them, which `tests/shards` weighs it by on a local run, and on CI only when `shard-plan` cannot read the merge queue's latest successful run that landed.
+  - `tests/toolkit-inward`: the toolkit tests that use no file outside `toolkits/`, `servers/` and `tests/toolkits/`, which `tests/run toolkits --changed` leaves out when no toolkit path changed.
+  - `tests/toolkit-reads`: holds `tests/toolkit-inward` true: follows the files each inward test uses, as far as its header says it can see, and fails naming the way to each that names a path outside.
+  - `tests/toolkit-reads.bats`: runs `tests/toolkit-reads` on the checkout and on copies with an outside path in each place and form the scan knows.
   - `tests/toolkits/`: the toolkits' Node tests, and those of `servers/fetch-extract.mjs` and `servers/look.mjs`.
   - `tests/vendor/`: bats-core, vendored, with the two patches its `VENDOR.md` describes.
   - `tests/wait-for-condition.bats`: `wait_for_condition` (`tests/helpers/common.bash`), the tests' shared bounded wait: its asks and pauses counted, its message when a wait runs out, `!`, `--alive` and its usage errors.
