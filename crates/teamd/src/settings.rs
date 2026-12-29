@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::iter;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,11 @@ use team_api::door::DoorChannel;
 use team_clock::Timestamp;
 use team_core::effects::Settle;
 use team_core::fence::{self, Holds};
-use team_core::settings::{self as rules, Act, Judged, Seen, Settings, Standing, Text, Told};
+use team_core::items;
+use team_core::items::owes::team_ask_key;
+use team_core::settings::{
+    self as rules, Act, Judged, Line, Question, Seen, Settings, Standing, Text, Told,
+};
 use team_model::chain::sha256_hex;
 use team_model::effect::{EffectKey, EffectKind, EffectState};
 use team_model::error::{Error, TeamdReason};
@@ -26,7 +30,7 @@ use crate::api::{Job, Shared};
 use crate::claimed::{self, Claimed};
 use crate::posts::{self, Failure};
 use crate::staged::Staged;
-use crate::{day, notices};
+use crate::{day, notices, owes};
 
 const LARGEST_SETTING: u64 = 1024 * 1024;
 const JQ_LIMIT: Duration = Duration::from_secs(10);
@@ -53,7 +57,8 @@ pub async fn beat(shared: Arc<Shared>) {
     for name in MachineSetting::ALL {
         let kept = keep(&shared, name).await;
         let told = tell(&shared, name).await;
-        if let Err(error) = kept.and(told) {
+        let asked = ask(&shared, name).await;
+        if let Err(error) = kept.and(told).and(asked) {
             tracing::warn!(
                 setting = name.file(),
                 "the setting was not looked after, so the next beat tries again: {error}"
@@ -422,6 +427,301 @@ async fn post(shared: &Arc<Shared>, told: &Told, key: String) -> Result<(), Erro
     }
 }
 
+async fn ask(shared: &Arc<Shared>, name: MachineSetting) -> Result<(), Error> {
+    let machine = shared.platform.machine()?;
+    let settings = folded(shared).await?;
+    let Some(standing) = settings.get(&machine, name) else {
+        return Ok(());
+    };
+    if let Some(question) = standing
+        .asking
+        .as_ref()
+        .filter(|question| question.item.is_none())
+        && !opened(shared, name, standing, question).await?
+    {
+        return Ok(());
+    }
+    let replaced: Vec<String> = standing
+        .earlier
+        .iter()
+        .filter(|question| question.item.is_some() && !question.closed)
+        .map(|question| question.id.clone())
+        .collect();
+    if replaced.is_empty() {
+        return Ok(());
+    }
+    owes::end(shared, replaced).await
+}
+
+async fn opened(
+    shared: &Arc<Shared>,
+    name: MachineSetting,
+    standing: &Standing,
+    question: &Question,
+) -> Result<bool, Error> {
+    let zone = day::zone_of(shared).await?;
+    let mut claimed = Claimed::claim(
+        shared,
+        EffectKind::DoorPost,
+        DoorChannel::Coordinator.name(),
+        format!("setting-ask/{}", question.id),
+    )
+    .await?;
+    let sent = match question_text(shared, standing, question, &zone).await {
+        Ok(text) => {
+            let what = format!("the question about {}", name.file());
+            claimed::asked(shared, DoorChannel::Coordinator, &what, text.clone())
+                .await
+                .map(|message| (text, message))
+        }
+        Err(error) => Err(Failure::Teamd(error)),
+    };
+    match sent {
+        Ok((text, message)) => {
+            let place = format!("Discord {}", message.id());
+            let messages = vec![message];
+            let settled = claimed.settled(shared, &Settle::Done, &messages)?;
+            owes::ask(
+                shared,
+                owes::Asking {
+                    key: team_ask_key(&question.id),
+                    text: items::first_line(&text),
+                    place,
+                    messages,
+                    after: vec![settled],
+                },
+            )
+            .await?;
+            Ok(true)
+        }
+        Err(failure) => {
+            claimed
+                .settle(shared, &Settle::Failed(failure.reason()), &[], Vec::new())
+                .await?;
+            Ok(false)
+        }
+    }
+}
+
+async fn question_text(
+    shared: &Arc<Shared>,
+    standing: &Standing,
+    question: &Question,
+    zone: &Shown,
+) -> Result<String, Error> {
+    match question.line.said.state {
+        SettingState::Good => changed_question(shared, standing, question).await,
+        SettingState::Broken | SettingState::Repaired => {
+            broken_question(shared, standing, &question.line, zone).await
+        }
+    }
+}
+
+async fn broken_question(
+    shared: &Arc<Shared>,
+    standing: &Standing,
+    line: &Line,
+    zone: &Shown,
+) -> Result<String, Error> {
+    let platform = Arc::clone(&shared.platform);
+    let was = line.said.was.clone();
+    let copy = blocking(move || Ok(was.and_then(|sha| kept_copy(platform.as_ref(), &sha)))).await?;
+    let home = shared.platform.config_dir();
+    let home = home.ancestors().nth(2);
+    let text = |shown: Option<&str>| {
+        broken_words(shared.platform.as_ref(), home, standing, line, zone, shown)
+    };
+    let shown = copy.as_deref().map(shown);
+    withholding(shared, shown.as_deref(), text).await
+}
+
+async fn changed_question(
+    shared: &Arc<Shared>,
+    standing: &Standing,
+    question: &Question,
+) -> Result<String, Error> {
+    let line = &question.line;
+    let platform = Arc::clone(&shared.platform);
+    let settled = standing.settled.as_ref().map(|kept| kept.sha.clone());
+    let (now, before) = (line.said.sha.clone(), settled.clone());
+    let repeats = question.repeats.clone();
+    let (now, before, answered) = blocking(move || {
+        let of = |sha: String| settings_of(platform.as_ref(), &sha);
+        Ok((of(now), before.and_then(of), repeats.and_then(of)))
+    })
+    .await?;
+    let as_it_was = now.is_some() && now == answered;
+    let home = shared.platform.config_dir();
+    let home = home.ancestors().nth(2);
+    let back = settled.map(|sha| {
+        let file = line.said.name.file();
+        let setting = from_home(home, &shared.platform.config_dir().join(file));
+        if before.is_none() {
+            "I cannot say how to go back: my copy of the settings before is missing or changed."
+                .to_owned()
+        } else if sha == Text::Absent.sha() {
+            format!("To go back: `rm {setting}`")
+        } else {
+            let copy = from_home(home, &copies_of(shared.platform.as_ref()).join(sha));
+            format!("To go back: `cp {copy} {setting}`")
+        }
+    });
+    let keys = now.map_or_else(
+        || GONE.to_owned(),
+        |now| changed_keys(before.as_ref(), &now),
+    );
+    let text = |keys: Option<&str>| changed_words(line, keys, as_it_was, back.as_deref());
+    withholding(shared, Some(keys.as_str()), text).await
+}
+
+fn settings_of(platform: &dyn Platform, sha: &str) -> Option<BTreeMap<String, Value>> {
+    if sha == Text::Absent.sha() {
+        return Some(BTreeMap::new());
+    }
+    kept_copy(platform, sha).and_then(|bytes| serde_json::from_slice(&bytes).ok())
+}
+
+fn changed_keys(before: Option<&BTreeMap<String, Value>>, now: &BTreeMap<String, Value>) -> String {
+    let value = |settings: &BTreeMap<String, Value>, key: &str| {
+        settings.get(key).map_or_else(
+            || "not set".to_owned(),
+            |value| cut(&value.to_string(), SHOWN_CHARS),
+        )
+    };
+    let keys: BTreeSet<&String> = before
+        .into_iter()
+        .flat_map(BTreeMap::keys)
+        .chain(now.keys())
+        .collect();
+    keys.into_iter()
+        .filter(|key| before.is_none_or(|before| before.get(*key) != now.get(*key)))
+        .map(|key| {
+            let old = before.map_or_else(|| "not known".to_owned(), |before| value(before, key));
+            format!("{key}: {old} -> {}", value(now, key))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn changed_words(line: &Line, keys: Option<&str>, as_it_was: bool, back: Option<&str>) -> String {
+    let file = line.said.name.file();
+    let machine = &line.said.machine;
+    let mut lines = vec![format!(
+        "`{file}` on {machine} changed, and I cannot tell who changed it. Was it meant?"
+    )];
+    lines.extend(keys.filter(|keys| !keys.is_empty()).map(str::to_owned));
+    if line.said.sha == Text::Absent.sha() {
+        lines.push("The file is gone, so every setting is at its default.".to_owned());
+    }
+    if as_it_was {
+        lines.push("You answered an hour ago or more, and the file is as it was.".to_owned());
+    }
+    lines.push(
+        "The change is valid and in force, and nothing was written. \
+         If it was meant, answer `yes`."
+            .to_owned(),
+    );
+    lines.extend(back.map(str::to_owned));
+    lines.join("\n")
+}
+
+async fn withholding(
+    shared: &Arc<Shared>,
+    shown: Option<&str>,
+    text: impl Fn(Option<&str>) -> String,
+) -> Result<String, Error> {
+    let whole = text(shown);
+    match scanned(shared, &whole).await {
+        Ok(()) => Ok(whole),
+        Err(error) if refused(&error) => {
+            let withheld = text(shown.map(|_| WITHHELD));
+            scanned(shared, &withheld).await?;
+            Ok(withheld)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn broken_words(
+    platform: &dyn Platform,
+    home: Option<&Path>,
+    standing: &Standing,
+    line: &Line,
+    zone: &Shown,
+    shown: Option<&str>,
+) -> String {
+    let said = &line.said;
+    let file = said.name.file();
+    let machine = &said.machine;
+    let why = said.why.map_or("", why_words);
+    let mut lines = vec![format!(
+        "`{file}` on {machine} is broken, and I did not put it back: {why}."
+    )];
+    if let Some(problem) = &said.problem {
+        lines.push(format!("What is wrong: {problem}"));
+    }
+    lines.push(
+        match said.name {
+            MachineSetting::Capacity => {
+                "Until it is fixed no worker starts, since `team-capacity` refuses the file."
+            }
+            MachineSetting::Stack => {
+                "Until it is fixed the heartbeat's Docker steps fail, since they refuse the file."
+            }
+        }
+        .to_owned(),
+    );
+    let written = if said.why == Some(SettingWhy::Failed) {
+        "The write did not take."
+    } else {
+        "Nothing was written."
+    };
+    let target = said.was.as_deref().and_then(|sha| {
+        let absent = (sha == Text::Absent.sha())
+            .then(|| "no file, so every setting is at its default.".to_owned());
+        let kept = shown.map(|shown| {
+            let copy = from_home(home, &copies_of(platform).join(sha));
+            format!("{shown}, kept in `{copy}`")
+        });
+        let holds = absent.or(kept)?;
+        let since = standing.good.as_ref().filter(|good| good.sha == sha);
+        Some(match since {
+            Some(good) => format!(
+                "The last settings that worked, since {}: {holds}",
+                at(zone, &good.since, Shown::stamp)
+            ),
+            None => format!("The settings from before the change you did not confirm: {holds}"),
+        })
+    });
+    lines.push(match target {
+        Some(target) => format!("{written} {target}"),
+        None => written.to_owned(),
+    });
+    if said
+        .was
+        .as_deref()
+        .is_some_and(|was| standing.asked_and_not_answered(was))
+    {
+        lines.push("I had asked whether those were meant, and you have not said yet.".to_owned());
+    }
+    lines.push("What should it hold?".to_owned());
+    lines.join("\n")
+}
+
+fn why_words(why: SettingWhy) -> &'static str {
+    match why {
+        SettingWhy::NoGood => "I have no copy of it that worked, or none that you confirmed",
+        SettingWhy::Refused => "the team's code no longer takes the last settings that worked",
+        SettingWhy::Twice => {
+            "I began to put it back twice in the last 24 hours, and it is broken again"
+        }
+        SettingWhy::Failed => "putting it back did not work",
+        SettingWhy::CopyLost => "my copy of the last settings that worked is missing or changed",
+        SettingWhy::Unread => "it cannot be read, so I cannot keep its text",
+        SettingWhy::Still => "it is still broken after your last answer",
+    }
+}
+
 async fn cleared(shared: &Arc<Shared>, told: &Told, zone: &Shown) -> Result<String, Error> {
     let platform = Arc::clone(&shared.platform);
     let restored = told.line.said.sha.clone();
@@ -431,16 +731,7 @@ async fn cleared(shared: &Arc<Shared>, told: &Told, zone: &Shown) -> Result<Stri
     let words = |shown: Option<&str>| words(shared.platform.as_ref(), home, told, zone, shown);
     let shown = (told.line.said.sha != Text::Absent.sha())
         .then(|| settings.as_deref().map_or_else(|| GONE.to_owned(), shown));
-    let text = words(shown.as_deref());
-    match scanned(shared, &text).await {
-        Ok(()) => Ok(text),
-        Err(error) if refused(&error) => {
-            let text = words(shown.as_ref().map(|_| WITHHELD));
-            scanned(shared, &text).await?;
-            Ok(text)
-        }
-        Err(error) => Err(error),
-    }
+    withholding(shared, shown.as_deref(), words).await
 }
 
 fn refused(error: &Error) -> bool {
@@ -465,9 +756,6 @@ fn words(
     let line = &told.line.said;
     let file = line.name.file();
     let machine = &line.machine;
-    let at = |ts: &Ts, show: fn(&Shown, Timestamp) -> String| {
-        time::utc(ts.as_str()).map_or_else(|| ts.as_str().to_owned(), |at| show(zone, at))
-    };
     match line.state {
         SettingState::Good => {
             let now = shown.unwrap_or("no file, every setting at its default");
@@ -477,9 +765,12 @@ fn words(
             )
         }
         SettingState::Broken | SettingState::Repaired => {
-            let clock = at(&told.line.ts, Shown::clock);
+            let clock = at(zone, &told.line.ts, Shown::clock);
             let problem = told.problem.as_deref().unwrap_or_default();
-            let since = told.was_good_since.as_ref().map(|ts| at(ts, Shown::stamp));
+            let since = told
+                .was_good_since
+                .as_ref()
+                .map(|ts| at(zone, ts, Shown::stamp));
             let put = match (shown, since) {
                 (Some(shown), Some(since)) => {
                     format!("the settings in force since {since}: {shown}")
@@ -507,6 +798,10 @@ fn words(
             )
         }
     }
+}
+
+fn at(zone: &Shown, ts: &Ts, show: fn(&Shown, Timestamp) -> String) -> String {
+    time::utc(ts.as_str()).map_or_else(|| ts.as_str().to_owned(), |at| show(zone, at))
 }
 
 fn from_home(home: Option<&Path>, path: &Path) -> String {

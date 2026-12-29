@@ -17,14 +17,32 @@ pub(crate) async fn posted(
     what: &str,
     text: String,
 ) -> Result<DoorRef, Failure> {
-    let job = PostJob {
+    let job = job(channel, text, DoorMentions::None, false);
+    send(shared, what, job).await
+}
+
+pub(crate) async fn asked(
+    shared: &Shared,
+    channel: DoorChannel,
+    what: &str,
+    text: String,
+) -> Result<DoorRef, Failure> {
+    let job = job(channel, text, DoorMentions::Users, true);
+    send(shared, what, job).await
+}
+
+fn job(channel: DoorChannel, text: String, mentions: DoorMentions, mention_owner: bool) -> PostJob {
+    PostJob {
         place: DoorPlace::Channel(channel),
         text,
         attachments: Vec::new(),
-        mentions: DoorMentions::None,
-        mention_owner: false,
+        mentions,
+        mention_owner,
         flags: 0,
-    };
+    }
+}
+
+async fn send(shared: &Shared, what: &str, job: PostJob) -> Result<DoorRef, Failure> {
     let answer = posts::run(shared, what, job)
         .await
         .map_err(Failure::Teamd)?;
@@ -78,10 +96,22 @@ impl Claimed {
         messages: &[DoorRef],
         logged: Vec<String>,
     ) -> Result<(), Error> {
+        let mut lines = vec![self.settled(shared, settle, messages)?];
+        lines.extend(logged);
+        posts::append_all(shared, lines, None).await?;
+        Ok(())
+    }
+
+    pub(crate) fn settled(
+        &mut self,
+        shared: &Arc<Shared>,
+        settle: &Settle,
+        messages: &[DoorRef],
+    ) -> Result<String, Error> {
         let task = TaskId::team();
         let ts = day::stamp(shared);
-        let settled = if messages.is_empty() {
-            effects::settle(&mut self.effects, task.as_str(), &self.key, settle, &ts)?
+        if messages.is_empty() {
+            effects::settle(&mut self.effects, task.as_str(), &self.key, settle, &ts)
         } else {
             effects::settle_posted(
                 &mut self.effects,
@@ -90,11 +120,7 @@ impl Claimed {
                 settle,
                 messages,
                 &ts,
-            )?
-        };
-        let mut lines = vec![settled];
-        lines.extend(logged);
-        posts::append_all(shared, lines, None).await?;
-        Ok(())
+            )
+        }
     }
 }

@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use support::{Layout, Served, UID};
 use team_api::client::{Client, Next};
 use team_api::door::{DoorFailure, DoorFailureClass, DoorWork, PostAnswer, result};
-use team_api::wire::{DoorJob, DoorJobResult, StreamFrame};
+use team_api::wire::{AnswerAskRequest, DoorJob, DoorJobResult, StreamFrame};
 use team_clock::{Clock, FakeClock, SystemClock, Timestamp};
 use team_core::settings::question_id;
 use team_model::chain::sha256_hex;
@@ -39,13 +39,26 @@ thread_local! {
 #[derive(Default)]
 struct Posts {
     texts: Vec<String>,
+    pinged: Vec<String>,
     down: bool,
+    reply: Option<Value>,
 }
 
 impl Posts {
     fn answer(&mut self, work: &DoorWork) -> DoorJobResult {
-        let DoorWork::Post(job) = work else {
-            panic!("not a job a repair sends: {work:?}");
+        let job = match work {
+            DoorWork::Post(job) => job,
+            DoorWork::ReadSource(job) => {
+                let mut found = self.reply.take().expect("a reply of Daniel's");
+                if job.since.is_none() {
+                    found.as_object_mut().expect("an object").remove("since");
+                }
+                return result(&found);
+            }
+            DoorWork::ConversationOpen(_)
+            | DoorWork::ConversationArchive(_)
+            | DoorWork::Edit(_)
+            | DoorWork::Retract(_) => panic!("not a job this sends: {work:?}"),
         };
         let mut answer = PostAnswer {
             messages: Vec::new(),
@@ -57,6 +70,9 @@ impl Posts {
             answer.failure = Some(DoorFailure::new(DoorFailureClass::Unavailable, "down"));
         } else {
             self.texts.push(job.text.clone());
+            if job.mention_owner {
+                self.pinged.push(job.text.clone());
+            }
             let id = format!("{}", 800 + self.texts.len());
             answer.messages = vec![DoorRef::discord(&id).expect("an id")];
         }
@@ -715,17 +731,21 @@ fn a_post_whose_kept_copy_is_gone_does_not_say_there_is_no_file() {
     town.write("capacity.json", "{\"reserve_cores\":3}\n");
     town.beat_at("2026-12-25T14:05:00Z");
 
-    let post = town.one_post();
+    let posts = town.posts();
+    let [post, asked] = posts.as_slice() else {
+        panic!("not the put back and the question: {posts:?}");
+    };
     assert!(
         post.contains(
             "Put back: the settings in force since Fri 2026-12-25 09:00: (its kept copy is gone)"
         ),
         "{post}"
     );
+    assert!(asked.contains("reserve_cores: not known -> 3"), "{asked}");
 }
 
 #[test]
-fn a_setting_directory_that_cannot_be_written_is_logged_and_nothing_is_said() {
+fn a_setting_directory_that_cannot_be_written_is_logged_and_asked_about() {
     let town = Town::new("2026-12-25T09:09:00Z");
     town.good_at_nine_then_broken_at_two();
     let config = town.served.platform().config_dir();
@@ -749,7 +769,13 @@ fn a_setting_directory_that_cannot_be_written_is_logged_and_nothing_is_said() {
             .is_some_and(|last| last.contains("; putting it back failed: ")),
         "{problems:?}"
     );
-    assert_eq!(town.posts(), Vec::<String>::new());
+    assert_eq!(
+        town.one_post(),
+        town.broken_question(
+            "putting it back did not work",
+            &format!("The write did not take. {}", worked_at_nine()),
+        )
+    );
 }
 
 #[test]
@@ -783,7 +809,13 @@ fn a_kept_copy_that_was_altered_or_deleted_is_not_written_back() {
             town.lines_of("capacity"),
             [said("good first", GOOD), said("broken copy-lost", BROKEN)]
         );
-        assert_eq!(town.posts(), Vec::<String>::new());
+        assert_eq!(
+            town.one_post(),
+            town.broken_question(
+                "my copy of the last settings that worked is missing or changed",
+                "Nothing was written.",
+            )
+        );
     }
 }
 
@@ -808,7 +840,15 @@ fn a_third_break_in_a_day_is_logged_and_left() {
         Some(&said("broken twice", BROKEN))
     );
     assert_eq!(town.lines_of("capacity").len(), 6);
-    assert_eq!(town.posts().len(), 2);
+    let posts = town.posts();
+    assert_eq!(posts.len(), 3);
+    assert_eq!(
+        posts[2],
+        town.broken_question(
+            "I began to put it back twice in the last 24 hours, and it is broken again",
+            &format!("Nothing was written. {}", worked_at_nine()),
+        )
+    );
 }
 
 #[test]
@@ -828,7 +868,13 @@ fn a_good_text_this_code_refuses_is_not_written_back() {
         town.lines_of("capacity"),
         [said("good first", GOOD), said("broken refused", GOOD)]
     );
-    assert_eq!(town.posts(), Vec::<String>::new());
+    assert_eq!(
+        town.one_post(),
+        town.broken_question(
+            "the team's code no longer takes the last settings that worked",
+            &format!("Nothing was written. {}", worked_at_nine()),
+        )
+    );
 }
 
 #[test]
@@ -940,4 +986,498 @@ fn a_scan_that_cannot_run_withholds_the_problem_and_holds_the_post() {
     script(&scanner, "exit 0");
     town.beat_at("2026-12-25T14:10:00Z");
     assert_eq!(town.posts().len(), 1);
+}
+
+fn worked_at_nine() -> String {
+    format!(
+        "The last settings that worked, since Fri 2026-12-25 09:10: {{\"reserve_cores\":2.25}}, \
+         kept in `~/.local/state/agent-team/settings/{}`",
+        sha(GOOD)
+    )
+}
+
+impl Town {
+    fn broken_question(&self, why: &str, written: &str) -> String {
+        let problem = self.problems().pop().expect("a problem");
+        format!(
+            "`capacity.json` on box-1 is broken, and I did not put it back: {why}.\n\
+             What is wrong: {problem}\n\
+             Until it is fixed no worker starts, since `team-capacity` refuses the file.\n\
+             {written}\n\
+             What should it hold?"
+        )
+    }
+
+    fn asked(&self) -> Vec<Value> {
+        self.events()
+            .into_iter()
+            .filter(|event| event["event"] == "item-opened")
+            .collect()
+    }
+
+    fn question_of(&self, name: MachineSetting, nth: usize) -> String {
+        let asking = self
+            .events()
+            .into_iter()
+            .filter(|event| {
+                event["event"] == "setting"
+                    && event["name"] == name.as_str()
+                    && (!event["why"].is_null()
+                        || (event["state"] == "good" && event["settled"].is_null()))
+            })
+            .nth(nth)
+            .expect("a line that asks");
+        let ts: Ts = asking["ts"]
+            .as_str()
+            .expect("its time")
+            .parse()
+            .expect("a time");
+        question_id(HERE, name, &ts)
+    }
+}
+
+impl Town {
+    fn replies(&self, message: &str, content: &str) {
+        let asked = self.asked().pop().expect("a question");
+        let id = asked["key"]
+            .as_str()
+            .and_then(|key| key.strip_prefix("ask "))
+            .expect("an ask")
+            .to_owned();
+        locked(&self.posts).reply = Some(json!({
+            "read": "found",
+            "from_owner": true,
+            "author": "daniel (111)",
+            "place": {"conversation": {"door": "discord", "id": "900"}, "role": "coordinator"},
+            "created": self.clock.now().to_string(),
+            "since": self.clock.now().to_string(),
+            "edited": false,
+            "content": content,
+        }));
+        self.served
+            .client()
+            .answer_ask(&AnswerAskRequest {
+                task: Some("team".to_owned()),
+                id: Some(id),
+                item: None,
+                message: message.to_owned(),
+                channel: None,
+            })
+            .expect("teamd takes the answer");
+    }
+
+    fn closed(&self) -> Vec<(String, String)> {
+        self.events()
+            .into_iter()
+            .filter(|event| event["event"] == "item-closed")
+            .map(|event| {
+                let word = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
+                (word("reason"), word("note"))
+            })
+            .collect()
+    }
+
+    fn asked_about_a_change() -> Town {
+        let town = Town::new(&from_now(-21));
+        town.write("capacity.json", GOOD);
+        town.beat_at(&from_now(-20));
+        town.at(&from_now(-10));
+        town.write("capacity.json", "{\"reserve_cores\":4.25}\n");
+        town.beat_at(&from_now(-5));
+        town.at(&from_now(0));
+        town
+    }
+}
+
+fn from_now(minutes: i64) -> String {
+    let seconds = SystemClock.now().as_second() + 60 * minutes;
+    let then = Timestamp::from_second(seconds).expect("a time");
+    format!("{then:.0}")
+}
+
+fn since_your_answer(now: &str) -> String {
+    format!(
+        "Since your answer, `capacity.json` on box-1 is taken as you want it: {now}. \
+         If it is not, say so here."
+    )
+}
+
+#[test]
+fn a_change_answered_with_a_plain_yes_is_posted_and_not_asked_about_again() {
+    let town = Town::asked_about_a_change();
+
+    town.replies("9001", "Yes");
+    town.beat_at(&from_now(1));
+    town.beat_at(&from_now(90));
+
+    assert_eq!(town.closed(), [("answered".to_owned(), String::new())]);
+    assert_eq!(town.asked().len(), 1);
+    assert_eq!(
+        town.posts()[1..],
+        [since_your_answer("{\"reserve_cores\":4.25}")]
+    );
+}
+
+fn ended() -> (String, String) {
+    ("done".to_owned(), "the setting changed since".to_owned())
+}
+
+fn answered() -> (String, String) {
+    ("answered".to_owned(), String::new())
+}
+
+#[test]
+fn no_question_for_a_first_copy_a_new_layout_or_going_back_to_the_settled_text() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T09:10:00Z");
+    town.at("2026-12-25T10:00:00Z");
+    town.write("capacity.json", "{ \"reserve_cores\": 2.25 }\n");
+    town.beat_at("2026-12-25T10:05:00Z");
+
+    assert_eq!(town.posts(), Vec::<String>::new());
+    assert_eq!(town.asked(), Vec::<Value>::new());
+
+    town.at("2026-12-25T14:00:00Z");
+    town.write("capacity.json", "{\"reserve_cores\":4.25}\n");
+    town.beat_at("2026-12-25T14:05:00Z");
+    town.at("2026-12-25T15:00:00Z");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T15:05:00Z");
+
+    assert_eq!(town.posts().len(), 1);
+    assert_eq!(town.asked().len(), 1);
+    assert_eq!(town.closed(), [ended()]);
+}
+
+#[test]
+fn a_change_within_an_hour_of_another_answer_is_taken_and_posted() {
+    let town = Town::asked_about_a_change();
+    town.replies("9001", "make it 3");
+    town.at(&from_now(10));
+    town.write("capacity.json", "{\"reserve_cores\":3}\n");
+    town.beat_at(&from_now(15));
+    town.beat_at(&from_now(120));
+
+    assert_eq!(town.asked().len(), 1);
+    assert_eq!(town.closed(), [answered()]);
+    assert_eq!(
+        town.posts()[1..],
+        [since_your_answer("{\"reserve_cores\":3}")]
+    );
+}
+
+#[test]
+fn a_second_unanswered_change_is_asked_about_against_the_settled_text_in_place_of_the_first() {
+    let town = Town::asked_about_a_change();
+    town.write(
+        "capacity.json",
+        "{\"reserve_cores\":4.25,\"session_gib\":1}\n",
+    );
+    town.beat_at(&from_now(5));
+    town.beat_at(&from_now(6));
+
+    assert_eq!(
+        town.posts()[1..],
+        [changed_question(
+            "reserve_cores: 2.25 -> 4.25\nsession_gib: not set -> 1",
+            &back_to(GOOD)
+        )]
+    );
+    assert_eq!(town.asked().len(), 2);
+    assert_eq!(town.closed(), [ended()]);
+}
+
+#[test]
+fn a_change_has_one_question_until_an_hour_after_an_answer_that_was_no_plain_yes() {
+    let town = Town::asked_about_a_change();
+    town.beat_at(&from_now(0));
+    town.replies("9001", "what is that?");
+    town.beat_at(&from_now(1));
+    town.beat_at(&from_now(59));
+
+    assert_eq!(town.posts().len(), 1);
+
+    town.beat_at(&from_now(61));
+    town.beat_at(&from_now(150));
+
+    let again = format!(
+        "`capacity.json` on box-1 changed, and I cannot tell who changed it. Was it meant?\n\
+         reserve_cores: 2.25 -> 4.25\n\
+         You answered an hour ago or more, and the file is as it was.\n\
+         The change is valid and in force, and nothing was written. If it was meant, answer `yes`.\n\
+         {}",
+        back_to(GOOD)
+    );
+    assert_eq!(town.posts()[1..], [again]);
+    assert_eq!(town.asked().len(), 2);
+    assert_eq!(town.closed(), [answered()]);
+}
+
+#[test]
+fn a_broken_file_with_no_copy_that_worked_is_asked_about_and_left() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.write("capacity.json", BROKEN);
+    town.beat_at("2026-12-25T09:10:00Z");
+
+    assert_eq!(town.read("capacity.json"), BROKEN);
+    let question = town.broken_question(
+        "I have no copy of it that worked, or none that you confirmed",
+        "Nothing was written.",
+    );
+    assert_eq!(town.one_post(), question);
+    assert_eq!(locked(&town.posts).pinged, [question]);
+    let asked = town.asked();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        asked[0]["key"],
+        format!("ask {}", town.question_of(MachineSetting::Capacity, 0))
+    );
+    assert_eq!(asked[0]["owes"], "daniel");
+}
+
+fn changed_question(keys: &str, back: &str) -> String {
+    format!(
+        "`capacity.json` on box-1 changed, and I cannot tell who changed it. Was it meant?\n\
+         {keys}\n\
+         The change is valid and in force, and nothing was written. If it was meant, answer `yes`.\n\
+         {back}"
+    )
+}
+
+fn back_to(text: &str) -> String {
+    format!(
+        "To go back: `cp ~/.local/state/agent-team/settings/{} ~/.config/agent-team/capacity.json`",
+        sha(text)
+    )
+}
+
+#[test]
+fn a_valid_change_is_asked_about_with_each_changed_key_and_the_way_back() {
+    let changed = "{\"session_gib\": 1, \"reserve_cores\": 4.25}\n";
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T09:10:00Z");
+    town.at("2026-12-25T14:03:59Z");
+    town.write("capacity.json", changed);
+    town.beat_at("2026-12-25T14:05:00Z");
+
+    let question = changed_question(
+        "reserve_cores: 2.25 -> 4.25\nsession_gib: not set -> 1",
+        &back_to(GOOD),
+    );
+    assert_eq!(town.read("capacity.json"), changed);
+    assert_eq!(town.one_post(), question);
+    assert_eq!(locked(&town.posts).pinged, [question]);
+    assert_eq!(
+        town.asked()[0]["key"],
+        format!("ask {}", town.question_of(MachineSetting::Capacity, 0))
+    );
+}
+
+#[test]
+fn a_broken_file_is_asked_about_again_at_once_broken_another_way_and_after_an_hour_as_it_was() {
+    let town = Town::new(&from_now(-11));
+    town.write("capacity.json", BROKEN);
+    town.beat_at(&from_now(-10));
+    town.at(&from_now(0));
+    town.replies("9001", "leave it");
+    town.write("capacity.json", "{\"odd_cores\": 2}\n");
+    town.beat_at(&from_now(5));
+
+    assert_eq!(town.posts().len(), 2);
+
+    town.replies("9002", "leave it");
+    town.beat_at(&from_now(59));
+
+    assert_eq!(town.posts().len(), 2);
+
+    town.beat_at(&from_now(61));
+    town.beat_at(&from_now(150));
+
+    let still = town.broken_question(
+        "it is still broken after your last answer",
+        "Nothing was written.",
+    );
+    assert_eq!(town.posts()[2..], [still]);
+    assert_eq!(town.asked().len(), 3);
+    assert_eq!(town.closed(), [answered(), answered()]);
+}
+
+#[test]
+fn a_question_whose_post_failed_is_asked_at_the_next_beat() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.write("capacity.json", BROKEN);
+    locked(&town.posts).down = true;
+    town.beat_at("2026-12-25T09:10:00Z");
+
+    assert_eq!(town.posts(), Vec::<String>::new());
+    assert_eq!(town.asked(), Vec::<Value>::new());
+
+    town.beat_at("2026-12-25T09:15:00Z");
+    town.beat_at("2026-12-25T09:20:00Z");
+
+    assert_eq!(town.posts().len(), 1);
+    assert_eq!(town.asked().len(), 1);
+}
+
+#[test]
+fn a_file_broken_over_an_unanswered_change_is_asked_about_saying_so_in_place_of_the_change() {
+    let changed = "{\"reserve_cores\":4.25}\n";
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T09:10:00Z");
+    town.at("2026-12-25T14:00:00Z");
+    town.write("capacity.json", changed);
+    town.beat_at("2026-12-25T14:05:00Z");
+    for minute in ["10", "20"] {
+        town.write("capacity.json", BROKEN);
+        town.beat_at(&format!("2026-12-25T14:{minute}:00Z"));
+    }
+
+    assert_eq!(town.closed(), []);
+
+    town.write("capacity.json", BROKEN);
+    town.beat_at("2026-12-25T14:30:00Z");
+
+    let question = town.broken_question(
+        "I began to put it back twice in the last 24 hours, and it is broken again",
+        &format!(
+            "Nothing was written. The last settings that worked, since Fri 2026-12-25 14:05: \
+             {{\"reserve_cores\":4.25}}, kept in `~/.local/state/agent-team/settings/{}`\n\
+             I had asked whether those were meant, and you have not said yet.",
+            sha(changed)
+        ),
+    );
+    assert_eq!(town.posts().last(), Some(&question));
+    assert_eq!(town.closed(), [ended()]);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_asked_about_and_left() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T09:10:00Z");
+    let setting = town.setting("capacity.json");
+    fs::remove_file(&setting).expect("the setting is removed");
+    fs::create_dir(&setting).expect("a directory in its place");
+    town.beat_at("2026-12-25T14:05:00Z");
+
+    assert!(setting.is_dir());
+    assert_eq!(
+        town.one_post(),
+        format!(
+            "`capacity.json` on box-1 is broken, and I did not put it back: \
+             it cannot be read, so I cannot keep its text.\n\
+             Until it is fixed no worker starts, since `team-capacity` refuses the file.\n\
+             Nothing was written. {}\n\
+             What should it hold?",
+            worked_at_nine()
+        )
+    );
+}
+
+#[test]
+fn a_broken_stack_json_is_asked_about_with_what_its_refusal_stops() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.write("stack.json", "{\"stack_cap\":0}\n");
+    town.beat_at("2026-12-25T09:10:00Z");
+
+    assert_eq!(
+        town.one_post(),
+        "`stack.json` on box-1 is broken, and I did not put it back: \
+         I have no copy of it that worked, or none that you confirmed.\n\
+         What is wrong: stack.json: stack_cap must be a whole number of 1 or more, not 0\n\
+         Until it is fixed the heartbeat's Docker steps fail, since they refuse the file.\n\
+         Nothing was written.\n\
+         What should it hold?"
+    );
+}
+
+#[test]
+fn a_removed_file_is_asked_about_with_each_key_it_held_as_not_set() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T09:10:00Z");
+    fs::remove_file(town.setting("capacity.json")).expect("the setting is removed");
+    town.beat_at("2026-12-25T14:05:00Z");
+
+    assert_eq!(
+        town.one_post(),
+        changed_question(
+            "reserve_cores: 2.25 -> not set\n\
+             The file is gone, so every setting is at its default.",
+            &back_to(GOOD)
+        )
+    );
+}
+
+#[test]
+fn a_file_written_where_the_settled_state_is_none_is_taken_back_by_removing_it() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.beat_at("2026-12-25T09:10:00Z");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T14:05:00Z");
+
+    assert_eq!(
+        town.one_post(),
+        changed_question(
+            "reserve_cores: not set -> 2.25",
+            "To go back: `rm ~/.config/agent-team/capacity.json`"
+        )
+    );
+}
+
+#[test]
+fn a_change_whose_settled_copy_was_altered_is_asked_about_with_no_way_back() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T09:10:00Z");
+    fs::write(town.copy_of(GOOD), "{}\n").expect("the copy is altered");
+    town.write("capacity.json", "{\"reserve_cores\":4.25}\n");
+    town.beat_at("2026-12-25T14:05:00Z");
+
+    assert_eq!(
+        town.one_post(),
+        changed_question(
+            "reserve_cores: not known -> 4.25",
+            "I cannot say how to go back: my copy of the settings before is missing or changed."
+        )
+    );
+}
+
+#[test]
+fn a_file_mended_with_no_settled_text_is_asked_about_with_nothing_known_before() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.write("capacity.json", BROKEN);
+    town.beat_at("2026-12-25T09:10:00Z");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T14:05:00Z");
+
+    assert_eq!(
+        town.posts()[1..],
+        [
+            "`capacity.json` on box-1 changed, and I cannot tell who changed it. Was it meant?\n\
+             reserve_cores: not known -> 2.25\n\
+             The change is valid and in force, and nothing was written. \
+             If it was meant, answer `yes`."
+        ]
+    );
+}
+
+#[test]
+fn settings_the_scan_refuses_are_left_out_of_the_question() {
+    let layout = layout();
+    refuses(&layout, "session_gib");
+    let town = Town::serve(layout, "2026-12-25T09:09:00Z");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T09:10:00Z");
+    town.write(
+        "capacity.json",
+        "{\"reserve_cores\":4.25,\"session_gib\":1}\n",
+    );
+    town.beat_at("2026-12-25T14:05:00Z");
+
+    assert_eq!(town.one_post(), changed_question(WITHHELD, &back_to(GOOD)));
+    assert_eq!(town.asked().len(), 1);
 }

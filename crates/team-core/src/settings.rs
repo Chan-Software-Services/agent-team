@@ -375,6 +375,8 @@ pub struct Question {
     pub item: Option<ItemId>,
     pub number: Option<u32>,
     pub answer: Option<Answer>,
+    pub closed: bool,
+    pub repeats: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -411,6 +413,15 @@ pub fn question_id(machine: &str, name: MachineSetting, ts: &Ts) -> String {
         .take(HEX_IN_A_QUESTION_ID)
         .collect();
     format!("setting-{}-{hex}", name.as_str())
+}
+
+fn answered_an_hour_before(asked: &Question, line: &Line) -> Option<String> {
+    let answer = asked.answer.as_ref()?;
+    let both_changes =
+        asked.line.said.state == SettingState::Good && line.said.state == SettingState::Good;
+    let now = time::utc(line.ts.as_str())?;
+    (both_changes && !answer.plain_yes && !under_an_hour_ago(&answer.at, now))
+        .then(|| asked.line.said.sha.clone())
 }
 
 fn keep(kept: &mut Option<Kept>, line: &Line) {
@@ -479,8 +490,28 @@ impl Standing {
             item: None,
             number: None,
             answer: None,
+            closed: false,
+            repeats: self
+                .asking
+                .as_ref()
+                .and_then(|asked| answered_an_hour_before(asked, line)),
         };
         self.earlier.extend(self.asking.replace(question));
+    }
+
+    #[must_use]
+    pub fn asked_and_not_answered(&self, sha: &str) -> bool {
+        self.good.as_ref().is_some_and(|good| good.sha == sha)
+            && self
+                .settled
+                .as_ref()
+                .is_none_or(|settled| settled.sha != sha)
+            && self.earlier.iter().any(|question| {
+                question.line.said.state == SettingState::Good
+                    && question.line.said.sha == sha
+                    && question.item.is_some()
+                    && question.answer.is_none()
+            })
     }
 
     fn tell(&mut self, line: &Line, was_good_since: Option<Ts>, problem: Option<String>) {
@@ -516,15 +547,16 @@ impl Standing {
     }
 
     fn closed(&mut self, closed: &ItemClosed, at: &Ts) {
-        if closed.reason != ItemClosedReason::Answered {
-            return;
-        }
         let Some(question) = self
             .questions()
             .find(|question| question.item.as_ref() == Some(&closed.item))
         else {
             return;
         };
+        question.closed = true;
+        if closed.reason != ItemClosedReason::Answered {
+            return;
+        }
         let answer = closed.answer.as_deref().unwrap_or_default();
         let plain_yes = meant_by(answer, question.number);
         question.answer = Some(Answer {
