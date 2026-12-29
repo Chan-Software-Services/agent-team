@@ -6,7 +6,7 @@ description: Make an edition of the guide to the team's code, from Daniel's ask 
 # Make an edition of the guide
 
 The guide is HTML pages in `docs/guide/<date>/`, one directory for each edition, that explain the whole system to a reader on a phone.
-An edition is a `small` task of path `docs`: one builder writes or corrects it, a reviewer reads it against the code, and GitHub Pages serves it once it is merged.
+An edition is a task of path `small` and type `docs`: one builder writes or corrects it, a reviewer reads it against the code, and GitHub Pages serves it once it is merged.
 `team guide new` starts an edition and `team guide check` checks it; `team guide --help` says how.
 
 1. **Decide.** Daniel's words alone open an edition; no schedule and no sweep does.
@@ -38,7 +38,7 @@ An edition is a `small` task of path `docs`: one builder writes or corrects it, 
      A part that is only named is a finding, and more than three mean every part of those chapters is looked at.
    - Judge by the code at the edition's own commit: `git show <commit>:<path>`.
    - For a later edition, also read all that changed, `git diff --no-index docs/guide/<previous> docs/guide/<date>`, and take the ten of each chapter from what did not.
-7. **Before the first edition merges.** Once its review has passed and not earlier, since an open ask refuses every launch on the task, ask Daniel to turn Pages on: in the `Chan-Software-Services/agent-team` repository on GitHub, Settings, then Pages, then under "Build and deployment" set Source "GitHub Actions".
+7. **Before the first edition merges.** Once its review has passed and not earlier, since an open ask refuses every launch on the task that no `--past-ask`, its own or an earlier one's, names, ask Daniel to turn Pages on: in the `Chan-Software-Services/agent-team` repository on GitHub, Settings, then Pages, then under "Build and deployment" set Source "GitHub Actions".
 8. **Close.** After the merge, and once the run of `guide-pages.yml` has passed, open the edition's address and see it answer, then post in the task's thread and in the channel Daniel asked in:
    - the link;
    - three lines on what is new;

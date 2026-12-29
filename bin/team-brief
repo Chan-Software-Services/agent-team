@@ -177,10 +177,9 @@
 # (team-next's, on the findings verdict) logged such a ci, findings adds ", and the failed checks
 # <names> in <that report>", refused as unfilled while the report does not exist;
 # goal the first sentence of the plan's ## Goal section, its first line of text past any HTML
-# comment, a list marker dropped, and for guide, whose small task has no plan, the guide's own
-# when the plan has none. A derived fact with no source is refused as unfilled, naming its
-# --set, only when the template uses it; GitHub unreadable for head is
-# refused naming --set head=.
+# comment, a list marker dropped, and for guide the guide's own when the plan has none. A derived
+# fact with no source is refused as unfilled, naming its --set, only when the template uses it;
+# GitHub unreadable for head is refused naming --set head=.
 # since is always derived, the caller's --set or --set-file since= added after it as "The
 # coordinator adds: <text>": after fetching origin/<base> into the worktree (and reviewed and head,
 # when it lacks them; a failed fetch of the base is exit 75, nothing written), it gives the latest

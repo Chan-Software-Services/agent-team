@@ -32,13 +32,13 @@ const IGNORE_ALL: &[u8] = b"*\n";
 pub const HELP: &str = "Forms:
 team guide check <date> [--root <dir>] [--write]
                     check the edition docs/guide/<date>/ of the checkout at <dir>, the code checkout above TEAM_LIB when it is not given, and print one line a finding, \"<path>:<line>: <kind>: <what>\", on stdout, or, with none, \"team guide: <date> is clean: <n> pages, <m> statements, <k> sources\"
-                    A statement is each p, li, dd, figcaption and row with a td inside <main>, unless it only wraps another of these, a lead (<p class=\"lead\">, one a section) or in a <nav>. Each names its source in a <cite> as path:line or path:first-last, read at the commit the pages name in <meta name=\"guide-base\">.
+                    A statement is each p, li, dd, figcaption and row with a td inside <main>, unless it only wraps another of these, a lead (<p class=\"lead\">, one a section), in a <nav> or in the parts table of index.html. Each names its source in a <cite> as path:line or path:first-last, read at the commit the pages name in <meta name=\"guide-base\">.
                     The kinds of finding:
                     form       a page that does not parse or has an element with no end tag (no other check reads that page), a file an edition does not hold, no index.html or <main>, a style sheet but guide.css, a script but guide.js, an on* handler, or a guide-base that is missing, not a full sha, unlike another page's or no commit
                     source     a cite that is not path:line or path:first-last, names no file at the commit or lines not in it, or spans more than 30 lines
                     unsourced  a statement with no cite, a second lead in a section, text in no allowed element, or a figure with no figcaption
                     changed    a cite marked data-changed, with the git diff to read
-                    uncovered  a part of LAYOUT.md's Layout section that no statement cites, itself or a path under it
+                    uncovered  a part of LAYOUT.md's Layout section, but one under tests/ or with a <placeholder> in its path, that no statement cites, itself or a path under it
                     parts      a parts table that is not what --write makes or is not there, or a bullet of LAYOUT.md in an unknown form
                     link       a link to no page or section of the edition, an id used twice, a <section> with no id, or an address other than this repository's on GitHub
                     outside    something loaded from outside, a data: address, or a page that sends its reader on

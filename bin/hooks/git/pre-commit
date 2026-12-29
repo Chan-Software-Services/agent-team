@@ -92,8 +92,8 @@ then stage it again" ;;
   esac
 fi
 
-# team check, when the commit stages a file its rules read. Its refusal leaves the tests'
-# checks below to run, as theirs leave each other.
+# team check, when the commit stages one of the files the header names. Its refusal leaves the
+# tests' checks below to run, as theirs leave each other.
 refused=0
 if ! git diff --cached --quiet -- docs/rust-core.md CONTEXT.md docs/adr docs/guide crates/team-model/rules; then
   if cli=$(team_cli_path 1 2>&1); then
