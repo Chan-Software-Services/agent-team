@@ -278,7 +278,7 @@ A stack's kind needs its registered project, read from the held worktree its `wo
 
 A run measures itself: `team-heavy run` or `test` runs its command in a process group of its own and, on Linux, in a transient scope `agent-team-heavy-<pid>.scope` in its task's slice (`AGENT_TEAM_TASK`'s, else `agent-team.slice`), and writes its line when the command ends.
 A heavy run's kind is `heavy:tests-run` for the whole of `tests/run`, `heavy:tests-run-shellcheck`, `heavy:tests-run-bats` or `heavy:tests-run-toolkits` for one of its parts, `heavy:checks:<project>` for `team-checks` and `heavy:nightly-suite` for the MacBook's nightly run.
-A test run's kind is `test:agent-team:shellcheck` for `tests/run shellcheck` of one or two scripts, `test:agent-team:tests-run-rust` for `tests/run rust`, and `test:<project>:<command>` for a routed call ("Who asks" below).
+A test run's kind is `test:agent-team:shellcheck` for `tests/run shellcheck` with one or two scripts to check, `test:agent-team:tests-run-rust` for `tests/run rust`, and `test:<project>:<command>` for a routed call ("Who asks" below).
 A run given no kind takes its label's first word, its file name when it is a path, so a script's kind is one from every checkout and no path goes in `costs.jsonl`.
 When systemd's user manager does not answer, the run says so once and goes in its process group alone, measured as on macOS.
 A run that was stopped, or whose memory no look read, writes nothing, since its peak would understate the kind's; a run stopped to free memory ("Memory pressure" below) writes its line when its peak is above its estimate, which can only raise it.

@@ -1,11 +1,11 @@
 #!/usr/bin/env bats
 # bin/lib/teamd.sh: the teamd bash runs (teamd_path) and the team bin/team runs (team_cli_path),
-# built together under one lock when the one asked for is missing or older than its sources, and
-# the build team-merge and team-bootstrap run (teamd_build), on a copied code tree whose cargo is
-# the logging stub: it writes target/release/teamd and target/release/team in the directory it
-# runs in, or fails as a build that does not compile. Then the store of the primary checkout's
-# builds, which a linked worktree of the same sources takes from in place of a build, on a stub
-# cargo whose binaries print the checkout they serve (slotted_builds).
+# built together under one lock when the one asked for is missing or older than its sources, and the
+# build team-merge and team-bootstrap run (teamd_build), on a copied code tree whose cargo is the
+# logging stub: it writes teamd and team where the profile it is given puts them (target/release,
+# target/bats) in the directory it runs in, or fails as a build that does not compile. Then the
+# store of the primary checkout's builds, which a linked worktree of the same sources takes from in
+# place of a build, on a stub cargo whose binaries print the checkout they serve (slotted_builds).
 
 # The helpers would build this checkout's teamd and team first; no test here runs either. The door
 # is named too, as CI names all three, so a test that does not unset it fails here as there.
@@ -38,10 +38,12 @@ if [[ -e $STUB_FIXTURES/cargo-fails ]]; then
   echo "error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error" >&2
   exit 101
 fi
-mkdir -p target/release
-printf '#!/bin/sh\necho teamd\n' >target/release/teamd
-printf '#!/bin/sh\necho team\n' >target/release/team
-chmod +x target/release/teamd target/release/team
+built=target/release quick=''
+[[ $2 != --profile ]] || built=target/$3 quick=" of $3"
+mkdir -p "$built"
+printf '#!/bin/sh\necho teamd%s\n' "$quick" >"$built/teamd"
+printf '#!/bin/sh\necho team%s\n' "$quick" >"$built/team"
+chmod +x "$built/teamd" "$built/team"
 echo "$PWD" >>"$STUB_CALLS/cargo.pwd"
 SH
   binary=$code/target/release/teamd
@@ -54,13 +56,19 @@ teamd() {
   run --separate-stderr bash -c 'source "$1"; "${@:2}"' _ "$code/bin/lib/teamd.sh" "$@"
 }
 
+# The same as a bats run in a linked worktree does, with the test helpers' profile named:
+# teamd_quick <function> [<argument>...]
+teamd_quick() {
+  run --separate-stderr bash -c 'source "$1"; _teamd_profile=bats; "${@:2}"' _ "$code/bin/lib/teamd.sh" "$@"
+}
+
 # A built binary, older than every source (stale) or newer than every one (fresh).
 built() {
   mkdir -p "$code/target/release"
   printf '#!/bin/sh\necho old\n' >"$binary"
   chmod +x "$binary"
   case $1 in
-    stale) touch -d '1 hour ago' "$binary" ;;
+    stale) touch -d '2001-01-01 00:00 UTC' "$binary" ;;
     fresh)
       find "$code/crates" "$code/Cargo.toml" "$code/Cargo.lock" "$code/rust-toolchain.toml" \
         "$code/bin/lib/repo-moves.json" -exec touch -d '2 hours ago' {} +
@@ -82,7 +90,9 @@ slotted_builds() {
   stub_script rustc <<<'printf "%s\n" "rustc ${STUB_TOOLCHAIN:-1.100.0} (stub)" "host: stub"'
   stub_script cargo <<'SH'
 [[ ! -e $STUB_FIXTURES/during-build.sh ]] || bash "$STUB_FIXTURES/during-build.sh"
-mkdir -p target/release
+built=target/release
+[[ $2 != --profile ]] || built=target/$3
+mkdir -p "$built"
 serves=${TEAM_BUILD_CODE_DIR:-$PWD} mark='agent-team code directory slot: '
 for name in teamd team door-discord; do
   {
@@ -91,8 +101,8 @@ for name in teamd team door-discord; do
     printf '%s%s' "$mark" "$serves"
     head -c "$((4096 - ${#serves}))" /dev/zero
     printf '%s\n' "$mark"
-  } >"target/release/$name"
-  chmod +x "target/release/$name"
+  } >"$built/$name"
+  chmod +x "$built/$name"
 done
 SH
   store=$HOME/.local/state/agent-team/rust-builds
@@ -232,18 +242,68 @@ unset"
 # clock while the kernel writes a new file's, and the build's stamp, from the real one.
 # bats test_tags=wall-clock
 @test "two callers at once on a stale teamd build it once, the second taking the first's build" {
-  built stale
+  local profile one two
   export CARGO_SECONDS=1
-  local one two
-  bash -c 'source "$1"; teamd_path >"$2"' _ "$code/bin/lib/teamd.sh" "$BATS_TEST_TMPDIR/one" &
-  one=$!
-  bash -c 'source "$1"; teamd_path >"$2"' _ "$code/bin/lib/teamd.sh" "$BATS_TEST_TMPDIR/two" &
-  two=$!
-  wait "$one"
-  wait "$two"
-  assert_equal "$(cat "$BATS_TEST_TMPDIR/one")" "$binary"
-  assert_equal "$(cat "$BATS_TEST_TMPDIR/two")" "$binary"
+  for profile in '' bats; do
+    built stale
+    : >"$STUB_CALLS/cargo.log"
+    bash -c 'source "$1"; _teamd_profile=$3; teamd_path >"$2"' _ "$code/bin/lib/teamd.sh" "$BATS_TEST_TMPDIR/one" "$profile" &
+    one=$!
+    bash -c 'source "$1"; _teamd_profile=$3; teamd_path >"$2"' _ "$code/bin/lib/teamd.sh" "$BATS_TEST_TMPDIR/two" "$profile" &
+    two=$!
+    wait "$one"
+    wait "$two"
+    assert_equal "$(cat "$BATS_TEST_TMPDIR/one")" "$binary"
+    assert_equal "$(cat "$BATS_TEST_TMPDIR/two")" "$binary"
+    assert_equal "$(cargo_calls | wc -l)" 1
+  done
+}
+
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
+@test "with the tests' profile named, the build is that profile's, put in target/release by a rename and dated at its start, and teamd_build puts the release build back" {
+  local release='["build","--release","--locked","--bin","teamd","--bin","team","--bin","door-discord","-q"]'
+  local quick='["build","--profile","bats","--locked","--bin","teamd","--bin","team","--bin","door-discord","-q"]'
+  built stale
+  # Cargo's own copy of the release build is the same file under a second name.
+  ln "$binary" "$BATS_TEST_TMPDIR/cargos-own"
+  teamd_quick teamd_path
+  assert_equal "$status $stderr" "0 "
+  assert_equal "$output" "$binary"
+  assert_equal "$(cargo_calls)" "$quick"
+  assert_equal "$("$binary"), $("$cli")" "teamd of bats, team of bats"
+  assert_equal "$("$BATS_TEST_TMPDIR/cargos-own")" old
+  [[ ! $binary -nt $code/target/teamd-build.started && ! $binary -ot $code/target/teamd-build.started ]]
+  assert_equal "$(find "$code/target/release" -mindepth 1 -printf '%f\n' | sort)" $'team\nteamd'
+  # Current for a caller that names no profile too, until a source is newer.
+  teamd _teamd_binary_stale teamd
+  assert_equal "$status" 1
+  teamd team_cli_path
+  assert_equal "$output" "$cli"
   assert_equal "$(cargo_calls | wc -l)" 1
+  touch -d '+1 minute' "$code/crates/teamd/src/main.rs"
+  teamd teamd_stale
+  assert_equal "$output" "target/release/teamd is older than crates/teamd/src/main.rs"
+  teamd teamd_build
+  assert_equal "$status" 0
+  assert_equal "$(cargo_calls | tail -n 1)" "$release"
+  assert_equal "$("$binary"), $("$cli")" "teamd, team"
+}
+
+@test "a failed build of the tests' profile, or one that cannot be put in place, refuses naming why, and leaves the program there" {
+  built stale
+  touch "$STUB_FIXTURES/cargo-fails"
+  teamd_quick teamd_path
+  assert_equal "$status" 1
+  assert_equal "$stderr" "cannot build teamd: error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error; the log: $code/target/teamd-build.log; run cargo build --profile bats --locked --bin teamd in $code"
+  assert_equal "$("$binary")" old
+  rm "$STUB_FIXTURES/cargo-fails"
+  mkdir "$code/target/release/.teamd.next"
+  teamd_quick teamd_path
+  assert_equal "$status" 1
+  assert_equal "$stderr" "cannot build teamd: cannot put target/bats/teamd in target/release; the log: $code/target/teamd-build.log; run cargo build --profile bats --locked --bin teamd in $code"
+  assert_equal "$("$binary")" old
 }
 
 @test "a failed build refuses with the log's last line, its path and the command to run" {
@@ -501,7 +561,7 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   (cd "$store/$key" && sha256sum --quiet -c sums)
 }
 
-@test "only a primary checkout's teamd_build fills the store: a worktree's, a plain copy's and teamd_path's own build do not" {
+@test "only a primary checkout's teamd_build fills the store: a worktree's, a plain copy's, the tests' profile's and teamd_path's own build do not" {
   slotted_builds
   teamd teamd_build
   assert_equal "$status $(stored_builds)" "0 "
@@ -512,7 +572,9 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   mkdir "$code/.git"
   teamd teamd_path
   assert_equal "$status $(stored_builds)" "0 "
-  assert_equal "$(cargo_calls | wc -l)" 3
+  teamd_quick teamd_build
+  assert_equal "$status $(stored_builds)" "0 "
+  assert_equal "$(cargo_calls | wc -l)" 4
 }
 
 @test "the store's key follows every source's content, the toolchain and the build's settings, and no place, time or setting that changes no output" {
@@ -643,6 +705,20 @@ SH
   assert_equal "$(cargo_calls)" ""
   # Nothing but the three is left in target/release.
   assert_equal "$(find "$worktree/target/release" -mindepth 1 -printf '%f\n' | LC_ALL=C sort)" "$(printf '%s\n' door-discord team teamd)"
+}
+
+# wall-clock: freshness compares file times, which the kernel writes from the real clock.
+# bats test_tags=wall-clock
+@test "with the tests' profile named, a worktree takes the stored build first, and builds that profile's only once a source differs" {
+  stored_and_worktree
+  local quick='source "$1"; _teamd_profile=bats; teamd_path'
+  run --separate-stderr bash -c "$quick" _ "$worktree/bin/lib/teamd.sh"
+  assert_equal "$status $stderr $(cargo_calls)" "0  "
+  assert_equal "$("$worktree/target/release/teamd")" "teamd serves $worktree"
+  echo '// edited' >>"$worktree/crates/teamd/src/main.rs"
+  run --separate-stderr bash -c "$quick" _ "$worktree/bin/lib/teamd.sh"
+  built_there
+  assert_contains "$(cargo_calls)" '"--profile","bats"'
 }
 
 # wall-clock: freshness compares file times, which the kernel writes from the real clock.
