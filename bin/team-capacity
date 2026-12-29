@@ -1909,9 +1909,9 @@ release_admission() {
   fi
   jq -c --arg id "$release_id" 'map(select(type != "object" or .id != $id))' "$ADMITTED" >"$ADMITTED.$$"
   mv -f "$ADMITTED.$$" "$ADMITTED"
-  # One over its 10 minutes, which a write kept for a waiting admission, is removed all the same.
-  jq -r -L "$TEAM_LIB" 'include "capacity"; include "stack";
-    if (try admission_kept(now) catch false) then
+  # One over its 10 minutes (admission_kept's, inline as in admission_inputs), which a write kept
+  # for a waiting admission, is removed all the same.
+  jq -r 'if (.at | try fromdateiso8601 catch 0) >= now - 600 then
       "released admission \(.id): \(.kind)" + (if (.task | type) == "string" then " of \(.task)" else "" end)
     else "no admission \(.id): nothing to release" end' <<<"$entry"
 }
