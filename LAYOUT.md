@@ -166,6 +166,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/bodies.rs`: the body store: a proposal's body written once under the team home's `proposals/`, named by its sha256, and its check.
     - `src/consults.rs`: the consults the ledger's `consulted` lines record, folded from the replay: each line's task, time, outcome and record, for `consult_list`.
     - `src/findings.rs`: findings, a review's plain notes in its review-notes and user-notes proposals: recording, triage and the expiry 14 days after the review.
+    - `src/held.rs`: the one copy of the ledger's bytes `teamd` holds, which its writer and readers share: what a growth, a cut or a rewrite costs to notice, and the lines by number and by task.
     - `src/memory.rs`: memory filing, staged in `.scratch/memory-filing/`, the staged names and the directory reader, over the memory rules of `team-model/src/memory.rs`, which it re-exports.
     - `src/numbers.rs`: the numbers of a project's notes look over a window: the tasks that fix review notes, their chains and what became of the notes.
     - `src/preferences.rs`: Daniel's preferences folded from the ledger's `preference` lines, and what a reading of their answer makes of each listed entry, with the cap on those set.

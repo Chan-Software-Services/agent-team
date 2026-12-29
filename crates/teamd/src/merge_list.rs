@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde_json::Value;
 use team_api::wire::{InboxItem, InboxPost, InboxShownItem, PostInboxRequest};
 use team_core::fence;
-use team_core::ledger;
+use team_core::held::Text;
 use team_model::error::{Error, ItemReason};
 use team_model::event::InboxPosted;
 use tokio::sync::watch;
@@ -120,10 +120,10 @@ fn newest_id(value: &Value, newest: &mut Option<u64>) {
 }
 
 #[must_use]
-pub fn start_age(ledger: &[u8], hour: Duration) -> Duration {
+pub fn start_age(ledger: &Text, hour: Duration) -> Duration {
     let mut first: Option<u64> = None;
     let mut newest: Option<u64> = None;
-    for line in ledger.split(|byte| *byte == b'\n') {
+    for (_, line) in ledger.all() {
         if !line.windows(9).any(|window| window == b"\"discord\"") {
             continue;
         }
@@ -184,25 +184,15 @@ impl Clock {
 }
 
 async fn estimate(shared: &Arc<Shared>, hour: Duration) -> Duration {
-    let platform = Arc::clone(&shared.platform);
-    let read = tokio::task::spawn_blocking(move || {
-        let path = ledger::ledger_path(&platform.team_home()?);
-        ledger::read_ledger(platform.as_ref(), &path)
-    })
-    .await;
-    match read {
-        Ok(Ok(bytes)) => start_age(&bytes, hour),
-        Ok(Err(error)) => {
+    shared
+        .read_held(move |held, platform| Ok(start_age(&held.present(platform)?, hour)))
+        .await
+        .unwrap_or_else(|error| {
             tracing::warn!(
                 "the merge list's keeper cannot read the ledger for the age of the last post, so it waits the whole hour: {error}"
             );
             Duration::ZERO
-        }
-        Err(error) => {
-            tracing::warn!("the merge list's keeper could not read the ledger: {error}");
-            Duration::ZERO
-        }
-    }
+        })
 }
 
 pub async fn keep(shared: Arc<Shared>, spacing: Spacing, mut stopping: watch::Receiver<bool>) {
