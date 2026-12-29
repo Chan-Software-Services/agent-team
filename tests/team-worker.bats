@@ -888,8 +888,9 @@ code_worktree() {
   run_fake T7 planner "$wt1" -- go
   assert_equal "$status" "0"
   # A planner is write-confined, so its env adds its session directory's two programs, the
-  # session tmp and no rustup install to the files' own.
+  # session tmp, no rustup install and the tools' folders to the files' own.
   assert_equal "$(jq -cS . "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" "$(jq -cnS --arg code "$code" --arg memory "$TEAM_HOME/memory/proj" \
+    --argjson tools "$(tool_env_of T7)" \
     --arg dir "$HOME/.config/agent-team/confine/T7/planner.proj" --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7" '{
     autoMemoryDirectory: $memory, worktree: {bgIsolation: "none"},
     disableClaudeAiConnectors: true, env: {A: "worker", B: "planner", CLAUDE_CODE_SHELL: "\($dir)/bash",
@@ -898,7 +899,7 @@ code_worktree() {
     permissions: {deny: ["Bash(git clean*)", "Bash(gh pr merge*)", "Bash(git push*)"], allow: ["Read", "Edit"]},
     hooks: {PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: "\($code)/bin/hooks/w"}]},
         {hooks: [{type: "command", command: "\($code)/bin/hooks/x \($code)"}]}],
-      Stop: [{hooks: [{type: "command", command: "s"}]}]}}')"
+      Stop: [{hooks: [{type: "command", command: "s"}]}]}} | .env += $tools')"
 }
 
 @test "role autoMode lists are concatenated on the worker settings' own, \"\$defaults\" kept once where it first stands" {

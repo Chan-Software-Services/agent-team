@@ -1217,7 +1217,7 @@ EOF
   tail -f "$TMP_ROOT/agent-team-T395/cache/cargo/registry/crate.rs" >/dev/null 3>&- &
   started
   running "$!" tail
-  touch "$TMP_ROOT/agent-team-T396/cache/cargo/registry/crate.rs"
+  touch -d "@$(date +%s)" "$TMP_ROOT/agent-team-T396/cache/cargo/registry/crate.rs"
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$stderr" ""
   assert_equal "$output" "removed $TMP_ROOT/agent-team-T397/cache (0 MB, untouched 2 h; T397 is open and none of its sessions runs)"
