@@ -10,6 +10,10 @@ use serde_json::Value;
 
 use crate::chain::sha256_hex;
 use crate::error::{Error, IdReason};
+use crate::event::{
+    Answered, ArchitectureSchedule, Asked, Blocked, Held, MergeApproved, MergeDefaultRestored,
+    MergeDelegated, Paused, PlanApproved, ProposalApproved, Resumed, RetroSchedule, Waiting,
+};
 
 pub(crate) fn digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
@@ -338,15 +342,15 @@ impl ItemId {
 string_id!(WordId, word_id, IdReason::InvalidWordId);
 
 pub const WORD_KINDS: &[&str] = &[
-    "answered",
-    "merge-approved",
-    "plan-approved",
-    "merge-default-restored",
-    "merge-delegated",
-    "resumed",
-    "retro-schedule",
-    "architecture-schedule",
-    "proposal-approved",
+    Answered::KIND,
+    MergeApproved::KIND,
+    PlanApproved::KIND,
+    MergeDefaultRestored::KIND,
+    MergeDelegated::KIND,
+    Resumed::KIND,
+    RetroSchedule::KIND,
+    ArchitectureSchedule::KIND,
+    ProposalApproved::KIND,
 ];
 
 fn word_id(text: &str) -> bool {
@@ -484,7 +488,13 @@ impl CallId {
     }
 }
 
-pub const PARK_KINDS: &[&str] = &["held", "blocked", "waiting", "paused", "asked"];
+pub const PARK_KINDS: &[&str] = &[
+    Held::KIND,
+    Blocked::KIND,
+    Waiting::KIND,
+    Paused::KIND,
+    Asked::KIND,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

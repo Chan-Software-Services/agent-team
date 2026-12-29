@@ -14,6 +14,7 @@ The folder and everything in it are yours alone: every directory is mode 0700 an
   dump/conventioner/             mongodump's output: <collection>.bson.gz and <collection>.metadata.json.gz
   drills/<at>.json               each restore drill's verdict (PASS or FAIL) and its counts, named for its own start
   rehearsals/<at>/               each rehearsal's logs, <n>-<script>.<dry-run|run>.log, and its report.json (rehearsing.md)
+  diffs/<from>.json              diff-backups' comparison with the older dump <from>, every changed, added and removed id
   undo/<at>/                     each prepared undo's report.json, and for one document the file it imports, <collection>.json
 ```
 
@@ -119,7 +120,8 @@ The toolkit never deletes a dump; you do, by hand:
 rm -r ~/conventioner-backups/<stamp>
 ```
 
-Everything derived from the dump lives in its folder, so this deletes its drills, rehearsals and undos too.
+What the toolkit derives from the dump lives in its folder, so this deletes its drills, rehearsals, diffs and undos too.
+A newer dump's `diffs/<stamp>.json`, its comparison with this one, stays in that newer dump's folder.
 
 ## Retention
 

@@ -65,6 +65,7 @@
 #   team guard fence [--coordinator | --assistant]
 #   team hook codegraph-reminder | consult-record
 #   team render-config mcp --role <role> --task <task> --session <name> --launcher <path>
+#     [--project <name> --worktree <path>]
 #   team uptake codegraph [--project <name>] [--since <time>] [--until <time>] [--split <time>]
 #     [--json]
 #   team fetch <link> [(--at <times> | --changes) [--video <n>]] [--json]

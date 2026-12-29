@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Prints each of these lines of a LAYOUT.md's Layout section, as "<line>: <reason>": a table row, a
+# line over 300 bytes, or a bullet whose first name (in backticks, in any case) sorts before that of
+# the bullet above it in the same list, where a line over 300 bytes is left out of that order. The
+# section runs from "## Layout" to the next heading. It exits 0 once it has read the file, whatever
+# it printed.
+#
+# Usage: tests/layout-lines <file>
+#
+# tests/repo.bats runs it on the tree's LAYOUT.md, and the git pre-commit hook on the staged one.
+set -euo pipefail
+
+# Names compare byte by byte, as C sorts them, on every machine: a macOS awk otherwise orders them
+# by the session's locale.
+LC_ALL=C awk '
+  /^#/ { in_layout = ($0 == "## Layout"); next }
+  !in_layout { next }
+  /^\|/ { print NR ": a table row"; next }
+  length > 300 { print NR ": " length " characters"; next }
+  match($0, /^ *- `[^`]+`/) {
+    depth = index($0, "-") - 1
+    key = tolower(substr($0, depth + 4, RLENGTH - depth - 4))
+    if ((depth in last) && key < last[depth]) print NR ": " key " after " last[depth]
+    for (d in last) if (d + 0 > depth) delete last[d]
+    last[depth] = key
+  }' "$1"

@@ -126,7 +126,7 @@ launch() {
 }
 
 events() {
-  jq -c --arg e "$1" 'select(.event == $e) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+  jq -c --arg e "$1" 'select(.event == $e) | del(.ts, .v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The claude calls other than reading the session list.
@@ -565,6 +565,33 @@ T2"
   [[ $stderr != *"Permission denied"* ]]
   # The directory outside, which a link in each tree names, has the modes and the file it had.
   assert_equal "$after" "$before"
+}
+
+# The planner's and the reviewer's tool caches, each session's in a folder of its own on disk,
+# ~/.cache/agent-team/sessions/T<n>/<launch>, go with the session tmp. Go's module cache is
+# read-only.
+@test "the task's tool caches are removed and named, a read-only tree in them included, another task's kept, and a link in their place left" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} caches=$HOME/.cache/agent-team/sessions outside=$BATS_TEST_TMPDIR/outside
+  mkdir -p "$slot/.scratch/task" "$caches/T1/planner.home/cargo/registry" "$caches/T1/reviewer.home/go-mod/dep" "$caches/T10/planner.home" "$outside"
+  echo "spec" >"$slot/.scratch/task/spec.md"
+  : >"$outside/kept"
+  : >"$caches/T1/reviewer.home/go-mod/dep/go.mod"
+  ln -s "$outside" "$caches/T1/planner.home/link"
+  ln -s "$outside" "$caches/T2"
+  chmod -R a-w "$caches/T1/reviewer.home/go-mod"
+  work_and_push "$slot" feature.txt
+  run_bin --separate-stderr team-close T1
+  [[ ! -d $caches/T1 ]] || chmod -R u+w "$caches/T1"
+  assert_equal "$status" 0
+  [[ ! -e $caches/T1 && -d $caches/T10/planner.home && -f $outside/kept ]]
+  assert_contains "$stderr" "team-close: removed $caches/T1/, the tool caches of the task's confined sessions"
+
+  run_bin -0 team-open home feature feat more "Do more work"
+  work_and_push "${home_slots[0]}" more.txt
+  run_bin -0 --separate-stderr team-close T2
+  [[ -L $caches/T2 && -f $outside/kept ]]
+  assert_contains "$stderr" "team-close: left $caches/T2, which is no directory of this user's, where the task's tool caches would be"
 }
 
 @test "a session tmp or session directories the close cannot remove are one warning line each, with rm's last error, and the task still closes" {
@@ -1539,10 +1566,11 @@ SH
   cp "$BATS_TEST_TMPDIR/claude.sh.setup" "$STUB_FIXTURES/claude.sh"
 }
 
-# builder_shell_env: the TEAM_ variables of T1's builder's composed settings' env, one NAME=value a
-# line: what each shell command of that builder has of the team's labels, and nothing else of them.
+# builder_shell_env: the TEAM_ variables of T1's builder's composed settings' env, one NUL-ended
+# NAME=value each (a value can span lines): what each shell command of that builder has of the
+# team's labels, and nothing else of them.
 builder_shell_env() {
-  jq -r '.env | to_entries[] | select(.key | startswith("TEAM_")) | "\(.key)=\(.value)"' \
+  jq -j '.env | to_entries[] | select(.key | startswith("TEAM_")) | "\(.key)=\(.value)\u0000"' \
     "$TEAM_HOME/tasks/T1/settings.builder.home.json"
 }
 
@@ -1555,7 +1583,7 @@ builder_shell_env() {
   local before shell_env
   before=$(jq -c '[.[] | select(.Config.Labels["com.docker.compose.project"] == "stackfix-1") | {Id, labels: .Config.Labels}]' "$DOCKER_STATE/containers.json")
   start_builder "$slot_wt"
-  mapfile -t shell_env < <(builder_shell_env)
+  mapfile -d '' -t shell_env < <(builder_shell_env)
   # The builder runs the project's wrapper by hand, with the environment its shells have: the
   # container it finds is the one team-stack made, and it leaves it as it is.
   TH_DIR=$slot_wt run env "${shell_env[@]}" "$slot_wt/scripts/compose.sh" up -d --wait

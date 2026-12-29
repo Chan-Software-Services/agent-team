@@ -2905,13 +2905,14 @@ level_record() {
     roles: ["builder", "reviewer"], cause: "level"}'
   for t in T3 T4; do event "$t" paused '{reason: "stowed"}'; done
   level_record minor
-  # Minor leaves 9.6 GiB and a closed task's session uses 9.3: neither T3's planner (0.5 GiB) nor
-  # T4's two (1 GiB) fit.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:9.3
+  # Minor leaves 9.6 GiB, a closed task's session uses 7.8 and 1.5 is kept for a test run beside
+  # it: neither T3's planner (0.5 GiB) nor T4's two (1 GiB) fit.
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.8
   run_bin -0 --separate-stderr team-sweep
   assert_equal "$output$stderr" ""
-  # At 8.9 GiB T3's planner fits, T4's two still do not: the finding names the first that fits.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  # At 7.4 GiB of use T3's planner fits, T4's two still do not: the finding names the first that
+  # fits.
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.4
   run_bin -1 team-sweep
   assert_equal "$output" "level: T3 fits again: relaunch its planner"
   # With room for both, the oldest stow comes first, after the task findings and before retro-due.
@@ -3157,12 +3158,13 @@ relaunch_t4() {
   ledger_line '{ts: "2026-10-22T04:40:00Z", task: "T5", event: "paused",
     reason: "team-worker: no room for session:reviewer at minor (30%): 9.3 GiB of 9.6 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team'"'"'s work shrinks or the level rises"}'
   level_record minor
-  # A closed task's session leaves 0.3 GiB: no room yet, and T5, paused, finds nothing else.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:9.3
+  # A closed task's session, with the room for a test run, leaves 0.3 GiB: no room yet, and T5,
+  # paused, finds nothing else.
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.8
   run_bin -0 --separate-stderr team-sweep
   assert_equal "$output$stderr" ""
   # Room for a reviewer: the finding names T5's launch.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.4
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c . <<<"$output")" '[{"task":null,"kind":"level-launch","session":null,"name":null,"next":"launch its reviewer","text":"level: T5 has room again: launch its reviewer, refused for room at 2026-10-22T04:40:00Z"}]'
   # At none nothing fits.
@@ -3184,7 +3186,7 @@ relaunch_t4() {
   ledger_line '{ts: "2026-10-22T04:40:00Z", task: "T5", event: "paused", cause: "limit", role: "reviewer",
     reason: "no room for session:reviewer: the week is at 96%, at its 95% reserve; it resets Thu 09:00"}'
   level_record minor
-  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.4
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c . <<<"$output")" '[{"task":null,"kind":"level-launch","session":null,"name":null,"next":"launch its reviewer","text":"level: T5 is under the week'"'"'s reserve again: launch its reviewer, refused for the week at 2026-10-22T04:40:00Z"}]'
   ledger_line '{ts: "2026-10-22T05:00:00Z", task: "T5", event: "launch", role: "reviewer", session: "5e5e5e5e",
@@ -3251,7 +3253,7 @@ refused_t5() {
 @test "level-launch: a refused launch held, or waiting or blocked since its refusal, is never named, until resumed" {
   level_record minor
   # Room for a reviewer.
-  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  capacity_reading 0 8 T9:builder:9c9c9c9c:7.4
   local level='.[] | select(.task == null) | .text'
   # Held after the refusal: no level finding.
   refused_t5 -- 'held:{reason: "on hold by Daniel (1500000000000000001)"}'
@@ -3828,6 +3830,138 @@ SH
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
   assert_equal "$(sed -n '2,$p' <<<"$output")" ""
+}
+
+# memory_room: queue_room, a team home with a memory/, and a code checkout whose team memory due
+# runs as memory.sh says and team queue list as queue.sh says, when it is there, every other call
+# as this checkout's team does.
+memory_room() {
+  queue_room
+  mkdir -p "$TEAM_HOME/memory"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team"
+  stub_script team <<SH
+case "\$1 \${2:-}" in
+  "memory due") . "$BATS_TEST_TMPDIR/memory.sh" ;;
+  "queue list") [[ ! -e "$BATS_TEST_TMPDIR/queue.sh" ]] || . "$BATS_TEST_TMPDIR/queue.sh" ;;
+esac
+exec "$REPO_ROOT/bin/team" "\$@"
+SH
+}
+
+# memory_view <project>...: team memory due prints a view holding one finding for each.
+memory_view() {
+  jq -cn '{schema: "team-memory-due/1", limits: {}, projects: [], findings: [$ARGS.positional[]
+      | {task: null, kind: "memory-due", session: ., name: null, next: "run the memory-review skill",
+         text: "memory review due for \(.): 6 due of 9 memories: run the memory-review skill"}]}' \
+    --args "$@" >"$BATS_TEST_TMPDIR/memory.json"
+  printf 'cat %q\nexit 0\n' "$BATS_TEST_TMPDIR/memory.json" >"$BATS_TEST_TMPDIR/memory.sh"
+}
+
+@test "a memory review that is due is a finding for each project, in team memory due's order" {
+  memory_room
+  memory_view proj
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$output" \
+    "memory review due for proj: 6 due of 9 memories: run the memory-review skill"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c '.[] | del(.text)' <<<"$output")" \
+    '{"task":null,"kind":"memory-due","session":"proj","name":null,"next":"run the memory-review skill"}'
+  memory_view zed proj
+  run_bin -1 team-sweep
+  assert_equal "$output" \
+    "memory review due for zed: 6 due of 9 memories: run the memory-review skill
+memory review due for proj: 6 due of 9 memories: run the memory-review skill"
+  memory_view
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+}
+
+@test "a team memory due that fails is one finding, after the queue's and before the current items'" {
+  memory_room
+  opened T3
+  launch T3 builder 4f2a9c1e
+  queued_ready top 1 "the fix"
+  printf '%s\n' '# Current items' >"$TEAM_HOME/tasks/current.md"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-current"
+  stub_script team-current <<'SH'
+echo "team-current: the ledger is not JSON" >&2
+exit 2
+SH
+  cat >"$BATS_TEST_TMPDIR/queue.sh" <<'SH'
+echo "team queue: cannot read the queue" >&2
+exit 2
+SH
+  cat >"$BATS_TEST_TMPDIR/memory.sh" <<'SH'
+echo "team memory due: teamd did not answer" >&2
+exit 75
+SH
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$(sed -n '2,$p' <<<"$output")" \
+    "queue: team queue: cannot read the queue: fix what team queue names
+memory: team memory due: teamd did not answer: fix what team memory names
+current: team-current: the ledger is not JSON: fix what team-current names"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c '.[] | select(.kind == "memory") | del(.text)' <<<"$output")" \
+    '{"task":null,"kind":"memory","session":null,"name":null,"next":"fix what team memory names"}'
+  printf 'echo %q\nexit 0\n' '{"schema":"team-queue/2","findings":[]}' >"$BATS_TEST_TMPDIR/memory.sh"
+  run_bin -1 team-sweep
+  assert_equal "$(sed -n '2,$p' <<<"$output")" \
+    "queue: team queue: cannot read the queue: fix what team queue names
+memory: team memory due printed no team-memory-due/1 view: fix what team memory names
+current: team-current: the ledger is not JSON: fix what team-current names"
+}
+
+@test "a team memory due slower than its time bound is the memory finding, and the sweep still finds the rest" {
+  memory_room
+  opened T3
+  launch T3 builder 4f2a9c1e
+  queued_ready top 1 "the fix"
+  cat >"$BATS_TEST_TMPDIR/queue.sh" <<'SH'
+echo "team queue: cannot read the queue" >&2
+exit 2
+SH
+  memory_view proj
+  sed -i '1i sleep 6' "$BATS_TEST_TMPDIR/memory.sh"
+  TEAM_SWEEP_MEMORY_SECONDS=1 run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_contains "${lines[0]}" "T3"
+  assert_equal "$(sed -n '2,$p' <<<"$output")" \
+    "queue: team queue: cannot read the queue: fix what team queue names
+memory: team memory due timed out after 1 s: fix what team memory names"
+}
+
+@test "a memory/ that is a file is the memory finding, in team memory due's words" {
+  memory_room
+  rmdir "$TEAM_HOME/memory"
+  : >"$TEAM_HOME/memory"
+  cat >"$BATS_TEST_TMPDIR/memory.sh" <<'SH'
+echo "team memory due: cannot read memory/: not a directory" >&2
+exit 75
+SH
+  run_bin -1 team-sweep
+  assert_equal "$output" \
+    "memory: team memory due: cannot read memory/: not a directory: fix what team memory names"
+}
+
+@test "a team home with no memory/ runs no team memory due" {
+  memory_room
+  memory_view proj
+  queued_ready top 1 "the fix"
+  rmdir "$TEAM_HOME/memory"
+  run_bin -1 team-sweep
+  [[ $output != *memory* ]]
+  # The stub is the team the sweep runs: it logged the queue's call.
+  assert_equal "$(stub_calls team | grep -c '"queue","list"')" 1
+  assert_equal "$(stub_calls team | grep -c '"memory"')" 0
+}
+
+@test "team-sweep --help names the memory-due finding" {
+  run_bin -0 team-sweep --help
+  assert_contains "$output" "memory-due"
+  assert_contains "$output" "memory review due"
+  assert_contains "$output" "run the memory-review skill"
 }
 
 @test "assistant-twin: each session named assistant but the one started first, after the coordinator-twin findings" {

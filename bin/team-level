@@ -22,7 +22,7 @@
 #          {schema: "team-level/1", machine, mode, level, share, says (the acknowledgement's
 #          words), budget: {memory_bytes (null with no reading), cores, bound_by: {memory,
 #          cores}, each "share" or "others"}, reserved_bytes,
-#          reserved_split ({sessions_use, spike_allowance, admissions, stacks, heavy_runs, gates},
+#          reserved_split ({sessions_use, runs, admissions, stacks, gates},
 #          the bytes of each part team-capacity status --json splits what is reserved into),
 #          reserved (each item team-capacity status --json reserves: {part, kind, task, name,
 #          estimate_bytes, use_bytes, bytes}), use: {memory_bytes (the team's RAM plus its swap),

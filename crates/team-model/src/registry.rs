@@ -55,11 +55,13 @@ const PROJECT_OPTIONAL: &[&str] = &[
     "local_checks",
     "test_commands",
     "changed_tests",
+    "docs_check",
     "branch_ci",
     "uptime",
     "visibility",
     "confine",
     "design_watch",
+    "notes_look",
 ];
 const RETIRED: &[(&str, &str)] = &[
     (
@@ -73,6 +75,30 @@ const RETIRED: &[(&str, &str)] = &[
 ];
 const MOST_TEST_COMMANDS: usize = 32;
 const MOST_TEST_WORDS: usize = 4;
+const DEFAULT_TEST_COMMANDS: &[&str] = &[
+    "cargo test",
+    "cargo nextest",
+    "cargo build",
+    "cargo check",
+    "cargo clippy",
+    "bats",
+    "shellcheck",
+    "pytest",
+    "go test",
+    "npm test",
+    "npm run test",
+    "node --test",
+    "vitest",
+    "jest",
+    "tsc",
+    "make test",
+    "npx vitest",
+    "npx jest",
+    "npx tsc",
+    "python -m pytest",
+    "python3 -m pytest",
+    "uv run pytest",
+];
 const UPTIME_KEYS: &[&str] = &["name", "url", "expect"];
 const LOOPBACK: &[&str] = &["127.0.0.1", "localhost", "::1"];
 const VISIBILITIES: &[&str] = &["public", "private"];
@@ -191,6 +217,7 @@ pub struct Project {
     pub local_checks: Vec<String>,
     pub test_commands: Vec<String>,
     pub changed_tests: Option<String>,
+    pub docs_check: Option<String>,
     pub branch_ci: Option<String>,
     pub uptime: Vec<Uptime>,
     pub task_dir: String,
@@ -199,9 +226,17 @@ pub struct Project {
     pub visibility: Visibility,
     pub confine: Confine,
     pub design_watch: bool,
+    pub notes_look: bool,
     pub pool: Pool,
     pub stack: Option<Stack>,
     written: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Triage {
+    Architecture,
+    Notes,
+    Nobody,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -368,6 +403,17 @@ impl Registry {
 
 impl Project {
     #[must_use]
+    pub fn triage(&self) -> Triage {
+        if self.design_watch {
+            Triage::Architecture
+        } else if self.notes_look {
+            Triage::Notes
+        } else {
+            Triage::Nobody
+        }
+    }
+
+    #[must_use]
     pub fn primary(&self, home: &Path) -> String {
         normpath(&format!("{}/{}", home.display(), self.path))
     }
@@ -378,11 +424,14 @@ impl Project {
         for (key, default) in [
             ("local_checks", Value::Array(Vec::new())),
             ("changed_tests", Value::String(String::new())),
+            ("docs_check", Value::String(String::new())),
             ("branch_ci", Value::String(String::new())),
             ("uptime", Value::Array(Vec::new())),
             ("visibility", Value::String("public".to_owned())),
             ("confine", Value::String("off".to_owned())),
             ("design_watch", Value::Bool(false)),
+            ("notes_look", Value::Bool(false)),
+            ("test_commands", Value::from(self.test_commands.clone())),
         ] {
             if !project.contains_key(key) {
                 project.insert(key.to_owned(), default);
@@ -1002,14 +1051,16 @@ fn problems_of(registry: &Table) -> Vec<Problem> {
         if let Some(commands) = project.get("test_commands").and_then(toml::Value::as_array) {
             problems.extend(test_commands_problems(name, commands));
         }
-        if let Some(tests) = project.get("changed_tests")
-            && tests
-                .as_str()
-                .is_none_or(|tests| tests.trim().is_empty() || tests.contains('\n'))
-        {
-            problems.push(hard(format!(
-                "{name}.changed_tests: must be one line of text, not empty"
-            )));
+        for key in ["changed_tests", "docs_check"] {
+            if project.get(key).is_some_and(|value| {
+                value
+                    .as_str()
+                    .is_none_or(|text| text.trim().is_empty() || text.contains('\n'))
+            }) {
+                problems.push(hard(format!(
+                    "{name}.{key}: must be one line of text, not empty"
+                )));
+            }
         }
         if let Some(workflow) = project.get("branch_ci") {
             if workflow
@@ -1059,6 +1110,20 @@ fn problems_of(registry: &Table) -> Vec<Problem> {
             .is_some_and(|value| !value.is_bool())
         {
             problems.push(hard(format!("{name}.design_watch: must be true or false")));
+        }
+        if project
+            .get("notes_look")
+            .is_some_and(|value| !value.is_bool())
+        {
+            problems.push(hard(format!("{name}.notes_look: must be true or false")));
+        }
+        if ["design_watch", "notes_look"]
+            .iter()
+            .all(|key| project.get(*key).and_then(toml::Value::as_bool) == Some(true))
+        {
+            problems.push(soft(format!(
+                "{name}: design_watch and notes_look are both true: a project's notes are triaged by one of them, so set one to false"
+            )));
         }
         if let Some(docs) = project.get("docs")
             && strings(docs)
@@ -1192,9 +1257,20 @@ fn build(registry: &Table) -> Registry {
                 },
                 required_checks: list_of(project, "required_checks"),
                 local_checks: list_of(project, "local_checks"),
-                test_commands: list_of(project, "test_commands"),
+                test_commands: if project.contains_key("test_commands") {
+                    list_of(project, "test_commands")
+                } else {
+                    DEFAULT_TEST_COMMANDS
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect()
+                },
                 changed_tests: project
                     .get("changed_tests")
+                    .and_then(toml::Value::as_str)
+                    .map(str::to_owned),
+                docs_check: project
+                    .get("docs_check")
                     .and_then(toml::Value::as_str)
                     .map(str::to_owned),
                 branch_ci: project
@@ -1215,6 +1291,10 @@ fn build(registry: &Table) -> Registry {
                 },
                 design_watch: project
                     .get("design_watch")
+                    .and_then(toml::Value::as_bool)
+                    .unwrap_or(false),
+                notes_look: project
+                    .get("notes_look")
                     .and_then(toml::Value::as_bool)
                     .unwrap_or(false),
                 pool: Pool {

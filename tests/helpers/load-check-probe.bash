@@ -26,8 +26,12 @@
 # claude mcp list lists no server. The transcripts are built by probe_transcript from the data
 # file's attempts and helpers/transcript's shapes, a hook's block from the real hook and a
 # script's refusal from the real script.
+#
+# chrome-devtools-axi is a stub too, which notes in $BATS_TEST_TMPDIR/browser-stops the axi session
+# each call ran in, its arguments, and whether the assistant's session was removed by then, and
+# fails when $STUB_FIXTURES/fail-browser exists.
 
-# probe_sandbox: load_check_sandbox, then the claude stub above and each role's transcript, as
+# probe_sandbox: load_check_sandbox, then the two stubs above and each role's transcript, as
 # probe_transcript makes it
 probe_sandbox() {
   load_check_sandbox
@@ -92,6 +96,13 @@ case $1 in
   rm) touch "$STUB_FIXTURES/removed-$2" ;;
   *) exit 64 ;;
 esac
+SH
+  stub_command chrome-devtools-axi
+  stub_script chrome-devtools-axi <<'SH'
+session=there
+[[ ! -e $STUB_FIXTURES/removed-4d4d4d4d ]] || session=removed
+echo "${CHROME_DEVTOOLS_AXI_SESSION:-none} $* $session" >>"$BATS_TEST_TMPDIR/browser-stops"
+[[ ! -e $STUB_FIXTURES/fail-browser ]] || exit 1
 SH
   local role
   for role in planner builder reviewer topic assistant; do probe_transcript "$role"; done

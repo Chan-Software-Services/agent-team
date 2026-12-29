@@ -107,10 +107,10 @@ commit() {
   git -C "${wt:?}" rev-parse HEAD
 }
 
-# The ledger's T7 lines from the n-th on, without ts, v, prev and the report fields teamd adds
-# (report_id, report_kind, report_session).
+# The ledger's T7 lines from the n-th on, without ts, v, writer, prev and the report fields teamd
+# adds (report_id, report_kind, report_session).
 logged_from() {
-  tail -n +"$1" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev, .report_id, .report_kind, .report_session)'
+  tail -n +"$1" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .writer, .prev, .report_id, .report_kind, .report_session)'
 }
 
 # What a refusal must leave as it was: the ledger, the task's files and the claude calls but its
@@ -464,50 +464,15 @@ pause_question() {
   echo "**5** - One more round."
 }
 
-# ask_stub [<status> <last line>]: run_bin runs from a code checkout (CODE_CHECKOUT when the test
-# made one, else a copy of bin/ made here) whose team launcher is the logging stub, the real one
-# kept as bin/team-launcher, which runs every call but team ask: each team ask keeps its question
-# file's text as $STUB_FIXTURES/question-<n>, the n-th call's, then exits 0 having appended T7's
-# asked of its id to the ledger, as team ask logs it, or with <status> having printed a line and
-# then <last line> on stderr. Its calls are ask_calls.
-ask_stub() {
-  if [[ -z ${CODE_CHECKOUT:-} ]]; then
-    export CODE_CHECKOUT=$BATS_TEST_TMPDIR/ask-code
-    mkdir -p "$CODE_CHECKOUT"
-    copy_bin "$CODE_CHECKOUT/bin"
-  fi
-  shared_make stub "$REPO_ROOT/tests/helpers/stub"
-  [[ -e $CODE_CHECKOUT/bin/team-launcher ]] || ln -f "$CODE_CHECKOUT/bin/team" "$CODE_CHECKOUT/bin/team-launcher"
-  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team"
-  printf '%s\n' "${1:-0}" "${2:-}" >"$STUB_FIXTURES/team-ask.end"
-  stub_script team <<'SH'
-[[ ${1:-} == ask ]] || exec "$CODE_CHECKOUT/bin/team-launcher" "$@"
-shift
-{ read -r status; IFS= read -r last; } <"$STUB_FIXTURES/team-ask.end"
-n=$(($(cat "$STUB_FIXTURES/team-ask.count" 2>/dev/null || echo 0) + 1))
-echo "$n" >"$STUB_FIXTURES/team-ask.count"
-print_file "$4" >"$STUB_FIXTURES/question-$n"
-if [[ $status != 0 ]]; then
-  echo "a line before the last" >&2
-  echo "$last" >&2
-  exit "$status"
-fi
-jq -cn --arg id "$2" --arg text "$(head -n 1 "$4")" '{ts: "2026-11-01T10:00:00Z", task: "T7", event: "asked", id: $id,
-  text: $text, message: {door: "discord", id: "1570000000000000001"}}' >>"$TEAM_HOME/ledger.jsonl"
-jq -cn --arg id "$2" '{task: "T7", id: $id, question: ["1570000000000000001"], ping: "1570000000000000002"}'
-SH
-}
-
-# ask_calls: the words of each team ask call ask_stub's launcher took, after ask, a JSON array a
-# line.
-ask_calls() {
-  stub_calls team | jq -c 'select(.[0] == "ask") | .[1:]'
-}
-
-# answered <head> [<answer text> [<item>]]: Daniel's answer to the ask design-<head8>, logged as
-# team answer logs it.
+# answered <head> [<answer text> [<item>]]: Daniel's answer to the ask design-<head8>.
 answered() {
-  event answered "$(jq -cn --arg id "design-${1:0:8}" --arg a "${2:-5}" --argjson item "${3:-null}" \
+  answered_ask "design-${1:0:8}" "${2:-5}" "${3:-null}"
+}
+
+# answered_ask <id> <answer text> [<item>]: Daniel's answer to the ask <id>, logged as team answer
+# logs it.
+answered_ask() {
+  event answered "$(jq -cn --arg id "$1" --arg a "$2" --argjson item "${3:-null}" \
     '{id: $id, answer: $a, message: "1570000000000000003"} + (if $item == null then {} else {item: $item} end)')"
 }
 

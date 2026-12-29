@@ -362,6 +362,13 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
         "Q1",
     ],
     &["findings", "list"],
+    &[
+        "findings",
+        "numbers",
+        "proj",
+        "--since",
+        "2026-12-04T10:15:00Z",
+    ],
     &["consult", "list"],
     &["consult", "show", "0123456789ab"],
     &["memory", "list"],
@@ -724,6 +731,77 @@ fn everything_under(dir: &Path) -> Vec<PathBuf> {
 fn report_call(id: u32, kind: &str, fields: Value) -> Value {
     serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
         "params": {"name": "report", "arguments": {"kind": kind, "fields": fields}}})
+}
+
+#[test]
+fn mcp_with_a_project_and_a_worktree_refuses_a_pr_its_docs_check_fails() {
+    let fixture = fixture();
+    let reports = serve_reports(&fixture, vec![Outcome::Recorded]);
+    let worktree = fixture.user.join("worktree");
+    std::fs::create_dir_all(worktree.join("docs")).expect("worktree");
+    std::fs::write(worktree.join("docs/a.md"), "a wrong line\n").expect("doc");
+    std::fs::write(
+        fixture.home.join("projects.toml"),
+        r#"[proj]
+repo = "owner/proj"
+path = "proj"
+base = "dev"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = []
+docs_check = "read -r line < docs/a.md; echo \"docs/a.md: $line\"; exit 1"
+
+[proj.pool]
+provider = "git"
+slots = ["proj/.claude/worktrees/1"]
+"#,
+    )
+    .expect("registry");
+    let worktree = worktree.to_str().expect("utf-8");
+    let mut child = mcp(&fixture, &["--project", "proj", "--worktree", worktree]);
+
+    let answers = ask(
+        &mut child,
+        &[
+            report_call(
+                1,
+                "pr",
+                serde_json::json!({"url": "https://github.com/owner/proj/pull/7"}),
+            ),
+            report_call(2, "paused", serde_json::json!({"why": "the base moved"})),
+        ],
+    );
+
+    let refusal = answers[0]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("text");
+    assert!(
+        refusal.starts_with("refused: proj's docs check failed, so nothing was sent; ")
+            && refusal.ends_with("said:\ndocs/a.md: a wrong line"),
+        "{refusal}"
+    );
+    assert_eq!(answers[0]["result"]["isError"], true);
+    assert_eq!(answers[1]["result"]["isError"], false);
+    let kinds: Vec<Value> = reports
+        .try_iter()
+        .map(|report| report["kind"].clone())
+        .collect();
+    assert_eq!(kinds, ["paused"]);
+}
+
+#[test]
+fn mcp_takes_a_project_and_a_worktree_together_or_neither() {
+    let fixture = fixture();
+    for alone in [["--project", "proj"], ["--worktree", "/w"]] {
+        let mut line = vec!["mcp", "--task", "T1", "--session", "s"];
+        line.extend(alone);
+        let output = team(&fixture, &line);
+        assert_eq!(output.status.code(), Some(2), "{alone:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{alone:?}: {output:?}");
+    }
 }
 
 #[test]
@@ -1167,6 +1245,106 @@ fn due_answer(list: Option<&str>) -> Value {
         answer["list"] = serde_json::json!(list);
     }
     answer
+}
+
+fn numbers_answer(percent: Option<usize>, chain: usize, task: Option<&str>) -> Value {
+    serde_json::json!({
+        "schema": "team-findings-numbers/1", "project": "proj",
+        "since": "2026-12-01T00:00:00Z", "until": "2026-12-12T18:00:00Z",
+        "tasks_opened": 89, "fix_notes": 44, "fix_notes_percent": percent,
+        "fix_notes_per_hundred_notes": percent.map(|_| 11), "fix_notes_after_another": 25,
+        "deepest_chain": chain, "deepest_chain_task": task, "notes_recorded": 394,
+        "notes_user": 3, "notes_dropped": 4, "notes_expired": 5, "notes_taken": 261,
+        "notes_taken_left": 90, "notes_taken_left_percent": percent.map(|_| 34),
+        "notes_left_by_their_reviews": 102, "tasks_merged": 43, "reviews": 105,
+    })
+}
+
+#[test]
+fn findings_numbers_prints_five_lines_with_a_dash_for_nothing_to_divide_by() {
+    for (answer, printed) in [
+        (
+            numbers_answer(Some(49), 7, Some("T944")),
+            "proj, 2026-12-01T00:00:00Z to 2026-12-12T18:00:00Z\n\
+             tasks opened: 89; fix review notes: 44 (49%, 11 for each 100 notes recorded); of those, fix notes another such task left: 25\n\
+             deepest chain: 7 tasks, ending in T944\n\
+             notes: 394 recorded, 3 marked user, 4 dropped, 5 expired; taken by those tasks: 261, 90 of them left by such tasks (34%); left by their reviews: 102\n\
+             those tasks: 43 merged, 105 reviews\n",
+        ),
+        (
+            numbers_answer(None, 0, None),
+            "proj, 2026-12-01T00:00:00Z to 2026-12-12T18:00:00Z\n\
+             tasks opened: 89; fix review notes: 44 (-, - for each 100 notes recorded); of those, fix notes another such task left: 25\n\
+             deepest chain: 0 tasks\n\
+             notes: 394 recorded, 3 marked user, 4 dropped, 5 expired; taken by those tasks: 261, 90 of them left by such tasks (-); left by their reviews: 102\n\
+             those tasks: 43 merged, 105 reviews\n",
+        ),
+    ] {
+        let fixture = fixture();
+        serve(&fixture, "/v1/findings/numbers", (200, answer.to_string()));
+        let words = [
+            "findings",
+            "numbers",
+            "proj",
+            "--since",
+            "2026-12-01T00:00:00Z",
+        ];
+
+        let output = team(&fixture, &words);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(text(&output.stdout), printed);
+
+        let output = team(&fixture, &[&words[..], &["--json"]].concat());
+        let json: Value = serde_json::from_str(&text(&output.stdout)).expect("json");
+        assert_eq!(json, answer);
+    }
+}
+
+#[test]
+fn findings_numbers_sends_its_window_and_refuses_a_backwards_one_and_a_name_no_project_has() {
+    let fixture = fixture();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&seen);
+    serving(&fixture, move |call| {
+        log.lock().expect("lock").push(call.query.clone());
+        Reply::json(200, numbers_answer(Some(49), 7, Some("T944")).to_string())
+    });
+    let asked = |project: &str, since: &str, until: &str| {
+        team(
+            &fixture,
+            &[
+                "findings", "numbers", project, "--since", since, "--until", until,
+            ],
+        )
+    };
+    let (early, late) = ("2026-12-01T00:00:00Z", "2026-12-12T18:00:00Z");
+
+    for until in [late, early] {
+        let output = asked("proj", early, until);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    }
+    let backwards = asked("proj", late, early);
+    assert_eq!(backwards.status.code(), Some(2));
+    assert_eq!(text(&backwards.stdout), "");
+    let stderr = text(&backwards.stderr);
+    assert!(
+        stderr.contains("--until is before --since")
+            && stderr.contains("Usage: team findings numbers"),
+        "{stderr}"
+    );
+    let unnamed = asked("a&since=x", early, late);
+    assert_eq!(unnamed.status.code(), Some(1));
+    assert!(text(&unnamed.stderr).contains("a&since=x"));
+    assert_eq!(
+        team(&fixture, &["findings", "numbers", "proj"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        *seen.lock().expect("lock"),
+        [late, early].map(|until| Some(format!("project=proj&since={early}&until={until}")))
+    );
 }
 
 #[test]

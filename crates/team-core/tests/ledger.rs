@@ -133,10 +133,11 @@ impl Home {
     }
 }
 
-fn chained(event: &str, prev: &str) -> String {
+fn chained(event: &str, writer: &str, prev: &str) -> String {
     let mut value: Value = serde_json::from_str(event).expect("the event is JSON");
     if let Value::Object(object) = &mut value {
-        object.insert("v".to_owned(), json!(2));
+        object.insert("writer".to_owned(), json!(writer));
+        object.insert("v".to_owned(), json!(3));
         object.insert("prev".to_owned(), json!(prev));
     }
     compact(&value)
@@ -175,7 +176,7 @@ fn a_first_append_creates_the_ledger_with_prev_the_hash_of_nothing() {
     assert_eq!(
         home.text(),
         format!(
-            "{{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"ran\",\"id\":\"a1\",\"exit\":1.50,\"v\":2,\"prev\":\"{NOTHING}\"}}\n"
+            "{{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"ran\",\"id\":\"a1\",\"exit\":1.50,\"writer\":\"team-run-approved\",\"v\":3,\"prev\":\"{NOTHING}\"}}\n"
         )
     );
 }
@@ -185,7 +186,10 @@ fn an_append_keeps_the_keys_in_the_order_given() {
     let home = Home::new();
     let appended = home.append("team-merge", QUEUED).expect("appended");
     assert_eq!((appended.push, appended.inbox), (false, true));
-    assert_eq!(home.text(), format!("{}\n", chained(QUEUED, NOTHING)));
+    assert_eq!(
+        home.text(),
+        format!("{}\n", chained(QUEUED, "team-merge", NOTHING))
+    );
     assert!(
         home.text()
             .starts_with(r#"{"task":"T2","event":"queued","ts":"#)
@@ -226,7 +230,7 @@ fn an_append_in_version_2s_names_is_written_as_given_with_an_id_as_its_doors_ref
     let new = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"attachment-posted","conversation_kind":"task","conversation":{"door":"discord","id":"11"},"message":{"door":"discord","id":"22"},"file":"a.png"}"#;
     let appended = home.append("teamd", given).expect("appended");
     assert_eq!(appended.kind, "attachment-posted");
-    assert_eq!(home.text(), format!("{}\n", chained(new, NOTHING)));
+    assert_eq!(home.text(), format!("{}\n", chained(new, "teamd", NOTHING)));
     let refused = home
         .append(
             "team-thread",
@@ -260,7 +264,10 @@ fn an_append_after_version_0_lines_hashes_every_byte_before() {
     home.append("team-run-approved", RAN).expect("appended");
     assert_eq!(
         home.text(),
-        format!("{legacy}{}\n", chained(RAN, &sha256_hex(legacy.as_bytes())))
+        format!(
+            "{legacy}{}\n",
+            chained(RAN, "team-run-approved", &sha256_hex(legacy.as_bytes()))
+        )
     );
 }
 
@@ -274,7 +281,7 @@ fn two_appends_chain() {
     let first = text.lines().nth(1).expect("the first appended line");
     assert_eq!(
         text.lines().nth(2),
-        Some(chained(QUEUED, &sha256_hex(first.as_bytes())).as_str())
+        Some(chained(QUEUED, "team-merge", &sha256_hex(first.as_bytes())).as_str())
     );
     assert_eq!(chain::verify(text.as_bytes()), vec![]);
 }
@@ -331,8 +338,12 @@ fn a_batch_chains_its_lines_and_lands_in_one_write() {
         vec![("T2", "queued"), ("T3", "queued")]
     );
     let text = home.text();
-    let first = chained(QUEUED, &sha256_hex(b"{\"task\":\"T1\"}\n"));
-    let second = chained(&QUEUED.replace("T2", "T3"), &sha256_hex(first.as_bytes()));
+    let first = chained(QUEUED, "team-merge", &sha256_hex(b"{\"task\":\"T1\"}\n"));
+    let second = chained(
+        &QUEUED.replace("T2", "T3"),
+        "team-merge",
+        &sha256_hex(first.as_bytes()),
+    );
     assert_eq!(text, format!("{{\"task\":\"T1\"}}\n{first}\n{second}\n"));
     assert_eq!(chain::verify(text.as_bytes()), vec![]);
     assert_eq!(
@@ -474,7 +485,10 @@ fn a_missing_ledger_is_created_and_an_empty_one_hashes_to_nothing() {
     let home = Home::new();
     home.write("");
     home.append("team-merge", QUEUED).expect("appended");
-    assert_eq!(home.text(), format!("{}\n", chained(QUEUED, NOTHING)));
+    assert_eq!(
+        home.text(),
+        format!("{}\n", chained(QUEUED, "team-merge", NOTHING))
+    );
 }
 
 #[test]
@@ -518,12 +532,27 @@ fn an_event_the_contract_refuses_is_refused_before_the_lock() {
         (
             "team-merge",
             r#"{"ts":"2026-12-01T00:00:00Z","task":"T2","event":"queued","url":"u","head":"h","v":1}"#,
-            "refusing a ledger event: v and prev are written by the Rust append, not given",
+            "refusing a ledger event: v, writer and prev are written by the Rust append, not given",
         ),
         (
             "team-merge",
             r#"{"ts":"2026-12-01T00:00:00Z","task":"T2","event":"queued","url":"u","head":"h","prev":"x"}"#,
-            "refusing a ledger event: v and prev are written by the Rust append, not given",
+            "refusing a ledger event: v, writer and prev are written by the Rust append, not given",
+        ),
+        (
+            "team-merge",
+            r#"{"ts":"2026-12-01T00:00:00Z","task":"T2","event":"queued","url":"u","head":"h","writer":"team-merge"}"#,
+            "refusing a ledger event: v, writer and prev are written by the Rust append, not given",
+        ),
+        (
+            "team-log",
+            r#"{"ts":"2026-12-01T00:00:00Z","task":"T2","event":"brand-new"}"#,
+            "refusing a ledger event: unknown event kind 'brand-new'",
+        ),
+        (
+            "team-log",
+            r#"{"ts":"2026-12-01T00:00:00Z","task":"T2","event":"plan-ready"}"#,
+            "refusing a ledger event: unknown event kind 'plan-ready'",
         ),
     ] {
         assert_eq!(
@@ -654,6 +683,7 @@ fn a_bare_message_id_in_messages_is_stored_as_a_door_reference() {
 fn reader_problem(event: &Value) -> String {
     let mut stored = event.clone();
     stored["v"] = json!(CURRENT_VERSION);
+    stored["writer"] = json!("team-log");
     let reason = upcast(1, &stored)
         .expect_err("the reader cannot read it")
         .reason;
@@ -686,7 +716,7 @@ fn the_gate_takes_every_real_line_the_contract_takes() {
         let line: Value = serde_json::from_str(raw).expect("a line is JSON");
         let mut event = wire_upcast(&line);
         if let Value::Object(fields) = &mut event {
-            fields.retain(|name, _| name != "v" && name != "prev");
+            fields.retain(|name, _| name != "v" && name != "writer" && name != "prev");
         }
         let Some(writer) = taking_writer(&event) else {
             continue;
@@ -1031,14 +1061,14 @@ fn a_lease_anchored_on_the_torn_bytes_is_extended_by_the_cut_ledger() {
 #[test]
 fn a_newer_version_last_line_is_unavailable_and_appends_nothing() {
     let home = Home::new();
-    let text = "{\"task\":\"T1\"}\n{\"task\":\"T1\",\"v\":3,\"prev\":\"x\"}\n";
+    let text = "{\"task\":\"T1\"}\n{\"task\":\"T1\",\"v\":4,\"prev\":\"x\"}\n";
     let mut writer = home.open(TABLE.lifecycle_from);
     home.write(text);
     assert_eq!(
         refusal(home.append_with(&mut writer, "team-merge", QUEUED)),
         (
             Class::Unavailable,
-            "line 2 is schema version 3, newer than this team-model's 2: build the current teamd"
+            "line 2 is schema version 4, newer than this team-model's 3: build the current teamd"
                 .to_owned()
         )
     );
@@ -1048,12 +1078,12 @@ fn a_newer_version_last_line_is_unavailable_and_appends_nothing() {
 #[test]
 fn a_newer_version_line_above_the_last_one_refuses_the_append() {
     let home = Home::new();
-    let text = "{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"opened\",\"v\":3}\n{\"task\":\"T2\"}\n";
+    let text = "{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"opened\",\"v\":4}\n{\"task\":\"T2\"}\n";
     let mut writer = home.open(TABLE.lifecycle_from);
     home.write(text);
     assert_eq!(
         refusal(home.append_with(&mut writer, "team-log", DONE)).1,
-        "line 1 is schema version 3, newer than this team-model's 2: build the current teamd"
+        "line 1 is schema version 4, newer than this team-model's 3: build the current teamd"
     );
     assert_eq!(home.text(), text);
 }
@@ -1089,7 +1119,10 @@ fn before_lifecycle_from_or_with_none_each_problem_is_a_warning() {
                 "team-log: lifecycle: {DONE_PROBLEM} (logged anyway; bin/lib/lifecycle.json refuses it from its lifecycle_from, {said})"
             )]
         );
-        assert_eq!(home.text(), format!("{}\n", chained(DONE, NOTHING)));
+        assert_eq!(
+            home.text(),
+            format!("{}\n", chained(DONE, "team-log", NOTHING))
+        );
     }
 }
 
@@ -1271,7 +1304,7 @@ fn task_events_gives_one_tasks_lines_in_ledger_order_and_none_with_no_ledger() {
         task_events(&home.platform, &home.ledger(), "T3").expect("no lines"),
         Vec::<Value>::new()
     );
-    home.write("{\"task\":\"T1\",\"event\":\"x\",\"v\":3}\n");
+    home.write("{\"task\":\"T1\",\"event\":\"x\",\"v\":4}\n");
     assert_eq!(
         task_events(&home.platform, &home.ledger(), "T1")
             .expect_err("a newer line")
@@ -1298,9 +1331,9 @@ fn task_events_and_by_task_read_a_moved_repos_url_as_its_new_owners() {
 #[test]
 fn every_reader_refuses_a_newer_version_line() {
     let home = Home::new();
-    home.write("{\"task\":\"T1\"}\n{\"task\":\"T1\",\"event\":\"x\",\"v\":3}\n");
+    home.write("{\"task\":\"T1\"}\n{\"task\":\"T1\",\"event\":\"x\",\"v\":4}\n");
     let words =
-        "line 2 is schema version 3, newer than this team-model's 2: build the current teamd";
+        "line 2 is schema version 4, newer than this team-model's 3: build the current teamd";
     let errors = [
         check_contract(&home.platform, &home.ledger()).map(|_| ()),
         check_lifecycle(&home.platform, &home.ledger(), None).map(|_| ()),
@@ -1316,7 +1349,7 @@ fn every_reader_refuses_a_newer_version_line() {
             error.reason,
             Reason::Ledger(LedgerReason::NewerSchema {
                 line: 2,
-                version: 3
+                version: 4
             })
         ));
     }
@@ -1370,7 +1403,7 @@ fn last_event_gives_the_ledgers_latest_matching_line_over_every_task_and_none_wi
         None
     );
     home.write(&format!(
-        "{first}\n{{\"task\":\"T1\",\"event\":\"x\",\"v\":3}}\n"
+        "{first}\n{{\"task\":\"T1\",\"event\":\"x\",\"v\":4}}\n"
     ));
     assert_eq!(
         last_event(&home.platform, &home.ledger(), answered("T2"))

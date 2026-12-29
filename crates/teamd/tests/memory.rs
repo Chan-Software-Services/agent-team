@@ -515,7 +515,7 @@ fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_f
     assert_eq!(
         refused.to_string(),
         format!(
-            "{RULE_ID} is a rule, which the architecture review decides: team memory approve {RULE_ID} --rule files it, team memory ticket {RULE_ID} makes it work"
+            "{RULE_ID} is a rule, which the memory review decides: team memory revise files it from a review's changes, team memory approve {RULE_ID} --rule files it alone, team memory ticket {RULE_ID} makes it work"
         )
     );
     assert_eq!(
@@ -558,7 +558,7 @@ fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_f
         home.events("proposal-approved"),
         [
             json!({"task": "team", "event": "proposal-approved", "proposal": FACT_ID, "by": "coordinator"}),
-            json!({"task": "team", "event": "proposal-approved", "proposal": RULE_ID, "by": "coordinator", "note": "architecture review"}),
+            json!({"task": "team", "event": "proposal-approved", "proposal": RULE_ID, "by": "coordinator", "note": "memory review"}),
         ]
     );
     assert_eq!(home.staged(), Vec::<String>::new());

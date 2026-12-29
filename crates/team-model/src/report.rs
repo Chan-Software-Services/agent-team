@@ -67,6 +67,24 @@ impl Body {
             Body::Done(_) => "done",
         }
     }
+
+    #[must_use]
+    pub fn gives_a_head_to_review(&self) -> bool {
+        match self {
+            Body::ReviewReady(_) | Body::MergedBase(_) | Body::Pr(_) => true,
+            Body::Question(_)
+            | Body::Blocked(_)
+            | Body::AllowedWay(_)
+            | Body::NeedToolkit(_)
+            | Body::Paused(_)
+            | Body::Failed(_)
+            | Body::Injection(_)
+            | Body::TicketDone(_)
+            | Body::Verdict(_)
+            | Body::Gate(_)
+            | Body::Done(_) => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -198,6 +216,8 @@ pub struct ReviewVerdict {
     pub before: Vec<u32>,
     #[serde(default)]
     pub design: Vec<u32>,
+    #[serde(default)]
+    pub user: Vec<u32>,
     pub guarded: Vec<String>,
     #[serde(default)]
     pub widening: Vec<u32>,

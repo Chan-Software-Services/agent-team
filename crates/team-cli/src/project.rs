@@ -38,11 +38,25 @@ Per project:\n\
 \x20                  team-checks runs them, for team-merge and for the workers alike\n\
 \x20 test_commands    optional: the words that start the project's test commands, one string each\n\
 \x20                  (\"cargo nextest\", \"pytest\"); a worker's shell sends a call that starts with one\n\
-\x20                  through team-heavy test, which starts it once the machine has memory for it\n\
+\x20                  through team-heavy test, which starts it once the machine has memory for it.\n\
+\x20                  Without the key the team's default list is in force: \"cargo test\",\n\
+\x20                  \"cargo nextest\", \"cargo build\", \"cargo check\", \"cargo clippy\", \"bats\",\n\
+\x20                  \"shellcheck\", \"pytest\", \"go test\", \"npm test\", \"npm run test\", \"node --test\",\n\
+\x20                  \"vitest\", \"jest\", \"tsc\", \"make test\", \"npx vitest\", \"npx jest\", \"npx tsc\",\n\
+\x20                  \"python -m pytest\", \"python3 -m pytest\", \"uv run pytest\". A key replaces the\n\
+\x20                  default, so it names every command the project wants routed; an empty list\n\
+\x20                  leaves the project unrouted, its spikes admitted only when\n\
+\x20                  a command asks for itself\n\
 \x20 changed_tests    optional: how a builder runs the tests its change reaches, one line of text\n\
 \x20                  team-brief puts in each builder brief, its presence saying CI (or the\n\
 \x20                  local_checks a reviewer and team-merge run) runs the whole suite (default\n\
 \x20                  none: nothing but the builder runs the project's whole suite, once at its end)\n\
+\x20 docs_check       optional: one shell command on one line that says whether a branch's docs\n\
+\x20                  still match its code, which a builder's session runs before it sends a report that\n\
+\x20                  a review follows (default none); it does its own git fetch, and runs with bash -c\n\
+\x20                  from the root of the builder's worktree for at most 60 seconds: exit 0 passes,\n\
+\x20                  exit 1 with something on stdout refuses the report, and any other end is a check\n\
+\x20                  that did not run, so the report goes through\n\
 \x20 branch_ci        optional: the file name of the workflow under .github/workflows/ whose run a\n\
 \x20                  builder waits on, such as \"ci.yml\", its presence saying the project's\n\
 \x20                  builders run CI on their branch; it needs changed_tests and\n\
@@ -78,6 +92,9 @@ Per project:\n\
 \x20                  team-next pauses a churning task with a design-<head8> ask, and team-tickets\n\
 \x20                  --check requires the spec's ## Design section where the worktree keeps docs/adr/\n\
 \x20                  (default false)\n\
+\x20 notes_look       optional: true or false, whether the project's weekly notes look sorts its\n\
+\x20                  reviews' plain notes (team findings record), a user note aside; --check\n\
+\x20                  refuses a project that sets both it and design_watch (default false)\n\
 Per project pool ([<name>.pool]), where task worktrees come from:\n\
 \x20 provider         \"treehouse\" (leased pre-warmed slots) or \"git\" (plain git worktrees)\n\
 \x20 lease, return    treehouse only: the lease and return commands, run from the primary\n\
