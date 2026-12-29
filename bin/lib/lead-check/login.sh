@@ -6,7 +6,8 @@
 at=$(dirname "${BASH_SOURCE[0]}")
 word=$(<"$at/login-word")
 token=$(gh auth token --hostname github.com 2>/dev/null)
-password=$(printf 'protocol=https\nhost=github.com\n\n' | gh auth git-credential get 2>/dev/null |
+# No printf into gh: one that ends before it reads its input would make printf print an error.
+password=$(gh auth git-credential get 2>/dev/null <<<$'protocol=https\nhost=github.com\n' |
   sed -n 's/^password=//p')
 
 gave="the word"
