@@ -32,8 +32,6 @@ pub struct Reference {
     pub shape: Shape,
 }
 
-pub const VERSION: u64 = 2;
-
 pub const DOOR: &str = "discord";
 
 pub const KINDS: &[KindRename] = &[
@@ -138,7 +136,7 @@ pub const REFERENCES: &[Reference] = &[
 pub const GENERATED: &str = "by team-model's rename table (crates/team-model); edit the table, then run teamd generate upcast-jq > bin/lib/upcast.jq";
 
 pub const ABOUT: &[&str] = &[
-    "The wire's door-neutral names, schema version 2: wire_upcast takes a ledger line of any version, 0, 1 or 2, to version 2's names and shapes, and passes a line already in them unchanged.",
+    "The wire's door-neutral names, schema version 2: wire_upcast takes a ledger line of any version to version 2's names and shapes, which every later version keeps, and passes a line already in them unchanged.",
     "It renames the line's kind, then each field the table renames on that kind, then makes each door reference, a string of digits or a whole number, the object {\"door\": \"discord\", \"id\": \"<digits>\"}; anything but an object with a string event it leaves as it is, and it writes no v.",
     "ledger_jq in bin/lib/ledger-read.sh includes it, and ledger_events in bin/lib/ledger.jq applies it after canonical_event, so the library's readers read version 2's names only.",
 ];

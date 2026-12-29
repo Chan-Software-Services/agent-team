@@ -23,12 +23,12 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `architecture.jq`: the architecture review's module, which includes `ledger.jq`: the steps table's rows read, the due rule, the status text, `team-sweep`'s finding, and the digest and its text, through `ledger_jq --include architecture`.
     - `branch-names.jq`: the workers' Bash deny rules matched against a branch's name as Claude Code matches them, a name without the matched words, and the slug a proposal's id gives, for `team-open`, which refuses such a name, and `team queue list`, which warns of such a proposal.
     - `broker_rules.py`: `command_rules.py`'s broker row, refusing a write-confined session's call to a broker outside its confinement that would write the host (`systemd-run`, a `systemctl` start, systemd's bus, a Docker host mount or bind volume, `docker cp` to the host), with no allowed way.
-    - `capacity.jq`: `capacity.json`'s settings, the worktrees held, readings of the machine and each task's use, the load average's judge, cost samples and estimates, reservations, launch and run admission, what a run holds, the relief's choice, stow and resume plans and their texts.
+    - `capacity.jq`: `capacity.json`'s settings, the worktrees held, readings of the machine and each task's use, the load average's judge, cost samples and estimates, the five reserved parts, launch and run admission, what a run holds, the relief's choice, stow and resume plans and their texts.
     - `channel-access.sh`: the bot's permissions in one Discord channel, worked out as Discord does from its roles and the channel's overwrites, and the doctor line reported from them, for the doctor's interview and assistant channel lines.
     - `chrome.sh`: the one lookup of a machine's Chrome, its executable and its app, which `team-doctor`'s `chrome` line, `team-tickets --graph`, the walk view and the browser `team-worker` names to a session all take.
     - `code`: the paths every tracked path matches.
     - `code-follow.sh`: the code checkout's follow, taken by each script that moves it (`team-merge`, `team-open`, `team-resume`): its lock, its fast-forward, then `bin/lib`'s Python modules compiled for the guards, its binaries built, `teamd service ensure` and the once-only moves into `teamd`.
-    - `command_rules.py`: `command-guard`'s rows, among them ops launch, role and login vars, coordinator commands, assistant acts and writes, topic GitHub writes, upload, force push, team home git and writes, cd to keys, gate delete, docker run, unread env and redirections, unplain base64 decodes.
+    - `command_rules.py`: `command-guard`'s rows, among them ops launch, role and login vars, coordinator commands, assistant acts, writes, browser, topic GitHub writes, upload, force push, team home git and writes, cd to keys, gate delete, docker run, unread env and redirections, unplain decodes.
     - `command_text.py`: a Bash command's code text (heredoc bodies out unless a shell may read one, `-c` strings and what is piped into a shell in) and the walk of each simple command it runs, past wrappers, into tools' strings, for `command_rules.py`; `team-tokens` takes its heredoc rule.
     - `compact-hold.sh`: the record of the coordinator's held auto-compaction, one file per session, written under its lock, and its log of each hold, tell, reminder, stow and release, for `bin/hooks/compact-hold` and `team-stowed`.
     - `confine-roots`: the roots every confined session but a write-confined one at ABI 3 has beside its own, one path per line: the team's machine state `~/.local/state/agent-team`, `~/.cargo` and `~/.cache/sccache`; guarded, and none may be in the team home, `~/.config/agent-team` or `~/.claude`.
@@ -95,6 +95,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `role-settings.jq`: how a role's settings are rendered from a checkout's `settings/`, its merge over the shared worker settings and its placeholders, for `team-worker` and `team-load-check --startup`.
     - `rootless-docker`: `install` gives the team's account a rootless Docker of its own on Linux, with no `sudo`, from Docker's archive at the version and hashes it pins, or says what Daniel runs first; `team-bootstrap` runs it.
     - `runs.sh`: the run table, an entry per heavy or test run, live while its lock is held, sourced by `team-heavy` and `team-capacity`.
+    - `sccache-server.sh`: the one sccache server of the team's Rust builds, a user unit in the team's slice with compile jobs worked out from the slice's CPU quota; sourced by `teamd.sh` (so by `team.sh`, and through it `tests/run`) and the rust toolkit's `rust-session`.
     - `session-purge.sh`: the deletion of what a background session left on this machine, its transcript and `<uuid>/` directory, its own MCP logs, its `session-env/` and `file-history/` directories, by its full uuid, which `team-ops-end` and the read session's end share.
     - `session_records.py`: `bin/hooks/session-records-guard`'s table of every session-record place of Claude Code, keyed by a session or job id or refused whole, and its rule for one path of a Read, Grep or Glob and for each path a Bash call's commands spell.
     - `shell-files.sh`: which files are shell files, and the tests' source files among them (under `tests/` but `tests/vendor/` and `tests/fixtures/`): the one rule `tests/run`, the git pre-commit hook and `shell_source.py` read.
@@ -102,7 +103,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `stall-limits.json`: the stall limits in seconds, `default`, `gate`, `ci_wait`, `ci_run` and `interview`, which `ledger.jq` imports as `stall_limits` and `team-sweep` reads for its floor without compiling `ledger.jq`.
     - `stow.sh`: `team-stow`'s steps, which `team-handoff` takes through `team-stow`: each task's branches checked and pushed, its `stowing` logged, its sessions stopped, its ops session ended, its `stowed`, `stow-step-failed` or `stow-failed` logged; and `team-stow --wait`'s wait.
     - `teamd.sh`: builds the binaries bash runs, for `team.sh`, `bin/team` and the tests (`teamd_path`), a follow of the code checkout (`teamd_prebuild`, `teamd_move`), `team-bootstrap` (`teamd_build`) and `team-doctor` (`teamd_stale`), and keeps the store linked worktrees take builds from.
-    - `temp-files.sh`: `team_mktemp`'s temporary files and directories, removed by the one EXIT trap however the script ends, a signal included, after its own exit action (`team_exit_trap`), and a task's session tmp path (`session_tmp_dir`); sourced by `team.sh`, and alone by `confine-session`.
+    - `temp-files.sh`: `team_mktemp`'s temporary paths, removed by the one EXIT trap however the script ends, after its own exit action (`team_exit_trap`), and a task's session tmp (`session_tmp_dir`) and tool caches (`session_cache_dir`); sourced by `team.sh`, alone by `confine-session`.
     - `test-names.jq`: the judge of whether a test command runs a whole test file or more, by `test-names.json`, for `team-heavy test`.
     - `test-names.json`: what names a test, one row per test runner, the wrappers passed over before a runner's words, and the commands not judged, each with why.
     - `test-router`: a worker session's shell prefix: it runs each call's line, under `team-heavy test` where the call starts with one of its project's test commands, by the rule its header states.
@@ -110,7 +111,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `ticket_graph.py`: draws a task's ticket list, as `team-tickets --json` prints it, as the self-contained HTML page of its dependency graph that `team-tickets --html` writes.
     - `time.jq`: `team-time`'s split of each task's time into phases, and its counts.
     - `tmp-leftovers`: the names of what the team's test runs leave in `/tmp` and `/var/tmp`, and a killed script's list of its temporary paths, one `<maker> <expression>` per line, the only names `team-janitor tmp` removes by, read from its own checkout.
-    - `tmp.sh`: `team-janitor tmp`'s sweep of the stale leftovers in `/tmp` and `/var/tmp` and its warning: the rules (type, owner, a list, task or gate name, age, no live process), the removal, each removal's line and day file, the reading of `/tmp`, `status` and the `tmp` notice.
+    - `tmp.sh`: `team-janitor tmp`'s sweep of stale leftovers in `/tmp` and `/var/tmp` and of closed tasks' tool caches in `~/.cache/agent-team/sessions`: its rules, the removal, each removal's line and day file, the reading of `/tmp`, `status`, and the warning with its `tmp` notice.
     - `tool-dirs`: the directories the tools of `tools.lock` are installed into, one `<os> <directory>` per line, written from the lock by `tools.jq` and held to it by `tests/repo.bats`; `team.sh` puts them on `PATH` at each script's start.
     - `tools.jq`: turns `tools.lock` into each tool's pin and install command for a machine, and into `tool-dirs`.
     - `tools.lock`: the tools `team-doctor` checks, pinned or with a minimum, and their source per OS (for treehouse, comment-check and no-mistakes, a GitHub release with each archive's checksum, or a fork's commit; for a download, such as shellcheck or uv, its publisher's archive with a checksum).
@@ -164,8 +165,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `spec/lease.qnt`: the lease's Quint spec, its seven invariants checked with Apalache by `tests/lease-spec`.
     - `src/bodies.rs`: the body store: a proposal's body written once under the team home's `proposals/`, named by its sha256, and its check.
     - `src/consults.rs`: the consults the ledger's `consulted` lines record, folded from the replay: each line's task, time, outcome and record, for `consult_list`.
-    - `src/findings.rs`: findings, a review's plain notes held in a review-notes proposal: recording, triage and the expiry 14 days after the review.
+    - `src/findings.rs`: findings, a review's plain notes in its review-notes and user-notes proposals: recording, triage and the expiry 14 days after the review.
     - `src/memory.rs`: memory filing, staged in `.scratch/memory-filing/`, the staged names and the directory reader, over the memory rules of `team-model/src/memory.rs`, which it re-exports.
+    - `src/numbers.rs`: the numbers of a project's notes look over a window: the tasks that fix review notes, their chains and what became of the notes.
     - `src/preferences.rs`: Daniel's preferences folded from the ledger's `preference` lines, and what a reading of their answer makes of each listed entry, with the cap on those set.
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.
     - `src/queue.rs`: the queue: the proposals ranked ready, waiting, opened and unranked, which `tasks/queue.md` projects.
@@ -196,7 +198,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, `consult_list` and `consult_check`, which checks a text's consult lines and logs its citations.
     - `src/day.rs`: `team day`'s verbs, `day_list`, `day_add`, `day_done`, `day_keep`, `day_drop` and `day_date`, each under one day lock, and each but `day_list` on Daniel's word at the command line or an assistant's `--from` their message; its tests are `tests/day.rs`.
     - `src/day_roll.rs`: the day's rule, run at each heartbeat mark on the lease holder and first by every day verb: it archives the ended day's thread, posts today's head with the 3-day questions and opens its thread; its tests are `tests/day_roll.rs`.
-    - `src/findings.rs`: `team findings`' verbs, record, triage and list.
+    - `src/findings.rs`: `team findings`' verbs, record, triage, list and numbers.
     - `src/lease.rs`: the lease verbs and the one reading the lease watch (`src/watch.rs`, which `teamd serve --no-lease-watch` turns off) takes each minute.
     - `src/memory.rs`: `team memory`'s verbs, collect, list, due, approve (`--topic`, `--standalone` or `--replace`), drop, regroup (`--map`), revise (`--dry-run`) and ticket.
     - `src/preferences.rs`: `team preference propose` and `settle`, Daniel's message read back, and `preferences.md` written from the ledger after each and at a start on the holder.
@@ -222,9 +224,23 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `README.md`, `SETUP.md`: what a stranger reads first, with the sentence Daniel types on a new machine, and the agent's entry point for "set up as host".
 - `roles/`: the role prompts each session's system prompt is appended with, one per role, the coordinator's, the assistant's and its read session's included; `team-worker` follows a planner's, builder's, reviewer's or topic's with its project's root `CLAUDE.md` and `AGENTS.md` at `origin/<base>`.
 - `rust-toolchain.toml`: the Rust toolchain every checkout builds with, its channel, profile and components, which rustup reads below the root and `team-doctor`'s `tool rust-toolchain` line checks.
-- `servers/`: the toolkits' and sessions' MCP servers, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, the link fetcher's page reader, and the packages of the effect toolkit's tests and the frontend toolkit's host, walk view and Vue fixture.
+- `servers/`: the toolkits' and sessions' MCP servers, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, the link fetcher's page reader, the prototype command `look.mjs`, and the packages the effect and frontend toolkits use.
   - `fetch-extract.mjs`: reads one page on stdin into one JSON object, its title, author, date and text, for `team fetch`, which runs it in a stage with no network.
   - `install`: puts them in the gitignored `servers/node_modules/`, and `lsp/`'s in `servers/lsp/node_modules/`, staged and swapped in together, as `team-bootstrap` does while `team-doctor`'s `servers` line fails.
+  - `look.mjs`: `look`, the command a session builds a prototype page with from a project's own styles, takes its labelled pictures, keeps the ones picked and sets the built screen beside them; its header is its `--help`.
+  - `look/`: its modules, one per subcommand and what they share:
+    - `allowed.mjs`: the elements and attributes a prototype's markup may have, which `markup.mjs` refuses by and `page.js` draws by.
+    - `build.mjs`: `look page`: the recipes, the app's files read at the named commit, and `page.json`.
+    - `common.mjs`: refusals, JSON, hashes, whole-file writes and the pinned packages.
+    - `compare.mjs`: `look compare`: the pairs, `compare.json` and `compare.md`, the picked side drawn again from what `pick.json` hashes.
+    - `markup.mjs`: reads `page.html` into the page's data, and names what it refuses.
+    - `page.js`: the script of the drawn page, the only one its headers let run.
+    - `pick.mjs`: `look pick`: the parts of the pick, `pick.json`'s hashes, taking over another pick, and `--drop`.
+    - `pictures.mjs`: the browser: a page's picture with what went wrong in it, the strip above a picture, and two pictures side by side.
+    - `server.mjs`: serves a page on the loopback at an address that works once, with the headers that keep it to its own data.
+    - `shoot.mjs`: `look shoot`: each picture of a list, written whole.
+    - `shots.mjs`: reads and checks `shots.json`, and names an entry's files.
+    - `styles.mjs`: a project's sheets as one text: Tailwind's compiler, a plain sheet's imports, Vue's scoped blocks, and the fonts and images inside.
   - `lsp/`: the `lsp` toolkit's language servers, `typescript-language-server` over TypeScript 6 and `pyright`, a package of its own beside TypeScript 7's, pinned by its `package-lock.json`, on no PATH.
   - `package.json` and `package-lock.json`: the packages and their pins, among them:
     - `@effect/platform-browser`: the Effect browser platform `foldkit` takes as a peer, for the effect toolkit's fixture Foldkit app.
@@ -239,19 +255,22 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `code-inspector-plugin`: the build plugin whose source attributes the fixture Vue app also writes, for the host's `attr` adapter.
     - `effect`: the Effect version whose exports the effect toolkit's test holds the `effect-v4` skill's trap table to.
     - `foldkit`: the framework of the effect toolkit's fixture app, which may run ahead of the one the Foldkit app the team builds pins.
-    - `linkedom`: the document `fetch-extract.mjs` reads a page into, which runs none of its scripts.
+    - `linkedom`: the document `fetch-extract.mjs` reads a page into, and `look/markup.mjs` a prototype's markup, which runs none of its scripts.
     - `mongodb`: the driver the prod-mongo server counts and checks its dumps with, at the version the pinned MongoDB MCP server installs.
-    - `playwright-core`: the engine API of the frontend toolkit's prototyping host and the browser toolkit's engine tiles, whose own installer fetches its pinned Chromium, Firefox and WebKit, never `servers/install`.
+    - `playwright-core`: the engine API of the frontend toolkit's prototyping host and the browser toolkit's engine tiles, and what `look.mjs` takes its pictures with, whose own installer fetches its pinned Chromium, Firefox and WebKit, never `servers/install`.
+    - `tailwindcss`: the compiler `look/styles.mjs` builds a Tailwind project's sheet with, for the classes a prototype uses.
     - `typescript`: TypeScript 7, which `effect-tsgo diagnostics` needs installed beside it, though `@effect/tsgo` declares no peer.
     - `vite`: the Vite that runs both fixture apps' dev servers, moved with an eye on the one that Foldkit app pins, which it may run ahead of.
     - `vite-plugin-vue-devtools`: the plugin that brings the Vue inspector to the fixture Vue app, the one Conventioner runs.
     - `vue`: the Vue version of the fixture Vue app.
     - `vue-router`: that app's router, whose current route the `vue` adapter reads.
     - `ws`: the walk view's WebSocket server.
-  - `prod-mongo/`: the prod-mongo toolkit's server body: its start and tools, the backups root's rules, `childEnv` and `scrubbed`, a dump's counts, the throwaway MongoDB a drill or a rehearsal restores a dump into, the snapshots that say what changed, by ids, and the undo it prepares for Daniel.
+  - `prod-mongo/`: the prod-mongo toolkit's server body: its tools, backups root rules, `childEnv`, `scrubbed`, dump counts, throwaway MongoDB, snapshots that say what changed, the undo for Daniel, the diff of two dumps, the project repository's reads and the integrity check's read-only rule.
 - `settings/`: worker settings: `worker.json` shared, one file per role layered on it; with the user settings, all a planner, builder, reviewer or topic session loads (`--setting-sources user`), none of its worktree's `.claude/`; `team-worker` fills in `@TEAM_CODE@`, `@TASK_DIR@` and `@WORKTREE@`.
   - `planner.json`, `reviewer.json`: each sets `promptCacheTtl` `"5m"` over `worker.json`'s `"1h"`, which the builder, ops and topic sessions keep, since a reviewer's or planner's cache is rarely read after five minutes (team home: `assistant/research/2026-12-16-prompt-cache-ttl-by-role.md`).
 - `sops/`: standing procedures.
+  - `assistant-browser.md`: the commands of the assistant's browser, which `roles/assistant.md` points at: opening and walking a page, a screenshot, a visible window and the stop.
+  - `assistant-production.md`: the assistant's steps for a production read, which `roles/assistant.md` points at: the toolkits, the start command, what each line of the read session means and the end.
   - `ci-only.md`: moving a project's whole test suite off the team's machine into required CI checks, only when its repository goes public on Daniel's word: the workflow's task, Daniel's steps at github.com, the proof and the registry edit.
   - `confinement.md`: what holds a write-confined session's writes and what does not: the kernel's write set, the scratch hook, the broker row, the ledger relay, ABI 2 and macOS, what a later program outside the domain trusts, and the session's rules.
   - `coordinator-manual.md`: what goes in a script, a coordinator skill, a brief template and the coordinator's manual, cheapest first, the manual's line and byte caps and what holds them down, and its no-task-number rule.
@@ -272,14 +291,15 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `platform-gotchas.md`: general rules about the tools the team runs on, which every brief but the ops one points at in the code checkout, never the team home; the retro proposes keeping it short, and each change Daniel approves lands through a PR on this repository.
   - `portability.md`: moving the team between machines.
   - `records-rewrite.md`: the cutover that rewrites the records repository's history with `team-records-rewrite`, each step Daniel's or the coordinator's.
-  - `resources.md`: the team's resources: the systemd user slices, `team-capacity install`, the placement of worker sessions and its gate, the checked assumptions, the readings per task, the learned costs, admission, the run table and its pass, pressure relief, runs' scopes, its doctor line.
-  - `tmp.md`: the team's temporary files: `team-janitor tmp`'s roots, rules and list and how a line is added, the session tmp and task-named scratch, what a run says and where, the warning, the heartbeat's step, the doctor's `tmp` line and the test seams.
+  - `resources.md`: the team's resources: the systemd user slices, `team-capacity install`, the placement of worker sessions and its gate, checked assumptions, readings per task, learned costs, what is reserved, admission, the run table and its pass, pressure relief, runs' scopes, its doctor line.
+  - `tmp.md`: the team's temporary files: `team-janitor tmp`'s roots, rules and list and how a line is added, the session tmp and task-named scratch, the sessions' tool caches, what a run says and where, the warning, the heartbeat's step, the doctor's `tmp` line and the test seams.
   - `topic-sessions.md`: the assistant's steps for a topic session, which `roles/assistant.md` points at: when to offer one, its open, its messages and its close.
   - `worker-events.md`: what a worker or the assistant does on an event few of its sessions meet, which its role points at: a send that finds two coordinators, a STOW, a resume, GitHub unreachable, a HOLD and a RESUME, and a `report` tool missing or not answered ("Report tool").
   - `zone.md`: Daniel's zone: `zone.json`, how scripts and Rust read it, each use of a machine's zone and whether it follows Daniel's, the rule for a new time, how the zone changes and the doctor's line.
 - `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render; `team-brief` puts Daniel's preferences for the project in for the `{{> preferences}}` line of each brief that has one.
   - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
   - `briefs/invented-examples/rule.md`: the rule that an example in a plan is invented, never copied from the records, and its check, which `team-brief` puts in for the `{{> invented-examples}}` line of `planner-feature`, `planner-interview`, `planner-research` and `builder-fix`.
+  - `briefs/memory-review.md`: the memory review's planner, who re-reads the due memories `team memory due --list` names and writes the changes file `team memory revise` applies.
   - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound, proof and machine-check duties; a path with no file leaves the line out.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
   - `briefs/spec-sections/sections.md`: the spec sections `team-tickets --check` requires, listed once, which `team-brief` puts in for the `{{> spec-sections}}` line of `planner-feature`, `planner-interview` and `builder-fix`, but for the team's own project's lines, left out for any other.
@@ -349,6 +369,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `leftovers.bash`: the `teardown_file` of every bats file, which ends the processes its tests left running and fails the file, naming the test, for one neither a helper nor bats starts that is still running after 10 seconds.
     - `opencode-driver.mjs`: calls the plugin directory `bin/lib/opencode-guard/` on one tool call as OpenCode 2 does, through `opencode-host.mjs`, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
     - `opencode-host.mjs`: loads an OpenCode 2 plugin directory as OpenCode 2.5.1 does (`server.js`, else `index.js`; a default `{id, setup}`; its `ctx` and `execute.before` hooks run in order), shared by `opencode-driver.mjs` and the doctor's fake OpenCode.
+    - `pick.bash`: a task's pick for the tests of what reads it: `make_pick` writes `pick/pick.json` alone, `picked` a pick with its list of pictures, `compared` its whole comparison, `differ` a difference in one, and `pair_names` lists the pairs' files.
     - `proof.bash`: the proof gate's fixtures for `team-next` and `team-merge`'s tests: a proof text, its commit pushed to the PR's branch, a consultant's audit logged, and a log of the `team proof` calls.
     - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths`, `tests/bound-kills`, `tests/bare-negations`, `tests/bounded-waits` and `tests/test-executables` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file, and a command run with a stderr that is a pipe nobody reads any more (`unread_stderr`).
@@ -359,6 +380,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `teamd-start.bash`: the start of a test's own `teamd serve` that both launchers source.
     - `warm-rules.bash`: the inputs of `command-guard`'s tests judged in forks of one Python a test that has the rule table loaded, on Linux alone: `warm_rules`, `real_rules` and `warm_rules_end`, and `WARM_RULES`, which says what a fresh `python3` judges too.
     - `warm-rules/`: the stand-in `python3` that hands the judge the guard's call and the real Python any other, and `judge.py`, the judge.
+  - `tests/layout-lines`: names each table row, over-long line and bullet out of order in a `LAYOUT.md`'s Layout section; `tests/repo.bats` runs it on this file, and the git pre-commit hook on a staged one the commit changes.
   - `tests/lease-spec`: checks `team-core`'s lease spec with `quint typecheck` and Apalache, each invariant in a run of its own at 6 steps, as CI's `rust` job does when a lease path changed, `writer.rs` among them; `--changed` checks only then.
   - `tests/lease-spec.bats`: runs `tests/lease-spec` on stub `quint`, `java` and `cargo`.
   - `tests/leftovers.bats`: what a bats file's tests leave running is ended before bats removes the run directory, and a test that left a process no helper starts is named.
@@ -375,12 +397,15 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/rust-tree-exceptions`: `team-core`'s direct machine calls and outside names, `teamd`'s direct file calls and spawns, its test files' own homes and starts, port impls in crates' tests, a count a file and kind, which `tests/rust-tree-rules` holds the tree to and review holds going down.
   - `tests/rust-tree-rules`: a step of `tests/run rust`: holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number that may be a real id, `team-model` to no I/O, and `team-core`, `teamd`, its tests' homes and crates' port impls to `tests/rust-tree-exceptions`.
   - `tests/rust-tree-rules.bats`: runs `tests/rust-tree-rules` on its fixture trees and on the checkout's own.
+  - `tests/sccache-server-live.bats`: the compile server's unit on the real user manager, on a port, cache and slice of its own with a stand-in compiler: its jobs, cgroup, life and memory limit; only with `AGENT_TEAM_LIVE_SYSTEMD=1`.
+  - `tests/sccache-server.bats`: `bin/lib/sccache-server.sh` on stubs of `systemctl`, `systemd-run` and `sccache`: the unit's job count and properties, when nothing is started, and a port another server holds.
   - `tests/shards`: splits the bats files into shards by their seconds in the timings, plans CI's count of shards from them (`plan`), and rewrites their Linux seconds from a CI run's shard jobs at its median speed (`update`), keeping the macOS ones; CI's `shard-plan` runs both.
   - `tests/shell-files.bats`: runs the readers of `bin/lib/shell-files.sh`'s rule over one tree and expects the same tests' source files from each, and holds the rule to its one home.
   - `tests/task-life.bats`: a whole task's life across the scripts.
   - `tests/team-check.bats`: `team check` through `bin/team` with no team home: this checkout is clean, a citation of no rule, the refusals' exits; the other problems are `team-model/tests/`' and `team-cli/tests/check.rs`'s, the symbol forms `team-cli/src/check/tests.rs`'s.
   - `tests/team-cli.bats`: `bin/team` on a stub `team`, a stale build and the real one: its arguments, `TEAM_CLI`'s refusal, `team status` with no service, `team sessions` against the test's own service with a stub `claude`, and each help level.
   - `tests/team-fetch.bats`: `team fetch` through `bin/team` with no `teamd`: the team home unchanged, the roles it refuses, the assistant's call past `command-guard`, the forms in `bin/team`'s header, and what `roles/assistant.md` and `sops/links.md` say of a link and its frames.
+  - `tests/team-findings-numbers.bats`: `team findings numbers` against the test's own `teamd serve`: its five lines and `--json` object over fixture ledger lines, and its refusals.
   - `tests/team-inbox-teamd.bats`: `bin/lib/inbox-rules` and `team inbox` against the test's own `teamd serve`: `waiting.md`, `--lines`, `--item`, `--json` and `--adopt` of a left `waiting.json`.
   - `tests/team-memory.bats`: `team memory` against the test's own `teamd serve`: collect, approve (the scan, `--rule`, `--replace`, the `checked` stamp), drop, ticket, revise's rule rows, regroup's print, edit and apply, check's exit statuses, and a start finishing a staged filing.
   - `tests/team-owe.bats`: `team owe` against the test's own `teamd serve`: add, done and renew with `team-current`'s grammar, list in each form, each list's session alone, a met condition closed `done`, and `team-current reconcile --migrate-requests`'s move of the lists' asks and owes.
@@ -400,7 +425,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/tests-run-clock.bats`: `tests/run bats --clock-ahead` on a checkout of its own: a date 30 days ahead fails a year ahead, a `wall-clock` test is not run, the files a change, a fixture or the clock run's own code touches, and the refusals.
   - `tests/tests-run-rust.bats`: `tests/run rust` on stub Rust tools: its steps, their stop, the missing tool, the jobs and wrapper it sets, `--tests`, `--changed` and `--list`.
   - `tests/timings.tsv`: each bats file's seconds on Linux in one CI run, and on macOS as the last CI run with macOS bats jobs had them, which `tests/shards` weighs it by on a local run, and on CI only when `shard-plan` cannot read the merge queue's latest successful run that landed.
-  - `tests/toolkits/`: the toolkits' Node tests.
+  - `tests/toolkits/`: the toolkits' Node tests, and those of `servers/fetch-extract.mjs` and `servers/look.mjs`.
   - `tests/vendor/`: bats-core, vendored, with the two patches its `VENDOR.md` describes.
   - `tests/wait-for-condition.bats`: `wait_for_condition` (`tests/helpers/common.bash`), the tests' shared bounded wait: its asks and pauses counted, its message when a wait runs out, `!`, `--alive` and its usage errors.
   - `tests/warm-rules.bats`: `tests/helpers/warm-rules.bash` through the unchanged `command-guard`: a warm answer is a fresh start's, one that differs fails its test, and no judge outlives its test.
@@ -416,11 +441,13 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `scripts/walk-view`: the walk view's command: a headless Chromium on a host with no screen, shown live on a web page that sends back what its viewer does; it starts and stops the view as a user unit and checks its Tailscale setup, which `team-doctor`'s `walk view` line runs.
     - `walk-view/`: the walk view's modules: its server, with the key and the one viewer, its browser, which pages may open, the unit's start, stop and status, the network check, the runtime and state directories, the view's own page and, in `try/`, the page a try of the view's delay is made on.
   - `learning-media/`: for Daniel's own session alone, quizzes, interactive explainers and Manim videos made in rounds with Daniel: the `media` command, each medium's kind under `lib/kinds/`, and the rounds doc; pieces live in Daniel's private media home, never in this repository.
+  - `look/`: on every planner's and topic session's launch but T0's, the `draw-options` skill, which draws a question of looks with `servers/look.mjs` and keeps Daniel's pick, and its evals.
   - `lsp/`: for the LSP trial's arm, a TypeScript and JavaScript server and a Python server, pinned in `servers/lsp/`, and a two-line session-start banner; no MCP server.
-  - `prod-mongo/`: for the ops role only, backups of Conventioner's production database into `~/conventioner-backups`, their restore drills, rehearsals of a release's migrations on a dump and undos prepared for Daniel, on the read user's connection string from 1Password.
+  - `prod-mongo/`: for the ops role only, backups of Conventioner's production database into `~/conventioner-backups`, restore drills, rehearsals of a release's migrations on a dump, undos for Daniel, diffs of two dumps and integrity checks, on the read user's connection string from 1Password.
   - `prod-read/`: for the ops role and the assistant's read session (`claude-assistant-read`) only, read-only access to Conventioner's production database through the pinned MongoDB MCP server, on a read-only Atlas user whose connection string comes from 1Password at server start.
   - `prod-write/`: for the ops role only, beside `prod-read`, document writes and index changes in Conventioner's production database through the pinned MongoDB MCP server, on a user that cannot drop or rename collections, every tool behind an ask rule.
   - `rust/`: for a planner, builder and reviewer writing Rust in agent-team's Cargo workspace, the `rust-core` skill, rust-analyzer as a language server for navigation only, a session-start banner and a hook giving the compiler's and clippy's findings after each Rust file edited; no MCP server.
+  - `screens/`: for a visual pass task's planner, the `judge-screens` skill, which pictures an app's screens with the project's scripted walk and reports what looks wrong, and the `screen-judge` agent, which judges a batch of pictures knowing nothing else; skills only, no MCP server.
   - `spec-review/`: the `spec-review` skill, two fresh readers of a task's spec and tickets, and `claims-check`, a fresh reader of a branch's prose against its code, which `team-worker` gives every delivering builder.
   - `vercel-read/`: for the ops role and the assistant's read session (`claude-assistant-read`) only, read-only access to Conventioner's two Vercel projects through the team's own MCP server, which sends only GET requests to a fixed set of endpoints on two project-scoped tokens from 1Password.
 

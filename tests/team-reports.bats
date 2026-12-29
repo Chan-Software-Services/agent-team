@@ -85,7 +85,7 @@ send() {
       expected=$(jq -cS .events "$fixture")
       assert_equal "$name: $(jq -c '[.id, .kind, .session]' <<<"$VERDICT") $(jq -cS '[.events[] | del(.report_id, .report_kind, .report_session)]' <<<"$VERDICT")" \
         "$name: $(jq -cn --arg id "$id" --arg kind "$(jq -r .kind "$fixture")" --arg session "$(session_of "$role")" '[$id, $kind, $session]') $expected"
-      assert_equal "$name: $(jq -cSs '[(map([.report_id, .report_kind, .report_session]) | unique), map(del(.ts, .v, .prev, .report_id, .report_kind, .report_session))]' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl"))" \
+      assert_equal "$name: $(jq -cSs '[(map([.report_id, .report_kind, .report_session]) | unique), map(del(.ts, .v, .writer, .prev, .report_id, .report_kind, .report_session))]' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl"))" \
         "$name: $(jq -cS --arg id "$id" --arg kind "$(jq -r .kind "$fixture")" --arg session "$(session_of "$role")" '[[[$id, $kind, $session]], .events]' "$fixture")"
     fi
   done
@@ -98,7 +98,7 @@ send() {
   assert_equal "$(jq -r .result.content[0].text <<<"$ANSWER")" \
     "recorded: {\"task\":\"T7\",\"event\":\"failed\",\"reason\":\"the toolchain will not install\",\"report_id\":\"$id\",\"report_kind\":\"failed\",\"report_session\":\"b0000001\"}"
   assert_equal "$(jq -r .result.isError <<<"$ANSWER")" false
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -cS --arg id "$id" 'del(.ts, .v, .prev) | .report_id == $id, del(.report_id)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -cS --arg id "$id" 'del(.ts, .v, .writer, .prev) | .report_id == $id, del(.report_id)')" \
     'true
 {"event":"failed","reason":"the toolchain will not install","report_kind":"failed","report_session":"b0000001","task":"T7"}'
   assert_equal "$(jq -c '[.task, .kind, .session, .name, .pending, .target, .next]' <<<"$VERDICT")" \

@@ -1382,13 +1382,14 @@ planner,reviewer dir ~/.local/state/agent-team/capacity
 planner,reviewer file ~/.local/state/agent-team/stacks.lock
 planner,reviewer file ~/.local/state/agent-team/capacity.lock
 planner,reviewer file ~/.local/state/agent-team/heavy.lock
-planner,reviewer env XDG_CACHE_HOME @SESSION_TMP@/cache
-planner,reviewer env npm_config_cache @SESSION_TMP@/cache/npm
-planner,reviewer env npm_config_store_dir @SESSION_TMP@/cache/pnpm-store
-planner,reviewer env GOMODCACHE @SESSION_TMP@/cache/go-mod
-planner,reviewer env CARGO_HOME @SESSION_TMP@/cache/cargo
-planner,reviewer env PIP_CACHE_DIR @SESSION_TMP@/cache/pip
-planner,reviewer env UV_CACHE_DIR @SESSION_TMP@/cache/uv
+planner,reviewer dir @SESSION_CACHE@
+planner,reviewer env XDG_CACHE_HOME @SESSION_CACHE@
+planner,reviewer env npm_config_cache @SESSION_CACHE@/npm
+planner,reviewer env npm_config_store_dir @SESSION_CACHE@/pnpm-store
+planner,reviewer env GOMODCACHE @SESSION_CACHE@/go-mod
+planner,reviewer env CARGO_HOME @SESSION_CACHE@/cargo
+planner,reviewer env PIP_CACHE_DIR @SESSION_CACHE@/pip
+planner,reviewer env UV_CACHE_DIR @SESSION_CACHE@/uv
 planner,reviewer env RUSTC_WRAPPER
 planner,reviewer env SCCACHE_SERVER_UDS @SESSION_TMP@/sccache.sock
 planner,reviewer env CODEGRAPH_TELEMETRY 0
@@ -1406,9 +1407,10 @@ planner,reviewer env RUSTUP_HOME ~/.rustup'
 }
 
 @test "confine-session write --role planner: keeps the planner's rows, resolves each placeholder, and writes role, writes and env" {
-  local wt
+  local wt cache
   role_box
   wt=$(realpath "$WT")
+  cache=$HOME/.cache/agent-team/sessions/$TASK/${SDIR##*/}
   role_write planner --task-dir "$OTHER1" --task-dir "$OTHER2"
   assert_equal "$status: $output: $stderr" "0: $PROGRAM: "
   assert_equal "$(jq -r .role "$SFILE")" planner
@@ -1416,10 +1418,10 @@ planner,reviewer env RUSTUP_HOME ~/.rustup'
     dir "$HOME/.chrome-devtools-axi/sessions/$TASK-planner" dir "$OTHER1" dir "$OTHER2" dir "$TEAM_HOME/tasks/$TASK/ui" \
     dir "$wt" dir "$HOME/.local/state/agent-team/stacks" dir "$HOME/.local/state/agent-team/capacity" \
     file "$HOME/.local/state/agent-team/stacks.lock" file "$HOME/.local/state/agent-team/capacity.lock" \
-    file "$HOME/.local/state/agent-team/heavy.lock")"
-  assert_equal "$(jq -c .env "$SFILE")" "$(jq -cn --arg t "$STMP" --arg h "$HOME" '{XDG_CACHE_HOME: "\($t)/cache",
-    npm_config_cache: "\($t)/cache/npm", npm_config_store_dir: "\($t)/cache/pnpm-store", GOMODCACHE: "\($t)/cache/go-mod",
-    CARGO_HOME: "\($t)/cache/cargo", PIP_CACHE_DIR: "\($t)/cache/pip", UV_CACHE_DIR: "\($t)/cache/uv", RUSTC_WRAPPER: "",
+    file "$HOME/.local/state/agent-team/heavy.lock" dir "$cache")"
+  assert_equal "$(jq -c .env "$SFILE")" "$(jq -cn --arg t "$STMP" --arg c "$cache" --arg h "$HOME" '{XDG_CACHE_HOME: $c,
+    npm_config_cache: "\($c)/npm", npm_config_store_dir: "\($c)/pnpm-store", GOMODCACHE: "\($c)/go-mod",
+    CARGO_HOME: "\($c)/cargo", PIP_CACHE_DIR: "\($c)/pip", UV_CACHE_DIR: "\($c)/uv", RUSTC_WRAPPER: "",
     SCCACHE_SERVER_UDS: "\($t)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($h)/.cache/ms-playwright",
     RUSTUP_HOME: "\($h)/.rustup"}')"
   # The rest of the file is today's, version 1 still, and the job tmp joins only by job.
@@ -1427,7 +1429,7 @@ planner,reviewer env RUSTUP_HOME ~/.rustup'
     --arg team "$(realpath "$TEAM_HOME")" --arg worktree "$wt" --arg git "$GIT" --arg tmp "$STMP" \
     '{version: 1, task: $task, home: $home, kept: [$team, ($home + "/.config/agent-team"), ($home + "/.claude")], worktree: $worktree, git_dir: $git, session_tmp: $tmp}')"
   # What it made: each directory mode 700.
-  assert_equal "$(stat -c %a "$wt/.scratch" "$STMP" "$STMP/cache" "$TEAM_HOME/tasks/$TASK/ui" \
+  assert_equal "$(stat -c %a "$wt/.scratch" "$STMP" "$cache" "$TEAM_HOME/tasks/$TASK/ui" \
     "$HOME/.chrome-devtools-axi" "$HOME/.chrome-devtools-axi/sessions" "$HOME/.chrome-devtools-axi/sessions/$TASK-planner" | tr '\n' ' ')" \
     "700 700 700 700 700 700 700 "
   assert_equal "$(find "$SDIR" -mindepth 1 | LC_ALL=C sort)" "$PROGRAM
@@ -1449,15 +1451,17 @@ $SFILE"
   assert_equal "$status: $stderr" "0: "
   assert_equal "$(jq -c '[.role, .writes, .env]' "$SFILE")" "[\"topic\",$(pairs dir "$wt/.scratch" dir "$STMP" file /dev/null \
     tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$TASK-topic" dir "$TEAM_HOME/tasks/$TASK/ui"),{}]"
-  # A topic's session tmp is made, and no cache under it, since it has no cache variable.
-  [[ -d $STMP && ! -e $STMP/cache ]]
+  # A topic's session tmp is made, and no folder for caches, since no row of its names
+  # @SESSION_CACHE@.
+  [[ -d $STMP && ! -e $HOME/.cache/agent-team/sessions ]]
   rm -rf "${STMP:?}"
   role_write reviewer --task-dir "$OTHER1"
   assert_equal "$status: $stderr" "0: "
   assert_equal "$(jq -c '[.role, .writes]' "$SFILE")" "[\"reviewer\",$(pairs dir "$wt/.scratch" dir "$STMP" file /dev/null \
     tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$TASK-reviewer" dir "$wt" dir "$HOME/.local/state/agent-team/stacks" \
     dir "$HOME/.local/state/agent-team/capacity" file "$HOME/.local/state/agent-team/stacks.lock" \
-    file "$HOME/.local/state/agent-team/capacity.lock" file "$HOME/.local/state/agent-team/heavy.lock")]"
+    file "$HOME/.local/state/agent-team/capacity.lock" file "$HOME/.local/state/agent-team/heavy.lock" \
+    dir "$HOME/.cache/agent-team/sessions/$TASK/${SDIR##*/}")]"
   assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 13
   # Today's write, with no --role, has none of the three keys and no Chrome server, which a
   # second write takes away.
@@ -1487,7 +1491,7 @@ $SFILE"
   assert_equal "$stderr" "confine-session: left $OTHER2 out of the planner's write set, since it is missing"
   run -0 jq -r '.writes[].path' "$SFILE"
   [[ $output == *"$OTHER1"* && $output != *"$OTHER2"* ]]
-  assert_equal "${#lines[@]}" 13
+  assert_equal "${#lines[@]}" 14
 }
 
 # A copy of the writer and its wrapper as they meet a Mac: the write sets' /proc row names
@@ -1664,6 +1668,57 @@ await import(pathToFileURL('$SERVER').href);"
   [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $BOX/made ]]
 }
 
+@test "confine-session write --role: each tool cache of a planner and a reviewer is in a folder of its own session's on disk, and the owner's caches and another session's folder are refused" {
+  needs_writes
+  local role program own other path names='XDG_CACHE_HOME npm_config_cache npm_config_store_dir GOMODCACHE CARGO_HOME PIP_CACHE_DIR UV_CACHE_DIR'
+  local caches=$HOME/.cache/agent-team/sessions
+  role_box
+  mkdir -p "$HOME/.cargo/registry" "$HOME/.cache/sccache"
+  for role in planner reviewer; do
+    program=$HOME/.config/agent-team/confine/$TASK/$role.agent-team/bash
+    own=$caches/$TASK/$role.agent-team
+    SDIR=${program%/*} role_write "$role"
+    assert_equal "$status: $stderr" "0: "
+    # As the session meets it: the value each tool reads, and a write there as the tool makes it.
+    run --separate-stderr env -C "$WT" "$program" "for name in $names; do
+      mkdir -p \"\${!name}\" && touch \"\${!name}/made\" && echo \"\${!name}\"; done"
+    assert_equal "$status: $stderr" "0: "
+    assert_equal "$output" "$(printf '%s\n' "$own" "$own"/{npm,pnpm-store,go-mod,cargo,pip,uv})"
+    [[ -e $own/cargo/made && ! -e $STMP/cache ]]
+    assert_equal "$(stat -c %a "$own" "$caches/$TASK" "$caches" | tr '\n' ' ')" "700 700 700 "
+  done
+  # The reviewer's shell, the last written, against the owner's caches, the planner's folder of the
+  # same task and another task's.
+  other=$caches/T8/planner.agent-team
+  mkdir -p "$other"
+  for path in "$HOME/.cargo/registry" "$HOME/.cache/sccache" "$HOME/.cache" "$caches/$TASK/planner.agent-team" "$caches/$TASK" "$other"; do
+    run --separate-stderr env -C "$WT" "$program" "touch $path/refused"
+    [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $path/refused ]]
+  done
+}
+
+@test "confine-session write --role: a link or a file at the task's folder of tool caches is refused and named, before anything is made, and a topic's launch is not" {
+  role_box
+  local caches=$HOME/.cache/agent-team/sessions target=$BOX/target role
+  mkdir -p "$caches" "$target"
+  ln -s "$target" "$caches/$TASK"
+  for role in planner reviewer; do
+    role_write "$role"
+    assert_equal "$status: $stderr" "1: confine-session: $caches/$TASK is a link, no directory or another user's"
+    assert_equal "$(find "$target" -mindepth 1)" ""
+    [[ ! -e $SDIR && ! -e $STMP ]]
+  done
+  # No row of a topic's names the folder.
+  role_write topic
+  assert_equal "$status: $stderr" "0: "
+  assert_equal "$(find "$target" -mindepth 1)" ""
+
+  rm "$caches/$TASK"
+  : >"$caches/$TASK"
+  role_write planner
+  assert_equal "$status: $stderr" "1: confine-session: $caches/$TASK is a link, no directory or another user's"
+}
+
 @test "confine-session write --role: a topic session, which may write neither capacity.lock nor the run table, reads the table under that lock with status and cleans nothing" {
   needs_writes
   role_box
@@ -1678,7 +1733,7 @@ await import(pathToFileURL('$SERVER').href);"
   [[ $status -ne 0 && $stderr == *"Permission denied"* ]]
   run --separate-stderr env -C "$WT" "$PROGRAM" "$REPO_ROOT/bin/team-capacity status --stored --json"
   assert_equal "$status: $stderr" "0: "
-  assert_equal "$(jq -c '[.schema, .reserved.heavy_runs]' <<<"$output")" '["team-capacity/1",0]'
+  assert_equal "$(jq -c '[.schema, .reserved.runs]' <<<"$output")" '["team-capacity/1",0]'
   [[ -f $state/capacity/runs/000000000000/lock ]]
 }
 

@@ -214,9 +214,9 @@
 # offline. A ticket branch that exists already (an unintegrated ticket worktree returned at a
 # close) is moved to the task branch's tip when the tip holds its head, said on stderr, and
 # refused when it has commits the task branch lacks. Then the task directory, refused as above
-# when git does not ignore it, takes a copy of the task worktree's spec.md, scope.txt, tickets/
-# and build-notes/ (each that exists), and worktree-added is appended with ticket, base the task
-# branch and base_sha the tip the branch was cut from. Prints {task, project, branch, base,
+# when git does not ignore it, takes a copy of the task worktree's spec.md, scope.txt, tickets/,
+# build-notes/ and pick/ (each that exists), and worktree-added is appended with ticket, base the
+# task branch and base_sha the tip the branch was cut from. Prints {task, project, branch, base,
 # base_sha, worktree, task_dir, ticket} as JSON; a half-open run is finished by running it again.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers.
@@ -1148,14 +1148,14 @@ if [[ -n $resume ]]; then
   # The overlap with other tasks was judged when this one opened.
   exit 0
 elif [[ -n $ticket ]]; then
-  # The ticket's builder starts from what the task knows: the spec, the scope, the tickets and the
-  # build notes of every ticket integrated so far.
+  # The ticket's builder starts from what the task knows: the spec, the scope, the tickets, the
+  # build notes of every ticket integrated so far and the picked look, pictures included.
   from=$task_worktree/$task_dir
   for name in spec.md scope.txt; do
     [[ ! -f $from/$name ]] || cp -p -- "$from/$name" "$worktree/$task_dir/$name" ||
       die "cannot copy $from/$name into $worktree/$task_dir"
   done
-  for name in tickets build-notes; do
+  for name in tickets build-notes pick; do
     [[ ! -d $from/$name ]] || rsync -a --delete -- "$from/$name/" "$worktree/$task_dir/$name/" ||
       die "cannot copy $from/$name into $worktree/$task_dir"
   done

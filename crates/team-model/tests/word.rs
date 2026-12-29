@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use team_model::error::{Class, IdReason, Reason};
-use team_model::event::{Event, EventKind};
+use team_model::event::{Event, EventKind, Recorded};
 use team_model::ids::{ActKey, AskId, DoorRef, TaskId, Ts, WORD_KINDS, WordId};
 use team_model::word::{TABLE, WordInput, WordRefusal, WordState, Words, transition};
 
@@ -21,6 +21,7 @@ fn event(task: &str, kind: &str, fields: &Value) -> Result<Event, String> {
     Ok(Event {
         ts: Ts::new("2026-12-07T10:00:00Z").map_err(|error| error.to_string())?,
         task: TaskId::new(task).map_err(|error| error.to_string())?,
+        writer: Recorded::NotRecorded,
         kind: EventKind::read(kind, fields).map_err(|error| error.to_string())?,
     })
 }

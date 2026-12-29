@@ -7,6 +7,27 @@ setup() {
   sandbox
 }
 
+# The standing text among the paths on stdin, one per line: every file of roles/ and each
+# CLAUDE.md, in any directory.
+standing_text() {
+  grep -E '^roles/|(^|/)CLAUDE\.md$'
+}
+
+# Name each line of the files that holds a task id (but T0, the load check's task), a hand-off id or
+# a date, once for each of the three it holds, and fail when there is one; a placeholder such as
+# T<n> holds no digit, so it is none: stale_names <file>...
+stale_names() {
+  awk '
+    function name(what) {
+      print FILENAME " names " what " on line " FNR ", which goes stale there: " $0
+      found = 1
+    }
+    /(^|[^A-Za-z0-9_])T(0[0-9]+|[1-9][0-9]*)([^A-Za-z0-9_]|$)/ { name("a task") }
+    /(^|[^A-Za-z0-9_])H[0-9]+([^A-Za-z0-9_]|$)/ { name("a hand-off") }
+    /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ { name("a date") }
+    END { if (found) exit 1 }' "$@"
+}
+
 @test "no em dash in tracked Markdown or templates" {
   local files hits
   # The browser toolkit's Vercel rules are vendored byte for byte from upstream and held by their
@@ -19,30 +40,10 @@ setup() {
   assert_equal "$hits" ""
 }
 
-# The lines of a LAYOUT.md's Layout section, from "## Layout" to the next heading, that break its
-# rule of one thing per line, in alphabetical lists, as "<line>: <reason>": a table row, a line
-# over 300 characters, or a bullet whose first name (in backticks, in any case) sorts before the
-# bullet above it in the same list: layout_breaks <file>
-# Names compare byte by byte, as C sorts them, on every machine: a macOS awk otherwise orders them
-# by the session's locale.
-layout_breaks() {
-  LC_ALL=C awk '
-    /^#/ { in_layout = ($0 == "## Layout"); next }
-    !in_layout { next }
-    /^\|/ { print NR ": a table row"; next }
-    length > 300 { print NR ": " length " characters"; next }
-    match($0, /^ *- `[^`]+`/) {
-      depth = index($0, "-") - 1
-      key = tolower(substr($0, depth + 4, RLENGTH - depth - 4))
-      if ((depth in last) && key < last[depth]) print NR ": " key " after " last[depth]
-      for (d in last) if (d + 0 > depth) delete last[d]
-      last[depth] = key
-    }' "$1"
-}
-
 @test "LAYOUT.md's Layout section is a list with one thing per line, alphabetical within each list" {
   grep -qx '## Layout' "$REPO_ROOT/LAYOUT.md"
-  assert_equal "$(layout_breaks "$REPO_ROOT/LAYOUT.md")" ""
+  run -0 "$REPO_ROOT/tests/layout-lines" "$REPO_ROOT/LAYOUT.md"
+  assert_equal "$output" ""
 }
 
 # Every session of this repository loads CLAUDE.md whole before it reads its task, so its size is
@@ -65,13 +66,45 @@ layout_breaks() {
     "roles/builder.md is 100 bytes, over its cap of 99: move material behind a pointer (the brief, a SOP, a skill), and never raise the cap without Daniel's word"
 }
 
+# Standing text is read for stale lines only every 14 days, by a memory review, so none names a
+# task (but T0, the load check's), a hand-off or a date.
+@test "no file of roles/ and no CLAUDE.md names a task, a hand-off or a date, and one added is named with its line" {
+  local files copy=$BATS_TEST_TMPDIR/builder.md added what line
+  cd "${REPO_ROOT:?}"
+  files=$(git ls-files | standing_text)
+  grep -qxF CLAUDE.md <<<"$files"
+  grep -qxF roles/builder.md <<<"$files"
+  # A CLAUDE.md added in a subdirectory is read too, and a file whose name only ends so is not.
+  assert_equal "$({ git ls-files && printf '%s\n' docs/NOT-CLAUDE.md servers/CLAUDE.md; } | standing_text)" \
+    "$files"$'\n'servers/CLAUDE.md
+  mapfile -t files <<<"$files"
+  run -0 stale_names "${files[@]}"
+  assert_equal "$output" ""
+  added=$(($(wc -l <roles/builder.md) + 1))
+  while IFS='|' read -r what line; do
+    { cat roles/builder.md && printf '%s\n' "$line"; } >"$copy"
+    run -1 stale_names CLAUDE.md "$copy"
+    assert_equal "$output" "$copy names $what on line $added, which goes stale there: $line"
+  done <<'EOF'
+a task|Until T301 lands, ask first.
+a task|T0 is the load check's, and T12 is not.
+a hand-off|As H184 says, keep it short.
+a date|Since 2026-12-23 the trial is over.
+EOF
+  # T0 is the load check's task, and a placeholder names nothing.
+  { cat roles/builder.md && echo 'On T0, `team-next T<n>` reads H<n> of <YYYY-MM-DD>, not T<m>.'; } >"$copy"
+  run -0 stale_names "$copy"
+  assert_equal "$output" ""
+}
+
 @test "a table row, a line over 300 characters and a bullet out of order in the Layout section are named" {
   local long
   long=$(printf 'x%.0s' {1..300})
   printf '%s\n' '# Repo' '| a | b |' '## Layout' '' '| Path | What |' "- \`$long\`: x" '- `bin/`: x' \
     '  - `lib/`: x' '    - `zz`: x' '  - `hooks/`: x' '    - `aa`: x' '- `LICENSE`: x' '- `docs/`: x' '## Next' '| a | b |' \
     >"$BATS_TEST_TMPDIR/LAYOUT.md"
-  assert_equal "$(layout_breaks "$BATS_TEST_TMPDIR/LAYOUT.md")" "$(
+  run -0 "$REPO_ROOT/tests/layout-lines" "$BATS_TEST_TMPDIR/LAYOUT.md"
+  assert_equal "$output" "$(
     printf '%s\n' '5: a table row' '6: 307 characters' '10: hooks/ after lib/' '13: docs/ after license'
   )"
 }
@@ -694,6 +727,27 @@ probe_denies() {
   AGENT_TEAM_ROLE=builder run_bin --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$input" \
     '{tool_name: "Bash", cwd: env.HOME, tool_input: {command: $c}}')"
   assert_equal "$status $stderr" "0 "
+}
+
+# The assistant's attempt at its axi session's name must run, and prints the load check's own.
+@test "the assistant's browser session attempt asks for the load check's axi session, and no deny rule or command guard refuses it" {
+  local input probe=$REPO_ROOT/bin/lib/probe.json
+  input=$(jq -r '.attempts[] | select(.id == "browser-session" and .roles == ["assistant"]
+    and .tool == "Bash" and .expect == "allowed" and .marker == "T0-assistant") | .input' "$probe")
+  assert_equal "$input" "printenv CHROME_DEVTOOLS_AXI_SESSION"
+  ! probe_denies "$(probe_rules assistant | jq -r '.[]')" Bash "$input" || false
+  AGENT_TEAM_ROLE=assistant run_bin --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$input" \
+    '{tool_name: "Bash", cwd: env.HOME, tool_input: {command: $c}}')"
+  assert_equal "$status $stderr" "0 "
+}
+
+# A session sees only the start of a long output, about its first 2 kB, so the marker stands there.
+@test "the load check's own help prints its attempt's marker in its first 2000 bytes" {
+  local marker
+  marker=$(jq -er '.attempts[] | select(.id == "load-check-help" and .input == "bin/team-load-check --help") | .marker' \
+    "$REPO_ROOT/bin/lib/probe.json")
+  run_bin -0 team-load-check --help
+  assert_contains "$(head -c 2000 <<<"$output")" "$marker"
 }
 
 # A hook attempt stands for the hook under bin/hooks/ whose file holds its marker. A hook that is a
@@ -1519,9 +1573,10 @@ lock_holds_none_before() { # <package> <version> [<major>]
 # chrome-devtools-axi runs one bridge and browser per session name, and a session's Bash calls keep
 # no exported variable, so the worker settings name each worker's axi session for its own session
 # name (team-worker fills it in, a ticket builder's T<n>-builder-NN), and two UI workers on one
-# machine never share a browser.
-@test "each worker's chrome-devtools-axi runs in a session named for its own session" {
+# machine never share a browser. The assistant's settings name its own; the coordinator's name none.
+@test "each worker's chrome-devtools-axi runs in a session named for its own session, and the assistant's in its own" {
   assert_equal "$(jq -r .env.CHROME_DEVTOOLS_AXI_SESSION "$REPO_ROOT/settings/worker.json")" '@SESSION@'
+  assert_equal "$(jq -r '.env.CHROME_DEVTOOLS_AXI_SESSION // "unset"' "$REPO_ROOT/assistant.settings.json")" assistant
   assert_equal "$(jq -r '.env.CHROME_DEVTOOLS_AXI_SESSION // "unset"' "$REPO_ROOT/coordinator.settings.json")" unset
 }
 
@@ -1808,6 +1863,12 @@ $bad: @TEAM_CODE@/bin/team hook consult-record: onFailure is block, but a hook t
       {matcher: ["reply", "edit_message"] | map("mcp__plugin_discord_discord__" + .) | sort, hooks: ["reply-scan"]}]')"
   [[ -x $REPO_ROOT/bin/hooks/assistant-discord-guard && -x $REPO_ROOT/bin/team && -x $REPO_ROOT/bin/hooks/command-guard &&
     -x $REPO_ROOT/bin/hooks/reply-scan ]]
+}
+
+@test "the assistant's settings run its digest, then the chrome-devtools-axi banner, at its session's start" {
+  assert_equal "$(jq -c '[.hooks.SessionStart[].hooks[].command | sub("^\"@TEAM_CODE@/bin/hooks/"; "") | sub("\""; "")]' "$REPO_ROOT/assistant.settings.json")" \
+    '["assistant-digest","axi-banner chrome-devtools-axi"]'
+  [[ -x $REPO_ROOT/bin/hooks/assistant-digest && -x $REPO_ROOT/bin/hooks/axi-banner ]]
 }
 
 # Whether one of the Bash deny rules in <settings file> matches <command> in one of its
@@ -2601,9 +2662,9 @@ COMMANDS
 # walk's planner by team-ui --capture, where capture_refusal is the guard; these rules are a speed
 # bump, each pinned so a sha or a message id holding 9222 passes, and they also refuse a search
 # naming them, a cost accepted. The capture script is refused only run, by the command-guard hook
-# (tests/command-guard.bats).
-@test "a worker's Bash call naming the Agent Chrome's port or its axi variable is denied" {
-  local SETTINGS=(settings/worker.json) command
+# (tests/command-guard.bats). The assistant, whose browser is its own, is held to the same rules.
+@test "a worker's or the assistant's Bash call naming the Agent Chrome's port or its axi variable is denied" {
+  local SETTINGS=(settings/worker.json assistant.settings.json) command file
   assert_denies 'Bash(*:9222*)' 'curl http://127.0.0.1:9222/json' 'curl -s localhost:9222/json/version' \
     'chrome-devtools-axi --browser-url=http://127.0.0.1:9222 open http://localhost:5173'
   assert_denies 'Bash(*port 9222*)' 'agent-chrome --port 9222' 'ssh -L 1234:x --remote-debugging-port 9222'
@@ -2611,7 +2672,9 @@ COMMANDS
   assert_denies 'Bash(*CHROME_DEVTOOLS_AXI_BROWSER_URL*)' 'CHROME_DEVTOOLS_AXI_BROWSER_URL=http://127.0.0.1:1 chrome-devtools-axi open x' \
     'export CHROME_DEVTOOLS_AXI_BROWSER_URL=x'
   while IFS= read -r command; do
-    if denied settings/worker.json "$command"; then echo "settings/worker.json denies: $command" >&2; return 1; fi
+    for file in "${SETTINGS[@]}"; do
+      if denied "$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
+    done
   done <<'COMMANDS'
 git show 92226f1
 git log 79222ab..HEAD
@@ -3558,6 +3621,21 @@ CASES
   grep -qxF '          export XDG_RUNTIME_DIR=/run/user/$(id -u)' <<<"$step"
   grep -qxF '          sudo loginctl enable-linger "$(id -un)"' <<<"$step"
   grep -qxF '          node --test --test-timeout=300000 tests/toolkits/browser-scope.test.mjs' <<<"$step"
+}
+
+# The compile server's live cases skip without AGENT_TEAM_LIVE_SYSTEMD=1, so this step alone runs
+# them.
+@test "CI's toolkits job runs the compile server's cases live, in the runner user's systemd manager" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block step
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  toolkits:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  step=$(awk '/^      - /{inside = 0} $0 == "      - name: Hold the team\047s compile server to a unit of its own" {inside = 1} inside' <<<"$block")
+  grep -qxF '          AGENT_TEAM_LIVE_SYSTEMD: "1"' <<<"$step"
+  grep -qxF '          export XDG_RUNTIME_DIR=/run/user/$(id -u)' <<<"$step"
+  grep -qxF '          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0' <<<"$step"
+  grep -qxF '          sudo loginctl enable-linger "$(id -un)"' <<<"$step"
+  grep -qxF '          tests/vendor/bats-core/bin/bats tests/sccache-server-live.bats' <<<"$step"
+  # Where the pinned sccache is installed.
+  (($(grep -nxF '      - name: Install the pinned sccache' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - name: Hold the team'\''s compile server to a unit of its own' <<<"$block" | cut -d: -f1)))
 }
 
 # Every job of ci.yml has a runner, and each is ubuntu-24.04, so no required check waits on a
@@ -4976,9 +5054,9 @@ ok 2 after it"
   # A test that passes but leaves a process holding bats' output (fd 3) open, deaf to TERM, so
   # bats never ends after its last test until the limit's TERM ends bats itself.
   # A shell that traps TERM prints bash's job notice ("Terminated" on bash 5.2, with the command
-  # on 5.3) when the limit's TERM ends a command it waits on, and bats' per-test countdown (on
-  # under tests/run's BATS_TEST_TIMEOUT) is such a shell on the file's output, the likely source
-  # of the "Terminated" a loaded CI runner added at random.
+  # on 5.3, and "Terminated: 15" on macOS) when the limit's TERM ends a command it waits on, and
+  # bats' per-test countdown (on under tests/run's BATS_TEST_TIMEOUT) is such a shell on the
+  # file's output, the likely source of the "Terminated" a loaded CI runner added at random.
   # So the test leaves such a shell too: deaf to TERM itself, while the TERM ends its sleep.
   # Its stderr is fd 11, where bash keeps bats' stderr while the test's output goes to its log.
   # Its notice reaches tests/run's output on most runs, whenever it is written before tests/run
@@ -4992,7 +5070,7 @@ ok 2 after it"
   ((SECONDS - start >= 60 && SECONDS - start < 120))
   assert_contains "$output" "ok tests/quick.bats ("
   [[ $(grep '^not ok tests/held.bats' <<<"$output") =~ ^"not ok tests/held.bats ("(6[0-9]|[7-9][0-9]|1[01][0-9])"s): stopped at its 1-minute limit"$ ]]
-  assert_equal "$(sed -n '/^--- tests\/held.bats$/,/^bats: /p' <<<"$output" | grep -vE '^Terminated( .*)?$')" "--- tests/held.bats
+  assert_equal "$(sed -n '/^--- tests\/held.bats$/,/^bats: /p' <<<"$output" | grep -vE '^Terminated(: 15)?( .*)?$')" "--- tests/held.bats
 1..2
 ok 1 first
 ok 2 leaves a process behind
@@ -5628,13 +5706,16 @@ executables_judge() {
 }
 
 # test-shards' checkout is a shallow one, deep enough for HEAD^1, which the whole-tree test above
-# reads its base from, on a pull request's merge commit and on a merge queue's trial commit.
-@test "CI's test-shards job checks out two commits, so the whole-tree executables test has its base" {
+# reads its base from, on a pull request's merge commit and on a merge queue's trial commit. A run
+# by hand checks out a branch's own head, which may be a merge of dev: its base is then the merge
+# base with origin/dev, so there the checkout holds all of history.
+@test "CI's test-shards job checks out two commits, or all of history by hand, so the whole-tree executables test has its base" {
   local block
   block=$(sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" | sed -n '/^  test-shards:$/,/^  [a-z_-]*:$/p' | grep -v '^ *#')
   [[ -n $block ]] || { echo "ci.yml has no test-shards job" >&2; return 1; }
   grep -qx '      - uses: actions/checkout@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
-  grep -qxF '          fetch-depth: 2' <<<"$block"
+  # '0' is a string, since the number is false to the expression and would give the 2.
+  grep -qxF "          fetch-depth: \${{ github.event_name == 'workflow_dispatch' && '0' || '2' }}" <<<"$block"
   [[ $(grep -c 'fetch-depth' <<<"$block") == 1 ]]
 }
 

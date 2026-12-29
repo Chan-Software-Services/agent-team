@@ -305,7 +305,7 @@ assert_nothing_written() {
   # Its own skillOverrides keep the synced docs skill off, which steers a session to the Claude
   # Docs connector the launch denies.
   assert_equal "$(jq -r '.skillOverrides["anthropic-skills:docs"]' "$settings")" off
-  assert_equal "$(jq -c '.env | del(.AGENT_TEAM_ROLE, .DISCORD_STATE_DIR, .DISCORD_ACCESS_MODE)' "$REPO_ROOT/assistant.settings.json")" \
+  assert_equal "$(jq -c '.env | del(.AGENT_TEAM_ROLE, .DISCORD_STATE_DIR, .DISCORD_ACCESS_MODE, .CHROME_DEVTOOLS_AXI_SESSION)' "$REPO_ROOT/assistant.settings.json")" \
     "$(jq -c '.env | del(.AGENT_TEAM_ROLE)' "$coordinator")"
   assert_equal "$(jq -c '[has("model"), has("effortLevel"), has("autoCompactWindow"), (.env | has("CLAUDE_CODE_AUTO_COMPACT_WINDOW"))]' "$settings")" \
     '[false,false,false,false]'
@@ -315,6 +315,25 @@ assert_nothing_written() {
   # Its one plugin directory is its own, never the coordinator's skills.
   assert_equal "$(jq -c '[indices("--plugin-dir")[] as $i | .[$i + 1]]' <<<"$argv")" \
     "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/plugins/assistant-skills"]')"
+}
+
+# The hooks of a settings file's SessionStart, each with its timeout, in order: session_start <file>
+session_start() {
+  jq -c '[.hooks.SessionStart[].hooks[] | [.command, .timeout]]' "$1"
+}
+
+@test "its settings give its browser an axi session of its own, print the axi banner after the digest, and deny the Agent Chrome's port and axi variable" {
+  run_bin -0 claude-assistant
+  local settings=$state/assistant.settings.json command
+  assert_equal "$(jq -r '.env.CHROME_DEVTOOLS_AXI_SESSION // "unset"' "$settings")" assistant
+  assert_equal "$(jq -c '.env | has("CHROME_DEVTOOLS_AXI_USER_DATA_DIR")' "$settings")" false
+  assert_equal "$(session_start "$settings")" \
+    "$(jq -cn --arg hooks "$REPO_ROOT/bin/hooks" '[["\"\($hooks)/assistant-digest\"", 120], ["\"\($hooks)/axi-banner\" chrome-devtools-axi", 10]]')"
+  for command in "curl http://127.0.0.1:9222/json" "agent-chrome --port 9222" "chrome --remote-debugging-port=9222" \
+    "CHROME_DEVTOOLS_AXI_BROWSER_URL=x chrome-devtools-axi open http://127.0.0.1:5173"; do
+    denied_in "$settings" "$command" || { echo "allows: $command" >&2; return 1; }
+  done
+  run ! denied_in "$settings" "chrome-devtools-axi open http://127.0.0.1:5173"
 }
 
 @test "its settings deny every rule of the coordinator's and the Discord token and access files, and its command-guard the coordinator's acts and GitHub's writes" {
@@ -616,14 +635,19 @@ load_check_argv() {
     "$(jq -c --arg code "$REPO_ROOT" --arg home "$TEAM_HOME" --arg discord "$discord_state" \
       'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end)
        | .enabledPlugins["discord@claude-plugins-official"] = false
-       | del(.hooks.Stop, .hooks.SessionStart)
+       | del(.hooks.Stop, .hooks.SessionStart[0])
+       | .env.CHROME_DEVTOOLS_AXI_SESSION = "T0-assistant"
        | .remoteControlAtStartup = false' "$REPO_ROOT/assistant.settings.json")"
   # Remote Control off, outranking the user settings' true, so the run leaves no row in Daniel's
   # Remote Control list on claude.ai.
   assert_equal "$(jq -c '.remoteControlAtStartup' "$settings")" false
+  # A browser of its own, never the live assistant's.
+  assert_equal "$(jq -r .env.CHROME_DEVTOOLS_AXI_SESSION "$settings")" T0-assistant
   # Neither the Stop hook nor the start digest, which read the live assistant's list and hand-offs
-  # and would have this session act on them; the guards on its tool calls stay.
-  assert_equal "$(jq -c '.hooks | keys' "$settings")" '["PreToolUse"]'
+  # and would have this session act on them; the axi banner and the guards on its tool calls stay.
+  assert_equal "$(jq -c '.hooks | keys' "$settings")" '["PreToolUse","SessionStart"]'
+  assert_equal "$(session_start "$settings")" \
+    "$(jq -cn --arg hooks "$REPO_ROOT/bin/hooks" '[["\"\($hooks)/axi-banner\" chrome-devtools-axi", 10]]')"
   jq -e '[.. | strings | select(test("assistant-stop|assistant-digest"))] == []' "$settings" >/dev/null
   assert_equal "$(jq -r '.deniedMcpServers[].serverName' "$settings" | sort)" \
     "$(printf '%s\n' 'claude.ai Claude Docs' codegraph plugin:discord:discord plugin:mongodb-atlas:mongodb-atlas vercel)"

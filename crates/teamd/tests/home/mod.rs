@@ -226,6 +226,7 @@ impl Home {
     pub fn append_outside(&self, event: &str) {
         let mut event: serde_json::Map<String, Value> =
             serde_json::from_str(event).expect("an event");
+        event.insert("writer".to_owned(), json!("team-log"));
         event.insert("v".to_owned(), json!(CURRENT_VERSION));
         event.insert(
             "prev".to_owned(),

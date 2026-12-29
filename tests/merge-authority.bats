@@ -12,6 +12,8 @@ load helpers/common
 load helpers/inbox
 load helpers/merge
 load helpers/proof
+load helpers/pick
+load helpers/ask-stub
 
 COORDINATOR=1562486564871995482
 
@@ -438,4 +440,33 @@ standing_case() {
   readers true '[]' default
   assert_equal "$(merged_events | jq -r .check_run)" null
   [[ ! -s $STUB_CALLS/team-review-check.log ]]
+}
+
+@test "a build that differs from Daniel's pick merges by itself once they are asked and keep it as built" {
+  default_word
+  wt=$BATS_TEST_TMPDIR/wt
+  picked B2
+  printf '%s\n' "# T14 spec" "" "Pick: $pick_hash" >"$wt/.scratch/task/spec.md"
+  plan_approved coordinator
+  launches
+  compared "$head" "$(differ B2/phone/"the badge is grey")" B2/phone B2/desktop
+  ask_stub
+  stub_reply claude '[]'
+  passes
+  run_bin -0 --separate-stderr team-next T14 --report "$id"
+  assert_contains "${lines[-1]}" "asked Daniel pick-$c8 (the build differs from their pick in 1 place)"
+  : >"$STUB_CALLS/gh.log"
+  refused "Daniel has not answered pick-$c8, which lists 1 difference: take their answer with team answer T14 pick-$c8 <message id>"
+  # No refusal of the default word is logged, so the answer alone clears the way.
+  assert_equal "$refusals" ""
+
+  daniel_said 1570000000000000003 1563 1
+  run_bin -0 --separate-stderr team answer T14 "pick-$c8" 1570000000000000003
+  run_bin -0 --separate-stderr team-next T14 --report "$id"
+  assert_contains "${lines[-1]}" "checks"
+  ci_wait_ends passed "$head"
+  run_bin -0 --separate-stderr team-next T14 --ci
+  assert_contains "${lines[-1]}" "merge on the default word: run team-merge T14 for https://github.com/owner/proj/pull/5 at $head"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r '[.approval, .head] | join(" ")')" "default $head"
 }

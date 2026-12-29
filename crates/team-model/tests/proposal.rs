@@ -3,7 +3,9 @@
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use team_model::error::{Class, Error, IdReason, ItemReason, Reason};
-use team_model::event::{Event, EventKind, ProposalApprovedBy, ProposalKind, ProposalSize};
+use team_model::event::{
+    Event, EventKind, ProposalApprovedBy, ProposalKind, ProposalSize, Recorded,
+};
 use team_model::ids::{BodyHash, ProposalId, TaskId, Ts};
 use team_model::proposal::{
     Fact, ProposalInput, ProposalRefusal, ProposalState, Proposals, Rank, Readiness, TABLE,
@@ -31,6 +33,7 @@ fn event(task: &str, kind: &str, fields: &Value) -> Result<Event, String> {
     Ok(Event {
         ts: Ts::new("2026-12-11T10:00:00Z").map_err(|error| error.to_string())?,
         task: TaskId::new(task).map_err(|error| error.to_string())?,
+        writer: Recorded::NotRecorded,
         kind: EventKind::read(kind, fields).map_err(|error| error.to_string())?,
     })
 }
@@ -428,7 +431,11 @@ fn the_fold_keeps_each_proposal_in_the_order_proposed_and_passes_over_every_othe
         proposed("second", "rule")?,
         line("first", ProposalInput::Approve)?,
         proposed("first", "redesign")?,
-        event("T7", "never-a-kind", &json!({"proposal": "second"}))?,
+        event(
+            "T7",
+            "failed",
+            &json!({"reason": "x", "proposal": "second"}),
+        )?,
         line("second", ProposalInput::Expire)?,
     ];
     let proposals = Proposals::fold(&events);

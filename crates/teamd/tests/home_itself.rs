@@ -40,6 +40,18 @@ fn a_second_serve_on_one_root_sees_the_first_ones_ledger() {
 }
 
 #[test]
+fn a_line_appended_outside_the_engine_is_one_the_engine_reads() {
+    let home = Home::new();
+    home.append_outside(&ran("a1").event.to_string());
+
+    let engine = home.serve(&[]);
+
+    let read = engine.shared.snapshot.borrow().replay.clone();
+    assert_eq!((read.total, read.unreadable, read.breaks), (1, 0, 0));
+    engine.stop();
+}
+
+#[test]
 fn an_engine_started_with_no_job_named_has_run_none() {
     let home = Home::new();
     let preferences = home.records().join("preferences.md");

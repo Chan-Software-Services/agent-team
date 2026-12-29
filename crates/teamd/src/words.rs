@@ -12,6 +12,10 @@ use team_model::authority::WordKind;
 use team_model::canonical::RepoMoves;
 use team_model::contract::{ACT_KEY_FIELD, CONTRACT};
 use team_model::error::{Error, TeamdReason, WordReason};
+use team_model::event::{
+    ArchitectureSchedule, InterviewConversation, MergeApproved, MergeDefaultRestored,
+    MergeDelegated, PlanApproved, Pr, Resumed, RetroSchedule, Review,
+};
 use team_model::ids::{ActKey, DoorKind, DoorRef, ProposalId, TaskId, Ts, WordId};
 use team_model::lease::WORDS;
 use team_model::lifecycle::same_head;
@@ -296,8 +300,8 @@ fn granting(
     events: &[Value],
 ) -> Result<(ReadKind, Vec<DoorRef>, Option<Since>), Error> {
     match event {
-        "merge-approved" => Ok((ReadKind::Merge, Vec::new(), head_logged(line, events)?)),
-        "plan-approved" => {
+        MergeApproved::KIND => Ok((ReadKind::Merge, Vec::new(), head_logged(line, events)?)),
+        PlanApproved::KIND => {
             if text(line, "by") != Some("Daniel") {
                 return Err(refused(
                     "only Daniel's plan-approved is read back; the coordinator's is team-log's own",
@@ -319,7 +323,7 @@ fn granting(
                 }),
             ))
         }
-        "merge-default-restored" => {
+        MergeDefaultRestored::KIND => {
             let channel = line.get("channel").map(items::door_id).unwrap_or_default();
             if !discord_id(&channel) {
                 return Err(refused(&format!(
@@ -328,7 +332,7 @@ fn granting(
             }
             Ok((ReadKind::Restore, vec![DoorRef::discord(channel)?], None))
         }
-        "merge-delegated" => {
+        MergeDelegated::KIND => {
             let channel = line.get("channel").map(items::door_id).unwrap_or_default();
             if !discord_id(&channel) {
                 return Err(refused(&format!(
@@ -337,8 +341,10 @@ fn granting(
             }
             Ok((ReadKind::Delegate, Vec::new(), None))
         }
-        "resumed" => Ok((ReadKind::Lift, Vec::new(), None)),
-        "retro-schedule" | "architecture-schedule" => Ok((ReadKind::Schedule, Vec::new(), None)),
+        Resumed::KIND => Ok((ReadKind::Lift, Vec::new(), None)),
+        RetroSchedule::KIND | ArchitectureSchedule::KIND => {
+            Ok((ReadKind::Schedule, Vec::new(), None))
+        }
         _ => Err(refused(&format!(
             "{event} is not a word of Daniel's team word log reads back; the granting words are merge-approved, Daniel's plan-approved, merge-default-restored, merge-delegated, resumed with a message, retro-schedule and architecture-schedule"
         ))),
@@ -360,13 +366,13 @@ fn head_logged(line: &Map<String, Value>, events: &[Value]) -> Result<Option<Sin
     };
     let Some(first) = events
         .iter()
-        .position(|event| text_of(event, "event") == Some("pr") && same_url(event))
+        .position(|event| text_of(event, "event") == Some(Pr::KIND) && same_url(event))
     else {
         return Ok(None);
     };
     let logged = events.iter().skip(first).find(|event| {
         let kind = text_of(event, "event");
-        ((kind == Some("pr") && same_url(event)) || kind == Some("review"))
+        ((kind == Some(Pr::KIND) && same_url(event)) || kind == Some(Review::KIND))
             && event
                 .get("head")
                 .is_some_and(|logged| same_head(logged, &head))
@@ -686,7 +692,7 @@ fn latest_interview(events: &[Value]) -> Option<DoorRef> {
     events
         .iter()
         .rev()
-        .find(|event| text_of(event, "event") == Some("interview-conversation"))
+        .find(|event| text_of(event, "event") == Some(InterviewConversation::KIND))
         .and_then(|event| event.get("conversation"))
         .map(items::door_id)
         .and_then(|id| read_reference("interview-conversation", id))

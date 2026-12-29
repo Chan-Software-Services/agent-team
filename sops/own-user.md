@@ -224,7 +224,7 @@ In the old account, once its trial has ended:
 4. Remove each secret file `~/agent-team/bin/team-secrets check` lists, but one Daniel uses for their own work, such as a project's `.env`.
 5. Remove `~/.config/agent-team`, `~/.local/state/agent-team`, `~/agent-team-records` and `~/agent-team`, in that order.
 6. Remove the project checkouts, the treehouse pools in `~/.treehouse` and `~/.no-mistakes`, unless Daniel uses them.
-7. Remove what the team's sessions left elsewhere: their transcripts, the directories in `~/.claude/projects` named after the removed paths; `/tmp/agent-team-*` of this account's; and the containers and volumes of the team's stacks (`docker ps -a`, `docker volume ls`), but not a project Daniel runs there.
+7. Remove what the team's sessions left elsewhere: their transcripts, the directories in `~/.claude/projects` named after the removed paths; `/tmp/agent-team-*` of this account's; the tool caches in `~/.cache/agent-team/sessions`; and the containers and volumes of the team's stacks (`docker ps -a`, `docker volume ls`), but not a project Daniel runs there.
    On the Mac this needs Docker Desktop in Daniel's own account, so do it while the VPS holds the team, with Docker Desktop quit on the team's desktop, and swap them back after.
 8. Look through what starts by itself or is found first in this account, and remove what Daniel does not know: `~/.bashrc`, `~/.bash_profile`, `~/.profile` and `~/.zshrc`; `~/.ssh/authorized_keys` and `~/.ssh/config`; `crontab -l`; `~/.config/systemd/user` or `~/Library/LaunchAgents`; `~/.local/bin`; and `type -a op sudo ssh git curl python3 diff`, which should name only the system's own.
    Then open a new login shell.
