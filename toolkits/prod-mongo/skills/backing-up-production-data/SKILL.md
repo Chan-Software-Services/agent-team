@@ -64,10 +64,11 @@ Refer to Daniel with they/them, in every report.
 
 ## When a call fails
 
-An answer that is an error (`backup: failed: ...`, a drill's `FAIL`, `restore-drill: failed: ...`) is reported as it is, in a `failed` report, `why` the tool's line, and nothing is called again: never retry, never drill instead, never back up again to see whether it passes.
+An answer that is an error (`backup: failed: ...`, a drill's `FAIL`, `restore-drill: failed: ...`) is reported as it is, in a `failed` report, and nothing is called again: never retry, never drill instead, never back up again to see whether it passes.
+The report's `why` is one line that holds every line of the answer, in order, with `; ` between them: never the first line alone, which may not say what failed.
 A failed backup leaves no dump, so a write that waited for it has no backup: say so.
 A drill's `FAIL` means that dump is not proven to restore: give its lines, and say a write that waited for it should not go ahead on it.
-`restore-drill: the machine is busy: <why>; ask again later` is not a failure of the dump: report it as `blocked`, `what` `restore-drill` and `why` that the machine is busy, with the backup's lines, so the coordinator can ask again later.
+`restore-drill: the machine is busy: <why>; ask again later` is not a failure of the dump: report it as `blocked`, `what` `restore-drill` and `why` that the machine is busy, with the backup's lines, all in that one line with `; ` between them, so the coordinator can ask again later.
 `a backup is already running` means a long call of this session has not answered yet: wait for that answer.
 
 ## What is never done
