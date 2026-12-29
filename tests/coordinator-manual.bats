@@ -1668,6 +1668,7 @@ skill_step() { # <skill> <n>
   grep -qF 'Run `team queue audit`.' "$skill"
   grep -qF '`team-open agent-team queue-audit research queue-audit-<YYYY-MM-DD> "Queue audit <YYYY-MM-DD>"`' "$skill"
   grep -qF '`team-brief T<n> queue-audit`' "$skill"
+  grep -qF '`team-worker T<n> planner <worktree> -- "Read your brief at <path>"`' "$skill"
   grep -qF "On the planner's \`done\` report, run \`team-next T<n> --report <id>\`" "$skill"
   grep -qF 'team queue audit --check <worktree>/<task_dir>/queue-audit/rows.tsv --against <worktree>/<task_dir>/queue-audit/list.tsv' "$skill"
   grep -qF '`team-close T<n>`' "$skill"
@@ -1682,6 +1683,15 @@ skill_step() { # <skill> <n>
   "$REPO_ROOT/bin/team-tokens" --help | grep -qF -- '--task T<n>'
   "$REPO_ROOT/bin/team-close" --help | grep -qF -- '[--drop <reason>]'
   "$REPO_ROOT/bin/team-open" --help | grep -qF 'queue-audit'
+  assert_contains "$("$REPO_ROOT/bin/team-next" --help)" 'team-next T<n> --report <id>'
+  local brief worker
+  brief=$("$REPO_ROOT/bin/team-brief" --help)
+  assert_contains "$brief" 'team-brief T<n> <template>'
+  assert_contains "$brief" "queue-audit (the weekly queue audit's planner"
+  worker=$("$REPO_ROOT/bin/team-worker" --help)
+  assert_contains "$worker" 'team-worker <task> <role> <worktree>'
+  assert_contains "$worker" 'planner | builder | reviewer'
+  assert_contains "$worker" '-- <first prompt>'
 }
 
 @test "the queue-audit skill's ask, answer and post are forms team takes" {
@@ -1707,6 +1717,8 @@ skill_step() { # <skill> <n>
   if grep -En 'team-log T<n> (asked|answered)' <<<"$ask"; then return 1; fi
   # An older audit's open questions move into this ask, and what Daniel keeps is written down.
   assert_contains "$ask" 'an older audit still waits on Daniel'
+  # An older audit is settled whether or not a new ask goes out.
+  assert_contains "$ask" "Settle the older one once each of its open questions is in this ask, posted, or no longer holds by this audit's rows, also when none is left to ask and no ask goes out"
   assert_contains "$ask" '`Kept by Daniel on <date>, message <message id>: <their reason>`'
 }
 

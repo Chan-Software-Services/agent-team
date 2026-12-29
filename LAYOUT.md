@@ -172,8 +172,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/preferences.rs`: Daniel's preferences folded from the ledger's `preference` lines, and what a reading of their answer makes of each listed entry, with the cap on those set.
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.
     - `src/queue.rs`: the queue: the proposals ranked ready, waiting, opened and unranked, which `tasks/queue.md` projects.
-    - `src/queue/audits.rs`: the queue audits: the newest whose planner reported `done` and each open one, with its stage and worktree.
-    - `src/queue/rows.rs`: an audit's list and rows: the verdicts, the shards, the check of the rows and its counts; `rows/evidence.rs` finds the references an evidence text holds.
+    - `src/queue/audits.rs`: the queue audits: the newest whose planner reported `done` and which is closed or waits on Daniel, and each open one, with its stage and worktree.
+    - `src/queue/rows.rs`: an audit's list and rows: the verdicts, the shards, the check of the rows and its counts.
+    - `src/queue/rows/evidence.rs`: the references an evidence text holds, by their form: a task, a hand-off, a PR, a commit, a line of a file, a URL, a UTC time or an item.
     - `src/queue/waits.rs`: what the queue answer says of an item's waits: an `after` that can never be met, the tasks, dates and proposals its waits text names with their states, the steps and Daniel it names, its expiry and its pending findings' clock.
     - `src/uptake.rs`: CodeGraph's uptake, by role, from the sessions' tool calls, which `teamd` serves as the API's `uptake` and `team uptake codegraph` prints.
   - `team-fetch/`: the Fetchers port: a link's kind and its rebuilt address, the refused addresses, the failures and their words, the moments and looks, the cleaned text and the record, with the fake and the contract suite; it depends on `team-model` alone among members.
