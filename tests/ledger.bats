@@ -699,6 +699,24 @@ null'
     "33 changed paths are outside the approved plan's scope (src/), $why them: $(seq -s ', ' -f 'd/%g' 0 29) and 3 more. $ways"
 }
 
+@test "confirmed_paths passes over a guard review, one resumed on a brief that still ends in guard-review-<k> too" {
+  # What a reviewer's confirming pass gives after a later pass with no confirmed by one on <brief>.
+  confirmed_after() {
+    jq -cn --arg brief "$1" '
+      def review($session; $brief; $more):
+        {event: "launch", role: "reviewer", $session, $brief},
+        ({event: "review", verdict: "pass", head: "c1d2e3f4", report: "report-\($session)"} + $more),
+        {event: "done", role: "reviewer", $session, report_id: "report-\($session)"};
+      review("r0000001"; "brief-review"; {confirmed: [{path: "docs/x.md", reason: "r"}]}),
+      review("r0000002"; $brief; {})' |
+      jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; confirmed_paths("c1d2e3f4")'
+  }
+  local first='[{"path":"docs/x.md","reason":"r"}]'
+  assert_equal "$(confirmed_after brief-guard-review-1)" "$first"
+  assert_equal "$(confirmed_after brief-resume-guard-review-1)" "$first"
+  assert_equal "$(confirmed_after brief-rereview-2)" "[]"
+}
+
 @test "a standing merge word and its withdrawal meet the contract, each naming a project, a message and its channel" {
   opened_task T7
   local at='"ts":"2026-11-01T02:00:00Z","task":"T7"' said='"message":"1566","channel":"1562"'

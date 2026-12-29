@@ -18,7 +18,7 @@ Daniel decided that the reviewer answers for such a file: it merges with no ask 
 Each confirmation names one file with its reason, and Daniel reads all of them after the merge.
 
 The gates are an approved plan that has not changed since, a change from the task's branch whose every file is inside that plan's scope or confirmed by that review, a passed review of the exact head, or of the head a clean catch-up of the base was made from, with no blocking, correctness, security or real-data finding open, every required check and the project's local checks, the reviewer App's check where the App posts it, a holding audit of each proof the change carries, and no merge stop.
-A later review that does not confirm a file takes its confirmation away, and a guard review never gives one.
+A later review that does not confirm a file takes its confirmation away, but a guard review neither gives one nor takes one away.
 The coordinator may approve a changed plan again, but never with a path that Daniel's own approval did not cover: the reviewer judges finished changes, never plans.
 A gate that does not hold goes to the coordinator as work to do, never to Daniel as a question whether to merge anyway, since a word that gets past a gate would bring back the wait and the list.
 

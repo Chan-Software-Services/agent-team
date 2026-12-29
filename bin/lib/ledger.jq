@@ -1608,7 +1608,8 @@ def review_launch($i):
 def review_project($i): review_launch($i) | .project? // null;
 
 # Whether the review at index $i of the task's events is a guard review: its review_launch's brief
-# is a guard-review-<k>.
+# is a guard-review-<k>. One resumed on a brief of its own is known as one only while that brief's
+# name still ends so, as brief-resume-guard-review-1 does.
 def guard_review($i): review_launch($i) | (.brief? // "") | test("(^|-)guard-review-[0-9]+$");
 
 # The indexes of the task's reviews made in $project, in ledger order: every review when $project
