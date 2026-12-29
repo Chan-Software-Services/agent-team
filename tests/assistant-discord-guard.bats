@@ -401,3 +401,18 @@ $(checks arguments "could not decide at arguments")"
   assert_equal "$output" ""
   assert_equal "$stderr" "Blocked by assistant-discord-guard: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way."$'\n'"$(checks "$FILES_CHECKS" "could not decide at files")"
 }
+
+# The guard's reads, and every script's call of Discord, go through discord_api, with real curl
+# here, its connection turned to a port nothing listens on, so nothing leaves the machine.
+@test "discord_api reads no ~/.curlrc, so none can trace or add to the call that carries the token" {
+  local real
+  real=$(PATH=${PATH//"$BATS_TEST_TMPDIR/stubs:"/} command -v curl)
+  stub_script curl <<<"exec $(printf %q "$real") \"\$@\""
+  echo "a file the curlrc names" >"$BATS_TEST_TMPDIR/added"
+  printf 'trace-ascii = "%s"\nurl = "file://%s"\n' "$BATS_TEST_TMPDIR/trace" "$BATS_TEST_TMPDIR/added" \
+    >"$HOME/.curlrc"
+  run -7 --separate-stderr bash -c 'source "$1/bin/lib/team.sh"
+    discord_api users/@me --connect-to discord.com:443:127.0.0.1:1 --noproxy "*"' discord_api "$REPO_ROOT"
+  assert_equal "$output" ""
+  [[ ! -e $BATS_TEST_TMPDIR/trace ]]
+}

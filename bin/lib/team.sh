@@ -2887,7 +2887,9 @@ discord_api() {
     echo "no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env" >&2
     return 1
   }
-  curl -fsS -H @- "${@:2}" "https://discord.com/api/v10/$1" <<<"Authorization: Bot $token"
+  # curl reads no config of the user's (-q, its first argument), so no ~/.curlrc can trace, proxy
+  # or add to the call.
+  curl -q -fsS -H @- "${@:2}" "https://discord.com/api/v10/$1" <<<"Authorization: Bot $token"
 }
 
 # Print the channel and message ids of a Discord message link,
