@@ -1846,7 +1846,7 @@ SINCE
   assert_equal "$output" "$TEAM_HOME/tasks/T14/brief-guard-review-1.md"
   brief=$(<"$output")
   assert_contains "$brief" "# T14 brief (reviewer): the guard review of the team's tooling"
-  assert_contains "$brief" "PR: $pr against \`dev\`, at head \`$head\`."
+  assert_contains "$brief" "PR: $pr against \`main\`, at head \`$head\`."
   assert_contains "$brief" "## The guarded areas and paths
 
 - \`ci\`: \`.github/workflows/ci.yml\`
@@ -1889,7 +1889,7 @@ No guard review of this PR has been logged before: judge the whole change.
   assert_contains "$(since_section "$output")" "The last review, of \`${third:0:8}\`, passed."
   # A guard review of a merged phase is none of the next phase's.
   event T14 pr "$(jq -cn --arg h "$third" --arg u $pr '{number: 9, url: $u, head: $h, base: "main"}')"
-  event T14 merged "$(jq -cn --arg h "$third" --arg u $pr '{number: 9, url: $u, head: $h, merge_commit: "abcdef1234567"}')"
+  event T14 merged "$(jq -cn --arg h "$third" --arg u $pr '{project: "home", number: 9, url: $u, head: $h, merge_commit: "abcdef1234567", phases_left: [2]}')"
   run_bin -0 team-brief T14 guard-review --name guard-review-4 --set pr=${pr%9}10 --set head="$third" --set guarded="- \`ci\`: x"
   assert_contains "$(<"$output")" "No guard review of this PR has been logged before: judge the whole change."
 }
