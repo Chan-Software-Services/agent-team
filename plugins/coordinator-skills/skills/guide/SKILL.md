@@ -11,7 +11,7 @@ An edition is a `small` task of path `docs`: one builder writes or corrects it, 
 
 1. **Decide.** Daniel's words alone open an edition; no schedule and no sweep does.
    When they only want to read it, answer with the link, `https://chan-software-services.github.io/agent-team/`, the newest edition's date and how many commits `dev` has had since its commit.
-   The date and the commit are the `data-edition` and `data-base` of the newest line of the list in `docs/guide/index.html`; after a `git fetch` in the project's repository, `git rev-list --count <data-base>..origin/dev` counts the commits.
+   The date and the commit are the `data-edition` and `data-base` of the newest line of the list in `docs/guide/index.html`: after a `git fetch` in the project's repository, read it with `git show origin/dev:docs/guide/index.html`, and count the commits with `git rev-list --count <data-base>..origin/dev`.
    With no edition yet, say so.
    With an edition's task open, the ask joins it.
    The first edition is on Fable, by Daniel's word of 2026-12-28.
@@ -20,7 +20,7 @@ An edition is a `small` task of path `docs`: one builder writes or corrects it, 
 2. **Check the week.** This step is for an edition on Fable.
    Read `team-quota status`, or `team-quota usage` when `status` shows no fresh reading of Fable's week.
    The edition opens only with a fresh reading of Fable's week at 60% or less and of the whole week at 65% or less.
-   Otherwise tell Daniel when that week resets.
+   Otherwise tell Daniel when that week resets, and open it then.
 3. **Open.** `team-open --builder-model <fable or opus> agent-team small docs guide-<date> "The guide, edition of <date>"`.
 4. **Launch.** `team-brief T<n> guide --set edition=<date> --set edition_model=<Fable or Opus> --set previous=<the newest edition's date, or none>`, then `team-worker T<n> builder <worktree> --toolkit browser --toolkit spec-review -- "Read your brief at <path>"`.
 5. **When Fable's week runs out part way.** The chapters done are commits.
@@ -28,9 +28,9 @@ An edition is a `small` task of path `docs`: one builder writes or corrects it, 
    There is no ask to Daniel for that: their thread gets one line with the day.
    No other model finishes the first edition unless Daniel says so.
    On the builder's `question` that the share is spent, ask Daniel: go on with Fable to a higher number of points, which the answer to the builder names, or finish the chapters left on Opus.
-   For the second, launch the builder with `--model opus`.
+   For the second, render the brief again, since the old one says Fable, with `team-brief T<n> guide --force --set edition=<date> --set edition_model=Opus --set previous=<as before>`, then launch the builder with `--model opus`.
 6. **Review.** Give the first review a checks file, with `team-next T<n> --report <id> --checks <file>`, that has the reviewer do each of these:
-   - Run `team guide check <date>`.
+   - Run `team guide check <date> --root <the checkout under review>`.
    - Read the builder's `claims-<NN>.md` answers.
    - Read every statement of the chapters on guards and on Daniel's words against its cited lines, and ten statements of each other chapter, which the reviewer chooses; more than one wrong statement in a chapter means the whole chapter is read.
    - Compare every picture with the lines its caption cites: each box, arrow and label.
@@ -38,7 +38,7 @@ An edition is a `small` task of path `docs`: one builder writes or corrects it, 
      A part that is only named is a finding, and more than three mean every part of those chapters is looked at.
    - Judge by the code at the edition's own commit: `git show <commit>:<path>`.
    - For a later edition, also read all that changed, `git diff --no-index docs/guide/<previous> docs/guide/<date>`, and take the ten of each chapter from what did not.
-7. **Before the first edition merges.** Once its review has passed and not earlier, since an open ask refuses every launch, ask Daniel to turn Pages on: in the `Chan-Software-Services/agent-team` repository on GitHub, Settings, then Pages, then under "Build and deployment" set Source "GitHub Actions".
+7. **Before the first edition merges.** Once its review has passed and not earlier, since an open ask refuses every launch on the task, ask Daniel to turn Pages on: in the `Chan-Software-Services/agent-team` repository on GitHub, Settings, then Pages, then under "Build and deployment" set Source "GitHub Actions".
 8. **Close.** After the merge, and once the run of `guide-pages.yml` has passed, open the edition's address and see it answer, then post in the task's thread and in the channel Daniel asked in:
    - the link;
    - three lines on what is new;

@@ -4088,10 +4088,16 @@ render_guide() {
 }
 
 @test "the guide brief starts from team guide new and check, reads this repository alone and writes the twelve chapters in order" {
-  local brief chapters
+  local brief chapters worktree
   render_guide
-  assert_contains "$(<"$brief")" "\`$REPO_ROOT/bin/team guide new 2026-12-29 --at <HEAD's full sha>\`"
-  assert_contains "$(<"$brief")" "\`$REPO_ROOT/bin/team guide check 2026-12-29 --write\`: its findings are the work to do."
+  # team guide reads the code checkout above its own binary unless --root names another, and the
+  # edition is in the builder's worktree.
+  worktree=$(sed -n 's/^Worktree: `\([^`]*\)`.*/\1/p' "$brief")
+  assert_contains "$worktree" "agent-team/.claude/worktrees/2"
+  # The builder that takes a spent share's chapters on Opus finds the edition started.
+  assert_contains "$(<"$brief")" "When \`docs/guide/2026-12-29/\` is already committed on the branch, a builder before you started it: skip step 1"
+  assert_contains "$(<"$brief")" "\`$REPO_ROOT/bin/team guide new 2026-12-29 --at <HEAD's full sha> --root $worktree\`"
+  assert_contains "$(<"$brief")" "\`$REPO_ROOT/bin/team guide check 2026-12-29 --root $worktree --write\`: its findings are the work to do."
   assert_contains "$(<"$brief")" 'Only this repository at that commit, each `cite` the fewest lines that say it, 12 or fewer where you can.'
   assert_contains "$(<"$brief")" "The team home, the ledger, the tasks, memory and Discord are not read for it and never quoted."
   assert_contains "$(<"$brief")" 'Daniel is called Daniel, as `CONTEXT.md` calls them, and nothing else is said of them; no machine is named'
@@ -4137,20 +4143,22 @@ render_guide() {
 }
 
 @test "the guide brief counts Fable's share over a week's reset with one stop, and ends on a look, the check after every edit and the delivery" {
-  local brief text
+  local brief text worktree
   render_guide
   text=$(<"$brief")
+  worktree=$(sed -n 's/^Worktree: `\([^`]*\)`.*/\1/p' "$brief")
   assert_contains "$text" "Write Fable's week from \`$REPO_ROOT/bin/team-quota status\`"
   assert_contains "$text" 'in `build-notes/share.md` at the start, after each chapter, before the finish, before each fix round and at each resume, each line with the points used so far.'
   assert_contains "$text" "The points used so far are the sum of the rises from line to line, over every week the edition runs in: when a reading is lower than the one before it, the week was reset between them, and the whole of the new reading is added."
   assert_contains "$text" "A new session goes on with the file and never starts it again."
   assert_contains "$text" 'At 30 points used, or at the higher number an answer has named since, commit and report a `question` that says the share is spent and names the chapters left.'
   assert_contains "$text" "There is no second stop"
+  assert_contains "$text" "Run \`$REPO_ROOT/bin/team guide check 2026-12-29 --root $worktree --write\` until it is clean, commit, and deliver."
   assert_contains "$text" 'clear every `changed` finding by rereading the lines and the statement, and the lead of its section with it; cover every `uncovered` part; compare each picture whose caption has a `changed` source with its lines; and take the rest as the page reader finds it, chapter by chapter as above.'
   assert_contains "$text" "Look at every page in headless Chrome at 390 and 1440 pixels wide, light and dark, and fix what looks off"
   assert_contains "$text" 'keep a picture of `index.html` at both widths in `.scratch/shots/`'
   assert_contains "$text" 'judge what it names in the edition by the code at the edition'"'"'s commit, and pass over what only a later change makes false.'
-  assert_contains "$text" "After every later edit of the edition, a fix round's included, run \`$REPO_ROOT/bin/team guide check 2026-12-29 --write\` again and commit, since its digest is of its last bytes."
+  assert_contains "$text" "After every later edit of the edition, a fix round's included, run \`$REPO_ROOT/bin/team guide check 2026-12-29 --root $worktree --write\` again and commit, since its digest is of its last bytes."
   # The finish comes before the delivery, which merges the base first.
   assert_contains "${text%%'## Deliver as one pull request'*}" "## Finish"
 }

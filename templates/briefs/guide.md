@@ -10,8 +10,9 @@ The edition before it: `{{previous}}` (`none` means this is the first).
 
 ## Start
 
-1. On your branch, fresh from `{{base}}`, run `{{team_bin}}/team guide new {{edition}} --at <HEAD's full sha>` and commit.
-2. Run `{{team_bin}}/team guide check {{edition}} --write`: its findings are the work to do.
+1. On your branch, fresh from `{{base}}`, run `{{team_bin}}/team guide new {{edition}} --at <HEAD's full sha> --root {{worktree}}` and commit.
+   When `docs/guide/{{edition}}/` is already committed on the branch, a builder before you started it: skip step 1 and write what it left.
+2. Run `{{team_bin}}/team guide check {{edition}} --root {{worktree}} --write`: its findings are the work to do.
 
 ## Sources
 
@@ -89,10 +90,10 @@ For a later edition, clear every `changed` finding by rereading the lines and th
 ## Finish
 
 1. Look at every page in headless Chrome at 390 and 1440 pixels wide, light and dark, and fix what looks off; keep a picture of `index.html` at both widths in `.scratch/shots/`.
-2. Run `{{team_bin}}/team guide check {{edition}} --write` until it is clean, commit, and deliver.
+2. Run `{{team_bin}}/team guide check {{edition}} --root {{worktree}} --write` until it is clean, commit, and deliver.
 
 The delivery merges `{{base}}` first and then runs its own `/claims-check`, which reads the branch by the newer code: judge what it names in the edition by the code at the edition's commit, and pass over what only a later change makes false.
-After every later edit of the edition, a fix round's included, run `{{team_bin}}/team guide check {{edition}} --write` again and commit, since its digest is of its last bytes.
+After every later edit of the edition, a fix round's included, run `{{team_bin}}/team guide check {{edition}} --root {{worktree}} --write` again and commit, since its digest is of its last bytes.
 
 {{> delivery}}
 
