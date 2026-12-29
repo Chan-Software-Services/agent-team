@@ -103,7 +103,7 @@ Resident memory counts a page that several processes map once for each of them, 
 The test seam `TEAM_READING_PSS` names a file read in place of `/proc`'s, one `<pid><TAB><KiB>` per line with an optional third column, the process's swap in KiB, on Linux with no `TEAM_READING_PROCS`.
 The reading's `memory.team_swap` is the team processes' swap, while `memory.team` stays their RAM, so `others` is unchanged by it; the statuses add the two (`the team 5.0 GiB (1.0 GiB in swap)`, and `team-level status`'s "1.0 GiB of it in swap").
 The slice's swap is not limited (no `MemorySwapMax`): a cap would stop the kernel from swapping the team's idle pages under Daniel's pressure, so it would take Daniel's own pages instead.
-The reading's `memory.team_tmpfs` is what `others` holds of the team's own files in `/tmp`, which is in RAM (tmpfs) on home-pc: the slice's `memory.stat`'s `shmem` less its `file_mapped`, so only files that no process maps, since a mapped one is in its process's memory already.
+The reading's `memory.team_tmpfs` is what `others` holds of the team's own files in `/tmp`, which is in RAM (tmpfs) on the VPS: the slice's `memory.stat`'s `shmem` less its `file_mapped`, so only files that no process maps, since a mapped one is in its process's memory already.
 Those files are not in `MemAvailable` and in no process's memory, so they stay in `others` and the budget, and only the slice's `MemoryHigh` leaves them out ("The limits" below).
 Daniel's programs' swap is not counted in what they use, since their swapped pages need no RAM now, and the budget is the RAM they leave.
 
@@ -142,9 +142,10 @@ After, every role on its seed of 0.5 GiB: `sessions_use` 2.0, `S` 1.5 and `A` 1.
 On Linux `team-level` sets the slice's limits with `systemctl --user set-property --runtime agent-team.slice`, so they need no root and are gone after a reboot, until the heartbeat's `level` step (every 5 minutes) or `team-level apply` sets them again:
 
 - `CPUQuota` is `max(B_c, min_cores) * 100%`, so the kernel holds the team's CPU at once, whatever a worker runs.
-- `MemoryHigh` is the largest of `min_gib`, the memory budget less the reservations of the team's stacks (which run outside the slice), and, while the slice uses more than that, the lower of its use and its `MemoryHigh` before. So a drop never throttles live sessions into reclaim: the slice is held where it is, and comes down as finished sessions stop and tasks stow.
+- `MemoryHigh` is the largest of `min_gib`, the memory budget less the reservations of the team's stacks (which run outside the slice), and, while the slice uses more than that, the lower of its use and its `MemoryHigh` before.
+  So while the slice is over its part, the limit is never below the lower of that use and its `MemoryHigh` before: a drop reclaims through stops and stows, and the limit is lowered as the use falls.
   The budget it takes is worked out with the slice's own files in `/tmp` (`memory.team_tmpfs`) out of the other programs' memory, since the kernel counts them as the slice's use: with them in both, 6 GiB of files took 12 GiB of the slice's room.
-  Past `MemoryHigh` the kernel slows each program the slice starts, so a guard hook can run past its 60 seconds and block the call, as on home-pc on 2026-12-26.
+  Past `MemoryHigh` the kernel slows each program the slice starts, so a guard hook can run past its 60 seconds and block the call, as on the VPS on 2026-12-26.
 - `MemoryMax` is the larger of `MemoryHigh` and the slice's use, plus 1 GiB, so a drop never kills a worker.
 
 The slice's use here is its working set alone, with no swap, since `MemoryHigh` and `MemoryMax` are RAM limits: the kernel holds `memory.current` to these limits by dropping the page cache above it first, so a limit held at the working set reclaims cached reads before a worker's own memory.
