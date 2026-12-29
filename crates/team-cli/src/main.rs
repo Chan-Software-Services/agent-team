@@ -53,7 +53,7 @@ use vcs_github::git::SharedPlatform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes, notices and production checks, the queue, findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, Daniel's words, the inbox, owes, notices and production checks, the queue, findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher",
     disable_version_flag = true
 )]
 struct Command {
