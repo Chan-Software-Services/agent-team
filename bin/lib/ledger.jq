@@ -1597,13 +1597,16 @@ def phase_guard_reviews($project):
   . as $events | phase_start($project) as $k
   | [project_reviews($project)[] | select(. >= $k and (. as $i | $events | guard_review($i)))];
 
+# Whether the session $session was launched after the event at index $i of the task's events.
+def launched_after($i; $session): any(.[$i + 1:][]; .event == "launch" and .session == $session);
+
 # Whether the guard review launched on the brief $name ended in findings before the reviewer
 # $session was launched, so that reviewer's pass on the same head is due a guard review of its own.
 def guard_findings_before($name; $session):
   . as $events
   | ([range(length) | select($events[.] | .event == "review" and .verdict == "findings")
       | select(. as $i | $events | review_launch($i) | .brief? == $name)] | last) as $f
-  | $f != null and any($events[$f + 1:][]; .event == "launch" and .session == $session);
+  | $f != null and launched_after($f; $session);
 
 # The verdict of the latest review of $head made in $project, when it was logged after the review at
 # index $i of the task's events and is not that review's verdict, else null.
@@ -1998,14 +2001,13 @@ def review_reasons($latest):
 # it. While there is none, or its findings came before the reviewer of the review that stands was
 # launched, the reason names the step that launches one: the hand-off of that review's report again.
 def guard_review_reasons($head; $areas):
-  . as $events
+  select($areas != [])
+  | . as $events
   | (head_reviews($head; false) | last) as $stands
   | (head_reviews($head; true) | last) as $guard
-  | select($areas != [])
   | (if $stands == null then null else review_launch($stands).session? end) as $reviewer
   | reviewed_head_named($head) as $named
-  | if $guard == null or ($events[$guard].verdict != "pass" and $reviewer != null
-        and any($events[$guard + 1:][]; .event == "launch" and .session == $reviewer)) then
+  | if $guard == null or ($events[$guard].verdict != "pass" and $reviewer != null and launched_after($guard; $reviewer)) then
       "the change is guarded (\($areas | join(", "))) and no guard review has passed \($named): "
         + (if $stands != null and $events[$stands].report != null
            then "run team-next \($events[$stands].task) --report \($events[$stands].report)"
@@ -2381,17 +2383,18 @@ def running_ticket_launches:
   | map(. as $l | select(any($events[$l.i + 1:][]; ends_launch($l)) | not))
   | sort_by(.i);
 
-# Whether the latest reviewer launch of one of the task's projects is a guard review's with no done
-# of its session after it. A stow does not end it: a stowed guard review is still owed.
-def guard_review_unfinished:
+# The launches of the task's unfinished guard reviews: the latest reviewer launch of each of its
+# projects that is a guard review's with no done of its session after it. A stow does not end one:
+# a stowed guard review is still owed.
+def unfinished_guard_reviews:
   . as $events
   | [to_entries[] | select(.value.event == "launch" and .value.role == "reviewer") | .value + {i: .key}]
-  | group_by(.project) | map(last)
-  | any(.[]; . as $l | any($l.brief?; guard_brief)
-      and (any($events[$l.i + 1:][]; .event == "done" and .session == $l.session) | not));
+  | group_by(.project) | map(last
+      | select(any(.brief?; guard_brief))
+      | select(. as $l | any($events[$l.i + 1:][]; .event == "done" and .session == $l.session) | not));
 
 # Whether a task is parked, waiting on something other than a worker, by the fold: awaiting merge,
-# but not while a guard review it is owed is unfinished (guard_review_unfinished), a park standing
+# but not while a guard review it is owed is unfinished (unfinished_guard_reviews), a park standing
 # (held, blocked, waiting or paused), or an ask nothing settled (settles); an ask a launch passed
 # (past_ask), and its wait, park nothing, so the sweep watches that launch's worker. A ticket's park
 # (park_ticket's) parks the task only while every running ticket launch's ticket has one standing,
@@ -2403,7 +2406,7 @@ def parked:
   . as $events
   | lifecycle as $state
   | ([$state.parks[] | select(.passed | not) | .ticket | strings] | unique) as $tickets
-  | (($state | lifecycle_phase) == "awaiting-merge" and ($events | guard_review_unfinished | not))
+  | (($state | lifecycle_phase) == "awaiting-merge" and ($events | unfinished_guard_reviews) == [])
     or any($state.parks[]; (.passed | not) and .ticket == null and .tickets == null)
     or any($state.asks[]; (.passed | not) and .tickets == null)
     or (any($state.asks[]; (.passed | not) and .tickets != null) and ($events | unfinished_roles) == [])
@@ -2520,14 +2523,16 @@ def merge_due_finding($prs):
 # team-sweep's merge-held findings, over a task's events, one for each of its PRs $prs
 # (merge_candidates) that does not merge: a gate does not hold, or team-merge refused it at its
 # head for what it alone can see. None while merges are stopped or Daniel holds the task (stopped),
-# since Daniel means that, nor while a guard review the task is owed is unfinished
-# (guard_review_unfinished), since its verdict is what comes next.
+# since Daniel means that, nor while a guard review of the PR's project is unfinished
+# (unfinished_guard_reviews, launch_in), since its verdict is what comes next.
 def merge_held_findings($prs):
   .[0].task as $task
   | . as $events
-  | select(guard_review_unfinished | not)
+  | unfinished_guard_reviews as $guards
   | $prs[] | select(.gates | .stopped == null and ((.holds | not) or .refused != null))
   | .url as $url
+  | ($events | pr_project($url)) as $project
+  | select(any($guards[]; launch_in($project)) | not)
   | finding($task; "merge-held"; null; null;
       "\($url) at \(.gates.head[:7]) does not merge: \(.gates | first_reason)";
       "clear it (sops/merging.md, \"When a gate does not hold\"), then run team-merge \($events | merge_args($url))");

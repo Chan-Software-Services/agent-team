@@ -2021,6 +2021,32 @@ SH
   assert_equal "$output" "$(due)"
 }
 
+@test "merge-held: a guard review running for one PR's head hides no other PR of the task" {
+  local other=https://github.com/owner/other/pull/9
+  local counts='{blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}'
+  local step='clear it (sops/merging.md, "When a gate does not hold"), then run team-merge T3 --pr'
+  register other
+  opened T3
+  event T3 worktree-added '{project: "other", branch: "feat/T3-work", base: "dev", base_sha: "0123456", worktree: "/w/2"}'
+  approved T3
+  launch T3 reviewer 11111111
+  event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
+  event T3 'done' '{role: "reviewer", session: "11111111", report: "report-1"}'
+  event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts, guarded: [\"ci\"], report: \"report-1\"}"
+  ci T3 passed a1b2c3d4e5
+  event T3 launch '{role: "reviewer", session: "22222222", worktree: "/w/2", toolkits: [], project: "other",
+    branch: "feat/T3-work", brief: "brief-review-2"}'
+  event T3 pr "{url: \"$other\", head: \"b1b2c3d\", project: \"other\"}"
+  event T3 'done' '{role: "reviewer", session: "22222222", report: "report-2"}'
+  event T3 review "{verdict: \"pass\", head: \"b1b2c3d4e5\", findings: ($counts + {security: 1}), guarded: [], report: \"report-2\"}"
+  event T3 ci "{url: \"$other\", head: \"b1b2c3d4e5\", outcome: \"passed\"}"
+  event T3 launch '{role: "reviewer", session: "33333333", worktree: "/w/1", toolkits: [], project: "proj",
+    branch: "feat/T3-work", brief: "brief-guard-review-1"}'
+  sessions "$(session 33333333 T3-reviewer busy working)"
+  run_bin -1 team-sweep
+  assert_equal "$output" "T3 merge-held: $other at b1b2c3d does not merge: the latest review of the head b1b2c3d, at 2026-10-22T02:00:00Z, counted 1 security finding: fix each and have the head reviewed again; next: $step $other"
+}
+
 @test "merge-held: a PR team-merge refused at its head, in merge-due's place, until a new pass" {
   local url=https://github.com/owner/proj/pull/5 pid
   opened T3

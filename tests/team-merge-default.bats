@@ -577,6 +577,25 @@ TOML
   assert_equal "$(merged_events | jq -r .approval)" default
 }
 
+@test "a guard review's pass logged while team-merge runs ends that run's refusal, so the next run merges" {
+  local pass
+  scope src/ .github/
+  files src/tooling.py .github/workflows/deploy.yml
+  passed
+  event T14 launch '{role: "reviewer", project: "proj", session: "guard-1", brief: "brief-guard-review-1"}'
+  event T14 'done' '{role: "reviewer", session: "guard-1", report_id: "report-1"}'
+  pass=$(jq -cn --arg h "$head" '{ts: "2026-10-22T02:00:00Z", task: "T14", event: "review", verdict: "pass", head: $h, report: "report-1",
+    findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}, guarded: []}')
+  printf 'printf "%%s\\n" %q >>%q\n' "$pass" "$TEAM_HOME/ledger.jsonl" >"$gh_dir/files.sh"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "no guard review has passed ${head:0:7}"
+  assert_equal "$(word_refusals)" ""
+  rm "$gh_dir/files.sh"
+  run_bin -0 team-merge T14 --holds "$head"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r .approval)" default
+}
+
 @test "a path every project's lines guard is named with its areas; test configs, scripts, dependencies, instruction files and auth words in names are not" {
   guarded_case proj \
     .github/workflows/test.yml:ci .circleci/config.yml:ci .gitlab-ci.yml:ci .no-mistakes.yaml:ci \

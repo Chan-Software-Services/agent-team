@@ -20,7 +20,7 @@ Every gate holds, or the PR does not merge:
 - **The review holds**: the latest review of the exact head that is no guard review is a pass that logged its `guarded` list and its finding counts and counted no blocking, correctness, security or real-data finding.
   Only a review logged since the PR's first `pr` event counts, so a head reviewed before its PR opened, as where a gate pushes it and opens the PR, still owes the PR's review.
   A head `team-catch-up` made (its `caught-up` event) and no review names stands on the reviews of the head it was made from, a guard review's too, once git shows it adds only clean merges of the base to it.
-- **A guard review holds too**, for a guarded change: the latest guard review of the head is such a pass as well ("The guard review").
+- **A guard review holds too**, for a guarded change: the latest guard review of the head is a pass that logged its finding counts and counted no serious finding either ("The guard review").
 - **Every proof holds**, for a task whose deliverable is `pr-with-proof` or whose PR changes a `docs/proofs/*.md` file: each passes `proof_check` in `bin/lib/team.sh`, with an audit that is neither split nor reversed (`stronger: neither` or `negation`).
 - **The reviewer App's check is pinned**, on agent-team and on a project `bin/lib/review-app-repos` lists: the base's rules require `agent-review` from the App ("agent-team behind the reviewer App", "Other projects behind the reviewer App").
   On agent-team, the team's own project (`own_project` in `bin/lib/team.sh`: by name, by its path being the code checkout, or by its repo being the code checkout's origin), the App must also be on: while it is off the one reason is "the team's own project merges unattended only behind the reviewer App's check, which is not set up".
@@ -35,6 +35,7 @@ The merge's post names the guarded paths to Daniel, at most five and how many mo
 `merge_gates` in `bin/lib/ledger.jq` derives the gates the ledger shows, once, for `team-merge` and for every reader that says what `team-merge` would do: `team-next`, `team-state` and `team-sweep`.
 The readers judge on the ledger (`team-state` adding GitHub's branch and files, `team-next` the proofs' audits), so they can offer a merge that `team-merge` then refuses for what only it can see.
 When the ledger shows the gates holding for the PR at its head and `team-merge` refuses it for a reason that can be told now (the scope, the plan's files, the branch, a guarded path the review did not name with no guard review passed, a catch-up head, the reviewer App's pin, a proof audit or a giving back that does not read back), it appends `merge-word-refused` (`word` `default`, the event's name kept from the time of the words) once for the head, and again only when the reasons differ, so every reader stops offering the PR and `team-sweep` raises `merge-held` for it.
+It logs none that an event logged while it judged has already ended, such as the guard review's pass.
 A new head ends that refusal, as does a later `plan-approved` or `branch-renamed` of the task, a later passing `review` of that head, a guard review's too, or a `merge-default-restored` covering the PR (`merge_refusal` in `bin/lib/ledger.jq`).
 It never refuses a merge by itself: `team-merge` judges the PR afresh on every run.
 A reason that cannot be told now, such as a failed fetch, is not logged, and when no reason can be told now `team-merge` says to run it again (exit 1, or 75 under `--holds`).
@@ -73,7 +74,8 @@ A change is guarded when the review that stands for the head names one of the si
 A guard review is the second review of such a change, by a fresh reviewer launched on a brief `guard-review-<k>`, which asks only what the change lets through that was refused before (`docs/adr/2026-12-29-a-guarded-change-needs-a-second-reviewer.md`).
 
 - `team-next T<n> --report <id>` launches it when it takes the first reviewer's pass, and says to arm the checks wait beside it.
-- A checks wait that ends before the guard review prints `merge held:` with that reason; the guard review's pass says to arm the wait again, which ends at once and merges.
+- A checks wait that ends before the guard review prints `merge held:` with that reason when the first review named an area; for a guarded path it did not name, the wait runs `team-merge`, which refuses and logs the refusal.
+  Either way the guard review's pass says to arm the wait again, which ends at once and merges.
 - The review that stands for a head is the latest that is no guard review, so a guard review changes neither the areas the change is guarded for nor the check boxes `team-merge` runs.
 - A guard review's findings go back to the builder as a round, as any review's do, and the new head needs both passes again.
   When they are settled with no commit, a new pass of the same head launches a new guard review of it.
@@ -108,7 +110,7 @@ Nobody asks Daniel to merge the PR anyway: the coordinator clears each reason, t
 | The PR is not from the task's branch, or no branch is logged | Log the move with `branch-renamed`, or have the builder deliver from the task's branch |
 | No review passed the head, or it logged no guarded list or counts | Have the head reviewed, with a `rereview` |
 | The review counted a serious finding | A fix round to the builder, then a review of the new head |
-| The change is guarded and no guard review passed the head | Run the `team-next T<n> --report <id>` the reason names, which launches one; while one runs, wait for its report |
+| The change is guarded and no guard review passed the head | Run the `team-next T<n> --report <id>` the reason names, which launches one, or have the head reviewed again when it names none; while one runs, wait for its report |
 | The guard review counted a serious finding | A fix round to the builder, then both reviews of the new head |
 | A caught-up head is no clean merge of the base | Have the head reviewed |
 | A proof is missing or misshapen, or its audit is missing or stale | The remedy the `merge proof:` line of `team-next T<n> --ci` names |
@@ -328,7 +330,7 @@ No merge of another project is watched.
 - When `team-sweep` names a `merge-due`, or `team-state T<n>` says `gates hold`, it runs `team-merge T<n>`; when the sweep names a `merge-held`, it clears the reason, as "When a gate does not hold" says, then runs `team-merge T<n>`.
 - `team-state`'s line, shown while the task awaits merge with its plan approved, says `gates hold`, `merges stopped` or `gates do not hold: <the first reason>`; it adds GitHub's branch and files to the ledger's reasons, but reads neither the plan's files nor Daniel's message nor the checks, so it is the cue to try, never the merge's guarantee.
 - `team-sweep`'s `merge-due` finding wakes the coordinator for a task awaiting merge with no ask open, no pause and no wait, the checks of its latest pass logged passed by the checks wait, no merge-base round in flight (a builder launch or `resumed` naming a merge-base brief, with no review since and a worker on it live), and a PR not merged whose gates hold on the ledger at the latest head the task logged; it reads no GitHub, so a path outside the scope, a guarded path the review did not name, a changed plan or a message that does not read back is `team-merge`'s to find.
-- Its `merge-held` finding names a PR whose checks passed and whose gates do not hold, with the first reason; a PR whose merges are stopped raises none, nor one whose head's guard review is running.
+- Its `merge-held` finding names a PR whose checks passed and whose gates do not hold, with the first reason; a PR whose merges are stopped raises none, nor one in whose project a guard review is unfinished.
 - Its `ci-due` finding names a pass whose checks no wait has ended, and none of them was rerun, for 100 minutes, to arm `team-next T<n> --ci` again unless it is running.
   A second `--ci` armed beside a running one says the wait is already running and ends, waiting on nothing (`team-next`'s per-task lock).
 - `team-merge` posts every merge in the task's thread alone: the PR, a line "It changes guarded paths: <paths> (<areas>)." when a path is on the list of "The guarded paths", else "Its review names guarded areas: <areas>." when the review named one, the merge commit and how to revert it.

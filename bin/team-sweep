@@ -143,7 +143,7 @@
 #                  (and <n> more); next: clear it (sops/merging.md, "When a gate does not hold"),
 #                  then run team-merge T<n>", with no "(and <n> more)" for one reason. None while
 #                  merges are stopped for it or Daniel holds the task, which Daniel means,
-#                  nor while the head's guard review runs
+#                  nor while a guard review of the PR's project is unfinished
 #   queue-wait     an open task's PR that stands in the merge queue while no process holds the
 #                  task's merge lock, ~/.local/state/agent-team/merge/T<n>.lock, read without
 #                  taking it (merge_lock_held in bin/lib/team.sh), its queued logged before the

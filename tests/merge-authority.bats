@@ -399,15 +399,16 @@ guarded_case() {
   run_bin -0 --separate-stderr team-next T14 --report "$id"
   reason="the change is guarded (guardrails) and no guard review has passed ${head:0:7}: run team-next T14 --report $id"
   REAL_TEAM_MERGE=1 ci_wait_ends passed "$head"
-  run_bin -0 --separate-stderr team-next T14 --ci
+  run_bin -1 --separate-stderr team-next T14 --ci
   assert_contains "$output$stderr" "$reason"
   assert_equal "$(word_refusals | jq -c '[.word, .head, .reasons]')" \
     "$(jq -cn --arg h "$head" --arg r "$reason" '["default", $h, [$r]]')"
   assert_equal "$(merged_events)" ""
 
   # Nobody is asked to clear what the guard review at work will.
-  stub_reply claude "$(jq -cn --arg wt "$BATS_TEST_TMPDIR/wt" \
-    '[{id: "c0000001", kind: "background", name: "T14-reviewer", cwd: $wt, status: "busy", state: "working"}]')"
+  stub_script claude <<<"echo '$(jq -cn --arg wt "$BATS_TEST_TMPDIR/wt" \
+    '[{id: "c0000001", sessionId: "c0000001-1111-4222-8333-444455556666", kind: "background", pid: 4242,
+      startedAt: 1761098400000, name: "T14-reviewer", cwd: $wt, status: "busy", state: "working"}]')'"
   run_bin -0 team-sweep
   assert_equal "$output" ""
 
