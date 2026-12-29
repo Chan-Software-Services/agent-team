@@ -48,6 +48,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("retro", "planner.retro"),
     ("architecture", "planner.architecture"),
     ("memory-review", "planner"),
+    ("guide", "builder"),
     ("builder-ticket", "builder.ticket"),
     ("builder-deliver", "builder.deliver"),
     ("builder-fix", "builder.fix"),
