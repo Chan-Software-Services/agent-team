@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use team_model::check::{Problem, Tree, problems};
-use team_model::guide::{self, Listed};
+use team_model::guide::{self, Edition, Element, File, Listed, Node, Tally, Versions};
 use team_model::rules::{self, Rule};
 
 #[derive(Default)]
@@ -230,4 +230,133 @@ fn the_private_things_are_found_by_line_and_a_commit_or_digest_is_none_of_them()
     ] {
         assert!(guide::private(text).is_empty(), "{text}");
     }
+}
+
+const OLD_COMMIT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const NEW_COMMIT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+fn cite(page: &str, attributes: &[(&str, &str)]) -> Node {
+    let start = page.find("<cite").expect("a cite");
+    let end = page.find("</cite>").expect("its end") + "</cite>".len();
+    let text = page
+        .get(start..end)
+        .and_then(|element| element.split_once('>'))
+        .and_then(|(_, rest)| rest.split_once('<'))
+        .expect("its text")
+        .0;
+    Node::Element(Element {
+        name: "cite".to_owned(),
+        attributes: attributes
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect(),
+        line: 1,
+        span: start..end,
+        children: vec![Node::Text {
+            text: text.to_owned(),
+            line: 1,
+        }],
+    })
+}
+
+fn carry(
+    page: &str,
+    attributes: &[(&str, &str)],
+    old: Option<&[u8]>,
+    new: Option<&[u8]>,
+) -> (String, Tally) {
+    let meta = Node::Element(Element {
+        name: "meta".to_owned(),
+        attributes: vec![
+            ("name".to_owned(), "guide-base".to_owned()),
+            ("content".to_owned(), OLD_COMMIT.to_owned()),
+        ],
+        line: 1,
+        span: 0..0,
+        children: Vec::new(),
+    });
+    let edition = Edition {
+        date: "2026-01-05".to_owned(),
+        files: vec![File {
+            name: "index.html".to_owned(),
+            bytes: page.as_bytes().to_vec(),
+            page: Some(Ok(vec![meta, cite(page, attributes)])),
+        }],
+    };
+    let versions = Versions {
+        old: old.map(<[u8]>::to_vec),
+        new: new.map(<[u8]>::to_vec),
+    };
+    let carried = edition.carried(
+        "2026-01-12",
+        NEW_COMMIT,
+        &BTreeMap::from([("a".to_owned(), versions)]),
+    );
+    let [page] = carried.as_slice() else {
+        panic!("one file: {carried:?}");
+    };
+    (
+        String::from_utf8(page.bytes.clone()).expect("text"),
+        page.tally.expect("a page's tally"),
+    )
+}
+
+#[test]
+fn a_cite_is_kept_moved_or_marked_changed_by_where_its_lines_stand() {
+    let kept = Tally {
+        kept: 1,
+        ..Tally::default()
+    };
+    let moved = Tally {
+        moved: 1,
+        ..Tally::default()
+    };
+    let changed = Tally {
+        changed: 1,
+        ..Tally::default()
+    };
+    let old: &[u8] = b"x\ny\nz\n";
+    let marked = format!("<cite data-changed=\"{OLD_COMMIT}\">");
+    let rows: [(&str, &str, &[u8], &str, Tally); 10] = [
+        ("the same place", "a:2", b"x\ny\nz\nw\n", "a:2", kept),
+        ("there and elsewhere", "a:2", b"x\ny\ny\n", "a:2", kept),
+        ("one other place", "a:2-3", b"w\nx\ny\nz\n", "a:3-4", moved),
+        ("one line, up", "a:2", b"y\n", "a:1", moved),
+        ("a span as written", "a:2-2", b"y\n", "a:1-1", moved),
+        ("leading zeros", "a:02", b"y\n", "a:1", moved),
+        ("other lines", "a:2", b"x\nY\nz\n", "", changed),
+        ("two other places", "a:2", b"y\nx\ny\n", "", changed),
+        ("a carriage return", "a:2", b"x\ny\r\nz\n", "", changed),
+        ("past the end", "a:3-4", old, "", changed),
+    ];
+    for (row, cited, new, becomes, tally) in rows {
+        let page = format!("<cite>{cited}</cite>");
+        let expected = if becomes.is_empty() {
+            format!("{marked}{cited}</cite>")
+        } else {
+            format!("<cite>{becomes}</cite>")
+        };
+        assert_eq!(
+            carry(&page, &[], Some(old), Some(new)),
+            (expected, tally),
+            "{row}"
+        );
+    }
+    for (row, before, after) in [
+        ("no new file", Some(old), None),
+        ("no old file", None, Some(old)),
+        ("not text", Some(old), Some(b"x\ny\nz\n\0".as_slice())),
+        ("not UTF-8", Some(old), Some(b"x\ny\nz\n\xff\n".as_slice())),
+    ] {
+        assert_eq!(
+            carry("<cite>a:2</cite>", &[], before, after),
+            (format!("{marked}a:2</cite>"), changed),
+            "{row}"
+        );
+    }
+    let already = "<cite data-changed=\"old\">a:2</cite>";
+    assert_eq!(
+        carry(already, &[("data-changed", "old")], Some(old), Some(old)),
+        (already.to_owned(), changed)
+    );
 }

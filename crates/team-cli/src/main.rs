@@ -453,7 +453,7 @@ enum Group {
     },
     #[command(
         subcommand,
-        about = "Check an edition of the guide, docs/guide/",
+        about = "Check or start an edition of the guide, docs/guide/",
         after_long_help = guide::HELP
     )]
     Guide(guide::Command),
@@ -1761,6 +1761,7 @@ mod tests {
                 &["team", "check"],
                 &["team", "guide"],
                 &["team", "guide", "check"],
+                &["team", "guide", "new"],
                 &["team", "models"],
                 &["team", "zone"],
                 &["team", "day"],

@@ -1,12 +1,14 @@
 mod parse;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use jiff::civil::Date;
 use team_model::error::{Class, Error, FileAction, PlatformReason};
-use team_model::guide::{self, AtBase, EDITIONS, Edition, File, INDEX, LAYOUT, LIST};
+use team_model::guide::{
+    self, AtBase, Carried, EDITIONS, Edition, File, INDEX, LAYOUT, LIST, Versions,
+};
 use team_platform::Platform;
 use team_vcs::vcs::Vcs;
 use vcs_github::gh::{GitHub, Settings as GitHubSettings};
@@ -14,6 +16,18 @@ use vcs_github::git::SharedPlatform;
 
 use crate::Out;
 use crate::check::say;
+
+const SKELETON: &str = "templates/guide/";
+const SKELETON_DATE: &str = "EDITION-DATE";
+const SKELETON_FILES: [(&str, &str); 4] = [
+    ("index.html", INDEX),
+    ("chapter.html", "01-chapter.html"),
+    ("guide.css", "guide.css"),
+    ("guide.js", "guide.js"),
+];
+const SKELETON_LIST: &str = "list.html";
+const IGNORE: &str = ".ignore";
+const IGNORE_ALL: &[u8] = b"*\n";
 
 pub const HELP: &str = "Forms:
 team guide check <date> [--root <dir>] [--write]
@@ -30,8 +44,13 @@ team guide check <date> [--root <dir>] [--write]
                     outside    something loaded from outside, a data: address, or a page that sends its reader on
                     private    an e-mail address, a run of 17 or more digits, a path under /home/ or /Users/, or a task number but T0 (not looked for in the parts table or a drawing's path)
                     --write first fills the parts table of index.html from LAYOUT.md at the commit, then checks, and with no finding writes or renews the edition's line in docs/guide/index.html with the digest of its files; a second run changes no byte. It refuses every edition but the newest, one already on origin/dev, and a docs/guide/index.html with no <ul id=\"editions\">.
-It reads the checkout itself, never needs a team home, and writes only with --write.
-Exit 0 clean, 1 with findings or refused (no such edition, a --root that is no directory), 2 a malformed command line, 75 when git does not answer, with nothing written.";
+team guide new <date> --at <sha> [--root <dir>]
+                    start docs/guide/<date>/ of the same checkout from the newest edition, its cites carried over to the commit <sha>, or, with no edition yet, from templates/guide/ (chapter.html as 01-chapter.html), with docs/guide/index.html and docs/guide/.ignore
+                    Each page's guide-base becomes <sha> and the date and commit its header shows become the new ones. A cite whose lines stand at the same place is kept, one whose lines stand in exactly one other place has its numbers rewritten, and any other (the lines changed or stand twice, the file is gone) gets data-changed=\"<the old commit>\", which check names. The parts table is left as it is, for check --write to make anew.
+                    It prints, for each page, how many cites were kept, moved and have changed, then the check to run next. The edition is built in docs/guide/.new-<date> and renamed into place last, so a run that dies leaves no edition; a second run replaces what it left.
+                    It refuses, changing no file: a date that has an edition or is not later than the newest; a --at that is not the checkout's HEAD or not on origin/dev; and a newest edition that docs/guide/index.html does not list or that differs from its digest there. A date that is no real day written YYYY-MM-DD, or a --at that is not 40 hex digits, is a malformed command line.
+Both read the checkout itself and never need a team home; check writes only with --write.
+Exit 0 done or clean, 1 with findings or refused (no such edition, a --root that is no directory, what new refuses), 2 a malformed command line, 75 when git does not answer, with nothing written.";
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
@@ -54,6 +73,27 @@ pub enum Command {
         root: Option<PathBuf>,
         #[arg(long, help = "Fill the parts table and, when clean, list the edition")]
         write: bool,
+    },
+    #[command(
+        about = "Start the edition of a date from the newest one, or from the skeleton when there is none.",
+        after_long_help = HELP
+    )]
+    New {
+        #[arg(value_parser = date, help = "The new edition's date, YYYY-MM-DD")]
+        date: String,
+        #[arg(
+            long,
+            value_name = "SHA",
+            value_parser = sha,
+            help = "The full sha the edition is written at"
+        )]
+        at: String,
+        #[arg(
+            long,
+            value_name = "DIR",
+            help = "The checkout, the code checkout above TEAM_LIB when not given"
+        )]
+        root: Option<PathBuf>,
     },
 }
 
@@ -92,6 +132,14 @@ fn date(word: &str) -> Result<String, &'static str> {
     }
 }
 
+fn sha(word: &str) -> Result<String, &'static str> {
+    if word.len() == 40 && word.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Ok(word.to_ascii_lowercase())
+    } else {
+        Err("--at takes a full sha, 40 hex digits")
+    }
+}
+
 fn is_date(word: &str) -> bool {
     word.parse::<Date>()
         .is_ok_and(|date| date.to_string() == word)
@@ -103,8 +151,13 @@ pub fn run(
     command: &Command,
     out: &mut Out<'_>,
 ) -> u8 {
-    let Command::Check { date, root, write } = command;
-    let stop = match look(settings, platform, date, root.as_deref(), *write, out) {
+    let done = match command {
+        Command::Check { date, root, write } => open(settings, platform, root.as_deref())
+            .and_then(|opened| look(&opened, date, *write, out)),
+        Command::New { date, at, root } => open(settings, platform, root.as_deref())
+            .and_then(|opened| start(&opened, date, at, root.as_deref(), out)),
+    };
+    let stop = match done {
         Ok(code) => return code,
         Err(stop) => stop,
     };
@@ -150,6 +203,26 @@ fn file(name: &str, bytes: Vec<u8>) -> File {
     }
 }
 
+fn utf8(bytes: Option<Vec<u8>>) -> Option<String> {
+    bytes.and_then(|bytes| String::from_utf8(bytes).ok())
+}
+
+fn no_list() -> Stop {
+    Stop::Refused(format!(
+        "{LIST} is not there; copy templates/guide/{SKELETON_LIST} to it"
+    ))
+}
+
+fn editions(files: &[String], list: &str) -> BTreeSet<String> {
+    files
+        .iter()
+        .filter_map(|path| path.strip_prefix(EDITIONS)?.split_once('/'))
+        .map(|(directory, _)| directory.to_owned())
+        .chain(guide::listed(list).into_iter().map(|listed| listed.date))
+        .filter(|date| is_date(date))
+        .collect()
+}
+
 struct Checkout<'a> {
     vcs: &'a dyn Vcs,
     root: &'a Path,
@@ -180,19 +253,10 @@ impl Checkout<'_> {
     }
 
     fn writable(&self, files: &[String], date: &str) -> Result<String, Stop> {
-        let list = read(&self.root.join(LIST))?
-            .and_then(|bytes| String::from_utf8(bytes).ok())
-            .ok_or_else(|| {
-                Stop::Refused(format!(
-                    "{LIST} is not there; copy templates/guide/list.html to it"
-                ))
-            })?;
-        let newer = files
-            .iter()
-            .filter_map(|path| path.strip_prefix(EDITIONS)?.split_once('/'))
-            .map(|(directory, _)| directory.to_owned())
-            .chain(guide::listed(&list).into_iter().map(|listed| listed.date))
-            .find(|other| is_date(other) && other.as_str() > date);
+        let list = utf8(read(&self.root.join(LIST))?).ok_or_else(no_list)?;
+        let newer = editions(files, &list)
+            .into_iter()
+            .find(|other| other.as_str() > date);
         if let Some(newer) = newer {
             return Err(Stop::Refused(format!(
                 "--write takes the newest edition alone, and {newer} is newer than {date}"
@@ -213,6 +277,58 @@ impl Checkout<'_> {
             )));
         }
         Ok(list)
+    }
+
+    fn published(&self, commit: &str) -> Result<(), Stop> {
+        let within = |ancestor: &str, descendant: &str| {
+            found(self.vcs.is_ancestor(self.root, ancestor, descendant))
+                .map(|answer| answer == Some(true))
+        };
+        if !(within(commit, "HEAD")? && within("HEAD", commit)?) {
+            return Err(Stop::Refused(format!(
+                "{commit} is not the checkout's HEAD"
+            )));
+        }
+        if !within(commit, "refs/remotes/origin/dev")? {
+            return Err(Stop::Refused(format!("{commit} is not on origin/dev")));
+        }
+        Ok(())
+    }
+
+    fn newest(&self, files: &[String], date: &str, list: Option<&str>) -> Result<Edition, Stop> {
+        let edition = self.edition(files, date)?;
+        let listed = guide::listed(list.ok_or_else(no_list)?)
+            .into_iter()
+            .find(|listed| listed.date == date)
+            .ok_or_else(|| {
+                Stop::Refused(format!(
+                    "{date} is not in {LIST}; run team guide check {date} --write first"
+                ))
+            })?;
+        if listed.digest != edition.digest() {
+            return Err(Stop::Refused(format!(
+                "{EDITIONS}{date}/ differs from the digest {LIST} holds for it"
+            )));
+        }
+        Ok(edition)
+    }
+
+    fn versions(&self, edition: &Edition, at: &str) -> Result<BTreeMap<String, Versions>, Stop> {
+        let mut versions = BTreeMap::new();
+        let cited = edition.cited();
+        if cited.is_empty() {
+            return Ok(versions);
+        }
+        let base = edition.base().ok_or_else(|| no_commit(&edition.date))?;
+        if found(self.vcs.is_ancestor(self.root, &base, &base))?.is_none() {
+            return Err(no_commit(&edition.date));
+        }
+        for path in cited {
+            let old = found(self.vcs.file_at(self.root, &base, &path))?;
+            let new = found(self.vcs.file_at(self.root, at, &path))?;
+            versions.insert(path, Versions { old, new });
+        }
+        Ok(versions)
     }
 
     fn at_base(&self, edition: &Edition) -> Result<Option<AtBase>, Error> {
@@ -255,14 +371,24 @@ fn fill(
     Ok(())
 }
 
-fn look(
+fn no_commit(date: &str) -> Stop {
+    Stop::Refused(format!(
+        "the pages of {date} name no commit of this checkout"
+    ))
+}
+
+struct Opened {
+    code: PathBuf,
+    root: PathBuf,
+    platform: SharedPlatform,
+    vcs: GitHub,
+}
+
+fn open(
     settings: &Settings,
     platform: impl FnOnce() -> Result<SharedPlatform, Error>,
-    date: &str,
     root: Option<&Path>,
-    write: bool,
-    out: &mut Out<'_>,
-) -> Result<u8, Stop> {
+) -> Result<Opened, Stop> {
     let code = crate::check::default_root().ok_or_else(|| {
         unavailable(
             FileAction::Read,
@@ -283,7 +409,23 @@ fn look(
         .ok_or_else(|| Error::from(PlatformReason::HomeUnset))?;
     let platform = platform()?;
     let vcs = GitHub::new(&GitHubSettings::new(&home, &code), platform.clone())?;
-    let checkout = Checkout { vcs: &vcs, root };
+    let root = root.to_path_buf();
+    Ok(Opened {
+        code,
+        root,
+        platform,
+        vcs,
+    })
+}
+
+fn look(opened: &Opened, date: &str, write: bool, out: &mut Out<'_>) -> Result<u8, Stop> {
+    let Opened {
+        root,
+        platform,
+        vcs,
+        ..
+    } = opened;
+    let checkout = Checkout { vcs, root };
     let files = vcs.files(root)?;
     let mut edition = checkout.edition(&files, date)?;
     let list = if write {
@@ -314,6 +456,101 @@ fn look(
             "team guide: {date} is clean: {} pages, {} statements, {} sources",
             report.pages, report.statements, report.sources
         ),
+    )?;
+    Ok(0)
+}
+
+fn skeleton(code: &Path) -> Result<Edition, Stop> {
+    let mut files = Vec::new();
+    for (name, copy) in SKELETON_FILES {
+        files.push(file(copy, held(&code.join(SKELETON).join(name))?));
+    }
+    Ok(Edition {
+        date: SKELETON_DATE.to_owned(),
+        files,
+    })
+}
+
+fn held(path: &Path) -> Result<Vec<u8>, Stop> {
+    read(path)?.ok_or_else(|| Stop::Refused(format!("{} is not there", path.display())))
+}
+
+fn build(
+    platform: &(dyn Platform + Send + Sync),
+    building: &Path,
+    files: &[Carried],
+) -> Result<(), Error> {
+    match std::fs::remove_dir_all(building) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(unavailable(FileAction::Remove, building, &error)),
+    }
+    platform.create_dir_all(building)?;
+    for carried in files {
+        platform.replace_atomically(&building.join(&carried.name), &carried.bytes)?;
+    }
+    Ok(())
+}
+
+fn start(
+    opened: &Opened,
+    date: &str,
+    at: &str,
+    asked: Option<&Path>,
+    out: &mut Out<'_>,
+) -> Result<u8, Stop> {
+    let Opened {
+        code,
+        root,
+        platform,
+        vcs,
+    } = opened;
+    let checkout = Checkout { vcs, root };
+    let files = vcs.files(root)?;
+    checkout.published(at)?;
+    let list = utf8(read(&root.join(LIST))?);
+    let dates = editions(&files, list.as_deref().unwrap_or_default());
+    let target = root.join(format!("{EDITIONS}{date}"));
+    if dates.contains(date) || target.exists() {
+        return Err(Stop::Refused(format!("{date} already has an edition")));
+    }
+    let (previous, first) = match dates.last() {
+        Some(newest) if date < newest.as_str() => {
+            return Err(Stop::Refused(format!(
+                "{date} is not later than {newest}, the newest edition"
+            )));
+        }
+        Some(newest) => (checkout.newest(&files, newest, list.as_deref())?, None),
+        None => {
+            let list = held(&code.join(SKELETON).join(SKELETON_LIST))?;
+            (skeleton(code)?, Some(list))
+        }
+    };
+    let versions = checkout.versions(&previous, at)?;
+    let carried = previous.carried(date, at, &versions);
+    let building = root.join(format!("{EDITIONS}.new-{date}"));
+    build(platform.as_ref(), &building, &carried)?;
+    if let Some(list) = first {
+        platform.replace_atomically(&root.join(LIST), &list)?;
+        platform.replace_atomically(&root.join(EDITIONS).join(IGNORE), IGNORE_ALL)?;
+    }
+    std::fs::rename(&building, &target)
+        .map_err(|error| unavailable(FileAction::Replace, &target, &error))?;
+    for page in &carried {
+        if let Some(tally) = page.tally {
+            say(
+                out,
+                &format!(
+                    "team guide: {EDITIONS}{date}/{}: {} kept, {} moved, {} changed",
+                    page.name, tally.kept, tally.moved, tally.changed
+                ),
+            )?;
+        }
+    }
+    let checkout = asked.map_or_else(String::new, |root| format!(" --root {}", root.display()));
+    say(
+        out,
+        &format!("team guide: next, team guide check {date} --write{checkout}"),
     )?;
     Ok(0)
 }

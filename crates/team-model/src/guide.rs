@@ -9,7 +9,10 @@ use crate::chain::sha256_hex;
 use crate::check::{Problem, Tree};
 use crate::rules::Rule;
 
+mod carry;
 mod pages;
+
+pub use carry::{Carried, Tally, Versions};
 
 pub const KEPT: &str = "guide.editions-kept";
 pub const EDITIONS: &str = "docs/guide/";
@@ -561,6 +564,16 @@ impl Edition {
         let mut filled = text.to_owned();
         filled.replace_range(table.span.clone(), &self.table(&layout_parts(layout).0));
         Some(filled)
+    }
+
+    #[must_use]
+    pub fn carried(
+        &self,
+        date: &str,
+        commit: &str,
+        sources: &BTreeMap<String, Versions>,
+    ) -> Vec<Carried> {
+        carry::carried(self, date, commit, sources)
     }
 
     #[must_use]

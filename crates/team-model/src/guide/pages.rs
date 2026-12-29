@@ -35,12 +35,12 @@ static SCRIPT_ADDRESS: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r#"(?i)(?:(?:https?|wss?)://|["'`]//[A-Za-z0-9])[^\s"'`]*"#));
 static ADDRESS_WITHIN: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"(?i)https?:|data:|//"));
 
-struct Page<'e> {
-    file: &'e File,
-    nodes: &'e [Node],
+pub(super) struct Page<'e> {
+    pub(super) file: &'e File,
+    pub(super) nodes: &'e [Node],
 }
 
-fn pages(edition: &Edition) -> Vec<Page<'_>> {
+pub(super) fn pages(edition: &Edition) -> Vec<Page<'_>> {
     let mut pages: Vec<Page<'_>> = edition
         .files
         .iter()
@@ -68,7 +68,7 @@ fn walk<'a>(
     }
 }
 
-fn elements(nodes: &[Node]) -> Vec<(&Element, Vec<&Element>)> {
+pub(super) fn elements(nodes: &[Node]) -> Vec<(&Element, Vec<&Element>)> {
     let mut all = Vec::new();
     walk(nodes, &mut Vec::new(), &mut |node, above| {
         if let Node::Element(element) = node {
@@ -78,7 +78,7 @@ fn elements(nodes: &[Node]) -> Vec<(&Element, Vec<&Element>)> {
     all
 }
 
-fn attribute<'a>(element: &'a Element, name: &str) -> Option<&'a str> {
+pub(super) fn attribute<'a>(element: &'a Element, name: &str) -> Option<&'a str> {
     element
         .attributes
         .iter()
@@ -86,7 +86,7 @@ fn attribute<'a>(element: &'a Element, name: &str) -> Option<&'a str> {
         .map(|(_, value)| value.as_str())
 }
 
-fn words(element: &Element) -> String {
+pub(super) fn words(element: &Element) -> String {
     let mut text = String::new();
     walk(&element.children, &mut Vec::new(), &mut |node, _| {
         if let Node::Text { text: piece, .. } = node {
@@ -100,7 +100,7 @@ fn is_parts(element: &Element) -> bool {
     element.name == "table" && attribute(element, "id") == Some("parts")
 }
 
-fn in_parts(page: &Page<'_>, element: &Element, above: &[&Element]) -> bool {
+pub(super) fn in_parts(page: &Page<'_>, element: &Element, above: &[&Element]) -> bool {
     page.file.name == INDEX && (is_parts(element) || above.iter().any(|up| is_parts(up)))
 }
 
@@ -159,7 +159,7 @@ fn has_own_cite(element: &Element) -> bool {
     })
 }
 
-fn under(above: &[&Element], name: &str) -> bool {
+pub(super) fn under(above: &[&Element], name: &str) -> bool {
     above.iter().any(|up| up.name == name)
 }
 
@@ -169,7 +169,7 @@ fn in_statement(above: &[&Element]) -> bool {
         && above.iter().any(|up| holds_statements(up) && !is_lead(up))
 }
 
-fn cite_parts(text: &str) -> Option<(&str, usize, usize)> {
+pub(super) fn cite_parts(text: &str) -> Option<(&str, usize, usize)> {
     let (path, lines) = text.rsplit_once(':')?;
     let number = |digits: &str| {
         digits
@@ -193,7 +193,7 @@ fn is_commit(text: &str) -> bool {
     text.len() == 40 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn guide_base(nodes: &[Node]) -> Option<&str> {
+pub(super) fn guide_base(nodes: &[Node]) -> Option<&str> {
     elements(nodes)
         .into_iter()
         .find(|(element, _)| {

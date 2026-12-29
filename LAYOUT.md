@@ -148,7 +148,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/day.rs`: `team day`: the list and `add`, `done`, `keep`, `drop` and `date` as the API's `day_*` verbs, printed as the day's list or as JSON, and `roll --dry-run`, which replays the team home's ledger itself; its tests are `tests/day.rs`.
     - `src/docs_check.rs`: the project's `docs_check` as `team mcp` runs it in the worktree before a report that gives a head to review: its limit, what each of its ends means and the words the report's answer takes from it.
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
-    - `src/guide.rs`: `team guide check` over the checkout at `--root` (the code checkout by default), with `--write`, with no `teamd`, over `team-model/src/guide.rs`'s judgments; `src/guide/parse.rs` reads a page by tree-sitter's HTML grammar; its tests are `tests/guide.rs`.
+    - `src/guide.rs`: `team guide check`, with `--write`, and `team guide new`, over the checkout at `--root` (the code checkout by default), with no `teamd`, over `team-model/src/guide.rs`'s judgments; `src/guide/parse.rs` reads a page by tree-sitter's HTML grammar; its tests are `tests/guide.rs`.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook of the sessions launched before T1012's first phase, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
     - `src/memory.rs`: `team memory`'s local reads, which need no `teamd`: `regroup --print-map`, `check` (`--json`) and `mark`, over `team-model`'s memory rules and the files on disk, and its verbs' arguments.
     - `src/models.rs`: `team models`, the model config read and checked.
@@ -181,7 +181,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/builtin_servers.rs`: the table of the launch's built-in MCP servers.
     - `src/check/`: what `src/check.rs` reads beyond a rule's home and test: `doc.rs` the Rust core doc's five rules, `tables.rs` its generated and checked tables and `toolkits.rs` the toolkits' names.
     - `src/codegraph.rs`: the search reading and the indexed rule.
-    - `src/guide.rs`: the guide's judgments, no I/O: an edition's findings, its list of parts read from `LAYOUT.md`, its digest and the list of editions, with `src/guide/pages.rs`, what one page holds and what it may hold.
+    - `src/guide.rs`: the guide's judgments, no I/O: an edition's findings, its list of parts read from `LAYOUT.md`, its digest and the list of editions, with `src/guide/pages.rs`, what one page holds and what it may hold, and `src/guide/carry.rs`, a new edition's pages from the last one's, each cite kept, moved or marked changed.
     - `src/lease.rs`: the lease machine, its `Anchor` and the fence's verdict.
     - `src/machines.rs`: the machines the doc's machines table's States cells are generated from and its Machine cells are checked against.
     - `src/memory.rs`: the memory index's rules, no I/O: memory proposals read as facts and rules, the load rule, topic notes, `regroup`'s map and plan, and the index check, with `src/memory/`: the due rule (`due.rs`) and `revise`'s changes file and its plan (`revise.rs`).

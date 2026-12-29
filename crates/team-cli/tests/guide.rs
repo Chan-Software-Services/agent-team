@@ -1,6 +1,7 @@
 #![cfg(test)]
 #![cfg(unix)]
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -190,6 +191,42 @@ impl Checkout {
         );
     }
 
+    fn publish(&self) -> String {
+        self.git(&["update-ref", "refs/remotes/origin/dev", "HEAD"]);
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    fn skeleton(&self) {
+        for name in SKELETON {
+            let text = std::fs::read_to_string(templates().join(name)).expect("its text");
+            self.write(&format!("templates/guide/{name}"), &text);
+        }
+    }
+
+    fn start(&self, date: &str, at: &str) -> (Option<i32>, String, String) {
+        said(&self.run(&["new", date, "--at", at], None))
+    }
+
+    fn held(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut held = BTreeMap::new();
+        let mut directories = vec![self.path().join("docs")];
+        while let Some(directory) = directories.pop() {
+            for entry in std::fs::read_dir(directory).into_iter().flatten() {
+                let path = entry.expect("an entry").path();
+                if path.is_dir() {
+                    directories.push(path.clone());
+                    held.insert(path.display().to_string(), Vec::new());
+                } else {
+                    held.insert(
+                        path.display().to_string(),
+                        std::fs::read(&path).expect("its bytes"),
+                    );
+                }
+            }
+        }
+        held
+    }
+
     fn run(&self, words: &[&str], path: Option<&Path>) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_team"));
         command
@@ -209,6 +246,16 @@ impl Checkout {
 }
 
 const LIST: &str = "docs/guide/index.html";
+
+const LATER: &str = "2026-01-12";
+
+const SKELETON: [&str; 5] = [
+    "chapter.html",
+    "guide.css",
+    "guide.js",
+    "index.html",
+    "list.html",
+];
 
 fn at(name: &str) -> String {
     format!("docs/guide/{DATE}/{name}")
@@ -502,36 +549,58 @@ fn a_second_write_changes_no_byte_and_a_changed_edition_gets_a_new_digest() {
 }
 
 #[test]
-fn the_skeleton_filled_in_has_no_finding_but_uncovered() {
+fn new_makes_the_first_edition_from_the_skeleton_and_it_lacks_only_coverage() {
     let checkout = Checkout::empty(
         "# Layout\n\n## Layout\n\n- `src/`: the code, since T45.\n  - `queue`: the queue.\n",
     );
-    let mut names = Vec::new();
-    for entry in std::fs::read_dir(templates()).expect("the skeleton") {
-        let entry = entry.expect("a file");
-        let name = entry.file_name().into_string().expect("a name");
-        let text = std::fs::read_to_string(entry.path())
-            .expect("its text")
-            .replace("EDITION-COMMIT", &checkout.base)
-            .replace("EDITION-DATE", DATE);
-        match name.as_str() {
-            "list.html" => checkout.write(LIST, &text),
-            "chapter.html" => checkout.edition("01-chapter.html", &text),
-            _ => checkout.edition(&name, &text),
-        }
-        names.push(name);
-    }
+    checkout.skeleton();
+    let mut names: Vec<String> = std::fs::read_dir(templates())
+        .expect("the skeleton")
+        .map(|entry| {
+            entry
+                .expect("a file")
+                .file_name()
+                .into_string()
+                .expect("a name")
+        })
+        .collect();
     names.sort_unstable();
+    assert_eq!(names, SKELETON);
+    let head = checkout.publish();
+    let (code, out, err) = checkout.start(DATE, &head);
+    assert_eq!((code, err.as_str()), (Some(0), ""), "{out}");
     assert_eq!(
-        names,
-        [
-            "chapter.html",
-            "guide.css",
-            "guide.js",
-            "index.html",
-            "list.html"
-        ]
+        out,
+        format!(
+            "team guide: docs/guide/{DATE}/index.html: 0 kept, 0 moved, 0 changed\n\
+             team guide: docs/guide/{DATE}/01-chapter.html: 0 kept, 0 moved, 0 changed\n\
+             team guide: next, team guide check {DATE} --write --root {}\n",
+            checkout.path().display()
+        )
     );
+    for name in ["index.html", "01-chapter.html"] {
+        let page = checkout.read(&at(name));
+        assert!(
+            page.contains(&format!("<meta name=\"guide-base\" content=\"{head}\">"))
+                && page.contains(&format!(
+                    "<time datetime=\"{DATE}\">{DATE}</time> <code>{head}</code>"
+                ))
+                && !page.contains("EDITION"),
+            "{name}:\n{page}"
+        );
+    }
+    for (name, copy) in [
+        ("guide.css", at("guide.css")),
+        ("guide.js", at("guide.js")),
+        ("list.html", LIST.to_owned()),
+    ] {
+        assert_eq!(
+            checkout.read(&copy),
+            checkout.read(&format!("templates/guide/{name}")),
+            "{copy}"
+        );
+    }
+    assert_eq!(checkout.read("docs/guide/.ignore"), "*\n");
     let (code, out, err) = checkout.check(&["--write"]);
     assert_eq!((code, err.as_str()), (Some(1), ""), "{out}");
     assert!(
@@ -546,6 +615,214 @@ fn the_skeleton_filled_in_has_no_finding_but_uncovered() {
             .read(&at("index.html"))
             .contains("<td><code>src/queue</code></td>")
     );
+}
+
+const SOURCES: [(&str, &str, &str); 7] = [
+    ("same", "a\nb\n", "a\nb\na\nb\n"),
+    ("moved", "a\nb\n", "new\nnewer\na\nb\n"),
+    ("changed", "a\nb\n", "a\nB\n"),
+    ("doubled", "a\nb\n", "new\na\nb\na\nb\n"),
+    ("gone", "a\nb\n", ""),
+    ("renamed", "a\nb\n", ""),
+    ("binary", "a\nb\n", "a\nb\n\0"),
+];
+
+const SOURCE_LAYOUT: &str = "## Layout\n\n- `src/`: the code.\n";
+
+fn with_sources() -> Checkout {
+    let checkout = Checkout::empty(SOURCE_LAYOUT);
+    for (name, before, _) in SOURCES {
+        checkout.write(&format!("src/{name}"), before);
+    }
+    checkout.commit();
+    let base = checkout.git(&["rev-parse", "HEAD"]);
+    let checkout = Checkout { base, ..checkout };
+    checkout.write(LIST, "<ul id=\"editions\">\n</ul>\n");
+    checkout.page("index.html", INDEX);
+    let statements: String = SOURCES
+        .iter()
+        .map(|(name, _, _)| format!("<p>The {name} one. <cite>src/{name}:1-2</cite></p>\n"))
+        .collect();
+    checkout.page(
+        "01-team.html",
+        &format!(
+            "<section id=\"queue\">\n<h2>The queue</h2>\n{statements}\
+             <p>A line. <cite>src/moved:2</cite></p>\n</section>\n"
+        ),
+    );
+    checkout.edition("guide.css", "body { margin: 1em; }\n");
+    checkout.edition("guide.js", "\"use strict\";\n");
+    let (code, out, err) = checkout.check(&["--write"]);
+    assert_eq!((code, err.as_str()), (Some(0), ""), "{out}");
+    checkout.commit();
+    checkout
+}
+
+#[test]
+fn new_copies_the_newest_edition_and_carries_each_unchanged_source_over() {
+    let checkout = with_sources();
+    for (name, _, after) in SOURCES {
+        let path = checkout.path().join("src").join(name);
+        match name {
+            "gone" => std::fs::remove_file(path).expect("removed"),
+            "renamed" => {
+                std::fs::rename(path, checkout.path().join("src/elsewhere")).expect("renamed")
+            }
+            _ => checkout.write(&format!("src/{name}"), after),
+        }
+    }
+    checkout.write(
+        "LAYOUT.md",
+        &format!("{SOURCE_LAYOUT}\x20\x20- `elsewhere`: what was renamed.\n"),
+    );
+    checkout.commit();
+    let head = checkout.publish();
+    let before = checkout.held();
+    let old = checkout.base.clone();
+    let (code, out, err) = checkout.start(LATER, &head);
+    assert_eq!((code, err.as_str()), (Some(0), ""), "{out}");
+    assert_eq!(
+        out,
+        format!(
+            "team guide: docs/guide/{LATER}/index.html: 0 kept, 0 moved, 0 changed\n\
+             team guide: docs/guide/{LATER}/01-team.html: 1 kept, 2 moved, 5 changed\n\
+             team guide: next, team guide check {LATER} --write --root {}\n",
+            checkout.path().display()
+        )
+    );
+    let after = checkout.held();
+    for (path, bytes) in &before {
+        assert_eq!(after.get(path), Some(bytes), "{path}");
+    }
+    let page = checkout.read(&format!("docs/guide/{LATER}/01-team.html"));
+    for cite in [
+        "<cite>src/same:1-2</cite>",
+        "<cite>src/moved:3-4</cite>",
+        "<cite>src/moved:4</cite>",
+    ] {
+        assert!(page.contains(cite), "{cite}:\n{page}");
+    }
+    for name in ["changed", "doubled", "gone", "renamed", "binary"] {
+        let cite = format!("<cite data-changed=\"{old}\">src/{name}:1-2</cite>");
+        assert!(page.contains(&cite), "{cite}:\n{page}");
+    }
+    assert!(
+        page.contains(&format!("<meta name=\"guide-base\" content=\"{head}\">"))
+            && page.contains(&format!(
+                "<time datetime=\"{LATER}\">{LATER}</time>\n<code>{head}</code>"
+            ))
+            && !page.contains(DATE),
+        "{page}"
+    );
+    let index = format!("docs/guide/{LATER}/index.html");
+    let table = |text: &str| {
+        let start = text.find("<table id=\"parts\">").expect("the table");
+        let end = text.find("</table>").expect("its end");
+        text.get(start..end).expect("the table").to_owned()
+    };
+    assert_eq!(
+        table(&checkout.read(&index)),
+        table(&checkout.read(&at("index.html")))
+    );
+    let kinds = |words: &[&str]| -> Vec<String> {
+        let (code, out, err) = said(&checkout.run(&[&["check", LATER], words].concat(), None));
+        assert_eq!((code, err.as_str()), (Some(1), ""), "{out}");
+        out.lines()
+            .map(|line| line.split(": ").nth(1).expect("a kind").to_owned())
+            .collect()
+    };
+    let unwritten = kinds(&[]);
+    assert!(
+        unwritten.iter().any(|kind| kind == "parts"),
+        "{unwritten:?}"
+    );
+    let mut written = kinds(&["--write"]);
+    written.sort_unstable();
+    assert_eq!(
+        written,
+        [
+            "changed",
+            "changed",
+            "changed",
+            "changed",
+            "changed",
+            "uncovered"
+        ]
+    );
+    let (_, out, _) = said(&checkout.run(&["check", LATER], None));
+    assert!(
+        out.contains(&format!(
+            "`src/gone:1-2` changed: git diff {old} {head} -- src/gone"
+        )),
+        "{out}"
+    );
+}
+
+#[test]
+fn new_refuses_a_date_a_commit_or_a_newest_edition_it_cannot_start_from() {
+    let checkout = with_sources();
+    let head = checkout.publish();
+    let refused = |date: &str, at: &str, code: i32, says: &str| {
+        let before = checkout.held();
+        let (exit, out, err) = checkout.start(date, at);
+        assert_eq!((exit, out.as_str()), (Some(code), ""), "{date} {at}: {err}");
+        assert!(err.contains(says), "{date} {at}: {says}, not {err}");
+        assert_eq!(checkout.held(), before, "{date} {at}");
+    };
+    refused("2026-02-30", &head, 2, "YYYY-MM-DD");
+    refused("2026-1-12", &head, 2, "YYYY-MM-DD");
+    refused(LATER, head.get(..12).expect("a prefix"), 2, "40 hex digits");
+    refused(LATER, "HEAD", 2, "40 hex digits");
+    refused(DATE, &head, 1, "already has an edition");
+    refused("2026-01-04", &head, 1, "not later than 2026-01-05");
+    refused(LATER, &checkout.base, 1, "not the checkout's HEAD");
+    refused(LATER, &"0".repeat(40), 1, "not the checkout's HEAD");
+    checkout.write("src/queue", "one\ntwo\nthree\nfour\n");
+    checkout.commit();
+    let unpublished = checkout.git(&["rev-parse", "HEAD"]);
+    refused(LATER, &unpublished, 1, "not on origin/dev");
+    let head = checkout.publish();
+    let list = checkout.read(LIST);
+    checkout.change("guide.css", "1em", "2em");
+    refused(LATER, &head, 1, "differs from the digest");
+    checkout.change("guide.css", "2em", "1em");
+    checkout.write(LIST, "<ul id=\"editions\">\n</ul>\n");
+    refused(LATER, &head, 1, "team guide check 2026-01-05 --write");
+    std::fs::remove_file(checkout.path().join(LIST)).expect("removed");
+    refused(LATER, &head, 1, "docs/guide/index.html is not there");
+    checkout.write(LIST, &list);
+    std::fs::remove_dir_all(checkout.path().join("docs/guide").join(DATE)).expect("removed");
+    refused(LATER, &head, 1, "holds no edition");
+}
+
+#[test]
+fn new_replaces_what_a_run_that_died_left() {
+    let checkout = Checkout::empty(LAYOUT);
+    checkout.skeleton();
+    let head = checkout.publish();
+    checkout.write(&format!("docs/guide/.new-{DATE}/left.html"), "left\n");
+    let (code, out, err) = checkout.start(DATE, &head);
+    assert_eq!((code, err.as_str()), (Some(0), ""), "{out}");
+    assert!(
+        !checkout
+            .path()
+            .join(format!("docs/guide/.new-{DATE}"))
+            .exists()
+    );
+    assert!(!checkout.path().join(at("left.html")).exists());
+    assert!(checkout.path().join(at("index.html")).exists());
+}
+
+#[test]
+fn new_writes_nothing_when_git_does_not_answer() {
+    let checkout = Checkout::empty(LAYOUT);
+    checkout.skeleton();
+    let head = checkout.publish();
+    let nothing = tempfile::tempdir().expect("a directory");
+    let output = checkout.run(&["new", DATE, "--at", &head], Some(nothing.path()));
+    let (code, out, err) = said(&output);
+    assert_eq!((code, out.as_str()), (Some(75), ""), "{err}");
+    assert_eq!(checkout.held(), BTreeMap::new());
 }
 
 #[test]
@@ -646,6 +923,7 @@ fn the_full_help_lists_the_exit_codes_and_every_finding() {
         "link ",
         "outside ",
         "private ",
+        "team guide new <date> --at <sha>",
         "Exit 0",
         "75",
     ] {
