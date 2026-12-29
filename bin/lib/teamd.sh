@@ -23,7 +23,9 @@
 # A release build's programs take that time as files of their own, not cargo's: cargo reads its own
 # file's time, and compiles again a program it finds older than a library it uses. A program that
 # was a file of its own, and whose bytes such a build left the same, stays the file it was, by which
-# a running teamd or door-discord is known.
+# a running teamd or door-discord is known. A release build that fails gives the start's time, in
+# the same way, to each program newer than it; a program that cannot be copied is dated in place,
+# and cargo's file with it.
 # A follow of the checkout (follow_code, bin/lib/code-follow.sh) builds the binaries of the commit
 # to come beside the checkout's own, in target/next, a copy of that commit's tree with its own
 # target/, and puts them in place as it moves the checkout, under the same lock.
@@ -226,6 +228,16 @@ _teamd_restore() {
   done
 }
 
+# After a release build that fails, give each program newer than <stamp> the stamp's time: as a
+# copy, so cargo's file keeps its own, or in place where no copy can be made.
+# _teamd_backdate <stamp>
+_teamd_backdate() {
+  local release=$TEAM_CODE/target/release name
+  for name in teamd team door-discord; do
+    [[ ! $release/$name -nt $1 ]] || _teamd_put "$release/$name" "$1" || touch -r "$1" "$release/$name"
+  done
+}
+
 teamd_unset_cargo_tmpdir() {
   [[ -z ${RUSTC_WRAPPER-unset} ]] || unset TMPDIR
 }
@@ -402,7 +414,7 @@ _teamd_locked_build() {
   local teamd_build_env=(env -u TEAM_BUILD_CODE_DIR)
   [[ -z $_teamd_serves ]] || teamd_build_env=(env "TEAM_BUILD_CODE_DIR=$_teamd_serves")
   ! declare -F team_sccache_ensure >/dev/null || team_sccache_ensure
-  [[ $teamd_dir != release ]] || _teamd_keep || true
+  [[ $teamd_dir != release ]] || _teamd_keep 2>/dev/null || true
   # cargo's children (an sccache server) may outlive it: none of them holds the lock.
   (cd "$TEAM_CODE" && teamd_unset_cargo_tmpdir && "${teamd_build_env[@]}" cargo build "${teamd_args[@]}" --locked --bin teamd --bin team --bin door-discord -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
   [[ $teamd_dir != release ]] || _teamd_restore >>"$log" 2>&1 || true
@@ -423,8 +435,9 @@ _teamd_locked_build() {
       return 0
     fi
   fi
-  exec {fd}>&-
   last=${last:-$(grep . "$log" | tail -n 1)} || true
+  [[ $teamd_dir != release ]] || _teamd_backdate "$started" >>"$log" 2>&1 || true
+  exec {fd}>&-
   ((rc)) || last=${last:-cargo built no target/$teamd_dir/$1}
   echo "cannot build $1: ${last:-cargo exited $rc}; the log: $log; $fix" >&2
   return 1
