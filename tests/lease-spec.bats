@@ -192,6 +192,32 @@ SH
   assert_equal "$(leftovers)" ""
 }
 
+@test "tests/lease-spec, ended by TERM while it makes a run's directory, leaves no temporary file" {
+  local copy=$BATS_TEST_TMPDIR/copy mkdir
+  lease_checkout "$copy"
+  stalled_runs
+  mkfifo "$BATS_TEST_TMPDIR/signalled.fifo"
+  mkdir=$(type -P mkdir)
+  stub_command mkdir
+  # The third run's mkdir sends the TERM, then makes its directory late: once the temporary
+  # directory is gone, or after a second of it staying, as it does while the script waits for this.
+  {
+    printf 'real=%q\n' "$mkdir"
+    cat <<'SH'
+last=${!#}
+if [[ $last == */fencedMakesNoEffect ]]; then
+  kill -TERM "$PPID"
+  tries=0
+  while [[ -d ${last%/*} ]] && ((++tries <= 20)); do sleep 0.05; done
+  exec "$real" -p "$last"
+fi
+exec "$real" "$@"
+SH
+  } | stub_script mkdir
+  run -143 env --default-signal=TERM "$copy/tests/lease-spec" 3>&-
+  assert_equal "$(leftovers)" ""
+}
+
 @test "tests/lease-spec refuses, naming each, when quint or java is missing" {
   local copy=$BATS_TEST_TMPDIR/copy bare
   lease_checkout "$copy"
