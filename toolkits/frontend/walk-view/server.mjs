@@ -49,13 +49,11 @@
 //
 // A view with no input (mouse, wheel, touch, key, text, go, back, forward, reload) for 240 polls
 // ends itself: four hours at the minute it polls by.
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
 import { createServer, STATUS_CODES } from "node:http";
 import { homedir } from "node:os";
-import { extname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { checkPortFree, chromeBinary, startBrowser } from "./browser.mjs";
+import { funnelled, isKey, newKey, pathOf, viewFiles } from "./keyed-view.mjs";
 import { pagesRule } from "./pages.mjs";
 import { checkRuntimeDir, removeState, runtimeDir, writeState } from "./runtime.mjs";
 import { keepFigures, serveTryPage } from "./try/tries.mjs";
@@ -161,17 +159,6 @@ const sizeOf = ({ width, height, scale, touch, mobile = touch }) => ({
   touch,
 });
 
-const digest = (text) => createHash("sha256").update(text).digest();
-
-const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
-
-function viewFiles() {
-  const dir = fileURLToPath(new URL("view/", import.meta.url));
-  const files = new Map(readdirSync(dir).map((name) => [`/${name}`, { type: types[extname(name)], body: readFileSync(join(dir, name)) }]));
-  files.set("/", files.get("/index.html"));
-  return files;
-}
-
 // The headers of every answer. The WebSocket's address is spelled out, since 'self' alone does not
 // cover ws: in every browser.
 function headers(request) {
@@ -184,11 +171,6 @@ function headers(request) {
   };
 }
 
-// The request's path as it is written: one like "//" is no URL to parse.
-const pathOf = (request) => request.url.split("?", 1)[0];
-
-const funnelled = (request) => request.headers["tailscale-funnel-request"] !== undefined;
-
 const sameOrigin = ({ headers: { origin, host } }) => URL.canParse(origin ?? "") && new URL(origin).host === host;
 
 const portFrom = (value, fallback) => (value === undefined || value === "" ? fallback : Number(value));
@@ -200,7 +182,7 @@ export async function serve({ page, trying = false }) {
   const dir = runtimeDir(env);
   checkRuntimeDir(dir);
   const binary = chromeBinary();
-  const files = viewFiles();
+  const files = viewFiles(new URL("view/", import.meta.url));
 
   let browser;
   let key;
@@ -233,7 +215,7 @@ export async function serve({ page, trying = false }) {
   };
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => end("over", 0));
 
-  const keyed = (given) => Boolean(key) && timingSafeEqual(digest(given ?? ""), digest(key));
+  const keyed = (given) => isKey(key, given);
   const status = () => ({
     mode: trying ? "try" : "walk",
     task: null,
@@ -418,7 +400,7 @@ export async function serve({ page, trying = false }) {
     onNotice: (text) => viewer?.send({ type: "notice", text }),
     onGone: () => end("stopped", 1, "Chromium ended, so the walk view stops"),
   });
-  key = randomBytes(16).toString("base64url");
+  key = newKey();
   lastInput = Date.now();
   since = new Date(lastInput).toISOString();
   writeState(dir, { key, pid: process.pid, port: server.address().port, since });
