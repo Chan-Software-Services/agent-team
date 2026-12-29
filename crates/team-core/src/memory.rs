@@ -81,7 +81,9 @@ fn line_in(listing: &Path, memory: &Memory) -> String {
 }
 
 fn remedy(proposal: &ProposalId) -> String {
-    format!("drop {proposal}, which removes its staged copy and puts the index right")
+    format!(
+        "drop {proposal}, which removes its staged copy and puts the index right, unless the file there does not read as a memory of that name"
+    )
 }
 
 pub struct Filing<'a> {
