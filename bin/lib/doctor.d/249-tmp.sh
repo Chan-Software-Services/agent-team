@@ -5,8 +5,9 @@
 #               file system, so it is not judged"); warns at 50% and over, with the status' first
 #               line and its fix (team-janitor tmp status names the largest entries; team-janitor
 #               tmp removes the team's stale leftovers), and when the status does not answer, naming
-#               its first error; never fails, since a full /tmp fails the runs that write to it,
-#               not the team.
+#               its first error, its exit status when it failed with none, or that it printed no
+#               reading; never fails, since a full /tmp fails the runs that write to it, not the
+#               team.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin and err, the doctor's
 
@@ -32,6 +33,10 @@ if ((tmp_line_rc == 0)) &&
     report tmp PASS "$tmp_line_first"
   fi
 else
-  ((tmp_line_rc)) || echo "it printed no team-tmp/1 reading" >"$err"
+  if ((tmp_line_rc == 0)); then
+    echo "it printed no team-tmp/1 reading" >"$err"
+  elif ! grep -q . "$err"; then
+    echo "it exited $tmp_line_rc with no error text" >"$err"
+  fi
   report tmp WARN "\`team-janitor tmp status\` did not answer: $(first_error)" "fix what it names, then run team-doctor again"
 fi
