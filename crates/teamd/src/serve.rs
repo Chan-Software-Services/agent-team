@@ -26,6 +26,7 @@ use tracing_subscriber::{Layer, fmt};
 
 use teamd::acting::STOP;
 use teamd::api::{Identity, SharedPlatform};
+use teamd::background::Asked;
 use teamd::lease::{LeasePorts, PortsFactory};
 use teamd::schedule::Scheduler;
 use teamd::service::{self, Flow, Outside, Parts, Running};
@@ -44,8 +45,7 @@ pub struct Serving {
     pub idle_exit: Option<Duration>,
     pub heartbeat: bool,
     pub code: PathBuf,
-    pub lease_watch: bool,
-    pub inbox: bool,
+    pub asked: Asked,
 }
 
 pub fn run(platform: Box<dyn Platform + Send + Sync>, serving: Serving) -> Result<(), Error> {
@@ -99,8 +99,7 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
             settle_wait: SETTLE_WAIT,
             wait_cap: None,
             notice_poll: POLL_EVERY,
-            lease_watch: serving.lease_watch,
-            inbox: serving.inbox,
+            asked: serving.asked,
             merge_list: teamd::merge_list::Spacing::default(),
             clock: Arc::new(SystemClock),
         };

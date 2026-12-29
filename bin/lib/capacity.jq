@@ -129,8 +129,9 @@ def reading_stacks_cpu($in):
   [$in.stacks.projects // [] | .[] | select(.class == "team" or .class == "gate") | .cpu_percent // 0] | add // 0 | . / 100;
 
 # A reading of the machine's load, from $in: {at (UTC, YYYY-MM-DDTHH:MM:SSZ), os, total and
-# available (memory, in bytes), cpus, load ({five, cpus}, the 5-minute load average and the
-# machine's cores, or null when unread, kept as given), procs ([{pid, ppid, kib (its memory in KiB:
+# available (memory, in bytes), team_tmpfs (bytes of the team's slice's files in /tmp that no
+# process maps, absent as 0), cpus, load ({five, cpus}, the 5-minute load average and the machine's
+# cores, or null when unread, kept as given), procs ([{pid, ppid, kib (its memory in KiB:
 # its proportional set size on Linux where readable, else its resident set size), seconds
 # (cumulative CPU), cwd ("" when unreadable), cgroup ("" when unread), swap (its proportional swap
 # in KiB, absent as 0)}]), paths (the team paths), stacks (team-stack ls --json's object, or null
@@ -141,7 +142,8 @@ def reading_stacks_cpu($in):
 # processes, is less of.
 # memory.team is the team's RAM (the processes' kib and the stacks'), so others is unchanged by
 # swap, and memory.team_swap is the team's processes' swap in bytes (a stored reading without it
-# reads as 0).
+# reads as 0). memory.team_tmpfs is $in's: no process's kib holds those files, so all of it is in
+# others (a stored reading without it reads as 0).
 def machine_reading($in):
   reading_procs($in; $in.paths) as $procs
   | [$in.stacks.projects // [] | .[] | select(.class == "team" or .class == "gate")] as $stacks
@@ -151,7 +153,7 @@ def machine_reading($in):
   | ([$procs[] | select(.team) | (.swap // 0) * 1024] | add // 0) as $team_swap
   | {at: $in.at, os: $in.os, docker: ($in.stacks != null), load: $in.load,
      memory: {total: $in.total, available: $in.available, team: $team, team_swap: $team_swap,
-              others: ([$in.total - $in.available - $team, 0] | max)},
+              team_tmpfs: ($in.team_tmpfs // 0), others: ([$in.total - $in.available - $team, 0] | max)},
      cpu: (if $in.previous == null then null
            else {cpus: $in.cpus, seconds: $in.previous.seconds, stacks: ($stacks_cpu | hundredths),
                  team: (([$procs[] | select(.team) | .busy] | add // 0) / $in.previous.seconds + $stacks_cpu | hundredths),
@@ -944,19 +946,25 @@ def capacity_cores($s; $level; $readings; $costs; $runs; $cpus; $now):
      workers: ($workers | hundredths), overbook: $s.cores_overbook, held: ($held | hundredths),
      free: ([0, $limit - $held] | max | hundredths)};
 
-# The team slice's limits and the containers' CPU for the budget <budget> (capacity_budget's),
-# from the reservations <reserved> (capacity_reservations'), the slice's current use <current> and
-# MemoryHigh <previous> (bytes, null when unknown or infinity) and the settings <s>:
+# The team slice's limits and the containers' CPU for the level's state <state> (level_state's, its
+# budget's memory not null), from the slice's current use <current> and MemoryHigh <previous>
+# (bytes, null when unknown or infinity), with s its settings:
 #   cpu_quota_percent  max(cores, min_cores) * 100, rounded
 #   cpus               max(cores, min_cores), for docker update --cpus
-#   memory_high        max(min_gib, the budget less the stacks' reservations (they run outside the
-#                      slice), min(current, previous)): while the slice uses more than its part,
-#                      never below that use, so a drop reclaims through stops and stows, never by
-#                      throttling live sessions, and lowered as the use falls
+#   memory_high        max(min_gib, the memory budget with the slice's own files in /tmp
+#                      (reading.team_tmpfs) out of the other programs' memory, less the stacks'
+#                      reservations (they run outside the slice), min(current, previous)). The
+#                      kernel counts those files as the slice's use, so a limit that also lost
+#                      them to the others would count them twice and put the slice over it, where
+#                      each program it starts is slowed. While the slice uses more than its part,
+#                      never below the lower of that use and its MemoryHigh before, so a drop
+#                      reclaims through stops and stows, and lowered as the use falls
 #   memory_max         max(memory_high, current) + 1 GiB, so a drop never kills a worker
-def level_limits($budget; $reserved; $current; $previous; $s):
-  ([$reserved[] | select(.kind | startswith("stack:")) | .bytes] | add // 0) as $stacks
-  | ([$budget.memory_bytes - $stacks, 0] | max) as $part
+def level_limits($state; $current; $previous):
+  $state.settings as $s | $state.budget as $budget | $state.reading as $r
+  | ([$state.reserved[] | select(.kind | startswith("stack:")) | .bytes] | add // 0) as $stacks
+  | {memory: {total: $r.total, others: ([$r.others_memory - $r.team_tmpfs, 0] | max)}} as $without_tmpfs
+  | ([capacity_budget($s; $state.level; $without_tmpfs; null; 0).memory_bytes - $stacks, 0] | max) as $part
   | ([$current // 0, $previous // ($current // 0)] | min) as $held
   | ([$s.min_gib * 1073741824, $part, $held] | max | floor) as $high
   | ([$budget.cores, $s.min_cores] | max) as $cores
@@ -1253,6 +1261,7 @@ def level_state($now; $c; $readings; $cpus):
            swap_bytes: (if $r == null then null else $r.memory.team_swap // 0 end), cores: ($r.cpu.team // null)},
      reading: (if $r == null then null
                else {at: $r.at, total: $r.memory.total, others_memory: $r.memory.others,
+                     team_tmpfs: ($r.memory.team_tmpfs // 0),
                      cpus: ($cpu.cpu.cpus // null), others_cores: ($cpu.cpu.others // null)} end),
      settings: ($s | del(.from)), cpus: $cpus, cpu_load: $c.cpu_load, last_change: $now.last_change}
   | . + {says: level_says};

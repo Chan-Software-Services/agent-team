@@ -61,6 +61,12 @@
       "deliverable": "report",
       "proposal": false
     },
+    "queue-audit": {
+      "start": "planning",
+      "plan": "none",
+      "deliverable": "report",
+      "proposal": false
+    },
     "topic": {
       "start": "planning",
       "plan": "none",

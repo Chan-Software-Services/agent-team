@@ -19,7 +19,8 @@ use team_api::wire::{
 use team_clock::{Clock, SystemClock};
 use team_core::bodies;
 use team_core::fence::{self, Holds};
-use team_core::ledger::{ledger_path, task_events};
+use team_core::held::Text;
+use team_core::ledger::task_events;
 use team_core::memory::gather::day_of;
 use team_core::memory::{self, Checker, Filing, Memory, Place};
 use team_core::proposing;
@@ -815,7 +816,8 @@ fn dropped(
         waits = filing.waits(id, &project, &memory.name)?;
         if !waits {
             filing.unstage(id)?;
-            if !holds_another(&filing, replay, proposal, &project, &memory)? {
+            let ledger = writer.held().look(platform)?;
+            if !holds_another(&filing, &ledger, replay, proposal, &project, &memory)? {
                 unfiled = filing.unfile(&project, &memory.name)?;
             }
         }
@@ -839,6 +841,7 @@ fn dropped(
 
 fn holds_another(
     filing: &Filing<'_>,
+    ledger: &Text,
     replay: &Replay,
     proposal: &Proposal,
     project: &str,
@@ -848,7 +851,7 @@ fn holds_another(
     if memory::mark(held.as_deref()) == memory::mark(Some(&memory.text)) {
         return Ok(false);
     }
-    let approvals = approvals(filing)?;
+    let approvals = approvals(ledger)?;
     let own = approvals.get(proposal.id.as_str());
     for other in replay.queue.proposals().proposals() {
         if other.id == proposal.id
@@ -867,20 +870,18 @@ fn holds_another(
     Ok(false)
 }
 
-fn approvals(filing: &Filing<'_>) -> Result<BTreeMap<String, usize>, Error> {
-    Ok(
-        task_events(filing.platform, &ledger_path(filing.home), TEAM_TASK)?
-            .iter()
-            .enumerate()
-            .filter(|(_, event)| {
-                event.get("event").and_then(Value::as_str) == Some(ProposalApproved::KIND)
-            })
-            .filter_map(|(at, event)| {
-                let id = event.get("proposal").and_then(Value::as_str)?;
-                Some((id.to_owned(), at))
-            })
-            .collect(),
-    )
+fn approvals(ledger: &Text) -> Result<BTreeMap<String, usize>, Error> {
+    Ok(task_events(ledger, TEAM_TASK)?
+        .iter()
+        .enumerate()
+        .filter(|(_, event)| {
+            event.get("event").and_then(Value::as_str) == Some(ProposalApproved::KIND)
+        })
+        .filter_map(|(at, event)| {
+            let id = event.get("proposal").and_then(Value::as_str)?;
+            Some((id.to_owned(), at))
+        })
+        .collect())
 }
 
 fn regrouped(

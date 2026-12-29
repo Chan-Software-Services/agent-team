@@ -119,6 +119,8 @@ Resident memory counts a page that several processes map once for each of them, 
 The test seam `TEAM_READING_PSS` names a file read in place of `/proc`'s, one `<pid><TAB><KiB>` per line with an optional third column, the process's swap in KiB, on Linux with no `TEAM_READING_PROCS`.
 The reading's `memory.team_swap` is the team processes' swap, while `memory.team` stays their RAM, so `others` is unchanged by it; the statuses add the two (`the team 5.0 GiB (1.0 GiB in swap)`, and `team-level status`'s "1.0 GiB of it in swap").
 The slice's swap is not limited (no `MemorySwapMax`): a cap would stop the kernel from swapping the team's idle pages under Daniel's pressure, so it would take Daniel's own pages instead.
+The reading's `memory.team_tmpfs` is what `others` holds of the team's own files in `/tmp`, which is in RAM (tmpfs) on the VPS: the slice's `memory.stat`'s `shmem` less its `file_mapped`, so only files that no process maps, since a mapped one is in its process's memory already.
+Those files are not in `MemAvailable` and in no process's memory, so they stay in `others` and the budget, and only the slice's `MemoryHigh` leaves them out ("The limits" below).
 Daniel's programs' swap is not counted in what they use, since their swapped pages need no RAM now, and the budget is the RAM they leave.
 
 ### The cores runs may use
@@ -171,7 +173,10 @@ After, every role on its seed of 0.5 GiB: `sessions_use` 2.0, `S` 1.5 and `A` 1.
 On Linux `team-level` sets the slice's limits with `systemctl --user set-property --runtime agent-team.slice`, so they need no root and are gone after a reboot, until the heartbeat's `level` step (every 5 minutes) or `team-level apply` sets them again:
 
 - `CPUQuota` is `max(B_c, min_cores) * 100%`, so the kernel holds the team's CPU at once, whatever a worker runs.
-- `MemoryHigh` is the largest of `min_gib`, the memory budget less the reservations of the team's stacks (which run outside the slice), and, while the slice uses more than that, the lower of its use and its `MemoryHigh` before. So a drop never throttles live sessions into reclaim: the slice is held where it is, and comes down as finished sessions stop and tasks stow.
+- `MemoryHigh` is the largest of `min_gib`, the memory budget less the reservations of the team's stacks (which run outside the slice), and, while the slice uses more than that, the lower of its use and its `MemoryHigh` before.
+  So while the slice is over its part, the limit is never below the lower of that use and its `MemoryHigh` before: a drop reclaims through stops and stows, and the limit is lowered as the use falls.
+  The budget it takes is worked out with the slice's own files in `/tmp` (`memory.team_tmpfs`) out of the other programs' memory, since the kernel counts them as the slice's use: with them in both, 6 GiB of files took 12 GiB of the slice's room.
+  Past `MemoryHigh` the kernel slows each program the slice starts, so a guard hook can run past its 60 seconds and block the call, as on the VPS on 2026-12-26.
 - `MemoryMax` is the larger of `MemoryHigh` and the slice's use, plus 1 GiB, so a drop never kills a worker.
 
 The slice's use here is its working set alone, with no swap, since `MemoryHigh` and `MemoryMax` are RAM limits: the kernel holds `memory.current` to these limits by dropping the page cache above it first, so a limit held at the working set reclaims cached reads before a worker's own memory.
@@ -315,7 +320,7 @@ A stack's kind needs its registered project, read from the held worktree its `wo
 
 A run measures itself: `team-heavy run` or `test` runs its command in a process group of its own and, on Linux, in a transient scope `agent-team-heavy-<pid>.scope` in its task's slice (`AGENT_TEAM_TASK`'s, else `agent-team.slice`), and writes its line when the command ends.
 A heavy run's kind is `heavy:tests-run` for the whole of `tests/run`, `heavy:tests-run-shellcheck`, `heavy:tests-run-bats` or `heavy:tests-run-toolkits` for one of its parts, `heavy:checks:<project>` for `team-checks` and `heavy:nightly-suite` for the MacBook's nightly run.
-A test run's kind is `test:agent-team:shellcheck` for `tests/run shellcheck` of one or two scripts, `test:agent-team:tests-run-rust` for `tests/run rust`, and `test:<project>:<command>` for a routed call ("Who asks" below).
+A test run's kind is `test:agent-team:shellcheck` for `tests/run shellcheck` with one or two scripts to check, `test:agent-team:tests-run-rust` for `tests/run rust`, and `test:<project>:<command>` for a routed call ("Who asks" below).
 A run given no kind takes its label's first word, its file name when it is a path, so a script's kind is one from every checkout and no path goes in `costs.jsonl`.
 When systemd's user manager does not answer, the run says so once and goes in its process group alone, measured as on macOS.
 A run that was stopped, or whose memory no look read, writes nothing, since its peak would understate the kind's; a run stopped to free memory ("Memory pressure" below) writes its line when its peak is above its estimate, which can only raise it.
@@ -439,7 +444,7 @@ The claims are what the reserved stacks, gates and admissions are over their use
 An admitted entry holds the larger of its estimate and its peak, never less than its use; a test run admitted 10 minutes holds its peak alone, while a heavy run, whose spike may come late, holds the larger of the two for its whole time.
 A run's estimate is its kind's ("Learned costs"), else `test_gib` or `heavy_gib`.
 So when a pass admits a run, the team's memory outside its runs, the claims and what the runs hold fit the level's budget as that pass read it: for as long as the other programs and the sessions use what the pass saw, no run takes the team over it, and no task is stowed to make room for one.
-On Linux the claims keep this true of the kernel's limit too, since the slice's `MemoryHigh` is the budget less the stacks' reservations ("The limits").
+On Linux the claims keep this true of the kernel's limit too, since the slice's `MemoryHigh` is at least the budget less the stacks' reservations ("The limits").
 
 Its cores fit when, with those the admitted entries hold and those of the runs the walk has held, they are at most the limit ("The cores runs may use"), or when no run is admitted or held, so one run may always go alone.
 A run's cores are its kind's ("Learned costs"), else `test_cores` or `heavy_cores`; an entry the pass admitted holds those it was admitted with.

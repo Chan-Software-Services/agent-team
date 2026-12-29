@@ -26,6 +26,7 @@ use team_model::report::Report;
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
 use team_platform::fake::Operation;
+use teamd::background::{Asked, Background};
 use teamd::doors;
 
 const CAP: Duration = Duration::from_millis(600);
@@ -260,10 +261,10 @@ fn an_append_whose_caller_hangs_up_behind_a_next_request_while_it_waits_for_the_
 }
 
 fn door_served() -> (Served, String) {
-    door_served_with(&[], false)
+    door_served_with(&[], false, support::only([]))
 }
 
-fn door_served_with(more: &[&str], released: bool) -> (Served, String) {
+fn door_served_with(more: &[&str], released: bool, asked: Asked) -> (Served, String) {
     let layout = layout(Some(std::process::id()));
     let platform = Arc::clone(&layout.platform);
     fs::write(
@@ -310,6 +311,7 @@ fn door_served_with(more: &[&str], released: bool) -> (Served, String) {
     parts.code = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     platform.script_exit(&parts.code.join("bin/lib/content-scan"), 0);
     parts.wait_cap = Some(CAP);
+    parts.asked = asked;
     parts.notice_poll = Duration::from_millis(100);
     parts.harness = Arc::new(|| Ok(Box::new(FakeHarness::new())));
     parts.observe = Arc::new(|| Ok(vec![session_of(1), coordinator()]));
@@ -483,7 +485,11 @@ fn wait_for_lines(served: &Served, lines: usize) {
 
 #[test]
 fn a_service_started_without_the_lease_settles_each_standing_claim_once_it_took_it() {
-    let (served, _token) = door_served_with(&[CLAIMED, OWES_NO_NOTICE], true);
+    let (served, _token) = door_served_with(
+        &[CLAIMED, OWES_NO_NOTICE],
+        true,
+        support::only([Background::CoordinatorNotices]),
+    );
     let client = served.client();
     let before = fs::read_to_string(served.home().join("ledger.jsonl")).expect("the ledger");
     assert_eq!(before.lines().count(), 3, "{before}");

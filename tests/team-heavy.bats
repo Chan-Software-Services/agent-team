@@ -245,6 +245,7 @@ shellcheck_suite() {
   root=$(fake_suite)
   # shell_scripts looks in all four of these.
   mkdir "$root/servers" "$root/toolkits"
+  link_shared tests-shellcheck-passes "$REPO_ROOT/tests/shellcheck-passes" "$root/tests/shellcheck-passes"
   git -C "${root:?}" init -q
   git -C "${root:?}" add -A
   git -C "${root:?}" commit -qm base
@@ -262,6 +263,8 @@ SH
   as_macos
   local root checks=$BATS_TEST_TMPDIR/shellcheck name
   root=$(shellcheck_suite)
+  # Each run checks every script it picks, whatever an earlier one passed.
+  export CI=true
   for name in one two; do echo '#!/usr/bin/env bash' >"$root/tests/zz-$name.sh"; done
   run -0 "$root/tests/run" shellcheck --changed base
   assert_equal "$(sort -u "$checks")" "held=unset free"

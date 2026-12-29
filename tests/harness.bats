@@ -39,6 +39,31 @@ setup() {
   assert_contains "$output" "ok 1 probe"
 }
 
+@test "an event a test logs stays in its sandbox when the suite runs in a write-confined session" {
+  local probe=$BATS_TEST_TMPDIR/probe.bats spool=$BATS_TEST_TMPDIR/session/ledger-relay.jsonl
+  # A script's name is the writer of what it logs, and team-thread writes walk-message.
+  local logger=$BATS_TEST_TMPDIR/team-thread
+  local event='{"ts":"2026-10-01T11:00:00Z","task":"T7","event":"walk-message","message":"901"}'
+  mkdir -p "${spool%/*}"
+  printf 'source %q\nledger_append "$1"\n' "$REPO_ROOT/bin/lib/team.sh" >"$logger"
+  printf '%s\n' \
+    "load '$REPO_ROOT/tests/helpers/common'" \
+    'setup() { sandbox; }' \
+    '@test "probe" {' \
+    "  run -0 bash '$logger' '$event'" \
+    '  assert_equal "$(jq -r .message.id "$TEAM_HOME/ledger.jsonl")" 901' \
+    '}' >"$probe"
+  # As confine.py sets them for a planner's or a reviewer's commands: the spool is the session's
+  # own, which its hook appends to the team's ledger.
+  AGENT_TEAM_CONFINE_WRITES=1 AGENT_TEAM_LEDGER_RELAY=$spool \
+    run "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$probe"
+  if [[ -e $spool ]]; then
+    echo "the probe's event reached the session's relay spool: $(<"$spool")" >&2
+    return 1
+  fi
+  assert_contains "$output" "ok 1 probe"
+}
+
 @test "the sandbox guard stops a test whose HOME or TEAM_HOME escapes its directory" {
   run -0 guard_sandbox
   HOME=/tmp/elsewhere run -1 guard_sandbox
@@ -234,7 +259,7 @@ SH
 }
 
 # A fake checkout the run starts from: the helpers and bin/ of this one, no door-discord, and a
-# cargo that logs where and with what HOME it ran and builds it.
+# cargo that logs its arguments up to --locked, and where and with what HOME it ran, and builds it.
 door_discord_run_checkout() {
   local fake=$1 cargo_dir=$1-cargo
   mkdir -p "$fake/target/release" "$cargo_dir"
@@ -243,7 +268,9 @@ door_discord_run_checkout() {
   printf '%s\n' target/ >"$fake/.gitignore"
   git -C "${fake:?}" init -q -b dev
   printf '%s\n' '#!/bin/sh' 'echo "$HOME $PWD" >>"$CARGO_LOG"' \
-    'printf "#!/bin/sh\nexit 0\n" >target/release/door-discord' 'chmod +x target/release/door-discord' >"$cargo_dir/cargo"
+    'args=$*; echo "${args%% --locked*}" >>"$CARGO_LOG.args"' \
+    'built=target/release; [ "$2" != --profile ] || built=target/$3; mkdir -p "$built"' \
+    'printf "#!/bin/sh\nexit 0\n" >"$built/door-discord"' 'chmod +x "$built/door-discord"' >"$cargo_dir/cargo"
   chmod +x "$cargo_dir/cargo"
   printf '%s\n' "load '$fake/tests/helpers/common'" \
     'setup() { sandbox; login_off_checkout; }' \
@@ -255,6 +282,12 @@ door_discord_run_checkout() {
     '}' >"$fake.bats"
 }
 
+# Give a checkout what a linked worktree has: a .git that is a file naming the git directory.
+as_linked_worktree() {
+  git -C "${1:?}" init -q --separate-git-dir "$BATS_TEST_TMPDIR/git"
+  [[ -f $1/.git ]]
+}
+
 @test "door-discord is the starting checkout's, built there once with the home the run started with, though a test moved REPO_ROOT and HOME" {
   local fake=$BATS_TEST_TMPDIR/fake home=$BATS_TEST_TMPDIR/run-home
   mkdir -p "$home"
@@ -262,15 +295,40 @@ door_discord_run_checkout() {
   CARGO_LOG=$BATS_TEST_TMPDIR/cargo.log HOME=$home PATH=$fake-cargo:$PATH TEAM_DOOR_DISCORD='' \
     run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$fake.bats"
   assert_equal "$(<"$BATS_TEST_TMPDIR/cargo.log")" "$home $fake"
+  # A plain clone's build is the released one.
+  assert_equal "$(<"$BATS_TEST_TMPDIR/cargo.log.args")" "build --release"
 }
 
-@test "door-discord is TEAM_DOOR_DISCORD's when the run was started with it, and nothing is built" {
+@test "a run builds the programs with the profile bats in a linked worktree, and as released in a directory with no .git" {
+  local fake=$BATS_TEST_TMPDIR/fake kind
+  door_discord_run_checkout "$fake"
+  printf '%s\n' "load '$fake/tests/helpers/common'" '@test "resolves" {' \
+    '  assert_equal "$(prebuilt_for_tests door-discord TEAM_DOOR_DISCORD door_discord_path)" "'"$fake"'/target/release/door-discord"' \
+    '}' >"$fake.bats"
+  for kind in worktree archive; do
+    case $kind in
+      worktree) as_linked_worktree "$fake" ;;
+      archive) rm "$fake/.git" ;;
+    esac
+    rm -f "$fake/target/release/door-discord" "$BATS_TEST_TMPDIR/cargo.log"
+    CARGO_LOG=$BATS_TEST_TMPDIR/cargo.log PATH=$fake-cargo:$PATH TEAM_DOOR_DISCORD='' \
+      run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$fake.bats"
+  done
+  assert_equal "$(<"$BATS_TEST_TMPDIR/cargo.log.args")" "build --profile bats
+build --release"
+}
+
+@test "each program is its variable's when the run was started with it, in a linked worktree too, and nothing is built" {
   local fake=$BATS_TEST_TMPDIR/fake prebuilt=$BATS_TEST_TMPDIR/door-discord
   printf '#!/bin/sh\nexit 0\n' >"$prebuilt"
   chmod +x "$prebuilt"
   door_discord_run_checkout "$fake"
+  as_linked_worktree "$fake"
   sed -i "s|\"$fake/target/release/door-discord\"|\"$prebuilt\"|" "$fake.bats"
-  CARGO_LOG=$BATS_TEST_TMPDIR/cargo.log PATH=$fake-cargo:$PATH TEAM_DOOR_DISCORD=$prebuilt \
+  # teamd and team resolve as the helpers load.
+  printf '%s\n' '@test "resolved" {' \
+    "  assert_equal \"\$TEAMD_FOR_TESTS \$TEAM_CLI_FOR_TESTS\" '$prebuilt $prebuilt'" '}' >>"$fake.bats"
+  CARGO_LOG=$BATS_TEST_TMPDIR/cargo.log PATH=$fake-cargo:$PATH TEAM_TEAMD=$prebuilt TEAM_CLI=$prebuilt TEAM_DOOR_DISCORD=$prebuilt \
     run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$fake.bats"
   [[ ! -e $BATS_TEST_TMPDIR/cargo.log ]]
 }
