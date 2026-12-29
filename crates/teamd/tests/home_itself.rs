@@ -166,6 +166,16 @@ fn an_unstubbed_gh_exits_97_with_its_message() {
 }
 
 #[test]
+fn the_homes_caller_has_no_process_above_it() {
+    let home = Home::new();
+    let caller = std::process::id();
+
+    let line = home.platform().ancestry(caller).expect("the caller's line");
+
+    assert_eq!(line, [caller]);
+}
+
+#[test]
 fn a_temporary_directory_too_long_for_the_socket_sends_the_root_to_tmp() {
     let below_the_temporary_directory = if cfg!(target_os = "macos") {
         "/teamd-aaaaaa/home/.local/state/agent-team/run/teamd-0123456789ab.sock"

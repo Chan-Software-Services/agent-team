@@ -44,6 +44,7 @@ pub const UID: u32 = 4242;
 pub const NOW: &str = "2026-12-07T10:00:00Z";
 pub const MACHINE: &str = "box-1";
 const LEASE_COMMIT: &str = "c1";
+const NO_PARENT: u32 = 0;
 
 const SOCKET_PATH_LIMIT: usize = 103;
 const SHORT_TEMPORARY_DIRECTORY: &str = "/tmp";
@@ -68,6 +69,7 @@ impl Home {
             gid: UID,
             pid: Some(std::process::id()),
         }));
+        platform.set_parent(std::process::id(), NO_PARENT);
         platform.give_children(children_environment(&path));
         let home = Self {
             root,
