@@ -23,7 +23,9 @@ pub fn audits(replay: &Replay) -> Vec<Audit> {
         .iter()
         .filter_map(|task| audit(replay, task))
         .collect();
-    let newest = counted.iter().rposition(|audit| audit.done);
+    let newest = counted.iter().rposition(|audit| {
+        audit.done && matches!(audit.stage, Stage::Closed | Stage::WaitsOnDaniel)
+    });
     counted
         .into_iter()
         .enumerate()

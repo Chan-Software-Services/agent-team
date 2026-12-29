@@ -1980,7 +1980,7 @@ fn audits(ledger: &Ledger) -> Vec<(String, Stage, bool)> {
 }
 
 #[test]
-fn the_audits_are_the_newest_one_whose_planner_is_done_and_each_open_one() {
+fn the_audits_are_the_newest_one_done_and_closed_or_waiting_and_each_open_one() {
     let of = |task: &str, stage: Stage, done: bool| (task.to_owned(), stage, done);
     let mut ledger = Ledger::new();
     ledger.opened(&["T1"]);
@@ -2006,6 +2006,10 @@ fn the_audits_are_the_newest_one_whose_planner_is_done_and_each_open_one() {
         [of("T2", Stage::Closed, true), of("T4", Stage::Open, false)]
     );
     planner_done(&mut ledger, "T4");
+    assert_eq!(
+        audits(&ledger),
+        [of("T2", Stage::Closed, true), of("T4", Stage::Open, true)]
+    );
     waits_on_daniel(&mut ledger, "T4");
     assert_eq!(audits(&ledger), [of("T4", Stage::WaitsOnDaniel, true)]);
 

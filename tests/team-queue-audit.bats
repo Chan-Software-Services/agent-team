@@ -60,8 +60,9 @@ audit_ago() {
   teamd_test_stop
 }
 
-# The lines of an audit that ended: its planner's done, where one is wanted, and its close.
+# The lines of an audit after its opening: its planner's done, an ask to Daniel, and its close.
 PLANNER_DONE='{ts: $ts, task: $task, event: "done", role: "planner"}'
+ASKED='{ts: $ts, task: $task, event: "asked", id: "\($task)-q", text: "Which?"}'
 CLOSED='{ts: $ts, task: $task, event: "closed", worktree: "/w/\($task)"}'
 
 # Propose an item of the project proj, its body its own name: propose <id> [<option>...]
@@ -206,7 +207,7 @@ no_teamd() {
 @test "--list takes them from the worktree of a newer audit that still waits on Daniel" {
   audit_ago 12 T6 "$PLANNER_DONE, $CLOSED"
   rows "$TEAM_HOME/tasks/T6/scratch/queue-audit/rows.tsv" 'a-item|OK|-|T6|-'
-  WORKTREE=$BATS_TEST_TMPDIR/tree audit_ago 5 T7 "$PLANNER_DONE"
+  WORKTREE=$BATS_TEST_TMPDIR/tree audit_ago 5 T7 "$PLANNER_DONE, $ASKED"
   rows "$BATS_TEST_TMPDIR/tree/.scratch/task/queue-audit/rows.tsv" 'a-item|MET|daniel|T6|ask for it'
   propose a-item
 
@@ -218,6 +219,18 @@ no_teamd() {
   run_bin -0 --separate-stderr team queue audit --list
   assert_regex "${lines[1]}" '^# earlier audit T7, opened [0-9T:-]+Z, its rows not read: '
   assert_equal "$(column before)" 'a-item=-'
+}
+
+@test "--list made again by an audit whose planner is done compares it with the one before, not itself" {
+  audit_ago 12 T6 "$PLANNER_DONE, $CLOSED"
+  rows "$TEAM_HOME/tasks/T6/scratch/queue-audit/rows.tsv" 'a-item|OK|-|T6|-'
+  WORKTREE=$BATS_TEST_TMPDIR/tree audit_ago 5 T7 "$PLANNER_DONE"
+  rows "$BATS_TEST_TMPDIR/tree/.scratch/task/queue-audit/rows.tsv" 'a-item|MET|daniel|T6|ask for it'
+  propose a-item
+
+  run_bin -0 --separate-stderr team queue audit --list
+  assert_regex "${lines[1]}" '^# earlier audit T6, opened [0-9T:-]+Z$'
+  assert_equal "$(column before)" 'a-item=OK'
 }
 
 @test "--check judges the rows against the list with no teamd and no team home" {

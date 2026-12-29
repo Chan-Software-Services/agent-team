@@ -106,7 +106,7 @@ fn is_url(token: &str) -> bool {
 fn is_line_of_a_file(token: &str) -> bool {
     let parts: Vec<&str> = token.split(':').collect();
     parts.windows(2).any(|pair| match pair {
-        [file, line] => is_file(file) && starts_with_a_line(line),
+        [file, line] => is_file(file.strip_suffix('`').unwrap_or(file)) && starts_with_a_line(line),
         _ => false,
     })
 }

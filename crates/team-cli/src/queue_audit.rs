@@ -129,7 +129,7 @@ fn rows_file(
 fn earlier(platform: &dyn Platform, team_home: &Path, audits: &[QueueAudit]) -> Earlier {
     let Some(last) = audits
         .iter()
-        .filter(|audit| audit.done)
+        .filter(|audit| audit.done && !running(audit))
         .max_by_key(|audit| opened(audit))
     else {
         return Earlier::None;

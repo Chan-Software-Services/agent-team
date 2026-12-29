@@ -291,6 +291,7 @@ fn evidence_names_something_a_reader_can_check() {
         "bin/tool:7",
         "Makefile:12",
         "`team-open:45`",
+        "`a.rs`:38",
         ".gitignore:3",
         "a.rs:38:5",
         "https://example.com/a",
