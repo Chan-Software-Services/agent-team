@@ -1177,7 +1177,7 @@ if grep -qxF -- "$preferences_line" <<<"$text"; then
   list_status=0 body=''
   entries=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" preference list --project "$project" </dev/null) || list_status=$?
   case $list_status in
-    0) [[ -z $entries ]] || body="Follow these where they bear on your work; the brief, the plan and an ADR win over them, and a conflict is a \`question\`."$'\n\n'"$entries" ;;
+    0) [[ -z $entries ]] || body="Follow these where they bear on your work; the brief, the plan and an ADR win over them, and a conflict is a \`question\`. An entry marked \`permanent:\` is a decision of Daniel's that only they change."$'\n\n'"$entries" ;;
     3)
       echo "${0##*/}: warning: the brief is written without Daniel's preferences, whose record is missing" >&2
       body="The record of Daniel's preferences is missing: report it as a \`question\` if your work turns on a preference."

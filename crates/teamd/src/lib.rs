@@ -8,6 +8,7 @@ pub mod background;
 pub mod consults;
 pub mod day;
 pub mod day_roll;
+pub mod decider;
 pub mod doors;
 pub mod findings;
 pub mod inbox;

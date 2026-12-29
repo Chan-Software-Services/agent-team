@@ -320,6 +320,8 @@ fn a_malformed_hook_line_adds_nothing_and_exits_0() {
 const PACKET: &str =
     "Mode: choose\nTask: T830\nQuestion: Which way?\nOptions:\nA. first\nB. second\n";
 
+const CLASSIFY_PACKET: &str = "Mode: classify\nTask: T830\nProject: shop\nQuestion id: question-1\n\n--- question 2d437c474182 ---\nWhich way?\n--- end of question 2d437c474182 ---\n\n--- judge's packet 140bedbf9c3f ---\nnone\n--- end of judge's packet 140bedbf9c3f ---\n";
+
 struct Consult {
     _root: tempfile::TempDir,
     user: PathBuf,
@@ -593,6 +595,37 @@ fn a_background_consultant_that_ends_in_a_hand_back_is_sent_with_no_tools_and_it
             requests[0].verdict.as_deref()
         ),
         (Some(0), Some(1), Some("Take the first way."))
+    );
+}
+
+#[test]
+fn a_finished_classifier_is_sent_to_teamd_as_a_consultant_is() {
+    let consult = consult();
+    consult.transcript(&[
+        user_line(&json!(CLASSIFY_PACKET)),
+        reply_line(
+            "claude-opus-5-5",
+            &json!([{"type": "text", "text": "Take it."}]),
+        ),
+    ]);
+    let seen = consult.serve(answered());
+
+    let output = consult.run(&[], &consult.stop(json!({"agent_type": "classifier"})));
+
+    quiet(&output);
+    let requests = sent(&seen);
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        (
+            requests[0].packet.as_deref(),
+            requests[0].task.as_deref(),
+            requests[0].verdict.as_deref(),
+        ),
+        (
+            Some(CLASSIFY_PACKET),
+            Some("T830"),
+            Some("Take the second way.")
+        )
     );
 }
 

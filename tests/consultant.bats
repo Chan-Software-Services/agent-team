@@ -98,10 +98,12 @@ record_handback() {
   assert_equal "$choose" "ranking: B, A, C
 margin: clear
 reason: <one line>
-weakest: <one line>"
+weakest: <one line>
+version: @VERSION@"
   assert_equal "$audit" "stronger: claim
 reason: <one line>
-weakest: <one line>"
+weakest: <one line>
+version: @VERSION@"
   grep -qF '`margin` is `clear` or `close`.' "$AGENT"
   grep -qF '`stronger` is `claim`, `negation` or `neither`.' "$AGENT"
 }
@@ -143,6 +145,13 @@ weakest: <one line>"
   packet=$(fenced packet 2)
   [ -n "$packet" ]
   run -0 record "$packet"$'\n' $'```verdict\nstronger: claim\nreason: r\nweakest: w\n```\n'
+  echo "$output" | grep -qx recorded || { echo "got: $output"; return 1; }
+}
+
+@test "the skill's packet for a question to Daniel is recorded with a verdict, no packet refusal" {
+  packet=$(fenced packet 3)
+  [ -n "$packet" ]
+  run -0 record "$packet"$'\n' $'```verdict\nranking: B, A\nmargin: clear\nreason: r\nweakest: w\ndaniel: no\nreplaces: none\nrests: D1, P3\nversion: 0123456789ab\n```\n'
   echo "$output" | grep -qx recorded || { echo "got: $output"; return 1; }
 }
 

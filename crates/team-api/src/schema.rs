@@ -12,7 +12,8 @@ use crate::wire::{
     AskAnswer, AskRequest, ConsultCheckAnswer, ConsultCheckRequest, ConsultListAnswer,
     ConsultListQuery, ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
     ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
-    DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope,
+    DayAnswer, DayDateRequest, DayNumberRequest, DeciderPacketAnswer, DeciderPacketRequest,
+    DeciderScoreAnswer, DeciderScoreRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope,
     EventsQuery, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
     FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
     Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
@@ -257,6 +258,14 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::ConsultList => (
             Some(generator.subschema_for::<ConsultListQuery>().to_value()),
             Some(generator.subschema_for::<ConsultListAnswer>().to_value()),
+        ),
+        Verb::DeciderPacket => (
+            Some(generator.subschema_for::<DeciderPacketRequest>().to_value()),
+            Some(generator.subschema_for::<DeciderPacketAnswer>().to_value()),
+        ),
+        Verb::DeciderScore => (
+            Some(generator.subschema_for::<DeciderScoreRequest>().to_value()),
+            Some(generator.subschema_for::<DeciderScoreAnswer>().to_value()),
         ),
         Verb::ConsultCheck => (
             Some(generator.subschema_for::<ConsultCheckRequest>().to_value()),

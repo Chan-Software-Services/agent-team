@@ -126,7 +126,7 @@ case_6() {
 TOML
   reader -1 --separate-stderr --check
   assert_equal "$output" ""
-  local known="default, coordinator, coordinator.compaction-drill, assistant, assistant.load-check, planner, planner.feature, planner.research, planner.interview, planner.walk, planner.retro, planner.architecture, planner.queue-audit, planner.load-check, builder, builder.ticket, builder.deliver, builder.fix, builder.round, builder.merge-base, builder.load-check, reviewer, reviewer.review, reviewer.rereview, reviewer.verify, reviewer.load-check, ops, ops.load-check, topic, topic.load-check, consultant"
+  local known="default, coordinator, coordinator.compaction-drill, assistant, assistant.load-check, planner, planner.feature, planner.research, planner.interview, planner.walk, planner.retro, planner.architecture, planner.queue-audit, planner.load-check, builder, builder.ticket, builder.deliver, builder.fix, builder.round, builder.merge-base, builder.load-check, reviewer, reviewer.review, reviewer.rereview, reviewer.verify, reviewer.load-check, ops, ops.load-check, topic, topic.load-check, consultant, classifier"
   assert_equal "$stderr" "models.toml: \"reviewr\": unknown category 'reviewr'; known: $known
 models.toml: \"builder team=x\": unknown qualifier 'team'; one of project, path
 models.toml: \"builder path=small project=agent-team\": the qualifiers go project= first, then path=, each at most once
@@ -385,9 +385,9 @@ TOML
   assert_equal "${lines[1]}" "default                       opus    default            high    default"
   assert_equal "${lines[6]}" "planner                       opus    default            high    default  subagent_model haiku from planner"
   assert_equal "${lines[24]}" "reviewer.rereview             sonnet  reviewer.rereview  high    default"
-  assert_equal "${#lines[@]}" 32
+  assert_equal "${#lines[@]}" 33
   assert_equal "$(printf '%s\n' "${lines[@]:1}" | cut -d' ' -f1 | tr '\n' ' ')" \
-    "default coordinator coordinator.compaction-drill assistant assistant.load-check planner planner.feature planner.research planner.interview planner.walk planner.retro planner.architecture planner.queue-audit planner.load-check builder builder.ticket builder.deliver builder.fix builder.round builder.merge-base builder.load-check reviewer reviewer.review reviewer.rereview reviewer.verify reviewer.load-check ops ops.load-check topic topic.load-check consultant "
+    "default coordinator coordinator.compaction-drill assistant assistant.load-check planner planner.feature planner.research planner.interview planner.walk planner.retro planner.architecture planner.queue-audit planner.load-check builder builder.ticket builder.deliver builder.fix builder.round builder.merge-base builder.load-check reviewer reviewer.review reviewer.rereview reviewer.verify reviewer.load-check ops ops.load-check topic topic.load-check consultant classifier "
 }
 
 case_26() {
@@ -398,7 +398,7 @@ case_26() {
 TOML
   reader -0 list --json --project agent-team --path small
   local listed=$output
-  assert_equal "$(jq length <<<"$listed")" 31
+  assert_equal "$(jq length <<<"$listed")" 32
   while read -r category; do
     reader -0 resolve --category "$category" --project agent-team --path small
     assert_equal "$(jq -c --arg c "$category" '.[] | select(.category == $c)' <<<"$listed")" "$(jq -c . <<<"$output")"

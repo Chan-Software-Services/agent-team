@@ -68,6 +68,7 @@ fn proposal_of(line: &Preference) -> Option<Proposal> {
         said: line.said.clone()?,
         source: line.source.clone()?,
         replaces: line.replaces.as_deref().and_then(PreferenceId::parse),
+        permanent: line.permanent == Some(true),
     }))
 }
 
@@ -260,6 +261,7 @@ pub fn proposed_line(ts: &Ts, id: PreferenceId, ask: &str, proposal: &Proposal) 
             "source": content.source,
             "ask": ask,
             "replaces": content.replaces.map(|old| old.to_string()),
+            "permanent": content.permanent.then_some(true),
         }),
         Proposal::Retire(old) => json!({ "ask": ask, "retires": old.to_string() }),
     };

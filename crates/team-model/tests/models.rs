@@ -29,9 +29,10 @@ fn chose(models: &Models, category: &str, project: Option<&str>, path: Option<&s
 }
 
 #[test]
-fn the_table_has_thirty_one_categories_and_seven_roles_in_order() {
-    assert_eq!(CATEGORIES.len(), 31);
+fn the_table_has_thirty_two_categories_and_seven_roles_in_order() {
+    assert_eq!(CATEGORIES.len(), 32);
     assert_eq!(CATEGORIES[30], "consultant");
+    assert_eq!(CATEGORIES[31], "classifier");
     assert_eq!(CATEGORIES[0], "default");
     assert_eq!(
         roles().collect::<Vec<_>>(),
@@ -131,7 +132,7 @@ fn list_is_every_category_in_order_and_its_table_aligns_the_columns() {
         "\"default\" = { model = \"opus\", effort = \"high\" }\n\"reviewer.rereview\" = { model = \"sonnet\" }\n\"planner\" = { subagent_model = \"haiku\" }\n",
     );
     let rows = models.list(None, None);
-    assert_eq!(rows.len(), 31);
+    assert_eq!(rows.len(), 32);
     assert_eq!(
         rows.iter()
             .map(|row| row.category.as_str())
@@ -140,7 +141,7 @@ fn list_is_every_category_in_order_and_its_table_aligns_the_columns() {
     );
     let text = models::table(&rows);
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 32);
+    assert_eq!(lines.len(), 33);
     assert_eq!(
         lines[0],
         "category                      model   from               effort  from"
@@ -360,34 +361,35 @@ fn a_table_header_is_a_line_too() {
 }
 
 #[test]
-fn the_consultant_resolves_through_default_and_through_its_own_line_and_is_no_launch_role() {
-    assert!(is_category("consultant"));
-    assert!(!roles().any(|role| role == "consultant"));
-    let through_default = read("\"default\" = { model = \"opus\", effort = \"high\" }\n").resolve(
-        "consultant",
-        None,
-        None,
-    );
-    assert_eq!(
-        through_default
-            .pick(Axis::Model)
-            .map(|pick| pick.line.as_str()),
-        Some("default")
-    );
-    let own = read(
-        "\"default\" = { model = \"opus\", effort = \"high\" }\n\"consultant\" = { model = \"sonnet\" }\n",
-    )
-    .resolve("consultant", None, None);
-    assert_eq!(
-        own.pick(Axis::Model)
-            .map(|pick| (pick.value.as_str(), pick.line.as_str())),
-        Some(("sonnet", "consultant"))
-    );
-    assert_eq!(
-        own.pick(Axis::Effort)
-            .map(|pick| (pick.value.as_str(), pick.line.as_str())),
-        Some(("high", "default"))
-    );
+fn each_subagent_resolves_through_default_and_its_own_line_and_is_no_launch_role() {
+    for name in ["consultant", "classifier"] {
+        assert!(is_category(name), "{name}");
+        assert!(!roles().any(|role| role == name), "{name}");
+        let through_default = read("\"default\" = { model = \"opus\", effort = \"high\" }\n")
+            .resolve(name, None, None);
+        assert_eq!(
+            through_default
+                .pick(Axis::Model)
+                .map(|pick| pick.line.as_str()),
+            Some("default"),
+            "{name}"
+        );
+        let own = read(&format!(
+            "\"default\" = {{ model = \"opus\", effort = \"high\" }}\n\"{name}\" = {{ model = \"sonnet\" }}\n"
+        ))
+        .resolve(name, None, None);
+        assert_eq!(
+            own.pick(Axis::Model)
+                .map(|pick| (pick.value.as_str(), pick.line.as_str())),
+            Some(("sonnet", name))
+        );
+        assert_eq!(
+            own.pick(Axis::Effort)
+                .map(|pick| (pick.value.as_str(), pick.line.as_str())),
+            Some(("high", "default")),
+            "{name}"
+        );
+    }
 }
 
 #[test]

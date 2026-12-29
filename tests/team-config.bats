@@ -483,6 +483,65 @@ agent consultant no model"
   [[ ! -e $HOME/.claude/agents/consultant.md ]]
 }
 
+@test "apply puts a guideline's text in place of its line and fills in a version mark over the text" {
+  ship_consultant
+  local agent=$CODE_CHECKOUT/claude/agents/consultant.md
+  mkdir -p "$CODE_CHECKOUT/claude/guidelines"
+  printf '%s\n' '## Rules' '' 'Doubt & ask.' >"$CODE_CHECKOUT/claude/guidelines/rules.md"
+  printf '%s\n' '@GUIDELINE rules@' 'Not a line of its own: @GUIDELINE rules@' 'version: @VERSION@' >>"$agent"
+  local placed="---
+name: consultant
+model: sonnet
+effort: xhigh
+---
+Read @TEAM_CODE@/sops/consult.md & answer.
+## Rules
+
+Doubt & ask.
+Not a line of its own: @GUIDELINE rules@
+version: @VERSION@"
+  local mark
+  mark=$(printf '%s\n' "$placed" | sha256sum)
+  mark=${mark:0:12}
+  run_bin -0 team-config apply
+  local want=${placed//@TEAM_CODE@/"$CODE_CHECKOUT"}
+  assert_equal "$(cat "$HOME/.claude/agents/consultant.md")" "${want//@VERSION@/"$mark"}"
+  run_bin -0 team-config diff
+  assert_equal "$output" ""
+  echo "Ask twice." >>"$CODE_CHECKOUT/claude/guidelines/rules.md"
+  run_bin -0 team-config apply
+  assert_equal "${lines[0]}" "replaced agent consultant"
+  assert_contains "$(cat "$HOME/.claude/agents/consultant.md")" "Ask twice."
+  run -1 grep -qxF "version: $mark" "$HOME/.claude/agents/consultant.md"
+}
+
+@test "apply refuses a guideline with no file, naming it, and installs nothing" {
+  ship_consultant
+  echo '@GUIDELINE absent@' >>"$CODE_CHECKOUT/claude/agents/consultant.md"
+  run_bin -1 --separate-stderr team-config diff
+  assert_equal "$output" "skill consult missing
+agent consultant no guideline absent"
+  run_bin -1 --separate-stderr team-config apply
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-config: agent consultant: claude/guidelines/absent.md is missing, so nothing is installed"
+  [[ ! -e $HOME/.claude/agents/consultant.md && ! -e $HOME/.claude/skills/consult ]]
+}
+
+@test "each guideline of the code holds its headings" {
+  run -0 grep '^#' "$REPO_ROOT/claude/guidelines/what-stays-daniels.md"
+  assert_equal "$output" "## What stays Daniel's"
+  run -0 grep '^#' "$REPO_ROOT/claude/guidelines/choosing-for-daniel.md"
+  assert_equal "$output" "## Choosing for Daniel
+### Good design first
+### An earlier decision
+### A permanent decision
+### A preference leans
+### Telling them apart
+### What you may not choose
+### A plan
+### The verdict's three more lines"
+}
+
 @test "diff names a changed agent and a changed skill of the code, with --full's unified diff of the rendered file" {
   ship_consultant
   run_bin -0 team-config apply

@@ -232,6 +232,7 @@ consulted teamd outcome mode session
 consult-cited teamd record recommends by
 ledger-accepted teamd machine epoch anchor ledger
 preference teamd id state
+decider-scored teamd fingerprint bar test cases case_file models
 TABLE
   )
   actual=$(jq -r '.kinds | to_entries[] | [.key, ([.value.writer] | flatten | join(",")), (.value.required | keys_unsorted[])] | join(" ")' "$CONTRACT")

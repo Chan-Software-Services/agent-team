@@ -42,10 +42,12 @@ ranking: B, A, C
 margin: clear
 reason: <one line>
 weakest: <one line>
+version: @VERSION@
 ```
 
 `ranking` lists every option label once, best first.
 `margin` is `clear` or `close`.
+A packet with a `Decisions:` section ends its block with three more lines, as "Choosing for Daniel" says.
 
 For an audit packet:
 
@@ -53,6 +55,12 @@ For an audit packet:
 stronger: claim
 reason: <one line>
 weakest: <one line>
+version: @VERSION@
 ```
 
 `stronger` is `claim`, `negation` or `neither`.
+A packet with a `Decisions:` section ends its block with three more lines, as "Choosing for Daniel" says.
+
+@GUIDELINE choosing-for-daniel@
+
+@GUIDELINE what-stays-daniels@

@@ -335,7 +335,9 @@ fn an_unreadable_verdict_or_packet_is_refused_and_logged_with_what_could_be_read
     let answer = take(&local, &mut writer, request);
     assert_eq!(
         answer.why.as_deref(),
-        Some("not a consult packet: the first line is not Mode: choose or Mode: audit")
+        Some(
+            "not a consult packet: the first line is not Mode: choose, Mode: audit or Mode: classify"
+        )
     );
     assert_eq!(consulted(&local)[1]["mode"], "unknown");
     assert!(files(&local.home.join("tasks/T830/consults")).is_empty());
@@ -663,4 +665,90 @@ fn a_work_session_is_refused_the_check_and_a_conversation_session_is_granted_it(
         assert!(authorize(&session, Verb::ConsultCheck).is_ok(), "{kind:?}");
     }
     assert!(authorize(&Principal::DanielAtCommandLine, Verb::ConsultCheck).is_ok());
+}
+
+const CLASSIFY: &str = "Mode: classify\nTask: T830\nProject: shop\nQuestion id: question-1\n\n--- question 2d437c474182 ---\nWhich way?\n--- end of question 2d437c474182 ---\n\n--- judge's packet 140bedbf9c3f ---\nnone\n--- end of judge's packet 140bedbf9c3f ---\n";
+
+fn classify_verdict(route: &str) -> String {
+    format!(
+        "```verdict\nroute: {route}\nkind: none\nundo: task\ndoubt: none\ncost: a rerun\nreason: how it is built\nversion: 9f8e7d6c5b4a\n```\n"
+    )
+}
+
+#[test]
+fn a_classifiers_record_is_mode_classify_with_its_route_and_what_made_it() {
+    let local = Local::new(&[opened("T830")]);
+    let mut writer = local.writer();
+    let answer = take(
+        &local,
+        &mut writer,
+        good(CLASSIFY, &classify_verdict("judge"), Some("T830")),
+    );
+    assert_eq!(answer.outcome, "recorded", "{answer:?}");
+    assert_eq!(files(&local.home.join("tasks/T830/consults")).len(), 1);
+    let lines = consulted(&local);
+    assert_eq!(lines.len(), 1);
+    let line = &lines[0];
+    assert_eq!(line["mode"], "classify");
+    assert_eq!(line["route"], "judge");
+    assert_eq!(line["version"], "9f8e7d6c5b4a");
+    assert_eq!(line["model"], "claude-opus-5-5");
+    assert_eq!(line["agent"], "a1b2c3");
+    assert_eq!(line["role"], "coordinator");
+    assert!(line.get("first").is_none() && line.get("stronger").is_none());
+    let listed = list(&local, &mut writer, query(Some("T830"), None, None)).expect("listed");
+    assert_eq!(listed.consults[0].route.as_deref(), Some("judge"));
+}
+
+#[test]
+fn a_classifiers_missing_or_malformed_verdict_is_recorded_as_daniels_with_its_fault() {
+    let faults = [
+        (
+            "Take it.".to_owned(),
+            "no fenced block with the info string verdict",
+        ),
+        (
+            classify_verdict("judge").replace("kind: none\n", ""),
+            "no kind: line",
+        ),
+        (
+            classify_verdict("team"),
+            "route: team is not daniel or judge",
+        ),
+    ];
+    for (verdict, fault) in faults {
+        let local = Local::new(&[opened("T830")]);
+        let mut writer = local.writer();
+        let answer = take(&local, &mut writer, good(CLASSIFY, &verdict, Some("T830")));
+        assert_eq!(answer.outcome, "recorded", "{answer:?}");
+        assert_eq!(consulted(&local)[0]["route"], "daniel");
+        let filed = files(&local.home.join("tasks/T830/consults"));
+        let record = fs::read_to_string(&filed[0]).expect("the record");
+        let record = team_model::consult::Record::parse(&record).expect("a record");
+        assert_eq!(record.verdict.reason(), fault);
+        let answer = take(
+            &local,
+            &mut writer,
+            good(CLASSIFY, &classify_verdict("judge"), Some("T830")),
+        );
+        assert_eq!(answer.outcome, "recorded", "{answer:?}");
+        assert_eq!(consulted(&local)[0]["route"], "daniel");
+        assert_eq!(consulted(&local)[1]["route"], "judge");
+        assert_eq!(files(&local.home.join("tasks/T830/consults")).len(), 2);
+    }
+}
+
+#[test]
+fn a_classifier_given_a_second_prompt_or_using_a_tool_is_refused() {
+    let local = Local::new(&[opened("T830")]);
+    let mut request = good(CLASSIFY, &classify_verdict("judge"), Some("T830"));
+    request.tools = Some(2);
+    refused_one(&local, request, "the classifier used 2 tools");
+    let mut request = good(CLASSIFY, &classify_verdict("judge"), Some("T830"));
+    request.prompts = Some(2);
+    refused_one(
+        &local,
+        request,
+        "a consult is one packet and one verdict: a continued classifier is not recorded",
+    );
 }

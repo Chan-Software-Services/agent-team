@@ -371,6 +371,11 @@ pub const LEGACY_GAPS: &[(&str, &str)] = &[
 ];
 
 one_of! {
+    ScoreBar {
+        Met = "met",
+        NotMet = "not met",
+        NotShown = "not shown",
+    },
     LegacyKind {
         PlanReady = "plan-ready",
         TicketPartial = "ticket-partial",
@@ -468,7 +473,12 @@ one_of! {
     ConsultMode {
         Choose = "choose",
         Audit = "audit",
+        Classify = "classify",
         Unknown = "unknown",
+    },
+    ConsultRoute {
+        Daniel = "daniel",
+        Judge = "judge",
     },
     ConsultMargin {
         Clear = "clear",
@@ -1321,6 +1331,8 @@ events! {
         first: Option<String> = "first",
         margin: Option<ConsultMargin> = "margin",
         stronger: Option<ConsultStronger> = "stronger",
+        route: Option<ConsultRoute> = "route",
+        version: Option<String> = "version",
         why: Option<String> = "why",
         note: Option<String> = "note",
     },
@@ -1348,8 +1360,20 @@ events! {
         source: Option<String> = "source",
         ask: Option<String> = "ask",
         replaces: Option<String> = "replaces",
+        permanent: Option<bool> = "permanent",
         retires: Option<String> = "retires",
         message: Option<DoorRef> = "message",
+        note: Option<String> = "note",
+    },
+    DeciderScored = "decider-scored" {
+        fingerprint: String = "fingerprint",
+        bar: ScoreBar = "bar",
+        test: String = "test",
+        cases: Number = "cases",
+        case_file: String = "case_file",
+        models: Map<String, Value> = "models",
+        failed: Option<Vec<Value>> = "failed",
+        corrected: Option<Vec<Value>> = "corrected",
         note: Option<String> = "note",
     },
 }

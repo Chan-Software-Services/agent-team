@@ -1,5 +1,6 @@
 use std::fmt;
 
+use crate::decider::{self, Classification};
 use crate::event::{ConsultMargin, ConsultStronger};
 use crate::ids::{BodyHash, TaskId, Ts};
 
@@ -53,6 +54,7 @@ fn record_refusal(why: impl Into<String>) -> Refusal {
 pub enum Mode {
     Choose,
     Audit,
+    Classify,
 }
 
 impl Mode {
@@ -61,6 +63,7 @@ impl Mode {
         match self {
             Mode::Choose => "choose",
             Mode::Audit => "audit",
+            Mode::Classify => "classify",
         }
     }
 
@@ -68,6 +71,7 @@ impl Mode {
         match self {
             Mode::Choose => "a choose's",
             Mode::Audit => "an audit's",
+            Mode::Classify => "a classify's",
         }
     }
 }
@@ -88,6 +92,12 @@ pub enum Subject {
         claim: String,
         negation: String,
     },
+    Classify {
+        id: String,
+        project: String,
+        question: String,
+        judge: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +105,117 @@ pub struct Packet {
     task: Option<TaskId>,
     subject: Subject,
     text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grounds {
+    pub entries: Vec<Entry>,
+    pub preferences: Option<Vec<String>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
+    Head,
+    Decisions,
+    Preferences,
+    Evidence,
+    Reasoning,
+}
+
+fn entry_id(id: &str, kind: char) -> Option<String> {
+    let number = id.strip_prefix(kind)?;
+    (!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())).then(|| id.to_owned())
+}
+
+fn quoted_entry(line: &str, kind: char) -> Option<Entry> {
+    let (id, text) = line.split_once(". ")?;
+    Some(Entry {
+        id: entry_id(id, kind)?,
+        text: text.to_owned(),
+    })
+}
+
+fn preference_entry(line: &str) -> Option<Entry> {
+    let (id, rest) = line.strip_prefix("- ")?.split_once(' ')?;
+    let text = rest
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once("] "))
+        .map_or(rest, |(_, text)| text);
+    Some(Entry {
+        id: entry_id(id, 'P')?,
+        text: text.to_owned(),
+    })
+}
+
+#[must_use]
+pub fn quoted_preferences(text: &str) -> Vec<String> {
+    let (_, grounds) = read_grounds(text);
+    grounds.preferences.unwrap_or_default()
+}
+
+fn grounds_of(text: &str) -> Option<Grounds> {
+    let (decisions, grounds) = read_grounds(text);
+    decisions.then_some(grounds)
+}
+
+fn read_grounds(text: &str) -> (bool, Grounds) {
+    let mut section = Section::Head;
+    let mut fence = None;
+    let mut decisions = false;
+    let mut entries = Vec::new();
+    let mut preferences: Option<Vec<String>> = None;
+    for line in text.lines() {
+        if let Some(open) = fence {
+            if decider::fence_closes(line, open) {
+                fence = None;
+            }
+            continue;
+        }
+        fence = decider::fence_opens(line);
+        if fence.is_some() {
+            continue;
+        }
+        let line = line.trim_end();
+        let before_evidence = match section {
+            Section::Head | Section::Decisions | Section::Preferences => true,
+            Section::Evidence | Section::Reasoning => false,
+        };
+        match line {
+            "Decisions:" | "Decisions: none" if before_evidence => {
+                section = Section::Decisions;
+                decisions = true;
+            }
+            "Preferences:" | "Preferences: none" if before_evidence => {
+                section = Section::Preferences;
+                preferences.get_or_insert_default();
+            }
+            "" => {}
+            _ if line.starts_with("Evidence:") => section = Section::Evidence,
+            _ if line.starts_with("Reasoning:") => section = Section::Reasoning,
+            _ => match section {
+                Section::Decisions => entries.extend(quoted_entry(line, 'D')),
+                Section::Preferences => {
+                    preferences.get_or_insert_default().push(line.to_owned());
+                    entries.extend(preference_entry(line));
+                }
+                Section::Evidence => entries.extend(quoted_entry(line, 'E')),
+                Section::Head | Section::Reasoning => {}
+            },
+        }
+    }
+    (
+        decisions,
+        Grounds {
+            entries,
+            preferences,
+        },
+    )
 }
 
 fn value_of<'a>(lines: &[&'a str], key: &str) -> Option<&'a str> {
@@ -105,12 +226,6 @@ fn value_of<'a>(lines: &[&'a str], key: &str) -> Option<&'a str> {
         .filter(|value| !value.is_empty())
 }
 
-fn option_line(line: &str) -> Option<(char, &str)> {
-    let letter = line.chars().next().filter(char::is_ascii_uppercase)?;
-    let text = line.get(1..)?.strip_prefix(". ")?.trim();
-    (!text.is_empty()).then_some((letter, text))
-}
-
 fn options_of(lines: &[&str]) -> Result<Vec<String>, Refusal> {
     let start = lines
         .iter()
@@ -119,7 +234,7 @@ fn options_of(lines: &[&str]) -> Result<Vec<String>, Refusal> {
     let listed: Vec<(char, &str)> = lines
         .iter()
         .skip(start + 1)
-        .map_while(|line| option_line(line))
+        .map_while(|line| decider::option_line(line))
         .collect();
     if listed.len() < 2 {
         return Err(packet_refusal("Options: needs two or more options"));
@@ -148,9 +263,10 @@ impl Packet {
         let mode = match lines.next().map(str::trim) {
             Some("Mode: choose") => Mode::Choose,
             Some("Mode: audit") => Mode::Audit,
+            Some("Mode: classify") => Mode::Classify,
             Some(_) | None => {
                 return Err(packet_refusal(
-                    "the first line is not Mode: choose or Mode: audit",
+                    "the first line is not Mode: choose, Mode: audit or Mode: classify",
                 ));
             }
         };
@@ -191,6 +307,9 @@ impl Packet {
                     negation: negation.to_owned(),
                 }
             }
+            Mode::Classify => decider::classify_subject(&rest).ok_or_else(|| {
+                packet_refusal("it is not a classifier's packet as team decider packet prints it")
+            })?,
         };
         Ok(Packet {
             task,
@@ -204,6 +323,7 @@ impl Packet {
         match self.subject {
             Subject::Choose { .. } => Mode::Choose,
             Subject::Audit { .. } => Mode::Audit,
+            Subject::Classify { .. } => Mode::Classify,
         }
     }
 
@@ -223,12 +343,21 @@ impl Packet {
     }
 
     #[must_use]
+    pub fn grounds(&self) -> Option<Grounds> {
+        match self.subject {
+            Subject::Choose { .. } | Subject::Audit { .. } => grounds_of(&self.text),
+            Subject::Classify { .. } => None,
+        }
+    }
+
+    #[must_use]
     pub fn labels(&self) -> Vec<Label> {
         match &self.subject {
             Subject::Choose { options, .. } => {
                 ('A'..='Z').take(options.len()).map(Label::Option).collect()
             }
             Subject::Audit { .. } => vec![Label::Claim, Label::Negation],
+            Subject::Classify { .. } => Vec::new(),
         }
     }
 }
@@ -300,6 +429,8 @@ impl From<Stronger> for ConsultStronger {
 pub enum Judgement {
     Choose { ranking: Vec<char>, margin: Margin },
     Audit { stronger: Stronger },
+    Classify(Option<Classification>),
+    Unreadable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -331,7 +462,33 @@ pub struct Verdict {
     judgement: Judgement,
     reason: String,
     weakest: String,
+    daniel: Option<String>,
+    replaces: Option<Vec<String>>,
+    rests: Option<Vec<String>>,
+    version: Option<String>,
     text: String,
+}
+
+fn why(refusal: Refusal) -> String {
+    match refusal {
+        Refusal::Packet(why)
+        | Refusal::Verdict(why)
+        | Refusal::Record(why)
+        | Refusal::Ref(why)
+        | Refusal::Label(why) => why,
+    }
+}
+
+fn ids_of(value: &str) -> Vec<String> {
+    match value {
+        "none" => Vec::new(),
+        listed => listed
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    }
 }
 
 fn last_verdict_block(text: &str) -> Result<Vec<&str>, Refusal> {
@@ -367,6 +524,11 @@ fn last_verdict_block(text: &str) -> Result<Vec<&str>, Refusal> {
     }
 }
 
+const LINES_READ_ONCE: [&str; 14] = [
+    "route", "kind", "undo", "doubt", "cost", "ranking", "margin", "stronger", "reason", "weakest",
+    "daniel", "replaces", "rests", "version",
+];
+
 struct Keys<'a>(Vec<(&'a str, &'a str)>);
 
 impl<'a> Keys<'a> {
@@ -387,6 +549,16 @@ impl<'a> Keys<'a> {
             .find(|(name, _)| *name == key)
             .map(|(_, value)| *value)
             .filter(|value| !value.is_empty())
+    }
+
+    fn once(&self) -> Result<(), Refusal> {
+        let repeated = LINES_READ_ONCE
+            .iter()
+            .find(|key| self.0.iter().filter(|(name, _)| name == *key).count() > 1);
+        match repeated {
+            Some(key) => Err(verdict_refusal(format!("two {key}: lines"))),
+            None => Ok(()),
+        }
     }
 
     fn need(&self, key: &str) -> Result<&'a str, Refusal> {
@@ -423,18 +595,78 @@ fn ranking_of(value: &str, labels: &[Label]) -> Result<Vec<char>, Refusal> {
 }
 
 impl Verdict {
+    fn classified(text: &str) -> Verdict {
+        let mut version = None;
+        let read = last_verdict_block(text).map_err(why).and_then(|block| {
+            let keys = Keys::of(&block);
+            version = keys.get("version").map(str::to_owned);
+            keys.once().map_err(why)?;
+            decider::classification(|key| keys.get(key))
+                .map(|(read, reason)| (read, reason.to_owned()))
+        });
+        let (classification, reason) = match read {
+            Ok((read, reason)) => (Some(read), reason),
+            Err(fault) => (None, fault),
+        };
+        Verdict {
+            judgement: Judgement::Classify(classification),
+            reason,
+            weakest: String::new(),
+            daniel: None,
+            replaces: None,
+            rests: None,
+            version,
+            text: text.to_owned(),
+        }
+    }
+
     pub fn parse(text: &str, packet: &Packet) -> Result<Verdict, Refusal> {
+        match packet.mode() {
+            Mode::Classify => return Ok(Verdict::classified(text)),
+            Mode::Choose | Mode::Audit => {}
+        }
+        let judged = Verdict::judged(text, packet);
+        if packet.grounds().is_none() {
+            return judged;
+        }
+        let block = last_verdict_block(text).unwrap_or_default();
+        let keys = Keys::of(&block);
+        Ok(match keys.once().and(judged) {
+            Ok(verdict) => Verdict {
+                daniel: keys.get("daniel").map(str::to_owned),
+                replaces: keys.get("replaces").map(ids_of),
+                rests: keys.get("rests").map(ids_of),
+                ..verdict
+            },
+            Err(refusal) => {
+                let fault = why(refusal);
+                Verdict {
+                    judgement: Judgement::Unreadable,
+                    reason: fault.clone(),
+                    weakest: String::new(),
+                    daniel: Some(fault),
+                    replaces: None,
+                    rests: None,
+                    version: keys.get("version").map(str::to_owned),
+                    text: text.to_owned(),
+                }
+            }
+        })
+    }
+
+    fn judged(text: &str, packet: &Packet) -> Result<Verdict, Refusal> {
+        let mode = packet.mode();
         let block = last_verdict_block(text)?;
         let keys = Keys::of(&block);
-        let mode = packet.mode();
         let other_mode = match mode {
             Mode::Choose => keys.get("ranking").is_none() && keys.get("stronger").is_some(),
             Mode::Audit => keys.get("stronger").is_none() && keys.get("ranking").is_some(),
+            Mode::Classify => false,
         };
         if other_mode {
             let theirs = match mode {
                 Mode::Choose => Mode::Audit,
-                Mode::Audit => Mode::Choose,
+                Mode::Audit | Mode::Classify => Mode::Choose,
             };
             return Err(verdict_refusal(format!(
                 "the verdict is {} but the packet's mode is {mode}",
@@ -475,11 +707,16 @@ impl Verdict {
                 };
                 Judgement::Audit { stronger }
             }
+            Mode::Classify => Judgement::Classify(None),
         };
         Ok(Verdict {
+            version: keys.get("version").map(str::to_owned),
             judgement,
             reason: keys.need("reason")?.to_owned(),
             weakest: keys.need("weakest")?.to_owned(),
+            daniel: None,
+            replaces: None,
+            rests: None,
             text: text.to_owned(),
         })
     }
@@ -497,6 +734,28 @@ impl Verdict {
     #[must_use]
     pub fn weakest(&self) -> &str {
         &self.weakest
+    }
+
+    #[must_use]
+    pub fn daniel(&self) -> Option<&str> {
+        self.daniel.as_deref()
+    }
+
+    #[must_use]
+    pub fn replaces(&self) -> Option<Vec<&str>> {
+        let ids = self.replaces.as_ref()?;
+        Some(ids.iter().map(String::as_str).collect())
+    }
+
+    #[must_use]
+    pub fn rests(&self) -> Option<Vec<&str>> {
+        let ids = self.rests.as_ref()?;
+        Some(ids.iter().map(String::as_str).collect())
+    }
+
+    #[must_use]
+    pub fn version(&self) -> Option<&str> {
+        self.version.as_deref()
     }
 
     #[must_use]
@@ -522,7 +781,11 @@ impl Verdict {
                 Stronger::Neither => Outcome::Split,
             }),
             (Judgement::Choose { .. }, Label::Claim | Label::Negation)
-            | (Judgement::Audit { .. }, Label::Option(_)) => Err(Refusal::Label(format!(
+            | (Judgement::Audit { .. }, Label::Option(_))
+            | (
+                Judgement::Classify(_) | Judgement::Unreadable,
+                Label::Option(_) | Label::Claim | Label::Negation,
+            ) => Err(Refusal::Label(format!(
                 "label {label} is not one of the verdict's labels"
             ))),
         }
@@ -727,8 +990,8 @@ pub fn resolve_ref<'a>(
     }
 }
 
-const RECOMMENDED: &str = "Recommended:";
-const CONSULT: &str = "Consult:";
+pub(crate) const RECOMMENDED: &str = "Recommended:";
+pub(crate) const CONSULT: &str = "Consult:";
 const PLAN_ASK: &str = "plan";
 const RESEARCH: &str = "research";
 
@@ -836,7 +1099,7 @@ fn lettered(subject: &Subject, letter: char) -> String {
             .position(|candidate| candidate == letter)
             .and_then(|index| options.get(index))
             .map_or_else(|| letter.to_string(), |text| format!("{letter} ({text})")),
-        Subject::Audit { .. } => letter.to_string(),
+        Subject::Audit { .. } | Subject::Classify { .. } => letter.to_string(),
     }
 }
 
@@ -1014,6 +1277,25 @@ impl<'a> Walk<'a, '_> {
                 return None;
             }
         };
+        match record.packet.mode() {
+            Mode::Classify => {
+                self.problems.push(format!(
+                    "consult {reference} is a classifier's record, which no Consult: line cites; cite the consultant's verdict on the question"
+                ));
+                return None;
+            }
+            Mode::Choose | Mode::Audit => {}
+        }
+        match record.verdict.judgement() {
+            Judgement::Unreadable => {
+                self.problems.push(format!(
+                    "consult {reference} has no readable verdict ({}), which no Consult: line cites; run a fresh consult by the consult skill",
+                    record.verdict.reason()
+                ));
+                return None;
+            }
+            Judgement::Choose { .. } | Judgement::Audit { .. } | Judgement::Classify(_) => {}
+        }
         let label_value = match Label::parse(label, &record.packet) {
             Ok(value) => value,
             Err(refusal) => {
@@ -1113,6 +1395,10 @@ impl<'a> Walk<'a, '_> {
             (Outcome::Split, Judgement::Audit { .. }) => {
                 Some(String::from("neither side is stronger"))
             }
+            (
+                Outcome::Reversed | Outcome::Split,
+                Judgement::Classify(_) | Judgement::Unreadable,
+            ) => None,
         };
         if let Some(side) = side {
             lines.push(format!("Consultant: {side}, because {}", verdict.reason()));

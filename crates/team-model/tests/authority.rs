@@ -45,6 +45,8 @@ const READERS: &[Verb] = &[
     Verb::ConsultRecord,
     Verb::ConsultList,
     Verb::ConsultCheck,
+    Verb::DeciderPacket,
+    Verb::DeciderScore,
     Verb::PreferenceList,
 ];
 
@@ -77,10 +79,15 @@ fn a_conversation_session_holds_the_readers() {
 }
 
 #[test]
-fn a_work_session_holds_post_and_the_consult_verbs() {
+fn a_work_session_holds_post_the_consult_verbs_and_the_deciders_score() {
     assert_eq!(
         verbs(&session(SessionKind::Work, "builder")),
-        &[Verb::Post, Verb::ConsultRecord, Verb::ConsultList][..]
+        &[
+            Verb::Post,
+            Verb::ConsultRecord,
+            Verb::ConsultList,
+            Verb::DeciderScore
+        ][..]
     );
 }
 
@@ -161,6 +168,8 @@ fn the_verbs_are_steps_three_to_five_and_phases_two_to_fours_by_their_wire_names
             "consult_record",
             "consult_list",
             "consult_check",
+            "decider_packet",
+            "decider_score",
             "zone_set",
             "day_list",
             "day_add",
@@ -242,6 +251,8 @@ fn a_verb_whose_caller_is_resolved_to_its_session_says_what_a_worker_does_not_do
             ("consult_record", None),
             ("consult_list", None),
             ("consult_check", None),
+            ("decider_packet", None),
+            ("decider_score", None),
             ("zone_set", Some("keeps no zone")),
             ("day_list", Some("keeps no day list")),
             ("day_add", Some("keeps no day list")),

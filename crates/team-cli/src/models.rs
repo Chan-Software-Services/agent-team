@@ -71,11 +71,12 @@ The categories, each falling back through its parent (the part before its last d
     topic.load-check           a topic session of T0
   consultant                   the consultant subagent definition, filled in by team-config apply;
                                no launch, so no project or path, and no --role takes it
+  classifier                   the classifier subagent definition, the same way
 The templates resume and resume-crash take the category of the brief they resume, which
 team-worker reads, so resolve refuses them; --role alone gives the role's own category, and
 --load-check <role>.load-check, whatever template of that role is given. The coordinator, the
-assistant, the consultant and the load-check categories launch with no project and no path, so a
-line naming either for them is refused, since it would never match.
+assistant, the consultant, the classifier and the load-check categories launch with no project
+and no path, so a line naming either for them is refused, since it would never match.
 
 Precedence: each axis (model, effort, subagent model, subagent effort) is resolved on its own,
 to the most specific matching line that names it. A line matches a launch when its category is

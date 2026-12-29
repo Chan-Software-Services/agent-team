@@ -1171,7 +1171,7 @@ $(guards .work/task)
     'A round holds at most 8 questions; when more are open and ready, ask the 8 whose answers unblock the most and keep the rest for the next round.'
     'Number the questions across all your rounds, the first round from Q1 and each later one on from the last, each a line `**Q<n>** - **<title>**: <the question>`, then its options, each a line of its own `A. <text>`, then a line `Recommended: <the option'"'"'s letter and why>`, then, from a consult of that question by the `consult` skill, its `Consult:` line, so Daniel can answer by number.'
     'The options are those of the question'"'"'s consult packet, word for word and letter for letter, and `Recommended:` starts with the letter.'
-    'A question names each thing it would delete, send or make public, and says nothing of deleting, sending or publishing when there is none.'
+    'A question names each thing it would delete, send or make public.'
     'Facts are yours to find, never Daniel'"'"'s: look each one up in the code, the docs and the project'"'"'s records before the round, and ask only what Daniel must decide; a question that waits on a lookup still running waits for the next round, and the rest go now.'
   )
   for template in planner-feature planner-interview; do
@@ -2253,7 +2253,7 @@ preference_templates=(planner-feature planner-research planner-interview builder
     '- P3 [conv] Paint the sheds green. (2026-01-04, H3)' \
     '- P4 [conv, home] Count the spoons twice. (2026-01-05, H4)'
   local template brief section
-  section=$'\n\n## Daniel\'s preferences\n\nFollow these where they bear on your work; the brief, the plan and an ADR win over them, and a conflict is a `question`.\n\n'
+  section=$'\n\n## Daniel\'s preferences\n\nFollow these where they bear on your work; the brief, the plan and an ADR win over them, and a conflict is a `question`. An entry marked `permanent:` is a decision of Daniel\'s that only they change.\n\n'
   section+=$'- P1 [all] Prefer the blue door. (2026-01-02, H1)\n- P2 [home] Name the boats after rivers. (2026-01-03, H2)\n'
   section+=$'- P4 [conv, home] Count the spoons twice. (2026-01-05, H4)\n\n## Rules\n'
   for template in "${preference_templates[@]}"; do
@@ -2282,7 +2282,7 @@ preference_templates=(planner-feature planner-research planner-interview builder
     render_real T14 "$template"
     assert_equal "$status" 0
     brief=$(<"$TEAM_HOME/tasks/T14/brief-$template.md")
-    [[ $brief != *"Daniel's preferences"* && $brief != *$'\n\n\n'* ]]
+    [[ $brief != *"Daniel's preferences"* && $brief != *'An entry marked'* && $brief != *$'\n\n\n'* ]]
   done
 }
 

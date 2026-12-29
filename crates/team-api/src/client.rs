@@ -20,7 +20,8 @@ use crate::wire::{
     AskRequest, ConsultCheckAnswer, ConsultCheckRequest, ConsultListAnswer, ConsultListQuery,
     ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
     ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
-    DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult, DoorResultAnswer, ErrorBody,
+    DayAnswer, DayDateRequest, DayNumberRequest, DeciderPacketAnswer, DeciderPacketRequest,
+    DeciderScoreAnswer, DeciderScoreRequest, DoorJobResult, DoorResultAnswer, ErrorBody,
     ErrorEnvelope, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
     FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
     FrameFault, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer,
@@ -447,6 +448,28 @@ impl Client {
     ) -> Result<ConsultRecordAnswer, ClientError> {
         self.call(
             &Target::ConsultRecord,
+            Some(body(request, &self.socket)?),
+            CONSULT_WAIT,
+        )
+    }
+
+    pub fn decider_score(
+        &self,
+        request: &DeciderScoreRequest,
+    ) -> Result<DeciderScoreAnswer, ClientError> {
+        self.call(
+            &Target::DeciderScore,
+            Some(body(request, &self.socket)?),
+            CONSULT_WAIT,
+        )
+    }
+
+    pub fn decider_packet(
+        &self,
+        request: &DeciderPacketRequest,
+    ) -> Result<DeciderPacketAnswer, ClientError> {
+        self.call(
+            &Target::DeciderPacket,
             Some(body(request, &self.socket)?),
             CONSULT_WAIT,
         )

@@ -127,6 +127,7 @@ fn logged_values(proposals: &[Proposal]) -> String {
                 said,
                 source,
                 replaces,
+                permanent: _,
             }) => {
                 values.push(topic.as_str().to_owned());
                 values.extend(projects.iter().cloned());
@@ -531,7 +532,7 @@ fn emptied(held: &Preferences, id: &AskId) -> String {
 fn summary(held: &Preferences, proposal: &Proposal) -> String {
     match proposal {
         Proposal::Enter(content) => {
-            format!("[{}] {}", content.projects.join(", "), content.text)
+            format!("[{}] {}", content.projects.join(", "), content.shown_text())
         }
         Proposal::Retire(old) => held.content(*old).map_or_else(
             || format!("Retire {old}"),
@@ -539,7 +540,7 @@ fn summary(held: &Preferences, proposal: &Proposal) -> String {
                 format!(
                     "[{}] Retire {old}: {}",
                     content.projects.join(", "),
-                    content.text
+                    content.shown_text()
                 )
             },
         ),
@@ -589,6 +590,7 @@ fn item(entry: &Entry) -> PreferenceItem {
             .and_then(|content| content.replaces)
             .map(|old| old.to_string()),
         retires,
+        permanent: content.and_then(|content| content.permanent.then_some(true)),
         message: entry
             .message
             .as_ref()

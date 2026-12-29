@@ -1,6 +1,6 @@
 use serde_json::{Map, Value};
 
-use crate::event::{PreferenceState, PreferenceTopic};
+use crate::event::{PreferenceState, PreferenceTopic, ScoreBar};
 use crate::ids::{DoorRef, TEAM_TASK};
 use crate::role::Role;
 
@@ -225,6 +225,7 @@ pub const TEAMD_KINDS: &[&str] = &[
     "consult-cited",
     "ledger-accepted",
     "preference",
+    "decider-scored",
 ];
 
 pub const TEAM_KINDS: &[&str] = &[
@@ -238,6 +239,7 @@ pub const TEAM_KINDS: &[&str] = &[
     "queue-reviewed",
     "ledger-accepted",
     "preference",
+    "decider-scored",
 ];
 
 pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
@@ -274,7 +276,7 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "consult-cited",
 ];
 
-pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed, ledger-accepted and preference are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed, ledger-accepted, preference and decider-scored are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -2568,11 +2570,14 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a consult taken by consult_record: outcome recorded, its record file named by record, the sha256 of the file in the task's consults/ or, on no open task, the team home's (the task is then team), with first, the choose's first-ranked label, and margin (clear or close), or stronger (claim, negation or neither) for an audit; or outcome refused, with why, and no file; mode is unknown when the packet could not be read; the packet's and the verdict's text are never in a line; written by teamd alone, from step 8",
+            "a consult or a classifier's verdict taken by consult_record: outcome recorded, its record file named by record, the sha256 of the file in the task's consults/ or, on no open task, the team home's (the task is then team), with first, the choose's first-ranked label, and margin (clear or close), or stronger (claim, negation or neither) for an audit, or route (daniel or judge) for a classify, which is daniel where the verdict cannot be read; version is the installed definition's mark that the verdict gave; or outcome refused, with why, and no file; mode is unknown when the packet could not be read; the packet's and the verdict's text are never in a line; written by teamd alone, from step 8",
         ),
         required: &[
             ("outcome", FieldType::OneOf(&["recorded", "refused"])),
-            ("mode", FieldType::OneOf(&["choose", "audit", "unknown"])),
+            (
+                "mode",
+                FieldType::OneOf(&["choose", "audit", "classify", "unknown"]),
+            ),
             ("session", FieldType::String),
         ],
         optional: &[
@@ -2586,6 +2591,8 @@ const KINDS: &[KindSpec] = &[
                 "stronger",
                 FieldType::OneOf(&["claim", "negation", "neither"]),
             ),
+            ("route", FieldType::OneOf(&["daniel", "judge"])),
+            ("version", FieldType::String),
             ("why", FieldType::String),
         ],
         field_writers: &[],
@@ -2603,6 +2610,11 @@ const KINDS: &[KindSpec] = &[
                 "stronger",
                 &[("outcome", &["recorded"]), ("mode", &["audit"])],
             ),
+            (
+                "route",
+                &[("outcome", &["recorded"]), ("mode", &["classify"])],
+            ),
+            ("version", &[("outcome", &["recorded"])]),
             ("why", &[("outcome", &["refused"])]),
         ],
         one_of: &[],
@@ -2668,6 +2680,7 @@ const KINDS: &[KindSpec] = &[
             ("source", FieldType::String),
             ("ask", FieldType::String),
             ("replaces", FieldType::String),
+            ("permanent", FieldType::Boolean),
             ("retires", FieldType::String),
             ("message", FieldType::Id),
         ],
@@ -2681,8 +2694,37 @@ const KINDS: &[KindSpec] = &[
             ("source", ON_PROPOSED),
             ("ask", ON_PROPOSED),
             ("replaces", ON_PROPOSED),
+            ("permanent", ON_PROPOSED),
             ("retires", ON_PROPOSED),
             ("message", &[("state", &["set", "dropped", "retired"])]),
+        ],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "decider-scored",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "one run of the decider's test, the team's: the fingerprint of the decider it scored, the bar's result, the test's task, the number of cases, the case file's sha256 and each agent's model id, with the sha256 of each failed case's question on a not met line and of each case a met line holds with a corrected label; written by teamd alone, by decider_score",
+        ),
+        required: &[
+            ("fingerprint", FieldType::String),
+            ("bar", FieldType::OneOf(ScoreBar::CHOICES)),
+            ("test", FieldType::String),
+            ("cases", FieldType::Number),
+            ("case_file", FieldType::String),
+            ("models", FieldType::Object),
+        ],
+        optional: &[
+            ("failed", FieldType::Array),
+            ("corrected", FieldType::Array),
+        ],
+        field_writers: &[],
+        field_when: &[
+            ("failed", &[("bar", &["not met"])]),
+            ("corrected", &[("bar", &["met"])]),
         ],
         one_of: &[],
     },

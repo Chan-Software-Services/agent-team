@@ -10,6 +10,7 @@ pub mod effects;
 pub mod fence;
 pub mod findings;
 pub mod held;
+pub mod installed;
 pub mod items;
 pub mod lease;
 pub mod ledger;

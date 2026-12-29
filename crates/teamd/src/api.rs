@@ -61,10 +61,12 @@ use crate::uptime;
 use crate::words::{self, Recheck, Rechecks};
 use crate::zone;
 use crate::{
-    consults, findings, inbox, inbox_post, memory, notices, owes, preferences, queue, queue_verbs,
+    consults, decider, findings, inbox, inbox_post, memory, notices, owes, preferences, queue,
+    queue_verbs,
 };
 
 const BODY_LIMIT: usize = 1024 * 1024;
+const SCORE_BODY_LIMIT: usize = 16 * BODY_LIMIT;
 const JSON: &str = "application/json";
 const EVENT_STREAM: &str = "text/event-stream";
 
@@ -608,6 +610,14 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| consults::record(shared, request)).await?)
         }
+        Target::DeciderPacket => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| decider::packet(shared, request)).await?)
+        }
+        Target::DeciderScore => {
+            let request = read_within(request.into_body(), SCORE_BODY_LIMIT).await?;
+            json(&detached(shared, |shared| decider::score(shared, request)).await?)
+        }
         Target::ConsultCheck => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| consults::check(shared, request)).await?)
@@ -912,7 +922,11 @@ fn wire_anchor(anchor: &team_model::lease::Anchor) -> LeaseAnchor {
 }
 
 async fn read<T: DeserializeOwned>(body: Incoming) -> Result<T, Error> {
-    let bytes = Limited::new(body, BODY_LIMIT)
+    read_within(body, BODY_LIMIT).await
+}
+
+async fn read_within<T: DeserializeOwned>(body: Incoming, limit: usize) -> Result<T, Error> {
+    let bytes = Limited::new(body, limit)
         .collect()
         .await
         .map_err(|error| Error::from(TeamdReason::RequestUnreadable(error.to_string())))?

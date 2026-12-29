@@ -491,7 +491,7 @@ pub fn audit_of(path: &str, blob: &str, text: &str, records: &[Record]) -> Audit
                 claim,
                 negation,
             }),
-            Subject::Choose { .. } => None,
+            Subject::Choose { .. } | Subject::Classify { .. } => None,
         })
         .collect();
     let worded = |one: &Candidate<'_>| one.claim == claim && one.negation == negation;

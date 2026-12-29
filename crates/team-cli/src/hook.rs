@@ -17,7 +17,7 @@ use team_platform::Platform;
 
 const LIMIT: u64 = 1 << 20;
 
-const CONSULTANT: &str = "consultant";
+const RECORDED: [&str; 2] = ["consultant", "classifier"];
 
 const TRANSCRIPT_TIME: Duration = Duration::from_secs(10);
 
@@ -107,7 +107,7 @@ fn request(
     let bytes = input(stdin)?;
     let stop =
         subagent_stop(&bytes).map_err(|error| format!("the hook input is not JSON: {error}"))?;
-    let Some(stop) = stop.filter(|stop| stop.agent_type == CONSULTANT) else {
+    let Some(stop) = stop.filter(|stop| RECORDED.contains(&stop.agent_type.as_str())) else {
         return Ok(None);
     };
     let session = stop

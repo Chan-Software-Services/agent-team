@@ -5,6 +5,7 @@ mod check;
 mod consult;
 mod conversation;
 mod day;
+mod decider;
 mod fetch;
 mod findings;
 mod guard;
@@ -54,7 +55,7 @@ use vcs_github::git::SharedPlatform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes, notices and production checks, the queue, findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes, notices and production checks, the queue, findings, the decider's packets and test, memories and Daniel's preferences, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher",
     disable_version_flag = true
 )]
 struct Command {
@@ -410,6 +411,11 @@ enum Group {
     Proof(proof::Command),
     #[command(
         subcommand,
+        about = "Print a question's classifier packet, and replay the decider's test"
+    )]
+    Decider(decider::Command),
+    #[command(
+        subcommand,
         about = "Propose, approve and drop the memories a task's sessions wrote"
     )]
     Memory(memory::Command),
@@ -601,8 +607,8 @@ enum HookCommand {
     CodegraphReminder,
     #[command(
         name = "consult-record",
-        about = "Record a finished consultant's consult through teamd",
-        after_long_help = "The consultant's own SubagentStop hook. Reads the hook's JSON on stdin, at most 1 MiB; acts only when hook_event_name is SubagentStop and agent_type is consultant. Reads the agent transcript: the text of each user message that is not a tool result (the first is the packet), the count of tool_use blocks and the replies' model; the verdict is last_assistant_message, else the transcript's last reply.\nSends teamd's consult_record verb with those, the agent id, the session (the input's session_id, else CLAUDE_CODE_SESSION_ID), the role (AGENT_TEAM_ROLE) and the task (the packet's Task: line, else AGENT_TEAM_TASK); teamd refuses and logs a consult that used tools, was continued, has no transcript or has an unreadable packet or verdict.\nRefuses nothing and prints nothing on stdout: on any failure, a refusal, no teamd or bad input included, prints one line on stderr, consult not recorded: <why>, and exits 0."
+        about = "Record a finished consultant's or classifier's consult through teamd",
+        after_long_help = "The consultant's and the classifier's own SubagentStop hook. Reads the hook's JSON on stdin, at most 1 MiB; acts only when hook_event_name is SubagentStop and agent_type is consultant or classifier. Reads the agent transcript: the text of each user message that is not a tool result (the first is the packet), the count of tool_use blocks and the replies' model; the verdict is last_assistant_message, else the transcript's last reply.\nSends teamd's consult_record verb with those, the agent id, the session (the input's session_id, else CLAUDE_CODE_SESSION_ID), the role (AGENT_TEAM_ROLE) and the task (the packet's Task: line, else AGENT_TEAM_TASK); teamd refuses and logs a consult that used tools, was continued, has no transcript, has an unreadable packet, or has an unreadable verdict on a consultant's packet with no Decisions: section.\nRefuses nothing and prints nothing on stdout: on any failure, a refusal, no teamd or bad input included, prints one line on stderr, consult not recorded: <why>, and exits 0."
     )]
     ConsultRecord,
 }
@@ -1477,6 +1483,11 @@ fn run(
             let (text, code) = proof::run(platform.as_ref(), command)?;
             write_out(out, &text).map(|written| written.max(code))
         }
+        Group::Decider(command) => {
+            let platform = platform(os)?;
+            let text = decider::run(platform.as_ref(), command)?;
+            write_out(out, &text)
+        }
         Group::Memory(command) => {
             let platform = platform(os)?;
             let (text, code) = memory::run(platform.as_ref(), command, out.stderr)?;
@@ -1746,6 +1757,9 @@ mod tests {
                 &["team", "proof"],
                 &["team", "proof", "check"],
                 &["team", "proof", "packet"],
+                &["team", "decider"],
+                &["team", "decider", "packet"],
+                &["team", "decider", "replay"],
                 &["team", "memory"],
                 &["team", "memory", "collect"],
                 &["team", "memory", "list"],
@@ -2415,6 +2429,16 @@ mod tests {
             "team consult check",
             "team consult check --for ask",
             "team consult check --for handoff research",
+            "team decider",
+            "team decider packet",
+            "team decider packet T7 question-1",
+            "team decider packet 7 question-1 --file q.md",
+            "team decider packet T7 question-1 --file q.md --question 2",
+            "team decider packet T7 question-1 --file q.md --question Qx",
+            "team decider packet T7 question-1 --file q.md --from builder",
+            "team decider packet T7 question-1 --file q.md --report 20260101T000000Z-abc123",
+            "team decider replay --cases c.jsonl",
+            "team decider replay --packets p",
             "team proof",
             "team proof check",
             "team proof check --task 7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md",

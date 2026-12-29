@@ -529,6 +529,26 @@
         "$ref": "#/$defs/ConsultCheckAnswer"
       }
     },
+    "decider_packet": {
+      "method": "POST",
+      "path": "/v1/decider/packet",
+      "request": {
+        "$ref": "#/$defs/DeciderPacketRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DeciderPacketAnswer"
+      }
+    },
+    "decider_score": {
+      "method": "POST",
+      "path": "/v1/decider/score",
+      "request": {
+        "$ref": "#/$defs/DeciderScoreRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DeciderScoreAnswer"
+      }
+    },
     "zone_set": {
       "method": "POST",
       "path": "/v1/zone/set",
@@ -6527,6 +6547,12 @@
             "null"
           ]
         },
+        "route": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "summary": {
           "type": "string"
         },
@@ -6578,6 +6604,82 @@
       ]
     },
     "ConsultCheckAnswer": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "DeciderPacketRequest": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "question": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "task",
+        "id",
+        "text"
+      ]
+    },
+    "DeciderPacketAnswer": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "DeciderScoreRequest": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "cases": {
+          "type": "string"
+        },
+        "tokens": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "against": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "cases"
+      ]
+    },
+    "DeciderScoreAnswer": {
       "type": "object",
       "properties": {
         "text": {
@@ -6964,6 +7066,12 @@
         "retires": {
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "permanent": {
+          "type": [
+            "boolean",
             "null"
           ]
         },

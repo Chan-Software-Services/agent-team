@@ -11,7 +11,7 @@
     "A kind's one_of lists sets of fields of which a line carries exactly one, as [[\"text\", \"chars\"]]: a line holding none of a set (an empty string counting as none), or more than one, is refused.",
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
-    "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed, ledger-accepted and preference are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.",
+    "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed, ledger-accepted, preference and decider-scored are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.",
     "Every line appended by teamd ledger append carries writer, the name of the script or of the engine's program that logged it, v, its schema version (3), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, a line below version 3 records no writer, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.",
     "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2's names, a reference's digits made the object.",
     "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.",
@@ -1765,7 +1765,7 @@
     },
     "consulted": {
       "writer": "teamd",
-      "about": "a consult taken by consult_record: outcome recorded, its record file named by record, the sha256 of the file in the task's consults/ or, on no open task, the team home's (the task is then team), with first, the choose's first-ranked label, and margin (clear or close), or stronger (claim, negation or neither) for an audit; or outcome refused, with why, and no file; mode is unknown when the packet could not be read; the packet's and the verdict's text are never in a line; written by teamd alone, from step 8",
+      "about": "a consult or a classifier's verdict taken by consult_record: outcome recorded, its record file named by record, the sha256 of the file in the task's consults/ or, on no open task, the team home's (the task is then team), with first, the choose's first-ranked label, and margin (clear or close), or stronger (claim, negation or neither) for an audit, or route (daniel or judge) for a classify, which is daniel where the verdict cannot be read; version is the installed definition's mark that the verdict gave; or outcome refused, with why, and no file; mode is unknown when the packet could not be read; the packet's and the verdict's text are never in a line; written by teamd alone, from step 8",
       "required": {
         "outcome": [
           "recorded",
@@ -1774,6 +1774,7 @@
         "mode": [
           "choose",
           "audit",
+          "classify",
           "unknown"
         ],
         "session": "string"
@@ -1793,6 +1794,11 @@
           "negation",
           "neither"
         ],
+        "route": [
+          "daniel",
+          "judge"
+        ],
+        "version": "string",
         "why": "string"
       },
       "field_when": {
@@ -1823,6 +1829,19 @@
           ],
           "mode": [
             "audit"
+          ]
+        },
+        "route": {
+          "outcome": [
+            "recorded"
+          ],
+          "mode": [
+            "classify"
+          ]
+        },
+        "version": {
+          "outcome": [
+            "recorded"
           ]
         },
         "why": {
@@ -1882,6 +1901,7 @@
         "source": "string",
         "ask": "string",
         "replaces": "string",
+        "permanent": "boolean",
         "retires": "string",
         "message": "id"
       },
@@ -1926,6 +1946,11 @@
             "proposed"
           ]
         },
+        "permanent": {
+          "state": [
+            "proposed"
+          ]
+        },
         "retires": {
           "state": [
             "proposed"
@@ -1936,6 +1961,38 @@
             "set",
             "dropped",
             "retired"
+          ]
+        }
+      }
+    },
+    "decider-scored": {
+      "writer": "teamd",
+      "about": "one run of the decider's test, the team's: the fingerprint of the decider it scored, the bar's result, the test's task, the number of cases, the case file's sha256 and each agent's model id, with the sha256 of each failed case's question on a not met line and of each case a met line holds with a corrected label; written by teamd alone, by decider_score",
+      "required": {
+        "fingerprint": "string",
+        "bar": [
+          "met",
+          "not met",
+          "not shown"
+        ],
+        "test": "string",
+        "cases": "number",
+        "case_file": "string",
+        "models": "object"
+      },
+      "optional": {
+        "failed": "array",
+        "corrected": "array"
+      },
+      "field_when": {
+        "failed": {
+          "bar": [
+            "not met"
+          ]
+        },
+        "corrected": {
+          "bar": [
+            "met"
           ]
         }
       }
