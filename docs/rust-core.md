@@ -380,7 +380,8 @@ On macOS the text guards, with what they run on, stay until how its workers are 
 
 The gate's daemon starts agents of its own, on Claude Code or OpenCode, and runs a project's own commands beside them.
 They are no sessions of `teamd`'s: no launch names them, no role's write set is theirs, and no supervisor of Claude Code's stands above them, so the daemon's child is the whole agent.
-Until the first stage below is switched on, the text guards and the instructions hold them.
+Until the first stage below is switched on, the kernel holds neither.
+The text guards and the instructions are an agent's alone, and hold only a part.
 The kernel is to hold them in three stages, and everything in this section is a plan until its stage says it is built.
 
 ### The launcher
@@ -395,7 +396,7 @@ The kernel is to hold them in three stages, and everything in this section is a 
   The fork is to get one setting for it, read from the machine's gate config alone and never from a project's, is to refuse a command when the launcher is missing, and is to hold by a test that every such command goes through it.
   Rejected: leaving them outside the limits as a known gap; and naming the launcher in each project's own config with the branch's commands off.
 
-The launcher's command line is fixed here, so that step 5c swaps the program and every setting stays as it is:
+The launcher's command line is fixed here, but for what it calls open, so that step 5c swaps the program and every setting stays as it is:
 
 - The launcher is to be installed in the gate's own folder of programs under one name for each thing it starts: `gate-launch-claude`, `gate-launch-opencode` and `gate-launch-command`.
   The name it is started by tells it what to start, since the setting holds one path for each agent and no arguments.
@@ -403,9 +404,11 @@ The launcher's command line is fixed here, so that step 5c swaps the program and
 - Every word after the name is the agent's own argument, passed on unchanged and in order, so the launcher has no option of its own there.
   After `gate-launch-command` the words are the program and the arguments the gate would have started without it.
 - The gate is to start it in the run's worktree, and the launcher takes the run from that directory.
-  The gate's version probe may belong to no run, and is to be answered with no run's place to write.
+  A start may belong to no run: the gate's setup wizard asks an agent for a branch name and a commit subject in the user's own checkout, before a run exists, and a version probe runs where its agent does.
+  Where the directory is no run's worktree, the launcher is to give the agent, or the probe, no run's place to write; what else it does there is [open](#open).
 - When the limits are set it is to run the program in its own place, so the process id, the streams, the signals and the exit status are the program's.
 - When it refuses, it is to start nothing, print nothing on standard output, name what is missing in one line on standard error and exit with a status that is not 0.
+  The fork is to tell a refusal of `gate-launch-command` from a failure of the command itself, and how it does is [open](#open).
 - `gate-launch-opencode` is to start `bin/lib/opencode-gate`, which then becomes OpenCode.
 
 ### What it allows
@@ -421,7 +424,7 @@ The launcher's command line is fixed here, so that step 5c swaps the program and
 - **Reads**: only a named list, inside the home directory and outside it (T1148 Q5).
   On it are the run's own places, the project's repository in the gate, the system's programs, libraries and configuration, the toolchains and test browsers, and the gate's rules and settings; an agent alone also reads the gate's Claude folder.
   Off it is all else: every other login, `~/.ssh`, `~/.config`, `~/.claude`, the team's records, other worktrees and runs, and the gate's own config and database.
-  The launcher is to pass on only the environment variables it names, and never a GitHub login.
+  The launcher is to pass on only the environment variables it names, and never a GitHub login; which part of that comes before step 5c is [open](#open).
   Rejected: reading everything; and reading everything outside the home directory but `/tmp`, with a list inside it, a close second that stays the fallback.
 - **Sockets and containers**: Docker's socket is to be closed, with the service manager's, D-Bus's, tmux's, 1Password's and the gate's own control socket, and the network stays open (T1148 Q6).
   An agent is to get a container through `teamd`'s checked `stack` verb, for which the launcher tells `teamd` the run and its worktree, and a server a project needs is one the project declares.
@@ -436,19 +439,21 @@ The launcher's command line is fixed here, so that step 5c swaps the program and
 
 The limits come in stages, writes first, and no text guard goes before the last (T1148 Q8):
 
-| Stage | The kernel is to hold | Still held by the text guards and the instructions |
+| Stage | The kernel is to hold | Not yet held by the kernel |
 | - | - | - |
-| Before step 5c, a launcher in Python on `bin/lib/confine.py` | The writes of an agent and of a project's commands | Reads, logins, containers and the other sockets, and what an agent runs |
-| Step 5c, a launcher in Rust behind the same settings | Writes, reads and the sockets, with containers through `stack` | The same rules, kept beside the limits until each is drilled |
-| Step 8a, on Linux | The same | The instructions, cut, and the list of tools |
+| Before step 5c, a launcher in Python on `bin/lib/confine.py` | The writes of an agent and of a project's commands | Reads, logins, containers and the other sockets |
+| Step 5c, on Linux, a launcher in Rust behind the same settings | Writes, reads and the sockets, with containers through `stack` | The gaps that [What the limits leave](#what-the-limits-leave) names |
+| Step 8a, on Linux | The same | The same |
 
+An agent's text guards and instructions stay beside the limits until step 8a, which on Linux leaves the instructions, cut, and the list of tools.
 Until step 5c the limits stop mistakes and not a determined agent, since the reads, the logins and the containers come with that step.
 Rejected: all of it at step 8a; and the fork's changes first with the launcher built at step 5c, which stays the fallback.
 
 The first stage is built in this order: the fork's changes and the gate's own Claude folder, then the launcher, which needs both.
-When a trial shows that `confine.py` cannot hold a whole gate agent, that fallback is taken, and the text guards hold until step 5c.
+When a trial shows that `confine.py` cannot hold a whole gate agent, that fallback is taken, and the kernel holds nothing of a gate run before step 5c.
 From step 5c the closed sockets need the kernel that step 8 needs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)), on each Linux machine that runs the gate.
-Step 5c ends with the Python launcher deleted.
+Step 5c ends with the Python launcher retired on Linux, and deleted unless a Mac's gate still runs it.
+Which launcher a Mac's gate runs, if any, before step 5c and between steps 5c and 8 is [open](#open), since the macOS half of `confine.py` is ported only at step 8.
 How and when the command guard and the deny rules are retired, for the gate and the team's sessions together, is step 8a's own design.
 
 ### What each stage must show
@@ -1167,7 +1172,7 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it posts asks and notices, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file | T738 |
 | 5a | The crates' base (the error reasons by owner, typed roles and effect kinds, one test harness), the config readers (`projects.toml` and `models.toml` as `team project` and `team models`, a reviewer's verdict facts) and the rule registry with `team check` (rules, citations, the doc's tables, the toolkits' names) | 4 | `teamd` runs no `bin/team-project` and no verdict script, the doc's bats file is deleted in favour of `team check`'s rules, and the port map holds no script row of step 5a | T768 |
 | 5b | The read model as the readers' fold: events read once as typed, version-checked events, a view per question, `team-snapshot`, `team-state`, `team-time`, `team-retro`, `team-tickets` and the inbox's rules as views, the Ticket and Drill machines, `team-sweep`'s rules as attention items, health problems, the session machine's events | 5a | `bin/lib/ledger.jq` and `tests/fold-check` are deleted, and the port map holds no script row of step 5b | - |
-| 5c | The engine's handlers and the launch: the runtime of [The engine's handlers](#the-engines-handlers), the principal resolved once, the launch as an action with its admission, level, limits and placement, the Docker stacks and provider ports, briefs, toolkits and grants as data, stow and resume of a session, the usage record, hand-off delivery, the review cycle's routing, the coordinator as a launch, and the gate's launcher in Rust, with its read list, its closed sockets and its containers ([The gate's agents](#the-gates-agents)) | 5b | No script under `bin/` runs `claude` but those of steps 5d, 6, 7 and 8, the port map holds no script row of step 5c, and the gate's settings start the Rust launcher, with the one in Python deleted | - |
+| 5c | The engine's handlers and the launch: the runtime of [The engine's handlers](#the-engines-handlers), the principal resolved once, the launch as an action with its admission, level, limits and placement, the Docker stacks and provider ports, briefs, toolkits and grants as data, stow and resume of a session, the usage record, hand-off delivery, the review cycle's routing, the coordinator as a launch, and the gate's launcher in Rust, with its read list, its closed sockets and its containers ([The gate's agents](#the-gates-agents)) | 5b | No script under `bin/` runs `claude` but those of steps 5d, 6, 7 and 8, the port map holds no script row of step 5c, and on Linux the gate's settings start the Rust launcher, with the one in Python retired there | - |
 | 5d | Merge and close in the engine: the merge gates and the evaluator of the words' validity rules, the merge queue with a merge judged as the base's host makes it, the checks wait, the catch-up, the reviewer App's check and a review's posts, open, close, the checkpoint and the records' push, the code checkout's follow | 5c | The coordinator runs no command in the background to wait, no session is given a GitHub login, and the port map holds no script row of step 5d | - |
 | 5e | The manual holds judgment only: an engine check with a registry id for each mechanical rule of the coordinator's manual, the tier table for `teamd`'s own actions, the content scan as `team-guard`'s check of `teamd`'s outbound commands, judgment sessions woken by attention items | 5d | Every row of T662's inventory a script can decide has a registry id whose home is an engine check, `team check` finds each cited in the manual, and the port map holds no script row of steps 5a to 5e | - |
 | 6 | The assistant's commands and researchers, hand-offs as items with their decision links, the decision check, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5b, 5c | `bin/team-thread` and `bin/lib/threads.sh` are deleted and no settings file loads the channel plugin | - |
@@ -1271,7 +1276,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | `stack` is the only way to a container for a session and for a gate agent: `teamd` checks the config Docker would run, rendered into its own directory, so that each bind, build context, env file and secret file resolves inside the worktree and no service is privileged, takes a device, joins a namespace of the host or mounts a socket; `once` starts a one-off server the project declares | Ported with a check: T779 |
 | 5c | `ops_record` records a production toolkit's typed call before and after it runs, and a call that cannot be recorded is refused | Ported from `bin/hooks/ops-log`: T779 |
 | 5c | Each report copies the task directory's files into the records, so a session that empties its directory loses only what it never reported | New: T779 |
-| 5c | The gate's launcher is a Rust program behind the settings the first one had, and holds an agent and a project's command to their write set and read list, with every broker's socket closed | New: T1148 |
+| 5c | On Linux the gate's launcher is a Rust program behind the settings the first one had, and holds an agent and a project's command to their write set and read list, with every broker's socket closed | New: T1148 |
 | 5c | Only the gate's launcher registers a gate run with `teamd`: a registration from inside an agent is refused, and the run's placement and stack go at its end | New: T1148 |
 | 5c | The launch takes its toolkits from their manifests and its grants from the grant table, both data, and records them apart | T764 ticket 02 |
 | 5c | A launch resolves its toolkits' `requires` | T764 ticket 03 |
@@ -1395,7 +1400,10 @@ Each choice still open, with the step that needs it and who decides:
 | Which of the 16 interface proposals Daniel keeps, a shortlist they give before step 6 is planned | 6 | Daniel |
 | How the ledger is split by time, or read without a whole scan, at its growth of about 6 MB a month | after 4 | Daniel |
 | Whether `confine.py` holds a whole gate agent's writes, or the gate's launcher is built with step 5c instead | before 5c | The first stage's trial |
-| Which environment variables the gate's launcher passes on | before 5c | The launcher's plan |
+| Which environment variables the gate's launcher passes on, and which part of that comes in the first stage | before 5c | The launcher's task |
+| What the gate's launcher does with an agent or a version probe started where no run is, beyond giving it no run's place to write | before 5c | The launcher's task |
+| How the gate's fork tells a refusal of `gate-launch-command` from a failure of the command itself | before 5c | The launcher's task |
+| Which launcher a Mac's gate runs, if any, before step 5c and between steps 5c and 8 | before 5c | The launcher's task |
 | Whether the gate's own Claude login lasts, or a token of one year takes its place | before 5c | The trial over weeks |
 | Whether a gate run works with the named read list, or with the wider one that is its fallback | 5c | Whole gate runs under it |
 | How and when the command guard and the deny rules are retired, for the gate and the team's sessions together | 8a | Daniel, on step 8a's design |
