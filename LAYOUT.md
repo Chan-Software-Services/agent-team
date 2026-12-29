@@ -205,7 +205,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, `consult_list` and `consult_check`, which checks a text's consult lines and logs its citations.
     - `src/day.rs`: `team day`'s verbs, `day_list`, `day_add`, `day_done`, `day_keep`, `day_drop` and `day_date`, each under one day lock, and each but `day_list` on Daniel's word at the command line or an assistant's `--from` their message; its tests are `tests/day.rs`.
     - `src/day_roll.rs`: the day's rule, run at each heartbeat mark on the lease holder and first by every day verb: it archives the ended day's thread, posts today's head with the 3-day questions and opens its thread; its tests are `tests/day_roll.rs`.
-    - `src/decider.rs`: `decider_packet`: the classifier's packet of one question, with the task's project from its ledger lines and the judge's recorded packet that the question cites.
+    - `src/decider.rs`: `decider_packet`: the classifier's packet of one question, with the task's project from its ledger lines and the judge's recorded packet that the question cites; and `decider_score`, which reads the consult records a test is scored on and logs the `decider-scored` line.
     - `src/findings.rs`: `team findings`' verbs, record, triage, list and numbers.
     - `src/lease.rs`: the lease verbs and the one reading the lease watch (`src/watch.rs`, which `teamd serve --no-lease-watch` turns off) takes each minute.
     - `src/memory.rs`: `team memory`'s verbs, collect, list, due, approve (`--topic`, `--standalone` or `--replace`), drop, regroup (`--map`), revise (`--dry-run`) and ticket.

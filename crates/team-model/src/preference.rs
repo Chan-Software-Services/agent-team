@@ -709,8 +709,10 @@ pub fn shown_text(text: &str, permanent: bool) -> String {
 
 #[must_use]
 pub fn said_day(entry: &str) -> Option<&str> {
-    let (_, dated) = entry.rsplit_once(" (")?;
-    dated.split_once(", ").map(|(said, _)| said)
+    entry.rmatch_indices(" (").find_map(|(at, open)| {
+        let (said, _) = entry.get(at + open.len()..)?.split_once(", ")?;
+        date_ok(said).then_some(said)
+    })
 }
 
 #[must_use]

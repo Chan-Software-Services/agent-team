@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use team_api::client::Client;
-use team_api::wire::{ConsultRecordRequest, DeciderPacketRequest, DeciderScoreRequest};
+use team_api::wire::{
+    ConsultRecordRequest, DeciderPacketRequest, DeciderScoreRequest, PreferenceProposeRequest,
+};
 use team_core::ledger::ledger_path;
 use team_model::cases;
 use team_model::decider;
@@ -44,6 +46,10 @@ impl Drop for Served {
 }
 
 fn serve() -> Served {
+    serve_listing("[]", "")
+}
+
+fn serve_listing(sessions: &str, more: &str) -> Served {
     let directory = common::home();
     let root = directory.path().to_path_buf();
     for made in [
@@ -58,7 +64,7 @@ fn serve() -> Served {
     fs::create_dir_all(common::xdg_runtime_dir(&root)).expect("the runtime directory");
     fs::write(root.join(".config/agent-team/machine"), "m1\n").expect("the machine");
     let claude = root.join("bin/claude");
-    fs::write(&claude, "#!/bin/sh\nprintf '%s\\n' '[]'\n").expect("the stub");
+    fs::write(&claude, format!("#!/bin/sh\nprintf '%s\\n' '{sessions}'\n")).expect("the stub");
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("its mode");
     let records = root.join("records");
     common::write_registry(&records, &[("proj", "")]);
@@ -84,7 +90,7 @@ fn serve() -> Served {
         "project": "proj", "path": "feature", "type": "feat", "title": "X",
         "branch": "feat/T830-x", "base": "dev", "base_sha": "0".repeat(40),
         "worktree": "/w/T830"});
-    fs::write(ledger_path(&records), format!("{opened}\n")).expect("the ledger");
+    fs::write(ledger_path(&records), format!("{opened}\n{more}")).expect("the ledger");
     let path = std::env::var("PATH").expect("the tests' PATH");
     let service = Command::new(env!("CARGO_BIN_EXE_teamd"))
         .args(["serve", "--idle-exit", "60", "--no-heartbeat"])
@@ -187,6 +193,32 @@ impl Served {
 #[test]
 fn the_packet_of_a_question_with_no_consult_holds_it_whole_and_none() {
     let served = serve();
+    assert_eq!(
+        served.packet("T830", ONE_QUESTION, None),
+        Ok(ONE_PACKET.to_owned())
+    );
+}
+
+#[test]
+fn a_work_session_is_printed_the_packet_of_a_question() {
+    let list = json!([{"id": "aaaa1111", "name": "T830-worker", "state": "working",
+        "sessionId": "aaaa1111-0000-4000-8000-000000000000", "pid": std::process::id()}]);
+    let launched = json!({"ts": "2026-11-01T00:01:00Z", "task": "T830", "event": "launch",
+        "role": "builder", "session": "aaaa1111", "toolkits": [], "worktree": "/nowhere"});
+    let served = serve_listing(&list.to_string(), &format!("{launched}\n"));
+    let proposal = PreferenceProposeRequest {
+        ask: "preferences-1".to_owned(),
+        tables: None,
+        again: true,
+    };
+
+    let refused = served
+        .client
+        .preference_propose(&proposal)
+        .expect_err("a work session proposes no preference")
+        .to_string();
+
+    assert!(refused.contains("proposes no preference"), "{refused}");
     assert_eq!(
         served.packet("T830", ONE_QUESTION, None),
         Ok(ONE_PACKET.to_owned())

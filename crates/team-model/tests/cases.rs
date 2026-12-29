@@ -163,6 +163,14 @@ fn a_judge_packet_must_quote_the_entries_said_before_the_day_asked_and_no_other(
     let twice = JUDGE_PACKET.replace(entry, &format!("{entry}\n{entry}"));
     refused_for(with("judge_packet", json!(twice)), "once each");
     refused_for(with("asked", json!("2026-11-02T23:00:00Z")), "holds - P3");
+    let sourced =
+        "- P3 [all] Keep one home for each setting. (2026-11-02, docs/settings.md (limits))";
+    let case = with("judge_packet", json!(JUDGE_PACKET.replace(entry, sourced)));
+    let read = cases::read(&line(case), &PREFERENCES.replace(entry, sourced));
+    assert_eq!(
+        read.map(|cases| cases.len()).map_err(|why| why.to_string()),
+        Ok(1)
+    );
 }
 
 #[test]
