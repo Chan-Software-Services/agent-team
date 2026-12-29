@@ -54,7 +54,8 @@
 # directly inside a session tmp (agent-team-<uid>-T<n>, agent-team-T<n> or agent-team-gate-<8
 # characters>, a real directory of this user's directly under the /tmp root, never a link), and no
 # deeper but for an open task's cache/ (below). It removes an entry only when every rule holds, its
-# type, owner and age checked again on the entry itself (lstat) just before the removal:
+# type, owner and age checked again on the entry itself (lstat) just before the removal (an open
+# task's cache/ passes them by its own rule, below, which needs no name of those here):
 #   type      a real directory or a regular file; never a symbolic link, whatever it points at,
 #             a socket, a device or a pipe
 #   owner     the user running the sweep

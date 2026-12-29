@@ -19,6 +19,7 @@ An entry is removed only when every rule holds, its type, owner and age checked 
 - **Owner**: the user running the sweep.
   Two set-ups on one machine, one of them in a team account (`sops/own-user.md`), share `/tmp`, so each sweeps only its own.
 - **Name**: one of four rules names it whole; under `~/.cache/agent-team/sessions` only the cache rule does, and it does nowhere else.
+  An open task's `cache/` (below) needs none of them.
   - The list: a line of `bin/lib/tmp-leftovers` (below).
   - The task rule: `agent-team-<uid>-T<n>` or `agent-team-T<n>`, or `t<n>` or `T<n>` followed by `-`, `.` or `_` and at least one more character, when the ledger knows task `T<n>` and it is not open.
     A number the ledger does not know is kept, and so is every such entry when the ledger cannot be read, which the run says once on stderr and which fails nothing.
