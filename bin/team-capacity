@@ -276,9 +276,9 @@
 #          workers, and on macOS what workers would be with no reserve_cores; overbook
 #          cores_overbook; limit overbook times base; held the sum of the admitted entries'
 #          cores, an entry with none counting its kind's (costs', else its seed, 0 for a kind with
-#          none); free limit less held, 0 at least. Each to the hundredth. A test or heavy run
-#          waits for cores as for memory (admit --entry). What is reserved, by part (the estimates
-#          are costs'):
+#          none); free limit less held, 0 at least. Each but overbook to the hundredth. A test
+#          or heavy run waits for cores as for memory (admit --entry). What is reserved, by part
+#          (the estimates are costs'):
 #            sessions_use     each live team session of the newest reading, at its use (its scope's
 #                             working set plus swap), its kind's estimate as estimate_bytes;
 #            admissions       each admission of the last 10 minutes but a heavy run's (one left

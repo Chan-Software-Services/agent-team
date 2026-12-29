@@ -411,7 +411,7 @@ Every heavy run and test run has an entry in the run table, `~/.local/state/agen
 An entry is live while its lock is held, and whoever reads the table removes a dead one, so a run that ended or was killed holds nothing.
 A reading removes only a directory named as an id is, 12 lowercase hex digits, and nothing from a table that is a link; `team-capacity status` and `plan` in a session that may not write `capacity.lock`, a topic one, take the lock on a descriptor that only reads and remove nothing.
 The table's entries are made, changed and removed only under `capacity.lock`; only a run's `use` file is written without it, by the run's sampler.
-An entry is `queued` while a heavy run waits for the heavy-run lock, `waiting` while it asks for room and `admitted` once the pass has admitted it, when it holds the memory estimate and the cores the pass counted.
+An entry is `queued` while a heavy run waits for the heavy-run lock, `waiting` while it asks for room and `admitted` once the pass has admitted it, when it holds the memory estimate and the cores the pass counted, or once a test run goes on without admission, when it holds its kind's estimate and no cores.
 A heavy run takes the heavy-run lock before it asks, since Conventioner's `scripts/e2e-lock.sh` and `team-stack` hold that lock with no entry.
 A test run takes no lock.
 `team-heavy runs` lists the live entries.
@@ -442,7 +442,7 @@ So when a pass admits a run, the team's memory outside its runs, the claims and 
 On Linux the claims keep this true of the kernel's limit too, since the slice's `MemoryHigh` is the budget less the stacks' reservations ("The limits").
 
 Its cores fit when, with those the admitted entries hold and those of the runs the walk has held, they are at most the limit ("The cores runs may use"), or when no run is admitted or held, so one run may always go alone.
-A run's cores are its kind's ("Learned costs"), else `test_cores` or `heavy_cores`; an admitted entry holds those it was admitted with.
+A run's cores are its kind's ("Learned costs"), else `test_cores` or `heavy_cores`; an entry the pass admitted holds those it was admitted with.
 
 ### A test run's wait
 
@@ -451,7 +451,7 @@ The first time it is not admitted it says `team-heavy: waiting up to <n> minutes
 The `<reason>` names what holds it: the memory or the cores it needs (the memory, when it is short of both), an older run that has waited 2 minutes, or memory pressure ("Memory pressure" below).
 A wait that outlives its Bash call therefore goes on in the background, and the worker waits for it there.
 At the wait's end it exits 75 with `team-heavy: no room after <n> minutes: <reason>; report paused with this line`, and at level none at once.
-When the asking itself fails, or no entry can be made, it says `team-heavy: warning: could not ask for room (<reason>); running without admission` and runs the command: its entry, when it has one, is admitted with the kind's estimate and cores, so later passes count it.
+When the asking itself fails, or no entry can be made, it says `team-heavy: warning: could not ask for room (<reason>); running without admission` and runs the command: its entry, when it has one, is admitted with the kind's estimate, and later passes count it at that estimate and its kind's cores.
 
 ### A whole test file
 

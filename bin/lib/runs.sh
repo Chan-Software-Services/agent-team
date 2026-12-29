@@ -9,8 +9,9 @@
 #               heavy-run lock), waiting (for memory and cores) or admitted; since (made),
 #               asked (first waited for them) and admitted are UTC "YYYY-MM-DDTHH:MM:SSZ";
 #               estimate_bytes and cores are the memory and the cores the pass admitted it
-#               with; seed_kind, task, role, asked, estimate_bytes, cores and admitted may
-#               be null
+#               with, or, for a run that went on without admission, its kind's estimate and
+#               null; seed_kind, task, role, asked, estimate_bytes, cores and admitted may be
+#               null
 #   use         "<use bytes> <peak bytes>", written by the maker's sampler through a
 #               temporary file renamed over it; missing or malformed, both read 0
 # Beside the entries, the file pass is what team-capacity's last pass over the table said.
