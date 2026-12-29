@@ -41,6 +41,7 @@ setup() {
 
 @test "an event a test logs stays in its sandbox when the suite runs in a write-confined session" {
   local probe=$BATS_TEST_TMPDIR/probe.bats spool=$BATS_TEST_TMPDIR/session/ledger-relay.jsonl
+  # A script's name is the writer of what it logs, and team-thread writes walk-message.
   local logger=$BATS_TEST_TMPDIR/team-thread
   local event='{"ts":"2026-10-01T11:00:00Z","task":"T7","event":"walk-message","message":"901"}'
   mkdir -p "${spool%/*}"
