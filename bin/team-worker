@@ -1187,12 +1187,9 @@ fi
 # chrome-devtools-mcp looks for Google Chrome alone, in one place, so on a Linux host without it
 # axi is told which browser the machine has (see the header).
 browser_env='{}'
-mcp_chrome=${TEAM_SYSTEM_ROOT:-}/opt/google/chrome/chrome
-if [[ $TEAM_KERNEL != Darwin && ! (-f $mcp_chrome && -x $mcp_chrome) ]]; then
-  browser=$(chrome_path)
-  [[ -z $browser ]] ||
-    browser_env=$(jq -cn --arg path "$(chrome_binary "$browser")" '{CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH: $path}')
-fi
+browser=$(axi_browser)
+[[ -z $browser ]] ||
+  browser_env=$(jq -cn --arg path "$browser" '{CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH: $path}')
 
 # See the header on the tools' caches.
 tool_env='{}'

@@ -15,6 +15,8 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use team_core::held::Held;
+use team_core::ledger::ledger_path;
 use team_core::reports::intake::{Caller, Handling, handle};
 use team_core::reports::{Context, Sender, Unlogged, events};
 use team_model::error::Class;
@@ -241,8 +243,10 @@ impl World {
         let vcs = vcs(prs, github.as_str() != Some("unreachable"));
         let platform = FakePlatform::new(&self.root).unwrap();
         let home = self.home();
+        let held = Held::new(ledger_path(&home));
         let context = Context {
             platform: &platform,
+            held: &held,
             home: &home,
             code,
             vcs: &vcs,

@@ -28,7 +28,9 @@
 # api with a writing method, a body, a field with no GET or HEAD, a GraphQL mutation or a $ in a
 # query, and any group's subcommand outside its reads), so it still reads GitHub. Its
 # chrome-devtools-axi commands run in an axi session of its own, assistant
-# (CHROME_DEVTOOLS_AXI_SESSION), so in a bridge and a Chrome of their own; its start prints that
+# (CHROME_DEVTOOLS_AXI_SESSION), so in a bridge and a Chrome of their own. Where that tool finds no
+# browser by itself (axi_needs_browser in bin/lib/chrome.sh), its settings, the load check's too,
+# name the machine's in CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH, as a worker's do. Its start prints that
 # tool's banner (bin/hooks/axi-banner) after the start digest; and its settings deny, as the
 # workers' do, a Bash call naming the Agent Chrome's port or CHROME_DEVTOOLS_AXI_BROWSER_URL. Its
 # memory is the team home's memory/assistant/ (autoMemoryDirectory), not the coordinator's, though
@@ -92,6 +94,8 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 # shellcheck source=bin/lib/launch.sh
 source "$TEAM_LIB/launch.sh"
+# shellcheck source=bin/lib/chrome.sh
+source "$TEAM_LIB/chrome.sh"
 
 usage="usage: claude-assistant [--prompt <text>] | claude-assistant --load-check <worktree> [--prompt <text>]"
 prompt="You are the assistant. Daniel talks to you in #assistant on Discord. Wait for their messages."
@@ -111,6 +115,16 @@ state=$HOME/.claude/channels/discord-assistant
 # What launch_skills_off leaves on: research, a personal skill, by its name, and the skills of the
 # assistant's plugin and of the code's claude/ (consult).
 skills_on=(--keep research "$code/plugins/assistant-skills" "$code/claude")
+
+# name_browser <settings>: put in the settings' env the browser their session's
+# chrome-devtools-axi must be told, if any.
+name_browser() {
+  local browser
+  browser=$(axi_browser)
+  [[ -n $browser ]] || return 0
+  jq --arg path "$browser" '.env.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH = $path' "$1" >"$1.$$"
+  mv -f -- "$1.$$" "$1"
+}
 
 # The load check's assistant: the same settings and role prompt, the Discord plugin off and no
 # --channels, so it hears and posts nothing, and neither the Stop hook nor the start digest, so
@@ -132,6 +146,7 @@ if [[ -n $load_check ]]; then
   # The check's task is T0, whose folder team-load-check removes, so nothing is emptied here.
   tool_env=$(session_tool_env "$HOME" T0)
   launch_settings "$template" "" "" "$settings" "$mcp" "$tool_env" "@TEAM_HOME@=$TEAM_HOME" "@DISCORD_STATE_DIR@=$state"
+  name_browser "$settings"
   launch_skills_off "$settings" "${skills_on[@]}"
   launch_models assistant.load-check "$settings"
   out=$(claude --bg --name T0-assistant \
@@ -174,6 +189,7 @@ settings=$LAUNCH_STATE/assistant.settings.json
 tool_env=$(session_tool_env "$HOME" assistant fresh)
 launch_settings "$code/assistant.settings.json" "" "" "$settings" "$mcp" "$tool_env" \
   "@TEAM_HOME@=$TEAM_HOME" "@DISCORD_STATE_DIR@=$state"
+name_browser "$settings"
 launch_skills_off "$settings" "${skills_on[@]}"
 launch_models assistant "$settings"
 

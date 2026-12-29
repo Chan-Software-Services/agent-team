@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC2153 # TEAM_HOME is the sandbox's (helpers/common.bash)
 # bin/claude-assistant: one assistant at a time, only on the lease holder, hearing only #assistant
 # through a Discord state of its own, with its settings, its memory and its role.
 load helpers/common
@@ -12,6 +13,8 @@ setup() {
   state=$HOME/.local/state/agent-team
   discord_state=$HOME/.claude/channels/discord-assistant
   export TEAM_ASSISTANT_CHANNEL=1570965039278596199
+  # No browser, whatever the machine has, unless a test names one.
+  export TEAM_CHROME=$BATS_TEST_TMPDIR/no-chrome
   # The coordinator's access file: Daniel's ids, and the groups the coordinator hears.
   echo '{"dmPolicy": "allowlist", "allowFrom": ["757", 758], "groups": {"1562486564871995482": {"requireMention": false, "allowFrom": []}}, "pending": {}}' \
     >"$HOME/.claude/channels/discord/access.json"
@@ -338,6 +341,53 @@ session_start() {
     denied_in "$settings" "$command" || { echo "allows: $command" >&2; return 1; }
   done
   run ! denied_in "$settings" "chrome-devtools-axi open http://127.0.0.1:5173"
+}
+
+# launch_both: start the assistant and the load check's assistant.
+launch_both() {
+  mkdir -p "$BATS_TEST_TMPDIR/load-check"
+  run_bin -0 claude-assistant
+  run_bin -0 claude-assistant --load-check "$BATS_TEST_TMPDIR/load-check"
+}
+
+# named_browsers: the browser each of the two's settings name to chrome-devtools-axi, null for
+# none, the assistant's line first.
+named_browsers() {
+  jq -r '.env.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH' "$state/assistant.settings.json" \
+    "$state/assistant-load-check.settings.json"
+}
+
+# chromium_alone: Linux with a Chromium that runs and no Google Chrome, as setup leaves the machine.
+chromium_alone() {
+  stub_command chromium
+  export TEAM_CHROME=$BATS_TEST_TMPDIR/stubs/chromium
+  stub_command uname && stub_reply uname Linux
+}
+
+@test "on Linux with a Chromium and no Google Chrome, both launches' settings name the Chromium to chrome-devtools-axi" {
+  chromium_alone
+  launch_both
+  assert_equal "$(named_browsers)" "$(printf '%s\n' "$TEAM_CHROME" "$TEAM_CHROME")"
+}
+
+@test "with Google Chrome where chrome-devtools-mcp looks for it, neither launch's settings name a browser" {
+  chromium_alone
+  mkdir -p "$TEAM_SYSTEM_ROOT/opt/google/chrome"
+  ln "$TEAM_CHROME" "$TEAM_SYSTEM_ROOT/opt/google/chrome/chrome"
+  launch_both
+  assert_equal "$(named_browsers)" $'null\nnull'
+}
+
+@test "on a machine with no browser, both launches start and their settings name none" {
+  launch_both
+  assert_equal "$(named_browsers)" $'null\nnull'
+}
+
+@test "on macOS neither launch's settings name a browser" {
+  chromium_alone
+  as_macos
+  launch_both
+  assert_equal "$(named_browsers)" $'null\nnull'
 }
 
 @test "its settings deny every rule of the coordinator's and the Discord token and access files, and its command-guard the coordinator's acts and GitHub's writes" {

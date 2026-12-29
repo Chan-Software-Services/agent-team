@@ -560,11 +560,13 @@ tmp_fullness() {
 }
 
 # The five largest entries of this user's directly under the /tmp root, by du, largest first, one
-# "<kilobytes> <name>" per line; an entry du cannot read in full counts what it read.
+# "<kilobytes> <name>" per line; an entry du cannot read in full counts what it read. The reader of
+# the sort takes every line: one that stops at five, as head does, kills the sort under pipefail
+# once the lines are more than the pipe holds.
 tmp_largest() {
   { find "$TMP_FS_ROOT" -mindepth 1 -maxdepth 1 -uid "$tmp_uid" -print0 2>/dev/null |
     xargs -0 -r du -sk -x -- 2>/dev/null || true; } |
-    awk -F '\t' '$1 ~ /^[0-9]+$/ { n = $2; sub(/.*\//, "", n); print $1 " " n }' | LC_ALL=C sort -k1,1nr -k2 | head -n 5
+    awk -F '\t' '$1 ~ /^[0-9]+$/ { n = $2; sub(/.*\//, "", n); print $1 " " n }' | LC_ALL=C sort -k1,1nr -k2 | awk 'NR <= 5'
 }
 
 # The day's file of removals, and its count of them: sets tmp_report (empty with none) and

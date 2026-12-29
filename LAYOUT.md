@@ -25,7 +25,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `broker_rules.py`: `command_rules.py`'s broker row, refusing a write-confined session's call to a broker outside its confinement that would write the host (`systemd-run`, a `systemctl` start, systemd's bus, a Docker host mount or bind volume, `docker cp` to the host), with no allowed way.
     - `capacity.jq`: `capacity.json`'s settings, the worktrees held, readings of the machine and each task's use, the load average's judge, cost samples and estimates, the five reserved parts, launch and run admission, what a run holds, the relief's choice, stow and resume plans and their texts.
     - `channel-access.sh`: the bot's permissions in one Discord channel, worked out as Discord does from its roles and the channel's overwrites, and the doctor line reported from them, for the doctor's interview and assistant channel lines.
-    - `chrome.sh`: the one lookup of a machine's Chrome, its executable and its app, which `team-doctor`'s `chrome` line, `team-tickets --graph`, the walk view and the browser `team-worker` names to a session all take.
+    - `chrome.sh`: the one lookup of a machine's Chrome, its executable and its app, which `team-doctor`'s `chrome` line, `team-tickets --graph`, the walk view, the browser `team-worker` and `claude-assistant` name to a session and `team-load-check`'s line on the assistant's all take.
     - `code`: the paths every tracked path matches.
     - `code-follow.sh`: the code checkout's follow, taken by each script that moves it (`team-merge`, `team-open`, `team-resume`): its lock, its fast-forward, then `bin/lib`'s Python modules compiled for the guards, its binaries built, `teamd service ensure` and the once-only moves into `teamd`.
     - `command_rules.py`: `command-guard`'s rows, among them ops launch, role and login vars, coordinator commands, assistant acts, writes, browser, topic GitHub writes, upload, force push, team home git and writes, cd to keys, gate delete, docker run, unread env and redirections, unplain decodes.
@@ -166,6 +166,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/bodies.rs`: the body store: a proposal's body written once under the team home's `proposals/`, named by its sha256, and its check.
     - `src/consults.rs`: the consults the ledger's `consulted` lines record, folded from the replay: each line's task, time, outcome and record, for `consult_list`.
     - `src/findings.rs`: findings, a review's plain notes in its review-notes and user-notes proposals: recording, triage and the expiry 14 days after the review.
+    - `src/held.rs`: the one copy of the ledger's bytes `teamd` holds, which its writer and readers share: what a growth, a cut or a rewrite costs to notice, and the lines by number and by task.
     - `src/memory.rs`: memory filing, staged in `.scratch/memory-filing/`, the staged names and the directory reader, over the memory rules of `team-model/src/memory.rs`, which it re-exports.
     - `src/numbers.rs`: the numbers of a project's notes look over a window: the tasks that fix review notes, their chains and what became of the notes.
     - `src/preferences.rs`: Daniel's preferences folded from the ledger's `preference` lines, and what a reading of their answer makes of each listed entry, with the cap on those set.
