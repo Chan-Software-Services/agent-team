@@ -577,6 +577,21 @@ JSON
   [[ -f $lock ]]
 }
 
+@test "its settings keep the tools' caches on disk, emptied at each launch, but never while a coordinator runs" {
+  local settings=$HOME/.local/state/agent-team/coordinator.settings.json
+  local tools=$HOME/.cache/agent-team/sessions/coordinator/tools
+  mkdir -p "$tools/node-compile-cache"
+  touch "$tools/node-compile-cache/last"
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)"
+  run_bin -1 claude-coordinator
+  [[ -e $tools/node-compile-cache/last ]]
+  echo '[]' >"$BATS_TEST_TMPDIR/sessions.json"
+  run_bin -0 claude-coordinator
+  assert_equal "$(jq -c '.env | {NODE_COMPILE_CACHE, PWTEST_CACHE_DIR, PUPPETEER_TMP_DIR}' "$settings")" "$(tool_env_of coordinator)"
+  [[ ! -e $tools/node-compile-cache ]]
+  assert_equal "$(stat -c %a "$tools")" 700
+}
+
 @test "a second launch while the lock is held exits 1 at once, without asking claude anything" {
   mkdir -p "${lock%/*}"
   exec {held}>"$lock"
@@ -709,7 +724,8 @@ login_refusal() {
   worker_login_off
   run_bin -0 claude-coordinator
   assert_equal "$(jq -c 'del(.deniedMcpServers, .skillOverrides)' "$settings")" \
-    "$(jq -c --arg code "$CODE_CHECKOUT" 'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) else . end) | del(.skillOverrides)' \
+    "$(jq -c --arg code "$CODE_CHECKOUT" --argjson tools "$(tool_env_of coordinator)" \
+      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) else . end) | del(.skillOverrides) | .env += $tools' \
       "$CODE_CHECKOUT/coordinator.settings.json")"
   assert_equal "$(jq -c '.env | keys | map(select(test("^(GH_|GITHUB_)")))' "$settings")" '[]'
 }

@@ -214,7 +214,8 @@ How many stalls are booked for the next convention?"
   logs=$TEAM_HOME/assistant/prod-reads/$message
   [[ -d $logs ]]
   assert_equal "$(jq -c . "$state/assistant-read.settings.json")" \
-    "$(jq -c --arg code "$REPO_ROOT" --arg logs "$logs" 'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@LOG_DIR@"; $logs) else . end)' \
+    "$(jq -c --arg code "$REPO_ROOT" --arg logs "$logs" --argjson tools "$(tool_env_of assistant-read)" \
+      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@LOG_DIR@"; $logs) else . end) | .env += $tools' \
       "$REPO_ROOT/assistant-read.settings.json")"
   assert_equal "$(grep -cE '@(TEAM_CODE|LOG_DIR)@' "$state/assistant-read.settings.json" || true)" 0
   assert_equal "$(jq -c . "$state/assistant-read.mcp.json")" "$(jq -cn --arg code "$REPO_ROOT" '{mcpServers: {

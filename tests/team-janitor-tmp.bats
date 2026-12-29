@@ -164,6 +164,46 @@ split_dry() {
   assert_equal "$(grep -c '^- ' "$DAY_FILE")" "$((count * 4 + 1))"
 }
 
+@test "team-janitor tmp removes what a killed run leaves of a toolkit test and of no-mistakes' tests, and the folders of node-gyp, Puppeteer and Go that no setting moves" {
+  local name
+  for name in toolkit-test-Ab3dE9 nm-e2e-bin-2839471 node-gyp-tmp-Qw12Er puppeteer_dev_chrome_profile-Zx98Cv go-build3921847 \
+    toolkit-test-Ab3dE nm-e2e-bin-test node-gyp-tmp-Qw12Er7 puppeteer_dev_chrome_profile-Zx98Cv.bak go-build go-buildcache; do
+    stale_dir "$TMP_ROOT/$name"
+  done
+
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$(LC_ALL=C sort <<<"$output")" "removed $TMP_ROOT/go-build3921847 (0 MB, untouched 2 h; go)
+removed $TMP_ROOT/nm-e2e-bin-2839471 (0 MB, untouched 2 h; no-mistakes)
+removed $TMP_ROOT/node-gyp-tmp-Qw12Er (0 MB, untouched 2 h; node-gyp)
+removed $TMP_ROOT/puppeteer_dev_chrome_profile-Zx98Cv (0 MB, untouched 2 h; puppeteer)
+removed $TMP_ROOT/toolkit-test-Ab3dE9 (0 MB, untouched 2 h; agent-team)"
+}
+
+@test "team-janitor tmp keeps a Puppeteer profile and a Go build folder that a live process names" {
+  stale_dir "$TMP_ROOT/puppeteer_dev_chrome_profile-Zx98Cv"
+  stale_dir "$TMP_ROOT/go-build3921847"
+  mkfifo "$BATS_TEST_TMPDIR/never"
+  # As Chrome is started on a profile, and as go test starts the binary it built.
+  bash -c 'read -r <"$0"' "$BATS_TEST_TMPDIR/never" \
+    "--user-data-dir=$TMP_ROOT/puppeteer_dev_chrome_profile-Zx98Cv" >/dev/null 2>&1 3>&- &
+  started
+  running "$!" "puppeteer_dev_chrome_profile-Zx98Cv"
+  bash -c 'read -r <"$0"' "$BATS_TEST_TMPDIR/never" "$TMP_ROOT/go-build3921847/b001/app.test" >/dev/null 2>&1 3>&- &
+  started
+  running "$!" "go-build3921847"
+
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$output" ""
+  [[ -d $TMP_ROOT/puppeteer_dev_chrome_profile-Zx98Cv && -d $TMP_ROOT/go-build3921847 ]]
+
+  # The same entries go once no process names them.
+  stop_background
+  run_bin -0 team-janitor tmp
+  assert_equal "${#lines[@]}" 2
+}
+
 @test "team-janitor tmp says a removal's size in MB and its age in minutes under two hours" {
   mkdir "$TMP_ROOT/nm-cli-home-1"
   head -c $((3 * 1024 * 1024)) /dev/zero >"$TMP_ROOT/nm-cli-home-1/blob"

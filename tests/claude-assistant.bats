@@ -278,8 +278,8 @@ assert_nothing_written() {
   run_bin -0 claude-assistant
   local settings=$state/assistant.settings.json
   assert_equal "$(jq -c 'del(.deniedMcpServers)' "$settings")" \
-    "$(jq -c --arg code "$REPO_ROOT" --arg home "$TEAM_HOME" --arg discord "$discord_state" \
-      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end)' \
+    "$(jq -c --arg code "$REPO_ROOT" --arg home "$TEAM_HOME" --arg discord "$discord_state" --argjson tools "$(tool_env_of assistant)" \
+      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end) | .env += $tools' \
       "$REPO_ROOT/assistant.settings.json")"
   [[ $(cat "$settings") != *@TEAM_CODE@* && $(cat "$settings") != *@TEAM_HOME@* && $(cat "$settings") != *@DISCORD_STATE_DIR@* ]]
   # Its Remote Control is the user settings', which its own settings leave alone.
@@ -550,8 +550,8 @@ login_refusal() {
   worker_login_off
   run_bin -0 claude-assistant
   assert_equal "$(jq -c 'del(.deniedMcpServers)' "$settings")" \
-    "$(jq -c --arg code "$CODE_CHECKOUT" --arg home "$TEAM_HOME" --arg discord "$discord_state" \
-      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end)' \
+    "$(jq -c --arg code "$CODE_CHECKOUT" --arg home "$TEAM_HOME" --arg discord "$discord_state" --argjson tools "$(tool_env_of assistant)" \
+      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end) | .env += $tools' \
       "$CODE_CHECKOUT/assistant.settings.json")"
   assert_equal "$(jq -c '.env | keys | map(select(test("^(GH_|GITHUB_)")))' "$settings")" '[]'
 }
@@ -632,12 +632,12 @@ load_check_argv() {
   # The assistant's settings, with the Discord plugin off and its server denied too.
   local settings=$state/assistant-load-check.settings.json
   assert_equal "$(jq -c 'del(.deniedMcpServers)' "$settings")" \
-    "$(jq -c --arg code "$REPO_ROOT" --arg home "$TEAM_HOME" --arg discord "$discord_state" \
+    "$(jq -c --arg code "$REPO_ROOT" --arg home "$TEAM_HOME" --arg discord "$discord_state" --argjson tools "$(tool_env_of T0)" \
       'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end)
        | .enabledPlugins["discord@claude-plugins-official"] = false
        | del(.hooks.Stop, .hooks.SessionStart[0])
        | .env.CHROME_DEVTOOLS_AXI_SESSION = "T0-assistant"
-       | .remoteControlAtStartup = false' "$REPO_ROOT/assistant.settings.json")"
+       | .remoteControlAtStartup = false | .env += $tools' "$REPO_ROOT/assistant.settings.json")"
   # Remote Control off, outranking the user settings' true, so the run leaves no row in Daniel's
   # Remote Control list on claude.ai.
   assert_equal "$(jq -c '.remoteControlAtStartup' "$settings")" false

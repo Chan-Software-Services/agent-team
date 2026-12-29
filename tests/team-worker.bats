@@ -1995,6 +1995,27 @@ role_texts() {
   [[ -x $REPO_ROOT/bin/hooks/axi-banner && -x $REPO_ROOT/bin/hooks/denial-log ]]
 }
 
+# The settings <file>'s values for the tools whose caches a session keeps on disk, as JSON.
+tool_env() { jq -c '.env | [.NODE_COMPILE_CACHE, .PWTEST_CACHE_DIR, .PUPPETEER_TMP_DIR]' "$1"; }
+
+@test "every session's settings keep Node's, Playwright's and Puppeteer's caches in its task's folder on disk, mode 700" {
+  open_task T7
+  ops_stub
+  local role tools=$HOME/.cache/agent-team/sessions/T7/tools
+  for role in planner builder reviewer ops; do
+    if [[ $role == ops ]]; then
+      run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+    else
+      run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    fi
+    assert_equal "$(tool_env "$(generated settings "$role")")" \
+      "$(jq -cn --arg tools "$tools" '["\($tools)/node-compile-cache", "\($tools)/playwright-transform", $tools]')"
+    # Puppeteer makes no parent for its profile, so the launch does.
+    assert_equal "$(stat -c '%F %a' "$tools")" "directory 700"
+    rmdir "$tools"
+  done
+}
+
 # What a launch's settings <file> give its shell commands, as JSON: the shell, the prefix, the
 # rustup switch, and the two variables phase 4 named the roots by, which no launch sets now.
 confinement() {
@@ -2043,6 +2064,8 @@ session_written() {
     assert_equal "$(confinement "$(generated settings "$role")")" "$(confined_as T7 "$role.proj")"
     session_written T7 "$role.proj" "$wt1" "${lines[-1]}"
   done
+  # A confined builder's write set names no folder for the tools' caches, so it is given none.
+  assert_equal "$(tool_env "$(generated settings builder)")" '[null,null,null]'
   # The common git directory the repository's record gives: the primary checkout's .git.
   assert_equal "$(jq -r .git_dir "$(session_directory T7 builder.proj)/session.json")" "$(realpath "$primary/.git")"
   # The program runs a line where the session's roots are, as a session's prefix would.
@@ -2286,13 +2309,17 @@ role_writes() {
 # <writes> and the role's env, the session tmp as Claude Code's temp directory, and axi's server
 # the session directory's wrapper of the shared settings' one: write_confined <role> <stem> <writes>
 write_confined() {
-  local dir settings=$TEAM_HOME/tasks/T7/settings.$2.json tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 env='{}'
+  local dir settings=$TEAM_HOME/tasks/T7/settings.$2.json tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 env
   dir=$(session_directory T7 "$2")
   assert_equal "$(confinement "$settings")" "$(confined_as T7 "$2")"
   session_written T7 "$2" "$wt1" 4f2a9c1e
+  env=$(jq -cn --arg tmp "$tmp" '{NODE_COMPILE_CACHE: "\($tmp)/node-compile-cache",
+    PWTEST_CACHE_DIR: "\($tmp)/playwright-transform-cache", PUPPETEER_TMP_DIR: $tmp}')
   [[ $1 == topic ]] || env=$(jq -cn --arg tmp "$tmp" --arg cache "$HOME/.cache/agent-team/sessions/T7/$2" --arg home "$HOME" '{XDG_CACHE_HOME: $cache,
     npm_config_cache: "\($cache)/npm", npm_config_store_dir: "\($cache)/pnpm-store", GOMODCACHE: "\($cache)/go-mod",
-    CARGO_HOME: "\($cache)/cargo", PIP_CACHE_DIR: "\($cache)/pip", UV_CACHE_DIR: "\($cache)/uv", RUSTC_WRAPPER: "",
+    CARGO_HOME: "\($cache)/cargo", PIP_CACHE_DIR: "\($cache)/pip", UV_CACHE_DIR: "\($cache)/uv",
+    NODE_COMPILE_CACHE: "\($cache)/node-compile-cache", PWTEST_CACHE_DIR: "\($cache)/playwright-transform",
+    PUPPETEER_TMP_DIR: $cache, RUSTC_WRAPPER: "",
     SCCACHE_SERVER_UDS: "\($tmp)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($home)/.cache/ms-playwright",
     RUSTUP_HOME: "\($home)/.rustup"}')
   assert_equal "$(jq -c '[.role, .writes, .env // {}]' "$dir/session.json")" "$(jq -cn --arg role "$1" --argjson writes "$3" \

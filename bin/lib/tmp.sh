@@ -638,7 +638,7 @@ tmp_main() {
       tmp_scan "$tmp_root/$tmp_session" "$tmp_named_root/$tmp_session" inside
     done
   done
-  # The tool caches of the tasks' confined sessions, a folder for each task.
+  # The tool caches of the tasks' sessions, a folder for each task.
   tmp_named_root=$(session_cache_dir "$HOME" T0)
   tmp_named_root=${tmp_named_root%/*}
   if [[ -d $tmp_named_root ]] && tmp_root=$(realpath -- "$tmp_named_root"); then

@@ -82,7 +82,10 @@
 #   ~/.local/state/agent-team/assistant-read.settings.json
 #       assistant-read.settings.json of this checkout, @TEAM_CODE@ naming this checkout and
 #       @LOG_DIR@ the team home's assistant/prod-reads/<message id>/, which it makes, where the
-#       ops-log hook keeps each production call's inputs, masked, as an ops session's are
+#       ops-log hook keeps each production call's inputs, masked, as an ops session's are, its env
+#       gaining session_tool_env's pairs (bin/lib/temp-files.sh), for the toolkits' servers: the
+#       folder is ~/.cache/agent-team/sessions/assistant-read/tools, emptied at each launch, and
+#       T0's for the load check
 #   ~/.local/state/agent-team/assistant-read.mcp.json
 #       each given toolkit's .mcp.json merged, @TEAM_CODE@ filled in, each server's env gaining
 #       AGENT_TEAM_ROLE assistant-read, which the 1Password read (servers/op-secret.mjs) checks
@@ -363,7 +366,15 @@ fi
 
 # {placeholder: value}, each replaced as written, not as a pattern.
 substitute='walk(if type == "string" then split("@TEAM_CODE@") | join($code) | split("@LOG_DIR@") | join($logs) else . end)'
-jq --arg code "$code" --arg logs "$logs" "$substitute" "$code/assistant-read.settings.json" >"$settings.$$"
+# The read's tool caches are emptied at each launch, its lock held and none running; the check's
+# task is T0, whose folder team-load-check removes.
+if [[ -z $load_check ]]; then
+  tool_env=$(session_tool_env "$HOME" assistant-read fresh)
+else
+  tool_env=$(session_tool_env "$HOME" T0)
+fi
+jq --arg code "$code" --arg logs "$logs" --argjson tools "$tool_env" \
+  "$substitute | .env += \$tools" "$code/assistant-read.settings.json" >"$settings.$$"
 mv -f -- "$settings.$$" "$settings"
 plugin_args=() mcp_files=()
 for kit in "${toolkits[@]}"; do

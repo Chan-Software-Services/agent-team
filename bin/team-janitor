@@ -61,7 +61,8 @@
 #   name      one of these rules names it whole; inside a session tmp, only the list, and in
 #             ~/.cache/agent-team/sessions, only the cache rule:
 #               list  a line of bin/lib/tmp-leftovers, read from this checkout: the names only
-#                     the team's test runs make, each with its maker; a line whose expression
+#                     the team's test runs and scripts make, and three tools' folders
+#                     (sops/tmp.md), each with its maker; a line whose expression
 #                     holds a | (an alternation) is refused, and the run with it
 #               task  agent-team-<uid>-T<n> or agent-team-T<n>, a session tmp, or t<n> or T<n>
 #                     followed by a -, a . or an _ and more, a worker's scratch, when the ledger
@@ -69,7 +70,7 @@
 #                     kept, and so is every such entry when the ledger cannot be read, which the
 #                     run says once on stderr and which fails nothing
 #               gate  agent-team-gate-<8 letters, digits or dashes>, a gate session's tmp
-#               cache T<n>, a real directory, the folder of the tool caches of task T<n>'s confined
+#               cache T<n>, a real directory, the folder of the tool caches of task T<n>'s
 #                     sessions, when the ledger knows the task and it is not open, as in the task
 #                     rule
 #   age       it was last modified at least 60 minutes ago, or 24 hours for the gate rule
