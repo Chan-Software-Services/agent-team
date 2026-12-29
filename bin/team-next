@@ -210,15 +210,15 @@
 # fast-forward with another ticket landed on top since, the fourth check then passing); the ticket's
 # file and its build notes NN.md and NN-* are copied back from the ticket worktree's task directory
 # into the task worktree's, "copied back <path>" each. So is each file there that the archive leaves
-# out (archive_left_out): a picture, a file over 1 MiB, one that may hold a secret or an email
-# address. Where the task worktree holds other bytes under that name, those stay and the ticket's
-# goes into ticket-NN/ beside it (ticket-NN-2/ and so on), "copied back <path>, keeping <path> as it
-# was". Left in the ticket worktree and lost with it, "left behind <path>: <why>" each: a link, a
-# video, a trace, build or Playwright output, installed packages, a nested repository, stack logs,
-# Lighthouse reports, and a path the task worktree cannot take without writing through a link or a
-# file ("left behind <path>: <path> is not a directory"). A folder the archive names "over 200
-# files", and a top ui/, give their pictures alone, "left behind <path>: <why>, but for its
-# pictures".
+# out (archive_left_out): a picture, a file over 1 MiB, one that may hold a secret, or one with an
+# email address at a public provider. Where the task worktree holds other bytes under that name,
+# those stay and the ticket's goes into ticket-NN/ beside it (ticket-NN-2/ and so on), "copied back
+# <path>, keeping <path> as it was". Left in the ticket worktree and lost with it, "left behind
+# <path>: <why>" each: a link, a video, a trace, build or Playwright output, installed packages, a
+# nested repository, stack logs, Lighthouse reports, and a path the task worktree cannot take
+# without writing through a link or a file ("left behind <path>: <path> is not a directory"). A
+# folder the archive names "over 200 files", and a top ui/, give their pictures alone, and one line,
+# "left behind <path>: <why>, but for its pictures", names the rest.
 # Then the report's events are logged, the ticket-done with head, the head the ticket landed as (the
 # task branch's new tip but on such a rerun); and the ticket worktree is returned (below). While the
 # task branch takes none of the ticket's phase (as --fill says above), only the first three checks
@@ -3079,10 +3079,11 @@ land() {
 # ticket NN's task directory <from> holds and its archive leaves out, read from archive_left_out
 # alone: the worktree's return keeps the rest in the team home.
 # A folder left out for its many files, or as a UI capture, may be a pile of pictures or a browser
-# profile, so it gives its images alone, at any depth (<folder>/ is such a one, or one inside it),
-# and is named for the rest. Any other directory left out is what a tool made (installed packages,
-# a build's or a test run's output, a repository, logs, reports): it is left behind, named, and so
-# is a link, and a file left out as what a run recorded or built.
+# profile, so it gives its images alone, at any depth but inside a directory left out for another
+# reason, and is named for the rest (<folder>/ is such a folder, or one inside it). Any other
+# directory left out is what a tool made (installed packages, a build's or a test run's output, a
+# repository, logs, reports): it is left behind, named, and so is a link, and a file left out as
+# what a run recorded or built.
 # <to>'s file of the same name with other bytes stays, and the ticket's goes into ticket-NN/ beside
 # it, ticket-NN-2/ and so on when that is taken too, under its own name, by which the archive
 # knows some files. Nothing is written through a link in <to>.
