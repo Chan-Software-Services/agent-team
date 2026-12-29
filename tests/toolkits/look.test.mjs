@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 
+import { load } from "../../servers/look/pictures.mjs";
 import { repoRoot, tempDir } from "./helpers/mcp.mjs";
 import { owned } from "./helpers/process.mjs";
 
@@ -106,7 +107,7 @@ async function opened(t, directory, query = "") {
   t.after(() => view.close());
   const errors = [];
   view.on("pageerror", (error) => errors.push(error.message));
-  const response = await view.goto(server.address("page") + query);
+  const response = await load(view, () => server.address("page") + query);
   return { view, errors, response, server };
 }
 
@@ -314,7 +315,7 @@ test("the page's script draws nothing of a page with a part outside its list", d
     [at, kept({ body: [["p", {}, ["before"]], node] })])));
   for (const [at, [named, , instead]] of cases.entries()) {
     errors.length = 0;
-    await view.goto(server.address(String(at)));
+    await load(view, () => server.address(String(at)));
     assert.deepEqual(errors, [`not allowed: ${instead ?? named}`]);
     assert.equal(await view.evaluate(() => document.body.childElementCount), 0, named);
     assert.equal(await view.title(), "look");
@@ -610,12 +611,76 @@ test("look shoot names the command that installs a missing browser or a missing 
   refused(shoot(LOOK, { PLAYWRIGHT_BROWSERS_PATH: tempDir("look-no-browser") }),
     /no browser for the pictures: run toolkits\/frontend\/scripts\/proto install/);
 
-  const bare = tempDir("look-no-package");
+  refused(shoot(join(bareCheckout(), "servers/look.mjs")),
+    /playwright-core is not installed: run servers\/install/);
+});
+
+// A checkout with the command and none of its packages.
+function bareCheckout() {
+  const bare = tempDir("look-bare");
   for (const part of ["servers/look.mjs", "servers/look", "toolkits/frontend/walk-view"]) {
     cpSync(join(repoRoot, part), join(bare, part), { recursive: true });
   }
-  refused(shoot(join(bare, "servers", "look.mjs")),
-    /playwright-core is not installed: run servers\/install/);
+  return bare;
+}
+
+// The real browser, whose first loads end with the errors DROPS lists though the server answered
+// them, as Chrome's do when a network interface of the machine comes or goes. LOADS counts them.
+const DROPPING = `
+import { appendFileSync } from "node:fs";
+import { createRequire } from "node:module";
+const real = createRequire(${JSON.stringify(join(repoRoot, "servers/package.json"))})("playwright-core");
+const drops = JSON.parse(process.env.DROPS);
+const patch = (object, name, wrap) => {
+  const own = object[name].bind(object);
+  object[name] = (...args) => wrap(own, ...args);
+  return object;
+};
+const page = (made) => patch(made, "goto", async (goto, address) => {
+  appendFileSync(process.env.LOADS, "x");
+  const error = drops.shift();
+  if (!error) return goto(address);
+  await (await fetch(address)).text();
+  throw new Error("page.goto: " + error + " at " + address);
+});
+const context = (made) => patch(made, "newPage", async (own) => page(await own()));
+export const chromium = {
+  launch: async () => patch(await real.chromium.launch(), "newContext",
+    async (own, options) => context(await own(options))),
+};
+`;
+
+test("a load the machine's network change drops is tried again, and no other error is", drawn, () => {
+  const bare = bareCheckout();
+  put(join(bare, "servers/node_modules/playwright-core"), {
+    "package.json": { type: "module", exports: "./index.mjs" }, "index.mjs": DROPPING,
+  });
+  const shoot = (drops) => {
+    const root = prototype([shot("A", "phone", { query: "layout=a" })]);
+    const loads = join(root, "loads");
+    const result = spawnSync(process.execPath, [join(bare, "servers/look.mjs"), "shoot"], {
+      cwd: root, encoding: "utf8",
+      env: { ...process.env, DROPS: JSON.stringify(drops), LOADS: loads },
+    });
+    return { root, result, loads: readFileSync(loads, "utf8").length };
+  };
+  const pictureIn = (root) => readFileSync(join(root, PROTO, "shots/A-phone.png"));
+  const changed = "net::ERR_NETWORK_CHANGED";
+
+  const whole = shoot([]);
+  done(whole.result);
+  const once = shoot([changed]);
+  done(once.result);
+  assert.equal(once.loads, 2);
+  assert.ok(pictureIn(once.root).equals(pictureIn(whole.root)), "the page's own picture");
+
+  const always = shoot(Array(20).fill(changed));
+  refused(always.result, /page\.goto: net::ERR_NETWORK_CHANGED at http:/);
+  assert.equal(always.loads, 4);
+
+  const other = shoot(["net::ERR_CONNECTION_RESET"]);
+  refused(other.result, /page\.goto: net::ERR_CONNECTION_RESET at http:/);
+  assert.equal(other.loads, 1);
 });
 
 test("a picture 640 pixels wide or less is drawn as a phone with touch, a wider one is not", drawn, () => {
