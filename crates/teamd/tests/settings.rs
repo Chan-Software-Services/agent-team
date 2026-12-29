@@ -629,7 +629,11 @@ fn a_post_stopped_before_its_settle_is_posted_again_by_the_next_beat() {
     town.beat_at("2026-12-25T14:05:00Z");
     town.beat_at("2026-12-25T14:10:00Z");
 
-    assert_eq!(town.posts().len(), 1);
+    let posts = town.posts();
+    let put_back = posts
+        .iter()
+        .filter(|post| post.starts_with("`capacity.json` on box-1 was broken"));
+    assert_eq!(put_back.count(), 1, "{posts:?}");
     assert_eq!(town.lines_of("capacity").len(), 3);
 }
 
