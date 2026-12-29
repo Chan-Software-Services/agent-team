@@ -3833,13 +3833,12 @@ review_refusal() {
 # project whose agent-review the reviewer App posts (own_bar's app not null: the team's own with the
 # App on, or one bin/lib/review-app-repos lists), the App's agent-review on the head, read from
 # GitHub's agent-review check runs of the head and its combined commit status: review_app, the App's
-# id;
-# review_check, success or failure by the App's latest check run whose app.id is the App's and whose
-# head_sha is the head (the highest id, a run not completed with success a failure), else foreign
-# when a check run of that name by another App or a commit status of that name is on the head, else
-# missing; review_check_run, the App's run's id; and review_check_by, what a foreign one is ("a
-# check run of App <id> (<slug>)" or "a commit status by <login>"). Else the four are null, nothing
-# more read, and agent_review alone says agent-review's state. The checks no merge waits on
+# id; review_check, success or failure by the App's latest check run whose app.id is the App's and
+# whose head_sha is the head (the highest id, a run not completed with success a failure), else
+# foreign when a check run of that name by another App or a commit status of that name is on the
+# head, else missing; review_check_run, the App's run's id; and review_check_by, what a foreign one
+# is ("a check run of App <id> (<slug>)" or "a commit status by <login>"). Else the four are null,
+# nothing more read, and agent_review alone says agent-review's state. The checks no merge waits on
 # (advisory_checks, but a name required or of the base's rules is never among them) are in none of
 # checks' passed, failing and pending but listed under advisory, each {name, bucket}, a key only a
 # head with one has: pr_part '<events>' '<pr event>' <dir>

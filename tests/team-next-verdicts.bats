@@ -410,6 +410,34 @@ brief-guard-review-2"
   assert_contains "$(<"$TEAM_HOME/tasks/T7/brief-guard-review-2.md")" "The last guard review, of \`${sha:0:8}\`, had findings, and sent back 1."
 }
 
+@test "a pass by a reviewer launched after a guard review's findings on the same head launches a new guard review, and a rerun of either pass launches none" {
+  local first
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  first=$id
+  hands_on "$(arm_line "$sha")"
+  sends_verdict c0000001 findings .scratch/task/review.md 'findings={"security":1}' 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
+
+  # The finding is settled with no new commit, and a fresh reviewer passes the same head.
+  jq -cn --arg url "$url" --arg h "$sha" '{template: "rereview", project: "proj", values: {pr: $url, head: $h}}' \
+    >"$TEAM_HOME/tasks/T7/brief-rereview-1.json"
+  launched r0000003 brief-rereview-1 '["browser"]' reviewer
+  run_bin -0 --separate-stderr team-next T7 --report "$first"
+  assert_equal "$(guard_launches)" brief-guard-review-1
+  sends_verdict r0000003 pass "$url" 'guarded=["ci"]'
+  hands_on "$(arm_line "$sha")"
+  assert_equal "$(guard_launches)" "brief-guard-review-1
+brief-guard-review-2"
+  assert_equal "$(record guard-review-2 | jq -r .values.head)" "$sha"
+
+  hands_on "$(arm_line "$sha")"
+  run_bin -0 --separate-stderr team-next T7 --report "$first"
+  assert_equal "$(bg_calls | wc -l)" 2
+}
+
 @test "a verdict that queues no note runs no team findings record; one that fails exits 1 naming the command that finishes it, the review logged, and a rerun records the notes" {
   local run notes calls=$BATS_TEST_TMPDIR/findings-calls
   code_checkout

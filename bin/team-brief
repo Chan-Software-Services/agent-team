@@ -161,11 +161,12 @@
 # and GitHub. The task's latest review is, here and below, the latest made in the brief's project
 # (project_reviews in bin/lib/ledger.jq: a review is of the project its reviewer was launched in,
 # one logged with no reviewer's done counting in every project), and a failed ci after it one on a
-# PR of that project's repo. reviewed is the head of the task's latest review; pr the URL of the
-# task's latest pr event in the project's repo while that PR has no merged event; head that event's
-# head (moved by any history-rewritten), or the PR's head on GitHub (gh pr view) when it differs,
-# which stderr says; builder-round's pr is none before the PR, as above: a gated project's before
-# its gate, a Disclosure task's before its first push. So are findings, findings_file and goal:
+# PR of that project's repo. reviewed is the head of the task's latest review, or for a guard-review
+# brief of its phase's latest guard review; pr the URL of the task's latest pr event in the
+# project's repo while that PR has no merged event; head that event's head (moved by any
+# history-rewritten), or the PR's head on GitHub (gh pr view) when it differs, which stderr says;
+# builder-round's pr is none before the PR, as above: a gated project's before its gate, a
+# Disclosure task's before its first push. So are findings, findings_file and goal:
 # findings the latest review's sent_back, as "3, 5 and 6"; findings_file the newest (by mtime, a
 # tie by name) of review.md and rereview*.md in the worktree's <task_dir>/, written
 # <task_dir>/<file>; for a round on a pass's failed checks (the latest review sent nothing back,

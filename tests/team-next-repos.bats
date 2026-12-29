@@ -609,3 +609,23 @@ SH
   assert_contains "$output" "posted no agent-review: the PR's head ${moved:0:8} moved past the reviewed head ${sha:0:8}, whose check would not count"
   assert_contains "$(tail -n 1 <<<"$output")" "send to T7-builder (b0000001, 120k): T7 fix findings 1"
 }
+
+@test "with the reviewer App on, a rerun of a verdict that a later review of its head overturned posts no check over that review's, and says so" {
+  local first
+  own_app
+  looks_counted
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  sends_verdict r0000002 pass "$url"
+  first=$id
+  run_bin -0 --separate-stderr team-next T7 --report "$first"
+  launched r0000003 brief-review '["browser"]' reviewer
+  sends_verdict r0000003 findings .scratch/task/review.md 'findings={"blocking":1}'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
+  assert_equal "$(stub_calls team-review-check | wc -l)" 2
+
+  run_bin -0 --separate-stderr team-next T7 --report "$first"
+  assert_equal "$(stub_calls team-review-check | wc -l)" 2
+  assert_contains "$output" "posted no agent-review: a later review of ${sha:0:8} ended in findings, whose check stands"
+}

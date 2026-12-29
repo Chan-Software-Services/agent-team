@@ -1597,6 +1597,22 @@ def phase_guard_reviews($project):
   . as $events | phase_start($project) as $k
   | [project_reviews($project)[] | select(. >= $k and (. as $i | $events | guard_review($i)))];
 
+# Whether the guard review launched on the brief $name ended in findings before the reviewer
+# $session was launched, so that reviewer's pass on the same head is due a guard review of its own.
+def guard_findings_before($name; $session):
+  . as $events
+  | ([range(length) | select($events[.] | .event == "review" and .verdict == "findings")
+      | select(. as $i | $events | review_launch($i) | .brief? == $name)] | last) as $f
+  | $f != null and any($events[$f + 1:][]; .event == "launch" and .session == $session);
+
+# The verdict of the latest review of $head made in $project, when it was logged after the review at
+# index $i of the task's events and is not that review's verdict, else null.
+def overturned_by($i; $project; $head):
+  . as $events
+  | ([project_reviews($project)[] | select($events[.].head | same_head(.; $head))] | last) as $latest
+  | if $latest != null and $latest > $i and $events[$latest].verdict != $events[$i].verdict
+    then $events[$latest].verdict else null end;
+
 # The head whose review stands for $head: $head itself when a review of it is logged, or, when a
 # caught-up event of the task names $head (by the shorter prefix) as the merge team-catch-up made,
 # the head it was made from, followed back the same way, the latest such event first, until a head
@@ -2320,14 +2336,17 @@ def running_ticket_launches:
   | map(. as $l | select(any($events[$l.i + 1:][]; ends_launch($l)) | not))
   | sort_by(.i);
 
-# Whether the task's latest reviewer launch is a guard review's that the fold still counts running,
-# so no done of its session has ended it.
+# Whether the latest reviewer launch of one of the task's projects is a guard review's with no done
+# of its session after it. A stow does not end it: a stowed guard review is still owed.
 def guard_review_unfinished:
-  ([.[] | select(.event == "launch" and .role == "reviewer")] | last) as $launch
-  | any($launch.brief?; guard_brief) and any(lifecycle.running[]; .role == "reviewer");
+  . as $events
+  | [to_entries[] | select(.value.event == "launch" and .value.role == "reviewer") | .value + {i: .key}]
+  | group_by(.project) | map(last)
+  | any(.[]; . as $l | any($l.brief?; guard_brief)
+      and (any($events[$l.i + 1:][]; .event == "done" and .session == $l.session) | not));
 
-# Whether a task is parked, waiting on something other than a worker, by the fold: awaiting merge
-# with no guard review unfinished beside its checks (guard_review_unfinished), a park standing
+# Whether a task is parked, waiting on something other than a worker, by the fold: awaiting merge,
+# but not while a guard review it is owed is unfinished (guard_review_unfinished), a park standing
 # (held, blocked, waiting or paused), or an ask nothing settled (settles); an ask a launch passed
 # (past_ask), and its wait, park nothing, so the sweep watches that launch's worker. A ticket's park
 # (park_ticket's) parks the task only while every running ticket launch's ticket has one standing,
@@ -2674,7 +2693,8 @@ def waiting_on:
 # A session waits for input as waits_for_input says, which the launcher's launch_states reads
 # too: a builder that delivered, or that a later builder launch of its worktree superseded, with
 # no dialog open does not, and it is idle with an event since its launch; nor does the builder of a
-# task that awaits its merge, read here for the guard review beside its checks (parked).
+# task that awaits its merge, which these findings read only while a guard review is unfinished
+# (parked).
 # A live session is at work while it is busy, waiting for input, or idle with no ledger event
 # since its launch (silent); idle with an event since, it has handed the next step back to the
 # coordinator, so a task with no session at work is no-worker however many are live. A ticket

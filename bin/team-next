@@ -38,18 +38,19 @@
 # T<n>: teamd logs a report before its notice names it, and a refused report logs nothing"), exit
 # 1. Then launch_refusal in bin/lib/ledger.jq, the one guard team-worker checks too, takes a launch
 # of the role the hand-off launches (a builder for a ticket, a findings round, a stow's round or
-# --fill, a reviewer for a review, none for a report that launches nothing): the task is open ("T<n>
-# is closed", "T<n> is not open: the ledger has no opened event for it"), not on Daniel's hold
-# ("T<n> is on Daniel's hold since <since> (<id>):
-# <reason>; only Daniel's word lifts it: ..."), and has no ask to Daniel that nothing settled and
-# no launch went past ("T<n> has an unanswered ask, <id>, since <ts>"; an ask that names tickets,
-# team ask --tickets', refuses no report and no hand-off but its tickets' builders: such a ticket
-# is held, below, and a verdict's own design pause, design-<head8>, refuses no rerun of that
-# verdict, below); it takes no --past-ask, so a report refused for an ask, whose events teamd has
-# logged already, is run again once the ask is settled, as the manual says. Before that guard, and
-# for every hand-off below, a task whose plan approval stands withdrawn (plan_approval in
-# bin/lib/ledger.jq) is refused naming it ("T<n>'s plan approval was withdrawn at <ts> in Discord
-# message <id>, so no <hand-off> hand-off; approve the plan again first (step 3 of the manual)").
+# --fill, a reviewer for a review and none for any other report, a pass that is due a guard review
+# included, whose launch team-worker checks): the task is open ("T<n> is closed", "T<n> is not open:
+# the ledger has no opened event for it"), not on Daniel's hold ("T<n> is on Daniel's hold since
+# <since> (<id>): <reason>; only Daniel's word lifts it: ..."), and has no ask to Daniel that
+# nothing settled and no launch went past ("T<n> has an unanswered ask, <id>, since <ts>"; an ask
+# that names tickets, team ask --tickets', refuses no report and no hand-off but its tickets'
+# builders: such a ticket is held, below, and a verdict's own design pause, design-<head8>, refuses
+# no rerun of that verdict, below); it takes no --past-ask, so a report refused for an ask, whose
+# events teamd has logged already, is run again once the ask is settled, as the manual says. Before
+# that guard, and for every hand-off below, a task whose plan approval stands withdrawn
+# (plan_approval in bin/lib/ledger.jq) is refused naming it ("T<n>'s plan approval was withdrawn at
+# <ts> in Discord message <id>, so no <hand-off> hand-off; approve the plan again first (step 3 of
+# the manual)").
 # Then it prints each of the report's events: one teamd logged (by its report_id) as "already
 # logged <event> <key=value>...", and its pending review, which teamd leaves to the coordinator,
 # logged through team-log with --sent-back's list as its sent_back unless the ledger holds a review
@@ -287,9 +288,11 @@
 # for findings, its summary "T<n>'s review of <head> passed" or "... found findings", and prints
 # "posted agent-review <conclusion> on <head> as the reviewer App's check run <id>", which --ci's
 # merge line then names as GitHub shows it; findings on a head the PR moved past, and a review
-# naming its head by a prefix, not in full, post nothing and say so; a post that fails exits 1 after
-# naming the team-review-check command, the review staying logged, and a rerun posts it again, but
-# one whose check run was posted and whose token alone was not revoked is said as posted, with why.
+# naming its head by a prefix, not in full, post nothing and say so, as does a rerun of a verdict
+# that a later review of the head overturned ("posted no agent-review: a later review of <head>
+# ended in <verdict>, whose check stands"); a post that fails exits 1 after naming the
+# team-review-check command, the review staying logged, and a rerun posts it again, but one whose
+# check run was posted and whose token alone was not revoked is said as posted, with why.
 # Then, before the hand-off line, a review with notes to queue (queued_notes in bin/lib/ledger.jq:
 # its change and before notes not sent back) has them recorded, on every run of its verdict:
 # team-next runs team findings record T<n> <project> <ts> <file>, with the verdict's project, the
@@ -312,8 +315,10 @@
 # with a changed path that bin/lib/guarded lists for the project, launches a second, fresh reviewer
 # in the project's worktree on the brief guard-review-<k>, the lowest k from 1 whose brief no launch
 # read, which asks the guard question of the reviewed head alone, beside the checks wait. A rerun
-# launches it when it is not yet launched, never twice for a head, and a guard review's own pass
-# launches none; its findings go back as a round, whose fixed head's pass launches a new one.
+# launches it when it is not yet launched, never a second for the same pass, and a guard review's
+# own pass launches none. Its findings go back as a round, whose fixed head's pass launches a new
+# one, as does a pass on the same head by a reviewer launched after those findings, when they are
+# settled with no commit.
 # For a pass with no PR (a review-ready, a gated or Disclosure task's, a later phase's whose earlier
 # PR GitHub says is merged, or one on the head of a branch replacing the task's open PR, which a
 # branch-renamed's replaces names and the new PR's report ends), the message telling the holder to
@@ -2635,7 +2640,8 @@ design_pause() {
 # The guard review a pass on the head $guard_head is due (the header), read before the pass is
 # logged: sets guard_name to its brief's name, guard_file to a file of the guarded areas and paths,
 # guard_project and guard_wt, or leaves guard_name empty: when the pass is a guard review's own, one
-# of this head was launched, or the change is not guarded. A change one of whose paths cannot be
+# of this head was launched that did not end in findings before the pass's reviewer was launched
+# (guard_findings_before), or the change is not guarded. A change one of whose paths cannot be
 # judged counts as guarded, the reason standing in the list. Exits 75 when GitHub cannot give the
 # changed files.
 guard_name='' guard_head='' guard_file='' guard_project='' guard_wt=''
@@ -2643,7 +2649,8 @@ guard_due() {
   local k=1 record rc=0 reasons='[]' lines
   if ledger_jq '$brief | guard_brief' -en --arg brief "$sender_brief" >/dev/null; then return 0; fi
   while record=$TEAM_HOME/tasks/$task/brief-guard-review-$k && [[ -e $record.md ]] && brief_launched "guard-review-$k"; do
-    if ledger_jq 'same_head($record[0].values.head; $head)' -en --slurpfile record "$record.json" --arg head "$guard_head" >/dev/null; then
+    if ledger_jq 'same_head($record[0].values.head; $head) and (guard_findings_before("brief-guard-review-\($k)"; $session) | not)' \
+      -e --slurpfile record "$record.json" --arg head "$guard_head" --arg k "$k" --arg session "$sender_session" <<<"$events" >/dev/null; then
       return 0
     fi
     k=$((k + 1))
@@ -2702,16 +2709,23 @@ if [[ $handoff == verdict ]]; then
   # The reviewer App's check, posted once the review is logged, for a PR of a project whose
   # agent-review the App posts (own_bar): success for a pass, failure for findings (a pass that
   # sent findings back is logged as findings), on the PR's head while the review stands for it, and
-  # only when the review names that head in full, since a prefix stands for no one commit.
+  # only when the review names that head in full, since a prefix stands for no one commit. A rerun
+  # of a verdict that a later review of the head overturned leaves that review's check standing.
   posted=''
   if [[ $pr != null && -n $pr_project ]]; then
     own=$(own_bar "$pr_project") || exit 1
     if [[ $(jq -r '.app? // empty' <<<"$own") ]]; then
       verdict=$(jq -r .verdict <<<"$review")
+      later=$(task_event_array "$task" | ledger_jq '. as $all | ('"$held_prog"')
+        | first(.events[] | select(.event.event == "review") | .at) as $at
+        | $all | overturned_by($at; $project; $head) // empty' \
+        -r --argjson parsed "$parsed" --arg project "$launch_project" --arg head "$reviewed") || exit 1
       if [[ $pr_error != true && $same != true ]]; then
         echo "posted no agent-review: the PR's head ${live_head:0:8} moved past the reviewed head $short, whose check would not count"
       elif [[ ! $reviewed =~ ^[0-9a-fA-F]{40}$ ]]; then
         echo "posted no agent-review: $task's review names its head $reviewed by a prefix, not in full, so the reviewer App's check is not posted on the PR's head ${live_head:0:8}; a review whose brief records the full head posts it"
+      elif [[ -n $later ]]; then
+        echo "posted no agent-review: a later review of $short ended in $later, whose check stands"
       else
         posted=failure check_sha=$reviewed summary="$task's review of $short found findings"
         if [[ $verdict == pass ]]; then posted=success summary="$task's review of $short passed"; fi

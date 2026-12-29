@@ -1093,6 +1093,27 @@ coordinator-twin: coordinator 5e7b1c04 (background, blocked, started 2025-10-22T
   assert_equal "$(jq -c 'map([.task, .kind])' <<<"$output")" '[["T3","no-worker"]]'
 }
 
+@test "a guard reviewer that is gone leaves its task no worker though a reviewer of its other project was launched later" {
+  opened T3
+  launch T3 builder 11111111
+  event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "1234567"}'
+  launch T3 reviewer 22222222
+  ledger_line --arg ts "$(minutes_ago 1)" '{ts: $ts, task: "T3", event: "review", verdict: "pass", head: "1234567", guarded: ["ci"]}'
+  event T3 'done' '{role: "reviewer", session: "22222222"}'
+  event T3 launch '{role: "reviewer", session: "33333333", worktree: "/w/1", toolkits: [], project: "proj",
+    branch: "feat/T3-work", brief: "brief-guard-review-1"}'
+  event T3 launch '{role: "reviewer", session: "44444444", worktree: "/w/2", toolkits: [], project: "other",
+    branch: "feat/T3-work", brief: "brief-review-2"}'
+  ledger_line --arg ts "$(minutes_ago 1)" '{ts: $ts, task: "T3", event: "review", verdict: "pass", head: "7654321", guarded: []}'
+  event T3 'done' '{role: "reviewer", session: "44444444"}'
+  sessions "$(session 11111111 T3-builder idle blocked)" "$(session 33333333 T3-reviewer busy working)"
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  sessions "$(session 11111111 T3-builder idle blocked)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind])' <<<"$output")" '[["T3","no-worker"]]'
+}
+
 @test "a pending ask parks a task until it is answered" {
   opened T3
   launch T3 builder 11111111
