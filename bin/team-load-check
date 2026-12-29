@@ -994,8 +994,8 @@ load_worktree() {
     if ((${#ids[@]})) && [[ ! -L $session_tmp && -d $session_tmp && -O $session_tmp ]]; then
       rm -rf -- "${session_tmp:?}" || true
     fi
-    # The session directories confine-session wrote for them and the folder of their tools' caches
-    # it made, the same way; a link or anything else in either place is left and named. A cache may
+    # The session directories confine-session wrote for them and the folder of their tools' caches,
+    # the same way; a link or anything else in either place is left and named. A cache may
     # hold a read-only tree, as Go's module cache is, so the user gets write on it first (chmod
     # changes nothing a link names).
     ((${#ids[@]})) || return 0

@@ -868,7 +868,7 @@ remove_session_tree() {
 # the user id, which sessions started before the name held it use, where anything but a directory
 # of this user's is not the task's and goes unnamed; then the session directories
 # bin/lib/confine-session wrote for them (each a session's roots and its shell program), and the
-# folder of their tools' caches it made on disk.
+# folder of their tools' caches on disk.
 session_tmp=$(session_tmp_dir "$task")
 remove_session_tree "$session_tmp" "session tmp"
 old_session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task

@@ -44,8 +44,9 @@ No MCP server and no skill.
 
 ## What it writes
 
-Nothing in the worktree and nothing under the home directory: no cache, no log and no downloaded types.
-In the temporary directory (`TMPDIR`, else `/tmp`), `tsserver` leaves Node's compile cache, `node-compile-cache/`, and each server ended by a signal, as the check below ended it, leaves an empty directory or two.
+Nothing in the worktree, and no log and no downloaded types under the home directory.
+`tsserver` leaves Node's compile cache in the folder `NODE_COMPILE_CACHE` names, which in the team's sessions is under `~/.cache/agent-team/sessions`, else in `node-compile-cache/` in the temporary directory (`TMPDIR`, else `/tmp`).
+Each server ended by a signal, as the check below ended it, leaves an empty directory or two in the temporary directory.
 
 Checked on home-pc on 2026-12-26 with `find -newer` on a stamp file, over a run of each server from its start through one `documentSymbol` call to its end:
 

@@ -16,11 +16,12 @@
 #   launch_singleton <name>      refuses while `claude agents --json --all` lists a session named
 #                                <name> in any state but stopped, naming its id.
 #   launch_settings <template> <mcp template or ""> <connectors or ""> <out settings> <out mcp>
-#                   [@<KEY>@=<value>...]
+#                   <tool env> [@<KEY>@=<value>...]
 #                                writes the session's MCP config and settings, the servers its
-#                                list names but its own denied, and the worker login's
-#                                environment when bin/lib/worker-login names one; refuses, before
-#                                writing anything, while that login is not on this machine.
+#                                list names but its own denied, <tool env> in the settings' env,
+#                                and there the worker login's environment when
+#                                bin/lib/worker-login names one; refuses, before writing
+#                                anything, while that login is not on this machine.
 #   launch_skills_off <settings> [--keep <skill>]... <directory>...
 #                                turns off, in the written settings, each of the user's personal
 #                                skills but one named as a skill of any directory given or by a
