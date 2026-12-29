@@ -20,7 +20,8 @@ Before the first launch that loads a new or changed skill of it, the coordinator
 
 - The skill's description, about 120 tokens, in the starting context of every planner and topic session.
 - Its body, about 2,000 tokens, once, in a session that draws.
-- No server or process; `look shoot` starts a headless Chromium and ends it.
+- No server or process in a session; `look shoot` starts a headless Chromium and ends it.
+- While a prototype is open for Daniel, one user unit with at most 256 MB of memory, which `look close` ends, or four hours in which no option was loaded.
 
 ## Tests
 
