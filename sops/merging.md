@@ -202,7 +202,7 @@ A change that turns out to need a file its approved scope does not name merges w
   Yes to both puts the path in the verdict's `confirmed`, with a reason of one line, which the `review` event carries.
   A path the change does not need is a finding, and one whose need is unclear is left out of `confirmed` and explained in the review.
 - Only the review that stands for the head confirms: a later review that does not name the path takes the confirmation away, and a clean catch-up keeps it, as it keeps the pass.
-  A guard review confirms nothing, nor does a review logged with no `confirmed`.
+  A guard review neither confirms a path nor takes a confirmation away, a caught-up head's too, and a review logged with no `confirmed` confirms nothing.
 - A guarded path is confirmed like any other, and its line in the merge's post says it is guarded.
 - An approval that recorded no scope holds the PR to none, so there is nothing to confirm.
 

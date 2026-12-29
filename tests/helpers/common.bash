@@ -739,7 +739,7 @@ mcp_report() {
   run -0 --separate-stderr as_launch "$2" "$TEAM_CLI" mcp --task "$1" --session "$3" < <(
     echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
     echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-    jq -cn --argjson arguments "$4" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: $arguments}}'
+    jq -c '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: .}}' <<<"$4"
   )
   # shellcheck disable=SC2154 # lines is bats' run's
   assert_equal "${#lines[@]}" 2

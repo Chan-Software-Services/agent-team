@@ -1636,15 +1636,24 @@ def reviewed_head_by($head; match):
 def reviewed_head($head): reviewed_head_by($head; same_head(.[0]; .[1]));
 def exact_reviewed_head($head): reviewed_head_by($head; exact_head(.[0]; .[1]));
 
-# The paths outside the approved plan's scope that the review standing for $head confirms the change
-# needs, as its confirmed list, {path, reason} each: the latest review of the head's reviewed_head
-# that is no guard_review, while it is a pass. None from a review with no such list, one logged
-# before reviews confirmed paths among them.
-def confirmed_paths($head):
+# The task's events without its guard reviews, which neither confirm a path nor take a confirmation
+# away.
+def without_guard_reviews:
   . as $events
+  | [range(length) | select(. as $i | $events[$i].event != "review" or ($events | guard_review($i) | not)) | $events[.]];
+
+# The head whose review confirms paths for $head: its reviewed_head with no guard review counted, so
+# for a caught-up head only a guard review was made of, the head it was made from.
+def confirming_head($head): without_guard_reviews | reviewed_head($head);
+
+# The paths outside the approved plan's scope that the review standing for $head confirms the change
+# needs, as its confirmed list, {path, reason} each: the latest review of the confirming_head that
+# is no guard review, while it is a pass. None from a review with no such list, one logged before
+# reviews confirmed paths among them.
+def confirmed_paths($head):
+  without_guard_reviews
   | reviewed_head($head) as $reviewed
-  | (first(range(length - 1; -1; -1) | . as $i | $events[$i] | select(.event == "review" and same_head(.head; $reviewed))
-      | select($events | guard_review($i) | not)) // null)
+  | ([.[] | select(.event == "review" and same_head(.head; $reviewed))] | last)
   | if .verdict? == "pass" then .confirmed // [] else [] end;
 
 # A base's rules, from GitHub's answers for it: the branch's JSON as input (branches/<base>, whose

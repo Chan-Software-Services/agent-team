@@ -377,17 +377,17 @@ fi
 # Each value is typed by the contract when it names the field, and by whether it parses as JSON
 # otherwise (typed_value in bin/lib/ledger.jq), and a url is written with its repo under its new
 # owner (canonical_event), so the checks below read the values the line will hold; ledger_append
-# then checks the event against the contract and the lifecycle table. The pairs follow --args --,
-# so a value that starts with a dash (a worker's note) is never read as an option of jq.
-typed=$(ledger_jq '
+# then checks the event against the contract and the lifecycle table. The pairs go to jq on stdin,
+# each ended by a NUL, so a value may be longer than a command line takes (a <key>-file's).
+typed=$({ ((${#pairs[@]} == 0)) || printf '%s\0' "${pairs[@]}"; } | ledger_jq '
   if $contract.kinds | has($event) | not then "unknown event kind '"'"'\($event)'"'"'; team-log --help lists the kinds" | halt_error(1) else
   field_types($contract.kinds[$event]) as $types
-  | $ARGS.positional as $pairs
+  | (split("\u0000")[:-1]) as $pairs
   | reduce range(0; $pairs | length; 2) as $i ({line: {ts: (now | todate), task: $task, event: $event}, problems: []};
       $pairs[$i] as $key | ($pairs[$i + 1] | typed_value($key; $types[$key])) as $typed
       | .line[$key] = $typed.value | .problems += ($typed.problems // []))
   | if .problems == [] then .line | canonical_event | review_sent_back else .problems | join("; ") | halt_error(1) end end' \
-  -nc --arg task "$task" --arg event "$event" --args -- "${pairs[@]}" 2>&1) || die "${typed%$'\n'}"
+  -Rsc --arg task "$task" --arg event "$event" 2>&1) || die "${typed%$'\n'}"
 
 # A park carries its cause (bin/lib/lifecycle.json's causes): a cause= given is kept; a held is
 # Daniel's hold and needs their message; a waiting on Daniel is daniel, on anyone else outside; a
@@ -593,7 +593,8 @@ if [[ $event == review ]]; then
     def lines: map("\n  " + .) | add;
     def numbered: map(tostring) | if length == 1 then first else listed end;
     def plural($n; $noun): "\($n) \($noun)\(if $n == 1 then "" else "s" end)";
-    $line.findings as $f
+    . as $line
+    | $line.findings as $f
     | $line.change as $c
     | $line.before as $b
     | $line.sent_back as $s
@@ -656,7 +657,7 @@ if [[ $event == review ]]; then
         | "confirmed lists the changed paths outside the approved scope that the change needs, each once as {path, reason} with a reason of one line:" + lines),
       ($g | arrays | [guarded_problems] | select(. != [])
         | "guarded lists the guarded areas the change touches, each one of \(guarded_areas | listed):" + lines)' \
-    -nr --arg task "$task" --arg word "${seen[verdict]:-}" --argjson line "$typed")
+    -r --arg task "$task" --arg word "${seen[verdict]:-}" <<<"$typed")
   [[ -z $problem ]] || die "$problem"
 fi
 

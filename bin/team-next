@@ -1077,7 +1077,7 @@ if [[ -n $ci ]]; then
     wait_url='' wait_head='' wait_state='' wait_since='' wait_from='' wait_project='' wait_review=''
     json_vars --ledger wait_url='checks_wait | .url' wait_head='checks_wait | .head' wait_state='checks_wait | .state' \
       wait_since='checks_wait | .since' wait_project='checks_wait_of | .project // empty' \
-      wait_review='. as $events | checks_wait_of | select(. != null) | $events[.review] | tojson' \
+      wait_review='. as $events | checks_wait_of | select(. != null) | $events[.review] | del(.confirmed) | tojson' \
       wait_from='checks_wait as $w | select($w != null and (same_head($w.head; $w.reviewed) | not))
         | [.[] | select(.event == "caught-up" and same_head(.head; $w.head))] | last | .from' <<<"$events"
     [[ -n $wait_url ]] || die "$task's latest review is not a pass on an open PR, so no checks wait for a merge"
@@ -1347,6 +1347,10 @@ if [[ -z $fill ]]; then
     -c --arg id "$report_id" --arg sent_back "$sent_back" <<<"$report") ||
     usage_error "--sent-back takes none, a JSON list or a comma list of finding numbers, got '$sent_back'"
 fi
+# The same events in a file, one a line, for the jq runs of a verdict, whose confirmed paths may be
+# longer than a command line takes: --slurpfile reads it as the array $parsed.
+parsed_file=$(team_mktemp) || exit 1
+jq -c '.[]' <<<"$parsed" >"$parsed_file"
 
 # pr_url_project <url>: the project of the task's open worktree whose repo holds the PR <url>, or
 # nothing. The PR's repo and each project's repo, owner/name, are compared in canonical form (a
@@ -1395,7 +1399,9 @@ same_def='def same($p): .event == $p.event and
 # - sender_wt, launch_project, sender_ticket, sender_session: the worktree, as a local path, the
 #   project, the ticket (a ticket worktree's builder's) and the session of the launch of the session
 #   the report's done or paused names (a launch of null's when it names none).
-# - review: the report's pending review, or null.
+# - review: the report's pending review less its confirmed paths, which only the ledger's line needs
+#   and which may be longer than a command line takes, or null.
+# - review_at: the index of the event that holds that review, or null.
 launch_def='def sender_launch: ($parsed | map(select(.event == "done" or .event == "paused")) | first | .session | tostring) as $session
   | map(select(.event == "launch" and .session == $session)) | last
   | . + {worktree: (.worktree | local_path($home))};'
@@ -1407,7 +1413,7 @@ held_prog="$same_def"' . as $events
        | {event: $p, at: ([range(if $p.report_id then 0 else $anchor + 1 end; $events | length)
            | select($events[.] | same($p))] | first)}]}'
 kind='' back='' held='' briefs='' sender_wt='' launch_project=''
-sender_ticket='' sender_session='' review=''
+sender_ticket='' sender_session='' review='' review_at=''
 json_vars --ledger kind='$parsed as $p | {"ticket-done": "DONE <NN>", pr: "PR", "review-ready": "DONE review-ready",
       "merged-base": "DONE merged", verdict: "DONE \($report.pending[0].verdict)", gate: "DONE gate", done: "DONE",
       paused: "PAUSED", question: "QUESTION", blocked: "BLOCKED", "allowed-way": "BLOCKED",
@@ -1423,8 +1429,10 @@ json_vars --ledger kind='$parsed as $p | {"ticket-done": "DONE <NN>", pr: "PR", 
   sender_wt="$launch_def sender_launch | .worktree | tostring" \
   launch_project="$launch_def sender_launch | .project // empty" \
   sender_ticket="$launch_def sender_launch | .ticket // empty" sender_session="$launch_def sender_launch | .session // empty" \
-  review='$parsed | map(select(.event == "review")) | first | tojson' \
-  -- --argjson report "$report" --argjson parsed "$parsed" <<<"$events"
+  review='$parsed | map(select(.event == "review")) | first | del(.confirmed) | tojson' \
+  review_at="($held_prog) | [.events[] | select(.event.event == \"review\") | .at] | first | tojson" \
+  -- --argjson report "$(jq -c '{kind, pending: [.pending[]? | {verdict}]}' <<<"$report")" \
+  --slurpfile parsed "$parsed_file" <<<"$events"
 
 # Whether a launch of the task read brief-<name>: brief_launched <name>
 brief_launched() {
@@ -1490,10 +1498,11 @@ fi
 # then returns the done tickets' worktrees (return_done_tickets); a second call does nothing.
 # Each event is read as its kind, whether it is held (held, missing or nothing), its count of
 # fields and its key=value fields, NUL-separated, in one jq run. A reviewer's done from a report
-# shows no review or target: its review is the next line's.
+# shows no review or target: its review is the next line's. A review's confirmed goes to team-log in
+# a file, since its paths may be longer than a command line takes.
 events_logged=''
 log_events() {
-  local records i n name fields
+  local records i j n name fields logged confirmed
   [[ -z $events_logged ]] || return 0
   events_logged=1
   mapfile -d '' -t records < <(jq -j 'def shown: if .report_id then del(.review, .target) else . end | del(.ts, .task, .event, .report_id);
@@ -1510,7 +1519,15 @@ log_events() {
     elif [[ ${records[i + 1]} == missing ]]; then
       die "teamd recorded report $report_id, but $task's ledger holds no $name of it: ${fields[*]}"
     else
-      sibling team-log "$task" "$name" "${fields[@]}" || exit
+      logged=("${fields[@]}") confirmed=''
+      for j in "${!logged[@]}"; do
+        [[ ${logged[j]} == confirmed=* ]] || continue
+        confirmed=$(team_mktemp) || exit 1
+        printf '%s\n' "${logged[j]#*=}" >"$confirmed"
+        logged[j]=confirmed-file=$confirmed
+      done
+      sibling team-log "$task" "$name" "${logged[@]}" || exit
+      [[ -z $confirmed ]] || team_tmp_rm "$confirmed"
       echo "logged $name ${fields[*]}"
     fi
   done
@@ -2347,7 +2364,7 @@ record_notes() {
   local at file out rc said
   at=$(task_event_array "$task" | ledger_jq '. as $all | ('"$held_prog"')
     | .events[] | select(.event.event == "review") | $all[.at] | select([queued_notes] != []) | .ts' \
-    -r --argjson parsed "$parsed") || exit 1
+    -r --slurpfile parsed "$parsed_file") || exit 1
   [[ -n $at ]] || return 0
   file=$(round_findings_file absolute)
   # A pass's notes are of every round, which review.md holds; a rereview*.md holds its own alone.
@@ -2390,9 +2407,8 @@ findings_look() {
       fields=("url=$pr_url" "head=$look_head" outcome=failed look=true "failed=$(jq -c 'map({name, class, kind, link, step})' <<<"$own")")
       # A rerun of the same report logs the look once: a ci look of this head after the review
       # the ledger already held.
-      logged=$(jq -r --argjson held "$held" --arg url "${pr_url%/}" --arg head "$look_head" '
-        ([$held.events[] | select(.event.event == "review") | .at] | first) as $at
-        | select($at != null) | any(.[$at + 1:][]; .event == "ci" and .look == true
+      logged=$(jq -r --argjson at "$review_at" --arg url "${pr_url%/}" --arg head "$look_head" '
+        select($at != null) | any(.[$at + 1:][]; .event == "ci" and .look == true
           and (.url | rtrimstr("/")) == $url and (.head | startswith($head) or ($head | startswith(.head))))' <<<"$events")
       if [[ $logged == true ]]; then
         echo "already logged ci ${fields[*]}"
@@ -2542,8 +2558,7 @@ design_pause() {
   pause=$(ledger_jq '. as $events
     | def sent_widening: (.sent_back // []) as $s | [(.widening // [])[] | select(IN($s[]))];
       def and_list: map(tostring) | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end;
-    ([$held.events[] | select(.event.event == "review") | .at] | first) as $at
-    | [project_reviews($project)[] | select($at == null or . < $at)] as $before
+    [project_reviews($project)[] | select($at == null or . < $at)] as $before
     | ($before | last | if . == null then null else $events[.] end) as $prev
     | ($review | sent_widening) as $w
     | (($prev // {}) | sent_widening) as $p
@@ -2559,7 +2574,7 @@ design_pause() {
        answer: ($events | numbered_answer($id; 5)),
        areas: [($review.guarded // [])[] | select(IN("guardrails", "permissions", "secrets"))],
        project: (if $project != "" then $project else [$events[] | select(.event == "opened")] | first | .project // "" end)}' \
-    -c --argjson review "$review" --argjson held "$held" --arg project "$launch_project" <<<"$events") || exit 1
+    -c --argjson review "$review" --argjson at "$review_at" --arg project "$launch_project" <<<"$events") || exit 1
   json_vars k=.k id=.id churn=.churn asked=.asked open=.open answer=.answer areas='.areas | tojson' \
     project=.project <<<"$pause" || exit 1
   # A project without design_watch keeps the churn line, which leaves the decision to the

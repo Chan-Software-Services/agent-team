@@ -603,6 +603,27 @@ reviewed_from() {
   merges_by_itself
 }
 
+@test "a guard review of a caught-up head leaves the confirmation of the head it was made from, while git shows that catch-up clean" {
+  caught_up_default base
+  files src/tooling.py docs/tooling.md
+  head=$approved confirmed docs/tooling.md "the page documents the flag"
+  reviewed_from reviewer-1
+  passed "$head"
+  reviewed_from guard-review-1
+  merges_by_itself
+}
+
+@test "a guard review of a caught-up head whose merge is not clean carries no confirmation to it" {
+  caught_up_default base evil
+  files src/tooling.py docs/tooling.md
+  head=$approved confirmed docs/tooling.md "the page documents the flag"
+  reviewed_from reviewer-1
+  passed "$head"
+  reviewed_from guard-review-1
+  refused "the head ${head:0:7} does not stand on the review of ${approved:0:7}, which team-catch-up made it from: ${head:0:7} changes more than the merge of its parents" \
+    "$(refusal_foot)"
+}
+
 @test "a PR with thousands of files outside the scope gets its answer, not an argument list too long" {
   local paths=()
   mapfile -t paths < <(printf 'docs/a-directory-with-a-long-name/another-long-name/page-%s.md\n' {1..3000})

@@ -777,6 +777,17 @@ fetch_pr() {
   fi
   [[ $fetched == ok ]]
 }
+# A gate reason unless <reviewed>, whose review the head stands on, is the head, or git shows that
+# the head, which team-catch-up made from it, adds clean merges of the base alone: the ledger's word
+# is checked, never trusted: stands_on <reviewed>
+stands_on() {
+  ! ledger_jq 'same_head($a; $b)' -ne --arg a "$1" --arg b "$head" >/dev/null || return 0
+  if ! fetch_pr; then
+    later gate_reasons "the head ${head:0:7} cannot be fetched into $primary to check it against the review of ${1:0:7}, which team-catch-up made it from: $fetch_error"
+  elif ! clean_base_merges "$primary" "$1" "$head" "origin/$base" >"$scratch/clean"; then
+    gate_reasons+=("the head ${head:0:7} does not stand on the review of ${1:0:7}, which team-catch-up made it from: $(<"$scratch/clean")")
+  fi
+}
 
 # The bar the PR's project is held to (own_bar): false; the team's own ({"own": true}) with the
 # reviewer App's id, null while it is off; or a project whose agent-review the App posts beside it
@@ -946,16 +957,8 @@ if [[ -n $approval ]]; then
     if [[ -n $task_branch && $branch != "$task_branch" ]]; then
       gate_reasons+=("PR #$number comes from $branch, not $task_branch, $task's branch for $project")
     fi
-    # A head team-catch-up made stands on the review of the head it was made from only while git
-    # shows it adds clean merges of the base alone: the ledger's word is checked, never trusted.
     reviewed=$(ledger_jq 'reviewed_head($head)' -r --arg head "$head" <<<"$events") || jq_failed $?
-    if ! ledger_jq 'same_head($a; $b)' -ne --arg a "$reviewed" --arg b "$head" >/dev/null; then
-      if ! fetch_pr; then
-        later gate_reasons "the head ${head:0:7} cannot be fetched into $primary to check it against the review of ${reviewed:0:7}, which team-catch-up made it from: $fetch_error"
-      elif ! clean_base_merges "$primary" "$reviewed" "$head" "origin/$base" >"$scratch/clean"; then
-        gate_reasons+=("the head ${head:0:7} does not stand on the review of ${reviewed:0:7}, which team-catch-up made it from: $(<"$scratch/clean")")
-      fi
-    fi
+    stands_on "$reviewed"
     rc=0
     pr_file_reasons "$scratch" "$project" "$repo" "$number" "$(jq -r '.changedFiles // "unknown number of"' "$scratch/pr")" || rc=$?
     ((rc != 2)) || jq_failed
@@ -971,6 +974,11 @@ if [[ -n $approval ]]; then
       line=$(jq -r '.reasons[]' <<<"$outside")
       if [[ -n $line ]]; then gate_reasons+=("$line"); fi
       confirmed=$(jq -c .confirmed <<<"$outside")
+      # A confirmation can come from an earlier head than the review: a guard review gives none.
+      if [[ $confirmed != '[]' ]]; then
+        confirming=$(ledger_jq 'confirming_head($head)' -r --arg head "$head" <<<"$events") || jq_failed $?
+        [[ $confirming == "$reviewed" ]] || stands_on "$confirming"
+      fi
     fi
   fi
 fi
