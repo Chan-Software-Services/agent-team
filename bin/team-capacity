@@ -1653,16 +1653,16 @@ read_samples() {
     capacity_samples([inputs])' >"$work/samples.json"
 }
 
-# What an admission judges from, but for the level and what another admission writes, read before
-# capacity.lock is taken, so that on a slow machine none of it holds another admission up: the
-# stored readings' samples ($work/samples.json), a reading taken first when the newest is over 10
-# minutes old; the estimates ($work/costs.json), the registry, whose read may build the team binary,
-# read only for a stack or when a stored reading holds a running one; with a session admission in
-# admitted.json, the launches ($work/launches.json) and the session list ($work/sessions.json, null
-# without one or when it cannot be read); and the machine's name into the caller's machine. When the
-# samples were last read is read_samples's samples_read_at, which decide counts an admission's 10
-# minutes to. What another admission writes, admitted.json, the run table and the last pass, and the
-# level are read under the lock.
+# What an admission judges from, but for the level, what another admission writes and, for --entry,
+# the machine's memory and pressure, read before capacity.lock is taken, so that on a slow machine
+# none of it holds another admission up: the stored readings' samples ($work/samples.json), a
+# reading taken first when the newest is over 10 minutes old; the estimates ($work/costs.json), the
+# registry, whose read may build the team binary, read only for a stack or when a stored reading
+# holds a running one; with a session admission in admitted.json, the launches ($work/launches.json)
+# and the session list ($work/sessions.json, null without one or when it cannot be read); and the
+# machine's name into the caller's machine. When the samples were last read is read_samples's
+# samples_read_at, which decide counts an admission's 10 minutes to. What another admission writes,
+# admitted.json, the run table and the last pass, and the level are read under the lock.
 admission_inputs() {
   local read=false sessions=null
   # The reading comes before the lock too: it takes sample.lock and then capacity.lock, to read the
