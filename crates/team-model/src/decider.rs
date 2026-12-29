@@ -331,7 +331,7 @@ const DESIGN_PAUSE: &str = "design-";
 const HEAD_LEN: usize = 8;
 const FILE_LINE: &str = "File:";
 const NO_REASON: &str = "no";
-const PERMANENT: &str = "permanent:";
+pub(crate) const PERMANENT: &str = "permanent:";
 const PLAN_FILES: [&str; 3] = ["plan.md", "spec.md", "scope.txt"];
 
 #[derive(Debug, Clone, Copy)]

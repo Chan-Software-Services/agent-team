@@ -234,6 +234,17 @@ fn the_packet_of_one_question_of_a_round_holds_it_alone_and_the_consult_it_cites
 }
 
 #[test]
+fn the_packet_of_a_question_keeps_the_mark_of_a_permanent_entry_its_consult_quotes() {
+    let served = serve();
+    let quoted = "\nPreferences:\n- P4 [all] permanent: Ship no splash screen. (\"never a splash screen\", 2026-11-02, 1001)\n";
+    let judged = CHOOSE.replace("\nEvidence:\n", &format!("{quoted}\nEvidence:\n"));
+    let reference = served.record(&judged, CHOOSE_VERDICT);
+    let asked = format!("{ONE_QUESTION}Consult: {reference} recommends A\n");
+    let packet = served.packet("T830", &asked, None).expect("a packet");
+    assert!(packet.contains(quoted), "{packet}");
+}
+
+#[test]
 fn a_packet_is_refused_for_a_task_never_opened_and_a_question_the_file_lacks() {
     let served = serve();
     let round = "**Q1** - **Log**: Which log is kept?\n**Q2** - **Store**: Which store?\n";

@@ -17,7 +17,7 @@ use team_model::ids::{ActKey, AskId, DoorRef, TEAM_TASK, TaskId, Ts};
 use team_model::lease::PREFERENCES;
 use team_model::preference::{
     ASK_PREFIX, Content, FILE, Listed, PreferenceId, Proposal, question, read_answer,
-    read_proposals, record_file, shown_text,
+    read_proposals, record_file,
 };
 use team_model::verify::ReadKind;
 use team_platform::Platform;
@@ -532,11 +532,7 @@ fn emptied(held: &Preferences, id: &AskId) -> String {
 fn summary(held: &Preferences, proposal: &Proposal) -> String {
     match proposal {
         Proposal::Enter(content) => {
-            format!(
-                "[{}] {}",
-                content.projects.join(", "),
-                shown_text(&content.text, content.permanent)
-            )
+            format!("[{}] {}", content.projects.join(", "), content.shown_text())
         }
         Proposal::Retire(old) => held.content(*old).map_or_else(
             || format!("Retire {old}"),
@@ -544,7 +540,7 @@ fn summary(held: &Preferences, proposal: &Proposal) -> String {
                 format!(
                     "[{}] Retire {old}: {}",
                     content.projects.join(", "),
-                    shown_text(&content.text, content.permanent)
+                    content.shown_text()
                 )
             },
         ),

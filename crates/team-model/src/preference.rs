@@ -3,6 +3,7 @@ use std::fmt;
 
 use toml::{Table, Value};
 
+use crate::decider::PERMANENT;
 use crate::event::PreferenceTopic;
 use crate::proof::date_ok;
 
@@ -321,7 +322,6 @@ const CONTENT_KEYS: &[&str] = &[
     "replaces",
     "permanent",
 ];
-const PERMANENT_MARK: &str = "permanent:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PreferenceId(u32);
@@ -362,6 +362,13 @@ pub struct Content {
     pub source: String,
     pub replaces: Option<PreferenceId>,
     pub permanent: bool,
+}
+
+impl Content {
+    #[must_use]
+    pub fn shown_text(&self) -> String {
+        shown_text(&self.text, self.permanent)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -423,7 +430,7 @@ impl fmt::Display for Fault {
             ),
             Fault::MarkedText => write!(
                 formatter,
-                "text starts with \"{PERMANENT_MARK}\", the mark that permanent = true writes"
+                "text starts with \"{PERMANENT}\", the mark that permanent = true writes"
             ),
             Fault::Topic(found) => write!(
                 formatter,
@@ -545,7 +552,7 @@ fn permanent(table: &Table) -> Result<bool, Fault> {
 }
 
 fn unmarked(text: String) -> Result<String, Fault> {
-    if text.starts_with(PERMANENT_MARK) {
+    if text.starts_with(PERMANENT) {
         Err(Fault::MarkedText)
     } else {
         Ok(text)
@@ -694,7 +701,7 @@ pub fn entry_line(id: &str, projects: &[String], text: &str, said: &str, source:
 #[must_use]
 pub fn shown_text(text: &str, permanent: bool) -> String {
     if permanent {
-        format!("{PERMANENT_MARK} {text}")
+        format!("{PERMANENT} {text}")
     } else {
         text.to_owned()
     }
@@ -711,7 +718,7 @@ pub fn record_line(id: PreferenceId, content: &Content) -> String {
     entry_line(
         &id.to_string(),
         &content.projects,
-        &shown_text(&content.text, content.permanent),
+        &content.shown_text(),
         &content.said,
         &content.source,
     )
@@ -783,17 +790,14 @@ fn entry_lines(listed: &Listed<'_>) -> String {
     match listed.proposal {
         Proposal::Enter(content) => {
             let replaced = match (content.replaces, listed.old) {
-                (Some(id), Some(old)) => format!(
-                    "   It replaces {id}: {}\n",
-                    shown_text(&old.text, old.permanent)
-                ),
+                (Some(id), Some(old)) => format!("   It replaces {id}: {}\n", old.shown_text()),
                 (Some(id), None) => format!("   It replaces {id}.\n"),
                 (None, _) => String::new(),
             };
             format!(
                 "{number}. {} {}\n{replaced}   {}\n",
                 shown_projects(&content.projects),
-                shown_text(&content.text, content.permanent),
+                content.shown_text(),
                 words_line(content)
             )
         }
@@ -801,7 +805,7 @@ fn entry_lines(listed: &Listed<'_>) -> String {
             Some(old) => format!(
                 "{number}. {} Retire {id}: {}\n",
                 shown_projects(&old.projects),
-                shown_text(&old.text, old.permanent)
+                old.shown_text()
             ),
             None => format!("{number}. Retire {id}.\n"),
         },
