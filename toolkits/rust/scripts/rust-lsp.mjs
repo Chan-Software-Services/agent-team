@@ -24,8 +24,8 @@
 //     lookup starts it again. One whose later load fails keeps the workspace it had, and goes on.
 //     The limit: with no Cargo.toml in the session's directory or above it, rust-analyzer loads
 //     the project of each child directory and reports the same failure when only one of them does
-//     not load. The lookups in all of them are then refused until each one loads, though
-//     rust-analyzer alone would answer in those that did.
+//     not load. The lookups in all of them, but for a file's symbols, are then refused until each
+//     one loads, though rust-analyzer alone would answer in those that did.
 //   - rust-analyzer ends by itself. The next lookup starts it again.
 // A rust-analyzer whose first load has not ended 30 minutes after its start is ended too.
 // When rust-analyzer ends before it has answered the session's own initialize request, so does
