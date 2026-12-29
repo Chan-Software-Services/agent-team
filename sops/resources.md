@@ -301,7 +301,7 @@ A worker launch and a stack each start only when their learned cost fits the lev
 No launch reserves CPU: the slice's quota holds what the team uses, and new work alone also waits while the machine's cores are full ("Full cores" below).
 
 `team-capacity admit --kind <kind> [--task T<n>]` decides under an exclusive lock, `~/.local/state/agent-team/capacity.lock`, so two launches never both take the last room.
-What it judges from, but for the run table, the level and the admissions kept, is read before it takes the lock, so that on a slow machine none of that holds another admission up: the load, the week, the stored readings, with a reading taken first when the newest is over 10 minutes old, as `status` does, the estimates, and, with a session admission kept, the launches and the session list.
+What it judges from, but for the run table, the level and the admissions kept, is read before it takes the lock, so that on a slow machine none of that holds another admission up: the load, the week, the stored readings, with a reading taken first when the newest is over 10 minutes old, as `status` does, the estimates, and, with a session admission within its 10 minutes, the launches and the session list.
 Under the lock it reads the run table, the level and the admissions kept, judges by them and by what it read before, and writes the admission, so what another admission wrote meanwhile is reserved.
 It reads the ledger to judge new work only when the cores are full and the kind is a session with a `--task`, also before the lock.
 Nothing is built under the lock, and nothing a holder starts keeps it.
@@ -323,7 +323,7 @@ A lock still held after 2 minutes is exit 75 for `release` and for `admit` alike
 An admission, `--dry-run` and `--entry` included, gives the `jq` programs that read the run table and judge 30 seconds from taking the lock: with one still running then, or to be started after, it lets the lock go, keeps no admission and exits 75, with `team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of 30 s; nothing was admitted, try again` on stderr.
 The bound does not cut short the `flock` that asks each run table entry whether it is held, `--entry`'s read of the memory and pressure, or the writes after a judgment, so a hold can pass 30 seconds by what those take.
 An admission nobody releases still ends 10 minutes after it was made, as before, though `admit` counts those 10 minutes to when it read the stored readings, not to when it got the lock, so that a long wait for the lock drops none made after a fresh reading.
-For that, an admission's write keeps each entry in `capacity/admitted.json` for an hour past its 10 minutes, though it reserves nothing to one that reads it then, and `release` removes such an entry and answers `no admission`.
+For that, an admission's write keeps each entry in `capacity/admitted.json` that it does not release for a stopped session until an hour past its 10 minutes, though it reserves nothing to one that reads it then, and `release` removes such an entry and answers `no admission`.
 
 Who asks:
 

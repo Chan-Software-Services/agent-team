@@ -346,24 +346,24 @@
 #          What it judges from, but for the run table, the level and admitted.json, is read before
 #          the lock is taken, so that on a slow machine none of it holds another admission up: the
 #          load, the week, the stored readings, with a reading taken first when the newest is over
-#          10 minutes old, as status does, the estimates, with a session admission kept the
-#          launches and the session list, and, for a stack or a stored reading that holds a running
-#          one, the project registry, through the team binary, which team_cli_path
+#          10 minutes old, as status does, the estimates, with a session admission within its 10
+#          minutes the launches and the session list, and, for a stack or a stored reading that
+#          holds a running one, the project registry, through the team binary, which team_cli_path
 #          (bin/lib/teamd.sh) builds when it is missing or stale. Under the lock it reads the run
 #          table, and one jq program reads the level and admitted.json and judges by them and by
 #          what was read before, so what another admission wrote meanwhile is reserved. It counts
 #          an admission's 10 minutes to when the stored readings were read, not to now, so however
 #          long it then waits for the lock, one made after a reading that was under 10 minutes old
-#          then still reserves; for that, an admission's write keeps each entry for an hour past its
-#          10 minutes, though it reserves nothing to one that reads it then. The jq programs that
-#          read the run table and judge have 30 seconds from taking the lock: with one still running
-#          then, or to be started after, the admission lets the lock go, keeps no admission and
-#          exits 75, "team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of
-#          30 s; nothing was admitted, try again". The bound cuts nothing else short there, such as
-#          the flock that asks each run table entry whether it is held, --entry's read of the memory
-#          and pressure, and the writes after a judgment, so a hold can pass 30 seconds by what
-#          those take. No program the work under the lock starts is given its descriptor, so none of
-#          those keeps it past its holder.
+#          then still reserves; for that, an admission's write keeps each entry it does not release
+#          for a stopped session until an hour past its 10 minutes, though it reserves nothing to
+#          one that reads it then. The jq programs that read the run table and judge have 30 seconds
+#          from taking the lock: with one still running then, or to be started after, the admission
+#          lets the lock go, keeps no admission and exits 75, "team-capacity: held
+#          ~/.local/state/agent-team/capacity.lock past its bound of 30 s; nothing was admitted, try
+#          again". The bound cuts nothing else short there, such as the flock that asks each run
+#          table entry whether it is held, --entry's read of the memory and pressure, and the writes
+#          after a judgment, so a hold can pass 30 seconds by what those take. No program the work
+#          under the lock starts is given its descriptor, so none of those keeps it past its holder.
 #          The week is Claude Code's seven_day usage window, read as team-quota status --json's
 #          week, and not at all when quota_reserve is 100. It is held
 #          while a fresh reading of a window that has not reset has its use at or over
@@ -402,12 +402,12 @@
 #          the run table and the last pass, so an entry already admitted, or one not exclusive that
 #          a fresh pass left waiting, is answered with no reading. For a pass it lets the lock go,
 #          reads what admit reads before the lock but the load and the week (the reading it takes
-#          when the newest is over 10 minutes old, the estimates, with a session admission kept the
-#          launches and the session list, and, with a stored reading that holds a running stack, the
-#          registry), takes the lock again and asks once more, under admit's 30 second bound. It
-#          exits 0 when the entry is admitted, 75 when not now, the reason on stderr, 69 at level
-#          none, the reason on stderr, and 1 when it cannot judge: above level none with no reading
-#          ("no reading of the
+#          when the newest is over 10 minutes old, the estimates, with a session admission within
+#          its 10 minutes the launches and the session list, and, with a stored reading that holds a
+#          running stack, the registry), takes the lock again and asks once more, under admit's 30
+#          second bound. It exits 0 when the entry is admitted, 75 when not now, the reason on
+#          stderr, 69 at level none, the reason on stderr, and 1 when it cannot judge: above level
+#          none with no reading ("no reading of the
 #          machine's load, so no share to admit <kind> by: team-capacity sample says why it takes
 #          none"), or with no live waiting or admitted entry of that id ("the run table holds no
 #          live entry <id>", "the entry <id> is queued, so it is not waiting for memory"). An entry
@@ -1438,7 +1438,7 @@ session_list() {
 
 # The ledger's launch events of the last 15 minutes into $work/launches.json, [] with no ledger to
 # read: each one a kept admission can pair with (admission_launches) is among them, since an
-# admission is kept 10 minutes.
+# admission reserves only 10 minutes.
 read_launches() {
   local ledger=$TEAM_HOME/ledger.jsonl
   echo '[]' >"$work/launches.json"
@@ -1654,16 +1654,16 @@ read_samples() {
     capacity_samples([inputs])' >"$work/samples.json"
 }
 
-# What an admission judges from, but for the level, what another admission writes and, for --entry,
-# the machine's memory and pressure, read before capacity.lock is taken, so that on a slow machine
-# none of it holds another admission up: the stored readings' samples ($work/samples.json), a
-# reading taken first when the newest is over 10 minutes old; the estimates ($work/costs.json), the
-# registry, whose read may build the team binary, read only for a stack or when a stored reading
-# holds a running one; with a session admission in admitted.json, the launches ($work/launches.json)
-# and the session list ($work/sessions.json, null without one or when it cannot be read); and the
-# machine's name into the caller's machine. When the samples were last read is read_samples's
-# samples_read_at, which decide counts an admission's 10 minutes to. What another admission writes,
-# admitted.json, the run table and the last pass, and the level are read under the lock.
+# What admission_inputs reads before capacity.lock is taken, so that on a slow machine none of it
+# holds another admission up: the stored readings' samples ($work/samples.json), a reading taken
+# first when the newest is over 10 minutes old; the estimates ($work/costs.json), the registry,
+# whose read may build the team binary, read only for a stack or when a stored reading holds a
+# running one; with a session admission in admitted.json still within its 10 minutes, the launches
+# ($work/launches.json) and the session list ($work/sessions.json, null without one or when it
+# cannot be read); and the machine's name into the caller's machine. When the samples were last read
+# is read_samples's samples_read_at, which decide counts an admission's 10 minutes to. What another
+# admission writes, admitted.json, the run table and the last pass, the level and, for --entry, the
+# machine's memory and pressure are read under the lock.
 admission_inputs() {
   local read=false sessions=null
   # The reading comes before the lock too: it takes sample.lock and then capacity.lock, to read the
@@ -1744,7 +1744,7 @@ admit() {
   fi
   WEEK=null
   [[ $kind != session:* ]] || read_week
-  # Two admission ids, 12 hex digits each, the second for a clash of the first with a kept one.
+  # Two admission ids, 12 hex digits each, the second for a clash of the first with one in the file.
   if [[ $dry_run != true ]]; then
     new_ids=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
     [[ $new_ids =~ ^[0-9a-f]{24}$ ]] || die "could not read 12 random bytes from /dev/urandom for an admission id"
