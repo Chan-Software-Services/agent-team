@@ -188,7 +188,7 @@ logged ci-rerun url=$url head=$sha check=smoke-shards (2) run=7 job=11
 logged ci-rerun url=$url head=$sha check=test-shards (1) run=8 job=20
 logged ci-rerun url=$url head=$sha check=e2e run=9 job=30
 logged ci url=$url head=$sha outcome=passed
-merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green"
+merge: $url at $sha, agent-review success, checks green"
   # One rerun a run: a run's one job by its id, two of one run as its failed jobs (GitHub reruns
   # no job of a run already running again), a lost status as the whole run, as team-ci-wait says.
   assert_equal "$(rerun_calls)" '["run","rerun","7","--failed","--repo","owner/proj"]
@@ -421,15 +421,16 @@ launched T7-builder c0000001"
   sends_verdict reviewer pass "$url"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   reruns_on_github "$sha"
-  # Daniel's hold logged while the checks went green: no ci, no merge line.
-  ci_ends passed
+  # Daniel's hold logged while the checks failed as infrastructure: nothing is rerun.
+  ci_ends "$(infra "test-shards (1)" never-started 8 20)" passed
   during_wait held '{reason: "Daniel: not now", cause: "daniel-hold", message: "1563000000000000044"}'
   run_bin -1 --separate-stderr team-next T7 --ci
   assert_equal "$output" ""
   assert_contains "$stderr" "T7 is on Daniel's hold since 2026-11-01T10:00:00Z (held-1): Daniel: not now"
+  assert_equal "$(rerun_calls)" ""
   assert_equal "$(ci_logged)" ""
   event resumed '{id: "held-1", message: "1563000000000000046"}'
-  # An ask logged while the checks failed as infrastructure: nothing is rerun.
+  # An ask logged while they did: the same.
   ci_ends "$(infra "test-shards (1)" never-started 8 20)" passed
   during_wait asked '{id: "scope", text: "Which scope?"}'
   run_bin -1 --separate-stderr team-next T7 --ci
@@ -446,12 +447,13 @@ launched T7-builder c0000001"
   assert_contains "$stderr" "T7's latest review is not a pass on an open PR, so no checks wait for a merge"
   assert_equal "$(ci_logged)" ""
   [[ ! -e $TEAM_HOME/tasks/T7/ci-${sha:0:8}.md ]]
-  # A new pass of the head logged meanwhile: the merge line takes its guarded areas.
+  # A new pass of the head logged meanwhile: the gates are read from its counts.
   review_logged pass "$sha" '[]'
   ci_ends passed
-  during_wait review "{verdict: \"pass\", head: \"$sha\", findings: {blocking: 0}, guarded: [\"ci\"]}"
+  during_wait review "{verdict: \"pass\", head: \"$sha\", guarded: [],
+    findings: {blocking: 0, correctness: 1, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}}"
   run_bin -0 --separate-stderr team-next T7 --ci
-  assert_equal "$(tail -n 1 <<<"$output")" "merge ask: $url at $sha, agent-review success, checks green; the review found guarded areas: ci, so the default word does not hold"
+  assert_equal "$(tail -n 1 <<<"$output")" "merge held: $url at $sha, agent-review success, checks green; the latest review of the head ${sha:0:7}, at 2026-11-01T10:00:00Z, counted 1 correctness finding: fix each and have the head reviewed again"
   # A catch-up logged meanwhile moves the wait to its merge: arm it again.
   review_logged pass "$sha" '[]'
   ci_ends passed
@@ -503,13 +505,13 @@ proposed_by_hand() {
   proposed_by_hand other-t7-review-notes other T7 2026-11-05T10:00:00Z "- Note 4 (before): another project's."
   ci_wait_ends passed "$sha"
   run_bin -0 --separate-stderr team-next T7 --ci
-  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green; plain notes queued in proposals proj-t7-review-notes, proj-t7-review-notes-2, proj-t7-review-notes-10: n5 **note**: five.; n3 **note**: ${ninety}…; n8 eight.; n11 eleven.; n9 nine.; say so in the ask"
+  assert_equal "$(tail -n 1 <<<"$output")" "merge: $url at $sha, agent-review success, checks green; plain notes queued in proposals proj-t7-review-notes, proj-t7-review-notes-2, proj-t7-review-notes-10: n5 **note**: five.; n3 **note**: ${ninety}…; n8 eight.; n11 eleven.; n9 nine.; tell Daniel of them when you tell them of the merge, in your post to the task's thread with team post T7 --file <text>"
   # Once the first proposal is dropped, its findings are no longer said.
   event proposal-dropped '{task: "team", proposal: "proj-t7-review-notes", reason: "gone"}'
   teamd_test_stop
   ci_wait_ends passed "$sha"
   run_bin -0 --separate-stderr team-next T7 --ci
-  assert_contains "$(tail -n 1 <<<"$output")" "checks green; plain notes queued in proposals proj-t7-review-notes-2, proj-t7-review-notes-10: n8 eight.; n11 eleven.; n9 nine.; say so in the ask"
+  assert_contains "$(tail -n 1 <<<"$output")" "checks green; plain notes queued in proposals proj-t7-review-notes-2, proj-t7-review-notes-10: n8 eight.; n11 eleven.; n9 nine.; tell Daniel of them"
 }
 
 @test "a second --ci while one waits on the task's checks says so and ends, waiting on nothing" {
@@ -529,7 +531,7 @@ proposed_by_hand() {
   assert_equal "$(ci_logged)" ""
   # Once that one ended, the next one waits.
   run_bin -0 --separate-stderr team-next T7 --ci
-  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green"
+  assert_equal "$(tail -n 1 <<<"$output")" "merge: $url at $sha, agent-review success, checks green"
 }
 
 @test "--ci takes no other option, and --help documents it, the pass's arm line and the round on failed checks" {
@@ -548,7 +550,7 @@ proposed_by_hand() {
   assert_contains "$output" "sent findings back, or a ci of outcome failed on a PR of its repo, or naming"
   assert_contains "$output" "with infrastructure and roll-up failures alone: reruns each never-started,"
   assert_contains "$output" "so once a check and head until Daniel's word re-arms it after the blocked"
-  assert_contains "$output" "writes to GitHub are the reviewer App's check at a verdict and --ci's reruns."
+  assert_contains "$output" "writes to GitHub are the reviewer App's check at a verdict, --ci's reruns, and the merge"
 }
 
 @test "after the new PR's report, a pass on it and --ci read the new PR, not the one it replaced" {

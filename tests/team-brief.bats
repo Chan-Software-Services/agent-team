@@ -87,9 +87,9 @@ open_two_projects() {
     '{project: "home", branch: "chore/T5-import-planning", base: "main", base_sha: "644a76b", worktree: $wt}')"
 }
 
-# The brief templates of this checkout, one name per line.
+# The brief templates of this checkout, one name per line: guards.md is a partial beside them.
 templates() {
-  find "$REPO_ROOT/templates/briefs" -maxdepth 1 -name '*.md' -printf '%f\n' | sed 's/\.md$//' | sort
+  find "$REPO_ROOT/templates/briefs" -maxdepth 1 -name '*.md' ! -name guards.md -printf '%f\n' | sed 's/\.md$//' | sort
 }
 
 # A copy of this checkout's bin/ whose templates/briefs/ holds only the test's own templates.
@@ -129,14 +129,27 @@ names_fix() {
   echo "- A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold."
 }
 
+# The review and rereview briefs' bullet on the guarded areas, for the task directory <dir>, which
+# follows a first review's names_fix: guards <dir>.
+guards() {
+  echo "- For a change that touches a guarded area, \`$1/review.md\` holds a \`## Guards\` section that says, for each area, what the change lets through that was refused before, who could use it, and what still stops them, or \"nothing\"; for a change with none, no section.
+  An answer that is a hole is a finding of the usual kind."
+}
+
+# The review and rereview briefs' line on a role prompt that grows, which ends their section on the
+# instruction files; a verify brief has none.
+role_growth() {
+  echo "On agent-team, a role prompt under \`roles/\` that the change grows by anything but a line Daniel approved for that prompt in a plan is \`blocking\` (\`$REPO_ROOT/sops/coordinator-manual.md\`, \"What holds a cap down\")."
+}
+
 # The verdict report's clause for the check boxes a PR's review passed, and the rule's line after
 # it.
 checks_clause() {
-  echo "; \`checks\` the exact command of each check box (\`\` - [ ] check: \`<command>\` \`\`) under the PR body's \`## Before the merge word\` that you read and passed, empty for none and with a \`findings\` verdict"
+  echo "; \`checks\` the exact command of each check box (\`\` - [ ] check: \`<command>\` \`\`) under the PR body's \`## Before the merge\` that you read and passed, empty for none and with a \`findings\` verdict"
 }
 
 checks_rule() {
-  echo "  A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them) on a head whose review names no guarded area, which the default word may merge, is a \`note: security\` finding and stays out of \`checks\`."
+  echo "  A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them), whatever the change touches, is a \`note: security\` finding and stays out of \`checks\`."
 }
 
 # The sentence asking for <file>'s Not verified section, with the clause on team-review-comment
@@ -476,7 +489,7 @@ EOF
     'gh pr create --repo Chan-Software-Services/agent-team --base main --head feat/T14-team-tooling'
   # The PR body and the gate's intent open with what the PR changes, never the task's id and goal.
   assert_contains "$(<"$TEAM_HOME/tasks/T14/brief-builder-deliver.md")" \
-    'its body opening with what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number (the task'"'"'s goal is "value of goal": on a phase, say this phase'"'"'s part of it alone and name the others as their own PRs). When the spec or plan names a step that must be done before the merge word, the body ends with a `## Before the merge word` section holding one open box (`- [ ] `) per step, naming who does it and the check that shows it done; never tick one yourself. A step that only runs the PR'"'"'s own code to check it is written as a check box, `` - [ ] check: `<command>` ``, its command plain words starting with an executable file of the PR, which `team-merge` runs on the merge'"'"'s word; a step that needs a login is a check box only on a PR whose review names a guarded area (`'"$REPO_ROOT"'/sops/merging.md`'"'"'s six: `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`), which only Daniel'"'"'s per-head word merges, and else a plain box naming who does it; a step that needs production, a secret or Daniel at the PC is always a plain box naming who does it. No section follows it, since `team-merge` reads every line from that heading to the body'"'"'s end.'
+    'its body opening with what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number (the task'"'"'s goal is "value of goal": on a phase, say this phase'"'"'s part of it alone and name the others as their own PRs). When the spec or plan names a step that must be done before the merge, the body ends with a `## Before the merge` section holding one open box (`- [ ] `) per step, naming who does it and the check that shows it done; never tick one yourself. A step that only runs the PR'"'"'s own code to check it is written as a check box, `` - [ ] check: `<command>` ``, its command plain words starting with an executable file of the PR, which `team-merge` runs before it merges; a step that needs a login, production, a secret or Daniel at the PC is always a plain box naming who does it. No section follows it, since `team-merge` reads every line from that heading to the body'"'"'s end.'
   refute_grep -F '"T12: value of goal"' "$TEAM_HOME/tasks/T12/brief-builder-fix.md"
   refute_grep -F '"T14: value of goal"' "$TEAM_HOME/tasks/T14/brief-builder-deliver.md"
   refute_grep no-mistakes "$TEAM_HOME/tasks/T14/brief-builder-fix.md"
@@ -738,6 +751,8 @@ Task directory: `.scratch/task/` in the worktree: `spec.md`, `tickets/`, `build-
 
 `origin/dev...@HEAD@` changes no instruction or session-settings file: no `CLAUDE.md`, `AGENTS.md` or `CLAUDE.local.md` at any depth, and no path under a `.claude/` directory.
 
+On agent-team, a role prompt under `roles/` that the change grows by anything but a line Daniel approved for that prompt in a plan is `blocking` (`@CODE@/sops/coordinator-manual.md`, "What holds a cap down").
+
 ## Tests and dependencies
 
 `origin/dev...@HEAD@` removes, skips and focuses no test it can read: no `@test` (bats), `it(` or `test(` (JavaScript and TypeScript), `def test_` (Python) or `func Test` (Go) is gone, and no skip or focus marker is added.
@@ -766,6 +781,8 @@ the checks
   Run them on `@HEAD@` with `@CODE@/bin/team-checks conv @HEAD@`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head, and say in `.scratch/task/review.md` whether it passed; a failure is **blocking**, and they set no GitHub status.
 - Before its counts, `.scratch/task/review.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count.
 - A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold.
+- For a change that touches a guarded area, `.scratch/task/review.md` holds a `## Guards` section that says, for each area, what the change lets through that was refused before, who could use it, and what still stops them, or "nothing"; for a change with none, no section.
+  An answer that is a hole is a finding of the usual kind.
 - There is no PR yet: the builder stopped before the no-mistakes gate, which runs once this review passes or its findings are fixed, and reviews the code line by line after you.
 - Write your findings to `.scratch/task/review.md`, numbered, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design`, `note: user` or `note`, and one scope, `change` (a line the branch adds or changes) or `before` (code it did not change).
   Before `## Not verified`, it holds a `## Design` section answering, for the whole change, "does this add a special case where a design change would remove the class?" in one or two sentences, and, when the project keeps `docs/adr/`, naming the ADRs the change touches.
@@ -773,8 +790,8 @@ the checks
   Settle first whether a finding is `blocking`, `note: correctness`, `note: security` or `note: real-data`, so a wrong result or a risk to real data that the change makes is always one of those; of the plain notes left, one about a fault a user of the product would hit (something they cannot read, reach, hear or operate, or, in code the change did not make, a wrong result shown or words or work lost) is a `note: user`, a plain note of its scope; a preference, a wording, a comment, a test or a pull request's text is never one, and a project with `notes_look` opens it at once while its other plain notes wait for the weekly notes look.
   End it with the count of each kind, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` and `note: user` counted with them by its scope, the numbers of the `change` and `before` notes, the numbers of the `note: design` ones and of the `note: user` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post nothing to GitHub: the re-review of the gate's PR posts the comment and sets the status.
-- Report a `verdict`: `verdict` `pass` with `target` `@HEAD@`, or `findings` with `target` `.scratch/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, `user` the user notes' numbers, and `guarded` the areas, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge word` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.scratch/task/review.md` gives them.
-  A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them) on a head whose review names no guarded area, which the default word may merge, is a `note: security` finding and stays out of `checks`.
+- Report a `verdict`: `verdict` `pass` with `target` `@HEAD@`, or `findings` with `target` `.scratch/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, `user` the user notes' numbers, and `guarded` the areas, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.scratch/task/review.md` gives them.
+  A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them), whatever the change touches, is a `note: security` finding and stays out of `checks`.
 
 ## Rules
 
@@ -1022,12 +1039,14 @@ $(checked)
   assert_contains "$(<"$output")" "they set no GitHub status.
 - $(not_verified .scratch/task/review.md)
 $(names_fix)
+$(guards .scratch/task)
 - There is no PR yet:"
   run_bin -0 team-brief T14 reviewer --name review --set pr=$pr --set head="${heads[T14]}" --set "checks=the checks"
   brief=$(<"$output")
   assert_contains "$brief" "they set no GitHub status.
 - $(not_verified .work/task/review.md)
 $(names_fix)
+$(guards .work/task)
 - Write your findings to"
   # Only its posting line, which a first review before its PR never renders, names the refusal.
   assert_contains "$brief" "\`$REPO_ROOT/bin/team-review-comment $pr .work/task/review.md\`, which refuses a file with no \`## Not verified\` section."
@@ -1072,7 +1091,7 @@ $(names_fix)
   heads[T14]=$head
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 form='`` - [ ] check: `<command>` ``' run task template rest
   run_bin -0 team-brief T14 builder-deliver --set "goal=the goal"
-  grep -qF -- "is written as a check box, $form, its command plain words starting with an executable file of the PR, which \`team-merge\` runs on the merge's word; a step that needs a login is a check box only on a PR whose review names a guarded area" "$output"
+  grep -qF -- "is written as a check box, $form, its command plain words starting with an executable file of the PR, which \`team-merge\` runs before it merges; a step that needs a login, production, a secret or Daniel at the PC is always a plain box naming who does it." "$output"
   # The first review of each delivery (T12's is gated, before its PR), and the reviews of a PR.
   for run in "T12 reviewer --set checks=c" "T14 reviewer --set pr=$pr --set checks=c" \
     "T12 rereview --set pr=$pr --set since=s" "T14 rereview --set pr=$pr --set since=s" \
@@ -1699,8 +1718,8 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
   Post that as one PR comment with this exact command, the only comment your settings allow: `@CODE@/bin/team-review-comment https://github.com/Chan-Software-Services/agent-team/pull/9 .work/task/rereview.md`.
 - The status on the head you reviewed, with this exact command, the only status your settings allow: `@CODE@/bin/team-review-status https://github.com/Chan-Software-Services/agent-team/pull/9 def5678 <success|failure> "<one line, at most 140 characters>"`.
   It sets the status on `def5678`, the head you reviewed, and refuses when the PR has moved past it: then set nothing and tell the coordinator.
-- Report a `verdict`: `verdict` `pass` with `target` `https://github.com/Chan-Software-Services/agent-team/pull/9`, or `findings` with `target` `.work/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`), `note-before` 0; `change` the change notes' numbers, `before` empty, `design` the design notes' numbers, `user` the user notes' numbers, and `guarded` the areas, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge word` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.work/task/rereview.md` gives them.
-  A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them) on a head whose review names no guarded area, which the default word may merge, is a `note: security` finding and stays out of `checks`.
+- Report a `verdict`: `verdict` `pass` with `target` `https://github.com/Chan-Software-Services/agent-team/pull/9`, or `findings` with `target` `.work/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`), `note-before` 0; `change` the change notes' numbers, `before` empty, `design` the design notes' numbers, `user` the user notes' numbers, and `guarded` the areas, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.work/task/rereview.md` gives them.
+  A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them), whatever the change touches, is a `note: security` finding and stays out of `checks`.
 
 ## Rules
 
@@ -1964,7 +1983,7 @@ instruction_branch() {
 @test "each review brief lists the instruction and settings files the head changes against the base, at any depth and in any case, a rename by both names" {
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
-  local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 task base template expected prs
+  local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 task base expected prs
   for task in T12:dev T14:main; do
     base=${task#*:} task=${task%:*}
     instruction_branch "$task" "$base"
@@ -1985,12 +2004,12 @@ LIST
     prs=()
     [[ $task == T12 ]] || prs=(--set "pr=$pr")
     run_bin -0 team-brief "$task" reviewer --name review "${prs[@]}" --set head="$head" --set checks=c
-    assert_equal "$(instruction_section "$output")" "$expected"
+    assert_equal "$(instruction_section "$output")" "$expected"$'\n\n'"$(role_growth)"
     assert_equal "$(jq -r .values.instruction_files "${output%.md}.json")" "$expected"
-    for template in rereview verify; do
-      run_bin -0 team-brief "$task" "$template" --name "$template" "${prs[@]}" --set head="$head"
-      assert_equal "$(instruction_section "$output")" "$expected"
-    done
+    run_bin -0 team-brief "$task" rereview --name rereview "${prs[@]}" --set head="$head"
+    assert_equal "$(instruction_section "$output")" "$expected"$'\n\n'"$(role_growth)"
+    run_bin -0 team-brief "$task" verify --name verify "${prs[@]}" --set head="$head"
+    assert_equal "$(instruction_section "$output")" "$expected"
     if [[ $task == T12 ]]; then
       assert_contains "$(<"$TEAM_HOME/tasks/T12/brief-rereview.md")" "No PR yet: reviewed at \`$reviewed\`, now at the local head \`$head\`."
       assert_contains "$(<"$TEAM_HOME/tasks/T12/brief-verify.md")" "No PR yet: reviewed at \`$reviewed\`, now at the local head \`$head\`."
@@ -2017,7 +2036,9 @@ LIST
   git -C "${wt:?}" checkout -q feat/T14-team-tooling
   run_bin -0 team-brief T14 reviewer --set pr=https://github.com/Chan-Software-Services/agent-team/pull/9 --set head="$head" --set checks=c
   assert_equal "$(instruction_section "$output")" \
-    "\`origin/main...$head\` changes no instruction or session-settings file: no \`CLAUDE.md\`, \`AGENTS.md\` or \`CLAUDE.local.md\` at any depth, and no path under a \`.claude/\` directory."
+    "\`origin/main...$head\` changes no instruction or session-settings file: no \`CLAUDE.md\`, \`AGENTS.md\` or \`CLAUDE.local.md\` at any depth, and no path under a \`.claude/\` directory.
+
+$(role_growth)"
 }
 
 # odd_names_branch: task_repo T14 main, and a commit adding .claude/a`b.md and a file under
@@ -2975,10 +2996,34 @@ after"
   assert_equal "$(task_files)" ""
 }
 
+@test "the reviewer and rereview briefs, before the PR too, ask for the Guards section and hold a role prompt's growth to the plan, and a verify brief does neither" {
+  open_t12
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  local -A heads=() dirs=([T12]=.scratch/task [T14]=.work/task)
+  reviewed_branch T12 dev
+  heads[T12]=$head
+  reviewed_branch T14 main
+  heads[T14]=$head
+  local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 run task template rest n=0
+  for run in "T12 reviewer --set checks=c" "T14 reviewer --set pr=$pr --set checks=c" \
+    "T12 rereview --set since=s" "T12 rereview --set pr=$pr --set since=s" "T14 rereview --set pr=$pr --set since=s" \
+    "T12 verify --set findings=5" "T14 verify --set pr=$pr --set findings=5"; do
+    read -r task template rest <<<"$run"
+    # shellcheck disable=SC2086 # rest is the run's --set words
+    run_bin -0 team-brief "$task" "$template" --name "$((n += 1))-$template" --set head="${heads[$task]}" $rest
+    if [[ $template == verify ]]; then
+      refute_grep -e '## Guards' -e 'a role prompt under' "$output"
+      continue
+    fi
+    grep -qxF -- "$(role_growth)" "$output"
+    assert_contains "$(<"$output")" "$(guards "${dirs[$task]}")"
+  done
+}
+
 @test "an unknown template is refused, naming the known ones" {
   open_t12
   local name
-  for name in builder plan delivery/no-mistakes ../plan; do
+  for name in builder plan guards delivery/no-mistakes ../plan; do
     run_bin -1 team-brief T12 "$name"
     assert_equal "$output" "team-brief: unknown template '$name'; known: $(templates | paste -sd ',' | sed 's/,/, /g')"
   done
@@ -3391,7 +3436,7 @@ Task directory: `.work/task/` in the worktree (excluded from git): `spec.md`, `t
 3. Merge `origin/main` with a merge commit (`git merge origin/main`, never a rebase), and note each file that conflicted.
    If `git merge-base --is-ancestor origin/main HEAD` already holds, there is nothing to merge: after a conflict, nothing to push either, so make step 7's report with no conflicts; after a failed trial merge, go to step 4's fix of what failed.
 4. Resolve each conflict so both sides keep what they meant; a resolution that is a judgment call on behaviour goes to the coordinator as a `question` report, `<the conflict> | options: ...`.
-   Then find what the merge made false, a file, command, flag, setting or path that one side renames or removes and the other still names, and fix it before you commit the merge, so the fix is part of the merge commit; when git committed a clean merge already, or a fix step 5 needs comes later, put it into that commit while it is unpushed (`git commit --amend --no-edit`): Daniel's merge word holds through a merge of the base, never through a commit of its own after it.
+   Then find what the merge made false, a file, command, flag, setting or path that one side renames or removes and the other still names, and fix it before you commit the merge, so the fix is part of the merge commit; when git committed a clean merge already, or a fix step 5 needs comes later, put it into that commit while it is unpushed (`git commit --amend --no-edit`).
    After a failed trial merge what it made false is what failed: `coordinator` sends you each check the trial merge failed, with its link, so reproduce each on the merged head and fix it there, as a commit of its own when step 3 found nothing to merge; when you were sent none, report a `question`, `which checks failed on the trial merge`.
 5. Run the tests the merge reaches, those of each file that conflicted and of step 4's fixes: Nothing but you runs home's whole suite, so run it once at your end, as the project's docs say, beside the tests your change reaches as you go.
    Fix the branch until they pass on one head.

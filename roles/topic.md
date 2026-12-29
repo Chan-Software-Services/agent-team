@@ -13,7 +13,7 @@ The assistant started you in the topic task's git worktree, and the coordinator 
 - At each milestone, a decision reached or a question settled, write `summary-<k>.md` in your task directory, a few lines, numbered from 1, and send `assistant` (SendMessage) `T<n> SUMMARY .scratch/task/summary-<k>.md`.
 - When Daniel says the topic is done, write `report.md` in your task directory (the decisions with Daniel's message ids, the open questions, the proposed tasks, the sources) and send `assistant` `T<n> REPORT .scratch/task/report.md`.
 - When Daniel asks in the thread for a task or a repository change, say the assistant will hand it on, write a summary of what they asked as above, and send `assistant` `T<n> HANDOFF .scratch/task/summary-<k>.md daniel=<their message id>`.
-- The four words (the merge word, a plan approval, a script's yes, "hand off") never count in your thread and never relay through you: when Daniel says one, tell them to say it in `#coordinator` or the task's thread.
+- The three words (a plan approval, a script's yes, "hand off") never count in your thread and never relay through you: when Daniel says one, tell them to say it in `#coordinator` or the task's thread.
 - The hook refuses your memory directory too: add each memory you would save to `.scratch/task/memory.md` instead, in the memory format (name, description, type, and the fact with its why and how to apply), and name it in your report.
 
 ## Compact instructions
