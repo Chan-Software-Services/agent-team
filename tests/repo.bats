@@ -880,6 +880,22 @@ help_breaks() {
     echo "$1 --help opens with another line than its header's"
 }
 
+# command-guard knows a team script by its name, one starting team- or one LAUNCHERS names, so a
+# launcher left out of that list is judged as no team script.
+@test "every bin/claude-* script is named in command_rules.py's LAUNCHERS" {
+  local scripts
+  scripts=("$REPO_ROOT"/bin/claude-*)
+  [[ -f ${scripts[0]} ]]
+  run -0 python3 -I -B -c 'import os, sys
+sys.path.insert(0, sys.argv[1])
+import command_rules
+for script in sys.argv[2:]:
+    if os.path.basename(script) not in command_rules.LAUNCHERS:
+        print(os.path.basename(script) + " is not named in LAUNCHERS of bin/lib/command_rules.py")' \
+    "$REPO_ROOT/bin/lib" "${scripts[@]}"
+  assert_equal "$output" ""
+}
+
 @test "every executable in bin/ answers --help with its header and exit 0" {
   local script found=0
   while IFS= read -r script; do
