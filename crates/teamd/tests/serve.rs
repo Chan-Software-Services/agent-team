@@ -41,6 +41,7 @@ use team_model::effect::{EffectKey, EffectKind, EffectState};
 use team_model::error::Class;
 use team_model::ids::{DoorKind, TaskId};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
+use team_model::registry::Triage;
 use team_model::report::Report;
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
@@ -653,7 +654,7 @@ fn an_outside_append_between_two_service_appends_is_replayed_first() {
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
     let log = home.log();
     assert!(
-        log.contains("the ledger changed outside teamd: replayed 2 lines"),
+        log.contains("the ledger changed outside teamd: read 1 new lines, 2 in all"),
         "{log}"
     );
 }
@@ -5548,6 +5549,41 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
         }
     }
 
+    let caller = read_word_in_thread(
+        &home,
+        ReadWordRequest {
+            kind: "answer".to_owned(),
+            task: None,
+            ..merge_word_request()
+        },
+    );
+    let read = door_job(&door, &mut jobs);
+    assert_eq!(
+        Value::Object(read.work.fields().expect("its fields")),
+        json!({
+            "message": {"door": "discord", "id": MERGE_WORD.to_string()},
+            "places": ["coordinator"],
+        })
+    );
+    door.door_result(&read.id, &door_answer(&found_in("coordinator", "600")))
+        .expect("the read's result is taken");
+    assert_eq!(
+        caller
+            .join()
+            .expect("the caller ends")
+            .expect("the message in #coordinator, with no task named"),
+        ReadWordAnswer {
+            place: "#coordinator 600".to_owned(),
+            channel: "600".to_owned(),
+            who: "daniel (111)".to_owned(),
+            message: WordMessage {
+                id: MERGE_WORD.to_string(),
+                content: "The new one.".to_owned(),
+                created: at.to_owned(),
+            },
+        }
+    );
+
     let unknown = Client::connect(&home.agent_runtime(), &home.records())
         .expect("a client")
         .read_word(&ReadWordRequest {
@@ -6213,6 +6249,43 @@ fn a_word_the_re_check_passes_over_is_named_at_each_whole_re_check_and_at_no_bea
             assert_warned_once(&log.text(), UNNUMBERED);
             assert!(appends.try_recv().is_err(), "nothing is logged");
         });
+    });
+}
+
+#[test]
+fn the_re_checks_after_an_append_from_outside_read_its_bytes_and_not_the_ledger() {
+    let (home, _token) = asking_home();
+    for _ in 0..40 {
+        home.append_outside(PR);
+    }
+    hold_here(&home, FRESH);
+    let platform = fake_platform(&home);
+    current_thread().block_on(async {
+        let (rechecks, _wanted) = Rechecks::channel();
+        let (shared, _appends) = in_process(&home, Arc::clone(&platform), rechecks);
+        assert!(words::recheck(&shared, Recheck::All).await);
+        for _ in 0..10 {
+            let last_line = home.text().trim_end().rfind('\n').map_or(0, |at| at + 1);
+            home.append_outside(PR);
+            let seen = platform.operations().len();
+            assert!(words::recheck(&shared, Recheck::All).await);
+            assert!(words::recheck(&shared, Recheck::Deferred).await);
+            let reads: Vec<_> = platform
+                .operations()
+                .into_iter()
+                .skip(seen)
+                .filter_map(|operation| {
+                    if let Operation::ReadFrom { path, from } = operation {
+                        (path == home.ledger()).then_some(Some(from))
+                    } else if let Operation::Read { path } = operation {
+                        (path == home.ledger()).then_some(None)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            assert_eq!(reads, [Some(last_line as u64)]);
+        }
     });
 }
 
@@ -6977,7 +7050,7 @@ fn a_heartbeat_beat_on_the_lease_expires_a_pending_finding_15_days_old_and_off_i
             home: None,
         },
         task_dir: ".scratch/task".to_owned(),
-        design_watch: true,
+        triage: Triage::Architecture,
     };
     teamd::findings::changed(
         platform.as_ref(),

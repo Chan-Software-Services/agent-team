@@ -51,6 +51,7 @@ const QUEUE_IMPORT: &str = "/v1/queue/import";
 const FINDINGS_RECORD: &str = "/v1/findings/record";
 const FINDINGS_TRIAGE: &str = "/v1/findings/triage";
 const FINDINGS_LIST: &str = "/v1/findings";
+const FINDINGS_NUMBERS: &str = "/v1/findings/numbers";
 const CONSULT_RECORD: &str = "/v1/consults/record";
 const CONSULT_LIST: &str = "/v1/consults";
 const CONSULT_CHECK: &str = "/v1/consults/check";
@@ -121,6 +122,7 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::FindingsRecord => (Method::Post, FINDINGS_RECORD),
         Verb::FindingsTriage => (Method::Post, FINDINGS_TRIAGE),
         Verb::FindingsList => (Method::Get, FINDINGS_LIST),
+        Verb::FindingsNumbers => (Method::Get, FINDINGS_NUMBERS),
         Verb::ConsultRecord => (Method::Post, CONSULT_RECORD),
         Verb::ConsultList => (Method::Get, CONSULT_LIST),
         Verb::ConsultCheck => (Method::Post, CONSULT_CHECK),
@@ -221,6 +223,7 @@ pub enum Target {
     FindingsRecord,
     FindingsTriage,
     FindingsList,
+    FindingsNumbers,
     ConsultRecord,
     ConsultList,
     ConsultCheck,
@@ -293,6 +296,7 @@ impl Target {
             Target::FindingsRecord => Verb::FindingsRecord,
             Target::FindingsTriage => Verb::FindingsTriage,
             Target::FindingsList => Verb::FindingsList,
+            Target::FindingsNumbers => Verb::FindingsNumbers,
             Target::ConsultRecord => Verb::ConsultRecord,
             Target::ConsultList => Verb::ConsultList,
             Target::ConsultCheck => Verb::ConsultCheck,
@@ -370,6 +374,7 @@ impl Target {
             | Target::FindingsRecord
             | Target::FindingsTriage
             | Target::FindingsList
+            | Target::FindingsNumbers
             | Target::ConsultRecord
             | Target::ConsultList
             | Target::ConsultCheck
@@ -440,6 +445,7 @@ impl Target {
             FINDINGS_RECORD => Target::FindingsRecord,
             FINDINGS_TRIAGE => Target::FindingsTriage,
             FINDINGS_LIST => Target::FindingsList,
+            FINDINGS_NUMBERS => Target::FindingsNumbers,
             CONSULT_RECORD => Target::ConsultRecord,
             CONSULT_LIST => Target::ConsultList,
             CONSULT_CHECK => Target::ConsultCheck,

@@ -8,7 +8,8 @@
 # rules are team check's own, so a stub team stands for it but in one test), and a commit that
 # stages Rust or the comment checker's settings, where comment-check check and cargo fmt --all
 # --check are on PATH and fail. And they refuse what comment-check width --staged refuses, by a
-# comment-check of the version tools.lock pins, which a stub stands for in every test.
+# comment-check of the version tools.lock pins, which a stub stands for in every test. They refuse,
+# too, a staged LAYOUT.md whose Layout section breaks the form tests/layout-lines holds it to.
 # tests/pre-push.bats covers the commits that skip these hooks.
 
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
@@ -835,4 +836,52 @@ pre-commit: skipped comment-check check, which CI's rust job runs: no comment-ch
   assert_equal "$stderr" ""
   assert_equal "$(check_calls)" '["check"]'
   assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
+}
+
+# The refusal of a staged LAYOUT.md whose Layout section breaks its form, ahead of its own lines.
+LAYOUT_REFUSAL="refused: LAYOUT.md's Layout section holds one thing per line of at most 300 characters, alphabetical within each list, which CI's tests/repo.bats refuses too:"
+
+@test "a staged LAYOUT.md with a line over 300 characters or a bullet out of order is refused by its line" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  local head long
+  head=$(git -C "${repo:?}" rev-parse HEAD)
+  long=$(printf 'x%.0s' {1..294})
+  stage_text LAYOUT.md <<EOF
+# Repo
+## Layout
+
+- \`b/\`: x
+- \`c\`: $long
+- \`a/\`: x
+EOF
+  commit -1
+  assert_equal "$stderr" "pre-commit: $LAYOUT_REFUSAL
+  5: 301 characters
+  6: a/ after b/"
+  assert_equal "$(git -C "${repo:?}" rev-parse HEAD)" "$head"
+}
+
+@test "a staged LAYOUT.md that keeps its form commits, whatever the worktree's copy holds, and so does a commit that leaves the file alone" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text LAYOUT.md <<'EOF'
+# Repo
+## Layout
+
+- `a/`: x
+- `b/`: x
+EOF
+  printf '%s\n' '| a | row |' >>"$repo/LAYOUT.md"
+  commit -0
+  assert_equal "$stderr" ""
+  git -C "${repo:?}" add LAYOUT.md
+  git -C "${repo:?}" commit -q --no-verify -m "chore: a broken layout already there"
+  stage src/a.txt
+  GIT_TRACE=$BATS_TEST_TMPDIR/trace commit -0
+  assert_equal "$stderr" ""
+  # a commit that leaves the file alone starts the one call that says so, and no other for it
+  run -0 grep -c 'built-in: git .*LAYOUT\.md' "$BATS_TEST_TMPDIR/trace"
+  assert_equal "$output" 1
+  git -C "${repo:?}" rm -q LAYOUT.md
+  commit -0
+  assert_equal "$stderr" ""
 }

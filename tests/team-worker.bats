@@ -1925,6 +1925,10 @@ role_texts() {
     head -n 1 "$brief" | grep -qE "\((\{\{role\}\}|$1)\)" || continue
     echo "$brief"
     while IFS= read -r partial; do
+      if [[ $partial == guards ]]; then
+        echo "$REPO_ROOT/templates/briefs/guards.md"
+        continue
+      fi
       printf '%s\n' "$REPO_ROOT/templates/briefs/$partial"/*.md
     done < <(grep -oE '\{\{> [a-z-]+\}\}' "$brief" | sed -E 's/^\{\{> //; s/\}\}$//')
   done

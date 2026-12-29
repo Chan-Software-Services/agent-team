@@ -36,8 +36,8 @@
 # base_rules, base_rules_once, base_merge, host_merge, breaker_trips, clean_base_merges,
 # queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked,
 # merge_locks_open, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part,
-# guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json,
-# pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
+# guarded_changes, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json,
+# pr_merge_gates, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL,
 # TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, TEAMD_OUT for teamd_run, pick_dir,
@@ -3175,7 +3175,7 @@ _own_origin() {
 # The registered projects that are the team's own (own_project) and those whose agent-review the
 # reviewer App posts beside them, each in the registry's order, and the reviewer App's id
 # (review_app; null while it is off), as one JSON object {projects, listed, app}, which
-# merge_authority's readers take as own_in's $own: projects the team's own, listed every other
+# merge_gates' readers take as own_in's $own: projects the team's own, listed every other
 # project whose repo bin/lib/review-app-repos names (review_app_repo_lines, read only while the App
 # is on, matched as own_bar matches it; [] while it is off). The ledger's definitions are compiled
 # once, whatever the number of projects, to match every repository.
@@ -3204,8 +3204,8 @@ own_projects() (
     -nc --arg origin "$origin" --arg lines "$lines" --arg app "${app%% *}" <<<"$rows"
 )
 
-# The bar merge_authority holds the registered project <name> to, its $own as JSON: for the
-# team's own project (own_project), whatever bin/lib/review-app-repos says, {"own": true, "app":
+# The bar merge_gates holds the registered project <name> to, its $own as JSON: for the team's own
+# project (own_project), whatever bin/lib/review-app-repos says, {"own": true, "app":
 # <the reviewer App's id, review_app, or null while it is off>}; for any other project whose repo
 # that list names while the App is on (review_app_repo_lines, compared at the end of its moves
 # and in any case, app_listed in bin/lib/ledger.jq), {"own": false, "app": <the App's id>}; else
@@ -3346,11 +3346,11 @@ review_app_api() {
   printf 'header = "Authorization: Bearer %s"\n' "$3" | curl "${args[@]}" "https://api.github.com/$2"
 }
 
-# The ledger's merge-default-withdrawn, merge-default-restored, merge-delegated,
-# merge-delegation-withdrawn and merge-breaker-tripped events, every task's, as one JSON array
-# (default_events in bin/lib/ledger.jq: each giving back with the thread of the task it was logged
-# under), merge_authority's $withdrawals. A run that set DEFAULT_EVENTS_FILE to a file of that array
-# has it printed in place of a read; one the environment holds is never read: default_events_json
+# The ledger's merge-default-withdrawn, merge-default-restored and merge-breaker-tripped events,
+# every task's, as one JSON array (default_events in bin/lib/ledger.jq: each giving back with the
+# thread of the task it was logged under), merge_gates' $withdrawals. A run that set
+# DEFAULT_EVENTS_FILE to a file of that array has it printed in place of a read; one the environment
+# holds is never read: default_events_json
 export -n DEFAULT_EVENTS_FILE=''
 default_events_json() {
   if [[ -n $DEFAULT_EVENTS_FILE ]]; then
@@ -3577,8 +3577,9 @@ host_merge() {
 # ({sha, date, message}, date the committer date in UTC), a merge-breaker-tripped line with no ts
 # for each revert that no merge-breaker-tripped of the ledger names yet. A revert is a commit whose
 # message says "This reverts commit <7 to 40 hex>" (breaker_candidates in bin/lib/ledger.jq) of the
-# merge commit of an unattended merge of <project> (a merged with delegation or carried), or of a
-# commit that merge brought in, that holds the merge commit and was made at most 7 days after it.
+# merge commit of an unattended merge of <project> (a merged of approval default, or an older one
+# with delegation or carried), or of a commit that merge brought in, that holds the merge commit and
+# was made at most 7 days after it.
 # <primary> is the project's checkout, holding the commits: a commit or a merge it does not hold
 # trips nothing. A revert of two such merges trips once, for the latest. A subshell:
 # breaker_trips <primary> <project>
@@ -3829,7 +3830,7 @@ review_refusal() {
 # rules (base_rules, kept in <dir>/rules for an open PR, or the reason they cannot be read in
 # <dir>/rules.error; null with no queue, for a PR not open or when they cannot be read),
 # caught_up, whether the task's latest caught-up event of the PR made the live head from the
-# ledger head, and its merge_authority null for task_state_json to fill in. For a project whose
+# ledger head, and its merge_gates null for task_state_json to fill in. For a project whose
 # agent-review the reviewer App posts (own_bar's app not null: the team's own with the App on, or
 # one bin/lib/review-app-repos lists), the App's agent-review on the head, read from GitHub's
 # agent-review check runs of the head and its combined commit status: review_app, the App's id;
@@ -3851,7 +3852,7 @@ pr_part() {
   if [[ $url =~ ^https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)/?$ ]]; then
     repo=${BASH_REMATCH[1]} number=${BASH_REMATCH[2]}
   else
-    jq -cn --arg url "$url" '{url: $url, merge_authority: null, error: "not a GitHub pull request URL: \($url)"}'
+    jq -cn --arg url "$url" '{url: $url, merge_gates: null, error: "not a GitHub pull request URL: \($url)"}'
     return
   fi
   if [[ -z $project ]]; then
@@ -3873,7 +3874,7 @@ pr_part() {
       replaced: replaced_by($url),
       caught_up_by: (map(select(.event == "caught-up" and (.url | strings | rtrimstr("/")) == ($url | rtrimstr("/")))) | last),
       merge_approved: any(.[]; .event == "merge-approved" and (.url | strings | rtrimstr("/")) == ($url | rtrimstr("/"))),
-      merge_authority: null}' \
+      merge_gates: null}' \
     -c --arg url "$url" --argjson number "$number" --arg repo "$repo" \
     --argjson project "$(jq -n --arg p "$project" 'if $p == "" then null else $p end')" <<<"$events") || return 1
   if github "$dir" view pr view "$number" --repo "$repo" --json number,state,baseRefName,headRefOid,headRefName,changedFiles &&
@@ -3935,7 +3936,7 @@ pr_part() {
           agent_review: ([$checks[] | select(.name == "agent-review") | .state | ascii_downcase] | first // "missing"),
           behind_by: $behind_by, queue: $queue}
       | {url, number, repo, project, state, base, branch, head, ledger_head, head_moved, caught_up, checks, required,
-         required_missing, agent_review, merge_approved, behind_by, queue, merge_authority} + $review
+         required_missing, agent_review, merge_approved, behind_by, queue, merge_gates} + $review
         + if $set_aside == [] then {} else {advisory: $set_aside} end
         + if .replaced == null then {} else {replaced} end' \
       -c --slurpfile view "$dir/view" --slurpfile checks "$dir/checks" --argjson review "$review" \
@@ -3947,19 +3948,22 @@ pr_part() {
   fi
 }
 
-# Why the changed paths on stdin (PR_CHANGED's JSON: {path} and, for a rename's old path,
-# {path, renamed}) do not let a change to the registered project <project> merge unasked, one
-# reason a line, none when they allow it: a guarded pattern of bin/lib/guarded cannot be read by
-# grep -E; a path holds a line break; a path a guarded pattern that applies to <project> matches
-# (a line with no @, one whose @ names <project>, or @own when it is the team's own, own_project),
-# named with its areas. Fails when jq does: guarded_path_reasons <project>
-guarded_path_reasons() {
-  local project=$1 changed paths humps field area applies own='' pattern lines form rc found matched guarded=''
+# The changed paths on stdin (PR_CHANGED's JSON: {path} and, for a rename's old path, {path,
+# renamed}) that a pattern of bin/lib/guarded matches, as a JSON list of {path, areas}, each with
+# the areas of its patterns: a pattern applies to the registered project <project> when its line has
+# no @, an @ naming <project>, or @own and the project is the team's own (own_project). When what
+# matches cannot be told, returns 3 and prints why instead, one reason a line: a pattern grep -E
+# cannot read, a path that holds a line break. Fails otherwise when jq does: guarded_changes
+# <project>
+guarded_changes() {
+  local project=$1 changed paths humps field area applies own='' pattern lines form rc found matched guarded='' unread
   changed=$(cat)
   # Each guarded pattern's matches among the changed paths, as {path, area} lines: a path matches
   # as it is, or with each camelCase hump split off by an underscore (applicantSessionExpiry.ts
   # as applicant_Session_Expiry.ts, CSRFToken.ts as CSRF_Token.ts), so a pattern's words match
-  # inside such a name. A path with a line break, which grep would read as two, is refused below.
+  # inside such a name. A path with a line break is refused first, since grep would read it as two.
+  unread=$(jq -r '.[].path | select(test("\n")) | "\(@json) holds a line break, so no guarded pattern can be matched against it"' \
+    <<<"$changed") || return 1
   paths=$(jq -r '.[].path' <<<"$changed") || return 1
   humps=$(sed -E 's/([[:lower:][:digit:]])([[:upper:]])/\1_\2/g; s/([[:upper:]])([[:upper:]][[:lower:]])/\1_\2/g' <<<"$paths")
   if own_project "$project"; then own=1; fi
@@ -3975,7 +3979,7 @@ guarded_path_reasons() {
       rc=0
       found=$(grep -Eixn -e "$pattern" <<<"$form") || rc=$?
       if ((rc > 1)); then
-        echo "the guarded pattern '$pattern' ($area) in bin/lib/guarded cannot be read by grep -E"
+        unread+="${unread:+$'\n'}the guarded pattern '$pattern' ($area) in bin/lib/guarded cannot be read by grep -E"
         break
       fi
       lines+=$(cut -d: -f1 <<<"$found")$'\n'
@@ -3983,27 +3987,29 @@ guarded_path_reasons() {
     matched=$(awk 'NR == FNR { if ($0 != "") hit[$0]; next } FNR in hit' <(printf '%s' "$lines") <(printf '%s\n' "$paths"))
     guarded+=$(jq -cR --arg area "$area" 'select(. != "") | {path: ., area: $area}' <<<"$matched")$'\n'
   done <"$TEAM_LIB/guarded"
-  guarded=$(jq -cs . <<<"$guarded") || return 1
-  jq -r --argjson guarded "$guarded" '
-    def name: if .renamed then "\(.path), renamed to \(.renamed)," else .path end;
-    (.[] | select(.path | test("\n")) | "\(.path | @json) holds a line break, so no guarded pattern can be matched against it"),
-    (.[] | . as $file | [$guarded[] | select(.path == $file.path) | .area]
-      | reduce .[] as $a ([]; if IN(.[]; $a) then . else . + [$a] end) | select(. != [])
-      | "\($file | name) is a guarded path (\(join(", "))): a change there comes back to Daniel")' <<<"$changed"
+  if [[ -n $unread ]]; then
+    printf '%s\n' "$unread"
+    return 3
+  fi
+  jq -cs --argjson changed "$changed" '. as $guarded
+    | [$changed[].path] | reduce .[] as $path ([]; if IN(.[]; $path) then . else . + [$path] end)
+    | map(. as $path | {path: ., areas: ([$guarded[] | select(.path == $path) | .area]
+        | reduce .[] as $area ([]; if IN(.[]; $area) then . else . + [$area] end))} | select(.areas != []))' <<<"$guarded"
 }
 
-# Why the PR's changed files do not let the default word, given on no head, merge it unasked, read
-# from GitHub's paged list of the files of PR <number> in <repo>, of the registered project
-# <project>, using <dir> for gh's answers. The reasons, one per element of PR_FILE_REASONS, none
-# when the files allow it: the list cannot be read; it holds other than <changed files> (the PR's
-# changedFiles) files; or guarded_path_reasons' on its paths. PR_CHANGED is the changed paths as a
-# JSON list of {path} and, for each rename's old path, {path, renamed}, [] when the list cannot be
-# read, which returns 1, and 2 when jq fails:
+# Why the PR's changed files do not let it merge, read from GitHub's paged list of the files of PR
+# <number> in <repo>, of the registered project <project>, using <dir> for gh's answers. The
+# reasons, one per element of PR_FILE_REASONS, none when the files allow it: the list cannot be
+# read; it holds other than <changed files> (the PR's changedFiles) files; or guarded_changes cannot
+# tell which of its paths a guarded pattern matches.
+# PR_CHANGED is the changed paths as a JSON list of {path} and, for each rename's old path,
+# {path, renamed}, and PR_GUARDED is guarded_changes' list of them, each [] when it cannot be told.
+# Returns 1 when GitHub's list cannot be read, and 2 when jq fails:
 # pr_file_reasons <dir> <project> <repo> <number> <changed files>
-# shellcheck disable=SC2034 # PR_CHANGED is the caller's to read
+# shellcheck disable=SC2034 # PR_CHANGED and PR_GUARDED are the caller's to read
 pr_file_reasons() {
-  local dir=$1 project=$2 repo=$3 number=$4 count=$5 listed out
-  PR_FILE_REASONS=() PR_CHANGED='[]'
+  local dir=$1 project=$2 repo=$3 number=$4 count=$5 listed out rc=0
+  PR_FILE_REASONS=() PR_CHANGED='[]' PR_GUARDED='[]'
   if ! github "$dir" files api "repos/$repo/pulls/$number/files" --paginate; then
     PR_FILE_REASONS+=("GitHub cannot be read: $(<"$dir/error")")
     return 1
@@ -4012,8 +4018,12 @@ pr_file_reasons() {
     "$dir/files") && listed=$(jq -s 'add // [] | length' "$dir/files") || return 2
   [[ $listed == "$count" ]] ||
     PR_FILE_REASONS+=("GitHub's list of PR #$number's files holds $listed files, not its $count changed files, so not every file could be checked")
-  out=$(guarded_path_reasons "$project" <<<"$PR_CHANGED") || return 2
-  if [[ -n $out ]]; then mapfile -t -O "${#PR_FILE_REASONS[@]}" PR_FILE_REASONS <<<"$out"; fi
+  out=$(guarded_changes "$project" <<<"$PR_CHANGED") || rc=$?
+  case $rc in
+    0) PR_GUARDED=$out ;;
+    3) mapfile -t -O "${#PR_FILE_REASONS[@]}" PR_FILE_REASONS <<<"$out" ;;
+    *) return 2 ;;
+  esac
 }
 
 # The tokens a session's latest main-conversation reply read (input, cache writes and cache read),
@@ -4178,7 +4188,7 @@ merge_locks_held() {
 # names it, and team-tickets then reads them there and not in the ledger ("" for no project):
 # task_state_json '<events>' [<project> [<events file>]]
 task_state_json() (
-  local events=$1 pr_project=${2:-} events_file=${3:-} pr_repo='' state pr dir session_id context contexts=() out authority
+  local events=$1 pr_project=${2:-} events_file=${3:-} pr_repo='' state pr dir session_id context contexts=() out gates
   local in_queue waited_on
   local task tickets graph_dir html png fresh page_digest
   live_sessions
@@ -4230,7 +4240,7 @@ task_state_json() (
     # The subshell's own end removes it, so a caller that runs on keeps none.
     team_exit_trap 'rm -rf "$dir"'
     pr=$(pr_part "$events" "$pr" "$dir") || exit 1
-    authority=$(pr_merge_authority "$events" "$state" "$pr" "$dir") || exit 1
+    gates=$(pr_merge_gates "$events" "$state" "$pr" "$dir") || exit 1
     in_queue=$(ledger_jq 'queue_state($url) | if .state? == "queued" then {since, head} else null end' -c \
       --arg url "$(jq -r .url <<<"$pr")" <<<"$events") || exit 1
     if [[ $in_queue != null ]]; then
@@ -4238,35 +4248,33 @@ task_state_json() (
       if merge_lock_held "$task"; then waited_on=true; fi
       in_queue=$(jq -c --argjson waited_on "$waited_on" '.waited_on = $waited_on' <<<"$in_queue") || exit 1
     fi
-    state=$(jq -c --argjson pr "$pr" --argjson authority "$authority" --argjson queued "$in_queue" \
-      '.pr = $pr | .pr.merge_authority = $authority | .pr.queued = $queued' <<<"$state") || exit 1
+    state=$(jq -c --argjson pr "$pr" --argjson gates "$gates" --argjson queued "$in_queue" \
+      '.pr = $pr | .pr.merge_gates = $gates | .pr.queued = $queued' <<<"$state") || exit 1
   fi
   printf '%s\n' "$state"
 )
 
-# The pr part's merge_authority: the words the PR may merge on, as merge_authority in
-# bin/lib/ledger.jq derives them from the task's events, every task's withdrawals of the default
-# word (default_events_json) and the bar the PR's project is held to (own_bar: {own, app}, or
-# false), on the head GitHub shows (the ledger's when GitHub cannot be read), or null for a PR of no
-# registered project. While the task awaits merge and the default word holds on the ledger, the
-# reasons team-merge finds beyond the ledger in GitHub's view are added to it, and holds and word
-# follow: GitHub unreadable, the PR from a branch not the task's, the changed-file reasons (the list
-# not read in full, a guarded path of bin/lib/guarded for the project, pr_file_reasons) and each
-# path outside the approved plan's scope (scope_reasons). Daniel's messages are not read back, the
-# plan's files are not hashed and the checks are not judged:
-# pr_merge_authority '<events>' '<state>' '<pr part>' <dir>
-pr_merge_authority() {
-  local events=$1 state=$2 pr=$3 dir=$4 project own withdrawals authority out rc=0 reasons=()
+# The pr part's merge_gates: the gates the PR must hold to merge, as merge_gates in
+# bin/lib/ledger.jq reads them from the task's events, every task's withdrawals of merges
+# (default_events_json) and the bar the PR's project is held to (own_bar: {own, app}, or false), on
+# the head GitHub shows (the ledger's when GitHub cannot be read), or null for a PR of no
+# registered project. While the task awaits merge and every gate the ledger shows holds, the
+# reasons team-merge finds in GitHub's view are added to it, and holds follows: GitHub unreadable,
+# the PR from a branch not the task's, the list of its changed files not read in full
+# (pr_file_reasons) and each path outside the approved plan's scope (scope_reasons). Daniel's
+# messages are not read back, the plan's files are not hashed and the checks are not judged:
+# pr_merge_gates '<events>' '<state>' '<pr part>' <dir>
+pr_merge_gates() {
+  local events=$1 state=$2 pr=$3 dir=$4 project own withdrawals gates out rc=0 reasons=()
   project=$(jq -r '.project // empty' <<<"$pr") || return 1
   if [[ -z $project ]]; then echo null; return; fi
   own=$(own_bar "$project") || return 1
   withdrawals=$(default_events_json) || return 1
-  authority=$(ledger_jq 'merge_authority($url; $head; $project; $own; $withdrawals)' -c \
+  gates=$(ledger_jq 'merge_gates($url; $head; $project; $own; $withdrawals)' -c \
     --arg url "$(jq -r '.url | rtrimstr("/")' <<<"$pr")" --arg head "$(jq -r '.head // .ledger_head // ""' <<<"$pr")" \
     --arg project "$project" --argjson own "$own" --argjson withdrawals "$withdrawals" <<<"$events") || return 1
-  if [[ $(jq -r .phase <<<"$state") != awaiting-merge ]] ||
-    ! jq -e '.words[] | select(.word == "default") | .holds' <<<"$authority" >/dev/null; then
-    printf '%s\n' "$authority"
+  if [[ $(jq -r .phase <<<"$state") != awaiting-merge ]] || ! jq -e .holds <<<"$gates" >/dev/null; then
+    printf '%s\n' "$gates"
     return
   fi
   if jq -e 'has("error")' <<<"$pr" >/dev/null; then
@@ -4281,13 +4289,11 @@ pr_merge_authority() {
     ((rc != 2)) || return 1
     reasons+=("${PR_FILE_REASONS[@]}")
     if ((rc == 0)); then
-      out=$(ledger_jq 'scope_reasons($scope)' -r \
-        --argjson scope "$(jq -c '.words[] | select(.word == "default") | .facts.scope' <<<"$authority")" <<<"$PR_CHANGED") || return 1
+      out=$(ledger_jq 'scope_reasons($scope)' -r --argjson scope "$(jq -c .facts.scope <<<"$gates")" <<<"$PR_CHANGED") || return 1
       if [[ -n $out ]]; then mapfile -t -O "${#reasons[@]}" reasons <<<"$out"; fi
     fi
   fi
-  jq -c '.words |= map(if .word == "default" then .reasons += $ARGS.positional | .holds = (.applies and .reasons == []) else . end)
-    | .word = (first(.words[] | select(.holds) | .word) // null)' --args "${reasons[@]}" <<<"$authority"
+  jq -c '.reasons += $ARGS.positional | .holds = (.reasons == [])' --args "${reasons[@]}" <<<"$gates"
 }
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then

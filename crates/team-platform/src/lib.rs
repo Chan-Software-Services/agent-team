@@ -39,6 +39,12 @@ pub trait Platform {
     fn append_lines(&self, path: &Path, lines: &[&[u8]]) -> Result<(), Error>;
     fn read(&self, path: &Path) -> Result<Option<Vec<u8>>, Error>;
     fn read_tail(&self, path: &Path, max: u64) -> Result<Option<Vec<u8>>, Error>;
+    fn read_from(
+        &self,
+        path: &Path,
+        from: u64,
+        take: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<FileState>, Error>;
     fn replace_atomically(&self, path: &Path, bytes: &[u8]) -> Result<(), Error>;
     fn file_state(&self, path: &Path) -> Result<Option<FileState>, Error>;
     fn real_path(&self, path: &Path) -> Result<Option<PathBuf>, Error>;

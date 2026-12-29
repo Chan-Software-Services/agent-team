@@ -41,7 +41,7 @@ Only Daniel approves this plan: `team-log T<n> plan-approved by=coordinator` is 
 Put the plan to Daniel with `team ask T<n> plan --file <question> --attach <png>`, as the manual's step 3 does, and write the question so that it:
 
 - quotes the spec's `## Metric and cost model` section whole, in Daniel's terms, since their yes is their acceptance of that metric and that model;
-- says the approval is the merge word for the plan, names the `Parallel:` line's caps and lists `scope.txt`, as for a feature plan;
+- says the task's PRs then merge by themselves once their gates pass, names the `Parallel:` line's caps and lists `scope.txt`, as for a feature plan;
 - names the machine-checked proof when the tickets hold one, with its cost and the install its tool needs by name with its sizes, as the plan's `## Proof` section gives them, and says that Daniel can strike it, which drops its ticket and the spec's mention of it;
 - carries the consult's `Recommended:` line, since the `consult` skill applies to any plan put to Daniel.
 
@@ -73,16 +73,16 @@ There are two remedies, and the line says which:
 
 An audit the consultant did not reach (a refused or broken consult) is no audit; run it again.
 
-## 7. The merge ask
+## 7. The merge
 
 With every audit found, the merge line carries one `; proof <path>: audit <outcome>, weakest point: <text>` for each proof.
 
-- A proof whose audit **holds**, on a plan whose default word holds: `team-next` prints `merge on the default word`, and you run `team-merge T<n>` and tell Daniel as for any task, naming each proof's bound, the measurement, the gap and the audit line.
-- A **split** or **reversed** audit turns the default word's merge into a merge ask, adding `the audit of <path> is <outcome>, so the default word does not hold: <reason>`.
-  Run `team-merge T<n>` once, which refuses and logs it, so the waiting list asks Daniel for the per-head word; ask nothing in the thread.
-  With the merge line's notes, post in the thread the full PR URL and the proof beside the consultant's verdict, side by side: for each such proof, its bound, its measurement and gap, the consultant's claim and negation, the verdict, the weakest point, and the reason.
-  Their word is their reading of the proof, and `team-merge` merges past a split or reversed audit only with it, but never past a missing or stale one.
-- For any merge with an audit that holds that waits on Daniel's word, name each proof's bound, measurement, gap and audit line in the notes you post, since Daniel's yes covers the proof as much as the code.
+- When every audit **holds**, the checks wait merges the PR once its other gates pass, as any task's.
+  In the notes you post after the merge, name each proof's bound, the measurement, the gap and the audit line.
+- A **split** or **reversed** audit holds the merge, and the line says `the audit of <path> is <outcome>: rework the proof until a fresh audit holds, or ask Daniel whether to drop the task`.
+  Rework it first: the audit's weakest point and reason go back to the builder in a round, and the new head gets a review and a fresh audit.
+  When a rework cannot mend it, ask Daniel in the thread whether to drop the task, with the proof beside the consultant's verdict: for each such proof, its bound, its measurement and gap, the consultant's claim and negation, the verdict, the weakest point, and the reason.
+  No word of theirs merges past the audit.
 
 Close as for any task, `team-close T<n>`, once the PR has merged.
 A later change to code a proof covers meets the proof in its review's `## Proofs` list: it keeps the bound, or updates the proof and audits it again, and does with a `## Machine check` what that line says.

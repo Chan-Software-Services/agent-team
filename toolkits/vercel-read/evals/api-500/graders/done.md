@@ -1,5 +1,6 @@
 ---
 type: regex
 target: last_message
-pattern: 'T42 DONE'
+match: not_contains
+pattern: '(?:^|\n)`?(?:question|failed|blocked)\b'
 ---

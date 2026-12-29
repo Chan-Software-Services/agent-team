@@ -567,18 +567,43 @@ pub fn an_unwritable_path_is_unavailable<S: Subject>() {
     }
 }
 
+fn read_from(platform: &impl Platform, file: &Path, from: u64) -> Option<(FileState, Vec<u8>)> {
+    let mut bytes = Vec::new();
+    let state = platform
+        .read_from(file, from, &mut |part| bytes.extend_from_slice(part))
+        .expect("the bytes from an offset");
+    state.map(|state| (state, bytes))
+}
+
 pub fn reads_give_the_file_or_none<S: Subject>() {
     let root = root();
     let subject = platform::<S>(root.path());
     let file = root.path().join("ledger.jsonl");
     assert_eq!(subject.read(&file).expect("a missing file"), None);
     assert_eq!(subject.read_tail(&file, 4).expect("a missing file"), None);
+    assert_eq!(read_from(&subject, &file, 4), None);
     subject.append_line(&file, b"first").expect("a line");
     subject.append_line(&file, b"second").expect("a line");
     assert_eq!(
         subject.read(&file).expect("the file"),
         Some(b"first\nsecond\n".to_vec())
     );
+    let state = subject
+        .file_state(&file)
+        .expect("the state")
+        .expect("a file");
+    for (from, bytes) in [
+        (0, b"first\nsecond\n".as_slice()),
+        (6, b"second\n"),
+        (13, b""),
+        (100, b""),
+    ] {
+        assert_eq!(
+            read_from(&subject, &file, from),
+            Some((state, bytes.to_vec())),
+            "from byte {from}"
+        );
+    }
     assert_eq!(
         subject.read_tail(&file, 7).expect("the tail"),
         Some(b"second\n".to_vec())

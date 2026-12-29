@@ -153,23 +153,25 @@ pub fn restored(platform: &dyn Platform, home: &Path, body: &[u8]) -> Result<boo
 pub fn append(
     platform: &dyn Platform,
     writer: &mut Writer,
-    body: &[u8],
+    bodies: &[impl AsRef<[u8]>],
     batch: &Batch,
     gone: &dyn Fn() -> bool,
 ) -> Result<Batched, Error> {
-    append_in(platform, writer, STORE, body, batch, gone)
+    append_in(platform, writer, STORE, bodies, batch, gone)
 }
 
 pub fn append_in(
     platform: &dyn Platform,
     writer: &mut Writer,
     store: &str,
-    body: &[u8],
+    bodies: &[impl AsRef<[u8]>],
     batch: &Batch,
     gone: &dyn Fn() -> bool,
 ) -> Result<Batched, Error> {
     writer::holding(platform)?;
-    write_in(platform, writer.home(), store, body)?;
+    for body in bodies {
+        write_in(platform, writer.home(), store, body.as_ref())?;
+    }
     writer.append_all_unless_gone(platform, batch, gone)
 }
 

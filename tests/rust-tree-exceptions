@@ -27,5 +27,4 @@ crates/teamd/src/notices.rs files 6
 crates/teamd/src/serve.rs files 1
 crates/teamd/src/service.rs files 1
 crates/teamd/src/staged.rs files 6
-crates/teamd/src/stream.rs files 2
 crates/teamd/src/uptime.rs files 2

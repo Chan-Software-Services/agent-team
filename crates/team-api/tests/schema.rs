@@ -748,6 +748,10 @@ const INTENDED_BREAKS: &[IntendedBreak] = &[
         line: r#"ErrorBody.reason lost the value "word_logged_already""#,
         why_it_is_safe: "a voided word logged again is refused as word_voided_already, which the schema already holds, and no client reads word_logged_already",
     },
+    IntendedBreak {
+        line: "FindingsRecordAnswer.proposal was removed",
+        why_it_is_safe: "a review's notes may now go to two proposals, listed in proposals; only team findings record reads this answer, and it prints lines alone; teamd and team are built and restarted together",
+    },
 ];
 
 fn unintended(problems: Vec<String>, intended: &[IntendedBreak]) -> Vec<String> {

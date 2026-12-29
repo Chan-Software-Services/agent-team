@@ -13,21 +13,21 @@ use crate::wire::{
     ConsultListQuery, ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
     ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
     DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope,
-    EventsQuery, FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest,
-    FindingsTriageAnswer, FindingsTriageRequest, Hello, InboxAnswer, LeaseAnchorRequest,
-    LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest,
-    LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer,
-    MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery,
-    MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryReviseAnswer,
-    MemoryReviseRequest, MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer,
-    NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer,
-    OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
-    PostInboxRequest, PostRequest, PreferenceListAnswer, PreferenceProposeAnswer,
-    PreferenceProposeRequest, PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest,
-    QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
-    QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
-    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptimeRunAnswer, UptimeStatusAnswer,
-    ZoneSetAnswer, ZoneSetRequest,
+    EventsQuery, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
+    FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
+    Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
+    LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer,
+    MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer,
+    MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery, MemoryListAnswer, MemoryRegroupAnswer,
+    MemoryRegroupRequest, MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketAnswer,
+    MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
+    OweAddRequest, OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest,
+    PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, PreferenceListAnswer,
+    PreferenceProposeAnswer, PreferenceProposeRequest, PreferenceSettleAnswer,
+    PreferenceSettleRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
+    QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueReadyRequest, QueueSetRequest,
+    QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
+    StreamFrame, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -236,6 +236,14 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::FindingsList => (
             None,
             Some(generator.subschema_for::<FindingsListAnswer>().to_value()),
+        ),
+        Verb::FindingsNumbers => (
+            Some(generator.subschema_for::<FindingsNumbersQuery>().to_value()),
+            Some(
+                generator
+                    .subschema_for::<FindingsNumbersAnswer>()
+                    .to_value(),
+            ),
         ),
         Verb::ConsultRecord => (
             Some(generator.subschema_for::<ConsultRecordRequest>().to_value()),

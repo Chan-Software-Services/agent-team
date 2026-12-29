@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # head, merge, gh_dir and discord are helpers/merge.bash's
-# team-merge on a base with a merge queue: after its word and checks it logs queued, lands the PR
+# team-merge on a base with a merge queue: after its gates and checks it logs queued, lands the PR
 # through team-land (a stub here, ending as each test says) under the task's lock, and logs what
 # the queue did; on a base with no queue it merges as before.
 
@@ -18,12 +18,10 @@ queued() {
   jq -cn --arg h "$head" --arg url "$url" '{task: "T14", event: "queued", url: $url, head: $h, project: "proj"}'
 }
 
-# The merged event of PR #5 on Daniel's per-head word, as team-merge logs it.
-merged_on_head() {
-  jq -cn --arg m "$merge" --arg h "$head" --arg url "$url" '{task: "T14", event: "merged", pr: 5, merge: $m, head: $h,
-    by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)",
-    project: "proj", branch: "feat/T14-tooling", message: {door: "discord", id: "1562661774950400000"}, channel: {door: "discord", id: "1563"},
-    url: $url, approval: "head"}'
+# The merged event of PR #5 on the plan the coordinator approved, as team-merge logs it.
+merged_at_head() {
+  jq -cn --arg by "the plan $COORDINATOR_PLAN" --arg m "$merge" --arg h "$head" --arg url "$url" '{task: "T14", event: "merged", pr: 5, merge: $m, head: $h,
+    by: $by, project: "proj", branch: "feat/T14-tooling", url: $url, approval: "default"}'
 }
 
 # A queued event of PR #5 logged earlier, at <head> (the PR's by default): was_queued [<head>]
@@ -40,9 +38,9 @@ no_land_call() {
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(cat "$gh_dir/land.calls")" "--task T14 $url $head"
   no_merge_call
-  assert_equal "$(queue_events)" "$(queued; merged_on_head)"
-  assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg m "$merge" --arg h "$head" --arg url "$url" '{task: "T14",
-    pr: $url, merge: $m, head: $h, by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)"}')"
+  assert_equal "$(queue_events)" "$(queued; merged_at_head)"
+  assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg by "the plan $COORDINATOR_PLAN" --arg m "$merge" --arg h "$head" --arg url "$url" '{task: "T14",
+    pr: $url, merge: $m, head: $h, by: $by}')"
   # team-land's lines are shown as it goes, on stderr, so stdout stays the merge's JSON.
   assert_contains "$stderr" "team-land: at work on $url"
   # The lock names the run that held it, and is free once it ends.
@@ -57,9 +55,9 @@ no_land_call() {
   land merged "merged-over-failure: the checks of its own trial commit 5e5e5e5 failed: test" \
     '[{"name": "test", "class": "pr", "kind": "failed", "link": "https://github.com/owner/proj/actions/runs/1/job/2", "step": "Run tests"}]'
   run_bin -0 --separate-stderr team-merge T14
-  assert_equal "$(queue_events)" "$(queued; merged_on_head)"
-  assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg m "$merge" --arg h "$head" --arg url "$url" '{task: "T14",
-    pr: $url, merge: $m, head: $h, by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)"}')"
+  assert_equal "$(queue_events)" "$(queued; merged_at_head)"
+  assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg by "the plan $COORDINATOR_PLAN" --arg m "$merge" --arg h "$head" --arg url "$url" '{task: "T14",
+    pr: $url, merge: $m, head: $h, by: $by}')"
   said="team-merge: PR #5 is merged as ${merge:0:7}, but a red check reached dev: merged-over-failure: the checks of its own trial commit 5e5e5e5 failed: test
   test failed (Run tests): https://github.com/owner/proj/actions/runs/1/job/2
   open a fix task for it at once: the merge is logged as for any other"
@@ -74,12 +72,11 @@ no_land_call() {
   if [[ $stderr == *"red check"* ]]; then return 1; fi
 }
 
-@test "a merge through the queue does what follows a merge: the default word's post, sent once it merged" {
-  default_word
+@test "a merge through the queue does what follows a merge: its post, sent once it merged" {
   with_queue
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(queue_events | jq -r '.event + " " + (.approval // "")')" "$(printf '%s\n' "queued " "merged default")"
-  assert_equal "$(posted | jq -r .content)" "$(merge_post "$COORDINATOR_PLAN" "\`git revert -m 1 $merge\`")"
+  assert_equal "$(posted | jq -r .content)" "$(merge_post "\`git revert -m 1 $merge\`")"
   assert_equal "$(posted | jq -r .channel)" 1563
   # The post came after the merged event, never at the queued one.
   assert_equal "$(posted_after_merged)" after
@@ -436,11 +433,10 @@ dropped_again() {
 }
 
 @test "a PR in the queue whose merge no longer holds is taken out of the queue and logged dequeued with the reasons" {
-  default_word
   with_queue
   was_queued
   in_queue
-  # A later review of the same head has findings: the default word no longer holds.
+  # A later review of the same head has findings: its gates no longer hold.
   review "$head" findings
   run_bin -1 --separate-stderr team-merge T14
   assert_contains "$stderr" "team-merge: T14 cannot merge PR #5, so nothing changed:"
@@ -469,7 +465,7 @@ dropped_again() {
   [[ $stderr != *"GitHub has not worked out yet"* ]]
   assert_equal "$(cat "$gh_dir/land.calls")" "--task T14 $url $head"
   assert_equal "$(dequeues)" ""
-  assert_equal "$(queue_events)" "$(printf '%s\n' "$before" "$(merged_on_head)")"
+  assert_equal "$(queue_events)" "$(printf '%s\n' "$before" "$(merged_at_head)")"
 }
 
 @test "a PR whose conflict GitHub has not worked out is refused when its queue entry is UNMERGEABLE, cannot be told in no queue or with the entry unread, and a conflict is refused in the queue too" {
@@ -601,7 +597,6 @@ dropped_again() {
 }
 
 @test "--holds says whether the merge still holds at the head, changing nothing: 0 it holds, 1 it does not, 75 it cannot be told now" {
-  default_word
   with_queue
   was_queued
   in_queue
@@ -617,12 +612,12 @@ dropped_again() {
   assert_equal "$output" ""
   assert_equal "$stderr" ""
   pr_field '.mergeable = "MERGEABLE"'
-  # Cannot be told now: GitHub unread, which gives no reason of the word's own.
+  # Cannot be told now: GitHub unread, which gives no reason of the gates' own.
   mv "$gh_dir/pr.json" "$gh_dir/pr.kept"
   run_bin -75 --separate-stderr team-merge T14 --holds "$head"
   assert_contains "$stderr" "  GitHub cannot be read: "
   mv "$gh_dir/pr.kept" "$gh_dir/pr.json"
-  # The word gone: refused, and the PR left where it is, for team-land to take out.
+  # A gate that does not hold: refused, and the PR left where it is, for team-land to take out.
   review "$head" findings
   run_bin -1 --separate-stderr team-merge T14 --holds "$head"
   assert_contains "$stderr" "team-merge: T14 cannot merge PR #5, so nothing changed:"
@@ -635,7 +630,6 @@ dropped_again() {
 }
 
 @test "--holds cannot tell now, exit 75, when the plan's files cannot be read" {
-  default_word
   with_queue
   was_queued
   in_queue
@@ -666,7 +660,7 @@ dropped_again() {
 if [[ ! -e $GH_DIR/other-merged ]]; then
   : >"$GH_DIR/other-merged"
   jq -cn --arg url "https://github.com/owner/proj/pull/5" --arg m "$MERGE_SHA" --arg h "$(jq -r .headRefOid "$GH_DIR/pr.json")"     '{ts: "2026-10-22T04:00:00Z", task: "T14", event: "merged", pr: 5, merge: $m, head: $h, by: "another run",
-      project: "proj", branch: "feat/T14-tooling", url: $url, approval: "head"}' >>"$TEAM_HOME/ledger.jsonl"
+      project: "proj", branch: "feat/T14-tooling", url: $url, approval: "default"}' >>"$TEAM_HOME/ledger.jsonl"
 fi
 SH
   run_bin -0 --separate-stderr team-merge T14
@@ -739,8 +733,11 @@ SH
 }
 
 @test "the --holds run a team-land starts under the lock gives it to no git fetch, so what that leaves behind never holds it" {
-  # Daniel's word named another head, so each run fetches the branch to check the head against it.
+  # The review passed an earlier head, so each run fetches the branch to check that team-catch-up
+  # added a clean merge of the base alone.
   moved_head base
+  passed "$approved"
+  caught_up
   with_queue
   # team-land holds the merge again before it lands, as the real one does.
   land merged
@@ -784,8 +781,8 @@ SH
   before=$(queue_events)
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(cat "$gh_dir/land.calls")" "--task T14 $url $head"
-  assert_equal "$(queue_events)" "$(printf '%s\n' "$before" "$(merged_on_head)")"
-  # The word and the checks are held again: a check now pending on the head refuses the resume,
+  assert_equal "$(queue_events)" "$(printf '%s\n' "$before" "$(merged_at_head)")"
+  # The gates and the checks are held again: a check now pending on the head refuses the resume,
   # and the PR leaves the queue, since its trial commit would land all the same.
   merge_again
   queue_rule
@@ -805,7 +802,7 @@ SH
   # In the queue on GitHub, with no queued in the ledger.
   in_queue
   run_bin -0 --separate-stderr team-merge T14
-  assert_equal "$(queue_events)" "$(queued; merged_on_head)"
+  assert_equal "$(queue_events)" "$(queued; merged_at_head)"
   # A queued stands, but the PR is in no queue: it was dropped unseen, and is enqueued anew.
   merge_again
   queue_rule
@@ -829,7 +826,7 @@ SH
   pr_field ".state = \"MERGED\" | .mergeable = \"UNKNOWN\" | .mergeCommit = {oid: \"$merge\"}"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(cat "$gh_dir/land.calls")" "--task T14 $url $head"
-  assert_equal "$(queue_events)" "$(queued; merged_on_head)"
+  assert_equal "$(queue_events)" "$(queued; merged_at_head)"
   assert_contains "$stderr" "team-merge: PR #5 is merged, and T14's queued event of its head ${head:0:7} at 2026-10-22T02:00:00Z stands: the queue landed it with no team-merge waiting"
   # With no queued standing for the merged head, a merged PR is refused as ever.
   merge_again
@@ -843,18 +840,17 @@ SH
   no_land_call
 }
 
-@test "a PR landed unwatched whose word no longer reads back is still logged merged, naming the queued it stood on, with no post" {
-  default_word
+@test "a PR landed unwatched whose gates no longer hold is still logged merged, naming the queued it stood on, and posted" {
   with_queue
   was_queued
   pr_field ".state = \"MERGED\" | .mergeCommit = {oid: \"$merge\"}"
   echo "# T14 spec, changed" >"$BATS_TEST_TMPDIR/wt/.scratch/task/spec.md"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(queue_events | tail -n 1)" "$(jq -cn --arg m "$merge" --arg h "$head" --arg url "$url" '{task: "T14", event: "merged",
-    pr: 5, merge: $m, head: $h, by: "the word team-merge queued it on at 2026-10-22T02:00:00Z, which does not hold now",
-    project: "proj", branch: "feat/T14-tooling", url: $url}')"
+    pr: 5, merge: $m, head: $h, by: "the gates team-merge queued it on at 2026-10-22T02:00:00Z, which do not hold now",
+    project: "proj", branch: "feat/T14-tooling", url: $url, approval: "default"}')"
   assert_contains "$stderr" "  the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md): approve it again"
-  assert_equal "$(posts)" ""
+  assert_equal "$(posted | jq -r .content)" "$(merge_post "\`git revert -m 1 $merge\`")"
 }
 
 @test "a second team-merge while one is landing the PR names the holder and exits 0, with no second queued or team-land" {
@@ -876,7 +872,7 @@ SH
   assert_equal "$(wc -l <"$gh_dir/land.calls")" 1
   touch "$gh_dir/go"
   wait "$first"
-  assert_equal "$(queue_events)" "$(queued; merged_on_head)"
+  assert_equal "$(queue_events)" "$(queued; merged_at_head)"
 }
 
 # T14's queue-wait findings the coordinator's Stop hook keeps its turn open with, run as Claude

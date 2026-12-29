@@ -17,6 +17,8 @@ use team_model::session::TaskSession;
 use team_platform::Platform;
 use team_vcs::vcs::Vcs;
 
+use crate::held::Held;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sender {
     pub role: Role,
@@ -25,6 +27,7 @@ pub struct Sender {
 
 pub struct Context<'a> {
     pub platform: &'a dyn Platform,
+    pub held: &'a Held,
     pub home: &'a Path,
     pub code: &'a Path,
     pub vcs: &'a dyn Vcs,
