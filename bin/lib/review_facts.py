@@ -84,8 +84,9 @@ proofs: the proofs the diff touches, edits or deletes. A proof is a file docs/pr
 (the lines between a first line --- and the next), read at the head with git cat-file; an entry
 ending in / covers each path under it, any other entry that one path. Each item is an object with
 the proof's path and its kind, in the order of the paths, then within a proof in the order below:
-  {"file", "kind": "touches", "covers"}  the first of its covers that a changed path (a rename's
-                                         old or new name) is, or lies under
+  {"file", "kind": "touches", "covers"}  a list: each of its covers that a changed path (a
+                                         rename's old or new name) is, or lies under, in the
+                                         frontmatter's order
   {"file", "kind": "edited"}             the diff adds it, changes it, or renames or copies it to
                                          this path
   {"file", "kind": "deleted"}            the diff deletes it, or renames it away
@@ -492,10 +493,9 @@ def proofs(worktree, base_ref, head):
             covers = None if text is None else proof_covers(text)
             if covers is None:
                 found.append({"file": proof, "kind": "unreadable", "at": head_sha[:8]})
-            for entry in covers or ():
-                if any(covered(entry, path) for path in paths):
-                    found.append({"file": proof, "kind": "touches", "covers": entry})
-                    break
+            touched = [entry for entry in covers or () if any(covered(entry, path) for path in paths)]
+            if touched:
+                found.append({"file": proof, "kind": "touches", "covers": touched})
         if proof in edited:
             found.append({"file": proof, "kind": "edited"})
         if proof in deleted and proof not in at_head:
