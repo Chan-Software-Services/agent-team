@@ -78,11 +78,21 @@ removed_today() {
     "WARN tmp: \`team-janitor tmp status\` did not answer: could not read the file system of /tmp: $TEAM_SYSTEM_ROOT/tmp does not exist; $fix"
   # A status that prints no reading is one that did not answer.
   mkdir "$TEAM_SYSTEM_ROOT/tmp"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo "{}"' >"$CODE_CHECKOUT/bin/team-janitor.new"
-  chmod +x "$CODE_CHECKOUT/bin/team-janitor.new"
-  mv "$CODE_CHECKOUT/bin/team-janitor.new" "$CODE_CHECKOUT/bin/team-janitor"
+  ln -f "$(shared janitor-no-reading <<'STUB'
+#!/usr/bin/env bash
+echo "{}"
+STUB
+  )" "$CODE_CHECKOUT/bin/team-janitor"
   run_bin -0 team-doctor
   assert_equal "$output" "WARN tmp: \`team-janitor tmp status\` did not answer: it printed no team-tmp/1 reading; $fix"
+  # A status that fails without a word, as one killed by SIGPIPE does: the line says how it ended.
+  ln -f "$(shared janitor-silent-141 <<'STUB'
+#!/usr/bin/env bash
+exit 141
+STUB
+  )" "$CODE_CHECKOUT/bin/team-janitor"
+  run_bin -0 team-doctor
+  assert_equal "$output" "WARN tmp: \`team-janitor tmp status\` did not answer: it exited 141 with no error text; $fix"
 }
 
 @test "team-doctor --help documents the tmp line" {
