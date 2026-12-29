@@ -16,6 +16,8 @@
 #               the claims check's doc and PR-body fixes beside it), ops, retro,
 #               architecture (the weekly architecture review's planner, whose report.md,
 #               report.html and report.png are the deliverable),
+#               queue-audit (the weekly queue audit's planner, whose rows and report.md are the
+#               deliverable),
 #               memory-review (the memory review's planner; --set-file list= the output of
 #               team memory due <project> --list),
 #               resume (a worker relaunched after a stow, for a handoff, a shutdown or the level:
@@ -230,11 +232,11 @@
 # proofs, in the same templates, is derived the same way and never set: bin/lib/review_facts.py
 # proofs (its header gives what a proof is and covers) reads the same range's changes against the
 # proofs under docs/proofs/ at the head, and each proof whose covered file the range changes or
-# whose covered directory holds a changed file, each the range edits (so it needs a fresh audit)
-# or deletes, and each it cannot read, at the commit it cannot, is a list item, paths code spans as
-# instruction_files' are, at most 30 then "- and <n> more in <the proofs>"; with none, one line
-# saying so. A git failure is refused: "cannot list the proofs <range> changes in <worktree>
-# (<git's reason>)".
+# whose covered directory holds a changed file (its item naming each covers entry the range
+# touches), each the range edits (so it needs a fresh audit) or deletes, and each it cannot read, at
+# the commit it cannot, is a list item, paths code spans as instruction_files' are, at most 30 then
+# "- and <n> more in <the proofs>"; with none, one line saying so. A git failure is refused: "cannot
+# list the proofs <range> changes in <worktree> (<git's reason>)".
 # A {{> path}} line, in the planner, builder, reviewer, rereview and verify templates (and the
 # before-pr/ ones), stands for the task's path partial, templates/briefs/path/<path>/<role>.md, the
 # role the template's own (planner-*, builder-* or reviewer, rereview and verify), set apart as a
@@ -532,10 +534,11 @@ elif ((${#ui_files[@]})); then
   values[ui]+=$'\n'"$ui_outside"$'\n'"$ui_rule"
 fi
 # What Daniel picked of how the screens look (look pick), as the target: a builder's item, with the
-# note its differences go in, a ticket's own by its number, since only that is copied back from a
-# ticket worktree; and a reviewer's, once an option is due (pick_due). A worktree other than the
-# plan's has only a copy of the pick, so a brief that needs one stops until the copy is right; what
-# look compare wrote is each project's own, and is not copied.
+# note its differences go in, a ticket's own by its number, since of the build notes a ticket
+# worktree's archive keeps only those named by its number are copied back; and a reviewer's, once an
+# option is due (pick_due). A worktree other than the plan's has only a copy of the pick, so a brief
+# that needs one stops until the copy is right; what look compare wrote is each project's own, and
+# is not copied.
 values[pick]='' pick_dir=${values[task_dir]}/pick
 case $template in
   builder-* | reviewer | rereview | verify)
@@ -1033,9 +1036,10 @@ if deriving proofs; then
   team_tmp_rm "$said"
   values[proofs]=$(jq -r --arg shown "$shown" '
     def span: if test("[[:cntrl:]`]") then "`\(tojson | gsub("`"; "\\u0060"))`" else "`\(.)`" end;
+    def spans: map(span) | if length < 2 then .[0] else "\(.[:-1] | join(", ")) and \(.[-1])" end;
     def item:
       "- \(.file | span)" + (
-        if .kind == "touches" then " covers \(.covers | span), which this change touches: say in `review.md` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change; a proof with a `## Machine check` is checked again at the new code, or loses that section and its directory in the same PR, and a recorded blob that differs from the one at the head is **blocking**"
+        if .kind == "touches" then " covers \(.covers | spans), which this change touches: say in `review.md` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change; a proof with a `## Machine check` is checked again at the new code, or loses that section and its directory in the same PR, and a recorded blob that differs from the one at the head is **blocking**"
         elif .kind == "edited" then ", which this change edits, so it needs a fresh audit before the merge (`team proof packet`)"
         elif .kind == "deleted" then ", which this change deletes: say in `review.md` why the bound no longer needs stating, else it is **blocking**"
         else ": cannot be read at `\(.at)`: read its diff by hand" end);

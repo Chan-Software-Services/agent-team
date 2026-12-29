@@ -4739,6 +4739,13 @@
             "$ref": "#/$defs/QueueRoot"
           },
           "default": []
+        },
+        "audits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueAudit"
+          },
+          "default": []
         }
       },
       "required": [
@@ -4783,6 +4790,12 @@
         "proposed": {
           "type": "string",
           "default": ""
+        },
+        "moved": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "priority": {
           "type": "number"
@@ -5122,6 +5135,35 @@
       "required": [
         "target",
         "proposals"
+      ]
+    },
+    "QueueAudit": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "opened": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "worktree": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "opened",
+        "stage",
+        "done"
       ]
     },
     "QueueProposeRequest": {

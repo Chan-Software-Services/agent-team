@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
@@ -40,17 +40,36 @@ pub enum Recheck {
 }
 
 #[derive(Debug, Clone)]
-pub struct Rechecks(mpsc::UnboundedSender<Recheck>);
+pub struct Rechecks {
+    wants: mpsc::UnboundedSender<Recheck>,
+    kept: Arc<Mutex<Option<mpsc::UnboundedReceiver<Recheck>>>>,
+}
 
 impl Rechecks {
     #[must_use]
     pub fn channel() -> (Rechecks, mpsc::UnboundedReceiver<Recheck>) {
-        let (sender, receiver) = mpsc::unbounded_channel();
-        (Rechecks(sender), receiver)
+        let (wants, wanted) = mpsc::unbounded_channel();
+        let kept = Arc::default();
+        (Rechecks { wants, kept }, wanted)
+    }
+
+    #[must_use]
+    pub fn keeping_what_is_wanted() -> Rechecks {
+        let (rechecks, wanted) = Rechecks::channel();
+        *rechecks.kept.lock().unwrap_or_else(PoisonError::into_inner) = Some(wanted);
+        rechecks
+    }
+
+    #[must_use]
+    pub fn take_wanted(&self) -> Option<mpsc::UnboundedReceiver<Recheck>> {
+        self.kept
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     pub fn want(&self, recheck: Recheck) {
-        let _stopped = self.0.send(recheck);
+        let _stopped = self.wants.send(recheck);
     }
 }
 

@@ -19,21 +19,21 @@ into the substitutions in arithmetic, and into the strings a shell's -c, eval, t
 and script's -c, env -S, flock -c, watch and parallel, and find -exec run, a shell's script file
 and what source or .
 reads among them, by its name.
-For each row of the table in order, the first refusal ends the walk: a call row (redirection-unread
-and decode-unread) is asked once for the whole call, given its context, even when the walk yields no
-command, and any other row once for each command in the walk's order, then, for a call with a
-backslash-newline, once for each command of the walk of its text with each dropped, as Bash drops
-them, given the context of that text. It prints one JSON line, {"rule": <id>, "reason": <text>,
-"allowed": <text or null>, "where": <text or null>}, the reason being the text command-guard puts
-after "Blocked by command-guard: ", and the allowed way the row's, or one a delete row's refusal
-names of its own (a relative path read from a cd's directory) or team-home-write's for a git push it
-cannot read plainly, null for every row but redirection-unread, role-assigned, seam-assigned,
-coordinator-commands (for the assistant's team inbox), repo-create, assistant-browser-env,
-assistant-browser, force-push, docker-run, team-home-git, team-home-write, gate-delete,
-decode-unread, env-unread and the kill and delete rows;
-where, for a call of more than one line, "It stands on line <n> of the call: <the line>", for a call
-row the line it names of its own, for any other the first line whose own walk runs the refused
-command, else the first holding each of its words (one outside a heredoc's body first), and, after a
+For each row of the table in order, the first refusal ends the walk: a call row (redirection-unread,
+decode-unread and heredoc-early-end among them) is asked once for the whole call, given its context,
+even when the walk yields no command, and any other row once for each command in the walk's order,
+then, for a call with a backslash-newline, once for each command of the walk of its text with each
+dropped, as Bash drops them, given the context of that text. It prints one JSON line, {"rule": <id>,
+"reason": <text>, "allowed": <text or null>, "where": <text or null>}, the reason being the text
+command-guard puts after "Blocked by command-guard: ", and the allowed way the row's, or one a
+delete row's refusal names of its own (a relative path read from a cd's directory) or
+team-home-write's for a git push it cannot read plainly, null for every row but redirection-unread,
+role-assigned, seam-assigned, coordinator-commands (for the assistant's team inbox), repo-create,
+assistant-browser-env, assistant-browser, force-push, docker-run, team-home-git, team-home-write,
+gate-delete, decode-unread, env-unread, heredoc-early-end and the kill and delete rows; where, for a
+call of more than one line, "It stands on line <n> of the call: <the line>", for a call row the line
+or lines it names of its own, for any other the first line whose own walk runs the refused command,
+else the first holding each of its words (one outside a heredoc's body first), and, after a
 heredoc's closing line, "; the heredoc opened on line <n> (<its operator and marker>) ended at line
 <n>, so Bash runs the lines after it as commands", with ", and line <n> is <marker> again: that
 heredoc may have ended earlier than you meant" when a later line is its closing line again, ending
@@ -61,9 +61,11 @@ The rows, in order:
     end of the line right after the - (cmd 3>&- ; next), and each redirection written on one line
     with its fd number, a continuation line that starts with one indented. It reads the call's text
     as written, quotes and heredoc bodies too, so a mention of such a shape (a search pattern, a
-    commit message) is refused too; and it sees only a call the hook sends to Python: one holding a
-    trigger word, or a <& or >& whose closing -, past any blanks, has anything but a blank or a
-    newline joined to it, as written or with its line continuations, quotes and backslashes removed.
+    commit message) is refused too; and it sees only a call the hook sends to Python: one of more
+    than one line with a heredoc's <<, one holding a trigger word, a $', a brace list or range, or
+    a printf or echo with a >, a | or tee, or one with a <& or >& whose closing -, past any
+    blanks, has anything but a blank or a newline joined to it, as written or with its line
+    continuations, quotes and backslashes removed.
     Its where names the line the shape starts on. Reason, as it prints: "a redirection written in a
     shape the guard does not read (a <& or >& whose closing - has a word, a # or an operator joined
     after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell
@@ -365,7 +367,7 @@ The rows, in order:
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
     git in it, directly or through any program or script, answer as the machine's own login.
     Reason: a session's GitHub login is its settings', as for the login rows.
-  env-unread, last, so each row above speaks first for what runs behind the env it refuses, for
+  env-unread, so each row above speaks first for what runs behind the env it refuses, for
     every session but the assistant: an env, git or not, by any path and wherever the walk finds
     it, in any form but its plain one (Daniel's decision): env, then any number of plain
     assignments (PLAIN_ASSIGNMENT: a shell name, =, and a value of letters, digits and
@@ -378,6 +380,21 @@ The rows, in order:
     quote on its last word. Reason: the guard reads env only in its plain form, since the shell and
     env's own options may turn other words into others. Its allowed way: write env plainly, or do
     without it (ENV_UNREAD_WAY).
+  heredoc-early-end, last, so every row above speaks first, for every session, a call row: a
+    call of more than one line that opens a heredoc whose word stands alone on more than one of
+    its lines (after leading tabs, for <<-). The first such line ends the heredoc, so a text that
+    holds one, as a test's own heredoc with the same word, ends it early and Bash runs the rest as
+    commands. It reads no meaning into the call: two heredocs that share a word are refused too,
+    and so is a << in a quote, a comment or a body whose word stands alone twice. A word holding a
+    quote or a backslash that is not 'WORD', "WORD" or \\WORD, WORD being letters, digits and
+    _ . - alone, is refused unread, however often it stands. The hook sends a call of more than
+    one line with a heredoc's << to Python whatever words it holds, so every row reads it. Not
+    seen: an end line that holds more than the word, as WORD) does in a $( ) and WORD' does where
+    a quoted string ends on it; a word that holds a backtick or a (, read only up to it; a << that
+    a backslash-newline splits; a heredoc in a string whose \\n escapes spell its lines.
+    Reason: a heredoc that may end before its writer means it to (HEREDOC_REASON). Its allowed way:
+    a word of its own for each heredoc of the call, or the Edit or Write tool, and for a search for
+    a <<, a pattern that does not spell it (HEREDOC_WAY).
 Each row is given the call's context (Context): the command's text, the hook input's cwd, the
 worktree, the job tmp, the roots, the kept paths, the role and the team home, each read on a
 row's first use of it; only the team-home-git, team-home-write, kill and delete rows read the
@@ -387,9 +404,9 @@ a call with no git, kill or delete in it reads neither.
 A row reads every command the walk yields, a shell's script file and a sourced one among them (a
 file named team-worker that bash runs is team-worker), and for a call with a backslash-newline every
 command of the walk of its text with each dropped, read in that text's context, but for
-redirection-unread, which reads the call's text alone, the upload and delete rows, which read no
-file's name as curl or rm, and decode-unread, which reads a plain call by its segments' own words
-and by its walk.
+redirection-unread, repo-create, assistant-browser-env and heredoc-early-end, which read the call's
+text alone, the upload and delete rows, which read no file's name as curl or rm, and decode-unread,
+which reads a plain call by its segments' own words and by its walk.
 Contract: the kill and delete rows refuse the forms an agent writes when it means no harm, each
 form tests/command-guard-kill.bats and tests/command-guard-delete.bats hold, plainly spelled, run
 directly or through the walk's wrappers and strings (bash -c, eval, a heredoc or here-string a
@@ -1639,6 +1656,40 @@ def _redirection_unread(context):
     return REDIRECTION_REASON, where_at(_line_number(text, first.start()), text)
 
 
+# A heredoc's opener, not a here-string's <<<: its -, if any, then its word as written, up to a
+# blank, an operator or a backtick.
+HEREDOC_OPENER = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*([^ \t\n;&|()<>`]*)")
+# The plain quotings of a heredoc's word: 'WORD', "WORD" and \WORD.
+HEREDOC_QUOTED = re.compile(r"""'([\w.-]+)'|"([\w.-]+)"|\\([\w.-]+)""")
+# A character that may make a heredoc's word another than it is written.
+HEREDOC_UNREAD = re.compile(r"""['"\\]""")
+
+
+def _heredoc_ends_early(context):
+    """For every session, a call row: a call of more than one line holding a heredoc's opener
+    (HEREDOC_OPENER) whose word stands alone on more than one of its lines (after its leading tabs,
+    for <<-), or is quoted or escaped in a way HEREDOC_QUOTED does not hold, so is not read;
+    (HEREDOC_REASON, a line naming where) or None. It reads the call's text alone: no walk, quote,
+    comment or body, so each << in it is an opener."""
+    if context is None:
+        return None
+    text = context.text
+    lines = text.split("\n")
+    if len(lines) == 1:
+        return None
+    for opener in HEREDOC_OPENER.finditer(text):
+        tabs, word = opener.groups()
+        quoted = HEREDOC_QUOTED.fullmatch(word)
+        if quoted:
+            word = quoted[quoted.lastindex]
+        elif HEREDOC_UNREAD.search(word):
+            return HEREDOC_REASON, where_at(_line_number(text, opener.start()), text)
+        ends = [n for n, line in enumerate(lines, 1) if (line.lstrip("\t") if tabs else line) == word]
+        if word and len(ends) > 1:
+            return HEREDOC_REASON, f"The word {word} stands alone on lines {ends[0]} and {ends[1]} of the call."
+    return None
+
+
 # The commands a decoder's output may be piped into: they read it and print, run nothing of it.
 # No pager is one: less runs the program a LESSOPEN names, which a call may spell any way.
 PLAIN_READERS = frozenset(
@@ -1974,6 +2025,17 @@ REDIRECTION_WAY = (
     " in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell"
     " it; to change a file whose text holds such a shape, use the Edit or Write tool"
 )
+HEREDOC_REASON = (
+    "a heredoc that may end before its writer means it to, after which Bash runs the rest of its text as commands:"
+    " the word that ends it stands alone on more than one line of the call, or is spelled in a way the guard does"
+    " not read"
+)
+HEREDOC_WAY = (
+    "give each heredoc of the call a word of its own, one that no line of its text holds, written as <<WORD,"
+    " <<-WORD, <<'WORD', <<\"WORD\" or <<\\WORD with a blank, an operator or the end of the line right after it;"
+    " or write a file's text with the Edit or Write tool; to search for a <<, write a pattern that does not spell it"
+    " (<[<])"
+)
 DECODE_INTO = (
     "a base64 decoder piped into what is no plain reader ({} into {}): the guard does not read the decoded text, so"
     " it cannot judge what that runs"
@@ -2103,8 +2165,10 @@ ROWS = (
             "a command run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c"
         ),
     ),
-    # Last, so each row above speaks first for what runs behind an env it refuses.
+    # After the rows above, so each speaks first for what runs behind an env it refuses.
     Row("env-unread", _env_unread, ENV_UNREAD_REASON, ENV_UNREAD_WAY),
+    # Last, so every row above speaks first.
+    Row("heredoc-early-end", _heredoc_ends_early, HEREDOC_REASON, HEREDOC_WAY, call=True),
 )
 
 
