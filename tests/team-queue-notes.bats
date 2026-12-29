@@ -2,7 +2,8 @@
 # team findings: a review's queued notes, its plain notes, recorded by teamd as findings in the
 # task's review-notes proposal, its body in the proposals store with each note's text copied from
 # the findings file, once per review; in a design_watch project the proposal waits, Proposed, on
-# the architecture review's triage, in another it is approved by rule and its findings kept (T713);
+# the architecture review's triage, in another it is approved by rule and its findings kept (T713),
+# and tests/team-open.bats drives a notes_look project's two proposals;
 # triage and list; what it records of a pass and of a findings review, the notes it cannot find,
 # and its refusals. crates/team-core/tests/findings.rs holds the note matching, cut and name cases.
 
@@ -136,6 +137,19 @@ T7/$at/7 pending (before) in proj-t7-review-notes: \`path:1\` - **note**, scope 
   run_bin -0 team findings list --pending --json
   assert_equal "$(jq -c '[.findings[] | [.finding, .state, .proposal_state, .project, .head]]' <<<"$output")" \
     "[[\"T7/$at/3\",\"pending\",\"proposed\",\"proj\",\"abcdef12\"],[\"T7/$at/5\",\"pending\",\"proposed\",\"proj\",\"abcdef12\"],[\"T7/$at/7\",\"pending\",\"proposed\",\"proj\",\"abcdef12\"]]"
+}
+
+@test "a design_watch project's user note stays in the one proposal with its mark, and a user number that is no plain note is ignored" {
+  reviewed T7 "$at" pass "$head" '{"change": [3, 5], "before": [7], "user": [3, 9]}'
+  run_bin -0 team findings record T7 proj "$at" "$review"
+  assert_equal "$output" "recorded notes 3, 5 and 7 of T7's review of abcdef12 in proposal proj-t7-review-notes"
+  assert_equal "$(recorded | jq -c 'select(.event == "finding-recorded") | [.proposal, .user]')" \
+    '["proj-t7-review-notes",true]
+["proj-t7-review-notes",null]
+["proj-t7-review-notes",null]'
+  run_bin -0 team findings list --pending
+  assert_equal "${lines[0]}" "T7/$at/3 pending (change, user) in proj-t7-review-notes: **note**, scope \`change\`: \`bin/a:1\`, the first line of three."
+  assert_equal "${lines[1]}" "T7/$at/5 pending (change) in proj-t7-review-notes: \`note\`, scope \`change\`: the heading's note."
 }
 
 @test "T713: another project's proposal is approved by rule and its findings kept, so nothing waits on a triage it never gets" {

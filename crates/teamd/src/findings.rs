@@ -2,13 +2,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use team_api::wire::{
-    FindingListed, FindingsFate, FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest,
-    FindingsTriageAnswer, FindingsTriageRequest,
+    FindingListed, FindingsFate, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
+    FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
 };
 use team_clock::{Clock, SystemClock, Timestamp};
 use team_core::bodies;
 use team_core::fence::{self, Holds};
 use team_core::findings::{self, Recorded, Recording, Shown};
+use team_core::numbers::{self, Numbers};
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::event::{EventKind, FindingFate, NewEvent};
@@ -20,6 +21,8 @@ use tokio::sync::oneshot;
 use crate::api::{Job, Shared};
 use crate::posts::{self, APPEND_WAIT, WRITER, lease_refusal};
 
+const NUMBERS_SCHEMA: &str = "team-findings-numbers/1";
+
 #[derive(Debug)]
 pub enum Change {
     Record(Box<Recording>),
@@ -29,17 +32,26 @@ pub enum Change {
         proposal: Option<ProposalId>,
     },
     List,
+    Numbers {
+        project: String,
+        since: Ts,
+        until: Option<Ts>,
+    },
     Expire(Timestamp),
 }
 
 #[derive(Debug)]
 pub enum Changed {
     Recorded {
-        proposal: Option<ProposalId>,
+        proposals: Vec<ProposalId>,
         lines: Vec<String>,
     },
     Triaged(String),
     Listed(Vec<FindingListed>),
+    Numbered {
+        until: Ts,
+        numbers: Box<Numbers>,
+    },
     Expired(Vec<String>),
 }
 
@@ -68,14 +80,20 @@ pub async fn record(
             home: request.home,
         },
         task_dir: project.task_dir.trim_end_matches('/').to_owned(),
-        design_watch: project.design_watch,
+        triage: project.triage(),
     };
     match run(&shared, Change::Record(Box::new(recording))).await? {
-        Changed::Recorded { proposal, lines } => Ok(FindingsRecordAnswer {
-            proposal: proposal.map(|proposal| proposal.to_string()),
+        Changed::Recorded { proposals, lines } => Ok(FindingsRecordAnswer {
+            proposals: proposals
+                .into_iter()
+                .map(|proposal| proposal.to_string())
+                .collect(),
             lines,
         }),
-        Changed::Triaged(_) | Changed::Listed(_) | Changed::Expired(_) => Err(unexpected()),
+        Changed::Triaged(_)
+        | Changed::Listed(_)
+        | Changed::Numbered { .. }
+        | Changed::Expired(_) => Err(unexpected()),
     }
 }
 
@@ -98,14 +116,70 @@ pub async fn triage(
     };
     match run(&shared, change).await? {
         Changed::Triaged(line) => Ok(FindingsTriageAnswer { line }),
-        Changed::Recorded { .. } | Changed::Listed(_) | Changed::Expired(_) => Err(unexpected()),
+        Changed::Recorded { .. }
+        | Changed::Listed(_)
+        | Changed::Numbered { .. }
+        | Changed::Expired(_) => Err(unexpected()),
     }
 }
 
 pub async fn list(shared: Arc<Shared>) -> Result<FindingsListAnswer, Error> {
     match run(&shared, Change::List).await? {
         Changed::Listed(findings) => Ok(FindingsListAnswer { findings }),
-        Changed::Recorded { .. } | Changed::Triaged(_) | Changed::Expired(_) => Err(unexpected()),
+        Changed::Recorded { .. }
+        | Changed::Triaged(_)
+        | Changed::Numbered { .. }
+        | Changed::Expired(_) => Err(unexpected()),
+    }
+}
+
+pub async fn numbers(
+    shared: Arc<Shared>,
+    query: FindingsNumbersQuery,
+) -> Result<FindingsNumbersAnswer, Error> {
+    let since = Ts::new(&query.since)?;
+    let until = query.until.as_deref().map(Ts::new).transpose()?;
+    let registry = posts::registry(&shared).await?.map_err(refused)?;
+    registry
+        .project(&query.project)
+        .map_err(|reason| refused(reason.to_string()))?;
+    let change = Change::Numbers {
+        project: query.project.clone(),
+        since,
+        until,
+    };
+    match run(&shared, change).await? {
+        Changed::Numbered { until, numbers } => Ok(numbered(query, &until, &numbers)),
+        Changed::Recorded { .. }
+        | Changed::Triaged(_)
+        | Changed::Listed(_)
+        | Changed::Expired(_) => Err(unexpected()),
+    }
+}
+
+fn numbered(query: FindingsNumbersQuery, until: &Ts, found: &Numbers) -> FindingsNumbersAnswer {
+    FindingsNumbersAnswer {
+        schema: NUMBERS_SCHEMA.to_owned(),
+        project: query.project,
+        since: query.since,
+        until: until.to_string(),
+        tasks_opened: found.opened,
+        fix_notes: found.fixing,
+        fix_notes_percent: found.fixing_percent,
+        fix_notes_per_hundred_notes: found.fixing_per_hundred_notes,
+        fix_notes_after_another: found.after_another,
+        deepest_chain: found.deepest,
+        deepest_chain_task: found.deepest_task.as_ref().map(ToString::to_string),
+        notes_recorded: found.recorded,
+        notes_user: found.user,
+        notes_dropped: found.dropped,
+        notes_expired: found.expired,
+        notes_taken: found.taken,
+        notes_taken_left: found.taken_left,
+        notes_taken_left_percent: found.taken_left_percent,
+        notes_left_by_their_reviews: found.own_left,
+        tasks_merged: found.merged,
+        reviews: found.reviews,
     }
 }
 
@@ -119,7 +193,12 @@ pub async fn beat(shared: Arc<Shared>) {
                 tracing::info!("{line}");
             }
         }
-        Ok(Changed::Recorded { .. } | Changed::Triaged(_) | Changed::Listed(_)) => {}
+        Ok(
+            Changed::Recorded { .. }
+            | Changed::Triaged(_)
+            | Changed::Listed(_)
+            | Changed::Numbered { .. },
+        ) => {}
         Err(error) => tracing::warn!("the findings past their 14 days were not expired: {error}"),
     }
 }
@@ -158,20 +237,17 @@ pub fn changed(
             let body_of = |hash: &_| bodies::read(platform, &home, hash).ok().flatten();
             match findings::record(writer.replay(), &recording, &body_of, &at)? {
                 Recorded::Nothing(line) | Recorded::Already(line) => Ok(Changed::Recorded {
-                    proposal: None,
+                    proposals: Vec::new(),
                     lines: vec![line],
                 }),
                 Recorded::Record {
-                    proposal,
-                    body,
+                    proposals,
+                    bodies,
                     events,
                     lines,
                 } => {
-                    bodies::append(platform, writer, &body, &batch(events), &|| false)?;
-                    Ok(Changed::Recorded {
-                        proposal: Some(proposal),
-                        lines,
-                    })
+                    bodies::append(platform, writer, &bodies, &batch(events), &|| false)?;
+                    Ok(Changed::Recorded { proposals, lines })
                 }
             }
         }
@@ -191,6 +267,18 @@ pub fn changed(
             }))
         }
         Change::List => Ok(Changed::Listed(listed(platform, writer))),
+        Change::Numbers {
+            project,
+            since,
+            until,
+        } => {
+            let until = until.unwrap_or(at);
+            let numbers = numbers::numbers(writer.replay(), &project, &since, &until);
+            Ok(Changed::Numbered {
+                until,
+                numbers: Box::new(numbers),
+            })
+        }
         Change::Expire(now) => {
             let events = findings::expiries(writer.replay(), now)?;
             if events.is_empty() {
@@ -261,6 +349,7 @@ fn listed(platform: &dyn Platform, writer: &Writer) -> Vec<FindingListed> {
                 state: found.state.name().to_owned(),
                 note: found.note.as_str().to_owned(),
                 design: found.design,
+                user: found.user,
                 recorded_in: found.recorded_in.to_string(),
                 proposal: found.proposal.as_ref().map(ToString::to_string),
                 proposal_state: proposals

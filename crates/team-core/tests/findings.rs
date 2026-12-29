@@ -15,6 +15,7 @@ use team_model::event::{FindingFate, NewEvent};
 use team_model::finding::FindingState;
 use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
 use team_model::proposal::ProposalState;
+use team_model::registry::Triage;
 
 const HEAD: &str = "abcdef1234567890abcdef1234567890abcdef12";
 const SECOND: &str = "1234abcd5678ef901234abcd5678ef901234abcd";
@@ -33,6 +34,7 @@ It goes on here.
 
 7. `path:1` - **note**, scope `before`: the note on old code.
 ";
+const BUILDER: &str = "When the base lacks the code a note is about while T7 is open, its pull request has not merged yet: report a `question`, and do not take the fault for gone.";
 const FILE: &str = "/home/u/wt/.scratch/task/review.md";
 
 fn ts(text: &str) -> Ts {
@@ -83,6 +85,13 @@ impl Ledger {
         self.line(&line);
     }
 
+    fn merged(&mut self, at: &str, fields: &Value) {
+        let mut all = json!({"project": "proj", "url": "https://github.com/o/proj/pull/1"});
+        let object = all.as_object_mut().expect("an object");
+        object.extend(fields.as_object().expect("the fields").clone());
+        self.event("T7", "merged", at, &all);
+    }
+
     fn opened(&mut self, task: &str, project: &str) {
         self.event(
             task,
@@ -103,7 +112,7 @@ impl Ledger {
         self.event("T7", "review", at, &all);
     }
 
-    fn recording(review: &str, text: Option<&str>, design_watch: bool) -> Recording {
+    fn recording(review: &str, text: Option<&str>, triage: Triage) -> Recording {
         Recording {
             task: task("T7"),
             project: "proj".to_owned(),
@@ -114,7 +123,7 @@ impl Ledger {
                 home: Some("/home/u".to_owned()),
             },
             task_dir: ".scratch/task".to_owned(),
-            design_watch,
+            triage,
         }
     }
 
@@ -130,8 +139,10 @@ impl Ledger {
 
     fn record(&mut self, recording: &Recording) -> Recorded {
         let recorded = self.try_record(recording).expect("the notes are recorded");
-        if let Recorded::Record { body, events, .. } = &recorded {
-            self.bodies.insert(BodyHash::of(body), body.clone());
+        if let Recorded::Record { bodies, events, .. } = &recorded {
+            for body in bodies {
+                self.bodies.insert(BodyHash::of(body), body.clone());
+            }
             for event in events {
                 self.line(&value(event));
             }
@@ -214,7 +225,7 @@ fn a_design_watch_projects_notes_are_proposed_waiting_on_the_triage_each_copied_
  {
     let mut ledger = Ledger::new();
     ledger.reviewed(AT, "pass", HEAD, &json!({"change": [3, 5], "before": [7]}));
-    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), true));
+    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Architecture));
     assert_eq!(
         lines(&recorded),
         ["recorded notes 3, 5 and 7 of T7's review of abcdef12 in proposal proj-t7-review-notes"]
@@ -284,10 +295,179 @@ Review: {AT}, head {HEAD}, .scratch/task/review.md (archived at T7's close as ta
 }
 
 #[test]
+fn a_notes_look_projects_user_note_opens_at_once_and_its_other_notes_wait() {
+    let mut ledger = Ledger::new();
+    ledger.reviewed(
+        AT,
+        "pass",
+        HEAD,
+        &json!({"change": [3, 5], "before": [7], "design": [5], "user": [3, 9]}),
+    );
+    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Notes));
+    assert_eq!(
+        lines(&recorded),
+        [
+            "recorded notes 3 of T7's review of abcdef12 in proposal proj-t7-user-notes",
+            "recorded notes 5 and 7 of T7's review of abcdef12 in proposal proj-t7-review-notes",
+        ]
+    );
+    assert_eq!(
+        kinds(&recorded),
+        [
+            "proposal-proposed",
+            "proposal-approved",
+            "finding-recorded",
+            "finding-triaged",
+            "proposal-proposed",
+            "finding-recorded",
+            "finding-recorded",
+        ]
+    );
+    let Recorded::Record { events, .. } = &recorded else {
+        panic!("a record")
+    };
+    let mut proposed = value(&events[0]);
+    let object = proposed.as_object_mut().expect("an object");
+    object.remove("body");
+    assert_eq!(
+        proposed,
+        json!({
+            "ts": NOW, "task": "team", "event": "proposal-proposed",
+            "proposal": "proj-t7-user-notes", "kind": "review-notes", "project": "proj",
+            "summary": "proj: T7's user notes, faults a user would hit that its reviews left",
+            "priority": 2, "size": "S", "after": [format!("T7 merged after {AT}")], "from": ["T7"],
+        })
+    );
+    assert_eq!(
+        value(&events[2]),
+        json!({
+            "ts": NOW, "task": "T7", "event": "finding-recorded",
+            "finding": "T7/2026-11-15T10:00:00Z/3", "proposal": "proj-t7-user-notes",
+            "note": "change", "design": false, "user": true,
+        })
+    );
+    assert_eq!(
+        value(&events[5]),
+        json!({
+            "ts": NOW, "task": "T7", "event": "finding-recorded",
+            "finding": "T7/2026-11-15T10:00:00Z/5", "proposal": "proj-t7-review-notes",
+            "note": "change", "design": true,
+        })
+    );
+    let user_notes = ledger.body("proj-t7-user-notes");
+    assert!(
+        user_notes.starts_with(&format!(
+            "{BUILDER}\n\n## The review of abcdef12, pass\n\nReview: {AT}, head {HEAD}, "
+        )),
+        "{user_notes}"
+    );
+    assert!(user_notes.contains("- Note 3 (change): "), "{user_notes}");
+    assert!(!user_notes.contains("- Note 5 "), "{user_notes}");
+    assert!(!ledger.body("proj-t7-review-notes").contains("- Note 3 "));
+    assert_eq!(
+        ledger.proposal_state("proj-t7-user-notes"),
+        Some(ProposalState::Approved)
+    );
+    assert_eq!(
+        ledger.proposal_state("proj-t7-review-notes"),
+        Some(ProposalState::Proposed)
+    );
+    assert_eq!(
+        ledger.finding_state("T7/2026-11-15T10:00:00Z/7"),
+        Some(FindingState::Pending)
+    );
+    assert_eq!(ledger.bad(), Vec::<String>::new());
+    let again = ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Notes));
+    assert_eq!(
+        again,
+        Recorded::Already(
+            "already recorded T7's review of abcdef12 in proposals proj-t7-user-notes and proj-t7-review-notes"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn user_notes_join_the_proposal_that_still_waits_for_its_merge_and_no_other() {
+    let mut ledger = Ledger::new();
+    let user = json!({"change": [3], "user": [3]});
+    ledger.reviewed(AT, "pass", HEAD, &user);
+    let first = ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Notes));
+    assert_eq!(
+        kinds(&first),
+        [
+            "proposal-proposed",
+            "proposal-approved",
+            "finding-recorded",
+            "finding-triaged"
+        ]
+    );
+    ledger.reviewed(LATER, "pass", SECOND, &user);
+    let second = ledger.record(&Ledger::recording(LATER, Some(REVIEW), Triage::Notes));
+    assert_eq!(
+        kinds(&second),
+        ["proposal-amended", "finding-recorded", "finding-triaged"]
+    );
+    let Recorded::Record { events, .. } = &second else {
+        panic!("a record")
+    };
+    assert_eq!(value(&events[0])["proposal"], "proj-t7-user-notes");
+    assert_eq!(
+        value(&events[0])["after"],
+        json!([format!("T7 merged after {LATER}")])
+    );
+    assert_eq!(
+        ledger.body("proj-t7-user-notes").matches(BUILDER).count(),
+        1
+    );
+    ledger.merged("2026-11-15T11:30:00Z", &json!({"phases_left": [2]}));
+    let after_merge = "2026-11-15T11:45:00Z";
+    ledger.reviewed(after_merge, "pass", HEAD, &user);
+    let third = ledger.record(&Ledger::recording(after_merge, Some(REVIEW), Triage::Notes));
+    assert_eq!(
+        lines(&third),
+        ["recorded notes 3 of T7's review of abcdef12 in proposal proj-t7-user-notes-2"]
+    );
+    let Recorded::Record { events, .. } = &third else {
+        panic!("a record")
+    };
+    assert_eq!(
+        value(&events[0])["after"],
+        json!([format!("T7 merged after {after_merge}")])
+    );
+    assert_eq!(ledger.bad(), Vec::<String>::new());
+}
+
+#[test]
+fn a_held_note_takes_the_next_name_beside_an_approved_proposal_and_joins_a_proposed_one() {
+    let mut ledger = Ledger::new();
+    let plain = json!({"change": [3]});
+    ledger.reviewed(AT, "pass", HEAD, &plain);
+    ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Nobody));
+    ledger.reviewed(LATER, "pass", SECOND, &plain);
+    let held = ledger.record(&Ledger::recording(LATER, Some(REVIEW), Triage::Notes));
+    assert_eq!(
+        lines(&held),
+        ["recorded notes 3 of T7's review of 1234abcd in proposal proj-t7-review-notes-2"]
+    );
+    assert_eq!(kinds(&held), ["proposal-proposed", "finding-recorded"]);
+    let third = "2026-11-15T11:45:00Z";
+    ledger.reviewed(third, "pass", HEAD, &plain);
+    let joined = ledger.record(&Ledger::recording(third, Some(REVIEW), Triage::Notes));
+    assert_eq!(kinds(&joined), ["proposal-amended", "finding-recorded"]);
+    let Recorded::Record { events, .. } = &joined else {
+        panic!("a record")
+    };
+    assert_eq!(value(&events[0])["proposal"], "proj-t7-review-notes-2");
+    assert_eq!(value(&events[0]).get("after"), None);
+    assert_eq!(ledger.bad(), Vec::<String>::new());
+}
+
+#[test]
 fn another_projects_notes_are_approved_by_rule_and_kept_at_once_t713() {
     let mut ledger = Ledger::new();
     ledger.reviewed(AT, "pass", HEAD, &json!({"change": [3]}));
-    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), false));
+    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Nobody));
     assert_eq!(
         kinds(&recorded),
         [
@@ -312,7 +492,7 @@ fn another_projects_notes_are_approved_by_rule_and_kept_at_once_t713() {
         Some(FindingState::Kept)
     );
     ledger.reviewed(LATER, "pass", SECOND, &json!({"before": [7]}));
-    let recorded = ledger.record(&Ledger::recording(LATER, Some(REVIEW), false));
+    let recorded = ledger.record(&Ledger::recording(LATER, Some(REVIEW), Triage::Nobody));
     assert_eq!(
         kinds(&recorded),
         ["proposal-amended", "finding-recorded", "finding-triaged"]
@@ -324,10 +504,10 @@ fn another_projects_notes_are_approved_by_rule_and_kept_at_once_t713() {
 fn a_second_reviews_section_is_appended_once_and_a_review_recorded_already_writes_nothing() {
     let mut ledger = Ledger::new();
     ledger.reviewed(AT, "pass", HEAD, &json!({"change": [3]}));
-    ledger.record(&Ledger::recording(AT, Some(REVIEW), true));
+    ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Architecture));
     let before = ledger.body("proj-t7-review-notes");
     ledger.reviewed(LATER, "pass", SECOND, &json!({"change": [9]}));
-    let mut later = Ledger::recording(LATER, Some("9. note: a later one.\n"), true);
+    let mut later = Ledger::recording(LATER, Some("9. note: a later one.\n"), Triage::Architecture);
     later.file.path = Some("/home/u/wt/.scratch/task/rereview.md".to_owned());
     let recorded = ledger.record(&later);
     assert_eq!(
@@ -348,7 +528,7 @@ Review: {LATER}, head {SECOND}, .scratch/task/rereview.md (archived at T7's clos
         )
     );
     for (review, head) in [(AT, "abcdef12"), (LATER, "1234abcd")] {
-        let again = ledger.record(&Ledger::recording(review, None, true));
+        let again = ledger.record(&Ledger::recording(review, None, Triage::Architecture));
         assert_eq!(
             again,
             Recorded::Already(format!(
@@ -367,7 +547,7 @@ fn a_design_note_is_marked_found_or_not_and_a_note_not_found_says_so() {
         HEAD,
         &json!({"change": [3, 5, 4], "before": [7], "sent_back": [3], "design": [5, 7, 4]}),
     );
-    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), true));
+    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Architecture));
     assert_eq!(
         lines(&recorded),
         [
@@ -425,7 +605,7 @@ with a carriage return\r
     text.push_str("\nline 41\n");
     let mut ledger = Ledger::new();
     ledger.reviewed(AT, "pass", HEAD, &json!({"change": [3, 4, 13, 6, 8]}));
-    ledger.record(&Ledger::recording(AT, Some(&text), true));
+    ledger.record(&Ledger::recording(AT, Some(&text), Triage::Architecture));
     let indented: Vec<String> = forty.iter().map(|line| format!("    {line}")).collect();
     let indented = indented.join("\n");
     assert_eq!(
@@ -479,7 +659,7 @@ its line
         HEAD,
         &json!({"change": [3, 4, 5, 6, 7, 9, 11, 13, 15]}),
     );
-    ledger.record(&Ledger::recording(AT, Some(text), true));
+    ledger.record(&Ledger::recording(AT, Some(text), Triage::Architecture));
     assert_eq!(
         section_of(&ledger.body("proj-t7-review-notes"), HEAD),
         "- Note 3 (change): `bin/a:1`: **note**, the dot inside the bold.
@@ -519,7 +699,7 @@ fn a_file_of_dash_one_unread_and_one_outside_the_task_directory_are_named_so() {
         let review = format!("2026-11-15T11:0{n}:00Z");
         let head = format!("{n}{SECOND}");
         ledger.reviewed(&review, "pass", &head, &json!({"change": [3]}));
-        let mut recording = Ledger::recording(&review, None, true);
+        let mut recording = Ledger::recording(&review, None, Triage::Architecture);
         recording.file = Shown {
             path: path.map(str::to_owned),
             text: None,
@@ -549,7 +729,7 @@ fn a_findings_review_queues_the_plain_notes_it_did_not_send_back_and_one_with_no
         HEAD,
         &json!({"change": [3, 5], "before": [7, 9], "sent_back": [3, 9]}),
     );
-    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), true));
+    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Architecture));
     assert_eq!(
         lines(&recorded),
         ["recorded notes 5 and 7 of T7's review of abcdef12 in proposal proj-t7-review-notes"]
@@ -569,7 +749,11 @@ fn a_findings_review_queues_the_plain_notes_it_did_not_send_back_and_one_with_no
     ] {
         ledger.reviewed(review, "pass", SECOND, &fields);
         assert_eq!(
-            ledger.record(&Ledger::recording(review, Some(REVIEW), true)),
+            ledger.record(&Ledger::recording(
+                review,
+                Some(REVIEW),
+                Triage::Architecture
+            )),
             Recorded::Nothing("T7's review of 1234abcd queues no note".to_owned())
         );
     }
@@ -613,13 +797,17 @@ fn a_proposal_of_the_name_opened_or_gone_gives_the_next_free_name_and_one_still_
     );
     assert_eq!(ledger.bad(), Vec::<String>::new());
     ledger.reviewed(AT, "pass", HEAD, &json!({"change": [3]}));
-    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), true));
+    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Architecture));
     assert_eq!(
         lines(&recorded),
         ["recorded notes 3 of T7's review of abcdef12 in proposal proj-t7-review-notes-3"]
     );
     ledger.reviewed(LATER, "pass", SECOND, &json!({"change": [5]}));
-    let recorded = ledger.record(&Ledger::recording(LATER, Some(REVIEW), true));
+    let recorded = ledger.record(&Ledger::recording(
+        LATER,
+        Some(REVIEW),
+        Triage::Architecture,
+    ));
     assert_eq!(
         lines(&recorded),
         ["recorded notes 5 of T7's review of 1234abcd in proposal proj-t7-review-notes-3"]
@@ -641,12 +829,12 @@ fn reviews_of_one_task_in_two_projects_each_go_to_their_own_proposal_with_their_
     ] {
         ledger.line(&line);
     }
-    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), true));
+    let recorded = ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Architecture));
     assert_eq!(
         lines(&recorded),
         ["recorded notes 3 of T7's review of abcdef12 in proposal proj-t7-review-notes"]
     );
-    let mut other = Ledger::recording(AT, Some(REVIEW), false);
+    let mut other = Ledger::recording(AT, Some(REVIEW), Triage::Nobody);
     other.project = "other".to_owned();
     let recorded = ledger.record(&other);
     assert_eq!(
@@ -679,8 +867,8 @@ fn a_second_projects_review_at_the_same_second_whose_note_numbers_clash_is_refus
     ] {
         ledger.line(&line);
     }
-    ledger.record(&Ledger::recording(AT, Some(REVIEW), true));
-    let mut other = Ledger::recording(AT, Some(REVIEW), false);
+    ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Architecture));
+    let mut other = Ledger::recording(AT, Some(REVIEW), Triage::Nobody);
     other.project = "other".to_owned();
     let refused = ledger.try_record(&other).expect_err("refused");
     assert_eq!(refused.class, Class::Refused);
@@ -710,17 +898,21 @@ fn record_refuses_a_review_the_ledger_does_not_hold_and_a_task_never_opened() {
             .to_string()
     };
     assert_eq!(
-        refused(&Ledger::recording("2026-11-15T09:00:00Z", None, true)),
+        refused(&Ledger::recording(
+            "2026-11-15T09:00:00Z",
+            None,
+            Triage::Architecture
+        )),
         "T7 has no review logged at 2026-11-15T09:00:00Z"
     );
-    let mut never = Ledger::recording(AT, None, true);
+    let mut never = Ledger::recording(AT, None, Triage::Architecture);
     never.task = task("T8");
     assert_eq!(refused(&never), "T8 has no opened in the ledger");
 }
 
 fn recorded_pending(ledger: &mut Ledger) {
     ledger.reviewed(AT, "pass", HEAD, &json!({"change": [3, 5]}));
-    ledger.record(&Ledger::recording(AT, Some(REVIEW), true));
+    ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Architecture));
 }
 
 #[test]
@@ -895,7 +1087,7 @@ fn a_kept_finding_holds_its_proposal_and_one_let_go_with_the_rest_expired_drops_
 fn an_approved_review_notes_proposal_is_never_dropped_by_expiry() {
     let mut ledger = Ledger::new();
     ledger.reviewed(AT, "pass", HEAD, &json!({"change": [3]}));
-    ledger.record(&Ledger::recording(AT, Some(REVIEW), false));
+    ledger.record(&Ledger::recording(AT, Some(REVIEW), Triage::Nobody));
     assert_eq!(
         findings::expiries(&ledger.replay, at("2026-12-29T10:00:00Z")).expect("expiries"),
         Vec::<NewEvent>::new()

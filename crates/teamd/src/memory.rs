@@ -533,7 +533,9 @@ fn collected(
             wait: Some(APPEND_WAIT),
             key: None,
         };
-        bodies::append(platform, writer, found.text.as_bytes(), &batch, &|| false)?;
+        bodies::append(platform, writer, &[found.text.as_bytes()], &batch, &|| {
+            false
+        })?;
         answer.opened.push(id);
     }
     Ok(Changed::Collected(answer))
