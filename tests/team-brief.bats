@@ -301,11 +301,11 @@ render_real() {
     [[ -n $keys ]]
     sets=()
     # A head is a commit the worktree holds, and the instruction files, the dropped tests, the
-    # dependencies and the proofs are derived from it.
+    # dependencies, the proofs and the files outside the scope are derived from it.
     for key in ${keys//,/ }; do
       case $key in
         head) sets+=(--set "head=${heads[$task]}") ;;
-        instruction_files | dropped_tests | dependencies | proofs) ;;
+        instruction_files | dropped_tests | dependencies | proofs | outside_scope) ;;
         *) sets+=(--set "$key=value of $key") ;;
       esac
     done
@@ -767,6 +767,10 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 `origin/dev...@HEAD@` touches no code a proof under `docs/proofs/` covers, and edits or deletes no proof.
 
+## Files outside the approved scope
+
+The task has no plan approval that records a scope, so no changed path is outside it: leave `confirmed` out of the report.
+
 ## GitHub checks
 
 There is no PR yet, so there are no GitHub checks to wait for: the no-mistakes gate runs once this review passes or its findings are fixed, and CI with it.
@@ -790,7 +794,7 @@ the checks
   Settle first whether a finding is `blocking`, `note: correctness`, `note: security` or `note: real-data`, so a wrong result or a risk to real data that the change makes is always one of those; of the plain notes left, one about a fault a user of the product would hit (something they cannot read, reach, hear or operate, or, in code the change did not make, a wrong result shown or words or work lost) is a `note: user`, a plain note of its scope; a preference, a wording, a comment, a test or a pull request's text is never one, and a project with `notes_look` opens it at once while its other plain notes wait for the weekly notes look.
   End it with the count of each kind, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` and `note: user` counted with them by its scope, the numbers of the `change` and `before` notes, the numbers of the `note: design` ones and of the `note: user` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post nothing to GitHub: the re-review of the gate's PR posts the comment and sets the status.
-- Report a `verdict`: `verdict` `pass` with `target` `@HEAD@`, or `findings` with `target` `.scratch/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, `user` the user notes' numbers, and `guarded` the areas, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.scratch/task/review.md` gives them.
+- Report a `verdict`: `verdict` `pass` with `target` `@HEAD@`, or `findings` with `target` `.scratch/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, `user` the user notes' numbers, and `guarded` the areas, each list empty for none; `confirmed` the paths "Files outside the approved scope" has you confirm; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.scratch/task/review.md` gives them.
   A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them), whatever the change touches, is a `note: security` finding and stays out of `checks`.
 
 ## Rules
@@ -853,7 +857,7 @@ EOF
   assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$CODE_CHECKOUT/bin/team-review-comment $pr .work/task/review.md\`, which refuses a file with no \`## Not verified\` section."
   assert_contains "$brief" "\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
   refute_grep -F 'reviewer App' "$output"
-  assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$pr\`, or \`findings\` with \`target\` \`.work/task/review.md\`; \`findings\` the count of each kind (\`blocking\`, \`correctness\`, \`security\`, \`real-data\`, \`note-change\` and \`note-before\`); \`change\` the change notes' numbers, \`before\` the before notes' numbers, \`design\` the design notes' numbers, \`user\` the user notes' numbers, and \`guarded\` the areas, each list empty for none$(checks_clause); the counts, numbers and areas as \`.work/task/review.md\` gives them."
+  assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$pr\`, or \`findings\` with \`target\` \`.work/task/review.md\`; \`findings\` the count of each kind (\`blocking\`, \`correctness\`, \`security\`, \`real-data\`, \`note-change\` and \`note-before\`); \`change\` the change notes' numbers, \`before\` the before notes' numbers, \`design\` the design notes' numbers, \`user\` the user notes' numbers, and \`guarded\` the areas, each list empty for none; \`confirmed\` the paths \"Files outside the approved scope\" has you confirm$(checks_clause); the counts, numbers and areas as \`.work/task/review.md\` gives them."
 }
 
 # Where the reviewer App posts agent-review, a reviewer sets no status: team-review-status
@@ -966,7 +970,7 @@ EOF
     [[ -z ${4:-} ]] || lists="${lists%, and *}, \`guarded\` the areas and \`widening\` the widening findings' numbers"
     local boxes=""
     [[ $1 != https://* && $3 != */review.md ]] || boxes=$(checks_clause)
-    echo "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$1\`, or \`findings\` with \`target\` \`$2/review.md\`; \`findings\` the count of each kind (\`blocking\`, \`correctness\`, \`security\`, \`real-data\`, \`note-change\` and \`note-before\`); $lists, each list empty for none$boxes; the counts, numbers and areas as \`$3\` gives them."
+    echo "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$1\`, or \`findings\` with \`target\` \`$2/review.md\`; \`findings\` the count of each kind (\`blocking\`, \`correctness\`, \`security\`, \`real-data\`, \`note-change\` and \`note-before\`); $lists, each list empty for none; \`confirmed\` the paths \"Files outside the approved scope\" has you confirm$boxes; the counts, numbers and areas as \`$3\` gives them."
   }
   # The widening sentence of a rereview of the fix since <reviewed>.
   marks() {
@@ -1391,7 +1395,7 @@ $(guards .work/task)
   assert_contains "$brief" "\`design\` the design notes' numbers, \`user\` the user notes' numbers, "
   assert_contains "$brief" "There is no PR yet, so there are no GitHub checks to wait for: under the plan's Disclosure section the builder pushes nothing until this review passes."
   refute_grep -e team-review -e team-ci-wait -e '/pull/' "$output"
-  assert_equal "$(jq -c '.values | del(.instruction_files, .dropped_tests, .dependencies, .proofs)' "$TEAM_HOME/tasks/T14/brief-review.json")" \
+  assert_equal "$(jq -c '.values | del(.instruction_files, .dropped_tests, .dependencies, .proofs, .outside_scope)' "$TEAM_HOME/tasks/T14/brief-review.json")" \
     "$(jq -cn --arg h "$head" '{checks: "the checks", head: $h}')"
   # A round on that review takes no PR either.
   event T14 review "$(jq -cn --arg h "$head" '{verdict: "findings", head: $h, sent_back: [2]}')"
@@ -1693,6 +1697,10 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 `origin/main...def5678` touches no code a proof under `docs/proofs/` covers, and edits or deletes no proof.
 
+## Files outside the approved scope
+
+The task has no plan approval that records a scope, so no changed path is outside it: leave `confirmed` out of the report.
+
 ## Check
 
 1. Run the project's local checks (none) on `def5678` with `@CODE@/bin/team-checks home def5678`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head; every one must pass, and `.work/task/rereview.md` says which local checks passed (they set no GitHub status).
@@ -1718,7 +1726,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
   Post that as one PR comment with this exact command, the only comment your settings allow: `@CODE@/bin/team-review-comment https://github.com/Chan-Software-Services/agent-team/pull/9 .work/task/rereview.md`.
 - The status on the head you reviewed, with this exact command, the only status your settings allow: `@CODE@/bin/team-review-status https://github.com/Chan-Software-Services/agent-team/pull/9 def5678 <success|failure> "<one line, at most 140 characters>"`.
   It sets the status on `def5678`, the head you reviewed, and refuses when the PR has moved past it: then set nothing and tell the coordinator.
-- Report a `verdict`: `verdict` `pass` with `target` `https://github.com/Chan-Software-Services/agent-team/pull/9`, or `findings` with `target` `.work/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`), `note-before` 0; `change` the change notes' numbers, `before` empty, `design` the design notes' numbers, `user` the user notes' numbers, and `guarded` the areas, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.work/task/rereview.md` gives them.
+- Report a `verdict`: `verdict` `pass` with `target` `https://github.com/Chan-Software-Services/agent-team/pull/9`, or `findings` with `target` `.work/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`), `note-before` 0; `change` the change notes' numbers, `before` empty, `design` the design notes' numbers, `user` the user notes' numbers, and `guarded` the areas, each list empty for none; `confirmed` the paths "Files outside the approved scope" has you confirm; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.work/task/rereview.md` gives them.
   A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them), whatever the change touches, is a `note: security` finding and stays out of `checks`.
 
 ## Rules
@@ -1884,16 +1892,16 @@ SINCE
   # A worktree no record of the repository names is refused.
   rm -rf "$(git -C "${wt:?}" rev-parse --absolute-git-dir)"
   run_bin -1 team-brief T14 rereview --name rereview-2 --set head="$head"
-  assert_equal "$output" "team-brief: cannot read the worktree ~/agent-team/.claude/worktrees/2 to derive since, instruction_files, dropped_tests, dependencies and proofs: not a git checkout"
+  assert_equal "$output" "team-brief: cannot read the worktree ~/agent-team/.claude/worktrees/2 to derive since, instruction_files, dropped_tests, dependencies, proofs and outside_scope: not a git checkout"
   assert_equal "$(task_files)" "$before"
 }
 
 @test "with no review and no pr, each derived fact is refused naming its --set, and a head the worktree lacks is refused" {
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   run_bin -1 team-brief T14 rereview
-  assert_equal "$output" "team-brief: unfilled placeholders: dependencies, dropped_tests, head, instruction_files, pr, proofs, reviewed, since; nothing to derive them from: dependencies (derived from head), dropped_tests (derived from head), head (no pr to read it from; --set head=), instruction_files (derived from head), pr (T14 has no open PR in Chan-Software-Services/agent-team; --set pr=), proofs (derived from head), reviewed (T14 has no review; --set reviewed=), since (derived from reviewed and head)"
+  assert_equal "$output" "team-brief: unfilled placeholders: dependencies, dropped_tests, head, instruction_files, outside_scope, pr, proofs, reviewed, since; nothing to derive them from: dependencies (derived from head), dropped_tests (derived from head), head (no pr to read it from; --set head=), instruction_files (derived from head), outside_scope (derived from head), pr (T14 has no open PR in Chan-Software-Services/agent-team; --set pr=), proofs (derived from head), reviewed (T14 has no review; --set reviewed=), since (derived from reviewed and head)"
   run_bin -1 team-brief T14 rereview --set pr=not-a-url --set reviewed=abc1234
-  assert_equal "$output" "team-brief: unfilled placeholders: dependencies, dropped_tests, head, instruction_files, proofs, since; nothing to derive them from: dependencies (derived from head), dropped_tests (derived from head), head (not-a-url is not a GitHub pull request URL; --set head=), instruction_files (derived from head), proofs (derived from head), since (derived from reviewed and head)"
+  assert_equal "$output" "team-brief: unfilled placeholders: dependencies, dropped_tests, head, instruction_files, outside_scope, proofs, since; nothing to derive them from: dependencies (derived from head), dropped_tests (derived from head), head (not-a-url is not a GitHub pull request URL; --set head=), instruction_files (derived from head), outside_scope (derived from head), proofs (derived from head), since (derived from reviewed and head)"
   reviewed_branch T14 main
   run_bin -1 team-brief T14 rereview --set pr=https://github.com/Chan-Software-Services/agent-team/pull/9 \
     --set head=0123456789abcdef0123456789abcdef01234567
@@ -2074,7 +2082,7 @@ odd_names_branch() {
   orphan=$(commit "$wt" other.txt "chore: unrelated")
   git -C "${wt:?}" checkout -q -f feat/T14-team-tooling
   run_bin -1 team-brief T14 reviewer --set pr=$pr --set head="$orphan" --set checks=c
-  assert_contains "$output" "team-brief: cannot list the instruction files origin/main...$orphan changes in ~/agent-team/.claude/worktrees/2 ("
+  assert_contains "$output" "team-brief: cannot list the files origin/main...$orphan changes in ~/agent-team/.claude/worktrees/2 ("
   assert_contains "$output" "no merge base"
   # A head the worktree and its origin lack.
   run_bin -1 team-brief T14 verify --set pr=$pr --set head=0123456789abcdef0123456789abcdef01234567
@@ -2086,7 +2094,7 @@ odd_names_branch() {
   # A worktree no record of the repository names.
   rm -rf "$(git -C "${wt:?}" rev-parse --absolute-git-dir)"
   run_bin -1 team-brief T14 verify --set pr=$pr --set head="$head"
-  assert_equal "$output" "team-brief: cannot read the worktree ~/agent-team/.claude/worktrees/2 to derive instruction_files, dropped_tests, dependencies and proofs: not a git checkout"
+  assert_equal "$output" "team-brief: cannot read the worktree ~/agent-team/.claude/worktrees/2 to derive instruction_files, dropped_tests, dependencies, proofs and outside_scope: not a git checkout"
   assert_equal "$(task_files)" "$before"
 }
 
@@ -2140,7 +2148,7 @@ only"
   run_bin -0 team-brief T14 rereview
   record=$TEAM_HOME/tasks/T14/brief.json
   assert_equal "$(jq -c '{template, project, keys: (.values | keys)}' "$record")" \
-    '{"template":"rereview","project":"home","keys":["dependencies","dropped_tests","head","instruction_files","pr","proofs","reviewed","since"]}'
+    '{"template":"rereview","project":"home","keys":["dependencies","dropped_tests","head","instruction_files","outside_scope","pr","proofs","reviewed","since"]}'
   assert_equal "$(jq -r .values.head "$record") $(jq -r .values.reviewed "$record") $(jq -r .values.pr "$record")" \
     "$head $reviewed $pr"
   assert_contains "$(<"$TEAM_HOME/tasks/T14/brief.md")" "$(jq -r .values.since "$record")"

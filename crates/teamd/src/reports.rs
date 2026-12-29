@@ -213,7 +213,7 @@ async fn review(
         }
         Err(error) => return Err(error),
     };
-    let heads = launch
+    let records: Vec<(String, serde_json::Value)> = launch
         .brief
         .iter()
         .filter(|brief| brief.starts_with("brief") && !brief.contains('/'))
@@ -223,9 +223,25 @@ async fn review(
                 .join(task.as_str())
                 .join(format!("{brief}.json"));
             let bytes = platform.read(&path).ok().flatten()?;
-            let record: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+            Some((brief.clone(), serde_json::from_slice(&bytes).ok()?))
+        })
+        .collect();
+    let heads = records
+        .iter()
+        .filter_map(|(brief, record)| {
             let head = record.pointer("/values/head")?.as_str()?.to_owned();
             Some((brief.clone(), head))
+        })
+        .collect();
+    let outside_scope = records
+        .iter()
+        .filter_map(|(brief, record)| {
+            let paths = record.get("outside_scope")?.as_array()?;
+            let paths = paths
+                .iter()
+                .filter_map(|path| path.as_str().map(str::to_owned))
+                .collect();
+            Some((brief.clone(), paths))
         })
         .collect();
     let facts = Facts {
@@ -235,6 +251,7 @@ async fn review(
             .cloned()
             .collect(),
         heads,
+        outside_scope,
         apps: read.apps,
         pr_project: read.pr_project,
     };

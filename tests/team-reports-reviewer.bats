@@ -19,7 +19,7 @@ setup() {
   launched ops o0000001 ops
   launched reviewer r0000001 review brief-review
   mkdir -p "$TEAM_HOME/tasks/T7"
-  jq -cn --arg head "$HEAD_SHA" '{template: "reviewer-review", values: {head: $head}}' >"$TEAM_HOME/tasks/T7/brief-review.json"
+  jq -cn --arg head "$HEAD_SHA" '{template: "reviewer-review", values: {head: $head}, outside_scope: ["src/a.rs"]}' >"$TEAM_HOME/tasks/T7/brief-review.json"
 }
 
 teardown() {
