@@ -1,22 +1,19 @@
 #![cfg(test)]
 
-mod common;
+mod home;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use home::Home;
 use serde_json::json;
 use team_api::client::{Client, ClientError};
 use team_api::wire::{AppendRequest, SessionsAnswer};
 use team_model::error::Class;
-use tempfile::TempDir;
 
-const START_WAIT: Duration = Duration::from_secs(20);
-const END_WAIT: Duration = Duration::from_secs(20);
 const RUN_WAIT: Duration = Duration::from_secs(10);
 const AT_ONCE: Duration = Duration::from_secs(5);
 const WITHIN: Duration = Duration::from_secs(28);
@@ -27,63 +24,25 @@ const ASKED_AFTER: [Duration; 3] = [
     Duration::from_secs(12),
 ];
 
-struct Service(Child);
-
-impl Drop for Service {
-    fn drop(&mut self) {
-        let _ignored = Command::new("kill")
-            .args(["-TERM", &self.0.id().to_string()])
-            .status();
-        if !until(END_WAIT, || matches!(self.0.try_wait(), Ok(Some(_)))) {
-            let _ignored = self.0.kill();
-            let _ignored = self.0.wait();
-        }
-    }
-}
-
-struct Home {
-    root: PathBuf,
-    _removed_on_drop: TempDir,
-}
-
 impl Home {
-    fn new() -> Home {
-        let directory = common::home();
-        let root = directory.path().to_path_buf();
-        for made in [
-            root.join("records"),
-            root.join("bin"),
-            common::xdg_runtime_dir(&root),
-        ] {
-            fs::create_dir_all(made).expect("a directory of the home");
-        }
-        Home {
-            root,
-            _removed_on_drop: directory,
-        }
-    }
-
     fn hang_claude(&self) {
-        fs::write(self.root.join("hang"), "").expect("the stub hangs");
-        let claude = self.root.join("bin/claude");
-        let root = self.root.display();
-        fs::write(
-            &claude,
-            format!(
+        fs::write(self.root().join("hang"), "").expect("the stub hangs");
+        let root = self.root().display();
+        self.stub(
+            "claude",
+            &format!(
                 "#!/bin/sh\necho \"$$ $*\" >> '{root}/calls'\n\
                  [ -e '{root}/hang' ] && exec sleep 300\nprintf '[]\\n'\n"
             ),
-        )
-        .expect("the stub claude");
-        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("its mode");
+        );
     }
 
     fn mend_claude(&self) {
-        fs::remove_file(self.root.join("hang")).expect("the stub answers again");
+        fs::remove_file(self.root().join("hang")).expect("the stub answers again");
     }
 
     fn calls(&self) -> Vec<(u32, String)> {
-        fs::read_to_string(self.root.join("calls"))
+        fs::read_to_string(self.root().join("calls"))
             .unwrap_or_default()
             .lines()
             .map(|line| {
@@ -92,31 +51,6 @@ impl Home {
             })
             .collect()
     }
-
-    fn serve(&self) -> Service {
-        Service(
-            Command::new(env!("CARGO_BIN_EXE_teamd"))
-                .args(["serve", "--no-inbox", "--idle-exit", "60"])
-                .env_clear()
-                .env("HOME", &self.root)
-                .env("TEAM_HOME", self.root.join("records"))
-                .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
-                .env("TMPDIR", common::xdg_runtime_dir(&self.root))
-                .env(
-                    "PATH",
-                    format!("{}:/usr/bin:/bin", self.root.join("bin").display()),
-                )
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .expect("teamd serve starts"),
-        )
-    }
-}
-
-fn connect(root: &Path) -> Result<Client, ClientError> {
-    Client::connect(&common::runtime_dir(root), &root.join("records"))
 }
 
 fn until(limit: Duration, done: impl FnMut() -> bool) -> bool {
@@ -145,9 +79,9 @@ struct Asked {
     waited: Duration,
 }
 
-fn ask(root: &Path) -> Asked {
+fn ask(runtime: &Path, records: &Path) -> Asked {
     let started = Instant::now();
-    let answer = connect(root).and_then(|client| client.sessions());
+    let answer = Client::connect(runtime, records).and_then(|client| client.sessions());
     Asked {
         answer,
         waited: started.elapsed(),
@@ -158,19 +92,17 @@ fn ask(root: &Path) -> Asked {
 fn a_hung_session_list_ends_at_its_limit_for_every_caller_and_stops_nobody_else() {
     let home = Home::new();
     home.hang_claude();
-    let _service = home.serve();
-    assert!(
-        until(START_WAIT, || connect(&home.root).is_ok()),
-        "teamd serve did not answer"
-    );
+    let program = home.program();
+    let _service = program.serve_with(&["--no-inbox", "--idle-exit", "60"]);
+    let (runtime, records) = (program.runtime(), home.records());
 
     let callers: Vec<_> = ASKED_AFTER
         .into_iter()
         .map(|after| {
-            let root = home.root.clone();
+            let (runtime, records) = (runtime.clone(), records.clone());
             thread::spawn(move || {
                 thread::sleep(after);
-                ask(&root)
+                ask(&runtime, &records)
             })
         })
         .collect();
@@ -182,7 +114,7 @@ fn a_hung_session_list_ends_at_its_limit_for_every_caller_and_stops_nobody_else(
     assert_eq!(words, "agents --json");
 
     let other = Instant::now();
-    let client = connect(&home.root).expect("hello is answered");
+    let client = Client::connect(&runtime, &records).expect("hello is answered");
     client.status().expect("status is answered");
     client
         .append(&AppendRequest {
@@ -227,7 +159,7 @@ fn a_hung_session_list_ends_at_its_limit_for_every_caller_and_stops_nobody_else(
     let before = home.calls().len();
     home.mend_claude();
     thread::sleep(PAST_THE_LAST_READ.saturating_sub(ended.elapsed()));
-    ask(&home.root)
+    ask(&runtime, &records)
         .answer
         .expect("a later question reads again, and claude answers");
     assert_eq!(home.calls().len(), before + 1);

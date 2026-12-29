@@ -194,8 +194,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-platform/`: the Platform port: paths, locks and file operations, the capabilities report, finding a program on `PATH` (`find_program`), the fake (a file tree that refuses any path outside its root) and the contract suite, behind the `contract-suite` feature.
   - `team-vcs/`: the Vcs port: pull requests, ancestry, the rate limit, the login, records on a ref, the capabilities report, `origin` and `main_worktree`, with the fake and the contract suite.
   - `teamd/`: the `teamd` binary, wiring `team-core` to adapters: `teamd serve` on its socket, heartbeat, watchdog, reports, notices, door jobs, reconcile and these; `teamd service`, units, the door's token; `teamd ledger`, client, checks; `generate`, `session`, `vcs`; elsewhere `generate` alone.
-    - `Cargo.toml`: the feature `fake`, which only dev-dependencies turn on, for what only tests use: `Parts::detached` and `Outside::rechecks` of `src/service/serve.rs`.
+    - `Cargo.toml`: the feature `fake`, which only dev-dependencies turn on, for what only tests use: `Parts::detached` of `src/service/serve.rs`.
     - `src/ask_consults.rs`: the consult check `ask` and `team_ask` run on a question before anything is posted: its `Consult:` lines against the ledger's consults, the plan's files and the record files, and the `consult-cited` lines the ask logs.
+    - `src/background.rs`: the list of `teamd`'s background jobs, what a caller asks of it, and what a stop does with each job it started.
     - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, `consult_list` and `consult_check`, which checks a text's consult lines and logs its citations.
     - `src/day.rs`: `team day`'s verbs, `day_list`, `day_add`, `day_done`, `day_keep`, `day_drop` and `day_date`, each under one day lock, and each but `day_list` on Daniel's word at the command line or an assistant's `--from` their message; its tests are `tests/day.rs`.
     - `src/day_roll.rs`: the day's rule, run at each heartbeat mark on the lease holder and first by every day verb: it archives the ended day's thread, posts today's head with the 3-day questions and opens its thread; its tests are `tests/day_roll.rs`.
@@ -207,8 +208,11 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/queue_verbs.rs`: `team queue`'s other verbs, `import` among them.
     - `src/service/serve.rs`: `serve_on`, the server and the writer loop that the binary and the tests that serve a home run, with the `Outside` trait for what only the process has: signals, scheduler, watchdog and idle exit.
     - `src/service/writing.rs`: the writer loop's jobs, the reconcile at the lease and the lock waits a test caps.
+    - `tests/background.rs`: the tests of the background jobs, on an engine in the test's process and on the real program.
+    - `tests/home/`: the test home `teamd`'s engine is started from, inside the test's process on fakes or as the real program; `tests/rust-tree-exceptions` counts the homes test files still build for themselves.
+    - `tests/home_itself.rs`: the tests of the test home.
     - `tests/start_order.rs`: serves a home through `serve_on` with an `Outside` that records the socket accepting when `listening` runs, before `standing` is read.
-    - `tests/support/mod.rs`: one served home on fakes, `Layout::serve` on `serve_on`, which the lease, stream, queue, serve and waits tests and `door-discord`'s stream tests share.
+    - `tests/support/mod.rs`: the test home under its older names, with `Layout`, for the test files that have not moved onto it and `door-discord`'s stream tests.
     - `tests/waits.rs`: the tests that held a real 30 s or 10 s, served in the process with the waits set short.
   - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login; its capabilities report reads `bin/lib/review-app` and `bin/lib/review-app-repos`.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
@@ -394,8 +398,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/rootless-docker.bats`: runs `bin/lib/rootless-docker` on stub machine tools and an archive it builds: each refusal, the install, a stop part-way, a wrong hash, another version and two runs at once.
   - `tests/rust-reads`: a step of `tests/run rust`: finds each file outside `crates/` that a crate names by a literal path, as far as its header says it can see, and fails naming each that `tests/run`'s Rust paths do not match.
   - `tests/rust-reads.bats`: runs `tests/rust-reads` on copies of its fixture tree, on the checkout's own, and on a copy of the checkout whose list lacks, in turn, each path it was written for.
-  - `tests/rust-tree-exceptions`: the direct machine calls and outside names left in `team-core`, the direct file calls left in `teamd`, and the impls of three ports left in crates' tests, a count a file and kind, which `tests/rust-tree-rules` holds the tree to and review holds to going down.
-  - `tests/rust-tree-rules`: a step of `tests/run rust`: holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number that may be a real id, `team-model` to no I/O, and `team-core`, `teamd` and three ports' impls in crates' `tests/` to `tests/rust-tree-exceptions`.
+  - `tests/rust-tree-exceptions`: `team-core`'s direct machine calls and outside names, `teamd`'s direct file calls and spawns, its test files' own homes and starts, port impls in crates' tests, a count a file and kind, which `tests/rust-tree-rules` holds the tree to and review holds going down.
+  - `tests/rust-tree-rules`: a step of `tests/run rust`: holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number that may be a real id, `team-model` to no I/O, and `team-core`, `teamd`, its tests' homes and crates' port impls to `tests/rust-tree-exceptions`.
   - `tests/rust-tree-rules.bats`: runs `tests/rust-tree-rules` on its fixture trees and on the checkout's own.
   - `tests/sccache-server-live.bats`: the compile server's unit on the real user manager, on a port, cache and slice of its own with a stand-in compiler: its jobs, cgroup, life and memory limit; only with `AGENT_TEAM_LIVE_SYSTEMD=1`.
   - `tests/sccache-server.bats`: `bin/lib/sccache-server.sh` on stubs of `systemctl`, `systemd-run` and `sccache`: the unit's job count and properties, when nothing is started, and a port another server holds.
