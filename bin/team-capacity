@@ -351,11 +351,18 @@
 #          one, the project registry, through the team binary, which team_cli_path
 #          (bin/lib/teamd.sh) builds when it is missing or stale. Under the lock it reads the run
 #          table, and one jq program reads the level and admitted.json and judges by them and by
-#          what was read before, so what another admission wrote meanwhile is reserved. An
-#          admission that has not judged within 30 seconds of taking the lock lets it go, keeps no
-#          admission and exits 75, "team-capacity: held ~/.local/state/agent-team/capacity.lock
-#          past its bound of 30 s; nothing was admitted, try again". No program the work under the
-#          lock starts is given its descriptor, so none of those keeps it past its holder.
+#          what was read before, so what another admission wrote meanwhile is reserved. It counts
+#          an admission's 10 minutes to when the stored readings were read, not to now, so however
+#          long it then waits for the lock, one made after a reading that was under 10 minutes old
+#          then still reserves. The jq programs that read the run table and judge have 30 seconds
+#          from taking the lock: with one still running then, or to be started after, the admission
+#          lets the lock go, keeps no admission and exits 75, "team-capacity: held
+#          ~/.local/state/agent-team/capacity.lock past its bound of 30 s; nothing was admitted,
+#          try again". The bound cuts nothing else short there, such as the flock that asks each
+#          run table entry whether it is held, --entry's read of the memory and pressure, and the
+#          writes after a judgment, so a hold can pass 30 seconds by what those take. No program
+#          the work under the lock starts is given its descriptor, so none of those keeps it past
+#          its holder.
 #          The week is Claude Code's seven_day usage window, read as team-quota status --json's
 #          week, and not at all when quota_reserve is 100. It is held
 #          while a fresh reading of a window that has not reset has its use at or over
@@ -1604,7 +1611,10 @@ take_admit_lock() {
 }
 
 # End an admission that held capacity.lock past its bound: the exit lets the lock go, and the 75
-# says to try again. Its line is no "no room for", which callers read as an answer.
+# says to try again. Its line does not start "no room for", the start team-open's room check reads
+# as an answer (to it any other 75 is "cannot tell yet"). The other callers do not tell the two
+# apart: team-worker parks its launch cause=room for any 75 but the week's reserve, and team-stack
+# waits and asks again, then says "no room for <stack>" with this line as the reason.
 past_bound() {
   echo "${0##*/}: held $(tilde "$ADMIT_LOCK") past its bound of $LOCK_SECONDS s; nothing was admitted, try again" >&2
   exit 75
@@ -1635,8 +1645,10 @@ hold_lock() {
   runs_bound=(in_bound)
 }
 
-# capacity_samples (bin/lib/capacity.jq) of the stored readings into $work/samples.json.
+# capacity_samples (bin/lib/capacity.jq) of the stored readings into $work/samples.json, and when
+# they were read into samples_read_at.
 read_samples() {
+  samples_read_at=$EPOCHSECONDS
   { cat "$READINGS" 2>/dev/null || true; } | jq -Rnc -L "$TEAM_LIB" 'include "capacity"; include "stack";
     capacity_samples([inputs])' >"$work/samples.json"
 }
@@ -1647,9 +1659,10 @@ read_samples() {
 # minutes old; the estimates ($work/costs.json), the registry, whose read may build the team binary,
 # read only for a stack or when a stored reading holds a running one; with a session admission in
 # admitted.json, the launches ($work/launches.json) and the session list ($work/sessions.json, null
-# without one or when it cannot be read); and the machine's name into the caller's machine. What
-# another admission writes, admitted.json, the run table and the last pass, and the level are read
-# under the lock.
+# without one or when it cannot be read); and the machine's name into the caller's machine. When the
+# samples were last read is read_samples's samples_read_at, which decide counts an admission's 10
+# minutes to. What another admission writes, admitted.json, the run table and the last pass, and the
+# level are read under the lock.
 admission_inputs() {
   local read=false sessions=null
   # The reading comes before the lock too: it takes sample.lock and then capacity.lock, to read the
@@ -1677,8 +1690,10 @@ admission_inputs() {
 # One jq program under capacity.lock: it reads the level and admitted.json and judges by them, the
 # run table (read_runs's $work/runs.json) and what admission_inputs read: decide <tail> [<jq
 # option>...] runs <tail> with $costs, $status and $runs bound as status_program binds them and
-# $admitted, the admissions kept (released_admissions), its output on stdout. A level.jsonl with a
-# line that is no level record is refused, as read_level refuses it.
+# $admitted, the admissions kept (released_admissions), an admission's 10 minutes counted to when
+# the samples were read, so that waiting for the lock drops none made after a fresh reading. Its
+# output is on stdout. A level.jsonl with a line that is no level record is refused, as read_level
+# refuses it.
 decide() {
   local tail=$1 record=$RECORD admitted=$ADMITTED
   shift
@@ -1688,15 +1703,17 @@ decide() {
     --arg path "$RECORD" --rawfile record "$record" --rawfile admitted_text "$admitted" \
     --slurpfile samples "$work/samples.json" --slurpfile costs_file "$work/costs.json" \
     --slurpfile launches "$work/launches.json" --slurpfile sessions "$work/sessions.json" \
-    --argjson read_at "$list_read_at" --slurpfile runs "$work/runs.json" --arg freed "${freed[*]}" "$@" '
+    --argjson read_at "$list_read_at" --slurpfile runs "$work/runs.json" --arg freed "${freed[*]}" \
+    --argjson kept_at "$samples_read_at" "$@" '
     include "capacity"; include "stack";
     ($record | split("\n") | level_records) as $level
     | if $level.broken != [] then "\($me): \(level_broken_text($path; $level.broken))\n" | halt_error(1) else . end
     | $costs_file[0] as $costs
-    | ($admitted_text | admissions_kept(now) | released_admissions($launches[0]; $sessions[0]; $read_at)) as $released
+    | ($admitted_text | admissions_kept($kept_at) | released_admissions($launches[0]; $sessions[0]; $read_at)) as $released
     | $released.admitted as $admitted
     | capacity_status_object({given: $given, machine: $machine, level: ($level | level_current), costs: $costs.costs,
                               runs: $runs[0], admitted: $admitted, samples: $samples[0], now: now,
+                              kept_at: $kept_at,
                               freed: (($freed | split(" ") | map(select(. != ""))) + $released.freed)}) as $status
     | '"$tail" || {
     # jq's 1 is the level refused, which it has said.

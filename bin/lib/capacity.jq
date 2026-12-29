@@ -812,9 +812,10 @@ def run_room($test):
 # ones, the newest included, oldest first) or seen (first_seen's of those), costs (capacity_costs'
 # array), settings, runs (the run table's entries now, as runs_list prints them), admitted
 # (capacity/admitted.json's entries, a session admission with session, its launch's session, once
-# released_admissions has paired it), now (seconds), freed (the ids of sessions the asker
-# stopped since the reading, left out; [] or null for none)}, as [{part, kind, task, name,
-# estimate_bytes, use_bytes, bytes}], part one of reserved_parts:
+# released_admissions has paired it), now (seconds), kept_at (the time an admission's 10 minutes are
+# counted to, now without one), freed (the ids of sessions the asker stopped since the reading, left
+# out; [] or null for none)}, as [{part, kind, task, name, estimate_bytes, use_bytes, bytes}], part
+# one of reserved_parts:
 #   sessions_use: each live team session of the reading, at its use, its kind's estimate beside it;
 #   admissions: each admission of the last 10 minutes but a heavy run's (one left from before the
 #   run table), a stopped session's already left out of admitted by released_admissions,
@@ -851,7 +852,7 @@ def capacity_reservations($in):
    | {kind: "session:\(.role)", task: $task, name: .id, use: .memory,
       estimate: kind_estimate($in.costs; $in.settings; "session:\(.role)"; null).bytes}] as $live
   | ($live | map({key: .name, value: true}) | from_entries) as $held
-  | [$in.admitted[] | select(admission_kept($in.now) and (.kind | startswith("heavy:") | not))] as $admitted
+  | [$in.admitted[] | select(admission_kept($in.kept_at // $in.now) and (.kind | startswith("heavy:") | not))] as $admitted
   | ([$admitted[] | .session // empty | {key: ., value: true}] | from_entries) as $named
   | [$admitted[] | select((.session // null) as $s | $s == null or ($held[$s] // false | not))] as $kept
   # The admissions with no launch logged that the reading holds already, as their indexes in
@@ -1050,13 +1051,15 @@ def capacity_costs_object($in):
 # team-capacity status --json's object (team-capacity/1) from $in: {given, machine ("" for none),
 # level (level_current's), costs (capacity_costs' array), runs (the run table's entries),
 # admitted (the admissions kept), readings (readings.jsonl's lines, an array of strings) or samples
-# (capacity_samples' of those), now, freed (session ids)}.
+# (capacity_samples' of those), now, kept_at (as capacity_reservations takes it), freed (session
+# ids)}.
 def capacity_status_object($in):
   ($in.samples // capacity_samples($in.readings)) as $samples
   | $samples.reading as $r
   | ($in.given | capacity_settings) as $s
   | capacity_reservations({reading: $r, seen: $samples.seen, costs: $in.costs, settings: $s, runs: $in.runs,
-                           admitted: $in.admitted, now: $in.now, freed: $in.freed}) as $items
+                           admitted: $in.admitted, now: $in.now, kept_at: $in.kept_at,
+                           freed: $in.freed}) as $items
   | reserved_split($items) as $split
   | {schema: "team-capacity/1", machine: ($in.machine | select(. != "") // null), settings: $s,
      stale: ($r == null or ($r.at | fromdateiso8601) < $in.now - 900), reading: $r,

@@ -3643,6 +3643,36 @@ admit_behind_the_lock() {
   assert_equal '["T8"]' "$(jq -c 'map(.task)' "$STATE_DIR/admitted.json")"
 }
 
+@test "admit: an admission made after the reading it judges by still reserves, though over 10 minutes old once the lock is had" {
+  local at go made rc=0
+  at=$(printf %q "$STUB_FIXTURES/at-the-lock")
+  go=$(printf %q "$STUB_FIXTURES/go")
+  shadow flock "if [[ \$* == '-w 120 '* && ! -e $at ]]; then
+    : >$at; while [[ -e $at && ! -e $go ]]; do sleep 0.1; done; fi"
+  # A reading that is 580 s old, and after it a stack of 15 of the 20 GiB, which it does not hold:
+  # the admission has 20 s to read them while the reading is one it need not take again.
+  team_reading 8
+  jq -c '.at |= (fromdateiso8601 - 580 | todate)' "$STATE_DIR/readings.jsonl" >"$STATE_DIR/readings.back"
+  mv "$STATE_DIR/readings.back" "$STATE_DIR/readings.jsonl"
+  made=$((EPOCHSECONDS - 579))
+  jq -cn --argjson made "$made" --argjson gib "$GIB" \
+    '[{id: "0123456789ab", at: ($made | todate), kind: "stack:other", task: "T8", name: null, bytes: (15 * $gib)}]' \
+    >"$STATE_DIR/admitted.json"
+  level full
+  guard_sandbox
+  "$REPO_ROOT/bin/team-capacity" admit --kind stack:other --task T9 --seed-bytes $((15 * GIB)) \
+    >"$BATS_TEST_TMPDIR/first" 2>&1 3>&- &
+  local first=$!
+  echo "$first" >>"$BATS_TEST_TMPDIR/sleepers"
+  wait_for_condition --alive "$first" 30 "the admission to reach for the lock" test -e "$STUB_FIXTURES/at-the-lock"
+  while ((EPOCHSECONDS <= made + 600)); do sleep 0.5; done
+  : >"$STUB_FIXTURES/go"
+  wait "$first" || rc=$?
+  assert_equal 75 "$rc"
+  assert_contains "$(<"$BATS_TEST_TMPDIR/first")" "no room for stack:other at full (90%): 15.0 GiB of 20.0 GiB reserved"
+  assert_equal '["T8"]' "$(jq -c 'map(.task)' "$STATE_DIR/admitted.json")"
+}
+
 @test "admit: one that holds capacity.lock past its bound lets it go, keeps no admission and says to try again, and a second goes on" {
   local stalled rc=0
   stalled=$(printf %q "$STUB_FIXTURES/stalled")

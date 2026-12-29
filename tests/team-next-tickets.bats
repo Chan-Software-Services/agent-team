@@ -156,7 +156,7 @@ launched T7-builder-02 c0000001
 worktree $HOME/slots/proj/3 for ticket 03
 brief $TEAM_HOME/tasks/T7/brief-build-03.md"
   assert_contains "$stderr" "team-worker: no room for session:builder"
-  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: no room for build-03: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting for room: 03; run team-next T7 --fill once there is room"
+  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: not launched: build-03: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting: 03; run team-next T7 --fill to try again"
   assert_equal "$(fill_launches | jq -r .ticket)" "02"
   [[ -d $HOME/slots/proj/3/.scratch/task ]]
 
@@ -1102,7 +1102,7 @@ ticket 02 is built and not on feat/T7-toil, so no ticket of phase 1 is launched 
   run_bin --separate-stderr team-next T7 --fill
   kill "$runs"
   assert_equal "$status" 75
-  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: no room for resume-build-02: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting for room: 02, 04; run team-next T7 --fill once there is room"
+  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: not launched: resume-build-02: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting: 02, 04; run team-next T7 --fill to try again"
 }
 
 @test "T287: a relaunch refused for room stops --fill with exit 75 and its line, and a rerun relaunches the rest" {
@@ -1113,7 +1113,7 @@ ticket 02 is built and not on feat/T7-toil, so no ticket of phase 1 is launched 
   run_bin -75 --separate-stderr team-next T7 --fill
   assert_equal "$(tail -n 1 <<<"$output")" "brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md"
   assert_equal "$(sed -n 3p <<<"$output")" "launched T7-builder-02 c0000003"
-  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: no room for resume-build-03: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting for room: 03, 04; run team-next T7 --fill once there is room"
+  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: not launched: resume-build-03: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting: 03, 04; run team-next T7 --fill to try again"
   capacity_room $((16 * 1073741824))
   live c0000003 1000
   run_bin -0 --separate-stderr team-next T7 --fill

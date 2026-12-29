@@ -97,7 +97,8 @@
 # task's park, paused cause=<cause> role=<role> reason=<the admission's line>, with brief when the
 # prompt named one, which the sweep's level-launch finding names once the role fits (a log that
 # fails is a warning, and the exit stays 75): cause limit, the usage limit's, for the week's
-# refusal, and room for any other. A failure of the admission itself stops the launch with its
+# refusal, and room for any other, an admission that judged nothing included (capacity.lock still
+# held, or held past its bound), whose reason says so. A failure of the admission stops it with its
 # reason (exit 1). What a successful admission says on stderr, as that the week is not known and so
 # holds no reserve, is passed on. T0 and ops are never asked. The launch logs the admission's id,
 # admit's first line, as admission, which pairs the admission with its session; until that launch
