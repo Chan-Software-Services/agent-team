@@ -58,12 +58,12 @@
 # When the ledger showed its gates holding and this run finds one that does not and can be told now,
 # a run without --holds appends one merge-word-refused (word default, url, head, reasons) before it
 # refuses, so every reader sees why the PR waits; one with the same reasons that still stands is not
-# logged again, nor one that an event logged while the run judged has ended. A new head, a later
-# plan-approved, branch-renamed or passing review of the head, a guard review's too, or a covering
-# merge-default-restored ends it (merge_refusal), and it never refuses a merge itself: each run
-# judges afresh. One that could not be appended is said. A refusal ends by saying to clear each
-# reason and run team-merge again, or, when none of them can be told now, to run it again once they
-# can.
+# logged again, nor one that a plan-approved, branch-renamed or passing review of the head logged
+# for the task while the run judged has ended. A new head, a later plan-approved, branch-renamed or
+# passing review of the head, a guard review's too, or a covering merge-default-restored ends it
+# (merge_refusal), and it never refuses a merge itself: each run judges afresh. One that could not
+# be appended is said. A refusal ends by saying to clear each reason and run team-merge again, or,
+# when none of them can be told now, to run it again once they can.
 # Beside the gates, the checks every merge gets: the PR is open, not a draft, does not conflict, and
 # targets the project's base; the PR's body holds no open box (a line starting - [ ] ) from its
 # first line ## Before the merge to its end, the first one named, a check box (below) aside (##
@@ -1199,8 +1199,9 @@ log_gate_refusal() {
   ! jq -e --argjson told "$reasons" '.refused.reasons // [] | sort == ($told | sort)' <<<"$gates" >/dev/null || return 0
   refusal=$(jq -cn --arg task "$task" --arg url "$url" --arg head "$head" --argjson reasons "$reasons" \
     '{ts: (now | todate), task: $task, event: "merge-word-refused", url: $url, head: $head, word: "default", reasons: $reasons}')
-  # The refusal judges the events this run read, so one logged since that ends it, such as the guard
-  # review's pass, ends it here: appended after that event, it would stand and hold the merge.
+  # The refusal judges the events this run read, so a plan-approved, a branch-renamed or a passing
+  # review of the head logged for the task since, such as the guard review's pass, ends it here:
+  # appended after that event, it would stand and hold the merge.
   now=$(task_event_array "$task") || now=$events
   if ledger_jq '($read[0] | length) as $n | .[:$n] + [$refusal] + .[$n:]
       | merge_refusal($url; $head; $project; []) == null' -e --slurpfile read <(printf '%s\n' "$events") \

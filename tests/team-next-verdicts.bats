@@ -1581,7 +1581,7 @@ Reply with the number of one:"
 ask
 post"
   local manual=$REPO_ROOT/roles/coordinator.md
-  grep -qF '`team-next` logs the pass, refusing a pass whose PR head moved, launches the guard review a guarded change needs too, and says to arm the checks wait, `team-next T<n> --ci`' "$manual"
+  grep -qF '`team-next` logs the pass if it stands for the PR head, launches the guard review a guarded change needs too, and says to arm the checks wait, `team-next T<n> --ci`' "$manual"
   grep -qF '`team-next` takes a `findings` verdict with `--sent-back <list>`' "$manual"
   grep -E '^\| `paused` `stowed` \|.*`team-next`' "$manual"
 }

@@ -1999,7 +1999,8 @@ def review_reasons($latest):
 # change is guarded in $areas (a list, a guard review being owed only when it names one), so the
 # latest guard review of the head whose review stands for $head must hold, as review_reasons judges
 # it. While there is none, or its findings came before the reviewer of the review that stands was
-# launched, the reason names the step that launches one: the hand-off of that review's report again.
+# launched, the reason names the step that launches one, the hand-off of that review's report again,
+# or, when that review logged no report, says to have the head reviewed again.
 def guard_review_reasons($head; $areas):
   select($areas != [])
   | . as $events
