@@ -399,6 +399,11 @@ def legacy_cause:
 # stow or a room refusal reads this, never the park's words.
 def park_cause: .cause // legacy_cause;
 
+# Whether an event is a worker's answer to its STOW: a paused of cause stow that names the worker's
+# role. An ops session's is none, since a stow ends it and carries nothing of it.
+def stow_answer:
+  .event == "paused" and park_cause == "stow" and (.role | type) == "string" and .role != "ops";
+
 # A park event's role: its own, else for a room refusal the role its reason names after session:
 # ("no room for session:builder at ..."), else null.
 def park_role:
@@ -493,7 +498,9 @@ def ends_launch($launch):
 #           state stowing from a stowing (a stow under way, its cause and roles the stowing's),
 #           stowed from a stowed (its cause and roles), or failed from a stow-failed, which keeps
 #           the stowing's cause and roles and adds reason, read as stowed for the resume; since
-#           and i the event's ts and index.
+#           and i the event's ts and index. While it is stowing, each answer to the STOW
+#           (stow_answer) puts its role in roles when a worker of it runs, and takes it out when
+#           none does.
 #   tickets each ticket launch's session (a builder's in a ticket worktree), as {<session>: NN}.
 #   running the launches but ops' no later event ends (ends_launch), the latest of each role and
 #           ticket, as {role, ticket, session, builds, stowed, round}: builds launch_ticket's, the
@@ -506,7 +513,9 @@ def ends_launch($launch):
 #           sends back or a resumed naming a brief (a merge of the base), until an event ends its
 #           launch again, a merge leaves the task no open PR, or a planner is launched with no
 #           ticket (a redesign, which drops the round; its withdrawal is logged only for an approved
-#           plan).
+#           plan). A worker whose launch ended and that then answers its STOW (stow_answer) is one
+#           of them again too: that builder as in a round, any other worker with round false, until
+#           an event ends its launch again.
 #   ended_builder the entry of running, not stowed, of the builder whose launch with no ticket an
 #           event ended last, taken as the holder of the task's next round (team-next hands none
 #           to a ticket builder; in a task of two projects it is the last of either), or null:
@@ -606,6 +615,20 @@ def lifecycle_round_over:
   | if $builder == null then .
     else .running |= map(select(.round | not)) | .ended_builder = ($builder | lifecycle_ended_builder) end;
 
+# The state once the worker of <role> and <ticket> answered its STOW with work left: it runs again,
+# when its launch had ended, the builder of the task's own worktree as in a round (lifecycle_round).
+def lifecycle_stow_answer($role; $ticket; $session):
+  if any(.running[]; .role == $role and .ticket == $ticket) then .
+  elif $role == "builder" and $ticket == null then lifecycle_round
+  else .running += [{role: $role, ticket: $ticket, session: $session, builds: $ticket, stowed: false, round: false}] end;
+
+# The state once a worker of <role> answered the STOW of the stow under way, if any: the stow's
+# roles hold the role while a worker of it runs.
+def lifecycle_stow_role($role):
+  if .stow.state != "stowing" then .
+  elif any(.running[]; .role == $role) then .stow.roles |= (if index([$role]) then . else . + [$role] end)
+  else .stow.roles -= [$role] end;
+
 # Whether the task waits in planning for Daniel's plan approval (its path's plan is daniel):
 # a builder's launch, a ticket-done and a pr leave it in planning until Daniel's plan-approved.
 def lifecycle_waits_in_planning:
@@ -627,9 +650,11 @@ def lifecycle_waits_in_planning:
 # stowing, stowed, stow-failed and worktree (a worktree-added or worktree-returned of a ticket
 # worktree, ticket_worktrees) (as the state's fields say); a review that sends findings back and a
 # resumed naming a brief also hand the builder a round (lifecycle_round), which a merge with no PR
-# left open and a launch of the task's planner end (lifecycle_round_over); a launch with a ticket
-# also records its session's ticket (tickets), and every event keeps the running launches (running)
-# and the builder whose launch ended (ended_builder).
+# left open and a launch of the task's planner end (lifecycle_round_over); a worker's answer to its
+# STOW runs it again (lifecycle_stow_answer) and changes the roles of the stow under way
+# (lifecycle_stow_role); a launch with a ticket also records its session's ticket (tickets), and
+# every event keeps the running launches (running) and the builder whose launch ended
+# (ended_builder).
 def lifecycle_step($e):
   if $e.task == team_task then . else
     (lifecycle_table.kinds[$e.event // ""].effect // null) as $effect
@@ -721,6 +746,7 @@ def lifecycle_step($e):
             session: ($e.session // null), ticket: ($e | park_ticket($state)), ask: ($e.ask // null),
             since: ($e.since // $e.ts), ts: $e.ts, i: $i, passed: false,
             builds: ({ticket: ($e | park_ticket($state)), brief: $e.brief} | launch_ticket)}]
+        | if $e | stow_answer then lifecycle_stow_answer($e.role; .tickets[$e.session // ""] // null; $e.session // null) else . end
       elif $effect == "resume" then
         .parks |= map(select(lifecycle_resume_ends($e) | not))
         | if $e.brief != null then lifecycle_round else . end
@@ -743,6 +769,7 @@ def lifecycle_step($e):
         | (first($ended[] | select(.role == "builder" and .ticket == null)) // null) as $builder
         | if $builder == null then . else .ended_builder = ($builder | lifecycle_ended_builder) end
       end
+    | if $e | stow_answer then lifecycle_stow_role($e.role) else . end
   end;
 
 # The task's state worked out afresh: its events, in ledger order, folded from lifecycle_start.
@@ -1117,10 +1144,11 @@ def snapshot_due($project; $ticket; $machine):
 def snapshot_due($project; $machine): snapshot_due($project; null; $machine);
 
 # The task's unfinished work: the role of each of the fold's running launches no stowed has followed
-# (the launches since its latest stowed that no later event ends, and the builder in a round handed
-# to it after its launch ended, lifecycle_round), named once, in the order of those launches and
-# rounds. The roles a handoff's stowed records and a crash relaunches. Never ops:
-# an ops session runs only on Daniel's request, so on the other machine Daniel asks again.
+# (the launches since its latest stowed that no later event ends, the builder in a round handed to
+# it after its launch ended, lifecycle_round, and a worker that answered its STOW with work left
+# after its launch ended, lifecycle_stow_answer), named once, in the order of those launches, rounds
+# and answers. The roles a handoff's stowed records and a crash relaunches. Never ops: an ops
+# session runs only on Daniel's request, so on the other machine Daniel asks again.
 def unfinished_roles:
   lifecycle
   | [.running[] | select(.stowed | not) | .role]

@@ -102,15 +102,17 @@
 #                   asks, waits, stow_failures, worktrees, failures}: here true for a same-machine
 #                   resume (crashed null and stowed's machine this one), stowed the latest stowed
 #                   event of the task
-#                   ({ts, machine, roles, sessions, note}, roles its unfinished work, sessions the
+#                   ({ts, machine, roles, sessions, note}, roles its unfinished work, a worker that
+#                   answered its STOW with work left after its launch ended included, sessions the
 #                   sessions the handoff stopped) or null,
 #                   crashed null or {machine, checkpoint, roles}: the machine it crashed on, the
 #                   latest time any of it was saved (its snapshots, its archive's last commit) or
 #                   null, and the roles whose latest launch of a ticket or none since that stowed
 #                   nothing ended (a done of the role, a review, a ticket-done or a pr; for a
 #                   ticket builder a done of its session or its ticket's ticket-done), and the
-#                   builder a standing round brought back after its launch ended, with no stowed
-#                   since; unstowed null unless the task did not crash and a launch, but ops',
+#                   builder a standing round brought back after its launch ended, or a worker that
+#                   answered its STOW with work left after its launch ended, with no stowed since;
+#                   unstowed null unless the task did not crash and a launch, but ops',
 #                   follows its latest stowed (or it was never stowed), then {roles}: its
 #                   unfinished work, to relaunch in place of the stowed's roles, as after a
 #                   restart of this machine with no handoff; hold, asks and waits what stands on

@@ -508,12 +508,15 @@ fn as_before_reports(generated: &mut Value, origin: &Value) {
 }
 
 fn as_before_rounds(generated: &mut Value, origin: &Value) {
+    let answered = "a worker that answered its STOW with work left after its launch ended";
     let waiting = "then, while no launch but an ops one has followed its latest stowed, each role of that stowed that nothing has ended since";
     for (kind, now) in [
         (
             "stowed",
-            "and the builder a standing round brought back after its launch ended",
+            "the builder a standing round brought back after its launch ended",
         ),
+        ("stowed", answered),
+        ("stowing", answered),
         ("stowed", waiting),
         ("stowing", waiting),
     ] {

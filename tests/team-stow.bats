@@ -377,6 +377,108 @@ stowed home-pc ["builder"]'
   assert_equal "$(stow_lines T1 | wc -l)" 4
 }
 
+# An event of T1 with the fields <json>, as teamd and the scripts log it: logged <json>
+logged() {
+  jq -cn --argjson event "$1" '{ts: (now | todate), task: "T1"} + $event' >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# T1's PR at its head, and a review of that head with <verdict>, the findings <sent back> the
+# builder's to fix: reviewed <verdict> [<sent back>]
+pr_opened() {
+  logged '{"event": "pr", "url": "https://github.com/owner/home/pull/7", "head": "'"$head1"'"}'
+}
+reviewed() {
+  logged '{"event": "review", "verdict": "'"$1"'", "head": "'"$head1"'", "sent_back": '"${2:-[]}"'}'
+}
+
+# T1's stow as the coordinator runs it, its builder's session <session> answering between the
+# STOW and the stow: stow_answered <session>
+stow_answered() {
+  run_bin -0 --separate-stderr team-stow --begin T1
+  answer T1 builder "$1"
+  run_bin -0 --separate-stderr team-stow T1
+}
+
+# What stow_answered, then a stow from the laptop with no launch between, leave in the ledger.
+BUILDER_KEPT='stowing home-pc []
+stowed home-pc ["builder"]
+stowing laptop ["builder"]
+stowed laptop ["builder"]'
+
+@test "a ticket builder that answers its STOW after its ticket-done and done is named, by the next machine's stow too" {
+  open_ticket 02
+  logged '{"event": "ticket-done", "ticket": "02", "commits": ["abc1234"]}'
+  logged '{"event": "done", "role": "builder", "session": "02bbbbbb", "report": "ticket 02 is on the task branch"}'
+  stow_answered 02bbbbbb
+  become_machine laptop
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$(stow_lines T1)" "$BUILDER_KEPT"
+}
+
+@test "a builder that answers its STOW after a merge with phases left is named, by the next machine's stow too" {
+  logged '{"event": "done", "role": "builder", "session": "a1a1a1a1", "report": "merged-base abc1234"}'
+  pr_opened
+  reviewed pass
+  logged '{"event": "merged", "url": "https://github.com/owner/home/pull/7", "phases_left": [2]}'
+  stow_answered a1a1a1a1
+  become_machine laptop
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$(stow_lines T1)" "$BUILDER_KEPT"
+}
+
+@test "a builder that answers its STOW after its PR passed is named, by the next machine's stow too, a wait's end between them or not" {
+  pr_opened
+  reviewed pass
+  run_bin -0 team-log T1 waiting on=GitHub "reason=a support ticket"
+  stow_answered a1a1a1a1
+  run_bin -0 team-log T1 resumed id=waiting-1
+  become_machine laptop
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$(stow_lines T1)" "$BUILDER_KEPT"
+}
+
+@test "a builder that answers its STOW after a review, its PR and a passing rereview is named, by the next machine's stow too" {
+  ended T1 a1a1a1a1
+  reviewed findings "[1]"
+  pr_opened
+  reviewed pass
+  stow_answered a1a1a1a1
+  become_machine laptop
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$(stow_lines T1)" "$BUILDER_KEPT"
+}
+
+@test "an answer after a stowed that named nobody makes the next stow from this machine name the worker, and once" {
+  pr_opened
+  reviewed pass
+  run_bin -0 team-stow T1
+  answer T1 builder a1a1a1a1
+
+  run_bin -0 --separate-stderr team-stow T1
+  assert_contains "$output" "stowed: T1 roles builder;"
+  assert_equal "$(stow_lines T1)" 'stowing home-pc []
+stowed home-pc []
+stowing home-pc ["builder"]
+stowed home-pc ["builder"]'
+  run_bin -0 --separate-stderr team-stow T1
+  assert_contains "$output" "stowed: T1 already stowed from home-pc"
+}
+
+@test "a stow that fails after a finished builder's answer leaves a stow-failed, and the plan lists the builder to resume" {
+  pr_opened
+  reviewed pass
+  # Origin refuses every push.
+  ln -s "$(type -P false)" "$home_origin/hooks/pre-receive"
+  run_bin -0 --separate-stderr team-stow --begin T1
+  answer T1 builder a1a1a1a1
+
+  run_bin -1 --separate-stderr team-stow T1
+  assert_equal "$(stow_lines T1)" 'stowing home-pc []
+stow-failed home-pc'
+  run_bin -0 team-capacity plan --json
+  assert_equal "$(jq -c '[.resume[] | [.task, .roles]]' <<<"$output")" '[["T1",["builder"]]]'
+}
+
 @test "a second stow refused after its stowing leaves a stow-failed that keeps the role, which the plan lists to resume" {
   run_bin -0 team-stow T1
   become_machine laptop

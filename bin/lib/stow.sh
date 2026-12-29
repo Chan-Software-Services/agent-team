@@ -32,10 +32,11 @@
 #   stow_step_failed <task> <step> <reason> [<project>]
 #                                logs the task's stow-step-failed.
 #   stow_said <file>             the last lines a step said on stderr, the <reason> of it.
-# A stowing's and a stowed's roles are one rule's (STOW_ROLES): the task's unfinished work, then,
-# while no launch but an ops one has followed its latest stowed, each role of that stowed that
-# nothing has ended since. So a stow of a task that is stowed already, from this machine or another,
-# with no such launch since, keeps the names of the workers that wait.
+# A stowing's and a stowed's roles are one rule's (STOW_ROLES): the task's unfinished work, a worker
+# that answered its STOW with work left after its launch ended included, then, while no launch but
+# an ops one has followed its latest stowed, each role of that stowed that nothing has ended since.
+# So a stow of a task that is stowed already, from this machine or another, with no such launch
+# since, keeps the names of the workers that wait.
 # A failure of one task is kept as STOW_REFUSED[<task>]=<reason>, a refusal of that task alone.
 # STOW_STOWING[<task>]=<since> holds each stowing standing that the run must end: stow_begin sets
 # it, and stow_record and stow_fail unset it once they log the stowed or the stow-failed.
@@ -407,8 +408,9 @@ stow_stowing() {
 }
 
 # Whether <task> is stowed from this machine already: it has no unfinished work (unfinished_roles),
-# which a round handed to its builder since the stow gives it with no launch, and its latest machine
-# event is a stowed of this machine, with the worktrees <worktrees> when they are given:
+# which a round handed to its builder since the stow, or a worker's answer to its STOW with work
+# left, gives it with no launch, and its latest machine event is a stowed of this machine, with the
+# worktrees <worktrees> when they are given:
 # stowed_here <task> [<worktrees>]
 stowed_here() {
   task_events "$1" | ledger_jq 'unfinished_roles == []

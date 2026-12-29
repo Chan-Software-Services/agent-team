@@ -893,6 +893,9 @@ impl Table {
         if let Some(builder) = Vec::into_iter(ended).find(Running::own_builder) {
             state.ended_builder = Some(builder.ended());
         }
+        if let Some(role) = stow_answer(event) {
+            state.stow_role(role);
+        }
     }
 
     fn open(&self, state: &mut LifecycleState, event: &Value, ts: &Value) {
@@ -1085,6 +1088,9 @@ impl Table {
             passed: false,
             origin: ParkOrigin::Event { builds },
         });
+        if let Some(role) = stow_answer(event) {
+            state.answered_stow(role, &or_null(get(event, "session")));
+        }
     }
 
     fn rules(&self, park: &Park) -> Option<&CauseRow> {
@@ -1692,6 +1698,54 @@ impl LifecycleState {
             self.ended_builder = Some(builder.ended());
         }
     }
+
+    fn answered_stow(&mut self, role: &str, session: &Value) {
+        let ticket = match session {
+            Value::String(session) => self.tickets.get(session).cloned(),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Number(_)
+            | Value::Array(_)
+            | Value::Object(_) => None,
+        };
+        let worker = Running {
+            role: Value::from(role),
+            ticket: ticket.clone().map_or(Value::Null, Value::from),
+            session: session.clone(),
+            builds: ticket,
+            stowed: false,
+            round: false,
+        };
+        let runs = self
+            .running
+            .iter()
+            .any(|launch| is(&launch.role, role) && same(&launch.ticket, &worker.ticket));
+        if runs {
+            return;
+        }
+        if worker.own_builder() {
+            self.round();
+        } else {
+            self.running.push(worker);
+        }
+    }
+
+    fn stow_role(&mut self, role: &str) {
+        let runs = self.running.iter().any(|launch| is(&launch.role, role));
+        if let Some(Stow {
+            state: StowState::Stowing,
+            roles: Value::Array(roles),
+            ..
+        }) = &mut self.stow
+        {
+            if !runs {
+                roles.retain(|named| !is(named, role));
+            } else if !roles.iter().any(|named| is(named, role)) {
+                roles.push(Value::from(role));
+            }
+        }
+    }
+
     fn waits_in_planning(&self) -> bool {
         self.phase == Phase::Planning
             && self.approval != Some(Approval::Approved)
@@ -1912,6 +1966,24 @@ pub fn park_cause(event: &Value) -> ParkCause {
         ParkCause::from_value(cause)
     } else {
         ParkCause::Known(legacy_cause(event))
+    }
+}
+
+fn stow_answer(event: &Value) -> Option<&str> {
+    match get(event, "role") {
+        Value::String(role)
+            if role != "ops"
+                && is(get(event, "event"), Paused::KIND)
+                && park_cause(event).is(Cause::Stow) =>
+        {
+            Some(role)
+        }
+        Value::Null
+        | Value::Bool(_)
+        | Value::Number(_)
+        | Value::String(_)
+        | Value::Array(_)
+        | Value::Object(_) => None,
     }
 }
 
