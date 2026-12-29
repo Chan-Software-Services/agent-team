@@ -716,7 +716,7 @@ item_line() {
   assert_equal "$(items)" "$(item 2026-11-14 'failed: 1 file (a.bats)')"
 }
 
-@test "a team-heavy killed from outside the run leaves the suite running to its own end" {
+@test "a team-heavy killed from outside the run leaves its sampler to stop the suite" {
   stand_in "$HANGS"
   start_run
   noted 2026-11-15 "$(tail -n 1 "$SEEN/pids")"
@@ -726,7 +726,7 @@ item_line() {
   kill -KILL "$heavy"
   run_ends 1
   [[ $(record .outcome) == failed ]]
-  # Nothing stopped the suite's process: the run's own clean-up has no team-heavy to stop.
-  kill -0 "$(tail -n 1 "$SEEN/pids")"
-  kill -KILL "$(tail -n 1 "$SEEN/pids")"
+  # The run's clean-up has no team-heavy to stop: team-heavy's sampler, which outlives it, stops
+  # the suite at its next sample, before the run ends or after it.
+  wait_for_condition 60 "the suite's process to end" process_ended "$(tail -n 1 "$SEEN/pids")"
 }

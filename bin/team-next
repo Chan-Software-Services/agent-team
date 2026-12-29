@@ -153,12 +153,13 @@
 # such a ticket runs) "; ready and waiting for a slot: <tickets>", each with no Touches: line marked
 # so; having launched nothing with none ready and no built ticket's project taking it, "nothing to
 # launch: <each ticket of the phase not done with what it waits on>", or with every ticket done
-# "phase <p>'s tickets are all done: its deliverer comes from the last ticket's DONE". A room
-# refusal (exit 75) of team-worker stops the fill, "no room for build-NN: the launch said <its last
-# stderr line>; ready and waiting for room: <NN and the tickets after it>; run team-next T<n> --fill
-# once there is room", exit 75, and so does team-open's (its pool's lock, or a treehouse pool with
-# no free slot), "no worktree for ticket NN: <team-open's reason>; ..."; the ticket worktree is kept
-# for the next fill, and any other failure exits with its code.
+# "phase <p>'s tickets are all done: its deliverer comes from the last ticket's DONE". An exit 75
+# of team-worker (no room, or an admission that judged nothing) stops the fill, "not launched:
+# build-NN: the launch said <its last stderr line>; ready and waiting: <NN and the tickets after
+# it>; run team-next T<n> --fill to try again", exit 75. So does one of team-open (its pool's lock,
+# or a treehouse pool with no free slot), "no worktree for ticket NN: <team-open's reason>; ready
+# and waiting for room: <NN and the tickets after it>; run team-next T<n> --fill once there is
+# room". The ticket worktree is kept for the next fill, and any other failure exits with its code.
 # Before it launches a ready ticket, --fill relaunches each running ticket of that phase, and each
 # built one it asks, whose builder, its latest launch in its ticket worktree, has no live session
 # (claude agents --json) and was stowed (the task's latest stowed follows that launch), crashed (it
@@ -189,9 +190,9 @@
 # NN's builder <session> is gone: recover it (the recover-worker skill)", nor is one of its whose
 # ticket worktree is not on this machine, "ticket NN's builder <session> is gone, and its worktree
 # <path> is not on this machine: make it with team-open --task T<n> --resume <project> --ticket NN,
-# then run team-next T<n> --fill again". A room refusal of a relaunch stops the fill as a launch's
-# does, "no room for resume-build-NN: ...; ready and waiting for room: <NN, the relaunches after it
-# and the ready tickets>; ...".
+# then run team-next T<n> --fill again". An exit 75 of a relaunch stops the fill as a launch's
+# does, "not launched: resume-build-NN: ...; ready and waiting: <NN, the relaunches after it and
+# the ready tickets>; ...".
 # A DONE <NN> whose sender's launch has a ticket (ticket NN's builder in its ticket worktree,
 # T<n>-builder-NN; one of another ticket is refused) is integrated, under the lock
 # ~/.local/state/agent-team/integrate/T<n>.lock, an exclusive flock waiting TEAM_NEXT_LOCK_SECONDS
@@ -1709,8 +1710,8 @@ cap_of() {
 
 # launch_ticket <NN> <project> <cap> <the tickets waiting after it>: ticket NN's builder, at cap 1
 # in the task's worktree (T<n>-builder), else in a ticket worktree of its own (team-open --task T<n>
-# --ticket NN, which a rerun reuses) on team-brief --ticket; a room refusal (exit 75) of team-open
-# or team-worker stops the fill, naming NN and the tickets after it.
+# --ticket NN, which a rerun reuses) on team-brief --ticket; an exit 75 of team-open or
+# team-worker stops the fill, naming NN and the tickets after it.
 launch_ticket() {
   local n=$1 project=$2 cap=$3 rest=$4 name=build-$1 force=() toolkits=() kits worktree opened brief id rc out said
   local session=$task-builder
@@ -1739,7 +1740,7 @@ launch_ticket() {
   sibling_said '' team-worker "$task" builder "$worktree" "${toolkits[@]}" -- "Read your brief at $brief"
   id=$out said=${said:-it printed nothing}
   if ((rc == 75)); then
-    echo "${0##*/}: no room for $name: the launch said $said; ready and waiting for room: $n$rest; run team-next $task --fill once there is room" >&2
+    echo "${0##*/}: not launched: $name: the launch said $said; ready and waiting: $n$rest; run team-next $task --fill to try again" >&2
     exit 75
   elif ((rc != 0)); then
     echo "${0##*/}: the launch failed; run the same command again to finish it, which logs nothing twice" >&2
@@ -1821,8 +1822,8 @@ relaunch_prog='$sessions_f[0] as $sessions | . as $events
 # T<n> resume or resume-crash --ticket NN --name resume-build-NN (the lowest -k from 2 after it
 # whose brief no launch read), as T<n>-builder-NN with its launch's toolkits, those carry_toolkits
 # keeps, and names each running one's other gone builder, and one from before the restart whose
-# process runs; a built ticket's missing worktree is named by built_lines; a room refusal (exit
-# 75) stops the fill.
+# process runs; a built ticket's missing worktree is named by built_lines; a launch's exit 75
+# stops the fill.
 relaunch() {
   local running_json plan report=null file entry kind n session project worktree name k toolkits=() brief force
   local is_built boot pids
@@ -1887,7 +1888,7 @@ relaunch() {
       for ((j = i + 1; j < ${#entries[@]}; j++)); do
         [[ $(jq -r .kind <<<"${entries[j]}") == @(gone|runs) ]] || rest+=", $(jq -r .ticket <<<"${entries[j]}")"
       done
-      echo "${0##*/}: no room for $name: the launch said $said; ready and waiting for room: $rest$2; run team-next $task --fill once there is room" >&2
+      echo "${0##*/}: not launched: $name: the launch said $said; ready and waiting: $rest$2; run team-next $task --fill to try again" >&2
       exit 75
     elif ((rc != 0)); then
       echo "${0##*/}: the launch failed; run the same command again to finish it, which logs nothing twice" >&2
