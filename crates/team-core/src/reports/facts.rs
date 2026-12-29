@@ -11,7 +11,7 @@ use team_platform::config::{registry, same_path};
 use team_vcs::types::Capabilities;
 
 use super::{Context, PULL_HOST};
-use crate::ledger::{ledger_path, task_events};
+use crate::ledger::task_events;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Registered {
@@ -26,7 +26,7 @@ pub fn registered(
     target: &str,
 ) -> Result<Registered, Error> {
     let moves = RepoMoves::embedded();
-    let events = task_events(context.platform, &ledger_path(context.home), task.as_str())?;
+    let events = task_events(&context.held.look(context.platform)?, task.as_str())?;
     let reader = Reader {
         context,
         moves,

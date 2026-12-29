@@ -53,6 +53,10 @@ pub enum Operation {
         path: PathBuf,
         max: u64,
     },
+    ReadFrom {
+        path: PathBuf,
+        from: u64,
+    },
     ReplaceAtomically {
         path: PathBuf,
         bytes: Vec<u8>,
@@ -416,6 +420,17 @@ impl FakePlatform {
         self.tables.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn refused_read(&self, path: &Path) -> Result<(), Error> {
+        let failing = self
+            .tables()
+            .failing_read
+            .take_if(|failing| failing.as_path() == path);
+        if failing.is_some() {
+            return Err(failed_read(path));
+        }
+        Ok(())
+    }
+
     fn refused_append(&self, path: &Path) -> Result<(), Error> {
         let failing = self
             .tables()
@@ -556,14 +571,7 @@ impl Platform for FakePlatform {
             path: path.to_path_buf(),
         });
         self.inside(path)?;
-        let failing = self
-            .tables()
-            .failing_read
-            .take_if(|failing| failing.as_path() == path);
-        if failing.is_some() {
-            let error = io::Error::other("the fake platform fails this read");
-            return Err(unavailable(FileAction::Read, path, &error));
-        }
+        self.refused_read(path)?;
         files::read(path)
     }
 
@@ -574,6 +582,21 @@ impl Platform for FakePlatform {
         });
         self.inside(path)?;
         files::read_tail(path, max)
+    }
+
+    fn read_from(
+        &self,
+        path: &Path,
+        from: u64,
+        take: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<FileState>, Error> {
+        self.record(Operation::ReadFrom {
+            path: path.to_path_buf(),
+            from,
+        });
+        self.inside(path)?;
+        self.refused_read(path)?;
+        files::read_from(path, from, take)
     }
 
     fn replace_atomically(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {

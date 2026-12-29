@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
+use team_core::held::Held;
+use team_core::ledger::ledger_path;
 use team_core::reports::Context;
 use team_core::reports::facts::{Registered, registered};
 use team_model::canonical::RepoMoves;
@@ -146,8 +148,10 @@ impl Scene {
     ) -> Result<Registered, Error> {
         let platform = FakePlatform::new(&self.root).expect("a fake platform");
         let home = self.home();
+        let held = Held::new(ledger_path(&home));
         let context = Context {
             platform: &platform,
+            held: &held,
             home: &home,
             code,
             vcs,

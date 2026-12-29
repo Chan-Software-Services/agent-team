@@ -5,7 +5,7 @@ use std::sync::Arc;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use team_api::wire::MemoryReviseAnswer;
-use team_core::ledger::{ledger_path, task_events};
+use team_core::ledger::task_events;
 use team_core::memory::gather::Facts;
 use team_core::memory::{Filing, Place, read_directory};
 use team_core::replay::Replay;
@@ -236,10 +236,10 @@ impl Revision {
     fn planned(
         &self,
         platform: &dyn Platform,
-        home: &Path,
-        replay: &Replay,
+        writer: &Writer,
         now: Timestamp,
     ) -> Result<Planned, Error> {
+        let (home, replay) = (writer.home(), writer.replay());
         let task = &self.task;
         let Some(project) = queue::open_review(replay, task) else {
             return Err(refused(format!(
@@ -260,7 +260,7 @@ impl Revision {
             .iter()
             .map(|name| read_directory(platform, home, name))
             .collect::<Result<Vec<_>, _>>()?;
-        let events = task_events(platform, &ledger_path(home), task.as_str())?;
+        let events = task_events(&writer.held().look(platform)?, task.as_str())?;
         let Candidates {
             candidates,
             fileable,
@@ -298,7 +298,7 @@ impl Revision {
             plan,
             fileable,
             today,
-        } = self.planned(platform, &home, writer.replay(), now)?;
+        } = self.planned(platform, writer, now)?;
         let filing = Filing {
             platform,
             home: &home,
