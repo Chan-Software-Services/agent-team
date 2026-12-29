@@ -610,6 +610,25 @@ SH
   assert_contains "$(tail -n 1 <<<"$output")" "send to T7-builder (b0000001, 120k): T7 fix findings 1"
 }
 
+@test "with the reviewer App on, a guard review's findings on a head team-catch-up has since merged on post failure on the PR's head" {
+  local merge=fedcba9876543210fedcba9876543210fedcba98
+  own_app
+  looks_counted
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  event caught-up "$(jq -cn --arg url "$url" --arg h "$sha" --arg m "$merge" '{url: $url, from: $h, head: $m,
+    base: "1111111111111111111111111111111111111111"}')"
+  pr_on_github "$merge"
+  sends_verdict c0000001 findings .scratch/task/review.md 'findings={"security":1}' 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
+  assert_equal "$(stub_calls team-review-check | tail -n 1)" \
+    "$(jq -cn --arg url "$url" --arg h "$merge" --arg s "T7's review of ${sha:0:8} found findings" '[$url, $h, "failure", $s]')"
+  assert_contains "$output" "posted agent-review failure on ${sha:0:8} as the reviewer App's check run 4242"
+}
+
 @test "with the reviewer App on, a rerun of a verdict that a later review of its head overturned posts no check over that review's, and says so" {
   local first
   own_app

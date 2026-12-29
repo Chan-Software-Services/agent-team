@@ -392,6 +392,33 @@ launched T7-builder c0000001"
   assert_equal "$(bg_calls | wc -l)" 2
 }
 
+@test "a guard review's pass logged after the checks failed leaves them the round's, and the next rereview's since says they failed" {
+  local short=${sha:0:8} fix
+  code_checkout
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 260000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "launched T7-reviewer c0000001"
+  red_checks "$sha"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "send to T7-builder (b0000001, 260k): T7 STOW; its paused stowed report goes to team-next --report, which launches the round"
+  sends_verdict c0000001 pass "$url" 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  sends builder paused "why=stowed"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000002"
+  assert_equal "$(record round-1 | jq -r .values.findings)" "the failed checks test-shards (2), build, data and lint of $short"
+  fix=$(commit two.txt "fix: the failed checks")
+  pr_on_github "$fix"
+  sends builder pr "url=$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  grep -qxF "The last review, of \`$short\`, passed; then the checks test-shards (2), build, data and lint failed on it, which this round fixed." \
+    "$TEAM_HOME/tasks/T7/brief-rereview-2.md"
+}
+
 @test "--ci is refused, logging nothing and waiting on nothing: no pass on an open PR, checks that failed, a closed or held task, an ask, a worker" {
   ci_wait_ends passed "$sha"
   local none="team-next: T7's latest review is not a pass on an open PR, so no checks wait for a merge"

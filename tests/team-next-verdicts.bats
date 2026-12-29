@@ -352,6 +352,22 @@ $(arm_line "$sha")"
   assert_equal "$(guard_launches)" brief-guard-review-1
 }
 
+@test "a guard review's pass by a reviewer relaunched on a resume brief lets the change merge" {
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 90000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  hands_on "$(arm_line "$sha")"
+  event stowed '{machine: "home-pc", worktrees: [], roles: ["reviewer"], sessions: ["reviewer"], cause: "level"}'
+  launched r0000009 brief-resume-reviewer '[]' reviewer
+  sends_verdict r0000009 pass "$sha" 'guarded=["ci"]'
+  hands_on "$(arm_line "$sha")"
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" "merge: $url at $sha, agent-review success, checks green"
+  assert_equal "$(guard_launches)" brief-guard-review-1
+}
+
 @test "a PR whose review passed before guard reviews were launched is held with the step that launches one, and that step does, on a caught-up head too" {
   local first held merge=fedcba9876543210fedcba9876543210fedcba98
   reviewing "$sha"

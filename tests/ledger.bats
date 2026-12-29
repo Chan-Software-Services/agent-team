@@ -516,6 +516,10 @@ rerun_of() {
   assert_equal "$(state_after "$(ci_of passed a1b2c3d4)")" "a1b2c3d4 passed"
   assert_equal "$(state_after "$up")" "b2c3d4e5 waiting"
   assert_equal "$(state_after "$up" "$(ci_of failed b2c3d4e5)")" "b2c3d4e5 failed"
+  # A guard review relaunched on a resume brief is one still.
+  local again='{"event": "launch", "role": "reviewer", "session": "r0000002", "project": "proj", "brief": "brief-resume-reviewer"}'
+  assert_equal "$(waits_of "$pr" "$first" "$pass" "$first_done" "${guard/r0000002/r0000009}" "$(ci_of failed a1b2c3d4)" "$again" "$pass" "$guard_done" |
+    jq -r '"\(.head) \(.state)"')" "a1b2c3d4 failed"
   # Another pass that is no guard review is a new wait.
   assert_equal "$(waits_of "$pr" "$first" "$pass" "$first_done" "$(ci_of failed a1b2c3d4)" "$first" "$pass" "$first_done" | jq -r .state)" waiting
 }
@@ -638,7 +642,8 @@ reviewed_on() {
   {
     reviewed_on brief-review-1 rep1 a1b2c3d4 findings '["ci"]' 2
     reviewed_on brief-guard-review-1 rep2 a1b2c3d4 pass '[]'
-    reviewed_on brief-guard-review-2 rep3 b1b2c3d4 findings '[]' 1
+    reviewed_on brief-guard-review-2 rep3 b1b2c3d4 findings '[]' 1 | jq -c 'select(.event == "launch") | .session = "s-gone"'
+    reviewed_on brief-resume-reviewer rep3 b1b2c3d4 findings '[]' 1
   } | jq -c '. + {v: 2, ts: "2026-12-29T01:00:00Z", task: "T1"}' >"$TEAM_HOME/ledger.jsonl"
   reviewed_on brief-guard-review-1 rep4 c1b2c3d4 findings '[]' 3 |
     jq -c '. + {v: 2, ts: "2026-12-29T02:00:00Z", task: "T2"}' >>"$TEAM_HOME/ledger.jsonl"
@@ -665,6 +670,34 @@ reviewed_on() {
   # The guard review alone passes nothing: the review that stands for the head is no guard review.
   assert_equal "$(printf '%s\n' "$approved" "$guard" | gates_of false '.reasons[]')" \
     "no review of the head a1b2c3d is logged, so no reviewer has passed it"
+}
+
+@test "a guard review whose reviewer was relaunched on a resume brief is still a guard review, and the first review still stands" {
+  local approved='{"event": "plan-approved", "by": "coordinator", "plan": {"tasks/T1/plan.md": "cd34"}, "scope": ["src/"]}'
+  local guard='{"event": "launch", "role": "reviewer", "project": "proj", "session": "s-gone", "brief": "brief-guard-review-1"}'
+  local stowed='{"event": "stowed", "worktrees": ["/w/1"]}' first resumed
+  first=$(reviewed_on brief-review-1 rep1 a1b2c3d4 pass '["ci"]')
+  resumed=$(reviewed_on brief-resume-reviewer rep2 a1b2c3d4 pass '["ci"]')
+  assert_equal "$(printf '%s\n' "$approved" "$first" "$guard" "$stowed" "$resumed" | gates_of false '[.holds, .reasons]')" '[true,[]]'
+  # Relaunched again, it is one still, as is one another project's review was launched beside.
+  assert_equal "$(printf '%s\n' "$approved" "$first" "$guard" "$stowed" "$(head -n 1 <<<"$resumed")" "$stowed" \
+    "$(reviewed_on brief-review-1 rep9 b1b2c3d4 pass '[]' | jq -c 'if .project then .project = "other" else . end')" \
+    "$(reviewed_on brief-resume-reviewer rep3 a1b2c3d4 pass '["ci"]')" | gates_of false '[.holds, .reasons]')" '[true,[]]'
+  # A first review relaunched the same way is no guard review.
+  assert_equal "$(printf '%s\n' "$approved" "$(head -n 1 <<<"$first")" "$stowed" \
+    "$(reviewed_on brief-resume-reviewer rep2 a1b2c3d4 pass '["ci"]')" | gates_of false '.reasons[]')" \
+    "the change is guarded (ci) and no guard review has passed a1b2c3d: run team-next T1 --report rep2"
+
+  # read_by <jq> <event>...: what the filter gives over the events.
+  read_by() {
+    printf '%s\n' "${@:2}" | jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast";
+      to_entries | map(.key as $n | {ts: ("2026-11-01T00:00:00Z" | fromdate + $n * 60 | todate), task: "T1"} + .value | wire_upcast) | '"$1"
+  }
+  assert_equal "$(read_by 'unfinished_guard_reviews | map(.session)' "$first" "$guard" "$stowed" "$(head -n 1 <<<"$resumed")")" '["s-rep2"]'
+  assert_equal "$(read_by 'unfinished_guard_reviews' "$first" "$guard" "$stowed" "$resumed")" '[]'
+  assert_equal "$(read_by 'phase_guard_reviews("proj")' "$first" "$guard" "$stowed" "$resumed")" '[7]'
+  assert_equal "$(read_by 'guard_findings_before("brief-guard-review-1"; "s-rep4")' "$first" "$guard" "$stowed" \
+    "$(reviewed_on brief-resume-reviewer rep2 a1b2c3d4 findings '[]' 1)" "$(reviewed_on brief-review-2 rep4 a1b2c3d4 pass '["ci"]')")" true
 }
 
 @test "merge_gates lets the latest verdict of either review of a guarded head decide, and a clean catch-up keep both" {

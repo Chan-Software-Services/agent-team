@@ -295,7 +295,7 @@
 # no ticket, so never a later phase's ticket builder in a worktree of its own), so a verdict in one
 # repository never reads another's PR. For a PR of a project the App posts for (own_bar in
 # bin/lib/team.sh), once the review and its done are logged it runs team-review-check on the
-# reviewed head, or on the PR's head for a pass that stands for it, success for a pass and failure
+# reviewed head, or on the PR's head when the review stands for it, success for a pass and failure
 # for findings, its summary "T<n>'s review of <head> passed" or "... found findings", and prints
 # "posted agent-review <conclusion> on <head> as the reviewer App's check run <id>", which --ci's
 # merge line then names as GitHub shows it; findings on a head the PR moved past, and a review
@@ -1417,12 +1417,12 @@ same_def='def same($p): .event == $p.event and
 #   report_id, and a pending one since the sender's launch, whose index is anchor (-1 with none).
 # - briefs: the briefs the task's launches read, one name a line (brief_launched).
 # - sender_wt, launch_project, sender_ticket, sender_session, sender_brief: the worktree, as a local
-#   path, the project, the ticket (a ticket worktree's builder's), the session and the brief of the
-#   launch of the session the report's done or paused names (a launch of null's when it names none).
+#   path, the project, the ticket (a ticket worktree's builder's), the session and the brief it
+#   works from (session_launch in bin/lib/ledger.jq) of the launch of the session the report's done
+#   or paused names (a launch of null's when it names none).
 # - review: the report's pending review, or null.
 launch_def='def sender_launch: ($parsed | map(select(.event == "done" or .event == "paused")) | first | .session | tostring) as $session
-  | map(select(.event == "launch" and .session == $session)) | last
-  | . + {worktree: (.worktree | local_path($home))};'
+  | session_launch($session) | . + {worktree: (.worktree | local_path($home))};'
 held_prog="$same_def"' . as $events
   | ([$parsed[] | .session | strings] | first) as $session
   | ([to_entries[] | select(.value.event == "launch" and .value.session == $session) | .key] | last // -1) as $anchor
@@ -2709,6 +2709,9 @@ if [[ $handoff == verdict ]]; then
     [[ $same == true ]] ||
       die "the PR's head $live_head moved past the reviewed head $reviewed, so the pass is not taken; re-review the new head"
     if [[ $sent == '[]' ]]; then guard_due; fi
+  elif [[ $pr != null && $pr_error != true && $same != true ]]; then
+    # Findings on the head a clean catch-up merged the base into are the PR's head's too.
+    same=$(ledger_jq 'same_head(reviewed_head($head); $reviewed)' --arg head "$live_head" --arg reviewed "$reviewed" <<<"$events") || exit 1
   fi
   # A hand-off to the live holder, a fix round or a pass with no PR to go on with, is refused
   # before anything is logged when the holder's worktree is refused for its work.

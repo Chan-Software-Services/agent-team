@@ -24,7 +24,7 @@ Report only what the guard question finds; a fault you meet outside it is a find
 1. Read the whole change to each area and path above, `git diff origin/{{base}}...{{head}} -- <path>`, and the code that calls it, and look for a guarded path or area the list lacks.
    After an earlier guard review, read what changed since it, and judge again only what that touches.
 2. For each area and path, answer: what does the change let through that was refused before, who could use it, and what still stops them, or "nothing".
-   Try each way through you name against the code as it stands at `{{head}}`, by reading it or in a scratch copy, never against a real service, real data or a guard in use.
+   Try each way through you name against the code as it stands at `{{head}}`, by reading it, never against a real service, real data or a guard in use.
 3. For a migration, answer too: what does it do to real data, and can it be undone.
 4. For a secret, answer too: where can it now be read or printed.
 5. Each guard finding in `{{task_dir}}/review.md` that an earlier guard review sent back is closed at `{{head}}`, or the PR records Daniel's decision to keep it.

@@ -381,9 +381,9 @@ json_vars repo='.repo | tostring' base='.base | tostring' task_dir='.task_dir | 
 # when none), or for a guard review's brief its latest guard review (phase_guard_reviews), with that
 # review's head (empty when none) and the findings it sent back as a list ("3, 5 and 6"; empty when
 # none), and the checks that went back as a round: the latest ci of outcome failed logged after that
-# review on a PR of the project's repo, or naming no PR (failed_ci_after: team-next T<n> --ci's on a
-# pass, or the findings round's look), as its head and the names of its failures of the PR's own
-# (empty when none).
+# review, or where its checks count from (checks_from), on a PR of the project's repo, or naming no
+# PR (failed_ci_after: team-next T<n> --ci's on a pass, or the findings round's look), as its head
+# and the names of its failures of the PR's own (empty when none).
 review='' review_head='' sent_list='' ci_round='' pause_answer=''
 reviews='project_reviews($project)'
 [[ $template != guard-review ]] || reviews='phase_guard_reviews($project)'
@@ -394,7 +394,7 @@ json_vars --ledger review='. as $events | '"$reviews"' | last | if . == null the
   pause_answer='. as $events | '"$reviews"' | last | select(. != null) | $events[.].head[:8] as $h
     | $events | numbered_answer("design-\($h)"; 5)' \
   ci_round='('"$reviews"' | last) as $r | select($r != null)
-    | failed_ci_after($r; $repo) as $c | select($c != null) | .[$c]
+    | failed_ci_after(checks_from($r; $project); $repo) as $c | select($c != null) | .[$c]
     | {head, names: [(.failed // [])[] | select(.class == "pr") | .name]} | tojson' \
   -- --arg project "$project" --arg repo "$repo" <<<"$events"
 # The task worktree's branch and path; with --ticket, the brief's own are the ticket worktree's.
