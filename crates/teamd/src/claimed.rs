@@ -96,13 +96,13 @@ impl Claimed {
         messages: &[DoorRef],
         logged: Vec<String>,
     ) -> Result<(), Error> {
-        let mut lines = vec![self.settled(shared, settle, messages)?];
+        let mut lines = vec![self.settle_line(shared, settle, messages)?];
         lines.extend(logged);
         posts::append_all(shared, lines, None).await?;
         Ok(())
     }
 
-    pub(crate) fn settled(
+    pub(crate) fn settle_line(
         &mut self,
         shared: &Arc<Shared>,
         settle: &Settle,

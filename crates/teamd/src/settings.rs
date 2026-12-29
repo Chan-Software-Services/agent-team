@@ -437,7 +437,7 @@ async fn ask(shared: &Arc<Shared>, name: MachineSetting) -> Result<(), Error> {
         .asking
         .as_ref()
         .filter(|question| question.item.is_none())
-        && !opened(shared, name, standing, question).await?
+        && !post_question(shared, name, standing, question).await?
     {
         return Ok(());
     }
@@ -453,7 +453,7 @@ async fn ask(shared: &Arc<Shared>, name: MachineSetting) -> Result<(), Error> {
     owes::end(shared, replaced).await
 }
 
-async fn opened(
+async fn post_question(
     shared: &Arc<Shared>,
     name: MachineSetting,
     standing: &Standing,
@@ -480,7 +480,7 @@ async fn opened(
         Ok((text, message)) => {
             let place = format!("Discord {}", message.id());
             let messages = vec![message];
-            let settled = claimed.settled(shared, &Settle::Done, &messages)?;
+            let settled = claimed.settle_line(shared, &Settle::Done, &messages)?;
             owes::ask(
                 shared,
                 owes::Asking {
@@ -526,11 +526,8 @@ async fn broken_question(
     let platform = Arc::clone(&shared.platform);
     let was = line.said.was.clone();
     let copy = blocking(move || Ok(was.and_then(|sha| kept_copy(platform.as_ref(), &sha)))).await?;
-    let home = shared.platform.config_dir();
-    let home = home.ancestors().nth(2);
-    let text = |shown: Option<&str>| {
-        broken_words(shared.platform.as_ref(), home, standing, line, zone, shown)
-    };
+    let text =
+        |shown: Option<&str>| broken_words(shared.platform.as_ref(), standing, line, zone, shown);
     let shown = copy.as_deref().map(shown);
     withholding(shared, shown.as_deref(), text).await
 }
@@ -544,32 +541,37 @@ async fn changed_question(
     let platform = Arc::clone(&shared.platform);
     let settled = standing.settled.as_ref().map(|kept| kept.sha.clone());
     let (now, before) = (line.said.sha.clone(), settled.clone());
-    let repeats = question.repeats.clone();
+    let answered_before = question.answered_before.clone();
     let (now, before, answered) = blocking(move || {
         let of = |sha: String| settings_of(platform.as_ref(), &sha);
-        Ok((of(now), before.and_then(of), repeats.and_then(of)))
+        Ok((of(now), before.and_then(of), answered_before.and_then(of)))
     })
     .await?;
     let as_it_was = now.is_some() && now == answered;
-    let home = shared.platform.config_dir();
-    let home = home.ancestors().nth(2);
     let back = settled.map(|sha| {
         let file = line.said.name.file();
-        let setting = from_home(home, &shared.platform.config_dir().join(file));
+        let setting = from_home(
+            shared.platform.as_ref(),
+            &shared.platform.config_dir().join(file),
+        );
         if before.is_none() {
             "I cannot say how to go back: my copy of the settings before is missing or changed."
                 .to_owned()
         } else if sha == Text::Absent.sha() {
             format!("To go back: `rm {setting}`")
         } else {
-            let copy = from_home(home, &copies_of(shared.platform.as_ref()).join(sha));
+            let copy = from_home(
+                shared.platform.as_ref(),
+                &copies_of(shared.platform.as_ref()).join(sha),
+            );
             format!("To go back: `cp {copy} {setting}`")
         }
     });
-    let keys = now.map_or_else(
-        || GONE.to_owned(),
-        |now| changed_keys(before.as_ref(), &now),
-    );
+    let changed = now.map(|now| changed_keys(before.as_ref(), &now));
+    let keys = match changed {
+        None => GONE.to_owned(),
+        Some(changed) => keys_cleared(shared, &changed).await?,
+    };
     let text = |keys: Option<&str>| changed_words(line, keys, as_it_was, back.as_deref());
     withholding(shared, Some(keys.as_str()), text).await
 }
@@ -581,7 +583,10 @@ fn settings_of(platform: &dyn Platform, sha: &str) -> Option<BTreeMap<String, Va
     kept_copy(platform, sha).and_then(|bytes| serde_json::from_slice(&bytes).ok())
 }
 
-fn changed_keys(before: Option<&BTreeMap<String, Value>>, now: &BTreeMap<String, Value>) -> String {
+fn changed_keys(
+    before: Option<&BTreeMap<String, Value>>,
+    now: &BTreeMap<String, Value>,
+) -> Vec<(String, String)> {
     let value = |settings: &BTreeMap<String, Value>, key: &str| {
         settings.get(key).map_or_else(
             || "not set".to_owned(),
@@ -597,10 +602,22 @@ fn changed_keys(before: Option<&BTreeMap<String, Value>>, now: &BTreeMap<String,
         .filter(|key| before.is_none_or(|before| before.get(*key) != now.get(*key)))
         .map(|key| {
             let old = before.map_or_else(|| "not known".to_owned(), |before| value(before, key));
-            format!("{key}: {old} -> {}", value(now, key))
+            (key.clone(), format!("{old} -> {}", value(now, key)))
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect()
+}
+
+async fn keys_cleared(shared: &Arc<Shared>, changed: &[(String, String)]) -> Result<String, Error> {
+    let mut lines = Vec::new();
+    for (key, change) in changed {
+        let line = format!("{key}: {change}");
+        lines.push(match scanned(shared, &line).await {
+            Ok(()) => line,
+            Err(error) if refused(&error) => format!("{key}: {WITHHELD}"),
+            Err(error) => return Err(error),
+        });
+    }
+    Ok(lines.join("\n"))
 }
 
 fn changed_words(line: &Line, keys: Option<&str>, as_it_was: bool, back: Option<&str>) -> String {
@@ -644,7 +661,6 @@ async fn withholding(
 
 fn broken_words(
     platform: &dyn Platform,
-    home: Option<&Path>,
     standing: &Standing,
     line: &Line,
     zone: &Shown,
@@ -680,7 +696,7 @@ fn broken_words(
         let absent = (sha == Text::Absent.sha())
             .then(|| "no file, so every setting is at its default.".to_owned());
         let kept = shown.map(|shown| {
-            let copy = from_home(home, &copies_of(platform).join(sha));
+            let copy = from_home(platform, &copies_of(platform).join(sha));
             format!("{shown}, kept in `{copy}`")
         });
         let holds = absent.or(kept)?;
@@ -726,9 +742,7 @@ async fn cleared(shared: &Arc<Shared>, told: &Told, zone: &Shown) -> Result<Stri
     let platform = Arc::clone(&shared.platform);
     let restored = told.line.said.sha.clone();
     let settings = blocking(move || Ok(kept_copy(platform.as_ref(), &restored))).await?;
-    let home = shared.platform.config_dir();
-    let home = home.ancestors().nth(2);
-    let words = |shown: Option<&str>| words(shared.platform.as_ref(), home, told, zone, shown);
+    let words = |shown: Option<&str>| words(shared.platform.as_ref(), told, zone, shown);
     let shown = (told.line.said.sha != Text::Absent.sha())
         .then(|| settings.as_deref().map_or_else(|| GONE.to_owned(), shown));
     withholding(shared, shown.as_deref(), words).await
@@ -746,13 +760,7 @@ fn shown(bytes: &[u8]) -> String {
     cut(&compact, SHOWN_CHARS)
 }
 
-fn words(
-    platform: &dyn Platform,
-    home: Option<&Path>,
-    told: &Told,
-    zone: &Shown,
-    shown: Option<&str>,
-) -> String {
+fn words(platform: &dyn Platform, told: &Told, zone: &Shown, shown: Option<&str>) -> String {
     let line = &told.line.said;
     let file = line.name.file();
     let machine = &line.machine;
@@ -786,8 +794,8 @@ fn words(
                     .to_owned(),
             };
             let broken = line.was.as_deref().unwrap_or_default();
-            let kept = from_home(home, &copies_of(platform).join(broken));
-            let setting = from_home(home, &platform.config_dir().join(file));
+            let kept = from_home(platform, &copies_of(platform).join(broken));
+            let setting = from_home(platform, &platform.config_dir().join(file));
             format!(
                 "`{file}` on {machine} was broken, so I put it back at {clock}.\n\
                  What broke: {problem}\n\
@@ -804,7 +812,9 @@ fn at(zone: &Shown, ts: &Ts, show: fn(&Shown, Timestamp) -> String) -> String {
     time::utc(ts.as_str()).map_or_else(|| ts.as_str().to_owned(), |at| show(zone, at))
 }
 
-fn from_home(home: Option<&Path>, path: &Path) -> String {
+fn from_home(platform: &dyn Platform, path: &Path) -> String {
+    let config = platform.config_dir();
+    let home = config.ancestors().nth(2);
     match home.and_then(|home| path.strip_prefix(home).ok()) {
         Some(rest) => format!("~/{}", rest.display()),
         None => path.display().to_string(),

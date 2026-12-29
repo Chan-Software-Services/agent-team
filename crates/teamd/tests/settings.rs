@@ -1034,9 +1034,7 @@ impl Town {
             .expect("a time");
         question_id(HERE, name, &ts)
     }
-}
 
-impl Town {
     fn replies(&self, message: &str, content: &str) {
         let asked = self.asked().pop().expect("a question");
         let id = asked["key"]
@@ -1322,6 +1320,27 @@ fn a_question_whose_post_failed_is_asked_at_the_next_beat() {
 }
 
 #[test]
+fn a_file_is_not_put_back_while_the_question_that_it_is_broken_waits_to_be_posted() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.good_at_nine_then_broken_at_two();
+    locked(&town.posts).down = true;
+    let config = town.served.platform().config_dir();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o500)).expect("it is closed");
+    town.beat_at("2026-12-25T14:05:00Z");
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o700)).expect("it is opened");
+    let other = "{\"odd_cores\": 2}\n";
+    town.write("capacity.json", other);
+    town.beat_at("2026-12-25T14:10:00Z");
+    locked(&town.posts).down = false;
+    town.beat_at("2026-12-25T14:15:00Z");
+
+    assert_eq!(town.read("capacity.json"), other);
+    assert_eq!(town.lines_of("capacity").len(), 3);
+    let question = town.one_post();
+    assert!(question.contains("is broken"), "{question}");
+}
+
+#[test]
 fn a_file_broken_over_an_unanswered_change_is_asked_about_saying_so_in_place_of_the_change() {
     let changed = "{\"reserve_cores\":4.25}\n";
     let town = Town::new("2026-12-25T09:09:00Z");
@@ -1466,6 +1485,33 @@ fn a_file_mended_with_no_settled_text_is_asked_about_with_nothing_known_before()
 }
 
 #[test]
+fn a_change_answered_the_last_time_it_was_asked_is_not_said_to_wait_for_an_answer() {
+    let town = Town::asked_about_a_change();
+    for (minutes, text) in [
+        (2, "{\"reserve_cores\":5}\n"),
+        (4, "{\"reserve_cores\":4.25}\n"),
+    ] {
+        town.write("capacity.json", text);
+        town.beat_at(&from_now(minutes));
+    }
+    town.at(&from_now(5));
+    town.replies("9001", "no");
+    town.write("capacity.json", BROKEN);
+    let config = town.served.platform().config_dir();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o500)).expect("it is closed");
+    town.beat_at(&from_now(7));
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o700)).expect("it is opened");
+
+    assert_eq!(town.asked().len(), 4);
+    let question = town.posts().pop().expect("a question");
+    assert!(
+        question.contains("putting it back did not work"),
+        "{question}"
+    );
+    assert!(!question.contains("you have not said yet"), "{question}");
+}
+
+#[test]
 fn settings_the_scan_refuses_are_left_out_of_the_question() {
     let layout = layout();
     refuses(&layout, "session_gib");
@@ -1480,4 +1526,41 @@ fn settings_the_scan_refuses_are_left_out_of_the_question() {
 
     assert_eq!(town.one_post(), changed_question(WITHHELD, &back_to(GOOD)));
     assert_eq!(town.asked().len(), 1);
+}
+
+#[test]
+fn a_refused_value_is_left_out_of_the_question_and_the_other_changed_keys_are_shown() {
+    let layout = layout();
+    refuses(&layout, "31337");
+    let town = Town::serve(layout, "2026-12-25T09:09:00Z");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T09:10:00Z");
+    town.write(
+        "capacity.json",
+        "{\"reserve_cores\":4.25,\"session_gib\":31337}\n",
+    );
+    town.beat_at("2026-12-25T14:05:00Z");
+
+    let keys = format!("reserve_cores: 2.25 -> 4.25\nsession_gib: {WITHHELD}");
+    assert_eq!(town.one_post(), changed_question(&keys, &back_to(GOOD)));
+}
+
+#[test]
+fn a_change_whose_question_never_went_out_is_not_said_to_have_been_asked() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T09:10:00Z");
+    town.write("capacity.json", "{\"reserve_cores\":4.25}\n");
+    locked(&town.posts).down = true;
+    town.beat_at("2026-12-25T14:05:00Z");
+    locked(&town.posts).down = false;
+    town.write("capacity.json", BROKEN);
+    let config = town.served.platform().config_dir();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o500)).expect("it is closed");
+    town.beat_at("2026-12-25T14:10:00Z");
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o700)).expect("it is opened");
+
+    let question = town.one_post();
+    assert!(question.contains("is broken"), "{question}");
+    assert!(!question.contains("I had asked"), "{question}");
 }

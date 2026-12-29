@@ -376,7 +376,7 @@ pub struct Question {
     pub number: Option<u32>,
     pub answer: Option<Answer>,
     pub closed: bool,
-    pub repeats: Option<String>,
+    pub answered_before: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -491,7 +491,7 @@ impl Standing {
             number: None,
             answer: None,
             closed: false,
-            repeats: self
+            answered_before: self
                 .asking
                 .as_ref()
                 .and_then(|asked| answered_an_hour_before(asked, line)),
