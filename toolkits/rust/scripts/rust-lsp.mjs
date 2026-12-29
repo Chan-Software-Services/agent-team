@@ -8,11 +8,11 @@
 // Claude Code starts it from the toolkit's plugin.json and speaks LSP to it over stdio.
 // rust-analyzer is found on PATH and gets this process's environment and stderr.
 //
-// Idle is ten minutes with no lookup asked or being answered, once the workspace has loaded; a
-// server that is loading is never idle. A document opened or changed is no lookup.
+// Idle is ten minutes with no lookup asked or being answered and no loading, the first load or a
+// later one. A document opened or changed is no lookup.
 // After an idle end the next lookup starts rust-analyzer again, told what the session told the
 // first: its initialize request and the documents it has open now, as they are now.
-// A lookup made before the workspace has loaded waits for that, since rust-analyzer would answer it
+// A lookup made before the workspace has first loaded waits for that, since rust-analyzer would answer it
 // at once and wrongly, with nothing found; a file's symbols need no workspace and do not wait.
 // A lookup that cannot be answered gets an error of one plain line, saying to make it again: when
 // the load outlasts the wait of 170 s (below the manifest's requestTimeout), and when rust-analyzer

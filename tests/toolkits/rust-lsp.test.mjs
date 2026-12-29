@@ -95,7 +95,7 @@ describe("the rust toolkit's language server", { concurrency: 4 }, () => {
   });
 
   test("does not end a server that is loading or answering", async (t) => {
-    const { server, starts } = await session(t, { idleMs: 200, env: { STAND_IN_LOAD_MS: "1200" } });
+    const { server, starts } = await session(t, { idleMs: 200, env: { STAND_IN_LOAD_MS: "3000" } });
     await sleep(900);
     const [pid] = starts();
     assert.ok(alive(pid), "it ended while it loaded");

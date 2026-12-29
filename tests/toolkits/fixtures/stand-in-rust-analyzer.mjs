@@ -2,10 +2,10 @@
 // A stand-in for rust-analyzer, which rust-lsp.test.mjs puts on PATH under that name: a language
 // server over stdio that loads no workspace, says when it "has loaded" as the real one does
 // (experimental/serverStatus, only to a client that asks for it), and answers a lookup made before
-// that wrongly, as the real one does. It does not end when its stdin closes, so a test that sees it
+// that at once, with `loaded` false. It does not end when its stdin closes, so a test that sees it
 // gone saw it ended.
-// It writes a JSON line to $STAND_IN_LOG for its start ({ pid, start: true }), each message it gets
-// ({ pid, method, params }) and a SIGTERM ({ pid, signal: "SIGTERM" }).
+// It writes a JSON line to $STAND_IN_LOG for its start ({ pid, start: true }), each request or
+// notification it gets ({ pid, method, params }) and a SIGTERM ({ pid, signal: "SIGTERM" }).
 //
 //   textDocument/hover            { pid, loaded, text }: `text` is what it holds for the document,
 //                                 null for one not open
