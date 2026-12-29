@@ -53,8 +53,10 @@
 # session_tmp_dir and session_cache_dir; and bin/lib/teamd.sh, whose header lists its own:
 # teamd_path, team_cli_path, door_discord_path, teamd_build, teamd_unset_cargo_tmpdir, teamd_stale,
 # teamd_current, teamd_sources_changed, teamd_prebuild and teamd_move, and TEAM_CODE, the code
-# checkout, and TEAM_SNAPSHOT; and bin/lib/ledger-read.sh, whose header lists its own: ledger_jq and
-# ledger_read;
+# checkout, and TEAM_SNAPSHOT; through teamd.sh, bin/lib/sccache-server.sh, whose header lists its
+# own: team_sccache_ensure, team_sccache_jobs, team_sccache_port, team_sccache_unit,
+# team_sccache_listening and team_unit_cpu_quota; and bin/lib/ledger-read.sh, whose header lists its
+# own: ledger_jq and ledger_read;
 # and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided,
 # guard_at, guard_failed and guard_outcome;
 # and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use team_model::canonical::RepoMoves;
 use team_model::error::{ConfigReason, Reason};
 use team_model::registry::{
-    CodeCheckout, Confine, Delivery, MergeMethod, Provider, Registry, Visibility, normpath,
+    CodeCheckout, Confine, Delivery, MergeMethod, Provider, Registry, Triage, Visibility, normpath,
     python_json,
 };
 
@@ -178,13 +178,14 @@ fn a_project_resolves_its_rooted_paths_and_the_defaults_a_project_without_a_key_
             "visibility": "public",
             "confine": "off",
             "design_watch": false,
+            "notes_look": false,
             "test_commands": DEFAULT_TEST_COMMANDS
         })
     );
     let keys: Vec<String> = beta.as_object().expect("a table").keys().cloned().collect();
     assert_eq!(
         keys.join(" "),
-        "repo path base delivery merge_method required_checks task_dir docs toolkits pool local_checks changed_tests docs_check branch_ci uptime visibility confine design_watch test_commands",
+        "repo path base delivery merge_method required_checks task_dir docs toolkits pool local_checks changed_tests docs_check branch_ci uptime visibility confine design_watch notes_look test_commands",
         "the written keys keep the file's order, the defaults follow"
     );
     let alpha = registry.get("alpha").expect("alpha").resolved(home);
@@ -679,7 +680,7 @@ fn a_branch_ci_is_a_workflows_file_name_and_needs_changed_tests_and_direct_pr() 
 }
 
 #[test]
-fn visibility_confine_and_design_watch_hold_their_words() {
+fn visibility_confine_design_watch_and_notes_look_hold_their_words() {
     refused_with(
         &changed("visibility = \"private\"", "visibility = \"secret\""),
         &["alpha.visibility: must be one of public, private"],
@@ -692,6 +693,51 @@ fn visibility_confine_and_design_watch_hold_their_words() {
         &changed("design_watch = true", "design_watch = \"yes\""),
         &["alpha.design_watch: must be true or false"],
     );
+    refused_with(
+        &changed("design_watch = true", "notes_look = \"yes\""),
+        &["alpha.notes_look: must be true or false"],
+    );
+    let both = changed(
+        "design_watch = true",
+        "design_watch = true\nnotes_look = true",
+    );
+    assert_eq!(
+        checked(&both).unwrap_err(),
+        [
+            "alpha: design_watch and notes_look are both true: a project's notes are triaged by one of them, so set one to false"
+        ]
+    );
+    assert!(parsed(&both).is_ok(), "a read still answers");
+    for one in [
+        "notes_look = true",
+        "design_watch = true\nnotes_look = false",
+    ] {
+        assert!(
+            checked(&changed("design_watch = true", one)).is_ok(),
+            "{one}"
+        );
+    }
+}
+
+#[test]
+fn a_projects_notes_are_triaged_by_the_review_the_look_or_nobody() {
+    for (keys, triage) in [
+        ("design_watch = true", Triage::Architecture),
+        ("notes_look = true", Triage::Notes),
+        ("design_watch = false", Triage::Nobody),
+        (
+            "design_watch = true\nnotes_look = true",
+            Triage::Architecture,
+        ),
+    ] {
+        let text = changed("design_watch = true", keys);
+        let registry = Registry::parse(Path::new("projects.toml"), &text).expect("read");
+        assert_eq!(
+            registry.get("alpha").expect("alpha").triage(),
+            triage,
+            "{keys}"
+        );
+    }
 }
 
 #[test]

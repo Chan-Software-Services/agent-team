@@ -419,7 +419,7 @@ fn taken(
         platform,
         writer,
         &store_of(&ledger_task),
-        record.render().as_bytes(),
+        &[record.render().as_bytes()],
         &batch(event),
         &|| false,
     )?;

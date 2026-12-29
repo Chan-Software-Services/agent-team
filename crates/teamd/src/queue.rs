@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -8,6 +9,7 @@ use team_api::wire::{
 };
 use team_core::bodies::{self, Changed, STORE};
 use team_core::fence::{self, Holds};
+use team_core::proposing::Projects;
 use team_core::queue::health::health;
 use team_core::queue::{self, FILE, Item, OpenTask, Outside, View};
 use team_core::replay::Replay;
@@ -43,7 +45,7 @@ pub enum Pass {
 
 #[derive(Debug)]
 pub struct Reading {
-    pub projects: Result<Vec<String>, String>,
+    pub projects: Projects,
     pub steps: Vec<StepRow>,
     pub pass: Pass,
     pub now: SystemTime,
@@ -76,7 +78,7 @@ fn cites(
 pub fn outside(
     platform: &dyn Platform,
     replay: &Replay,
-    projects: Result<Vec<String>, String>,
+    projects: Projects,
     now: SystemTime,
 ) -> Result<Outside, Error> {
     let written = platform.read(&platform.team_home()?.join(FILE))?;
@@ -93,7 +95,7 @@ pub fn outside(
 fn around(
     platform: &dyn Platform,
     replay: &Replay,
-    projects: Result<Vec<String>, String>,
+    projects: Projects,
     steps: Vec<StepRow>,
     now: SystemTime,
     written: Option<&[u8]>,
@@ -200,7 +202,7 @@ async fn seen(shared: &Arc<Shared>, pass: Pass) -> Result<Seen, Error> {
         projects: if proposed {
             projects(shared).await
         } else {
-            Ok(Vec::new())
+            Ok(BTreeMap::new())
         },
         steps: if proposed && pass == Pass::Read {
             steps(shared).await
@@ -224,11 +226,15 @@ async fn seen(shared: &Arc<Shared>, pass: Pass) -> Result<Seen, Error> {
     answered.await.map_err(|_| stopped())?
 }
 
-pub(crate) async fn projects(shared: &Arc<Shared>) -> Result<Vec<String>, String> {
+pub(crate) async fn projects(shared: &Arc<Shared>) -> Projects {
     let registry = posts::registry(shared)
         .await
         .unwrap_or_else(|error| Err(error.to_string()))?;
-    Ok(registry.names().into_iter().map(str::to_owned).collect())
+    Ok(registry
+        .projects
+        .iter()
+        .map(|project| (project.name.clone(), project.triage()))
+        .collect())
 }
 
 async fn steps(shared: &Arc<Shared>) -> Vec<StepRow> {

@@ -61,6 +61,7 @@ const PROJECT_OPTIONAL: &[&str] = &[
     "visibility",
     "confine",
     "design_watch",
+    "notes_look",
 ];
 const RETIRED: &[(&str, &str)] = &[
     (
@@ -225,9 +226,17 @@ pub struct Project {
     pub visibility: Visibility,
     pub confine: Confine,
     pub design_watch: bool,
+    pub notes_look: bool,
     pub pool: Pool,
     pub stack: Option<Stack>,
     written: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Triage {
+    Architecture,
+    Notes,
+    Nobody,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -394,6 +403,17 @@ impl Registry {
 
 impl Project {
     #[must_use]
+    pub fn triage(&self) -> Triage {
+        if self.design_watch {
+            Triage::Architecture
+        } else if self.notes_look {
+            Triage::Notes
+        } else {
+            Triage::Nobody
+        }
+    }
+
+    #[must_use]
     pub fn primary(&self, home: &Path) -> String {
         normpath(&format!("{}/{}", home.display(), self.path))
     }
@@ -410,6 +430,7 @@ impl Project {
             ("visibility", Value::String("public".to_owned())),
             ("confine", Value::String("off".to_owned())),
             ("design_watch", Value::Bool(false)),
+            ("notes_look", Value::Bool(false)),
             ("test_commands", Value::from(self.test_commands.clone())),
         ] {
             if !project.contains_key(key) {
@@ -1090,6 +1111,20 @@ fn problems_of(registry: &Table) -> Vec<Problem> {
         {
             problems.push(hard(format!("{name}.design_watch: must be true or false")));
         }
+        if project
+            .get("notes_look")
+            .is_some_and(|value| !value.is_bool())
+        {
+            problems.push(hard(format!("{name}.notes_look: must be true or false")));
+        }
+        if ["design_watch", "notes_look"]
+            .iter()
+            .all(|key| project.get(*key).and_then(toml::Value::as_bool) == Some(true))
+        {
+            problems.push(soft(format!(
+                "{name}: design_watch and notes_look are both true: a project's notes are triaged by one of them, so set one to false"
+            )));
+        }
         if let Some(docs) = project.get("docs")
             && strings(docs)
         {
@@ -1256,6 +1291,10 @@ fn build(registry: &Table) -> Registry {
                 },
                 design_watch: project
                     .get("design_watch")
+                    .and_then(toml::Value::as_bool)
+                    .unwrap_or(false),
+                notes_look: project
+                    .get("notes_look")
                     .and_then(toml::Value::as_bool)
                     .unwrap_or(false),
                 pool: Pool {

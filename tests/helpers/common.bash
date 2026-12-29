@@ -301,6 +301,10 @@ sandbox() {
   # Its HOME goes with the test too, so a real cargo in one starts no compiler cache server, which
   # would keep both.
   export RUSTC_WRAPPER=
+  # A test that does set it reaches for a server on a port nothing listens on, never the
+  # machine's, nor the socket or slice a session gave its own.
+  export SCCACHE_SERVER_PORT=1
+  unset SCCACHE_SERVER_UDS TEAM_SCCACHE_SLICE
   mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$HOME/.config/agent-team" "$STUB_CALLS" "$STUB_FIXTURES" \
     "$TEAM_CGROUP_ROOT/proc" "$TMPDIR" "$XDG_RUNTIME_DIR"
   : >"$TEAM_HOME/ledger.jsonl"
@@ -1292,6 +1296,40 @@ comment_check_pin() {
 # The stub <cmd> runs the Bash read from stdin, with the call's arguments as "$@".
 stub_script() {
   cat >"$STUB_FIXTURES/$1.sh"
+}
+
+# compile_server_stubs: what bin/lib/sccache-server.sh starts the team's unit with, stubbed: a
+# sccache on PATH, a user manager that shows the files of $HOME/.fake-systemd (user_unit_shows) and
+# has the unit of the sandbox's port not running, a systemd-run that only logs its call, and a
+# sleep that returns at once, so a wait for a server that never listens takes no time.
+compile_server_stubs() {
+  stub_command sccache sleep
+  stub_script sleep <<<':'
+  stub_script systemd-run <<<':'
+  stub_script systemctl <<'SH'
+[[ $2 != show || ! -f $HOME/.fake-systemd/$5.$4 ]] || print_file "$HOME/.fake-systemd/$5.$4"
+SH
+  user_unit_shows "agent-team-sccache-$SCCACHE_SERVER_PORT.service" ActiveState inactive
+}
+
+# user_unit_shows <unit> <property> <value>: what the stubbed user manager shows of the unit.
+user_unit_shows() {
+  mkdir -p "$HOME/.fake-systemd"
+  echo "$3" >"$HOME/.fake-systemd/$1.$2"
+}
+
+# listen_on_a_port: a listener on a free port of this machine's loopback, which ends with the test
+# at the latest. It sets PORT to the port and LISTENER to the process's id.
+listen_on_a_port() {
+  python3 -I -c 'import socket, time
+server = socket.create_server(("127.0.0.1", 0))
+print(server.getsockname()[1], flush=True)
+time.sleep(60)' >"$BATS_TEST_TMPDIR/port" 3>&- &
+  LISTENER=$!
+  echo "$LISTENER" >>"$BATS_TEST_TMPDIR/sleepers"
+  wait_for_condition 10 "the listener's port" test -s "$BATS_TEST_TMPDIR/port"
+  # shellcheck disable=SC2034 # read by the tests
+  PORT=$(<"$BATS_TEST_TMPDIR/port")
 }
 
 # fails_on_call <cmd> [<text>]: put on PATH a <cmd> that exits 5, printing nothing, on every call

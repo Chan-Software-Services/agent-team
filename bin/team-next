@@ -294,7 +294,7 @@
 # review's ts as the ledger holds it and, made absolute, a DONE findings report's target (a relative
 # one from the reviewer's worktree), or, for a DONE pass, review.md in the holder's task directory,
 # which holds every round's findings, else the newest rereview*.md there, or - with none, and prints
-# its lines; teamd records one review's notes once, as findings in the task's review-notes proposal.
+# its lines; teamd records one review's notes once, as findings in the task's proposals.
 # When it fails, team-next exits 1, the review staying logged, printing "T<n>'s review of <short> is
 # logged, but recording its notes failed: <its last stderr line>", "run: team findings record ..."
 # and "then team-next T<n> again for the next step, which logs nothing twice and records nothing

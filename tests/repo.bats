@@ -40,30 +40,10 @@ stale_names() {
   assert_equal "$hits" ""
 }
 
-# The lines of a LAYOUT.md's Layout section, from "## Layout" to the next heading, that break its
-# rule of one thing per line, in alphabetical lists, as "<line>: <reason>": a table row, a line
-# over 300 characters, or a bullet whose first name (in backticks, in any case) sorts before the
-# bullet above it in the same list: layout_breaks <file>
-# Names compare byte by byte, as C sorts them, on every machine: a macOS awk otherwise orders them
-# by the session's locale.
-layout_breaks() {
-  LC_ALL=C awk '
-    /^#/ { in_layout = ($0 == "## Layout"); next }
-    !in_layout { next }
-    /^\|/ { print NR ": a table row"; next }
-    length > 300 { print NR ": " length " characters"; next }
-    match($0, /^ *- `[^`]+`/) {
-      depth = index($0, "-") - 1
-      key = tolower(substr($0, depth + 4, RLENGTH - depth - 4))
-      if ((depth in last) && key < last[depth]) print NR ": " key " after " last[depth]
-      for (d in last) if (d + 0 > depth) delete last[d]
-      last[depth] = key
-    }' "$1"
-}
-
 @test "LAYOUT.md's Layout section is a list with one thing per line, alphabetical within each list" {
   grep -qx '## Layout' "$REPO_ROOT/LAYOUT.md"
-  assert_equal "$(layout_breaks "$REPO_ROOT/LAYOUT.md")" ""
+  run -0 "$REPO_ROOT/tests/layout-lines" "$REPO_ROOT/LAYOUT.md"
+  assert_equal "$output" ""
 }
 
 # Every session of this repository loads CLAUDE.md whole before it reads its task, so its size is
@@ -123,7 +103,8 @@ EOF
   printf '%s\n' '# Repo' '| a | b |' '## Layout' '' '| Path | What |' "- \`$long\`: x" '- `bin/`: x' \
     '  - `lib/`: x' '    - `zz`: x' '  - `hooks/`: x' '    - `aa`: x' '- `LICENSE`: x' '- `docs/`: x' '## Next' '| a | b |' \
     >"$BATS_TEST_TMPDIR/LAYOUT.md"
-  assert_equal "$(layout_breaks "$BATS_TEST_TMPDIR/LAYOUT.md")" "$(
+  run -0 "$REPO_ROOT/tests/layout-lines" "$BATS_TEST_TMPDIR/LAYOUT.md"
+  assert_equal "$output" "$(
     printf '%s\n' '5: a table row' '6: 307 characters' '10: hooks/ after lib/' '13: docs/ after license'
   )"
 }
@@ -3640,6 +3621,21 @@ CASES
   grep -qxF '          export XDG_RUNTIME_DIR=/run/user/$(id -u)' <<<"$step"
   grep -qxF '          sudo loginctl enable-linger "$(id -un)"' <<<"$step"
   grep -qxF '          node --test --test-timeout=300000 tests/toolkits/browser-scope.test.mjs' <<<"$step"
+}
+
+# The compile server's live cases skip without AGENT_TEAM_LIVE_SYSTEMD=1, so this step alone runs
+# them.
+@test "CI's toolkits job runs the compile server's cases live, in the runner user's systemd manager" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block step
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  toolkits:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  step=$(awk '/^      - /{inside = 0} $0 == "      - name: Hold the team\047s compile server to a unit of its own" {inside = 1} inside' <<<"$block")
+  grep -qxF '          AGENT_TEAM_LIVE_SYSTEMD: "1"' <<<"$step"
+  grep -qxF '          export XDG_RUNTIME_DIR=/run/user/$(id -u)' <<<"$step"
+  grep -qxF '          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0' <<<"$step"
+  grep -qxF '          sudo loginctl enable-linger "$(id -un)"' <<<"$step"
+  grep -qxF '          tests/vendor/bats-core/bin/bats tests/sccache-server-live.bats' <<<"$step"
+  # Where the pinned sccache is installed.
+  (($(grep -nxF '      - name: Install the pinned sccache' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - name: Hold the team'\''s compile server to a unit of its own' <<<"$block" | cut -d: -f1)))
 }
 
 # Every job of ci.yml has a runner, and each is ubuntu-24.04, so no required check waits on a
