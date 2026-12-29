@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use team_model::guide::{Broken, Element, Node};
+use team_model::guide::{Broken, Element, Node, decoded};
 use tree_sitter::{Node as Syntax, Parser};
 
 const VOID: [&str; 14] = [
@@ -18,7 +18,8 @@ pub fn page(bytes: &[u8]) -> Result<Vec<Node>, Broken> {
         .ok_or_else(|| broken(1, "the page does not parse"))?;
     let root = tree.root_node();
     if root.has_error() {
-        return Err(broken(error_line(root), "the page does not parse"));
+        let what = "the page does not parse; a `<` or `>` in its text is written `&lt;` or `&gt;`";
+        return Err(broken(error_line(root), what));
     }
     nodes(source, root, false)
 }
@@ -150,44 +151,4 @@ fn attributes(source: &str, tag: Syntax<'_>) -> Vec<(String, String)> {
             (name, value)
         })
         .collect()
-}
-
-fn decoded(raw: &str) -> String {
-    let mut pieces = raw.split('&');
-    let mut decoded = pieces.next().unwrap_or_default().to_owned();
-    for piece in pieces {
-        match piece
-            .split_once(';')
-            .and_then(|(name, rest)| Some((character(name)?, rest)))
-        {
-            Some((character, rest)) => {
-                decoded.push(character);
-                decoded.push_str(rest);
-            }
-            None => {
-                decoded.push('&');
-                decoded.push_str(piece);
-            }
-        }
-    }
-    decoded
-}
-
-fn character(name: &str) -> Option<char> {
-    match name {
-        "amp" => Some('&'),
-        "lt" => Some('<'),
-        "gt" => Some('>'),
-        "quot" => Some('"'),
-        "apos" => Some('\''),
-        "nbsp" => Some('\u{a0}'),
-        _ => {
-            let number = name.strip_prefix('#')?;
-            let code = match number.strip_prefix(['x', 'X']) {
-                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-                None => number.parse().ok()?,
-            };
-            char::from_u32(code)
-        }
-    }
 }

@@ -4,14 +4,16 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
+use jiff::civil::Date;
 use team_model::error::{Class, Error, FileAction, PlatformReason};
-use team_model::guide::{self, AtBase, EDITIONS, Edition, File, LAYOUT, LIST};
+use team_model::guide::{self, AtBase, EDITIONS, Edition, File, INDEX, LAYOUT, LIST};
 use team_platform::Platform;
 use team_vcs::vcs::Vcs;
 use vcs_github::gh::{GitHub, Settings as GitHubSettings};
 use vcs_github::git::SharedPlatform;
 
 use crate::Out;
+use crate::check::say;
 
 pub const HELP: &str = "Forms:
 team guide check <date> [--root <dir>] [--write]
@@ -26,7 +28,7 @@ team guide check <date> [--root <dir>] [--write]
                     parts      a parts table that is not what --write makes or is not there, or a bullet of LAYOUT.md in an unknown form
                     link       a link to no page or section of the edition, an id used twice, a <section> with no id, or an address other than this repository's on GitHub
                     outside    something loaded from outside, a data: address, or a page that sends its reader on
-                    private    an e-mail address, a run of 17 or more digits, a path under /home/ or /Users/, or a task number but T0
+                    private    an e-mail address, a run of 17 or more digits, a path under /home/ or /Users/, or a task number but T0 (not looked for in the parts table or a drawing's path)
                     --write first fills the parts table of index.html from LAYOUT.md at the commit, then checks, and with no finding writes or renews the edition's line in docs/guide/index.html with the digest of its files; a second run changes no byte. It refuses every edition but the newest, one already on origin/dev, and a docs/guide/index.html with no <ul id=\"editions\">.
 It reads the checkout itself, never needs a team home, and writes only with --write.
 Exit 0 clean, 1 with findings or refused (no such edition, a --root that is no directory), 2 a malformed command line, 75 when git does not answer, with nothing written.";
@@ -91,11 +93,8 @@ fn date(word: &str) -> Result<String, &'static str> {
 }
 
 fn is_date(word: &str) -> bool {
-    word.len() == 10
-        && word.bytes().enumerate().all(|(index, byte)| match index {
-            4 | 7 => byte == b'-',
-            _ => byte.is_ascii_digit(),
-        })
+    word.parse::<Date>()
+        .is_ok_and(|date| date.to_string() == word)
 }
 
 pub fn run(
@@ -125,11 +124,6 @@ fn unavailable(action: FileAction, path: &Path, cause: &dyn std::fmt::Display) -
         path: path.to_path_buf(),
         cause: cause.to_string(),
     })
-}
-
-fn say(out: &mut Out<'_>, text: &str) -> Result<(), Error> {
-    writeln!(out.stdout, "{text}")
-        .map_err(|error| unavailable(FileAction::Append, Path::new("/dev/stdout"), &error))
 }
 
 fn read(path: &Path) -> Result<Option<Vec<u8>>, Error> {
@@ -204,7 +198,7 @@ impl Checkout<'_> {
                 "--write takes the newest edition alone, and {newer} is newer than {date}"
             )));
         }
-        let merged = format!("{EDITIONS}{date}/index.html");
+        let merged = format!("{EDITIONS}{date}/{INDEX}");
         let at_dev = self
             .vcs
             .file_at(self.root, "refs/remotes/origin/dev", &merged);
@@ -251,11 +245,11 @@ fn fill(
     let Some(filled) = edition.filled_index(layout) else {
         return Ok(());
     };
-    let path = root.join(edition.path("index.html"));
+    let path = root.join(edition.path(INDEX));
     for held in &mut edition.files {
-        if held.name == "index.html" && held.bytes != filled.as_bytes() {
+        if held.name == INDEX && held.bytes != filled.as_bytes() {
             platform.replace_atomically(&path, filled.as_bytes())?;
-            *held = file("index.html", filled.clone().into_bytes());
+            *held = file(INDEX, filled.clone().into_bytes());
         }
     }
     Ok(())

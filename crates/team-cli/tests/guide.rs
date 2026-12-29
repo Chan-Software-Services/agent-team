@@ -298,7 +298,7 @@ fn a_page_with_an_element_that_is_never_closed_is_one_form_finding_that_no_other
 
 #[test]
 fn a_page_that_does_not_parse_is_one_form_finding() {
-    also("<div <").one(TEAM, "<div <", "form", "does not parse");
+    also("<div <").one(TEAM, "<div <", "form", "`&lt;`");
 }
 
 #[test]
@@ -363,12 +363,30 @@ fn a_table_or_a_bullet_that_is_not_as_write_takes_it_is_parts() {
     let checkout = Checkout::with(&format!("{LAYOUT}- `zz` the rest.\n"));
     checkout.check(&["--write"]);
     checkout.one("LAYOUT.md", "`zz`", "parts", "");
+    for bullet in [
+        "* `zz`: z.",
+        "+ `zz`: z.",
+        "-`zz`: z.",
+        "`zz`: z.",
+        "`yy`, `zz`: z.",
+    ] {
+        let checkout = Checkout::with(&format!("{LAYOUT}{bullet}\n"));
+        checkout.check(&["--write"]);
+        checkout.one("LAYOUT.md", "`zz`", "parts", "");
+    }
 }
 
 #[test]
 fn a_link_to_no_section_is_link() {
     also("<p>See <a href=\"#nothing\">that</a>. <cite>src/queue:1</cite></p>")
         .one(TEAM, "#nothing", "link", "#nothing");
+    for climb in ["/../../evil/repo", "/%2E%2e/x", "\\..\\x", "/.&#9;./x"] {
+        let href = format!("https://github.com/Chan-Software-Services/agent-team{climb}");
+        also(&format!(
+            "<p>See <a href=\"{href}\">that</a>. <cite>src/queue:1</cite></p>"
+        ))
+        .one(TEAM, "<p>See", "link", "other than");
+    }
 }
 
 #[test]
@@ -379,17 +397,83 @@ fn what_loads_from_outside_is_outside() {
         "outside",
         "",
     );
+    for thing in [
+        r#"<img src="https&colon;//evil.example/a.png" alt="">"#,
+        r#"<img src="ht&Tab;tps://evil.example/a.png" alt="">"#,
+        r#"<img src="\\evil.example\a" alt="">"#,
+        r#"<svg><rect fill="url(https://evil.example/a#x)"/></svg>"#,
+        r##"<a href="#queue" ping="https://evil.example/p">that</a>"##,
+        r#"<iframe srcdoc="&lt;img src=//evil.example&gt;"></iframe>"#,
+    ] {
+        also(&format!("<p>See {thing} <cite>src/queue:1</cite></p>")).one(
+            TEAM,
+            "evil.example",
+            "outside",
+            "",
+        );
+    }
+    for (name, added) in [
+        ("guide.css", "a { b: URL(HTTPS://evil.example/a.png); }"),
+        (
+            "guide.css",
+            r#"a { b: image-set("https://evil.example/b.png" 1x); }"#,
+        ),
+        ("guide.js", r#"new WebSocket("wss://evil.example/s");"#),
+        ("guide.js", r#"new Image().src = "HTTPS://evil.example/a";"#),
+    ] {
+        let checkout = Checkout::written();
+        let text = checkout.read(&at(name)) + added + "\n";
+        checkout.edition(name, &text);
+        checkout.one(&at(name), "evil.example", "outside", "");
+    }
+}
+
+#[test]
+fn a_style_sheet_that_is_only_an_alternate_one_is_form_too() {
+    also(r#"<link rel="alternate stylesheet" href="other.css">"#).one(
+        TEAM,
+        "other.css",
+        "form",
+        "guide.css",
+    );
+}
+
+#[test]
+fn a_header_or_footer_holds_no_words_but_the_title_date_commit_and_menu() {
+    for footer in [
+        "<footer><h3>The queue never loses work.</h3></footer>",
+        "<footer><nav>The queue never loses work.</nav></footer>",
+    ] {
+        broken("</main>", &format!("</main>\n{footer}")).one(TEAM, "<footer>", "unsourced", "");
+    }
 }
 
 #[test]
 fn private_things_are_findings_and_the_first_task_number_is_none() {
     let long = "1".repeat(17);
-    for thing in ["T12", "who@example.org", "/home/someone", long.as_str()] {
+    for thing in [
+        "T12",
+        "who@example.org",
+        "/home/someone",
+        long.as_str(),
+        "who&#64;example.org",
+        "who&commat;example&period;org",
+        "&#84;12",
+        "&sol;home&sol;someone",
+        "<svg><path d=\"see T12\"/></svg>",
+        "<svg><path d=\"see /home/someone\"/></svg>",
+        "who&#64example.org",
+    ] {
         also(&format!("<p>Ask {thing}. <cite>src/queue:1</cite></p>"))
             .one(TEAM, "<p>Ask", "private", "");
     }
-    let (code, out, _) = also("<p>Ask T0. <cite>src/queue:1</cite></p>").check(&[]);
-    assert_eq!(code, Some(0), "{out}");
+    for fine in [
+        "<p>Ask T0. <cite>src/queue:1</cite></p>",
+        "<svg><path d=\"M0 0 Q5 5 8 8\nT10 10\"/></svg>",
+    ] {
+        let (code, out, _) = also(fine).check(&[]);
+        assert_eq!(code, Some(0), "{out}");
+    }
 }
 
 #[test]
@@ -404,6 +488,17 @@ fn a_second_write_changes_no_byte_and_a_changed_edition_gets_a_new_digest() {
     checkout.check(&["--write"]);
     let renewed = checkout.read(LIST);
     assert!(renewed != list && renewed.matches("data-edition").count() == 1);
+    checkout.write(
+        LIST,
+        &renewed.replace("<li data-edition", "<li\n  data-edition"),
+    );
+    checkout.change("01-team.html", "Details.", "Detail.");
+    checkout.check(&["--write"]);
+    let rewritten = checkout.read(LIST);
+    assert!(
+        rewritten.matches("data-edition").count() == 1,
+        "{rewritten}"
+    );
 }
 
 #[test]
@@ -454,6 +549,37 @@ fn the_skeleton_filled_in_has_no_finding_but_uncovered() {
 }
 
 #[test]
+fn team_check_fails_on_a_file_added_to_a_listed_edition_that_is_no_text() {
+    let checkout = Checkout::written();
+    checkout.write(
+        "crates/team-model/src/guide.rs",
+        "pub fn kept_problems() {}\n",
+    );
+    checkout.write(
+        "crates/team-model/tests/guide.rs",
+        "fn each_edition_is_listed_with_the_digest_of_its_files_and_each_listed_one_is_there() {}\n",
+    );
+    let kept = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_team"))
+            .args(["check", "--rule", "guide.editions-kept", "--root"])
+            .arg(checkout.path())
+            .env("HOME", checkout.path())
+            .env("TEAM_LIB", checkout.path().join("bin/lib"))
+            .env_remove("TEAM_HOME")
+            .env_remove("XDG_RUNTIME_DIR")
+            .output()
+            .expect("team runs");
+        said(&output)
+    };
+    let (code, out, err) = kept();
+    assert_eq!(code, Some(0), "{out}{err}");
+    std::fs::write(checkout.path().join(at("shot.png")), [0x89, 0xff, 0x00]).expect("a file");
+    let (code, out, err) = kept();
+    assert_eq!(code, Some(1), "{out}{err}");
+    assert!(out.contains("differs from the digest"), "{out}{err}");
+}
+
+#[test]
 fn write_refuses_an_edition_that_is_not_the_newest_or_is_merged_or_has_no_list() {
     let refused = |checkout: &Checkout, says: &str| {
         let index = checkout.read(&at("index.html"));
@@ -484,8 +610,10 @@ fn a_date_with_no_edition_is_refused_and_a_word_that_is_no_date_is_a_bad_command
     let (code, _, err) = said(&checkout.run(&["check", "2026-03-03"], None));
     assert_eq!(code, Some(1));
     assert!(err.contains("holds no edition"), "{err}");
-    let (code, _, err) = said(&checkout.run(&["check", "today"], None));
-    assert_eq!(code, Some(2), "{err}");
+    for word in ["today", "2026-99-99", "2026-02-30"] {
+        let (code, _, err) = said(&checkout.run(&["check", word], None));
+        assert_eq!(code, Some(2), "{err}");
+    }
 }
 
 #[test]

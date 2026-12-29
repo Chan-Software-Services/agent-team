@@ -38,6 +38,13 @@ static WORD: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"[A-Za-z0-9]+")
 static DIGITS: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"[0-9]{17,}"));
 static HOME_PATH: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"/(?:home|Users)/"));
 static TASK: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"\bT[0-9]+\b"));
+static OTHER_BULLET: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"\A\s*(?:[*+]\s|-`|`[^`]+`(?:, `[^`]+`)*:)"));
+static PATH_DATA: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    pattern(
+        r#"(<path\b[^<>]*?\sd\s*=\s*["'])(\s*[Mm]\s*[+.-]?[0-9][MmZzLlHhVvCcSsQqTtAaEe0-9\s,.+-]*)(["'])"#,
+    )
+});
 
 fn found<'t>(
     pattern: &'static LazyLock<Option<Regex>>,
@@ -153,7 +160,9 @@ pub fn layout_parts(layout: &str) -> (Vec<Part>, Vec<usize>) {
             in_section = line == "## Layout";
             continue;
         }
-        if !in_section || !line.trim_start().starts_with("- ") {
+        let bulleted =
+            line.trim_start().starts_with("- ") || found(&OTHER_BULLET, line).next().is_some();
+        if !in_section || !bulleted {
             continue;
         }
         let indent = line.len() - line.trim_start().len();
@@ -240,9 +249,13 @@ pub fn with_listed(list: &str, date: &str, base: &str, digest: &str) -> Option<S
         "<li data-edition=\"{date}\" data-base=\"{base}\" data-digest=\"{digest}\">\
          <a href=\"{date}/\">{date}</a></li>"
     );
-    let opens = format!("<li data-edition=\"{date}\"");
+    let held = LISTED
+        .iter()
+        .flat_map(|regex| regex.captures_iter(list))
+        .find(|captures| captures.get(1).is_some_and(|held| held.as_str() == date))
+        .and_then(|captures| captures.get(0));
     let mut new = list.to_owned();
-    if let Some(start) = list.find(&opens) {
+    if let Some(start) = held.map(|held| held.start()) {
         let end = list.get(start..)?.find("</li>")? + start + "</li>".len();
         new.replace_range(start..end, &entry);
     } else {
@@ -269,7 +282,7 @@ pub fn kept_problems(rules: &[Rule], tree: &dyn Tree) -> Vec<Problem> {
             .strip_prefix(EDITIONS)
             .and_then(|rest| rest.split_once('/'));
         if let Some((date, name)) = within
-            && tree.text(&path).is_some()
+            && tree.bytes(&path).is_some()
         {
             editions
                 .entry(date.to_owned())
@@ -289,16 +302,16 @@ pub fn kept_problems(rules: &[Rule], tree: &dyn Tree) -> Vec<Problem> {
             ));
             continue;
         };
-        let texts: Vec<(&str, String)> = names
+        let held: Vec<(&str, Vec<u8>)> = names
             .iter()
             .filter_map(|name| {
-                let text = tree.text(&format!("{EDITIONS}{date}/{name}"))?;
-                Some((name.as_str(), text))
+                let bytes = tree.bytes(&format!("{EDITIONS}{date}/{name}"))?;
+                Some((name.as_str(), bytes))
             })
             .collect();
-        let files: Vec<(&str, &[u8])> = texts
+        let files: Vec<(&str, &[u8])> = held
             .iter()
-            .map(|(name, text)| (*name, text.as_bytes()))
+            .map(|(name, bytes)| (*name, bytes.as_slice()))
             .collect();
         if digest(&files) != entry.digest {
             problems.push(problem(
@@ -380,6 +393,120 @@ pub fn private(text: &str) -> BTreeSet<Hit> {
         hit(at.start(), Private::Task);
     }
     hits
+}
+
+fn read_private(text: &str, page: bool) -> BTreeSet<Hit> {
+    if !page {
+        return private(text);
+    }
+    let shown = |text: &str| -> BTreeSet<Hit> {
+        text.split('\n')
+            .enumerate()
+            .flat_map(|(index, line)| {
+                private(&decoded(line)).into_iter().map(move |hit| Hit {
+                    line: index + 1,
+                    ..hit
+                })
+            })
+            .collect()
+    };
+    let mut hits = shown(text);
+    hits.retain(|hit| hit.thing != Private::Task);
+    let outside_drawings = shown(&without_path_data(text));
+    hits.extend(
+        outside_drawings
+            .into_iter()
+            .filter(|hit| hit.thing == Private::Task),
+    );
+    hits
+}
+
+fn without_path_data(text: &str) -> String {
+    let Some(regex) = PATH_DATA.as_ref() else {
+        return text.to_owned();
+    };
+    regex
+        .replace_all(text, |held: &regex::Captures<'_>| {
+            let part = |at| held.get(at).map_or("", |part| part.as_str());
+            let lines = "\n".repeat(part(2).matches('\n').count());
+            format!("{}{lines}{}", part(1), part(3))
+        })
+        .into_owned()
+}
+
+#[must_use]
+pub fn decoded(raw: &str) -> String {
+    let mut pieces = raw.split('&');
+    let mut decoded = pieces.next().unwrap_or_default().to_owned();
+    for piece in pieces {
+        if let Some((character, rest)) = reference(piece) {
+            decoded.push(character);
+            decoded.push_str(rest);
+        } else {
+            decoded.push('&');
+            decoded.push_str(piece);
+        }
+    }
+    decoded
+}
+
+fn reference(piece: &str) -> Option<(char, &str)> {
+    let Some(number) = piece.strip_prefix('#') else {
+        let (name, rest) = piece.split_once(';')?;
+        return Some((named(name)?, rest));
+    };
+    let (radix, digits) = match number.strip_prefix(['x', 'X']) {
+        Some(hex) => (16, hex),
+        None => (10, number),
+    };
+    let end = digits
+        .find(|digit: char| !digit.is_digit(radix))
+        .unwrap_or(digits.len());
+    let code = u32::from_str_radix(digits.get(..end)?, radix).ok()?;
+    let rest = digits.get(end..)?;
+    Some((
+        char::from_u32(code)?,
+        rest.strip_prefix(';').unwrap_or(rest),
+    ))
+}
+
+fn named(name: &str) -> Option<char> {
+    Some(match name {
+        "Tab" => '\t',
+        "NewLine" => '\n',
+        "excl" => '!',
+        "quot" | "QUOT" => '"',
+        "num" => '#',
+        "dollar" => '$',
+        "percnt" => '%',
+        "amp" | "AMP" => '&',
+        "apos" => '\'',
+        "lpar" => '(',
+        "rpar" => ')',
+        "ast" | "midast" => '*',
+        "plus" => '+',
+        "comma" => ',',
+        "period" => '.',
+        "sol" => '/',
+        "colon" => ':',
+        "semi" => ';',
+        "lt" | "LT" => '<',
+        "equals" => '=',
+        "gt" | "GT" => '>',
+        "quest" => '?',
+        "commat" => '@',
+        "lsqb" | "lbrack" => '[',
+        "bsol" => '\\',
+        "rsqb" | "rbrack" => ']',
+        "Hat" => '^',
+        "lowbar" | "UnderBar" => '_',
+        "grave" => '`',
+        "lbrace" | "lcub" => '{',
+        "verbar" | "vert" | "VerticalLine" => '|',
+        "rbrace" | "rcub" => '}',
+        "nbsp" => '\u{a0}',
+        _ => return None,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

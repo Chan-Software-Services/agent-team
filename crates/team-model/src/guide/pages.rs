@@ -5,18 +5,35 @@ use regex::Regex;
 
 use super::{
     AtBase, Edition, Element, File, Finding, INDEX, Kind, LAYOUT, Node, Private, REPOSITORY,
-    Report, SCRIPT, STYLE, found, is_page, layout_parts, line_of, pattern, private,
+    Report, SCRIPT, STYLE, found, is_page, layout_parts, line_of, pattern, read_private,
 };
 
 const SPAN_LINES: usize = 30;
 const LIST_FROM_AN_EDITION: &str = "../index.html";
+const STYLED: [&str; 11] = [
+    "style",
+    "fill",
+    "stroke",
+    "filter",
+    "mask",
+    "clip-path",
+    "marker",
+    "marker-start",
+    "marker-mid",
+    "marker-end",
+    "cursor",
+];
 
-static STYLE_LOAD: LazyLock<Option<Regex>> =
-    LazyLock::new(|| pattern(r#"@import|url\(\s*["']?\s*(?:https?:|//|data:)"#));
+static STYLE_LOAD: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    pattern(
+        r#"(?i)@import|url\(\s*["']?\s*(?:https?:|//|data:)|image-set\([^;{}]*["']\s*(?:https?:|//|data:)"#,
+    )
+});
 static SCRIPT_LOAD: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r#"\bfetch\(|XMLHttpRequest|["'`]data:"#));
 static SCRIPT_ADDRESS: LazyLock<Option<Regex>> =
-    LazyLock::new(|| pattern(r#"(?:https?://|["'`]//[A-Za-z0-9])[^\s"'`]*"#));
+    LazyLock::new(|| pattern(r#"(?i)(?:(?:https?|wss?)://|["'`]//[A-Za-z0-9])[^\s"'`]*"#));
+static ADDRESS_WITHIN: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"(?i)https?:|data:|//"));
 
 struct Page<'e> {
     file: &'e File,
@@ -399,17 +416,32 @@ fn head(findings: &mut Findings<'_>, page: &Page<'_>, reference: Option<&str>) {
     }
 }
 
+fn as_a_browser_reads(address: &str) -> String {
+    address
+        .trim_matches(|character| character <= ' ')
+        .chars()
+        .filter(|character| !matches!(character, '\t' | '\n' | '\r'))
+        .map(|character| if character == '\\' { '/' } else { character })
+        .collect()
+}
+
 fn is_remote(address: &str) -> bool {
-    let address = address.trim().to_ascii_lowercase();
+    let address = as_a_browser_reads(address).to_ascii_lowercase();
     ["http:", "https:", "//", "data:"]
         .iter()
         .any(|start| address.starts_with(start))
 }
 
+fn climbs(rest: &str) -> bool {
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    path.split('/')
+        .any(|step| step.to_ascii_lowercase().replace("%2e", ".") == "..")
+}
+
 fn is_repository(address: &str) -> bool {
-    address
+    as_a_browser_reads(address)
         .strip_prefix(REPOSITORY)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '#', '?']))
+        .is_some_and(|rest| (rest.is_empty() || rest.starts_with(['/', '#', '?'])) && !climbs(rest))
 }
 
 fn loads(findings: &mut Findings<'_>, page: &Page<'_>, element: &Element) {
@@ -417,11 +449,11 @@ fn loads(findings: &mut Findings<'_>, page: &Page<'_>, element: &Element) {
     let line = element.line;
     let tag = element.name.as_str();
     let stylesheet = tag == "link"
-        && attribute(element, "rel").is_some_and(|rel| rel.eq_ignore_ascii_case("stylesheet"));
-    if tag == "style" {
-        findings.add(name, line, Kind::Form, "a style sheet but guide.css");
-    }
-    if stylesheet && attribute(element, "href") != Some(STYLE) {
+        && attribute(element, "rel").is_some_and(|rel| {
+            rel.split_ascii_whitespace()
+                .any(|kind| kind.eq_ignore_ascii_case("stylesheet"))
+        });
+    if tag == "style" || (stylesheet && attribute(element, "href") != Some(STYLE)) {
         findings.add(name, line, Kind::Form, "a style sheet but guide.css");
     }
     if tag == "script" && attribute(element, "src") != Some(SCRIPT) {
@@ -439,12 +471,14 @@ fn loads(findings: &mut Findings<'_>, page: &Page<'_>, element: &Element) {
         let loaded: Vec<&str> = match key.as_str() {
             "src" | "poster" | "background" | "action" | "formaction" => vec![value],
             "srcset" => value.split(',').collect(),
+            "ping" => value.split_ascii_whitespace().collect(),
             "data" if tag == "object" => vec![value],
             "href" if matches!(tag, "link" | "base" | "image" | "use" | "feimage") => vec![value],
             "xlink:href" if matches!(tag, "image" | "use" | "feimage") => vec![value],
             _ => Vec::new(),
         };
-        if loaded.iter().any(|address| is_remote(address)) {
+        let framed = key == "srcdoc" && found(&ADDRESS_WITHIN, value).next().is_some();
+        if framed || loaded.iter().any(|address| is_remote(address)) {
             findings.add(
                 name,
                 line,
@@ -452,7 +486,7 @@ fn loads(findings: &mut Findings<'_>, page: &Page<'_>, element: &Element) {
                 format!("`{key}` of <{tag}> loads from outside"),
             );
         }
-        if key == "style" && found(&STYLE_LOAD, value).next().is_some() {
+        if STYLED.contains(&key.as_str()) && found(&STYLE_LOAD, value).next().is_some() {
             findings.add(name, line, Kind::Outside, "a style loads from outside");
         }
     }
@@ -484,27 +518,28 @@ fn links(
     if !matches!(element.name.as_str(), "a" | "area") {
         return;
     }
-    let Some(href) = attribute(element, "href").or_else(|| attribute(element, "xlink:href")) else {
+    let Some(written) = attribute(element, "href").or_else(|| attribute(element, "xlink:href"))
+    else {
         return;
     };
-    let lower = href.trim().to_ascii_lowercase();
-    if lower.starts_with("data:") {
+    let href = as_a_browser_reads(written);
+    if href.to_ascii_lowercase().starts_with("data:") {
         findings.add(name, line, Kind::Outside, "a data: address");
         return;
     }
-    let (path, fragment) = href.split_once('#').unwrap_or((href, ""));
+    let (path, fragment) = href.split_once('#').unwrap_or((&href, ""));
     let path = path.strip_prefix("./").unwrap_or(path);
     let scheme = path
         .split('/')
         .next()
         .is_some_and(|head| head.contains(':'));
     if scheme || path.starts_with("//") {
-        if !is_repository(href) {
+        if !is_repository(&href) {
             findings.add(
                 name,
                 line,
                 Kind::Link,
-                format!("`{href}` is an address other than this repository's on GitHub"),
+                format!("`{written}` is an address other than this repository's on GitHub"),
             );
         }
         return;
@@ -523,7 +558,7 @@ fn links(
             name,
             line,
             Kind::Link,
-            format!("`{href}` names no page of the edition"),
+            format!("`{written}` names no page of the edition"),
         );
     } else if !fragment.is_empty()
         && ids
@@ -534,7 +569,7 @@ fn links(
             name,
             line,
             Kind::Link,
-            format!("`{href}` names no id there"),
+            format!("`{written}` names no id there"),
         );
     }
 }
@@ -612,7 +647,8 @@ fn prose(findings: &mut Findings<'_>, page: &Page<'_>) -> usize {
                 } else {
                     !has_main
                         || above.iter().any(|up| match up.name.as_str() {
-                            "title" | "h1" | "h2" | "h3" | "h4" | "nav" => true,
+                            "title" | "h1" => true,
+                            "a" => under(above, "nav"),
                             "time" => words(up) == date,
                             "code" => Some(words(up).as_str()) == base,
                             _ => false,
@@ -672,7 +708,8 @@ fn private_things(findings: &mut Findings<'_>) {
         if matches!(file.page, Some(Err(_))) {
             continue;
         }
-        for hit in private(&String::from_utf8_lossy(&file.bytes)) {
+        let text = String::from_utf8_lossy(&file.bytes);
+        for hit in read_private(&text, is_page(&file.name)) {
             let in_table = file.name == INDEX
                 && table
                     .as_ref()

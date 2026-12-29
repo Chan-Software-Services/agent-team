@@ -14,6 +14,10 @@ pub trait Tree {
     fn files(&self) -> Vec<String>;
     fn text(&self, path: &str) -> Option<String>;
     fn has_symbol(&self, path: &str, symbol: &str) -> bool;
+
+    fn bytes(&self, path: &str) -> Option<Vec<u8>> {
+        self.text(path).map(String::into_bytes)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
