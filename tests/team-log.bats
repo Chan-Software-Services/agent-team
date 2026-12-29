@@ -2095,6 +2095,37 @@ null'
   assert_ledger_empty
 }
 
+@test "a review names the files outside the scope it confirms, each once with a reason of one line, with either verdict" {
+  opened_task T14
+  local one='[{"path": "docs/a.md", "reason": "the page documents the flag"}]'
+  run_bin -0 team-log T14 review verdict=pass head=a1b2c3d "confirmed=$one"
+  run_bin -0 team-log T14 review verdict=findings head=a1b2c3d "confirmed=$one"
+  run_bin -0 team-log T14 review verdict=pass head=a1b2c3d confirmed=none
+  run_bin -0 team-log T14 review verdict=pass head=a1b2c3d
+  assert_equal "$(logged_after 2 | jq -c '.confirmed')" "$(jq -c . <<<"$one")
+$(jq -c . <<<"$one")
+[]
+null"
+  run_bin -0 team-log --check
+
+  local refusal="confirmed lists the changed paths outside the approved scope that the change needs, each once as {path, reason} with a reason of one line:"
+  local shape
+  for shape in '"docs/a.md"' '{"path": "docs/a.md"}' '{"path": "", "reason": "r"}' '{"path": "a", "reason": "r", "by": "b"}'; do
+    run_bin -1 team-log T14 review verdict=pass head=a1b2c3d "confirmed=[$shape]"
+    assert_equal "$output" "team-log: $refusal
+  $(jq -c . <<<"$shape"): not {path, reason}"
+  done
+  for shape in '""' '"  "' '"a\nb"' 7; do
+    run_bin -1 team-log T14 review verdict=pass head=a1b2c3d "confirmed=[{\"path\": \"docs/a.md\", \"reason\": $shape}]"
+    assert_equal "$output" "team-log: $refusal
+  \"docs/a.md\": its reason is not one line of text"
+  done
+  run_bin -1 team-log T14 review verdict=pass head=a1b2c3d \
+    'confirmed=[{"path": "a", "reason": "r"}, {"path": "a", "reason": "s"}]'
+  assert_equal "$output" "team-log: $refusal
+  \"a\": named 2 times"
+}
+
 @test "a review lists the checks it passed as distinct commands on one line with no backtick" {
   opened_task T14
   # A JSON list, a comma list, none and no list at all.

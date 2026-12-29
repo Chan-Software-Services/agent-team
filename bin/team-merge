@@ -39,8 +39,10 @@
 #   the PR is the task's: its head branch is the task's logged branch for the project (its latest
 #   opened, worktree-added or branch-renamed event's), and every path it changes is within the
 #   approval's scope when it has one (an entry ending in / covers every path under it, any other
-#   that path only). The paths are GitHub's list of the PR's files, each rename's old path too,
-#   which must number the PR's changedFiles.
+#   that path only), or is one the review that stands for the head confirms the change needs (its
+#   confirmed list; a guard review's counts for nothing). One reason names the paths that are
+#   neither, at most 30 and how many more. The paths are GitHub's list of the PR's files, each
+#   rename's old path too, which must number the PR's changedFiles.
 #   the review holds: the latest review of the head logged since the PR's first pr event is a pass
 #   that logged its guarded list and its finding counts, with no blocking, correctness, security or
 #   real-data finding. A head team-catch-up made, with no review of its own, stands on the review of
@@ -269,12 +271,13 @@
 # message to the task's thread and none to #coordinator (the posted digest, bin/team-digest, lists
 # the merge in #assistant): the task and its title, the PR's URL; the PR's paths that match
 # bin/lib/guarded, at most five and how many more, with their areas, or, when none does, the guarded
-# areas its review named, if any; the merge commit; and how to revert: the PR page's Revert button,
-# or on the base git revert -m 1 <merge> for a merge, git revert <merge> for a squash, and for a
-# rebase git revert <merge>~<n>..<merge>, the PR's n commits less its merges. With no thread, it
-# posts nothing, saying so on stderr. A post that fails (teamd refuses it on a fenced machine, or
-# door-discord is down or Discord refuses it) is said on stderr with its full text, for the
-# coordinator to post with team post; the merge stands and the exit stays 0.
+# areas its review named, if any; every path outside the approved scope that its review confirmed,
+# each with its reason; the merge commit; and how to revert: the PR page's Revert button, or on the
+# base git revert -m 1 <merge> for a merge, git revert <merge> for a squash, and for a rebase git
+# revert <merge>~<n>..<merge>, the PR's n commits less its merges. With no thread, it posts nothing,
+# saying so on stderr. A post that fails (teamd refuses it on a fenced machine, or door-discord is
+# down or Discord refuses it) is said on stderr with its full text, for the coordinator to post with
+# team post; the merge stands and the exit stays 0.
 # Then, when the project's primary checkout is the code checkout, that checkout follows the base, so
 # merged code reaches the scripts, whatever other team-merge is landing. Every run holds
 # ~/.local/state/agent-team/merge/code-follow.lock shared from its start, after the worker check,
@@ -851,12 +854,14 @@ if jq -e .holds <<<"$gates" >/dev/null; then ledger_holds=1; fi
 # is approved, which is a reason already): the plan's files now against the approval's, a giving
 # back of the merges read back, Daniel's message read back for an approval of theirs, and on a head
 # GitHub showed, the PR's branch, a caught-up head against git, and the PR's files read in full,
-# each within the approval's scope when it has one, and on a project whose agent-review the reviewer
+# each within the approval's scope when it has one, or confirmed by the review that stands for the
+# head, and on a project whose agent-review the reviewer
 # App posts (own_bar) the base's rules pinning agent-review to the App, with no way past them.
 # by, message and channel are what the merged event names: whose approval, and for Daniel's their
 # message and where it stands.
-# guarded is guarded_changes' list of the PR's paths, once they are read.
-by='' message='' channel='' guarded='[]'
+# guarded is guarded_changes' list of the PR's paths, once they are read, and confirmed scope_gate's
+# {path, reason} list of those outside the scope that the review confirmed.
+by='' message='' channel='' guarded='[]' confirmed='[]'
 approval=$(jq -c '.facts // empty' <<<"$gates")
 if [[ -n $approval ]]; then
   [[ -z $breaker_untold ]] ||
@@ -962,9 +967,10 @@ if [[ -n $approval ]]; then
     fi
     guarded=$PR_GUARDED
     if ((rc == 0)); then
-      outside=$(ledger_jq 'scope_reasons($scope)' -r --argjson scope "$(jq -c .scope <<<"$approval")" <<<"$PR_CHANGED") ||
-        jq_failed $?
-      while IFS= read -r line; do if [[ -n $line ]]; then gate_reasons+=("$line"); fi; done <<<"$outside"
+      outside=$(scope_gate "$events" "$head" "$(jq -c .scope <<<"$approval")" <<<"$PR_CHANGED") || jq_failed $?
+      line=$(jq -r '.reasons[]' <<<"$outside")
+      if [[ -n $line ]]; then gate_reasons+=("$line"); fi
+      confirmed=$(jq -c .confirmed <<<"$outside")
     fi
   fi
 fi
@@ -1723,9 +1729,10 @@ fi
 
 # Daniel hears of every merge at once, with how to revert it: one post in the task's thread, through
 # team post, and the posted digest's Merged section. It names the PR's paths that match the short
-# list, at most five, with their areas, or else the areas the review that stands for the head
-# named. A post that fails is said on stderr with its text, for the coordinator to post; the merge
-# stands and the exit stays 0.
+# list, at most five, with their areas, or else the areas the review that stands for the head named;
+# and every path outside the approved scope which that review confirmed, each with its reason,
+# however many. A post that fails is said on stderr with its text, for the coordinator to post; the
+# merge stands and the exit stays 0.
 thread=$(jq -r 'map(select(.event == "conversation")) | last
   | (.conversation | if type == "object" then .id else . end) // empty' <<<"$events")
 if [[ -z $thread ]]; then
@@ -1742,14 +1749,16 @@ else
       ;;
   esac
   title=$(jq -r 'map(select(.event == "opened")) | first | .title // empty' <<<"$events")
-  touches=$(ledger_jq 'reviewed_head($head) as $reviewed
+  touches=$(ledger_jq '$guarded[0] as $guarded | reviewed_head($head) as $reviewed
     | ([.[] | select(.event == "review" and same_head(.head; $reviewed))] | last | .guarded // []) as $named
     | if $guarded != [] then
         ([$guarded[].path] | if length > 5 then "\(.[:5] | join(", ")) and \(length - 5) more" else and_text end) as $paths
         | "It changes guarded paths: \($paths) (\([$guarded[].areas[]] | unique | join(", ")))."
       elif $named != [] then "Its review names guarded areas: \($named | join(", "))."
-      else empty end' -r --arg head "$head" --argjson guarded "$guarded" <<<"$events") || touches=''
-  printf '%s\n' "$task${title:+ $title}: merged $url." ${touches:+"$touches"} \
+      else empty end' -r --arg head "$head" --slurpfile guarded <(printf '%s' "$guarded") <<<"$events") || touches=''
+  beyond=$(ledger_jq 'select(. != []) | "It changes \(length) \(if length == 1 then "path" else "paths" end) outside the approved scope that the review confirmed the change needs:",
+    (.[] | "- \(.path | shown_path): \(.reason)")' -r <<<"$confirmed") || beyond=''
+  printf '%s\n' "$task${title:+ $title}: merged $url." ${touches:+"$touches"} ${beyond:+"$beyond"} \
     "Merge commit: $merge on $base." \
     "To revert: the Revert button on the PR's page opens a revert PR; or, on $base, $revert." >"$scratch/post"
   if ! TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" post "$task" --file "$scratch/post" >/dev/null 2>"$scratch/post-error"; then
