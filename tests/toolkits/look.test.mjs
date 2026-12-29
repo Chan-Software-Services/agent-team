@@ -611,10 +611,10 @@ test("look shoot names the command that installs a missing browser or a missing 
     /no browser for the pictures: run toolkits\/frontend\/scripts\/proto install/);
 
   const bare = tempDir("look-no-package");
-  for (const part of ["look.mjs", "look"]) {
-    cpSync(join(repoRoot, "servers", part), join(bare, part), { recursive: true });
+  for (const part of ["servers/look.mjs", "servers/look", "toolkits/frontend/walk-view"]) {
+    cpSync(join(repoRoot, part), join(bare, part), { recursive: true });
   }
-  refused(shoot(join(bare, "look.mjs")),
+  refused(shoot(join(bare, "servers", "look.mjs")),
     /playwright-core is not installed: run servers\/install/);
 });
 
