@@ -4,7 +4,7 @@ kind: adr
 describes: [roles/coordinator.md, bin/team-next, bin/team-merge, bin/lib/ledger.jq, crates/team-model/rules/authority.toml]
 verified: 2026-12-22
 sources: [H463, T938, T922, memory/coordinator/agent-team-design-decisions.md]
-status: accepted
+status: superseded by 2026-12-27-a-pull-request-merges-once-its-gates-pass
 ---
 
 # Development runs without waiting on Daniel: their word is for guarded merges and any merge a plan does not cover, their own decisions and the irreversible, and the coordinator's plan counts on the team's own project only under their standing word

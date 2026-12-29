@@ -1084,6 +1084,8 @@ pub struct QueueItem {
     pub summary: String,
     #[serde(default)]
     pub proposed: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<String>,
     pub priority: Number,
     pub size: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1158,6 +1160,16 @@ pub struct QueueRoot {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueAudit {
+    pub task: String,
+    pub opened: String,
+    pub stage: String,
+    pub done: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct QueueAnswer {
     pub items: Vec<QueueItem>,
     pub left: Vec<QueueLeft>,
@@ -1171,6 +1183,8 @@ pub struct QueueAnswer {
     pub findings: Vec<QueueFinding>,
     #[serde(default)]
     pub roots: Vec<QueueRoot>,
+    #[serde(default)]
+    pub audits: Vec<QueueAudit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

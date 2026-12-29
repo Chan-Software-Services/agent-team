@@ -1060,6 +1060,34 @@ team_reading() {
   assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '[.memory.team_swap, ([.tasks[].swap] | add)]')" '[0,0]'
 }
 
+@test "sample: the slice's /tmp files that no process maps are the reading's team_tmpfs, and memory.team and the others' stay as they were" {
+  local stat before
+  sample_machine
+  proc 100 99 512 60 "$T7_WT"
+  # No cgroup of the slice to read: 0, as on macOS.
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c '.memory.team_tmpfs' "$STATE_DIR/readings.jsonl")" 0
+  before=$(jq -c '.memory | [.team, .others]' "$STATE_DIR/readings.jsonl")
+  # Of 900 MiB of files in /tmp, up to 250 are mapped, so in a process's memory already.
+  cgroup_memory agent-team.slice 3000 1500 900
+  stat=$TEAM_CGROUP_ROOT/sys/fs/cgroup$(user_cgroup agent-team.slice)/memory.stat
+  echo "file_mapped $((250 * MIB))" >>"$stat"
+  age_by 120
+  run_bin -0 team-capacity sample
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '.memory | [.team_tmpfs / 1048576, [.team, .others]]')" "[650,$before]"
+  # More mapped than /tmp holds, as when the mapped files are programs on disk.
+  cgroup_memory agent-team.slice 3000 1500 100
+  echo "file_mapped $((250 * MIB))" >>"$stat"
+  age_by 120
+  run_bin -0 team-capacity sample
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '.memory.team_tmpfs')" 0
+  # What is mapped is not said, so what is not cannot be told.
+  cgroup_memory agent-team.slice 3000 1500 900
+  age_by 120
+  run_bin -0 team-capacity sample
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '.memory.team_tmpfs')" 0
+}
+
 @test "sample: a process in the team's slice is the team's whatever its directory, as the compile server's are" {
   sample_machine
   run_bin -0 team-capacity sample
@@ -1362,8 +1390,8 @@ SCRIPT
 # in worktree 3, ticket 04 moved from 9 to 5 and ticket 05, returned, whose worktree 6 git still
 # lists, as it does 4, on ticket 03's branch, which the ledger does not hold. T30, in worktree 10,
 # is not in the ledger. Closed T40 and T42 returned their worktrees, 11 and 13, and closed T41 and
-# T43 never did, 12 and 14; T40 and T41 have forty notes each, and T42 and T43 withdrew the default
-# merge word.
+# T43 never did, 12 and 14; T40 and T41 have forty notes each, and T42 and T43 each stopped the
+# project's merges.
 held_machine() {
   sample_machine
   local primary=$HOME/agent-team pool=$HOME/agent-team/.claude/worktrees spec branch number task
@@ -1436,7 +1464,7 @@ exec "$real" "$@"
 STUB
 }
 
-@test "a reading's worktrees held come from the open tasks' lines, the closings and the lines of a closed task that logged a default word alone" {
+@test "a reading's worktrees held come from the open tasks' lines, the closings and the lines of a closed task that stopped merges alone" {
   held_machine
   log_held_lines
   assert_equal "$(held)" "$HELD"

@@ -1,18 +1,23 @@
-// A language server of the lsp toolkit, started as Claude Code starts it from the toolkit's
-// plugin.json (its command, arguments and initializationOptions, ${CLAUDE_PLUGIN_ROOT} being the
-// toolkit), on one project directory, spoken to over stdio by a minimal LSP client that answers
-// the server's own requests. It ends with the test `t` (owned, process.mjs).
+// A toolkit's language server, started as Claude Code starts it from the toolkit's plugin.json (its
+// command, arguments, env and initializationOptions, ${CLAUDE_PLUGIN_ROOT} being the toolkit), on
+// one project directory, spoken to over stdio by a minimal LSP client that answers the server's
+// own requests. It ends with the test `t` (owned, process.mjs).
 //
-//   const server = await startLanguageServer(t, "typescript", { cwd, env });
+//   const server = await startLanguageServer(t, "typescript", { cwd, env, toolkit });
 //                                  initialized; `cwd` is the project, `env` adds to HOME (a
-//                                  directory of its own) and PATH (testPath() without the op stub)
+//                                  directory of its own) and PATH (testPath() without the op stub),
+//                                  `toolkit` is a directory of toolkits/, lsp when left out
+//   await server.request(method, params)        the answer's result; an error answer rejects
+//   server.send({ method, params })             a notification, sent and not waited for
 //   await server.open(file, { until })          didOpen, then the first diagnostics pushed for the
 //                                               file that `until` accepts, any when left out
 //   await server.definition(file, position)     [{ file, line }], files relative to `cwd`
 //   await server.symbols(file)                  every symbol's name, nested ones after their parent
 //   await server.notification(method, accept)   the first notification of that method `accept` takes,
 //                                               one already received included
-//   server.pid                                  the server, since lsp-server execs it
+//   server.child, server.pid                    the process the manifest's command started: the
+//                                               lsp toolkit's server itself, since lsp-server
+//                                               execs it, and the rust toolkit's rust-lsp.mjs
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
@@ -20,15 +25,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { repoRoot, tempDir, testPath } from "./mcp.mjs";
 import { owned } from "./process.mjs";
 
-const toolkit = join(repoRoot, "toolkits", "lsp");
 const timeoutMs = 60_000;
 
-export async function startLanguageServer(t, name, { cwd, env = {} }) {
+export async function startLanguageServer(t, name, { cwd, env = {}, toolkit: directory = "lsp" }) {
+  const toolkit = join(repoRoot, "toolkits", directory);
   const manifest = JSON.parse(readFileSync(join(toolkit, ".claude-plugin", "plugin.json"), "utf8"));
   const config = manifest.lspServers[name];
-  const child = owned(t, spawn(config.command.replaceAll("${CLAUDE_PLUGIN_ROOT}", toolkit), config.args, {
+  const child = owned(t, spawn(config.command.replaceAll("${CLAUDE_PLUGIN_ROOT}", toolkit), config.args ?? [], {
     cwd,
-    env: { HOME: tempDir("home"), PATH: testPath({ withOp: false }), ...env },
+    env: { HOME: tempDir("home"), PATH: testPath({ withOp: false }), ...config.env, ...env },
     stdio: ["pipe", "pipe", "pipe"],
   }));
   const client = new LspClient(child, cwd, config);

@@ -126,14 +126,14 @@
 #          YYYY-MM-DDTHH:MM:SSZ), os, docker (whether Docker answered), load: {five, cpus}, the
 #          5-minute load average and the machine's cores (null when the load cannot be read, the
 #          reading still going in; with no count of the cores there is no reading), memory: {total,
-#          available, team, team_swap, others} in bytes, cpu: {cpus, seconds (since the snapshot),
-#          team, others} in cores busy, or null when the CPU was not read}. The load: the second
-#          number of /proc/loadavg on Linux, and of what LC_ALL=C sysctl -n vm.loadavg prints on
-#          macOS. The cores, here and wherever the machine's cores size a budget (but jobs with no
-#          reading with CPU, which asks how many processes to run), are nproc --all's, never
+#          available, team, team_swap, team_tmpfs, others} in bytes, cpu: {cpus, seconds (since
+#          the snapshot), team, others} in cores busy, or null when the CPU was not read}. The load:
+#          the second number of /proc/loadavg on Linux, and of what LC_ALL=C sysctl -n vm.loadavg
+#          prints on macOS. The cores, here and wherever the machine's cores size a budget (but jobs
+#          with no reading with CPU, which asks how many processes to run), are nproc --all's, never
 #          nproc's, which follows the cgroup's CPU quota. The memory: on Linux /proc/meminfo's
-#          MemTotal and MemAvailable; on macOS sysctl -n hw.memsize, and vm_stat's free,
-#          inactive, speculative and purgeable pages times its page size. The processes are ps
+#          MemTotal and MemAvailable; on macOS sysctl -n hw.memsize, and vm_stat's free, inactive,
+#          speculative and purgeable pages times its page size. The processes are ps
 #          -A -o pid=,ppid=,rss=,time= with each one's working directory, from /proc/<pid>/cwd
 #          on Linux and one lsof -a -d cwd -Fpn on macOS (none when it cannot be read, another
 #          user's), and on Linux its cgroup v2 path and its proportional set size
@@ -152,7 +152,12 @@
 #          (team-stack ls --json's memory_bytes, given 30 seconds), RAM alone: memory.team_swap is
 #          the team's processes' swap, which leaves the others' unchanged (a stored reading
 #          without it reads as 0); the others' is the total less the available less memory.team,
-#          never below 0. The CPU is read against the snapshot
+#          never below 0. memory.team_tmpfs is what the others' holds of the team's own files in
+#          /tmp (tmpfs): agent-team.slice's memory.stat's shmem less its file_mapped, read right
+#          after the available memory, so only files no process maps, since a mapped one is in
+#          its process's memory already; 0 where it cannot be read and on macOS, and a stored
+#          reading without it reads as 0. team-level alone uses it, for the slice's limit. The
+#          CPU is read against the snapshot
 #          ~/.local/state/agent-team/capacity/procs.tsv (each process's pid and cumulative CPU
 #          seconds, replaced by each reading) when it is 60 seconds to 15 minutes old, else not,
 #          summed for the team's and the others' over the seconds between; the team's adds the
@@ -570,14 +575,14 @@
 # docker update, and their memory within Docker Desktop's VM", its warnings and failures only
 # the any-OS ones, and sample reads each task's use by the working-directory rule alone.
 # Test seams: TEAM_CGROUP_ROOT stands for / where the user manager's cgroup.controllers and /proc
-# are read by place and check, and each unit's cgroup by sample, so the tests run on a tree of
-# their own; TEAM_LOADAVG names a file read in place of /proc/loadavg and of sysctl's
-# vm.loadavg, in the former's form (macOS's braces are dropped too); sample reads the machine
-# through its own seams: TEAM_MEMINFO names a file read in place of /proc/meminfo, and on macOS
-# of sysctl and vm_stat; TEAM_READING_PROCS a file of the processes read in place of ps and /proc
-# or lsof, one per line, tab-separated: pid, parent pid, its memory in KiB, cumulative CPU
-# seconds, working directory (empty when unreadable) and, optionally, its cgroup v2 path and, as
-# a seventh column, its proportional swap in KiB (a missing column is 0);
+# are read by place and check, and the team's slice's and each unit's cgroup by sample, so the tests
+# run on a tree of their own; TEAM_LOADAVG names a file read in place of /proc/loadavg and of
+# sysctl's vm.loadavg, in the former's form (macOS's braces are dropped too); sample reads the
+# machine through its own seams: TEAM_MEMINFO names a file read in place of /proc/meminfo, and on
+# macOS of sysctl and vm_stat; TEAM_READING_PROCS a file of the processes read in place of ps and
+# /proc or lsof, one per line, tab-separated: pid, parent pid, its memory in KiB, cumulative CPU
+# seconds, working directory (empty when unreadable) and, optionally, its cgroup v2 path and, as a
+# seventh column, its proportional swap in KiB (a missing column is 0);
 # TEAM_READING_PSS, read only on Linux with no TEAM_READING_PROCS, a file of the processes'
 # proportional set sizes read in place of /proc/<pid>/smaps_rollup, one "<pid><TAB><KiB>" per
 # line with an optional third column, its proportional swap in KiB (a missing column is 0), a
