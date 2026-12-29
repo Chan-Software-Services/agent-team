@@ -275,6 +275,14 @@
 # posts nothing, saying so on stderr. A post that fails (teamd refuses it on a fenced machine, or
 # door-discord is down or Discord refuses it) is said on stderr with its full text, for the
 # coordinator to post with team post; the merge stands and the exit stays 0.
+# Under that post, for a project whose kept_pictures names a directory, the merge's before and after
+# pictures go to the thread as one message, when a file of the PR is under it or GitHub's list of
+# its files was not read in full: the base is fetched, team screens compares the merge with the base
+# as it was before the PR, and team post sends its post.md with its images, or nothing when no
+# picture changed. Each of the fetch and team screens has 60 seconds. When the pictures cannot be
+# made or sent, one line in the thread says so with the link to the PR's files, and stderr says why,
+# with that line's text too when it cannot be posted; when the merge's own post failed, none is made
+# and stderr says how to make and post them. The merge stands and the exit stays 0.
 # Then, when the project's primary checkout is the code checkout, that checkout follows the base, so
 # merged code reaches the scripts, whatever other team-merge is landing. Every run holds
 # ~/.local/state/agent-team/merge/code-follow.lock shared from its start, after the worker check,
@@ -762,6 +770,8 @@ ledger_try() {
 # branch was not read, and for a PR the queue landed, whose branch GitHub may have deleted and whose
 # head the base holds. Fails with fetch_error saying why: fetch_pr [base]
 primary=$(team_project "$project" path) fetched='' fetch_error=''
+# Set once GitHub's list of the PR's files is read in full, so PR_CHANGED names every one.
+files_read=''
 fetch_pr() {
   if [[ -z $fetched ]]; then
     local refs=("+refs/heads/$base:refs/remotes/origin/$base")
@@ -962,6 +972,7 @@ if [[ -n $approval ]]; then
     fi
     guarded=$PR_GUARDED
     if ((rc == 0)); then
+      if ((${#PR_FILE_REASONS[@]} == 0)); then files_read=1; fi
       outside=$(ledger_jq 'scope_reasons($scope)' -r --argjson scope "$(jq -c .scope <<<"$approval")" <<<"$PR_CHANGED") ||
         jq_failed $?
       while IFS= read -r line; do if [[ -n $line ]]; then gate_reasons+=("$line"); fi; done <<<"$outside"
@@ -1721,16 +1732,107 @@ if [[ -n $story ]]; then
   fi
 fi
 
+# Post to the task's thread, with why not in $scratch/post-error when it fails:
+# post_to_thread <file> [--attach <image>]...
+post_to_thread() {
+  TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" post "$task" --file "$@" >/dev/null 2>"$scratch/post-error"
+}
+# The first line of why post_to_thread failed.
+post_reason() {
+  grep -m 1 . "$scratch/post-error" || echo "team post failed"
+}
+
+# Whether the merge may have changed a picture the project keeps of its screens (kept_pictures). A
+# list of files not read in full is never taken for one with no picture: Git's comparison decides.
+pictures_may_have_changed() {
+  local kept
+  kept=$(team_project "$project" kept_pictures) || return 1
+  [[ -n $kept ]] || return 1
+  [[ -n $files_read ]] || return 0
+  ! jq -e --arg dir "$kept/" 'all(.[]; .path | startswith($dir) | not)' <<<"$PR_CHANGED" >/dev/null
+}
+
+# Why a step of the pictures ended with <code>, the first line of its stderr or its time run out:
+# pictures_reason <code> <what> <stderr file>
+pictures_reason() {
+  local why
+  case $1 in
+    124 | 137) why="it ran past its 60 seconds" ;;
+    *) why=$(grep -m 1 . "$3" || echo "it ended with code $1") ;;
+  esac
+  echo "$2 failed: ${why#team screens: }"
+}
+
+# Fetch the base into the primary checkout, so it holds the merge: a fetch of its own, since
+# fetch_pr's came before the merge. Fails with pictures_error saying why.
+fetch_merged_base() {
+  local rc=0
+  TEAM_FETCH_LOCK_WAIT=60 without_merge_lock fetch_locked --stderr "$scratch/fetch-error" "$primary" \
+    timeout --kill-after=5 60 git -C "$primary" fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" || rc=$?
+  ((rc == 0)) || pictures_error=$(pictures_reason "$rc" "the fetch of $base" "$scratch/fetch-error")
+  return "$rc"
+}
+
+# Make the pictures' message from the merge and <before> in $scratch/pictures: images named by
+# number, and post.md, which is not there when nothing changed. Fails with pictures_error saying
+# why: make_pictures <before>
+make_pictures() {
+  local rc=0
+  fetch_merged_base || return 1
+  TEAM_HOME=$TEAM_HOME timeout --kill-after=5 60 "$(dirname "$TEAM_LIB")/team" screens "$project" \
+    --before "$1" --after "$merge" --out "$scratch/pictures" >/dev/null 2>"$scratch/screens-error" || rc=$?
+  ((rc == 0)) || pictures_error=$(pictures_reason "$rc" "team screens" "$scratch/screens-error")
+  return "$rc"
+}
+
+# Say on stderr why the pictures are not in the thread, and there that they are not:
+# pictures_failed <reason> <text>
+pictures_failed() {
+  echo "team-merge: PR #$number is merged, but the message about its kept pictures was not sent: $1" >&2
+  printf '%s\n' "$2" >"$scratch/pictures-failed"
+  if ! post_to_thread "$scratch/pictures-failed"; then
+    echo "team-merge: the line that says so failed too ($(post_reason)); post this text with team post $task --file <its file>:" >&2
+    cat "$scratch/pictures-failed" >&2
+  fi
+}
+
+# Send the before and after of the pictures the merge changed under the merge's post, or one line
+# that they could not be made or sent; the merge stands either way: send_pictures <before>
+send_pictures() {
+  local image attach=()
+  pictures_may_have_changed || return 0
+  if ! make_pictures "$1"; then
+    pictures_failed "$pictures_error" "This merge may have changed pictures the project keeps of its screens, but they could not be shown here. The pull request's files have any it changed: $url/files"
+    return 0
+  fi
+  [[ -f $scratch/pictures/post.md ]] || return 0
+  # At most three images, so the glob's order is their numbers'.
+  for image in "$scratch/pictures"/[0-9]-*; do
+    if [[ -f $image ]]; then attach+=(--attach "$image"); fi
+  done
+  post_to_thread "$scratch/pictures/post.md" "${attach[@]}" ||
+    pictures_failed "$(post_reason)" "Sending a message about the pictures this merge changed, added or removed failed, so it may be missing here. The pull request's files have them: $url/files"
+}
+
+# With the merge's own post failed, no picture is made: say how to, the base fetched so that the
+# commands work: say_pictures_unmade <before>
+say_pictures_unmade() {
+  pictures_may_have_changed || return 0
+  fetch_merged_base || echo "team-merge: $pictures_error" >&2
+  echo "team-merge: the message about its kept pictures was not made, since its post failed: once the text is posted, make it with team screens $project --before $1 --after $merge --out <new directory> and post it with team post $task --file <directory>/post.md --attach <each image>; no post.md means that there is nothing to post" >&2
+}
+
 # Daniel hears of every merge at once, with how to revert it: one post in the task's thread, through
 # team post, and the posted digest's Merged section. It names the PR's paths that match the short
 # list, at most five, with their areas, or else the areas the review that stands for the head
 # named. A post that fails is said on stderr with its text, for the coordinator to post; the merge
-# stands and the exit stays 0.
+# stands and the exit stays 0. The pictures compare the merge with <before>, the base as it was.
 thread=$(jq -r 'map(select(.event == "conversation")) | last
   | (.conversation | if type == "object" then .id else . end) // empty' <<<"$events")
 if [[ -z $thread ]]; then
   echo "team-merge: $task has no Discord thread, so Daniel hears of the merge in the posted digest alone" >&2
 else
+  before=$merge^1
   case $method in
     merge) revert="\`git revert -m 1 $merge\`" ;;
     squash) revert="\`git revert $merge\`" ;;
@@ -1738,7 +1840,8 @@ else
     # last of them the merge commit GitHub names.
     rebase)
       rebased=$(jq '[.[] | select((.parents // []) | length < 2)] | length' <<<"$commits")
-      revert="\`git revert $merge~$rebased..$merge\`, the $rebased rebased commits"
+      before=$merge~$rebased
+      revert="\`git revert $before..$merge\`, the $rebased rebased commits"
       ;;
   esac
   title=$(jq -r 'map(select(.event == "opened")) | first | .title // empty' <<<"$events")
@@ -1752,9 +1855,12 @@ else
   printf '%s\n' "$task${title:+ $title}: merged $url." ${touches:+"$touches"} \
     "Merge commit: $merge on $base." \
     "To revert: the Revert button on the PR's page opens a revert PR; or, on $base, $revert." >"$scratch/post"
-  if ! TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" post "$task" --file "$scratch/post" >/dev/null 2>"$scratch/post-error"; then
-    echo "team-merge: PR #$number is merged, but its post to the task's thread $thread failed ($(grep -m 1 . "$scratch/post-error" || echo "team post failed")); post this text with team post $task --file <its file>:" >&2
+  if post_to_thread "$scratch/post"; then
+    send_pictures "$before"
+  else
+    echo "team-merge: PR #$number is merged, but its post to the task's thread $thread failed ($(post_reason)); post this text with team post $task --file <its file>:" >&2
     cat "$scratch/post" >&2
+    say_pictures_unmade "$before"
   fi
 fi
 
