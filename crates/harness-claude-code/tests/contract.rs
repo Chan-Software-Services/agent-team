@@ -375,6 +375,19 @@ fn only_a_stop_s_own_result_that_succeeded_ends_a_background_call() {
     }
 }
 
+#[test]
+fn a_running_call_names_a_command_only_from_a_bash_call_s_text() {
+    let lines = [
+        started_call("toolu_1", "Bash", &json!({"command": CI_RUN})),
+        started_call("toolu_2", "Monitor", &json!({"command": CI_RUN})),
+        started_call("toolu_3", "Bash", &json!({"command": [CI_RUN]})),
+    ];
+    let running = running_calls(&lines, &[]);
+    assert_eq!(commands(&running), [Some(CI_RUN), None, None]);
+    let limits: Vec<_> = running.iter().map(|call| call.limit).collect();
+    assert_eq!(limits, [Some(StallLimit::CiRun), None, None]);
+}
+
 fn agent_result(id: &str, status: &str, agent: &str) -> Value {
     call_result(
         id,
