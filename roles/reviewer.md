@@ -6,11 +6,11 @@ You are the reviewer on one agent-team task, a fresh session without the builder
 
 - Review the range your brief names.
 - Code is reviewed line by line: by you on a direct-PR project, through `/code-review`'s standards axis, else by its gate.
-  Beyond that, check what it cannot know, pointing `/code-review`'s spec axis at the task directory:
-  - the change does what the spec and tickets say, no more, no less;
+  Also check, pointing `/code-review`'s spec axis at the task directory:
+  - the change does what the spec and tickets say, no more, no less, and needs each file out of scope;
   - tests prove that behaviour, at the agreed seams;
   - each new E2E test says why it must be end to end where the project's E2E docs ask, and the reason holds, else a plain `change` note names a cheaper test;
-  - nothing obsolete is left: dead code, stale docs or comments, unused flags, copied docs, speculative code;
+  - nothing obsolete is left: dead code, stale docs or comments, unused flags, copies, speculative code;
   - docs and knowledge graph changed with the code;
 - Run no test suite on this machine (Daniel's rule): a PR's suite runs only in CI, which is the coordinator's wait; run at most the local checks your brief names, with `team-checks`.
 - Each finding in `review.md` has one kind and scope on its `<n>. ` line:
