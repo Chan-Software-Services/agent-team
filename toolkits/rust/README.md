@@ -26,6 +26,7 @@ No MCP server: none of the read-only crate-docs servers is worth a pin (each bui
   A lookup made before a started rust-analyzer has loaded the workspace waits for that load, since rust-analyzer would answer it at once with nothing found; `documentSymbol`, which needs one file alone, does not wait.
   A lookup that cannot be answered fails with one plain line that says what to do.
   When the first load fails, as when a `Cargo.toml` does not parse, the line says so, and the next lookup starts rust-analyzer again, since a running one does not see the mended file; when a later load fails, rust-analyzer answers from the workspace it had.
+  In a session with no `Cargo.toml` in its directory or above it, rust-analyzer loads the project of each child directory, and one that does not load has the lookups in all of them refused with that line until it does.
   When the load outlasts the wait, the line says to make the lookup again, and to one asked after that it says to search the files' text instead; a rust-analyzer whose first load has not ended 30 minutes after its start is ended.
   It serves the `LSP` tool's definitions, references, types and symbols.
   Its pushed diagnostics are off (`"diagnostics": false`) and it runs no `cargo check` of its own (`checkOnSave` false), so the session's findings come from one place, the same compiler and clippy the check ends on, and the server never holds the build directory's lock against the session's own `cargo`.

@@ -19,9 +19,13 @@
 //   - The load outlasts the wait of 120 s, which leaves 120 s of the manifest's requestTimeout for
 //     the answer. The first time, the line says to make the lookup again; to one asked after that,
 //     before a first load has ended well, it says to search the files' text instead.
-//   - The first load fails, as when a Cargo.toml does not parse. rust-analyzer would find nothing
-//     from then on and not see the mended file, so it is ended, and the next lookup starts it
-//     again. One whose later load fails keeps the workspace it had, and goes on.
+//   - The first load fails, as when a Cargo.toml does not parse. With no workspace rust-analyzer
+//     would find nothing from then on and not see the mended file, so it is ended, and the next
+//     lookup starts it again. One whose later load fails keeps the workspace it had, and goes on.
+//     The limit: with no Cargo.toml in the session's directory or above it, rust-analyzer loads
+//     the project of each child directory and reports the same failure when only one of them does
+//     not load. The lookups in all of them are then refused until each one loads, though
+//     rust-analyzer alone would answer in those that did.
 //   - rust-analyzer ends by itself. The next lookup starts it again.
 // A rust-analyzer whose first load has not ended 30 minutes after its start is ended too.
 // When rust-analyzer ends before it has answered the session's own initialize request, so does
