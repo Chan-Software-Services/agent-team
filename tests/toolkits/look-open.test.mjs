@@ -151,7 +151,12 @@ test("look open: two directories are behind one link, and status and close say n
 
   const said = await host.look(["status"]);
   assert.match(said.stdout, /a prototype is open since .*options A, B, C1, C2/);
+  assert.match(said.stdout, /no option loaded yet/);
+  assert.doesNotMatch(said.stdout, /the last one loaded/);
   assert.ok(!said.stdout.includes(key) && !said.stderr.includes(key));
+  const loading = await fetch(`http://127.0.0.1:${port}/once?option=B`, { headers: { "look-key": key } });
+  assert.equal(loading.status, 200);
+  assert.match((await host.look(["status"])).stdout, /the last one loaded \d+ s ago/);
 
   const pid = host.running(LOOK_UNIT);
   const next = await host.look(["open", "--dir", first, "--dir", second]);
@@ -316,7 +321,8 @@ const listeners = (t, kind) => Promise.all(WAYS.map(async (way, index) => ({
 
 // Each engine with a profile of its own and its hints on, as a person's browser has them: a private
 // window acts on no hint. `lookedUp` reads the names that engine's own log says it looked up, once
-// it has closed; WebKit keeps no such log.
+// it has closed; WebKit keeps no such log. `notShown` are the ways whose control is not heard in it,
+// so the test cannot tell there whether the page holds them; any other control must be heard.
 const ENGINES = {
   chromium: {
     options: (profile) => ({
@@ -330,6 +336,7 @@ const ENGINES = {
         .filter(([name]) => /HOST_RESOLVER|DNS/.test(name)).map(([, type]) => type));
       return events.filter(({ type }) => lookups.has(type)).map((event) => JSON.stringify(event)).join("\n");
     },
+    notShown: ["a filter"],
   },
   firefox: {
     options: (profile) => ({
@@ -341,11 +348,19 @@ const ENGINES = {
     }),
     lookedUp: (profile) => readdirSync(profile).filter((file) => file.startsWith("names"))
       .map((file) => readFileSync(join(profile, file), "utf8")).join("\n"),
+    notShown: ["a filter", "a clip path", "a drawing's paint", "speculation rules"],
   },
-  webkit: { options: () => ({}), lookedUp: () => "" },
+  webkit: {
+    options: () => ({}),
+    lookedUp: () => "",
+    notShown: [
+      "a dns-prefetch hint", "a filter", "a clip path", "a drawing's paint", "a WebTransport",
+      "speculation rules",
+    ],
+  },
 };
 
-for (const [engine, { options, lookedUp }] of Object.entries(ENGINES)) {
+for (const [engine, { options, lookedUp, notShown }] of Object.entries(ENGINES)) {
   test(`open: in ${engine} a page of data reaches nothing from its frame`, { timeout: 180_000 }, async (t) => {
     const { available, reason } = await launchedDriver(engine, { headless: true }).available();
     if (!available) return lacking(t, reason);
@@ -397,14 +412,17 @@ for (const [engine, { options, lookedUp }] of Object.entries(ENGINES)) {
     await context.close();
 
     const names = lookedUp(profile);
+    const unheard = [];
     for (const [index, { name, heard, host }] of held.entries()) {
       assert.deepEqual([...heard], [], `${engine}: ${name} got out`);
       assert.ok(!names.includes(host), `${engine}: ${name} looked up a name`);
       const control = controls[index];
       const shown = [...control.heard, ...(names.includes(control.host) ? ["a name lookup"] : [])];
+      if (!shown.length && !notShown.includes(name)) unheard.push(name);
       t.diagnostic(`${engine}: ${name}: ${shown.length ? `held; the control: ${shown.join(", ")}` : "not shown here"}`);
     }
     if (engine === "webkit") t.diagnostic("webkit: a name lookup alone: not shown here");
+    assert.deepEqual(unheard, [], `${engine}: controls no longer heard`);
     const control = (name) => controls.find((way) => way.name === name);
     assert.ok(control("a picture").heard.has("a request"), "the controls are heard");
     if (engine !== "webkit") assert.ok(names.includes(control("a picture").host), "the log has the names");
