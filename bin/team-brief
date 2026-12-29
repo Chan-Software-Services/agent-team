@@ -532,10 +532,11 @@ elif ((${#ui_files[@]})); then
   values[ui]+=$'\n'"$ui_outside"$'\n'"$ui_rule"
 fi
 # What Daniel picked of how the screens look (look pick), as the target: a builder's item, with the
-# note its differences go in, a ticket's own by its number, since only that is copied back from a
-# ticket worktree; and a reviewer's, once an option is due (pick_due). A worktree other than the
-# plan's has only a copy of the pick, so a brief that needs one stops until the copy is right; what
-# look compare wrote is each project's own, and is not copied.
+# note its differences go in, a ticket's own by its number, since of the build notes a ticket
+# worktree's archive keeps only those named by its number are copied back; and a reviewer's, once an
+# option is due (pick_due). A worktree other than the plan's has only a copy of the pick, so a brief
+# that needs one stops until the copy is right; what look compare wrote is each project's own, and
+# is not copied.
 values[pick]='' pick_dir=${values[task_dir]}/pick
 case $template in
   builder-* | reviewer | rereview | verify)
