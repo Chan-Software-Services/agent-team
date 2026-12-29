@@ -409,13 +409,17 @@ def stow_answer:
 def park_role:
   .role // (if park_cause == "room" then first(.reason | strings | capture("session:(?<r>[a-z]+)") | .r) // null else null end);
 
+# The ticket an event's session was launched on, by the state's tickets, or null.
+def session_ticket($state):
+  if (.session | type) == "string" then $state.tickets[.session] else null end;
+
 # A park event's ticket in the state $state (lifecycle_start's fields tickets and ticket_worktrees):
 # the ticket of the launch its session names, a builder's in a ticket worktree, else for
 # team-worker's refusal, for room or for the week, of a brief brief-build-NN, or of team-next
 # --fill's relaunch brief brief-resume-build-NN (-<k> after it for a later one), while ticket NN's
 # worktree is open (the refused launch was that ticket's, into its worktree) NN, else null.
 def park_ticket($state):
-  (if (.session | type) == "string" then $state.tickets[.session] else null end)
+  session_ticket($state)
   // (if park_cause | IN("room", "limit") then first(.brief | strings | capture("^brief-(resume-)?build-(?<n>[0-9]{2})(-[0-9]+)?$") | .n
         | select(IN($state.ticket_worktrees[]; .))) // null
       else null end);
@@ -746,7 +750,7 @@ def lifecycle_step($e):
             session: ($e.session // null), ticket: ($e | park_ticket($state)), ask: ($e.ask // null),
             since: ($e.since // $e.ts), ts: $e.ts, i: $i, passed: false,
             builds: ({ticket: ($e | park_ticket($state)), brief: $e.brief} | launch_ticket)}]
-        | if $e | stow_answer then lifecycle_stow_answer($e.role; .tickets[$e.session // ""] // null; $e.session // null) else . end
+        | if $e | stow_answer then lifecycle_stow_answer($e.role; ($e | session_ticket($state)); $e.session // null) else . end
       elif $effect == "resume" then
         .parks |= map(select(lifecycle_resume_ends($e) | not))
         | if $e.brief != null then lifecycle_round else . end

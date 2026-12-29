@@ -829,6 +829,9 @@ EVENTS
     <<<"$delivered"$'\n'"$sent"$'\n''{"event": "launch", "role": "builder", "session": "b2"}'$'\n'"$sent")" '[["builder","b2"]]'
 }
 
+# The unfinished roles of a task whose events are the arguments.
+roles_after() { printf '%s\n' "$@" | unfinished_roles; }
+
 @test "a round is over, its builder no longer unfinished, once a merge leaves no open PR or a planner is launched to redesign" {
   local launch='{"event": "launch", "role": "builder", "session": "b1"}'
   local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
@@ -837,7 +840,6 @@ EVENTS
   local merged='{"event": "merged", "url": "https://github.com/o/r/pull/3"}'
   local merged_other='{"event": "merged", "url": "https://github.com/o/s/pull/4"}'
   local planner='{"event": "launch", "role": "planner", "session": "p1"}'
-  roles_after() { printf '%s\n' "$@" | unfinished_roles; }
   assert_equal "$(roles_after "$launch" "$pr" "$sent" "$merged")" '[]'
   assert_equal "$(roles_after "$launch" "$pr" "$sent" "${merged%\}}, \"phases_left\": [2]}")" '[]'
   # Another repository's PR still open keeps the round, until it merges too.
@@ -857,7 +859,6 @@ EVENTS
   local builder='{"event": "launch", "role": "builder", "session": "b1"}'
   local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
   local answer='{"event": "paused", "cause": "stow", "role": "builder", "session": "b1", "reason": "stow: half done"}'
-  roles_after() { printf '%s\n' "$@" | unfinished_roles; }
   local role
   for role in planner reviewer; do
     local launch="{\"event\": \"launch\", \"role\": \"$role\", \"session\": \"w1\"}"
@@ -881,6 +882,8 @@ EVENTS
   assert_equal "$(roles_after "$builder" "$pr" "${answer/builder/ops}")" '[]'
   assert_equal "$(roles_after "$builder" "$pr" "${answer/\"role\": \"builder\", /}")" '[]'
   assert_equal "$(roles_after "$answer")" '[]'
+  # An answer whose session is no name has no ticket, and fails nothing.
+  assert_equal "$(roles_after "$builder" "$pr" "${answer/\"b1\"/7}")" '["builder"]'
 }
 
 @test "of two ticket builders whose tickets are done, only the one that answers its STOW is unfinished, until its own ticket-done" {
