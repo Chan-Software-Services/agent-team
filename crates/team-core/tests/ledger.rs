@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use team_core::held::{Held, Text};
 use team_core::ledger::{
     self, Appended, Cut, LOCK, TAIL_BYTES, check, check_contract, check_lifecycle, compact,
     cut_torn, fold, last_event, lifecycle_from, task_events, written,
@@ -58,6 +59,12 @@ impl Home {
 
     fn ledger(&self) -> PathBuf {
         ledger::ledger_path(&self.home)
+    }
+
+    fn held(&self) -> Text {
+        Held::new(self.ledger())
+            .look(&self.platform)
+            .expect("the held ledger")
     }
 
     fn write(&self, text: &str) {
@@ -126,7 +133,9 @@ impl Home {
             .filter(|operation| {
                 matches!(
                     operation,
-                    Operation::Read { path } | Operation::ReadTail { path, .. } if *path == ledger
+                    Operation::Read { path }
+                        | Operation::ReadTail { path, .. }
+                        | Operation::ReadFrom { path, .. } if *path == ledger
                 )
             })
             .collect()
@@ -437,7 +446,11 @@ fn after_a_chained_last_line_only_the_tail_is_read() {
                 path: path.clone(),
                 max: TAIL_BYTES
             },
-            Operation::Read { path: path.clone() }
+            Operation::Read { path: path.clone() },
+            Operation::ReadFrom {
+                path: path.clone(),
+                from: 0
+            }
         ]
     );
     let first = home.platform.operations().len();
@@ -445,10 +458,16 @@ fn after_a_chained_last_line_only_the_tail_is_read() {
         .expect("appended");
     assert_eq!(
         home.ledger_reads_after(first),
-        vec![Operation::ReadTail {
-            path,
-            max: TAIL_BYTES
-        }]
+        vec![
+            Operation::ReadTail {
+                path: path.clone(),
+                max: TAIL_BYTES
+            },
+            Operation::ReadFrom {
+                path,
+                from: filler.len() as u64
+            }
+        ]
     );
     assert_eq!(chain::verify(home.text().as_bytes()), vec![]);
 }
@@ -474,7 +493,8 @@ fn a_chained_last_line_longer_than_the_tail_reads_the_whole_ledger() {
                 path: path.clone(),
                 max: TAIL_BYTES
             },
-            Operation::Read { path }
+            Operation::Read { path: path.clone() },
+            Operation::ReadFrom { path, from: 0 }
         ]
     );
     assert_eq!(chain::verify(home.text().as_bytes()), vec![]);
@@ -1284,7 +1304,7 @@ fn fold_gives_each_task_in_the_order_of_its_first_line() {
 fn task_events_gives_one_tasks_lines_in_ledger_order_and_none_with_no_ledger() {
     let home = Home::new();
     assert_eq!(
-        task_events(&home.platform, &home.ledger(), "T1").expect("no ledger"),
+        task_events(&home.held(), "T1").expect("no ledger"),
         Vec::<Value>::new()
     );
     let approved =
@@ -1296,17 +1316,14 @@ fn task_events_gives_one_tasks_lines_in_ledger_order_and_none_with_no_ledger() {
         .iter()
         .map(|line| serde_json::from_str(line).expect("JSON"))
         .collect();
+    assert_eq!(task_events(&home.held(), "T2").expect("T2's lines"), t2);
     assert_eq!(
-        task_events(&home.platform, &home.ledger(), "T2").expect("T2's lines"),
-        t2
-    );
-    assert_eq!(
-        task_events(&home.platform, &home.ledger(), "T3").expect("no lines"),
+        task_events(&home.held(), "T3").expect("no lines"),
         Vec::<Value>::new()
     );
     home.write("{\"task\":\"T1\",\"event\":\"x\",\"v\":4}\n");
     assert_eq!(
-        task_events(&home.platform, &home.ledger(), "T1")
+        task_events(&home.held(), "T1")
             .expect_err("a newer line")
             .class,
         Class::Unavailable
@@ -1314,16 +1331,16 @@ fn task_events_gives_one_tasks_lines_in_ledger_order_and_none_with_no_ledger() {
 }
 
 #[test]
-fn task_events_and_by_task_read_a_moved_repos_url_as_its_new_owners() {
+fn task_events_and_tasks_of_read_a_moved_repos_url_as_its_new_owners() {
     let home = Home::new();
     home.write(concat!(
         r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"pr","url":"https://github.com/chanjdaniel/agent-team/pull/7","head":"1111111"}"#,
         "\n"
     ));
     let new_owners = "https://github.com/Chan-Software-Services/agent-team/pull/7";
-    let events = task_events(&home.platform, &home.ledger(), "T1").expect("T1's lines");
+    let events = task_events(&home.held(), "T1").expect("T1's lines");
     assert_eq!(events[0]["url"], new_owners);
-    let tasks = ledger::by_task(&home.platform, &home.ledger()).expect("the tasks");
+    let tasks = ledger::tasks_of(home.text().as_bytes()).expect("the tasks");
     assert_eq!(tasks[0].0, "T1");
     assert_eq!(tasks[0].1[0]["url"], new_owners);
 }
@@ -1386,7 +1403,7 @@ fn last_event_gives_the_ledgers_latest_matching_line_over_every_task_and_none_wi
         }
     }
     assert_eq!(
-        last_event(&home.platform, &home.ledger(), answered("T2")).expect("no ledger"),
+        last_event(&home.held(), answered("T2")).expect("no ledger"),
         None
     );
     let first =
@@ -1395,18 +1412,18 @@ fn last_event_gives_the_ledgers_latest_matching_line_over_every_task_and_none_wi
         r#"{"ts":"2026-12-01T00:00:03Z","task":"T2","event":"answered","id":"b","answer":"2"}"#;
     home.write(&format!("{first}\n{QUEUED}\nnot json\n{second}\n{RAN}\n"));
     assert_eq!(
-        last_event(&home.platform, &home.ledger(), answered("T2")).expect("T2's answer"),
+        last_event(&home.held(), answered("T2")).expect("T2's answer"),
         Some(serde_json::from_str(second).expect("JSON"))
     );
     assert_eq!(
-        last_event(&home.platform, &home.ledger(), answered("T3")).expect("none"),
+        last_event(&home.held(), answered("T3")).expect("none"),
         None
     );
     home.write(&format!(
         "{first}\n{{\"task\":\"T1\",\"event\":\"x\",\"v\":4}}\n"
     ));
     assert_eq!(
-        last_event(&home.platform, &home.ledger(), answered("T2"))
+        last_event(&home.held(), answered("T2"))
             .expect_err("a newer line")
             .class,
         Class::Unavailable
