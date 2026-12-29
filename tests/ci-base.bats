@@ -139,7 +139,12 @@ checkout_state() {
   assert_contains "$stderr" "the checkout is shallow"
 }
 
-@test "a directory that is no checkout exits 1 with git's reason and no base" {
+@test "a HEAD with no commit, or a directory that is no checkout, exits 1 with git's reason and no base" {
+  git -C "${checkout:?}" update-ref -d HEAD
+  ci_base GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=dev
+  assert_equal "$status:$output" "1:"
+  assert_contains "$stderr" "fatal: bad revision 'HEAD'"
+  assert_contains "$stderr" "git could not read HEAD"
   rm -rf "${checkout:?}/.git"
   ci_base GITHUB_EVENT_NAME=workflow_dispatch
   assert_equal "$status:$output" "1:"
