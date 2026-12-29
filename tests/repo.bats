@@ -3128,7 +3128,7 @@ YAML
 @test "tests/run, the team-heavy lock it runs under, and servers/install, which its toolkit tests run, need no team home" {
   unset TEAM_HOME
   run -2 --separate-stderr "$REPO_ROOT/tests/run" nothing
-  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
+  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--files <file>] [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
   run -0 --separate-stderr "$REPO_ROOT/bin/team-heavy" run -- echo ran
   assert_equal "$output" ran
   run -2 --separate-stderr "$REPO_ROOT/servers/install" nothing
@@ -4173,10 +4173,10 @@ CASES
       print max - min, top }' <<<"$split")
   read -r spread heaviest <<<"$loads"
   ((spread <= heaviest)) || { echo "the shards differ by $spread, more than the heaviest file's $heaviest" >&2; return 1; }
-  for k in '--shard 0/3' '--shard 4/3' '--shard 1/0' '--shard 1/3x' '--list' '--shard' '--shard 1/3 --list x'; do
+  for k in '--shard 0/3' '--shard 4/3' '--shard 1/0' '--shard 1/3x' '--list' '--shard' '--shard 1/3 --list x' '--shard 1/3 --files' '--shard 1/3 --files x y' '--shard 1/3 --list --files x' '--files x'; do
     # shellcheck disable=SC2086 # each form splits into its words
     run -2 --separate-stderr "$REPO_ROOT/tests/run" bats $k
-    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
+    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--files <file>] [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
   done
   run -2 --separate-stderr "$REPO_ROOT/tests/run" toolkits --shard 1/3
   for k in '' 0 3x '3 4' 'update x' 'update 1 2' plan 'plan 0' 'plan x' 'plan 4 4' 'plan 4 --files' 'plan 4 --files a b' 'plan 4 --list a'; do
@@ -4505,6 +4505,111 @@ changed_rebase() {
   done
 }
 
+# A bats file runs the built Rust programs without naming a crate, so what they are built from, the
+# list bin/lib/teamd.sh holds for a stale build, reaches every file, and is read from there: an
+# entry added to it does too. A crate's own tests/ directory, which no program is built from, does
+# not, while a tests directory deeper in its sources does.
+@test "tests/run bats --changed reaches every file from what the Rust programs are built from, but not from a crate's own tests" {
+  local copy=$BATS_TEST_TMPDIR/copy path sources every
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  mkdir -p "$copy/crates/zzcrate/src/tests" "$copy/crates/zzcrate/tests" "$copy/crates-other" "$copy/zzsource"
+  rm "$copy/bin/lib/teamd.sh"
+  sed -E 's/^(_teamd_sources=\(.*)\)$/\1 zzsource)/' "$REPO_ROOT/bin/lib/teamd.sh" >"$copy/bin/lib/teamd.sh"
+  mapfile -t sources < <(bash -c 'source "$1" && printf "%s\n" "${_teamd_sources[@]}"' _ "$copy/bin/lib/teamd.sh")
+  [[ " ${sources[*]} " == *" crates "*" zzsource "* ]]
+  changed_rebase "$copy"
+  every=$(cd "$copy" && printf '%s\n' tests/*.bats | LC_ALL=C sort)
+  for path in "${sources[@]}" crates/zzcrate/src/lib.rs crates/zzcrate/src/tests/deep.rs crates/zzcrate/build.rs; do
+    [[ ! -d $copy/$path ]] || path+=/zznew
+    # A new file takes the place of one of bin/, which is a link to the shared copy.
+    rm -f "$copy/$path"
+    echo '# changed' >"$copy/$path"
+    run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
+    assert_equal "$path: $output" "$path: $every"
+    rm "$copy/$path"
+    git -C "${copy:?}" checkout -q -- .
+  done
+  for path in crates/zzcrate/tests/api.rs crates-other/lib.rs; do
+    echo '// changed' >"$copy/$path"
+    run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
+    assert_equal "$path: $output" "$path: tests/repo.bats"
+    rm "$copy/$path"
+  done
+}
+
+# What says how CI runs the suite reaches every file, as tests/run and tests/shards do.
+@test "tests/run bats --changed reaches every file from CI's workflow and from tests/ci-base, not from another workflow" {
+  local copy=$BATS_TEST_TMPDIR/copy path
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  mkdir -p "$copy/.github/workflows"
+  for path in .github/workflows/ci.yml tests/ci-base; do
+    echo '# changed' >"$copy/$path"
+    run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
+    assert_equal "$path: $output" "$path: $(cd "$copy" && printf '%s\n' tests/*.bats | LC_ALL=C sort)"
+    rm "$copy/$path"
+  done
+  echo '# changed' >"$copy/.github/workflows/other.yml"
+  run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
+  assert_equal "$output" tests/repo.bats
+}
+
+# A list given to the shards is split as the whole suite is, so its files land in the shards that
+# tests/shards gives them, however the list orders or repeats them.
+@test "tests/run bats --shard --files runs its shard's files of the list, the shards' lists together the list, each file once" {
+  local copy=$BATS_TEST_TMPDIR/copy k split lists='' list=$BATS_TEST_TMPDIR/picked mine
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  # The last line has no newline.
+  printf 'tests/repo.bats\ntests/other.bats\ntests/names-alpha.bats\ntests/repo.bats\ntests/team-zzbeta.bats' >"$list"
+  split=$("$copy/tests/shards" 2)
+  for k in 1 2; do
+    mine=$(awk -F'\t' -v k="$k" '$1 == k { print $3 }' <<<"$split" | grep -xE 'tests/(repo|other|names-alpha|team-zzbeta)\.bats')
+    run -0 --separate-stderr "$copy/tests/run" bats --shard "$k/2" --files "$list" --list
+    assert_equal "$output" "$mine"
+    lists+=$output$'\n'
+    [[ ! -e $STUB_CALLS/bats-ran ]]
+    TEAM_JOBS=2 run -0 --separate-stderr "$copy/tests/run" bats --shard "$k/2" --files "$list"
+    assert_contains "$output" "bats: $(wc -l <<<"$mine") tests passed; 0 of $(wc -l <<<"$mine") files failed"
+    assert_equal "$(LC_ALL=C sort "$STUB_CALLS/bats-ran")" "$(LC_ALL=C sort <<<"${mine//tests\//}")"
+    rm "$STUB_CALLS/bats-ran"
+  done
+  assert_equal "$(LC_ALL=C sort <<<"${lists%$'\n'}")" $'tests/names-alpha.bats\ntests/other.bats\ntests/repo.bats\ntests/team-zzbeta.bats'
+
+  # A shard with none of the list's files, the list counting each once, and an empty list.
+  printf 'tests/repo.bats\ntests/repo.bats\n' >"$list"
+  k=$(awk -F'\t' '$3 == "tests/repo.bats" { print 3 - $1 }' <<<"$split")
+  run -0 --separate-stderr "$copy/tests/run" bats --shard "$k/2" --files "$list" --list
+  assert_equal "$output" ""
+  run -0 --separate-stderr "$copy/tests/run" bats --shard "$k/2" --files "$list"
+  assert_equal "$(head -n 1 <<<"$output")" "bats: shard $k/2 has none of the 1 files listed"
+  : >"$list"
+  run -0 --separate-stderr "$copy/tests/run" bats --shard 1/2 --files "$list"
+  assert_equal "$(head -n 1 <<<"$output")" "bats: shard 1/2 has none of the 0 files listed"
+  [[ ! -e $STUB_CALLS/bats-ran ]]
+}
+
+@test "tests/run bats --shard --files refuses a list it cannot read, or a line that is no bats file of the checkout, and runs none" {
+  local copy=$BATS_TEST_TMPDIR/copy list=$BATS_TEST_TMPDIR/picked line
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  echo '@test "hidden" { true; }' >"$copy/tests/.hidden.bats"
+  for line in "$BATS_TEST_TMPDIR/none" "$BATS_TEST_TMPDIR"; do
+    run -1 --separate-stderr "$copy/tests/run" bats --shard 1/1 --files "$line"
+    assert_equal "$stderr" "run: cannot read the list of files $line"
+  done
+  for line in tests/none.bats repo.bats tests/run tests/../tests/repo.bats "$copy/tests/repo.bats" ' tests/repo.bats' tests/.hidden.bats ''; do
+    printf 'tests/repo.bats\n%s\ntests/other.bats\n' "$line" >"$list"
+    run -1 --separate-stderr "$copy/tests/run" bats --shard 1/1 --files "$list"
+    assert_equal "$stderr" "run: line 2 of $list is no tests/<name>.bats of $copy: '$line'"
+    assert_equal "$output" ""
+  done
+  run -1 --separate-stderr "$copy/tests/run" bats --shard 1/1 --files "$list" --list
+  assert_equal "$output" ""
+  [[ ! -e $STUB_CALLS/bats-ran ]]
+}
+
 # The tools' lock and its jq module, which the library does not read, reach the files naming them
 # and those of the files under bin/ that do, not every file. Each of the two names the other, so
 # either reaches the files naming one of them.
@@ -4638,7 +4743,7 @@ tests/repo.bats"
     run -2 --separate-stderr "$copy/tests/run" bats --changed $k
   done
   run -2 --separate-stderr "$copy/tests/run" bats --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--files <file>] [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
   run -2 --separate-stderr "$copy/tests/run" bats --shard 1/3 --changed
   run -1 --separate-stderr "$copy/tests/run" bats --changed --list
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run bats --changed <base>)"
@@ -4997,7 +5102,7 @@ SH
     run -2 --separate-stderr "$copy/tests/run" shellcheck $k
   done
   run -2 --separate-stderr "$copy/tests/run" shellcheck --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--files <file>] [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
   run -1 --separate-stderr "$copy/tests/run" shellcheck --changed
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run shellcheck --changed <base>)"
   [[ ! -e $STUB_CALLS/shellcheck.log ]]
@@ -5059,6 +5164,43 @@ limits_checkout() {
   link_shared tests-shards "$REPO_ROOT/tests/shards" "$1/tests/shards"
   link_shared bats-core "$REPO_ROOT/tests/vendor/bats-core" "$1/tests/vendor/bats-core"
   cp "$REPO_ROOT/tests/timings.tsv" "$1/tests/timings.tsv"
+}
+
+# TESTS_CHANGED_FILES is the list --changed would give, so a failure it lacks is one --changed would
+# have missed. It is a count and no check: the run passes and fails as without it. environ.bats
+# prints its environment through a failure, listed so that it gets no line of its own.
+@test "tests/run names each failed bats file that TESTS_CHANGED_FILES does not list, annotated under GitHub Actions, and no exit code or test sees it" {
+  local copy=$BATS_TEST_TMPDIR/copy list=$BATS_TEST_TMPDIR/changed text
+  unset TEAM_HOME GITHUB_ACTIONS TESTS_CHANGED_FILES
+  limits_checkout "$copy"
+  echo '@test "quick" { true; }' >"$copy/tests/quick.bats"
+  echo '@test "missed" { false; }' >"$copy/tests/missed.bats"
+  echo '@test "environ" { env | sed "s/^/env: /"; false; }' >"$copy/tests/environ.bats"
+  printf 'tests/repo.bats\ntests/environ.bats' >"$list"
+  text='tests/missed.bats failed, and --changed would have left it out'
+
+  TEAM_JOBS=3 TESTS_CHANGED_FILES=$list run -1 --separate-stderr "$copy/tests/run" bats
+  assert_equal "$(grep 'left it out' <<<"$output")" "$text"
+  assert_contains "$output" "bats: 1 tests passed; 2 of 3 files failed"
+  assert_contains "$output" "env: TEAM_JOBS=3"
+  [[ $output != *"env: TESTS_CHANGED_FILES"* ]]
+  GITHUB_ACTIONS=true TESTS_CHANGED_FILES=$list run -1 --separate-stderr "$copy/tests/run" bats --shard 1/1
+  assert_equal "$(grep 'left it out' <<<"$output")" "::warning title=bats file left out::$text"
+
+  # A list that cannot be read is one warning, on a run that fails and on one that passes.
+  text="tests/run: cannot read TESTS_CHANGED_FILES, $list.none, so no failed file is held to it"
+  TESTS_CHANGED_FILES=$list.none run -1 --separate-stderr "$copy/tests/run" bats
+  assert_equal "$(grep -E 'TESTS_CHANGED_FILES|left it out' <<<"$output")" "$text"
+  rm "$copy/tests/missed.bats" "$copy/tests/environ.bats"
+  GITHUB_ACTIONS=true TESTS_CHANGED_FILES=$list.none run -0 --separate-stderr "$copy/tests/run" bats
+  assert_equal "$(grep -E 'TESTS_CHANGED_FILES|left it out' <<<"$output")" "::warning title=bats file left out::$text"
+
+  # A passing file that is not on the list gets no line, nor does a run without the variable.
+  TESTS_CHANGED_FILES=$list run -0 --separate-stderr "$copy/tests/run" bats
+  [[ $output != *"left it out"* ]]
+  echo '@test "missed" { false; }' >"$copy/tests/missed.bats"
+  run -1 --separate-stderr "$copy/tests/run" bats
+  [[ $output != *"left it out"* && $output != *TESTS_CHANGED_FILES* ]]
 }
 
 @test "tests/run fails a bats test past TESTS_TEST_SECONDS by its name and the limit, and the other tests of its file still run" {
