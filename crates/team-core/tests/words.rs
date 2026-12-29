@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use team_core::held::Text;
 use team_core::replay::replay;
-use team_core::words::{Found, InForce, Skipped, Words, in_force};
+use team_core::words::{Found, InForce, Skipped, Words};
 use team_model::ids::DoorRef;
 use team_model::verify::ReadKind;
 use team_model::word::{WordInput, WordState};
@@ -32,6 +33,14 @@ fn replayed(tasks: &[(String, Vec<Value>)]) -> Words {
     let replayed = replay(ledger.as_bytes()).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(replayed.report.unreadable, Vec::new());
     replayed.words.as_ref().clone()
+}
+
+fn in_force(tasks: &[(String, Vec<Value>)], replayed: &Words) -> Found {
+    let mut found = Found::default();
+    for (task, events) in tasks {
+        found.add(task, events, replayed);
+    }
+    found
 }
 
 fn found(tasks: &[(String, Vec<Value>)]) -> Found {
@@ -464,25 +473,22 @@ fn words_caught_up_fold_the_lines_past_the_snapshot_or_all_lines_when_the_ledger
         "word-voided",
         json!({"word": "merge-approved/T3/201", "reason": "edited"}),
     ));
-    let bytes = |events: &[Value]| -> Vec<u8> {
-        events
-            .iter()
-            .map(|event| format!("{event}\n"))
-            .collect::<String>()
-            .into_bytes()
+    let text = |events: &[Value]| -> Text {
+        let lines: String = events.iter().map(|event| format!("{event}\n")).collect();
+        Text::of(lines.as_bytes())
     };
     let word = held(&[("T3".to_owned(), logged.clone())])[0].word.clone();
     let state = |words: &Words| words.get(&word).map(|held| held.state);
     let before = Arc::new(replayed(&[("T3".to_owned(), logged.clone())]));
     let after = Arc::new(replayed(&[("T3".to_owned(), voided.clone())]));
 
-    let unchanged = Words::caught_up(&before, 2, &bytes(&logged));
+    let unchanged = Words::caught_up(&before, 2, &text(&logged));
     assert!(Arc::ptr_eq(&unchanged, &before), "nothing new is folded");
-    let caught = Words::caught_up(&before, 2, &bytes(&voided));
+    let caught = Words::caught_up(&before, 2, &text(&voided));
     assert_eq!(state(&caught), Some(WordState::Voided));
     assert!(caught.next(&word, WordInput::Void).is_err());
     assert_eq!(state(&before), Some(WordState::Logged));
     assert!(before.next(&word, WordInput::Void).is_ok());
-    let shorter = Words::caught_up(&after, 3, &bytes(&logged));
+    let shorter = Words::caught_up(&after, 3, &text(&logged));
     assert_eq!(state(&shorter), Some(WordState::Logged));
 }

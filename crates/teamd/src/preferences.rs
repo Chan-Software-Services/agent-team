@@ -8,9 +8,9 @@ use team_api::wire::{
     PreferenceSettleAnswer, PreferenceSettleRequest, PushDue,
 };
 use team_core::fence::{self, Holds};
+use team_core::items;
 use team_core::preferences::{self, Entry, Preferences};
 use team_core::writer::{Batch, Batched, Writer};
-use team_core::{items, ledger};
 use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::event::PreferenceState;
 use team_model::ids::{ActKey, AskId, DoorRef, TEAM_TASK, TaskId, Ts};
@@ -470,8 +470,8 @@ fn alone(
     id: &AskId,
     written: &Ts,
 ) -> Result<(), Error> {
-    let bytes = ledger::read_ledger(platform, &ledger::ledger_path(writer.home()))?;
-    let Some((other_task, other)) = preferences::other_ask(&bytes, written, task, id.as_str())?
+    let text = writer.held().present(platform)?;
+    let Some((other_task, other)) = preferences::other_ask(&text, written, task, id.as_str())?
     else {
         return Ok(());
     };

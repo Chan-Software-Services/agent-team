@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::Value;
 use team_model::canonical::as_read;
-use team_model::chain::{self, Break};
+use team_model::chain::{self, Break, Verifier};
 use team_model::contract::CONTRACT;
 use team_model::effect::{EffectInput, EffectKey, EffectKind, Effects};
 use team_model::error::Error;
@@ -84,6 +84,7 @@ impl Report {
 pub struct Replay {
     pub report: Report,
     pub prev: String,
+    chain: Verifier,
     pub effects: Arc<Effects>,
     pub effect_tasks: HashMap<EffectKey, String>,
     pub plans: HashMap<String, Plan>,
@@ -125,6 +126,7 @@ impl Replay {
                 unreadable: Vec::new(),
             },
             prev: chain::prev(b""),
+            chain: Verifier::new(),
             effects: Arc::new(Effects::new()),
             effect_tasks: HashMap::new(),
             plans: HashMap::new(),
@@ -154,12 +156,17 @@ impl Replay {
     pub fn fold_line(&mut self, line: &[u8]) -> Result<(), Error> {
         self.report.total += 1;
         let number = self.report.total;
-        match serde_json::from_slice::<Value>(line) {
-            Ok(value) => {
-                not_newer(usize::try_from(number).unwrap_or(usize::MAX), &value)?;
-                self.fold(number, &value);
-            }
-            Err(_) => self.note_unreadable(number, NOT_JSON.to_owned()),
+        let parsed = serde_json::from_slice::<Value>(line).ok();
+        if let Some(value) = &parsed {
+            not_newer(usize::try_from(number).unwrap_or(usize::MAX), value)?;
+        }
+        self.report
+            .breaks
+            .extend(self.chain.step(line, parsed.as_ref()));
+        self.chain.prev().clone_into(&mut self.prev);
+        match &parsed {
+            Some(value) => self.fold(number, value),
+            None => self.note_unreadable(number, NOT_JSON.to_owned()),
         }
         Ok(())
     }
@@ -326,12 +333,14 @@ fn answered(task: &str, kind: &str) -> Appended {
 
 pub fn replay(ledger: &[u8]) -> Result<Replay, Error> {
     torn(ledger)?;
+    replay_lines(chain::lines(ledger))
+}
+
+pub fn replay_lines<'l>(lines: impl Iterator<Item = &'l [u8]>) -> Result<Replay, Error> {
     let mut replayed = Replay::empty();
-    for line in chain::lines(ledger) {
+    for line in lines {
         replayed.fold_line(line)?;
     }
-    replayed.report.breaks = chain::verify(ledger);
-    replayed.prev = chain::prev(ledger);
     Ok(replayed)
 }
 

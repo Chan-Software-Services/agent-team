@@ -2,15 +2,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde_json::{Map, Value, json};
-use team_model::chain;
 use team_model::error::Error;
 use team_model::event::{Event, EventKind, Preference, PreferenceState};
 use team_model::ids::{DoorRef, TEAM_TASK, TaskId, Ts};
 use team_model::lifecycle::{Status, TABLE};
 use team_model::preference::{Content, Listed, PreferenceId, Proposal, SET_ENTRIES, Verdict};
 
-use crate::ledger::tasks_of;
-use crate::replay::replay;
+use crate::held::Text;
+use crate::ledger::task_events;
+use crate::replay::replay_lines;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -274,16 +274,16 @@ pub fn settled_line(ts: &Ts, change: Change, message: &DoorRef) -> Value {
 }
 
 pub fn other_ask(
-    ledger: &[u8],
+    ledger: &Text,
     at: &Ts,
     asking: &TaskId,
     id: &str,
 ) -> Result<Option<(TaskId, String)>, Error> {
-    let until: Vec<u8> = chain::lines(ledger)
-        .filter(|line| written_by(line, at))
-        .flat_map(|line| line.iter().copied().chain(*b"\n"))
-        .collect();
-    let team = replay(&until)?
+    let until = ledger
+        .all()
+        .map(|(_, line)| line)
+        .filter(|line| written_by(line, at));
+    let team = replay_lines(until)?
         .owes
         .team_ask_ids()
         .into_iter()
@@ -292,8 +292,15 @@ pub fn other_ask(
     if team.is_some() {
         return Ok(team);
     }
-    for (task, events) in tasks_of(&until)? {
+    for task in ledger.tasks() {
         if task == TEAM_TASK {
+            continue;
+        }
+        let events: Vec<Value> = task_events(ledger, &task)?
+            .into_iter()
+            .filter(|event| dated_by(event, at))
+            .collect();
+        if events.is_empty() {
             continue;
         }
         let state = TABLE.fold(&events);
@@ -314,13 +321,12 @@ pub fn other_ask(
 }
 
 fn written_by(line: &[u8], at: &Ts) -> bool {
-    serde_json::from_slice::<Value>(line)
-        .ok()
-        .and_then(|event| {
-            event
-                .get("ts")
-                .and_then(Value::as_str)
-                .map(|ts| ts <= at.as_str())
-        })
-        .unwrap_or(true)
+    serde_json::from_slice::<Value>(line).map_or(true, |event| dated_by(&event, at))
+}
+
+fn dated_by(event: &Value, at: &Ts) -> bool {
+    event
+        .get("ts")
+        .and_then(Value::as_str)
+        .is_none_or(|ts| ts <= at.as_str())
 }

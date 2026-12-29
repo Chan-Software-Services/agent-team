@@ -9,6 +9,7 @@ pub mod door_post;
 pub mod effects;
 pub mod fence;
 pub mod findings;
+pub mod held;
 pub mod installed;
 pub mod items;
 pub mod lease;
