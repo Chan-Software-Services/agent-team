@@ -162,7 +162,7 @@ describe("the rust toolkit's language server", { concurrency: 4 }, () => {
     await assert.rejects(hover(), { message: again });
     await until("the end of the server that does not load", () => !alive(stuck));
     await assert.rejects(hover(), { message: again });
-    assert.equal(starts().length, 2);
+    await until("the second server's start", () => starts().length === 2);
   });
 
   test("says in one line that the server ended before its answer, and serves the next lookup", async (t) => {
