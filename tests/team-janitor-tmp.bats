@@ -968,7 +968,7 @@ removed today: 0"
 
 @test "team-janitor tmp status answers for a /tmp whose entries overfill a pipe" {
   local entry pad
-  # 500 empty entries under names of 200 characters: the sorted sizes and names are over the
+  # 500 empty entries under names of over 200 characters: the sorted sizes and names are over the
   # 64 KiB a pipe holds, so a reader that stopped after five lines would kill the sort.
   printf -v pad '%0200d' 0
   touch "$TMP_ROOT/$pad-"{1..500}
