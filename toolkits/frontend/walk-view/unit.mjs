@@ -5,7 +5,8 @@
 //   const unit = userUnit({ name, what, properties, passed, prefix });
 //                            `what` is what a failure calls it, `passed` names what the unit gets
 //                            of the caller's environment, since the user manager's is not the
-//                            caller's, and `prefix` is what its program begins a line with
+//                            caller's, and `prefix` is what its program begins an error line
+//                            with, cut from its last words
 //   await unit.runs(env)     whether it runs, starting and stopping included
 //   await unit.start(env, command, { answer, taken, waitMs })
 //                            starts `command`, and gives what `answer()` first gives that is not
