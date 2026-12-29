@@ -79,6 +79,12 @@ def first_seen($readings):
   reduce $readings[] as $r ({}; ($r.at | fromdateiso8601) as $at
     | reduce ($r.tasks // [] | .[] | .sessions[]? | .id) as $id (.; .[$id] //= $at));
 
+# What status and admit take from the readings file's lines <lines> (stored_readings'), parsed once:
+# {reading (the newest, or null), seen (first_seen's), stacks (whether any holds a running stack)}.
+def capacity_samples($lines):
+  ($lines | stored_readings | .readings) as $stored
+  | {reading: ($stored[-1] // null), seen: first_seen($stored), stacks: any($stored[]; .stacks // [] | length > 0)};
+
 # The gate stacks the stored readings <readings> (stored_readings' readings, oldest first) show
 # idle at the time <now> (seconds), for team-stack sweep: when the newest reading is at most 10
 # minutes old, each gate stack of it with in_use false, as {name, since}, since the time (its at)
@@ -761,6 +767,25 @@ def stopped_admissions($sessions; $read_at):
   map(select((.launched | fromdateiso8601) <= $read_at - 60)
       | select(.session as $s | any($sessions[]; .id == $s or ((.sessionId // "") | startswith($s))) | not));
 
+# admitted.json's entries that still reserve at the time $now (admission_kept's), from that file's
+# text (the input): one that is not a JSON array is read as none.
+def admissions_kept($now):
+  (try fromjson catch null) | if type == "array" then . else [] end
+  | map(select(type == "object" and (try (.at | fromdateiso8601) catch null) != null
+               and (.kind | type == "string") and (.bytes | type == "number") and admission_kept($now)));
+
+# The kept admissions (the input) as capacity_reservations takes them, {admitted, freed}: each
+# session admission whose launch is among $launches gets that launch's session (session), so a
+# reading that holds the session reserves it as that admission; then each one stopped_admissions
+# names of the session list $sessions, read at $read_at, is dropped and its session named in freed,
+# since the stored reading may still hold it. With no session list ($sessions null) none is dropped.
+def released_admissions($launches; $sessions; $read_at):
+  admission_launches($launches) as $pairs
+  | (reduce $pairs[] as $p (.; .[$p.i].session = $p.session)) as $paired
+  | (if $sessions == null then [] else $pairs | stopped_admissions($sessions; $read_at) end) as $stopped
+  | {admitted: [$paired | to_entries[] | select(.key | IN($stopped[].i) | not) | .value],
+     freed: [$stopped[].session]};
+
 # The bytes of one largest test run, from the estimates <costs> (capacity_costs' array) and the
 # settings <s>: the largest estimate among the test kinds of the last 20 test cost lines
 # (recent_test), test_gib with none.
@@ -784,15 +809,15 @@ def run_room($test):
     end;
 
 # What the team's live work reserves, from $in: {reading (the newest, or null), readings (the stored
-# ones, the newest included, oldest first), costs (capacity_costs' array), settings, runs (the run
-# table's entries now, as runs_list prints them), admitted (capacity/admitted.json's entries, a
-# session admission with session, its launch's session, once team-capacity's
-# release_stopped_admissions has paired it), now (seconds), freed (the ids of sessions the asker
+# ones, the newest included, oldest first) or seen (first_seen's of those), costs (capacity_costs'
+# array), settings, runs (the run table's entries now, as runs_list prints them), admitted
+# (capacity/admitted.json's entries, a session admission with session, its launch's session, once
+# released_admissions has paired it), now (seconds), freed (the ids of sessions the asker
 # stopped since the reading, left out; [] or null for none)}, as [{part, kind, task, name,
 # estimate_bytes, use_bytes, bytes}], part one of reserved_parts:
 #   sessions_use: each live team session of the reading, at its use, its kind's estimate beside it;
 #   admissions: each admission of the last 10 minutes but a heavy run's (one left from before the
-#   run table), a stopped session's already left out of admitted by release_stopped_admissions,
+#   run table), a stopped session's already left out of admitted by released_admissions,
 #   whose session or stack the reading does not hold yet, at its estimate (admitted: its time).
 #   The reading holds an admission's session when it holds the one its launch names (session) or,
 #   with no launch logged, a session of its kind and task that no admission's launch names and
@@ -832,7 +857,7 @@ def capacity_reservations($in):
   # The admissions with no launch logged that the reading holds already, as their indexes in
   # $kept. An older admission can take every session a newer one can, so giving the newest theirs
   # first holds as many as can be held.
-  | first_seen($in.readings) as $seen
+  | ($in.seen // first_seen($in.readings)) as $seen
   | [$live[] | select($named[.name] | not) | {key: "\(.kind) \(.task)", seen: $seen[.name]}] as $unnamed
   | (reduce ($kept | to_entries | map(select(.value.session == null))
              | sort_by(.value.at | fromdateiso8601 | -.))[] as $a
@@ -1024,13 +1049,13 @@ def capacity_costs_object($in):
 
 # team-capacity status --json's object (team-capacity/1) from $in: {given, machine ("" for none),
 # level (level_current's), costs (capacity_costs' array), runs (the run table's entries),
-# admitted (the admissions kept), readings (readings.jsonl's lines, an array of strings), now,
-# freed (session ids)}.
+# admitted (the admissions kept), readings (readings.jsonl's lines, an array of strings) or samples
+# (capacity_samples' of those), now, freed (session ids)}.
 def capacity_status_object($in):
-  ($in.readings | stored_readings | .readings) as $stored
-  | ($stored[-1] // null) as $r
+  ($in.samples // capacity_samples($in.readings)) as $samples
+  | $samples.reading as $r
   | ($in.given | capacity_settings) as $s
-  | capacity_reservations({reading: $r, readings: $stored, costs: $in.costs, settings: $s, runs: $in.runs,
+  | capacity_reservations({reading: $r, seen: $samples.seen, costs: $in.costs, settings: $s, runs: $in.runs,
                            admitted: $in.admitted, now: $in.now, freed: $in.freed}) as $items
   | reserved_split($items) as $split
   | {schema: "team-capacity/1", machine: ($in.machine | select(. != "") // null), settings: $s,

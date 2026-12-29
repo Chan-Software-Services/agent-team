@@ -3498,13 +3498,15 @@ $second"
 @test "admit, with or without --dry-run, exits 75 naming capacity.lock when it stays held 2 minutes, printing no id and keeping no admission" {
   # The wait for capacity.lock running out, as flock -w 120 ends after 2 minutes.
   fails_on_call flock 120
+  # With no stored reading one is tried before the lock, and its failure is said above the refusal,
+  # whose line callers read as the last.
   run_bin -75 --separate-stderr team-capacity admit --kind session:builder
   assert_equal "$output" ""
-  assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
+  assert_equal "${stderr_lines[-1]}" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
   run_bin -75 --separate-stderr team-capacity admit --kind session:builder --dry-run
   assert_equal "$output" ""
-  assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
+  assert_equal "${stderr_lines[-1]}" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
   # status and plan wait for it too, to read the run table, once there is one.
   mkdir -p "$HOME/.local/state/agent-team/capacity/runs"
@@ -3617,25 +3619,51 @@ admit_behind_the_lock() {
   [[ ! -e $STUB_FIXTURES/building ]]
 }
 
-@test "admit: a stack first read while it waits for capacity.lock has the registry read with the lock let go" {
-  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  level full
+@test "admit: of two at once with room for one, one alone is admitted, also when it wrote between the other's reading and its lock" {
+  local at go rc=0
+  at=$(printf %q "$STUB_FIXTURES/at-the-lock")
+  go=$(printf %q "$STUB_FIXTURES/go")
+  # The first to reach for the lock, all it reads before it read, waits there for the test.
+  shadow flock "if [[ \$* == '-w 120 '* && ! -e $at ]]; then
+    : >$at; while [[ -e $at && ! -e $go ]]; do sleep 0.1; done; fi"
+  # 20 GiB of budget: room for one stack of 15 GiB.
   team_reading 8
-  checkout_team
-  stand_in_build
-  : >"$STUB_FIXTURES/build-go"
-  admit_behind_the_lock --kind session:builder
-  # The reading that took place meanwhile holds a running stack, and the binary is gone, so the
-  # registry it now needs takes a build.
+  level full
+  guard_sandbox
+  "$REPO_ROOT/bin/team-capacity" admit --kind stack:other --task T9 --seed-bytes $((15 * GIB)) \
+    >"$BATS_TEST_TMPDIR/first" 2>&1 3>&- &
+  local first=$!
+  echo "$first" >>"$BATS_TEST_TMPDIR/sleepers"
+  wait_for_condition --alive "$first" 30 "the first admission to reach for the lock" test -e "$STUB_FIXTURES/at-the-lock"
+  run_bin -0 team-capacity admit --kind stack:other --task T8 --seed-bytes $((15 * GIB))
+  : >"$STUB_FIXTURES/go"
+  wait "$first" || rc=$?
+  assert_equal 75 "$rc"
+  assert_contains "$(<"$BATS_TEST_TMPDIR/first")" "no room for stack:other at full (90%): 15.0 GiB of 20.0 GiB reserved"
+  assert_equal '["T8"]' "$(jq -c 'map(.task)' "$STATE_DIR/admitted.json")"
+}
+
+@test "admit: one that holds capacity.lock past its bound lets it go, keeps no admission and says to try again, and a second goes on" {
+  local stalled rc=0
+  stalled=$(printf %q "$STUB_FIXTURES/stalled")
+  # The first decision made under the lock stalls, as one does whose jq gets no CPU.
+  shadow jq "if [[ \$* == *'capacity_admit(\$status'* && ! -e $stalled ]]; then
+    : >$stalled; while [[ -e $stalled ]]; do sleep 0.2; done; fi"
   busy_reading
-  echo "{\"limits\": {\"conventioner\": $((3 * GIB))}}" >"$STATE_DIR/live.json"
-  rm "$REPO_ROOT/target/release/team"
-  flock -u "$HELD"
-  wait "$BEHIND"
-  [[ -e $STUB_FIXTURES/building && ! -e $STUB_FIXTURES/built-under-lock ]]
-  # The stack is reserved at its 3 GiB estimate, above the 2 GiB it uses.
-  assert_contains "$(<"$BATS_TEST_TMPDIR/behind")" "of 20.0 GiB reserved"
-  assert_equal "$(reserved_items | grep '"stacks"')" '["stacks","stack:conventioner","T7",3]'
+  level full
+  guard_sandbox
+  env TEAM_CAPACITY_LOCK_SECONDS=10 "$REPO_ROOT/bin/team-capacity" admit --kind session:builder \
+    >"$BATS_TEST_TMPDIR/first" 2>&1 3>&- &
+  local first=$!
+  echo "$first" >>"$BATS_TEST_TMPDIR/sleepers"
+  wait_for_condition --alive "$first" 30 "the first admission to stall" test -e "$STUB_FIXTURES/stalled"
+  run -0 timeout 60 "$REPO_ROOT/bin/team-capacity" admit --kind session:builder
+  assert_contains "$output" "admitted session:builder at full (90%): "
+  wait "$first" || rc=$?
+  assert_equal 75 "$rc"
+  assert_contains "$(<"$BATS_TEST_TMPDIR/first")" \
+    "team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of 10 s; nothing was admitted, try again"
+  assert_equal 1 "$(jq length "$STATE_DIR/admitted.json")"
 }
 
 @test "no program an admission starts keeps capacity.lock, nor one team-heavy starts to write its run's entry" {
