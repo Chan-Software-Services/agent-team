@@ -9,7 +9,7 @@ On Linux `/tmp` is often a memory file system (tmpfs), and on home-pc systemd ho
 
 - The sweep reads three roots, `/tmp`, `/var/tmp` and `~/.cache/agent-team/sessions` (the tool caches, below), each resolved once with `realpath` (on macOS `/tmp` is a link to `/private/tmp`); a root that is missing is skipped.
 - Nothing outside them is ever removed: on macOS the per-user `TMPDIR` under `/var/folders` is left to macOS, which clears it itself.
-- A candidate is an entry directly under a root, or directly inside a session tmp (below); the sweep reads no deeper.
+- A candidate is an entry directly under a root, or directly inside a session tmp (below); the sweep reads no deeper, but for the age of an open task's `cache/`.
 
 ## What is removed
 
@@ -65,7 +65,13 @@ A further exception takes its own reason here and its own line in `tests/repo.ba
 - A session tmp is `agent-team-<uid>-T<n>`, a task's own session `TMPDIR`, or `agent-team-gate-<8 characters>`, a gate session's, a real directory of this user's directly under the `/tmp` root, never a link.
   The name holds the user's id, since two set-ups on one machine run the same tasks; one made by a session started before it did is `agent-team-T<n>`.
 - A closed task's session tmp is removed whole, read-only trees included, and a gate session's once it is a day old.
-- An open task's session tmp is never removed whole: the list alone applies to the entries directly inside it.
+- An open task's session tmp is never removed whole: the list applies to the entries directly inside it, and its `cache/`, which holds what tools make again by themselves (Cargo's, npm's and `gh`'s caches of a confined session), goes whole when all of these hold:
+  - it is a real directory of this user's, and neither it nor anything in it was modified in the last 60 minutes;
+  - no session of the task runs: `claude agents --json --all` gives no `pid` to any session the ledger has a launch of for the task;
+  - no process names it (the not-live rule above).
+
+  Every other entry of the session tmp stays.
+  When the ledger, the session list or the processes cannot be read, or not all of the `cache/` can, it stays too.
 - A worker's scratch that must be outside the home directory (a bats `TMPDIR`, a reviewer's test directory) goes under `$TMPDIR` in a confined session, whose `$TMPDIR` is its task's session tmp, since the kernel refuses its removals outside its roots, and a topic, planner or reviewer session's every write outside its write set (`$TMPDIR` in both), so bats could not clean up a run directory made anywhere else; that session tmp is removed whole once the task is closed.
 - On a machine with no confinement (no Landlock, or macOS with its Seatbelt switch off) such scratch is made as `mktemp -d /tmp/T<n>-<what>.XXXXXX`, which the task rule removes once the task is closed, though the worker itself cannot, since `command-guard` refuses its recursive delete outside its worktree and job tmp.
   While the task is open it is kept, so a resumed session finds its files.

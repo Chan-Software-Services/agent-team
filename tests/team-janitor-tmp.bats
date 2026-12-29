@@ -1170,3 +1170,81 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   assert_contains "$output" "posted digest"
   assert_contains "$output" "TEAM_TMP_DF"
 }
+
+# open_task_cache T<n> <session>: an opened task with a launch of <session>, and its session tmp
+# with a cache/ and two other entries, everything in it untouched for 125 minutes.
+open_task_cache() {
+  local own=$TMP_ROOT/agent-team-$1
+  opened_task "$1"
+  jq -cn --arg task "$1" --arg session "$2" \
+    '{ts: "2026-01-02T00:00:00Z", task: $task, event: "launch", role: "planner", session: $session}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  mkdir -p "$own/cache/cargo/registry" "$own/scratch"
+  echo data >"$own/cache/cargo/registry/crate.rs"
+  echo data >"$own/scratch/notes"
+  echo data >"$own/handoff.md"
+  find "$own" -exec touch -d '125 minutes ago' {} +
+}
+
+# listed_sessions <json>: `claude agents --json --all` prints <json>, or fails when it is empty.
+listed_sessions() {
+  printf '%s' "$1" >"$BATS_TEST_TMPDIR/sessions.json"
+  stub_script claude <<'EOF'
+# The notice's judge asks for the running sessions alone.
+[[ $* != 'agents --json' ]] || { echo '[]'; exit 0; }
+[[ $* == 'agents --json --all' && -s $BATS_TEST_TMPDIR/sessions.json ]] || exit 3
+cat "$BATS_TEST_TMPDIR/sessions.json"
+EOF
+}
+
+@test "team-janitor tmp removes an open task's idle cache and keeps every other entry of its session tmp" {
+  open_task_cache T394 abab0001
+  listed_sessions '[{"id": "abab0001", "state": "done"}, {"id": "cdcd0002", "state": "working", "pid": 1}]'
+  local own=$TMP_ROOT/agent-team-T394
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$output" "removed $own/cache (0 MB, untouched 2 h; T394 is open and none of its sessions runs)"
+  assert_equal "$(cd "$own" && find . -mindepth 1 | LC_ALL=C sort)" \
+    "$(printf '%s\n' ./handoff.md ./scratch ./scratch/notes)"
+}
+
+@test "team-janitor tmp keeps an open task's cache while its session runs, a process names it or a file in it is fresh" {
+  open_task_cache T394 abab0001
+  open_task_cache T395 abab0002
+  open_task_cache T396 abab0003
+  open_task_cache T397 abab0004
+  listed_sessions '[{"id": "abab0001", "state": "working", "pid": 1}]'
+  tail -f "$TMP_ROOT/agent-team-T395/cache/cargo/registry/crate.rs" >/dev/null 3>&- &
+  started
+  running "$!" tail
+  touch "$TMP_ROOT/agent-team-T396/cache/cargo/registry/crate.rs"
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$output" "removed $TMP_ROOT/agent-team-T397/cache (0 MB, untouched 2 h; T397 is open and none of its sessions runs)"
+  [[ -f $TMP_ROOT/agent-team-T394/cache/cargo/registry/crate.rs ]]
+  [[ -f $TMP_ROOT/agent-team-T395/cache/cargo/registry/crate.rs ]]
+  [[ -f $TMP_ROOT/agent-team-T396/cache/cargo/registry/crate.rs ]]
+}
+
+@test "team-janitor tmp keeps an open task's cache when the sessions, the processes or the ledger cannot be read" {
+  open_task_cache T394 abab0001
+  local own=$TMP_ROOT/agent-team-T394
+  listed_sessions ''
+  run_bin -1 --separate-stderr team-janitor tmp
+  assert_equal "$output" ""
+  assert_contains "$stderr" "team-janitor: could not read the sessions, so no open task's cache was removed: claude agents --json --all failed"
+  [[ -d $own/cache ]]
+
+  listed_sessions '[]'
+  mv "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.jsonl"
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$output" ""
+  [[ -d $own/cache ]]
+
+  mv "$BATS_TEST_TMPDIR/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
+  fails_on_call tr '\0'
+  run_bin -1 --separate-stderr team-janitor tmp
+  assert_equal "$output" ""
+  assert_contains "$stderr" "could not read this user's processes, so nothing was removed"
+  [[ -d $own/cache ]]
+}

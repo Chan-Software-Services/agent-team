@@ -9,7 +9,9 @@
 # run's exit code, and tmp_cpu and tmp_cpu_say, a dry run's CPU split, which disk.sh uses too.
 # The names it may remove are the lines of bin/lib/tmp-leftovers, read from this checkout, a
 # task's session tmp and scratch once the ledger says the task is not open, and a gate session's
-# tmp a day old; inside a session tmp under /tmp, only the list's; and in
+# tmp a day old; inside a session tmp under /tmp, only the list's, and an open task's cache/, which
+# goes whole once nothing in it was modified for the age and no session the ledger has a launch of
+# for the task runs (claude agents --json --all, read with disk.sh), no process naming it; and in
 # ~/.cache/agent-team/sessions only a closed task's folder, T<n>. Of the ledger it parses the lines
 # that hold a launch or a closing alone (ledger_read launches). A run's list of its temporary
 # paths (team-temp.<pid>.<random>, a line of the list) goes alone, as a regular file whose pid is
@@ -42,6 +44,11 @@ TMP_ROOTS=()
 # not be read.
 declare -gA TMP_TASKS=()
 TMP_LEDGER=''
+# The session ids of each task's launches, read with TMP_TASKS; whether the session list was read,
+# empty until the first open task's cache, then "read" or "none"; and the candidates whose age is
+# judged over everything inside them.
+declare -gA TMP_LAUNCHED=() TMP_TREES=()
+TMP_AGENTS=''
 # Set when the run ends with exit 1.
 TMP_FAILED=''
 # The stale names the run looked for in the process text, and those a process held.
@@ -133,17 +140,20 @@ tmp_named() {
 # call, and when it cannot be read no task is closed, which the run says once:
 # tmp_task_closed <task>
 tmp_task_closed() {
-  local tmp_file=$TEAM_HOME/ledger.jsonl tmp_states tmp_id tmp_state
+  local tmp_file=$TEAM_HOME/ledger.jsonl tmp_states tmp_id tmp_state tmp_launched
   if [[ -z $TMP_LEDGER ]]; then
     TMP_LEDGER=none
     tmp_cpu rest
     if [[ -r $tmp_file ]] && tmp_states=$(ledger_read launches 'ledger_events | by_task | to_entries[]
-        | "\(.key) \(if .value | is_open then "open" else "closed" end)"' -nRr 2>"$TMP_WORK/ledger.err"); then
+        | "\(.key) \(if .value | is_open then "open" else "closed" end) \(
+          [.value[] | select(.event == "launch") | .session // empty] | join(" "))"' -nRr 2>"$TMP_WORK/ledger.err"); then
       TMP_LEDGER='read'
       # A filter that failed, which changes no answer.
       cat "$TMP_WORK/ledger.err" >&2
-      while read -r tmp_id tmp_state; do
-        [[ -z $tmp_id ]] || TMP_TASKS[$tmp_id]=$tmp_state
+      while read -r tmp_id tmp_state tmp_launched; do
+        [[ -n $tmp_id ]] || continue
+        TMP_TASKS[$tmp_id]=$tmp_state
+        TMP_LAUNCHED[$tmp_id]=$tmp_launched
       done <<<"$tmp_states"
     else
       echo "${0##*/}: could not read the ledger, $tmp_file, so no entry named for a task was removed" >&2
@@ -151,6 +161,68 @@ tmp_task_closed() {
     tmp_cpu ledger
   fi
   [[ $TMP_LEDGER == read && ${TMP_TASKS[$1]:-} == closed ]]
+}
+
+# Whether a session of open task <task> runs: `claude agents --json --all` gives a pid for one the
+# ledger has a launch of. The list is read once, at the first call, and when it cannot be read every
+# task's counts as running, which the run says once: tmp_task_runs <task>
+tmp_task_runs() {
+  local tmp_id tmp_ids
+  if [[ -z $TMP_AGENTS ]]; then
+    TMP_AGENTS=none
+    if ! declare -F disk_read_sessions >/dev/null; then
+      # shellcheck source=bin/lib/disk.sh
+      source "$TEAM_LIB/disk.sh"
+    fi
+    # disk.sh's call keeps this lock from claude; a dry run holds none.
+    local disk_lock=${tmp_lock:-}
+    if disk_read_sessions 2>"$TMP_WORK/sessions.err"; then
+      TMP_AGENTS='read'
+    else
+      echo "${0##*/}: could not read the sessions, so no open task's cache was removed: $(tmp_last_line "$TMP_WORK/sessions.err")" >&2
+      TMP_FAILED=1
+    fi
+  fi
+  [[ $TMP_AGENTS == read ]] || return 0
+  read -ra tmp_ids <<<"${TMP_LAUNCHED[$1]:-}"
+  for tmp_id in "${tmp_ids[@]}"; do
+    [[ -z ${DISK_PIDS[$tmp_id]:-} ]] || return 0
+  done
+  return 1
+}
+
+# Add <session tmp>/cache to the candidates when <name>, the session tmp's, is an open task's, the
+# cache is a real directory of this user's, stale itself, and no session of the task runs;
+# tmp_remove judges what is inside it: tmp_open_cache <session tmp> <named> <name>
+tmp_open_cache() {
+  local tmp_task tmp_cache=$1/cache tmp_stat tmp_type tmp_owner tmp_modified
+  local tmp_minutes=${TEAM_TMP_AGE_MINUTES:-60}
+  [[ $3 =~ ^agent-team-([0-9]+-)?(T[0-9]+)$ ]] || return 0
+  tmp_task=${BASH_REMATCH[2]}
+  tmp_stat=$(stat -c '%F|%u|%Y' -- "$tmp_cache" 2>/dev/null) || return 0
+  IFS='|' read -r tmp_type tmp_owner tmp_modified <<<"$tmp_stat"
+  [[ $tmp_type == directory ]] || return 0
+  tmp_removable "$tmp_type" "$tmp_owner" "$tmp_modified" "$tmp_minutes" || return 0
+  ! tmp_task_closed "$tmp_task" || return 0
+  [[ ${TMP_TASKS[$tmp_task]:-} == open ]] || return 0
+  ! tmp_task_runs "$tmp_task" || return 0
+  TMP_PATHS+=("$tmp_cache")
+  TMP_ALIASES+=("$2/cache")
+  TMP_WHYS+=("$tmp_minutes $tmp_task is open and none of its sessions runs")
+  TMP_PARENTS+=("$1")
+  TMP_TREES[$tmp_cache]=1
+}
+
+# Whether nothing in <dir> was modified in the last <minutes>; a tree that cannot all be read is
+# not idle, which is said: tmp_tree_idle <dir> <minutes>
+tmp_tree_idle() {
+  local tmp_fresh
+  if ! tmp_fresh=$(find "$1" -newermt "@$((tmp_now - $2 * 60))" -print -quit 2>"$TMP_WORK/find.err"); then
+    echo "${0##*/}: could not read all of $1, so it was kept: $(tmp_last_line "$TMP_WORK/find.err")" >&2
+    TMP_FAILED=1
+    return 1
+  fi
+  [[ -z $tmp_fresh ]]
 }
 
 # Whether an entry of <type> (find's %y, or stat's %F), <owner> and <modified> (epoch seconds)
@@ -391,6 +463,7 @@ tmp_remove() {
   tmp_stat=$(stat -c '%F|%u|%Y' -- "$tmp_path" 2>/dev/null) || return 0
   IFS='|' read -r tmp_type tmp_owner tmp_modified <<<"$tmp_stat"
   tmp_removable "$tmp_type" "$tmp_owner" "$tmp_modified" "$tmp_minutes" || return 0
+  [[ -z ${TMP_TREES[$tmp_path]:-} ]] || tmp_tree_idle "$tmp_path" "$tmp_minutes" || return 0
   ! tmp_list_kept "$tmp_path" "$tmp_type" || return 0
   tmp_kb=$(du -sk -- "$tmp_path" 2>/dev/null) || true
   tmp_kb=${tmp_kb%%[!0-9]*}
@@ -636,6 +709,7 @@ tmp_main() {
     tmp_scan "$tmp_root" "$tmp_named_root" sessions
     for tmp_session in "${TMP_SESSIONS[@]}"; do
       tmp_scan "$tmp_root/$tmp_session" "$tmp_named_root/$tmp_session" inside
+      tmp_open_cache "$tmp_root/$tmp_session" "$tmp_named_root/$tmp_session" "$tmp_session"
     done
   done
   # The tool caches of the tasks' sessions, a folder for each task.
