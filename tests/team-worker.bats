@@ -2064,7 +2064,7 @@ session_written() {
     assert_equal "$(confinement "$(generated settings "$role")")" "$(confined_as T7 "$role.proj")"
     session_written T7 "$role.proj" "$wt1" "${lines[-1]}"
   done
-  # A confined builder's write set names no folder for the tools' caches, so it is given none.
+  # A confined builder may not delete or rename outside its roots, so it is given no folder there.
   assert_equal "$(tool_env "$(generated settings builder)")" '[null,null,null]'
   # The common git directory the repository's record gives: the primary checkout's .git.
   assert_equal "$(jq -r .git_dir "$(session_directory T7 builder.proj)/session.json")" "$(realpath "$primary/.git")"

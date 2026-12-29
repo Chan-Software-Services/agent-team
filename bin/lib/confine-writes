@@ -31,7 +31,7 @@
 # A path still missing once those and the team state's rows below are made is left out of the
 # session's write set, which confine-session says on stderr.
 # A topic session has no worktree, git or stack row: a read-only conversation writes its task
-# directory and its tmps alone.
+# directory, its tmps, the task's ui/, chrome-devtools-axi's state, /dev/null and /proc alone.
 
 # The task directory, as the scratch hook's .scratch/.
 topic,planner,reviewer dir @SCRATCH@

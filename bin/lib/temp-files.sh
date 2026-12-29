@@ -42,8 +42,9 @@
 #   session_cache_dir <home> <task>
 #                       prints the path of the folder on disk that holds the tool caches of the
 #                       task's sessions: <home>/.cache/agent-team/sessions/<task>. A confined
-#                       planner or reviewer writes a folder in it for each launch stem
-#                       (<role>.<project>); tools, below, is the other sessions'.
+#                       planner's or reviewer's shell writes a folder in it for each launch stem
+#                       (<role>.<project>); tools, below, is what the settings' env of every
+#                       session but a confined builder's names.
 #   session_tool_env <home> <name> [fresh]
 #                       makes the folder tools, mode 700, in session_cache_dir's folder <name>, a
 #                       task or, for a session of no task, its role, and prints the settings' env

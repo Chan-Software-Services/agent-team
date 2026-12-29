@@ -66,12 +66,12 @@ A further exception takes its own reason here and its own line in `tests/repo.ba
 - A session tmp is `agent-team-<uid>-T<n>`, a task's own session `TMPDIR`, or `agent-team-gate-<8 characters>`, a gate session's, a real directory of this user's directly under the `/tmp` root, never a link.
   The name holds the user's id, since two set-ups on one machine run the same tasks; one made by a session started before it did is `agent-team-T<n>`.
 - A closed task's session tmp is removed whole, read-only trees included, and a gate session's once it is a day old.
-- An open task's session tmp is never removed whole: the list applies to the entries directly inside it, and its `cache/`, which holds what tools make again by themselves (Cargo's, npm's and `gh`'s caches of a confined session), goes whole when all of these hold:
+- An open task's session tmp is never removed whole: the list applies to the entries directly inside it, and its `cache/`, where a planner's and a reviewer's tool caches were before they moved to disk, goes whole when all of these hold:
   - it is a real directory of this user's, and neither it nor anything in it was modified in the last 60 minutes;
   - the ledger has a session the task launched, and none runs: `claude agents --json --all` gives no `pid` to any of them;
   - no process names it (the not-live rule above).
 
-  Every other entry of the session tmp stays.
+  Every other entry of the session tmp that the list does not name stays.
   When the ledger, the session list or the processes cannot be read, or not all of the `cache/` can, it stays too.
 - A worker's scratch that must be outside the home directory (a bats `TMPDIR`, a reviewer's test directory) goes under `$TMPDIR` in a confined session, whose `$TMPDIR` is its task's session tmp, since the kernel refuses its removals outside its roots, and a topic, planner or reviewer session's every write outside its write set (`$TMPDIR` in both), so bats could not clean up a run directory made anywhere else; that session tmp is removed whole once the task is closed.
 - On a machine with no confinement (no Landlock, or macOS with its Seatbelt switch off) such scratch is made as `mktemp -d /tmp/T<n>-<what>.XXXXXX`, which the task rule removes once the task is closed, though the worker itself cannot, since `command-guard` refuses its recursive delete outside its worktree and job tmp.
@@ -79,13 +79,13 @@ A further exception takes its own reason here and its own line in `tests/repo.ba
 
 ## The sessions' tool caches
 
-Caches are made on disk, under `~/.cache/agent-team/sessions`, not in `/tmp`, which is memory where it is a tmpfs.
+Caches are made on disk, under `~/.cache/agent-team/sessions`, not in `/tmp`, which is memory where it is a tmpfs, but for a topic's shell and a confined builder (below).
 
-- Every session the team starts, a worker, the coordinator, the assistant and a production read, gets `NODE_COMPILE_CACHE`, `PWTEST_CACHE_DIR` and `PUPPETEER_TMP_DIR` in its settings' env, so Node's compile cache, Playwright's transform cache and Puppeteer's browser profiles are made in a `tools` folder there (`session_tool_env`, `bin/lib/temp-files.sh`).
+- Every worker but a confined builder, the coordinator, the assistant and a production read get `NODE_COMPILE_CACHE`, `PWTEST_CACHE_DIR` and `PUPPETEER_TMP_DIR` in their settings' env, so Node's compile cache, Playwright's transform cache and Puppeteer's browser profiles are made in a `tools` folder there (`session_tool_env`, `bin/lib/temp-files.sh`).
   A task's sessions share `<task>/tools`; the coordinator, the assistant and a production read have `coordinator/tools`, `assistant/tools` and `assistant-read/tools`.
-- A confined builder (`confine = "on"`, or a `T0` check) gets none of the three: its shell writes only its roots.
+- A confined builder (`confine = "on"`, or a `T0` check) gets none of the three: its shell may not delete or rename outside its roots, and that `tools` folder is outside them.
 - In a write-confined session, a planner's and a reviewer's tools (Cargo, npm, pnpm, Go, pip, uv, and the three above) keep their caches in `<task>/<session>`, and a topic's keep the three above in its session tmp (`bin/lib/confine-writes`): one copy of the Cargo registry is 188 MB.
-- A task's folder goes when its session tmp does: `team-close` removes it at the close, `team-load-check` removes `T0`'s once it launched a session, and the sweep removes a closed task's that is left.
+- A task's folder goes when its session tmp does: `team-close` removes it at the close, `team-load-check` removes `T0`'s once it launched a session, but for its `--role ops` and `--role assistant-read` forms, and the sweep removes a closed task's that is left.
   The coordinator's, the assistant's and the read's `tools` folder is emptied at each launch of its role, which starts only while no other session of it runs.
 
 ## What a run says, and where

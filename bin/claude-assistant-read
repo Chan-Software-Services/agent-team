@@ -367,7 +367,7 @@ fi
 # {placeholder: value}, each replaced as written, not as a pattern.
 substitute='walk(if type == "string" then split("@TEAM_CODE@") | join($code) | split("@LOG_DIR@") | join($logs) else . end)'
 # The read's tool caches are emptied at each launch, its lock held and none running; the check's
-# task is T0, whose folder team-load-check removes.
+# task is T0, whose folder a team-load-check that makes a worktree removes.
 if [[ -z $load_check ]]; then
   tool_env=$(session_tool_env "$HOME" assistant-read fresh)
 else
