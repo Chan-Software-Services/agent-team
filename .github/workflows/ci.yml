@@ -37,8 +37,8 @@
 # team-ci-run may be waiting on, and never a merge queue's trial commit. Every curl this file runs
 # itself retries a transient failure (curl --retry), as do tools.lock's commands for a release tool,
 # by which the rust job installs comment-check, and for the download tools.
-# Each job has a time limit (timeout-minutes), about twice its longest recent run (a few minutes
-# for a job of seconds), so a hang ends long before GitHub's 6-hour default; each that runs
+# Each job has a time limit (timeout-minutes), about twice its longest recent run (5 or 10
+# minutes for a job of seconds), so a hang ends long before GitHub's 6-hour default; each that runs
 # tests/run bats has one above its file limit (TESTS_FILE_MINUTES), so tests/run names a hung file
 # before the job is stopped.
 # Every job of this workflow runs on Linux, so no required check waits on GitHub's macOS runners;
