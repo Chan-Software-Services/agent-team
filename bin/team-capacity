@@ -1755,7 +1755,7 @@ judge_admission() {
 # answered from that alone, so waiters asking every few seconds cost no pass each. The pass itself
 # is capacity_pass's (bin/lib/capacity.jq); this writes what it decided.
 admit_entry() {
-  local read=false avail pressure result says id bytes
+  local read=false avail pressure result says id bytes cores
   read_settings
   lock_for_admission
   holding_privately "$ADMIT_FD" entry_answer
