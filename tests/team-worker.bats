@@ -4226,6 +4226,28 @@ LINES
   assert_equal "$(launches | jq -rs 'map(.role) | join(" ")')" "reviewer builder"
 }
 
+@test "a launch whose admission judged nothing exits 75 with its line, parked for room so the sweep names it again" {
+  open_task T7
+  fake_checkout
+  local says="team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of 30 s; nothing was admitted, try again"
+  shared_make capacity-past-bound <<'SH'
+#!/usr/bin/env bash
+echo 'team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of 30 s; nothing was admitted, try again' >&2
+exit 75
+SH
+  ln -f "$BATS_RUN_TMPDIR/shared/capacity-past-bound" "$code/bin/team-capacity"
+  guard_sandbox
+  run -75 --separate-stderr "$code/bin/team-worker" T7 planner "$wt1" -- go
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-worker: $says"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(jq -c 'select(.event == "paused") | [.task, .cause, .role, .reason]' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg says "$says" '["T7", "room", "planner", $says]')"
+  # The plan's launch list, which level-launch reads, names the refused launch.
+  run_bin -0 team-capacity plan --json
+  assert_equal "$(jq -c '.launch | map([.task, .roles])' <<<"$output")" '[["T7",["planner"]]]'
+}
+
 @test "with the week at its reserve a launch exits 75 and is logged as the usage limit" {
   open_task T7
   : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
