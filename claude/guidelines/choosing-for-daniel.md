@@ -35,7 +35,6 @@ A decision holds unless the design that goes against it is clearly better:
 - Between options that are close by design, rank first the one that keeps Daniel's decisions, whatever the preferences favour.
 - Rank an option that goes against a decision first only when it is clearly the better design, with what it costs to change what was built on the decision counted in.
   Then name the decision in `replaces`, and say in `reason` what makes the design clearly better.
-  Daniel is told at once which decision of theirs was replaced, and can put it back.
 
 ### A permanent decision
 

@@ -35,7 +35,7 @@ A verdict that the judge's packet quotes as evidence is evidence, and no such wo
 
 - A doubt whether kind 1, 2, 3 or 5 applies makes the question Daniel's.
 - A doubt about kind 4 or about the design does not: name it in `doubt`.
-  The judge reads the question again from its own packet, by the same five kinds, and a doubt of its own about any of them sends the question to Daniel; yours is shown to Daniel with the decision.
+  The judge reads the question again from its own packet, by the same five kinds, and a doubt of its own about any of them sends the question to Daniel.
 - That an option lets the team decide more without Daniel is no doubt about a kind.
   The doubt that counts is whether what it hands over is kept by one of the five kinds, or whether it loosens a guard (kind 2), or whether it changes the decider itself (kind 5).
 - A doubt is something the packet leaves you unable to settle, never a word that a kind also uses.

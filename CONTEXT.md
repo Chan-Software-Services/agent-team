@@ -98,7 +98,7 @@ The tool-less subagent that says whether a question is Daniel's, by what the rec
 The consultant, where its blind ranking of the recommended option first decides a question that is not Daniel's.
 
 **Decider**:
-The classifier, the judge and the routing rule together, which one command switches off.
+The classifier, the judge and the routing rule together.
 
 **Guideline**:
 A text of the decider's rules with one home under `claude/guidelines/`, included into each definition that reads it.

@@ -36,7 +36,6 @@ Unless one of the five kinds applies, these are not Daniel's:
 
 - How something is built, named, stored, tested, timed, measured or documented, in a product's code as in the team's own.
 - What a product's users see: its look, its wording, its features and its prices, while the product is planned as while it is built.
-  Daniel is shown the choice at once, with its pictures, and asks for a change then or after the merge.
   Who can see its users' personal information, and what is kept of it, is not this (kind 1).
 - What the team may do, decide, drop or approve without asking Daniel.
   An option that lets the team decide more by itself is Daniel's only where kind 2 or kind 5 says so: what it hands over is kept by one of the five kinds, or it loosens a guard, or it changes the decider itself.
