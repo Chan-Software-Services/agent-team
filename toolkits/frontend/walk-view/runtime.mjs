@@ -3,7 +3,9 @@
 // directory, which keeps what outlasts a view (a try's figures, the network check's record).
 //
 //   runtimeDir(env)          WALK_VIEW_RUNTIME_DIR, else $XDG_RUNTIME_DIR/agent-team-walk-view;
-//                            throws with neither set
+//                            throws with neither set. runtimeDir(env, { own, name }) is another
+//                            view's, by its variable and its directory's name: an opened
+//                            prototype keeps its state.json by the same rules
 //   checkRuntimeDir(dir)     makes it mode 0700 when it is missing; throws a one-line reason when
 //                            it is a link or no directory, another user's, or open to others
 //   writeState(dir, state)   replaces state.json
@@ -16,9 +18,11 @@ import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync }
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export function runtimeDir(env = process.env) {
-  if (env.WALK_VIEW_RUNTIME_DIR) return env.WALK_VIEW_RUNTIME_DIR;
-  if (env.XDG_RUNTIME_DIR) return join(env.XDG_RUNTIME_DIR, "agent-team-walk-view");
+const walkView = { own: "WALK_VIEW_RUNTIME_DIR", name: "agent-team-walk-view" };
+
+export function runtimeDir(env = process.env, { own, name } = walkView) {
+  if (env[own]) return env[own];
+  if (env.XDG_RUNTIME_DIR) return join(env.XDG_RUNTIME_DIR, name);
   throw new Error("XDG_RUNTIME_DIR is not set, so there is no runtime directory for the view's key");
 }
 

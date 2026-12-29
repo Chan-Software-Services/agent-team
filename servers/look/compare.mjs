@@ -133,7 +133,7 @@ async function paired(pick, entries, pictures) {
 
 async function pickedPicture(entry, camera, server) {
   if (entry.kept) return entry.picture;
-  const { picture, problems } = await camera.draw(server.address(entry.part), entry);
+  const { picture, problems } = await camera.draw(() => server.address(entry.part), entry);
   for (const words of problems) say(`${titleOf(entry)}, as picked: ${words}`);
   return camera.labelled(picture, entry);
 }
