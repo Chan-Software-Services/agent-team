@@ -8,6 +8,7 @@ use team_model::event::{
 };
 use team_model::ids::{BodyHash, DoorRef, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::proposal::{ProposalInput, ProposalState, Readiness};
+use team_model::registry::Triage;
 
 use crate::queue::{self, Cleared, Outside, View, after_form};
 use crate::replay::Replay;
@@ -26,7 +27,7 @@ const FILE_KEYS: &[&str] = &[
     "guarded",
 ];
 
-pub type Projects = Result<Vec<String>, String>;
+pub type Projects = Result<BTreeMap<String, Triage>, String>;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Fields {
@@ -116,7 +117,7 @@ impl Fields {
             if project.is_empty() {
                 problems.push("it names no project".to_owned());
             } else if let Ok(known) = projects
-                && !known.contains(project)
+                && !known.contains_key(project)
             {
                 problems.push(format!("project {project} is not in projects.toml"));
             }
