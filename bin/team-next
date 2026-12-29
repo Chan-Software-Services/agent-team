@@ -517,6 +517,13 @@
 # one --attach is there for each picture. No link is followed to write it (write_unlinked): one is
 # refused, with exit 1. A picture that is missing, or more than 10 under one question (the most one
 # Discord message takes), is named, with no ask printed, and exit 1.
+# When the pictures' directories hold a page (page.json, which a picture of the real app has none
+# of), a line before the ask has what to run when Daniel asks to open one: look open with each such
+# directory, and the team post that puts its link in the task's thread. The ask stays open.
+# A blocked report of open-prototype, whose why is "<each prototype directory> <option>", Daniel's
+# word in an interview, a walk or a topic to open one, has as its last line "no hand-off for BLOCKED
+# open-prototype: run <look open>, then <team post --interview>, then team-log T<n> resumed
+# id=<the park the report made>". A directory with no page.json is named, with exit 1.
 # Daniel's pick beside the build: a pass of a task with a pick (pick/pick.json in its plan's task
 # directory) that has an option due in the verdict's project (pick_due in bin/lib/team.sh) first
 # puts the comparison look compare left in that project's worktree, pick/compare.json, in the task's
@@ -2260,14 +2267,15 @@ write_unlinked() (
 
 # picture_ask: for a question report whose text is the path of a file with a Pictures: line, writes
 # the ask's own file and sets asked_file, asked_role and attached (the --attach options) to what
-# the ask takes (see the header); any other report leaves them as they are.
+# the ask takes (see the header), and page_dirs to the pictures' directories that hold a page; any
+# other report leaves them as they are.
 picture_ask() {
   # The label may be indented, bold or a list item: a line left unread would drop its pictures
   # unsaid.
   local label='^[[:space:]]*(-[[:space:]]+)?(\*\*Pictures:\*\*|Pictures:)'
-  local file role line question='the round' picture option options text='' n=0 worktree root=/
+  local file role line question='the round' picture option options text='' n=0 worktree root=/ directory
   local -a pictures problems=()
-  local -A seen attach=()
+  local -A seen attach=() dirs=()
   json_vars file='map(select(.event == "question")) | last | .text // empty' \
     role='map(select(.event == "question")) | last | .role // empty' <<<"$parsed"
   file=${file/#\~\//$HOME/}
@@ -2292,6 +2300,11 @@ picture_ask() {
         seen[$option]=1
         [[ -n ${attach[$picture]:-} ]] || attached+=" --attach $(printf '%q' "$picture")"
         attach[$picture]=1
+        # look shoot leaves a page's pictures in shots/ beside its page.json.
+        directory=${picture%/*}
+        directory=${directory%/shots}
+        [[ -n ${dirs[$directory]:-} || ! -f $directory/page.json ]] || page_dirs+=("$directory")
+        dirs[$directory]=1
       done
       line="Pictures: $options"
     fi
@@ -2309,15 +2322,52 @@ picture_ask() {
   asked_file=$(printf '%q' "$asked_file")
 }
 
+# look_open <directory>...: the command that opens the prototypes in them.
+look_open() {
+  printf 'node %q open' "$TEAM_CODE/servers/look.mjs"
+  printf ' --dir %q' "$@"
+}
+
+# open_steps: for a blocked report of open-prototype, whose reason is "open-prototype <each
+# directory> [<option>]", sets steps to what opens it for Daniel (see the header); any other report
+# leaves it empty.
+open_steps() {
+  local reason word option='' park
+  local -a words directories=()
+  json_vars reason='map(select(.event == "blocked")) | last | .reason // empty' <<<"$parsed"
+  [[ $reason == "open-prototype "* ]] || return 0
+  read -ra words <<<"${reason#* }"
+  for word in "${words[@]}"; do
+    word=${word/#\~\//$HOME/}
+    if [[ $word == /* && -f $word/page.json && -z $option ]]; then
+      directories+=("$word")
+    elif [[ $word =~ ^[A-Z][0-9]*$ && -z $option ]]; then
+      option=$word
+    else
+      die "no prototype to open for $task's report: $word is no directory with a page.json, nor an option after one; have its sender name each prototype directory by its full path, then the option"
+    fi
+  done
+  ((${#directories[@]})) ||
+    die "no prototype to open for $task's report: it names no directory; have its sender name each prototype directory by its full path, then the option"
+  steps="run $(look_open "${directories[@]}")${option:+ --option $option}, then team post --interview $task --file <a file with the link it prints>"
+  park=$(task_event_array "$task" | ledger_jq 'lifecycle.parks | map(select(.kind == "blocked" and .reason == $reason)) | last | .id // empty' \
+    -r --arg reason "$reason") || exit
+  steps+=${park:+", then team-log $task resumed id=$park"}
+}
+
 if [[ $handoff == none ]]; then
   log_events
   if [[ $kind == QUESTION ]]; then
     # The worker's question is the coordinator's to answer: its answer is a ruling (see the header).
-    asked_file='<question>' asked_role='<role>' attached=''
+    asked_file='<question>' asked_role='<role>' attached='' page_dirs=()
     picture_ask
+    ((!${#page_dirs[@]})) ||
+      echo "when Daniel asks to open one: $(look_open "${page_dirs[@]}") --option <option>, then team post $task --file <a file with the link it prints>; the ask stays open"
     echo "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log $task ruling on=question ref=$report_id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask $task <id> --file $asked_file --from $asked_role$attached"
   else
-    echo "no hand-off for $kind"
+    steps=''
+    open_steps
+    echo "no hand-off for $kind${steps:+ open-prototype: $steps}"
   fi
   exit 0
 fi

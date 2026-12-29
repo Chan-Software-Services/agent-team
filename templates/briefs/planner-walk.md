@@ -116,6 +116,8 @@ Draw a question of looks before you put it to Daniel, and an idea they ask to se
 The stack is the walk's, already up, so start none and stop none for it.
 Take the pictures with the script, at the size of the page Daniel is on, and give each picture to `look shoot` as `taken`, which puts its name and caption on it.
 Post ten or fewer at a time with `--attach`, each picture's name and caption in the text, beside the snapshot of today's page when it helps.
+A picture taken over the real app has no page to open: say so in the thread, offer more pictures of it, and send no report.
+When Daniel asks to open one drawn as a standalone page, report `blocked` with `what` `open-prototype` and `why` `<each prototype directory of the round, by its full path> <option>`, and go on waiting in the thread: the coordinator posts the link there.
 Something Daniel must use by hand is a builder's job in the app: report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`.
 
 ## A long pause, a stow and a hold

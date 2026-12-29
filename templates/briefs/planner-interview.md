@@ -49,7 +49,9 @@ A resume on another machine has the notebook and no file: `team-thread wait` wit
 ## Show Daniel a prototype
 
 Draw a question of looks before you ask it, and whatever Daniel asks to see, by the `draw-options` skill: it says what is drawn and what is asked in words, and how a question of behaviour is drawn over the real app.
-Something Daniel must use by hand is a builder's job in the app: report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`.
+When Daniel asks to open one and click around in it, report `blocked` with `what` `open-prototype` and `why` `<each prototype directory of the round, by its full path> <option>`, and go on waiting in the thread: the coordinator posts the link there.
+A picture taken over the real app has no page to open: say so in the thread, offer more pictures of it, and send no report.
+What such a page cannot do and Daniel must use by hand is a builder's job in the app: report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`.
 
 1. Post the pictures with `{{team_bin}}/team post --interview {{task}} --file <file> --attach <picture> --attach <picture>`, one `--attach` per picture, with each picture's name and caption in its text.
    A message takes at most 10 images and 25 MiB in all, and any more go on the next ids it prints, in order, so post ten or fewer at a time.
