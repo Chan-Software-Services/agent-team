@@ -193,8 +193,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-platform/`: the Platform port: paths, locks and file operations, the capabilities report, finding a program on `PATH` (`find_program`), the fake (a file tree that refuses any path outside its root) and the contract suite, behind the `contract-suite` feature.
   - `team-vcs/`: the Vcs port: pull requests, ancestry, the rate limit, the login, records on a ref, the capabilities report, `origin` and `main_worktree`, with the fake and the contract suite.
   - `teamd/`: the `teamd` binary, wiring `team-core` to adapters: `teamd serve` on its socket, heartbeat, watchdog, reports, notices, door jobs, reconcile and these; `teamd service`, units, the door's token; `teamd ledger`, client, checks; `generate`, `session`, `vcs`; elsewhere `generate` alone.
-    - `Cargo.toml`: the feature `fake`, which only dev-dependencies turn on, for what only tests use: `Parts::detached` and `Outside::rechecks` of `src/service/serve.rs`.
+    - `Cargo.toml`: the feature `fake`, which only dev-dependencies turn on, for what only tests use: `Parts::detached` of `src/service/serve.rs`.
     - `src/ask_consults.rs`: the consult check `ask` and `team_ask` run on a question before anything is posted: its `Consult:` lines against the ledger's consults, the plan's files and the record files, and the `consult-cited` lines the ask logs.
+    - `src/background.rs`: the list of `teamd`'s background jobs, what a caller asks of it, and how a stop ends each job it started.
     - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, `consult_list` and `consult_check`, which checks a text's consult lines and logs its citations.
     - `src/day.rs`: `team day`'s verbs, `day_list`, `day_add`, `day_done`, `day_keep`, `day_drop` and `day_date`, each under one day lock, and each but `day_list` on Daniel's word at the command line or an assistant's `--from` their message; its tests are `tests/day.rs`.
     - `src/day_roll.rs`: the day's rule, run at each heartbeat mark on the lease holder and first by every day verb: it archives the ended day's thread, posts today's head with the 3-day questions and opens its thread; its tests are `tests/day_roll.rs`.
@@ -206,7 +207,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/queue_verbs.rs`: `team queue`'s other verbs, `import` among them.
     - `src/service/serve.rs`: `serve_on`, the server and the writer loop that the binary and the tests that serve a home run, with the `Outside` trait for what only the process has: signals, scheduler, watchdog and idle exit.
     - `src/service/writing.rs`: the writer loop's jobs, the reconcile at the lease and the lock waits a test caps.
-    - `tests/home/`: the test home, the one place a test starts `teamd`'s engine from: inside the test's process on fakes, or as the real program.
+    - `tests/background.rs`: the tests of the background jobs, on an engine in the test's process and on the real program.
+    - `tests/home/`: the test home `teamd`'s engine is started from, inside the test's process on fakes or as the real program; `tests/rust-tree-exceptions` counts the homes test files still build for themselves.
     - `tests/home_itself.rs`: the tests of the test home.
     - `tests/start_order.rs`: serves a home through `serve_on` with an `Outside` that records the socket accepting when `listening` runs, before `standing` is read.
     - `tests/support/mod.rs`: the test home under its older names, with `Layout`, for the test files that have not moved onto it and `door-discord`'s stream tests.
