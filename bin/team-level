@@ -27,8 +27,9 @@
 #          reserved (each item team-capacity status --json reserves: {part, kind, task, name,
 #          estimate_bytes, use_bytes, bytes}), use: {memory_bytes (the team's RAM plus its swap),
 #          swap_bytes (the swap part), cores}, cpu_load (team-capacity load --json's object),
-#          reading ({at, total, others_memory, cpus, others_cores} of the newest reading, null
-#          with none), settings
+#          reading ({at, total, others_memory, team_tmpfs (the part of others_memory that is the
+#          slice's own files in /tmp), cpus, others_cores} of the newest reading, null with none),
+#          settings
 #          (capacity.json's, with its defaults), cpus (the machine's cores), last_change (the
 #          last record, or null)}.
 # full, minor, none
@@ -61,11 +62,13 @@
 #          CPUQuota=<max(cores, min_cores) * 100>% MemoryHigh=<high> MemoryMax=<max>, high being
 #          the largest of min_gib, the memory budget less the reservations of the team's stacks
 #          (which run outside the slice) and, while the slice uses more, the lower of its use and
-#          its MemoryHigh before, so a drop reclaims through stops and stows instead of throttling
-#          live sessions, and max the larger of high and the slice's use, plus 1 GiB, so a drop
-#          never kills a worker; its use is its working set, its cgroup's memory.current less its
-#          reclaimable page cache (bin/lib/working-set.awk), which the kernel drops first. A slice
-#          that is not installed is said with its fix, team-capacity install (Daniel's yes), and the
+#          its MemoryHigh before (the budget here leaves the slice's own files in /tmp out of the
+#          other programs' memory, since they are in the slice's use), so a drop reclaims through
+#          stops and stows instead of throttling live sessions, and max the larger of high and the
+#          slice's use, plus 1 GiB, so a drop never kills a worker; its use is its working
+#          set, its cgroup's memory.current less its reclaimable page cache
+#          (bin/lib/working-set.awk), which the kernel drops first. A slice that is not installed is
+#          said with its fix, team-capacity install (Daniel's yes), and the
 #          rest still applies. On Linux and macOS: docker update --cpus <max(cores, min_cores)> on
 #          every running container labelled
 #          io.github.chanjdaniel.team.owner=agent-team (team-stack up gives a stack it starts the
@@ -242,7 +245,7 @@ apply_limits() {
   # The limits, as one line of the values and their words, then what is kept of them.
   jq -r -L "$TEAM_LIB" --argjson current "$current" --argjson previous "$previous" '
     include "capacity"; include "stack";
-    level_limits(.budget; .reserved; $current; $previous; .settings) + {at: (now | floor | todate), mode, level}
+    level_limits(.; $current; $previous) + {at: (now | floor | todate), mode, level}
     | ([.cpu_quota_percent, .memory_high, .memory_max, .cpus, (.memory_high | gib), (.memory_max | gib)] | map(tostring) | join("\t")),
       ({at, mode, level, cpu_quota_percent, cpus, memory_high, memory_max} | tojson)' "$work/state.json" >"$work/limits" ||
     die "could not size the limits"
