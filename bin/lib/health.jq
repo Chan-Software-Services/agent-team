@@ -59,9 +59,9 @@ def health_retired_steps: ["inbox", "uptime"];
 # heartbeat logs of its own accord, one added later included, counts for nothing until it is put
 # here. Left out: denied, the hooks'; the retired kinds, which nothing logs; item-numbered,
 # item-surfaced, item-reminded, item-expired, inbox-posted, effect-settled, proposal-expired,
-# finding-expired and the words' re-checks, teamd's; proposal-opened, which the heartbeat's tidy
-# logs in the same shape as team queue take, whose task's launch counts; and the kinds
-# health_attending_mixed takes apart.
+# finding-expired, setting and the words' re-checks, teamd's; proposal-opened, which the
+# heartbeat's tidy logs in the same shape as team queue take, whose task's launch counts; and the
+# kinds health_attending_mixed takes apart.
 def health_attending: [
   "opened", "worktree-added", "conversation", "interview-conversation", "launch", "worktree-returned",
   "closed", "merged", "queued", "dequeued", "queue-reviewed", "trial-unmarked", "trial-marked", "history-rewritten",

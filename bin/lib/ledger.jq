@@ -67,9 +67,9 @@ def canonical_event: canonical_event(repo_ends);
 def door_id: if type == "object" then .id else . end;
 
 # The task of the team's own lines (item-numbered, inbox-posted, each kind of a proposal's but
-# proposal-opened, ledger-accepted, and an item's or a word's of the team's own), the one task that
-# is not T<n>: the lifecycle neither checks nor folds its lines, and every reader that lists tasks
-# skips it.
+# proposal-opened, ledger-accepted, preference, setting, and an item's or a word's of the team's
+# own), the one task that is not T<n>: the lifecycle neither checks nor folds its lines, and every
+# reader that lists tasks skips it.
 def team_task: "team";
 
 # A jq type, or a field type of the contract, as a noun: "a list", "a number", "null".
