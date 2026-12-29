@@ -104,8 +104,8 @@ item=$(jq -r '.item // empty' <<<"$answered")
 cli=$(team_cli_path 2>"$scratch/error") ||
   die "$task's ask $id, at $asked_at, runs nothing: no team can judge Daniel's latest answer: $(<"$scratch/error")"
 verdict=0
-jq -j '.message.content | strings' <<<"$word" |
-  "$cli" word approves "$task" ${item:+--item "$item"} 2>"$scratch/error" || verdict=$?
+jq -j '.message.content | strings' <<<"$word" >"$scratch/answer"
+"$cli" word approves "$task" ${item:+--item "$item"} <"$scratch/answer" 2>"$scratch/error" || verdict=$?
 case $verdict in
   0) ;;
   1) die "$task's ask $id, at $asked_at, runs nothing: Daniel's latest answer, Discord message $message, does not plainly approve it: $(sed 's/^team word approves: //' "$scratch/error"); ask again with team ask $task $id --file <question> --script <path>" ;;
