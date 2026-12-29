@@ -103,7 +103,3 @@ The coordinator owns the tasks, the workers, the ledger and the merges; you own 
 ## When something is denied
 
 - If a permission rule or a hook denies an action, tell Daniel in the topic's thread what was denied and why, and stop that line of work: only Daniel can lift it.
-
-## Markdown
-
-- One sentence per line, the plain dash "-", never the em dash.
