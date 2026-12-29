@@ -211,8 +211,8 @@
 # TESTS_CHANGED_FILES names a list of the files bats --changed would run, as its --list prints
 # them. With it set, each bats file that fails and is not on the list gets a line after the bats
 # saying so, a warning annotation under GitHub Actions, which counts what --changed would have
-# missed; a list that cannot be read gets one such warning instead. It changes no exit code, and the
-# tests do not see the variable.
+# missed; a list that cannot be read gets one warning of its own instead. It changes no exit code,
+# and the tests do not see the variable.
 # Exit 0 when every check passes, 75 when the wait for the heavy-run lock runs out; CI runs each
 # part as its own job. The last line is the wall time, so a slower suite shows, and when the bats
 # ran, how many files at once.
@@ -228,8 +228,8 @@ source "$root/bin/lib/team.sh" "$@"
 source "$root/bin/lib/shell-files.sh"
 
 usage="usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--files <file>] [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
-what=${1:-all} shard='' changed='' base='' list='' clock='' tests_only='' given=''
-declare -A given_files=()
+what=${1:-all} shard='' changed='' base='' list='' clock='' tests_only='' from_list=''
+declare -A listed_files=()
 if [[ ($what == bats || $what == shellcheck || $what == rust) && $# -gt 1 && $2 == --changed ]]; then
   changed=1 base=origin/dev
   rest=("${@:3}")
@@ -273,20 +273,20 @@ elif [[ $what == bats && $# -gt 1 ]]; then
   shard=$3
   rest=("${@:4}")
   if [[ ${#rest[@]} -ge 2 && ${rest[0]} == --files ]]; then
-    given=1 file=${rest[1]} rest=("${rest[@]:2}")
+    from_list=1 file=${rest[1]} rest=("${rest[@]:2}")
   fi
   if [[ ${#rest[@]} -gt 0 ]]; then
     [[ ${#rest[@]} -eq 1 && ${rest[0]} == --list ]] || usage_error "$usage"
     list=1
   fi
-  if [[ -n $given ]]; then
+  if [[ -n $from_list ]]; then
     [[ -r $file && -f $file ]] || die "cannot read the list of files $file"
     number=0
     while IFS= read -r line || [[ -n $line ]]; do
       number=$((number + 1))
       [[ $line =~ ^tests/[^./][^/]*\.bats$ && -f $root/$line ]] ||
         die "line $number of $file is no tests/<name>.bats of $root: '$line'"
-      given_files[$line]=1
+      listed_files[$line]=1
     done <"$file"
   fi
 elif [[ $what == rust && $# -eq 2 && $2 == --tests ]]; then
@@ -331,9 +331,9 @@ under_test_run() {
 if [[ $what != shellcheck && $what != rust && -z $list ]]; then
   under_heavy_lock
 fi
-# Read and taken out of the environment only here, since the run above needs it: some tests start
-# tests/run themselves, and theirs would be held to this run's list.
-changed_list=${TESTS_CHANGED_FILES:-}
+# Unset, since some tests start tests/run themselves, and theirs would be held to this run's list;
+# only here, since the run under the heavy lock above starts this script again and hands it on.
+would_run_list=${TESTS_CHANGED_FILES:-}
 unset TESTS_CHANGED_FILES
 
 # Every shell file (bin/lib/shell-files.sh's shape: *.sh, *.bash, *.bats or a sh or bash shebang)
@@ -352,7 +352,7 @@ shell_scripts() {
 bats_files() {
   local k=1 n=1
   if [[ -n $shard ]]; then k=${shard%/*} n=${shard#*/}; fi
-  "$root/tests/shards" "$n" | awk -F'\t' -v k="$k" -v root="$root" -v chosen_only="$changed$clock$given" -v selected="$selected" '
+  "$root/tests/shards" "$n" | awk -F'\t' -v k="$k" -v root="$root" -v chosen_only="$changed$clock$from_list" -v selected="$selected" '
     BEGIN { n = split(selected, list, "\n"); for (i = 1; i <= n; i++) chosen[list[i]] = 1 }
     $1 == k && (chosen_only == "" || $3 in chosen) { print root "/" $3 }'
 }
@@ -836,17 +836,19 @@ wall_clock_tests() {
 # <dir>: a line for each bats file that failed (its .failed there) and that TESTS_CHANGED_FILES'
 # list lacks, or one for a list that cannot be read (see the header).
 left_out_files() {
-  local dir=$1 failed name annotation=''
-  [[ -n $changed_list ]] || return 0
-  [[ ${GITHUB_ACTIONS:-} != true ]] || annotation='::warning title=bats file left out::'
-  if [[ ! -r $changed_list || ! -f $changed_list ]]; then
-    echo "${annotation}tests/run: cannot read TESTS_CHANGED_FILES, $changed_list, so no failed file is held to it"
+  local dir=$1 failed name annotation='' unread=''
+  [[ -n $would_run_list ]] || return 0
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    annotation='::warning title=bats file left out::' unread='::warning title=bats changed list unread::'
+  fi
+  if [[ ! -r $would_run_list || ! -f $would_run_list ]]; then
+    echo "${unread}tests/run: cannot read TESTS_CHANGED_FILES, $would_run_list, so no failed file is held to it"
     return 0
   fi
   for failed in "$dir"/*.bats.failed; do
     [[ -e $failed ]] || continue
     name=tests/$(basename "$failed" .failed)
-    grep -qxF -- "$name" "$changed_list" ||
+    grep -qxF -- "$name" "$would_run_list" ||
       echo "$annotation$name failed, and --changed would have left it out"
   done
 }
@@ -880,8 +882,8 @@ run_bats() {
     echo "bats --changed $base: $(wc -l <"$out/files") of $(find "$root/tests" -maxdepth 1 -name '*.bats' | wc -l) files"
     mapfile -t names <<<"$selected"
     printf '  %s\n' "${names[@]}"
-  elif [[ -n $given && ! -s $out/files ]]; then
-    echo "bats: shard $shard has none of the ${#given_files[@]} files listed"
+  elif [[ -n $from_list && ! -s $out/files ]]; then
+    echo "bats: shard $shard has none of the ${#listed_files[@]} files listed"
     return 0
   elif [[ ! -s $out/files ]]; then
     echo "bats: shard $shard has no file"
@@ -949,8 +951,8 @@ elif [[ -n $changed ]]; then
   selected=$(changed_selection | LC_ALL=C sort -u) || die "could not read the paths changed since $base"
 elif [[ -n $clock ]]; then
   selected=$(clock_selection | LC_ALL=C sort -u) || die "could not read the paths changed since $base"
-elif [[ -n $given ]]; then
-  selected=$(printf '%s\n' "${!given_files[@]}")
+elif [[ -n $from_list ]]; then
+  selected=$(printf '%s\n' "${!listed_files[@]}")
 fi
 if [[ -n $list && -n $changed$clock ]]; then
   if [[ -n $shard ]]; then

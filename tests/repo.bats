@@ -5193,7 +5193,7 @@ limits_checkout() {
   assert_equal "$(grep -E 'TESTS_CHANGED_FILES|left it out' <<<"$output")" "$text"
   rm "$copy/tests/missed.bats" "$copy/tests/environ.bats"
   GITHUB_ACTIONS=true TESTS_CHANGED_FILES=$list.none run -0 --separate-stderr "$copy/tests/run" bats
-  assert_equal "$(grep -E 'TESTS_CHANGED_FILES|left it out' <<<"$output")" "::warning title=bats file left out::$text"
+  assert_equal "$(grep -E 'TESTS_CHANGED_FILES|left it out' <<<"$output")" "::warning title=bats changed list unread::$text"
 
   # A passing file that is not on the list gets no line, nor does a run without the variable.
   TESTS_CHANGED_FILES=$list run -0 --separate-stderr "$copy/tests/run" bats
