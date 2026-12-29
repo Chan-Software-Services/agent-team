@@ -698,6 +698,7 @@ fn approvable(
     let project = replay.queue.project(id).unwrap_or_default().to_owned();
     let memory = body_of(platform, home, proposal)?;
     let filing = Filing { platform, home };
+    filing.no_old_copy(id)?;
     let place = if route.replace {
         Place::Replace {
             judged: Some(replaced(&filing, id, &project, &memory, route)?),

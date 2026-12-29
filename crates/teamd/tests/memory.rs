@@ -1964,23 +1964,31 @@ fn dropping_a_replace_whose_old_file_is_gone_leaves_no_line_on_its_name() {
 }
 
 #[test]
-fn dropping_a_half_filed_memory_over_a_file_that_is_no_memory_leaves_its_line() {
-    let home = Home::new(&[
-        opened("T7"),
-        proposed(FACT_ID, "fact", FACT),
-        approved(FACT_ID),
-    ]);
-    home.body(FACT);
-    held_and_listed(&home);
-    let served = home.serve_started();
-    home.stage(FACT_ID, &replace_record(HELD), &by_approve(FACT));
-    list_the_dropped_memory(&home);
-    home.write("memory/proj/drain-at-the-claim.md", "no memory\n");
-    let before = tree(&home);
-    assert_eq!(served.discard(FACT_ID).expect("dropped"), None);
-    assert_eq!(tree(&home), before);
-    assert_eq!(home.staged(), Vec::<String>::new());
-    assert_eq!(home.events("proposal-dropped").len(), 1);
+fn dropping_a_half_filed_memory_over_a_file_that_is_not_its_memory_leaves_its_line() {
+    for (what, held_there) in [
+        ("no memory", "no memory\n".to_owned()),
+        (
+            "a memory of another name",
+            HELD.replace("name: drain-at-the-claim", "name: another"),
+        ),
+    ] {
+        let home = Home::new(&[
+            opened("T7"),
+            proposed(FACT_ID, "fact", FACT),
+            approved(FACT_ID),
+        ]);
+        home.body(FACT);
+        held_and_listed(&home);
+        let served = home.serve_started();
+        home.stage(FACT_ID, &replace_record(HELD), &by_approve(FACT));
+        list_the_dropped_memory(&home);
+        home.write("memory/proj/drain-at-the-claim.md", &held_there);
+        let before = tree(&home);
+        assert_eq!(served.discard(FACT_ID).expect("dropped"), None, "{what}");
+        assert_eq!(tree(&home), before, "{what}");
+        assert_eq!(home.staged(), Vec::<String>::new(), "{what}");
+        assert_eq!(home.events("proposal-dropped").len(), 1, "{what}");
+    }
 }
 
 #[test]
@@ -3526,6 +3534,33 @@ fn revise_turns_no_old_staged_copy_and_files_no_rule_from_one() {
         assert_eq!(tree(&home), before);
         assert_eq!(home.staged(), ["r-1@ci.md"]);
     }
+}
+
+#[test]
+fn approve_is_refused_while_a_copy_under_an_old_name_stands_and_a_start_then_removes_it() {
+    let home = Home::new(&[opened("T7"), proposed(FACT_ID, "fact", FACT)]);
+    home.body(FACT);
+    two_topics(&home);
+    let served = home.serve_started();
+    home.stage_file(
+        &format!("{FACT_ID}@ci.md"),
+        &by_approve(&FACT.replace("has done nothing", "did something else")),
+    );
+    let before = tree(&home);
+
+    let refused = served
+        .approve_into(FACT_ID, false, None, true)
+        .expect_err("refused")
+        .to_string();
+    assert!(refused.contains("under an old name"), "{refused}");
+    assert_eq!(home.events("proposal-approved"), Vec::<Value>::new());
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.staged(), [format!("{FACT_ID}@ci.md")]);
+
+    drop(served);
+    let _served = home.serve_started();
+    assert_eq!(home.staged(), Vec::<String>::new());
+    assert_eq!(tree(&home), before);
 }
 
 #[test]

@@ -230,7 +230,7 @@ impl Filing<'_> {
         Ok(())
     }
 
-    fn no_old_copy(&self, proposal: &ProposalId) -> Result<(), Error> {
+    pub fn no_old_copy(&self, proposal: &ProposalId) -> Result<(), Error> {
         if self
             .staged_files()?
             .iter()
@@ -399,6 +399,9 @@ impl Filing<'_> {
         let (Ok(dropped), Ok(held)) = (read(dropped), read(&held)) else {
             return Ok(());
         };
+        if held.name != name {
+            return Ok(());
+        }
         for listing in self.listings(project)? {
             let Some(there) = self.text(&listing)? else {
                 continue;
@@ -633,7 +636,9 @@ pub fn has_index(platform: &dyn Platform, home: &Path, project: &str) -> Result<
         return Err(unavailable(
             FileAction::Read,
             &index,
-            &io::Error::other("it is no plain file, so the memories are not checked"),
+            &io::Error::other(
+                "it is no plain file, so the memories are not checked: put a plain file there",
+            ),
         ));
     }
     Ok(true)

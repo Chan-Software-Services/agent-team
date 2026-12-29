@@ -249,7 +249,7 @@ FAKE
   mv "$index" "$BATS_TEST_TMPDIR/index.md"
   ln -s "$BATS_TEST_TMPDIR/index.md" "$index"
   run_bin -0 team-doctor
-  assert_equal "$output" "WARN memory index: team memory check did not answer: could not read $index: it is no plain file, so the memories are not checked; fix: make what it names readable, then run team-doctor again"
+  assert_equal "$output" "WARN memory index: team memory check did not answer: could not read $index: it is no plain file, so the memories are not checked: put a plain file there; fix: make what it names readable, then run team-doctor again"
 }
 
 @test "a memory directory it cannot read warns, naming it, with a fix for that" {

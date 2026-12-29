@@ -247,7 +247,8 @@ fn an_index_that_is_no_plain_file_fails_the_check_and_is_named() {
         std::os::unix::fs::symlink(index.with_file_name("nothing"), index).expect("the link");
     };
     let directory = |index: &Path| std::fs::create_dir(index).expect("a directory");
-    let no_plain_file = "it is no plain file, so the memories are not checked";
+    let no_plain_file =
+        "it is no plain file, so the memories are not checked: put a plain file there";
     for (index_is, cause) in [
         (&linked as &dyn Fn(&Path), no_plain_file),
         (&dead, "No such file or directory (os error 2)"),
