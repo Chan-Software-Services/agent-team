@@ -50,8 +50,7 @@ def park_class:
     elif $kind == "waiting" then "wait:daniel"
     else "wait:other" end;
 
-# A task's events up to $end as segments {from, to, class}, from its opened, read with $own
-# (own_projects' {projects, listed, app}, or null) for the word it waits on (awaits_merge_word).
+# A task's events up to $end as segments {from, to, class}, from its opened.
 # The walk steps the ledger's lifecycle fold (lifecycle_step) beside its own phase markers, and
 # takes from it which parks stand and which asks are open: a park stands until the fold ends it (by
 # its cause's rules, an old line's as before: a launch ends every blocked, waiting and paused, never
@@ -63,22 +62,22 @@ def park_class:
 # text names the url (a merge ask's "merge PR #<n>"), as the fold's merge-approved does an old wait
 # on Daniel. With no park standing, the class is the phase the last marker set: a planner or ops
 # launch planning, a builder's building, a reviewer's review, merge-approved merging (word head), a
-# passing review while the default word stands merging too (word default: the task's latest
-# plan-approved carries the plan it approved, so it was logged since the default word began with
-# T276, with no plan-approval-withdrawn after it, and its latest merge-default-withdrawn or
-# merge-default-restored of scope task, if any, a giving back; the withdrawals of a project or of
-# all are other tasks' events, which the walk does not read), until the merged or such a withdrawal
-# while the word is default, and for history a passing review while a plan-time approval of the task
-# stands (word plan; preapproved, the projects whose merge-preapproved no later
-# merge-preapproval-withdrawn of theirs ended), until the merged or a withdrawal that leaves none
-# standing while the word is still plan, a review that sends findings back (sent_back) building (the
-# builder's fix round, fix, which a reviewer's done leaves building and a paused whose cause is stow
-# (park_cause) in it does not park (unparked), so the stow up to the fresh builder's launch is
-# building; a builder's done, pr or ticket-done, another review, a merged or another role's launch
-# ends it), and a done (save one while the word plan or default merges), merged or other review
-# unattributed (the coordinator's turn, or a gate run the ledger did not see); with no park, an ask
-# the fold still holds open while the phase is unattributed is a wait on Daniel, as is a PR waiting
-# on Daniel's merge word (awaits_merge_word; idle_class). A park logged after the fact with since
+# passing review while no stop of the task's merges stands merging too (word default: the task's
+# latest plan-approved carries the plan it approved, so it was logged since T276, with no
+# plan-approval-withdrawn after it, and its latest merge-default-withdrawn or merge-default-restored
+# of scope task, if any, a giving back; the withdrawals of a project or of all are other tasks'
+# events, which the walk does not read), until the merged or such a withdrawal while the word is
+# default, and for history a passing review while a plan-time approval of the task stands (word
+# plan; preapproved, the projects whose merge-preapproved no later merge-preapproval-withdrawn of
+# theirs ended), until the merged or a withdrawal that leaves none standing while the word is still
+# plan, a review that sends findings back (sent_back) building (the builder's fix round, fix, which
+# a reviewer's done leaves building and a paused whose cause is stow (park_cause) in it does not
+# park (unparked), so the stow up to the fresh builder's launch is building; a builder's done, pr or
+# ticket-done, another review, a merged or another role's launch ends it), and a done (save one
+# while the word plan or default merges), merged or other review unattributed (the coordinator's
+# turn, or a gate run the ledger did not see); with no park, an ask the fold still holds open while
+# the phase is unattributed is a wait on Daniel, as is, for history, the time a PR waited for the
+# merge-approved that came (awaited_merge_word; idle_class). A park logged after the fact with since
 # takes effect at since, held to the span from the event before it to its own ts. The task starts
 # unattributed, and the walk stops at the first event after $end.
 def is_park: IN(.event; "waiting", "blocked", "paused", "held");
@@ -100,27 +99,22 @@ def park_time_class: {event: .kind, on, reason, cause: (if .typed then .cause el
 # A walk state's standing parks: the fold's, less those the walk does not count (unparked).
 def walk_parks: .unparked as $unparked | [.fold.parks[] | select(IN(.id; $unparked[]) | not)];
 
-# Whether a walk state's task waits on Daniel's merge word, as merge_ready_prs reads it at this
-# point of the walk, over the task's events so far, $seen: the fold's phase is awaiting-merge and an
-# open PR wants a word (wants_word in ledger.jq), which may carry where carry_allowed says, the
-# task's opened project held to own_in of $own (own_projects' {projects, listed, app}, or null,
-# under which none carries), and only the withdrawals the task logged read. A default word that
-# holds is the walk's merging phase, read before this.
-def awaits_merge_word($seen; $own):
+# Whether a walk state's task waited for Daniel's merge word, as tasks did until merges asked
+# nobody: the fold's phase is awaiting-merge, and of the task's events still to come ($all from the
+# fold's place on), the next that ends such a wait, a merge-approved, a merged, a pr or a review, is
+# a merge-approved. A merge with no such word waited on nobody, and a wait that no later event ends
+# is none.
+def awaited_merge_word($all):
   (.fold | lifecycle_phase) == "awaiting-merge"
-  and ([.fold | lifecycle_open_prs[]] as $prs
-    | $seen
-    | (map(select(.event == "opened")) | first | .project) as $project
-    | ($own != null and $project != null and carry_allowed(own_in($own; $project); $project; .)) as $carry
-    | any($prs[]; . as $pr | $seen | wants_word($pr; $carry)));
+  and (first($all[.fold.seen:][] | .event | select(IN("merge-approved", "merged", "pr", "review"))) // null) == "merge-approved";
 
 # A walk state's class: its latest standing park's, else a wait on Daniel while its ask wait
-# stands, or while no worker is at work and the fold holds an ask open or the task waits on
-# Daniel's merge word (awaits_merge_word), else its phase.
-def idle_class($all; $own):
+# stands, or while no worker is at work and the fold holds an ask open or the task waited for
+# Daniel's merge word (awaited_merge_word), else its phase.
+def idle_class($all):
   (walk_parks | last | if . == null then null else park_time_class end)
-  // if .askwait != null or (.phase == "unattributed" and (.fold.asks != [] or awaits_merge_word($all[:.fold.seen]; $own))) then "wait:daniel" else .phase end;
-def task_segments($end; $own):
+  // if .askwait != null or (.phase == "unattributed" and (.fold.asks != [] or awaited_merge_word($all))) then "wait:daniel" else .phase end;
+def task_segments($end):
   . as $all
   | ([.[] | select(.event == "opened") | .ts | fromdate] | first) as $t0
   | (([range(length) as $i | select(.[$i].ts | fromdate > $end) | $i] | first) // length) as $n
@@ -130,7 +124,7 @@ def task_segments($end; $own):
       | (if ($e | is_park) and ($e.since | type) == "string" then
           [([(try ($e.since | fromdate) catch $ts), $ts] | min), .cur] | max
         else $ts end) as $t
-      | .segments += [{from: .cur, to: $t, class: idle_class($all; $own)}]
+      | .segments += [{from: .cur, to: $t, class: idle_class($all)}]
       | .cur = $t
       | .fold.seen as $i
       | .fold |= lifecycle_step($e)
@@ -168,7 +162,7 @@ def task_segments($end; $own):
           elif ($e.event == "launch" and $e.role != "builder") or ($e.event == "done" and $e.role != "reviewer")
             or IN($e.event; "merged", "pr", "ticket-done") then false
           else .fix end))
-  | .segments + [{from: .cur, to: $end, class: idle_class($all; $own)}]
+  | .segments + [{from: .cur, to: $end, class: idle_class($all)}]
   | map(select(.to > .from));
 
 # The task's gate runs as intervals {from, to}: each gate-run ends at its ts and lasts its steps'
@@ -202,7 +196,7 @@ def hours: (. / 3.6 | round) / 1000;
 # A task's time in the window [$lo, $hi] (its events, ledger order): {task, project, path, closed,
 # wall, seconds: {class: seconds}}, or nothing for a legacy task (no opened) or one whose life
 # misses the window. An open task runs to $hi.
-def task_time($lo; $hi; $own):
+def task_time($lo; $hi):
   ([.[] | select(.event == "opened")] | first) as $opened
   | select($opened != null)
   | ($opened.ts | fromdate) as $t0
@@ -210,7 +204,7 @@ def task_time($lo; $hi; $own):
   | ([$closed // $hi, $hi] | min) as $end
   | select($t0 < $hi and $end > $lo and $end >= $t0)
   | gate_intervals as $runs
-  | [task_segments($end; $own) | with_gate_runs($runs)[] | clip($lo; $hi)] as $segments
+  | [task_segments($end) | with_gate_runs($runs)[] | clip($lo; $hi)] as $segments
   | {task: $opened.task, project: $opened.project, path: $opened.path,
      closed: ($closed != null and $closed <= $hi),
      wall: ([$end - ([$t0, $lo] | max), 0] | max),
@@ -233,13 +227,12 @@ def gate_pr($prs; $i): (([$prs[] | select(.i > $i)] | first) // ($prs | map(sele
 def review_pr($prs; $i): (($prs | map(select(.i < $i)) | last) // ([$prs[] | select(.i > $i)] | first)) | .url;
 
 # The report over the ledger's lines (jq -nR), for the window [$lo, $hi] (seconds) named $since
-# (or null) and $until, of every measured task or only $task, read with $own as task_segments
-# reads it: team-time/1.
-def time_report($lo; $hi; $since; $until; $task; $own):
+# (or null) and $until, of every measured task or only $task: team-time/1.
+def time_report($lo; $hi; $since; $until; $task):
   [ledger_events | by_task | .[]
     | select($task == null or .[0].task == $task)
     | . as $events
-    | task_time($lo; $hi; $own) as $time
+    | task_time($lo; $hi) as $time
     | {time: $time, events: [to_entries[] | .value.i = .key | .value]}
     | .window = [.events[] | select(.ts | fromdate | . >= $lo and . <= $hi)]]
   | sort_by(.time.task | ltrimstr("T") | tonumber)

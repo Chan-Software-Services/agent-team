@@ -11,7 +11,7 @@ use team_core::{items, ledger, words};
 use team_model::authority::WordKind;
 use team_model::canonical::RepoMoves;
 use team_model::contract::{ACT_KEY_FIELD, CONTRACT};
-use team_model::error::{Error, TeamdReason, WordReason};
+use team_model::error::{Error, WordReason};
 use team_model::event::{
     ArchitectureSchedule, InterviewConversation, MergeApproved, MergeDefaultRestored,
     MergeDelegated, PlanApproved, Pr, Resumed, RetroSchedule, Review,
@@ -416,25 +416,29 @@ pub async fn rechecking(
 }
 
 pub async fn recheck(shared: &Arc<Shared>, which: Recheck) -> bool {
-    let platform = Arc::clone(&shared.platform);
     let (replayed, folded) = {
         let snapshot = shared.snapshot.borrow();
         (Arc::clone(&snapshot.words), snapshot.lines)
     };
-    let found = tokio::task::spawn_blocking(move || {
-        match fence::holds_here(platform.as_ref()) {
-            Holds::Here => {}
-            Holds::Elsewhere => return Ok(Some((words::Found::default(), replayed))),
-            Holds::Unread => return Ok(None),
-        }
-        let path = ledger::ledger_path(&platform.team_home()?);
-        let bytes = ledger::read_ledger(platform.as_ref(), &path)?;
-        let current = words::Words::caught_up(&replayed, folded, &bytes);
-        let found = words::in_force(&ledger::tasks_of(&bytes)?, &current);
-        Ok(Some((found, current)))
-    })
-    .await
-    .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))));
+    let found = shared
+        .read_held(move |held, platform| {
+            match fence::holds_here(platform) {
+                Holds::Here => {}
+                Holds::Elsewhere => return Ok(Some((words::Found::default(), replayed))),
+                Holds::Unread => return Ok(None),
+            }
+            let text = held.present(platform)?;
+            let current = words::Words::caught_up(&replayed, folded, &text);
+            let mut found = words::Found::default();
+            if which == Recheck::Deferred && !current.any_deferred() {
+                return Ok(Some((found, current)));
+            }
+            for task in text.tasks() {
+                found.add(&task, &ledger::task_events(&text, &task)?, &current);
+            }
+            Ok(Some((found, current)))
+        })
+        .await;
     let (found, current) = match found {
         Ok(Some(found)) => found,
         Ok(None) => return false,

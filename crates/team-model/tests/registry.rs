@@ -290,11 +290,11 @@ fn a_reserved_project_name_is_refused() {
         ),
         (
             "task",
-            "the default merge word's withdrawals, whose scope=task is the task they are logged under",
+            "the stops of merges, whose scope=task is the task they are logged under",
         ),
         (
             "all",
-            "the default merge word's withdrawals, whose scope=all is every project",
+            "the stops of merges, whose scope=all is every project",
         ),
         (
             "own",
@@ -372,7 +372,7 @@ fn an_unknown_key_and_a_retired_key_are_refused_by_check_alone() {
     assert_eq!(
         checked(&retired).unwrap_err(),
         [
-            "alpha.merge_with_plan: retired by T276, since the approved plan is every project's merge word: remove the key",
+            "alpha.merge_with_plan: retired by T276, since a PR merges once its gates pass: remove the key",
             "alpha.models: moved to the team home's models.toml (sops/models.md)",
         ]
     );

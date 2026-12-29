@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use team_api::staging;
 use team_api::wire::{ScheduleStatus, socket_path};
+use team_core::held::Held;
 use team_core::ledger;
 use team_core::replay::Machine;
 use team_core::sessions::Poll;
@@ -66,9 +67,11 @@ impl Parts {
     ) -> Shared {
         let staging = self.home.join("staged");
         let doors = Doors::with_limits(self.door_grace, self.wait_cap);
+        let held = Arc::new(Held::new(ledger::ledger_path(&self.home)));
         assemble(
             self,
             Channels {
+                held,
                 staging,
                 jobs,
                 snapshot,
@@ -86,6 +89,7 @@ impl Parts {
 }
 
 struct Channels {
+    held: Arc<Held>,
     staging: PathBuf,
     jobs: mpsc::Sender<Job>,
     snapshot: watch::Receiver<Arc<Snapshot>>,
@@ -101,6 +105,7 @@ fn assemble(parts: Parts, channels: Channels) -> Shared {
         staging: channels.staging,
         inbox: Keeper::new(&parts.code),
         platform: parts.platform,
+        held: channels.held,
         identity: parts.identity,
         lease: LeaseService::new(parts.lease, parts.home, parts.code.clone()),
         jobs: channels.jobs,
@@ -153,11 +158,24 @@ impl Running<'_> {
         runner.start(Background::DayRoll, || crate::day_roll::beat(engine()));
         runner.start(Background::Findings, || findings::beat(engine()));
         runner.start(Background::Proposals, || queue_verbs::beat(engine()));
+        runner.start(Background::HeldProof, || prove_held(engine()));
     }
 
     pub fn publish(&self, beating: Option<u32>, status: ScheduleStatus) {
         self.beats.send_replace(beating);
         self.scheduled.send_replace(status);
+    }
+}
+
+async fn prove_held(shared: Arc<Shared>) {
+    match shared.read_held(Held::forget_if_rewritten).await {
+        Ok(false) => {}
+        Ok(true) => tracing::warn!(
+            "the ledger was rewritten outside teamd: its next reading takes the whole file"
+        ),
+        Err(error) => {
+            tracing::warn!("the held ledger could not be compared with its file: {error}")
+        }
     }
 }
 
@@ -208,6 +226,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     staged::prepare(&staging)?;
     let (jobs, queued) = mpsc::channel(QUEUED_APPENDS);
     let (mut published, snapshot) = Publisher::new(&writer);
+    let held = writer.held();
     let writes = Arc::clone(&platform);
     let settled = reconciled.is_some();
     let Standing {
@@ -240,6 +259,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     let shared = Arc::new(assemble(
         parts,
         Channels {
+            held,
             staging,
             jobs: jobs.clone(),
             snapshot,

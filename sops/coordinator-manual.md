@@ -37,20 +37,18 @@ One check in that file, `manual_size_check`, holds the manual to them and says w
 
 The lines must equal the cap, so a raised `manual_lines` passes only beside a longer manual.
 A `manual_bytes` raised past the slack passes only beside a bigger manual.
-Every change to `roles/coordinator.md` matches the `roles/.*` line of `bin/lib/guarded`, the short list.
-So a PR that grows the manual never merges on the approved plan: it comes back to Daniel for the word on its head (`sops/merging.md`).
-A bigger manual, and so every raise the check passes only beside one, comes back to Daniel, because the manual's size is a cost every coordinator session pays, and only they decide that a rule is worth it.
-The same holds for every other role prompt: its cap is its line in `ROLE_CAPS` at the top of `tests/coordinator-manual.bats`, beside `manual_bytes` and `manual_lines`, and a PR that grows it comes back to Daniel too.
-One growth is already Daniel's decision: a line they approved in a plan, spec or hand-off that named that very role prompt.
-That approval covers the cap question before the build, so the plan asks no separate cap ask, and the prompt grows by that line's bytes alone.
+The manual, and every other role prompt, grows only by a line Daniel approved in a plan, spec or hand-off that named that very prompt, and by that line's bytes alone.
+A prompt's size is a cost every session of its role pays, and only Daniel decides that a rule is worth it.
+Their approval of the plan covers the cap question before the build, so the plan asks no separate cap ask.
+No gate of the merge holds such a PR back, so the review does: the reviewer finds a PR that grows a role prompt without such a line `blocking`.
+The manual's caps are `manual_bytes` and `manual_lines` at the top of `tests/coordinator-manual.bats`, and every other prompt's is its line in `ROLE_CAPS` beside them.
 A cap the grown prompt still fits under stays as it is, since each cap only comes down.
 A cap the prompt would go over is set to the prompt's size at the head: the manual's rule above for `manual_bytes` and `manual_lines`, and the same for the prompt's `ROLE_CAPS` line.
 The PR body quotes the line and names where Daniel approved it for that prompt.
 The reviewer checks that the quoted line is the approval's text for that prompt, that the prompt grew from the base to the head by exactly that line's bytes and nothing else grew, and that each cap raised equals the prompt's size at the head.
-Any other growth, a line approved for another file included, comes back to Daniel as above.
-This covers only the cap question: the PR that grows a role prompt still needs Daniel's word on its head, as the lines above say.
-A `manual_bytes` raised within the slack passes with the manual unchanged and touches no guarded path, but the manual itself still grows only through a `roles/` change.
-A PR that raises a cap (`manual_bytes`, `manual_lines` or a `ROLE_CAPS` line) names the cap, its old value and its new one in its body, so Daniel sees the rise when they are asked for the word.
+Any other growth, a line approved for another file included, is `blocking`: the builder takes it out, or a plan puts the line to Daniel first.
+A `manual_bytes` raised within the slack passes with the manual unchanged, but the manual itself still grows only by an approved line.
+A PR that raises a cap (`manual_bytes`, `manual_lines` or a `ROLE_CAPS` line) names the cap, its old value and its new one in its body, so the reviewer and Daniel see the rise.
 
 ## No task number
 

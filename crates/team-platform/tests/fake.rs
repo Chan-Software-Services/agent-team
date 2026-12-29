@@ -39,6 +39,8 @@ fn the_fake_records_each_operation() {
         .expect("an append of lines");
     fake.read(&file).expect("a read");
     fake.read_tail(&file, 2).expect("a tail");
+    fake.read_from(&file, 4, &mut |_| ())
+        .expect("a read from an offset");
     fake.replace_atomically(&file, b"two\n").expect("a replace");
     let directory = root.path().join("doors");
     let token = directory.join("discord.token");
@@ -102,6 +104,10 @@ fn the_fake_records_each_operation() {
             Operation::ReadTail {
                 path: file.clone(),
                 max: 2
+            },
+            Operation::ReadFrom {
+                path: file.clone(),
+                from: 4
             },
             Operation::ReplaceAtomically {
                 path: file.clone(),
@@ -589,6 +595,8 @@ fn the_fake_refuses_a_path_outside_its_root() {
             fake.append_line(&path, b"x").expect_err("an append"),
             fake.read(&path).expect_err("a read"),
             fake.read_tail(&path, 1).expect_err("a tail"),
+            fake.read_from(&path, 0, &mut |_| ())
+                .expect_err("a read from an offset"),
             fake.replace_atomically(&path, b"x").expect_err("a replace"),
             fake.file_state(&path).expect_err("a state"),
             fake.real_path(&path).expect_err("a real path"),

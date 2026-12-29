@@ -218,7 +218,7 @@ inbox_down() {
   run_bin -0 team-snapshot --json
   local snapshot=$output
   assert_equal "$(jq -r .schema <<<"$snapshot")" "team-snapshot/1"
-  assert_equal "$(jq -c 'keys_unsorted' <<<"$snapshot")" '["schema","tasks","level","awaiting_resume","resources","default_withdrawn","merge_delegated","production","denials","sessions","strays","prs","pending_asks","waiting","items","queue"]'
+  assert_equal "$(jq -c 'keys_unsorted' <<<"$snapshot")" '["schema","tasks","level","awaiting_resume","resources","default_withdrawn","production","denials","sessions","strays","prs","pending_asks","waiting","items","queue"]'
   assert_equal "$(jq -r '.tasks | map(.task) | join(" ")' <<<"$snapshot")" "T3 T4"
   run_bin -0 team-state T3 --json
   assert_equal "$(jq -c '.tasks[0]' <<<"$snapshot")" "$(jq -c . <<<"$output")"
@@ -271,7 +271,7 @@ ci() {
   ci T6 8 failed
   run_bin -0 team-snapshot
   [[ $output != *"Checks waits"* ]]
-  assert_equal "$(sed -n 4p <<<"$output")" "  T6 proj feature awaiting-merge | no live worker | review 1 pass | PR #8 a1b2c3d checks 0/0 agent-review missing | checks failed"
+  assert_equal "$(sed -n 4p <<<"$output")" "  T6 proj feature awaiting-merge | no live worker | review 1 pass | PR #8 a1b2c3d checks 0/0 agent-review missing | checks failed | gates do not hold: T6 has no approved plan: no plan-approved is l..."
   assert_contains "$(sed -n 5p <<<"$output")" "Resources: "
 
   # T3's pass waits with no wait ended, and T4's wait ended at its deadline: both are to arm, in
@@ -489,21 +489,20 @@ Current items: none"
   assert_equal "$(jq -c '[.tasks, .default_withdrawn, .sessions, .strays, .pending_asks, .items, .denials]' <<<"$output")" '[[],[],[],[],[],[],[]]'
 }
 
-# said <task> <kind> <scope> <message> <ts>: Daniel's withdrawal of the default merge word
-# (merge-default-withdrawn) or its giving back (merge-default-restored) for <scope> (task, a
-# project or all), in #coordinator, logged under <task>.
+# said <task> <kind> <scope> <message> <ts>: Daniel's stop of merges (merge-default-withdrawn) or
+# its giving back (merge-default-restored) for <scope> (task, a project or all), in #coordinator,
+# logged under <task>.
 said() {
   event "$1" "$2" "{ts: \"$5\", scope: \"$3\", message: \"$4\", channel: \"1562486564871995482\"}"
 }
 
-# The line of a withdrawal of the default word for <whom>, in <message> at <ts>, logged under
-# <task>:
-# withdrawn_line <whom> <message> <ts> <task>
-withdrawn_line() {
-  echo "Default merge word withdrawn for $1 since $3 (Discord message $2, $4)"
+# The line of a stop of merges for <whom>, in <message> at <ts>, logged under <task>:
+# stopped_line <whom> <message> <ts> <task>
+stopped_line() {
+  echo "Merges stopped for $1 since $3 (Discord message $2, $4)"
 }
 
-@test "each withdrawal of the default word that stands follows the resources line, and --json lists them" {
+@test "each stop of merges that stands follows the resources line, and --json lists them" {
   reserve_agent_team
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
@@ -513,30 +512,31 @@ withdrawn_line() {
   said T4 merge-default-withdrawn conv 1564100000000000002 2026-10-22T04:00:00Z
   run_bin -0 team-snapshot
   assert_equal "$(sed -n 4,7p <<<"$output")" "Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
-$(withdrawn_line T3 1564100000000000001 2026-10-22T03:00:00Z T3)
-$(withdrawn_line "project conv" 1564100000000000002 2026-10-22T04:00:00Z T4)
+$(stopped_line T3 1564100000000000001 2026-10-22T03:00:00Z T3)
+$(stopped_line "project conv" 1564100000000000002 2026-10-22T04:00:00Z T4)
 Live team sessions: none"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c '.default_withdrawn | map([.task, .scope, .message.id])' <<<"$output")" \
     '[["T3","task","1564100000000000001"],["T4","conv","1564100000000000002"]]'
 
-  # A withdrawal of every project decides for every PR, so it stands alone; its giving back ends it.
+  # A stop of every project decides for every PR, so it stands alone; its giving back ends it.
   said T4 merge-default-withdrawn all 1564100000000000003 2026-10-22T05:00:00Z
   run_bin -0 team-snapshot
-  assert_equal "$(sed -n 5,6p <<<"$output")" "$(withdrawn_line "every project" 1564100000000000003 2026-10-22T05:00:00Z T4)
+  assert_equal "$(sed -n 5,6p <<<"$output")" "$(stopped_line "every project" 1564100000000000003 2026-10-22T05:00:00Z T4)
 Live team sessions: none"
   said T4 merge-default-restored all 1564100000000000004 2026-10-22T06:00:00Z
   run_bin -0 team-snapshot
   assert_equal "$(sed -n 5p <<<"$output")" "Live team sessions: none"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c .default_withdrawn <<<"$output")" '[]'
-  # The retired standing word's events are history: no line names them.
+  # The retired standing words' events are history: no line names them.
+  event T4 merge-delegated '{message: "1564100000000000006", channel: "1562486564871995482"}'
   event T4 merge-standing '{project: "all", message: "1564100000000000005", channel: "1562486564871995482"}'
   run_bin -0 team-snapshot
   [[ $output != *"merge word"* ]]
 }
 
-@test "a trip of the circuit breaker has a line in place of a withdrawal's until the default word is given back" {
+@test "a trip of the circuit breaker has a line in place of a stop's until merges are given back" {
   reserve_agent_team
   open_prs owner/proj '[]'
   opened T3
@@ -544,39 +544,13 @@ Live team sessions: none"
     merge: "1111111111111111111111111111111111111111", merged_at: "2026-10-22T03:00:00Z",
     revert: "abcdef0123456789abcdef0123456789abcdef01", reverted_at: "2026-10-22T04:00:00Z"}'
   run_bin -0 team-snapshot
-  assert_equal "$(sed -n 4,5p <<<"$output")" "Default merge word off for project proj since 2026-10-22T05:00:00Z: the circuit breaker (abcdef0 reverted https://github.com/owner/proj/pull/3, T3)
+  assert_equal "$(sed -n 4,5p <<<"$output")" "Merges stopped for project proj since 2026-10-22T05:00:00Z: the circuit breaker (abcdef0 reverted https://github.com/owner/proj/pull/3, T3)
 Live team sessions: none"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c '.default_withdrawn | map([.event, .scope, .revert[:7]])' <<<"$output")" '[["merge-breaker-tripped","proj","abcdef0"]]'
   said T3 merge-default-restored proj 1564100000000000001 2026-10-22T06:00:00Z
   run_bin -0 team-snapshot
   assert_equal "$(sed -n 4p <<<"$output")" "Live team sessions: none"
-}
-
-@test "Daniel's standing merge word has a line after the withdrawals while it stands, and --json holds its event" {
-  reserve_agent_team
-  open_prs owner/proj '[]'
-  open_prs owner/conv '[]'
-  opened T3
-  run_bin -0 team-snapshot
-  [[ $output != *"Standing merge word"* ]]
-  run_bin -0 team-snapshot --json
-  assert_equal "$(jq -c .merge_delegated <<<"$output")" null
-  said T3 merge-default-withdrawn task 1564100000000000001 2026-10-22T03:00:00Z
-  event T3 merge-delegated '{ts: "2026-10-22T04:00:00Z", message: "1564100000000000002", channel: "1562486564871995482"}'
-  run_bin -0 team-snapshot
-  assert_equal "$(sed -n 4,6p <<<"$output")" "$(withdrawn_line T3 1564100000000000001 2026-10-22T03:00:00Z T3)
-Standing merge word for the team's own project since 2026-10-22T04:00:00Z (Discord message 1564100000000000002, T3)
-Live team sessions: none"
-  run_bin -0 team-snapshot --json
-  assert_equal "$(jq -c '.merge_delegated | [.task, .message.id]' <<<"$output")" '["T3","1564100000000000002"]'
-  # Its withdrawal ends the line; given again, it stands again.
-  event T3 merge-delegation-withdrawn '{ts: "2026-10-22T05:00:00Z", message: "1564100000000000003", channel: "1562486564871995482", reason: "Daniel withdrew it"}'
-  run_bin -0 team-snapshot
-  [[ $output != *"Standing merge word"* ]]
-  event T3 merge-delegated '{ts: "2026-10-22T06:00:00Z", message: "1564100000000000004", channel: "1562486564871995482"}'
-  run_bin -0 team-snapshot
-  assert_contains "$output" "Standing merge word for the team's own project since 2026-10-22T06:00:00Z (Discord message 1564100000000000004, T3)"
 }
 
 # production_check <project> <name>: an [[<project>.uptime]] check of the registry, on the loopback
@@ -614,7 +588,7 @@ production_team() {
   assert_equal "$(jq -c .production <<<"$output")" '{"schema":"team-uptime/1","written":null,"line":null,"checks":[]}'
 }
 
-@test "the Production line is teamd's, after the default word's withdrawals, and --json carries team uptime --json's object" {
+@test "the Production line is teamd's, after the stops of merges, and --json carries team uptime --json's object" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
   opened T3
@@ -622,7 +596,7 @@ production_team() {
   # A check no round has counted yet, as the test's own teamd says it.
   production_check proj api
   run_bin -0 team-snapshot
-  assert_equal "$(sed -n 4,6p <<<"$output")" "$(withdrawn_line "project conv" 1564100000000000001 2026-10-22T03:00:00Z T3)
+  assert_equal "$(sed -n 4,6p <<<"$output")" "$(stopped_line "project conv" 1564100000000000001 2026-10-22T03:00:00Z T3)
 Production: proj api not checked yet
 Live team sessions: none"
   run_bin -0 team-snapshot --json
@@ -1142,7 +1116,7 @@ $(rules_asked)"
   assert_equal "$(jq -c '.tasks[]' <<<"$snapshot")" "$(team_states T3 T4)"
 }
 
-@test "a closed task's withdrawal of the default word stands until its project's word is given back, whose tasks the closed one's opened names" {
+@test "a closed task's stop of merges stands until its project's merges are given back, whose tasks the closed one's opened names" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
   opened T3
