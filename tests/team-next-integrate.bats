@@ -127,6 +127,129 @@ nothing to launch: 03 running in session c0000002; 04 blocked on 03"
   run_bin -0 team-log --check
 }
 
+@test "a ticket's picture, which the archive leaves out, is copied back into the task worktree" {
+  local head tw rel=.scratch/task/negative-controls/green/diff.png
+  integrate_ready
+  tw=$(ticket_wt 02)
+  head=$(built 02 two.txt)
+  mkdir -p "$tw/${rel%/*}"
+  printf '\x89PNG\r\n\x1a\n' >"$tw/$rel"
+  cp "$tw/$rel" "$BATS_TEST_TMPDIR/diff.png"
+  sends builder:02 ticket-done ticket=02 commits="[\"$head\"]" "line=two"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "returned $tw for ticket 02"
+  cmp "$wt/$rel" "$BATS_TEST_TMPDIR/diff.png"
+  assert_contains "$output" "copied back $wt/$rel"
+  # The archive takes no image, so nothing of it is in the team home.
+  [[ -z $(find "$TEAM_HOME" -name '*.png') ]]
+}
+
+@test "heavy files and links the archive leaves out stay behind, each named, and no link is followed" {
+  local head tw src dst i path
+  integrate_ready
+  tw=$(ticket_wt 02)
+  head=$(built 02 two.txt)
+  src=$tw/.scratch/task dst=$wt/.scratch/task
+  mkdir -p "$src/work/node_modules/pkg" "$src/work/profile"
+  echo code >"$src/work/node_modules/pkg/index.js"
+  for i in {1..201}; do : >"$src/work/profile/$i"; done
+  echo frames >"$src/work/walk.webm"
+  echo map >"$src/work/app.js.map"
+  echo outside >"$BATS_TEST_TMPDIR/outside"
+  ln -s "$BATS_TEST_TMPDIR/outside" "$src/work/link"
+  ln -s "$BATS_TEST_TMPDIR/outside" "$src/build-notes/02-outside"
+  sends builder:02 ticket-done ticket=02 commits="[\"$head\"]" "line=two"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "left behind $src/work/node_modules: dependencies
+left behind $src/work/profile: over 200 files, but for its pictures
+left behind $src/build-notes/02-outside: link
+left behind $src/work/link: link
+left behind $src/work/walk.webm: video
+left behind $src/work/app.js.map: build output"
+  for path in work/node_modules work/profile work/link work/walk.webm work/app.js.map build-notes/02-outside; do
+    [[ ! -e $dst/$path && ! -L $dst/$path ]]
+  done
+}
+
+@test "a folder left out for its many files, or as a UI capture, gives its pictures alone" {
+  local head tw src dst i path
+  integrate_ready
+  tw=$(ticket_wt 02)
+  head=$(built 02 two.txt)
+  src=$tw/.scratch/task dst=$wt/.scratch/task
+  mkdir -p "$src/work/shots/more" "$src/work/shots/node_modules" "$src/ui/capture-1"
+  for i in {1..201}; do
+    : >"$src/work/shots/$i.png"
+    : >"$src/work/shots/more/$i"
+  done
+  : >"$src/work/shots/more/deep.png"
+  : >"$src/work/shots/node_modules/logo.png"
+  : >"$src/ui/capture-1/page.png"
+  echo page >"$src/ui/capture-1/page.html"
+  sends builder:02 ticket-done ticket=02 commits="[\"$head\"]" "line=two"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "left behind $src/ui: UI capture, but for its pictures"
+  assert_contains "$output" "left behind $src/work/shots: over 200 files, but for its pictures"
+  assert_contains "$output" "copied back $dst/work/shots/more/deep.png"
+  for path in work/shots/1.png work/shots/201.png work/shots/more/deep.png ui/capture-1/page.png; do
+    [[ -f $dst/$path ]]
+  done
+  for path in work/shots/more/1 work/shots/node_modules ui/capture-1/page.html; do
+    [[ ! -e $dst/$path ]]
+  done
+}
+
+@test "a file the task worktree holds with other bytes stays, the ticket's goes beside it, and no link there is written through" {
+  local head tw src dst path
+  integrate_ready
+  tw=$(ticket_wt 02)
+  head=$(built 02 two.txt)
+  src=$tw/.scratch/task dst=$wt/.scratch/task
+  mkdir -p "$src/work/shots" "$src/linked" "$dst/work/shots/ticket-02" "$BATS_TEST_TMPDIR/outside"
+  for path in work/shots/a.png work/shots/b.png linked/c.png; do
+    printf '\x89PNG\r\n\x1a\nticket %s' "$path" >"$src/$path"
+  done
+  # a.png is taken, and b.png under its own name and under the ticket's folder.
+  for path in work/shots/a.png work/shots/b.png work/shots/ticket-02/b.png; do
+    echo "task $path" >"$dst/$path"
+  done
+  ln -s "$BATS_TEST_TMPDIR/outside" "$dst/linked"
+  sends builder:02 ticket-done ticket=02 commits="[\"$head\"]" "line=two"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "left behind $src/linked/c.png: $dst/linked is not a directory
+copied back $dst/work/shots/ticket-02/a.png, keeping $dst/work/shots/a.png as it was
+copied back $dst/work/shots/ticket-02-2/b.png, keeping $dst/work/shots/b.png as it was"
+  for path in work/shots/a.png work/shots/b.png work/shots/ticket-02/b.png; do
+    [[ $(<"$dst/$path") == "task $path" ]]
+  done
+  cmp "$dst/work/shots/ticket-02/a.png" <(printf '\x89PNG\r\n\x1a\nticket %s' work/shots/a.png)
+  cmp "$dst/work/shots/ticket-02-2/b.png" <(printf '\x89PNG\r\n\x1a\nticket %s' work/shots/b.png)
+  [[ -z $(find "$BATS_TEST_TMPDIR/outside" -mindepth 1) ]]
+}
+
+@test "a run again after the copies stopped partway copies nothing twice" {
+  local head tw src dst
+  integrate_ready
+  tw=$(ticket_wt 02)
+  head=$(built 02 two.txt)
+  src=$tw/.scratch/task/work dst=$wt/.scratch/task/work
+  mkdir -p "$src" "$dst"
+  printf '\x89PNG\r\n\x1a\nticket' >"$src/a.png"
+  cp "$src/a.png" "$src/b.png"
+  cp "$src/a.png" "$src/z.png"
+  echo task >"$dst/a.png"
+  [[ $EUID -ne 0 ]] || skip "root reads every file"
+  chmod 000 "$src/z.png"
+  sends builder:02 ticket-done ticket=02 commits="[\"$head\"]" "line=two"
+  run_bin -1 team-next T7 --report "$id"
+  [[ -f $dst/ticket-02/a.png && -f $dst/b.png && -d $tw ]]
+  chmod 644 "$src/z.png"
+  run_bin -0 team-next T7 --report "$id"
+  assert_contains "$output" "copied back $dst/z.png"
+  [[ $output != *"copied back $dst/b.png"* && $output != *"copied back $dst/ticket-02/"* ]]
+  [[ $(<"$dst/a.png") == task && ! -e $dst/ticket-02-2 ]]
+}
+
 @test "a DONE whose base moved, whose last sha is not its HEAD, or from a dirty worktree prints the line to send, changing nothing" {
   local h2 h3 tip merged tw before
   integrate_ready
