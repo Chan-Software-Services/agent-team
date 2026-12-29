@@ -38,7 +38,7 @@ Per project:\n\
 \x20                  team-checks runs them, for team-merge and for the workers alike\n\
 \x20 test_commands    optional: the words that start the project's test commands, one string each\n\
 \x20                  (\"cargo nextest\", \"pytest\"); a worker's shell sends a call that starts with one\n\
-\x20                  through team-heavy test, which starts it once the machine has memory for it.\n\
+\x20                  through team-heavy test, which starts it once the machine has room for it.\n\
 \x20                  Without the key the team's default list is in force: \"cargo test\",\n\
 \x20                  \"cargo nextest\", \"cargo build\", \"cargo check\", \"cargo clippy\", \"bats\",\n\
 \x20                  \"shellcheck\", \"pytest\", \"go test\", \"npm test\", \"npm run test\", \"node --test\",\n\
