@@ -130,16 +130,20 @@ $(message "$NOT_SHOWN")"
   on_dev "feat: a new look"
   merged_as_dev docs/pictures/gift-card-390.png
 
-  # The base's fetch runs out of its time, as timeout ends it.
-  local git bin=$BATS_TEST_TMPDIR/slow-git
+  # The base's fetch runs out of its time, as timeout ends it, or is killed.
+  local git bin=$BATS_TEST_TMPDIR/ending-git
   git=$(command -v git)
   mkdir "$bin"
   printf '%s\n' '#!/usr/bin/env bash' \
-    'if [[ " $* " == *" fetch -q origin +refs/heads/dev:"* ]]; then exit 124; fi' \
-    "exec '$git' \"\$@\"" | shared_make git-fetch-times-out
-  ln "$BATS_RUN_TMPDIR/shared/git-fetch-times-out" "$bin/git"
-  PATH=$bin:$PATH run_bin -0 --separate-stderr team-merge T14
+    'if [[ " $* " == *" fetch -q origin +refs/heads/dev:"* ]]; then exit "$FETCH_ENDS"; fi' \
+    "exec '$git' \"\$@\"" | shared_make git-fetch-ends
+  ln "$BATS_RUN_TMPDIR/shared/git-fetch-ends" "$bin/git"
+  FETCH_ENDS=124 PATH=$bin:$PATH run_bin -0 --separate-stderr team-merge T14
   not_shown "the fetch of dev failed: it ran past its 60 seconds"
+  merge_again
+  files docs/pictures/gift-card-390.png
+  FETCH_ENDS=137 PATH=$bin:$PATH run_bin -0 --separate-stderr team-merge T14
+  not_shown "the fetch of dev failed: it was killed, or ran past its 60 seconds"
 
   # It fails.
   merge_again
@@ -155,7 +159,7 @@ $(message "$NOT_SHOWN")"
   on_dev "feat: another look"
   merged_as_dev docs/pictures/gift-card-390.png
   run_bin -0 --separate-stderr team-merge T14
-  not_shown "team screens failed: "
+  not_shown "team screens failed: docs/pictures/gift-card-390.png cannot be read as a PNG image: "
 }
 
 @test "a merge that only added pictures sends their count, and a second message that fails is said in the thread, or else on stderr" {
