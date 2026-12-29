@@ -349,15 +349,13 @@ A worker launch and a stack each start only when their learned cost fits the lev
 No launch reserves CPU: the slice's quota holds what the team uses, and new work alone also waits while the machine's cores are full ("Full cores" below).
 Of the admissions, only the pass counts a run's expected cores.
 
-`team-capacity admit --kind <kind> [--task T<n>]` decides, under an exclusive lock, `~/.local/state/agent-team/capacity.lock`, around its read and its decision, so two launches never both take the last room.
-It takes a reading first when the newest is over 10 minutes old, as `status` does.
-It reads the load before it takes the lock, and reads the ledger to judge new work only when the cores are full and the kind is a session with a `--task`.
-
+`team-capacity admit --kind <kind> [--task T<n>]` decides under an exclusive lock, `~/.local/state/agent-team/capacity.lock`, so two launches never both take the last room.
+What it judges from, but for the run table, the level and the admissions kept, is read before it takes the lock, so that on a slow machine none of that holds another admission up: the load, the week, the stored readings, with a reading taken first when the newest is over 10 minutes old, as `status` does, the estimates, and, with a session admission within its 10 minutes, the launches and the session list.
+Under the lock it reads the run table, the level and the admissions kept, judges by them and by what it read before, and writes the admission, so what another admission wrote meanwhile is reserved.
+It reads the ledger to judge new work only when the cores are full and the kind is a session with a `--task`, also before the lock.
 Nothing is built under the lock, and nothing a holder starts keeps it.
-The project registry is read through the `team` binary, which `team_cli_path` builds when it is missing or stale, so an admission that needs the registry (a stack's, or one with a running stack in a stored reading) reads it before it takes the lock, and one that learns under the lock that it needs it lets the lock go, reads it, takes the lock again and judges from a fresh look.
-An admission that needs the registry and whose checkout has no current binary therefore builds it while the others go on.
-A binary that goes stale after that read is not built again to judge the admission: the registry already read does that, though a reading the admission takes, with the lock let go, may still build it.
-`admit --entry` answered from the run table reads no registry, unless the newest reading is over 10 minutes old and it takes one first.
+The project registry is read through the `team` binary, which `team_cli_path` builds when it is missing or stale, so an admission that needs the registry (a stack's, or one with a running stack in a stored reading) reads it before it takes the lock, and one whose checkout has no current binary builds it while the others go on.
+`admit --entry` for an entry already admitted, or one not exclusive that a fresh pass left waiting, takes no reading and reads no registry.
 Every script that holds the lock hides its descriptor from the programs its work under the lock starts (`holding_privately` in `bin/lib/runs.sh`; only `flock` and the exit's removal of temporary files get it), so one of them that outlives the holder, a build server above all, never keeps the lock.
 
 What is reserved is "What is reserved" above.
@@ -367,11 +365,14 @@ When the reserved memory plus the estimate is at most the budget, for new work t
 `team-capacity status --json` says what is reserved (`reserved`: the total, each part and each item) and what room is left (`room`), and `team-level status` reports the same split.
 Each item that is an admission or stands for one (an `admissions` item, and a stack an admission names) carries `admission`, the admission's id, or null for an entry with none, so a reservation that looks wrong can be traced to the admission that made it.
 
-Every admission has an id, 12 lowercase hex digits `admit` makes from `/dev/urandom` under its lock, printed alone as the first line of its stdout and kept in its `admitted.json` entry, `{id, at, kind, task, name, bytes}`; a refusal or a failure prints none.
+Every admission has an id, 12 lowercase hex digits `admit` makes from `/dev/urandom`, printed alone as the first line of its stdout and kept in its `admitted.json` entry, `{id, at, kind, task, name, bytes}`; a refusal or a failure prints none.
 `team-capacity release <id>` ends an admission at once: under the same lock it removes that entry, printing `released admission <id>: <kind> of <task>`, and with no such entry (released, expired, never made) it prints `no admission <id>: nothing to release` and still exits 0, so an exit handler never fails a script that is already ending; it reads no reading, level or session list, so it is fast.
 A malformed id is a usage error (exit 2).
 A lock still held after 2 minutes is exit 75 for `release` and for `admit` alike, `--dry-run` included, with `team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes` on stderr, no id on stdout and nothing written to `admitted.json`.
-An admission nobody releases still ends 10 minutes after it was made, as before.
+An admission, `--dry-run` and `--entry` included, gives the `jq` programs that read the run table and judge 30 seconds from taking the lock: with one still running then, or to be started after, it lets the lock go, keeps no admission and exits 75, with `team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of 30 s; nothing was admitted, try again` on stderr.
+The bound does not cut short the `flock` that asks each run table entry whether it is held, `--entry`'s read of the memory and pressure, or the writes after a judgment, so a hold can pass 30 seconds by what those take.
+An admission nobody releases still ends 10 minutes after it was made, as before, though `admit` counts those 10 minutes to when it read the stored readings, not to when it got the lock, so that a long wait for the lock drops none made after a fresh reading.
+For that, an admission's write keeps each entry in `capacity/admitted.json` that it does not release for a stopped session until an hour past its 10 minutes, though it reserves nothing to one that reads it then, and `release` removes such an entry and answers `no admission`.
 
 Who asks:
 
@@ -393,7 +394,9 @@ An empty list leaves the project unrouted: only a command that asks for itself (
 
 An admission that fails for another reason (a malformed `capacity.json`, no reading to size the budget by) fails the caller with its reason, but for a test run ("A test run's wait" below).
 A held lock's 75 is "not now" to each caller as no room is; `team-open`'s room check says which it met: `no room to open a task: <reason>` for no room, `cannot tell yet whether a task fits: <reason>` for the lock.
-`team-worker` logs its own 75 as the task's park, `paused cause=room role=<role>` (`cause=limit` for the week's reserve, below) with the admission's line as its reason, and the coordinator launches it again on `team-sweep`'s `level-launch` finding ("Shrinking and growing back"); a worker that gets a stack's 75 reports `paused` with it.
+`team-worker` logs its own 75 as the task's park, `paused cause=room role=<role>` (`cause=limit` for the week's reserve, below), and the coordinator launches it again on `team-sweep`'s `level-launch` finding ("Shrinking and growing back").
+The park `cause=room` covers a launch refused for room and one whose admission judged nothing (a held lock, or the bound above): its `reason` holds the admission's own line, which says which it was.
+A worker that gets a stack's 75 reports `paused` with it.
 
 ### The week's reserve
 
