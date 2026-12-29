@@ -448,7 +448,7 @@ A run's cores are its kind's ("Learned costs"), else `test_cores` or `heavy_core
 
 A test run waits once, for up to `--wait` minutes (30, or `TEAM_TEST_WAIT_MINUTES`), for the room its command needs, and the command starts only then.
 The first time it is not admitted it says `team-heavy: waiting up to <n> minutes for room: <reason>; if this call moves to the background it goes on waiting there: do not start it again`, and once admitted `team-heavy: started after waiting <n> s for room`.
-The `<reason>` names what holds it: the memory or the cores it needs (the memory, when it is short of both), an older run that has waited 2 minutes or, under memory pressure, goes first, or memory pressure itself ("Memory pressure" below); or it says that the asking gave no answer in its time.
+The `<reason>` names what holds it: the memory or the cores it needs (the memory, when it is short of both), an older run that has waited 2 minutes or, under memory pressure, goes first, or memory pressure itself ("Memory pressure" below); or it says that the asking gave no answer in its time, or that another admission still held `capacity.lock` after 2 minutes.
 A wait that outlives its Bash call therefore goes on in the background, and the worker waits for it there.
 At the wait's end it exits 75 with `team-heavy: no room after <n> minutes: <reason>; report paused with this line`, and at level none at once.
 When the asking itself fails, or no entry can be made, it says `team-heavy: warning: could not ask for room (<reason>); running without admission` and runs the command: its entry, when it has one, is admitted with the kind's estimate, and later passes count it at that estimate and its kind's cores.
