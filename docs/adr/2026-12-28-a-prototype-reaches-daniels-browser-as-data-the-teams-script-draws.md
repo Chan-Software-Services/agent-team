@@ -23,7 +23,7 @@ CSS and SVG paint are free text, so an address can be written there, in a `url()
 
 - A prototype has made-up data only, and no script, frame, storage, form submission or link that leads anywhere; what needs more is drawn over the real app.
 - The list grows only by an element or attribute that can name no address, or whose address the headers keep from loading, as they do for CSS and SVG paint.
-- The tests try each way out in three browser engines, and a new way out is a new case there.
+- The tests try a list of ways out in three browser engines, and a new way out is a new case there.
 
 ## Considered and rejected
 
