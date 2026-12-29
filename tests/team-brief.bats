@@ -1221,7 +1221,7 @@ $(guards .work/task)
   local template
   for template in planner-feature planner-interview; do
     run_bin -0 team-brief T12 "$template" --name "$template" --set 'read=- `AGENTS.md`.'
-    grep -qxF '3. `scope.txt`, every path the tickets change, one repository path per line: a file, or a directory ending in `/` that covers everything under it, with no leading `/`, no `.` or `..` and no glob; the coordinator puts it to Daniel with the plan, whose approval may let the PR merge with no second ask when it changes nothing outside it.' "$output" ||
+    grep -qxF '3. `scope.txt`, every path the tickets change, one repository path per line: a file, or a directory ending in `/` that covers everything under it, with no leading `/`, no `.` or `..` and no glob; the coordinator puts it to Daniel with the plan, and the PR merges only when it changes nothing outside it.' "$output" ||
       { echo "$template lacks the scope line" >&2; cat "$output" >&2; return 1; }
   done
   grep -qxF "4. Run \`$REPO_ROOT/bin/team-tickets T12 --check\` and fix each line it names." "$TEAM_HOME/tasks/T12/brief-planner-feature.md"

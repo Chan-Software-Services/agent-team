@@ -50,9 +50,11 @@ FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 # The one teamd and the one team every test runs, which the sandbox exports as TEAMD_FOR_TESTS and
 # TEAM_CLI_FOR_TESTS (behind TEAM_TEAMD's and TEAM_CLI's launchers), so no test builds them and no
 # copy of bin/ looks for a target/: each variable as the suite was started with, when it names an
-# executable (CI's teamd job's binaries), else teamd_path or team_cli_path in this checkout with the
-# real home, building both under their lock when the one asked for is missing or stale
-# (bin/lib/teamd.sh). Each is resolved once per bats run, by the first file to load this one, and
+# executable (CI's shard-plan job's binaries), else teamd_path or team_cli_path in this checkout
+# with the real home, building both under their lock when the one asked for is missing or stale
+# (bin/lib/teamd.sh): in a linked worktree, whose .git is a file, unoptimised, by Cargo.toml's
+# profile bats, where the machine's store has no build of the same sources to take, and as released
+# in any other checkout. Each is resolved once per bats run, by the first file to load this one, and
 # kept in the run's directory. door-discord is resolved at the first discord_stub, which resolves it
 # as teamd and team are, in the checkout these helpers are in (RUN_CHECKOUT) with the home bats was
 # started with (RUN_HOME), never a test's copy of the checkout (login_off_checkout) or its sandbox's
@@ -72,6 +74,8 @@ prebuilt_for_tests() {
   fi
   # shellcheck source=bin/lib/teamd.sh
   source "$RUN_CHECKOUT/bin/lib/teamd.sh"
+  # shellcheck disable=SC2034 # read by teamd.sh's build
+  [[ ! -f $RUN_CHECKOUT/.git ]] || _teamd_profile=bats
   new=$(mktemp "$BATS_RUN_TMPDIR/.$1.XXXXXX")
   if ! path=$(HOME=$RUN_HOME "$3" 2>"$new"); then
     path=$BATS_RUN_TMPDIR/$1-unbuilt

@@ -344,7 +344,7 @@ words() {
   local load="eval \"\$($BATS_TEST_TMPDIR/stubs/team-stack env)\""
   run -77 --separate-stderr "$ROUTER" "$(composed "$load && cargo test -p orders --test totals")"
   [[ $stderr == "team-heavy: this runs every test cargo test finds: "* ]]
-  run -0 "$ROUTER" "$(composed "$load && cargo test -p orders --test totals rounds_up")"
+  run -0 --separate-stderr "$ROUTER" "$(composed "$load && cargo test -p orders --test totals rounds_up")"
   [ "$output" = 'port 4100' ]
   [ "$(jq -r .kind "$HOME/.local/state/agent-team/capacity/costs.jsonl")" = test:agent-team:cargo-test ]
 }
