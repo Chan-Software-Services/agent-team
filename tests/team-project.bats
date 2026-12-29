@@ -875,7 +875,7 @@ case_36() {
 case_37() {
   sed -i 's|^docs = \[\]$|docs = []\nmerge_with_plan = true|' "$TEAM_HOME/projects.toml"
   project -1 --separate-stderr --check
-  assert_contains "$stderr" "beta.merge_with_plan: retired by T276, since the approved plan is every project's merge word: remove the key"
+  assert_contains "$stderr" "beta.merge_with_plan: retired by T276, since a PR merges once its gates pass: remove the key"
   [[ $stderr != *"unknown key"* ]]
   project -0 beta
   assert_equal "$(jq -c .merge_with_plan <<<"$output")" true
