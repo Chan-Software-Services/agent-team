@@ -394,7 +394,7 @@ sandbox() {
   # A write-confined session running the suite gives its commands variables of its own
   # (bin/lib/confine.py) that mark them as confined, name a path of that session or change how
   # Chrome starts: with them a test's ledger_append would spool to that session's real relay. The
-  # toolchain and tool cache directories it also names stay.
+  # toolchain and tool cache directories it also names stay, but for XDG_CACHE_HOME, unset above.
   unset AGENT_TEAM_CONFINE_WRITES AGENT_TEAM_CONFINE_SHELL AGENT_TEAM_CONFINE_PREFIX AGENT_TEAM_LEDGER_RELAY MAC_CHROMIUM_TMPDIR CHROME_DEVTOOLS_AXI_CHROME_ARGS
   guard_sandbox
 }

@@ -16,7 +16,7 @@ setup() {
   unset AGENT_TEAM_WORKTREE AGENT_TEAM_GIT_DIR CLAUDE_PROJECT_DIR CLAUDE_JOB_DIR CLAUDE_CODE_SHELL BASH_ENV ENV
   unset CONFINE_TEST_ABI CONFINE_TEST_FAIL CONFINE_TEST_SANDBOXED CONFINE_TEST_PLATFORM
   # Two tool directories a confined session's commands name: tests here say which commands are to
-  # have neither.
+  # have no CARGO_HOME, and which no PLAYWRIGHT_BROWSERS_PATH.
   unset CARGO_HOME PLAYWRIGHT_BROWSERS_PATH
   BOX=$(realpath "$BATS_TEST_TMPDIR")/box
   HOME=$(realpath "$HOME") TEAM_HOME=$(realpath "$TEAM_HOME")
