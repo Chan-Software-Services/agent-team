@@ -16,8 +16,8 @@ setup() {
     '[proj.pool]' 'provider = "git"' 'slots = ["slots/proj/1"]' >"$TEAM_HOME/projects.toml"
   printf '# Current items\n' >"$TEAM_HOME/tasks/current.md"
   make_team_home >/dev/null
-  # list and audit run team-capacity and team-quota beside the launcher, so the test's own code
-  # checkout has a stub in each place: no plan to read is no room and no failure.
+  # list runs team-capacity and team-quota beside the launcher, and audit team-quota alone, so the
+  # test's own code checkout has a stub in each place: no plan to read is no room and no failure.
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
   copy_bin "$CODE_CHECKOUT/bin"
