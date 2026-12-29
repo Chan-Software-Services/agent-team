@@ -19,6 +19,8 @@
 #               retro,
 #               architecture (the weekly architecture review's planner, whose report.md,
 #               report.html and report.png are the deliverable),
+#               queue-audit (the weekly queue audit's planner, whose rows and report.md are the
+#               deliverable),
 #               memory-review (the memory review's planner; --set-file list= the output of
 #               team memory due <project> --list),
 #               resume (a worker relaunched after a stow, for a handoff, a shutdown or the level:
