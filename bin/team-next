@@ -153,12 +153,13 @@
 # such a ticket runs) "; ready and waiting for a slot: <tickets>", each with no Touches: line marked
 # so; having launched nothing with none ready and no built ticket's project taking it, "nothing to
 # launch: <each ticket of the phase not done with what it waits on>", or with every ticket done
-# "phase <p>'s tickets are all done: its deliverer comes from the last ticket's DONE". A room
-# refusal (exit 75) of team-worker stops the fill, "no room for build-NN: the launch said <its last
-# stderr line>; ready and waiting for room: <NN and the tickets after it>; run team-next T<n> --fill
-# once there is room", exit 75, and so does team-open's (its pool's lock, or a treehouse pool with
-# no free slot), "no worktree for ticket NN: <team-open's reason>; ..."; the ticket worktree is kept
-# for the next fill, and any other failure exits with its code.
+# "phase <p>'s tickets are all done: its deliverer comes from the last ticket's DONE". An exit 75
+# of team-worker (no room, or an admission that judged nothing) stops the fill, "not launched:
+# build-NN: the launch said <its last stderr line>; ready and waiting: <NN and the tickets after
+# it>; run team-next T<n> --fill to try again", exit 75. So does one of team-open (its pool's lock,
+# or a treehouse pool with no free slot), "no worktree for ticket NN: <team-open's reason>; ready
+# and waiting for room: <NN and the tickets after it>; run team-next T<n> --fill once there is
+# room". The ticket worktree is kept for the next fill, and any other failure exits with its code.
 # Before it launches a ready ticket, --fill relaunches each running ticket of that phase, and each
 # built one it asks, whose builder, its latest launch in its ticket worktree, has no live session
 # (claude agents --json) and was stowed (the task's latest stowed follows that launch), crashed (it
@@ -189,9 +190,9 @@
 # NN's builder <session> is gone: recover it (the recover-worker skill)", nor is one of its whose
 # ticket worktree is not on this machine, "ticket NN's builder <session> is gone, and its worktree
 # <path> is not on this machine: make it with team-open --task T<n> --resume <project> --ticket NN,
-# then run team-next T<n> --fill again". A room refusal of a relaunch stops the fill as a launch's
-# does, "no room for resume-build-NN: ...; ready and waiting for room: <NN, the relaunches after it
-# and the ready tickets>; ...".
+# then run team-next T<n> --fill again". An exit 75 of a relaunch stops the fill as a launch's
+# does, "not launched: resume-build-NN: ...; ready and waiting: <NN, the relaunches after it and
+# the ready tickets>; ...".
 # A DONE <NN> whose sender's launch has a ticket (ticket NN's builder in its ticket worktree,
 # T<n>-builder-NN; one of another ticket is refused) is integrated, under the lock
 # ~/.local/state/agent-team/integrate/T<n>.lock, an exclusive flock waiting TEAM_NEXT_LOCK_SECONDS
@@ -517,6 +518,13 @@
 # one --attach is there for each picture. No link is followed to write it (write_unlinked): one is
 # refused, with exit 1. A picture that is missing, or more than 10 under one question (the most one
 # Discord message takes), is named, with no ask printed, and exit 1.
+# When the pictures' directories hold a page (page.json, which a picture of the real app has none
+# of), a line before the ask has what to run when Daniel asks to open one: look open with each such
+# directory, and the team post that puts its link in the task's thread. The ask stays open.
+# A blocked report of open-prototype, whose why is "<each prototype directory> <option>", Daniel's
+# word in an interview, a walk or a topic to open one, has as its last line "no hand-off for BLOCKED
+# open-prototype: run <look open>, then <team post --interview>, then team-log T<n> resumed
+# id=<the park the report made>". A directory with no page.json is named, with exit 1.
 # Daniel's pick beside the build: a pass of a task with a pick (pick/pick.json in its plan's task
 # directory) that has an option due in the verdict's project (pick_due in bin/lib/team.sh) first
 # puts the comparison look compare left in that project's worktree, pick/compare.json, in the task's
@@ -1702,8 +1710,8 @@ cap_of() {
 
 # launch_ticket <NN> <project> <cap> <the tickets waiting after it>: ticket NN's builder, at cap 1
 # in the task's worktree (T<n>-builder), else in a ticket worktree of its own (team-open --task T<n>
-# --ticket NN, which a rerun reuses) on team-brief --ticket; a room refusal (exit 75) of team-open
-# or team-worker stops the fill, naming NN and the tickets after it.
+# --ticket NN, which a rerun reuses) on team-brief --ticket; an exit 75 of team-open or
+# team-worker stops the fill, naming NN and the tickets after it.
 launch_ticket() {
   local n=$1 project=$2 cap=$3 rest=$4 name=build-$1 force=() toolkits=() kits worktree opened brief id rc out said
   local session=$task-builder
@@ -1732,7 +1740,7 @@ launch_ticket() {
   sibling_said '' team-worker "$task" builder "$worktree" "${toolkits[@]}" -- "Read your brief at $brief"
   id=$out said=${said:-it printed nothing}
   if ((rc == 75)); then
-    echo "${0##*/}: no room for $name: the launch said $said; ready and waiting for room: $n$rest; run team-next $task --fill once there is room" >&2
+    echo "${0##*/}: not launched: $name: the launch said $said; ready and waiting: $n$rest; run team-next $task --fill to try again" >&2
     exit 75
   elif ((rc != 0)); then
     echo "${0##*/}: the launch failed; run the same command again to finish it, which logs nothing twice" >&2
@@ -1814,8 +1822,8 @@ relaunch_prog='$sessions_f[0] as $sessions | . as $events
 # T<n> resume or resume-crash --ticket NN --name resume-build-NN (the lowest -k from 2 after it
 # whose brief no launch read), as T<n>-builder-NN with its launch's toolkits, those carry_toolkits
 # keeps, and names each running one's other gone builder, and one from before the restart whose
-# process runs; a built ticket's missing worktree is named by built_lines; a room refusal (exit
-# 75) stops the fill.
+# process runs; a built ticket's missing worktree is named by built_lines; a launch's exit 75
+# stops the fill.
 relaunch() {
   local running_json plan report=null file entry kind n session project worktree name k toolkits=() brief force
   local is_built boot pids
@@ -1880,7 +1888,7 @@ relaunch() {
       for ((j = i + 1; j < ${#entries[@]}; j++)); do
         [[ $(jq -r .kind <<<"${entries[j]}") == @(gone|runs) ]] || rest+=", $(jq -r .ticket <<<"${entries[j]}")"
       done
-      echo "${0##*/}: no room for $name: the launch said $said; ready and waiting for room: $rest$2; run team-next $task --fill once there is room" >&2
+      echo "${0##*/}: not launched: $name: the launch said $said; ready and waiting: $rest$2; run team-next $task --fill to try again" >&2
       exit 75
     elif ((rc != 0)); then
       echo "${0##*/}: the launch failed; run the same command again to finish it, which logs nothing twice" >&2
@@ -2243,14 +2251,15 @@ write_unlinked() (
 
 # picture_ask: for a question report whose text is the path of a file with a Pictures: line, writes
 # the ask's own file and sets asked_file, asked_role and attached (the --attach options) to what
-# the ask takes (see the header); any other report leaves them as they are.
+# the ask takes (see the header), and page_dirs to the pictures' directories that hold a page; any
+# other report leaves them as they are.
 picture_ask() {
   # The label may be indented, bold or a list item: a line left unread would drop its pictures
   # unsaid.
   local label='^[[:space:]]*(-[[:space:]]+)?(\*\*Pictures:\*\*|Pictures:)'
-  local file role line question='the round' picture option options text='' n=0 worktree root=/
+  local file role line question='the round' picture option options text='' n=0 worktree root=/ directory
   local -a pictures problems=()
-  local -A seen attach=()
+  local -A seen attach=() dirs=()
   json_vars file='map(select(.event == "question")) | last | .text // empty' \
     role='map(select(.event == "question")) | last | .role // empty' <<<"$parsed"
   file=${file/#\~\//$HOME/}
@@ -2275,6 +2284,11 @@ picture_ask() {
         seen[$option]=1
         [[ -n ${attach[$picture]:-} ]] || attached+=" --attach $(printf '%q' "$picture")"
         attach[$picture]=1
+        # look shoot leaves a page's pictures in shots/ beside its page.json.
+        directory=${picture%/*}
+        directory=${directory%/shots}
+        [[ -n ${dirs[$directory]:-} || ! -f $directory/page.json ]] || page_dirs+=("$directory")
+        dirs[$directory]=1
       done
       line="Pictures: $options"
     fi
@@ -2292,15 +2306,52 @@ picture_ask() {
   asked_file=$(printf '%q' "$asked_file")
 }
 
+# look_open <directory>...: the command that opens the prototypes in them.
+look_open() {
+  printf 'node %q open' "$TEAM_CODE/servers/look.mjs"
+  printf ' --dir %q' "$@"
+}
+
+# open_steps: for a blocked report of open-prototype, whose reason is "open-prototype <each
+# directory> [<option>]", sets steps to what opens it for Daniel (see the header); any other report
+# leaves it empty.
+open_steps() {
+  local reason word option='' park
+  local -a words directories=()
+  json_vars reason='map(select(.event == "blocked")) | last | .reason // empty' <<<"$parsed"
+  [[ $reason == "open-prototype "* ]] || return 0
+  read -ra words <<<"${reason#* }"
+  for word in "${words[@]}"; do
+    word=${word/#\~\//$HOME/}
+    if [[ $word == /* && -f $word/page.json && -z $option ]]; then
+      directories+=("$word")
+    elif [[ $word =~ ^[A-Z][0-9]*$ && -z $option ]]; then
+      option=$word
+    else
+      die "no prototype to open for $task's report: $word is no directory with a page.json, nor an option after one; have its sender name each prototype directory by its full path, then the option"
+    fi
+  done
+  ((${#directories[@]})) ||
+    die "no prototype to open for $task's report: it names no directory; have its sender name each prototype directory by its full path, then the option"
+  steps="run $(look_open "${directories[@]}")${option:+ --option $option}, then team post --interview $task --file <a file with the link it prints>"
+  park=$(task_event_array "$task" | ledger_jq 'lifecycle.parks | map(select(.kind == "blocked" and .reason == $reason)) | last | .id // empty' \
+    -r --arg reason "$reason") || exit
+  steps+=${park:+", then team-log $task resumed id=$park"}
+}
+
 if [[ $handoff == none ]]; then
   log_events
   if [[ $kind == QUESTION ]]; then
     # The worker's question is the coordinator's to answer: its answer is a ruling (see the header).
-    asked_file='<question>' asked_role='<role>' attached=''
+    asked_file='<question>' asked_role='<role>' attached='' page_dirs=()
     picture_ask
+    ((!${#page_dirs[@]})) ||
+      echo "when Daniel asks to open one: $(look_open "${page_dirs[@]}") --option <option>, then team post $task --file <a file with the link it prints>; the ask stays open"
     echo "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log $task ruling on=question ref=$report_id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask $task <id> --file $asked_file --from $asked_role$attached"
   else
-    echo "no hand-off for $kind"
+    steps=''
+    open_steps
+    echo "no hand-off for $kind${steps:+ open-prototype: $steps}"
   fi
   exit 0
 fi
