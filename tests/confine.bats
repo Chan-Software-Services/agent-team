@@ -1193,7 +1193,7 @@ exec '$lib/confine-shell' --session '$SFILE' \"\$@\""
 
 @test "write domain: each command gets the confinement's variables and the env object's pairs, beside TMPDIR, and the wrapper's own win" {
   local show='echo "w=${AGENT_TEAM_CONFINE_WRITES-unset} r=${AGENT_TEAM_LEDGER_RELAY-unset} x=${XDG_CACHE_HOME-unset} e=${RUSTC_WRAPPER-unset}/ t=$TMPDIR p=${AGENT_TEAM_CONFINE_PREFIX-unset}"'
-  unset AGENT_TEAM_CONFINE_WRITES AGENT_TEAM_LEDGER_RELAY XDG_CACHE_HOME RUSTC_WRAPPER AGENT_TEAM_CONFINE_PREFIX
+  unset RUSTC_WRAPPER
   write_box
   edit_session --arg cache "$STMP/cache" '.env = {XDG_CACHE_HOME: $cache, RUSTC_WRAPPER: "", TMPDIR: "/elsewhere",
     AGENT_TEAM_CONFINE_WRITES: "0", AGENT_TEAM_LEDGER_RELAY: "/elsewhere", AGENT_TEAM_CONFINE_PREFIX: "0"}'
@@ -1208,7 +1208,6 @@ exec '$lib/confine-shell' --session '$SFILE' \"\$@\""
 
 @test "write domain on ABI 2: the remove-only domain from the session's roots, with its notice once per session tmp, and below 2 unconfined" {
   local notice="confine: this kernel's Landlock (ABI 2) cannot hold writes, so this command's writes are held by the text guard alone"
-  unset AGENT_TEAM_CONFINE_WRITES
   session
   fresh
   write_session

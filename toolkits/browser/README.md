@@ -16,6 +16,7 @@ A builder's confined Chrome would not start there, in its remove-only profile.
 
 The assistant's `chrome-devtools-axi` commands run in an axi session of its own, `assistant` (`CHROME_DEVTOOLS_AXI_SESSION` in `assistant.settings.json`), or `T0-assistant` in the load check's assistant, so a probe never touches the live one's browser.
 That session has a bridge and a Chrome of its own, on axi's default isolated profile, fresh at each bridge start, so it carries no sign-in of Daniel's.
+Where `chrome-devtools-axi` finds no browser by itself, on Linux without Google Chrome at `/opt/google/chrome/chrome`, those settings name the machine's in `CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH`, as a worker's do (`axi_browser` in `bin/lib/chrome.sh`).
 Its settings print the banner themselves, by `bin/hooks/axi-banner chrome-devtools-axi` after its start digest, and it does not load this toolkit: the one skill here, `ui-check`, judges a diff in a task's worktree, which the assistant has none of.
 Its settings deny the Agent Chrome's port and `CHROME_DEVTOOLS_AXI_BROWSER_URL`, as the workers' do.
 Its command guard (`bin/hooks/command-guard`) passes a `chrome-devtools-axi` call only in the plain forms the `assistant-browser` row lists (`bin/lib/command_rules.py`'s header), and refuses every other one it sees, its message naming those forms: `open` and `newpage` take one `http://` or `https://` address, and `run`, `upload`, `setup` and `update` are in no form.
