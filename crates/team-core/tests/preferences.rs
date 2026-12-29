@@ -26,6 +26,7 @@ fn content(text: &str) -> Content {
         said: "2026-12-01".to_owned(),
         source: "7001".to_owned(),
         replaces: None,
+        permanent: false,
     }
 }
 
@@ -99,6 +100,15 @@ fn a_proposed_line_reads_back_as_the_entry_it_was_written_from() {
     ledger.propose(1, "preferences-1", &enter("First."));
     ledger.propose(2, "preferences-1", &Proposal::Enter(replacing.clone()));
     ledger.propose(3, "preferences-1", &Proposal::Retire(id(1)));
+    let mut permanent = content("Fourth.");
+    permanent.permanent = true;
+    ledger.propose(4, "preferences-1", &Proposal::Enter(permanent.clone()));
+    let marks: Vec<Option<&Value>> = ledger
+        .lines
+        .iter()
+        .map(|line| line.get("permanent"))
+        .collect();
+    assert_eq!(marks, [None, None, None, Some(&Value::Bool(true))]);
     let replayed = ledger.replay();
     let found: Vec<(PreferenceState, Proposal)> = replayed
         .listed_by("preferences-1")
@@ -111,9 +121,10 @@ fn a_proposed_line_reads_back_as_the_entry_it_was_written_from() {
             (PreferenceState::Proposed, enter("First.")),
             (PreferenceState::Proposed, Proposal::Enter(replacing)),
             (PreferenceState::Proposed, Proposal::Retire(id(1))),
+            (PreferenceState::Proposed, Proposal::Enter(permanent)),
         ]
     );
-    assert_eq!(replayed.next_id(), id(4));
+    assert_eq!(replayed.next_id(), id(5));
     assert!(set_texts(&replayed).is_empty());
 }
 

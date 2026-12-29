@@ -81,6 +81,40 @@ P2 dropped"
   assert_equal "$output" ""
 }
 
+@test "an entry proposed as permanent is marked in the question, the file and the list" {
+  cat >"$BATS_TEST_TMPDIR/tables.toml" <<'TABLES'
+[[preference]]
+topic = "design"
+projects = ["all"]
+text = "Ship no splash screen."
+words = "never a splash screen"
+said = "2026-11-03"
+source = "H103"
+permanent = true
+TABLES
+  asked
+  assert_contains "$(<"$BATS_TEST_TMPDIR/question.md")" '1. [all] permanent: Ship no splash screen.
+   Your words: "never a splash screen" (2026-11-03)'
+  said_after "1 yes"
+  run_bin -0 team preference settle --ask team/preferences-1 --message "$reply"
+  assert_equal "$output" "1. in: [all] permanent: Ship no splash screen."
+
+  local line="- P1 [all] permanent: Ship no splash screen. (2026-11-03, H103)"
+  assert_contains "$(<"$TEAM_HOME/preferences.md")" "$line"
+  local filter
+  for filter in "" "--project agent-team" "--topic design"; do
+    # shellcheck disable=SC2086
+    run_bin -0 team preference list $filter
+    assert_equal "$output" "$line"
+  done
+  run_bin -0 team preference list --json
+  assert_equal "$(jq -c '.preferences | map([.text, .permanent])' <<<"$output")" '[["Ship no splash screen.",true]]'
+  run_bin -0 team preference list --proposed
+  assert_equal "$output" ""
+  run_bin -0 team preference propose --help=full
+  assert_contains "$output" "permanent = true"
+}
+
 @test "list with no file says so on stderr and exits 3, starting no teamd" {
   run_bin -3 --separate-stderr team preference list
   assert_equal "$output" ""

@@ -312,8 +312,16 @@ pub const SET_ENTRIES: usize = 60;
 pub const ASK_PREFIX: &str = "preferences-";
 const TABLES: &str = "preference";
 const CONTENT_KEYS: &[&str] = &[
-    "topic", "projects", "text", "words", "said", "source", "replaces",
+    "topic",
+    "projects",
+    "text",
+    "words",
+    "said",
+    "source",
+    "replaces",
+    "permanent",
 ];
+const PERMANENT_MARK: &str = "permanent:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PreferenceId(u32);
@@ -353,6 +361,7 @@ pub struct Content {
     pub said: String,
     pub source: String,
     pub replaces: Option<PreferenceId>,
+    pub permanent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -380,6 +389,9 @@ pub enum Fault {
     NoKey(String),
     Missing(&'static str),
     NotAString(&'static str),
+    PermanentNotABoolean,
+    PermanentWithoutWords,
+    MarkedText,
     Topic(String),
     Projects,
     NoProject(String),
@@ -405,6 +417,14 @@ impl fmt::Display for Fault {
             Fault::NoKey(key) => write!(formatter, "{key} is no key of a preference"),
             Fault::Missing(key) => write!(formatter, "{key} is missing"),
             Fault::NotAString(key) => write!(formatter, "{key} is not a string"),
+            Fault::PermanentNotABoolean => formatter.write_str("permanent is not true or false"),
+            Fault::PermanentWithoutWords => formatter.write_str(
+                "permanent is true, and words is empty: a permanent entry takes Daniel's words",
+            ),
+            Fault::MarkedText => write!(
+                formatter,
+                "text starts with \"{PERMANENT_MARK}\", the mark that permanent = true writes"
+            ),
             Fault::Topic(found) => write!(
                 formatter,
                 "topic \"{found}\" is none of {}",
@@ -517,6 +537,21 @@ fn said(table: &Table) -> Result<String, Fault> {
     }
 }
 
+fn permanent(table: &Table) -> Result<bool, Fault> {
+    table
+        .get("permanent")
+        .map_or(Some(false), Value::as_bool)
+        .ok_or(Fault::PermanentNotABoolean)
+}
+
+fn unmarked(text: String) -> Result<String, Fault> {
+    if text.starts_with(PERMANENT_MARK) {
+        Err(Fault::MarkedText)
+    } else {
+        Ok(text)
+    }
+}
+
 fn named_entry(table: &Table, key: &'static str) -> Result<PreferenceId, Fault> {
     table
         .get(key)
@@ -549,7 +584,10 @@ fn proposal(table: &Table, registry: &[&str]) -> Result<Proposal, Vec<Fault>> {
     }
     let topic = kept(topic(table), &mut faults);
     let projects = kept(projects(table, registry), &mut faults);
-    let text = kept(filled(table, "text", TEXT_CHARACTERS), &mut faults);
+    let text = kept(
+        filled(table, "text", TEXT_CHARACTERS).and_then(unmarked),
+        &mut faults,
+    );
     let words = kept(line(table, "words", WORDS_CHARACTERS), &mut faults);
     let said = kept(said(table), &mut faults);
     let source = kept(filled(table, "source", SOURCE_CHARACTERS), &mut faults);
@@ -558,26 +596,35 @@ fn proposal(table: &Table, registry: &[&str]) -> Result<Proposal, Vec<Fault>> {
     } else {
         None
     };
+    let permanent = kept(permanent(table), &mut faults);
+    if permanent == Some(true) && words.as_deref() == Some("") {
+        faults.push(Fault::PermanentWithoutWords);
+    }
     faults.extend(
         table
             .keys()
             .filter(|key| !CONTENT_KEYS.contains(&key.as_str()))
             .map(|key| Fault::NoKey(key.clone())),
     );
-    match (topic, projects, text, words, said, source) {
-        (Some(topic), Some(projects), Some(text), Some(words), Some(said), Some(source))
-            if faults.is_empty() =>
-        {
-            Ok(Proposal::Enter(Content {
-                topic,
-                projects,
-                text,
-                words,
-                said,
-                source,
-                replaces,
-            }))
-        }
+    match (topic, projects, text, words, said, source, permanent) {
+        (
+            Some(topic),
+            Some(projects),
+            Some(text),
+            Some(words),
+            Some(said),
+            Some(source),
+            Some(permanent),
+        ) if faults.is_empty() => Ok(Proposal::Enter(Content {
+            topic,
+            projects,
+            text,
+            words,
+            said,
+            source,
+            replaces,
+            permanent,
+        })),
         _ => Err(faults),
     }
 }
@@ -645,6 +692,15 @@ pub fn entry_line(id: &str, projects: &[String], text: &str, said: &str, source:
 }
 
 #[must_use]
+pub fn shown_text(text: &str, permanent: bool) -> String {
+    if permanent {
+        format!("{PERMANENT_MARK} {text}")
+    } else {
+        text.to_owned()
+    }
+}
+
+#[must_use]
 pub fn said_day(entry: &str) -> Option<&str> {
     let (_, dated) = entry.rsplit_once(" (")?;
     dated.split_once(", ").map(|(said, _)| said)
@@ -655,7 +711,7 @@ pub fn record_line(id: PreferenceId, content: &Content) -> String {
     entry_line(
         &id.to_string(),
         &content.projects,
-        &content.text,
+        &shown_text(&content.text, content.permanent),
         &content.said,
         &content.source,
     )
@@ -727,14 +783,17 @@ fn entry_lines(listed: &Listed<'_>) -> String {
     match listed.proposal {
         Proposal::Enter(content) => {
             let replaced = match (content.replaces, listed.old) {
-                (Some(id), Some(old)) => format!("   It replaces {id}: {}\n", old.text),
+                (Some(id), Some(old)) => format!(
+                    "   It replaces {id}: {}\n",
+                    shown_text(&old.text, old.permanent)
+                ),
                 (Some(id), None) => format!("   It replaces {id}.\n"),
                 (None, _) => String::new(),
             };
             format!(
                 "{number}. {} {}\n{replaced}   {}\n",
                 shown_projects(&content.projects),
-                content.text,
+                shown_text(&content.text, content.permanent),
                 words_line(content)
             )
         }
@@ -742,7 +801,7 @@ fn entry_lines(listed: &Listed<'_>) -> String {
             Some(old) => format!(
                 "{number}. {} Retire {id}: {}\n",
                 shown_projects(&old.projects),
-                old.text
+                shown_text(&old.text, old.permanent)
             ),
             None => format!("{number}. Retire {id}.\n"),
         },

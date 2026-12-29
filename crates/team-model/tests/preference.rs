@@ -209,6 +209,7 @@ retires = "P3"
             said: said.to_owned(),
             source: source.to_owned(),
             replaces: None,
+            permanent: false,
         };
     let mut second = entry(
         PreferenceTopic::ToolsAndCost,
@@ -343,6 +344,21 @@ fn each_problem_of_a_table_is_named_with_its_key() {
             "table 1: replaces is not an entry's id such as P3",
         ),
         (
+            "text",
+            Some(r#""permanent: Small modules""#.into()),
+            "table 1: text starts with \"permanent:\", the mark that permanent = true writes",
+        ),
+        (
+            "permanent",
+            Some(r#""yes""#.into()),
+            "table 1: permanent is not true or false",
+        ),
+        (
+            "permanent",
+            Some("true".into()),
+            "table 1: permanent is true, and words is empty: a permanent entry takes Daniel's words",
+        ),
+        (
             "note",
             Some(r#""x""#.into()),
             "table 1: note is no key of a preference",
@@ -355,6 +371,25 @@ fn each_problem_of_a_table_is_named_with_its_key() {
         let value = long(count);
         assert!(preference::read_proposals(&table(key, Some(&value)), PROJECTS).is_ok());
     }
+}
+
+#[test]
+fn a_table_marked_permanent_reads_as_a_permanent_entry() {
+    let marked = |value| {
+        let table = table("words", Some(r#""never a second database""#));
+        preference::read_proposals(&format!("{table}\npermanent = {value}"), PROJECTS)
+            .expect("valid")
+    };
+    let mut entry = content(
+        PreferenceTopic::Code,
+        &["all"],
+        "Small modules",
+        "never a second database",
+    );
+    entry.source = "message 1001".to_owned();
+    assert_eq!(marked(false), vec![Proposal::Enter(entry.clone())]);
+    entry.permanent = true;
+    assert_eq!(marked(true), vec![Proposal::Enter(entry)]);
 }
 
 #[test]
@@ -403,6 +438,7 @@ fn content(topic: PreferenceTopic, projects: &[&str], text: &str, words: &str) -
         said: "2026-12-01".to_owned(),
         source: "7001".to_owned(),
         replaces: None,
+        permanent: false,
     }
 }
 
@@ -432,6 +468,12 @@ fn the_file_holds_each_set_entry_under_its_topic_in_the_tables_order() {
          \n## design\n\n- P3 [shop] One page per task. (2026-12-01, 7001)\n\
          \n## ui\n\n- P2 [all] Buttons are square. (2026-12-01, 7001)\n\
          - P7 [agent-team, shop] No modal dialogs. (2026-12-01, 7001)\n"
+    );
+    let mut kept = content(PreferenceTopic::Ui, &["all"], "No splash screens.", "never");
+    kept.permanent = true;
+    assert_eq!(
+        preference::record_line(id("P9"), &kept),
+        "- P9 [all] permanent: No splash screens. (2026-12-01, 7001)"
     );
     assert_eq!(
         preference::record_file(&[]),
@@ -528,6 +570,37 @@ fn the_question_counts_names_the_forms_and_lists_each_entry() {
          It replaces P2: Few globals.\n   \
          I have no words of yours for this, only a note of 2026-12-01.\n\
          6. [shop] Retire P1: Mock the clock.\n"
+    );
+}
+
+#[test]
+fn the_question_marks_a_permanent_entry_wherever_it_names_one() {
+    let mut old = content(PreferenceTopic::Code, &["all"], "One database.", "one");
+    old.permanent = true;
+    let mut new = content(PreferenceTopic::Code, &["shop"], "One store.", "one store");
+    new.permanent = true;
+    new.replaces = Some(id("P1"));
+    let enter = Proposal::Enter(new);
+    let retire = Proposal::Retire(id("P2"));
+    let question = preference::question(&[
+        Listed {
+            id: id("P3"),
+            proposal: &enter,
+            old: Some(&old),
+        },
+        Listed {
+            id: id("P4"),
+            proposal: &retire,
+            old: Some(&old),
+        },
+    ]);
+    let (_, entries) = question.split_once("\n\n").expect("a forms line");
+    assert_eq!(
+        entries,
+        "3. [shop] permanent: One store.\n   \
+         It replaces P1: permanent: One database.\n   \
+         Your words: \"one store\" (2026-12-01)\n\
+         4. [all] Retire P2: permanent: One database.\n"
     );
 }
 

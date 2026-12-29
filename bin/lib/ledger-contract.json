@@ -1894,6 +1894,7 @@
         "source": "string",
         "ask": "string",
         "replaces": "string",
+        "permanent": "boolean",
         "retires": "string",
         "message": "id"
       },
@@ -1934,6 +1935,11 @@
           ]
         },
         "replaces": {
+          "state": [
+            "proposed"
+          ]
+        },
+        "permanent": {
           "state": [
             "proposed"
           ]

@@ -2169,7 +2169,7 @@ preference_templates=(planner-feature planner-research planner-interview builder
     '- P3 [conv] Paint the sheds green. (2026-01-04, H3)' \
     '- P4 [conv, home] Count the spoons twice. (2026-01-05, H4)'
   local template brief section
-  section=$'\n\n## Daniel\'s preferences\n\nFollow these where they bear on your work; the brief, the plan and an ADR win over them, and a conflict is a `question`.\n\n'
+  section=$'\n\n## Daniel\'s preferences\n\nFollow these where they bear on your work; the brief, the plan and an ADR win over them, and a conflict is a `question`. An entry marked `permanent:` is a decision of Daniel\'s that only they change.\n\n'
   section+=$'- P1 [all] Prefer the blue door. (2026-01-02, H1)\n- P2 [home] Name the boats after rivers. (2026-01-03, H2)\n'
   section+=$'- P4 [conv, home] Count the spoons twice. (2026-01-05, H4)\n\n## Rules\n'
   for template in "${preference_templates[@]}"; do
@@ -2198,7 +2198,7 @@ preference_templates=(planner-feature planner-research planner-interview builder
     render_real T14 "$template"
     assert_equal "$status" 0
     brief=$(<"$TEAM_HOME/tasks/T14/brief-$template.md")
-    [[ $brief != *"Daniel's preferences"* && $brief != *$'\n\n\n'* ]]
+    [[ $brief != *"Daniel's preferences"* && $brief != *'An entry marked'* && $brief != *$'\n\n\n'* ]]
   done
 }
 

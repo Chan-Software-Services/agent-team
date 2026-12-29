@@ -2124,6 +2124,8 @@ pub struct PreferenceItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retires: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permanent: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
 

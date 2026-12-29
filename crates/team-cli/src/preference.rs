@@ -23,7 +23,7 @@ const NO_FILE: u8 = 3;
 pub enum Command {
     #[command(
         about = "List the preferences Daniel said yes to",
-        after_long_help = "Reads preferences.md in the team home, with no teamd, and prints the line of each entry there, \"- P<n> [<projects>] <text> (<said>, <source>)\", in the file's order: by topic, then by number.\n--project <NAME> keeps the entries that cover the project, its own and those of all projects; --topic <TOPIC> keeps those under that topic.\nWith no file it prints nothing on stdout, says so on stderr and exits 3; with no entry it prints nothing and exits 0.\n--proposed and --json ask teamd in place of the file: --proposed lists the entries still waiting for Daniel's answer, one that retires another as \"- P<n> [<projects>] Retire P<m>: <its text>\"; --json prints {preferences}, the set entries, or with --proposed the waiting ones, each with id, state, topic, projects, text, words, said, source, ask, replaces, retires and message, a field it lacks left out.\nExits 0, 2 a malformed command line, 3 no file, and with teamd's refusal or failure otherwise."
+        after_long_help = "Reads preferences.md in the team home, with no teamd, and prints the line of each entry there, \"- P<n> [<projects>] <text> (<said>, <source>)\", a permanent entry's with permanent: before <text>, in the file's order: by topic, then by number.\n--project <NAME> keeps the entries that cover the project, its own and those of all projects; --topic <TOPIC> keeps those under that topic.\nWith no file it prints nothing on stdout, says so on stderr and exits 3; with no entry it prints nothing and exits 0.\n--proposed and --json ask teamd in place of the file: --proposed lists the entries still waiting for Daniel's answer, one that retires another as \"- P<n> [<projects>] Retire P<m>: <its text>\"; --json prints {preferences}, the set entries, or with --proposed the waiting ones, each with id, state, topic, projects, text, words, said, source, ask, replaces, retires, permanent (true, on a permanent entry alone) and message, a field it lacks left out.\nExits 0, 2 a malformed command line, 3 no file, and with teamd's refusal or failure otherwise."
     )]
     List {
         #[arg(long, value_name = "NAME", help = "Only what covers this project")]
@@ -42,7 +42,7 @@ pub enum Command {
     },
     #[command(
         about = "Propose entries, and print the question that asks Daniel about them",
-        after_long_help = "Sends the preference_propose verb to teamd, which logs a preference line, state proposed, for each entry, with a number of its own, and prints the question to ask: a first line with the count, the forms an answer takes, then for each entry \"<n>. [<projects>] <text>\" and under it \"Your words: \\\"<words>\\\" (<said>)\", or \"I have no words of yours for this, only a note of <said>.\"; an entry that replaces another says \"It replaces P<m>: <its text>\" between the two, and one that retires another is the one line \"<n>. [<projects>] Retire P<m>: <its text>\", with that entry's projects. Ask it with team ask under the same ask id.\n--file <FILE> holds [[preference]] tables, each with topic (design, code, testing, writing, ui, process, asking, tools-and-cost or safety), projects (registry names, or [\"all\"]), text (one line, at most 200 characters), words (Daniel's, one line, at most 300 characters, or \"\" when none are recorded), said (their date), source (where they are: a message id, a hand-off id or a file) and optional replaces = \"P<n>\", a set entry it takes the place of; or retires = \"P<n>\" alone, to retire a set entry.\n--again takes no file: it logs a new proposed line for every entry still open, under the new ask id, and prints them all.\nAn ask id starts with preferences- and names one list, so one any preference line names already is refused.\nEvery table is checked before any is logged, each problem named, and each entry is content-scanned; a work session is refused.\nExits 0, 1 a refusal, 2 a malformed command line, 75 a failure to retry."
+        after_long_help = "Sends the preference_propose verb to teamd, which logs a preference line, state proposed, for each entry, with a number of its own, and prints the question to ask: a first line with the count, the forms an answer takes, then for each entry \"<n>. [<projects>] <text>\" and under it \"Your words: \\\"<words>\\\" (<said>)\", or \"I have no words of yours for this, only a note of <said>.\"; a permanent entry's <text> has permanent: before it; an entry that replaces another says \"It replaces P<m>: <its text>\" between the two, and one that retires another is the one line \"<n>. [<projects>] Retire P<m>: <its text>\", with that entry's projects. Ask it with team ask under the same ask id.\n--file <FILE> holds [[preference]] tables, each with topic (design, code, testing, writing, ui, process, asking, tools-and-cost or safety), projects (registry names, or [\"all\"]), text (one line, at most 200 characters), words (Daniel's, one line, at most 300 characters, or \"\" when none are recorded), said (their date), source (where they are: a message id, a hand-off id or a file) and optional replaces = \"P<n>\", a set entry it takes the place of, and permanent = true, for a decision of Daniel's that only they change, which takes their words, while a text that starts with permanent: is refused on any entry; or retires = \"P<n>\" alone, to retire a set entry.\n--again takes no file: it logs a new proposed line for every entry still open, under the new ask id, and prints them all.\nAn ask id starts with preferences- and names one list, so one any preference line names already is refused.\nEvery table is checked before any is logged, each problem named, and each entry is content-scanned; a work session is refused.\nExits 0, 1 a refusal, 2 a malformed command line, 75 a failure to retry."
     )]
     Propose {
         #[arg(long = "ask", value_name = "ID", value_parser = ask::id, help = "The ask's id, which starts with preferences-")]
@@ -229,18 +229,20 @@ fn printed(
 
 fn line(item: &PreferenceItem, old: Option<&PreferenceItem>) -> String {
     let said = |field: &Option<String>| field.clone().unwrap_or_default();
+    let text =
+        |item: &PreferenceItem| rules::shown_text(&said(&item.text), item.permanent == Some(true));
     match (&item.retires, old) {
         (Some(id), Some(old)) => format!(
             "- {} {} Retire {id}: {}",
             item.id,
             rules::shown_projects(&old.projects),
-            said(&old.text)
+            text(old)
         ),
         (Some(id), None) => format!("- {} Retire {id}", item.id),
         (None, _) => rules::entry_line(
             &item.id,
             &item.projects,
-            &said(&item.text),
+            &text(item),
             &said(&item.said),
             &said(&item.source),
         ),

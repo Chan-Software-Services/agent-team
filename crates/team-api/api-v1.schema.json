@@ -6851,6 +6851,12 @@
             "null"
           ]
         },
+        "permanent": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "message": {
           "type": [
             "string",

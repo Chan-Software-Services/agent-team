@@ -1304,6 +1304,7 @@ events! {
         source: Option<String> = "source",
         ask: Option<String> = "ask",
         replaces: Option<String> = "replaces",
+        permanent: Option<bool> = "permanent",
         retires: Option<String> = "retires",
         message: Option<DoorRef> = "message",
         note: Option<String> = "note",

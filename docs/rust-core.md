@@ -1549,7 +1549,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `plan-approved` | `team-log`, `teamd` | `approve_plan` | `api` |
 | `pr` | `team-log`, `teamd` | a worker's report (step 3) | `vcs` |
 | `pre-merge-check` | `team-merge` | `team-core` | `vcs` |
-| `preference` | `teamd` | `team preference propose` and `settle` | `api` |
+| `preference` | `teamd` | `team preference propose`, which gives a permanent entry's `proposed` line `permanent`, and `settle` | `api` |
 | `proposal-amended` | `teamd` | `team queue amend` (step 4) | `none` |
 | `proposal-approved` | `teamd` | `team queue approve`, on Daniel's word or the coordinator's, or a rule of the team's (step 4) | `none` |
 | `proposal-dropped` | `teamd` | `team queue drop` (step 4) | `none` |

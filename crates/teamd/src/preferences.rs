@@ -17,7 +17,7 @@ use team_model::ids::{ActKey, AskId, DoorRef, TEAM_TASK, TaskId, Ts};
 use team_model::lease::PREFERENCES;
 use team_model::preference::{
     ASK_PREFIX, Content, FILE, Listed, PreferenceId, Proposal, question, read_answer,
-    read_proposals, record_file,
+    read_proposals, record_file, shown_text,
 };
 use team_model::verify::ReadKind;
 use team_platform::Platform;
@@ -127,6 +127,7 @@ fn logged_values(proposals: &[Proposal]) -> String {
                 said,
                 source,
                 replaces,
+                permanent: _,
             }) => {
                 values.push(topic.as_str().to_owned());
                 values.extend(projects.iter().cloned());
@@ -531,7 +532,11 @@ fn emptied(held: &Preferences, id: &AskId) -> String {
 fn summary(held: &Preferences, proposal: &Proposal) -> String {
     match proposal {
         Proposal::Enter(content) => {
-            format!("[{}] {}", content.projects.join(", "), content.text)
+            format!(
+                "[{}] {}",
+                content.projects.join(", "),
+                shown_text(&content.text, content.permanent)
+            )
         }
         Proposal::Retire(old) => held.content(*old).map_or_else(
             || format!("Retire {old}"),
@@ -539,7 +544,7 @@ fn summary(held: &Preferences, proposal: &Proposal) -> String {
                 format!(
                     "[{}] Retire {old}: {}",
                     content.projects.join(", "),
-                    content.text
+                    shown_text(&content.text, content.permanent)
                 )
             },
         ),
@@ -589,6 +594,7 @@ fn item(entry: &Entry) -> PreferenceItem {
             .and_then(|content| content.replaces)
             .map(|old| old.to_string()),
         retires,
+        permanent: content.and_then(|content| content.permanent.then_some(true)),
         message: entry
             .message
             .as_ref()

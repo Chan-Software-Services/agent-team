@@ -44,6 +44,9 @@ A decision the team takes on Daniel's behalf, logged with what, why, what it cos
 **Preference**:
 A standing choice of Daniel's, entered in the record only on their yes, that later decisions follow: it leans a choice and never outranks a clearly better design, unless it answers the very question asked.
 
+**Permanent decision**:
+A decision of Daniel's that no design replaces without them: an entry of the preferences record marked permanent, and until that entry is set their own words that call it so.
+
 **Toolkit**:
 A collection of docs, skills, scripts and servers a session is given or asks for to do its work; it carries no authority.
 

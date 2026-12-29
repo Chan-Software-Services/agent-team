@@ -75,6 +75,8 @@ A choose packet for a question to Daniel also has a `Decisions:` and a `Preferen
   Quote here each rule, ADR, plan or answer that the question names.
   List a decision that a standing ruling of the task replaced with that ruling's post beside it.
 - `Preferences:` holds the lines of `team preference list --project <project>` as printed, or is the line `Preferences: none` when it lists no entry.
+- A decision Daniel calls permanent, one that only they change, is proposed as an entry of their preferences with `permanent = true` and their words, in the next list (`team preference propose --help`).
+  Until the entry is set, quote those words with the decision under `Decisions:` of each packet it bears on.
 - The evidence says of each option what it would delete, send, make public or change in who can reach what, since the judge reads the packet and not the question as posted.
 - For a question about what a product's users see, a planner's as a builder's, the evidence also says what each option's picture shows, in words and in measures where they matter (what is cut off, what moves, what a phone shows), since no consultant reads a picture.
   Such a question comes with a picture of each option where one can be made.

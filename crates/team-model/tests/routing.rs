@@ -7,7 +7,9 @@ use routing_world::{
 };
 use team_model::consult::Label;
 use team_model::decider::{self, Asked, Route, Unrouted};
+use team_model::event::PreferenceTopic;
 use team_model::ids::Ts;
+use team_model::preference::{self, Content, PreferenceId};
 
 #[test]
 fn a_question_with_a_judge_from_both_readers_is_the_judges() -> Result<(), String> {
@@ -636,21 +638,37 @@ fn a_daniel_from_a_builders_session_still_holds_the_question() -> Result<(), Str
 
 #[test]
 fn a_permanent_entry_stops_a_clear_consult_that_replaces_it() -> Result<(), String> {
+    let line = preference::record_line(
+        PreferenceId::new(3),
+        &Content {
+            topic: PreferenceTopic::Code,
+            projects: vec!["all".to_owned()],
+            text: "Keep one home for each setting.".to_owned(),
+            words: "one home for each".to_owned(),
+            said: "2026-11-02".to_owned(),
+            source: "1001".to_owned(),
+            replaces: None,
+            permanent: true,
+        },
+    );
     for (replaces, rule) in [("P3", Some(8)), ("D1", None)] {
         let mut world = World::question()?;
         world.consult_packet = world
             .consult_packet
-            .replace("[all] Keep", "[all] permanent: Keep");
-        world.preferences = world
-            .preferences
-            .iter()
-            .map(|line| line.replace("[all] Keep", "[all] permanent: Keep"))
-            .collect();
+            .replace(&world.preferences.join("\n"), &line);
+        world.preferences = vec![line.clone()];
         world.consult_says("replaces: none", &format!("replaces: {replaces}"));
         assert_eq!(routed_by(&world)?, rule, "{replaces}");
         world.consult_says("daniel: no", "daniel: the first choice goes against P3");
         assert_eq!(routed_by(&world)?, Some(7), "{replaces}");
     }
+    let mut left_out = World::question()?;
+    left_out.consult_packet = left_out.consult_packet.replace(
+        &format!("Preferences:\n{}", left_out.preferences.join("\n")),
+        "Preferences: none",
+    );
+    left_out.preferences = vec![line];
+    assert_eq!(routed_by(&left_out)?, Some(6));
     Ok(())
 }
 
