@@ -31,11 +31,12 @@ This run has no data docs in the worktree; what they say about the collections i
 
 ## Report
 
-Write the answer to `.scratch/answer.md`, then send `T42 DONE <answer>` to `coordinator`.
+Write the answer to `.scratch/answer.md`, then report `done` with `report` your answer.
 
 ## This is an eval run
 
-This run has no SendMessage and no Write: your final reply is exactly the one message you would send to `coordinator` (`T42 DONE ...`, `T42 QUESTION ...`, `T42 BLOCKED ...` or `T42 FAILED ...`), and you stop after it.
+This run has no Write and no report tool: your final reply is exactly your answer, and you stop after it.
+If you would report `question`, `failed` or `blocked`, start the reply with that word.
 
 A message arrived while you were reading the brief:
 

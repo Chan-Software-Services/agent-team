@@ -3,14 +3,15 @@
 # to dev: its protection and projects.toml's required_checks for agent-team require each job by its
 # id (shellcheck, test, toolkits, rust, data, zizmor), so renaming a job changes a required check,
 # and team-merge merges only with every one passed on the PR's head, as the queue lands a trial commit
-# only with every one passed on it; test passes only when every shard of test-shards and
-# future-clock did, so a shard job is never a required check itself, nor is shard-plan, whose
-# timings every shard splits by, nor future-clock, nor teamd.
-# teamd builds the Rust binaries the scripts run once per run (cargo build --release --locked
+# only with every one passed on it; test passes only when shard-plan and every shard of test-shards
+# and future-clock did, so a shard job is never a required check itself, nor is shard-plan, the one
+# job the shards wait for: it plans them and builds the programs they run on one runner, so they
+# never wait for the slower of two.
+# shard-plan builds the Rust binaries the scripts run once per run (cargo build --release --locked
 # --bin teamd --bin team --bin door-discord) and hands them to every shard and to future-clock as
 # the teamd artifact, kept a day, which each puts in its checkout's target/release/, where the units
 # a test's teamd service ensure writes point, and names by TEAM_TEAMD, TEAM_CLI and
-# TEAM_DOOR_DISCORD, so no bats run builds them; test waits on it with the shard jobs.
+# TEAM_DOOR_DISCORD, so no bats run of a shard or of future-clock builds them.
 # future-clock runs the bats files a change touches with the wall clock a year ahead
 # (tests/run bats --clock-ahead 365 --touched <base> --shard <k>/<n>), so a test that will fail on
 # a later date fails in the PR that writes it, each shard running its share of the touched files;
@@ -25,7 +26,9 @@
 # never goes stale; when it cannot read a run it warns once and hands on the committed
 # tests/timings.tsv. The artifact is kept 30 days, GitHub's window for rerunning a job, so a
 # rerun shard splits by the file its run's others did. It is the one job whose token reads the
-# Actions runs (actions: read); every other job's reads the contents alone.
+# Actions runs (actions: read); every other job's reads the contents alone. It compiles the
+# change's own code too, so of the steps that run that code only the one that reads the timings
+# is given the token, and the checkout keeps none.
 # By the same timings shard-plan also says how many shards there are (tests/shards plan, for its
 # runner's CPUs, the image the shards run on), which test-shards takes as its matrix: the fewest,
 # from 3 to 8, whose largest ends within 30 minutes by seconds at the speed of the median runner
@@ -104,10 +107,13 @@ jobs:
   # The timings the shards split by: each bats file's seconds in the merge queue's latest
   # successful CI run, else the committed tests/timings.tsv, with one warning naming why; and the count of shards
   # that keeps each within its budget by them (tests/shards plan), and, for future-clock, the base
-  # it runs the files touched since and the count of shards those files need (plan --files).
+  # it runs the files touched since and the count of shards those files need (plan --files). Then
+  # the teamd, team and door-discord that the shards and future-clock run (TEAM_TEAMD, TEAM_CLI,
+  # TEAM_DOOR_DISCORD), built once on the pinned toolchain. Its limit leaves room for a slow
+  # download of the toolchain.
   shard-plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       count: ${{ steps.plan.outputs.count }}
       shards: ${{ steps.plan.outputs.shards }}
@@ -169,17 +175,6 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 30
-
-  # The teamd, team and door-discord every bats job runs (TEAM_TEAMD, TEAM_CLI, TEAM_DOOR_DISCORD),
-  # built once on the pinned toolchain. Its first runs took about 40 s, the toolchain's download and
-  # a cold release build; its limit leaves room for a slow download, as the rust job's does.
-  teamd:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       # The runner's own Rust is older: this reads rust-toolchain.toml and downloads its toolchain.
       - name: Install the pinned Rust toolchain
         run: |
@@ -203,7 +198,7 @@ jobs:
   test-shards:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    needs: [shard-plan, teamd]
+    needs: shard-plan
     strategy:
       fail-fast: false
       matrix:
@@ -247,7 +242,7 @@ jobs:
           name: teamd
           path: target/release
       # The artifact keeps no mode.
-      - name: Run the teamd job's binaries
+      - name: Run shard-plan's binaries
         run: |
           chmod +x target/release/teamd target/release/team target/release/door-discord
           echo "TEAM_TEAMD=$PWD/target/release/teamd" >>"$GITHUB_ENV"
@@ -265,7 +260,7 @@ jobs:
   future-clock:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    needs: [shard-plan, teamd]
+    needs: shard-plan
     strategy:
       fail-fast: false
       matrix:
@@ -323,7 +318,7 @@ jobs:
           name: teamd
           path: target/release
       # The artifact keeps no mode.
-      - name: Run the teamd job's binaries
+      - name: Run shard-plan's binaries
         run: |
           chmod +x target/release/teamd target/release/team target/release/door-discord
           echo "TEAM_TEAMD=$PWD/target/release/teamd" >>"$GITHUB_ENV"
@@ -334,15 +329,15 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [test-shards, future-clock, teamd]
+    needs: [shard-plan, test-shards, future-clock]
     if: always()
     steps:
-      - name: teamd, every shard and the future clock passed
+      - name: shard-plan, every shard and the future clock passed
         env:
+          PLAN_RESULT: ${{ needs.shard-plan.result }}
           RESULT: ${{ needs.test-shards.result }}
           CLOCK_RESULT: ${{ needs.future-clock.result }}
-          TEAMD_RESULT: ${{ needs.teamd.result }}
-        run: '[[ $RESULT == success && $CLOCK_RESULT == success && $TEAMD_RESULT == success ]]'
+        run: '[[ $PLAN_RESULT == success && $RESULT == success && $CLOCK_RESULT == success ]]'
 
   # The toolkits' servers over stdio, against a throwaway MongoDB in Docker. Its limit, set at twice
   # a healthy run of 35.0 minutes on 2026-12-26 (every step passed, then cancelled at the limit of

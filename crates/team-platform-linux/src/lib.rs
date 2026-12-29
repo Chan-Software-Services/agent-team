@@ -213,6 +213,15 @@ impl Platform for LinuxPlatform {
         files::read_tail(path, max)
     }
 
+    fn read_from(
+        &self,
+        path: &Path,
+        from: u64,
+        take: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<FileState>, Error> {
+        files::read_from(path, from, take)
+    }
+
     fn replace_atomically(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
         replace(path, bytes, None)
     }

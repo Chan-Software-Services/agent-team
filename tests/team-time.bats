@@ -400,93 +400,24 @@ merge_ready_rounds() {
     '02:00 done {role: "reviewer", session: "s2"}'
 }
 
-@test "a PR ready to merge with no ask logged waits on Daniel from its passing review, as the inbox lists it" {
-  local rounds
+@test "a merge no word was logged for waits on nobody, and the time before a merge-approved that came waited on Daniel" {
+  local rounds pr='url: "https://github.com/chanjdaniel/agent-team/pull/30"'
   mapfile -t rounds < <(merge_ready_rounds)
-  assert_equal "$(t90_hours 06:00 "${rounds[@]}")" '{"building":1,"review":1,"wait:daniel":4}'
-
-  # Daniel's word on its head ends the wait: merging to the merged, the coordinator's turn after.
-  assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
-    '04:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30/", head: "aaaaaaa", message: "1"}' \
-    '05:00 merged {pr: 30, merge: "m", head: "aaaaaaa", by: "team-merge"}')" '{"building":1,"review":1,"merging":1,"unattributed":1,"wait:daniel":2}'
-  # The word at another head leaves the PR waiting on a word for the head it is at; a legacy word,
-  # with no head, ends it.
-  assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
-    '04:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "bbbbbbb", message: "1"}' \
-    '04:30 done {role: "builder", session: "s1"}')" '{"building":1,"review":1,"merging":0.5,"wait:daniel":3.5}'
-  assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
-    '04:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", message: "1"}' \
-    '04:30 done {role: "builder", session: "s1"}')" '{"building":1,"review":1,"merging":0.5,"unattributed":1.5,"wait:daniel":2}'
-  # A legacy word with no url names no PR, as the inbox reads it: the PR still waits.
-  assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
-    '04:00 merge-approved {head: "aaaaaaa", message: "1"}' \
-    '04:30 done {role: "builder", session: "s1"}')" '{"building":1,"review":1,"merging":0.5,"wait:daniel":3.5}'
-  # Merged, nothing waits.
+  # Not merged yet, then merged with no word: the coordinator's turn, no wait on Daniel.
+  assert_equal "$(t90_hours 06:00 "${rounds[@]}")" '{"building":1,"review":1,"unattributed":4}'
   assert_equal "$(t90_hours 06:00 "${rounds[@]}" '03:00 merged {pr: 30, merge: "m", head: "aaaaaaa", by: "team-merge"}')" \
-    '{"building":1,"review":1,"unattributed":3,"wait:daniel":1}'
-}
-
-@test "the per-head word stands through a passing review of a new head, as the inbox reads it, and a review that found something ends it" {
-  local rounds word=(
-    '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "aaaaaaa", message: "1"}'
-    '03:30 pr {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "bbbbbbb"}')
-  mapfile -t rounds < <(merge_ready_rounds)
-  # A merge of the base moves the head on and its re-review passes: no wait on Daniel after it.
-  assert_equal "$(t90_hours 06:00 "${rounds[@]}" "${word[@]}" '04:00 review {verdict: "pass", head: "bbbbbbb"}')" \
-    '{"building":1,"review":1,"merging":1,"unattributed":2,"wait:daniel":1}'
-  # A review that found something ends the word: the pass after it waits on Daniel again.
-  assert_equal "$(t90_hours 06:00 "${rounds[@]}" "${word[@]}" \
-    '04:00 review {verdict: "findings", head: "bbbbbbb", sent_back: ["1"]}' \
-    '04:30 pr {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "ccccccc"}' \
-    '05:00 review {verdict: "pass", head: "ccccccc"}')" \
-    '{"building":2,"review":1,"merging":1,"wait:daniel":2}'
-}
-
-@test "a per-head word on a head the ledger logs only after it stands from that head's review on, as the inbox reads it" {
-  local rounds
-  mapfile -t rounds < <(merge_ready_rounds)
-  # Daniel's word names a fix head before its review logs it; a merge of the base then moves the
-  # head on and its re-review passes: the inbox leaves the PR out, so no wait on Daniel after it.
+    '{"building":1,"review":1,"unattributed":4}'
+  # A task of before, which a word merged: the wait for it was on Daniel, and merging from it on.
   assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
-    '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "bbbbbbb", message: "1"}' \
-    '03:30 review {verdict: "pass", head: "bbbbbbb"}' \
-    '04:00 pr {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "ccccccc"}' \
-    '04:30 review {verdict: "pass", head: "ccccccc"}')" \
-    '{"building":1,"review":1,"merging":0.5,"unattributed":2.5,"wait:daniel":1}'
+    "04:00 merge-approved {$pr, head: \"aaaaaaa\", message: \"1\"}" \
+    '05:00 merged {pr: 30, merge: "m", head: "aaaaaaa", by: "team-merge"}')" '{"building":1,"review":1,"merging":1,"unattributed":1,"wait:daniel":2}'
+  # Another review or pr came first: only the time from the last of them to the word waited for it.
+  assert_equal "$(t90_hours 06:00 "${rounds[@]}" '03:00 review {verdict: "pass", head: "aaaaaaa"}' \
+    "04:00 merge-approved {$pr, head: \"aaaaaaa\", message: \"1\"}" \
+    '05:00 merged {pr: 30, merge: "m", head: "aaaaaaa", by: "team-merge"}')" '{"building":1,"review":1,"merging":1,"unattributed":2,"wait:daniel":1}'
 }
 
-@test "on the team's own project with the App on, a clean pass after a review that found something sets the carried word standing again, as the inbox reads it" {
-  local counts='findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}'
-  local url=https://github.com/chanjdaniel/agent-team/pull/30 rounds word
-  rounds=("01:00 pr {url: \"$url\", head: \"aaaaaaa\"}" '01:00 done {role: "builder", session: "s1"}'
-    '01:00 launch {role: "reviewer", session: "s2", worktree: "/w", toolkits: []}'
-    "02:00 review {verdict: \"pass\", head: \"aaaaaaa\", guarded: [], $counts}" '02:00 done {role: "reviewer", session: "s2"}')
-  word=("03:00 merge-approved {url: \"$url\", head: \"aaaaaaa\", message: \"1\"}"
-    "03:30 review {verdict: \"findings\", head: \"bbbbbbb\", sent_back: [\"1\"], $counts}")
-  local carried='{"building":1.5,"review":1,"merging":0.5,"unattributed":2,"wait:daniel":1}'
-  local asked='{"building":1.5,"review":1,"merging":0.5,"wait:daniel":3}'
-  t90_hours_of() { t90_hours 06:00 "${rounds[@]}" "${word[@]}" "$@"; }
-  local pass="04:00 review {verdict: \"pass\", head: \"ccccccc\", guarded: [], $counts}"
-  word+=("03:30 pr {url: \"$url\", head: \"ccccccc\"}")
-  # The App off, then another project of the team's: neither carries.
-  assert_equal "$(t90_hours_of "$pass")" "$asked"
-  review_app_on
-  assert_equal "$(t90_hours_of "$pass")" "$asked"
-  # proj's repo is the code checkout's origin, so it is the team's own, whatever its name.
-  git init -q "${CODE_CHECKOUT:?}"
-  git -C "${CODE_CHECKOUT:?}" remote add origin git@github.com:owner/p.git
-  printf '[p]\n' >"$TEAM_HOME/projects.toml"
-  printf '%s\n' 'repo = "owner/p"' 'path = "p"' 'base = "dev"' 'delivery = "direct-pr"' 'merge_method = "squash"' \
-    'required_checks = ["test"]' 'task_dir = ".scratch/task"' 'docs = []' 'toolkits = []' '[p.pool]' \
-    'provider = "git"' 'slots = ["slots/p/1"]' >>"$TEAM_HOME/projects.toml"
-  assert_equal "$(t90_hours_of "$pass")" "$carried"
-  # A guarded area in the pass, a security finding or a review with no counts keeps the wait.
-  assert_equal "$(t90_hours_of "${pass/guarded: \[\]/guarded: [\"ci\"]}")" "$asked"
-  assert_equal "$(t90_hours_of "${pass/security: 0/security: 1}")" "$asked"
-  assert_equal "$(t90_hours_of "04:00 review {verdict: \"pass\", head: \"ccccccc\", guarded: []}")" "$asked"
-}
-
-@test "a PR ready to merge while the default word stands is merging, and one sent back is building" {
+@test "a PR ready to merge while no stop stands is merging, and one sent back is building" {
   local rounds
   mapfile -t rounds < <(merge_ready_rounds)
   assert_equal "$(t90_hours 06:00 '00:00 plan-approved {by: "coordinator", plan: {"tasks/T90/plan.md": "0000"}}' "${rounds[@]}" \
@@ -606,18 +537,18 @@ preapproved_rounds() {
 }
 
 # The lines of a task whose plan was approved with the plan's files (as since T276), with the review
-# rounds of preapproved_rounds after it: the default word stands for the passing review at 03:00.
+# rounds of preapproved_rounds after it: no stop stands at the passing review at 03:00.
 default_rounds() {
   printf '%s\n' '00:00 plan-approved {by: "coordinator", plan: {"tasks/T90/plan.md": "0000"}}'
   preapproved_rounds | sed 1,2d
 }
 
-@test "a passing review while the default word stands starts merging, which runs to the merged" {
+@test "a passing review while no stop stands starts merging, which runs to the merged" {
   local rounds
   mapfile -t rounds < <(default_rounds)
   assert_equal "$(t90_hours 06:00 "${rounds[@]}")" '{"building":1.5,"review":1,"merging":2,"unattributed":1.5}'
 
-  # A plan-approved logged before T276, with no plan, was no merge word: the review leaves the
+  # A plan-approved logged before T276, with no plan, let nothing merge: the review leaves the
   # coordinator's turn.
   assert_equal "$(t90_hours 06:00 '00:00 plan-approved {by: "Daniel"}' "${rounds[@]:1}")" \
     '{"building":1.5,"review":1,"unattributed":3.5}'
