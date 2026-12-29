@@ -823,7 +823,7 @@ fn dropped(
         match filing.text(&memory::staged(id))? {
             Some(own) if held.as_ref() != Some(&own) => {
                 half_filed = true;
-                filing.put_right(&project, &memory.name, &own)?;
+                filing.put_right(&project, &own)?;
             }
             Some(_) | None => {
                 filing.unstage(id)?;

@@ -394,14 +394,18 @@ impl Filing<'_> {
             .replace_atomically(&self.home.join(path), wanted.as_bytes())
     }
 
-    pub fn put_right(&self, project: &str, name: &str, dropped: &str) -> Result<(), Error> {
+    pub fn put_right(&self, project: &str, dropped: &str) -> Result<(), Error> {
+        let Ok(dropped) = read(dropped) else {
+            return Ok(());
+        };
+        let name = &dropped.name;
         let Some(held) = self.text(&file(project, name)?)? else {
             return self.unlist(project, name);
         };
-        let (Ok(dropped), Ok(held)) = (read(dropped), read(&held)) else {
+        let Ok(held) = read(&held) else {
             return Ok(());
         };
-        if held.name != name {
+        if held.name != *name {
             return Ok(());
         }
         for listing in self.listings(project)? {

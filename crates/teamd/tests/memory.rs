@@ -14,7 +14,7 @@ use team_api::client::{Client, ClientError};
 use team_api::wire::{
     MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
     MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery, MemoryDueReview, MemoryFile,
-    MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketRequest,
+    MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketRequest, QueueAmendRequest, QueueFields,
 };
 use team_core::ledger::ledger_path;
 use team_model::error::Class;
@@ -1988,6 +1988,40 @@ fn dropping_a_half_filed_memory_over_a_file_that_is_not_its_memory_leaves_its_li
         assert_eq!(tree(&home), before, "{what}");
         assert_eq!(home.staged(), Vec::<String>::new(), "{what}");
         assert_eq!(home.events("proposal-dropped").len(), 1, "{what}");
+    }
+}
+
+#[test]
+fn dropping_a_half_filed_memory_after_an_amend_of_its_name_puts_back_the_staged_memorys_lines() {
+    for (what, another_there) in [("a file of the amended name", true), ("none", false)] {
+        let home = Home::new(&[
+            opened("T7"),
+            proposed(FACT_ID, "fact", FACT),
+            approved(FACT_ID),
+        ]);
+        home.body(FACT);
+        held_and_listed(&home);
+        if another_there {
+            home.write(
+                "memory/proj/another.md",
+                &HELD.replace("name: drain-at-the-claim", "name: another"),
+            );
+        }
+        let served = home.serve_started();
+        let before = tree(&home);
+        home.stage(FACT_ID, &replace_record(HELD), &by_approve(FACT));
+        list_the_dropped_memory(&home);
+        served
+            .client
+            .queue_amend(&QueueAmendRequest {
+                proposal: FACT_ID.to_owned(),
+                fields: QueueFields::default(),
+                body: Some(FACT.replace("name: drain-at-the-claim", "name: another")),
+            })
+            .expect("amended");
+        assert_eq!(served.discard(FACT_ID).expect("dropped"), None, "{what}");
+        assert_eq!(tree(&home), before, "{what}");
+        assert_eq!(home.staged(), Vec::<String>::new(), "{what}");
     }
 }
 
