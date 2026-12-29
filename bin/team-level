@@ -28,8 +28,8 @@
 #          estimate_bytes, use_bytes, bytes}), use: {memory_bytes (the team's RAM plus its swap),
 #          swap_bytes (the swap part), cores}, cpu_load (team-capacity load --json's object),
 #          reading ({at, total, others_memory, team_tmpfs (the part of others_memory that is the
-#          slice's own files in /tmp), cpus, others_cores} of the newest reading, null with none),
-#          settings
+#          slice's own files in /tmp that no process maps)} of the newest reading, with cpus and
+#          others_cores of the newest reading that has CPU; null with no reading), settings
 #          (capacity.json's, with its defaults), cpus (the machine's cores), last_change (the
 #          last record, or null)}.
 # full, minor, none
