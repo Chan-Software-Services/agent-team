@@ -25,7 +25,7 @@
 # was a file of its own, and whose bytes such a build left the same, stays the file it was, by which
 # a running teamd or door-discord is known. A release build that fails gives the start's time, in
 # the same way, to each program newer than it; a program that cannot be copied is dated in place,
-# and cargo's file with it.
+# and cargo's file with it where the two are hard-linked.
 # A follow of the checkout (follow_code, bin/lib/code-follow.sh) builds the binaries of the commit
 # to come beside the checkout's own, in target/next, a copy of that commit's tree with its own
 # target/, and puts them in place as it moves the checkout, under the same lock.

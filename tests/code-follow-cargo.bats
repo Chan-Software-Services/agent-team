@@ -131,8 +131,7 @@ $worktree/target/release/door-discord"
   assert_equal "$first" 0
 }
 
-# wall-clock: cargo compares the times of its files, which the kernel writes from the real clock,
-# with the time teamd.sh gives a program.
+# wall-clock: cargo compares the times of its files, which the kernel writes from the real clock.
 # bats test_tags=wall-clock
 @test "after a release build, a build with nothing changed compiles nothing and leaves each program the file it was" {
   probe_workspace
