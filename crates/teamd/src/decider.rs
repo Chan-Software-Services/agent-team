@@ -51,6 +51,7 @@ pub async fn score(
 ) -> Result<DeciderScoreAnswer, Error> {
     posts::lease_refusal(&shared, SCORES).await?;
     let test = asks::task_of(&request.task, |why| refused(why.to_owned()))?;
+    project_of(&shared, &test).await?;
     let records = records_of(&shared, &test).await?;
     let earlier: Vec<Scored> = asks::events_of(&shared, &TaskId::team())
         .await?

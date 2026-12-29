@@ -110,6 +110,13 @@ fn serve() -> Served {
             }
         }
     };
+    while !records.join("preferences.md").is_file() {
+        assert!(
+            started.elapsed() < WAIT,
+            "teamd writes no preferences.md at its start"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
     Served {
         service,
         client,
@@ -351,6 +358,29 @@ fn a_score_is_worked_out_from_the_records_of_the_tests_task_and_logged() {
         report.contains(&format!("\nFingerprint: {fingerprint}\n")),
         "{report}"
     );
+}
+
+#[test]
+fn a_score_of_a_task_never_opened_is_refused_and_logs_nothing() {
+    let served = serve();
+    installed_consultant(&served);
+    let records = served.root.join("records");
+    fs::write(records.join("preferences.md"), PREFERENCES).expect("the preferences");
+
+    let refused = served
+        .client
+        .decider_score(&DeciderScoreRequest {
+            task: "T999".to_owned(),
+            cases: case_file(),
+            tokens: None,
+            against: None,
+        })
+        .expect_err("no score")
+        .to_string();
+
+    assert!(refused.contains("T999 was never opened"), "{refused}");
+    let ledger = fs::read_to_string(ledger_path(&records)).expect("the ledger");
+    assert!(!ledger.contains("decider-scored"), "{ledger}");
 }
 
 #[test]
