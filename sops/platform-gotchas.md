@@ -62,6 +62,13 @@ Write the script with the Write tool, one that writes nowhere else, and run it b
 
 Seen: 167 refusals from 2026-12-07 to 2026-12-21, about 97 of them a relative target; 45 from 2026-12-23T20:12:17Z to 2026-12-25T21:52:07Z, 17 of them `IFS` or a command word from a variable (T1016, T1067 and T1074 among them).
 
+## Give each heredoc of a call a word of its own, one that no line of its text holds, or write a file's text with the Write tool
+
+Why: a heredoc ends at the first line that is its word alone, so a text that holds that line, as a test with a heredoc of its own does, ends it early, and Bash runs the rest of the text as commands, with your own home and files.
+`command-guard` refuses a call of more than one line in which a heredoc's word stands alone on two lines, or is quoted or escaped in any way but `'WORD'`, `"WORD"` or `\WORD`, but it does not see every heredoc that ends early.
+
+Seen: a builder's test, written into a `.bats` file by a `python3 -I -` heredoc whose text held a heredoc with the same word; the rest ran with the real home and overwrote the machine's `capacity.json`, which stopped every launch for 3h25m (2026-12-28, `tasks/T1161/plan.md`).
+
 ## Read nothing under `/proc`, nor the machine's load by `uptime`
 
 Why: a rule refuses the whole call that reads a file there, as with `cat` or `grep`, and gives no reason, and the team's own locks and room check already hold heavy runs back.
