@@ -392,6 +392,32 @@ guarded_case() {
   merged_by_team_merge '[]' default
 }
 
+@test "a guarded path the review did not name, its checks over first: team-merge logs its refusal, and the guard review's pass merges the PR with no other step" {
+  local reason
+  guarded_case
+  passes
+  run_bin -0 --separate-stderr team-next T14 --report "$id"
+  reason="the change is guarded (guardrails) and no guard review has passed ${head:0:7}: run team-next T14 --report $id"
+  REAL_TEAM_MERGE=1 ci_wait_ends passed "$head"
+  run_bin -0 --separate-stderr team-next T14 --ci
+  assert_contains "$output$stderr" "$reason"
+  assert_equal "$(word_refusals | jq -c '[.word, .head, .reasons]')" \
+    "$(jq -cn --arg h "$head" --arg r "$reason" '["default", $h, [$r]]')"
+  assert_equal "$(merged_events)" ""
+
+  # Nobody is asked to clear what the guard review at work will.
+  stub_reply claude "$(jq -cn --arg wt "$BATS_TEST_TMPDIR/wt" \
+    '[{id: "c0000001", kind: "background", name: "T14-reviewer", cwd: $wt, status: "busy", state: "working"}]')"
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+
+  passes c0000001
+  run_bin -0 --separate-stderr team-next T14 --report "$id"
+  assert_equal "${lines[-1]%%:*}" "checks"
+  run_bin -0 --separate-stderr team-next T14 --ci
+  assert_equal "$(merged_events | jq -r .approval)" default
+}
+
 @test "a split proof audit: the ledger says merge until team-merge's refusal is logged, then every reader names the audit, and the plan approved again ends the refusal" {
   own_case
   merge_proof docs/proofs/scan.md "$(proof_text T14)"

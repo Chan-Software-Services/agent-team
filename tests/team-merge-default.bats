@@ -466,11 +466,12 @@ TOML
   run_bin -0 team-merge T14
 }
 
-@test "a PR whose review named a guarded area merges with no word, its post naming the areas" {
+@test "a PR whose review named a guarded area merges with no word once a guard review passed too, its post naming the areas" {
   local area
   for area in ci migrations deploy permissions secrets guardrails; do
     event T14 review "{verdict: \"pass\", head: \"$head\",
       findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: [\"$area\"]}"
+    guard_reviewed
     run_bin -0 --separate-stderr team-merge T14
     assert_equal "$(merged_events | jq -r .approval)" default
     assert_equal "$(posted | jq -r .content)" \
@@ -479,6 +480,7 @@ TOML
   done
   event T14 review "{verdict: \"pass\", head: \"${head:0:7}\",
     findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: [\"deploy\", \"secrets\"]}"
+  guard_reviewed
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(posted | jq -r .content)" \
     "$(merge_post "\`git revert $MERGE_SHA\`" "Its review names guarded areas: deploy, secrets.")"
@@ -543,14 +545,35 @@ TOML
   [[ $stderr != *"src/a/b.py"* && $stderr != *"src/a/c/d.py"* && $stderr != *"  README.md is"* ]]
 }
 
-@test "a plan with no scope.txt has no scope check, and a short-list path merges" {
+@test "a plan with no scope.txt has no scope check, and a short-list path a guard review passed merges" {
   scope
   files src/tooling.py docs/tooling.md
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
   merge_again
   files src/tooling.py .github/workflows/test.yml
+  guard_reviewed
   run_bin -0 team-merge T14
+  assert_equal "$(merged_events | jq -r .approval)" default
+}
+
+@test "a short-list path the review did not name merges only once a guard review has passed the head, the refusal logged until then" {
+  local owed="the change is guarded (ci, deploy) and no guard review has passed ${head:0:7}: have the head reviewed again"
+  scope src/ .github/
+  files src/tooling.py .github/workflows/deploy.yml
+  passed
+  refused "$owed" "$(refusal_foot)"
+  assert_equal "$(jq -c '[.word, .head, .reasons]' <<<"$refusals")" "$(jq -cn --arg h "$head" --arg r "$owed" '["default", $h, [$r]]')"
+  # A guard review's pass of an older head is none of this one's.
+  guard_reviewed 0fedcba9876
+  refused "$owed" "$(refusal_foot)"
+  guard_reviewed "$head" findings
+  refused "the latest guard review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, is findings, not pass" "$(refusal_foot)"
+  # The logged refusal ends when a guard review passes the head.
+  run_bin -1 team-merge T14
+  assert_equal "$(word_refusals | jq -s length)" 1
+  guard_reviewed
+  run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
 }
 
@@ -598,6 +621,7 @@ TOML
   as_project conventioner
   files 'back-end/guards.py=>back-end/access.py'
   scope back-end/
+  guard_reviewed
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(posted | jq -r .content)" \
     "$(merge_post "\`git revert $MERGE_SHA\`" "It changes guarded paths: back-end/guards.py (permissions).")"
@@ -736,6 +760,7 @@ CASES
 @test "a merge's post names the PR's short-list paths with their areas, at most five of them" {
   scope src/ bin/ .github/ docs/
   files src/tooling.py .github/workflows/test.yml
+  guard_reviewed
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(posted | jq -r .content)" \
     "$(merge_post "\`git revert $MERGE_SHA\`" "It changes guarded paths: .github/workflows/test.yml (ci).")"
@@ -1285,6 +1310,7 @@ app_default() {
   app_default
   scope src/ bin/
   files src/tooling.py bin/team-merge bin/lib/review-app
+  guard_reviewed
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
   assert_equal "$(posted | jq -r .content | sed -n 2p)" \

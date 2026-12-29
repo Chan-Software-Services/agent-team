@@ -94,7 +94,7 @@ then, once the checks pass on its merge: merge: $url at $sha"
   assert_equal "$(outside_calls)" ""
 }
 
-@test "--ci on a PR behind its base that merges it cleanly still says the review's queued notes, guarded areas and words" {
+@test "--ci on a PR behind its base that merges it cleanly still says the review's queued notes, the guard review it wants and the words" {
   on_origin
   reviewing "$sha"
   printf '%s\n' "4. **note**: four." "5. **note**: five." >"$wt/.scratch/task/review.md"
@@ -110,7 +110,7 @@ then, once the checks pass on its merge: merge: $url at $sha"
   passed --report "$id"
   assert_equal "$(tail -n 2 <<<"$output")" \
     "merge base: $url is 3 behind main, and merges it cleanly: run team-catch-up T7, which needs no rereview (step 6)
-then, once the checks pass on its merge: merge: $url at $sha; plain notes queued in proposal proj-t7-review-notes: n4 **note**: four.; n5 **note**: five.$relay"
+then, once the checks pass on its merge: merge held: $url at $sha; the change is guarded (ci) and no guard review has passed ${sha:0:7}: run team-next T7 --report $id; plain notes queued in proposal proj-t7-review-notes: n4 **note**: four.; n5 **note**: five.$relay"
   assert_equal "$(outside_calls)" ""
 }
 
@@ -445,10 +445,18 @@ merge: $url at $sha, agent-review success, checks green"
   assert_equal "$(stub_calls team-merge)" '["T7"]'
 }
 
-@test "--ci after a pass whose review found guarded areas merges it: a guarded area is no gate" {
+@test "--ci after a pass whose review found guarded areas holds the merge until the guard review passes the head, whose own wait merges it" {
+  local first
   reviewing "$sha"
   pr_on_github "$sha"
-  sends_verdict reviewer pass "$url" "guarded=[\"ci\",\"secrets\"]"
+  live b0000001 90000
+  sends_verdict reviewer pass "$url" 'guarded=["ci","secrets"]'
+  first=$id
+  passed --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge held: $url at $sha, agent-review success, checks green; the change is guarded (ci, secrets) and no guard review has passed ${sha:0:7}: run team-next T7 --report $first"
+  assert_equal "$(stub_calls team-merge)" ""
+  sends_verdict c0000001 pass "$url"
   passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "merge: $url at $sha, agent-review success, checks green"
   assert_equal "$(stub_calls team-merge)" '["T7"]'

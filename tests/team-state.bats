@@ -1148,7 +1148,8 @@ files_read() {
 }
 
 @test "a PR whose gates do not hold names the first reason, how many more, and every one in the JSON" {
-  # A guarded path is no reason of its own: its place in the plan's scope is.
+  # A guarded path the review did not name is team-merge's to find: only its place in the plan's
+  # scope is a reason here.
   awaiting_merge .github/workflows/ci.yml docs/notes.md src/tooling.py
   approved
   run_bin -0 team-state T14 --json

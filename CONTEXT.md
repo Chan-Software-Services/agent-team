@@ -140,6 +140,9 @@ What a word carries so the core can verify it: its target, its validity rule and
 What a PR must pass to merge, on every project and path, read by one derivation that every reader shares.
 _Avoid_: standing merge word, carried word
 
+**Guard review**:
+The second review of a guarded change, by a fresh session that asks only what the change lets through that was refused before.
+
 **Merge stop**:
 Daniel's withdrawal of merges for a task, a project or all, until they give them back.
 

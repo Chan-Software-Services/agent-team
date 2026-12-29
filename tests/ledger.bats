@@ -616,6 +616,94 @@ rerun_of() {
   assert_equal "$(printf '%s\n' "$coordinator" "$pass" "$again" | gates_of false '[.holds, .reasons]')" '[true,[]]'
 }
 
+# The three events of a review of <head> by a reviewer of proj launched on the brief <brief>, as
+# team-next logs them, its done and review naming the report <report>:
+# reviewed_on <brief> <report> <head> <verdict> <guarded> [<blocking>] [<checks>]
+reviewed_on() {
+  jq -cn --arg brief "$1" --arg report "$2" --arg head "$3" --arg verdict "$4" --argjson guarded "$5" \
+    --argjson blocking "${6:-0}" --argjson checks "${7:-[]}" '
+    {event: "launch", role: "reviewer", project: "proj", session: "s-\($report)", brief: $brief},
+    {event: "done", role: "reviewer", session: "s-\($report)", report_id: $report},
+    {event: "review", verdict: $verdict, head: $head, report: $report, guarded: $guarded, checks: $checks,
+     findings: {blocking: $blocking, correctness: 0, security: 0, "real-data": 0}}'
+}
+
+# T1093: the count the coordinator puts to Daniel after 30 guard reviews, by the SOP's own command.
+@test "sops/merging.md's query counts the guard reviews and those that counted a serious finding" {
+  local query
+  query=$(awk '/^```bash$/ { on = 1; next } /^```$/ { on = 0 } on' \
+    <(sed -n '/^After 30 guard reviews/,/^## /p' "$REPO_ROOT/sops/merging.md"))
+  # shellcheck disable=SC2088 # ~ is part of the command as the SOP shows it
+  assert_contains "$query" "~/agent-team/bin/lib/team.sh"
+  {
+    reviewed_on brief-review-1 rep1 a1b2c3d4 findings '["ci"]' 2
+    reviewed_on brief-guard-review-1 rep2 a1b2c3d4 pass '[]'
+    reviewed_on brief-guard-review-2 rep3 b1b2c3d4 findings '[]' 1
+  } | jq -c '. + {v: 2, ts: "2026-12-29T01:00:00Z", task: "T1"}' >"$TEAM_HOME/ledger.jsonl"
+  reviewed_on brief-guard-review-1 rep4 c1b2c3d4 findings '[]' 3 |
+    jq -c '. + {v: 2, ts: "2026-12-29T02:00:00Z", task: "T2"}' >>"$TEAM_HOME/ledger.jsonl"
+  run -0 bash -c "${query//'~/agent-team'/$REPO_ROOT}"
+  assert_equal "$output" "3 guard reviews, 2 with a serious finding"
+}
+
+@test "merge_gates holds a change its review calls guarded until a guard review has passed that head too" {
+  local approved='{"event": "plan-approved", "by": "coordinator", "plan": {"tasks/T1/plan.md": "cd34"}, "scope": ["src/"]}'
+  local first guard older owed
+  first=$(reviewed_on brief-review-1 rep1 a1b2c3d4 pass '["ci", "deploy"]')
+  guard=$(reviewed_on brief-guard-review-1 rep2 a1b2c3d4 pass '[]')
+  older=$(reviewed_on brief-guard-review-1 rep0 0fedcba9 pass '[]')
+  owed='the change is guarded (ci, deploy) and no guard review has passed a1b2c3d: run team-next T1 --report rep1'
+  assert_equal "$(printf '%s\n' "$approved" "$first" | gates_of false '[.holds, .reasons]')" "[false,[\"$owed\"]]"
+  assert_equal "$(printf '%s\n' "$approved" "$first" "$guard" | gates_of false '[.holds, .reasons]')" '[true,[]]'
+  # A guard review's pass of an older head is none of this one's.
+  assert_equal "$(printf '%s\n' "$approved" "$older" "$first" | gates_of false '[.holds, .reasons]')" "[false,[\"$owed\"]]"
+  # A pass logged by hand, with no report, is none of the guard reviewer's launched after it.
+  local by_hand
+  by_hand='{"event": "review", "verdict": "pass", "head": "a1b2c3d4", "findings": {"blocking": 0, "correctness": 0, "security": 0, "real-data": 0}, "guarded": ["ci"]}'
+  assert_equal "$(printf '%s\n' "$approved" "$by_hand" "$by_hand" "$older" | gates_of false '.reasons[]')" \
+    "the change is guarded (ci) and no guard review has passed a1b2c3d: have the head reviewed again"
+  # The guard review alone passes nothing: the review that stands for the head is no guard review.
+  assert_equal "$(printf '%s\n' "$approved" "$guard" | gates_of false '.reasons[]')" \
+    "no review of the head a1b2c3d is logged, so no reviewer has passed it"
+}
+
+@test "merge_gates lets the latest verdict of either review of a guarded head decide, and a clean catch-up keep both" {
+  local approved='{"event": "plan-approved", "by": "coordinator", "plan": {"tasks/T1/plan.md": "cd34"}, "scope": ["src/"]}'
+  local first guard found findings again latest='of the head a1b2c3d, at 2026-11-01T00:11:00Z,'
+  first=$(reviewed_on brief-review-1 rep1 a1b2c3d4 pass '["ci"]')
+  guard=$(reviewed_on brief-guard-review-1 rep2 a1b2c3d4 pass '[]')
+  found=$(reviewed_on brief-guard-review-1 rep3 a1b2c3d4 findings '[]' 1)
+  findings=$(reviewed_on brief-review-2 rep4 a1b2c3d4 findings '["ci"]' 1)
+  again=$(reviewed_on brief-review-2 rep5 a1b2c3d4 pass '["ci"]')
+  reasons() { printf '%s\n' "$approved" "$@" | gates_of false '.reasons[]'; }
+  assert_equal "$(reasons "$first" "$guard" "$findings")" \
+    "the latest review $latest is findings, not pass
+the latest review $latest counted 1 blocking finding: fix each and have the head reviewed again"
+  assert_equal "$(reasons "$first" "$guard" "$found")" \
+    "the latest guard review $latest is findings, not pass
+the latest guard review $latest counted 1 blocking finding: fix each and have the head reviewed again"
+  # A pass by a reviewer launched after the guard review's findings is owed a guard review of its
+  # own, which that pass's hand-off launches; that one's pass lets the head merge.
+  assert_equal "$(reasons "$first" "$found" "$again")" \
+    "the change is guarded (ci) and no guard review has passed a1b2c3d: run team-next T1 --report rep5"
+  assert_equal "$(reasons "$first" "$found" "$again" "$guard")" ""
+  # The guard review's own areas and checks are not the change's: the review that stands names them.
+  assert_equal "$(reasons "$(reviewed_on brief-review-1 rep1 a1b2c3d4 pass '[]')" \
+    "$(reviewed_on brief-guard-review-1 rep2 a1b2c3d4 pass '["ci"]')")" ""
+  # The head a clean catch-up made stands on both passes of the one it was made from, and is owed
+  # the guard review that one is.
+  local up='{"event": "caught-up", "url": "https://github.com/o/p/pull/5", "from": "0fedcba987", "head": "a1b2c3d4e5"}'
+  first=$(reviewed_on brief-review-1 rep1 0fedcba9 pass '["ci"]')
+  guard=$(reviewed_on brief-guard-review-1 rep2 0fedcba9 pass '[]')
+  assert_equal "$(reasons "$first" "$guard" "$up")" ""
+  assert_equal "$(reasons "$first" "$up")" \
+    "the change is guarded (ci) and no guard review has passed 0fedcba (caught up to a1b2c3d): run team-next T1 --report rep1"
+  # A refusal of the caught-up head ends when a guard review passes the head it was made from.
+  local refusal='{"event": "merge-word-refused", "word": "default", "url": "https://github.com/o/p/pull/5", "head": "a1b2c3d4e5", "reason": "x"}'
+  assert_equal "$(printf '%s\n' "$approved" "$first" "$up" "$refusal" | gates_of false .refused.reason)" x
+  assert_equal "$(printf '%s\n' "$approved" "$first" "$up" "$refusal" "$guard" | gates_of false '[.holds, .refused]')" '[true,null]'
+}
+
 @test "merge_gates holds no PR whose latest stop or giving back covering it is a stop" {
   local pass='{"event": "review", "verdict": "pass", "head": "a1b2c3d4", "findings": {"blocking": 0, "correctness": 0, "security": 0, "real-data": 0}, "guarded": []}'
   local coordinator='{"event": "plan-approved", "by": "coordinator", "plan": {"tasks/T1/plan.md": "cd34"}, "scope": ["src/"]}'

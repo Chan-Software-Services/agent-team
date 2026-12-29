@@ -352,6 +352,35 @@ $(arm_line "$sha")"
   assert_equal "$(guard_launches)" brief-guard-review-1
 }
 
+@test "a PR whose review passed before guard reviews were launched is held with the step that launches one, and that step does, on a caught-up head too" {
+  local first held merge=fedcba9876543210fedcba9876543210fedcba98
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 90000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  first=$id
+  # The pass logged and handed on, as the code before guard reviews left it: no launch follows it.
+  touch "$STUB_FIXTURES/fail-once"
+  run_bin -1 team-next T7 --report "$first"
+  assert_equal "$(guard_launches)" ""
+  held="the change is guarded (ci) and no guard review has passed ${sha:0:7}: run team-next T7 --report $first"
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" "merge held: $url at $sha, agent-review success, checks green; $held"
+
+  event caught-up "$(jq -cn --arg url "$url" --arg h "$sha" --arg m "$merge" '{url: $url, from: $h, head: $m,
+    base: "1111111111111111111111111111111111111111"}')"
+  pr_on_github "$merge"
+  ci_wait_ends passed "$merge"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_contains "$(tail -n 1 <<<"$output")" "; $held"
+  assert_equal "$(guard_launches)" ""
+
+  run_bin -0 --separate-stderr team-next T7 --report "$first"
+  assert_contains "$output" "launched T7-reviewer c0000001"
+  assert_equal "$(guard_launches)" brief-guard-review-1
+}
+
 @test "a guard review's pass on a head team-catch-up has since merged on arms the wait, and a rerun of the first pass launches no second" {
   local first merge=fedcba9876543210fedcba9876543210fedcba98
   reviewing "$sha"
@@ -1552,7 +1581,7 @@ Reply with the number of one:"
 ask
 post"
   local manual=$REPO_ROOT/roles/coordinator.md
-  grep -qF '`team-next` logs the pass, refusing a pass whose PR head moved, and says to arm the checks wait, `team-next T<n> --ci`' "$manual"
+  grep -qF '`team-next` logs the pass, refusing a pass whose PR head moved, launches the guard review a guarded change needs too, and says to arm the checks wait, `team-next T<n> --ci`' "$manual"
   grep -qF '`team-next` takes a `findings` verdict with `--sent-back <list>`' "$manual"
   grep -E '^\| `paused` `stowed` \|.*`team-next`' "$manual"
 }

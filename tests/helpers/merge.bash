@@ -532,6 +532,18 @@ passed() {
     findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: []}"
 }
 
+# A guard review of <head> (the PR's by default) with <verdict>, pass by default, its reviewer
+# launched on the guard brief and its report handed in, its findings counted none, logged now:
+# guard_reviewed [<head>] [<verdict>]
+guard_reviewed() {
+  local n
+  n=$(jq -s length "$TEAM_HOME/ledger.jsonl")
+  event T14 launch "{role: \"reviewer\", project: \"proj\", session: \"guard-$n\", brief: \"brief-guard-review-1\"}"
+  event T14 "done" "{role: \"reviewer\", session: \"guard-$n\", report_id: \"report-$n\"}"
+  event T14 review "{verdict: \"${2:-pass}\", head: \"${1:-$head}\", report: \"report-$n\",
+    findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: []}"
+}
+
 # The line a refusal ends with: refusal_foot [<kind>], kind clear (the default: a reason the team
 # clears), untold (no reason can be told now) or unlogged (the start of the line when the refusal
 # could not be logged).

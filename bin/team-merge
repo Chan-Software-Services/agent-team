@@ -41,10 +41,14 @@
 #   approval's scope when it has one (an entry ending in / covers every path under it, any other
 #   that path only). The paths are GitHub's list of the PR's files, each rename's old path too,
 #   which must number the PR's changedFiles.
-#   the review holds: the latest review of the head logged since the PR's first pr event is a pass
-#   that logged its guarded list and its finding counts, with no blocking, correctness, security or
-#   real-data finding. A head team-catch-up made, with no review of its own, stands on the review of
-#   the head it was made from, once git shows it adds only clean merges of the base to it.
+#   the review holds: the latest review of the head that is no guard review, logged since the PR's
+#   first pr event, is a pass that logged its guarded list and its finding counts, with no blocking,
+#   correctness, security or real-data finding. When that list names an area, or a path the PR
+#   changes is on the project's short list (bin/lib/guarded), the change is guarded, and the latest
+#   guard review of the head (its reviewer launched on a brief guard-review-<k>) must be such a pass
+#   too; the refusal names the team-next run that launches one. A head team-catch-up made, with no
+#   review of its own, stands on the reviews of the head it was made from, once git shows it adds
+#   only clean merges of the base to it.
 #   the reviewer App's check is pinned, on the team's own project and on one
 #   bin/lib/review-app-repos lists while the App is on (own_bar): the base's rules (base_rules)
 #   require agent-review from the App's id, with classic protection enforced for everyone and no
@@ -53,11 +57,11 @@
 # When the ledger showed its gates holding and this run finds one that does not and can be told now,
 # a run without --holds appends one merge-word-refused (word default, url, head, reasons) before it
 # refuses, so every reader sees why the PR waits; one with the same reasons that still stands is not
-# logged again. A new head, a later plan-approved, branch-renamed or passing review of the head, or
-# a covering merge-default-restored ends it (merge_refusal), and it never refuses a merge itself:
-# each run judges afresh. One that could not be appended is said. A refusal ends by saying to clear
-# each reason and run team-merge again, or, when none of them can be told now, to run it again once
-# they can.
+# logged again. A new head, a later plan-approved, branch-renamed or passing review of the head, a
+# guard review's too, or a covering merge-default-restored ends it (merge_refusal), and it never
+# refuses a merge itself: each run judges afresh. One that could not be appended is said. A refusal
+# ends by saying to clear each reason and run team-merge again, or, when none of them can be told
+# now, to run it again once they can.
 # Beside the gates, the checks every merge gets: the PR is open, not a draft, does not conflict, and
 # targets the project's base; the PR's body holds no open box (a line starting - [ ] ) from its
 # first line ## Before the merge to its end, the first one named, a check box (below) aside (##
@@ -97,13 +101,13 @@
 # path with no .. part and no leading / or -, naming a file of the head's tree with mode 100755; no
 # env assignment, quote, redirection or other shell syntax, and it runs as an argument list, never
 # through a shell. The review that stands for the head must list it in its checks: of the task's
-# reviews made in the PR's project, the last whose head is the head, or the head a team-catch-up
-# merge of clean base merges alone was made from, and it must be a pass. A box that fails either is
-# a reason beside the checks above, and nothing runs; --holds refuses a listed one not yet passed on
-# the head too, and runs none. Once every other condition holds, and never for a PR the queue
-# landed, each command runs that no pre-merge-check of the task with that url, head, command and
-# exit 0 passed, in body order, up to the first that stops the merge; a passed one whose box is open
-# is ticked. One run at a time runs a task's checks, under
+# reviews made in the PR's project that are no guard review, the last whose head is the head, or the
+# head a team-catch-up merge of clean base merges alone was made from, and it must be a pass. A box
+# that fails either is a reason beside the checks above, and nothing runs; --holds refuses a listed
+# one not yet passed on the head too, and runs none. Once every other condition holds, and never
+# for a PR the queue landed, each command runs that no pre-merge-check of the task with that url,
+# head, command and exit 0 passed, in body order, up to the first that stops the merge; a passed one
+# whose box is open is ticked. One run at a time runs a task's checks, under
 # ~/.local/state/agent-team/merge/checks/T<n>.lock, whose file holds its pid, never the task's merge
 # lock: a run that finds it held exits 75, running nothing.
 # Each check runs from the root of a fresh detached worktree of exactly the head (git worktree prune
@@ -857,6 +861,14 @@ if jq -e .holds <<<"$gates" >/dev/null; then ledger_holds=1; fi
 # message and where it stands.
 # guarded is guarded_changes' list of the PR's paths, once they are read.
 by='' message='' channel='' guarded='[]'
+# Why no guard review lets the head merge for the areas of the PR's guarded paths, one reason per
+# line, from the task's events (a JSON array): nothing when the ledger's own review gives a reason,
+# since what the areas it names ask for is among those: guard_path_reasons <events>
+guard_path_reasons() {
+  ledger_jq 'select([review_gate_reasons($url; $head)] == [])
+    | guard_review_reasons($head; [$guarded[].areas[]] | unique)' -r --arg url "${url%/}" --arg head "$head" \
+    --argjson guarded "$guarded" <<<"$1"
+}
 approval=$(jq -c '.facts // empty' <<<"$gates")
 if [[ -n $approval ]]; then
   [[ -z $breaker_untold ]] ||
@@ -965,6 +977,8 @@ if [[ -n $approval ]]; then
       outside=$(ledger_jq 'scope_reasons($scope)' -r --argjson scope "$(jq -c .scope <<<"$approval")" <<<"$PR_CHANGED") ||
         jq_failed $?
       while IFS= read -r line; do if [[ -n $line ]]; then gate_reasons+=("$line"); fi; done <<<"$outside"
+      owed=$(guard_path_reasons "$events") || jq_failed $?
+      while IFS= read -r line; do if [[ -n $line ]]; then gate_reasons+=("$line"); fi; done <<<"$owed"
     fi
   fi
 fi
@@ -1045,8 +1059,8 @@ is_check_command() {
   [[ $(git -C "$primary" --literal-pathspecs ls-tree --full-tree "$head" -- "$program" 2>/dev/null) == "100755 blob "*$'\t'"$program" ]]
 }
 # The check commands the review that stands for the head passed, a JSON list, from the task's
-# events (a JSON array): of its reviews made in the PR's project, the last whose head is
-# reviewed_head(head), when it is a pass and, for a head team-catch-up made, git shows that head
+# events (a JSON array): of its reviews made in the PR's project, the last of reviewed_head(head)
+# that is no guard review, when it is a pass and, for a head team-catch-up made, git shows that head
 # adds clean merges of the base alone; [] when none stands: listed_checks <events>
 listed_checks() {
   local reviewed
@@ -1056,8 +1070,9 @@ listed_checks() {
     echo '[]'
     return
   fi
-  ledger_jq '. as $events | [project_reviews($project)[] | $events[.] | select(same_head(.head; $reviewed))] | last
-    | if .verdict == "pass" then .checks // [] else [] end' -c --arg reviewed "$reviewed" --arg project "$project" <<<"$1" ||
+  ledger_jq '. as $events | project_reviews($project) as $made
+    | [head_reviews($head; false)[] | select(IN($made[])) | $events[.]] | last
+    | if .verdict == "pass" then .checks // [] else [] end' -c --arg head "$head" --arg project "$project" <<<"$1" ||
     jq_failed $?
 }
 # Whether a pre-merge-check of the task passed <command> on the PR's head now: check_done <events>
@@ -1742,8 +1757,8 @@ else
       ;;
   esac
   title=$(jq -r 'map(select(.event == "opened")) | first | .title // empty' <<<"$events")
-  touches=$(ledger_jq 'reviewed_head($head) as $reviewed
-    | ([.[] | select(.event == "review" and same_head(.head; $reviewed))] | last | .guarded // []) as $named
+  touches=$(ledger_jq '. as $events
+    | ([head_reviews($head; false)[] | $events[.]] | last | .guarded // []) as $named
     | if $guarded != [] then
         ([$guarded[].path] | if length > 5 then "\(.[:5] | join(", ")) and \(length - 5) more" else and_text end) as $paths
         | "It changes guarded paths: \($paths) (\([$guarded[].areas[]] | unique | join(", ")))."

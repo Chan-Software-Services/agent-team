@@ -1971,11 +1971,10 @@ SH
   approved T3
   event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
   local counts='{blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}'
-  # Guarded areas the reviewer named hold nothing back.
   event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts, guarded: [\"ci\"]}"
   ci T3 passed a1b2c3d4e5
   run_bin -1 team-sweep
-  assert_equal "$output" "$(due)"
+  assert_equal "$output" "$(merge_held "the change is guarded (ci) and no guard review has passed a1b2c3d: have the head reviewed again")"
   # A pass that logged no such list, or one that counted a security finding, does.
   local latest="the latest review of the head a1b2c3d, at 2026-10-22T02:00:00Z,"
   event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts}"
@@ -1995,6 +1994,31 @@ SH
   run_bin -1 team-sweep
   assert_equal "$output" "$(merge_held "T3's plan approval was withdrawn at 2026-10-22T02:00:00Z in Discord message 1563000000000000002: approve the plan again (and 1 more)")"
   no_github
+}
+
+@test "merge-held: none for a guarded change while the head's guard review runs, and merge-due once it passed" {
+  opened T3
+  launch T3 reviewer 11111111
+  approved T3
+  event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
+  local counts='{blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}'
+  event T3 'done' '{role: "reviewer", session: "11111111", report: "report-1"}'
+  event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts, guarded: [\"ci\"], report: \"report-1\"}"
+  ci T3 passed a1b2c3d4e5
+  sessions
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(merge_held "the change is guarded (ci) and no guard review has passed a1b2c3d: run team-next T3 --report report-1")"
+  event T3 launch '{role: "reviewer", session: "33333333", worktree: "/w/1", toolkits: [], project: "proj",
+    branch: "feat/T3-work", brief: "brief-guard-review-1"}'
+  sessions "$(session 33333333 T3-reviewer busy working)"
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  event T3 'done' '{role: "reviewer", session: "33333333", report: "report-2"}'
+  event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts, guarded: [], report: \"report-2\"}"
+  ci T3 passed a1b2c3d4e5
+  sessions
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(due)"
 }
 
 @test "merge-held: a PR team-merge refused at its head, in merge-due's place, until a new pass" {
