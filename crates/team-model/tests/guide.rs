@@ -282,6 +282,7 @@ fn carry(
             bytes: page.as_bytes().to_vec(),
             page: Some(Ok(vec![meta, cite(page, attributes)])),
         }],
+        irregular: Vec::new(),
     };
     let versions = Versions {
         old: old.map(<[u8]>::to_vec),

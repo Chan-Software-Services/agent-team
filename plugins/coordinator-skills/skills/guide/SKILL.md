@@ -45,7 +45,3 @@ An edition is a task of path `small` and type `docs`: one builder writes or corr
    - pictures of the first page at phone and desktop width, from `.scratch/shots/` in the builder's worktree, taken before the task is closed.
 
    Write in the closing post the figure of `team-tokens --task T<n>`, given ten minutes in the background, and for Fable the points of `build-notes/share.md`.
-
-`team guide check --write` never changes a merged edition.
-When one needs a correction, such as a private detail to take out, make it by its own pull request, with the list's `data-digest` changed by hand, and have the pull request say why.
-The digest is the sha256, over the edition's files in the order of their names, of each file's name, a NUL byte, its length in bytes, a NUL byte and its bytes, as `digest` in `crates/team-model/src/guide.rs` computes it.

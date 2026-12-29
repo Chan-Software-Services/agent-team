@@ -1780,5 +1780,4 @@ skill_step() { # <skill> <n>
   assert_contains "$close" "open the edition's address and see it answer, then post"
   assert_contains "$close" 'three lines on what is new'
   assert_contains "$close" 'build-notes/share.md'
-  grep -qF "by its own pull request, with the list's \`data-digest\` changed by hand" "$plugin/skills/guide/SKILL.md"
 }

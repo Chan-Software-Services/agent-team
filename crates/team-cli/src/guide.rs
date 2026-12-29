@@ -34,7 +34,7 @@ team guide check <date> [--root <dir>] [--write]
                     check the edition docs/guide/<date>/ of the checkout at <dir>, the code checkout above TEAM_LIB when it is not given, and print one line a finding, \"<path>:<line>: <kind>: <what>\", on stdout, or, with none, \"team guide: <date> is clean: <n> pages, <m> statements, <k> sources\"
                     A statement is each p, li, dd, figcaption and row with a td inside <main>, unless it only wraps another of these, a lead (<p class=\"lead\">, one a section), in a <nav> or in the parts table of index.html. Each names its source in a <cite> as path:line or path:first-last, read at the commit the pages name in <meta name=\"guide-base\">.
                     The kinds of finding:
-                    form       a page that does not parse or has an element with no end tag (no other check reads that page), a file an edition does not hold, no index.html or <main>, a style sheet but guide.css, a script but guide.js, an on* handler, or a guide-base that is missing, not a full sha, unlike another page's or no commit
+                    form       a page that does not parse or has an element with no end tag (no other check reads that page), a file an edition does not hold, an entry that is not a regular file, no index.html or <main>, a style sheet but guide.css, a script but guide.js, an on* handler, or a guide-base that is missing, not a full sha, unlike another page's or no commit
                     source     a cite that is not path:line or path:first-last, names no file at the commit or lines not in it, or spans more than 30 lines
                     unsourced  a statement with no cite, a second lead in a section, text in no allowed element, or a figure with no figcaption
                     changed    a cite marked data-changed, with the git diff to read
@@ -232,14 +232,19 @@ impl Checkout<'_> {
     fn edition(&self, files: &[String], date: &str) -> Result<Edition, Stop> {
         let directory = format!("{EDITIONS}{date}/");
         let mut held = Vec::new();
+        let mut irregular = Vec::new();
         for path in files {
-            if let Some(name) = path.strip_prefix(&directory)
-                && let Some(bytes) = read(&self.root.join(path))?
-            {
+            let Some(name) = path.strip_prefix(&directory) else {
+                continue;
+            };
+            let at = self.root.join(path);
+            if crate::check::irregular(&at) {
+                irregular.push(name.to_owned());
+            } else if let Some(bytes) = read(&at)? {
                 held.push(file(name, bytes));
             }
         }
-        if held.is_empty() {
+        if held.is_empty() && irregular.is_empty() {
             let directory = self.root.join(directory);
             return Err(Stop::Refused(format!(
                 "{} holds no edition",
@@ -249,6 +254,7 @@ impl Checkout<'_> {
         Ok(Edition {
             date: date.to_owned(),
             files: held,
+            irregular,
         })
     }
 
@@ -471,6 +477,7 @@ fn skeleton(code: &Path) -> Result<Edition, Stop> {
     Ok(Edition {
         date: SKELETON_DATE.to_owned(),
         files,
+        irregular: Vec::new(),
     })
 }
 

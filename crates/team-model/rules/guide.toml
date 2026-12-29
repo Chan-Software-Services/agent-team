@@ -6,7 +6,7 @@
 
 [[rule]]
 id = "guide.editions-kept"
-sentence = "Each edition of the guide is in the list with the digest of its files, and each edition the list names is there."
+sentence = "Each edition of the guide holds regular files alone and is in the list with their digest, and each edition the list names is there."
 decisions = []
 home = { file = "crates/team-model/src/guide.rs", symbol = "kept_problems" }
 test = { file = "crates/team-model/tests/guide.rs", name = "each_edition_is_listed_with_the_digest_of_its_files_and_each_listed_one_is_there" }

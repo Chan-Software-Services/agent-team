@@ -18,6 +18,10 @@ pub trait Tree {
     fn bytes(&self, path: &str) -> Option<Vec<u8>> {
         self.text(path).map(String::into_bytes)
     }
+
+    fn irregular(&self, _path: &str) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -353,6 +353,9 @@ fn files(findings: &mut Findings<'_>) {
     if !edition.files.iter().any(|file| file.name == INDEX) {
         findings.add(INDEX, 1, Kind::Form, "the edition has no index.html");
     }
+    for name in &edition.irregular {
+        findings.add(name, 1, Kind::Form, "it is not a regular file");
+    }
     for file in &edition.files {
         let name = file.name.as_str();
         if !is_page(name) && name != STYLE && name != SCRIPT {

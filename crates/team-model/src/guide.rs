@@ -281,13 +281,17 @@ pub fn kept_problems(rules: &[Rule], tree: &dyn Tree) -> Vec<Problem> {
         problem: text,
     };
     let mut editions: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut problems = Vec::new();
     for path in tree.files() {
         let within = path
             .strip_prefix(EDITIONS)
             .and_then(|rest| rest.split_once('/'));
-        if let Some((date, name)) = within
-            && tree.bytes(&path).is_some()
-        {
+        let Some((date, name)) = within else {
+            continue;
+        };
+        if tree.irregular(&path) {
+            problems.push(problem(path, 1, "it is not a regular file".to_owned()));
+        } else if tree.bytes(&path).is_some() {
             editions
                 .entry(date.to_owned())
                 .or_default()
@@ -295,7 +299,6 @@ pub fn kept_problems(rules: &[Rule], tree: &dyn Tree) -> Vec<Problem> {
         }
     }
     let list = tree.text(LIST).map_or_else(Vec::new, |text| listed(&text));
-    let mut problems = Vec::new();
     for entry in &list {
         let date = &entry.date;
         let Some(names) = editions.get(date) else {
@@ -531,6 +534,7 @@ pub struct Report {
 pub struct Edition {
     pub date: String,
     pub files: Vec<File>,
+    pub irregular: Vec<String>,
 }
 
 impl Edition {

@@ -79,6 +79,10 @@ pub fn default_root() -> Option<PathBuf> {
     Some(lib.parent()?.parent()?.to_path_buf())
 }
 
+pub(crate) fn irregular(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|found| !found.is_file())
+}
+
 struct Checkout {
     root: PathBuf,
     files: Vec<String>,
@@ -95,6 +99,10 @@ impl Tree for Checkout {
 
     fn bytes(&self, path: &str) -> Option<Vec<u8>> {
         std::fs::read(self.root.join(path)).ok()
+    }
+
+    fn irregular(&self, path: &str) -> bool {
+        irregular(&self.root.join(path))
     }
 
     fn has_symbol(&self, path: &str, symbol: &str) -> bool {

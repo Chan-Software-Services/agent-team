@@ -825,9 +825,7 @@ fn new_writes_nothing_when_git_does_not_answer() {
     assert_eq!(checkout.held(), BTreeMap::new());
 }
 
-#[test]
-fn team_check_fails_on_a_file_added_to_a_listed_edition_that_is_no_text() {
-    let checkout = Checkout::written();
+fn kept(checkout: &Checkout) -> (Option<i32>, String, String) {
     checkout.write(
         "crates/team-model/src/guide.rs",
         "pub fn kept_problems() {}\n",
@@ -836,24 +834,56 @@ fn team_check_fails_on_a_file_added_to_a_listed_edition_that_is_no_text() {
         "crates/team-model/tests/guide.rs",
         "fn each_edition_is_listed_with_the_digest_of_its_files_and_each_listed_one_is_there() {}\n",
     );
-    let kept = || {
-        let output = Command::new(env!("CARGO_BIN_EXE_team"))
-            .args(["check", "--rule", "guide.editions-kept", "--root"])
-            .arg(checkout.path())
-            .env("HOME", checkout.path())
-            .env("TEAM_LIB", checkout.path().join("bin/lib"))
-            .env_remove("TEAM_HOME")
-            .env_remove("XDG_RUNTIME_DIR")
-            .output()
-            .expect("team runs");
-        said(&output)
-    };
-    let (code, out, err) = kept();
+    let output = Command::new(env!("CARGO_BIN_EXE_team"))
+        .args(["check", "--rule", "guide.editions-kept", "--root"])
+        .arg(checkout.path())
+        .env("HOME", checkout.path())
+        .env("TEAM_LIB", checkout.path().join("bin/lib"))
+        .env_remove("TEAM_HOME")
+        .env_remove("XDG_RUNTIME_DIR")
+        .output()
+        .expect("team runs");
+    said(&output)
+}
+
+#[test]
+fn team_check_fails_on_a_file_added_to_a_listed_edition_that_is_no_text() {
+    let checkout = Checkout::written();
+    let (code, out, err) = kept(&checkout);
     assert_eq!(code, Some(0), "{out}{err}");
     std::fs::write(checkout.path().join(at("shot.png")), [0x89, 0xff, 0x00]).expect("a file");
-    let (code, out, err) = kept();
+    let (code, out, err) = kept(&checkout);
     assert_eq!(code, Some(1), "{out}{err}");
     assert!(out.contains("differs from the digest"), "{out}{err}");
+}
+
+#[test]
+fn a_link_in_an_edition_fails_the_check_and_team_check() {
+    for (name, target) in [
+        ("code", "../../../src"),
+        ("gone", "../../../nowhere"),
+        ("guide.css", "../../../kept.css"),
+    ] {
+        let checkout = Checkout::written();
+        checkout.write("kept.css", &checkout.read(&at("guide.css")));
+        let link = checkout.path().join(at(name));
+        if link.exists() {
+            std::fs::remove_file(&link).expect("removed");
+        }
+        std::os::unix::fs::symlink(target, &link).expect("a link");
+
+        let (code, out, err) = checkout.check(&[]);
+        assert_eq!((code, err.as_str()), (Some(1), ""), "{name}: {out}");
+        let start = format!("{}:1: form: ", at(name));
+        assert!(
+            out.lines().count() == 1 && out.starts_with(&start),
+            "{start}... alone, not:\n{out}"
+        );
+
+        let (code, out, err) = kept(&checkout);
+        assert_eq!(code, Some(1), "{name}: {out}{err}");
+        assert!(out.contains(&at(name)), "{name}: {out}{err}");
+    }
 }
 
 #[test]
