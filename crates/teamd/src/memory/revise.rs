@@ -154,7 +154,6 @@ impl Revision {
         let mut read = Candidates::default();
         let mut index = None;
         let filing = Filing { platform, home };
-        let left = filing.left()?;
         for row in self.changes.rules() {
             let id = &row.proposal;
             let Some(proposal) = replay.queue.proposals().get(id) else {
@@ -187,13 +186,15 @@ impl Revision {
                 && filed(proposal)
                 && is_memory(proposal)
                 && candidate.project == project
-                && let Some((_, place)) = left.iter().find(|(staged, _)| staged == id)
             {
-                candidate.unfiled = true;
-                candidate.barred = filing
-                    .ready(id, project, place)
-                    .err()
-                    .map(|why| why.to_string());
+                match filing.ready(id, project) {
+                    Ok(None) => {}
+                    Ok(Some(_)) => candidate.unfiled = true,
+                    Err(why) => {
+                        candidate.unfiled = true;
+                        candidate.barred = Some(why.to_string());
+                    }
+                }
             }
             read.candidates.insert(id.to_string(), candidate);
         }
@@ -219,7 +220,7 @@ impl Revision {
                 "{id}'s body changed while it was scanned: run team memory revise again"
             )));
         }
-        if found.place == Place::Index {
+        if found.place == (Place::Index {}) {
             let filing = Filing { platform, home };
             let there = match index.take() {
                 Some(text) => Some(text),
@@ -378,10 +379,8 @@ fn refiled(
         platform,
         home: writer.home(),
     };
-    let place = filing.left()?.into_iter().find(|(staged, _)| staged == id);
-    let project = writer.replay().queue.project(id);
-    if let (Some((_, place)), Some(project)) = (place, project)
-        && filing.finish(id, project, &place)?.is_some()
+    if let Some(project) = writer.replay().queue.project(id)
+        && filing.finish(id, project)?.is_some()
     {
         return Ok(Vec::new());
     }
