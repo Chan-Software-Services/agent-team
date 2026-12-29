@@ -579,7 +579,7 @@ TOML
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
   event T14 history-rewritten "{branch: \"feat/T14-tooling\", old_head: \"1111111\", head: \"${head:0:8}\"}"
   event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1564"}'
-  view='{"number": 5, "state": "OPEN", "baseRefName": "main", "headRefOid": "'"$head"'"}'
+  view='{"number": 5, "state": "OPEN", "baseRefName": "main", "headRefOid": "'"$head"'", "changedFiles": 4}'
   checks='[
     {"name": "shellcheck", "bucket": "pass", "state": "SUCCESS"},
     {"name": "lint", "bucket": "fail", "state": "FAILURE"},
@@ -598,7 +598,7 @@ TOML
     state: "open", base: "main", branch: null, head: $head, ledger_head: $head[:8], head_moved: false,
     caught_up: false, checks: {passed: ["agent-review", "docs", "shellcheck"], failing: ["deploy", "lint"], pending: ["build"]},
     required: ["build", "shellcheck", "test"], required_missing: ["test"],
-    agent_review: "success", merge_approved: true, behind_by: 0,
+    agent_review: "success", merge_approved: true, behind_by: 0, changed_files: 4,
     queue: {merge_method: "MERGE", grouping_strategy: "ALLGREEN"},
     review_app: null, review_check: null, review_check_run: null, review_check_by: null, queued: null}')"
   # No plan is approved, and an old merge-approved is none of the gates.

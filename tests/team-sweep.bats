@@ -1075,6 +1075,24 @@ coordinator-twin: coordinator 5e7b1c04 (background, blocked, started 2025-10-22T
   done
 }
 
+@test "a guard reviewer that is gone leaves its task no worker, and one at work does not" {
+  opened T3
+  launch T3 builder 11111111
+  event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "1234567"}'
+  launch T3 reviewer 22222222
+  # Just now, so the checks wait beside the guard review is not overdue.
+  ledger_line --arg ts "$(minutes_ago 1)" '{ts: $ts, task: "T3", event: "review", verdict: "pass", head: "1234567", guarded: ["ci"]}'
+  event T3 'done' '{role: "reviewer", session: "22222222"}'
+  event T3 launch '{role: "reviewer", session: "33333333", worktree: "/w/1", toolkits: [], project: "proj",
+    branch: "feat/T3-work", brief: "brief-guard-review-1"}'
+  sessions "$(session 11111111 T3-builder idle blocked)" "$(session 33333333 T3-reviewer busy working)"
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  sessions "$(session 11111111 T3-builder idle blocked)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind])' <<<"$output")" '[["T3","no-worker"]]'
+}
+
 @test "a pending ask parks a task until it is answered" {
   opened T3
   launch T3 builder 11111111

@@ -54,6 +54,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("builder-round", "builder.round"),
     ("builder-merge-base", "builder.merge-base"),
     ("reviewer", "reviewer.review"),
+    ("guard-review", "reviewer.review"),
     ("rereview", "reviewer.rereview"),
     ("verify", "reviewer.verify"),
     ("ops", "ops"),

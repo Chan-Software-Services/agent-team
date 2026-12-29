@@ -1210,13 +1210,13 @@ def holds_built($launch; $built):
 def dialog_open: .state == "blocked" and (.status == "waiting" or .waitingFor != null);
 
 # Whether a live session (an entry of claude agents --json) waits for input, given whether its
-# launch's builder is done with its work ($done: delivered's, superseded's or holds_built's): its
-# state is blocked, but for such a builder idle with no waitingFor, since Claude Code also calls a
-# session blocked when its last turn's summary says it waits on someone, as a builder's does after
-# its PR ("awaiting the merge"), and nobody answers a builder whose worktree a later one has
-# taken.
+# launch's builder is done with its work ($done: delivered's, superseded's or holds_built's, or in
+# the sweep that of a task awaiting its merge): its state is blocked, but for such a builder idle
+# with no waitingFor, since Claude Code also calls a session blocked when its last turn's summary
+# says it waits on someone, as a builder's does after its PR ("awaiting the merge"), and nobody
+# answers a builder whose worktree a later one has taken.
 # The sweep's waiting-input (task_findings) and the launcher's stop of finished sessions
-# (launch_states) both read it, so they cannot differ.
+# (launch_states) both read it, so both take one state of a session alike.
 def waits_for_input($done):
   .state == "blocked" and ((.status == "idle" and .waitingFor == null and $done) | not);
 
@@ -1555,13 +1555,13 @@ def scope_past_daniels($scope):
       | [$scope // [] | .[] | select(in_scope($approved) | not)]
       | if . == [] and $scope != null then null else {$ts, paths: .} end end;
 
-# The project the review at index $i of the task's events was made in, or null: the project of the
-# launch of the session of its reviewer's done, the one teamd logged from the verdict report the
-# review names (its report, that done's report_id), or for a review from before reports, the one
-# logged after it with no other review between, as a verdict was logged before reports (its review,
-# then its reviewer's done). Null for a review logged by hand, with no such done, or whose
-# reviewer's launch names no project.
-def review_project($i):
+# The launch of the reviewer of the review at index $i of the task's events, or null: the last one
+# of the session of its reviewer's done, before that done. Its reviewer's done is the one teamd
+# logged from the verdict report the review names (its report, that done's report_id), or for a
+# review from before reports, the one logged after it with no other review between, as a verdict was
+# logged before reports (its review, then its reviewer's done). Null for a review logged by hand,
+# with no such done.
+def review_launch($i):
   . as $events
   | $events[$i].report as $report
   | (if $report != null then
@@ -1571,7 +1571,17 @@ def review_project($i):
      end // null) as $d
   | if $d == null or $events[$d].event != "done" then null
     else $events[$d].session as $session
-      | ([$events[:$d][] | select(.event == "launch" and .session == $session)] | last | .project?) // null end;
+      | [$events[:$d][] | select(.event == "launch" and .session == $session)] | last end;
+
+# The project the review at index $i of the task's events was made in, its reviewer's launch's
+# (review_launch), or null where that is not known.
+def review_project($i): review_launch($i) | .project? // null;
+
+# Whether a brief's name, a launch's brief, is a guard review's, guard-review-<k> as team-next names
+# it; and whether the review at index $i of the task's events is a guard review: one whose
+# reviewer was launched on such a brief.
+def guard_brief: strings | test("^brief-guard-review-[0-9]+$");
+def guard_review($i): review_launch($i) | any(.brief? | guard_brief; .);
 
 # The indexes of the task's reviews made in $project, in ledger order: every review when $project
 # is "" or null, else each whose review_project is $project or null, so a review whose project is
@@ -1581,6 +1591,11 @@ def project_reviews($project):
   . as $events
   | [range(length) | select($events[.].event == "review")
       | select(($project // "") == "" or (. as $i | $events | review_project($i) | . == null or . == $project))];
+
+# Of those, the guard reviews of the project's phase that is open (phase_start).
+def phase_guard_reviews($project):
+  . as $events | phase_start($project) as $k
+  | [project_reviews($project)[] | select(. >= $k and (. as $i | $events | guard_review($i)))];
 
 # The head whose review stands for $head: $head itself when a review of it is logged, or, when a
 # caught-up event of the task names $head (by the shorter prefix) as the merge team-catch-up made,
@@ -1820,27 +1835,35 @@ def pr_review_project($events):
 # review the index of the pass in the events; url the PR's; reviewed the passed head; head the
 # latest caught-up since the pass made from the passed head or from the head followed so far
 # (team-catch-up logs from as the reviewed head, so a second catch-up names the passed head again;
-# reviewed_head's rule, forward), else reviewed; state the outcome of the latest ci of head on the
-# PR logged after the pass and that catch-up (passed, failed, infrastructure, pending or conflict),
-# waiting when none, and waiting again after a failed one once a builder's done follows it with no
-# pr of the PR at another head between them (the round's answer on the same head: a rerun that
-# passed); since the ts of the latest of the pass, that catch-up, each ci and ci-rerun of head on
-# the PR logged after them (a rerun starts the wait again) and that done; reruns the names of the
-# checks with a ci-rerun of head on the PR, whenever logged, each once, in the order first rerun.
+# reviewed_head's rule, forward), else reviewed; a guard review's pass (guard_review) stands beside
+# the review's pass on the same head, whose checks are already waited on, so a caught-up, ci or
+# ci-rerun counts from that earlier pass, and a wait that ended is not opened again; state the
+# outcome of the latest ci of head on the PR logged after the pass and that catch-up (passed,
+# failed, infrastructure, pending or conflict), waiting when none, and waiting again after a failed
+# one once a builder's done follows it with no pr of the PR at another head between them (the
+# round's answer on the same head: a rerun that passed); since the ts of the latest of the pass,
+# that catch-up, each ci and ci-rerun of head on the PR logged after them (a rerun starts the wait
+# again) and that done; reruns the names of the checks with a ci-rerun of head on the PR, whenever
+# logged, each once, in the order first rerun.
 # URLs compare with a trailing slash aside.
 def project_checks_wait($project):
   . as $events
   | def url_of: .url // "" | tostring | rtrimstr("/");
-    (project_reviews($project) | last) as $r
+    project_reviews($project) as $reviews
+  | ($reviews | last) as $r
   | if $r == null or $events[$r].verdict != "pass" then null
     else $events[$r] as $pass
+    | ((if $events | guard_review($r) then
+          [$reviews[] | . as $i | select($events | guard_review($i) | not)] | last | values
+          | select($events[.] | .verdict == "pass" and same_head(.head; $pass.head))
+        else empty end) // $r) as $from
     | [$events[:$r][] | select(.event == "pr") | url_of] as $before
     | [lifecycle.prs[] | select(url_of as $u | any($before[]; . == $u))
         | select(pr_review_project($events) as $p | ($project // "") == "" or $p == null or $p == $project)] as $prs
     | (first($prs[] | select(same_head(.head; $pass.head))) // ($prs | last)) as $pr
     | if $pr == null or $pr.merged then null
       else ($pr | url_of) as $url
-      | (reduce range($r + 1; length) as $i ({head: $pass.head, at: $r};
+      | (reduce range($from + 1; length) as $i ({head: $pass.head, at: $from};
           $events[$i] as $e
           | if $e.event == "caught-up" and ($e | url_of) == $url and (same_head($e.from; .head) or same_head($e.from; $pass.head))
             then {head: $e.head, at: $i}
@@ -2297,19 +2320,26 @@ def running_ticket_launches:
   | map(. as $l | select(any($events[$l.i + 1:][]; ends_launch($l)) | not))
   | sort_by(.i);
 
-# Whether a task is parked, waiting on something other than a worker, by the fold: awaiting merge,
-# a park standing (held, blocked, waiting or paused), or an ask nothing settled (settles); an ask a
-# launch passed (past_ask), and its wait, park nothing, so the sweep watches that launch's worker.
-# A ticket's park (park_ticket's) parks the task only while every running ticket launch's ticket
-# has one standing, or a stowed after that launch (a builder the stow stopped without its answer),
-# so the sweep still watches the tickets that build beside it. An ask that names tickets (and its
-# wait) parks the task only while none of its work is unfinished (unfinished_roles), so the sweep
-# watches the work the ask does not hold, and is quiet once only its tickets are left.
+# Whether the task's latest reviewer launch is a guard review's that the fold still counts running,
+# so no done of its session has ended it.
+def guard_review_unfinished:
+  ([.[] | select(.event == "launch" and .role == "reviewer")] | last) as $launch
+  | any($launch.brief?; guard_brief) and any(lifecycle.running[]; .role == "reviewer");
+
+# Whether a task is parked, waiting on something other than a worker, by the fold: awaiting merge
+# with no guard review unfinished beside its checks (guard_review_unfinished), a park standing
+# (held, blocked, waiting or paused), or an ask nothing settled (settles); an ask a launch passed
+# (past_ask), and its wait, park nothing, so the sweep watches that launch's worker. A ticket's park
+# (park_ticket's) parks the task only while every running ticket launch's ticket has one standing,
+# or a stowed after that launch (a builder the stow stopped without its answer), so the sweep still
+# watches the tickets that build beside it. An ask that names tickets (and its wait) parks the task
+# only while none of its work is unfinished (unfinished_roles), so the sweep watches the work the
+# ask does not hold, and is quiet once only its tickets are left.
 def parked:
   . as $events
   | lifecycle as $state
   | ([$state.parks[] | select(.passed | not) | .ticket | strings] | unique) as $tickets
-  | ($state | lifecycle_phase) == "awaiting-merge"
+  | (($state | lifecycle_phase) == "awaiting-merge" and ($events | guard_review_unfinished | not))
     or any($state.parks[]; (.passed | not) and .ticket == null and .tickets == null)
     or any($state.asks[]; (.passed | not) and .tickets == null)
     or (any($state.asks[]; (.passed | not) and .tickets != null) and ($events | unfinished_roles) == [])
@@ -2643,7 +2673,8 @@ def waiting_on:
 # at work, waiting on them.
 # A session waits for input as waits_for_input says, which the launcher's launch_states reads
 # too: a builder that delivered, or that a later builder launch of its worktree superseded, with
-# no dialog open does not, and it is idle with an event since its launch.
+# no dialog open does not, and it is idle with an event since its launch; nor does the builder of a
+# task that awaits its merge, read here for the guard review beside its checks (parked).
 # A live session is at work while it is busy, waiting for input, or idle with no ledger event
 # since its launch (silent); idle with an event since, it has handed the next step back to the
 # coordinator, so a task with no session at work is no-worker however many are live. A ticket
@@ -2668,6 +2699,7 @@ def task_findings($sessions; $activity):
   | length as $count
   | ([lifecycle.parks[] | select(.passed | not) | .ticket | strings] | unique) as $parked_tickets
   | ($events | built_tickets($home)) as $built
+  | (lifecycle | lifecycle_phase == "awaiting-merge") as $awaits_merge
   | (def stowed_after($i): any($events[$i + 1:][]; .event == "stowed");
      def launch_name: "\($task)-\(.role)" + if (.ticket | type) == "string" then "-\(.ticket)" else "" end;
      [to_entries[] | select(.value.event == "launch") | {i: .key, launch: .value}] as $launches
@@ -2678,7 +2710,8 @@ def task_findings($sessions; $activity):
           {ended: any($since[]; ends_launch($l)), quiet: (any($since[]; .session == $l.session or .ticket == $l.ticket) | not)}
         else {ended: false, quiet: (.i == $count - 1)} end
       | . + {prompted: (.live
-          | waits_for_input($since | delivered($l) or superseded($l; $home) or holds_built($l; $built)))}]
+          | waits_for_input($since | delivered($l) or superseded($l; $home) or holds_built($l; $built)
+              or ($awaits_merge and $l.role == "builder" and ($l.ticket | type) != "string")))}]
      | unique_by(.short) | sort_by(.i)) as $live
   | ($live | map(select(.prompted or .live.status != "idle" or .quiet
       or ((.launch.ticket | type) == "string" and (.ended | not))))) as $at_work

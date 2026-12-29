@@ -37,13 +37,13 @@ field() {
 }
 
 # The templates of the brief directory <dir> that the table does not map, one per line, the two
-# resumes and the partial guards.md aside: unmapped_templates <dir>
+# resumes aside: unmapped_templates <dir>
 unmapped_templates() {
   local template mapped
   mapped=$(templates | cut -d' ' -f1)
   for template in "$1"/*.md; do
     template=$(basename "$template" .md)
-    [[ $template == @(resume|resume-crash|guards) ]] && continue
+    [[ $template == @(resume|resume-crash) ]] && continue
     grep -qxF "$template" <<<"$mapped" || echo "$template"
   done
 }

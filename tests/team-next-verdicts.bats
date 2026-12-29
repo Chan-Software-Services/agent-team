@@ -223,6 +223,193 @@ $(fix_line "1 and 4" .scratch/task/review.md)"
   grep -qF ", head $sha, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch/review.md)" <(notes_body)
 }
 
+# T1093: a pass on a PR whose change is guarded launches the guard review.
+
+# guard_launches: the brief of each guard reviewer launched, in order.
+guard_launches() {
+  jq -r 'select(.event == "launch") | .brief // "" | select(startswith("brief-guard-review"))' "$TEAM_HOME/ledger.jsonl"
+}
+
+# files_on_github <JSON array>: the changed files GitHub's list of the PR gives.
+files_on_github() {
+  export GH_FILES=$1
+}
+
+@test "a pass on a PR whose review named a guarded area launches the guard review of its head beside the checks wait, and a rerun launches none" {
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 90000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$(tail -n 3 <<<"$output")" "brief $TEAM_HOME/tasks/T7/brief-guard-review-1.md
+launched T7-reviewer c0000001
+$(arm_line "$sha")"
+  assert_equal "$(record guard-review-1 | jq -c '[.template, .values.pr, .values.head, .values.guarded]')" \
+    "[\"guard-review\",\"$url\",\"$sha\",\"- \`ci\`: named by the review\"]"
+  assert_equal "$(jq -c 'select(.event == "launch") | {role, project, worktree, toolkits, brief}' "$TEAM_HOME/ledger.jsonl" | tail -n 1)" \
+    "$(jq -cn --arg wt "$wt" '{role: "reviewer", project: "proj", worktree: $wt, toolkits: ["browser"], brief: "brief-guard-review-1"}')"
+  assert_equal "$(jq -c 'select(.event == "review") | .guarded' "$TEAM_HOME/ledger.jsonl")" '["ci"]'
+
+  hands_on "$(arm_line "$sha")"
+  assert_equal "$(guard_launches)" brief-guard-review-1
+  assert_equal "$(bg_calls | wc -l)" 1
+}
+
+@test "a pass on a PR changing a path on the short list launches the guard review though its review named no area" {
+  files_on_github '[{"filename": ".github/workflows/ci.yml"}]'
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 90000
+  sends_verdict r0000002 pass "$url"
+  hands_on "$(arm_line "$sha")"
+  assert_equal "$(guard_launches)" brief-guard-review-1
+  assert_equal "$(record guard-review-1 | jq -r .values.guarded)" "- \`ci\`: \`.github/workflows/ci.yml\`"
+}
+
+@test "a pass on a PR whose changed files GitHub's list does not tell launches the guard review, the reason in its brief" {
+  files_on_github '[{"filename": "one.txt"}, {"filename": "two.txt"}]'
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 90000
+  sends_verdict r0000002 pass "$url"
+  hands_on "$(arm_line "$sha")"
+  assert_equal "$(guard_launches)" brief-guard-review-1
+  assert_equal "$(record guard-review-1 | jq -r .values.guarded)" \
+    "- not told: GitHub's list of PR #9's files holds 2 files, not its 1 changed files, so not every file could be checked"
+}
+
+@test "a pass on a PR that is not guarded, and findings on a guarded change launch no guard review" {
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 90000
+  sends_verdict r0000002 pass "$url"
+  hands_on "$(arm_line "$sha")"
+  sends_verdict r0000002 findings .scratch/task/review.md 'findings={"blocking":1}' 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
+  assert_equal "$(guard_launches)" ""
+  assert_equal "$(bg_calls)" ""
+}
+
+@test "a pass with no PR yet that names a guarded area launches no guard review" {
+  sed -i 's/^delivery = "direct-pr"/delivery = "no-mistakes"/' "$TEAM_HOME/projects.toml"
+  jq -cn --arg h "$sha" '{template: "reviewer", project: "proj", values: {head: $h}}' >"$TEAM_HOME/tasks/T7/brief-review.json"
+  launched r0000002 brief-review '[]' reviewer
+  live b0000001 90000
+  sends_verdict r0000002 pass "$sha" 'guarded=["ci"]'
+  hands_on "send to T7-builder (b0000001, 90k): T7 the review of ${sha:0:8} passed: go on with your delivery"
+  assert_equal "$(bg_calls)" ""
+}
+
+@test "a guard review's launch that failed finishes on the rerun without logging again" {
+  local count
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 90000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  touch "$STUB_FIXTURES/fail-once"
+  run_bin -1 team-next T7 --report "$id"
+  assert_contains "$output" "team-next: the launch failed; run the same command again to finish it, which logs nothing twice"
+  assert_equal "$(logged_from $((count + 1)) | jq -r .event | tr '\n' ' ')" "review "
+  hands_on "$(arm_line "$sha")"
+  assert_equal "$(logged_from $((count + 1)) | jq -r .event | tr '\n' ' ')" "review launch "
+  assert_equal "$(guard_launches)" brief-guard-review-1
+}
+
+@test "a pass whose changed files GitHub cannot give exits 75 with nothing logged or launched, and goes on once it can" {
+  local before
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 90000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  before=$(state)
+  export GH_FILES_DOWN=1
+  run_bin -75 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$stderr" "team-next: GitHub cannot be read for $url (gh api repos/owner/proj/pulls/9/files: gh: HTTP 502: Bad Gateway); run the same command again"
+  assert_equal "$(state)" "$before"
+  unset GH_FILES_DOWN
+  hands_on "$(arm_line "$sha")"
+  assert_equal "$(guard_launches)" brief-guard-review-1
+}
+
+@test "a guard review's pass launches nothing and arms the checks wait, and a clean catch-up of its head launches none" {
+  local merge=fedcba9876543210fedcba9876543210fedcba98
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 90000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  hands_on "$(arm_line "$sha")"
+  sends_verdict c0000001 pass "$url" 'guarded=["ci"]'
+  hands_on "$(arm_line "$sha")"
+  assert_equal "$(bg_calls | wc -l)" 1
+
+  event caught-up "$(jq -cn --arg url "$url" --arg h "$sha" --arg m "$merge" '{url: $url, from: $h, head: $m,
+    base: "1111111111111111111111111111111111111111"}')"
+  pr_on_github "$merge"
+  ci_wait_ends passed "$merge"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" "merge: $url at $sha, agent-review success, checks green"
+  assert_equal "$(guard_launches)" brief-guard-review-1
+}
+
+@test "a guard review's pass on a head team-catch-up has since merged on arms the wait, and a rerun of the first pass launches no second" {
+  local first merge=fedcba9876543210fedcba9876543210fedcba98
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 90000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  first=$id
+  hands_on "$(arm_line "$sha")"
+  event caught-up "$(jq -cn --arg url "$url" --arg h "$sha" --arg m "$merge" '{url: $url, from: $h, head: $m,
+    base: "1111111111111111111111111111111111111111"}')"
+  pr_on_github "$merge"
+  sends_verdict c0000001 pass "$url" 'guarded=["ci"]'
+  hands_on "$(arm_line "$sha")"
+  run_bin -0 --separate-stderr team-next T7 --report "$first"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(arm_line "$sha")"
+  assert_equal "$(guard_launches)" brief-guard-review-1
+}
+
+@test "a guard review launched only after team-catch-up merged the base names the head the first pass was on" {
+  local merge=fedcba9876543210fedcba9876543210fedcba98
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 90000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  touch "$STUB_FIXTURES/fail-once"
+  run_bin -1 team-next T7 --report "$id"
+  event caught-up "$(jq -cn --arg url "$url" --arg h "$sha" --arg m "$merge" '{url: $url, from: $h, head: $m,
+    base: "1111111111111111111111111111111111111111"}')"
+  pr_on_github "$merge"
+  hands_on "$(arm_line "$sha")"
+  assert_equal "$(guard_launches)" brief-guard-review-1
+  assert_equal "$(record guard-review-1 | jq -r .values.head)" "$sha"
+}
+
+@test "a guard review's findings go back as a round, and the fixed head's pass launches a new guard review with its since" {
+  local fix
+  teamd_reads_github
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  hands_on "$(arm_line "$sha")"
+  sends_verdict c0000001 findings .scratch/task/review.md 'findings={"security":1}' 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 1 .scratch/task/review.md)"
+
+  fix=$(commit two.txt "fix: finding 1")
+  pr_on_github "$fix"
+  sends builder pr "url=$url"
+  hands_on "launched T7-reviewer c0000002"
+  sends_verdict c0000002 pass "$url" 'guarded=["ci"]'
+  hands_on "$(arm_line "$fix")"
+  assert_equal "$(guard_launches)" "brief-guard-review-1
+brief-guard-review-2"
+  assert_equal "$(record guard-review-2 | jq -r .values.head)" "$fix"
+  assert_contains "$(<"$TEAM_HOME/tasks/T7/brief-guard-review-2.md")" "The last guard review, of \`${sha:0:8}\`, had findings, and sent back 1."
+}
+
 @test "a verdict that queues no note runs no team findings record; one that fails exits 1 naming the command that finishes it, the review logged, and a rerun records the notes" {
   local run notes calls=$BATS_TEST_TMPDIR/findings-calls
   code_checkout

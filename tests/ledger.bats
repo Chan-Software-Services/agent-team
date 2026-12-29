@@ -499,6 +499,27 @@ rerun_of() {
   assert_equal "$(waits_of "$pr" "$pass" "$up" "$(ci_of failed b2c3d4e5)" "$other" "$round")" "$(waiting_on b2c3d4e5 6 waiting)"
 }
 
+@test "checks_wait counts a guard review's pass from the pass it stands beside, so a wait that ended is not opened again" {
+  local pr='{"event": "pr", "url": "https://github.com/o/p/pull/5", "head": "a1b2c3d4"}'
+  local first='{"event": "launch", "role": "reviewer", "session": "r0000001", "project": "proj", "brief": "brief-review"}'
+  local first_done='{"event": "done", "role": "reviewer", "session": "r0000001"}'
+  local guard='{"event": "launch", "role": "reviewer", "session": "r0000002", "project": "proj", "brief": "brief-guard-review-1"}'
+  local guard_done='{"event": "done", "role": "reviewer", "session": "r0000002"}'
+  local pass='{"event": "review", "verdict": "pass", "head": "a1b2c3d4"}'
+  local up='{"event": "caught-up", "url": "https://github.com/o/p/pull/5", "from": "a1b2c3d4", "head": "b2c3d4e5", "base": "0f0f0f0f"}'
+  # state_after <event>...: the wait's head and state after a guard review's pass that follows them.
+  state_after() {
+    waits_of "$pr" "$first" "$pass" "$first_done" "$guard" "$@" "$pass" "$guard_done" | jq -r '"\(.head) \(.state)"'
+  }
+  assert_equal "$(state_after)" "a1b2c3d4 waiting"
+  assert_equal "$(state_after "$(ci_of failed a1b2c3d4)")" "a1b2c3d4 failed"
+  assert_equal "$(state_after "$(ci_of passed a1b2c3d4)")" "a1b2c3d4 passed"
+  assert_equal "$(state_after "$up")" "b2c3d4e5 waiting"
+  assert_equal "$(state_after "$up" "$(ci_of failed b2c3d4e5)")" "b2c3d4e5 failed"
+  # Another pass that is no guard review is a new wait.
+  assert_equal "$(waits_of "$pr" "$first" "$pass" "$first_done" "$(ci_of failed a1b2c3d4)" "$first" "$pass" "$first_done" | jq -r .state)" waiting
+}
+
 @test "checks_wait of a task with two PRs is on the PR the pass names by its head, else its latest PR delivered before the pass" {
   local p='{"event": "pr", "url": "https://github.com/o/p/pull/5", "head": "a1b2c3d4"}'
   local q='{"event": "pr", "url": "https://github.com/o/q/pull/7", "head": "d4e5f6a7"}'

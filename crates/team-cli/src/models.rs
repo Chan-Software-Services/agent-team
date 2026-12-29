@@ -60,7 +60,7 @@ The categories, each falling back through its parent (the part before its last d
     builder.merge-base         builder-merge-base
     builder.load-check         a builder of T0
   reviewer                     a reviewer whose brief has no template
-    reviewer.review            reviewer
+    reviewer.review            reviewer, guard-review
     reviewer.rereview          rereview
     reviewer.verify            verify
     reviewer.load-check        a reviewer of T0

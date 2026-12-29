@@ -23,19 +23,21 @@
 # new reading of the machine's load only through a dry-run admission, once the newest is over 10
 # minutes old.
 # A task is open when it has events and no closed; it is parked when its phase is held, blocked or
-# awaiting-merge, when it has an ask nothing settled (no answered or merge-preapproved with its id
-# and, unless it carries a script, no merge-approved whose url its text names; one that names
-# tickets, team ask --tickets', only while none of the task's work is unfinished, so the work it
-# does not hold is watched, and never for ci-due), or when a park (held, blocked, waiting, paused)
-# stands in the ledger's lifecycle fold; an ask a launch went past (team-worker --past-ask) and its
-# wait park nothing, so that launch's worker is watched; a park of one ticket's builder in a
-# parallel phase (one naming the session of a builder in a ticket worktree, T<n>-builder-NN, or
-# team-worker's refusal, for room or for the week, of its brief-build-NN, or of a relaunch's
-# brief-resume-build-NN, while its ticket worktree is open) parks the task only while every running
-# ticket's builder has one or a stowed after its launch, so the tickets building beside it are still
-# watched; an awaiting-merge task that nothing else parks, once the checks of its pass have passed,
-# is merge-due while the gates of one of its PRs hold and merge-held for one whose gates do not,
-# and ci-due while no wait of those checks has ended, and none of them was rerun, for 100 minutes.
+# awaiting-merge (but not while a guard review launched beside its checks is unfinished, so that
+# reviewer is watched as any is), when it has an ask nothing settled (no answered or
+# merge-preapproved with its id and, unless it carries a script, no merge-approved whose url its
+# text names; one that names tickets, team ask --tickets', only while none of the task's work is
+# unfinished, so the work it does not hold is watched, and never for ci-due), or when a park (held,
+# blocked, waiting, paused) stands in the ledger's lifecycle fold; an ask a launch went past
+# (team-worker --past-ask) and its wait park nothing, so that launch's worker is watched; a park of
+# one ticket's builder in a parallel phase (one naming the session of a builder in a ticket
+# worktree, T<n>-builder-NN, or team-worker's refusal, for room or for the week, of its
+# brief-build-NN, or of a relaunch's brief-resume-build-NN, while its ticket worktree is open) parks
+# the task only while every running ticket's builder has one or a stowed after its launch, so the
+# tickets building beside it are still watched; an awaiting-merge task that nothing else parks, once
+# the checks of its pass have passed, is merge-due while the gates of one of its PRs hold and
+# merge-held for one whose gates do not, and ci-due while no wait of those checks has ended, and
+# none of them was rerun, for 100 minutes.
 # Findings, one line each with the task, the session and the next step:
 #   no-worker      an open task, not parked, with an opened or launch event and no live session
 #                  among its launches at work: busy, waiting for input or silent (one idle with a
@@ -57,8 +59,9 @@
 #                  after one (no review, ask, answer or builder's launch), which Claude Code calls
 #                  blocked for a last summary that says it waits on the merge, and which is idle
 #                  with a ledger event since its launch; nor one, but a ticket's builder, that a
-#                  later builder launch of its worktree superseded; nor the latest launch of a built
-#                  ticket (team-tickets), which team-next --fill asks for it
+#                  later builder launch of its worktree superseded; nor the builder of an
+#                  awaiting-merge task whose guard review is unfinished; nor the latest launch of a
+#                  built ticket (team-tickets), which team-next --fill asks for it
 #   silent         a live, idle session of an open task, not parked, with no ledger event for the
 #                  task after that session's latest launch but denied ones (one waiting for input
 #                  is not also silent); a ticket's builder by its own events: none since its

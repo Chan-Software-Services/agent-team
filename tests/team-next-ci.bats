@@ -122,14 +122,14 @@ reruns_logged() {
   reviewing "$sha"
   pr_on_github "$sha" 0 '[{"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}, {"name": "test", "bucket": "pending", "state": "PENDING"}]'
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  sends_verdict reviewer pass "$url" "guarded=[\"ci\"]"
+  sends_verdict reviewer pass "$url"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$output" "already logged done role=reviewer session=r0000002
-logged review verdict=pass head=$sha findings={\"blocking\":0,\"correctness\":0,\"note-before\":0,\"note-change\":0,\"real-data\":0,\"security\":0} guarded=[\"ci\"] report=$id
+logged review verdict=pass head=$sha findings={\"blocking\":0,\"correctness\":0,\"note-before\":0,\"note-change\":0,\"real-data\":0,\"security\":0} guarded=[] report=$id
 $(arm_line "$sha")"
   assert_equal "$(logged_from $((count + 1)) | jq -c '{event, verdict, head, guarded, role, session}')" \
     "$(jq -cn --arg h "$sha" '{event: "done", verdict: null, head: null, guarded: null, role: "reviewer", session: "r0000002"},
-      {event: "review", verdict: "pass", head: $h, guarded: ["ci"], role: null, session: null}' | jq -c .)"
+      {event: "review", verdict: "pass", head: $h, guarded: [], role: null, session: null}' | jq -c .)"
   assert_equal "$(outside_calls)" ""
   assert_equal "$(bg_calls)" ""
 }

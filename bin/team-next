@@ -269,25 +269,27 @@
 # say the state of, prints the gh pr close command to run, which holds the hand-off up no more. A
 # rerun after the report is logged, before the reviewer is launched, closes it the same way until a
 # later PR of the repository.
-# A reviewer's DONE pass or DONE findings launches nothing: refused, before anything is logged, when
-# the task has no plan-approved, a DONE findings without --sent-back, a pass that counts a blocking,
-# correctness, security or real-data finding with no --sent-back list of the numbers that go back
-# (before the merge, so it prints no merge line), and a pass whose PR head on GitHub is not the
-# reviewed head, naming both (exit 75 when GitHub cannot be read); on a project whose agent-review
-# the reviewer App posts, a verdict whose session is not the latest reviewer launch's in the
-# verdict's project (teamd's refusal, naming it). The verdict's project is its sender's launch's:
-# its PR is that project's latest (team-state T<n> --json --project <it>; the task's latest when the
-# launch names none), and the holder of its work that project's latest builder launch in the task's
-# own worktree (one naming no ticket, so never a later phase's ticket builder in a worktree of its
-# own), so a verdict in one repository never reads another's PR. For a PR of a project the App posts
-# for (own_bar in bin/lib/team.sh), once the review and its done are logged it runs
-# team-review-check on the reviewed head, success for a pass and failure for findings, its summary
-# "T<n>'s review of <head> passed" or "... found findings", and prints "posted agent-review
-# <conclusion> on <head> as the reviewer App's check run <id>", which --ci's merge line then names
-# as GitHub shows it; findings on a head the PR moved past, and a review naming its head by a
-# prefix, not in full, post nothing and say so; a post that fails exits 1 after naming the
-# team-review-check command, the review staying logged, and a rerun posts it again, but one whose
-# check run was posted and whose token alone was not revoked is said as posted, with why.
+# A reviewer's DONE pass or DONE findings launches nothing but a guard review (below): refused,
+# before anything is logged, when the task has no plan-approved, a DONE findings without
+# --sent-back, a pass that counts a blocking, correctness, security or real-data finding with no
+# --sent-back list of the numbers that go back (before the merge, so it prints no merge line), and a
+# pass whose PR head on GitHub is neither the reviewed head nor what team-catch-up made of it by
+# merging the base (reviewed_head in bin/lib/ledger.jq), naming both (exit 75 when GitHub, the PR's
+# changed files included, cannot be read); on a project whose agent-review the reviewer App posts, a
+# verdict whose session is not the latest reviewer launch's in the verdict's project (teamd's
+# refusal, naming it). The verdict's project is its sender's launch's: its PR is that project's
+# latest (team-state T<n> --json --project <it>; the task's latest when the launch names none), and
+# the holder of its work that project's latest builder launch in the task's own worktree (one naming
+# no ticket, so never a later phase's ticket builder in a worktree of its own), so a verdict in one
+# repository never reads another's PR. For a PR of a project the App posts for (own_bar in
+# bin/lib/team.sh), once the review and its done are logged it runs team-review-check on the
+# reviewed head, or on the PR's head for a pass that stands for it, success for a pass and failure
+# for findings, its summary "T<n>'s review of <head> passed" or "... found findings", and prints
+# "posted agent-review <conclusion> on <head> as the reviewer App's check run <id>", which --ci's
+# merge line then names as GitHub shows it; findings on a head the PR moved past, and a review
+# naming its head by a prefix, not in full, post nothing and say so; a post that fails exits 1 after
+# naming the team-review-check command, the review staying logged, and a rerun posts it again, but
+# one whose check run was posted and whose token alone was not revoked is said as posted, with why.
 # Then, before the hand-off line, a review with notes to queue (queued_notes in bin/lib/ledger.jq:
 # its change and before notes not sent back) has them recorded, on every run of its verdict:
 # team-next runs team findings record T<n> <project> <ts> <file>, with the verdict's project, the
@@ -306,6 +308,12 @@
 # "checks: arm team-next T<n> --ci with Bash run_in_background unless it is already running: it
 # waits on the checks of <url> at <short>, then merges the PR when its gates hold, says what
 # holds it, or hands a red check back as a round".
+# Before that line, a pass on a PR whose change is guarded, one whose review names a guarded area or
+# with a changed path that bin/lib/guarded lists for the project, launches a second, fresh reviewer
+# in the project's worktree on the brief guard-review-<k>, the lowest k from 1 whose brief no launch
+# read, which asks the guard question of the reviewed head alone, beside the checks wait. A rerun
+# launches it when it is not yet launched, never twice for a head, and a guard review's own pass
+# launches none; its findings go back as a round, whose fixed head's pass launches a new one.
 # For a pass with no PR (a review-ready, a gated or Disclosure task's, a later phase's whose earlier
 # PR GitHub says is merged, or one on the head of a branch replacing the task's open PR, which a
 # branch-renamed's replaces names and the new PR's report ends), the message telling the holder to
@@ -1392,9 +1400,9 @@ same_def='def same($p): .event == $p.event and
 #   event that holds it, or null: one teamd appended anywhere in the task's events, by its
 #   report_id, and a pending one since the sender's launch, whose index is anchor (-1 with none).
 # - briefs: the briefs the task's launches read, one name a line (brief_launched).
-# - sender_wt, launch_project, sender_ticket, sender_session: the worktree, as a local path, the
-#   project, the ticket (a ticket worktree's builder's) and the session of the launch of the session
-#   the report's done or paused names (a launch of null's when it names none).
+# - sender_wt, launch_project, sender_ticket, sender_session, sender_brief: the worktree, as a local
+#   path, the project, the ticket (a ticket worktree's builder's), the session and the brief of the
+#   launch of the session the report's done or paused names (a launch of null's when it names none).
 # - review: the report's pending review, or null.
 launch_def='def sender_launch: ($parsed | map(select(.event == "done" or .event == "paused")) | first | .session | tostring) as $session
   | map(select(.event == "launch" and .session == $session)) | last
@@ -1407,7 +1415,7 @@ held_prog="$same_def"' . as $events
        | {event: $p, at: ([range(if $p.report_id then 0 else $anchor + 1 end; $events | length)
            | select($events[.] | same($p))] | first)}]}'
 kind='' back='' held='' briefs='' sender_wt='' launch_project=''
-sender_ticket='' sender_session='' review=''
+sender_ticket='' sender_session='' sender_brief='' review=''
 json_vars --ledger kind='$parsed as $p | {"ticket-done": "DONE <NN>", pr: "PR", "review-ready": "DONE review-ready",
       "merged-base": "DONE merged", verdict: "DONE \($report.pending[0].verdict)", gate: "DONE gate", done: "DONE",
       paused: "PAUSED", question: "QUESTION", blocked: "BLOCKED", "allowed-way": "BLOCKED",
@@ -1423,6 +1431,7 @@ json_vars --ledger kind='$parsed as $p | {"ticket-done": "DONE <NN>", pr: "PR", 
   sender_wt="$launch_def sender_launch | .worktree | tostring" \
   launch_project="$launch_def sender_launch | .project // empty" \
   sender_ticket="$launch_def sender_launch | .ticket // empty" sender_session="$launch_def sender_launch | .session // empty" \
+  sender_brief="$launch_def sender_launch | .brief // empty" \
   review='$parsed | map(select(.event == "review")) | first | tojson' \
   -- --argjson report "$report" --argjson parsed "$parsed" <<<"$events"
 
@@ -2623,6 +2632,42 @@ design_pause() {
   echo "paused: asked Daniel $id ($reason); take their answer with team answer $task $id <message id>, then the design-pause skill"
 }
 
+# The guard review a pass on the head $guard_head is due (the header), read before the pass is
+# logged: sets guard_name to its brief's name, guard_file to a file of the guarded areas and paths,
+# guard_project and guard_wt, or leaves guard_name empty: when the pass is a guard review's own, one
+# of this head was launched, or the change is not guarded. A change one of whose paths cannot be
+# judged counts as guarded, the reason standing in the list. Exits 75 when GitHub cannot give the
+# changed files.
+guard_name='' guard_head='' guard_file='' guard_project='' guard_wt=''
+guard_due() {
+  local k=1 record rc=0 reasons='[]' lines
+  if ledger_jq '$brief | guard_brief' -en --arg brief "$sender_brief" >/dev/null; then return 0; fi
+  while record=$TEAM_HOME/tasks/$task/brief-guard-review-$k && [[ -e $record.md ]] && brief_launched "guard-review-$k"; do
+    if ledger_jq 'same_head($record[0].values.head; $head)' -en --slurpfile record "$record.json" --arg head "$guard_head" >/dev/null; then
+      return 0
+    fi
+    k=$((k + 1))
+  done
+  pr_file_reasons "$(team_mktemp -d)" "$pr_project" "$(jq -r .repo <<<"$pr")" "$(jq -r .number <<<"$pr")" \
+    "$(jq -r '.changed_files // "unknown number of"' <<<"$pr")" || rc=$?
+  if ((rc == 1)); then
+    echo "${0##*/}: GitHub cannot be read for $pr_url (${PR_FILE_REASONS[0]#GitHub cannot be read: }); run the same command again" >&2
+    exit 75
+  fi
+  ((rc == 0)) || exit 1
+  ((${#PR_FILE_REASONS[@]} == 0)) || reasons=$(jq -cn '$ARGS.positional' --args "${PR_FILE_REASONS[@]}") || exit 1
+  lines=$(jq -r --argjson paths "$PR_GUARDED" --argjson reasons "$reasons" '
+    ($paths[] | "- \(.areas | map("`\(.)`") | join(", ")): `\(.path)`"),
+    ((.guarded // []) - [$paths[].areas[]] | .[] | "- `\(.)`: named by the review"),
+    ($reasons[] | "- not told: \(.)")' <<<"$review") || exit 1
+  [[ -n $lines ]] || return 0
+  guard_project=${launch_project:-$pr_project}
+  guard_wt=$(project_worktree "$task" "$guard_project" <<<"$events") || exit
+  guard_file=$(team_mktemp)
+  printf '%s\n' "$lines" >"$guard_file"
+  guard_name=guard-review-$k
+}
+
 if [[ $handoff == verdict ]]; then
   # The verdict's project is its sender's launch's (team-log refuses a pass on another's PR).
   read_state "$launch_project"
@@ -2631,13 +2676,21 @@ if [[ $handoff == verdict ]]; then
   replaced=$(jq -r '.pr | objects | .replaced // empty' <<<"$state") || exit
   if [[ -n $replaced ]]; then pr=null; fi
   if [[ $kind == "DONE pass" && $pr != null ]]; then
-    # A pass is taken only on the PR's head as GitHub has it now.
+    # A pass is taken only on the PR's head as GitHub has it now, or on the head a clean catch-up
+    # merged the base into to make that one, whose review stands for it; the guard review is then of
+    # the reviewed head, so both passes stand for the PR's.
     if [[ $pr_error == true ]]; then
       echo "${0##*/}: GitHub cannot be read for $pr_url ($pr_reason); run the same command again" >&2
       exit 75
     fi
+    guard_head=$live_head
+    if [[ $same != true ]]; then
+      same=$(ledger_jq 'same_head(reviewed_head($head); $reviewed)' --arg head "$live_head" --arg reviewed "$reviewed" <<<"$events") || exit 1
+      guard_head=$reviewed
+    fi
     [[ $same == true ]] ||
       die "the PR's head $live_head moved past the reviewed head $reviewed, so the pass is not taken; re-review the new head"
+    if [[ $sent == '[]' ]]; then guard_due; fi
   fi
   # A hand-off to the live holder, a fix round or a pass with no PR to go on with, is refused
   # before anything is logged when the holder's worktree is refused for its work.
@@ -2648,7 +2701,7 @@ if [[ $handoff == verdict ]]; then
 
   # The reviewer App's check, posted once the review is logged, for a PR of a project whose
   # agent-review the App posts (own_bar): success for a pass, failure for findings (a pass that
-  # sent findings back is logged as findings), on the reviewed head while it is the PR's head, and
+  # sent findings back is logged as findings), on the PR's head while the review stands for it, and
   # only when the review names that head in full, since a prefix stands for no one commit.
   posted=''
   if [[ $pr != null && -n $pr_project ]]; then
@@ -2708,6 +2761,11 @@ if [[ $handoff == verdict ]]; then
     go_on="$task the review of $short passed: go on with your delivery"
     if [[ $holds == gone ]]; then echo "$gone $go_on"; else echo "send to $who: $go_on"; fi
     exit 0
+  fi
+  # Before the checks wait's line, the last one, which a launch that fails leaves to the rerun.
+  if [[ -n $guard_name ]]; then
+    hand_off reviewer guard-review "$guard_name" "$guard_project" "$guard_wt" \
+      --set "pr=$pr_url" --set "head=$guard_head" --set-file "guarded=$guard_file"
   fi
   arm_line "$pr_url" "$short"
   exit 0

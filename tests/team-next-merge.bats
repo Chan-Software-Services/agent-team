@@ -25,7 +25,7 @@ teardown() {
   reviewing "$sha"
   pr_on_github "$sha"
   ci_wait_ends passed "$sha"
-  sends_verdict reviewer pass "$url" "guarded=[\"ci\"]"
+  sends_verdict reviewer pass "$url"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   run_bin -0 --separate-stderr team-next T7 --ci

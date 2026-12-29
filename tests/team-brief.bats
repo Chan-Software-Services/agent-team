@@ -87,9 +87,9 @@ open_two_projects() {
     '{project: "home", branch: "chore/T5-import-planning", base: "main", base_sha: "644a76b", worktree: $wt}')"
 }
 
-# The brief templates of this checkout, one name per line: guards.md is a partial beside them.
+# The brief templates of this checkout, one name per line.
 templates() {
-  find "$REPO_ROOT/templates/briefs" -maxdepth 1 -name '*.md' ! -name guards.md -printf '%f\n' | sed 's/\.md$//' | sort
+  find "$REPO_ROOT/templates/briefs" -maxdepth 1 -name '*.md' -printf '%f\n' | sed 's/\.md$//' | sort
 }
 
 # A copy of this checkout's bin/ whose templates/briefs/ holds only the test's own templates.
@@ -127,13 +127,6 @@ refute_grep() {
 # bullet.
 names_fix() {
   echo "- A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold."
-}
-
-# The review and rereview briefs' bullet on the guarded areas, for the task directory <dir>, which
-# follows a first review's names_fix: guards <dir>.
-guards() {
-  echo "- For a change that touches a guarded area, \`$1/review.md\` holds a \`## Guards\` section that says, for each area, what the change lets through that was refused before, who could use it, and what still stops them, or \"nothing\"; for a change with none, no section.
-  An answer that is a hole is a finding of the usual kind."
 }
 
 # The review and rereview briefs' line on a role prompt that grows, which ends their section on the
@@ -221,6 +214,14 @@ reviewed_branch() {
   reviewed=$(commit "$wt" work.txt "feat: the first cut")
   event "$1" review "$(jq -cn --arg h "$reviewed" --argjson sent "${3:-[5]}" '{verdict: "findings", head: $h, sent_back: $sent}')"
   head=$(commit "$wt" fix.txt "fix: finding 5")
+}
+
+# guard_reviewed <task> <project> <session> <head> '<jq object of the verdict>': a guard review's
+# launch in the project, its reviewer's done and its verdict on the head.
+guard_reviewed() {
+  event "$1" launch "$(jq -cn --arg p "$2" --arg s "$3" '{role: "reviewer", session: $s, project: $p, worktree: "/w", brief: "brief-guard-review-1"}')"
+  event "$1" 'done' "$(jq -cn --arg s "$3" '{role: "reviewer", session: $s, report_id: "r-\($s)", report: "verdict"}')"
+  event "$1" review "$(jq -cn --arg s "$3" --arg h "$4" "{head: \$h, report: \"r-\(\$s)\", guarded: [\"ci\"]} + $5")"
 }
 
 # notes_fix_branch: task_repo T14 main, its base holding CLAUDE.md and .claude/settings.local.json,
@@ -461,7 +462,7 @@ EOF
 
 @test "every real template renders for each delivery with no placeholder left and no em dash" {
   assert_equal "$(templates | paste -sd ' ')" \
-    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket memory-review ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer topic verify"
+    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket guard-review memory-review ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer topic verify"
   real_tasks
   local task template brief
   for task in T12 T14; do
@@ -781,8 +782,6 @@ the checks
   Run them on `@HEAD@` with `@CODE@/bin/team-checks conv @HEAD@`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head, and say in `.scratch/task/review.md` whether it passed; a failure is **blocking**, and they set no GitHub status.
 - Before its counts, `.scratch/task/review.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count.
 - A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold.
-- For a change that touches a guarded area, `.scratch/task/review.md` holds a `## Guards` section that says, for each area, what the change lets through that was refused before, who could use it, and what still stops them, or "nothing"; for a change with none, no section.
-  An answer that is a hole is a finding of the usual kind.
 - There is no PR yet: the builder stopped before the no-mistakes gate, which runs once this review passes or its findings are fixed, and reviews the code line by line after you.
 - Write your findings to `.scratch/task/review.md`, numbered, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design`, `note: user` or `note`, and one scope, `change` (a line the branch adds or changes) or `before` (code it did not change).
   Before `## Not verified`, it holds a `## Design` section answering, for the whole change, "does this add a special case where a design change would remove the class?" in one or two sentences, and, when the project keeps `docs/adr/`, naming the ADRs the change touches.
@@ -1039,14 +1038,12 @@ $(checked)
   assert_contains "$(<"$output")" "they set no GitHub status.
 - $(not_verified .scratch/task/review.md)
 $(names_fix)
-$(guards .scratch/task)
 - There is no PR yet:"
   run_bin -0 team-brief T14 reviewer --name review --set pr=$pr --set head="${heads[T14]}" --set "checks=the checks"
   brief=$(<"$output")
   assert_contains "$brief" "they set no GitHub status.
 - $(not_verified .work/task/review.md)
 $(names_fix)
-$(guards .work/task)
 - Write your findings to"
   # Only its posting line, which a first review before its PR never renders, names the refusal.
   assert_contains "$brief" "\`$REPO_ROOT/bin/team-review-comment $pr .work/task/review.md\`, which refuses a file with no \`## Not verified\` section."
@@ -1836,6 +1833,65 @@ The branch was rewritten: \`$(git -C "${wt:?}" rev-parse --short=8 "$reviewed")\
 SINCE
   )
   assert_equal "$(since_section "$output")" "$expected"
+}
+
+@test "the guard brief names the head, the PR and the guarded areas and paths, asks the guard question alone, and gives its verdict as a review does" {
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  reviewed_branch T14 main
+  local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 brief
+  event T14 review "$(jq -cn --arg h "$head" '{verdict: "pass", head: $h, guarded: ["ci", "permissions"]}')"
+  printf '%s\n' '- `ci`: `.github/workflows/ci.yml`' '- `permissions`: named by the review' >"$BATS_TEST_TMPDIR/guarded"
+  run_bin -0 team-brief T14 guard-review --name guard-review-1 --set pr=$pr --set head="$head" \
+    --set-file guarded="$BATS_TEST_TMPDIR/guarded"
+  assert_equal "$output" "$TEAM_HOME/tasks/T14/brief-guard-review-1.md"
+  brief=$(<"$output")
+  assert_contains "$brief" "# T14 brief (reviewer): the guard review of the team's tooling"
+  assert_contains "$brief" "PR: $pr against \`dev\`, at head \`$head\`."
+  assert_contains "$brief" "## The guarded areas and paths
+
+- \`ci\`: \`.github/workflows/ci.yml\`
+- \`permissions\`: named by the review
+
+## Since the last guard review
+
+No guard review of this PR has been logged before: judge the whole change.
+
+## Check"
+  assert_contains "$brief" "Another reviewer passed this head: do not repeat that review"
+  assert_contains "$brief" "what does the change let through that was refused before, who could use it, and what still stops them, or \"nothing\"."
+  assert_contains "$brief" "For a migration, answer too: what does it do to real data, and can it be undone."
+  assert_contains "$brief" "For a secret, answer too: where can it now be read or printed."
+  assert_contains "$brief" "An answer that is a hole is a finding of the usual kind."
+  assert_contains "$brief" "\`$REPO_ROOT/bin/team-review-comment $pr .work/task/rereview.md\`"
+  assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$pr\`, or \`findings\` with \`target\` \`.work/task/review.md\`"
+  # Its record holds the head, where the report of its verdict reads the head reviewed.
+  assert_equal "$(jq -r .values.head "$TEAM_HOME/tasks/T14/brief-guard-review-1.json")" "$head"
+}
+
+@test "a guard brief's since is from the latest guard review of the phase, whatever its verdict, and never from another review" {
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  reviewed_branch T14 main
+  local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 first=$head third section
+  guard_reviewed T14 home g1 "$first" '{verdict: "findings", sent_back: [7]}'
+  third=$(commit "$wt" guard.txt "fix: finding 7")
+  event T14 review "$(jq -cn --arg h "$third" '{verdict: "pass", head: $h}')"
+  run_bin -0 team-brief T14 guard-review --name guard-review-2 --set pr=$pr --set head="$third" --set guarded="- \`ci\`: x"
+  section=$(sed -n '/^## Since the last guard review$/,/^## Check$/p' "$output")
+  assert_equal "$section" "$(printf '%s\n' '## Since the last guard review' '' \
+    "The last guard review, of \`${first:0:8}\`, had findings, and sent back 7." '' \
+    "The branch's own commits since \`$(git -C "${wt:?}" rev-parse --short=8 "$first")\`, the ones to review:" '' \
+    "$(listed "$third")" '' '## Check')"
+  guard_reviewed T14 home g2 "$third" '{verdict: "pass"}'
+  run_bin -0 team-brief T14 guard-review --name guard-review-3 --set pr=$pr --set head="$third" --set guarded="- \`ci\`: x"
+  assert_contains "$(<"$output")" "The last guard review, of \`${third:0:8}\`, passed."
+  # A rereview reads the latest review, the guard review's findings among them.
+  run_bin -0 team-brief T14 rereview --name rereview-1 --set pr=$pr --set head="$third"
+  assert_contains "$(since_section "$output")" "The last review, of \`${third:0:8}\`, passed."
+  # A guard review of a merged phase is none of the next phase's.
+  event T14 pr "$(jq -cn --arg h "$third" --arg u $pr '{number: 9, url: $u, head: $h, base: "main"}')"
+  event T14 merged "$(jq -cn --arg h "$third" --arg u $pr '{number: 9, url: $u, head: $h, merge_commit: "abcdef1234567"}')"
+  run_bin -0 team-brief T14 guard-review --name guard-review-4 --set pr=${pr%9}10 --set head="$third" --set guarded="- \`ci\`: x"
+  assert_contains "$(<"$output")" "No guard review of this PR has been logged before: judge the whole change."
 }
 
 @test "a rereview with no commit since the reviewed head says so, and one with no review describes none" {
@@ -2941,10 +2997,10 @@ after"
   assert_equal "$(task_files)" ""
 }
 
-@test "the reviewer and rereview briefs, before the PR too, ask for the Guards section and hold a role prompt's growth to the plan, and a verify brief does neither" {
+@test "the reviewer and rereview briefs, before the PR too, hold a role prompt's growth to the plan and a verify brief does not, and none asks for the guard brief's Guards section" {
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
-  local -A heads=() dirs=([T12]=.scratch/task [T14]=.work/task)
+  local -A heads=()
   reviewed_branch T12 dev
   heads[T12]=$head
   reviewed_branch T14 main
@@ -2956,12 +3012,12 @@ after"
     read -r task template rest <<<"$run"
     # shellcheck disable=SC2086 # rest is the run's --set words
     run_bin -0 team-brief "$task" "$template" --name "$((n += 1))-$template" --set head="${heads[$task]}" $rest
+    refute_grep '## Guards' "$output"
     if [[ $template == verify ]]; then
-      refute_grep -e '## Guards' -e 'a role prompt under' "$output"
+      refute_grep 'a role prompt under' "$output"
       continue
     fi
     grep -qxF -- "$(role_growth)" "$output"
-    assert_contains "$(<"$output")" "$(guards "${dirs[$task]}")"
   done
 }
 

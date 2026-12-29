@@ -296,7 +296,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `zone.md`: Daniel's zone: `zone.json`, how scripts and Rust read it, each use of a machine's zone and whether it follows Daniel's, the rule for a new time, how the zone changes and the doctor's line.
 - `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render; `team-brief` puts Daniel's preferences for the project in for the `{{> preferences}}` line of each brief that has one.
   - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
-  - `briefs/guards.md`: how a reviewer judges a change to a guard, which `team-brief` puts in for the `{{> guards}}` line of `reviewer`, `rereview` and `before-pr/rereview`.
+  - `briefs/guard-review.md`: the guard review, the second reviewer of a PR whose change is guarded, which `team-next` launches after the first review's pass.
   - `briefs/invented-examples/rule.md`: the rule that an example in a plan is invented, never copied from the records, and its check, which `team-brief` puts in for the `{{> invented-examples}}` line of `planner-feature`, `planner-interview`, `planner-research` and `builder-fix`.
   - `briefs/memory-review.md`: the memory review's planner, who re-reads the due memories `team memory due --list` names and writes the changes file `team memory revise` applies.
   - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound, proof and machine-check duties; a path with no file leaves the line out.
