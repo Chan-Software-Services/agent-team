@@ -189,6 +189,23 @@ fn by_teamd(events: Vec<String>, key: Option<&str>) -> Batch {
     }
 }
 
+fn ledger_reads_since(home: &Home, seen: usize) -> Vec<Option<u64>> {
+    home.platform
+        .operations()
+        .into_iter()
+        .skip(seen)
+        .filter_map(|operation| {
+            if let Operation::ReadFrom { path, from } = operation {
+                (path == home.ledger()).then_some(Some(from))
+            } else if let Operation::Read { path } = operation {
+                (path == home.ledger()).then_some(None)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 fn assert_folded_as_a_full_replay(home: &Home, writer: &Writer) {
     let text = home.text();
     let full = replay::replay(text.as_bytes()).expect("the full replay");
@@ -694,6 +711,81 @@ fn an_append_from_outside_between_two_of_the_writers_is_replayed_first() {
 }
 
 #[test]
+fn an_append_from_outside_costs_a_reading_of_its_own_bytes_and_not_of_the_ledger() {
+    let home = Home::new();
+    let others = FakePlatform::new(home._root.path()).expect("another program's platform");
+    let mut outside = Writer::open(&others, &home.home, None).expect("the outside writer");
+    let queued = request("team-merge", QUEUED, None);
+    for _ in 0..40 {
+        outside.append(&others, &queued).expect("an early append");
+    }
+    let mut writer = home.open().expect("the writer");
+    let held = writer.held();
+    for appended in 1..=20 {
+        let before = home.text();
+        let last_line = before.trim_end().rfind('\n').map_or(0, |at| at + 1);
+        let seen = home.platform.operations().len();
+        outside.append(&others, &queued).expect("an outside append");
+        assert!(
+            writer
+                .refresh(&home.platform)
+                .expect("the refresh")
+                .is_some()
+        );
+        assert_eq!(ledger_reads_since(&home, seen), [Some(last_line as u64)]);
+        let text = held.look(&home.platform).expect("the held ledger");
+        let events = ledger::task_events(&text, "T2").expect("the task's events");
+        assert_eq!(events.len(), 40 + appended);
+        assert_eq!(ledger_reads_since(&home, seen).len(), 1);
+    }
+    assert_eq!(writer.mark().replays, 1);
+    assert_folded_as_a_full_replay(&home, &writer);
+}
+
+#[test]
+fn a_line_rewritten_before_an_append_from_outside_is_found_by_comparing_the_held_copy() {
+    let home = Home::new();
+    let others = FakePlatform::new(home._root.path()).expect("another program's platform");
+    let mut outside = Writer::open(&others, &home.home, None).expect("the outside writer");
+    let mut writer = home.open().expect("the writer");
+    for (by, event) in [("team-run-approved", RAN), ("team-merge", QUEUED)] {
+        writer
+            .append(&home.platform, &request(by, event, None))
+            .expect("an append");
+    }
+    let held = writer.held();
+    let seen = home.platform.operations().len();
+    assert!(!held.forget_if_rewritten(&home.platform).expect("compared"));
+    assert_eq!(ledger_reads_since(&home, seen), []);
+
+    outside
+        .append(&others, &request("team-merge", QUEUED, None))
+        .expect("an outside append");
+    let grown = writer.refresh(&home.platform).expect("the refresh");
+    assert!(grown.is_some());
+    assert!(!held.forget_if_rewritten(&home.platform).expect("compared"));
+    let seen = home.platform.operations().len();
+    assert!(!held.forget_if_rewritten(&home.platform).expect("compared"));
+    assert_eq!(ledger_reads_since(&home, seen), []);
+
+    fs::write(home.ledger(), home.text().replace("\"a1\"", "\"b1\"")).expect("the rewrite");
+    outside
+        .append(&others, &request("team-merge", QUEUED, None))
+        .expect("an append after the rewrite");
+    writer.refresh(&home.platform).expect("the refresh");
+    assert!(held.forget_if_rewritten(&home.platform).expect("compared"));
+    writer.refresh(&home.platform).expect("the whole refresh");
+    let full = replay::replay(home.text().as_bytes()).expect("the full replay");
+    assert_eq!(writer.replay().report, full.report);
+    let text = held.look(&home.platform).expect("the held ledger");
+    assert!(
+        text.all()
+            .map(|(_, line)| line)
+            .eq(chain::lines(home.text().as_bytes()))
+    );
+}
+
+#[test]
 fn a_last_line_rewritten_at_the_same_length_and_time_is_replayed_before_the_append() {
     let home = Home::new();
     let mut writer = home.open().expect("the writer");
@@ -742,11 +834,7 @@ fn a_caller_gone_while_the_ledger_is_replayed_appends_nothing() {
         .expect("the outside append");
     let before = home.text();
     let seen = home.platform.operations().len();
-    let replayed = || {
-        home.platform.operations()[seen..].iter().any(
-            |operation| matches!(operation, Operation::Read { path } if *path == home.ledger()),
-        )
-    };
+    let replayed = || !ledger_reads_since(&home, seen).is_empty();
     let error = writer
         .append_unless_gone(
             &home.platform,
@@ -1000,9 +1088,6 @@ fn an_anchor_check_that_could_not_read_the_ledger_is_made_again_on_the_next_appe
     let mut writer = home.open().expect("the writer");
 
     fs::write(home.ledger(), &one).expect("the ledger cut below the anchor");
-    writer
-        .refresh(&home.platform)
-        .expect("the replay of the cut ledger");
     home.platform.fail_next_read(&home.ledger());
     let unread = writer
         .append(&home.platform, &request("team-run-approved", RAN, None))

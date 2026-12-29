@@ -17,6 +17,8 @@ use team_model::upcast::{CURRENT_VERSION, upcast};
 use team_platform::Platform;
 use team_platform::lock::LockGuard;
 
+use crate::held::Text;
+
 pub const LEDGER: &str = "ledger.jsonl";
 
 pub const LOCK: &str = "ledger.jsonl.lock";
@@ -161,7 +163,7 @@ pub(crate) fn not_newer(number: usize, line: &Value) -> Result<(), Error> {
     }
 }
 
-fn not_newer_raw(number: usize, line: &[u8]) -> Result<(), Error> {
+pub(crate) fn not_newer_raw(number: usize, line: &[u8]) -> Result<(), Error> {
     if !holds(line, b"\"v\"") {
         return Ok(());
     }
@@ -230,11 +232,6 @@ pub(crate) struct Locked {
     _guard: LockGuard,
 }
 
-pub(crate) struct Written {
-    pub(crate) lines: Vec<String>,
-    pub(crate) appended: Vec<Appended>,
-}
-
 impl Locked {
     pub(crate) fn take(
         platform: &dyn Platform,
@@ -262,7 +259,7 @@ impl Locked {
         warnings: Vec<Vec<String>>,
         writer: &str,
         mut prev: String,
-    ) -> Result<Written, Error> {
+    ) -> Result<Vec<Appended>, Error> {
         let mut appended = Vec::with_capacity(events.len());
         let mut lines = Vec::with_capacity(events.len());
         for (object, warnings) in events.into_iter().zip(warnings) {
@@ -284,7 +281,7 @@ impl Locked {
         platform
             .append_lines(&self.ledger, &bytes)
             .map_err(under_lock(self.wait))?;
-        Ok(Written { lines, appended })
+        Ok(appended)
     }
 }
 
@@ -412,12 +409,12 @@ pub(crate) fn torn(ledger: &[u8]) -> Result<(), Error> {
 
 pub fn cut_torn(platform: &dyn Platform, home: &Path) -> Result<Option<Cut>, Error> {
     let path = ledger_path(home);
-    let read = || platform.read(&path).map(Option::unwrap_or_default);
-    if torn_at(&read()?).is_none() {
+    let end = platform.read_tail(&path, 1)?.unwrap_or_default();
+    if end.is_empty() || end == b"\n" {
         return Ok(None);
     }
     let _locked = Locked::take(platform, home, Some(TORN_WAIT), &|| false)?;
-    let ledger = read()?;
+    let ledger = platform.read(&path)?.unwrap_or_default();
     let Some(start) = torn_at(&ledger) else {
         return Ok(None);
     };
@@ -550,38 +547,28 @@ pub fn check_lifecycle(
     Ok(TABLE.check_lifecycle(&String::from_utf8_lossy(&ledger), lifecycle_from))
 }
 
-pub fn task_events(platform: &dyn Platform, path: &Path, task: &str) -> Result<Vec<Value>, Error> {
-    let Some(ledger) = platform.read(path)? else {
-        return Ok(Vec::new());
-    };
+pub fn task_events(ledger: &Text, task: &str) -> Result<Vec<Value>, Error> {
     let mut events = Vec::new();
-    for (index, line) in lines(&ledger).enumerate() {
+    for (number, line) in ledger.may_name(task) {
         let Ok(value) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
         if value.get("task").and_then(Value::as_str) != Some(task) {
             continue;
         }
-        not_newer(index + 1, &value)?;
+        not_newer(line_number(number), &value)?;
         events.push(as_read(&value));
     }
     Ok(events)
 }
 
-pub fn last_event(
-    platform: &dyn Platform,
-    path: &Path,
-    found: impl Fn(&Value) -> bool,
-) -> Result<Option<Value>, Error> {
-    let Some(ledger) = platform.read(path)? else {
-        return Ok(None);
-    };
+pub fn last_event(ledger: &Text, found: impl Fn(&Value) -> bool) -> Result<Option<Value>, Error> {
     let mut last = None;
-    for (index, line) in lines(&ledger).enumerate() {
+    for (number, line) in ledger.all() {
         let Ok(value) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
-        not_newer(index + 1, &value)?;
+        not_newer(line_number(number), &value)?;
         let value = wire_upcast(&value);
         if found(&value) {
             last = Some(value);
@@ -590,8 +577,8 @@ pub fn last_event(
     Ok(last)
 }
 
-pub fn by_task(platform: &dyn Platform, path: &Path) -> Result<Vec<(String, Vec<Value>)>, Error> {
-    tasks_of(&read_ledger(platform, path)?)
+pub(crate) fn line_number(number: u64) -> usize {
+    usize::try_from(number).unwrap_or(usize::MAX)
 }
 
 pub fn tasks_of(ledger: &[u8]) -> Result<Vec<(String, Vec<Value>)>, Error> {
@@ -621,7 +608,7 @@ pub fn tasks_of(ledger: &[u8]) -> Result<Vec<(String, Vec<Value>)>, Error> {
 }
 
 pub fn fold(platform: &dyn Platform, path: &Path) -> Result<Vec<TaskFold>, Error> {
-    Ok(by_task(platform, path)?
+    Ok(tasks_of(&read_ledger(platform, path)?)?
         .into_iter()
         .map(|(task, events)| TaskFold {
             lifecycle: TABLE.fold(&events).to_json(),
