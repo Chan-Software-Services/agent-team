@@ -25,17 +25,18 @@
 # endpoint or a mutation that makes one: repo_words below), .config/agent-team, .claude/channels,
 # discord, and rm and docker as words of their own (git rm among them), nor git before credential,
 # nor env as a word of its own, nor exec before an option, nor a <& or >& whose closing -, past any
-# blanks, has anything but a blank or a newline joined to it, nor, for a planner, builder, reviewer
-# or topic session alone, git beside an input (its cwd among it) naming the team home's directory by
-# its last component, nor, for the assistant alone (AGENT_TEAM_ROLE assistant), the coordinator's
-# acts' names (team-checkpoint, team-handoff, team-ops-end, team-records-rewrite, team-resume,
+# blanks, has anything but a blank or a newline joined to it, nor a heredoc's << (not a
+# here-string's <<<) in a call of more than one line, nor, for a planner, builder, reviewer or topic
+# session alone, git beside an input (its cwd among it) naming the team home's directory by its last
+# component, nor, for the assistant alone (AGENT_TEAM_ROLE assistant), the coordinator's acts' names
+# (team-checkpoint, team-handoff, team-ops-end, team-records-rewrite, team-resume,
 # team-review-comment, team-stow, claude-coordinator, team-capacity, team-config, team-heavy,
 # team-quota, team-secrets, team-stack and team-timers, and lease, team lease's word),
 # chrome-devtools-axi and CHROME_DEVTOOLS_AXI_, or gh or gh-axi as a word (for a topic session and a
 # lead's, AGENT_TEAM_SETUP lead, too), nor, for a topic, planner, reviewer or lead's session,
 # systemd-run, systemctl, busctl, gdbus, dbus-send or docker-compose as a word, as written or with
 # its quotes and backslashes removed (pk''ill, r\m), and holding no $', no brace list or range ({,}
-# or {..}), and no printf or echo with a > or tee, by which a name may be spelled otherwise, at
+# or {..}), and no printf or echo with a >, a | or tee, by which a name may be spelled otherwise, at
 # once, with no Python run. Any other is decided by one rule table, bin/lib/command_rules.py, run
 # once on the hook's input: it walks each simple command the call runs (past its wrappers, into the
 # strings its shells, eval, su, script, env -S, flock -c, watch, parallel and find -exec run, and a
@@ -86,9 +87,11 @@
 # each segment read without its redirections), whatever it decodes to (a limit of this rule: a
 # decode to a file that this call or a later one runs passes, as a script an earlier call or the
 # Write tool wrote does), any other command run with its environment emptied, which drops the
-# session's GitHub login, and last an env, git or not, by any session but the assistant, in any form
+# session's GitHub login, and an env, git or not, by any session but the assistant, in any form
 # but its plain one (env, plain NAME=value words, then a plain command word: no option, and no
-# quoted, escaped or expanded word).
+# quoted, escaped or expanded word), and last, for every session, a heredoc whose end word stands
+# alone on more than one line of the call, or is spelled in a way it does not read, since it may end
+# early and leave the rest of its text to run.
 # The hook refuses with that row's reason, and its allowed way when it names one, and for a call of
 # more than one line a second line naming the line the refused command stands on when one holds it,
 # and a heredoc that ended before it ("It stands on line <n> of the call: <the line>...",
@@ -183,6 +186,9 @@ broker_words=
 # A <& or >& whose closing -, past any blanks, has anything but a blank or a newline joined to it
 # goes to Python whatever words it holds, so the redirection-unread row reads it.
 closed_fd=$'[<>]&[[:blank:]]*-[^[:blank:]\n]'
+# A heredoc's <<, not a here-string's <<<: a call of more than one line holding one goes to Python
+# whatever words it holds, so the heredoc-early-end row reads it.
+heredoc_words='(^|[^<])<<([^<]|$)'
 # What the coordinator's settings deny for a new repository, and gh-axi api's same endpoints
 # besides, for every session: the repo-create row's pattern (REPO_CREATE_CALL), which refuses any
 # call holding it, unread.
@@ -202,6 +208,7 @@ repo_words='(^|[^[:alnum:]_.-])gh(-axi)?[[:blank:]]+(repo[[:blank:]]+(create|for
   $text =~ (^|[^[:alnum:]_.-])rm([^[:alnum:]_.-]|$) || $text =~ (^|[^[:alnum:]_.-])docker([^[:alnum:]_.-]|$) ||
   $text == *git*credential* || (-n $home_name && $text == *git* && $input == *"$home_name"*) ||
   $text =~ (^|[^[:alnum:]_.-])env([^[:alnum:]_.-]|$) || $text == *exec*[[:space:]]-* || $text =~ $closed_fd ||
+  ($command == *$'\n'* && $command =~ $heredoc_words) ||
   (-n $assistant_words && $text =~ $assistant_words) ||
   (-n $broker_words && $text =~ $broker_words) ||
   $command == *"\$'"* || $command == *\{*,*\}* || $command == *\{*..*\}* ||

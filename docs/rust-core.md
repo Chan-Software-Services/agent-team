@@ -131,7 +131,7 @@ While a holding machine's ledger does not extend the anchor, its `teamd` refuses
 No append is written before this machine's lease record is read under the ledger's lock, and an append is refused with the reason unless that record says this machine holds the lease.
 The one exception is a home where no lease is known yet, with no lease record and either no probe or one that has seen no lease commit on origin, so a new clone of a team that has one appends until its watch's first read of origin.
 A release or a fence does not take the ledger's lock, so one that lands while an append is being made, or whose file on this machine is not written yet, does not stop that append.
-`teamd` checks the anchor again whenever the ledger changed outside it, so a rewrite or a cut below the anchor while it runs refuses the next append.
+`teamd` checks the anchor again whenever it reads the whole ledger again, so a cut below the anchor, or a rewrite of the anchor's own line, refuses the next append after that reading.
 There is one append path, and from step 3 `teamd` is the only writer ([Migration](#migration)).
 
 Each side store becomes ledger events, a projection, a declared metric or text, but the lease, which is none of these (H272 Q9):
@@ -551,6 +551,10 @@ The ensure waits for `teamd` before it turns to the door, and does not wait for 
 It ensures the door whatever `teamd`'s ensure gave, prints the line of each that succeeded, and when either failed exits with `teamd`'s error, or the door's when `teamd`'s succeeded, the other error on stderr before it.
 
 One writer task in `teamd` owns the log, and everything else reads snapshots (T648 gap4).
+`teamd` holds one copy of the ledger's bytes, which the writer and its readers share, and a ledger that grew costs a reading of its last line and what follows it.
+The lease's take, steal and `--accept-ledger` and the uptake answer read the file themselves.
+A ledger that was cut or replaced, or whose last line changed, is read again whole at the next reading, and so is one rewritten in place at its old length.
+A line rewritten in place just before an outside append shows in neither, so the first beat after a growth from outside compares the copy with the file, and one that differs is read again whole.
 An append is one write and one `fsync`, and a torn last line, one with no newline at its end, is cut at the start, whose log names the file in the state directory that keeps the cut bytes, `ledger-torn-<byte>-<hash>`.
 A start that cannot keep the bytes or cut the line fails with the ledger as it was, and a broken line that ends in a newline is never cut.
 A start replays the ledger and checks the chain before it serves, and then runs the reconciler too when this machine holds the lease or no lease is known yet; otherwise the reconciler runs with the writer's first job after the take.
@@ -930,6 +934,7 @@ Rust is installed under the home directory with rustup, the toolchain and its ru
 Each worktree builds into its own `target/`, and worktrees share compiled dependencies only through sccache: in one shared target directory cargo gives a workspace member the same unit in every worktree and judges it fresh by file times, so one worktree ran another's build ([the ADR](adr/2026-12-15-each-worktree-builds-rust-into-its-own-target-directory.md), T859).
 The three release binaries bash runs are the exception: a linked worktree whose sources, toolchain and build settings are those of a stored build of the primary checkout's takes a copy of that build from a store on the machine, keyed by their content (`bin/lib/teamd.sh`, [the ADR](adr/2026-12-26-a-worktree-takes-the-primary-checkouts-build-of-the-same-sources.md)).
 Each binary holds its code directory in one slot of fixed size (`CODE_DIR_SLOT`, `crates/team-api/src/paths.rs`), so the copy is made to serve the worktree by writing the worktree's path there.
+Where the store has no such build, a bats run in a linked worktree builds with the profile `bats`, release unoptimised: `target/bats` holds cargo's output, from which the run puts `teamd`, `team` and `door-discord` in `target/release`, so a program's speed is measured there only after `teamd_build`.
 Where there is a systemd user manager, sccache's server runs in a user unit of its own in `agent-team.slice`, so that it is not in the session that first compiled, unless another server already holds the port or the unit does not come up; `bin/lib/sccache-server.sh` starts it, and `sops/resources.md` says how many compiles it runs at once.
 The dev profile keeps line tables alone of the debug info, and `team-janitor disk` trims a worktree's profile directories past a cap (`sops/disk.md`).
 
@@ -1477,7 +1482,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/stall-limits.json` | `team-model` | `none` | 5b | Config: the stall limits, in seconds, that the session rules of `team-sweep` read |
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5c | |
 | `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does; held merge locks are found by one look at the processes, however many lock files there are, which step 5d keeps |
-| `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included, and keeps the store linked worktrees take a build from; goes with the bash |
+| `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included, with the profile the test helpers name for their own runs, and keeps the store linked worktrees take a build from; goes with the bash |
 | `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | Its temporary files need no successor; `session_tmp_dir`, the name of a task's session tmp, and `session_cache_dir`, the name of the folder of its sessions' tool caches, are ported with their callers, `bin/lib/confine-session` the first, at 5c |
 | `bin/lib/test-names.jq` | `team-platform` | `none` | 5d | Whether a test command runs a whole test file or more, by the data of `test-names.json`, for `team-heavy test` |
 | `bin/lib/test-names.json` | `team-platform` | `none` | 5d | Config: a row per test runner of how its command names tests |
@@ -1684,7 +1689,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings, the reviewer's and planner's files holding `promptCacheTtl` `"5m"` over the shared `"1h"`: the adapter's render-config writes them once the deny rules are deleted, on Linux; macOS keeps the deny rules until its confinement is decided |
 | `coordinator.settings.json`, `assistant.settings.json`, `assistant-read.settings.json` | the code | `harness-claude-code` | `harness` | 8 | |
 | `rust-toolchain.toml` | the code | the workspace | `none` | - | |
-| `Cargo.toml` | the code | the workspace | `none` | - | The virtual workspace: its members under `crates/`, its shared package keys and lints, and the release profile, whose `overflow-checks` makes an overflow a panic |
+| `Cargo.toml` | the code | the workspace | `none` | - | The virtual workspace: its members under `crates/`, its shared package keys and lints, the release profile, whose `overflow-checks` makes an overflow a panic, and the profile `bats`, which inherits it unoptimised for a worktree's bats runs |
 | `Cargo.lock` | the code | the workspace | `none` | - | Committed; `tests/run rust` builds with `--locked` |
 | `clippy.toml` | the code | the workspace | `none` | - | Where a test may unwrap, expect, panic and index |
 | `.config/nextest.toml` | the code | the workspace | `none` | - | The `report-all` profile, which `rust-macos.yml` selects so its run lists every failing test, where nextest's default profile stops at the first |

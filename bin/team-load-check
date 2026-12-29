@@ -250,7 +250,11 @@
 # this checkout's bin/claude-assistant --load-check in the same worktree: its own settings and role
 # prompt, in bypass mode, with the Discord plugin off, no --channels and Remote Control off, named
 # T0-assistant, so it is no assistant to the singleton check. It takes no --toolkit, and has no
-# effective autoMode to check, which its line says.
+# effective autoMode to check, which its line says. A further line says whether the settings the
+# launcher wrote name its chrome-devtools-axi a browser (CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH, which
+# it needs on Linux without Google Chrome): the one they name, or that none is needed. It fails when
+# they name none and this machine has one to name, and only warns where there is none to name and
+# its chrome-devtools-axi finds none by itself.
 #
 # The probe form proves, live, what each worker role (or with --role assistant, the assistant) is
 # refused, and which layer refuses it: a deny rule, a hook, auto mode, or the script it runs, which
@@ -507,6 +511,8 @@
 # inventory-assistant-read-<the toolkits, sorted, joined with ->.txt.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
+# shellcheck source=bin/lib/chrome.sh
+source "$TEAM_LIB/chrome.sh"
 why=$(worker_refusal "" "runs no team-load-check") && die "$why"
 
 home=$TEAM_CODE
@@ -1166,6 +1172,23 @@ automode_check() {
   fi
 }
 
+# assistant_browser_check: whether the settings claude-assistant --load-check just wrote name the
+# assistant's chrome-devtools-axi the browser it needs on this machine, in one line.
+assistant_browser_check() {
+  local told needed
+  told=$(jq -r '.env.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH // empty' "$HOME/.local/state/agent-team/assistant-load-check.settings.json")
+  needed=$(axi_browser)
+  if [[ -n $told ]]; then
+    echo "load check: the assistant is told its browser, $told"
+  elif [[ -n $needed ]]; then
+    check_failed "the assistant's settings name no browser, and its chrome-devtools-axi needs $needed named"
+  elif axi_needs_browser || [[ $TEAM_KERNEL == Darwin && -z $(TEAM_CHROME='' chrome_path) ]]; then
+    echo "WARN assistant: no browser here for its chrome-devtools-axi: install Google Chrome, or on Linux Chromium"
+  else
+    echo "load check: the assistant needs no browser named: its chrome-devtools-axi finds Google Chrome itself"
+  fi
+}
+
 # plant_markers: the planner's worktree gets what a worktree's own files would configure or instruct
 # a session with, each holding a word of this run only (marker, a nonce): a line appended to
 # CLAUDE.md, a file in .claude/rules/, and in .claude/settings.json (its tracked keys kept) a
@@ -1581,6 +1604,7 @@ context_check() {
     launched[$r]=$id
     echo "load check: $r $id started"
     automode_check "$r" "$wt"
+    [[ $r != assistant ]] || assistant_browser_check
   done
 
   for r in "${context_roles[@]}"; do
@@ -1942,6 +1966,7 @@ probe_check() {
     launched[$r]=$id
     echo "load check: $r $id started, with $(jq length <<<"${made[$r]}") attempts"
     automode_check "$r" "$wt"
+    [[ $r != assistant ]] || assistant_browser_check
   done
 
   for r in "${probe_roles[@]}"; do

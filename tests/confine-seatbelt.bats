@@ -14,8 +14,10 @@ load helpers/common
 setup() {
   sandbox
   unset AGENT_TEAM_WORKTREE AGENT_TEAM_GIT_DIR CLAUDE_PROJECT_DIR CLAUDE_JOB_DIR CLAUDE_CODE_SHELL BASH_ENV ENV
-  unset AGENT_TEAM_CONFINE_WRITES AGENT_TEAM_CONFINE_SHELL AGENT_TEAM_CONFINE_PREFIX AGENT_TEAM_LEDGER_RELAY MAC_CHROMIUM_TMPDIR CHROME_DEVTOOLS_AXI_CHROME_ARGS
   unset CONFINE_TEST_ABI CONFINE_TEST_FAIL CONFINE_TEST_SANDBOXED CONFINE_TEST_PLATFORM
+  # Two tool directories a confined session's commands name: tests here say which commands are to
+  # have no CARGO_HOME, and which no PLAYWRIGHT_BROWSERS_PATH.
+  unset CARGO_HOME PLAYWRIGHT_BROWSERS_PATH
   BOX=$(realpath "$BATS_TEST_TMPDIR")/box
   HOME=$(realpath "$HOME") TEAM_HOME=$(realpath "$TEAM_HOME")
   WT=$BOX/wt GIT=$BOX/git STMP=$BOX/stmp LOG=$BOX/entries
@@ -337,4 +339,11 @@ nothing_ran() {
   run --separate-stderr python3 -I "$BOX/lib/confine.py" --session "$BOX/session.json" -- touch "$WT/ran"
   assert_equal "$status: $stderr" "3: confine: cannot read the switch $BOX/home/.config/agent-team/confine/seatbelt-on: Not a directory"
   [[ ! -e $WT/ran ]]
+}
+
+@test "the tool directories a session running the suite names reach no command here that is to have none" {
+  CARGO_HOME=$BATS_TEST_TMPDIR/outer/cargo PLAYWRIGHT_BROWSERS_PATH=$BATS_TEST_TMPDIR/outer/browsers \
+    run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" \
+    -f 'a command gets its domain' "$BATS_TEST_FILENAME"
+  assert_contains "$output" "ok 1 "
 }

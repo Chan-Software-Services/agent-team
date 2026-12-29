@@ -11,7 +11,7 @@ load helpers/common
 
 setup() {
   sandbox
-  unset AGENT_TEAM_CONFINE_WRITES AGENT_TEAM_LEDGER_RELAY LEDGER_WRITER
+  unset LEDGER_WRITER
   WT=$BATS_TEST_TMPDIR/wt
   RELAY_DIR=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7
   SPOOL=$RELAY_DIR/ledger-relay.jsonl REFUSED=$RELAY_DIR/ledger-relay.refused.jsonl
