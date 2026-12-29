@@ -51,7 +51,7 @@ filtered_programs() {
   cat <<'ROWS'
 open|open_ledger_events
 worded|ledger_events | default_events
-worded|ledger_events | default_events | delegation
+worded|ledger_events | default_events | map(.scope)
 open|ledger_events | [snapshot_facts([range(16) | {name: "T\(.)-builder", id: "\(.)", status: "busy", state: "working"}])]
 ROWS
   for n in {1..14}; do
@@ -356,12 +356,12 @@ $REPO_ROOT/bin/team-time"
   assert_equal "$answers" 18
 }
 
-@test "the filter drops the lines of closed tasks, of tasks no default word names, and of other tasks" {
+@test "the filter drops the lines of closed tasks, those a retired merge word names too, and of other tasks" {
   breaking_ledger
   run -0 --separate-stderr kept_seconds open
-  assert_equal "$output" "00 01 02 03 04 06 08 09 10 11 12 13 14 15 16 17 18 18 not json 19 21 24 25 26 27 28 29 30"
+  assert_equal "$output" "00 01 02 03 04 06 08 09 10 11 12 13 14 15 16 17 18 18 not json 19 21 24 25 27 28 29 30"
   run -0 --separate-stderr kept_seconds worded
-  assert_equal "$output" "04 06 08 09 10 13 14 15 16 17 18 not json 19 24 25 26 27 28 29 30"
+  assert_equal "$output" "04 06 08 09 10 13 14 15 16 17 18 not json 19 24 25 28 29 30"
   run -0 --separate-stderr kept_seconds T11
   assert_equal "$output" "06 08 19 20 21 22 24 25 29"
   # The program reads the ledger itself for a name that JSON may spell in more than one way.
@@ -435,10 +435,11 @@ LEDGER
 
 @test "sweep keeps every line of a task that is open or worded, and of a closed one those of five kinds, and ends the closings and merges" {
   closed_kinds_ledger
-  # Gone are T11's and T15's cleaned and T15's plain note and merge; T8, closed, is worded, and T16
-  # is open though it merged. T2's title is the word closed, and a word of a line keeps it.
+  # Gone are T11's and T15's cleaned, T13's retired merge word and T15's plain note and merge; T8,
+  # closed, is worded, and T16 is open though it merged. T2's title is the word closed, and a word
+  # of a line keeps it.
   run -0 --separate-stderr kept_seconds sweep
-  assert_equal "$output$stderr" "00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 18 not json 19 20 21 23 24 25 26 27 28 29 30 40 41 42 43 46 47 50 51 52"
+  assert_equal "$output$stderr" "00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 18 not json 19 20 21 23 24 25 27 28 29 30 40 41 42 43 46 47 50 51 52"
   run -0 --separate-stderr kept_seconds ends
   assert_equal "$output$stderr" "01 02 03 06 08 10 17 18 19 21 24 25 27 29 45 46 47 51"
 }
@@ -579,12 +580,12 @@ table_kinds() {
   local kinds
   run -0 --separate-stderr filter_kinds
   kinds=$output
-  assert_contains "$kinds" merge-delegated
+  assert_contains "$kinds" merge-breaker-tripped
   run -0 --separate-stderr table_kinds "$lib"
   assert_equal "$output" "$kinds"
 
-  # A wire that renames one kind to a default word's and one to a launch gives two words the filter
-  # does not look for.
+  # A wire that renames one kind to a kind that stops merges and one to a launch gives two words the
+  # filter does not look for.
   copy=$BATS_TEST_TMPDIR/copy
   mkdir "$copy"
   copy_bin "$copy/bin"
@@ -710,5 +711,30 @@ STUB
     run -0 --separate-stderr bash "$reader"
     assert_equal "$stderr" ""
     assert_equal "$read: $(ledger_reads reader)" "$read: 1"
+  done
+}
+
+@test "each line docs/proofs/ledger-reads.md takes as its example changes the answer it is given for, against a blank line" {
+  local note word line read ledger=$TEAM_HOME/ledger.jsonl
+  local -a lines answers
+  mapfile -t lines < <(sed -nE '/^In the second it is an event padded/{s/`/\n/g;p}' \
+    "$REPO_ROOT/docs/proofs/ledger-reads.md" | grep '^{')
+  assert_equal "${#lines[@]}" 2
+  note=${lines[0]} word=${lines[1]}
+  for read in "$note|task_events T995" "$note|ledger_read open open_ledger_events -nRc" \
+    "$note|ledger_jq ledger_events -nRc \"\$TEAM_HOME/ledger.jsonl\"" "$word|default_events_json"; do
+    answers=()
+    # The shortest line of the ledger the proof measures is 58 bytes, so its example is that long.
+    for line in '' "${read%%|*}"; do
+      printf '%s\n%-58s\n' '{"ts":"2026-12-01T00:00:00Z","task":"T995","event":"opened","project":"p"}' "$line" >"$ledger"
+      assert_equal "$(tail -n 1 "$ledger" | wc -c)" 59
+      run -0 --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; eval "$2"' _ "$REPO_ROOT" "${read#*|}"
+      assert_equal "$stderr" ""
+      answers+=("$output")
+    done
+    if [[ ${answers[0]} == "${answers[1]}" ]]; then
+      echo "one answer for both ledgers, ${read#*|}: ${answers[0]}"
+      return 1
+    fi
   done
 }
