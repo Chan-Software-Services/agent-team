@@ -14,7 +14,9 @@ use team_model::ids::TaskId;
 use team_model::report::{Outcome, Report, ReviewVerdict, Verdict, is_report_id};
 use team_model::role::Role;
 use team_model::session::TaskSession;
-use team_vcs::types::{Capabilities, Login, Pr, RateLimit, Record, RecordRead, RecordWrite};
+use team_vcs::types::{
+    Capabilities, ChangedFile, Login, Pr, RateLimit, Record, RecordRead, RecordWrite,
+};
 use team_vcs::vcs::Vcs;
 use tokio::sync::{OwnedMutexGuard, mpsc, oneshot, watch};
 
@@ -500,6 +502,16 @@ impl Vcs for Unready {
     }
 
     fn files(&self, _dir: &Path) -> Result<Vec<String>, Error> {
+        Err(self.0.clone())
+    }
+
+    fn changed_files(
+        &self,
+        _repo: &Path,
+        _before: &str,
+        _after: &str,
+        _under: &str,
+    ) -> Result<Vec<ChangedFile>, Error> {
         Err(self.0.clone())
     }
 }

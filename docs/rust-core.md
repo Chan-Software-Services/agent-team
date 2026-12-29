@@ -675,7 +675,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 
 - **Purpose**: git and GitHub, everything a script does by running `git` or `gh` or calling GitHub's API, on the worker login and the owner login, and in the team home on the records login, which its own git config names.
 - **Operations**: worktrees and branches; a head's ancestry and lineage; fetch and push; a PR with its checks, its reviews and the merge queue; the reviewer App's check; the checkpoint of the records; GitHub's rate limit and its cache.
-  A PR's read (`pr`), a head's ancestry (`is_ancestor`) and lineage (`adds_only_clean_merges`), the rate limit (`rate_limit`) and the login in use (`login`) are built; the lease built the record operations `read_record`, `write_record` and `file_at`; a reviewer's verdict built `capabilities`, the two reads of a checkout, `origin` and `main_worktree`, and `team check` built `files`; each other operation is built by the step that first uses it.
+  A PR's read (`pr`), a head's ancestry (`is_ancestor`) and lineage (`adds_only_clean_merges`), the rate limit (`rate_limit`) and the login in use (`login`) are built; the lease built the record operations `read_record`, `write_record` and `file_at`; a reviewer's verdict built `capabilities`, the two reads of a checkout, `origin` and `main_worktree`, `team check` built `files`, and `team screens` built `changed_files`; each other operation is built by the step that first uses it.
 - **Adapters**: `vcs-github` now; none other planned.
   `teamd` builds it from a checkout its caller names, whose `bin/lib/worker-login` gives the worker login and whose `bin/lib/review-app` and `bin/lib/review-app-repos` give the capabilities report: `serve` names the checkout it serves (`--code`) for its reports, its reconciler and its lease, and `teamd vcs pr` the checkout it was built in.
 - **The fake**: bare repositories in a temporary directory and a scripted GitHub, as the bats suite's stubs are.
@@ -686,6 +686,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
   The last two are built, as `reviewer_app` (the App's id and slug, none while the App is off) and `reviewer_app_repos` (the file's repositories as written, read only while the App is on); a file that is malformed is a refusal naming it.
   `origin(dir)` is a checkout's origin as an owner and name at the end of the moves, none with no origin, and `main_worktree(dir)` the directory its git directory lives in, none when it is not a checkout's.
   `files(dir)` is the paths of a checkout's files that git lists, tracked and untracked but not ignored, sorted, which `team check` reads; a directory that is no checkout is refused.
+  `changed_files(repo, before, after, under)` is the files under a directory that differ between two commits, each added, removed or changed, sorted by path, a rename being a removal and an addition and a file that became a link a changed one; a commit git does not know is refused.
 - **Known gaps**: while GitHub is unreachable the team holds; a repository that moved owner answers under both names.
 
 ### Harness

@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use team_model::canonical::RepoMoves;
 use team_model::error::{Error, VcsReason};
 
+use crate::types::{Change, ChangedFile};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitOutput {
     pub code: Option<i32>,
@@ -216,9 +218,80 @@ pub fn files(git: &impl Git, dir: &Path) -> Result<Vec<String>, Error> {
     Ok(paths)
 }
 
+fn change_of(status: &str) -> Option<Change> {
+    match status {
+        "A" => Some(Change::Added),
+        "D" => Some(Change::Removed),
+        "M" | "T" => Some(Change::Changed),
+        _ => None,
+    }
+}
+
+pub fn changed_files(
+    git: &impl Git,
+    repo_dir: &Path,
+    before: &str,
+    after: &str,
+    under: &str,
+) -> Result<Vec<ChangedFile>, Error> {
+    let arguments = [
+        "--literal-pathspecs",
+        "diff",
+        "--no-ext-diff",
+        "--no-renames",
+        "--name-status",
+        "-z",
+        "--end-of-options",
+        before,
+        after,
+        "--",
+        under,
+    ];
+    let listed = succeeded(git, repo_dir, &arguments)?;
+    let mut fields = listed.split_terminator('\0');
+    let mut changed = Vec::new();
+    while let Some(status) = fields.next() {
+        let (Some(change), Some(path)) = (change_of(status), fields.next()) else {
+            return Err(Error::from(VcsReason::GitFailed {
+                command: command_text(repo_dir, &arguments),
+                cause: format!("its list does not read at the status '{status}'"),
+            }));
+        };
+        changed.push(ChangedFile {
+            path: path.to_owned(),
+            change,
+        });
+    }
+    changed.sort_by(|one, other| one.path.cmp(&other.path));
+    Ok(changed)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::repo_of;
+    use super::{Git, GitOutput, changed_files, repo_of};
+    use std::path::Path;
+    use team_model::error::{Class, Error};
+
+    struct Lists(&'static str);
+
+    impl Git for Lists {
+        fn git(&self, _repo_dir: &Path, _arguments: &[&str]) -> Result<GitOutput, Error> {
+            Ok(GitOutput {
+                code: Some(0),
+                stdout: self.0.to_owned(),
+                stderr: String::new(),
+            })
+        }
+    }
+
+    #[test]
+    fn a_list_of_changed_files_that_does_not_read_is_refused() {
+        for listed in ["X\0kept/a.png\0", "M\0kept/a.png\0A\0"] {
+            let error = changed_files(&Lists(listed), Path::new("/repo"), "one", "two", "kept")
+                .expect_err(listed);
+            assert_eq!(error.class, Class::Refused, "{error}");
+        }
+    }
 
     #[test]
     fn a_remote_url_names_its_last_owner_and_name() {
