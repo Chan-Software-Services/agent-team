@@ -21,9 +21,9 @@
 # gives each binary the time the build started, so a build cargo found nothing to do for still
 # makes them current, and a source changed while it ran still reads as newer.
 # A release build's programs take that time as files of their own, not cargo's: cargo reads its own
-# file's time, and compiles again a program it finds older than a library it uses. A program whose
-# bytes a build left the same stays the file it was, by which a running teamd or door-discord is
-# known.
+# file's time, and compiles again a program it finds older than a library it uses. A program that
+# was a file of its own, and whose bytes such a build left the same, stays the file it was, by which
+# a running teamd or door-discord is known.
 # A follow of the checkout (follow_code, bin/lib/code-follow.sh) builds the binaries of the commit
 # to come beside the checkout's own, in target/next, a copy of that commit's tree with its own
 # target/, and puts them in place as it moves the checkout, under the same lock.
