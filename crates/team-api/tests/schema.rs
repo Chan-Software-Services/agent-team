@@ -705,6 +705,10 @@ const INTENDED_BREAKS: &[IntendedBreak] = &[
         why_it_is_safe: REASON_GONE,
     },
     IntendedBreak {
+        line: r#"ErrorBody.reason lost the value "worktree_not_a_directory""#,
+        why_it_is_safe: REASON_GONE,
+    },
+    IntendedBreak {
         line: r##"DoorJob gained the oneOf branch {"$ref":"#/$defs/ReadSourceJob","type":"object","properties":{"kind":{"type":"string","const":"read-source"}},"required":["kind"]} in an answer"##,
         why_it_is_safe: TYPED_JOBS,
     },

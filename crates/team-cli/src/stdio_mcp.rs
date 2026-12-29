@@ -62,19 +62,15 @@ pub fn text(words: &str, error: bool) -> Value {
     json!({"content": [{"type": "text", "text": words}], "isError": error})
 }
 
-pub fn initialize(params: &Value, name: &str, instructions: Option<&str>) -> Value {
-    let mut answer = json!({
+pub fn initialize(params: &Value, name: &str) -> Value {
+    json!({
         "protocolVersion": params
             .get("protocolVersion")
             .and_then(Value::as_str)
             .unwrap_or(PROTOCOL),
         "capabilities": {"tools": {}},
         "serverInfo": {"name": name, "version": env!("CARGO_PKG_VERSION")},
-    });
-    if let (Some(instructions), Some(object)) = (instructions, answer.as_object_mut()) {
-        object.insert("instructions".to_owned(), json!(instructions));
-    }
-    answer
+    })
 }
 
 pub fn tools_list(tool: Value) -> Value {

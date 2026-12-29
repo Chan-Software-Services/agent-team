@@ -1047,12 +1047,6 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "--worktree names work/tree, which is not an absolute path",
         ),
         (
-            Reason::from(HarnessReason::WorktreeNotADirectory(PathBuf::from("/work/tree"))),
-            "worktree_not_a_directory",
-            Class::Refused,
-            "the worktree /work/tree is not a directory",
-        ),
-        (
             Reason::from(IdReason::InvalidProposalId("x".to_owned())),
             "invalid_proposal_id",
             Class::Refused,

@@ -74,11 +74,6 @@ impl Role {
             Role::Planner | Role::Builder | Role::Reviewer | Role::Ops | Role::Topic
         )
     }
-
-    #[must_use]
-    pub fn reads_code(self) -> bool {
-        matches!(self, Role::Planner | Role::Builder | Role::Reviewer)
-    }
 }
 
 impl fmt::Display for Role {

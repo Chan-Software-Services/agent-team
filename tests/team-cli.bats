@@ -82,48 +82,40 @@ SH
   assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","--bin","door-discord","-q"]'
 }
 
-# A PreToolUse call of Bash in an indexed worktree of the test's own, as Claude Code sends it, on
-# stdin of bin/team hook codegraph-reminder: hook_run <status> <command>
-hook_run() {
-  local tree=$BATS_TEST_TMPDIR/tree
-  if [[ ! -e $tree/.codegraph/codegraph.db ]]; then
-    git init -q "$tree"
-    mkdir -p "$tree/.codegraph" "$tree/src"
-    : >"$tree/.codegraph/codegraph.db"
-  fi
-  run "$1" --separate-stderr "$REPO_ROOT/bin/team" hook codegraph-reminder \
-    <<<"$(jq -cn --arg c "$2" --arg cwd "$tree" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}, cwd: $cwd}')"
+@test "team hook passes on what team prints, with no team home named" {
+  stub_team
+  unset TEAM_HOME
+  # run, not run_bin, whose sandbox guard refuses an unset TEAM_HOME.
+  run -0 --separate-stderr "$REPO_ROOT/bin/team" hook consult-record <<<'{}'
+  assert_equal "$output" "args: hook consult-record
+home: none"
+  assert_equal "$stderr" ""
 }
 
-@test "team hook codegraph-reminder runs with no team home named and prints team's reminder" {
+@test "team hook with a name team does not know exits 0 printing nothing" {
   # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own
-  export TEAM_CLI=$TEAM_CLI_FOR_TESTS AGENT_TEAM_ROLE=builder
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
   unset TEAM_HOME
-  hook_run -0 "grep -rn foo src"
-  assert_equal "$stderr" ""
-  assert_equal "$(jq -r .hookSpecificOutput.additionalContext <<<"$output")" 'CodeGraph: this worktree is indexed, so the codegraph_explore tool, or codegraph explore "foo", finds where code is and what calls it in one call; grep stays right for literal text, config and files CodeGraph does not index (bash, Markdown).'
-  hook_run -0 "grep -n foo src/a.rs"
+  run -0 --separate-stderr "$REPO_ROOT/bin/team" hook no-such-hook <<<'{}'
   assert_equal "$output:$stderr" ":"
 }
 
 @test "team hook, with a missing, stale or failing team, exits 0 printing nothing and builds nothing" {
-  # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own
-  export AGENT_TEAM_ROLE=builder
   unset TEAM_HOME
-  TEAM_CLI=$BATS_TEST_TMPDIR/team-gone hook_run -0 "grep -rn foo src"
+  TEAM_CLI=$BATS_TEST_TMPDIR/team-gone run -0 --separate-stderr "$REPO_ROOT/bin/team" hook consult-record <<<'{}'
   assert_equal "$output:$stderr" ":"
   # A code checkout with no team built, and no TEAM_CLI to stand in for it.
   mkdir "$BATS_TEST_TMPDIR/code"
   copy_bin "$BATS_TEST_TMPDIR/code/bin"
   printf '#!/usr/bin/env bash\necho "cargo $*" >>"%s"\nexit 1\n' "$STUB_CALLS/cargo.log" >"$BATS_TEST_TMPDIR/stubs/cargo"
   chmod +x "$BATS_TEST_TMPDIR/stubs/cargo"
-  TEAM_CLI='' run -0 --separate-stderr "$BATS_TEST_TMPDIR/code/bin/team" hook codegraph-reminder <<<'{}'
+  TEAM_CLI='' run -0 --separate-stderr "$BATS_TEST_TMPDIR/code/bin/team" hook consult-record <<<'{}'
   assert_equal "$output:$stderr" ":"
   [[ ! -e $STUB_CALLS/cargo.log ]]
   # A team that fails, loudly.
   printf '#!/bin/sh\necho out; echo err >&2; exit 70\n' >"$BATS_TEST_TMPDIR/team-fails"
   chmod +x "$BATS_TEST_TMPDIR/team-fails"
-  TEAM_CLI=$BATS_TEST_TMPDIR/team-fails hook_run -0 "grep -rn foo src"
+  TEAM_CLI=$BATS_TEST_TMPDIR/team-fails run -0 --separate-stderr "$REPO_ROOT/bin/team" hook consult-record <<<'{}'
   assert_equal "$output:$stderr" ":"
 }
 

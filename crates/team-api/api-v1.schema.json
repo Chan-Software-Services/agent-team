@@ -2128,7 +2128,6 @@
             "word_refused",
             "word_unreadable",
             "word_voided_already",
-            "worktree_not_a_directory",
             "writer_answer_unexpected",
             "writer_is_teamd",
             "writer_stopped"
