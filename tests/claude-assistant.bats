@@ -275,7 +275,11 @@ assert_nothing_written() {
 }
 
 @test "its settings are the template with the checkout, the team home and its Discord state filled in" {
+  local tools=$HOME/.cache/agent-team/sessions/assistant/tools
+  mkdir -p "$tools/node-compile-cache"
   run_bin -0 claude-assistant
+  # A launch empties the tools' caches the one before it left.
+  [[ ! -e $tools/node-compile-cache ]]
   local settings=$state/assistant.settings.json
   assert_equal "$(jq -c 'del(.deniedMcpServers)' "$settings")" \
     "$(jq -c --arg code "$REPO_ROOT" --arg home "$TEAM_HOME" --arg discord "$discord_state" --argjson tools "$(tool_env_of assistant)" \
