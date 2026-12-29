@@ -61,9 +61,10 @@ The rows, in order:
     end of the line right after the - (cmd 3>&- ; next), and each redirection written on one line
     with its fd number, a continuation line that starts with one indented. It reads the call's text
     as written, quotes and heredoc bodies too, so a mention of such a shape (a search pattern, a
-    commit message) is refused too; and it sees only a call the hook sends to Python: one holding a
-    trigger word, or a <& or >& whose closing -, past any blanks, has anything but a blank or a
-    newline joined to it, as written or with its line continuations, quotes and backslashes removed.
+    commit message) is refused too; and it sees only a call the hook sends to Python: one of more
+    than one line with a heredoc's <<, one holding a trigger word, or one with a <& or >& whose
+    closing -, past any blanks, has anything but a blank or a newline joined to it, as written or
+    with its line continuations, quotes and backslashes removed.
     Its where names the line the shape starts on. Reason, as it prints: "a redirection written in a
     shape the guard does not read (a <& or >& whose closing - has a word, a # or an operator joined
     after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell
@@ -378,19 +379,21 @@ The rows, in order:
     quote on its last word. Reason: the guard reads env only in its plain form, since the shell and
     env's own options may turn other words into others. Its allowed way: write env plainly, or do
     without it (ENV_UNREAD_WAY).
-  heredoc-early-end, last, so no other row's verdict changes, for every session, a call row: a
+  heredoc-early-end, last, so every row above speaks first, for every session, a call row: a
     call of more than one line that opens a heredoc whose word stands alone on more than one of
     its lines (after leading tabs, for <<-). The first such line ends the heredoc, so a text that
     holds one, as a test's own heredoc with the same word, ends it early and Bash runs the rest as
     commands. It reads no meaning into the call: two heredocs that share a word are refused too,
     and so is a << in a quote, a comment or a body whose word stands alone twice. A word holding a
     quote or a backslash that is not 'WORD', "WORD" or \\WORD, WORD being letters, digits and
-    _ . - alone, is refused unread, however often it stands. Not seen: an end line that holds more
-    than the word, as WORD) does in a $( ) and WORD' does where a quoted string ends on it; a word
-    that starts with a backtick; a << that a backslash-newline splits; a heredoc in a string whose
-    \\n escapes spell its lines.
+    _ . - alone, is refused unread, however often it stands. The hook sends a call of more than
+    one line with a heredoc's << to Python whatever words it holds, so every row reads it. Not
+    seen: an end line that holds more than the word, as WORD) does in a $( ) and WORD' does where
+    a quoted string ends on it; a word that holds a backtick or a (, read only up to it; a << that
+    a backslash-newline splits; a heredoc in a string whose \\n escapes spell its lines.
     Reason: a heredoc that may end before its writer means it to (HEREDOC_REASON). Its allowed way:
-    a word of its own for each heredoc of the call, or the Edit or Write tool (HEREDOC_WAY).
+    a word of its own for each heredoc of the call, or the Edit or Write tool, and for a search for
+    a <<, a pattern that does not spell it (HEREDOC_WAY).
 Each row is given the call's context (Context): the command's text, the hook input's cwd, the
 worktree, the job tmp, the roots, the kept paths, the role and the team home, each read on a
 row's first use of it; only the team-home-git, team-home-write, kill and delete rows read the
@@ -2029,7 +2032,8 @@ HEREDOC_REASON = (
 HEREDOC_WAY = (
     "give each heredoc of the call a word of its own, one that no line of its text holds, written as <<WORD,"
     " <<-WORD, <<'WORD', <<\"WORD\" or <<\\WORD with a blank, an operator or the end of the line right after it;"
-    " or write a file's text with the Edit or Write tool"
+    " or write a file's text with the Edit or Write tool; to search for a <<, write a pattern that does not spell it"
+    " (<[<])"
 )
 DECODE_INTO = (
     "a base64 decoder piped into what is no plain reader ({} into {}): the guard does not read the decoded text, so"
@@ -2162,7 +2166,7 @@ ROWS = (
     ),
     # After the rows above, so each speaks first for what runs behind an env it refuses.
     Row("env-unread", _env_unread, ENV_UNREAD_REASON, ENV_UNREAD_WAY),
-    # Last, so no other row's verdict changes: every row above speaks first.
+    # Last, so every row above speaks first.
     Row("heredoc-early-end", _heredoc_ends_early, HEREDOC_REASON, HEREDOC_WAY, call=True),
 )
 

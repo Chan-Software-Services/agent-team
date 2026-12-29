@@ -87,7 +87,7 @@ FORCE_WAY="push without forcing; when the remote branch moved under you, start a
 REDIRECTION="a redirection written in a shape the guard does not read (a <& or >& whose closing - has a word, a # or an operator joined after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell what the call runs"
 REDIRECTION_WAY="put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it; to change a file whose text holds such a shape, use the Edit or Write tool"
 HEREDOC="a heredoc that may end before its writer means it to, after which Bash runs the rest of its text as commands: the word that ends it stands alone on more than one line of the call, or is spelled in a way the guard does not read"
-HEREDOC_WAY="give each heredoc of the call a word of its own, one that no line of its text holds, written as <<WORD, <<-WORD, <<'WORD', <<\"WORD\" or <<\\WORD with a blank, an operator or the end of the line right after it; or write a file's text with the Edit or Write tool"
+HEREDOC_WAY="give each heredoc of the call a word of its own, one that no line of its text holds, written as <<WORD, <<-WORD, <<'WORD', <<\"WORD\" or <<\\WORD with a blank, an operator or the end of the line right after it; or write a file's text with the Edit or Write tool; to search for a <<, write a pattern that does not spell it (<[<])"
 CD_SECRETS="a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT="a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
 
@@ -1422,6 +1422,15 @@ decode_unplain() {
     $'cat <<<EOF\nEOF\nEOF' $'echo EOF\necho EOF' \
     $'git commit -m \'docs: the `<<` opener\n\nEOF\nEOF\'' \
     'echo "<<EOF"'
+}
+
+# A search for the shape reads as a heredoc whose word starts with the pattern's closing quote.
+@test "a search for a heredoc on a call of many lines is refused, naming a pattern that passes" {
+  local pattern
+  for pattern in "'<<'" "'<<EOF'"; do
+    refuses_as "" "$HEREDOC" "$HEREDOC_WAY" $'cd src\ngrep -n '"$pattern notes.txt"
+  done
+  passes $'cd src\ngrep -n \'<[<]\' notes.txt' $'cd src\ngrep -n \'<[<]EOF\' notes.txt'
 }
 
 # A word in another spelling may be another word to Bash than it looks, so it is not read.
