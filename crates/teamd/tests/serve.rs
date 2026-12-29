@@ -655,7 +655,7 @@ fn an_outside_append_between_two_service_appends_is_replayed_first() {
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
     let log = home.log();
     assert!(
-        log.contains("the ledger changed outside teamd: replayed 2 lines"),
+        log.contains("the ledger changed outside teamd: read 1 new lines, 2 in all"),
         "{log}"
     );
 }
@@ -6327,6 +6327,43 @@ fn a_word_the_re_check_passes_over_is_named_at_each_whole_re_check_and_at_no_bea
             assert_warned_once(&log.text(), UNNUMBERED);
             assert!(appends.try_recv().is_err(), "nothing is logged");
         });
+    });
+}
+
+#[test]
+fn the_re_checks_after_an_append_from_outside_read_its_bytes_and_not_the_ledger() {
+    let (home, _token) = asking_home();
+    for _ in 0..40 {
+        home.append_outside(PR);
+    }
+    hold_here(&home, FRESH);
+    let platform = fake_platform(&home);
+    current_thread().block_on(async {
+        let (rechecks, _wanted) = Rechecks::channel();
+        let (shared, _appends) = in_process(&home, Arc::clone(&platform), rechecks);
+        assert!(words::recheck(&shared, Recheck::All).await);
+        for _ in 0..10 {
+            let last_line = home.text().trim_end().rfind('\n').map_or(0, |at| at + 1);
+            home.append_outside(PR);
+            let seen = platform.operations().len();
+            assert!(words::recheck(&shared, Recheck::All).await);
+            assert!(words::recheck(&shared, Recheck::Deferred).await);
+            let reads: Vec<_> = platform
+                .operations()
+                .into_iter()
+                .skip(seen)
+                .filter_map(|operation| {
+                    if let Operation::ReadFrom { path, from } = operation {
+                        (path == home.ledger()).then_some(Some(from))
+                    } else if let Operation::Read { path } = operation {
+                        (path == home.ledger()).then_some(None)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            assert_eq!(reads, [Some(last_line as u64)]);
+        }
     });
 }
 

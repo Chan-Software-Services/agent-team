@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use team_model::canonical::as_read;
-use team_model::chain;
 use team_model::error::Error;
 use team_model::event::{
     Answered, Event, MergeApproved, Merged, PlanApprovalWithdrawn, PlanApproved, Ran,
@@ -14,6 +13,7 @@ use team_model::upcast::upcast;
 use team_model::verify::ReadKind;
 use team_model::word::{self, WordInput, WordState};
 
+use crate::held::Text;
 use crate::items;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,8 +70,8 @@ impl Words {
     }
 
     #[must_use]
-    pub fn caught_up(replayed: &Arc<Words>, folded: u64, ledger: &[u8]) -> Arc<Words> {
-        let total = chain::lines(ledger).count() as u64;
+    pub fn caught_up(replayed: &Arc<Words>, folded: u64, ledger: &Text) -> Arc<Words> {
+        let total = ledger.lines();
         if total == folded {
             return Arc::clone(replayed);
         }
@@ -80,10 +80,7 @@ impl Words {
         } else {
             (Words::new(), 0)
         };
-        for (number, line) in (1..)
-            .zip(chain::lines(ledger))
-            .skip(usize::try_from(from).unwrap_or(usize::MAX))
-        {
+        for (number, line) in ledger.after(from) {
             let Ok(value) = serde_json::from_slice::<Value>(line) else {
                 continue;
             };
@@ -105,6 +102,13 @@ impl Words {
     #[must_use]
     pub fn all(&self) -> &[Word] {
         self.held.values()
+    }
+
+    #[must_use]
+    pub fn any_deferred(&self) -> bool {
+        self.all()
+            .iter()
+            .any(|word| word.state == WordState::Deferred)
     }
 }
 
@@ -131,12 +135,10 @@ pub struct Found {
     pub skipped: Vec<Skipped>,
 }
 
-#[must_use]
-pub fn in_force(tasks: &[(String, Vec<Value>)], replayed: &Words) -> Found {
-    let mut found = Found::default();
-    for (named, events) in tasks {
+impl Found {
+    pub fn add(&mut self, named: &str, events: &[Value], replayed: &Words) {
         if named == TEAM_TASK || TABLE.fold(events).status != Status::Open {
-            continue;
+            return;
         }
         let task = TaskId::new(named);
         let mut conversations = Vec::new();
@@ -145,20 +147,20 @@ pub fn in_force(tasks: &[(String, Vec<Value>)], replayed: &Words) -> Found {
             match DoorRef::discord(conversation.as_str()) {
                 Ok(reference) => conversations.push(reference),
                 Err(error) => unread.push(Skipped {
-                    task: named.clone(),
+                    task: named.to_owned(),
                     kind: "conversation".to_owned(),
                     reason: format!("its conversation {conversation} does not read: {error}"),
                 }),
             }
         }
-        let words_before = found.words.len();
+        let words_before = self.words.len();
         for (at, event) in events.iter().enumerate() {
             let (kind, message, word) = match word_of(task.as_ref(), events, at, event) {
                 Ok(Some(word)) => word,
                 Ok(None) => continue,
                 Err(reason) => {
-                    found.skipped.push(Skipped {
-                        task: named.clone(),
+                    self.skipped.push(Skipped {
+                        task: named.to_owned(),
                         kind: text(event, "event").unwrap_or_default().to_owned(),
                         reason,
                     });
@@ -168,11 +170,11 @@ pub fn in_force(tasks: &[(String, Vec<Value>)], replayed: &Words) -> Found {
             let state = replayed
                 .get(&word)
                 .map_or(WordState::Logged, |held| held.state);
-            if state == WordState::Voided || found.words.iter().any(|known| known.word == word) {
+            if state == WordState::Voided || self.words.iter().any(|known| known.word == word) {
                 continue;
             }
             if let Ok(task) = &task {
-                found.words.push(InForce {
+                self.words.push(InForce {
                     word,
                     task: task.clone(),
                     kind,
@@ -182,11 +184,10 @@ pub fn in_force(tasks: &[(String, Vec<Value>)], replayed: &Words) -> Found {
                 });
             }
         }
-        if found.words.len() > words_before {
-            found.skipped.extend(unread);
+        if self.words.len() > words_before {
+            self.skipped.extend(unread);
         }
     }
-    found
 }
 
 fn word_of(
