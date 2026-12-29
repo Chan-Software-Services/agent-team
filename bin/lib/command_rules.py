@@ -62,9 +62,10 @@ The rows, in order:
     with its fd number, a continuation line that starts with one indented. It reads the call's text
     as written, quotes and heredoc bodies too, so a mention of such a shape (a search pattern, a
     commit message) is refused too; and it sees only a call the hook sends to Python: one of more
-    than one line with a heredoc's <<, one holding a trigger word, or one with a <& or >& whose
-    closing -, past any blanks, has anything but a blank or a newline joined to it, as written or
-    with its line continuations, quotes and backslashes removed.
+    than one line with a heredoc's <<, one holding a trigger word, a $', a brace list or range, or
+    a printf or echo with a >, a | or tee, or one with a <& or >& whose closing -, past any
+    blanks, has anything but a blank or a newline joined to it, as written or with its line
+    continuations, quotes and backslashes removed.
     Its where names the line the shape starts on. Reason, as it prints: "a redirection written in a
     shape the guard does not read (a <& or >& whose closing - has a word, a # or an operator joined
     after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell

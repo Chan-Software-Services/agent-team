@@ -1424,7 +1424,7 @@ decode_unplain() {
     'echo "<<EOF"'
 }
 
-# A search for the shape reads as a heredoc whose word starts with the pattern's closing quote.
+# A search for the shape reads as a heredoc whose word holds the pattern's closing quote.
 @test "a search for a heredoc on a call of many lines is refused, naming a pattern that passes" {
   local pattern
   for pattern in "'<<'" "'<<EOF'"; do
