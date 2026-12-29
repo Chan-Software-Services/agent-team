@@ -32,16 +32,19 @@ setup() {
 # the team using 3 GiB and 1.5 cores, with the tasks in $TASKS (a JSON array, default T7's builder
 # a1b2c3d4 at 0.5 GiB) and the stacks in $STACKS (a JSON array, default none). With $SWAP_GIB set
 # the memory has team_swap at that many GiB, as a reading taken since swap counted has; without,
-# it has none, as one stored before. With $LOAD set it keeps that 5-minute load on the 12 cores.
+# it has none, as one stored before. With $TMPFS_GIB set the memory has team_tmpfs the same way,
+# which <others GiB> holds. With $LOAD set it keeps that 5-minute load on the 12 cores.
 reading() {
   local file=$HOME/.local/state/agent-team/capacity/readings.jsonl
   mkdir -p "${file%/*}"
   jq -cn --arg at "$(date -u -d "@$(($(date +%s) - $1 * 60))" +%FT%TZ)" --argjson others "$2" --arg cores "${3:-}" \
-    --argjson stacks "${STACKS:-[]}" --argjson tasks "${TASKS:-null}" --arg swap "${SWAP_GIB:-}" --arg load "${LOAD:-}" '
+    --argjson stacks "${STACKS:-[]}" --argjson tasks "${TASKS:-null}" --arg swap "${SWAP_GIB:-}" --arg load "${LOAD:-}" \
+    --arg tmpfs "${TMPFS_GIB:-}" '
     (32 * 1073741824) as $total | ($others * 1073741824 | floor) as $others
     | {at: $at, os: "linux", docker: true,
        memory: {total: $total, available: ($total - $others - 3 * 1073741824), team: (3 * 1073741824), others: $others}
-         + (if $swap == "" then {} else {team_swap: ($swap | tonumber * 1073741824 | floor)} end),
+         + (if $swap == "" then {} else {team_swap: ($swap | tonumber * 1073741824 | floor)} end)
+         + (if $tmpfs == "" then {} else {team_tmpfs: ($tmpfs | tonumber * 1073741824 | floor)} end),
        cpu: (if $cores == "" then null else {cpus: 12, seconds: 300, team: 1.5, others: ($cores | tonumber)} end),
        systemd: true, sessions: true,
        tasks: ($tasks // [{task: "T7", memory: (3 * 1073741824), cpu: 1.5, cpu_nsec: null,
@@ -89,6 +92,19 @@ slice_calls() {
 # The docker update calls made, one line each.
 update_calls() {
   docker_calls | grep '^update' || true
+}
+
+# high_and_budget <others GiB> <tmpfs GiB, "" for a reading without it>: sets high and max, the
+# limits apply gives the slice on such a reading, and budget, the memory budget status says, in GiB.
+high_and_budget() {
+  no_readings
+  TMPFS_GIB=$2 reading 1 "$1" 2
+  : >"$STUB_CALLS/systemctl.log"
+  run_bin -0 team-level apply
+  high=$(slice_calls | jq -Rr --argjson gib "$GIB" 'capture("MemoryHigh=(?<b>[0-9]+)").b | tonumber / $gib')
+  max=$(slice_calls | jq -Rr --argjson gib "$GIB" 'capture("MemoryMax=(?<b>[0-9]+)").b | tonumber / $gib')
+  run_bin -0 --separate-stderr team-level status --json
+  budget=$(jq --argjson gib "$GIB" '.budget.memory_bytes / $gib' <<<"$output")
 }
 
 @test "a malformed command line is a usage error" {
@@ -320,6 +336,33 @@ CPUQuota=360% MemoryHigh=$((21 * GIB / 2)) MemoryMax=$((12 * GIB))"
   slice_use 3 8
   run_bin -0 team-level apply
   assert_equal "$(slice_calls)" "CPUQuota=360% MemoryHigh=10307921510 MemoryMax=$((10307921510 + GIB))"
+}
+
+@test "the slice's own /tmp files are not taken from its limit as other programs' memory, and the budget still counts them" {
+  local high max budget
+  STACKS='[{"name": "conventioner-2", "class": "team", "task": "T7", "project": "conventioner", "memory": 1073741824, "cpu": 0.1, "limits": 2147483648}]'
+  slice_use 1
+  # 32 GiB less the others' 14 and the 4 kept free is 14, less the stack's 2.
+  high_and_budget 14 ""
+  assert_equal "$high $max $budget" "12 13 14"
+  # 6 of the others' 14 GiB are the slice's own files: the limit has them back, the budget not.
+  high_and_budget 14 6
+  assert_equal "$high $max $budget" "18 19 14"
+  # A budget already at 0 gives back no more than the reading leaves: 32 less 19 and 4, less 2.
+  high_and_budget 29 10
+  assert_equal "$high $max $budget" "7 8 0"
+  # Files of more than the others' memory count as all of it: 32 less 4, less 2.
+  high_and_budget 1 3
+  assert_equal "$high $max $budget" "26 27 27"
+}
+
+@test "the slice's limit with its /tmp files given back stays within the level's share less the stacks' part" {
+  STACKS='[{"name": "conventioner-2", "class": "team", "task": "T7", "project": "conventioner", "memory": 1073741824, "cpu": 0.1, "limits": 2147483648}]'
+  slice_use 1
+  # The others leave 8 GiB of 32, 18 without the slice's files: more than minor's 9.6.
+  TMPFS_GIB=10 reading 1 20 2
+  run_bin -0 team-level minor
+  assert_equal "$(slice_calls)" "CPUQuota=360% MemoryHigh=$((10307921510 - 2 * GIB)) MemoryMax=$((10307921510 - GIB))"
 }
 
 @test "at none the CPU quota and the containers keep min_cores and an empty slice keeps min_gib" {
