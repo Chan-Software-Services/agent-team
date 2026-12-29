@@ -20,6 +20,10 @@
 # Cargo.toml, Cargo.lock, rust-toolchain.toml or bin/lib/repo-moves.json. A build that succeeds
 # gives each binary the time the build started, so a build cargo found nothing to do for still
 # makes them current, and a source changed while it ran still reads as newer.
+# A release build's programs take that time as files of their own, not cargo's: cargo reads its own
+# file's time, and compiles again a program it finds older than a library it uses. A program whose
+# bytes a build left the same stays the file it was, by which a running teamd or door-discord is
+# known.
 # A follow of the checkout (follow_code, bin/lib/code-follow.sh) builds the binaries of the commit
 # to come beside the checkout's own, in target/next, a copy of that commit's tree with its own
 # target/, and puts them in place as it moves the checkout, under the same lock.
@@ -200,6 +204,28 @@ _teamd_put() {
     mv -fT "$release/.$name.next" "$release/$name"
 }
 
+# A release build replaces each program with cargo's own file, hard-linked, or on a Mac copied.
+# Give each program that is a file of its own a second name before cargo runs, and after it put
+# that file back where the program's bytes are the same: _teamd_keep, then _teamd_restore
+_teamd_keep() {
+  local release=$TEAM_CODE/target/release name
+  for name in teamd team door-discord; do
+    rm -f "$release/.$name.kept"
+    [[ ! -x $release/$name || $(stat -c %h "$release/$name") != 1 ]] || ln "$release/$name" "$release/.$name.kept"
+  done
+}
+
+_teamd_restore() {
+  local release=$TEAM_CODE/target/release name
+  for name in teamd team door-discord; do
+    # mv refuses two names of one file, which a build that replaced nothing leaves.
+    if [[ ! $release/.$name.kept -ef $release/$name ]] && cmp -s "$release/.$name.kept" "$release/$name"; then
+      mv -fT "$release/.$name.kept" "$release/$name"
+    fi
+    rm -f "$release/.$name.kept"
+  done
+}
+
 teamd_unset_cargo_tmpdir() {
   [[ -z ${RUSTC_WRAPPER-unset} ]] || unset TMPDIR
 }
@@ -376,12 +402,15 @@ _teamd_locked_build() {
   local teamd_build_env=(env -u TEAM_BUILD_CODE_DIR)
   [[ -z $_teamd_serves ]] || teamd_build_env=(env "TEAM_BUILD_CODE_DIR=$_teamd_serves")
   ! declare -F team_sccache_ensure >/dev/null || team_sccache_ensure
+  [[ $teamd_dir != release ]] || _teamd_keep || true
   # cargo's children (an sccache server) may outlive it: none of them holds the lock.
   (cd "$TEAM_CODE" && teamd_unset_cargo_tmpdir && "${teamd_build_env[@]}" cargo build "${teamd_args[@]}" --locked --bin teamd --bin team --bin door-discord -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
+  [[ $teamd_dir != release ]] || _teamd_restore >>"$log" 2>&1 || true
   if ((rc == 0)) && [[ -x $target/$teamd_dir/$1 ]]; then
     for built in teamd team door-discord; do
       [[ -x $target/$teamd_dir/$built ]] || continue
-      if [[ $teamd_dir == release ]]; then
+      # A program with a second name shares its file with cargo's, so it is put there as a copy.
+      if [[ $teamd_dir == release && $(stat -c %h "$target/release/$built") == 1 ]]; then
         touch -r "$started" "$target/release/$built"
       elif ! _teamd_put "$target/$teamd_dir/$built" "$started" 2>>"$log"; then
         last="cannot put target/$teamd_dir/$built in target/release"

@@ -241,6 +241,29 @@ unset"
 # wall-clock: freshness compares file times, which a test sets through touch -d from the moved
 # clock while the kernel writes a new file's, and the build's stamp, from the real one.
 # bats test_tags=wall-clock
+@test "a release build that links cargo's own file over a program of the same bytes leaves the program the file it was, and cargo's file its time" {
+  built stale
+  local cargos=$code/target/release/deps/teamd before
+  mkdir -p "${cargos%/*}"
+  cp -p "$binary" "$cargos"
+  before=$(stat -c '%i %Y' "$binary")
+  local cargos_before
+  cargos_before=$(stat -c '%i %Y' "$cargos")
+  # A build that fails leaves the program its time too.
+  stub_script cargo <<<'ln -f target/release/deps/teamd target/release/teamd; exit 101'
+  teamd teamd_path
+  assert_equal "$status" 1
+  assert_equal "$(stat -c '%i %Y' "$binary")" "$before"
+  stub_script cargo <<<'ln -f target/release/deps/teamd target/release/teamd'
+  teamd teamd_path
+  assert_equal "$status $stderr" "0 "
+  assert_equal "$(stat -c '%i %Y' "$binary")" "${before% *} $(stat -c %Y "$code/target/teamd-build.started")"
+  assert_equal "$(stat -c '%i %Y' "$cargos")" "$cargos_before"
+}
+
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
 @test "two callers at once on a stale teamd build it once, the second taking the first's build" {
   local profile one two
   export CARGO_SECONDS=1
