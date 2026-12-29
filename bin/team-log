@@ -122,7 +122,10 @@
 # review's checks, the commands of the PR body's check boxes the reviewer passed, are each a
 # non-empty string on one line with no backtick, none given twice (a command holding a comma takes
 # the JSON list form), and are taken with either verdict, since a pass whose findings go back is
-# logged as findings with them. A park (waiting, blocked, paused, held)
+# logged as findings with them. A review's confirmed, the changed paths outside the approved scope
+# that the reviewer confirms the change needs, is a JSON list of {path, reason}, each path once and
+# each reason one line of text, taken with either verdict; team-merge reads it. A park (waiting,
+# blocked, paused, held)
 # carries a cause, one bin/lib/lifecycle.json's causes give its kind, and a cause= given is kept: a
 # held is daniel-hold, Daniel's hold, and is refused without message, a stop's as above ("a held
 # is Daniel's hold, and needs message, the id of Daniel's message saying so"); a waiting on=Daniel
@@ -374,17 +377,17 @@ fi
 # Each value is typed by the contract when it names the field, and by whether it parses as JSON
 # otherwise (typed_value in bin/lib/ledger.jq), and a url is written with its repo under its new
 # owner (canonical_event), so the checks below read the values the line will hold; ledger_append
-# then checks the event against the contract and the lifecycle table. The pairs follow --args --,
-# so a value that starts with a dash (a worker's note) is never read as an option of jq.
-typed=$(ledger_jq '
+# then checks the event against the contract and the lifecycle table. The pairs go to jq on stdin,
+# each ended by a NUL, so a value may be longer than a command line takes (a <key>-file's).
+typed=$({ ((${#pairs[@]} == 0)) || printf '%s\0' "${pairs[@]}"; } | ledger_jq '
   if $contract.kinds | has($event) | not then "unknown event kind '"'"'\($event)'"'"'; team-log --help lists the kinds" | halt_error(1) else
   field_types($contract.kinds[$event]) as $types
-  | $ARGS.positional as $pairs
+  | (split("\u0000")[:-1]) as $pairs
   | reduce range(0; $pairs | length; 2) as $i ({line: {ts: (now | todate), task: $task, event: $event}, problems: []};
       $pairs[$i] as $key | ($pairs[$i + 1] | typed_value($key; $types[$key])) as $typed
       | .line[$key] = $typed.value | .problems += ($typed.problems // []))
   | if .problems == [] then .line | canonical_event | review_sent_back else .problems | join("; ") | halt_error(1) end end' \
-  -nc --arg task "$task" --arg event "$event" --args -- "${pairs[@]}" 2>&1) || die "${typed%$'\n'}"
+  -Rsc --arg task "$task" --arg event "$event" 2>&1) || die "${typed%$'\n'}"
 
 # A park carries its cause (bin/lib/lifecycle.json's causes): a cause= given is kept; a held is
 # Daniel's hold and needs their message; a waiting on Daniel is daniel, on anyone else outside; a
@@ -582,15 +585,16 @@ if [[ $event == branch-renamed && -n ${seen[project]:-} && -n ${seen[branch]:-} 
   fi
 fi
 
-# A review's finding counts, note lists, design notes, widening findings, checks and guarded areas,
-# as the reviewer's verdict gives them, and what its counts let it send back.
+# A review's finding counts, note lists, design notes, widening findings, checks, confirmed paths
+# and guarded areas, as the reviewer's verdict gives them, and what its counts let it send back.
 if [[ $event == review ]]; then
   problem=$(ledger_jq '
     def listed: (.[:-1] | join(", ")) + " and " + last;
     def lines: map("\n  " + .) | add;
     def numbered: map(tostring) | if length == 1 then first else listed end;
     def plural($n; $noun): "\($n) \($noun)\(if $n == 1 then "" else "s" end)";
-    $line.findings as $f
+    . as $line
+    | $line.findings as $f
     | $line.change as $c
     | $line.before as $b
     | $line.sent_back as $s
@@ -598,6 +602,7 @@ if [[ $event == review ]]; then
     | $line.widening as $w
     | $line.design as $d
     | $line.checks as $k
+    | $line.confirmed as $n
     | (if ($f | type) == "object" then [$f | findings_problems] == [] else false end) as $f_ok
     | (if ($c | type) == "array" then [$c | finding_numbers_problems] == [] else false end) as $c_ok
     | (if ($b | type) == "array" then [$b | finding_numbers_problems] == [] else false end) as $b_ok
@@ -648,9 +653,11 @@ if [[ $event == review ]]; then
            (group_by(.)[] | select(length > 1) | "\(first | tojson): listed twice")]
         | select(. != [])
         | "checks lists the commands of the check boxes the reviewer passed, each once, on one line and with no backtick:" + lines),
+      ($n | arrays | [confirmed_problems] | select(. != [])
+        | "confirmed lists the changed paths outside the approved scope that the change needs, each once as {path, reason} with a reason of one line:" + lines),
       ($g | arrays | [guarded_problems] | select(. != [])
         | "guarded lists the guarded areas the change touches, each one of \(guarded_areas | listed):" + lines)' \
-    -nr --arg task "$task" --arg word "${seen[verdict]:-}" --argjson line "$typed")
+    -r --arg task "$task" --arg word "${seen[verdict]:-}" <<<"$typed")
   [[ -z $problem ]] || die "$problem"
 fi
 
