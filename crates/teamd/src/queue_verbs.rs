@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -192,7 +193,7 @@ pub async fn amend(
     let projects = if fields.project.is_some() {
         queue::projects(&shared).await
     } else {
-        Ok(Vec::new())
+        Ok(BTreeMap::new())
     };
     let change = Change::Amend {
         proposal,
@@ -373,7 +374,7 @@ fn with_body(
     event: Value,
     line: String,
 ) -> Result<Changed, Error> {
-    let batched = bodies::append(platform, writer, body, &batch(&[event], None), &|| false)?;
+    let batched = bodies::append(platform, writer, &[body], &batch(&[event], None), &|| false)?;
     let mut changed = Changed {
         lines: vec![line],
         ..Changed::default()
@@ -590,7 +591,7 @@ fn import_all(platform: &dyn Platform, writer: &mut Writer, at: &Ts) -> Result<C
         match imported {
             Ok(imported) => {
                 let batch = batch(&imported.events, Some(key));
-                let batched = bodies::append(platform, writer, &imported.body, &batch, &|| false)?;
+                let batched = bodies::append(platform, writer, &[&imported.body], &batch, &|| false)?;
                 changed.pushed(&batched);
                 changed.lines.extend(imported.lines);
                 removed.push(file.clone());

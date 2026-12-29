@@ -954,6 +954,48 @@ From the queue: \`fix-the-sign-in-limit\`: Fix the sign-in limit
   run_bin -0 team-log --check
 }
 
+@test "a notes_look project's review gives a user notes proposal that --queued opens after the merge, and one that waits for the notes look" {
+  sed -i 's/^toolkits = \[\]$/toolkits = []\nnotes_look = true/' "$TEAM_HOME/projects.toml"
+  opened_task T7
+  local at=2026-11-15T10:00:00Z review=$BATS_TEST_TMPDIR/review.md
+  cat >"$review" <<'MD'
+3. **note**, scope `change`: a user would hit this.
+
+5. **note**, scope `change`: a plain note.
+
+7. **note**, scope `change`: a design note.
+MD
+  jq -cn --arg at "$at" '{ts: $at, task: "T7", event: "review", verdict: "pass",
+    head: "abcdef1234567890abcdef1234567890abcdef12", change: [3, 5, 7], design: [7], user: [3]}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  teamd_test_stop
+  run_bin -0 --separate-stderr team findings record T7 proj "$at" "$review"
+  assert_equal "$output" "recorded notes 3 of T7's review of abcdef12 in proposal proj-t7-user-notes
+recorded notes 5 and 7 of T7's review of abcdef12 in proposal proj-t7-review-notes"
+  assert_equal "$(events finding-recorded | jq -c '[.proposal, .design, .user]')" '["proj-t7-user-notes",false,true]
+["proj-t7-review-notes",false,null]
+["proj-t7-review-notes",true,null]'
+  run_bin -0 team findings list
+  assert_contains "$output" "T7/$at/3 kept"
+  assert_contains "$output" "(change, user) in proj-t7-user-notes"
+  assert_contains "$output" "T7/$at/5 pending (change) in proj-t7-review-notes"
+  assert_contains "$output" "T7/$at/7 pending (change, design) in proj-t7-review-notes"
+  run_bin -0 team queue list
+  assert_contains "$output" "proj-t7-user-notes (proj, priority 2, S): proj: T7's user notes, faults a user would hit that its reviews left; waits for T7 merged after $at"
+  assert_contains "$output" "proj: T7's review notes, the plain notes its PR merged with, for a follow-up; waits for T7 merged, the next notes look"
+  jq -cn '{ts: "2026-11-15T11:00:00Z", task: "T7", event: "merged", pr: 1, merge: "1", head: "2", by: "daniel"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  teamd_test_stop
+  run_bin -0 team queue list
+  assert_contains "$output" "1. proj-t7-user-notes (proj, priority 2, S):"
+  assert_contains "$output" "waits for the next notes look"
+  run_bin -0 --separate-stderr team-open --queued proj-t7-user-notes
+  assert_equal "$(taken)" "T8 proj-t7-user-notes"
+  run_bin -0 team queue list
+  assert_contains "$output" "- proj-t7-review-notes (proj, priority 3, S):"
+  assert_contains "$output" "waits for the next notes look"
+}
+
 # Propose <id> for proj with the body text $2 and the team queue propose options after it, approve
 # it by the coordinator and save the ledger as nothing_taken reads it.
 queued_body() {

@@ -16,7 +16,7 @@ pub fn until(replay: &Replay, text: &str, today: Date) -> End {
     }
     let known = |task: &str| facts(replay, task).is_some();
     match &condition {
-        Condition::Merged(task) | Condition::Phase(task, _)
+        Condition::Merged(task) | Condition::MergedAfter(task, _) | Condition::Phase(task, _)
             if known(task) && !shut(replay, task) =>
         {
             End::NotYet
@@ -24,6 +24,7 @@ pub fn until(replay: &Replay, text: &str, today: Date) -> End {
         Condition::Closed(task) if known(task) => End::NotYet,
         Condition::Date(_) => End::NotYet,
         Condition::Merged(_)
+        | Condition::MergedAfter(..)
         | Condition::Phase(..)
         | Condition::Closed(_)
         | Condition::Left(_)
