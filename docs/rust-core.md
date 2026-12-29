@@ -351,7 +351,7 @@ The kernel cannot hold these, and step 8 needs the home of each:
 
 - **A broker**: Docker, the service manager, D-Bus, tmux, 1Password's command line and a harness's own daemon act for whoever reaches their socket, outside every confinement.
   Step 8's confinement is to refuse a session's connection to each, which needs Landlock ABI 9, so step 8 needs Linux 7.1 or later and `team-doctor` is to fail below it (T779 Q2).
-  The gate's agents are to be refused the same from step 5c, so a Linux machine that runs the gate needs that kernel then.
+  On Linux the gate's agents are to be refused the same from step 5c, so a machine that runs the gate needs that kernel then.
   In a team account on Linux, Docker acts as that account, not as root, and is still outside a session's confinement.
   A session's containers are to come through a `stack` verb, built at step 5c, which checks the config Docker would run, never the file the session wrote.
 - **A login**: whoever holds one acts with it.
@@ -396,7 +396,7 @@ The kernel is to hold them in three stages, and everything in this section is a 
   The fork is to get one setting for it, read from the machine's gate config alone and never from a project's, is to refuse a command when the launcher is missing, and is to hold by a test that every such command goes through it.
   Rejected: leaving them outside the limits as a known gap; and naming the launcher in each project's own config with the branch's commands off.
 
-The launcher's command line is fixed here, but for what it calls open, so that step 5c swaps the program and every setting stays as it is:
+The launcher's command line is fixed here, but for what it calls open, so that on Linux step 5c swaps the program and every setting stays as it is:
 
 - The launcher is to be installed in the gate's own folder of programs under one name for each thing it starts: `gate-launch-claude`, `gate-launch-opencode` and `gate-launch-command`.
   The name it is started by tells it what to start, since the setting holds one path for each agent and no arguments.
@@ -441,12 +441,12 @@ The limits come in stages, writes first, and no text guard goes before the last 
 
 | Stage | The kernel is to hold | Not yet held by the kernel |
 | - | - | - |
-| Before step 5c, a launcher in Python on `bin/lib/confine.py` | The writes of an agent and of a project's commands | Reads, logins, containers and the other sockets |
+| Before step 5c, on Linux, a launcher in Python on `bin/lib/confine.py` | The writes of an agent and of a project's commands | Reads, logins, containers and the other sockets |
 | Step 5c, on Linux, a launcher in Rust behind the same settings | Writes, reads and the sockets, with containers through `stack` | The gaps that [What the limits leave](#what-the-limits-leave) names |
 | Step 8a, on Linux | The same | The same |
 
 An agent's text guards and instructions stay beside the limits until step 8a, which on Linux leaves the instructions, cut, and the list of tools.
-Until step 5c the limits stop mistakes and not a determined agent, since the reads, the logins and the containers come with that step.
+Until step 5c the limits stop mistakes and not a determined agent, since the reads, the logins and the containers come with that step, on Linux.
 Rejected: all of it at step 8a; and the fork's changes first with the launcher built at step 5c, which stays the fallback.
 
 The first stage is built in this order: the fork's changes and the gate's own Claude folder, then the launcher, which needs both.
@@ -1544,7 +1544,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/confine-session` | `harness-claude-code` | `harness`, `platform` | 5c | How the adapter puts a session's shell in its confinement |
 | `bin/lib/confine-shell` | `harness-claude-code` | `harness`, `platform` | 5c | |
 | `bin/lib/confine-writes` | `team-model`, `team-platform-linux` | `platform` | 5c | Config: each role's write set |
-| `bin/lib/confine.py` | `team-platform-linux`; its macOS (Seatbelt) half the macOS adapter, at step 8 | `platform` | 5c | Landlock on Linux: removes, and writes for a write set; on macOS the same write sets as a Seatbelt profile, behind each Mac's own switch; the gate's first launcher is to run on it until step 5c |
+| `bin/lib/confine.py` | `team-platform-linux`; its macOS (Seatbelt) half the macOS adapter, at step 8 | `platform` | 5c | Landlock on Linux: removes, and writes for a write set; on macOS the same write sets as a Seatbelt profile, behind each Mac's own switch; on Linux the gate's first launcher is to run on it until step 5c |
 | `bin/lib/content-patterns.json` | `team-guard` | `none` | 5e | Config: the secret patterns, in a dialect grep and Rust's `regex` share |
 | `bin/lib/content-scan` | `team-guard` | `none` | 5e | The outbound content check the posting commands run |
 | `bin/lib/content-scan.sh` | `team-guard` | `none` | 5e | Its checks, which the reply hook shares |
