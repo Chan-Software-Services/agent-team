@@ -189,7 +189,7 @@ SH
   assert_equal "$(outside_calls)" ""
 }
 
-@test "--ci after a pass in one of two repositories waits on that repository's PR and prints its merge ask, the other's pr logged last and its findings first" {
+@test "--ci after a pass in one of two repositories waits on that repository's PR and merges it, the other's pr logged last and its findings first" {
   own_app
   two_repos
   pr_on_github "$sha"
@@ -198,7 +198,7 @@ SH
   sends_verdict r0000002 pass "$url"
   passed --report "$id"
   assert_contains "$output" "logged ci url=$url head=$sha outcome=passed"
-  assert_contains "$(tail -n 1 <<<"$output")" "merge ask: $url at $sha, "
+  assert_contains "$(tail -n 1 <<<"$output")" "merge: $url at $sha, "
   assert_equal "$(stub_calls team-ci-wait | tail -n 1)" "$(jq -cn --arg url "$url" --arg h "$sha" '["--no-agent-review", "--json", $url, $h]')"
   assert_equal "$(outside_calls)" ""
 }
@@ -215,7 +215,7 @@ SH
   event 'done' '{role: "reviewer", session: "r0000003"}'
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_contains "$output" "logged ci url=$url head=$sha outcome=passed"
-  assert_contains "$(tail -n 1 <<<"$output")" "merge ask: $url at $sha, "
+  assert_contains "$(tail -n 1 <<<"$output")" "merge: $url at $sha, "
   # The state names the same wait, passed now.
   run_bin -0 --separate-stderr team-state T7 --json
   assert_equal "$(jq -c '.checks_wait | {url, head, state}' <<<"$output")" \
@@ -244,7 +244,7 @@ SH
   ci_wait_ends passed "$head_other"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_contains "$output" "logged ci url=$url_other head=$head_other outcome=passed"
-  assert_contains "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 --pr $url_other for $url_other at $head_other, "
+  assert_contains "$(tail -n 1 <<<"$output")" "merge: $url_other at $head_other, "
   assert_equal "$(stub_calls team-ci-wait | tail -n 1)" \
     "$(jq -cn --arg url "$url_other" --arg h "$head_other" '["--no-agent-review", "--json", $url, $h]')"
   # The passed wait stands before the failed one, which only its own repository's next review ends.
@@ -274,7 +274,7 @@ SH
   ci_wait_ends passed "$head_other"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_contains "$output" "logged ci url=$url_other head=$head_other outcome=passed"
-  assert_contains "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 --pr $url_other for $url_other at $head_other, "
+  assert_contains "$(tail -n 1 <<<"$output")" "merge: $url_other at $head_other, "
   assert_equal "$(stub_calls team-ci-wait | tail -n 1)" \
     "$(jq -cn --arg url "$url_other" --arg h "$head_other" '["--no-agent-review", "--json", $url, $h]')"
   # With nothing else waiting, the blocked wait is the task's again, ahead of the passed one.
@@ -296,13 +296,15 @@ SH
   ci_wait_ends passed "$sha"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_contains "$output" "logged ci url=$url head=$sha outcome=passed"
-  assert_contains "$output" "merge ask: $url at $sha, "
+  assert_contains "$output" "merge: $url at $sha, "
   assert_equal "$(tail -n 1 <<<"$output")" "$(url=$url_other arm_line "$head_other")"
-  # The other's wait, armed as that line says, ends on its merge ask alone: no wait is left to arm.
+  assert_equal "$(stub_calls team-merge)" "[\"T7\",\"--pr\",\"$url\"]"
+  # The other's wait, armed as that line says, ends on its own merge: no wait is left to arm.
   ci_wait_ends passed "$head_other"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_contains "$output" "logged ci url=$url_other head=$head_other outcome=passed"
-  assert_contains "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 --pr $url_other for $url_other at $head_other, "
+  assert_contains "$(tail -n 1 <<<"$output")" "merge: $url_other at $head_other, "
+  assert_equal "$(stub_calls team-merge | tail -n 1)" "[\"T7\",\"--pr\",\"$url_other\"]"
 }
 
 @test "with reviewers in two repositories, a verdict from a session that is not its own repository's latest reviewer is still refused" {

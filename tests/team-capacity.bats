@@ -1362,8 +1362,8 @@ SCRIPT
 # in worktree 3, ticket 04 moved from 9 to 5 and ticket 05, returned, whose worktree 6 git still
 # lists, as it does 4, on ticket 03's branch, which the ledger does not hold. T30, in worktree 10,
 # is not in the ledger. Closed T40 and T42 returned their worktrees, 11 and 13, and closed T41 and
-# T43 never did, 12 and 14; T40 and T41 have forty notes each, and T42 and T43 withdrew the default
-# merge word.
+# T43 never did, 12 and 14; T40 and T41 have forty notes each, and T42 and T43 each stopped the
+# project's merges.
 held_machine() {
   sample_machine
   local primary=$HOME/agent-team pool=$HOME/agent-team/.claude/worktrees spec branch number task
@@ -1436,7 +1436,7 @@ exec "$real" "$@"
 STUB
 }
 
-@test "a reading's worktrees held come from the open tasks' lines, the closings and the lines of a closed task that logged a default word alone" {
+@test "a reading's worktrees held come from the open tasks' lines, the closings and the lines of a closed task that stopped merges alone" {
   held_machine
   log_held_lines
   assert_equal "$(held)" "$HELD"

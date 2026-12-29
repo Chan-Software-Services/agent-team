@@ -234,7 +234,7 @@ fn merge_ready(task: &str, name: &str) -> Value {
 
 fn withdrawal() -> Value {
     json!({"key": "withdrawal T4 2026-12-08T07:00:00Z", "rule": "withdrawal", "item": null,
-        "task": "T4", "text": "Default merge word withdrawn for project proj since",
+        "task": "T4", "text": "Merges stopped for project proj since",
         "link": "https://discord.com/channels/1/2/3", "since": "2026-12-08T07:00:00Z",
         "unblocks": {"tasks": 0, "tickets": 0, "prs": 0}, "name": null})
 }
@@ -266,14 +266,14 @@ fn teamd_opens_numbers_and_closes_the_derived_requests_the_rules_find_and_writes
     );
     assert_eq!(
         answer.withdrawals[0].line,
-        "-# Default merge word withdrawn for project proj since <https://discord.com/channels/1/2/3>"
+        "-# Merges stopped for project proj since <https://discord.com/channels/1/2/3>"
     );
     assert_eq!(
         (answer.as_of.as_deref(), answer.failure.as_deref()),
         (None, None)
     );
     let text = format!(
-        "**Waiting on you**\n- **1** T9 Nine: interview under way <#9999> - unblocks 3 (1 task, 2 tickets)\n{}\n-# Default merge word withdrawn for project proj since <https://discord.com/channels/1/2/3>\n",
+        "**Waiting on you**\n- **1** T9 Nine: interview under way <#9999> - unblocks 3 (1 task, 2 tickets)\n{}\n-# Merges stopped for project proj since <https://discord.com/channels/1/2/3>\n",
         answer.ranking
     );
     assert_eq!(answer.text, text);

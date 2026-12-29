@@ -2091,7 +2091,7 @@ team-ci-wait: the checks on 5e5e5e5 did not pass:
 
 # Conventioner's registry lists no required_checks, so a check its dev's rules newly require that
 # never reports on a PR's head (after a catch-up, say) must end the checks wait as red, before
-# team-next prints the merge ask, not only at team-merge after Daniel's word.
+# team-next runs team-merge, not only at team-merge itself.
 @test "a PR's head holds every check the base's rules require but agent-review, and one never reported there is the PR's, named as the rules', read once" {
   rules_require test:15368 "Analyze (python):15368" agent-review:5727451
   checks 0 "$(check test SUCCESS 7001)"
