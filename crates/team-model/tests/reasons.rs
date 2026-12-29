@@ -1053,26 +1053,6 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "the worktree /work/tree is not a directory",
         ),
         (
-            Reason::from(ClockReason::SplitOutsideWindow {
-                    split: "2026-12-01T00:00:00Z".to_owned(),
-                    since: Some("2026-12-02T00:00:00Z".to_owned()),
-                    until: "2026-12-03T00:00:00Z".to_owned(),
-                }),
-            "split_outside_window",
-            Class::Refused,
-            "the split 2026-12-01T00:00:00Z is not strictly between --since 2026-12-02T00:00:00Z and --until 2026-12-03T00:00:00Z",
-        ),
-        (
-            Reason::from(ClockReason::SplitOutsideWindow {
-                    split: "2026-12-04T00:00:00Z".to_owned(),
-                    since: None,
-                    until: "2026-12-03T00:00:00Z".to_owned(),
-                }),
-            "split_outside_window",
-            Class::Refused,
-            "the split 2026-12-04T00:00:00Z is not before --until 2026-12-03T00:00:00Z",
-        ),
-        (
             Reason::from(IdReason::InvalidProposalId("x".to_owned())),
             "invalid_proposal_id",
             Class::Refused,

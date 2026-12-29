@@ -34,9 +34,8 @@ use crate::wire::{
     PreferenceProposeRequest, PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest,
     QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
     QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
-    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery,
-    UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home,
-    socket_path,
+    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UnreadJob, UptimeRunAnswer,
+    UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home, socket_path,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,7 +149,6 @@ const DAY_WAIT: Duration = Duration::from_secs(30 + 2 * DAY_ROLL + 30 + 30);
 const MEMORY_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
 const PREFERENCE_PROPOSE_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
-pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
 
 pub struct Client {
     runtime: Runtime,
@@ -263,14 +261,6 @@ impl Client {
     pub fn append(&self, request: &AppendRequest) -> Result<AppendAnswer, ClientError> {
         let wait = ANSWER_WAIT + Duration::from_secs(request.wait_seconds.unwrap_or(0));
         self.call(&Target::Append, Some(body(request, &self.socket)?), wait)
-    }
-
-    pub fn uptake(&self, query: &UptakeQuery) -> Result<UptakeAnswer, ClientError> {
-        self.call(
-            &Target::Uptake,
-            Some(body(query, &self.socket)?),
-            UPTAKE_WAIT,
-        )
     }
 
     pub fn report(&self, report: &Report, wait: Duration) -> Result<Verdict, ClientError> {

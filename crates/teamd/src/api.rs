@@ -55,7 +55,6 @@ use crate::post_sender;
 use crate::posts;
 use crate::reports;
 use crate::stream::{self, EventBody};
-use crate::uptake;
 use crate::uptime;
 use crate::words::{self, Recheck, Rechecks};
 use crate::zone;
@@ -445,7 +444,6 @@ async fn answer(
         Target::Append => json(&append(shared, caller.hangup, request.into_body()).await?),
         Target::Sessions => json(&sessions_of(shared).await?),
         Target::ReportShow { task, id } => json(&report_show(shared, &task, &id).await?),
-        Target::Uptake => json(&uptake::answer(shared, read(request.into_body()).await?).await?),
         Target::Report => {
             let report = read(request.into_body()).await?;
             json(&reports::take(shared, caller.pid, report).await?)

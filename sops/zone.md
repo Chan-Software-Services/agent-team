@@ -83,7 +83,7 @@ A clock or date text Daniel reads moves, whatever zone it names today.
   - `bin/team-timers`' GitHub notice key's reset (a key; its text is row 10), `bin/team-digest`'s skip reason "covered by the digest posted <Z>", and every JS `toISOString()`.
 - Read by sessions, and naming their zone:
   - the "was sent at <Z>" refusals of `bin/team-log`, `team-open`, `team-worker`, `team-ui` and `claude-assistant-read`, `bin/lib/compact-hold.sh`'s `compact_hold_clock`, `bin/lib/disk.sh`'s "unused since <Z>";
-  - `bin/lib/ledger.jq`'s twin findings' "started <Z>" for `team-sweep`, `bin/team-tokens`' report stamps, `crates/team-cli/src/uptake.rs`'s `time` (which parses `--since` and `--until` input).
+  - `bin/lib/ledger.jq`'s twin findings' "started <Z>" for `team-sweep`, `bin/team-tokens`' report stamps.
 - No clock text, or a decision:
   - `bin/team-secrets`' `expires` check, `bin/lib/doctor.d/210-clock.sh` (a skew in seconds), `bin/team-current`'s `added <Z>` and its `today`;
   - `crates/fetch-sites/src/yt_dlp.rs`'s `published`, `crates/team-cli/src/fetch/log.rs`'s ISO week buckets, `crates/team-clock/src/schedule.rs` (which already takes a named zone).

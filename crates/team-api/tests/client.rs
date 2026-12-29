@@ -3,12 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use team_api::client::{Client, ClientError, Events, Next, UPTAKE_WAIT};
+use team_api::client::{Client, ClientError, Events, Next};
 use team_api::fake::{Call, Fake, Reply, hello_of};
 use team_api::wire::{
     Activity, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, LedgerStatus,
     NamedSession, ReplayStatus, ReportShowAnswer, ScheduleStatus, SessionsAnswer, Status,
-    StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptakeStopRule, UptakeTool, socket_path,
+    StreamFrame, UnreadJob, socket_path,
 };
 use team_model::error::{Class, Error, FileAction, IdReason, LedgerReason, PlatformReason};
 use team_model::ids::TaskId;
@@ -98,18 +98,6 @@ fn report_shown() -> ReportShowAnswer {
     }
 }
 
-fn uptake_answer() -> UptakeAnswer {
-    UptakeAnswer {
-        groups: Vec::new(),
-        stop_rule: UptakeStopRule {
-            read: 0,
-            using: 0,
-            share: None,
-            under_a_third: false,
-        },
-    }
-}
-
 fn json(value: &impl serde::Serialize) -> String {
     serde_json::to_string(value).expect("serializes")
 }
@@ -130,7 +118,6 @@ fn healthy(call: &Call) -> Reply {
         ("GET", "/v1/reports/T1/20261202T213300Z-0a1b2c") => {
             Reply::json(200, json(&report_shown()))
         }
-        ("POST", "/v1/uptake") => Reply::json(200, json(&uptake_answer())),
         ("POST", "/v1/ledger/append") => {
             let request: AppendRequest = serde_json::from_str(&call.body).expect("request");
             Reply::json(
@@ -181,33 +168,6 @@ fn connect_reads_hello_and_status_and_sessions_read_the_services_answers() {
         ]
         .map(|(method, path)| (method.to_owned(), path.to_owned()))
     );
-}
-
-#[test]
-fn uptake_posts_the_query_and_waits_up_to_ten_minutes_for_the_answer() {
-    let mut fixture = fixture();
-    serve(&mut fixture, healthy);
-    let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
-    let query = UptakeQuery {
-        tool: UptakeTool::Codegraph,
-        project: Some("conventioner".to_owned()),
-        since: Some("2026-11-14T00:18:18Z".to_owned()),
-        until: None,
-        split: None,
-    };
-
-    assert_eq!(client.uptake(&query), Ok(uptake_answer()));
-
-    let posted = fixture.seen()[1].clone();
-    assert_eq!(
-        (posted.method.as_str(), posted.path.as_str()),
-        ("POST", "/v1/uptake")
-    );
-    assert_eq!(
-        serde_json::from_str::<UptakeQuery>(&posted.body).expect("posted"),
-        query
-    );
-    assert_eq!(UPTAKE_WAIT.as_secs(), 10 * 60);
 }
 
 #[test]

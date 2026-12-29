@@ -73,7 +73,6 @@ fn every_verb_is_in_the_schema_with_its_route() {
     );
     assert_eq!(route(Verb::LeaseStatus), (Method::Get, "/v1/lease/status"));
     assert_eq!(route(Verb::LeaseTake), (Method::Post, "/v1/lease/take"));
-    assert_eq!(route(Verb::Uptake), (Method::Post, "/v1/uptake"));
 }
 
 #[test]
@@ -99,7 +98,6 @@ fn each_request_and_answer_names_its_type_and_every_named_type_is_defined() {
         json!({"$ref": "#/$defs/ReportShowAnswer"})
     );
     for (verb, request, answer) in [
-        ("uptake", Some("UptakeQuery"), "UptakeAnswer"),
         ("lease_status", None, "LeaseStatusAnswer"),
         ("lease_check", None, "LeaseCheckAnswer"),
         ("lease_take", Some("LeaseTakeRequest"), "LeaseAnswer"),
@@ -155,43 +153,6 @@ fn each_request_and_answer_names_its_type_and_every_named_type_is_defined() {
     assert_eq!(
         schema["$defs"]["Activity"]["enum"],
         json!(["busy", "idle", "stalled", "waiting-on-permission", "gone"])
-    );
-    assert_eq!(schema["$defs"]["UptakeTool"]["enum"], json!(["codegraph"]));
-    assert_eq!(
-        schema["$defs"]["UptakePeriod"]["enum"],
-        json!(["before", "after", "all"])
-    );
-    assert_eq!(
-        schema["$defs"]["UptakeArm"]["enum"],
-        json!(["-", "codegraph"])
-    );
-    assert_eq!(
-        keys(&schema["$defs"]["UptakeGroup"]["properties"]),
-        [
-            "role",
-            "period",
-            "arm",
-            "sessions",
-            "read",
-            "missing",
-            "using",
-            "share",
-            "calls",
-            "mcp",
-            "cli",
-            "calls_per_session",
-            "calls_per_using",
-            "first",
-            "after_search",
-            "searches_per_session",
-            "reads_per_session",
-            "end_context",
-            "subagent_calls"
-        ]
-    );
-    assert_eq!(
-        keys(&schema["$defs"]["UptakeStopRule"]["properties"]),
-        ["read", "using", "share", "under_a_third"]
     );
     assert_eq!(
         schema["$defs"]["Life"]["enum"],
@@ -698,7 +659,51 @@ const TYPED_JOBS: &str = "the door's jobs became typed, one branch per kind with
 
 const TYPED_ANSWERS: &str = "door_result's request became any of the door's answers, each of which the door already sent, and the JSON on the wire is the same; teamd and the door are built and restarted together";
 
+const UPTAKE_GONE: &str = "the uptake count and its verb went with the tool it counted, only team called it, and teamd and team are built and restarted together";
+
+const REASON_GONE: &str = "no code gives this reason any more, and a client that meets an id it does not know keeps its class and message";
+
 const INTENDED_BREAKS: &[IntendedBreak] = &[
+    IntendedBreak {
+        line: "the type UptakeQuery was removed",
+        why_it_is_safe: UPTAKE_GONE,
+    },
+    IntendedBreak {
+        line: "the type UptakeTool was removed",
+        why_it_is_safe: UPTAKE_GONE,
+    },
+    IntendedBreak {
+        line: "the type UptakeAnswer was removed",
+        why_it_is_safe: UPTAKE_GONE,
+    },
+    IntendedBreak {
+        line: "the type UptakeGroup was removed",
+        why_it_is_safe: UPTAKE_GONE,
+    },
+    IntendedBreak {
+        line: "the type UptakePeriod was removed",
+        why_it_is_safe: UPTAKE_GONE,
+    },
+    IntendedBreak {
+        line: "the type UptakeArm was removed",
+        why_it_is_safe: UPTAKE_GONE,
+    },
+    IntendedBreak {
+        line: "the type UptakeSpread was removed",
+        why_it_is_safe: UPTAKE_GONE,
+    },
+    IntendedBreak {
+        line: "the type UptakeStopRule was removed",
+        why_it_is_safe: UPTAKE_GONE,
+    },
+    IntendedBreak {
+        line: "the verb uptake was removed",
+        why_it_is_safe: UPTAKE_GONE,
+    },
+    IntendedBreak {
+        line: r#"ErrorBody.reason lost the value "split_outside_window""#,
+        why_it_is_safe: REASON_GONE,
+    },
     IntendedBreak {
         line: r##"DoorJob gained the oneOf branch {"$ref":"#/$defs/ReadSourceJob","type":"object","properties":{"kind":{"type":"string","const":"read-source"}},"required":["kind"]} in an answer"##,
         why_it_is_safe: TYPED_JOBS,

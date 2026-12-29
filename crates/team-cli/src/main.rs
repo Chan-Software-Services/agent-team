@@ -26,7 +26,6 @@ mod render;
 mod report;
 mod sessions;
 mod status;
-mod uptake;
 mod uptime;
 mod word;
 mod zone;
@@ -41,7 +40,7 @@ use std::sync::Arc;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::client::ClientError;
 use team_api::help;
-use team_api::wire::{DigestPost, PostInboxRequest, UptakeQuery, UptakeTool};
+use team_api::wire::{DigestPost, PostInboxRequest};
 use team_cli::{codegraph_mcp, docs_check, mcp, resend};
 use team_model::builtin_servers::Place;
 use team_model::error::{Error, FileAction, PlatformReason};
@@ -53,7 +52,7 @@ use vcs_github::git::SharedPlatform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes, notices and production checks, the queue, findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes, notices and production checks, the queue, findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook that only informs, a launch's rendered config and the link fetcher",
     disable_version_flag = true
 )]
 struct Command {
@@ -86,11 +85,6 @@ enum Group {
     },
     #[command(subcommand, about = "Read the reports sessions sent")]
     Report(ReportCommand),
-    #[command(
-        subcommand,
-        about = "Count how planner, builder and reviewer sessions took up CodeGraph"
-    )]
-    Uptake(UptakeCommand),
     #[command(
         about = "Serve the team's messaging MCP server over stdio for one session",
         after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing.\nA report teamd does not answer with a verdict or a refusal is kept on the server's unanswered list, in memory for the life of the process, and sent again under its id after 1, 2, 4, 8 and 15 seconds, then every 15, while fewer than --resend-for seconds have passed since the call began, a wait cut to the time left; each send waits for teamd's answer the time left, at least 1 second and at most 150; then the answer says it is not recorded yet, and a later call with the same kind and fields sends it again under the same id.\nReads no cancel: a call Claude Code cancels runs its resends on, and when teamd answers within them the report leaves the list, so a later call with the same kind and fields sends it under a new id and it is logged twice.\nWith --project and --worktree, each of which needs the other, a review-ready, a merged-base or a pr first runs the docs_check projects.toml names for the project, read again at each such report, as bash -c in the worktree, for at most 60 seconds, with no stdin and GIT_TERMINAL_PROMPT=0; every other kind, a project with no docs_check and a server with neither option run nothing, and a report still on the unanswered list, sent again with the same kind and fields, is not checked again.\nThe check's exit 0 sends the report; exit 1 with something on its stdout refuses the report, sending nothing, with its stdout and stderr, cut at 8,000 characters.\nAny other end means the check did not run: another exit code, exit 1 with a blank stdout, a signal, the 60 seconds passed, a check that cannot start, a projects.toml that does not read or that holds no such project; the report is sent, and its answer ends with a line saying why the check did not run and, when the command is known, to run it by hand.\nWith --task T0, the load check's, it lists the report tool and refuses every report, sending nothing."
@@ -894,30 +888,6 @@ enum ReportCommand {
     },
 }
 
-#[derive(Debug, Subcommand)]
-enum UptakeCommand {
-    #[command(
-        about = "Print the share of sessions that called CodeGraph, by role, period and arm, and whether the stop rule holds",
-        after_long_help = "Reads teamd's uptake answer: the ledger's planner, builder and reviewer launches from --since, or the first, to before --until, or now, with --project's alone when given, and each launch's transcript.\nGroups them by role, by period (before or after --split, or all with no split) and by arm (codegraph when the launch listed the codegraph toolkit, else -).\nPrints a header line, one row per group, the stop rule's line over the after period's read sessions, or all of them with no split, and a line saying the query calls exclude codegraph sync, status, init and index; first is the first call's position among the session's calls as median/min/max, and - is a rate or value with nothing to count.\nTakes RFC 3339 times with an offset, in whole seconds, and sends them in UTC; refuses another time, exiting 2.\nWrites nothing but stdout.\nRefuses a split not strictly between --since and --until, exiting 1, and exits 75 when no teamd serves the team home."
-    )]
-    Codegraph {
-        #[arg(
-            long,
-            value_name = "PROJECT",
-            help = "Count only launches for this project"
-        )]
-        project: Option<String>,
-        #[arg(long, value_name = "TIME", value_parser = uptake::time, help = "Count launches from this time on")]
-        since: Option<String>,
-        #[arg(long, value_name = "TIME", value_parser = uptake::time, help = "Count launches before this time; now when not given")]
-        until: Option<String>,
-        #[arg(long, value_name = "TIME", value_parser = uptake::time, help = "Split the launches into before and after this time")]
-        split: Option<String>,
-        #[arg(long, help = "Print one JSON object, the API's uptake answer")]
-        json: bool,
-    },
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Adapter {
     Linux,
@@ -1127,23 +1097,6 @@ fn run(
         Group::Report(ReportCommand::Show { task, id, json }) => {
             let platform = platform(os)?;
             let text = report::show(platform.as_ref(), &TaskId::new(task)?, &id, json)?;
-            write_out(out, &text)
-        }
-        Group::Uptake(UptakeCommand::Codegraph {
-            project,
-            since,
-            until,
-            split,
-            json,
-        }) => {
-            let query = UptakeQuery {
-                tool: UptakeTool::Codegraph,
-                project,
-                since,
-                until,
-                split,
-            };
-            let text = uptake::run(platform(os)?.as_ref(), &query, json)?;
             write_out(out, &text)
         }
         Group::CodegraphMcp {
@@ -1672,8 +1625,6 @@ mod tests {
                 &["team", "sessions"],
                 &["team", "report"],
                 &["team", "report", "show"],
-                &["team", "uptake"],
-                &["team", "uptake", "codegraph"],
                 &["team", "mcp"],
                 &["team", "codegraph-mcp"],
                 &["team", "guard"],
@@ -1830,16 +1781,6 @@ mod tests {
             &["team", "fetch", "--install", "--stats"],
             &["team", "fetch", "--install", "--json"],
             &["team", "report", "show", "T1"],
-            &["team", "uptake"],
-            &["team", "uptake", "serena"],
-            &["team", "uptake", "codegraph", "--since", "yesterday"],
-            &[
-                "team",
-                "uptake",
-                "codegraph",
-                "--split",
-                "2026-12-01T00:00:00.5Z",
-            ],
             &["team", "mcp", "--task", "T1"],
             &[
                 "team",
@@ -2449,7 +2390,7 @@ mod tests {
             ("windows", &["team", "sessions"]),
             ("freebsd", &["team", "sessions", "--json"]),
             ("windows", &["team", "report", "show", "T1", "r1"]),
-            ("freebsd", &["team", "uptake", "codegraph", "--json"]),
+            ("freebsd", &["team", "report", "show", "T1", "r1", "--json"]),
             ("windows", &["team", "fetch", "https://example.com/"]),
             ("freebsd", &["team", "fetch", "--capabilities"]),
             (
