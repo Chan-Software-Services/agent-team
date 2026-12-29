@@ -78,13 +78,13 @@ The evidence for the defaults is the plan's deep dive of 2026-11-01: 13 sessions
 `test_gib` rests on six builder sessions of the laptop on 2026-12-13, whose peaks of 0.5 to 1.7 GiB held the session's own 0.3 GiB, and on the 1.7 GB that no `shellcheck` of one script peaked above (`tests/README.md`).
 `cores_overbook` rests on a simulation over a day's recorded runs ([ADR 2026-12-28-runs-wait-for-cores-only-past-twice-what-they-can-get](../docs/adr/2026-12-28-runs-wait-for-cores-only-past-twice-what-they-can-get.md)).
 
-Each machine's values, which the coordinator sets in its `capacity.json`:
+Each machine's values, which the coordinator sets in its `capacity.json`, but for the VPS's, whose file Daniel sets:
 
 | Machine | `full_share` | `reserve_cores` | `cores_overbook` |
 | - | - | - | - |
-| home-pc | the default | the default | 2 |
-| VPS | the default | the cores above the host's limit, and 1 more; raised by hand if the host limits it again | 2 |
-| Laptop | the default | 2 | 2 |
+| home-pc | the default | the default | the default |
+| VPS | the value Daniel set | the cores above the host's limit, and 1 more; raised by hand if the host limits it again | the default |
+| Laptop | the default | 2 | the default |
 
 The host's limit is the figure the host's plan or its notice gives.
 No cap drops by itself when a host limits the machine, by Daniel's decision.
