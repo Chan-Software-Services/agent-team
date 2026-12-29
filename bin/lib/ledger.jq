@@ -1895,10 +1895,10 @@ def checks_from($r; $project):
 # outcome of the latest ci of head on the PR logged after the pass and that catch-up (passed,
 # failed, infrastructure, pending or conflict), waiting when none, and waiting again after a failed
 # one once a builder's done follows it with no pr of the PR at another head between them (the
-# round's answer on the same head: a rerun that passed); since the ts of the latest of the pass,
-# that catch-up, each ci and ci-rerun of head on the PR logged after them (a rerun starts the wait
-# again) and that done; reruns the names of the checks with a ci-rerun of head on the PR, whenever
-# logged, each once, in the order first rerun.
+# round's answer on the same head: a rerun that passed); since the ts of the latest of the review
+# the checks count from, that catch-up, each ci and ci-rerun of head on the PR logged after them (a
+# rerun starts the wait again) and that done; reruns the names of the checks with a ci-rerun of head
+# on the PR, whenever logged, each once, in the order first rerun.
 # URLs compare with a trailing slash aside.
 def project_checks_wait($project):
   . as $events
