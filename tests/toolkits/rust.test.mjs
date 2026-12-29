@@ -1,10 +1,11 @@
 // The rust toolkit as team-worker --toolkit rust loads it: its plugin layout (the manifest, its
 // rust-analyzer language server declared inline as lspServers with exactly the keys and values the
-// toolkit's README and spec give, its two hooks, and no MCP config), its README's "When the
-// coordinator gives it", and its rust-core skill, the only skill of that name in any toolkit or the
-// coordinator's plugin, whose description and size limits, order of sections and rules (the comment
-// ban and the crate root's forbid, with phrases docs/rust-core.md holds too, and the detail levels
-// of a command's help among them) the test holds, against the files alone.
+// toolkit's README and spec give, its two hooks, and no MCP config; rust-lsp.test.mjs runs the
+// server), its README's "When the coordinator gives it", and its rust-core skill, the only skill of
+// that name in any toolkit or the coordinator's plugin, whose description and size limits, order of
+// sections and rules (the comment ban and the crate root's forbid, with phrases docs/rust-core.md
+// holds too, and the detail levels of a command's help among them) the test holds, against the
+// files alone.
 // Its two hooks run as Claude Code runs a plugin's, with the event on stdin: the session-start hook
 // in a copy of the toolkit beside a stub team-capacity, with stub sccache; the post-edit hook with
 // stub cargo binaries, and with the real cargo on a copy of the fixture crate
@@ -41,16 +42,19 @@ const fixture = join(repoRoot, "tests", "toolkits", "fixtures", "rust-crate");
 const channel = readFileSync(join(repoRoot, "rust-toolchain.toml"), "utf8").match(/^channel = "(.*)"$/m)?.[1];
 
 // The language server Claude Code starts for a session that lists the toolkit: navigation only, its
-// pushed diagnostics off and no cargo check of its own, its cargo calls held to two jobs. The config
-// object is strict, an unknown key failing the plugin's load, so the keys are held exactly.
+// pushed diagnostics off and no cargo check of its own, its cargo calls held to two jobs, and its
+// caches filled by the lookup that needs them, not at the start. rust-lsp.mjs runs it, and its own
+// test, rust-lsp.test.mjs, runs that. The config object is strict, an unknown key failing the
+// plugin's load, so the keys are held exactly.
 const languageServer = {
   "rust-analyzer": {
-    command: "rust-analyzer",
+    command: "${CLAUDE_PLUGIN_ROOT}/scripts/rust-lsp.mjs",
     extensionToLanguage: { ".rs": "rust" },
     diagnostics: false,
     startupTimeout: 60000,
+    requestTimeout: 180000,
     env: { CARGO_BUILD_JOBS: "2", RUSTC_WRAPPER: "sccache" },
-    initializationOptions: { checkOnSave: false },
+    initializationOptions: { checkOnSave: false, cachePriming: { enable: false } },
   },
 };
 
@@ -94,8 +98,8 @@ describe("the rust toolkit", () => {
       timeout: 25,
     }] }]);
     assert.deepEqual(readdirSync(join(toolkit, "hooks")), ["hooks.json"]);
-    assert.deepEqual(readdirSync(join(toolkit, "scripts")).sort(), ["rust-diagnostics.mjs", "rust-session"]);
-    accessSync(join(toolkit, "scripts", "rust-session"), constants.X_OK);
+    assert.deepEqual(readdirSync(join(toolkit, "scripts")).sort(), ["rust-diagnostics.mjs", "rust-lsp.mjs", "rust-session"]);
+    for (const script of ["rust-lsp.mjs", "rust-session"]) accessSync(join(toolkit, "scripts", script), constants.X_OK);
     assert.match(manifest.description, /session-start hook/);
     assert.match(manifest.description, /post-edit hook/);
   });
