@@ -2809,10 +2809,11 @@ if [[ $handoff == review ]]; then
 
   # The latest review of the hand-off's project's phase made in that project (project_reviews in
   # bin/lib/ledger.jq), or null: another repository's review is no review of this PR, and another
-  # repository's merge ends no phase of it; and the time of the merge that started the phase.
+  # repository's merge ends no phase of it; and the time of the merge that started the phase. The
+  # review goes to jq as an argument, so without its confirmed list, which can be too long for one.
   latest='' phase_merged=''
   json_vars --ledger latest='phase_start($project) as $k | . as $events
-      | [project_reviews($project)[] | select(. >= $k)] | last | if . == null then null else $events[.] end' \
+      | [project_reviews($project)[] | select(. >= $k)] | last | if . == null then null else $events[.] | del(.confirmed) end' \
     phase_merged='phase_start($project) as $k | if $k == 0 then empty else .[$k - 1].ts end' \
     -- --arg project "$project" <<<"$events"
   if [[ -z $latest ]]; then

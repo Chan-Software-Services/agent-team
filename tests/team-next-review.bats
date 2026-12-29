@@ -71,8 +71,8 @@ launched T7-reviewer c0000001"
     "$(jq -cn --arg h "$sha" --argjson checks "$checks" '{verdict: "pass", head: $h, checks: $checks}')"
 }
 
-@test "a pass that confirms every path of a brief's list of 3000 is logged with each of them" {
-  local record=$TEAM_HOME/tasks/T7/brief-review.json
+@test "a pass that confirms every path of a brief's list of 3000 is logged with each of them, and the PR's next head gets its rereview" {
+  local record=$TEAM_HOME/tasks/T7/brief-review.json fix
   on_github 9 "$sha"
   sends builder pr "url=$url"
   run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
@@ -87,6 +87,14 @@ launched T7-reviewer c0000001"
   jq -c '.outside_scope[] | {path: ., reason: "the renamed export is read here"}' "$record" >"$BATS_TEST_TMPDIR/listed"
   assert_equal "$(wc -l <"$BATS_TEST_TMPDIR/confirmed")" 3000
   cmp "$BATS_TEST_TMPDIR/confirmed" "$BATS_TEST_TMPDIR/listed"
+
+  fix=$(commit two.txt "fix: the failed check")
+  on_github 9 "$fix"
+  sends builder pr "url=$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$output" "already logged pr url=$url head=$fix
+brief $TEAM_HOME/tasks/T7/brief-rereview-2.md
+launched T7-reviewer c0000002"
 }
 
 @test "a reviewer hand-off leaves out the builder's toolkit this checkout no longer has, says so once and carries the other" {
