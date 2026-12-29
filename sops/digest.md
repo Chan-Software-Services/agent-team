@@ -54,7 +54,7 @@ These used to post in `#coordinator` and now reach Daniel only through the diges
 - The resource level's automatic changes: kept in `level.jsonl` and the heartbeat log, and listed under "Usage and warnings" (`sops/resources.md`); the acknowledgement of Daniel's own level word is posted as before.
 - The merged news: `team-merge` posts in the task's thread alone, and the digest lists the merge under "Merged".
 
-What still pings in `#coordinator`: asks, plans, merges ready, interviews, a worker stuck on Daniel, production down, the heartbeat's health alerts, and GitHub offline or refusing the login.
+What still pings in `#coordinator`: asks, plans, interviews, a worker stuck on Daniel, production down, the heartbeat's health alerts, and GitHub offline or refusing the login.
 
 ## The post
 

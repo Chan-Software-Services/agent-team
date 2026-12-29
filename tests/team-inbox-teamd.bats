@@ -35,9 +35,9 @@ setup() {
 }
 
 # A ledger with something of every rule waiting, and some that does not: T3's two open asks (one
-# with its question's message) and its settled one, T5's ask with no thread to link, T4's PR ready
-# to merge, T6's in review, T9's interview, T12's topic, T14's walk with no thread, T15's walk in
-# its conversation, a standing withdrawal of the default word, and closed T11's ask.
+# with its question's message) and its settled one, T5's ask with no thread to link, T4's PR whose
+# review passed and T6's in review, neither of them an item, T9's interview, T12's topic, T14's walk
+# with no thread, T15's walk in its conversation, a standing stop of merges, and closed T11's ask.
 every_rule() {
   opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T3","event":"conversation","conversation":"3333"}' \
@@ -74,17 +74,16 @@ every_rule() {
 # every_items, then the withdrawal's line.
 every_items() {
   cat <<EOF
-- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
-- **2** T5 keep: Keep it? - unblocks 1 (1 task)
-- **3** T3 plan: Approve the plan? <https://discord.com/channels/$INBOX_GUILD/3333/1564000000000000003> - unblocks 1 (1 task)
-- **4** T3 port: Which port? <#3333> - unblocks 1 (1 task)
-- **5** T9 Nine: interview under way <#9999> - unblocks 1 (1 task)
-- **6** T14 Fourteen: walk under way - unblocks 1 (1 task)
-- **7** T15 Fifteen: walk under way <#1515> - unblocks 1 (1 task)
-- **8** T12 Twelve: topic under way <#1212> - unblocks 0
+- **1** T5 keep: Keep it? - unblocks 1 (1 task)
+- **2** T3 plan: Approve the plan? <https://discord.com/channels/$INBOX_GUILD/3333/1564000000000000003> - unblocks 1 (1 task)
+- **3** T3 port: Which port? <#3333> - unblocks 1 (1 task)
+- **4** T9 Nine: interview under way <#9999> - unblocks 1 (1 task)
+- **5** T14 Fourteen: walk under way - unblocks 1 (1 task)
+- **6** T15 Fifteen: walk under way <#1515> - unblocks 1 (1 task)
+- **7** T12 Twelve: topic under way <#1212> - unblocks 0
 EOF
 }
-EVERY_WITHDRAWAL="-# Default merge word withdrawn for project proj since <https://discord.com/channels/$INBOX_GUILD/1562486564871995482/1564100000000000001>"
+EVERY_WITHDRAWAL="-# Merges stopped for project proj since <https://discord.com/channels/$INBOX_GUILD/1562486564871995482/1564100000000000001>"
 
 # Each candidate's line, numbered in its rank order, from inbox-rules' answer in $output:
 # "- **<n>** <text> <<link>> - unblocks <sum> (<parts>)", or "-# <text> <<link>>" for a withdrawal.
@@ -106,8 +105,7 @@ candidate_lines() {
   assert_equal "$stderr" ""
   # One JSON array on one line.
   assert_equal "$(wc -l <<<"$output")" 1
-  assert_equal "$(jq -r 'map(.key) | join("\n")' <<<"$output")" "pr https://github.com/owner/proj/pull/4
-ask T5 keep 2026-10-01T09:00:00Z
+  assert_equal "$(jq -r 'map(.key) | join("\n")' <<<"$output")" "ask T5 keep 2026-10-01T09:00:00Z
 ask T3 plan 2026-10-01T11:00:00Z
 ask T3 port 2026-10-01T11:00:00Z
 interview T9 9999
@@ -118,8 +116,7 @@ withdrawal T4 2026-10-01T11:00:00Z"
   assert_equal "$(candidate_lines)" "$(every_items)
 $EVERY_WITHDRAWAL"
   assert_equal "$(jq -c 'map([.rule, .item, .name])[]' <<<"$output")" \
-    '["merge-ready","request/pr/https://github.com/owner/proj/pull/4","pr T4 https://github.com/owner/proj/pull/4 at abc1234"]
-["ask","request/T5/keep/2026-10-01T09:00:00Z","ask T5 keep"]
+    '["ask","request/T5/keep/2026-10-01T09:00:00Z","ask T5 keep"]
 ["ask","request/T3/plan/2026-10-01T11:00:00Z","ask T3 plan"]
 ["ask","request/T3/port/2026-10-01T11:00:00Z","ask T3 port"]
 ["interview","request/interview/T9/9999","interview T9 9999"]
@@ -129,8 +126,7 @@ $EVERY_WITHDRAWAL"
 ["withdrawal",null,null]'
   # Each names its task, when it began and what its answer unblocks.
   assert_equal "$(jq -c '.[] | select(.rule != "withdrawal") | [.task, .since, .unblocks]' <<<"$output")" \
-    '["T4","2026-10-01T11:00:00Z",{"tasks":1,"tickets":0,"prs":1}]
-["T5","2026-10-01T09:00:00Z",{"tasks":1,"tickets":0,"prs":0}]
+    '["T5","2026-10-01T09:00:00Z",{"tasks":1,"tickets":0,"prs":0}]
 ["T3","2026-10-01T11:00:00Z",{"tasks":1,"tickets":0,"prs":0}]
 ["T3","2026-10-01T11:00:00Z",{"tasks":1,"tickets":0,"prs":0}]
 ["T9","2026-10-01T11:00:00Z",{"tasks":1,"tickets":0,"prs":0}]
@@ -141,7 +137,7 @@ $EVERY_WITHDRAWAL"
     '["T4","2026-10-01T11:00:00Z",{"tasks":0,"tickets":0,"prs":0}]'
 }
 
-@test "inbox-rules answers from the lines of the open tasks and of a closed one that withdrew the default word" {
+@test "inbox-rules answers from the lines of the open tasks and of a closed one that stopped merges" {
   {
     opened T3 "Three"
     opened T11 "Eleven"
@@ -158,15 +154,15 @@ $EVERY_WITHDRAWAL"
   run_bin -0 --separate-stderr lib/inbox-rules
   assert_equal "$stderr" ""
   assert_equal "$(jq -c '.[] | [.rule, .key, .text]' <<<"$output")" '["ask","ask T3 plan 2026-10-01T11:00:00Z","T3 plan: Approve the plan?"]
-["withdrawal","withdrawal T21 2026-10-01T11:00:00Z","Default merge word withdrawn for project proj since message 1564100000000000001 in"]'
+["withdrawal","withdrawal T21 2026-10-01T11:00:00Z","Merges stopped for project proj since message 1564100000000000001 in"]'
 }
 
-@test "inbox-rules and the team-tickets it runs for seven tasks read the ledger once between them" {
+@test "inbox-rules and the team-tickets it runs for six tasks read the ledger once between them" {
   every_rule
   count_ledger_reads
   run_bin -0 --separate-stderr lib/inbox-rules
   assert_equal "$stderr" ""
-  assert_equal "$(jq '[.[] | select(.rule != "withdrawal") | .task] | unique | length' <<<"$output")" 7
+  assert_equal "$(jq '[.[] | select(.rule != "withdrawal") | .task] | unique | length' <<<"$output")" 6
   assert_equal "$(ledger_reads inbox-rules team-tickets)" 1
 }
 
@@ -185,16 +181,13 @@ $EVERY_WITHDRAWAL"
   assert_equal "$(lifecycle_folds)" "$before"
 }
 
-@test "a registry inbox-rules cannot read is named when the ledger shows it was needed, and not otherwise" {
+@test "inbox-rules reads no registry, whatever approval an open PR's plan has" {
   every_rule
+  log_events '{"task":"T4","event":"plan-approved","by":"coordinator","plan":{}}'
   rm "$TEAM_HOME/projects.toml"
   run_bin -0 --separate-stderr lib/inbox-rules
   assert_equal "$stderr" ""
-  assert_equal "$(jq -r '.[0].key' <<<"$output")" "pr https://github.com/owner/proj/pull/4"
-  log_events '{"task":"T4","event":"plan-approved","by":"coordinator","plan":{}}'
-  run_bin -0 --separate-stderr lib/inbox-rules
-  assert_equal "$stderr" "inbox-rules: lists every PR ready to merge, the default word aside, since the registry cannot be read: team project: no registry at $TEAM_HOME/projects.toml"
-  assert_equal "$(jq -r '.[0].key' <<<"$output")" "pr https://github.com/owner/proj/pull/4"
+  assert_equal "$(jq -r '.[0].key' <<<"$output")" "ask T5 keep 2026-10-01T09:00:00Z"
 }
 
 @test "a ledger whose last line is cut gives the candidates of the lines before it" {
@@ -232,7 +225,7 @@ $EVERY_WITHDRAWAL"
   assert_equal "$(inbox_calls)" ""
   assert_equal "$(jq -c '.[] | select(.key | startswith("ask T3 plan") or startswith("withdrawal")) | [.text, .link]' <<<"$output")" \
     '["T3 plan: Approve the plan?","#3333"]
-["Default merge word withdrawn for project proj since message 1564100000000000001 in","#1562486564871995482"]'
+["Merges stopped for project proj since message 1564100000000000001 in","#1562486564871995482"]'
 }
 
 @test "inbox-rules with nothing waiting prints an empty array, and takes no argument" {
@@ -257,7 +250,7 @@ $EVERY_WITHDRAWAL"
   keep_guild
   every_rule
   run_bin -0 --separate-stderr team inbox
-  assert_equal "$output" "wrote waiting.md: 8 items"
+  assert_equal "$output" "wrote waiting.md: 7 items"
   assert_equal "$stderr" ""
   local listed
   listed="**Waiting on you**
@@ -268,26 +261,26 @@ $EVERY_WITHDRAWAL"
   [[ ! -e $TEAM_HOME/waiting.json ]]
   run_bin -0 --separate-stderr team inbox --lines
   assert_equal "$output" "$listed"
-  assert_equal "$(grep -c '^- \*\*' <<<"$output")" 8
+  assert_equal "$(grep -c '^- \*\*' <<<"$output")" 7
   assert_equal "$(grep -Fx -- "$RANKED" <<<"$output")" "$RANKED"
   # Each derived item is a request teamd opened, and every listed item took its number once.
   assert_equal "$(jq -r 'select(.event == "item-opened") | .rule' "$TEAM_HOME/ledger.jsonl" | sort | tr '\n' ' ')" \
-    "interview merge-ready topic walk walk "
+    "interview topic walk walk "
   assert_equal "$(jq -r 'select(.event == "item-numbered") | .number' "$TEAM_HOME/ledger.jsonl" | tr '\n' ' ')" \
-    "1 2 3 4 5 6 7 8 "
+    "1 2 3 4 5 6 7 "
 }
 
 @test "team inbox --item names an item by its kind, and refuses a number no item holds" {
   every_rule
   run_bin -0 team inbox --item 1
-  assert_equal "$output" "pr T4 https://github.com/owner/proj/pull/4 at abc1234"
-  run_bin -0 team inbox --item 5
+  assert_equal "$output" "ask T5 keep"
+  run_bin -0 team inbox --item 4
   assert_equal "$output" "interview T9 9999"
-  run_bin -0 team inbox --item 8
+  run_bin -0 team inbox --item 7
   assert_equal "$output" "interview T12 1212"
-  run_bin -1 --separate-stderr team inbox --item 9
+  run_bin -1 --separate-stderr team inbox --item 8
   assert_equal "$output" ""
-  assert_equal "$stderr" "no item 9 waits; the list holds 1, 2, 3, 4, 5, 6, 7 and 8"
+  assert_equal "$stderr" "no item 8 waits; the list holds 1, 2, 3, 4, 5, 6 and 7"
 }
 
 @test "team inbox --json prints teamd's answer: each item with its number, line and name, the withdrawals, and the ranking line" {
@@ -295,29 +288,30 @@ $EVERY_WITHDRAWAL"
   run_bin -0 --separate-stderr team inbox --json
   assert_equal "$stderr" ""
   assert_equal "$(jq -c '.items[0] | [.number, .rule, .item, .name, .line]' <<<"$output")" \
-    '[1,"merge-ready","request/pr/https://github.com/owner/proj/pull/4","pr T4 https://github.com/owner/proj/pull/4 at abc1234","- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)"]'
+    '[1,"ask","request/T5/keep/2026-10-01T09:00:00Z","ask T5 keep","- **1** T5 keep: Keep it? - unblocks 1 (1 task)"]'
   assert_equal "$(jq -r '.ranking' <<<"$output")" "$RANKED"
   assert_equal "$(jq -r '.withdrawals[].line' <<<"$output")" \
-    "-# Default merge word withdrawn for project proj since message 1564100000000000001 in <#1562486564871995482>"
+    "-# Merges stopped for project proj since message 1564100000000000001 in <#1562486564871995482>"
   assert_equal "$(jq -c '[.owes, .as_of, .failure]' <<<"$output")" '[[],null,null]'
 }
 
 @test "team inbox --adopt numbers each listed item as the left waiting.json did and deletes it, and a rerun with no file does nothing" {
   every_rule
-  # The waiting.json an older team inbox left, which numbered T4's PR 12 and the rest 2 to 8.
+  # The waiting.json an older team inbox left, which numbered T4's PR 1, no item now, T5's ask 12
+  # and the rest 3 to 8.
   jq -n '{schema: "team-waiting/1", items: ([
       "pr https://github.com/owner/proj/pull/4", "ask T5 keep 2026-10-01T09:00:00Z",
       "ask T3 plan 2026-10-01T11:00:00Z", "ask T3 port 2026-10-01T11:00:00Z", "interview T9 9999",
       "walk T14 2026-10-01T11:00:00Z", "walk T15 2026-10-01T11:00:00Z", "interview T12 1212"]
-    | to_entries | map({n: (if .key == 0 then 12 else .key + 1 end), key: .value}))}' >"$TEAM_HOME/waiting.json"
+    | to_entries | map({n: (if .key == 1 then 12 else .key + 1 end), key: .value}))}' >"$TEAM_HOME/waiting.json"
   run_bin -0 --separate-stderr team inbox --adopt
-  assert_equal "${lines[0]}" "adopted 12 for request/pr/https://github.com/owner/proj/pull/4"
-  assert_equal "$(grep -c '^adopted ' <<<"$output")" 8
-  assert_equal "${lines[8]}" "wrote waiting.md: 8 items"
+  assert_equal "${lines[0]}" "adopted 12 for request/T5/keep/2026-10-01T09:00:00Z"
+  assert_equal "$(grep -c '^adopted ' <<<"$output")" 7
+  assert_equal "${lines[7]}" "wrote waiting.md: 7 items"
   [[ ! -e $TEAM_HOME/waiting.json ]]
-  grep -qF -- "- **12** T4 Four: ready to merge" "$TEAM_HOME/waiting.md"
+  grep -qF -- "- **12** T5 keep: Keep it?" "$TEAM_HOME/waiting.md"
   run_bin -0 team inbox --item 12
-  assert_equal "$output" "pr T4 https://github.com/owner/proj/pull/4 at abc1234"
+  assert_equal "$output" "ask T5 keep"
   lines_before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   run_bin -0 team inbox --adopt
   assert_equal "$output" "no waiting.json is left to adopt"

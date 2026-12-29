@@ -19,11 +19,11 @@ const RESERVED: &[(&str, &str)] = &[
     ),
     (
         "task",
-        "the default merge word's withdrawals, whose scope=task is the task they are logged under",
+        "the stops of merges, whose scope=task is the task they are logged under",
     ),
     (
         "all",
-        "the default merge word's withdrawals, whose scope=all is every project",
+        "the stops of merges, whose scope=all is every project",
     ),
     (
         "own",
@@ -66,7 +66,7 @@ const PROJECT_OPTIONAL: &[&str] = &[
 const RETIRED: &[(&str, &str)] = &[
     (
         "merge_with_plan",
-        "retired by T276, since the approved plan is every project's merge word: remove the key",
+        "retired by T276, since a PR merges once its gates pass: remove the key",
     ),
     (
         "models",

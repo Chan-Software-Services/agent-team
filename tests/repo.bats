@@ -6731,13 +6731,13 @@ gotchas_problems() {
   assert_equal "$output" ""
 }
 
-# The templates in templates/briefs/ (not the partials in its directories) but ops whose ## Rules
-# section lacks the gotchas line, read from the code checkout, one per line: briefs_without_gotchas
-# <dir>
+# The templates in templates/briefs/ (not the partials: those in its directories, and guards.md)
+# but ops whose ## Rules section lacks the gotchas line, read from the code checkout, one per line:
+# briefs_without_gotchas <dir>
 briefs_without_gotchas() {
   local file
   for file in "$1"/*.md; do
-    [[ $(basename "$file") != ops.md ]] || continue
+    [[ $(basename "$file") != @(ops|guards).md ]] || continue
     awk '/^## / { rules = ($0 == "## Rules") }
       rules && $0 == "Read `{{team_code}}/sops/platform-gotchas.md` before your first command." { found = 1 }
       END { exit !found }' "$file" || basename "$file"
@@ -6824,7 +6824,7 @@ briefs_without_gotchas() {
 }
 
 # The assistant's read session reads production, so its launcher, its settings and its role
-# prompt come back for Daniel's per-head word as the assistant's own do.
+# prompt are named to Daniel in the post on the merge, as the assistant's own are.
 @test "the assistant's read session's launcher, settings and role prompt are guardrails" {
   local path patterns
   patterns=$(sed -n 's/^guardrails@own //p' "$REPO_ROOT/bin/lib/guarded")
@@ -6836,7 +6836,7 @@ briefs_without_gotchas() {
 
 # A builder, planner or reviewer refused with no allowed way named takes only a way of
 # sops/denials.md: each of their denial sections points at it, and the short list holds it, so a
-# change to what they may take comes back for Daniel's per-head word (T955).
+# change to what they may take is named to Daniel in the post on the merge (T955).
 @test "the builder's, planner's and reviewer's denial sections name sops/denials.md, which has its four sections and is a guardrail" {
   local role section patterns
   for role in builder planner reviewer; do
