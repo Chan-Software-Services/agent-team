@@ -1598,13 +1598,15 @@ skill_step() { # <skill> <n>
   # it through its report tool, the topic session, which has none, sends it as a message line, and
   # the read session reports to the assistant, as READ, and parks nothing as it has no task. The
   # builder, the planner and the reviewer also take the standing ways of sops/denials.md (T955), so
-  # their sentence and the one after it name those too.
-  local report="When a \`command-guard\` or \`scratch-only-edits\` refusal names an allowed way, take it and go on, and still report \`allowed-way\` with the refusal and the way you took, which parks nothing; any other refusal is as above."
+  # their sentence and the one after it name those too. ops and the read session load no
+  # command-guard, so theirs name the scratch hook alone.
+  local report="When a \`scratch-only-edits\` refusal names an allowed way, take it and go on, and still report \`allowed-way\` with the refusal and the way you took, which parks nothing; any other refusal is as above."
   local standing="When a \`command-guard\` or \`scratch-only-edits\` refusal, or \`~/agent-team/sops/denials.md\` for any refusal, names an allowed way, take it and report \`allowed-way\` with the refusal and the way, which parks nothing; else as above."
   local never="Never reach the same result a way neither names (command, tool or path): a denial is the team's guardrail, only Daniel lifts it."
   local sentence="When a \`command-guard\` or \`scratch-only-edits\` refusal names an allowed way, take it and go on, and still send \`T<n> BLOCKED <that hook> <its reason>; took its allowed way\`, optionally followed by the way you took in parentheses, which parks nothing; any other refusal is as above."
   local read_sentence=${sentence/'T<n> BLOCKED'/READ BLOCKED} role want carriers=()
   read_sentence=${read_sentence/', which parks nothing'/}
+  read_sentence=${read_sentence/'`command-guard` or '/}
   while read -r role; do
     if section "$role" 'When something is denied' | grep -F 'allowed way' >/dev/null; then carriers+=("$role"); fi
   done < <(roles | grep -vx coordinator)
