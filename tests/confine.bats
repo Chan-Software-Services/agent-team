@@ -1460,7 +1460,7 @@ $SFILE"
     dir "$HOME/.local/state/agent-team/capacity" file "$HOME/.local/state/agent-team/stacks.lock" \
     file "$HOME/.local/state/agent-team/capacity.lock" file "$HOME/.local/state/agent-team/heavy.lock" \
     dir "$HOME/.cache/agent-team/sessions/$TASK/${SDIR##*/}")]"
-  assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 13
+  assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 12
   # Today's write, with no --role, has none of the three keys and no Chrome server, which a
   # second write takes away.
   session_dir
