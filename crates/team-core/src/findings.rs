@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use team_model::error::{Error, ItemReason};
 use team_model::event::{Event, EventKind, FindingFate, FindingNote, ProposalKind};
 use team_model::finding::{self, FindingInput, FindingState};
-use team_model::ids::{BodyHash, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
+use team_model::ids::{BodyHash, FindingId, ProposalId, TEAM_TASK, TaskId, Ts, slug};
 use team_model::proposal::ProposalState;
 use team_model::registry::Triage;
 
@@ -28,6 +28,7 @@ struct Facts {
     user: bool,
     fate: Option<FindingFate>,
     ended: Option<Ts>,
+    pattern: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +126,7 @@ pub struct Listed {
     pub proposal: Option<ProposalId>,
     pub fate: Option<FindingFate>,
     pub ended: Option<Ts>,
+    pub pattern: Option<String>,
 }
 
 impl Findings {
@@ -163,19 +165,21 @@ impl Findings {
                     user: recorded.user == Some(true),
                     fate: None,
                     ended: None,
+                    pattern: None,
                 },
             );
             return;
         }
-        let fate = if let EventKind::FindingTriaged(triaged) = &event.kind {
-            Some(triaged.fate)
+        let (fate, pattern) = if let EventKind::FindingTriaged(triaged) = &event.kind {
+            (Some(triaged.fate), triaged.pattern.clone())
         } else if let EventKind::FindingExpired(_) = &event.kind {
-            None
+            (None, None)
         } else {
             return;
         };
         if let Some(facts) = self.facts.get_mut(finding) {
             facts.fate = fate;
+            facts.pattern = pattern;
             facts.ended = Some(event.ts.clone());
         }
     }
@@ -218,6 +222,7 @@ impl Findings {
                     proposal: known.proposal.clone(),
                     fate: facts.fate,
                     ended: facts.ended.clone(),
+                    pattern: facts.pattern.clone(),
                 })
             })
             .collect()
@@ -919,6 +924,7 @@ pub fn triage(
     finding: &FindingId,
     fate: FindingFate,
     proposal: Option<&ProposalId>,
+    pattern: Option<&str>,
     at: &Ts,
 ) -> Result<Value, Error> {
     let input = match fate {
@@ -936,6 +942,24 @@ pub fn triage(
         "ts": at, "task": task, "event": "finding-triaged", "finding": finding,
         "fate": fate.as_str(),
     });
+    if let Some(pattern) = pattern {
+        match fate {
+            FindingFate::Patch => {}
+            FindingFate::Design | FindingFate::Drop => {
+                return Err(refused(
+                    "only a finding kept as patch has a pattern".to_owned(),
+                ));
+            }
+        }
+        if !slug(pattern) {
+            return Err(refused(format!(
+                "a pattern is a slug of lower-case letters, digits and hyphens, not '{pattern}'"
+            )));
+        }
+        if let Some(object) = event.as_object_mut() {
+            object.insert("pattern".to_owned(), json!(pattern));
+        }
+    }
     match (fate, proposal) {
         (FindingFate::Drop, None) => {}
         (FindingFate::Drop, Some(_)) => {

@@ -34,6 +34,7 @@ pub enum Change {
         finding: FindingId,
         fate: FindingFate,
         proposal: Option<ProposalId>,
+        pattern: Option<String>,
     },
     List,
     Look(String),
@@ -120,6 +121,7 @@ pub async fn triage(
         finding,
         fate,
         proposal,
+        pattern: request.pattern,
     };
     match run(&shared, change).await? {
         Changed::Triaged(line) => Ok(FindingsTriageAnswer { line }),
@@ -308,8 +310,16 @@ pub fn changed(
             finding,
             fate,
             proposal,
+            pattern,
         } => {
-            let event = findings::triage(writer.replay(), &finding, fate, proposal.as_ref(), &at)?;
+            let event = findings::triage(
+                writer.replay(),
+                &finding,
+                fate,
+                proposal.as_ref(),
+                pattern.as_deref(),
+                &at,
+            )?;
             writer.append_all_unless_gone(platform, &batch(&[event]), &|| false)?;
             Ok(Changed::Triaged(match (fate, proposal) {
                 (FindingFate::Drop, _) | (_, None) => format!("let go finding {finding}"),
@@ -414,6 +424,7 @@ fn listed(platform: &dyn Platform, writer: &Writer) -> Vec<FindingListed> {
                 project: replay.queue.project(kept_in).map(str::to_owned),
                 fate: found.fate.map(|fate| fate.as_str().to_owned()),
                 ended: found.ended.as_ref().map(ToString::to_string),
+                pattern: found.pattern.clone(),
                 head: noted.as_ref().and_then(|noted| noted.head.clone()),
                 text: noted.map(|noted| noted.text),
             }

@@ -1305,6 +1305,7 @@ events! {
         finding: FindingId = "finding",
         fate: FindingFate = "fate",
         proposal: Option<ProposalId> = "proposal",
+        pattern: Option<String> = "pattern",
         note: Option<String> = "note",
     },
     FindingExpired = "finding-expired" {

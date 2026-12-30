@@ -919,6 +919,7 @@ fn triage_keeps_a_finding_in_a_proposal_or_lets_it_go_once() {
         &three,
         FindingFate::Design,
         Some(&notes),
+        None,
         &ts(NOW),
     )
     .expect("kept");
@@ -928,8 +929,15 @@ fn triage_keeps_a_finding_in_a_proposal_or_lets_it_go_once() {
             "fate": "design", "proposal": "proj-t7-review-notes"})
     );
     ledger.line(&kept);
-    let dropped =
-        findings::triage(&ledger.replay, &five, FindingFate::Drop, None, &ts(NOW)).expect("let go");
+    let dropped = findings::triage(
+        &ledger.replay,
+        &five,
+        FindingFate::Drop,
+        None,
+        None,
+        &ts(NOW),
+    )
+    .expect("let go");
     assert_eq!(
         dropped,
         json!({"ts": NOW, "task": "T7", "event": "finding-triaged", "finding": five, "fate": "drop"})
@@ -945,7 +953,7 @@ fn triage_keeps_a_finding_in_a_proposal_or_lets_it_go_once() {
     );
     assert_eq!(ledger.bad(), Vec::<String>::new());
     let refused = |finding: &FindingId, fate, proposal: Option<&ProposalId>| {
-        findings::triage(&ledger.replay, finding, fate, proposal, &ts(NOW))
+        findings::triage(&ledger.replay, finding, fate, proposal, None, &ts(NOW))
             .expect_err("refused")
             .to_string()
     };
@@ -960,13 +968,72 @@ fn triage_keeps_a_finding_in_a_proposal_or_lets_it_go_once() {
 }
 
 #[test]
+fn a_patch_may_name_a_pattern_and_no_other_fate_may() {
+    let mut ledger = Ledger::new();
+    recorded_pending(&mut ledger);
+    let three = finding(&format!("T7/{AT}/3"));
+    let notes = proposal("proj-t7-review-notes");
+    let refused = |fate, proposal: Option<&ProposalId>, pattern: &str| {
+        findings::triage(
+            &ledger.replay,
+            &three,
+            fate,
+            proposal,
+            Some(pattern),
+            &ts(NOW),
+        )
+        .expect_err("refused")
+        .to_string()
+    };
+    for (fate, proposal) in [
+        (FindingFate::Design, Some(&notes)),
+        (FindingFate::Drop, None),
+    ] {
+        assert_eq!(
+            refused(fate, proposal, "lost-wake"),
+            "only a finding kept as patch has a pattern"
+        );
+    }
+    for slug in ["", "Lost-wake", "lost wake", "lost_wake", "-lost", "a/b"] {
+        assert_eq!(
+            refused(FindingFate::Patch, Some(&notes), slug),
+            format!("a pattern is a slug of lower-case letters, digits and hyphens, not '{slug}'")
+        );
+    }
+    let kept = findings::triage(
+        &ledger.replay,
+        &three,
+        FindingFate::Patch,
+        Some(&notes),
+        Some("lost-wake"),
+        &ts(NOW),
+    )
+    .expect("kept");
+    assert_eq!(
+        kept,
+        json!({"ts": NOW, "task": "T7", "event": "finding-triaged", "finding": three,
+            "fate": "patch", "proposal": "proj-t7-review-notes", "pattern": "lost-wake"})
+    );
+    ledger.line(&kept);
+    assert_eq!(ledger.bad(), Vec::<String>::new());
+    let listed = ledger.replay.findings.listed();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|found| found.pattern.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("lost-wake"), None]
+    );
+}
+
+#[test]
 fn triage_refuses_a_fate_without_its_proposal_and_a_proposal_that_holds_no_finding() {
     let mut ledger = Ledger::new();
     recorded_pending(&mut ledger);
     let three = finding(&format!("T7/{AT}/3"));
     let notes = proposal("proj-t7-review-notes");
     let refused = |ledger: &Ledger, fate, proposal: Option<&ProposalId>| {
-        findings::triage(&ledger.replay, &three, fate, proposal, &ts(NOW))
+        findings::triage(&ledger.replay, &three, fate, proposal, None, &ts(NOW))
             .expect_err("refused")
             .to_string()
     };
@@ -1042,6 +1109,7 @@ fn a_kept_finding_holds_its_proposal_and_one_let_go_with_the_rest_expired_drops_
         &three,
         FindingFate::Patch,
         Some(&proposal("proj-t7-review-notes")),
+        None,
         &ts(NOW),
     )
     .expect("kept");
@@ -1052,8 +1120,15 @@ fn a_kept_finding_holds_its_proposal_and_one_let_go_with_the_rest_expired_drops_
 
     let mut ledger = Ledger::new();
     recorded_pending(&mut ledger);
-    let gone = findings::triage(&ledger.replay, &three, FindingFate::Drop, None, &ts(NOW))
-        .expect("let go");
+    let gone = findings::triage(
+        &ledger.replay,
+        &three,
+        FindingFate::Drop,
+        None,
+        None,
+        &ts(NOW),
+    )
+    .expect("let go");
     ledger.line(&gone);
     let due = findings::expiries(&ledger.replay, at("2026-12-01T00:00:00Z")).expect("expiries");
     assert_eq!(

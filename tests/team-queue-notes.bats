@@ -285,6 +285,24 @@ T7/$at/7 pending (before) in proj-t7-review-notes: \`path:1\` - **note**, scope 
   run_bin -2 team findings triage "T7/$at/7" drop proj-t7-review-notes
 }
 
+@test "triage names a patch's pattern, which list shows, and refuses one of another fate or of no slug" {
+  reviewed T7 "$at" pass "$head" '{"change": [3, 5]}'
+  run_bin -0 team findings record T7 proj "$at" "$review"
+  run_bin -0 team findings triage "T7/$at/3" patch proj-t7-review-notes --pattern lost-wake
+  assert_equal "$(jq -r 'select(.event == "finding-triaged") | .pattern' "$TEAM_HOME/ledger.jsonl")" lost-wake
+  local state
+  state=$(records_state)
+  run_bin -1 --separate-stderr team findings triage "T7/$at/5" patch proj-t7-review-notes --pattern 'Lost wake'
+  assert_equal "$stderr" "a pattern is a slug of lower-case letters, digits and hyphens, not 'Lost wake'"
+  run_bin -2 team findings triage "T7/$at/5" drop --pattern lost-wake
+  run_bin -2 team findings triage "T7/$at/5" design proj-t7-review-notes --pattern lost-wake
+  assert_equal "$(records_state)" "$state"
+  run_bin -0 team findings list
+  assert_line --index 0 "T7/$at/3 kept as patch (change) in proj-t7-review-notes, pattern lost-wake: **note**, scope \`change\`: \`bin/a:1\`, the first line of three."
+  run_bin -0 team findings list --json
+  assert_equal "$(jq -r 'map(.pattern // "-") | join(" ")' <<<"$output")" "lost-wake -"
+}
+
 @test "record refuses a review the ledger does not hold, an unknown project and a task never opened, writing nothing" {
   reviewed T7 "$at" pass "$head" '{"change": [3]}'
   reviewed T8 "$at" pass "$head" '{"change": [3]}'

@@ -94,6 +94,12 @@ pub enum Fate {
     Patch {
         #[arg(value_name = "PROPOSAL", value_parser = proposal, help = "The proposal that carries it")]
         proposal: ProposalId,
+        #[arg(
+            long,
+            value_name = "SLUG",
+            help = "The kind of code problem it shows, which the looks count across tasks"
+        )]
+        pattern: Option<String>,
     },
     #[command(
         about = "Keep it as a design change, in a proposal",
@@ -147,15 +153,16 @@ pub fn run(platform: &dyn Platform, command: Command) -> Result<String, ClientEr
                 .collect())
         }
         Command::Triage { finding, fate } => {
-            let (fate, proposal) = match fate {
-                Fate::Patch { proposal } => (FindingsFate::Patch, Some(proposal)),
-                Fate::Design { proposal } => (FindingsFate::Design, Some(proposal)),
-                Fate::Drop => (FindingsFate::Drop, None),
+            let (fate, proposal, pattern) = match fate {
+                Fate::Patch { proposal, pattern } => (FindingsFate::Patch, Some(proposal), pattern),
+                Fate::Design { proposal } => (FindingsFate::Design, Some(proposal), None),
+                Fate::Drop => (FindingsFate::Drop, None, None),
             };
             let request = FindingsTriageRequest {
                 finding: finding.to_string(),
                 fate,
                 proposal: proposal.map(|proposal| proposal.to_string()),
+                pattern,
             };
             Ok(format!(
                 "{}\n",
@@ -311,8 +318,13 @@ fn line(found: &FindingListed) -> String {
         .unwrap_or_default();
     let place = found.proposal.as_ref().unwrap_or(&found.recorded_in);
     let text = found.text.as_deref().unwrap_or("its text is in the review");
+    let pattern = found
+        .pattern
+        .as_ref()
+        .map(|pattern| format!(", pattern {pattern}"))
+        .unwrap_or_default();
     format!(
-        "{} {}{fate} ({scope}) in {place}: {text}\n",
+        "{} {}{fate} ({scope}) in {place}{pattern}: {text}\n",
         found.finding, found.state
     )
 }

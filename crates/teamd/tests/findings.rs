@@ -317,6 +317,7 @@ fn triage_gives_a_finding_its_fate_once_and_the_list_shows_it() {
             finding: format!("T7/{AT}/{finding}"),
             fate,
             proposal: proposal.map(str::to_owned),
+            pattern: None,
         })
     };
     assert_eq!(
@@ -444,6 +445,7 @@ fn record_and_triage_are_refused_off_the_lease_and_while_it_cannot_be_read() {
             finding: format!("T7/{AT}/3"),
             fate: FindingsFate::Drop,
             proposal: None,
+            pattern: None,
         })
         .expect_err("refused")
         .to_string();

@@ -2542,9 +2542,15 @@ const KINDS: &[KindSpec] = &[
             ("finding", FieldType::String),
             ("fate", FieldType::OneOf(&["patch", "design", "drop"])),
         ],
-        optional: &[("proposal", FieldType::String)],
+        optional: &[
+            ("proposal", FieldType::String),
+            ("pattern", FieldType::String),
+        ],
         field_writers: &[],
-        field_when: &[("proposal", &[("fate", &["patch", "design"])])],
+        field_when: &[
+            ("proposal", &[("fate", &["patch", "design"])]),
+            ("pattern", &[("fate", &["patch"])]),
+        ],
         one_of: &[],
     },
     KindSpec {

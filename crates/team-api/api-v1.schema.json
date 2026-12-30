@@ -5550,6 +5550,12 @@
             "string",
             "null"
           ]
+        },
+        "pattern": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -5647,6 +5653,12 @@
           ]
         },
         "ended": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pattern": {
           "type": [
             "string",
             "null"

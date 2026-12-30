@@ -1,3 +1,11 @@
+mod check;
+mod list;
+mod patterns;
+
+pub use check::{CauseFault, LookProblem, RowFault, SMALL_CAUSE_NOTES, SearchFault, check};
+pub use list::{EXPIRED_UNLOOKED_DAYS, list};
+pub use patterns::{COUNTED_DAYS, DUE_TASKS};
+
 use team_model::event::ProposalKind;
 use team_model::finding::FindingState;
 use team_model::ids::{ProposalId, TaskId, Ts};
@@ -5,6 +13,7 @@ use team_model::proposal::ProposalState;
 
 use super::audits::{Audit, on_path};
 use super::{Condition, facts, met};
+use crate::findings::Listed;
 use crate::replay::Replay;
 
 const LOOK_PATH: &str = "notes-look";
@@ -28,8 +37,8 @@ pub(crate) fn on_look_path(replay: &Replay, task: &TaskId) -> bool {
 }
 
 #[must_use]
-pub fn look(replay: &Replay, project: &str) -> Look {
-    let reviews: Vec<Ts> = replay
+fn pending(replay: &Replay, project: &str) -> Vec<Listed> {
+    replay
         .findings
         .listed()
         .into_iter()
@@ -38,10 +47,18 @@ pub fn look(replay: &Replay, project: &str) -> Look {
             let holder = found.proposal.as_ref().unwrap_or(&found.recorded_in);
             held(replay, holder, project)
         })
-        .filter(|found| {
-            let merged_after = Condition::MergedAfter(found.task.to_string(), found.review.clone());
-            met(replay, "", &merged_after)
-        })
+        .collect()
+}
+
+fn merged_since(replay: &Replay, found: &Listed) -> bool {
+    let merged_after = Condition::MergedAfter(found.task.to_string(), found.review.clone());
+    met(replay, "", &merged_after)
+}
+
+pub fn look(replay: &Replay, project: &str) -> Look {
+    let reviews: Vec<Ts> = pending(replay, project)
+        .into_iter()
+        .filter(|found| merged_since(replay, found))
         .map(|found| found.review)
         .collect();
     Look {

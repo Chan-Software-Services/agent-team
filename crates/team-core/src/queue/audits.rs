@@ -38,7 +38,12 @@ pub(super) fn on_path(replay: &Replay, path: &str, project: Option<&str>) -> Vec
         .collect()
 }
 
-fn audit(replay: &Replay, task: &str, path: &str, project: Option<&str>) -> Option<Audit> {
+pub(super) fn audit(
+    replay: &Replay,
+    task: &str,
+    path: &str,
+    project: Option<&str>,
+) -> Option<Audit> {
     let (facts, state) = facts(replay, task)?;
     if state.path.as_str() != Some(path)
         || project.is_some_and(|project| facts.opened.as_deref() != Some(project))

@@ -439,6 +439,14 @@ fn proposal_id(text: &str) -> bool {
         && !text.ends_with(".md")
 }
 
+#[must_use]
+pub fn slug(text: &str) -> bool {
+    text.starts_with(|first: char| first.is_ascii_lowercase() || first.is_ascii_digit())
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
 string_id!(FindingId, finding_id, IdReason::InvalidFindingId);
 
 fn finding_id(text: &str) -> bool {
