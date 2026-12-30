@@ -2633,9 +2633,6 @@ COMMANDS
   done
 }
 
-# Claude Code strips a command's wrappers before it matches a deny rule, so a rule naming a bare
-# command refuses it behind any of them; deny_forms models that, so a "stays allowed" test cannot
-# pass on a command Claude Code refuses.
 @test "the deny model reads a settings file's rules once, and again once the file changes" {
   local settings=$BATS_TEST_TMPDIR/settings.json reads=$BATS_TEST_TMPDIR/reads command
   echo '{"permissions": {"deny": ["Bash(tool *)"]}}' >"$settings"
@@ -2652,6 +2649,9 @@ COMMANDS
   assert_equal "$(wc -l <"$reads")" 2
 }
 
+# Claude Code strips a command's wrappers before it matches a deny rule, so a rule naming a bare
+# command refuses it behind any of them; deny_forms models that, so a "stays allowed" test cannot
+# pass on a command Claude Code refuses.
 @test "the deny model strips the wrappers Claude Code strips before it matches a rule" {
   local settings=$BATS_TEST_TMPDIR/settings.json command
   echo '{"permissions": {"deny": ["Bash(tool *)"]}}' >"$settings"
