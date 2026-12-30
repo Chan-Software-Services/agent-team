@@ -37,6 +37,12 @@ esac
 EOF
 }
 
+# A capacity.json that sets the CPU base, so check has nothing to say of one.
+base_set() {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"base_cores": 9}' >"$HOME/.config/agent-team/capacity.json"
+}
+
 # The gate's daemon unit, as no-mistakes writes it, <state> active or inactive, in <cgroup>
 # (default app.slice's service): gate_daemon <hash> <state> [<cgroup>]
 gate_daemon() {
@@ -319,6 +325,7 @@ Environment=\"GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker\" \"GH_TOKEN=\" \
 
 @test "install with the worker login on names a daemon running a pipeline, tries its restart again next time, and check names it meanwhile" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  base_set
   worker_login_on
   gate_daemon 60757c3c active "$(user_cgroup no-mistakes-daemon-60757c3c.service agent-team.slice)"
   daemon_process 60757c3c 700
@@ -348,6 +355,7 @@ Environment=\"GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker\" \"GH_TOKEN=\" \
 
 @test "check names a gate daemon whose drop-in does not name the worker login while it is on" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  base_set
   gate_daemon 60757c3c inactive
   worker_login_off
   run_bin -0 team-capacity install
@@ -365,6 +373,7 @@ reloaded the user manager"
 
 @test "a compile server that is not the team's is named" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  base_set
   run_bin -0 team-capacity install
   level_applied manual full 1080
   stub_command sccache
@@ -392,6 +401,7 @@ reloaded the user manager"
 
 @test "with the worker login on but not usable, install writes today's drop-in and check passes, each naming why the daemon stays on the machine's own login" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  base_set
   worker_login_on
   chmod 644 "$HOME/.config/agent-team/gh-worker/hosts.yml"
   gate_daemon 60757c3c inactive
@@ -533,6 +543,7 @@ agent-team-T7-a1b2c3d4-100.scope agent-team-T7.slice 100 99 101 102"
   assert_equal "$output" "left T7-builder a1b2c3d4: already in agent-team-T7-a1b2c3d4-100.scope"
   assert_equal "$(stub_calls busctl)" ""
   # The doctor's line counts it as in its task's slice.
+  base_set
   run_bin -0 team-capacity check --json
   assert_equal "$(jq -r '.problems[].reason' <<<"$output")" "agent-team.slice is not installed"
 
@@ -666,6 +677,7 @@ agent-team-T9-b1b2c3d4.scope agent-team-T9.slice 200 199 201 203"
 
 @test "on Linux check passes with the systemd backend's words, and its JSON names the backend on every verdict" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  base_set
   run_bin -0 team-capacity install
   level_applied manual full 1080
   run_bin -0 team-capacity check --json
@@ -684,6 +696,7 @@ agent-team-T9-b1b2c3d4.scope agent-team-T9.slice 200 199 201 203"
 
 @test "on macOS install and place are no-ops said once, and check passes with the macOS text" {
   as_macos
+  base_set
   session_tree 100
   sessions "a1b2c3d4 T7-builder 100" "b1b2c3d4 T9-planner 200"
   run_bin -0 --separate-stderr team-capacity install
@@ -2500,6 +2513,7 @@ EOF
 
 @test "check --holding warns when the newest reading is over 15 minutes old, naming the heartbeat's log or its enable" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  base_set
   run_bin -0 team-capacity install
   level_applied manual full 1080
   run_bin -0 team-capacity check
@@ -3369,7 +3383,7 @@ cores_cost() {
         capacity_pass({now: $now, id: "b", avail: (24 * $gib), costs: [{kind: "test:big", estimate_bytes: (11 * $gib), samples: 5}],
           runs: [entry("live"; "test:other"; "admitted"; $now), entry("a"; "test:big"; "waiting"; $now - $waited),
                  entry("b"; "test:tests-run"; "waiting"; $now)],
-          status: {room: {level: "full", mode: "manual", share: 0.9}, settings: {reserve_gib: 4, test_gib: 1.5, test_cores: 1},
+          status: {room: {level: "full", mode: "manual", share: 0.9, budget_bytes: (0.9 * 32 * $gib)}, settings: {reserve_gib: 4, test_gib: 1.5, test_cores: 1},
                    reading: {memory: {total: (32 * $gib), team: 0}}, cores: {limit: 10, base: 5, overbook: 2},
                    reserved: {items: [{part: "runs", kind: "test:other", bytes: (10 * $gib), use_bytes: 0}]}}}).result'
     assert_equal "$waited $output" "$waited $([[ $waited == 119 ]] && echo admitted || echo wait)"
