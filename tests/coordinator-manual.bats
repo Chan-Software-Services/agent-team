@@ -71,8 +71,8 @@ topic 5843"
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
 # Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills"
-# alone; it came down when the merge words went (T1093).
-manual_bytes=29194
+# alone; it came down when the merge words went, and rose by the guard review's clause (T1093).
+manual_bytes=29240
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -831,7 +831,7 @@ $WORKER_INSTRUCTIONS"
   local merge
   merge=$(awk '/^6\. \*\*Merge\.\*\*/ { on = 1 } /^7\. / { on = 0 } on' "$manual")
   grep -qxF -- "- You change projects only through the scripts' sanctioned actions: making and returning worktrees, fetching, merging through \`team-merge\` and \`team-catch-up\`, the checks wait's reruns of an infrastructure failure, and a new repository by \`team-repo-create\` on Daniel's word." "$manual"
-  assert_contains "$merge" "On a reviewer's pass on a PR, \`team-next\` logs the pass, refusing a pass whose PR head moved, and says to arm the checks wait, \`team-next T<n> --ci\` with Bash \`run_in_background\`, which once the checks end runs \`team-merge T<n>\` itself when the gates hold, and else prints the next step (a gate to clear, a fix round or a \`blocked:\` line; on exit 75, arm it again)"
+  assert_contains "$merge" "On a reviewer's pass on a PR, \`team-next\` logs the pass if it stands for the PR head, launches the guard review a guarded change needs too, and says to arm the checks wait, \`team-next T<n> --ci\` with Bash \`run_in_background\`, which once the checks end runs \`team-merge T<n>\` itself when the gates hold, and else prints the next step (a gate to clear, a fix round or a \`blocked:\` line; on exit 75, arm it again)"
   assert_contains "$merge" "\`team-catch-up T<n>\` when the merge is clean, which needs no rereview and says to arm \`team-next T<n> --ci\` again"
   section coordinator 'Branches and merging' | grep -qF "and every required check, the project's local checks (run by \`team-merge\` through \`team-checks\`) and \`agent-review\` green on that head; the checks wait of step 6 waits on them with \`team-ci-wait\`, which always ends."
   # The lines the manual names are the scripts' own.
@@ -1014,8 +1014,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   if section builder 'What you do' | grep -F -e 'tests/run' -e '--changed'; then return 1; fi
   # Daniel's rule, 2026-11-15: no whole suite on the team's machine, in the reviewer's and the
   # planner's roles too.
-  section reviewer 'What you do' | grep -qxF -- '- Run no test suite on this machine (Daniel'"'"'s rule): a PR'"'"'s suite runs only in CI, which is the coordinator'"'"'s wait; run at most the local checks your brief names, with `team-checks`.'
-  section planner 'What you do' | grep -qxF -- '- Explore freely: read code, run commands, the app and single tests, never a whole suite (CI runs it).'
+  section reviewer 'What you do' | grep -qxF -- '- Run no suite on this machine (Daniel'"'"'s rule): CI runs it, or with no CI the builder or local checks do; run at most your brief'"'"'s local checks, with `team-checks`.'
+  section planner 'What you do' | grep -qxF -- '- Explore freely: read code, run commands, the app and single tests, never a whole suite.'
   grep -qF 'Fix each finding on the branch as narrowly as it asks' "$REPO_ROOT/templates/briefs/builder-round.md"
   grep -qF 'There is no wait on the PR'"'"'s GitHub checks in a review' "$REPO_ROOT/templates/briefs/wait/direct-pr.md"
   if section builder 'What you do' | grep -F -e team-ci-wait -e 'When every finding it sends is a plain `note`'; then return 1; fi

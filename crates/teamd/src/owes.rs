@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde_json::{Value, json};
 use team_api::wire::{
     InboxLine, OweAddAnswer, OweAddRequest, OweAdding, OweDoneAnswer, OweDoneRequest, OweEnd,
     OweListAnswer, OweRenewAnswer, OweRenewRequest,
@@ -11,7 +10,8 @@ use team_core::items::inbox;
 use team_core::items::owes::{self, Adding, Ending, Kind, List, Opened, Owe, Places};
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, ItemReason, TeamdReason};
-use team_model::ids::{DoorRef, TEAM_TASK, TaskId, Ts};
+use team_model::event::{ItemClosedReason, ItemSurfaced, ItemSurfacedPlace, NewEvent};
+use team_model::ids::{DoorRef, TaskId, Ts};
 use team_model::lease::OWES;
 use team_platform::Platform;
 use team_vcs::types::PrState;
@@ -56,7 +56,7 @@ pub struct Asking {
     pub text: String,
     pub place: String,
     pub messages: Vec<DoorRef>,
-    pub after: Vec<String>,
+    pub after: Vec<NewEvent>,
 }
 
 #[derive(Debug)]
@@ -428,17 +428,16 @@ pub fn changed(
             )?;
             let mut events = vec![
                 opened.event.clone(),
-                json!({
-                    "ts": at.as_str(), "task": TEAM_TASK, "event": "item-surfaced",
-                    "item": opened.owe.id.as_str(), "place": "coordinator",
-                    "messages": asking.messages,
-                }),
+                NewEvent::team(
+                    &at,
+                    ItemSurfaced::new(
+                        opened.owe.id.clone(),
+                        ItemSurfacedPlace::Coordinator,
+                        asking.messages,
+                    ),
+                ),
             ];
-            for line in &asking.after {
-                events.push(serde_json::from_str(line).map_err(|error| {
-                    Error::from(ItemReason::AskLineUnreadable(error.to_string()))
-                })?);
-            }
+            events.extend(asking.after);
             (events, Changed::Opened(Box::new(opened)))
         }
         Change::Unasked(key) => {
@@ -485,7 +484,7 @@ pub fn changed(
             (events, Changed::Closed)
         }
     };
-    append(platform, writer, &events)?;
+    append(platform, writer, events)?;
     Ok(changed)
 }
 
@@ -501,27 +500,36 @@ pub fn close_met(
     ready?;
     let at = Ts::at(std::time::SystemTime::now());
     let home = platform.team_home()?;
-    let events: Vec<Value> = writer
+    let events: Vec<NewEvent> = writer
         .replay()
         .owes
         .met(platform, &home)
         .iter()
         .map(|(owe, condition)| met(&at, owe, condition))
         .collect();
-    append(platform, writer, &events)
+    append(platform, writer, events)
 }
 
-fn met(at: &Ts, owe: &Owe, condition: &str) -> Value {
-    owes::closing(at, owe, "done", Some(&format!("met: until {condition}")))
+fn met(at: &Ts, owe: &Owe, condition: &str) -> NewEvent {
+    owes::closing(
+        at,
+        owe,
+        ItemClosedReason::Done,
+        Some(&format!("met: until {condition}")),
+    )
 }
 
-fn append(platform: &dyn Platform, writer: &mut Writer, events: &[Value]) -> Result<(), Error> {
+fn append(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    events: Vec<NewEvent>,
+) -> Result<(), Error> {
     if events.is_empty() {
         return Ok(());
     }
     let batch = Batch {
         writer: WRITER.to_owned(),
-        events: events.iter().map(Value::to_string).collect(),
+        events,
         wait: Some(APPEND_WAIT),
         key: None,
     };
