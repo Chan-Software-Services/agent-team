@@ -4,7 +4,7 @@
 # team-merge's second message: the before and after pictures of a merge that changed the pictures
 # proj keeps of its screens (kept_pictures), made by team screens and sent under the merge's post.
 # The merge commit is real here, on origin's dev, and proj's checkout lacks it until team-merge
-# fetches the base.
+# fetches the base; one step alone names a commit that origin does not have.
 
 load helpers/common
 load helpers/inbox
