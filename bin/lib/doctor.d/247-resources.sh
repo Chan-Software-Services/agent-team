@@ -19,9 +19,9 @@
 #               level.jsonl line, naming it, or on a check that prints no JSON verdict, warns on
 #               what the task slots left (~/.config/agent-team/slots.json,
 #               ~/.local/state/agent-team/slots/ and ~/.local/state/agent-team/slots.lock), no
-#               longer read since levels replaced them, warns while capacity.json sets no base_cores,
-#               and on the full_share, reserve_cores and reserve_gib it still sets that the
-#               machine's own figures replace, and warns while this machine holds the lease
+#               longer read since levels replaced them, warns while capacity.json sets no
+#               base_cores, and on the full_share, reserve_cores and reserve_gib it still sets that
+#               the machine's own figures replace, and warns while this machine holds the lease
 #               (on the lease line's answer) and has no reading of the machine's load of the last 15
 #               minutes, which its heartbeat's capacity step takes.
 # shellcheck shell=bash

@@ -273,9 +273,9 @@
 #          reading, or the newest more than 15 minutes old), reading (the newest, as sample writes
 #          it, or null), cpu_load (load --json's object, the load read now), reserved: {bytes (the
 #          total), sessions_use, runs, admissions, stacks, gates (the bytes
-#          of each part, 0 with none; with memory_gib set coordinator too), items: [{part, kind, task, name, estimate_bytes, use_bytes,
-#          bytes, on a run's item entry, the entry's id, and on an item that is an admission or
-#          stands for one, an admissions item, or a
+#          of each part, 0 with none; with memory_gib set coordinator too), items: [{part, kind,
+#          task, name, estimate_bytes, use_bytes, bytes, on a run's item entry, the entry's id,
+#          and on an item that is an admission or stands for one, an admissions item, or a
 #          stack an admission names, admission: its id, null for one with none}]}, room: {mode,
 #          level (the team home's level.jsonl's, manual full with none), share, budget_bytes (the
 #          memory budget, as team-level says it), bytes (the budget less what is reserved, below 0

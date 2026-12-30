@@ -267,15 +267,14 @@ def capacity_units($in):
 # coordinator's side's use: the process trees of the sessions named coordinator and assistant (what
 # a team session or an admitted run holds left to their own items), plus teamd's unit, and
 # memory.lead_outside is the part of it that memory.team does not hold: teamd's unit, and any of
-# those processes that are not the team's. The gate runs a
-# pipeline while a process works in one of its worktrees (gate_root/worktrees/...); its use is its
-# daemon unit's on Linux, else the tree of the processes in gate_root. A unit's use is its working
-# set plus its swap (its footprint, unit_footprint); one whose working set is null counts as off
-# Linux, by its processes' memory plus their swap (proc_kib). Each task's and session's item carries
-# swap (bytes: its unit's swap, a task's plus its processes' outside the slice, else its processes'
-# swap), memory including it. A gate stack is in use (in_use) while a process works in its worktree,
-# the gate run's (with no worktree label, while the gate runs a pipeline); a team stack's in_use is
-# null.
+# those processes that are not the team's. The gate runs a pipeline while a process works in one of
+# its worktrees (gate_root/worktrees/...); its use is its daemon unit's on Linux, else the tree of
+# the processes in gate_root. A unit's use is its working set plus its swap (its footprint,
+# unit_footprint); one whose working set is null counts as off Linux, by its processes' memory plus
+# their swap (proc_kib). Each task's and session's item carries swap (bytes: its unit's swap, a
+# task's plus its processes' outside the slice, else its processes' swap), memory including it. A
+# gate stack is in use (in_use) while a process works in its worktree, the gate run's (with no
+# worktree label, while the gate runs a pipeline); a team stack's in_use is null.
 def capacity_reading($in):
   def gib_bytes: . * 1024;
   def under($path): . as $cwd | $cwd != "" and ($cwd == $path or ($cwd | startswith($path + "/")));
@@ -483,17 +482,17 @@ def seed_cores($s; $kind):
 # block), limits (live.json's limits)}: [{kind, estimate_bytes (null with no seed), source
 # ("learned", "seed", "before" or "none"), samples (how many it has), range ({min, max} of the last
 # 20 samples, or null), says, recent_test (true, on a test kind of the last 20 test cost lines
-# only), recent_heavy (true, likewise, on a heavy kind of the last 20 heavy cost lines)}], the sessions by role, the stacks by project, the gate, then every other kind the costs
-# have. A test or heavy kind also has cores and cores_source: a line's cores are its cpu_seconds
-# over its seconds, taken as 1 when under, and from 5 lines with a number of both on they are
-# the 90th percentile (nearest rank) of the last 20, never under 0.5 ("learned"); else
-# seed_cores ("seed"). A sample (cost_class "sample") is a session line's average use (mean_bytes)
-# and any other line's peak. From 5 samples it is the 90th percentile (nearest rank) of the last 20
-# plus 10%; else the seed: session_gib, heavy_gib, test_gib or gate_gib, and for a stack the sum of
-# its services' mem_limits as last seen running; but when the kind's lines from before the working
-# set (cost_class "before") are 5 or more and give, the same way, less than the seed (or there is
-# none), that ("before"), since their peaks count page cache and so bound the work's working set
-# from above.
+# only), recent_heavy (true, likewise, on a heavy kind of the last 20 heavy cost lines)}], the
+# sessions by role, the stacks by project, the gate, then every other kind the costs have. A test or
+# heavy kind also has cores and cores_source: a line's cores are its cpu_seconds over its seconds,
+# taken as 1 when under, and from 5 lines with a number of both on they are the 90th percentile
+# (nearest rank) of the last 20, never under 0.5 ("learned"); else seed_cores ("seed"). A sample
+# (cost_class "sample") is a session line's average use (mean_bytes) and any other line's peak. From
+# 5 samples it is the 90th percentile (nearest rank) of the last 20 plus 10%; else the seed:
+# session_gib, heavy_gib, test_gib or gate_gib, and for a stack the sum of its services' mem_limits
+# as last seen running; but when the kind's lines from before the working set (cost_class "before")
+# are 5 or more and give, the same way, less than the seed (or there is none), that ("before"),
+# since their peaks count page cache and so bound the work's working set from above.
 def capacity_costs($in):
   $in.settings as $s
   | ([$in.costs[].kind | select(startswith("test:"))][-20:]) as $recent
@@ -667,7 +666,8 @@ def shown_share($s):
 
 # The level's budget of one of the machine's own figures, <figure>, of a machine with <all> of it:
 # the figure at level full, the lower of it and minor_share of <all> at minor, and 0 at none; as
-# {amount, bound}, bound "figure" when the figure is the budget and "share" when the level's share is.
+# {amount, bound}, bound "figure" when the figure is the budget and "share" when the level's share
+# is.
 def figure_budget($s; $figure; $all):
   (if . == "full" then $figure elif . == "minor" then $s.minor_share * $all else 0 end) as $by_level
   | if . == "full" or (. == "minor" and $figure <= $by_level) then {amount: $figure, bound: "figure"}
