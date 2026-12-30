@@ -35,15 +35,15 @@
 <section id="ledger">
 <details open>
 <summary><h2>The ledger</h2></summary>
-<p class="lead">One append-only file holds what happened, and every other store is rebuilt from it or is a metric nothing decides on.</p>
-<p>The <strong>ledger</strong> is one file in the team home that is only ever appended to. It is the only truth: every other store is a projection that a replay rebuilds from it, or a metric declared outside the truth. <cite>docs/rust-core.md:100</cite></p>
+<p class="lead">One append-only file holds what happened, and the design names it the only truth.</p>
+<p>The <strong>ledger</strong> is one file in the team home that is only ever appended to. The design names it the only truth, with every other store a projection that a replay rebuilds from it or a metric declared outside the truth. <cite>docs/rust-core.md:100</cite> Not every store is there yet: the design lists the log of sessions and the log of drills among the side stores that become ledger events. <cite>docs/rust-core.md:137</cite> <cite>docs/rust-core.md:141</cite> <cite>docs/rust-core.md:144</cite></p>
 <p>It is so because the team's state once grew in many stores, each with its own writer and its own idea of what had happened, so that two readers could disagree about one fact, and a store lost on one machine could not be rebuilt on another. <cite>docs/adr/0001-one-log.md:12-16</cite></p>
 <p>A script appends an event through one shell function, <code>ledger_append</code>, which hands the event to the running <code>teamd</code>. The append takes an exclusive lock beside the ledger, so two scripts never interleave a line, and an append while <code>teamd</code> is down fails. <cite>bin/lib/team.sh:282-286</cite></p>
 <p>The event must meet the ledger contract, and the calling script must be the writer of its kind. The script may not set the writer, the schema version or the chain hash: <code>teamd</code> writes those after the event's own keys. <cite>bin/lib/team.sh:286-290</cite></p>
 <p>Inside <code>teamd</code> the writer checks each event of a batch against the contract, takes the lock, checks that this machine holds the lease, and answers with the line already held when the batch carries a key it has seen, so that a repeated append writes nothing twice. <cite>crates/team-core/src/writer.rs:267-286</cite></p>
-<p>Each line carries a hash of the line before it, so a rewrite or a deletion in the middle shows as a break in the chain. <cite>crates/team-model/src/chain.rs:47-53</cite> <cite>docs/rust-core.md:125</cite></p>
+<p>A line the core appends carries a hash of the line before it, or, when that line carries no schema version, of every byte of the ledger before it, so a rewrite or a deletion in the middle shows as a break in the chain. <cite>docs/rust-core.md:120</cite> <cite>crates/team-model/src/chain.rs:47-53</cite> <cite>docs/rust-core.md:125</cite></p>
 <p>The chain by itself cannot show a cut tail. For that the lease holds an <strong>anchor</strong>, the ledger's line count and chain head, and each take of the lease checks that the ledger extends it. <cite>docs/rust-core.md:127</cite></p>
-<p>The ledger is never rewritten when the shape of an event changes. Each line carries its schema version, and an older line is upcast to the current one as it is read. <cite>docs/rust-core.md:104-105</cite></p>
+<p>The ledger is never rewritten when the shape of an event changes. A line the core appends carries its schema version, a line from before the versions reads as the oldest, and an older line is upcast to the current one. <cite>docs/rust-core.md:104-105</cite></p>
 <p>An event of a kind the contract marks for a push, Daniel's word or an outside fact, makes a push of the ledger due, which the script that appended it then makes. <cite>bin/lib/team.sh:316-317</cite></p>
 </details>
 </section>
@@ -53,10 +53,10 @@
 <p class="lead">A task's state is stored nowhere: it is folded from the task's events, by one table that says what each kind of event does.</p>
 <p>The lifecycle table says which kinds of event a task takes in each status and phase, and what each does to the task's state. It is generated from the Rust model's table, and the lifecycle fold reads it. <cite>bin/lib/lifecycle.json:2-4</cite></p>
 <p>The fold steps through a task's events one at a time and looks up each kind's effect in the table: an opening event sets the task open and moves it to its path's first phase, a plan approval moves planning to building, and a withdrawal moves building back to planning. <cite>bin/lib/ledger.jq:642-660</cite></p>
-<p>The work phases run from planning through building and review to awaiting merge and merged, and a task that is held, blocked or parked shows that first, wherever in the work it was. <cite>bin/team-state:35-39</cite></p>
-<p>A task awaits merge when it has a pull request not merged and the latest review of each such pull request, on its head, is a pass. Otherwise it is in review. <cite>bin/team-state:44-47</cite></p>
+<p>The work phases run from planning through building and review to awaiting merge and merged, and a task that is closed, held or blocked shows that first, wherever in the work it was. <cite>bin/team-state:35-39</cite> <cite>bin/lib/ledger.jq:942-949</cite></p>
+<p>At a pull request's event, or at a review while the task is building, in review or awaiting merge, the task awaits merge when it has a pull request not merged and the latest review of each such pull request, on its head, is a pass, and else it is in review. <cite>bin/team-state:44-47</cite> On a path whose plan only Daniel approves, a pull request leaves the task in planning until its plan is approved. <cite>bin/team-state:49-50</cite></p>
 <p>The table is also a check at the append. A few scripts log their event as their own record before anything else happens, and their event is checked, under the lock, against the task's state in the replay that <code>teamd</code>'s writer holds, so no other writer appends between the check and the append. An event the table refuses is then not appended. <cite>bin/lib/team.sh:296-301</cite></p>
-<p>Any other writer acted before it logs, so its event is appended unchecked. <cite>bin/lib/team.sh:305-306</cite></p>
+<p>Any other writer acted before it logs, so its event is appended unchecked, unless it carries the id of a report, which is held to the table whoever logs it. <cite>bin/lib/team.sh:305-306</cite> <cite>crates/team-core/src/ledger.rs:338-339</cite></p>
 <p>A whole ledger can be replayed against the table afterwards: each task's events in ledger order, each checked against the state the ones before it reach, with a line printed for each event that breaks the table. <cite>bin/team-log:205-210</cite></p>
 </details>
 </section>
@@ -66,11 +66,11 @@
 <p class="lead">The team's records live in a private repository of their own, the team home, which is committed and pushed under checks of its own.</p>
 <p>The team's code and its records once shared one repository. The records hold Daniel's messages, the projects' plans and data about real people, and they are written several times a day, so a public repository holding them would publish each new record the moment it is pushed; and records cannot be scanned clean, since a name nobody listed cannot be detected. <cite>docs/adr/0011-records-live-in-a-private-team-home.md:12-14</cite></p>
 <p>One list names the records: the team home's paths, which the code repository never holds. The code repository's git hooks read it to keep those paths out of its commits and pushes, and a test checks that no tracked path matches. <cite>bin/lib/records:1-4</cite></p>
-<p>The records repository has git hooks of its own, set by absolute path since the records hold no code. Its pre-commit hook refuses a commit that stages a models file that does not read, so a broken file never reaches another machine, and one that adds an e-mail address at a public provider or any image. <cite>bin/hooks/records-git/pre-commit:2-12</cite></p>
+<p>The records repository has git hooks of its own, set by absolute path since the records hold no code. Its pre-commit hook refuses a commit that stages a models file that does not read, so a broken file never reaches another machine, and, among what it refuses, one that adds an image or an e-mail address at a public provider, other than the address git commits as. <cite>bin/hooks/records-git/pre-commit:2-12</cite></p>
 <p>A script commits every records path in the team home and then pushes the branch when it is ahead of origin's. The commit is made under the ledger's lock and holds the changed records alone. The pushes of one machine go one at a time under a lock of their own, never the ledger's, which a slow GitHub would otherwise hold. <cite>bin/lib/team.sh:2407-2415</cite></p>
 <p>A push that origin rejects fetches the branch and replays onto it the commits it lacks, when they apply cleanly and no local change is in the way, then pushes again once. <cite>bin/lib/team.sh:2415-2418</cite></p>
 <p>When the one commit fails and the caller asks for it, the records are committed group by group, the ledger's first, so that a path the hook refuses keeps only its own group out. <cite>bin/lib/team.sh:2409-2413</cite> <cite>bin/lib/team.sh:2561-2565</cite></p>
-<p>A checkpoint commits the ledger and the other logs alone first and pushes the branch, before any worktree, so that no worktree, however slow or broken, keeps the ledger from origin. <cite>bin/team-checkpoint:12-16</cite></p>
+<p>A checkpoint commits the ledger, the level log and the log of sessions alone first and pushes the branch, before any worktree, so that no worktree, however slow or broken, keeps the ledger from origin. <cite>bin/team-checkpoint:12-16</cite></p>
 </details>
 </section>
 <section id="beside">
@@ -96,10 +96,10 @@
 <p>Readers take each event with its address made canonical, so a pull request logged under a repository's old owner and under the new one is one pull request, while the ledger keeps each line as written. <cite>bin/lib/ledger.jq:57-59</cite></p>
 <p>The upcast, generated from the model's table of renames, takes a ledger line of an older version to the current names and shapes as it is read, and passes a line already in them unchanged. <cite>bin/lib/upcast.jq:1-6</cite></p>
 <p>The Rust reader does the same, and refuses a line whose schema version is newer than the one it knows. <cite>crates/team-model/src/upcast.rs:31-41</cite></p>
-<p>A script runs a jq program over the ledger through one function, which loads the contract, the readers and the upcast for it. <cite>bin/lib/ledger-read.sh:37-40</cite></p>
+<p>A script runs a jq program over the ledger through a function that loads the contract, the readers and the upcast for it, though the time report gives the ledger to jq programs of its own. <cite>bin/lib/ledger-read.sh:37-40</cite> <cite>bin/lib/ledger-read.sh:24</cite></p>
 <p>Most of the ledger is closed tasks' events, and jq parses every line it is given, so a few reads drop lines as text before jq sees them: the read of one task's events and the read of every open task's among them, each by a mode that keeps the lines it needs. <cite>bin/lib/ledger-read.sh:9-14</cite></p>
-<p>The filter that drops those lines works on text: a line goes only when its first key, or the first after the time, is the task key and names a task that may go, and any other shape stays for jq to read. <cite>bin/lib/ledger-lines.awk:1-3</cite> <cite>bin/lib/ledger-lines.awk:13-16</cite></p>
-<p>A second filter cuts the jq library down to the definitions one program reaches, so that jq compiles those alone. It reaches a definition by its name as a word, so it takes one too many at times and never leaves one out. <cite>bin/lib/ledger-slice.awk:1-2</cite> <cite>bin/lib/ledger-slice.awk:7-10</cite></p>
+<p>The filter behind the read of every open task's events works on text: a line goes only when its first key, or the first after the time, is the task key and names a task that may go, and any other shape stays for jq to read. <cite>bin/lib/ledger-lines.awk:1-3</cite> <cite>bin/lib/ledger-lines.awk:13-16</cite></p>
+<p>A second filter cuts the jq library down to the definitions one program reaches, so that jq compiles those alone. It reaches a definition by its name as a word, so it takes one too many at times; what it misses jq refuses to compile, and the whole library is then loaded. <cite>bin/lib/ledger-slice.awk:1-2</cite> <cite>bin/lib/ledger-slice.awk:7-10</cite> <cite>bin/lib/ledger-slice.awk:13-15</cite></p>
 </details>
 </section>
 <section id="relay">
@@ -107,12 +107,12 @@
 <summary><h2>Appends from a confined session, and the ledger's push</h2></summary>
 <p class="lead">A session that cannot write the team home hands its one kind of event to a hook outside its confinement, and an event that must reach origin at once is pushed by a small script.</p>
 <p>A topic, planner or reviewer session's shell runs in a write domain that refuses every write to the team home but the task's own directory for pictures, the ledger included. The one kind of event its scripts log goes through a spool in the session's temporary directory to a hook, which Claude Code runs outside the domain and which appends each event as the script that spooled it, once every check holds. <cite>bin/lib/ledger-relay.sh:4-9</cite></p>
-<p>No other kind is relayed, so a write-confined session logs nothing else, and a session that forges a line of the spool gets nothing appended. <cite>bin/lib/ledger-relay.sh:9-10</cite></p>
+<p>No other kind is relayed, so a write-confined session logs nothing else. <cite>bin/lib/ledger-relay.sh:9-10</cite></p>
 <p>In such a session <code>ledger_append</code> appends nothing itself: it checks the event before the lock and spools it for the hook, or refuses it. <cite>bin/lib/team.sh:319-322</cite></p>
 <p>The hook runs after each Bash call and at the session's stop, in every worker session, and acts only in those three roles' sessions. <cite>bin/hooks/ledger-relay:2-4</cite></p>
 <p>An event the append refuses is kept in a file of refused lines, with a line on the error stream saying why. <cite>bin/lib/ledger-relay.sh:167-174</cite></p>
 <p>When a <code>team</code> command's append comes back from <code>teamd</code> marked for a push, a small script commits the team home's ledger and pushes it to its origin. <cite>bin/lib/ledger-push:2-5</cite></p>
-<p>When the ledger cannot reach origin then, one line says it is not on origin yet and why, and the next checkpoint pushes it. <cite>bin/lib/ledger-push:11-14</cite></p>
+<p>When the ledger cannot reach an origin it has, one line says it is not on origin yet and why, and, but for a machine that lost the lease, the line adds that the next checkpoint pushes it; with no origin nothing is done. <cite>bin/lib/ledger-push:11-14</cite> <cite>bin/lib/records-push:13-16</cite></p>
 <p>A sibling script does the same for named records when <code>teamd</code> wrote a record and answered with the push due, as when the zone is set. <cite>bin/lib/records-push:2-5</cite></p>
 <p>A push is not tried while GitHub is unreachable and the team is holding, or while the lease refuses it: a line says the record is not on origin yet, and why. <cite>bin/lib/team.sh:412-419</cite></p>
 </details>
@@ -120,9 +120,9 @@
 <section id="rewrite">
 <details open>
 <summary><h2>Rewriting the records' history</h2></summary>
-<p class="lead">Taking something out of the records' history is a rare cutover, done in a work directory that touches no remote, checked commit by commit, with the force push left to Daniel.</p>
+<p class="lead">Taking something out of the records' history is a cutover done in a work directory that touches no remote, checked commit by commit, with the force push left to Daniel.</p>
 <p>One script rewrites the records repository's history in a work directory, touching no remote. Every commit is checked byte for byte, and the force push is printed for Daniel, never run. <cite>bin/team-records-rewrite:2-5</cite></p>
-<p>A list names the paths the rewrite drops from every commit of the records' branches. Both the tool that filters and the check that verifies read it. <cite>bin/lib/records-rewrite/drop.txt:1-3</cite></p>
+<p>A list names the paths the rewrite drops from every commit of the two branches it rewrites. Both the tool that filters and the check that verifies read it. <cite>bin/lib/records-rewrite/drop.txt:1-3</cite></p>
 <p>The check compares the rewritten repository with the one it was rewritten from, commit by commit: every difference between the old and the new tree must be a deletion of a path the list matches, so every kept file is the same at every commit that had it, but for a path a callback of the rewrite changed, and the author and the committer must be equal and the parents the old ones through the map of commits. <cite>bin/lib/records-rewrite/verify.py:8-14</cite></p>
 <p>The tool that rewrites is git filter-repo, which filters a repository by running an export of it through a filter into an import. A copy of it is vendored with its licence. <cite>bin/lib/vendor/git-filter-repo/git-filter-repo:4-8</cite> <cite>LAYOUT.md:120</cite></p>
 <p>The procedure for the cutover names each step's owner, Daniel or the coordinator. The force push and the request to GitHub's support are Daniel's alone. <cite>sops/records-rewrite.md:5-6</cite></p>
@@ -131,7 +131,7 @@
 <section id="time">
 <details open>
 <summary><h2>Where a task's time went</h2></summary>
-<p class="lead">The time report is read from the same events by the same fold, so it agrees with the task's state.</p>
+<p class="lead">The time report walks the same events and steps the ledger's lifecycle fold beside its own phase markers.</p>
 <p>A jq module works out where each task's time went from its ledger events, for the script that reports time. <cite>bin/lib/time.jq:1-3</cite></p>
 <p>Its walk steps the ledger's lifecycle fold beside its own phase markers, and takes from the fold which parks stand and which asks are open, so a span of waiting is classed by the park that stands in it. <cite>bin/lib/time.jq:53-59</cite></p>
 </details>
@@ -141,7 +141,7 @@
 <summary><h2>The one writer inside teamd</h2></summary>
 <p class="lead">Inside <code>teamd</code> one thread takes the appends in turn, keeps the ledger's text in memory, and writes a proposal's body before the event that names it.</p>
 <p>The writing thread takes jobs from a queue one at a time, and answers each append after the writer has made it. <cite>crates/teamd/src/service/writing.rs:82</cite> <cite>crates/teamd/src/service/writing.rs:96-105</cite></p>
-<p>Before its first job is served it reconciles: it reads from the replayed ledger the effects that stand claimed, works out how each ended, and appends the settle of each. <cite>crates/teamd/src/service/writing.rs:24-36</cite> <cite>crates/teamd/src/service/writing.rs:83-87</cite></p>
+<p>Before its first job is served it reconciles: it reads from the replayed ledger the effects that stand claimed, works out how each ended where it can, and appends the settle of each it could tell; a claim whose check cannot answer stays claimed, and some are sent again instead. <cite>crates/teamd/src/service/writing.rs:24-36</cite> <cite>crates/team-core/src/effects.rs:200-223</cite></p>
 <p>The writer keeps the ledger's text in memory. Each look compares the file's state with the one it kept, returns the kept text when nothing changed, reads only the new part when the same file has grown, and reads the whole file otherwise. <cite>crates/team-core/src/held.rs:55-67</cite> <cite>crates/team-core/src/held.rs:137-141</cite></p>
 <p>The <strong>body store</strong> is the write-once files of proposals' bodies, each named by its hash, which the ledger's events name. <cite>CONTEXT.md:138-139</cite></p>
 <p>A body is written only when no file of its hash is there, and a file whose content no longer matches its name is refused. <cite>crates/team-core/src/bodies.rs:130-139</cite></p>

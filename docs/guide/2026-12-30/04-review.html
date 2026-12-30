@@ -76,7 +76,7 @@
 <details open>
 <summary><h2>Notes that outlive the review</h2></summary>
 <p class="lead">A plain note that does not go back to the builder is queued as a finding, held for a triage where the project has one, and expired if it stays pending too long.</p>
-<p>A plain note of the scope <code>change</code> that stands beside a finding of another kind goes back to the builder, unless it is a design note. Another plain note is queued as the task's follow-up at the verdict. <cite>roles/reviewer.md:20</cite> <cite>templates/briefs/rereview.md:44</cite></p>
+<p>A plain note that does not go back to the builder is queued as the task's follow-up at the verdict. <cite>roles/reviewer.md:20</cite></p>
 <p>The core takes a review's plain notes, of the change and of what was there before it, and queues each one that was not sent back. <cite>crates/team-core/src/findings.rs:341-353</cite></p>
 <p>Where a queued note is filed follows the project's triage setting: held for the architecture review, held for a look at the notes, filed as a note about the user, or just kept where nobody triages. <cite>crates/team-core/src/findings.rs:399-415</cite></p>
 <p>A finding still pending when its time since the review has run out gets a <code>finding-expired</code> event, so a note nobody decides on does not wait for ever. <cite>crates/team-core/src/findings.rs:975-979</cite> <cite>crates/team-core/src/findings.rs:984-997</cite></p>
